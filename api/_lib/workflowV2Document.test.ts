@@ -4,6 +4,10 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 
 const dependency = vi.hoisted(() => ({ client: undefined as unknown as SupabaseClient }));
 vi.mock("./supabase.js", () => ({ createServerSupabase: () => dependency.client }));
+vi.mock("./workflowV2Protocol.js", async importOriginal => ({
+  ...await importOriginal<typeof import("./workflowV2Protocol.js")>(),
+  workflowCompiler: vi.fn(async () => ({ definitionHash: "copy-fixture-hash" })),
+}));
 import { handleWorkflowV2, readWorkflowDocument } from "./workflowV2.js";
 
 type Row = Record<string, unknown>;

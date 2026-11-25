@@ -81,13 +81,16 @@ describe("generic API resource model", () => {
     expect(apiDraftIssue(badBody)).toContain("JSON");
   });
 
-  it("prefills the platform Hacker News copy with word-optional matching and no typo fallback", () => {
-    const draft = platformToolDraft({ name: "Hacker News 搜索", description: "搜索" });
-    expect(draft.url).toContain("optionalWords={{query}}");
-    expect(draft.params).toContainEqual({ name: "typoTolerance", source: "fixed", value: "false", required: false, description: "不允许拼写近似，避免无关结果" });
-    expect(draft.params.some(param => param.name === "removeWordsIfNoResults")).toBe(false);
-    expect(draft.params.find(param => param.name === "hitsPerPage")).toMatchObject({ source: "fixed", value: "5" });
-    expect(draft.outputMap).toEqual([{ name: "hits", path: "hits", type: "array" }, { name: "total", path: "nbHits", type: "number" }]);
+  it("copies the explicitly published URL, arguments and response mapping", () => {
+    const draft = platformToolDraft({ name: "库存", apiCopy: {
+      baseUrl: "https://inventory.example", path: "/items/{{code}}", method: "GET",
+      params: [{ name: "code", source: "node", required: true }],
+      outputMap: [{ name: "stock", path: "available", type: "number" }],
+    } });
+    expect(draft.url).toBe("https://inventory.example/items/{{code}}");
+    expect(draft.params).toMatchObject([{ name: "code", source: "node", required: true }]);
+    expect(draft.outputMap).toEqual([{ name: "stock", path: "available", type: "number" }]);
+    expect(platformToolDraft({ name: "其他工具" }).url).toBe("");
   });
 
   it("omits the default JSON response format and persists an explicit text format", () => {

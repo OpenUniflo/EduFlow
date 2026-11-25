@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { Navigate, Route as RouterRoute, Routes, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { Network } from "lucide-react";
 import { AuthProvider } from "@/features/auth/AuthContext";
+import { clearSavedResponseDrafts } from "@/features/workflow/editor/v2/responseDraft";
 import type { MockSession } from "@/features/auth/types";
 import { canManageCourses, canManageKnowledgeDomains } from "@/features/auth/capabilities";
 import { AuthPage } from "@/features/auth/pages/AuthPage";
@@ -15,6 +16,7 @@ import { EMPTY_SETTINGS_PREVIEW } from "@/features/settings/model/settingsForm";
 import { PublicHomePage } from "@/app/pages/PublicHomePage";
 import { applicationServices, hydrateApplicationServices, hydratePublicApplicationServices, resetAuthenticatedApplicationServices } from "@/app/services/applicationServices";
 import { resolveWorkflowAssignmentContext } from "@/app/integrations/workflowAssignmentIntegration";
+import { workflowAssignmentUrl } from "@/features/learning/progress/progressService";
 import { LearningPage } from "@/features/learning/pages/LearningPage";
 import { MicroLearningExperience } from "@/features/learning/micro/MicroLearningExperience";
 import { retireLegacyWorkflowStorage } from "@/features/workflow/editor/v2/retireLegacyStorage";
@@ -166,6 +168,7 @@ export default function App() {
     void restore();
     const { data } = supabaseClient.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT" && active) {
+        clearSavedResponseDrafts();
         resetAuthenticatedApplicationServices();
         setSession(null);
         void hydratePublicApplicationServices().catch((error) => { console.error("Public catalog rehydration failed", error); setStartupError("公开学习内容加载失败，请重试。"); });
@@ -312,8 +315,17 @@ export default function App() {
     />;
   }
 
+  const launchActionRun = new URLSearchParams(location.search).get("actionRunId");
+  const libraryReturn = typeof location.state?.workflowLibraryReturn === "string" && /^\/works(?:\?|$)/.test(location.state.workflowLibraryReturn) ? location.state.workflowLibraryReturn : "/works";
   const editor = routeWorkflowId && session
-    ? <WorkflowV2Route key={`${session.userId}:${routeWorkflowId}`} ownerId={session.userId} workflowId={routeWorkflowId} navigation={null} focus={workflowFocus} onBack={() => navigate(typeof location.state?.workflowLibraryReturn === "string" && /^\/works(?:\?|$)/.test(location.state.workflowLibraryReturn) ? location.state.workflowLibraryReturn : "/works")} onOpen={(id) => navigate(`/works/${id}`, { state: typeof location.state?.workflowLibraryReturn === "string" ? { workflowLibraryReturn: location.state.workflowLibraryReturn } : undefined })} launchContext={assignmentContext ?? undefined} assistantProposal={applicationServices.preview?.assistantProposal ?? undefined} />
+    ? <WorkflowV2Route
+      key={JSON.stringify([session.userId, routeWorkflowId, assignmentContext?.courseId, assignmentContext?.assignmentId])}
+      ownerId={session.userId} workflowId={routeWorkflowId} navigation={null} focus={workflowFocus}
+      onBack={() => navigate(assignmentContext ? workflowAssignmentUrl(assignmentContext, launchActionRun) : libraryReturn)}
+      onOpen={(id) => navigate(`/works/${id}`, { state: { workflowLibraryReturn: libraryReturn } })}
+      onAssignmentRun={assignmentContext ? runId => navigate(workflowAssignmentUrl(assignmentContext, launchActionRun, runId)) : undefined}
+      launchContext={assignmentContext ?? undefined} assistantProposal={applicationServices.preview?.assistantProposal ?? undefined}
+    />
     : <NotFoundPage onHome={() => navigate("/")} onArchive={() => navigate("/archive")} />;
 
   if (!ready) return <ConnectionScreen />;

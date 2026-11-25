@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readableAnswer, ReadableRunOutput, ToolStepOutput } from "./RunOutput";
+import { readableAnswer, ReadableRunOutput, ToolStepOutput, FinalRunResult, presentRunResult } from "./RunOutput";
 
 it("shows actual tool values and correlates their source by call identity without executing HTML", () => {
   const html = renderToStaticMarkup(<ToolStepOutput step={{stepId:"s",runId:"r",nodeId:"n",invocation:1,attempt:1,status:"completed",input:{toolCalls:[{id:"c",name:"registered_tool"}]},output:{toolMessages:[{id:"m",toolCallId:"c",content:[{type:"text",text:JSON.stringify({total:128,currency:"CNY",note:"<script>alert(1)</script>"})}]}]}}}/>);
@@ -12,4 +12,37 @@ it("shows the latest assistant reply directly while retaining safe rendering",()
   const html=renderToStaticMarkup(<ReadableRunOutput value={value} text=""/>);
   expect(html).toContain("&lt;script&gt;latest reply");expect(html).not.toContain("<script>");
   expect(readableAnswer({arbitrary:"raw data"})).toBeUndefined();
+});
+
+describe("workflow final result presentation", () => {
+  const base = { status: "success", statusText: "已完成", value: { answer: "结论", summary: { total: 2 }, status: false } };
+
+  it("keeps historical answer detection and supports a different explicitly mapped conclusion", () => {
+    expect(presentRunResult(base).text).toBe("结论");
+    expect(presentRunResult({
+      ...base,
+      value: { ...base.value, translated: "自定义的结论字段" },
+      presentation: { mode: "text", field: "translated" },
+    }).text).toBe("自定义的结论字段");
+    expect(presentRunResult({ ...base, presentation: { mode: "text", field: "summary" } }).text)
+      .toBe("本次运行没有返回所选结论。");
+  });
+
+  it("keeps the configured field order and labels in the display and clipboard", () => {
+    const result = presentRunResult({
+      ...base,
+      presentation: { mode: "fields", fields: ["status", "summary"] },
+      schema: { type: "object", properties: { status: { title: "是否通过" }, summary: { title: "统计" } } },
+    });
+    expect(result.text).toBe("是否通过：否\n统计：total：2");
+    const html = renderToStaticMarkup(<FinalRunResult result={result}/>);
+    expect(html.indexOf("是否通过")).toBeLessThan(html.indexOf("统计"));
+    expect(html).not.toContain("结论");
+  });
+
+  it("shows status-only results and avoids treating partial state as a failed run's conclusion", () => {
+    expect(presentRunResult({ ...base, presentation: { mode: "status" } }).text).toBe("已完成");
+    expect(presentRunResult({ ...base, status: "failed", statusText: "执行失败" }).text).toBe("执行失败");
+    expect(presentRunResult({ ...base, value: {} }).text).toBe("已完成");
+  });
 });

@@ -26,7 +26,8 @@ def declared_effect(node, tools):
     is not proof that a write happened. Tool completion events keep the real
     per-tool effect instead.
     """
-    refs=node['config'].get('allowedToolRefs',[]) if node['type'] in ('core.llm','core.tool_dispatch') else [node['config'].get('toolRef')] if node['type']=='core.tool' else []
+    config=node['config']
+    refs=config.get('allowedToolRefs',[]) if node['type']=='core.tool_dispatch' or node['type']=='core.llm' and config.get('agent') else [config.get('toolRef')] if node['type']=='core.tool' else []
     if node['type']=='core.subgraph' and node['config'].get('persistence')=='stateless' and isinstance(node['config'].get('graph'),dict):
         effects=[declared_effect(child,tools) for child in node['config']['graph'].get('nodes',[])]
         return 'write' if 'write' in effects else 'read' if 'read' in effects else 'none'

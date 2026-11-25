@@ -1,5 +1,6 @@
 import type { EditorDocumentV2, JsonValue, WorkflowDefinitionV2 } from "../../domain/v2/types";
 import canonicalize from "canonicalize";
+import { sendTargetRelations } from "../../domain/v2/sendProjection";
 
 export type EditorSnapshot = { definition: WorkflowDefinitionV2; editor: EditorDocumentV2 };
 export type EditorHistory = { past: EditorSnapshot[]; present: EditorSnapshot; future: EditorSnapshot[]; group?: string };
@@ -35,4 +36,17 @@ export function travelHistory(history: EditorHistory, direction: "undo" | "redo"
 }
 export function rebaseSnapshot(snapshot: EditorSnapshot, revision: number, editorRevision: number): EditorSnapshot {
   return { definition: { ...snapshot.definition, revision }, editor: { ...snapshot.editor, definitionRevision: revision, editorRevision } };
+}
+
+/** Undo can predate the first saved route. Send an explicit reset for a surviving edge. */
+export function restoreAutomaticRoutes(snapshot: EditorSnapshot, saved: EditorDocumentV2): EditorSnapshot {
+  const savedRoutes = Object.entries(saved.edges).filter(([, edge]) => edge.routing?.version === 1);
+  if (!savedRoutes.length) return snapshot;
+  const { definition, editor } = snapshot;
+  const ids = new Set([...definition.transitions, ...sendTargetRelations(definition)].map(edge => edge.id));
+  const reset = savedRoutes.filter(([id]) => ids.has(id) && !editor.edges[id]?.routing);
+  if (!reset.length) return snapshot;
+  const edges = { ...editor.edges };
+  for (const [id] of reset) edges[id] = { ...edges[id], routing: { version: 1, mode: "auto" } };
+  return { ...snapshot, editor: { ...editor, edges } };
 }

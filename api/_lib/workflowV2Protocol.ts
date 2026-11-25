@@ -1,7 +1,9 @@
+import { parseResultPresentation } from "../../src/shared/workflow/resultPresentation.js";
 import { createHash, randomUUID } from "node:crypto";
 import canonicalize from "canonicalize";
 import { isDeepStrictEqual } from "node:util";
 import { ApiError } from "./http.js";
+import { sendTargetRelations } from "../../src/features/workflow/domain/v2/sendProjection.js";
 
 export type WorkflowRow = Record<string, unknown>;
 /**
@@ -38,13 +40,14 @@ export async function workflowCompiler<T = WorkflowRow>(path: string, body?: unk
   try {
     response = await fetch(workflowCompilerUrl(url, path), { method: body === undefined ? "GET" : "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(timeoutMs ?? (path === "/v1/discover" ? 60000 : path === "/v1/test-node" || path === "/v1/p5" ? 45000 : 15000)) });
   } catch { throw new ApiError(503, "WORKFLOW_SERVICE_UNAVAILABLE", "Workflow execution service is unavailable"); }
-  const result = await response.json() as { error?: { code: string; message: string; category?: string } };
+  const result = await response.json() as { error?: { code: string; message: string; category?: string; nodeId?: string; graphPath?: string[]; pointer?: string } };
   if (!response.ok) {
     const code = result.error?.code ?? "WORKFLOW_SERVICE_ERROR";
     const conflict = ["CONNECTION_IN_USE", "CONNECTION_BUSY", "CONNECTION_VERSION_CONFLICT", "CONNECTION_NOT_DISABLED", "CONNECTION_DISABLED", "FUNCTION_IN_USE", "FUNCTION_BUSY", "FUNCTION_VERSION_CONFLICT"].includes(code);
     const missing = ["CONNECTION_UNAVAILABLE", "CATALOG_NOT_FOUND"].includes(code);
     const status = result.error?.category === "auth" ? 403 : conflict ? 409 : missing ? 404 : response.status === 422 ? 422 : 503;
-    throw new ApiError(status, code, result.error?.message ?? "Workflow service request failed");
+    const details = ["COMPOSITE_NODE_CONFIGURATION", "EMBEDDED_SUBGRAPH_UNSUPPORTED"].includes(code) ? { nodeId: result.error?.nodeId, graphPath: result.error?.graphPath, pointer: result.error?.pointer } : undefined;
+    throw new ApiError(status, code, result.error?.message ?? "Workflow service request failed", details);
   }
   return result as T;
 }
@@ -93,11 +96,17 @@ export function workflowProjection(value: unknown) { return workflowRedact(value
 export function workflowNewId() { return randomUUID(); }
 
 export function validateWorkflowEditor(editor: WorkflowRow, definition: WorkflowRow, previous?: WorkflowRow) {
-  const allowed = ["schemaVersion", "workflowId", "editorRevision", "definitionRevision", "nodes", "edges", "viewport", "graphs"];
-  workflowStrictBody(editor, allowed, allowed.filter((key) => key !== "viewport" && key !== "graphs"));
+  const allowed = ["schemaVersion", "workflowId", "editorRevision", "definitionRevision", "nodes", "edges", "viewport", "graphs", "resultPresentation"];
+  workflowStrictBody(editor, allowed, allowed.filter((key) => key !== "viewport" && key !== "graphs" && key !== "resultPresentation"));
   if (editor.schemaVersion !== 1) throw new ApiError(400, "INVALID_EDITOR", "Editor version must be 1");
+  if (editor.resultPresentation !== undefined && !parseResultPresentation(editor.resultPresentation)) {
+    throw new ApiError(400, "INVALID_EDITOR", "Invalid run result presentation");
+  }
   const nodeIds = new Set((definition.nodes as WorkflowRow[]).map((node) => node.id));
-  const edgeIds = new Set((definition.transitions as WorkflowRow[]).map((edge) => edge.id));
+  const edgeIds = new Set([
+    ...(definition.transitions as WorkflowRow[]).map(edge => edge.id),
+    ...sendTargetRelations({ nodes: definition.nodes as WorkflowRow[] }).map(edge => edge.id),
+  ]);
   for (const [id, position] of Object.entries(workflowObject(editor.nodes))) {
     if (!nodeIds.has(id)) throw new ApiError(400, "INVALID_EDITOR", "Editor references an unknown node");
     const point = workflowStrictBody(position, ["x", "y", "width", "height", "collapsed"], ["x", "y"]);
@@ -138,7 +147,7 @@ export function validateWorkflowEditor(editor: WorkflowRow, definition: Workflow
         graph = workflowObject(workflowObject(node.config).graph);
         if (!Array.isArray(graph.nodes) || !Array.isArray(graph.transitions)) throw new ApiError(400, "INVALID_EDITOR", "Invalid subgraph definition");
       }
-      const layout = workflowStrictBody(value, ["nodes", "edges", "viewport"], ["nodes", "edges"]);
+      const layout = workflowStrictBody(value, ["nodes", "edges", "viewport", "resultPresentation"], ["nodes", "edges"]);
       validateWorkflowEditor({ schemaVersion: 1, workflowId: editor.workflowId, editorRevision: editor.editorRevision, definitionRevision: editor.definitionRevision, ...layout }, graph);
     }
   }

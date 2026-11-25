@@ -1,11 +1,152 @@
-import { replaceInterfaceSchema } from "../../domain/v2/graphInterfaceAuthoring";
 import { useState } from "react";
+import { replaceInterfaceSchema } from "../../domain/v2/graphInterfaceAuthoring";
 import type { Binding, JsonSchema, WorkflowDefinitionV2 } from "../../domain/v2/types";
-export function InterfaceSchema({ label, schema, onChange }: { label: string; schema: JsonSchema; onChange: (schema: JsonSchema) => void }) {
-  const [name, setName] = useState(""); const fields = (schema.properties ?? {}) as Record<string, JsonSchema>;
-  return <section><h3>{label}</h3>{Object.entries(fields).map(([key, field]) => <div className="wf-connection-card" key={key}><strong>{key}</strong><label>显示名称<input value={String(field.title ?? key)} onChange={e => onChange({ ...schema, properties: { ...fields, [key]: { ...field, title: e.target.value } } })}/></label><label>类型<select value={String(field.type ?? "string")} onChange={e => onChange({ ...schema, properties: { ...fields, [key]: { title: field.title ?? key, type: e.target.value, ...(e.target.value === "array" ? { items: {} } : {}) } } })}>{["string", "number", "boolean", "array", "object"].map(type => <option key={type} value={type}>{{string:"文本",number:"数字",boolean:"是或否",array:"列表",object:"对象"}[type]}</option>)}</select></label><label className="wf-v2-checkbox"><input type="checkbox" checked={(schema.required as string[] ?? []).includes(key)} onChange={e => onChange({ ...schema, required: e.target.checked ? [...(schema.required as string[] ?? []), key] : (schema.required as string[] ?? []).filter(name => name !== key) })}/>必需字段</label><button onClick={() => { const remaining = { ...fields }; delete remaining[key]; onChange({ ...schema, properties: remaining, required: (schema.required as string[] ?? []).filter(name => name !== key) }); }}>删除字段</button></div>)}<div className="wf-inline-add"><input aria-label={`新增${label}字段`} placeholder="字段标识" value={name} onChange={e => setName(e.target.value)}/><button disabled={!name.trim() || Object.prototype.hasOwnProperty.call(fields, name.trim()) || ["__proto__", "constructor", "prototype"].includes(name.trim())} onClick={() => { onChange({ ...schema, type: "object", properties: { ...fields, [name.trim()]: { type: "string", title: name.trim() } } }); setName(""); }}>添加字段</button></div></section>;
+import { BindingSelect } from "./BindingSelect";
+import { BindingValueFields, initialLiteralValue } from "./BindingValueFields";
+import { stateFieldProducers } from "../../domain/v2/dataFlow";
+import { objectSchema } from "./FieldPathSelect";
+
+const fieldKinds: Record<string, string> = { string: "文本", number: "数字", integer: "整数", boolean: "是或否", array: "列表", object: "对象", null: "空值" };
+
+export function FieldSchema({ schema, onChange, depth = 0 }: {
+  schema: JsonSchema; onChange: (value: JsonSchema) => void; depth?: number;
+}) {
+  const kinds = Array.isArray(schema.type) ? schema.type : [schema.type];
+  const type = String(kinds.find(kind => kind !== "null") ?? (kinds.includes("null") ? "null" : schema.properties ? "object" : ""));
+  const nullable = kinds.includes("null");
+  const hasOtherTypes = kinds.filter(kind => kind && kind !== "null").length > 1;
+
+  function changeType(next: string) {
+    const { type: _type, items: _items, properties: _properties, required: _required, additionalProperties: _additional, ...rest } = schema;
+    onChange({
+      ...rest,
+      ...(next ? { type: nullable && next !== "null" ? [next, "null"] : next } : {}),
+      ...(next === "object" ? { properties: {}, additionalProperties: false } : {}),
+      ...(next === "array" ? { items: { type: "string" } } : {}),
+    });
+  }
+
+  return <div className="wf-config-section">
+    <label>类型<select value={hasOtherTypes ? "$existing" : type} onChange={event => changeType(event.target.value)}>
+      <option value="">任意类型</option>
+      {hasOtherTypes ? <option value="$existing">多种类型（已保存）</option> : null}
+      {Object.entries(fieldKinds).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
+    </select></label>
+    {type && type !== "null" && !hasOtherTypes ? <label className="wf-v2-checkbox">
+      <input type="checkbox" checked={nullable} onChange={event => onChange({ ...schema, type: event.target.checked ? [type, "null"] : type })}/>允许 null</label> : null}
+    {!hasOtherTypes && depth < 8 && type === "array" ? <fieldset className="wf-connection-card"><legend>列表元素</legend>
+      <FieldSchema schema={objectSchema(schema.items)} depth={depth + 1} onChange={items => onChange({ ...schema, items })}/>
+    </fieldset> : null}
+    {!hasOtherTypes && depth < 8 && type === "object" ? <>
+      <InterfaceSchema label="对象字段" schema={schema} depth={depth + 1} onChange={onChange}/>
+      <label className="wf-v2-checkbox"><input type="checkbox" checked={schema.additionalProperties !== false}
+        onChange={event => onChange({ ...schema, additionalProperties: event.target.checked })}/>允许其他字段</label>
+    </> : null}
+  </div>;
 }
-export function GraphInterfaceFields({ definition, onChange }: { definition: WorkflowDefinitionV2; onChange: (definition: WorkflowDefinitionV2) => void }) {
-  const stateFields = Object.keys(definition.state.schema.properties ?? {});
-  return <section><p className="wf-field-note">调用方传入启动输入；开始时按映射建立流程数据。图输出映射决定返回给调用方或父图的数据。</p><InterfaceSchema label="启动输入" schema={definition.inputSchema} onChange={inputSchema => onChange(replaceInterfaceSchema(definition,"input",inputSchema))}/>{stateFields.map(field => { const binding = definition.state.inputBindings[field]; return <label key={field}>初始化流程数据 · {field}<select value={binding?.source === "input" ? binding.pointer : ""} onChange={e => { const inputBindings = { ...definition.state.inputBindings }; if (e.target.value) inputBindings[field] = { source: "input", pointer: e.target.value, onMissing: { mode: "error" } }; else delete inputBindings[field]; onChange({ ...definition, state: { ...definition.state, inputBindings } }); }}><option value="">保留流程数据初始值</option>{Object.keys(definition.inputSchema.properties ?? {}).map(key => <option key={key} value={`/${key.replace(/~/g,"~0").replace(/\//g,"~1")}`}>{key}</option>)}</select></label>; })}<InterfaceSchema label="图输出" schema={definition.outputSchema} onChange={outputSchema => onChange(replaceInterfaceSchema(definition,"output",outputSchema))}/>{Object.keys(definition.outputSchema.properties ?? {}).map(field => { const binding: Binding | undefined = definition.outputBindings[field]; return <label key={field}>返回字段 · {field}<select value={binding?.source === "state" ? binding.pointer : ""} onChange={e => { const outputBindings = { ...definition.outputBindings }; if (e.target.value) outputBindings[field] = { source: "state", pointer: e.target.value, onMissing: { mode: "error" } }; else delete outputBindings[field]; onChange({ ...definition, outputBindings }); }}><option value="">选择流程数据来源</option>{stateFields.map(key => <option key={key} value={`/${key.replace(/~/g,"~0").replace(/\//g,"~1")}`}>{key}</option>)}</select></label>; })}</section>;
+
+export function InterfaceSchema({ label, schema, onChange, depth = 0, fieldExtra }: {
+  label: string;
+  schema: JsonSchema;
+  onChange: (schema: JsonSchema) => void;
+  depth?: number;
+  fieldExtra?: (key: string, field: JsonSchema, required: boolean) => React.ReactNode;
+}) {
+  const [name, setName] = useState("");
+  const fields = objectSchema(schema.properties);
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  const key = name.trim();
+  const available = key && !Object.prototype.hasOwnProperty.call(fields, key) && !["__proto__", "constructor", "prototype"].includes(key);
+
+  function updateField(name: string, field: JsonSchema) {
+    onChange({ ...schema, properties: { ...fields, [name]: field } });
+  }
+
+  return <section className="wf-config-section">
+    <h3>{label}</h3>
+    {Object.entries(fields).map(([name, value]) => {
+      const field = objectSchema(value);
+      const mandatory = required.includes(name);
+      return <fieldset className="wf-connection-card" key={name}>
+        <legend>{name}{mandatory ? " · 必填" : ""}</legend>
+        <label>显示名称<input value={String(field.title ?? name)} onChange={event => updateField(name, { ...field, title: event.target.value })}/></label>
+        <FieldSchema schema={field} depth={depth} onChange={next => updateField(name, next)}/>
+        <label className="wf-v2-checkbox"><input type="checkbox" checked={mandatory}
+          onChange={event => onChange({ ...schema, required: event.target.checked ? [...required, name] : required.filter(item => item !== name) })}/>必填</label>
+        {fieldExtra?.(name, field, mandatory)}
+        <button type="button" onClick={() => {
+          const remaining = { ...fields };
+          delete remaining[name];
+          onChange({ ...schema, properties: remaining, required: required.filter(item => item !== name) });
+        }}>删除字段</button>
+      </fieldset>;
+    })}
+    <div className="wf-inline-add">
+      <input aria-label={`新增${label.endsWith("字段") ? label : label + "字段"}`} placeholder="字段标识" value={name} onChange={event => setName(event.target.value)}/>
+      <button type="button" disabled={!available} onClick={() => {
+        onChange({ ...schema, ...(depth ? {} : { type: "object" }), properties: { ...fields, [key]: { type: "string", title: key } } });
+        setName("");
+      }}>添加字段</button>
+    </div>
+  </section>;
+}
+
+type InterfaceProps = { definition: WorkflowDefinitionV2; onChange: (definition: WorkflowDefinitionV2) => void };
+
+export function GraphOutputFields({ definition, onChange }: InterfaceProps) {
+  const producers = stateFieldProducers(definition);
+  const nodeLabels = Object.fromEntries(definition.nodes.map(node => [node.id, node.label]));
+  return <InterfaceSchema label="返回字段" schema={definition.outputSchema}
+    onChange={schema => onChange(replaceInterfaceSchema(definition, "output", schema))}
+    fieldExtra={(name, schema, required) => {
+      const value = definition.outputBindings[name];
+      const setBinding = (binding: Binding) => onChange({ ...definition, outputBindings: { ...definition.outputBindings, [name]: binding } });
+      return <div data-config-field={`outputBindings/${name}`}>
+        <span>取值来源{required ? " · 必填" : ""}</span>
+        <BindingSelect ariaLabel={`返回字段 ${name} 取值`} startInputSchema={definition.inputSchema} stateSchema={definition.state.schema}
+          valueSchema={schema} value={value} producers={producers} nodeLabels={nodeLabels} clearable
+          onSelect={setBinding} onLiteral={() => setBinding({ source: "literal", value: initialLiteralValue(schema) })}
+          onClear={() => {
+            const outputBindings = { ...definition.outputBindings };
+            delete outputBindings[name];
+            onChange({ ...definition, outputBindings });
+          }}/>
+        <BindingValueFields schema={schema} binding={value} label={name} onChange={setBinding}/>
+        {required && !value ? <small role="alert">请选择必填返回字段的取值来源。</small> : null}
+      </div>;
+    }}/>;
+}
+
+export function GraphInputMappings({ definition, onChange }: InterfaceProps) {
+  const fields = objectSchema(definition.state.schema.properties);
+  return <section className="wf-config-section"><h3>初始化共享状态</h3>
+    {!Object.keys(fields).length ? <p>当前没有流程数据字段。</p> : null}
+    {Object.entries(fields).map(([name, schema]) => {
+      const value = definition.state.inputBindings[name];
+      const setBinding = (binding: Binding) => onChange({ ...definition, state: { ...definition.state,
+        inputBindings: { ...definition.state.inputBindings, [name]: binding },
+      } });
+      const targetSchema = objectSchema(schema);
+      return <div key={name}>
+        <span>流程数据 · {String(targetSchema.title ?? name)}</span>
+        <BindingSelect ariaLabel={`初始化 ${name} 取值`} startInputSchema={definition.inputSchema} stateSchema={{}}
+          valueSchema={targetSchema} value={value} unsetLabel="保留初始值" clearable onSelect={setBinding}
+          onLiteral={() => setBinding({ source: "literal", value: initialLiteralValue(targetSchema) })}
+          onClear={() => {
+            const inputBindings = { ...definition.state.inputBindings };
+            delete inputBindings[name];
+            onChange({ ...definition, state: { ...definition.state, inputBindings } });
+          }}/>
+        <BindingValueFields schema={targetSchema} binding={value} label={name} onChange={setBinding}/>
+      </div>;
+    })}
+  </section>;
+}
+
+export function GraphInterfaceFields({ definition, onChange }: InterfaceProps) {
+  return <section>
+    <InterfaceSchema label="启动输入" schema={definition.inputSchema} onChange={schema => onChange(replaceInterfaceSchema(definition, "input", schema))}/>
+    <GraphInputMappings definition={definition} onChange={onChange}/>
+    <GraphOutputFields definition={definition} onChange={onChange}/>
+  </section>;
 }

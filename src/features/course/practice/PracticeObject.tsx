@@ -13,11 +13,12 @@ import { createMicroLearningNavigation } from "@/features/learning/micro/microLe
 import type { CourseAssignment } from "@/features/course/types";
 import { workflowLaunchUrl } from "@/features/learning/progress/progressService";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
-import type { WorkflowRevisionSummary, WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
+import type { WorkflowRevisionSummary, WorkflowRunV2, WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
+import { FrozenRunResult, readableAnswer } from "@/features/workflow/editor/v2/RunOutput";
 import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
 import { uploadEvidence } from "@/features/evidence/evidenceClient";
 import { apiRequest } from "@/shared/api/apiClient";
-import { applyAttemptEvaluation, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem, type AssignmentFeedback, type AssignmentResult } from "@/shared/learning/assignmentAttempt";
+import { applyAttemptEvaluation, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem, type AssignmentFeedback, type AssignmentResponse, type AssignmentResult } from "@/shared/learning/assignmentAttempt";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { shouldHandleShellEscape } from "@/shared/ui/escapeLayer";
 import { ObjectShell, ObjectShellSection } from "@/shared/ui/ObjectShell";
@@ -98,9 +99,11 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const actionRunId = searchParams.get("actionRunId") || undefined;
   const repeatAttemptId = searchParams.get("repeatAttemptId") || undefined;
   const requestedAttemptId = requestedAttemptProp || searchParams.get("attemptId") || undefined;
+  const requestedWorkflowRunId = searchParams.get("workflowRun") ?? "";
   const runtime = applicationServices.courseRepository.getCourse(courseId);
   const assignment = runtime?.assignments.find((item) => item.id === assignmentId);
   const compatibility = practiceCompatibility(assignment);
+  const workflowTemplateId = compatibility === "workflow" ? assignment?.workflowTemplateId : undefined;
   const isInstruction = assignment?.mode === "instruction";
   const aiAvailable = aiEvaluationAvailable(compatibility, assignment?.acceptanceCriteria);
   const [revision, setRevision] = useState(0);
@@ -140,6 +143,10 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const [previewOpen, setPreviewOpen] = useState(false);
   const [savedAt, setSavedAt] = useState(() => new Date());
   const [createOpen, setCreateOpen] = useState(false);
+  const [workflowRuns, setWorkflowRuns] = useState<WorkflowRunV2[]>([]);
+  const [selectedWorkflowRunId, setSelectedWorkflowRunId] = useState(requestedWorkflowRunId);
+  const [workflowRunList, setWorkflowRunList] = useState<"loading" | "ready" | "failed">("loading");
+  const [workflowRunRefresh, setWorkflowRunRefresh] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState("");
   const submissionKey = useRef(crypto.randomUUID());
@@ -153,6 +160,22 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   useEffect(() => applicationServices.learningProgressRepository.subscribe(() => setRevision((value) => value + 1)), []);
   useEffect(() => applicationServices.userKnowledgeRepository.subscribe(() => setRevision((value) => value + 1)), []);
   useEffect(() => { if (!aiAvailable) setEvaluator("teacher"); }, [aiAvailable]);
+  useEffect(() => {
+    if (!workflowTemplateId) return;
+    let live = true;
+    setWorkflowRunList("loading");
+    setWorkflowRuns([]);
+    setSelectedWorkflowRunId(requestedWorkflowRunId);
+    void workflowApiV2.history(workflowTemplateId).then(({ items }) => {
+      if (!live) return;
+      const available = items.filter(run => run.status === "success" && run.mode === "live" && run.workflowId === workflowTemplateId
+        && run.launchContext?.courseId === courseId && run.launchContext.assignmentId === assignmentId && run.launchContext.workflowTemplateId === workflowTemplateId);
+      setWorkflowRuns(available);
+      if (!requestedWorkflowRunId) setSelectedWorkflowRunId(available[0]?.runId ?? "");
+      setWorkflowRunList("ready");
+    }).catch(() => { if (live) setWorkflowRunList("failed"); });
+    return () => { live = false; };
+  }, [workflowTemplateId, courseId, assignmentId, requestedWorkflowRunId, workflowRunRefresh]);
   useEffect(() => {
     let live = true;
     setResultLoaded(false); setResultError(""); setResult(null); setAttemptHistory([]); setLatestAttemptNumber(undefined);
@@ -388,7 +411,10 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const hasResult = Boolean(result);
   const viewState = practiceViewState({ compatibility, hasResult, confirming });
   const canSubmit = canSubmitPractice(compatibility);
-  const response = buildPracticeResponse(compatibility, draft);
+  const workflowRun = workflowRuns.find(run => run.runId === selectedWorkflowRunId);
+  const response: AssignmentResponse | null = compatibility === "workflow"
+    ? workflowRun ? { kind: "workflow", runId: workflowRun.runId } : null
+    : buildPracticeResponse(compatibility, draft);
   const ready = Boolean(response);
   const submitting = busy || uploading;
 
@@ -511,8 +537,9 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       await ensurePracticeStarted();
       const payload = response;
       if (!payload) throw new Error("请填写备注、链接或上传至少一份文件。");
+      const submissionEvaluator = payload.kind === "workflow" ? "teacher" : evaluator;
       const submitted = await applicationServices.learnerStateService.submitAssignment(
-        courseId, assignmentId, payload, submissionKey.current, actionRunId, true, evaluator, assistantSessionId
+        courseId, assignmentId, payload, submissionKey.current, actionRunId, true, submissionEvaluator, assistantSessionId
       );
       onSubmitted?.(submitted.attemptId);
       const attachments = (payload.attachmentSourceIds ?? []).map((id, index) => ({ id, title: draft.attachmentNames[index] ?? `附件 ${index + 1}` }));
@@ -527,22 +554,22 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       const loaded: LoadedResult = {
         ...submitted,
         attemptNumber: nextAttemptNumber,
-        accepted: false,
+        accepted: submitted.accepted,
         feedback: submitted.feedback,
         evaluatorKind: submitted.evaluatorKind,
         evaluatedAt: nowIso,
-        response: payload,
+        response: submitted.response ?? payload,
         attachments,
-        ...(evaluator === "ai" ? { evaluation: { status: "running" } } : {})
+        ...(submissionEvaluator === "ai" ? { evaluation: { status: "running" } } : {})
       };
-      evaluationStartedFor.current = evaluator === "ai" ? submitted.attemptId : null;
+      evaluationStartedFor.current = submissionEvaluator === "ai" ? submitted.attemptId : null;
       setResult(loaded);
       setRevisionBase(null);
       setEditingAttemptNumber(undefined);
       setConfirming(false);
-      setEvaluationPhase(evaluator === "ai" ? "evaluating" : "idle");
+      setEvaluationPhase(submissionEvaluator === "ai" ? "evaluating" : "idle");
       await refreshLearnerState(session.userId).catch(() => undefined);
-      if (evaluator === "ai") await runEvaluation(submitted.attemptId);
+      if (submissionEvaluator === "ai") await runEvaluation(submitted.attemptId);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "提交失败，未确认保存结果。请检查网络后重试。");
     } finally { setBusy(false); }
@@ -606,19 +633,24 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   }
 
   const checklistDraft = result ? draftFromPracticeResult(result.response, result.attachments) : draft;
-  const checklist = practiceChecklist(checklistDraft);
+  const submittedWorkflow = result?.response.kind === "workflow" ? result.response.workflowSnapshot : undefined;
+  const checklist = compatibility === "workflow" ? [{
+    id: "work" as const, label: "工作流冻结版本", required: true,
+    done: Boolean(workflowRun || result?.response.kind === "workflow"),
+    detail: submittedWorkflow ? `已提交 v${submittedWorkflow.revision}` : workflowRun ? `已选择 v${workflowRun.revision} · ${workflowRunSummary(workflowRun, 80)}` : "选择本作业的一次已完成运行",
+  }] : practiceChecklist(checklistDraft);
   const checklistCounts = practiceChecklistCounts(checklist);
   const savedLabel = savedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
   const pickerWork = works.find((item) => item.workflowId === pickerWorkId) ?? works[0] ?? null;
 
   const requirements = <div className="ef-practice-requirements">
-    <ObjectShellSection icon={<FileText size={15} />} title="要求" description={`${coverages.length} 个关联知识点点`} actions={<Pill tone={checklistCounts.attached === checklistCounts.total ? "ok" : "quiet"}>{checklistCounts.attached} / {checklistCounts.total} 已附</Pill>}>
+    <ObjectShellSection icon={<FileText size={15} />} title="要求" description={`${coverages.length} 个关联知识点`} actions={<Pill tone={checklistCounts.attached === checklistCounts.total ? "ok" : "quiet"}>{checklistCounts.attached} / {checklistCounts.total} 已提供</Pill>}>
       <p className="ef-practice-goal">{assignment.description}</p>
       <div className="ef-practice-deliverables" aria-label="交付物检查清单">
         {checklist.map((item) => <div key={item.id} className={`ef-practice-deliverable ${item.done ? "is-done" : ""} ${item.required ? "" : "is-optional"}`}>
           <span className="ef-practice-deliverable-check" aria-hidden="true">{item.done ? <Check size={12} /> : null}</span>
           <span className="ef-practice-deliverable-copy"><b>{item.label}</b><small>{item.detail}</small></span>
-          <span className="ef-practice-deliverable-state">{item.done ? "已提供" : item.required ? "至少一项" : "可选"}</span>
+          <span className="ef-practice-deliverable-state">{item.done ? "已提供" : item.required ? compatibility === "workflow" ? "必需" : "至少一项" : "可选"}</span>
         </div>)}
       </div>
       {assignment.requirements.length ? <details className="ef-practice-req-more"><summary>任务要求 · {assignment.requirements.length} 条</summary><ul>{assignment.requirements.map((item) => <li key={item}>{item}</li>)}</ul></details> : null}
@@ -647,6 +679,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   </fieldset>;
 
   const submissionItems = <ul className="ef-practice-submission-list">
+    {workflowRun ? <li><GitBranch size={15} aria-hidden="true"/><span><strong>工作流 v{workflowRun.revision}</strong><small>{formatTime(workflowRun.finishedAt ?? workflowRun.createdAt)} · {workflowRunSummary(workflowRun, 160)}</small></span><Pill tone="quiet">冻结版本</Pill></li> : null}
     {linkedWork ? <li><GitBranch size={15} aria-hidden="true" /><span><strong>作品 · {linkedWork.name}</strong><small>{linkedVersionLabel} · 工作流 {linkedWork.nodeCount ?? 0} 个节点</small></span><Pill tone="quiet">已选</Pill></li> : null}
     {draft.attachmentNames.map((name, index) => <li key={`${name}:${index}`}><Paperclip size={15} aria-hidden="true" /><span><strong>{name}</strong><small>本人已上传原始文件</small></span><Pill tone="quiet">已附</Pill></li>)}
     {draft.link.trim() ? <li><Link2 size={15} aria-hidden="true" /><span><strong>{draft.link.trim()}</strong><small>外部链接会随这次尝试一起保存</small></span><Pill tone="quiet">已附</Pill></li> : null}
@@ -824,8 +857,20 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     {eligibilityNotice}
     <GitBranch size={22} aria-hidden="true" />
     <h3>在作品画布中完成这次动手任务</h3>
-    <p>这次动手任务由既有工作流执行环境承载；运行结果仍会保存，画布完成后回到课程路线查看正式结果。</p>
-    {assignment.workflowTemplateId ? <Button variant="primary" icon={<ArrowRight size={16} aria-hidden="true" />} disabled={blocked} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId: assignment.workflowTemplateId! }))}>进入工作流画布</Button> : <p className="ef-practice-error">该动手任务尚未配置可用的工作流模板。</p>}
+    <p>运行完成后，选择本作业的运行并提交对应版本，由老师验收。</p>
+    {workflowTemplateId ? <Button variant={workflowRun ? "secondary" : "primary"} icon={<ArrowRight size={16} aria-hidden="true" />} disabled={!eligibility?.canStart} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId }, actionRunId))}>进入工作流画布</Button> : <p className="ef-practice-error">该动手任务尚未配置可用的工作流模板。</p>}
+    {workflowTemplateId && eligibility?.canStart ? <section className="ef-practice-workflow-runs" aria-label="可提交的工作流运行">
+      {workflowRunList === "loading" ? <p role="status">正在读取本作业的运行…</p> : null}
+      {workflowRunList === "failed" ? <p role="alert">运行记录暂时无法读取。<button type="button" onClick={() => setWorkflowRunRefresh(current => current + 1)}>重新读取</button></p> : null}
+      {workflowRunList === "ready" && !workflowRuns.length ? <p>本作业暂无已完成的运行。</p> : null}
+      {workflowRuns.length ? <label>提交哪一次运行
+        <select aria-label="提交哪一次运行" value={workflowRun?.runId ?? ""} onChange={event => setSelectedWorkflowRunId(event.target.value)}>
+          {!workflowRun ? <option value="">请选择已完成的运行</option> : null}
+          {workflowRuns.map(candidate => <option key={candidate.runId} value={candidate.runId}>v{candidate.revision} · {formatTime(candidate.finishedAt ?? candidate.createdAt)} · {workflowRunSummary(candidate, 80)}</option>)}
+        </select>
+      </label> : null}
+      {workflowRunList === "ready" && requestedWorkflowRunId && !workflowRuns.some(candidate => candidate.runId === requestedWorkflowRunId) ? <p role="status">带回的运行不可用于本作业，请选择本作业已完成的运行。</p> : null}
+    </section> : null}
     {error ? <p className="ef-practice-error" role="alert">{error}</p> : null}
   </div>;
 
@@ -878,7 +923,8 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   }
   const attemptNumber = editingAttemptNumber ?? result?.attemptNumber ?? (repeatAttemptId && latestAttemptNumber ? latestAttemptNumber + 1 : latestAttemptNumber ?? 1);
   const evaluatedLabel = result?.evaluatedAt ? new Date(result.evaluatedAt).toLocaleString("zh-CN") : undefined;
-  const submittedText = result ? (result.response.kind === "answer" ? result.response.text : result.response.kind === "code" ? result.response.code ?? result.response.fileName ?? "文件提交" : result.response.kind) : "";
+  const workflowSnapshot = submittedWorkflow;
+  const submittedText = result ? (result.response.kind === "answer" ? result.response.text : result.response.kind === "code" ? result.response.code ?? result.response.fileName ?? "文件提交" : result.response.kind === "workflow" ? workflowSnapshot ? `${workflowSnapshot.name} · v${workflowSnapshot.revision}` : "工作流运行" : result.response.kind) : "";
   const attachmentCount = result?.response.attachmentSourceIds?.length ?? 0;
   const evaluatorLabel = practiceEvaluatorLabel(feedback);
 
@@ -937,11 +983,13 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     <div ref={snapshotRef}>
       <ObjectShellSection icon={<Lock size={15} />} title="提交快照" description={`第 ${attemptNumber} 次尝试 · 只读`} actions={<Pill tone="quiet">只读</Pill>}>
         <dl className="ef-practice-snapshot">
-          <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? "文字 / 附件提交" : result.response.kind === "code" ? "文件 / 链接提交" : result.response.kind}</dd></div>
+          <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? "文字 / 附件提交" : result.response.kind === "code" ? "文件 / 链接提交" : result.response.kind === "workflow" ? "工作流冻结版本" : result.response.kind}</dd></div>
           <div><dt>提交内容</dt><dd>{submittedText ? submittedText.slice(0, 240) : "仅附件"}</dd></div>
           <div><dt>附件</dt><dd>{attachmentCount ? `${attachmentCount} 份原始文件` : "无"}</dd></div>
           <div><dt>评估者</dt><dd>{evaluatorLabel} · {evaluatedLabel ?? "结果已保存"}</dd></div>
         </dl>
+        {workflowSnapshot?.resultPresentation ? <FrozenRunResult snapshot={workflowSnapshot}/> : null}
+        {workflowSnapshot ? <details className="ef-practice-workflow-snapshot"><summary>查看冻结定义和运行输出</summary><pre>{JSON.stringify({ output: workflowSnapshot.output, definition: workflowSnapshot.definition }, null, 2)}</pre></details> : null}
         {submittedOpen ? <p className="ef-practice-note">这次提交的内容已保存为只读记录；再次提交会生成新的尝试。</p> : null}
       </ObjectShellSection>
     </div>
@@ -954,7 +1002,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   let body: ReactNode;
   switch (viewState) {
     case "disabled": body = disabledBody; break;
-    case "workflow": body = workflowBody; break;
+    case "workflow": body = resultLoaded ? workflowBody : <PracticeSkeleton />; break;
     case "result": body = resultLoaded ? resultBody : <PracticeSkeleton />; break;
     case "confirm": body = draftBody; break;
     default: body = !resultLoaded ? <PracticeSkeleton /> : draftBody;
@@ -965,7 +1013,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     : null;
   const footer = (() => {
     if (viewState === "disabled") return <div className="ef-practice-footer"><span>只读 · 不会保存</span><div><Button variant="secondary" onClick={onReturn ?? (() => navigate(`/courses/${encodeURIComponent(courseId)}`))}>返回课程</Button></div></div>;
-    if (viewState === "workflow") return <div className="ef-practice-footer"><span>工作流执行</span><div><Button variant="secondary" onClick={onReturn ?? (() => navigate(`/courses/${encodeURIComponent(courseId)}`))}>返回课程</Button></div></div>;
+    if (viewState === "workflow") return <div className="ef-practice-footer"><span>老师验收</span><div><Button variant="secondary" onClick={returnToLearning}>返回课程</Button><Button variant="primary" disabled={!ready || !resultLoaded || Boolean(resultError) || !eligibility?.canStart || submitting} onClick={() => setConfirming(true)}>提交冻结版本</Button></div></div>;
     if (viewState === "result") {
       const actions = practiceResultActions(resultView?.tone ?? "pending");
       const resultStatus = evaluationRunning ? "正式结果 · 评价中" : evaluationFailed ? "正式结果 · 待重试" : evaluationHandedOff ? "正式结果 · 待老师验收" : "正式结果 · 只读";
@@ -1027,6 +1075,11 @@ function evaluationFailureCopy(errorCode?: string) {
 
 function formatTime(value?: string) {
   return value ? new Date(value).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "未知";
+}
+
+function workflowRunSummary(run: WorkflowRunV2, limit: number) {
+  const output = readableAnswer(run.output) ?? (run.output === undefined ? "已完成" : JSON.stringify(run.output));
+  return output.replace(/\s+/g, " ").slice(0, limit);
 }
 
 function PracticeSkeleton() {

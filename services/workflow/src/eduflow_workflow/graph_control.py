@@ -5,6 +5,7 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.runtime import Runtime
 from langgraph.types import Send, Command
 from .contracts import ExecutionError, predicate, pointer
+from .node_responsibilities import has_failure_outlet
 
 
 def advanced_graph(d):
@@ -72,7 +73,7 @@ def build_control_graph(definition, execute, compile_fingerprint, *, checkpointe
     annotations={ch:Any if definition['state']['reducers'].get(f,{'name':'replace'})['name']=='replace' else Annotated[Any,_channel_reducer(definition['state']['reducers'][f]['name'])] for f,ch in channels.items()}
     annotations['eduflow_provider_messages']=Annotated[dict,_merge_maps]
     annotations['eduflow_graph_input']=Any
-    routes={n['id']:'eduflow_route_'+str(i) for i,n in enumerate(definition['nodes']) if n['type']=='core.router'}
+    routes={n['id']:'eduflow_route_'+str(i) for i,n in enumerate(definition['nodes']) if n['type']=='core.router' or has_failure_outlet(n)}
     annotations.update({ch:list for ch in routes.values()})
     graph=StateGraph(TypedDict('WorkflowP3Channels',annotations,total=False))
     outgoing={n['id']:[e for e in definition['transitions'] if e['from']==n['id']] for n in definition['nodes']}
@@ -120,7 +121,7 @@ def build_control_graph(definition, execute, compile_fingerprint, *, checkpointe
     for node in definition['nodes']:
         nid=node['id']; edges=outgoing[nid]
         if node['type']=='core.end': graph.add_edge(names[nid],END); continue
-        if node['type']=='core.router':
+        if node['type']=='core.router' or has_failure_outlet(node):
             def route(state,ch=routes[nid],edges=edges): return list(dict.fromkeys(names[e['to']] for e in edges if e['outlet'] in state[ch]))
             graph.add_conditional_edges(names[nid],route); continue
         if node['type']=='control.send':

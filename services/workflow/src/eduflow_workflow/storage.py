@@ -1,13 +1,26 @@
 """Restricted DB-role adapter; transaction authority remains in SQL functions."""
+import asyncio
+
 from psycopg import AsyncConnection
+from psycopg.errors import ConnectionTimeout
 from psycopg.types.json import Jsonb
 from .contracts import ExecutionError
+
+
+async def open_connection(url, **parameters):
+    try:
+        return await AsyncConnection.connect(url, **parameters)
+    except ConnectionTimeout:
+        # Retry opening the connection only. Once SQL has been sent, the
+        # operation stays subject to its existing idempotency/lease rules.
+        await asyncio.sleep(.2)
+        return await AsyncConnection.connect(url, **parameters)
 
 class Storage:
     def __init__(self,url): self.url=url
     async def call(self,name,*args):
         parameters=[Jsonb(value) if isinstance(value,(dict,list)) else value for value in args]
-        async with await AsyncConnection.connect(self.url, connect_timeout=5, tcp_user_timeout=20000, options='-c statement_timeout=15000 -c lock_timeout=3000') as connection:
+        async with await open_connection(self.url, connect_timeout=5, tcp_user_timeout=20000, options='-c statement_timeout=15000 -c lock_timeout=3000') as connection:
             try:
                 cursor=await connection.execute("select workflow_private."+name+"("+",".join("%s" for _ in args)+")",parameters)
                 row=await cursor.fetchone()

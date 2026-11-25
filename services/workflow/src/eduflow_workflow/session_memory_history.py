@@ -168,7 +168,7 @@ async def load(owner,thread,registry,*,allow_stale=False):
     from .compiler import compile_definition
     from .references import frozen_references_from_snapshot
     references=frozen_references_from_snapshot(t.get('snapshot',{}).get('registry_snapshot') or {})
-    accepted=compile_definition(definition,registry.snapshot(env),references)
+    accepted=compile_definition(definition,registry.snapshot(env,admitted=t['snapshot'].get('registry_snapshot')),references)
     eligible=accepted['valid'] and accepted['compileFingerprint']==t['snapshot']['compile_fingerprint']
     if not eligible and not allow_stale:fail('COMPILE_FINGERPRINT_CHANGED','Execution version or authorization changed','auth')
     if datetime.now(timezone.utc)-datetime.fromisoformat(t['updated_at'])>__import__('datetime').timedelta(days=7):fail('THREAD_EXPIRED','Thread retention has expired')
@@ -253,7 +253,7 @@ def validate_request(body):
     common={'ownerId','action'}
     specs={
       'threads':({'workflowId'},set()),
-      'history':({'threadId'},{'namespace','graphPath','before'}),
+      'history':({'threadId'},{'namespace','graphPath','before','checkpointId'}),
       'next':({'threadId','checkpointId','input','idempotencyKey'},set()),
       'prepare':({'threadId','checkpointId','idempotencyKey'},{'updates'}),
       'branch.start':({'threadId','checkpointId','confirmExternalEffects','idempotencyKey'},set()),
@@ -265,6 +265,8 @@ def validate_request(body):
     if not (required|common)<=set(body) or set(body)-(required|optional|common):fail('INVALID_P5_REQUEST','Unexpected or missing request fields')
     for k in ('workflowId','environmentRef','namespace','before','checkpointId'):
         if k in body and (not isinstance(body[k],str) or len(body[k])>2048):fail('INVALID_P5_REQUEST','Invalid identity field')
+    if body['action']=='history' and 'checkpointId' in body and (not body['checkpointId'] or 'before' in body):
+        fail('INVALID_P5_REQUEST','Choose either a checkpoint or a history cursor')
     if 'threadId' in body:
         try:uuid.UUID(body['threadId'])
         except (ValueError,TypeError,AttributeError):fail('INVALID_P5_REQUEST','Invalid Thread identity')
@@ -333,10 +335,15 @@ async def operation(body,registry):
                 result=await memory_write(conn,ns,key,body.get('value'),body['expectedVersion'],'put' if action=='memory.put' else 'delete',ttl)
                 await conn.execute('insert into workflow_private.p5_requests(owner_user_id,key,hash,result) values(%s,%s,%s,%s)',(owner,request_key,hash_,Jsonb(result)))
                 return result
-    allow_stale=body.get('action')=='history'
+    admission_actions={'next','prepare','branch.start'}
+    allow_stale=action=='history' or action in admission_actions
     data,env,fingerprint_ok=await load(owner,body['threadId'],registry,allow_stale=allow_stale);t=data['thread'];d=data['definition']
     from .references import frozen_references_from_snapshot
     references=frozen_references_from_snapshot(t.get('snapshot',{}).get('registry_snapshot') or {})
+    if action in admission_actions:
+        from .node_responsibilities import enforce_responsibilities
+        enforce_responsibilities(d,references)
+        if not fingerprint_ok:fail('COMPILE_FINGERPRINT_CHANGED','Execution version or authorization changed','auth')
     if action=='next':
         value=body['input'];assert_no_secrets(value,env);validate_value(d['inputSchema'],value,'INVALID_RUN_INPUT')
         if len(canonical(value))>d['policy']['maxInputBytes']:fail('INPUT_TOO_LARGE','Input exceeds budget')
@@ -345,17 +352,29 @@ async def operation(body,registry):
         saver=HistorySaver(conn)
         if action=='history':
             records=[]
-            sd,path=scope_definition(d,body.get('namespace',''),references)
+            graph_namespace=body.get('namespace','')
+            sd,path=scope_definition(d,graph_namespace,references)
             if body.get('graphPath') is not None and body['graphPath']!=path:fail('INVALID_GRAPH_PATH','Namespace and graph path do not match')
-            before=config(t['thread_id'],body.get('namespace',''),body['before']) if body.get('before') else None
-            async for cp in saver.alist(config(t['thread_id'],body.get('namespace','')),before=before,limit=21):
+            if 'checkpointId' in body:
+                checkpoint=await saver.aget_tuple(config(t['thread_id'],graph_namespace,body['checkpointId']))
+                if checkpoint is None:fail('CHECKPOINT_MISSING','The requested checkpoint is not available in this graph')
+                checkpoints=[checkpoint]
+            else:
+                before=config(t['thread_id'],graph_namespace,body['before']) if body.get('before') else None
+                checkpoints=[cp async for cp in saver.alist(config(t['thread_id'],graph_namespace),before=before,limit=21)]
+            for cp in checkpoints:
                 state=decode_state(sd,cp.checkpoint['channel_values']);assert_no_secrets(state,env)
                 records.append({'checkpointId':cp.config['configurable']['checkpoint_id'],'namespace':cp.config['configurable'].get('checkpoint_ns',''),'createdAt':cp.checkpoint['ts'],'step':cp.metadata.get('step'),'source':cp.metadata.get('source'),'state':state,'parentCheckpointId':cp.parent_config['configurable'].get('checkpoint_id') if cp.parent_config else None})
             scopes=await (await conn.execute("select distinct checkpoint_ns from workflow_checkpoints.checkpoints where thread_id=%s order by checkpoint_ns limit 100",(t['thread_id'],))).fetchall()
             scope_items=[]
             for row in scopes:
                 _,path=scope_definition(d,row['checkpoint_ns'],references);scope_items.append({'namespace':row['checkpoint_ns'],'graphPath':path})
-            blocked=None if fingerprint_ok else {'code':'COMPILE_FINGERPRINT_CHANGED','reason':'执行版本或授权已变化，只能只读查看历史检查点；继续、分支和恢复不会绕过版本校验。'}
+            from .node_responsibilities import responsibility_issues
+            legacy=next((issue for issue in responsibility_issues(d,references) if issue['code']=='EMBEDDED_SUBGRAPH_UNSUPPORTED'),None)
+            blocked=({'code':legacy['code'],'reason':'此检查点来自历史内嵌子图。可从原待办续办；新运行和分支使用已迁移的版本。'} if legacy else
+                     None if fingerprint_ok else {'code':'COMPILE_FINGERPRINT_CHANGED','reason':'执行版本或授权已变化，只能只读查看历史检查点；继续、分支和恢复不会绕过版本校验。'})
+            if blocked is None and (t.get('last_error') or {}).get('effect')=='unknown' and await storage.call('p5_unknown_effects',owner,t['thread_id']):
+                blocked={'code':'EXTERNAL_EFFECT_UNCERTAIN','reason':'此前可能已发出外部写入。请核对服务端结果；此会话的检查点可查看。'}
             return {'interface':{'inputSchema':d['inputSchema'],'stateSchema':sd['state']['schema'],'nodes':[{'id':n['id'],'label':n['label']} for n in sd['nodes']]},'scopes':scope_items,'items':records[:20],'nextCursor':records[19]['checkpointId'] if len(records)>20 else None,'thread':{k:v for k,v in t.items() if k not in ('snapshot','launch_context')},'readOnly':blocked is not None,'blockedCode':blocked['code'] if blocked else None,'blockedReason':blocked['reason'] if blocked else None}
         if action=='prepare':
             # An already accepted preview remains idempotent when new-start

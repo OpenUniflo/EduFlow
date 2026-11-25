@@ -8,7 +8,7 @@ vi.mock("react", () => ({
   useCallback(fn: any, deps: any[]) { const i = host.index++; const old = host.slots[i]; if (!old || deps.some((d, j) => d !== old.deps[j])) host.slots[i] = { fn, deps }; return host.slots[i].fn; },
   useEffect(fn: any, deps: any[]) { const i = host.index++; const old = host.slots[i]; if (!old || deps.some((d, j) => d !== old.deps[j])) { host.effects.push(() => { old?.cleanup?.(); host.slots[i].cleanup = fn(); }); host.slots[i] = { deps }; } },
 }));
-const api = vi.hoisted(() => ({ environments: vi.fn(), history: vi.fn(), tools: vi.fn(), get: vi.fn(), run: vi.fn(), events: vi.fn(), steps: vi.fn(), save: vi.fn(), saveEditor: vi.fn(), validateDraft: vi.fn(), createRun: vi.fn(), cancel: vi.fn(), resumeThread:vi.fn(), threads:vi.fn(), thread:vi.fn(), cancelThread:vi.fn(), discover: vi.fn(), evaluations: vi.fn(), retryEvaluation: vi.fn() }));
+const api = vi.hoisted(() => ({ environments: vi.fn(), history: vi.fn(), activeAssignmentRun: vi.fn(), tools: vi.fn(), get: vi.fn(), runSnapshot: vi.fn(), run: vi.fn(), events: vi.fn(), steps: vi.fn(), save: vi.fn(), saveEditor: vi.fn(), validateDraft: vi.fn(), createRun: vi.fn(), cancel: vi.fn(), resumeThread:vi.fn(), threads:vi.fn(), thread:vi.fn(), cancelThread:vi.fn(), discover: vi.fn(), evaluations: vi.fn(), retryEvaluation: vi.fn() }));
 vi.mock("@/shared/api/supabaseClient", () => ({ supabaseClient: { auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "test-bearer" } } }), signOut: vi.fn() } } }));
 vi.mock("../../repository/v2/WorkflowApiV2", () => ({
   WorkflowApiV2: class { constructor() { return api; } },
@@ -54,10 +54,12 @@ beforeEach(() => {
   api.threads.mockResolvedValue({items:[]});
   api.thread.mockResolvedValue(null);
   api.history.mockResolvedValue({ items: [oldRun], legacyItems: [] });
+  api.activeAssignmentRun.mockResolvedValue({ items: [] });
   api.tools.mockResolvedValue({ items: [] });
   api.evaluations.mockResolvedValue({ items: [], runStatus: "success", runId: "old" });
   api.retryEvaluation.mockResolvedValue({ evaluation: { evaluationId: "evaluation", runId: "old", status: "queued" } });
   api.get.mockResolvedValue(initial);
+  api.runSnapshot.mockResolvedValue(initial);
   api.run.mockImplementation(async (id: string) => ({ ...oldRun, runId: id }));
   api.events.mockImplementation(async (id: string) => ({ events: [{ protocolVersion: "1", eventId: `event-${id}`, runId: id, seq: 1, type: "run.success", occurredAt: oldRun.createdAt, payload: {} }], nextSeq: 1, hasMore: false }));
   api.steps.mockResolvedValue({ items: [{ stepId: "step", nodeId: "end" }] });
@@ -273,10 +275,10 @@ describe("current attempt and selected history", () => {
   it("reloads the snapshot when selecting another Run of the same revision", async () => {
     (await boot()).selectRun(oldRun); render(); await flush(); render(); await flush();
     expect(render().runSnapshot).toEqual(initial);
-    api.get.mockClear();
+    api.runSnapshot.mockClear();
     render().selectRun({ ...oldRun, runId: "another" }); render(); await flush(); render(); await flush();
     expect(render().runSnapshot).toEqual(initial);
-    expect(api.get).toHaveBeenCalledWith("workflow", 3);
+    expect(api.runSnapshot).toHaveBeenCalledWith("another");
   });
 
   it("treats a bounded rejection as definitive and never asks to confirm the submission", async () => {
@@ -528,6 +530,26 @@ it('resumes the frozen Thread without replacing edits made while the request is 
 });
 
 const waitingThread = {threadId:'thread-waiting',workflowId:'workflow',revision:3,status:'waiting',currentRunId:'pending-run',checkpointId:'checkpoint',state:{amount:0},stateVersion:0,interrupts:[{id:'interrupt',nodeId:'amount',title:'填写费用',schema:{type:'object'}}],updatedAt:'2026-10-18T00:00:00Z',nodeExecutions:1,toolCalls:0,computeMs:10} as import('../../domain/v2/types').WorkflowThreadV2;
+it('restores the current Assignment run when a newer workspace run is also waiting', async () => {
+  hookContext = { courseId: 'course', assignmentId: 'assignment', workflowTemplateId: 'workflow' };
+  const assignmentRun = { ...oldRun, runId: waitingThread.currentRunId, threadId: waitingThread.threadId, status: 'waiting', launchContext: hookContext };
+  api.history.mockResolvedValue({ items: [{ ...oldRun, runId: 'unrelated', status: 'waiting' }, assignmentRun] });
+  api.activeAssignmentRun.mockResolvedValue({ items: [assignmentRun] });
+  api.run.mockResolvedValue(assignmentRun);
+  api.thread.mockResolvedValue(waitingThread);
+  await boot();
+  expect(api.activeAssignmentRun).toHaveBeenCalledWith('workflow', 'course', 'assignment');
+  expect(render().observedRunId).toBe(waitingThread.currentRunId);
+});
+
+it('leaves the Assignment canvas idle if only unrelated runs or threads are waiting', async () => {
+  hookContext = { courseId: 'course', assignmentId: 'assignment', workflowTemplateId: 'workflow' };
+  api.history.mockResolvedValue({ items: [{ ...oldRun, runId: 'unrelated', status: 'waiting' }] });
+  api.threads.mockResolvedValue({ items: [waitingThread] });
+  const control = await boot();
+  expect(control.observedRunId).toBeNull();
+});
+
 it('observes a waiting Thread when its original Run history was physically pruned',async()=>{
   api.threads.mockResolvedValue({items:[waitingThread]});api.thread.mockResolvedValue(waitingThread);
   api.run.mockRejectedValue(new ApiRequestError('HISTORY_EXPIRED','pruned',410));

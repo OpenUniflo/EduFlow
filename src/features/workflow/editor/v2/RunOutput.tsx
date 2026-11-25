@@ -1,4 +1,6 @@
-import type { JsonValue, WorkflowEventV2, WorkflowRunV2, WorkflowStepV2 } from "../../domain/v2/types";
+import type { ResultPresentation } from "@/shared/workflow/resultPresentation";
+import type { AssignmentWorkflowSnapshot } from "@/shared/learning/assignmentAttempt";
+import type { JsonSchema, JsonValue, WorkflowEventV2, WorkflowRunV2, WorkflowStepV2 } from "../../domain/v2/types";
 import { summaryFields } from "./executionPresentation";
 import { externalEffectNotice, toolActivities } from "./toolActivity";
 
@@ -30,6 +32,69 @@ export function ReadableRunOutput({ value, text }: { value: JsonValue | undefine
   return answer!==undefined?<div className="wf-answer-text">{answer}</div>:value!==null&&typeof value==="object"?<StructuredValue value={value}/>:<>{text}</>;
 }
 
+type ResultField = { name: string; label: string; value: JsonValue };
+export type PresentedResult = { text: string; preview: string; fields?: ResultField[] };
+
+function fieldText(value: JsonValue): string {
+  if (value === null) return "空值";
+  if (typeof value === "boolean") return value ? "是" : "否";
+  if (Array.isArray(value)) return value.length ? value.map((item, index) => `${index + 1}. ${fieldText(item)}`).join("\n") : "空列表（[]）";
+  if (typeof value === "object") return Object.entries(value).map(([key, item]) => `${key}：${fieldText(item)}`).join("\n") || "无字段";
+  return String(value);
+}
+
+export function presentRunResult({ value, status, statusText, presentation, schema, legacyStepAnswer }: {
+  value: JsonValue | undefined;
+  status: string;
+  statusText: string;
+  presentation?: ResultPresentation;
+  schema?: JsonSchema;
+  legacyStepAnswer?: string;
+}): PresentedResult {
+  const message = (text: string) => ({ text, preview: text });
+  if (status !== "success" || presentation?.mode === "status") return message(statusText);
+  const object = record(value);
+  if (presentation?.mode === "text") {
+    const text = object && Object.prototype.hasOwnProperty.call(object, presentation.field) ? object[presentation.field] : undefined;
+    return message(typeof text === "string" && text.trim() ? text : "本次运行没有返回所选结论。");
+  }
+  if (!presentation) {
+    const answer = readableAnswer(value);
+    if (answer?.trim()) return message(answer);
+    if (typeof value === "string" && value.trim()) return message(value);
+    if ((!object || !Object.keys(object).length) && legacyStepAnswer) return message(legacyStepAnswer);
+  }
+  const keys = presentation?.mode === "fields" ? presentation.fields : Object.keys(object ?? {});
+  const properties = record(schema?.properties);
+  const fields = keys.flatMap(name => object && Object.prototype.hasOwnProperty.call(object, name)
+    ? [{ name, label: String(record(properties?.[name])?.title || name), value: object[name] }]
+    : []);
+  if (fields.length) return {
+    text: fields.map(field => `${field.label}：${fieldText(field.value)}`).join("\n"),
+    preview: fields.map(field => `${field.label}：${fieldText(field.value).replace(/\s+/g, " ")}`).join(" · "),
+    fields,
+  };
+  if (presentation?.mode === "fields") return message("本次运行没有返回所选字段。");
+  if (value === null || value === undefined || object) return message(statusText);
+  return message(fieldText(value));
+}
+
+export function FinalRunResult({ result }: { result: PresentedResult }) {
+  return result.fields
+    ? <dl className="wf-data-fields">{result.fields.map(field => <div key={field.name}><dt>{field.label}</dt><dd><StructuredValue value={field.value}/></dd></div>)}</dl>
+    : <div className="wf-answer-text">{result.text}</div>;
+}
+
+export function FrozenRunResult({ snapshot }: { snapshot: AssignmentWorkflowSnapshot }) {
+  return <FinalRunResult result={presentRunResult({
+    value: snapshot.output as JsonValue | undefined,
+    schema: snapshot.definition?.outputSchema as JsonSchema | undefined,
+    status: "success",
+    statusText: "已完成",
+    presentation: snapshot.resultPresentation,
+  })}/>;
+}
+
 export function ToolStepOutput({ step }: { step: WorkflowStepV2 }) {
   const messages = record(step.output)?.toolMessages;
   const calls = record(step.input)?.toolCalls;
@@ -59,6 +124,6 @@ export function RunToolActivity({ run, events, complete, revealResults = false, 
   const terminal = ["success", "failed", "cancelled", "continued"].includes(run.status);
   const statuses = { running: "执行中，结果待确认", success: "已执行成功", failed: "执行失败", skipped: "未开始（前项失败后跳过）" };
   return <section aria-label="工具执行记录"><h3>实际工具执行</h3>
-    {!calls.length ? <p>正在读取工具执行记录…</p> : <ol>{calls.map((call, index) => { const step = steps.find(item => item.stepId === call.stepId); return <li key={call.key}><strong>{call.toolRef ?? `工具调用 ${index + 1}`}{step ? ` · 第 ${step.invocation} 次调用` : ""} · {terminal && call.status === "running" ? "调用已开始，结果未确认" : statuses[call.status]}</strong>{call.legacyUnverified ? <p>调用成功；旧记录仅确认调用完成，未记录可验证的外部写入事实，可能有外部变更，请核对。</p> : call.effect === "confirmed" ? <p>外部写入已成功，流程失败或取消不会自动撤回。</p> : call.effect === "unknown" ? <p>调用成功；未确认外部写入，可能有外部变更，请核对。</p> : null}{call.result !== undefined ? <details open={revealResults || undefined}><summary>查看实际返回</summary><StructuredValue value={call.result}/></details> : null}<details><summary>工具调用身份</summary><small>Step {call.stepId} · {call.toolCallId}</small>{step ? <small className="wf-record-summary">输入摘要：{summaryFields(step.input)}</small> : null}</details></li>; })}</ol>}
+    {!calls.length ? <p>正在读取工具执行记录…</p> : <ol>{calls.map((call, index) => { const step = steps.find(item => item.stepId === call.stepId); return <li key={call.key}><strong>{call.toolRef ?? `工具调用 ${index + 1}`}{step ? ` · 第 ${step.invocation} 次调用` : ""} · {terminal && call.status === "running" ? "调用已开始，结果未确认" : statuses[call.status]}</strong>{call.legacyUnverified ? <p>调用成功；旧记录仅确认调用完成，未记录可验证的外部写入事实，可能有外部变更，请核对。</p> : call.effect === "confirmed" ? <p>外部写入已成功，流程失败或取消不会自动撤回。</p> : call.effect === "unknown" ? <p>{call.status === "success" ? "调用成功；未确认外部写入，可能有外部变更，请核对。" : "外部影响尚未确认，请核对后再运行。"}</p> : null}{call.result !== undefined ? <details open={revealResults || undefined}><summary>查看实际返回</summary><StructuredValue value={call.result}/></details> : null}<details><summary>工具调用身份</summary><small>Step {call.stepId} · {call.toolCallId}</small>{step ? <small className="wf-record-summary">输入摘要：{summaryFields(step.input)}</small> : null}</details></li>; })}</ol>}
   </section>;
 }

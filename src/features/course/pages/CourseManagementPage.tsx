@@ -1,15 +1,97 @@
 import { Archive, BookOpen, Check, Plus, Rocket } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
 import type { CourseLifecycle } from "@/features/course/types";
-import type { AssignmentSubmissionReview } from "@/features/learning/state/ApiLearnerStateService";
+import type { AssignmentSubmissionDetail, AssignmentSubmissionReview } from "@/features/learning/state/ApiLearnerStateService";
 import { apiRequest } from "@/shared/api/apiClient";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import { assignmentStatusPresentation } from "@/shared/learning/assignmentPresentation";
+import { FrozenRunResult } from "@/features/workflow/editor/v2/RunOutput";
 import { Pill } from "@/shared/ui/Pill";
 import "./courseManagement.css";
+
+type SubmissionSnapshot = NonNullable<Extract<AssignmentSubmissionDetail["response"], { kind: "workflow" }>["workflowSnapshot"]>;
+
+function formatReviewValue(value: unknown) {
+  if (value === undefined) return "";
+  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+}
+
+function FrozenReferenceDetails({ reference }: {
+  reference: NonNullable<SubmissionSnapshot["references"]>[number];
+}) {
+  return <li>
+    <details>
+      <summary>{reference.name} · 版本 {reference.revision} · 环境 {reference.environmentRef}</summary>
+      <p>工作流 {reference.workflowId} · 定义哈希 {reference.definitionHash}</p>
+      <pre>{formatReviewValue(reference.definition)}</pre>
+    </details>
+  </li>;
+}
+
+function ReviewSubmissionDetails({ submission, load }: {
+  submission: AssignmentSubmissionReview;
+  load(attemptId: string): Promise<AssignmentSubmissionDetail>;
+}) {
+  const [detail, setDetail] = useState<AssignmentSubmissionDetail | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const queuedSnapshot = submission.response?.kind === "workflow" ? submission.response.workflowSnapshot : undefined;
+  const lazySnapshot = Boolean(submission.attemptId && queuedSnapshot);
+  const snapshot: SubmissionSnapshot | undefined = (detail?.response.kind === "workflow" ? detail.response.workflowSnapshot : undefined) ?? queuedSnapshot;
+  const response = detail?.response ?? submission.response;
+
+  async function loadDetail() {
+    if (!submission.attemptId || loading) return;
+    setLoading(true);
+    setError("");
+    try {
+      setDetail(await load(submission.attemptId));
+    } catch (loadError) {
+      console.error("Assignment frozen submission lookup failed", loadError);
+      setError("冻结提交读取失败，请重试。");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleToggle(event: SyntheticEvent<HTMLDetailsElement>) {
+    if (!event.currentTarget.open || !lazySnapshot || detail || loading || error) return;
+    void loadDetail();
+  }
+
+  if (!submission.response) return null;
+  return <details onToggle={handleToggle}>
+    <summary>{lazySnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
+    {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}</p> : null}
+    {lazySnapshot && loading ? <p role="status">正在读取冻结提交…</p> : null}
+    {lazySnapshot && error ? <div className="ef-teach-alert" role="alert">
+      {error}
+      <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void loadDetail()}>重试</button>
+    </div> : null}
+    {snapshot ? <>
+      <p>工作流 {snapshot.workflowId ?? "未知工作流"} · 定义哈希 {snapshot.definitionHash ?? "未记录"}</p>
+      {!lazySnapshot || detail ? <>
+        <strong>运行输出</strong>
+        {snapshot.resultPresentation ? <FrozenRunResult snapshot={snapshot}/> : null}
+        {snapshot.output === undefined ? <p>本次提交没有保存运行输出。</p> : snapshot.resultPresentation
+          ? <details><summary>原始输出 JSON</summary><pre>{formatReviewValue(snapshot.output)}</pre></details>
+          : <pre>{formatReviewValue(snapshot.output)}</pre>}
+        <strong>冻结定义</strong>
+        {snapshot.definition === undefined ? <p>本次提交没有保存冻结定义。</p> : <pre>{formatReviewValue(snapshot.definition)}</pre>}
+        {snapshot.references?.length ? <>
+          <strong>固定版本子流程（{snapshot.references.length}）</strong>
+          <ul className="ef-teach-frozen-references">{snapshot.references.map((reference) => <FrozenReferenceDetails
+            key={`${reference.workflowId}:${reference.revision}:${reference.environmentRef}`}
+            reference={reference}
+          />)}</ul>
+        </> : null}
+      </> : null}
+    </> : response ? <pre>{JSON.stringify(response, null, 2)}</pre> : null}
+  </details>;
+}
 
 export function CourseManagementPage({ session, onLogout }: { session: MockSession; onLogout(): void }) {
   const navigate = useNavigate();
@@ -148,7 +230,7 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
               <div className="ef-teach-review-copy">
                 <strong>{assignment?.title ?? "动手任务"}</strong>
                 <span>{runtime?.course.title ?? "课程"} · {submission.learnerName}{submission.attemptNumber ? ` · 第 ${submission.attemptNumber} 次提交` : ""}</span>
-                {submission.response ? <details><summary>查看本次提交</summary><pre>{JSON.stringify(submission.response, null, 2)}</pre></details> : null}
+                <ReviewSubmissionDetails submission={submission} load={async (attemptId) => (await applicationServices.learnerStateService.getAssignmentSubmissionReview(attemptId)).submission} />
               </div>
               <Pill tone={status.tone}>{status.label}</Pill>
               {submission.status === "submitted"

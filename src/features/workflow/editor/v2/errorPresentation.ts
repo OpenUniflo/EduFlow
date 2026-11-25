@@ -83,7 +83,8 @@ export function executionErrorReason(error: Pick<WorkflowExecutionError, "code" 
 function baseTitle(error: WorkflowExecutionError): { title: string; actions: ErrorAction[] } {
   if (error.code === "RUN_TIMEOUT") return { title: CODE_TITLES.RUN_TIMEOUT, actions: [{ label: "重新运行", hint: "run" }] };
   if (error.code === "QUEUE_TIMEOUT") return { title: CODE_TITLES.QUEUE_TIMEOUT, actions: [{ label: "重新运行", hint: "run" }] };
-  if (["MODEL_TIMEOUT", "MODEL_STREAM_INTERRUPTED", "MODEL_OUTPUT_TRUNCATED"].includes(error.code)) return { title: CODE_TITLES[error.code], actions: [{ label: "检查模型设置", hint: "model-settings" }, { label: "重新运行", hint: "run" }] };
+  if (error.code === "MODEL_TIMEOUT") return { title: CODE_TITLES[error.code], actions: [{ label: "定位出错节点", hint: "node" }, { label: "检查模型设置", hint: "model-settings" }, { label: "重新运行", hint: "run" }] };
+  if (["MODEL_STREAM_INTERRUPTED", "MODEL_OUTPUT_TRUNCATED"].includes(error.code)) return { title: CODE_TITLES[error.code], actions: [{ label: "检查模型设置", hint: "model-settings" }, { label: "重新运行", hint: "run" }] };
   if (error.code === "NODE_TIMEOUT") return { title: "节点执行超时", actions: [{ label: "定位出错节点", hint: "node" }, { label: "重新运行", hint: "run" }] };
   if (error.code === "BINDING_MISSING") return { title: "数据字段缺失", actions: [{ label: "定位出错节点", hint: "node" }] };
   if (error.code === "INVALID_STATE_UPDATE" && error.actualType && error.field) return { title: "写入的数据类型不符", actions: [{ label: `把字段改为${error.actualLabel ?? "新类型"}`, hint: "fix-field-type" }, { label: "定位字段", hint: "field" }] };
@@ -94,6 +95,10 @@ function baseTitle(error: WorkflowExecutionError): { title: string; actions: Err
   }
   if (["TOOL_RESPONSE_NOT_TEXT", "TOOL_RESPONSE_CHARSET_UNSUPPORTED", "TOOL_RESPONSE_ENCODING_INVALID"].includes(error.code)) {
     return { title: "工具响应格式不符", actions: [{ label: "检查工具设置", hint: "tool-settings" }, { label: "重新运行", hint: "run" }] };
+  }
+  if (error.code === "TOOL_TIMEOUT" || (error.code === "HTTP_TOOL_FAILED" && status(error) === 429)) {
+    const title = error.code === "TOOL_TIMEOUT" ? CODE_TITLES.TOOL_TIMEOUT : "工具服务限流";
+    return { title, actions: [{ label: "重新运行", hint: "run" }, { label: "检查工具设置", hint: "tool-settings" }] };
   }
   if (error.code.startsWith("TOOL") || error.code.startsWith("HTTP_TOOL") || error.code.startsWith("MCP_TOOL")) {
     return { title: "工具请求失败", actions: [{ label: "检查工具设置", hint: "tool-settings" }, { label: "重新运行", hint: "run" }] };

@@ -22,7 +22,9 @@ export function reviewContextFacts(definition: WorkflowDefinitionV2, thread: Wor
     ...Object.entries(node?.inputs ?? {}).flatMap(([, binding]) => binding.source === "state" ? [pointerName(binding.pointer)] : []),
     ...Object.keys(node?.writes ?? {}),
   ])];
-  const related = [...steps].filter(step => step.nodeId === interrupt.nodeId && step.output !== undefined).sort((left, right) => right.invocation - left.invocation || right.attempt - left.attempt)[0];
+  const related = steps.filter(step => step.nodeId === interrupt.nodeId && step.output !== undefined
+    && (!interrupt.taskId || (step.execution?.taskId ?? step.taskId) === interrupt.taskId))
+    .sort((left, right) => right.invocation - left.invocation || right.attempt - left.attempt)[0];
   const available = fields.filter(field => state[field] !== undefined);
   return {
     node,
@@ -50,7 +52,7 @@ export function ReviewContext({ definition, thread, interrupt, steps }: { defini
       <div><dt>提交后写入</dt><dd>{Object.entries(facts.mapping).length ? Object.entries(facts.mapping).map(([source, target]) => `${source} → 流程数据.${target}`).join("；") : "此回应只继续流程，不写入流程数据。"}</dd></div>
     </dl>
     {facts.missing ? <p role="alert">当前没有可用的审核依据。请先核对运行状态或保存进度，不要仅凭空表单批准。</p> : null}
-    <details><summary>技术标识</summary><small>运行 {thread.currentRunId}<br/>进度 {thread.checkpointId}</small></details>
+    <details><summary>技术标识</summary><small>运行 {thread.currentRunId}<br/>进度 {interrupt.checkpointId ?? thread.checkpointId}</small></details>
     {facts.fields.length > 4 ? <details><summary>其余 {facts.fields.length - 4} 个相关状态字段</summary><ul>{facts.fields.slice(4).map(field => <li key={field}><strong>{field}</strong><StructuredValue value={facts.state[field] ?? null}/></li>)}</ul></details> : null}
   </details>;
 }

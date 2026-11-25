@@ -8,15 +8,19 @@ class RunPaused(Exception):
 
 def interaction_check(definition,node):
     settings=node['config'].get('authoring',{})
-    if not isinstance(settings,dict) or set(settings)-{'interrupt','command','defer','retry','timeoutMs','cache','errorHandler','overwrite'}:
+    if not isinstance(settings,dict) or set(settings)-{'interrupt','command','defer','retry','timeoutMs','cache','errorHandler','overwrite','failureOutlet','failureCodeField','collectStatus'}:
         raise ExecutionError('UNSUPPORTED_CAPABILITY','Unknown node runtime setting')
+    if node['type']=='core.confirm' and (set(settings)!={'interrupt'} or node['inputs'] or node['writes']):
+        raise ExecutionError('INVALID_CONFIRMATION','人工确认只接受回应表单和回应映射。')
     if 'interrupt' not in settings: return
     spec=settings['interrupt']
     required={'title','schema','resumeWrites'}
-    if not isinstance(spec,dict) or not required<=set(spec)<=required|{'presentation','writeIfMissing'} or not isinstance(spec['title'],str) or not spec['title'].strip() or len(spec['title'])>300:
+    if not isinstance(spec,dict) or not required<=set(spec)<=required|{'presentation','writeIfMissing','submitLabel'} or not isinstance(spec['title'],str) or not spec['title'].strip() or len(spec['title'])>300:
         raise ExecutionError('INVALID_INTERRUPT','Interrupt requires a title, response schema and State mapping')
     if 'presentation' in spec and not isinstance(spec['presentation'],dict):
         raise ExecutionError('INVALID_INTERRUPT','Interrupt presentation must be an object')
+    if 'submitLabel' in spec and (not isinstance(spec['submitLabel'],str) or not 1<=len(spec['submitLabel'].strip())<=80):
+        raise ExecutionError('INVALID_INTERRUPT','提交按钮名称须为 1 至 80 个字符。')
     schema_check(spec['schema'])
     if spec['schema'].get('type')!='object': raise ExecutionError('INVALID_INTERRUPT','Response must be an object')
     if not isinstance(spec['resumeWrites'],dict): raise ExecutionError('INVALID_INTERRUPT','State mapping must be an object')

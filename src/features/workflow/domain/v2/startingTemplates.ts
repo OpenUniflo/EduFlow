@@ -1,5 +1,5 @@
 import { createEditorV2 } from "./factory";
-import type { JsonValue, WorkflowDefinitionV2, WorkflowDocumentV2, WorkflowTool } from "./types";
+import type { WorkflowDefinitionV2, WorkflowDocumentV2 } from "./types";
 
 /**
  * Presentation helpers for server-provided starting templates. Product template
@@ -8,43 +8,12 @@ import type { JsonValue, WorkflowDefinitionV2, WorkflowDocumentV2, WorkflowTool 
  */
 export type StartingTemplateVisual = "assistant" | "search" | "triage" | "flow";
 
-export type StartingModelOptions = {
-  providerRef?: string;
-  modelRef?: string;
-  /** Built-in real HN search tool as exposed by the execution environment. */
-  hnTool?: Pick<WorkflowTool, "ref" | "contractDigest">;
-  /**
-   * Starting flows answer ordinary questions, so DeepSeek flash/chat explicitly
-   * disables provider-side thinking. Otherwise reasoning tokens can consume the
-   * whole node budget before the first visible character. Users can re-enable it
-   * on the model node afterwards.
-   */
-  disableReasoning?: boolean;
-};
-
-function modelParameters(options: StartingModelOptions): Record<string, JsonValue> {
-  if (options.disableReasoning === false) return {};
-  return /^deepseek-(flash|chat)/i.test(options.modelRef ?? "") ? { thinking: { type: "disabled" } } : {};
-}
-
 /** Applies a fetched starter definition to an existing Workflow identity. */
-export function applyStartingTemplate(template: WorkflowDefinitionV2, base: WorkflowDefinitionV2, options: StartingModelOptions = {}): WorkflowDocumentV2 {
+export function applyStartingTemplate(template: WorkflowDefinitionV2, base: WorkflowDefinitionV2): WorkflowDocumentV2 {
   const definition = structuredClone(template);
   definition.workflowId = base.workflowId;
   definition.revision = base.revision;
   definition.name = base.name;
-  const thinking = modelParameters(options);
-  for (const node of definition.nodes) {
-    if (node.type === "core.llm") {
-      if (options.providerRef && !String(node.config.providerRef ?? "").trim()) node.config.providerRef = options.providerRef;
-      if (options.modelRef && !String(node.config.modelRef ?? "").trim()) node.config.modelRef = options.modelRef;
-      if (Object.keys(thinking).length) node.config.modelParameters = { ...(node.config.modelParameters as Record<string, JsonValue> | undefined), ...thinking };
-    }
-    if (node.type === "core.tool" && !String(node.config.toolRef ?? "").trim()) {
-      node.config.toolRef = options.hnTool?.ref ?? "hn_search";
-      node.config.contractDigest = options.hnTool?.contractDigest ?? "";
-    }
-  }
   return { definition, editor: createEditorV2(definition) };
 }
 

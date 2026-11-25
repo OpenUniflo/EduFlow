@@ -230,25 +230,11 @@ export function requestHeadersForDisplay(content: Record<string, JsonValue>, cre
   return rows;
 }
 
-/** Default configuration used when a platform-provided tool is edited into a user copy. */
-export function platformToolDraft(tool: { name: string; description?: string }): ApiDraft {
-  return {
-    ...emptyApiDraft(),
-    name: tool.name,
-    description: tool.description ?? "",
-    method: "GET",
-    url: "https://hn.algolia.com/api/v1/search?optionalWords={{query}}",
-    params: [
-      { name: "query", source: "node", value: "", required: true, description: "搜索关键词" },
-      { name: "tags", source: "fixed", value: "story", required: false, description: "只搜帖子" },
-      { name: "hitsPerPage", source: "fixed", value: "5", required: false, description: "返回条数，可改" },
-      { name: "typoTolerance", source: "fixed", value: "false", required: false, description: "不允许拼写近似，避免无关结果" },
-    ],
-    outputMap: [
-      { name: "hits", path: "hits", type: "array" },
-      { name: "total", path: "nbHits", type: "number" },
-    ],
-  };
+/** Copy only the request configuration explicitly published by the environment. */
+export function platformToolDraft(tool: { name: string; description?: string; apiCopy?: Record<string, JsonValue> }): ApiDraft {
+  return tool.apiCopy
+    ? apiDraftFromContent({ ...tool.apiCopy, name: tool.name, description: tool.description ?? "" })
+    : { ...emptyApiDraft(), name: tool.name, description: tool.description ?? "" };
 }
 
 export function uniqueConnectionRef(base: string, existing: readonly string[], fallback = "api_connection"): string {

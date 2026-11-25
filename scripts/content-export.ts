@@ -42,6 +42,7 @@ export const CONTENT_TABLES: TableSpec[] = [
     excludedColumns: ["author_user_id", "owner_user_id", "creation_brief_message_id"]
   },
   { table: "workflow_templates", where: () => "true" },
+  { table: "workflow_template_components", where: () => "true" },
   { table: "knowledge_domains", where: () => "true", redactedColumns: { created_by: "global-admin-demo", updated_by: "global-admin-demo" } },
   {
     table: "knowledge_nodes",

@@ -1,6 +1,6 @@
 import { apiRequest as sharedApiRequest, ApiRequestError, ApiResponseError } from "@/shared/api/apiClient";
 import { z } from "zod";
-import type { WorkflowConfiguration, EditorDocumentV2, JsonValue, WorkflowCompileResult, WorkflowDefinitionV2, WorkflowDocumentV2, WorkflowEnvironment, WorkflowEventV2, WorkflowLaunchContext, WorkflowRunV2, WorkflowStepV2, WorkflowSummaryV2, WorkflowTool, WorkflowRevisionSummary, WorkflowLibraryQuery, WorkflowLibraryPage, WorkflowDeleteImpact, WorkflowThreadV2, WorkflowTemplateDetail, WorkflowTemplateSummary, ConnectionTestResult, ResourceReferenceRow, McpMarketPage, McpMarketSync, McpOAuthDiscovery, WorkflowEvaluation, WorkflowEvaluationConfig, WorkflowReferenceItem, WorkflowReferencedByResult } from "../../domain/v2/types";
+import type { TransformOperations, WorkflowConfiguration, EditorDocumentV2, JsonValue, WorkflowCompileResult, WorkflowDefinitionV2, WorkflowDocumentV2, WorkflowEnvironment, WorkflowEventV2, WorkflowLaunchContext, WorkflowRunV2, WorkflowStepV2, WorkflowSummaryV2, WorkflowTool, WorkflowRevisionSummary, WorkflowLibraryQuery, WorkflowLibraryPage, WorkflowDeleteImpact, WorkflowThreadV2, WorkflowTemplateBinding, WorkflowTemplateDetail, WorkflowTemplateSummary, ConnectionTestResult, ResourceReferenceRow, McpMarketPage, McpMarketSync, McpOAuthDiscovery, WorkflowEvaluation, WorkflowEvaluationConfig, WorkflowReferenceItem, WorkflowReferencedByResult } from "../../domain/v2/types";
 import type { RunReferenceSnapshot } from "../../domain/v2/runReferences";
 
 const endpoint = (resource: string, query: Record<string, string | number | undefined> = {}) => `/api/workflows?${new URLSearchParams({ resource, ...Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)])) })}`;
@@ -53,7 +53,11 @@ export function workflowErrorMessage(reason: unknown): string {
     FUNCTION_IN_USE: "此函数仍被当前工作流引用，不能删除。请先替换或移除这些引用，再重试。",
     FUNCTION_BUSY: "仍有未完成或等待回应的运行正在使用此函数。请先等待运行结束或取消运行，再删除。",
     FUNCTION_VERSION_CONFLICT: "函数已被其他操作更新，请刷新确认后再试。",
-    INVALID_SUBGRAPH_REFERENCE: "子图引用无效：请只保留内嵌子图或固定版本引用之一，并填写目标修订与运行环境。",
+    EXTERNAL_EFFECT_UNCERTAIN: "此前可能已发出外部写入。请核对服务端结果；此会话的检查点可查看。",
+    INVALID_SUBGRAPH_REFERENCE: "请选择独立工作流的固定版本，并核对运行环境。",
+    EMBEDDED_SUBGRAPH_UNSUPPORTED: "此版本含有历史内嵌子图。请改为调用独立工作流的固定版本。",
+    INVALID_TEMPLATE_PACKAGE: "模板依赖缺失、无效或不完整。请联系课程维护者，重新发布模板。",
+    MISSING_CAPABILITY: "请为主流程和子流程配置缺少的资源，再重新创建。",
     WORKFLOW_REFERENCE_UNAVAILABLE: "固定版本引用的目标工作流或修订不存在，或当前账号无权访问。",
     WORKFLOW_REFERENCE_ARCHIVED: "目标工作流已归档，不能继续被引用。请选择可用修订或移除引用。",
     WORKFLOW_REFERENCE_MAPPING: "引用的输入或输出映射与目标修订的接口不兼容，请重新选择字段。",
@@ -131,7 +135,7 @@ export class WorkflowApiV2 {
   rename(id: string, baseRevision: number, name: string) { return jsonRequest<{workflowId:string;revision:number}>("definitions","PATCH",{baseRevision,name},{id,op:"rename"}); }
   templates(purpose?: "starter" | "course") { return apiRequest<{items: WorkflowTemplateSummary[]}>(endpoint("templates", { purpose })); }
   template(templateId: string, purpose?: "starter" | "course") { return apiRequest<WorkflowTemplateDetail>(endpoint("templates", { id: templateId, purpose })); }
-  useTemplate(templateId: string, options: {name?:string;fresh?:boolean;creationId?:string;environmentRef?:string;bindings?:{nodeId:string;graphPath:string[];field:"providerRef"|"toolRef";reference:string;modelRef?:string;contractDigest?:string}[]} = {}) { return jsonRequest<{workflowId:string;revision:number}>("definitions","POST",{templateId,...options},{op:"template"}); }
+  useTemplate(templateId: string, options: {name?:string;fresh?:boolean;creationId?:string;environmentRef?:string;bindings?:WorkflowTemplateBinding[]} = {}) { return jsonRequest<{workflowId:string;revision:number}>("definitions","POST",{templateId,...options},{op:"template"}); }
   get(workflowId: string, revision?: number) { return apiRequest<WorkflowDocumentV2>(endpoint("definitions", { id: workflowId, revision })); }
   /** Outgoing fixed references of one source revision, including target name/current revision/availability. */
   references(workflowId: string, revision?: number) { return apiRequest<{ workflowId: string; revision: number; items: WorkflowReferenceItem[] }>(endpoint("definitions", { id: workflowId, op: "references", revision }), { cache: "no-store" }); }
@@ -168,8 +172,9 @@ export class WorkflowApiV2 {
       defaultEnvironmentId: normalized.defaultEnvironmentId,
     }));
   }
+  capabilities() { return apiRequest<{ operations: TransformOperations }>(endpoint("capabilities")); }
   environments() { return apiRequest<{ items: WorkflowEnvironment[] }>(endpoint("environments")); }
-  tools(environmentRef: string) { return apiRequest<{ items: WorkflowTool[] }>(endpoint("tools", { environmentRef })); }
+  tools(environmentRef: string) { return apiRequest<{ items: WorkflowTool[]; environment?: WorkflowEnvironment }>(endpoint("tools", { environmentRef })); }
   discover(environmentRef: string, connectorRef: string) { return jsonRequest<{ items: WorkflowTool[]; discoveredToolNames?: string[] }>("tools", "POST", { environmentRef, connectorRef }, { op: "discover" }); }
   validate(workflowId: string, revision: number, environmentRef: string) { return jsonRequest<WorkflowCompileResult>("validate", "POST", { workflowId, revision, environmentRef }); }
   validateDraft(definition: WorkflowDefinitionV2, environmentRef: string, input: JsonValue | undefined, draftGeneration: number) {
@@ -190,7 +195,11 @@ export class WorkflowApiV2 {
   run(runId: string) { return apiRequest<WorkflowRunV2>(endpoint("runs", { id: runId })); }
   /** Exact launch-time fixed-reference closure of one owner-authorized Run. */
   runReferences(runId: string) { return apiRequest<RunReferenceSnapshot>(endpoint("runs", { id: runId, op: "references" }), { cache: "no-store" }); }
+  runSnapshot(runId: string) { return apiRequest<WorkflowDocumentV2>(endpoint("runs", { id: runId, op: "snapshot" }), { cache: "no-store" }); }
   history(workflowId: string) { return apiRequest<{ items: WorkflowRunV2[] }>(endpoint("runs", { workflowId })); }
+  activeAssignmentRun(workflowId: string, courseId: string, assignmentId: string) {
+    return apiRequest<{ items: WorkflowRunV2[] }>(endpoint("runs", { op: "assignment-active", workflowId, courseId, assignmentId, limit: 1 }));
+  }
   events(runId: string, afterSeq = 0) { return apiRequest<{ events: WorkflowEventV2[]; nextSeq: number; hasMore: boolean; status: string; gap?:boolean }>(endpoint("events", { runId, afterSeq, limit: 100 })); }
   async steps(runId: string) {
     const items: WorkflowStepV2[] = []; let cursor: number | undefined;

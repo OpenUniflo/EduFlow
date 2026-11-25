@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from langgraph.errors import GraphInterrupt
 from .compiler import compile_definition, graph_for, NodeResult, encode_state, decode_state, SDK_EXECUTION, SDK_MESSAGES, SDK_SCOPE, CHILD_BUDGET_METADATA_KEY, CHILD_BUDGET_SCOPE_METADATA_KEY, CHILD_BUDGETS_METADATA_KEY
-from .contracts import ExecutionError, bind, validate_value, canonical, pointer, apply_patch, predicate, reduce_field
+from .contracts import ExecutionError, bind, validate_value, canonical, digest, pointer, apply_patch, predicate, reduce_field
 from .messages import from_langchain, to_langchain
 from .registry import OPERATIONS, restore_frozen_environment
 from .references import ReferenceSet, frozen_references_from_snapshot, authorize_frozen_references, current_reference_snapshot, reference_config, environment_for
@@ -339,7 +339,7 @@ class RunExecution:
         self.assert_no_secrets(payload)
         if len(canonical(payload))>self.policy["maxEventBytes"]: raise ExecutionError("EVENT_TOO_LARGE","Event exceeds size budget","policy")
         await self.storage.call("emit",self.run["run_id"],self.token,kind,payload,self.step_id,self.node_id)
-    async def tools(self,calls,refs):
+    async def tools(self,calls,refs,*,timeout_seconds=None,stage=None):
         catalog={tool["ref"]:tool for tool in self.env["tools"] if tool["ref"] in refs}
         names={tool["name"]:tool for tool in catalog.values()}
         ids=[call["id"] for call in calls]
@@ -354,6 +354,8 @@ class RunExecution:
         messages=[]
         for index,(call,tool) in enumerate(zip(calls,selected)):
             call_id=str(uuid.uuid4())
+            trace={"argumentsDigest":digest(call["arguments"])}
+            if stage: trace["stage"]=stage
             try:
                 await self.guard()
                 budget=self.scope_budget()
@@ -361,26 +363,28 @@ class RunExecution:
                     raise ExecutionError("TOOL_BUDGET_EXCEEDED","Tool call budget exhausted","policy")
                 self.tool_count+=1
                 if budget is not None: budget.consume_tool()
-                await self.event("tool.started",{"callId":call_id,"toolCallId":call["id"],"toolRef":tool["ref"],"contractDigest":tool["contractDigest"]})
+                await self.event("tool.started",{"callId":call_id,"toolCallId":call["id"],"toolRef":tool["ref"],"contractDigest":tool["contractDigest"],**trace})
                 await self.guard()
-                result=await asyncio.wait_for(invoke_tool(tool,self.env,call["arguments"],self.remaining()),timeout=self.remaining())
+                remaining=self.remaining()
+                if timeout_seconds is not None: remaining=min(remaining,timeout_seconds)
+                result=await asyncio.wait_for(invoke_tool(tool,self.env,call["arguments"],remaining),timeout=remaining)
                 # An MCP success proves the call completed, not that no external
                 # change happened. Only non-MCP write tools can be confirmed here.
                 effect="unknown" if tool.get("adapter")=="mcp" else "confirmed" if tool.get("sideEffect")=="write" else "unknown" if tool.get("sideEffect")=="unknown" else "none"
-                await self.event("tool.completed",{"callId":call_id,"toolCallId":call["id"],"result":result,"effect":effect,"effectSource":"adapter" if tool.get("adapter")=="mcp" else "declared",**({"declaredReadOnly":tool.get("declaredReadOnly") is True,"declaredDestructive":tool.get("declaredDestructive") is True} if tool.get("adapter")=="mcp" else {})})
+                await self.event("tool.completed",{"callId":call_id,"toolCallId":call["id"],"result":result,"effect":effect,"effectSource":"adapter" if tool.get("adapter")=="mcp" else "declared",**trace,**({"declaredReadOnly":tool.get("declaredReadOnly") is True,"declaredDestructive":tool.get("declaredDestructive") is True} if tool.get("adapter")=="mcp" else {})})
                 messages.append({"id":str(uuid.uuid4()),"role":"tool","content":[{"type":"text","text":json.dumps(result,ensure_ascii=False)}],"toolCallId":call["id"]})
             except Exception as error:
                 if self.child_budget_expired() and (not isinstance(error,ExecutionError) or error.code in ("TOOL_TIMEOUT","TOOL_BUDGET_EXCEEDED")):
                     error=self.budget_error()
                 else:
-                    error=error if isinstance(error,ExecutionError) else ExecutionError("TOOL_TIMEOUT","Tool call interrupted","timeout",effect="unknown")
+                    error=error if isinstance(error,ExecutionError) else ExecutionError("TOOL_TIMEOUT","Tool call interrupted","timeout",effect="none" if timeout_seconds is not None and tool.get("sideEffect")=="read" else "unknown")
                 if not error.tool:
                     error.tool=tool.get("name") or tool.get("ref")
                 if not error.host:
                     error.host=_safe_host(tool.get("baseUrl"))
                 if not error.reason:
                     error.reason="timeout" if error.code in ("TOOL_TIMEOUT","TOOL_BUDGET_EXCEEDED") else "auth_failed" if error.code in ("TOOL_FORBIDDEN","SECRET_REVOKED") else "provider_error"
-                await self.event("tool.failed",{"callId":call_id,"toolCallId":call["id"],"error":error.dto()})
+                await self.event("tool.failed",{"callId":call_id,"toolCallId":call["id"],"error":error.dto(),**trace})
                 for pending in calls[index+1:]: await self.event("tool.skipped",{"toolCallId":pending["id"],"reason":"previous_tool_failed"})
                 raise error
         return messages
@@ -460,6 +464,11 @@ class RunExecution:
             raise
         except Exception as error:
             status=getattr(error,"status_code",None) or getattr(getattr(error,"response",None),"status_code",None)
+            from openai import LengthFinishReasonError
+            if isinstance(error,LengthFinishReasonError):
+                raise ExecutionError("MODEL_OUTPUT_TRUNCATED","Model reached its output limit before completing the response","provider",retryable=True,effect="none",reason="output_truncated",provider=provider.get("name") or provider.get("ref"),model=config.get("modelRef"),host=_provider_host(provider),elapsed_ms=elapsed_ms()) from None
+            import logging
+            logging.getLogger(__name__).warning("Model request failed at node %s (%s, HTTP %s)",node["id"],type(error).__name__,status)
             category="auth" if status in (401,403) else "rate_limit" if status==429 else "timeout" if isinstance(error,(asyncio.TimeoutError,httpx.TimeoutException)) else "provider"
             reason=_reason_for_exception(error,status,True)
             raise ExecutionError("MODEL_REQUEST_FAILED","Model request failed","provider" if category=="provider" else category,external_status=status,reason=reason,provider=provider.get("name") or provider.get("ref"),model=config.get("modelRef"),host=_provider_host(provider),http_status=status,elapsed_ms=elapsed_ms()) from None
@@ -565,6 +574,7 @@ class RunExecution:
             await self.storage.call('step_start',self.run['run_id'],self.token,context.step_id,node['id'],context.invocation,resolved,context.state_version,*([context.sdk_execution] if context.sdk_execution else []))
         self._invocation.set(context)
         outlet="next"; usage=None
+        failure_code=None
         try:
             try:
                 from langgraph.config import get_stream_writer
@@ -572,15 +582,39 @@ class RunExecution:
             except RuntimeError:pass
             from .execution_policies import compute
             settings=node['config'].get('authoring',{})
-            if node['type']=='core.function' or any(k in settings for k in ('retry','timeoutMs','cache','errorHandler')):
-                bundle=await compute(self,node,resolved,lambda ctx:self._process_node(node,resolved,state,ctx))
-            else: bundle=await self._process_node(node,resolved,state,{})
+            from .node_responsibilities import has_failure_outlet, RECOVERABLE_CATEGORIES
+            collect_status = node["type"] == "core.tool" and settings.get("collectStatus") is True
+            try:
+                if node['type']=='core.function' or any(k in settings for k in ('retry','timeoutMs','cache','errorHandler')):
+                    bundle=await compute(self,node,resolved,lambda ctx:self._process_node(node,resolved,state,ctx))
+                else: bundle=await self._process_node(node,resolved,state,{})
+            except ExecutionError as error:
+                if error.effect not in (None,"none") or error.category not in RECOVERABLE_CATEGORIES:
+                    raise
+                if collect_status and any(tool["ref"] == node["config"]["toolRef"] and tool.get("sideEffect") == "read" for tool in self.env["tools"]):
+                    await self.event("node.handler.completed",{"resultStatus":"unavailable","error":error.dto()})
+                    bundle={"output":{"result":{},"status":"unavailable"},"outlet":"next","usage":None}
+                elif has_failure_outlet(node):
+                    await self.event("node.handler.completed",{"failureOutlet":True,"error":error.dto()})
+                    failure_code=error.code
+                    bundle={"output":{},"outlet":"failure","usage":None}
+                else:
+                    raise
             output,outlet,usage=bundle['output'],bundle['outlet'],bundle['usage']
             parent_command=output.pop('__parent_command__',None) if node['type']=='core.subgraph' else None
             self.assert_no_secrets(output)
             shared_patch=output.pop('__shared_patch__',{}) if node['type']=='core.subgraph' else {}
-            validate_value(output_schema,output,"INVALID_NODE_OUTPUT")
-            patch={field:pointer(output,path) for field,path in node["writes"].items()}
+            if outlet=="failure":
+                failure_field=settings.get("failureCodeField")
+                patch={failure_field:failure_code} if failure_field else {}
+            else:
+                if collect_status:
+                    status = output.get("status", "ok")
+                    validate_value(output_schema, {key: value for key, value in output.items() if key != "status"}, "INVALID_NODE_OUTPUT")
+                    output = {**output, "status": status}
+                else:
+                    validate_value(output_schema,output,"INVALID_NODE_OUTPUT")
+                patch={field:pointer(output,path) for field,path in node["writes"].items()}
             command=node['config'].get('authoring',{}).get('command',{})
             if command.get('enabled'): patch.update(bind(command.get('update',{}),self.input,state,self.env.get('variables',{})))
             if node['type']=='core.subgraph' and node['config'].get('stateMode')=='shared': patch.update(shared_patch)
@@ -632,7 +666,10 @@ class RunExecution:
         except Exception as error:
             from langgraph.errors import GraphBubbleUp
             if isinstance(error,GraphBubbleUp): raise
-            error=error if isinstance(error,ExecutionError) else ExecutionError("NODE_EXECUTION_FAILED","Node execution or persistence failed","infrastructure",effect="unknown")
+            if not isinstance(error,ExecutionError):
+                import logging
+                logging.getLogger(__name__).warning("Workflow node %s failed in %s",node['id'],type(error).__name__)
+                error=ExecutionError("NODE_EXECUTION_FAILED","Node execution or persistence failed","infrastructure",effect="unknown")
             try: await self.event("step.failed",{"error":error.dto()})
             except Exception: pass
             raise error
@@ -645,7 +682,7 @@ class RunExecution:
 
     async def _process_node(self,node,resolved,state,context):
         outlet="next";usage=None
-        if node["type"] in ("core.start","core.end","control.fork","control.join","control.send"): output={}; outlet=None if node["type"]=="core.end" else "next"
+        if node["type"] in ("core.start","core.end","core.confirm","control.fork","control.join","control.send"): output={}; outlet=None if node["type"]=="core.end" else "next"
         elif node["type"]=="core.router":
             outlet=node["config"]["defaultOutlet"]
             matches=[case['id'] for case in sorted(node['config']['cases'],key=lambda c:c['priority']) if predicate(case['predicate'],self.input,state)]
@@ -656,6 +693,9 @@ class RunExecution:
             output=transform(node["config"]["operationRef"],resolved)
         elif node['type']=='core.subgraph':
             output=await self.subgraph(node,resolved,state)
+        elif node["type"]=="core.llm" and "agent" in node["config"]:
+            from .agent import execute_agent
+            output,usage=await execute_agent(self,node,resolved)
         elif node["type"]=="core.llm":
             # Reserve a bounded node slice, but report expiry as a model timeout
             # instead of the generic infrastructure wrapper. The provider may be
@@ -794,7 +834,7 @@ class RunExecution:
             self._static_waits[key]={'id':key,'nodeId':node['id'],'title':'调试断点 · 下一步 '+node['label'],'schema':{'type':'object','properties':{},'additionalProperties':False},'graphPath':path,'breakpoint':True,'checkpointId':checkpoint,'namespace':snapshot.config['configurable'].get('checkpoint_ns','')+'|'+name}
 
     async def run_graph(self):
-        current=compile_definition(self.definition,self.registry.snapshot(self.env),self.references)
+        current=compile_definition(self.definition,self.registry.snapshot(self.env,admitted=self.run.get("registry_snapshot")),self.references)
         if not current["valid"] or current["compileFingerprint"]!=self.run["compile_fingerprint"]: raise ExecutionError("COMPILE_FINGERPRINT_CHANGED","Compiler registry differs from accepted Run")
         self.assert_no_secrets(self.input)
         validate_value(self.definition["inputSchema"],self.input,"INVALID_RUN_INPUT")

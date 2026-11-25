@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { pointerFieldName } from "../../domain/v2/dataFlow";
 import type { Binding, JsonSchema, JsonValue } from "../../domain/v2/types";
 import { stateFieldNameIssue, STATE_FIELD_TYPE_LABELS, type StateFieldType } from "../../domain/v2/stateAuthoring";
-import { outputTypeMismatch, schemaOutputType } from "../../domain/v2/outputStructure";
-import { typeLabel, types } from "./bindingTypes";
+
+import { compatible, typeLabel, types } from "./bindingTypes";
+import { fieldPaths } from "./FieldPathSelect";
 
 export type BindingSelectProps = {
   value?: Binding;
@@ -33,6 +34,7 @@ export type BindingSelectProps = {
   onSelect: (binding: Binding) => void;
   onClear?: () => void;
   onLiteral?: () => void;
+  onCreateVariable?: () => void;
   onCreateStateField?: (field: string, type: StateFieldType) => void;
 };
 
@@ -64,8 +66,8 @@ function shortValue(value: JsonValue | undefined): string {
 export function bindingOptionReason(valueSchema: JsonSchema | undefined, optionSchema: JsonSchema | undefined, later = false): string | undefined {
   const reasons: string[] = [];
   if (valueSchema && Object.keys(valueSchema).length) {
-    const mismatch = outputTypeMismatch(schemaOutputType(valueSchema), optionSchema ?? {});
-    if (mismatch) reasons.push(mismatch);
+    const actual = types(optionSchema ?? {});
+    if (!compatible(actual, types(valueSchema))) reasons.push(`${typeLabel(actual)}，类型不符`);
   }
   if (later) reasons.push("后续节点才会写入");
   return reasons.length ? reasons.join("；") : undefined;
@@ -77,7 +79,7 @@ export function bindingOptionReason(valueSchema: JsonSchema | undefined, optionS
  * an inline "add to State" form, so binding a fresh State field never leaves the row.
  */
 export function BindingSelect(props: BindingSelectProps) {
-  const { value, mode = "value", startInputSchema, valueSchema, stateSchema, environmentSchema, environmentVariables, producers, laterProducerFields, nodeLabels, inputInitializedFields, showWriter = true, readOnly = false, ariaLabel = "选择取值", unsetLabel, clearable = false, onSelect, onClear, onLiteral, onCreateStateField } = props;
+  const { value, mode = "value", startInputSchema, valueSchema, stateSchema, environmentSchema, environmentVariables, producers, laterProducerFields, nodeLabels, inputInitializedFields, showWriter = true, readOnly = false, ariaLabel = "选择取值", unsetLabel, clearable = false, onSelect, onClear, onLiteral, onCreateStateField, onCreateVariable } = props;
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [field, setField] = useState("");
@@ -92,22 +94,27 @@ export function BindingSelect(props: BindingSelectProps) {
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
 
-  const inputFields = mode === "value" ? startInputOptions(startInputSchema) : [];
-  const stateFields = schemaProperties(stateSchema);
-  const environmentFields = mode === "value" ? schemaProperties(environmentSchema ?? {}) : [];
+  const inputFields = mode === "value" ? fieldPaths(startInputSchema) : [];
+  const stateFields = fieldPaths(stateSchema).filter(field => mode === "value" || field.pointer.slice(1).indexOf("/") === -1);
+  const environmentFields = mode === "value" ? fieldPaths(environmentSchema ?? {}) : [];
   const labelOf = (nodeId: string) => nodeLabels?.[nodeId] ?? nodeId;
   const currentField = value && value.source !== "literal" ? pointerFieldName(value.pointer) ?? "" : "";
   const sourceLabel = value?.source === "input" ? "启动输入" : value?.source === "state" ? producers?.get(currentField)?.[0] ? `来自 ${labelOf(producers.get(currentField)![0])}` : inputInitializedFields?.has(currentField) ? "启动输入" : "流程数据" : value?.source === "environment" ? "环境变量" : "";
   let currentType = "";
   if (value?.source === "literal") currentType = typeof value.value === "number" ? "数字" : typeof value.value === "boolean" ? "是或否" : Array.isArray(value.value) ? "列表" : value.value && typeof value.value === "object" ? "对象" : "文本";
   else if (currentField) {
-    const schema = value?.source === "input" ? inputFields.find(([name]) => name === currentField)?.[1] : stateFields.find(([name]) => name === currentField)?.[1];
+    const schema = (value?.source === "input" ? inputFields : value?.source === "environment" ? environmentFields : stateFields).find(field => field.pointer === value?.pointer)?.schema;
     if (schema) currentType = typeLabel(types(schema, value?.source === "input" ? startInputSchema : stateSchema));
   }
-  const currentText = value?.source === "literal" ? `固定值 · ${shortValue(value.value)}` : currentField ? showWriter ? `${currentField} · ${sourceLabel}` : currentField : "";
+  const selectedLabel = value && value.source !== "literal"
+    ? (value.source === "input" ? inputFields : value.source === "environment" ? environmentFields : stateFields).find(field => field.pointer === value.pointer)?.label
+      ?? (value.pointer ? value.pointer.slice(1).split("/").map(token => token.replace(/~1/g, "/").replace(/~0/g, "~")).join(" › ") : "完整对象")
+    : "";
+  const currentText = value?.source === "literal" ? `固定值 · ${shortValue(value.value)}` : selectedLabel ? showWriter ? `${selectedLabel} · ${sourceLabel}` : selectedLabel : "";
 
   function pick(binding: Binding) {
-    onSelect(binding);
+    onSelect(value && value.source !== "literal" && binding.source !== "literal"
+      ? { ...binding, onMissing: value.onMissing } : binding);
     setOpen(false);
     setCreating(false);
     setError("");
@@ -144,30 +151,31 @@ export function BindingSelect(props: BindingSelectProps) {
     {open && !readOnly ? <div className="wf-binding-menu" role="group" aria-label="选择输入来源" onKeyDown={onKeyDown}>
       {inputFields.length ? <section className="wf-binding-group">
         <h4>启动输入</h4>
-        {inputFields.map(([name, schema]) => {
+        {inputFields.map(({ label: name, schema, pointer }) => {
           const reason = bindingOptionReason(valueSchema, schema);
-          return <button type="button" key={`input:${name}`} className={value?.source === "input" && currentField === name ? "current" : ""} disabled={Boolean(reason)} title={reason} onClick={() => pick({ source: "input", pointer: `/${name}`, onMissing: { mode: "error" } })}>
+          return <button type="button" key={`input:${pointer}`} className={value?.source === "input" && value.pointer === pointer ? "current" : ""} disabled={Boolean(reason)} title={reason} onClick={() => pick({ source: "input", pointer, onMissing: { mode: "error" } })}>
             <span className="wf-binding-option-name">{name}</span><small>{typeLabel(types(schema, startInputSchema))}</small>{reason ? <small className="wf-binding-reason">{reason}</small> : null}
           </button>;
         })}
       </section> : null}
       {stateFields.length ? <section className="wf-binding-group">
         <h4>流程数据（上游节点写入）</h4>
-        {stateFields.map(([name, schema]) => {
-          const writer = producers?.get(name)?.[0];
-          const startedFromInput = inputInitializedFields?.has(name);
-          const laterOnly = laterProducerFields?.has(name) && !startedFromInput;
+        {stateFields.map(({ label: name, schema, pointer }) => {
+          const rootField = pointerFieldName(pointer) ?? name;
+          const writer = producers?.get(rootField)?.[0];
+          const startedFromInput = inputInitializedFields?.has(rootField);
+          const laterOnly = laterProducerFields?.has(rootField) && !startedFromInput;
           const reason = bindingOptionReason(valueSchema, schema, laterOnly);
-          return <button type="button" key={`state:${name}`} className={value?.source === "state" && currentField === name ? "current" : ""} disabled={Boolean(reason)} title={reason} onClick={() => pick({ source: "state", pointer: `/${name}`, onMissing: { mode: "error" } })}>
+          return <button type="button" key={`state:${pointer}`} className={value?.source === "state" && value.pointer === pointer ? "current" : ""} disabled={Boolean(reason)} title={reason} onClick={() => pick({ source: "state", pointer, onMissing: { mode: "error" } })}>
             <span className="wf-binding-option-name">{name}{writer ? <small className="wf-binding-writer">来自 {labelOf(writer)}</small> : startedFromInput ? <small className="wf-binding-writer">启动输入</small> : <small className="wf-binding-no-writer">没有节点写入</small>}</span><small>{typeLabel(types(schema, stateSchema))}</small>{reason ? <small className="wf-binding-reason">{reason}</small> : null}
           </button>;
         })}
       </section> : <p className="wf-binding-empty">还没有流程数据字段，可在下方新建。</p>}
       {environmentFields.length ? <section className="wf-binding-group">
         <h4>环境变量</h4>
-        {environmentFields.map(([name, schema]) => {
+        {environmentFields.map(({ label: name, schema, pointer }) => {
           const reason = bindingOptionReason(valueSchema, schema);
-          return <button type="button" key={`env:${name}`} className={value?.source === "environment" && currentField === name ? "current" : ""} disabled={Boolean(reason)} title={reason} onClick={() => pick({ source: "environment", pointer: `/${name}`, onMissing: { mode: "error" } })}>
+          return <button type="button" key={`env:${pointer}`} className={value?.source === "environment" && value.pointer === pointer ? "current" : ""} disabled={Boolean(reason)} title={reason} onClick={() => pick({ source: "environment", pointer, onMissing: { mode: "error" } })}>
             <span className="wf-binding-option-name">{name}</span><small>{typeLabel(types(schema, environmentSchema ?? {}))}</small>{reason ? <small className="wf-binding-reason">{reason}</small> : null}
           </button>;
         })}
@@ -182,6 +190,7 @@ export function BindingSelect(props: BindingSelectProps) {
       <div className="wf-binding-footer-actions">
         {clearable ? <button type="button" className="wf-binding-literal" onClick={() => { onClear?.(); setOpen(false); }}>不填</button> : null}
         {onCreateStateField ? <button type="button" className="wf-binding-create" onClick={startCreate}>＋ 新建字段…</button> : null}
+        {onCreateVariable ? <button type="button" className="wf-binding-create" onClick={() => { setOpen(false); onCreateVariable(); }}>＋ 新建变量…</button> : null}
         {mode === "value" && onLiteral ? <button type="button" className="wf-binding-literal" onClick={() => { onLiteral(); setOpen(false); }}>固定值</button> : null}
       </div>
       {creating ? <div className="wf-binding-create-form" role="group" aria-label="新增流程数据字段">

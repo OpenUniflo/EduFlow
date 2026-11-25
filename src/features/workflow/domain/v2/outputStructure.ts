@@ -1,4 +1,4 @@
-import type { JsonSchema, JsonValue, StructuredOutputField, StructuredOutputFieldType, WorkflowNodeV2, WorkflowTool } from "./types";
+import type { JsonSchema, JsonValue, StructuredOutputField, StructuredOutputFieldType, TransformOperation, WorkflowNodeV2, WorkflowTool } from "./types";
 import { readOutputPointer } from "./runData";
 
 /**
@@ -140,9 +140,11 @@ export function structuredOutputFields(node: WorkflowNodeV2): StructuredOutputFi
 }
 
 /** All output items a node can expose, in the order the output table and add menu use. */
-export function nodeOutputItems(node: WorkflowNodeV2, tool?: WorkflowTool): NodeOutputItem[] {
+export function nodeOutputItems(node: WorkflowNodeV2, tool?: WorkflowTool, operation?: TransformOperation): NodeOutputItem[] {
   switch (node.type) {
     case "core.llm": {
+      const agentOutputs = objectValue(objectValue(node.config.agent)?.outputs);
+      if (agentOutputs) return Object.keys(agentOutputs).map(key => ({ key, pointer: `/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`, type: "any" }));
       const fields = structuredOutputFields(node);
       const items: NodeOutputItem[] = [fields.length
         ? { key: "原始回答（JSON）", pointer: "/text", type: "string", replacedByStructured: true }
@@ -157,18 +159,29 @@ export function nodeOutputItems(node: WorkflowNodeV2, tool?: WorkflowTool): Node
     case "core.tool": {
       const schema = tool?.outputSchema;
       const declared = outputSchemaItems(schema, "/result");
-      return declared.length ? declared : [{ key: "工具结果", pointer: "/result", type: "object" }];
+      const items: NodeOutputItem[] = declared.length ? declared : [{ key: "工具结果", pointer: "/result", type: "object" }];
+      if (objectValue(node.config.authoring)?.collectStatus === true) {
+        items.push({ key: "工具状态", pointer: "/status", type: "string", description: "ok 或 unavailable" });
+      }
+      return items;
     }
     case "core.tool_dispatch":
       return [{ key: "工具消息", pointer: "/toolMessages", type: "array" }];
-    case "core.transform":
-      return String(node.config.operationRef) === "core.message" ? [{ key: "对话消息", pointer: "/messages", type: "array" }] : [{ key: "处理结果", pointer: "/value", type: "any" }];
+    case "core.transform": {
+      const declared = outputSchemaItems(operation?.outputSchema, "");
+      return declared.length || schemaOutputType(operation?.outputSchema) !== "object"
+        ? declared : [{ key: "完整处理结果", pointer: "", type: "object" }];
+    }
     case "core.function": {
       const declared = outputSchemaItems(asOutputSchema(node.config.outputSchema), "");
       return declared.length ? declared : [{ key: "函数结果", pointer: "", type: "any" }];
     }
     case "core.memory":
-      return [{ key: "记忆内容", pointer: "/value", type: "any" }];
+      return [
+        { key: "记忆内容", pointer: "/value", type: "any" },
+        { key: "是否找到", pointer: "/found", type: "boolean" },
+        { key: "记忆版本", pointer: "/version", type: "number" },
+      ];
     case "core.progress":
       return [{ key: "进度说明", pointer: "/message", type: "string" }, { key: "进度百分比", pointer: "/percent", type: "number" }];
     case "core.subgraph": {
@@ -186,15 +199,15 @@ export function nodeOutputItems(node: WorkflowNodeV2, tool?: WorkflowTool): Node
  * Resolves one write's output type. Structure wins; without a structure the
  * last run's value is used; otherwise the honest answer is 任意 rather than 文本.
  */
-export function writeOutputType(node: WorkflowNodeV2, pointer: string, tool?: WorkflowTool, lastOutput?: JsonValue): OutputValueType {
-  const declared = outputItemAt(nodeOutputItems(node, tool), pointer);
+export function writeOutputType(node: WorkflowNodeV2, pointer: string, tool?: WorkflowTool, lastOutput?: JsonValue, operation?: TransformOperation): OutputValueType {
+  const declared = outputItemAt(nodeOutputItems(node, tool, operation), pointer);
   if (declared) return declared.type;
   const value = lastOutput === undefined ? undefined : readOutputPointer(lastOutput, pointer);
   return valueOutputType(value);
 }
 
-export function writeOutputItem(node: WorkflowNodeV2, pointer: string, tool?: WorkflowTool, lastOutput?: JsonValue): NodeOutputItem | undefined {
-  const declared = outputItemAt(nodeOutputItems(node, tool), pointer);
+export function writeOutputItem(node: WorkflowNodeV2, pointer: string, tool?: WorkflowTool, lastOutput?: JsonValue, operation?: TransformOperation): NodeOutputItem | undefined {
+  const declared = outputItemAt(nodeOutputItems(node, tool, operation), pointer);
   if (declared) return declared;
   if (lastOutput === undefined) return undefined;
   const value = readOutputPointer(lastOutput, pointer);

@@ -5,6 +5,7 @@ import { createServerSupabase } from "./supabase.js";
 import { ApiError, json } from "./http.js";
 import { workflowCompiler, workflowDigest, workflowStrictBody, workflowObject, workflowString, workflowInteger, workflowUuid, workflowProjection, workflowSecretProjection, validateWorkflowEditor, workflowNewId, workflowInputReuse, workflowDiagnosticCorrelation, workflowScopedDiagnostics, type WorkflowRow } from "./workflowV2Protocol.js";
 import { applyTemplateBindings, TemplateBindingError, validateTemplateBindings } from "./workflowTemplateBinding.js";
+import { loadTemplatePackage, packageBindingSchema, packageRequirements, packageVariables, prepareTemplatePackage } from "./workflowTemplatePackage.js";
 import { readAssignmentEligibility } from "./assignmentEligibility.js";
 import { connectionReferenceRows, functionReferenceRows, variableReferenceRows, workflowReferenceEdges, workflowReferenceIssues, type ReferenceWorkflow, type WorkflowReferenceEdge } from "./workflowV2References.js";
 import { cleanVariableOverrides, configurationSaveIssue, configurationSaveSchema, frozenVariableEnvironment, normalizeConfiguration, resolveDefaultEnvironmentId, withFrozenVariableEnvironment } from "./workflowVariableEnvironments.js";
@@ -18,7 +19,7 @@ type Result<T> = { data: T | null; error: { message: string; code?: string } | n
 function result<T>(query: Result<T>): T {
   if (query.error) {
     const message = query.error.message;
-    const code = ["REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT", "WORKFLOW_ARCHIVED", "WORKFLOW_BUSY", "SOURCE_CHANGED", "RUN_QUOTA_EXCEEDED", "LAUNCH_CONTEXT_CHANGED", "THREAD_QUOTA_EXCEEDED", "THREAD_STATE_CONFLICT", "THREAD_NOT_RESUMABLE", "WAIT_EXPIRED", "INTERRUPT_ID_CONFLICT", "INVALID_CONFIGURATION", "VARIABLE_ENVIRONMENT_NOT_FOUND", "CONNECTION_UNAVAILABLE", "CONNECTION_BUSY", "INVALID_CONNECTION_REFERENCE", "INVALID_SUBGRAPH_REFERENCE", "WORKFLOW_REFERENCE_UNAVAILABLE", "WORKFLOW_REFERENCE_ARCHIVED", "WORKFLOW_REFERENCE_MAPPING", "WORKFLOW_REFERENCE_CYCLE", "WORKFLOW_REFERENCE_LIMIT", "WORKFLOW_REFERENCE_ENVIRONMENT", "WORKFLOW_REFERENCED", "NOT_FOUND"].find((code) => message.includes(code));
+    const code = ["REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT", "EMBEDDED_SUBGRAPH_UNSUPPORTED", "INVALID_TEMPLATE_PACKAGE", "WORKFLOW_ARCHIVED", "WORKFLOW_BUSY", "SOURCE_CHANGED", "RUN_QUOTA_EXCEEDED", "LAUNCH_CONTEXT_CHANGED", "THREAD_QUOTA_EXCEEDED", "THREAD_STATE_CONFLICT", "THREAD_NOT_RESUMABLE", "WAIT_EXPIRED", "INTERRUPT_ID_CONFLICT", "INVALID_CONFIGURATION", "VARIABLE_ENVIRONMENT_NOT_FOUND", "CONNECTION_UNAVAILABLE", "CONNECTION_BUSY", "INVALID_CONNECTION_REFERENCE", "INVALID_SUBGRAPH_REFERENCE", "WORKFLOW_REFERENCE_UNAVAILABLE", "WORKFLOW_REFERENCE_ARCHIVED", "WORKFLOW_REFERENCE_MAPPING", "WORKFLOW_REFERENCE_CYCLE", "WORKFLOW_REFERENCE_LIMIT", "WORKFLOW_REFERENCE_ENVIRONMENT", "WORKFLOW_REFERENCED", "NOT_FOUND"].find((code) => message.includes(code));
     if (code) throw new ApiError(code === "NOT_FOUND" ? 404 : ["INVALID_CONFIGURATION", "VARIABLE_ENVIRONMENT_NOT_FOUND", "INVALID_CONNECTION_REFERENCE", "INVALID_SUBGRAPH_REFERENCE", "WORKFLOW_REFERENCE_MAPPING"].includes(code) ? 400 : ["RUN_QUOTA_EXCEEDED","THREAD_QUOTA_EXCEEDED"].includes(code) ? 429 : code === "WORKFLOW_REFERENCE_ENVIRONMENT" ? 403 : 409, code, code.split("_").join(" "));
     throw new ApiError(500, "WORKFLOW_STORAGE_ERROR", "Workflow persistence request failed");
   }
@@ -416,11 +417,13 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
     if (requestedPurpose !== undefined && requestedPurpose !== "starter" && requestedPurpose !== "course") throw new ApiError(400, "INVALID_REQUEST", "Template purpose must be starter or course");
     if (id) {
       const templateId = workflowString(id);
-      let templateQuery = client.from("workflow_templates").select("id,name,description,definition,purpose").eq("id", templateId).eq("definition->>schemaVersion", "2.0");
+      let templateQuery = client.from("workflow_templates").select("id,name,description,definition,purpose,dependency_manifest,editor_document").eq("id", templateId).eq("definition->>schemaVersion", "2.0");
       if (requestedPurpose) templateQuery = templateQuery.eq("purpose", requestedPurpose);
       const row = result(await templateQuery.maybeSingle()) as WorkflowRow | null;
       if (!row) throw new ApiError(404, "NOT_FOUND", "Workflow template not found");
-      json(response, 200, { workflowId: row.id, name: row.name, description: row.description, purpose: row.purpose, definition: row.definition }); return true;
+      const packaged = await loadTemplatePackage(client, row);
+      json(response, 200, { workflowId: row.id, name: row.name, description: row.description, purpose: row.purpose, definition: row.definition,
+        ...(packaged ? { package: { componentCount: packaged.children.length, requirements: packageRequirements(packaged), variables: packageVariables(packaged) } } : {}) }); return true;
     }
     let templatesQuery = client.from("workflow_templates").select("id,name,description,definition,purpose").eq("definition->>schemaVersion", "2.0");
     if (requestedPurpose) templatesQuery = templatesQuery.eq("purpose", requestedPurpose);
@@ -513,13 +516,36 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       const body = workflowStrictBody(request.body, ["templateId", "name", "creationId", "fresh", "environmentRef", "bindings"], ["templateId"]);
       if (body.fresh !== undefined && typeof body.fresh !== "boolean") throw new ApiError(400,"INVALID_REQUEST","Invalid template creation mode");
       const templateId = workflowString(body.templateId);
-      const template = result(await client.from("workflow_templates").select("definition,purpose").eq("id",templateId).eq("definition->>schemaVersion","2.0").maybeSingle()) as WorkflowRow | null;
+      const template = result(await client.from("workflow_templates").select("id,definition,purpose,dependency_manifest,editor_document,updated_at").eq("id",templateId).eq("definition->>schemaVersion","2.0").maybeSingle()) as WorkflowRow | null;
       if (!template) throw new ApiError(404,"NOT_FOUND","Workflow template not found");
       const workflowId = body.fresh === true ? workflowUuid(body.creationId) : templateId;
-      const existing = body.fresh === true ? null : result(await client.from("workflow_v2_definitions").select("workflow_id,current_revision").eq("owner_user_id",owner).eq("workflow_id",templateId).maybeSingle()) as WorkflowRow | null;
-      if(existing) { json(response,200,{workflowId:templateId,revision:existing.current_revision}); return true; }
+      const existing = result(await client.from("workflow_v2_definitions").select("workflow_id,current_revision,editor_revision,provenance,archived").eq("owner_user_id",owner).eq("workflow_id",workflowId).maybeSingle()) as WorkflowRow | null;
+      if(existing && body.fresh !== true) {
+        if (existing.archived) throw new ApiError(409,"WORKFLOW_ARCHIVED","Workflow is archived");
+        json(response,200,{workflowId,revision:existing.current_revision,editorRevision:existing.editor_revision}); return true;
+      }
       const definition: WorkflowRow = { ...workflowObject(template.definition), workflowId, revision:1, ...(body.name !== undefined ? {name:libraryName(body.name)} : {}) };
       const saveEnvironment = body.environmentRef === undefined ? undefined : workflowString(body.environmentRef);
+      if (template.dependency_manifest) {
+        const bindings = z.array(packageBindingSchema).max(100).safeParse(body.bindings ?? []);
+        if (!bindings.success) throw new ApiError(400, "INVALID_REQUEST", "Invalid template bindings");
+        if (!saveEnvironment) throw new ApiError(400, "ENVIRONMENT_REQUIRED", "Choose an execution environment before creating the template package");
+        const environment = saveEnvironment;
+        const name = body.name === undefined ? undefined : libraryName(body.name);
+        const requestHash = await workflowDigest({ templateId, name: name ?? null, environment, bindings: bindings.data });
+        if (existing) {
+          if (existing.archived) throw new ApiError(409,"WORKFLOW_ARCHIVED","Workflow is archived");
+          if (workflowObject(existing.provenance ?? {}).creationHash !== requestHash) throw new ApiError(409,"IDEMPOTENCY_CONFLICT","Creation content changed");
+          json(response,200,{workflowId,revision:existing.current_revision,editorRevision:existing.editor_revision}); return true;
+        }
+        const packaged = await loadTemplatePackage(client, template);
+        if (!packaged) throw new ApiError(409, "SOURCE_CHANGED", "Template package changed");
+        const works = await prepareTemplatePackage(packaged, { owner, workflowId, name, environment, bindings: bindings.data });
+        json(response,201,await rpc(client,"workflow_v2_create_template_package",{
+          p_owner:owner,p_template:templateId,p_manifest:template.dependency_manifest,p_template_updated_at:template.updated_at,
+          p_workflow:workflowId,p_reuse:body.fresh !== true,p_request_hash:requestHash,p_environment:environment,p_works:works,
+        })); return true;
+      }
       const bindings = z.array(z.object({
         nodeId: z.string().min(1).max(200),
         graphPath: z.array(z.string().max(200)).max(8),
@@ -549,7 +575,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       const nodes = boundDefinition.nodes as WorkflowRow[];
       await assertReferenceEnvironments(owner,referenceDefinitionIssues(boundDefinition));
       const editor = { schemaVersion:1,workflowId,editorRevision:1,definitionRevision:1,nodes:Object.fromEntries(nodes.map((node,index)=>[String(node.id),{x:80+index*280,y:180}])),edges:{} };
-      const validation = await workflowCompiler("/v1/document",{definition:boundDefinition});
+      const validation = await workflowCompiler("/v1/document",{definition:boundDefinition,admission:"save",ownerId:owner,environmentRef:saveEnvironment});
       json(response,201,await saveCreation(client,owner,boundDefinition,editor,validation.definitionHash,{sourceTemplateId:templateId,sourceTemplatePurpose:template.purpose,libraryGroup:"general"},saveEnvironment)); return true;
     }
     if (request.method === "GET" && op === "library") {
@@ -659,7 +685,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       if(current.archived)throw new ApiError(409,"WORKFLOW_ARCHIVED","Archived Workflow cannot be renamed");
       const definition={...current.definition,name:libraryName(body.name),revision:base+1};
       await assertReferenceEnvironments(owner,referenceDefinitionIssues(definition));
-      const validation=await workflowCompiler("/v1/document",{definition});
+      const validation=await workflowCompiler("/v1/document",{definition,admission:"save",ownerId:owner});
       json(response,200,await rpc(client,"workflow_v2_save",{p_owner:owner,p_workflow:id,p_base:base,p_editor_base:current.editor.editorRevision,p_definition:definition,p_editor:current.editor,p_definition_hash:validation.definitionHash})); return true;
     }
     if (request.method === "GET" && id) {
@@ -685,7 +711,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       const sourceId = workflowString(body.sourceWorkflowId); const source = await readWorkflowDocument(client, owner, sourceId, workflowInteger(body.sourceRevision), "current"); const workflowId = body.creationId !== undefined ? workflowUuid(body.creationId) : workflowNewId();
       const definition = { ...source.definition, workflowId, revision: 1, name: body.name !== undefined ? libraryName(body.name) : `${source.definition.name} 副本` }; const editor = { ...source.editor, workflowId, definitionRevision: 1, editorRevision: 1 };
       await assertReferenceEnvironments(owner,referenceDefinitionIssues(definition));
-      const hash = await workflowDigest(definition);
+      const {definitionHash:hash} = await workflowCompiler("/v1/document",{definition,admission:"save",ownerId:owner});
       const provenance = { ...workflowObject(source.provenance ?? {}), copiedFromWorkflowId: sourceId, sourceRevision: source.definition.revision };
       json(response, 201, body.creationId !== undefined ? await saveCreation(client,owner,definition,editor,hash,provenance) : await rpc(client, "workflow_v2_save", { p_owner: owner, p_workflow: workflowId, p_base: null, p_editor_base: null, p_definition: definition, p_editor: editor, p_definition_hash: hash, p_provenance: provenance })); return true;
     }
@@ -697,7 +723,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       if (!create && definition.workflowId !== workflowId) throw new ApiError(400, "IDENTITY_MISMATCH", "Workflow identity mismatch");
       if (JSON.stringify(definition) !== JSON.stringify(workflowSecretProjection(definition))) throw new ApiError(400, "SECRET_IN_DEFINITION", "Secret values cannot be stored in a Workflow definition");
       const next = create ? 1 : workflowInteger(body.baseRevision) + 1;
-      const saved = { ...definition, name: libraryName(definition.name), workflowId, revision: next }; await assertReferenceEnvironments(owner,referenceDefinitionIssues(saved)); const validation = await workflowCompiler("/v1/document", { definition: saved });
+      const saved = { ...definition, name: libraryName(definition.name), workflowId, revision: next }; await assertReferenceEnvironments(owner,referenceDefinitionIssues(saved)); const validation = await workflowCompiler("/v1/document", { definition: saved, admission:"save",ownerId:owner,environmentRef:saveEnvironment });
       const previous = create ? undefined : (await readWorkflowDocument(client, owner, workflowId)).editor;
       validateWorkflowEditor(editor, saved, previous);
       json(response, create ? 201 : 200, create ? await saveCreation(client,owner,saved,editor,validation.definitionHash,{},saveEnvironment) : await rpc(client, "workflow_v2_save", { p_owner: owner, p_workflow: workflowId, p_base: body.baseRevision, p_editor_base: workflowInteger(body.baseEditorRevision), p_definition: saved, p_editor: editor, p_definition_hash: validation.definitionHash, p_environment: saveEnvironment })); return true;
@@ -770,6 +796,14 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       const run = await liveRun(client, owner, id);
       json(response, 200, workflowRunReferencesDto(run.registry_snapshot)); return true;
     }
+    if (request.method === "GET" && id && op === "snapshot") {
+      const run = await liveRun(client, owner, id);
+      const doc = await readWorkflowDocument(client, owner, String(run.workflow_id), Number(run.revision));
+      const frozen = (run.registry_snapshot as WorkflowRow | undefined)?.editorSnapshot;
+      // Runs saved before editor snapshots used the immutable revision layout.
+      const editor = frozen && typeof frozen === "object" && !Array.isArray(frozen) ? workflowObject(frozen) : doc.editor;
+      json(response, 200, { definition: doc.definition, editor, archived: doc.archived }); return true;
+    }
     if (request.method === "POST" && !id) {
       const body = workflowStrictBody(request.body, ["workflowId", "revision", "input", "environmentRef", "launchContext", "variableEnvironmentId"], ["workflowId", "revision", "input", "environmentRef"]); const variableEnvironmentId = body.variableEnvironmentId === undefined ? undefined : workflowUuid(body.variableEnvironmentId); const key = workflowString(request.headers["idempotency-key"]); const requestHash = await workflowDigest(body);
       const prior = result(await client.from("workflow_idempotency").select("*").eq("owner_user_id", owner).eq("key", key).gt("expires_at", new Date().toISOString()).maybeSingle()) as WorkflowRow | null;
@@ -781,7 +815,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
         json(response, 202, replay); return true;
       }
       if (JSON.stringify(body.input) !== JSON.stringify(workflowSecretProjection(body.input))) throw new ApiError(400, "SECRET_IN_RUN_INPUT", "Secret values cannot enter Workflow Input or State");
-      const workflowId = workflowString(body.workflowId); const doc = await readWorkflowDocument(client, owner, workflowId, workflowInteger(body.revision));
+      const workflowId = workflowString(body.workflowId); const doc = await readWorkflowDocument(client, owner, workflowId, workflowInteger(body.revision), "current");
       if (doc.archived) throw new ApiError(409, "WORKFLOW_ARCHIVED", "Archived workflows cannot start new runs");
       const launch = await validateLaunch(client, owner, workflowId, body.launchContext);
       if (launch?.workflowInput !== undefined) {
@@ -791,7 +825,8 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       const variableEnvironment = await selectedVariableEnvironment(client, owner, variableEnvironmentId);
       const validation = await workflowCompiler("/v1/validate", { ownerId: owner, environmentRef: workflowString(body.environmentRef), definition: doc.definition, input: body.input, ...(variableEnvironment ? { variableEnvironmentId: variableEnvironment.id } : {}) });
       if (!validation.valid) { const correlation = workflowDiagnosticCorrelation(); throw new ApiError(422, "GRAPH_INVALID", "Workflow execution validation failed", { ...correlation, diagnostics: workflowScopedDiagnostics(validation.diagnostics, correlation) }); }
-      const accepted = await rpc(client, "workflow_v2_enqueue", { p_owner: owner, p_workflow: workflowId, p_revision: body.revision, p_input: body.input, p_environment: body.environmentRef, p_environment_revision: validation.environmentRevision, p_registry: withFrozenVariableEnvironment(validation.registrySnapshot, variableEnvironment), p_semantic: validation.semanticHash, p_fingerprint: validation.compileFingerprint, p_request_hash: requestHash, p_key: key, p_launch: launch?.context ?? null, p_variable_environment: variableEnvironment?.id ?? null });
+      const registry = { ...withFrozenVariableEnvironment(validation.registrySnapshot, variableEnvironment), editorSnapshot: doc.editor };
+      const accepted = await rpc(client, "workflow_v2_enqueue", { p_owner: owner, p_workflow: workflowId, p_revision: body.revision, p_input: body.input, p_environment: body.environmentRef, p_environment_revision: validation.environmentRevision, p_registry: registry, p_semantic: validation.semanticHash, p_fingerprint: validation.compileFingerprint, p_request_hash: requestHash, p_key: key, p_launch: launch?.context ?? null, p_variable_environment: variableEnvironment?.id ?? null });
       await dispatchQueuedWorkflow(accepted);
       json(response, 202, accepted); return true;
     }
@@ -802,7 +837,14 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
     }
     if (request.method === "GET") {
       const workflowId = workflowString(queryString(request, "workflowId")); await head(client, owner, workflowId); await rpc(client, "workflow_v2_prune", { p_owner: owner, p_workflow: workflowId });
-      const rows = result(await client.from("workflow_live_runs").select("*").eq("owner_user_id", owner).eq("workflow_id", workflowId).order("created_at", { ascending: false }).limit(pageLimit(request))) as WorkflowRow[];
+      const runs = client.from("workflow_live_runs").select("*").eq("owner_user_id", owner).eq("workflow_id", workflowId);
+      if (op === "assignment-active") {
+        const courseId = workflowString(queryString(request, "courseId"));
+        const assignmentId = workflowString(queryString(request, "assignmentId"));
+        runs.eq("launch_context->>courseId", courseId).eq("launch_context->>assignmentId", assignmentId)
+          .eq("launch_context->>workflowTemplateId", workflowId).in("status", ["queued", "running", "waiting"]);
+      }
+      const rows = result(await runs.order("created_at", { ascending: false }).limit(pageLimit(request))) as WorkflowRow[];
       const names = await variableEnvironmentNames(client, owner, rows.map((row) => typeof row.variable_environment_id === "string" ? row.variable_environment_id : frozenVariableEnvironment(row.registry_snapshot).id));
       json(response, 200, { items: rows.map((row) => workflowRunDto(row, true, names)), nextCursor: null }); return true;
     }

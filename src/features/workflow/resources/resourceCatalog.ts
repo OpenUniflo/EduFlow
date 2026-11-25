@@ -1,5 +1,5 @@
 import type { JsonValue, WorkflowConfiguration, WorkflowDefinitionV2, WorkflowEnvironment, WorkflowTool } from "../domain/v2/types";
-import { workflowResourceReferences, type WorkflowResourceReference } from "../domain/v2/resourceReferences";
+import { workflowResourceReferences, type WorkflowResourceReference, type WorkflowResourceUsage } from "../domain/v2/resourceReferences";
 import type { FunctionVersion } from "../editor/v2/FunctionExecutionFields";
 import { apiDisplayUrl } from "./apiResourceModel";
 import { isFixtureConnection, type CatalogConnection } from "./resourceModel";
@@ -15,6 +15,7 @@ export type WorkflowResourceDisplay = {
   mono?: boolean;
   platform?: boolean;
   usage: string;
+  usages: WorkflowResourceUsage[];
   section: "providers" | "apis" | "mcp" | "functions" | "variables";
   /** Stable machine identity shown in details, never in the primary title. */
   technicalId?: string;
@@ -60,7 +61,7 @@ export function resolveWorkflowResources(input: {
   const tools = input.tools ?? [];
   const variables = input.variableConfiguration?.variables ?? [];
   return workflowResourceReferences(input.definition).map((reference): WorkflowResourceDisplay => {
-    const usage = usageLabel(reference);
+    const usage = { usage: usageLabel(reference), usages: reference.usages };
     if (reference.kind === "provider") {
       const connection = referencedConnection(connections, reference.ref);
       if (connection) {
@@ -70,7 +71,7 @@ export function resolveWorkflowResources(input: {
           title: providerDisplayName(connection),
           badge: "模型供应商",
           meta: providerModelSummary(providerModelRefs(connection)),
-          usage,
+          ...usage,
           section: "providers",
           edit: { kind: "provider", mode: "edit", ref: connection.ref },
         };
@@ -82,7 +83,7 @@ export function resolveWorkflowResources(input: {
         title: platform?.name || "未找到的模型供应商",
         badge: "模型供应商",
         meta: platform ? providerModelSummary(platform.modelRefs) : "供应商引用暂不可用",
-        usage,
+        ...usage,
         section: "providers",
         platform: Boolean(platform),
         technicalId: reference.ref,
@@ -99,7 +100,7 @@ export function resolveWorkflowResources(input: {
           badge: "API",
           meta: apiDisplayUrl(connection.content),
           mono: true,
-          usage,
+          ...usage,
           section: "apis",
           technicalId: connection.connectionKey,
           edit: { kind: "api", mode: "edit", ref: connection.ref },
@@ -120,7 +121,7 @@ export function resolveWorkflowResources(input: {
             title: tool.name || "未命名 MCP 工具",
             badge: "MCP 工具",
             meta: `${connection ? String(connection.content.serverTitle ?? connection.content.name ?? connection.ref) : "MCP 连接"} · ${declaration}`,
-            usage,
+            ...usage,
             section: "mcp",
             platform: false,
             technicalId: tool.ref,
@@ -133,11 +134,11 @@ export function resolveWorkflowResources(input: {
           badge: "API",
           meta: (tool.origin ?? "environment") === "user" ? "我创建的 API 工具" : "平台提供 · 只读或计算",
           mono: true,
-          usage,
+          ...usage,
           section: "apis",
           platform: (tool.origin ?? "environment") !== "user",
           technicalId: tool.ref,
-          edit: { kind: "api", mode: "create", platformTool: tool },
+          ...(tool.apiCopy ? { edit: { kind: "api", mode: "create", platformTool: tool } as const } : {}),
         };
       }
       return {
@@ -147,7 +148,7 @@ export function resolveWorkflowResources(input: {
         badge: "API",
         meta: "资源引用暂不可用",
         mono: true,
-        usage,
+        ...usage,
         section: "apis",
         technicalId: reference.ref,
       };
@@ -162,7 +163,7 @@ export function resolveWorkflowResources(input: {
           title: reference.inline.label,
           badge: "函数",
           meta: `${language === "javascript" ? "JavaScript" : "Python"} · 本流程代码`,
-          usage,
+          ...usage,
           section: "functions",
           edit: {
             kind: "function",
@@ -190,7 +191,7 @@ export function resolveWorkflowResources(input: {
         title: String(fn?.name ?? "未找到的函数"),
         badge: "函数",
         meta: fn ? `${String(fn.language ?? "python") === "javascript" ? "JavaScript" : "Python"} · 固定版本 v${fn.version}` : "函数引用暂不可用",
-        usage,
+        ...usage,
         section: "functions",
         technicalId: reference.ref,
         edit: fn ? { kind: "function", mode: "edit", ref: fn.ref, version: fn.version } : { kind: "function", mode: "edit", ref: reference.ref, ...(version ? { version } : {}) },
@@ -204,7 +205,7 @@ export function resolveWorkflowResources(input: {
       title: reference.ref,
       badge: "变量",
       meta: `${typeLabelOf(value as JsonValue)} · ${String(value ?? "未提供")}`.slice(0, 60),
-      usage,
+      ...usage,
       section: "variables",
     };
   });

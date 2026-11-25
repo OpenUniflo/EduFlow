@@ -1,4 +1,4 @@
-import type { JsonValue, ResourceReferenceRow } from "../domain/v2/types";
+import type { JsonValue, ResourceReferenceRow, WorkflowConfiguration, WorkflowDefinitionV2, WorkflowEnvironment } from "../domain/v2/types";
 
 /** The five resource-center categories. The platform runtime environment is deliberately not one of them. */
 export type ResourceSection = "providers" | "apis" | "mcp" | "functions" | "variables";
@@ -20,6 +20,8 @@ export type ResourceCenterIntent = ResourceIntent;
 export type ResourceCenterProps = {
   open: boolean;
   environmentRef: string;
+  definition?: WorkflowDefinitionV2;
+  environment?: WorkflowEnvironment;
   /** True while the environment list is still being read. */
   environmentLoading?: boolean;
   /** A failed environment read; the center offers a retry instead of an empty state. */
@@ -30,6 +32,8 @@ export type ResourceCenterProps = {
   focusMcpRef?: string;
   notice?: string;
   intent?: ResourceIntent;
+  onSectionChange?: (section: ResourceSection) => void;
+  onConfigurationSaved?: (configuration: WorkflowConfiguration) => void;
   onClose: () => void;
   onOpenReference?: (row: ResourceReferenceRow) => void;
   onResourcesChanged?: () => void;

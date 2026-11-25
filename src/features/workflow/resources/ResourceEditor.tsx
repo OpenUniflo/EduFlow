@@ -282,19 +282,24 @@ function ApiEditor({ environmentRef, target, onClose, onSaved, data, refresh }: 
   const initial = platformTool ? platformToolDraft(platformTool) : existing ? apiDraftFromContent(existing.content) : emptyApiDraft();
   const [draft, setDraft] = useState<ApiDraft>(initial);
   const [tab, setTab] = useState<"params" | "headers" | "body" | "auth" | "settings">("params");
-  const [testValues, setTestValues] = useState<Record<string, string>>(() => Object.fromEntries(initial.params.filter(param => param.source === "node").map(param => [param.name, param.name === "query" ? "AI agents" : ""])));
+  const [testValues, setTestValues] = useState<Record<string, string>>(() => Object.fromEntries(initial.params.filter(param => param.source === "node").map(param => [param.name, ""])));
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
   const [testPane, setTestPane] = useState<"response" | "headers">("response");
   const [confirmEffect, setConfirmEffect] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const existingRefs = [...new Set(connections.map(connection => connection.ref))];
-  const ref = existing?.ref ?? (platformTool ? uniqueConnectionRef(platformTool.ref || "hn_search", existingRefs) : uniqueConnectionRef(draft.name || "api_connection", existingRefs));
+  const ref = existing?.ref ?? (platformTool ? uniqueConnectionRef(platformTool.ref, existingRefs) : uniqueConnectionRef(draft.name || "api_connection", existingRefs));
   const version = existing ? existing.version + 1 : 1;
   const issue = apiDraftIssue(draft);
   const credentialNeeded = draft.auth.type !== "none";
   const saveIssue = issue || (credentialNeeded && !draft.credential.trim() ? "保存新版本需要重新填写凭据（只写不读）。" : "");
+  const source = platformTool?.apiCopy;
   const content = apiContentFromDraft(draft);
+  if (source?.inputSchema && JSON.stringify(draft.params) === JSON.stringify(initial.params)) content.inputSchema = source.inputSchema;
+  if (source?.outputSchema && JSON.stringify(draft.outputMap) === JSON.stringify(initial.outputMap)
+      && draft.settings.responseFormat === initial.settings.responseFormat
+      && draft.settings.resultPath === initial.settings.resultPath) content.outputSchema = source.outputSchema;
   const requestHeaders = requestHeadersForDisplay(content, credentialNeeded);
   const testIssue = issue || (draft.method !== "GET" && !confirmEffect ? "写入请求测试前，请勾选允许修改外部数据。" : "");
 
@@ -331,18 +336,16 @@ function ApiEditor({ environmentRef, target, onClose, onSaved, data, refresh }: 
     } finally { setBusy(false); }
   }
 
-  const parsed = parsePreview(testResult?.preview);
-  const hitTitles = extractHitTitles(parsed) ?? extractPreviewTitles(testResult?.preview);
   return <EditorFrame tone="api" icon={<Server size={17}/>} title={existing || platformTool ? "编辑 API 连接" : "新建 API 连接"} subtitle={`${draft.name || "未命名连接"} · ${platformTool ? "平台提供的连接" : existing ? "编辑后发布新版本" : "从资源中心新建"}`} banner={platformTool ? "这是平台提供的连接，保存后会成为你自己的副本。" : undefined} test={<TestPane title="测试" hint="用真实请求验证这个连接，不会保存。">
       {draft.params.filter(param => param.source === "node").map(param => <div key={param.name}><label htmlFor={`wf-api-test-${param.name}`}>测试参数 · <code>{param.name}</code></label><input id={`wf-api-test-${param.name}`} aria-label={`测试参数 ${param.name}`} value={testValues[param.name] ?? ""} onChange={event => setTestValues(current => ({ ...current, [param.name]: event.target.value }))}/></div>)}
       {draft.method !== "GET" ? <label className="wf-editor-hint"><input type="checkbox" checked={confirmEffect} onChange={event => setConfirmEffect(event.target.checked)}/> 允许本次测试修改外部数据</label> : null}
       <button type="button" className="wf-editor-test-primary" disabled={busy || Boolean(testIssue)} title={testIssue || undefined} onClick={() => void test()}><Play size={12}/>{busy ? "正在发送…" : "发送测试请求"}</button>
       {testResult ? <div className="wf-editor-test-result">
-        <div className={`wf-editor-test-status${testResult.ok ? "" : " is-error"}`}><span className={`wf-editor-test-dot${testResult.ok ? "" : " is-error"}`} aria-hidden="true"/><strong>{testResult.status ?? (testResult.ok ? 200 : "失败")} {testResult.ok ? "OK" : ""}</strong>{typeof testResult.elapsedMs === "number" ? <small>· {testResult.elapsedMs}ms</small> : null}{hitTitles ? <small>· {hitTitles.length} 条</small> : null}</div>
+        <div className={`wf-editor-test-status${testResult.ok ? "" : " is-error"}`}><span className={`wf-editor-test-dot${testResult.ok ? "" : " is-error"}`} aria-hidden="true"/><strong>{testResult.status ?? (testResult.ok ? 200 : "失败")} {testResult.ok ? "OK" : ""}</strong>{typeof testResult.elapsedMs === "number" ? <small>· {testResult.elapsedMs}ms</small> : null}</div>
         <div className="wf-editor-test-url">{draft.method} {draft.url}</div>
         <div className="wf-editor-test-switch"><div role="group" aria-label="测试结果视图"><button type="button" aria-pressed={testPane === "response"} onClick={() => setTestPane("response")}>响应</button><button type="button" aria-pressed={testPane === "headers"} onClick={() => setTestPane("headers")}>请求头</button></div><span style={{ flex: 1 }}/><span style={{ fontSize: 9.5, color: "#596a83" }}>已脱敏</span></div>
         {testPane === "response" ? <div className="wf-editor-test-block">
-          {hitTitles ? <><h4>前 {Math.min(3, hitTitles.length)} 条标题</h4>{hitTitles.slice(0, 3).map((title, index) => <div className="wf-editor-test-line" key={index}><span className="is-rank">{index + 1}</span><span>{title}</span></div>)}<div className="wf-editor-test-foot">已隐藏作者、链接和原始响应</div></> : <><h4>响应预览</h4><div className="wf-editor-test-line"><span>{testResult.preview || "响应没有可显示内容"}</span></div></>}
+          <h4>响应预览</h4><div className="wf-editor-test-line"><span>{testResult.preview || "响应没有可显示内容"}</span></div>
         </div> : <div className="wf-editor-test-block"><h4>请求头 · {requestHeaders.length}</h4>{requestHeaders.map(header => <div className="wf-editor-test-line" key={`${header.name}-${header.value}`}><code>{header.name}</code><span>{header.value}</span></div>)}<div className="wf-editor-test-foot">认证凭据只保存在连接里</div></div>}
       </div> : null}
     </TestPane>} feedback={feedback} busy={busy} saveDisabled={Boolean(saveIssue)} onClose={onClose} onSave={() => void save()}>
@@ -417,35 +420,6 @@ function ApiEditor({ environmentRef, target, onClose, onSaved, data, refresh }: 
 
 function TabButton({ active, onClick, label, count, muted }: { active: boolean; onClick: () => void; label: string; count?: number; muted?: boolean }) {
   return <button type="button" role="tab" aria-selected={active} onClick={onClick}>{label}{typeof count === "number" ? <span className={`wf-editor-count${muted ? " is-muted" : ""}`}>{count}</span> : null}</button>;
-}
-
-function parsePreview(preview: string | undefined): JsonValue | undefined {
-  if (!preview) return undefined;
-  try { return JSON.parse(preview) as JsonValue; } catch { return undefined; }
-}
-
-function stripHtml(value: string): string {
-  return value.replace(/<[^>]*>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
-}
-
-/** Truncated 4KB JSON is still enough to show the first few search titles without echoing authors or links. */
-function extractPreviewTitles(preview: string | undefined): string[] | undefined {
-  if (!preview) return undefined;
-  const titles: string[] = [];
-  for (const match of preview.matchAll(/"title":\{[^}]*?"value":"((?:[^"\\]|\\.)*)"/g)) {
-    try { titles.push(stripHtml(String(JSON.parse(`"${match[1]}"`)))); } catch { titles.push(stripHtml(match[1])); }
-  }
-  if (!titles.length) for (const match of preview.matchAll(/"title":"((?:[^"\\]|\\.)*)"/g)) {
-    try { titles.push(stripHtml(String(JSON.parse(`"${match[1]}"`)))); } catch { titles.push(stripHtml(match[1])); }
-  }
-  return titles.length ? titles : undefined;
-}
-
-function extractHitTitles(value: JsonValue | undefined): string[] | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const hits = (value as Record<string, JsonValue>).hits;
-  if (!Array.isArray(hits)) return undefined;
-  return hits.map(hit => stripHtml(hit && typeof hit === "object" && !Array.isArray(hit) ? String((hit as Record<string, JsonValue>).title ?? (hit as Record<string, JsonValue>).story_title ?? "未命名结果") : String(hit)));
 }
 
 type FunctionCatalogEntry = FunctionVersion & { code?: string; inputSchema?: JsonSchema; outputSchema?: JsonSchema; description?: string };

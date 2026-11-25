@@ -253,7 +253,7 @@ async def authorize_frozen_references(storage, registry, owner: str, references:
     for environment_ref, frozen in sorted(references.environments.items()):
         env = environment_for(registry, environment_ref, owner, variable_environment_id)
         restore_frozen_environment(env, frozen["registrySnapshot"])
-        snapshot = registry.snapshot(env)
+        snapshot = registry.snapshot(env, admitted=frozen["registrySnapshot"])
         if snapshot["environmentRevision"] != frozen["environmentRevision"]:
             raise ExecutionError("ENVIRONMENT_CHANGED", "Target environment authorization changed", "auth")
         for provider in env.get("providers", []):

@@ -1,4 +1,4 @@
-import { scopeKey } from "./authoring";
+import { nodeAuthoring, scopeKey } from "./authoring";
 import { PARAM_NAME_PATTERN, RESERVED_PARAM_NAME } from "./schema";
 import type { Binding, WorkflowDefinitionV2, WorkflowNodeV2 } from "./types";
 
@@ -118,6 +118,13 @@ function walkBindings(definition: WorkflowDefinitionV2, source: "state" | "envir
         for (const item of node.config.cases) {
           if (!item || typeof item !== "object" || Array.isArray(item)) continue;
           collectPredicateBindings((item as Record<string, unknown>).predicate, source, key => sink(key, node.id, scope.graphPath));
+        }
+      }
+      if (source === "state" && node.config?.authoring) {
+        const presentation = nodeAuthoring(node).interrupt?.presentation;
+        for (const pointer of [presentation?.choices?.source, ...(presentation?.summary ?? []).map(fact => fact.path)]) {
+          const key = pointerFieldName(pointer);
+          if (key) sink(key, node.id, scope.graphPath);
         }
       }
     }

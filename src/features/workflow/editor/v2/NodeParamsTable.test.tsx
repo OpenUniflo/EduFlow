@@ -145,7 +145,7 @@ it("builds tool rows from the parameter Schema and startup options from the work
   expect(html).toContain("查询");
 });
 
-it("renders literal controls by parameter type, including a collapsed SchemaForm for objects", () => {
+it("renders literal controls by parameter type, including a visible form for objects", () => {
   const inputSchema: JsonSchema = {
     type: "object",
     properties: {
@@ -168,7 +168,7 @@ it("renders literal controls by parameter type, including a collapsed SchemaForm
   expect(html).toContain('type="number"');
   expect(html).toContain('role="switch"');
   expect(html).toContain('aria-label="mode 固定值"');
-  expect(html).toContain("对象固定值（表单）");
+  expect(html).toContain("添加对象键");
   expect(html).toContain('aria-label="obj 固定值"');
 });
 

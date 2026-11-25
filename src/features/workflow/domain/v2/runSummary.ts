@@ -112,21 +112,6 @@ function textLength(value: string): number {
   return Array.from(value.replace(/\s+/g, "")).length;
 }
 
-/** Finds the first array named `hits` inside a bounded tool result. */
-export function searchHitCount(value: JsonValue | undefined, depth = 0): number | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value) || depth > 3) return undefined;
-  const object = value as Record<string, JsonValue>;
-  if (Array.isArray(object.hits)) return object.hits.length;
-  for (const key of ["result", "output", "response", "data"]) {
-    const nested = object[key];
-    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
-      const found = searchHitCount(nested, depth + 1);
-      if (found !== undefined) return found;
-    }
-  }
-  return undefined;
-}
-
 const INTERNAL_KEYS = new Set(["id", "runId", "stepId", "messageId", "toolCallId", "toolCallIds", "checkpointId", "taskId", "threadId", "namespace", "graphPath"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -202,8 +187,8 @@ function countSummary(value: JsonValue | undefined): string {
 }
 
 /**
- * One sentence for the collapsed bubble. Search results drive the amber zero
- * state, model text uses a character count, and a router names its chosen branch.
+ * One sentence for the collapsed bubble. Model text uses a character count,
+ * and a router names its chosen branch.
  */
 export function summarizeNodeRun(
   node: WorkflowNodeV2 | undefined,
@@ -219,13 +204,7 @@ export function summarizeNodeRun(
   if (step.status === "running" || step.status === "queued") return { tone: "running", text: "执行中…" };
 
   const output = step.output;
-  const hits = searchHitCount(output);
-  if (hits !== undefined) {
-    return hits === 0
-      ? { tone: "empty", text: "搜索没有结果 · 0 条" }
-      : { tone: "ok", text: `搜到 ${hits} 条` };
-  }
-  if (node?.type === "core.llm") {
+  if (node?.type === "core.llm" && !node.config.agent) {
     const text = textOf(output);
     if (!text || !text.trim()) return { tone: "ok", text: "模型没有返回文本" };
     return { tone: "ok", text: `回答 ${textLength(text)} 字` };

@@ -134,7 +134,8 @@
 .wf-params-value textarea{min-height:54px;resize:vertical}
 .wf-params-value input[readonly],.wf-params-value textarea[readonly]{background:var(--page);color:var(--muted)}
 .wf-params-literal-const{font-size:var(--fs-12);color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.wf-params-literal{margin:0}
+.wf-params-expanded-value{grid-column:1 / -1}
+.wf-params-literal{margin:0;min-width:0}
 .wf-params-literal>summary{font-size:var(--fs-12);color:var(--brand);padding:2px 0}
 .wf-params-actions{display:flex;justify-content:flex-end}
 .wf-unified button.wf-params-remove{border:0;background:transparent;color:var(--muted);width:26px;height:26px;min-width:26px;min-height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-8);cursor:pointer;white-space:nowrap;opacity:1}
@@ -297,4 +298,20 @@
 }
 @media (prefers-reduced-motion: reduce){
   .wf-unified .wf-nodepanel-tabs button{transition:none}
+}
+.wf-confirmation-fields {
+  display: grid;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+.wf-nodepanel[data-node-type="core.confirm"] .wf-nodepanel-body {
+  padding-bottom: calc(var(--sp-32) + var(--sp-32));
+  scroll-padding-bottom: calc(var(--sp-32) + var(--sp-32));
+}
+.wf-confirmation-fields fieldset,
+.wf-confirmation-fields .wf-inline-add > input {
+  min-width: 0;
+}
+.wf-confirmation-fields legend {
+  overflow-wrap: anywhere;
 }

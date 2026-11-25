@@ -35,11 +35,12 @@ export type UnresolvedCapability = {
   field: "providerRef" | "toolRef";
   kind: "provider" | "tool";
   label: string;
+  inputNames?: string[];
+  modelRef?: string;
 };
 
 export type CapabilityBinding = UnresolvedCapability & {
   reference: string;
-  modelRef?: string;
   contractDigest?: string;
 };
 
@@ -79,10 +80,10 @@ function walkUnresolved(definition: WorkflowDefinitionV2, graphPath: string[], u
   for (const node of definition.nodes) {
     const config = node.config;
     if (node.type === "core.llm" && typeof config.providerRef === "string" && !config.providerRef.trim()) {
-      unresolved.push({ nodeId: node.id, graphPath, field: "providerRef", kind: "provider", label: node.label });
+      unresolved.push({ nodeId: node.id, graphPath, field: "providerRef", kind: "provider", label: node.label, ...(typeof config.modelRef === "string" && config.modelRef ? { modelRef: config.modelRef } : {}) });
     }
     if (node.type === "core.tool" && typeof config.toolRef === "string" && !config.toolRef.trim()) {
-      unresolved.push({ nodeId: node.id, graphPath, field: "toolRef", kind: "tool", label: node.label });
+      unresolved.push({ nodeId: node.id, graphPath, field: "toolRef", kind: "tool", label: node.label, inputNames: Object.keys(node.inputs) });
     }
     if (node.type === "core.subgraph") {
       const graph = node.config.graph;
@@ -97,6 +98,17 @@ export function unresolvedCapabilities(definition: WorkflowDefinitionV2): Unreso
   const unresolved: UnresolvedCapability[] = [];
   walkUnresolved(definition, [], unresolved);
   return unresolved;
+}
+
+/** Legacy templates declare tool parameters through their node bindings. */
+export function templateToolCompatible(item: UnresolvedCapability, tool: WorkflowTool): boolean {
+  if (tool.available === false) return false;
+  const schema = tool.inputSchema;
+  const allowed = schema.properties && typeof schema.properties === "object" ? Object.keys(schema.properties) : [];
+  const provided = item.inputNames ?? [];
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  return required.every(name => typeof name !== "string" || provided.includes(name))
+    && (schema.additionalProperties !== false || provided.every(name => allowed.includes(name)));
 }
 
 export function applyCapabilityBindings(definition: WorkflowDefinitionV2, bindings: readonly CapabilityBinding[]): WorkflowDefinitionV2 {

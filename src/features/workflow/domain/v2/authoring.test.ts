@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { createEditorV2, createWorkflowV2 } from "./factory";
 import { authoringDiagnostics, createAuthoringNode, editorAtPath, frontendCapabilities, graphAtPath, graphInNode, interactionResponseIssue, nodeOutlets, outletDisplayName, pruneGraphLayouts, replaceGraph, replaceGraphEditor } from "./authoring";
-function document() { const graph = createWorkflowV2(); graph.nodes.splice(1, 0, createAuthoringNode("core.subgraph", "nested")); return { graph, editor: createEditorV2(graph) }; }
+function document() {
+  const graph = createWorkflowV2();
+  graph.nodes.splice(1, 0, { ...createAuthoringNode("core.subgraph", "nested"),
+    config: { graph: JSON.parse(JSON.stringify(createWorkflowV2("历史子图"))) },
+  });
+  return { graph, editor: createEditorV2(graph) };
+}
 describe("frontend graph authoring boundary", () => {
   it("rejects whitespace in required non-empty responses without rewriting valid text or falsy values",()=>{
     const schema={type:"object",properties:{text:{type:"string",minLength:1},approved:{type:"boolean"},count:{type:"number"}},required:["text","approved","count"]};
@@ -30,6 +36,9 @@ describe("frontend graph authoring boundary", () => {
     const next = graphAtPath(replaced, ["nested"]);
     expect(next).not.toBe(child);
     expect(next.name).toBe("新子图");
+  });
+  it("creates no embedded graph when adding a new call node", () => {
+    expect(createAuthoringNode("core.subgraph", "call").config).toEqual({});
   });
   it("does not treat a fixed reference node as an embedded subgraph scope", () => {
     const graph = createWorkflowV2();

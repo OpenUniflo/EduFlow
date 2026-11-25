@@ -17,13 +17,24 @@ export type AssignmentSubmissionReview = {
   response?: AssignmentResponse;
 };
 
+/** One queue-visible Attempt's complete frozen response, read on demand. */
+export type AssignmentSubmissionDetail = {
+  attemptId: string;
+  attemptNumber: number;
+  submittedAt: string;
+  learnerUserId: string;
+  courseId: string;
+  assignmentId: string;
+  response: AssignmentResponse;
+};
+
 export type LearnerStateRefresher = (userId: string) => Promise<void>;
 
 export class ApiLearnerStateService {
   constructor(private readonly refreshLearnerState: LearnerStateRefresher = async () => undefined) {}
   startMaterial(courseId: string, materialId: string, nodeId: string) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-material", courseId, materialId, nodeId }) }); }
   startAssignment(courseId: string, assignmentId: string, actionRunId?: string, conversation = false, repeatAttemptId?: string) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", courseId, assignmentId, actionRunId, conversation, ...(repeatAttemptId ? { repeatAttemptId } : {}) }) }); }
-  submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string) { return apiRequest<AssignmentAttemptResult & { status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
+  submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string) { return apiRequest<AssignmentAttemptResult & { status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
   getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string) {
     const params = new URLSearchParams({ courseId, assignmentId });
     if (actionRunId) params.set("actionRunId", actionRunId);
@@ -42,6 +53,7 @@ export class ApiLearnerStateService {
   }
   handoffAssignmentEvaluation(courseId: string, assignmentId: string, attemptId: string) { return apiRequest<{ status: string; attemptId: string; evaluationStatus: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "handoff-assignment-evaluation", courseId, assignmentId, attemptId }) }); }
   listAssignmentSubmissions(courseId?: string) { return apiRequest<{ submissions: AssignmentSubmissionReview[] }>(`/api/learning${courseId ? `?courseId=${encodeURIComponent(courseId)}` : ""}`); }
+  getAssignmentSubmissionReview(attemptId: string) { return apiRequest<{ submission: AssignmentSubmissionDetail }>(`/api/learning?reviewAttemptId=${encodeURIComponent(attemptId)}`); }
   listMyPracticeSubmissions() { return apiRequest<{ items: MyPracticeSubmission[] }>("/api/learner?resource=practice-submissions"); }
   acceptAssignment(courseId: string, assignmentId: string, learnerUserId: string, attemptId?: string) { return apiRequest<{ status: "accepted"; accepted: true }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "accept-assignment", courseId, assignmentId, learnerUserId, attemptId }) }); }
   getNavigation(courseId: string) { return apiRequest<NavigationDecision>(`/api/navigation?courseId=${encodeURIComponent(courseId)}`); }

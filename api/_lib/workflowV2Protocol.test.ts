@@ -52,6 +52,15 @@ describe("Versioned display routing", () => {
     expect(() => validateWorkflowEditor({ ...older, edges: { ab: { routing: { version: 1, mode: "auto" } } } }, definition, previous)).not.toThrow();
     expect(() => validateWorkflowEditor({ ...older, edges: {} }, { ...definition, transitions: [] }, previous)).not.toThrow();
   });
+  it("accepts a route for a real Send target and rejects routes for missing or invented targets", () => {
+    const send = { id: "a", type: "control.send", config: { target: "b" } };
+    const graph = { ...definition, nodes: [send, { id: "b" }], transitions: [] };
+    const route = editor().edges.ab;
+    const projected = { ...editor(), edges: { "view-send-target:a": route } };
+    expect(() => validateWorkflowEditor(projected, graph)).not.toThrow();
+    expect(() => validateWorkflowEditor(projected, { ...graph, nodes: [{ ...send, config: { target: "missing" } }, { id: "b" }] })).toThrow("unknown transition");
+    expect(() => validateWorkflowEditor({ ...editor(), edges: { "view-send-target:b": route } }, graph)).toThrow("unknown transition");
+  });
 });
 
 describe("Safe explicit input reuse", () => {

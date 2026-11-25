@@ -6,11 +6,12 @@ import { formatRunDuration, runStatusTone, runStepDuration, summarizeNodeRun } f
 import { latestNodeSteps } from "./executionPresentation";
 import { presentExecutionError } from "./errorPresentation";
 import { RunValueList } from "./RunValueList";
+import { X } from "lucide-react";
 
 type WaitingBubble = { runId: string; nodeId: string; content: ReactNode };
 
-export function WaitingResponseBubble({ waiting, label, x, y }: {
-  waiting: WaitingBubble; label: string; x: number; y: number;
+export function WaitingResponseBubble({ waiting, label, x, y, onClose }: {
+  waiting: WaitingBubble; label: string; x: number; y: number; onClose?: () => void;
 }) {
   const [offsetX, offsetY, zoom] = useStore(state => state.transform);
   const width = useStore(state => state.width);
@@ -32,7 +33,10 @@ export function WaitingResponseBubble({ waiting, label, x, y }: {
     className="wf-execution-bubble wf-response-bubble expanded waiting nodrag nopan nowheel"
     style={{ left, top, width: bubbleWidth, maxHeight: Math.max(0, height - top - bottom) }}
   >
-    <div className="wf-bubble-handle"><small>{label} · 等待回应</small></div>
+    <div className="wf-bubble-handle wf-waiting-bubble-heading">
+      <small>{label} · 等待回应</small>
+      {onClose ? <button type="button" aria-label="收起待办表单" onClick={onClose}><X size={16}/></button> : null}
+    </div>
     {waiting.content}
   </article>;
 }

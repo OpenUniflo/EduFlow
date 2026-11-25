@@ -1,41 +1,144 @@
 import { FunctionExecutionFields } from "./FunctionExecutionFields";
 import { NodePolicyFields } from "./NodePolicyFields";
-import { useState } from "react";
+import { FieldPathSelect, fieldPaths, objectSchema } from "./FieldPathSelect";
+import { BindingSelect } from "./BindingSelect";
 import type { JsonSchema, JsonValue, WorkflowDefinitionV2, WorkflowNodeV2 } from "../../domain/v2/types";
 import { nodeAuthoring, type NodeAuthoring } from "../../domain/v2/authoring";
-import { JsonField } from "./JsonField";
 
-export function AuthoringProcessing({ node, graph, onChange, environmentRef, hideHeading = false, onEditFunction }: { environmentRef?:string; node: WorkflowNodeV2; graph: WorkflowDefinitionV2; onChange: (patch: Partial<WorkflowNodeV2>) => void; hideHeading?: boolean; onEditFunction?:(ref:string,version:number)=>void }) {
+
+type ConfigProps = { node: WorkflowNodeV2; graph: WorkflowDefinitionV2; onChange: (patch: Partial<WorkflowNodeV2>) => void };
+
+export function AuthoringProcessing({ node, graph, onChange, environmentRef, onEditFunction, onCreateSendItem, onRenameForkOutlet, part = "rules" }: ConfigProps & {
+  environmentRef?: string;
+  onEditFunction?: (ref: string, version: number) => void;
+  onRenameForkOutlet?: (outlet: string, name: string) => boolean;
+  onCreateSendItem?: (field: string, type: import("../../domain/v2/stateAuthoring").StateFieldType) => void;
+  part?: "reads" | "rules" | "outlets" | "resource";
+}) {
   const config = node.config;
   const update = (patch: Record<string, JsonValue>) => onChange({ config: { ...config, ...patch } });
-  const peers = graph.nodes.filter(item => item.id !== node.id && !["core.start", "core.end"].includes(item.type));
-  return <section className="wf-config-section">{hideHeading ? null : <h3>{node.type.startsWith("control.") ? "控制流配置" : "处理"}</h3>}<p className="wf-capability-note">并行、子图与函数均通过所选环境真实执行。</p>
-    {node.type === "core.progress" ? <><p>发布有界自报进度，用于说明当前阶段；不会将流程数据或流程标为完成。</p><label>进度说明<input maxLength={500} value={String(config.message??"")} onChange={e=>update({message:e.target.value})}/></label><label>进度百分比<input type="number" min={0} max={100} value={Number(config.percent??0)} onChange={e=>update({percent:Number(e.target.value)})}/></label></> : null}
-    {node.type === "core.memory" ? <><p>通过服务器读取或提交长期记忆。写入与检查点同事务提交；读取value可写回流程数据供后续模型或函数使用。</p><label>记忆操作<select value={String(config.operation)} onChange={e=>update({operation:e.target.value})}><option value="get">读取</option><option value="put">保存</option><option value="delete">删除</option></select></label><label>记忆范围<select value={String(config.scope)} onChange={e=>update({scope:e.target.value})}><option value="workflow">此工作流私有</option><option value="shared">当前账号与环境共享</option></select></label><label>记忆集合<input value={String(config.collection)} onChange={e=>update({collection:e.target.value})}/></label><label>记忆键<input value={String(config.key??"value")} onChange={e=>update({key:e.target.value})}/></label><small>读取项可配置key；保存项配置value，可选expectedVersion用于条件更新。返回value、version、found。</small><label>保留分钟<input type="number" min={1} max={10080} value={Number(config.ttlMinutes??1440)} onChange={e=>update({ttlMinutes:Number(e.target.value)})}/></label></> : null}
-    {node.type === "core.function" ? <FunctionExecutionFields key={node.id} node={node} environmentRef={environmentRef} onChange={onChange} onEditFunction={onEditFunction}/> : null}
-    {node.type === "core.subgraph" ? <><p>子图通过检查点支持内部等待和恢复，父图可定位具体等待。子图拥有独立流程数据、输入、输出和布局。父图的「读取」参数传入子图输入，「写入」将子图输出映射回父图流程数据。</p><label>状态范围<select aria-label="子图状态范围" value={String(config.stateMode??"independent")} onChange={e=>update({stateMode:e.target.value,...(e.target.value==="shared"?{graph:{...(config.graph as Record<string,JsonValue>),state:graph.state as unknown as JsonValue}}:{})})}><option value="independent">独立流程数据，通过读取／写入映射</option><option value="shared">共享字段（Schema 和 Reducer 须一致）</option></select></label><label>检查点模式<select aria-label="子图检查点模式" value={String(config.persistence??"per-invocation")} onChange={e=>update({persistence:e.target.value})}><option value="per-invocation">每次调用独立，可中断恢复</option><option value="per-thread">同 Thread 延续（不支持 Send 并发调用）</option><option value="stateless">不保留子图检查点（不可中断）</option></select></label><small>通过画布顶部路径返回上层，草稿与撤销记录统一保存。</small></> : null}
-    {node.type === "control.fork" ? <><p>以下每个出口都调度一个分支；在汇合点等待所需分支完成。</p>{(config.branches as string[] ?? []).map((branch, index, list) => <div className="wf-inline-add" key={index}><input aria-label={`并行出口 ${index + 1}`} value={branch} readOnly/><button onClick={() => update({ branches: list.filter((_, i) => i !== index) })}>删除</button></div>)}<button onClick={() => update({ branches: [...(config.branches as string[] ?? []), `branch_${Math.max(0,...(config.branches as string[] ?? []).map(value=>Number(value.split("_").pop())||0))+1}`] })}>添加分支出口</button></> : null}
-    {node.type === "control.join" ? <><p>先将分支连接到汇合点，再选择需要等待的前驱。按下方策略调度后继；并行写入的字段需配置合适的 Reducer。</p><label>等待策略<select aria-label="汇合等待策略" value={String(config.strategy??"all")} onChange={e=>update({strategy:e.target.value})}><option value="all">全部前驱完成</option><option value="any">任一前驱完成（按就绪批次触发）</option></select></label><p className="wf-field-note">任一模式对应分别连接前驱；后续批次仍可能再次触发。全部模式等待所选前驱；任一模式按就绪批次触发，后续批次可能再次触发。</p>{peers.filter(peer=>graph.transitions.some(edge=>edge.from===peer.id&&edge.to===node.id)).map(peer => <label className="wf-v2-checkbox" key={peer.id}><input type="checkbox" checked={(config.waitFor as string[] ?? []).includes(peer.id)} onChange={e => update({ waitFor: e.target.checked ? [...(config.waitFor as string[] ?? []), peer.id] : (config.waitFor as string[]).filter(id => id !== peer.id) })}/>{peer.label}</label>)}</> : null}
-    {node.type === "control.send" ? <><p>读取列表，为每个条目创建一个目标节点任务，通过声明的 流程数据单项字段传入任务，再通过 Reducer 汇总结果。next 出口与任务同时调度；聚合后继请从目标任务连接，并可用延迟执行等待其他工作结束。</p><label>流程数据列表路径<input value={String(config.items ?? "/items")} onChange={e => update({ items: e.target.value })}/></label><label>目标节点<select value={String(config.target ?? "")} onChange={e => update({ target: e.target.value })}><option value="">选择目标</option>{peers.map(peer => <option key={peer.id} value={peer.id}>{peer.label}</option>)}</select></label><label>单项参数名称<input value={String(config.itemKey ?? "item")} onChange={e => update({ itemKey: e.target.value })}/></label><label>并发上限<input type="number" min={1} max={20} value={Number(config.concurrency ?? 3)} onChange={e => update({ concurrency: Math.max(1, Math.min(20, Number(e.target.value))) })}/></label></> : null}
-  </section>;
+  const state = graph.state.schema;
+  switch (node.type) {
+    case "core.progress":
+      return <div className="wf-config-section">
+        <label>进度说明 <span className="wf-required">＊必填</span><input required maxLength={500}
+          value={String(config.message ?? "")} onChange={event => update({ message: event.target.value })}/></label>
+        <label>进度百分比<input type="number" min={0} max={100}
+          value={Number(config.percent ?? 0)} onChange={event => update({ percent: Number(event.target.value) })}/></label>
+      </div>;
+    case "core.memory":
+      return part === "reads" ? <div className="wf-config-section">
+        <label>记忆范围<select value={String(config.scope)} onChange={event => update({ scope: event.target.value })}>
+          <option value="workflow">此工作流私有</option><option value="shared">当前账号与环境共享</option>
+        </select></label>
+        <label>记忆集合 <span className="wf-required">＊必填</span><input required
+          value={String(config.collection ?? "")} onChange={event => update({ collection: event.target.value })}/></label>
+        <label>默认记忆键 <span className="wf-required">＊必填</span><input required
+          value={String(config.key ?? "value")} onChange={event => update({ key: event.target.value })}/></label>
+      </div> : <div className="wf-config-section">
+        <label>记忆操作<select value={String(config.operation)} onChange={event => update({ operation: event.target.value })}>
+          <option value="get">读取</option><option value="put">保存</option><option value="delete">删除</option>
+        </select></label>
+        {config.operation === "put" ? <label>保留分钟<input type="number" min={1} max={10080} value={Number(config.ttlMinutes ?? 1440)}
+          onChange={event => update({ ttlMinutes: Number(event.target.value) })}/></label> : null}
+      </div>;
+    case "core.function":
+      return <FunctionExecutionFields node={node} environmentRef={environmentRef} onChange={onChange} onEditFunction={onEditFunction} part={part === "resource" ? "resource" : "rules"}/>;
+    case "core.subgraph":
+      return <p>此节点包含历史内嵌定义。当前配置使用独立工作流的固定版本。</p>;
+    case "control.fork": {
+      const branches = Array.isArray(config.branches) ? config.branches.map(String) : [];
+      return <div className="wf-config-section">
+        {branches.map((branch, index) => <div className="wf-inline-add" key={branch}>
+          <label>分支 {index + 1} 名称<input defaultValue={/^branch_\d+$/.test(branch) ? "" : branch}
+            placeholder={`分支 ${index + 1}`} maxLength={80} onBlur={event => {
+              const name = event.target.value.trim();
+              if (name && name !== branch && !onRenameForkOutlet?.(branch, name)) event.target.value = /^branch_\d+$/.test(branch) ? "" : branch;
+            }}/></label><button type="button" disabled={branches.length === 1}
+            onClick={() => update({ branches: branches.filter(value => value !== branch) })}>删除分支 {index + 1}</button>
+        </div>)}
+        <button type="button" onClick={() => {
+          const next = Math.max(0, ...branches.map(value => Number(value.split("_").pop()) || 0)) + 1;
+          update({ branches: [...branches, `branch_${next}`] });
+        }}>添加分支出口</button>
+      </div>;
+    }
+    case "control.join": {
+      const incoming = new Set(graph.transitions.filter(edge => edge.to === node.id).map(edge => edge.from));
+      const labels = graph.nodes.filter(peer => incoming.has(peer.id)).map(peer => peer.label);
+      const saved = Array.isArray(config.waitFor) ? config.waitFor : [];
+      const unsynced = saved.length !== incoming.size || saved.some(item => !incoming.has(String(item)));
+      return part === "reads" ? (labels.length ? <>
+        <ul className="wf-data-list">{labels.map((label, index) => <li key={index}>{label}</li>)}</ul>
+        {unsynced ? <button type="button" onClick={() => update({ waitFor: [...incoming] })}>将旧配置同步到现有连线</button> : null}
+      </> : <p role="alert">请先将需要等待的分支连接到这个节点。</p>) : <label>等待策略
+        <select aria-label="汇合等待策略" value={String(config.strategy ?? "all")}
+          onChange={event => update({ strategy: event.target.value, waitFor: [...incoming] })}>
+          <option value="all">全部前驱完成</option><option value="any">任一前驱完成（按就绪批次）</option>
+        </select>
+        {config.strategy === "any" ? <small>后续就绪批次可能再次触发此节点。</small> : null}
+      </label>;
+    }
+    case "control.send": {
+      const pointer = String(config.items ?? "");
+      const itemKey = String(config.itemKey ?? "");
+      const list = fieldPaths(state).find(field => field.pointer === pointer);
+      const itemSchema = objectSchema(list?.schema.items);
+      return part === "reads" ? <FieldPathSelect label="列表来源" schema={state} value={pointer} required
+        accept={schema => !schema.type || schema.type === "array"} onChange={items => update({ items })}/>
+
+        : <div className="wf-config-section">
+          <span>每项写入的流程字段 <span className="wf-required">＊必填</span></span>
+          <BindingSelect mode="state" ariaLabel="每项写入的流程字段" startInputSchema={{}} stateSchema={state} valueSchema={itemSchema}
+            value={itemKey ? { source: "state", pointer: "/" + itemKey.replace(/~/g, "~0").replace(/\//g, "~1"), onMissing: { mode: "error" } } : undefined}
+            onSelect={binding => { if (binding.source === "state") update({ itemKey: binding.pointer.slice(1).replace(/~1/g, "/").replace(/~0/g, "~") }); }}
+            onCreateStateField={onCreateSendItem}/>
+          {!Object.prototype.hasOwnProperty.call(state.properties ?? {}, itemKey) ? <small role="alert">请选择或新建一个接收单项的字段。</small> : null}
+          <label>并发上限<input type="number" min={1} max={20} value={Number(config.concurrency ?? 3)}
+            onChange={event => update({ concurrency: Math.max(1, Math.min(20, Number(event.target.value))) })}/></label>
+        </div>;
+    }
+    default:
+      return null;
+  }
 }
-export function NodeRuntimeFields({ node, graph, onChange, persistent = false, environmentRef }: { environmentRef?:string; node: WorkflowNodeV2; graph: WorkflowDefinitionV2; onChange: (patch: Partial<WorkflowNodeV2>) => void; persistent?:boolean }) {
-  const [newField, setNewField] = useState("");
+
+export function NodeRuntimeFields({ node, graph, onChange, part = "advanced" }: ConfigProps & { part?: "advanced" | "outlets" }) {
   const settings = nodeAuthoring(node);
   const update = (patch: Partial<NodeAuthoring>) => {
-    const next = { ...settings, ...patch }; const config = { ...node.config };
-    // Absence is significant: turning every extension off restores a live-compatible config.
-    const compact = Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined));
-    if (Object.keys(compact).length) config.authoring = compact as JsonValue; else delete config.authoring;
+    const config = { ...node.config };
+    const next = Object.fromEntries(Object.entries({ ...settings, ...patch }).filter(([, value]) => value !== undefined));
+    if (Object.keys(next).length) config.authoring = next as JsonValue;
+    else delete config.authoring;
     onChange({ config });
   };
-  const interaction = settings.interrupt;
-  const fields = (interaction?.schema.properties ?? {}) as Record<string, JsonSchema>;
-  if (["core.start", "core.end", "core.router"].includes(node.type) || node.type.startsWith("control.")) return null;
-  return <section className="wf-config-section"><h3>运行行为</h3><p className="wf-field-note">{persistent?"用户回应通过此节点的真实中断与检查点恢复处理。Command 可真实更新与跳转；处理节点可配置真实执行策略。":"当前执行环境尚未提供检查点等扩展能力；配置会保存，运行前会提示缺失的能力。"}</p>
-    <label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(interaction)} onChange={e => update({ interrupt: e.target.checked ? { title: "请补充信息后继续", schema: { type: "object", properties: { response: { type: "string", title: "你的回应", minLength: 1 } }, required: ["response"], additionalProperties: false }, resumeWrites: { response: "" } } : undefined })}/>此节点需要时请求用户回应</label>
-    {interaction ? <div className="wf-connection-card"><label>请求说明<input value={interaction.title} onChange={e => update({ interrupt: { ...interaction, title: e.target.value } })}/></label>{Object.entries(fields).map(([name, schema]) => <div key={name}><strong>{name}</strong><label>显示名称<input value={String(schema.title ?? name)} onChange={e => update({ interrupt: { ...interaction, schema: { ...interaction.schema, properties: { ...fields, [name]: { ...schema, title: e.target.value } } } } })}/></label><label>数据类型<select value={String(schema.type ?? "string")} onChange={e => update({ interrupt: { ...interaction, schema: { ...interaction.schema, properties: { ...fields, [name]: { type: e.target.value, title: schema.title ?? name, ...(e.target.value==="array"?{items:{type:"string"},minItems:1}:e.target.value==="string"?{minLength:1}:{}) } } } } })}><option value="string">文本</option><option value="number">数字</option><option value="boolean">确认选项</option><option value="array">列表（每行一项）</option></select></label><label>回应写入流程数据字段<select value={interaction.resumeWrites[name] ?? ""} onChange={e => update({ interrupt: { ...interaction, resumeWrites: { ...interaction.resumeWrites, [name]: e.target.value } } })}><option value="">选择字段</option>{Object.keys(graph.state.schema.properties ?? {}).map(key => <option key={key}>{key}</option>)}</select></label><button onClick={() => { const rest = { ...fields }; delete rest[name]; const writes = { ...interaction.resumeWrites }; delete writes[name]; update({ interrupt: { ...interaction, schema: { ...interaction.schema, properties: rest, required: (interaction.schema.required as string[] ?? []).filter(key => key !== name) }, resumeWrites: writes } }); }}>删除回应字段</button></div>)}<div className="wf-inline-add"><input aria-label="回应字段名称" value={newField} placeholder="新增字段名称" onChange={e => setNewField(e.target.value)}/><button disabled={!newField.trim() || Object.prototype.hasOwnProperty.call(fields, newField.trim()) || ["__proto__", "constructor", "prototype"].includes(newField.trim())} onClick={() => { const name = newField.trim(); update({ interrupt: { ...interaction, schema: { ...interaction.schema, properties: { ...fields, [name]: { type: "string", title: name, minLength: 1 } }, required: [...(interaction.schema.required as string[] ?? []), name] }, resumeWrites: { ...interaction.resumeWrites, [name]: "" } } }); setNewField(""); }}>添加</button></div></div> : null}
-    <label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(settings.defer)} onChange={e=>update({defer:e.target.checked?true:undefined})}/>延迟执行：其他待执行任务完成后运行</label><details><summary>重试、超时与 Command</summary><label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(settings.retry)} onChange={e => update({ retry: e.target.checked ? { maxAttempts: 3, intervalMs: 1000 } : undefined })}/>配置重试</label>{settings.retry ? <><label>最大尝试次数<input type="number" min={1} max={10} value={settings.retry.maxAttempts} onChange={e => update({ retry: { ...settings.retry!, maxAttempts: Math.max(1, Math.min(10, Number(e.target.value))) } })}/></label><label>重试间隔（毫秒）<input type="number" min={0} value={settings.retry.intervalMs} onChange={e => update({ retry: { ...settings.retry!, intervalMs: Math.max(0, Number(e.target.value)) } })}/></label></> : null}<label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(settings.timeoutMs)} onChange={e => update({ timeoutMs: e.target.checked ? 30000 : undefined })}/>配置节点超时</label>{settings.timeoutMs ? <label>超时（毫秒）<input type="number" min={1} value={settings.timeoutMs} onChange={e => update({ timeoutMs: Math.max(1, Number(e.target.value)) })}/></label> : null}<label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(settings.command?.enabled)} onChange={e => update({ command: e.target.checked ? { enabled: true, destinations: [] } : undefined })}/>允许 Command 同时更新流程数据与路由</label>{settings.command?.enabled?<><label>跳转范围<select aria-label="Command 跳转范围" value={settings.command.graph??"current"} onChange={e=>update({command:{...settings.command!,graph:e.target.value as "current"|"parent",destinations:[]}})}><option value="current">当前图</option><option value="parent">父图（仅子图内部）</option></select></label>{settings.command.graph==="parent"?<JsonField<string[]> label="父图目标节点标识列表" fieldId={`${node.id}-parent-targets`} ownerNodeId={node.id} value={settings.command.destinations} onChange={destinations=>update({command:{...settings.command!,destinations}})}/>:null}<p>Command 跳转与已有连线叠加调度；写入沿用本节点的流程数据映射。</p></>:null}{settings.command?.enabled&&settings.command.graph!=="parent" ? graph.nodes.filter(item => item.id !== node.id && item.type !== "core.start").map(item => <label key={item.id} className="wf-v2-checkbox"><input type="checkbox" checked={settings.command!.destinations.includes(item.id)} onChange={e => update({ command: { enabled: true, destinations: e.target.checked ? [...settings.command!.destinations, item.id] : settings.command!.destinations.filter(id => id !== item.id) } })}/>{item.label}</label>) : null}</details>
-    <NodePolicyFields settings={settings} onChange={update} environmentRef={environmentRef} node={node}/>
+  if (["core.start", "core.end", "core.router", "core.confirm", "core.progress", "core.memory"].includes(node.type) || node.type.startsWith("control.")) return null;
+  const processing = ["core.llm", "core.tool", "core.tool_dispatch", "core.transform", "core.function"].includes(node.type);
+  if (part === "outlets") return processing ? <fieldset className="wf-connection-card" data-config-field="config/authoring/failureOutlet">
+    <legend>失败时</legend>
+      {node.type === "core.tool" ? <label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(settings.collectStatus)} disabled={Boolean(settings.failureOutlet)} onChange={event => update({ collectStatus: event.target.checked || undefined })}/>只读工具暂不可用时写入状态并继续</label> : null}
+      <label className="wf-v2-checkbox"><input type="checkbox" disabled={Boolean(settings.collectStatus)} checked={Boolean(settings.failureOutlet)} onChange={event => update({ failureOutlet: event.target.checked || undefined, failureCodeField: event.target.checked ? settings.failureCodeField : undefined })}/>启用失败出口</label>
+      {settings.failureOutlet ? <>
+        <p className="wf-field-note">从「执行失败」出口连接降级步骤。权限错误和结果不明的外部写入会停止运行。</p>
+        <label>错误代码写入<select value={settings.failureCodeField ?? ""} onChange={event => update({ failureCodeField: event.target.value || undefined })}>
+          <option value="">不写入</option>
+          {Object.entries(graph.state.schema.properties ?? {}).filter(([key, schema]) => (schema as JsonSchema).type === "string" && !(key in node.writes)).map(([key]) => <option key={key}>{key}</option>)}
+        </select></label>
+      </> : null}
+  </fieldset> : null;
+  return <section className="wf-config-section">
+    <h3>运行行为</h3>
+    {settings.interrupt || settings.command || settings.errorHandler ? <p role="status">此修订含旧版执行设置。请用独立节点或失败连线迁移后再保存。</p> : null}
+    <label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(settings.defer)} onChange={event => update({ defer: event.target.checked || undefined })}/>延迟执行</label>
+    {processing ? <>
+      <label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(settings.retry)} onChange={event => update({ retry: event.target.checked ? { maxAttempts: 3, intervalMs: 1000 } : undefined })}/>配置重试</label>
+      {settings.retry ? <>
+        <label>最大尝试次数<input type="number" min={1} max={10} value={settings.retry.maxAttempts} onChange={event => update({ retry: { ...settings.retry!, maxAttempts: Math.max(1, Math.min(10, Number(event.target.value))) } })}/></label>
+        <label>重试间隔（毫秒）<input type="number" min={0} value={settings.retry.intervalMs} onChange={event => update({ retry: { ...settings.retry!, intervalMs: Math.max(0, Number(event.target.value)) } })}/></label>
+      </> : null}
+      <label className="wf-v2-checkbox"><input type="checkbox" checked={Boolean(settings.timeoutMs)} onChange={event => update({ timeoutMs: event.target.checked ? 30000 : undefined })}/>配置节点超时</label>
+      {settings.timeoutMs ? <label>超时（毫秒）<input type="number" min={1} max={120000} value={settings.timeoutMs} onChange={event => update({ timeoutMs: Math.max(1, Math.min(120000, Number(event.target.value))) })}/></label> : null}
+      <NodePolicyFields settings={settings} onChange={update} node={node}/>
+    </> : null}
   </section>;
 }

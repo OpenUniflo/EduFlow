@@ -5,6 +5,7 @@ import { workflowErrorMessage } from "../repository/v2/WorkflowApiV2";
 import type { ConnectionTestResult, JsonValue, ResourceReferenceRow, WorkflowConfiguration, WorkflowTool } from "../domain/v2/types";
 import { useExtensions, type FunctionVersion } from "../editor/v2/FunctionExecutionFields";
 import { latestConnectionsOfType, modelRefsOf, platformApiTools, resourceCounts, groupCatalogByRef, type CatalogConnection } from "./resourceModel";
+import { resolveWorkflowResources } from "./resourceCatalog";
 import { ResourceTestPanel } from "./ResourceTestPanel";
 import { ResourceReferences } from "./ResourceReferences";
 import { McpResource } from "./McpResource";
@@ -52,7 +53,7 @@ function functionName(entry: FunctionVersion): string {
   return String(entry.name ?? entry.ref);
 }
 
-export function ResourceCenterDialog({ open, environmentRef, environmentLoading, environmentError, onRetryEnvironment, initialSection, initialMcpTab, focusMcpRef, notice, intent, onClose, onOpenReference, onResourcesChanged }: ResourceCenterProps) {
+export function ResourceCenterDialog({ open, definition, environment, environmentRef, environmentLoading, environmentError, onRetryEnvironment, initialSection, initialMcpTab, focusMcpRef, notice, intent, onSectionChange, onConfigurationSaved, onClose, onOpenReference, onResourcesChanged }: ResourceCenterProps) {
   const { data, error: extensionsError, refresh: refreshExtensions } = useExtensions(open && environmentRef ? environmentRef : undefined);
   const [section, setSection] = useState<ResourceSection>(() => intent?.section ?? initialSection ?? "providers");
   const [configuration, setConfiguration] = useState<WorkflowConfiguration | null>(null);
@@ -62,6 +63,7 @@ export function ResourceCenterDialog({ open, environmentRef, environmentLoading,
   const [editor, setEditor] = useState<ResourceEditorTarget | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [search, setSearch] = useState("");
+  const [usedOnly, setUsedOnly] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [tests, setTests] = useState<Record<string, ConnectionTestResult>>({});
   const [busyKey, setBusyKey] = useState("");
@@ -223,6 +225,27 @@ export function ResourceCenterDialog({ open, environmentRef, environmentLoading,
   const query = search.trim().toLowerCase();
   const matches = (values: (string | undefined)[]) => !query || values.some(value => String(value ?? "").toLowerCase().includes(query));
 
+  function usedResources() {
+    if (!definition) return null;
+    const resources = resolveWorkflowResources({ definition, environment, connections: data?.connections, functions: data?.functions, tools, variableConfiguration: configuration });
+    const bySection = resources.filter(item => item.section === section);
+    const visible = bySection.filter(item => matches([item.title, item.meta, item.technicalId, item.usage]));
+    if (!bySection.length) return <EmptyRow text="本流程还没有使用这类资源。"/>;
+    if (!visible.length) return <EmptyRow text="没有匹配的本流程资源。"/>;
+    return visible.map(item => <article className="wf-resource-center-row" key={item.key}>
+      <span className="wf-resource-center-icon" aria-hidden="true">{sectionIcon(item.section)}</span>
+      <div className="wf-resource-center-copy">
+        <div className="wf-resource-center-title"><strong>{item.title}</strong></div>
+        <div className="wf-resource-center-sub">{item.meta}</div>
+      </div>
+      {item.edit && !item.platform ? <div className="wf-resource-center-actions"><button type="button" className="wf-resource-center-iconbtn" aria-label={`打开 ${item.title} 的配置`} onClick={() => openEditor(item.edit!)}><Pencil size={15}/></button></div> : null}
+      <div className="wf-resource-usage"><ResourceReferences showWorkflow={false} rows={item.usages.map(usage => ({
+        workflowId: definition.workflowId, workflowName: definition.name, revision: definition.revision,
+        graphPath: usage.graphPath, nodeId: usage.nodeId, nodeLabel: usage.label, version: usage.functionVersion, modelRef: usage.modelRef,
+      }))} onOpen={onOpenReference}/></div>
+    </article>);
+  }
+
   function sectionBody(): ReactNode {
     // Keep an already mounted resource body during a catalog refresh. Replacing
     // it with the loading row unmounts McpResource and loses tab/search/feedback.
@@ -233,7 +256,8 @@ export function ResourceCenterDialog({ open, environmentRef, environmentLoading,
       {onRetryEnvironment ? <button type="button" onClick={onRetryEnvironment}>刷新环境</button> : null}
     </div>;
     if (extensionsError && section !== "variables") return <p role="alert">资源目录暂时无法读取：{extensionsError}<button type="button" onClick={refreshExtensions}>重试</button></p>;
-    if (section === "variables") return <VariableTable configuration={configuration} loading={configurationLoading || (!configuration && !configurationError)} loadError={configurationError} onReloadConfiguration={reloadConfiguration} create={intent?.section === "variables"} onCreated={intent?.section === "variables" ? intent.onCreated : undefined} onConfigurationSaved={setConfiguration} onResourcesChanged={handleResourcesChanged} onOpenReference={onOpenReference}/>;
+    if (usedOnly && definition) return !data ? <p role="status">正在读取资源…</p> : usedResources();
+    if (section === "variables") return <VariableTable configuration={configuration} loading={configurationLoading || (!configuration && !configurationError)} loadError={configurationError} onReloadConfiguration={reloadConfiguration} create={intent?.section === "variables"} onCreated={intent?.section === "variables" ? intent.onCreated : undefined} onConfigurationSaved={value => { setConfiguration(value); onConfigurationSaved?.(value); }} onResourcesChanged={handleResourcesChanged} onOpenReference={onOpenReference}/>;
     if (!data) return <p role="status">正在读取资源…</p>;
     if (section === "providers") {
       const providers = latestConnectionsOfType(data.connections.filter(entry => matches([String(entry.content.name ?? entry.ref), entry.ref])), "provider");
@@ -274,10 +298,9 @@ export function ResourceCenterDialog({ open, environmentRef, environmentLoading,
           const paramCount = tool.inputSchema && typeof tool.inputSchema === "object" && tool.inputSchema.properties && typeof tool.inputSchema.properties === "object" && !Array.isArray(tool.inputSchema.properties) ? Object.keys(tool.inputSchema.properties).length : 0;
           return <article className="wf-resource-center-row" key={tool.ref}>
             <span className="wf-resource-center-icon is-api" aria-hidden="true"><Server size={17}/></span>
-            <div className="wf-resource-center-copy"><div className="wf-resource-center-title"><strong>{tool.name || tool.ref}</strong><span className="wf-resource-panel-badge is-platform">平台提供</span></div><div className="wf-resource-center-url"><span className="wf-resource-center-method">API</span><code>{tool.ref}</code></div><div className="wf-resource-center-sub">{paramCount} 个参数 · {tool.description || "平台提供的连接，编辑后保存为你的副本"}</div></div>
+            <div className="wf-resource-center-copy"><div className="wf-resource-center-title"><strong>{tool.name || tool.ref}</strong><span className="wf-resource-panel-badge is-platform">平台提供</span></div><div className="wf-resource-center-url"><span className="wf-resource-center-method">API</span><code>{tool.ref}</code></div><div className="wf-resource-center-sub">{paramCount} 个参数 · {tool.description || (tool.apiCopy ? "可创建副本" : "执行环境提供的连接")}</div></div>
             <div className="wf-resource-center-actions">
-              <button type="button" className="wf-resource-center-iconbtn" aria-label={`编辑 ${tool.name || tool.ref}`} title="编辑" onClick={() => openEditor({ kind: "api", mode: "create", platformTool: tool })}><Pencil size={15}/></button>
-              <button type="button" className="wf-resource-center-test" onClick={() => openEditor({ kind: "api", mode: "create", platformTool: tool })}>测试</button>
+              {tool.apiCopy ? <button type="button" className="wf-resource-center-test" aria-label={`复制 ${tool.name || tool.ref}`} onClick={() => openEditor({ kind: "api", mode: "create", platformTool: tool })}>复制配置</button> : null}
               <details className="wf-resource-menu"><summary aria-label={`更多操作 ${tool.name || tool.ref}`}><MoreHorizontal size={15}/></summary><div className="wf-resource-menu-panel"><button type="button" disabled>平台连接不可停用</button></div></details>
             </div>
           </article>;
@@ -355,17 +378,19 @@ export function ResourceCenterDialog({ open, environmentRef, environmentLoading,
       </header>
       <div className="wf-resource-body">
         <nav className="wf-resource-nav" aria-label="资源分类">
-          {RESOURCE_SECTIONS.map((item, index) => <button key={item.id} type="button" data-resource-section={item.id} data-resource-count={countFor(item.id)} data-resource-autofocus={index === 0 ? true : undefined} aria-pressed={section === item.id} onClick={() => { setSection(item.id); setMenuOpen(null); }}><span>{item.label}</span><small aria-hidden="true">{countFor(item.id) ?? ""}</small></button>)}
+          {RESOURCE_SECTIONS.map((item, index) => <button key={item.id} type="button" data-resource-section={item.id} data-resource-count={countFor(item.id)} data-resource-autofocus={index === 0 ? true : undefined} aria-pressed={section === item.id} onClick={() => { setSection(item.id); onSectionChange?.(item.id); setMenuOpen(null); }}><span>{item.label}</span><small aria-hidden="true">{countFor(item.id) ?? ""}</small></button>)}
         </nav>
         <div className="wf-resource-content">
           <div className="wf-resource-center-toolbar">
             <div><h3>{meta.label}</h3><p>{meta.hint}</p></div>
-            {section !== "mcp" ? <label className="wf-resource-center-search"><Search size={13}/><input aria-label="搜索资源" placeholder="搜索名称或地址…" value={search} onChange={event => setSearch(event.target.value)}/></label> : null}
+            {usedOnly || (section !== "mcp" && section !== "variables") ? <label className="wf-resource-center-search"><Search size={13}/><input aria-label="搜索资源" placeholder={usedOnly ? "搜索名称或引用节点…" : "搜索名称或地址…"} value={search} onChange={event => setSearch(event.target.value)}/></label> : null}
             {showNew && section !== "providers" ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor(editorForSection(section)!)}><Plus size={12}/>{section === "apis" ? "新建 API" : "新建"}</button> : null}
             {showNew && section === "providers" ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor({ kind: "provider", mode: "create" })}><Plus size={12}/>新建模型供应商</button> : null}
             {section === "functions" ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor({ kind: "function", mode: "create" })}><Plus size={12}/>新建函数</button> : null}
           </div>
-          {intent?.section === section ? <p className="wf-resource-intent">正在为节点新建资源：创建成功后自动回填，悬窗保持打开直到你关闭。</p> : null}
+          {definition && !intent ? <label className="wf-resource-used-filter"><input type="checkbox" checked={usedOnly} onChange={event => setUsedOnly(event.target.checked)}/>仅看本流程使用</label> : null}
+          {intent?.section === section ? <p className="wf-resource-intent">正在为节点新建资源，保存后可在原节点使用。</p> : null}
+          {intent && notice && section !== "mcp" ? <p className="wf-resource-feedback is-error" role="alert">{notice}</p> : null}
           {feedback ? <p className={feedback.ok ? "wf-resource-feedback" : "wf-resource-feedback is-error"} role={feedback.ok ? "status" : "alert"}>{feedback.text}</p> : null}
           <div className="wf-resource-center-list">{sectionBody()}</div>
         </div>

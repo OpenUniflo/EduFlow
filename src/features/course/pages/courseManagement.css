@@ -248,6 +248,19 @@
   overflow-wrap: anywhere;
 }
 
+.ef-teach-frozen-references {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ef-teach-frozen-references li {
+  min-width: 0;
+}
+
 .ef-teach-accepted {
   display: inline-flex;
   align-items: center;

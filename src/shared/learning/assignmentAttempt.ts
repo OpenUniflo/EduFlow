@@ -1,8 +1,32 @@
+import type { ResultPresentation } from "../workflow/resultPresentation";
+
+/** One exact fixed-reference target frozen into this Run's private registry snapshot. */
+export type AssignmentWorkflowReference = {
+  workflowId: string;
+  revision: number;
+  name: string;
+  environmentRef: string;
+  definitionHash: string;
+  definition: Record<string, unknown>;
+};
+
+export type AssignmentWorkflowSnapshot = {
+  workflowId: string;
+  revision: number;
+  definitionHash: string;
+  name: string;
+  definition?: Record<string, unknown>;
+  /** Complete fixed-reference closure in deterministic launch order. */
+  references?: AssignmentWorkflowReference[];
+  output?: unknown;
+  resultPresentation?: ResultPresentation;
+};
+
 export type AssignmentResponse = (
   | { kind: "answer"; text: string }
   | { kind: "code"; code?: string; fileName?: string; attachmentSourceIds?: string[] }
   | { kind: "trace"; selectedStepId: string }
-  | { kind: "workflow"; runId: string }) & { attachmentSourceIds?: string[] };
+  | { kind: "workflow"; runId: string; workflowSnapshot?: AssignmentWorkflowSnapshot }) & { attachmentSourceIds?: string[] };
 
 export type PerformanceOutcome = "passed" | "failed" | "pending";
 

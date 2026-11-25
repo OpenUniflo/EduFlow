@@ -506,22 +506,24 @@ async def test_child_timeout_is_enforced_against_total_compute_time():
 
 
 async def test_child_budget_does_not_reset_across_interrupt_resume(monkeypatch):
-    shared, first, interrupt_id, phase = await pause_child(monkeypatch, timeout_ms=100, first_ms=60)
+    # Each segment fits on its own, while the deliberate delays exceed the
+    # shared budget together. Leave room for SDK checkpoint scheduling.
+    shared, first, interrupt_id, phase = await pause_child(monkeypatch, timeout_ms=500, first_ms=250)
     phase["first"] = False
-    resume = resumed_child(first, interrupt_id, phase, resume_ms=50)
+    resume = resumed_child(first, interrupt_id, phase, resume_ms=325)
     with pytest.raises(ExecutionError) as error:
         await resume.run_graph()
     assert error.value.code == "RUN_TIMEOUT"
     # The paused invocation checkpoint carries the already-used budget.
     states = [item.metadata.get("eduflowChildBudget") for item in shared["saver"].list({"configurable": {"thread_id": first.run["thread_id"]}})]
-    assert any(state and state.get("usedMs", 0) >= 50 for state in states)
+    assert any(state and state.get("usedMs", 0) >= 225 for state in states)
 
 
 async def test_child_budget_excludes_human_wait_on_resume(monkeypatch):
-    shared, first, interrupt_id, phase = await pause_child(monkeypatch, timeout_ms=200, first_ms=60)
-    await asyncio.sleep(.25)
+    shared, first, interrupt_id, phase = await pause_child(monkeypatch, timeout_ms=600, first_ms=120)
+    await asyncio.sleep(.65)
     phase["first"] = False
-    resume = resumed_child(first, interrupt_id, phase, resume_ms=60)
+    resume = resumed_child(first, interrupt_id, phase, resume_ms=120)
     assert await resume.run_graph() == {"answer": 42}
 
 
@@ -583,11 +585,11 @@ async def test_parallel_resume_keeps_ancestor_tool_usage(monkeypatch):
 
 
 async def test_nested_resume_excludes_human_wait_from_ancestor_time(monkeypatch):
-    tree = nested_tree(timeout_ms=900)
+    tree = nested_tree(timeout_ms=1300)
     _, first, references, interrupts = await pause_nested(
         monkeypatch, tree, {("plain", "s"): .3, ("leaf", "s"): .3},
     )
-    await asyncio.sleep(.4)
+    await asyncio.sleep(1.4)
     resume = resume_nested(first, references, {interrupts[0]["id"]: {"answer": 42}}, {("leaf", "e"): .06})
     assert await resume.run_graph() == {"answer": 42}
 

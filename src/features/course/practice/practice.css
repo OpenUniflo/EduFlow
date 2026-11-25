@@ -683,6 +683,43 @@
   line-height: var(--lh-13);
 }
 
+.ef-practice-workflow-runs {
+  display: grid;
+  width: min(100%, 440px);
+  gap: var(--sp-8);
+  text-align: left;
+}
+
+.ef-practice-workflow-runs label {
+  display: grid;
+  gap: var(--sp-4);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.ef-practice-workflow-runs select {
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-8);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ef-practice-workflow-snapshot pre {
+  overflow: auto;
+  max-height: 320px;
+  padding: var(--sp-12);
+  border-radius: var(--r-8);
+  background: var(--surface);
+  font-size: var(--fs-12);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .ef-practice-footer {
   display: flex;
   width: 100%;

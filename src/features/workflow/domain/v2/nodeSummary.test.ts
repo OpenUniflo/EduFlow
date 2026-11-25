@@ -26,6 +26,13 @@ describe("nodeCardSummary", () => {
     expect(functionOutputCount(fn)).toBe(2);
     expect(nodeCardSummary(fn).text).toBe("Python · 2 个输出");
     expect(nodeCardSummary(node("core.function", { language: "javascript" })).text).toBe("JavaScript · 1 个输出");
+    expect(nodeCardSummary(node("core.function", { implementation: "registered", functionVersion: 2 })).text).toBe("注册函数 · 版本 2");
+  });
+
+  it("names the actual long-term memory operation", () => {
+    expect(nodeCardSummary(node("core.memory", { operation: "get" })).text).toBe("读取长期记忆");
+    expect(nodeCardSummary(node("core.memory", { operation: "put" })).text).toBe("保存长期记忆");
+    expect(nodeCardSummary(node("core.memory", { operation: "delete" })).text).toBe("删除长期记忆");
   });
 
   it("describes a fixed call by target name and revision, never as an embedded graph", () => {
@@ -38,7 +45,7 @@ describe("nodeCardSummary", () => {
     const router = node("core.router", { cases: [{ id: "branch_1", priority: 1, predicate: { op: "eq", left: { source: "state", pointer: "/handling" }, right: { source: "literal", value: "reply" } } }] });
     expect(routerSummaryField(router)).toBe("handling");
     expect(nodeCardSummary(router).text).toBe("按「handling」判断");
-    expect(nodeCardSummary(node("core.router")).text).toBe("按「pendingCalls」判断");
+    expect(nodeCardSummary(node("core.router")).text).toBe("按条件判断");
   });
 
   it("decodes escaped pointer tokens and falls back for malformed predicates", () => {

@@ -7,6 +7,7 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.runtime import Runtime
 from contextvars import ContextVar
 from .contracts import ExecutionError, VERSION, bind, digest, semantic_hash, schema_check, validate_value, check_json, HARD_LIMITS, DEPENDENCY_MANIFEST, reduce_field
+from .node_responsibilities import has_failure_outlet
 from .references import ReferenceSet, reference_config, MAX_REFERENCE_NODES, MAX_REFERENCE_TARGETS, MAX_DIRECT_REFERENCES
 
 SDK_EXECUTION = ContextVar("workflow_sdk_execution", default=None)
@@ -174,6 +175,9 @@ def validate_tool_authoring(node, definition, registry_snapshot, tools, diagnost
     """core.tool v2: one input per declared tool argument, checked against its sub-schema."""
     nid = node["id"]; pointer = node_pointer(nid); tool = tools.get(node["config"].get("toolRef"))
     if not tool or not tool.get("available", True): return
+    if node["config"].get("authoring", {}).get("collectStatus") and tool.get("sideEffect") != "read":
+        diagnostics.append({"code":"INVALID_TOOL_STATUS_POLICY","severity":"error","nodeId":nid,
+                            "pointer":pointer+"/config/authoring/collectStatus","message":"只有已知为只读的工具可以返回暂不可用状态。"})
     schema = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
     properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
     for name, value in node["inputs"].items():
@@ -264,7 +268,12 @@ def _validate_definition(definition, registry_snapshot, environment_checks, pare
         from .interrupts import interaction_check
         inspect(lambda:interaction_check(definition,node),'/nodes/'+nid+'/config/authoring',nid)
         inspect(lambda:validate_value(desc["configSchema"],{k:v for k,v in node['config'].items() if k!='authoring'}),"/nodes/"+nid+"/config",nid)
-        if node["type"]=="core.llm": validate_llm_authoring(node,definition,diagnostics)
+        if node["type"]=="core.llm":
+            if "agent" in node["config"]:
+                from .agent import validate_agent
+                inspect(lambda:validate_agent(node,registry_snapshot,environment_checks),node_pointer(nid)+"/config/agent",nid)
+            else:
+                validate_llm_authoring(node,definition,diagnostics)
         if node["type"]=="core.tool": validate_tool_authoring(node,definition,registry_snapshot,tools,diagnostics)
         if environment_checks and node["type"]=="core.llm":
             providers={provider["ref"]:provider for provider in registry_snapshot.get("providers",[])}
@@ -296,6 +305,11 @@ def _validate_definition(definition, registry_snapshot, environment_checks, pare
             if field not in fields or not isinstance(path,str) or path and not path.startswith("/"): diagnostics.append({"code":"INVALID_STATE_WRITE","severity":"error","nodeId":nid,"pointer":"/nodes/"+nid+"/writes/"+field,"message":"Write requires declared top-level field and JSON Pointer"})
         outlets[nid]=desc["outlets"]
         config=node["config"]
+        if has_failure_outlet(node):
+            outlets[nid]=[*outlets[nid],"failure"]
+            failure_field=config.get("authoring",{}).get("failureCodeField")
+            if isinstance(failure_field,str) and (definition["state"]["schema"].get("properties",{}).get(failure_field,{}).get("type")!="string" or failure_field in node["writes"]):
+                diagnostics.append({"code":"INVALID_FAILURE_OUTLET","severity":"error","nodeId":nid,"pointer":node_pointer(nid)+"/config/authoring/failureCodeField","message":"错误代码需要单独的文本流程字段。"})
         if node["type"]=="control.fork": outlets[nid]=config.get("branches",[])
         if node["type"]=="control.send": outlets[nid]=["next"]
         if node["type"]=="core.subgraph":
@@ -413,7 +427,7 @@ def _validate_definition(definition, registry_snapshot, environment_checks, pare
         if references is not None and references.targets:
             result["referenceDigest"]=references.definition_digest()
         if environment_checks:
-            fingerprint={"semanticHash":result["semanticHash"],"compilerVersion":VERSION,"dependencyManifest":DEPENDENCY_MANIFEST,"registryDigest":registry_snapshot["digest"],"functionVersions":_function_versions(definition,registry_snapshot,references,root_snapshot=root_snapshot)}
+            fingerprint={"semanticHash":result["semanticHash"],"compilerVersion":VERSION,"dependencyManifest":registry_snapshot.get("checkpointManifest",DEPENDENCY_MANIFEST),"registryDigest":registry_snapshot["digest"],"functionVersions":_function_versions(definition,registry_snapshot,references,root_snapshot=root_snapshot)}
             if result.get("referenceDigest"): fingerprint["referenceDigest"]=result["referenceDigest"]
             result["compileFingerprint"]=digest(fingerprint)
     return result

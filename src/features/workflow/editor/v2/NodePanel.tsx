@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Bot, Braces, Check, ChevronRight, Code2, Combine, Copy, Crosshair, GitBranch, GitFork, Hammer, Info, Maximize2, MoreHorizontal, Play, Route, Send, Trash2, X, Boxes } from "lucide-react";
+import { Bot, Braces, Check, ClipboardCheck, ChevronRight, Code2, Combine, Copy, Crosshair, GitBranch, GitFork, Hammer, Info, Maximize2, MoreHorizontal, Play, Route, Send, Trash2, X, Boxes } from "lucide-react";
 import type { WorkflowNodeV2 } from "../../domain/v2/types";
 import { workflowReferenceInNode } from "../../domain/v2/workflowReferences";
 import "./nodePanel.css";
@@ -48,6 +48,7 @@ const typeLabels: Record<string, string> = {
   "core.tool_dispatch": "工具",
   "core.router": "条件分支",
   "core.transform": "数据处理",
+  "core.confirm": "人工确认",
   "core.function": "函数",
   "core.subgraph": "子图",
   "core.memory": "长期记忆",
@@ -64,6 +65,7 @@ const typeIcons = {
   "core.tool": Hammer,
   "core.tool_dispatch": Route,
   "core.transform": Braces,
+  "core.confirm": ClipboardCheck,
   "core.router": GitBranch,
   "core.function": Code2,
   "core.subgraph": Boxes,
@@ -131,7 +133,9 @@ export function NodePanelSections({ sections }: { sections: NodePanelSection[] }
 export function NodePanel(props: NodePanelProps) {
   const { node, readOnly, activeTab, onTabChange, showRunData, runData, sections, onRename, onClose, onLocate, onExpandDebug, onDuplicate, onDelete, subgraphNav } = props;
   const Icon = typeIcons[node.type as keyof typeof typeIcons] ?? Boxes;
-  const label = workflowReferenceInNode(node) ? "调用工作流" : nodePanelTypeLabel(node.type);
+  const authoring = node.config.authoring;
+  const waitingForInput = authoring && typeof authoring === "object" && !Array.isArray(authoring) && authoring.interrupt;
+  const label = node.type === "core.llm" && node.config.agent ? "Agent" : waitingForInput && node.type === "core.transform" ? "人工确认" : workflowReferenceInNode(node) ? "调用工作流" : nodePanelTypeLabel(node.type);
   const [infoOpen, setInfoOpen] = useState(false);
 
   return (

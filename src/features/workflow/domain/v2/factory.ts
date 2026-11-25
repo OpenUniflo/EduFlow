@@ -24,7 +24,7 @@ export function createNodeV2(type: string, id: string): WorkflowNodeV2 {
   if (type === "core.llm") return { ...common, typeVersion: 2, config: { providerRef: "", modelRef: "", modelParameters: {}, allowedToolRefs: [], prompt: { system: [], messages: [{ role: "user", content: [] }] } }, inputs: {}, writes: { answer: "/text" } };
   if (type === "core.tool") return { ...common, typeVersion: 2, config: { toolRef: "", contractDigest: "" }, inputs: {}, writes: {} };
   if (type === "core.tool_dispatch") return { ...common, config: { allowedToolRefs: [] }, inputs: { toolCalls: stateBinding("/pendingCalls") }, writes: { messages: "/toolMessages" } };
-  if (type === "core.router") return { ...common, config: { cases: [{ id: "has_calls", priority: 1, predicate: { op: "nonEmpty", source: "state", pointer: "/pendingCalls" } }], defaultOutlet: "default" } };
+  if (type === "core.router") return { ...common, config: { cases: [], defaultOutlet: "default" } };
   if (type === "core.transform") return { ...common, config: { operationRef: "core.identity", operationVersion: 1 }, inputs: { value: { source: "literal", value: {} } } };
   return common;
 }

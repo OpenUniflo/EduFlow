@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { createEditorV2, createNodeV2, createWorkflowV2 } from "./factory";
 import { insertAuthoringNode, withModelState } from "./messageAuthoring";
 import { liveQuestionExample } from "./authoringExamples";
+import { createAuthoringNode } from "./authoring";
 
 it("adds model State without replacing existing declarations or reducer values", () => {
   const definition = createWorkflowV2();
@@ -28,4 +29,14 @@ it("gives a blank model graph the model answer state and output mapping", () => 
   expect(prepare.type).toBe("core.transform");
   expect(prepare.inputs.text).toMatchObject({source:"state",pointer:"/question"});
   expect(prepare.config.authoring).toMatchObject({interrupt:{title:"你想问什么？",resumeWrites:{question:"question"}}});
+});
+
+it("adds multiple progress reporters without implicit State writes", () => {
+  const definition = createWorkflowV2();
+  const initial = { definition, editor: createEditorV2(definition) };
+  const first = insertAuthoringNode(initial, createAuthoringNode("core.progress", "progress-a"), 200, 100);
+  const second = insertAuthoringNode(first, createAuthoringNode("core.progress", "progress-b"), 200, 300);
+
+  expect(second.definition.state).toEqual(definition.state);
+  expect(second.definition.nodes.slice(-2).map(node => node.writes)).toEqual([{}, {}]);
 });

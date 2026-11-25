@@ -1,5 +1,6 @@
 import { ATTACHMENT_LIMIT } from "@/shared/assistant/attachments";
 import type { AssignmentFeedback, AssignmentResponse } from "@/shared/learning/assignmentAttempt";
+import { recordFeedbackComment } from "@/shared/learning/recordsFeedback";
 import type { CourseAssignment } from "@/features/course/types";
 
 /**
@@ -65,8 +66,8 @@ export function practiceViewState(input: {
   confirming: boolean;
 }): PracticeViewState {
   if (input.compatibility === "legacy-answer") return "disabled";
-  if (input.compatibility === "workflow") return "workflow";
   if (input.hasResult) return "result";
+  if (input.compatibility === "workflow") return "workflow";
   return input.confirming ? "confirm" : "draft";
 }
 
@@ -274,18 +275,19 @@ export function practiceOutcomeView(input: {
   evaluationStatus?: string;
 }): PracticeOutcomeView {
   const ai = input.evaluator === "ai";
+  const comment = recordFeedbackComment(input.feedbackMessage, input.feedbackCode);
   if (input.accepted || input.outcome === "passed") {
     return {
       tone: "accepted",
       label: ai ? "已通过 AI 评价" : "已通过教师验收",
-      detail: input.feedbackMessage || practiceFeedbackText(input.feedbackCode, input.outcome)
+      detail: comment ?? practiceFeedbackText(input.feedbackCode, input.outcome)
     };
   }
   if (input.outcome === "failed" || input.outcome === "needs_revision") {
     return {
       tone: "revision",
       label: "需要修改",
-      detail: input.feedbackMessage || practiceFeedbackText(input.feedbackCode, input.outcome)
+      detail: comment ?? practiceFeedbackText(input.feedbackCode, input.outcome)
     };
   }
   if (ai && input.evaluationStatus === "handed_off") {

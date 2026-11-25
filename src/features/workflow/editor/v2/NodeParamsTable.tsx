@@ -4,7 +4,9 @@ import type { Binding, JsonSchema, JsonValue, WorkflowTool } from "../../domain/
 import { PARAM_NAME_PATTERN, RESERVED_PARAM_NAME } from "../../domain/v2/schema";
 import { defaultParamName } from "../../domain/v2/dataFlow";
 import { toolParamRows } from "../../domain/v2/toolParams";
-import { resolveFormSchema, SchemaForm } from "./SchemaForm";
+import { resolveFormSchema } from "./SchemaForm";
+import { BindingValueFields, initialLiteralValue } from "./BindingValueFields";
+export { initialLiteralValue } from "./BindingValueFields";
 import { typeLabel, types } from "./bindingTypes";
 import { BindingSelect } from "./BindingSelect";
 import type { StateFieldType } from "../../domain/v2/stateAuthoring";
@@ -51,6 +53,7 @@ export type NodeParamsTableProps = {
   onDropBinding?: (target: string | null, binding: Binding) => void;
   /** Creates the State field and binds this parameter in one caller-owned edit. */
   onCreateStateField?: (field: string, type: StateFieldType, paramName: string) => void;
+  onCreateVariable?: (paramName: string, schema: JsonSchema) => void;
   /** The section header owns the add action; the table omits its own footer button. */
   showAdd?: boolean;
 };
@@ -132,54 +135,27 @@ export function applyDeclaredBinding(inputs: Record<string, Binding>, name: stri
   return { inputs: Object.fromEntries(entries), name: nextName };
 }
 
-/** Initial literal value for a parameter's sub-Schema, so switching modes stays schema-valid. */
-export function initialLiteralValue(schema: JsonSchema): JsonValue {
-  const resolved = resolveFormSchema(schema, schema);
-  if (resolved.const !== undefined) return resolved.const;
-  if (Array.isArray(resolved.enum) && resolved.enum.length) return resolved.enum[0];
-  const type = Array.isArray(resolved.type) ? resolved.type.find(item => item !== "null") : resolved.type;
-  if (type === "object") return {};
-  if (type === "array") return [];
-  if (type === "boolean") return false;
-  if (type === "number" || type === "integer") return 0;
-  if (type === "null") return null;
-  return "";
-}
-
-function schemaForLiteral(binding: Binding | undefined, declared: JsonSchema | undefined): JsonSchema {
-  if (declared && Object.keys(declared).length) return declared;
-  if (!binding || binding.source !== "literal") return declared ?? {};
-  const value = binding.value;
-  return { type: value === null ? "null" : Array.isArray(value) ? "array" : typeof value === "number" ? (Number.isInteger(value) ? "integer" : "number") : typeof value === "boolean" ? "boolean" : typeof value === "object" ? "object" : "string" };
-}
-
-function LiteralControl({ schema, value, label, readOnly, onChange }: { schema: JsonSchema; value: JsonValue; label: string; readOnly: boolean; onChange: (value: JsonValue) => void }) {
-  const resolved = resolveFormSchema(schema, schema);
-  const type = Array.isArray(resolved.type) ? resolved.type.find(item => item !== "null") : resolved.type;
-  if (resolved.const !== undefined) return <span className="wf-params-literal-const">{JSON.stringify(resolved.const)}</span>;
-  if (Array.isArray(resolved.enum)) {
-    const enumValues = resolved.enum as JsonValue[];
-    const index = enumValues.findIndex(item => JSON.stringify(item) === JSON.stringify(value));
-    return <select aria-label={`${label} 固定值`} disabled={readOnly} value={index} onChange={event => { const next = Number(event.target.value); onChange(next < 0 ? null : enumValues[next]); }}><option value={-1}>请选择</option>{enumValues.map((item, itemIndex) => <option key={itemIndex} value={itemIndex}>{typeof item === "string" ? item : JSON.stringify(item)}</option>)}</select>;
-  }
-  if (type === "boolean") return <input type="checkbox" role="switch" aria-label={`${label} 固定值`} checked={value === true} disabled={readOnly} onChange={event => onChange(event.target.checked)} />;
-  if (type === "number" || type === "integer") return <input type="number" aria-label={`${label} 固定值`} readOnly={readOnly} step={type === "integer" ? 1 : "any"} value={typeof value === "number" ? value : ""} onChange={event => onChange(event.target.value === "" ? null : event.target.valueAsNumber)} />;
-  if (type === "string") {
-    const text = typeof value === "string" ? value : "";
-    const multiline = text.includes("\n") || typeof resolved.maxLength === "number" && resolved.maxLength > 120;
-    return multiline
-      ? <textarea aria-label={`${label} 固定值`} readOnly={readOnly} rows={3} value={text} onChange={event => onChange(event.target.value)} />
-      : <input type="text" aria-label={`${label} 固定值`} readOnly={readOnly} value={text} onChange={event => onChange(event.target.value)} />;
-  }
-  if (type === "null") return <span className="wf-params-literal-const">null</span>;
-  if (type === "object" || type === "array" || resolved.properties) {
-    const fallback = type === "array" ? [] : {};
-    return <details className="wf-params-literal"><summary>{type === "array" ? "列表固定值" : "对象固定值"}（表单）</summary><fieldset disabled={readOnly}><SchemaForm schema={schema} value={value ?? fallback} label={`${label} 固定值`} prefix={`fixed-${label}`} showValidation={false} onChange={onChange} /></fieldset></details>;
-  }
-  return <input type="text" aria-label={`${label} 固定值`} readOnly={readOnly} value={typeof value === "string" ? value : JSON.stringify(value)} onChange={event => onChange(event.target.value)} />;
-}
 
 type ParamRow = { name: string; title: string; description?: string; schema: JsonSchema; required: boolean; binding?: Binding };
+
+function ToolInputPreview({ tool, inputs }: { tool: WorkflowTool; inputs: Record<string, Binding> }) {
+  const rows = toolParamRows(tool.inputSchema, inputs);
+  if (!rows.length) return null;
+  return <details className="wf-tool-input-preview">
+    <summary>预览请求参数</summary>
+    <p>固定值按配置发送，引用值会在执行时填入。</p>
+    <dl>{rows.map(row => {
+      const binding = inputs[row.name];
+      const showLiteral = row.schema.writeOnly !== true && row.schema.format !== "password" && row.schema["x-sensitive"] !== true
+        && !/secret|password|token|authorization|api[_-]?key/i.test(row.name);
+      const display = binding?.source === "literal"
+        ? showLiteral && (binding.value === null || typeof binding.value !== "object") ? JSON.stringify(binding.value).slice(0, 180) : "使用固定值"
+        : binding ? `${({ input: "启动输入", state: "流程数据", environment: "环境变量" })[binding.source]} · ${binding.pointer.slice(1)}`
+        : row.required ? "待填写" : "未配置";
+      return <div key={row.name}><dt>{row.title || row.name}</dt><dd>{display}</dd></div>;
+    })}</dl>
+  </details>;
+}
 
 export function NodeParamsTable(props: NodeParamsTableProps) {
   const { mode, inputs, onChangeInputs, paramSchema, startInputSchema, stateSchema, environmentSchema, environmentVariables, producers, laterProducerFields, nodeLabels, samples, inputInitializedFields, readOnly = false, onDropBinding, onCreateStateField, showAdd = true, tool, onEditTool, paramSourceLabel, showSourceAction = true, flagUnknownInputs = true, emptyLabel } = props;
@@ -283,7 +259,7 @@ export function NodeParamsTable(props: NodeParamsTableProps) {
 
   function useLiteral(row: ParamRow) {
     if (readOnly) return;
-    const schema = schemaForLiteral(row.binding, row.schema);
+    const schema = resolveFormSchema(row.schema, paramSchema);
     changeBinding(row.name, { source: "literal", value: initialLiteralValue(schema) }, false);
   }
 
@@ -305,8 +281,12 @@ export function NodeParamsTable(props: NodeParamsTableProps) {
     <div className="wf-params-table" data-mode={mode} data-readonly={readOnly ? "true" : undefined} data-actions={showAction ? "true" : undefined}>
       <div className="wf-params-head"><span>参数名</span><span>取值来源</span>{showAction ? <span aria-hidden="true" /> : null}</div>
       {rows.map(row => {
-        const literal = row.binding?.source === "literal" ? row.binding : undefined;
-        const schema = schemaForLiteral(row.binding, row.schema);
+        const schema = resolveFormSchema(row.schema, paramSchema);
+        const boundValue = row.binding?.source === "literal" ? row.binding.value
+          : row.binding?.onMissing.mode === "default" ? row.binding.onMissing.value : undefined;
+        const expandedValue = boundValue !== null && typeof boundValue === "object";
+        const bindingValue = <BindingValueFields binding={row.binding} schema={schema} label={row.name} readOnly={readOnly}
+          onChange={binding => changeBinding(row.name, binding, false)}/>;
         const requiredMissing = row.required && !row.binding;
         const key = rowId(row.name);
         const rowError = nameErrors[key];
@@ -340,7 +320,7 @@ export function NodeParamsTable(props: NodeParamsTableProps) {
                     }
                   }}
                 />
-                : <div className="wf-params-name-line"><code className="wf-params-name-readonly">{row.name}</code><span className="wf-params-type-badge">{typeLabel(types(row.schema, paramSchema))}</span>{row.required ? <span className="wf-params-required-badge">必填</span> : <span className="wf-params-optional-badge">可选</span>}{row.schema.default !== undefined ? <span className="wf-params-default">默认 {JSON.stringify(row.schema.default)}</span> : null}</div>}
+                : <div className="wf-params-name-line"><code className="wf-params-name-readonly">{row.title || row.name}</code><span className="wf-params-type-badge">{typeLabel(types(row.schema, paramSchema))}</span>{row.required ? <span className="wf-params-required-badge">必填</span> : <span className="wf-params-optional-badge">可选</span>}{row.schema.default !== undefined ? <span className="wf-params-default">默认 {JSON.stringify(row.schema.default)}</span> : null}</div>}
               {rowError ? <span role="alert" className="wf-params-name-error">{rowError}</span> : null}
               {requiredMissing ? <span role="alert" className="wf-params-required-missing">必填参数尚未填写</span> : null}
             </div>
@@ -362,13 +342,15 @@ export function NodeParamsTable(props: NodeParamsTableProps) {
                 {...(mode === "schema" && !row.required ? { unsetLabel: "不填", clearable: true, onClear: () => remove(row) } : {})}
                 onSelect={binding => changeBinding(row.name, binding)}
                 onLiteral={() => useLiteral(row)}
+                onCreateVariable={props.onCreateVariable ? () => props.onCreateVariable?.(row.name, row.schema) : undefined}
                 {...(onCreateStateField ? { onCreateStateField: (field, type) => onCreateStateField(field, type, row.name) } : {})}
               />
-              {literal ? <LiteralControl schema={schema} value={literal.value} label={row.name} readOnly={readOnly} onChange={value => changeBinding(row.name, { source: "literal", value })} /> : null}
+              {expandedValue ? null : bindingValue}
             </div>
             {showAction ? <div className="wf-params-actions">
               <button type="button" className="wf-params-remove" aria-label={`删除参数 ${row.name}`} title="删除参数" onClick={() => remove(row)}><Trash2 size={13}/></button>
             </div> : null}
+            {expandedValue ? <div className="wf-params-value wf-params-expanded-value">{bindingValue}</div> : null}
           </div>
         );
       })}
@@ -379,6 +361,7 @@ export function NodeParamsTable(props: NodeParamsTableProps) {
         <span className="wf-params-tool-footer-spacer" />
         <span>{rows.length} 个参数</span>
       </div> : null}
+      {tool && !readOnly ? <ToolInputPreview tool={tool} inputs={inputs}/> : null}
       {extraInputs.length ? <div className="wf-params-extra" role="note">
         <p>这些输入不是当前工具的参数，运行时不会使用：{extraInputs.join("、")}。</p>
         <button type="button" className="wf-params-extra-remove" onClick={() => onChangeInputs(removeUnknownToolInputs(inputs, paramSchema))}>移除</button>

@@ -79,8 +79,24 @@ async def worker_cache_info():
     if any(not isinstance(counters.get(key),int) or isinstance(counters.get(key),bool) or counters[key]<0 for key in ("hits","misses","maxsize","currsize")): return {"available":False}
     return {"available":True,"source":"worker","cacheInfo":{key:counters[key] for key in ("hits","misses","maxsize","currsize")},"observedAt":payload.get("observedAt"),"processId":payload.get("processId"),"executorDigest":payload["executorDigest"]}
 
+_OPERATION_LABELS = {
+    "core.identity": "原样传递",
+    "core.add": "数字相加",
+    "core.concat": "文本连接",
+    "core.message": "构建对话消息",
+    "core.record": "组合字段",
+    "core.firstDefined": "选择第一个非空对象",
+    "core.decodeObject": "解析 JSON 对象",
+    "core.reopenTextFields": "清空指定文本字段",
+}
+
 @app.get("/capabilities")
-async def capabilities(): return {"protocolVersion":"1","nodes":registry.nodes,"operations":OPERATIONS,"features":["serial","bounded-loop","live","polling"],"limits":HARD_LIMITS,"dependencyManifest":DEPENDENCY_MANIFEST,"stategraph":stategraph_support()}
+async def capabilities():
+    operations = {
+        ref: {**contract, "label": _OPERATION_LABELS.get(ref, ref)}
+        for ref, contract in registry.operations.items()
+    }
+    return {"protocolVersion":"1","nodes":registry.nodes,"operations":operations,"features":["serial","bounded-loop","live","polling"],"limits":HARD_LIMITS,"dependencyManifest":DEPENDENCY_MANIFEST,"stategraph":stategraph_support()}
 
 @app.post("/v1/catalog")
 async def catalog(body:dict):
@@ -125,7 +141,23 @@ async def discovery(body:dict):
 async def document(body:dict):
     definition=body["definition"]; envelope(definition)
     result=validate_structure(definition,registry.nodes,OPERATIONS)
-    return {"definitionHash":digest(definition),"structuralValidity":result["valid"],"diagnostics":result["diagnostics"]}
+    from .node_responsibilities import enforce_responsibilities, responsibility_issues
+    if body.get("admission") in ("save", "template-package"):
+        references=None
+        from .references import REFERENCE_VERSION, ReferenceSet, has_references
+        if body.get("admission") == "save" and body.get("ownerId") and has_references(definition):
+            from .storage import Storage
+            if os.environ.get("WORKFLOW_DATABASE_URL"):
+                resolved=await Storage(os.environ["WORKFLOW_DATABASE_URL"]).call("workflow_reference_resolve",body["ownerId"],definition)
+                references=ReferenceSet.from_snapshot({
+                    "version":REFERENCE_VERSION,"root":resolved.get("root",{}),"rootEnvironmentRef":body.get("environmentRef") or "local",
+                    "targets":resolved["targets"],"environments":[],
+                })
+        issues=enforce_responsibilities(definition,references)
+    else:
+        issues=responsibility_issues(definition)
+    return {"definitionHash":digest(definition),"structuralValidity":result["valid"],
+            "diagnostics":[*result["diagnostics"],*({**item,"severity":"warning"} for item in issues)]}
 
 @app.post("/v1/hash")
 async def hash_value(body:dict): return {"digest":digest(body["value"])}
@@ -148,6 +180,8 @@ async def validation(body:dict):
         from .storage import Storage
         storage=Storage(os.environ["WORKFLOW_DATABASE_URL"]) if os.environ.get("WORKFLOW_DATABASE_URL") else None
         references=await resolve_definition_references(storage,registry,body["ownerId"],definition,env["ref"],variable_environment_id)
+        from .node_responsibilities import enforce_responsibilities
+        enforce_responsibilities(definition,references)
         result=compile_definition(definition,snapshot,references)
         if references is not None:
             snapshot={**snapshot,"workflowReferences":references}
@@ -207,7 +241,7 @@ async def resume_validation(body:dict):
     storage=Storage(os.environ["WORKFLOW_DATABASE_URL"]) if os.environ.get("WORKFLOW_DATABASE_URL") else None
     current_environments=await authorize_frozen_references(storage,registry,body['ownerId'],references,env['ref'],variable_environment_id)
     current_references=current_reference_snapshot(references,current_environments) if references is not None else None
-    result=compile_definition(definition,registry.snapshot(env),current_references)
+    result=compile_definition(definition,registry.snapshot(env,admitted=snapshot['registry_snapshot']),current_references)
     if not result['valid'] or result['compileFingerprint']!=snapshot['compile_fingerprint'] or env['revision']!=snapshot['environment_revision']:
         raise ExecutionError('COMPILE_FINGERPRINT_CHANGED','Frozen checkpoint executor or authorization has changed')
     await assert_checkpoints(thread)
@@ -216,10 +250,15 @@ async def resume_validation(body:dict):
 
 
 async def assert_checkpoints(thread):
-    from psycopg import AsyncConnection
+    from psycopg.errors import ConnectionTimeout
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg.rows import dict_row
-    async with await AsyncConnection.connect(os.environ['WORKFLOW_DATABASE_URL'],connect_timeout=5, tcp_user_timeout=20000,autocommit=True,row_factory=dict_row,options='-c search_path=workflow_checkpoints -c statement_timeout=15000 -c lock_timeout=3000') as connection:
+    from .storage import open_connection
+    try:
+        connection=await open_connection(os.environ['WORKFLOW_DATABASE_URL'],connect_timeout=5, tcp_user_timeout=20000,autocommit=True,row_factory=dict_row,options='-c search_path=workflow_checkpoints -c statement_timeout=15000 -c lock_timeout=3000')
+    except ConnectionTimeout:
+        raise ExecutionError('CHECKPOINT_TEMPORARILY_UNAVAILABLE','暂时无法读取检查点，请重试这次回应。','infrastructure',retryable=True,effect='none') from None
+    async with connection:
         saver=AsyncPostgresSaver(connection)
         root=await saver.aget_tuple({'configurable':{'thread_id':str(thread['thread_id']),'checkpoint_ns':'','checkpoint_id':thread['checkpoint_id']}})
         if root is None: raise ExecutionError('CHECKPOINT_MISSING','The persisted root checkpoint is missing; execution was not restarted')

@@ -10,6 +10,7 @@ from langgraph.cache.memory import InMemoryCache
 from langgraph.errors import NodeError, NodeTimeoutError
 from .contracts import ExecutionError, digest, validate_value, schema_check
 from .sandbox import run_code, IMAGES
+from .node_responsibilities import FAILURE_OUTLET_TYPES
 
 CACHE=InMemoryCache()
 CACHE_LIMIT=512
@@ -26,7 +27,13 @@ def function(env,ref,version,purpose=None):
 def validate_node(node,snapshot,environment_checks):
     cfg=node['config'];s=cfg.get('authoring',{})
     if node['type']=='core.memory' and any(k in s for k in ('cache','retry','errorHandler')): raise ExecutionError('INVALID_MEMORY_POLICY','Memory mutations use checkpoint transactions; caching, retry and handlers are not configurable')
-    if set(s)-{'interrupt','command','defer','retry','timeoutMs','cache','errorHandler','overwrite'}: raise ExecutionError('UNSUPPORTED_CAPABILITY','Unknown node policy')
+    if set(s)-{'interrupt','command','defer','retry','timeoutMs','cache','errorHandler','overwrite','failureOutlet','failureCodeField','collectStatus'}: raise ExecutionError('UNSUPPORTED_CAPABILITY','Unknown node policy')
+    if 'collectStatus' in s and (s['collectStatus'] is not True or node['type'] != 'core.tool' or 'failureOutlet' in s or 'errorHandler' in s):
+        raise ExecutionError('INVALID_TOOL_STATUS_POLICY','结果状态仅适用于工具节点，并且不能与失败出口或处理器同时启用。')
+    if 'failureOutlet' in s and (s['failureOutlet'] is not True or node['type'] not in FAILURE_OUTLET_TYPES):
+        raise ExecutionError('INVALID_FAILURE_OUTLET','当前节点不支持失败出口。')
+    if 'failureCodeField' in s and (s.get('failureOutlet') is not True or not isinstance(s['failureCodeField'],str) or not s['failureCodeField']):
+        raise ExecutionError('INVALID_FAILURE_OUTLET','错误代码只能写入已启用失败出口的节点。')
     if node['type']=='core.function':
         if cfg.get('implementation')=='registered':
             version=cfg.get('functionVersion')

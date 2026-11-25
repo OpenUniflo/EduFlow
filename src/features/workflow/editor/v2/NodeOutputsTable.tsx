@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CompositionEvent as ReactCompositionEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Trash2 } from "lucide-react";
-import type { JsonSchema, JsonValue, StructuredOutputField, StructuredOutputFieldType, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
+import type { JsonSchema, JsonValue, StructuredOutputField, StructuredOutputFieldType, TransformOperation, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
 import { readOutputPointer } from "../../domain/v2/runData";
 import { GRAPH_OUTPUT_NODE_ID } from "../../domain/v2/dataFlow";
 import { stateFieldNameIssue, stateTypeLabel, type StateFieldType } from "../../domain/v2/stateAuthoring";
@@ -31,6 +31,7 @@ export type NodeOutputsTableProps = {
   onChangeWrites: (writes: Record<string, string>) => void;
   stateSchema: JsonSchema;
   tool?: WorkflowTool;
+  operation?: TransformOperation;
   lastOutput?: JsonValue;
   consumers?: Map<string, string[]>;
   nodeLabels?: Record<string, string>;
@@ -174,11 +175,11 @@ type WriteRow = {
   fixType?: StateFieldType;
 };
 
-function writeRows(node: WorkflowNodeV2, writes: Record<string, string>, tool: WorkflowTool | undefined, lastOutput: JsonValue | undefined, schema: JsonSchema): WriteRow[] {
+function writeRows(node: WorkflowNodeV2, writes: Record<string, string>, tool: WorkflowTool | undefined, lastOutput: JsonValue | undefined, schema: JsonSchema, operation?: TransformOperation): WriteRow[] {
   return Object.entries(writes).flatMap(([field, pointer]) => {
     if (typeof pointer !== "string") return [];
-    const item = writeOutputItem(node, pointer, tool, lastOutput);
-    const type = writeOutputType(node, pointer, tool, lastOutput);
+    const item = writeOutputItem(node, pointer, tool, lastOutput, operation);
+    const type = writeOutputType(node, pointer, tool, lastOutput, operation);
     const fieldSchema = stateFields(schema).find(([name]) => name === field)?.[1];
     const mismatch = outputTypeMismatch(type, fieldSchema);
     const fixType = stateTypeForOutput(type);
@@ -281,9 +282,10 @@ function DestinationMenu({ row, choices, stateSchema, readOnly, onSelect, onCrea
   </div>;
 }
 
-function OutputStructurePicker({ node, tool, writes, stateSchema, lastOutput, onAdd, onClose }: {
+function OutputStructurePicker({ node, tool, operation, writes, stateSchema, lastOutput, onAdd, onClose }: {
   node: WorkflowNodeV2;
   tool?: WorkflowTool;
+  operation?: TransformOperation;
   writes: Record<string, string>;
   stateSchema: JsonSchema;
   lastOutput?: JsonValue;
@@ -292,7 +294,7 @@ function OutputStructurePicker({ node, tool, writes, stateSchema, lastOutput, on
 }) {
   const base = node.type === "core.tool" ? "/result" : "";
   const subgraph = node.type === "core.subgraph" && node.config.graph && typeof node.config.graph === "object" && !Array.isArray(node.config.graph) ? node.config.graph as JsonSchema : undefined;
-  const declaredSchema = node.type === "core.tool" ? tool?.outputSchema : node.type === "core.function" ? (node.config.outputSchema as JsonSchema | undefined) : subgraph?.outputSchema as JsonSchema | undefined;
+  const declaredSchema = node.type === "core.tool" ? tool?.outputSchema : node.type === "core.function" ? (node.config.outputSchema as JsonSchema | undefined) : node.type === "core.transform" ? operation?.outputSchema : subgraph?.outputSchema as JsonSchema | undefined;
   const items = useMemo(() => {
     const declared = outputSchemaItems(declaredSchema, base);
     if (declared.length) return declared;
@@ -430,7 +432,7 @@ export function NodeOutputsTable(props: NodeOutputsTableProps) {
   const composing = useRef(false);
   const skipStructuredBlur = useRef<string | null>(null);
   const skipWriteBlur = useRef<string | null>(null);
-  const rows = writeRows(node, writes, tool, lastOutput, stateSchema);
+  const rows = writeRows(node, writes, tool, lastOutput, stateSchema, props.operation);
   const writtenFields = Object.entries(writes);
   const readerNamesFor = (field: string) => outputReaderNames(consumers?.get(field), nodeLabels, node.id);
   const answerReaderIds = [...new Set(Object.entries(writes).filter(([, pointer]) => pointer === "/text").flatMap(([field]) => consumers?.get(field) ?? []))];
@@ -653,7 +655,7 @@ export function NodeOutputsTable(props: NodeOutputsTableProps) {
     {!rows.length ? <p className="wf-outputs-empty">这个节点还没有写入流程数据的输出。点击右上角「＋ 添加输出」。</p> : null}
     {addOpen && !readOnly && canAdd ? (node.type === "core.llm"
       ? <NewStructuredFieldForm node={node} existing={existingStructured} answerReaderIds={answerReaderIds} nodeLabels={nodeLabels} onAdd={field => onAddStructuredField?.(field)} onClose={() => onCloseAdd?.()} />
-      : <OutputStructurePicker node={node} tool={tool} writes={writes} stateSchema={stateSchema} lastOutput={lastOutput} onAdd={addRows} onClose={() => onCloseAdd?.()} />) : null}
+      : <OutputStructurePicker node={node} tool={tool} operation={props.operation} writes={writes} stateSchema={stateSchema} lastOutput={lastOutput} onAdd={addRows} onClose={() => onCloseAdd?.()} />) : null}
     {!readOnly && rows.length ? <p className="wf-outputs-hint">每一行就是一条写入；删除这一行会删除对应的写入。字段名可点击改名；只有一个写入者时才能直接改名。</p> : null}
     <footer className="wf-outputs-consumers">
       {writtenFields.length

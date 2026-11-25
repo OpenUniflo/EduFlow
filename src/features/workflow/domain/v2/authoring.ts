@@ -1,11 +1,12 @@
-import { createWorkflowV2 } from "./factory";
 import { definitionSchemaV2, jsonValueSchema, bindingSchema } from "./schema";
 import { z } from "zod";
 import { workflowReferenceIssue, workflowReferenceInNode } from "./workflowReferences";
-import type { EditorDocumentV2, JsonSchema, JsonValue, WorkflowDefinitionV2, WorkflowNodeV2 } from "./types";
+import { isSendTargetEdge, sendTargetRelations } from "./sendProjection";
+import type { EditorDocumentV2, JsonSchema, JsonValue, WorkflowDefinitionV2, WorkflowGraphLayout, WorkflowNodeV2 } from "./types";
 
 /** Frontend authoring contracts. These are saved drafts, never an executor registry. */
 export const authoringNodeTypes = [
+  { type: "core.confirm", label: "人工确认", group: "控制流" },
   { type: "core.progress", label: "过程进度", group: "执行节点" },
   { type: "core.memory", label: "长期记忆", group: "执行节点" },
   { type: "core.function", label: "函数", group: "执行节点" },
@@ -15,7 +16,8 @@ export const authoringNodeTypes = [
   { type: "control.send", label: "动态分发 Send", group: "控制流" },
 ];
 export const nodeTypeLabel = (type: string) => authoringNodeTypes.find(item => item.type === type)?.label;
-const responseFactSchema = z.object({ label: z.string().min(1), path: z.string().startsWith("/"), link: z.boolean().optional() });
+const responseFactSchema = z.object({ label: z.string().min(1), path: z.string().startsWith("/"), link: z.boolean().optional(),
+  fallbackPath: z.string().startsWith("/").optional(), emptyText: z.string().max(200).optional() });
 const interactionPresentationSchema = z.object({
   choices: z.object({
     field: z.string().min(1),
@@ -23,13 +25,15 @@ const interactionPresentationSchema = z.object({
     source: z.string().startsWith("/"),
     value: z.string().startsWith("/"),
     title: z.string().startsWith("/"),
+    required: z.boolean().optional(),
     facts: z.array(responseFactSchema).max(6),
   }).optional(),
   summary: z.array(responseFactSchema).max(10).optional(),
+  quickResponse: z.object({ field: z.string().min(1), label: z.string().min(1).max(80), availableWhen: z.string().startsWith("/") }).optional(),
   checklist: z.object({ fields: z.array(z.string().min(1)).max(12), onlyMissing: z.boolean().optional() }).optional(),
 });
 export type InteractionPresentation = z.infer<typeof interactionPresentationSchema>;
-export type NodeInteraction = { title: string; schema: JsonSchema; resumeWrites: Record<string, string>; presentation?: InteractionPresentation };
+export type NodeInteraction = { title: string; schema: JsonSchema; resumeWrites: Record<string, string>; presentation?: InteractionPresentation; submitLabel?: string; writeIfMissing?: string[] };
 /** Non-empty required response text must contain visible content; preserve valid text verbatim. */
 export function interactionResponseIssue(schema: JsonSchema, response: JsonValue): string | undefined {
   if(!response||typeof response!=="object"||Array.isArray(response))return undefined;
@@ -40,8 +44,8 @@ export function interactionResponseIssue(schema: JsonSchema, response: JsonValue
   }
   return undefined;
 }
-export type NodeAuthoring = { interrupt?: NodeInteraction; retry?: { maxAttempts: number; intervalMs: number; backoffFactor?:number; maxIntervalMs?:number; retryOn?:string[] }; timeoutMs?: number; cache?: { ttlMs: number }; errorHandler?: { functionRef: string; functionVersion?:number }; overwrite?:string[]; defer?:boolean; command?: { enabled: boolean; destinations: string[]; graph?:"current"|"parent"; update?:Record<string, import("./types").Binding> } };
-const nodeAuthoringSchema = z.object({ interrupt:z.object({title:z.string(),schema:z.record(z.string(),jsonValueSchema),resumeWrites:z.record(z.string(),z.string()),presentation:interactionPresentationSchema.optional()}), retry:z.object({maxAttempts:z.number().int().min(1).max(10),intervalMs:z.number().nonnegative(),backoffFactor:z.number().min(1).optional(),maxIntervalMs:z.number().nonnegative().optional(),retryOn:z.array(z.string()).optional()}).optional(), timeoutMs:z.number().positive().optional(),cache:z.object({ttlMs:z.number().positive()}).optional(),overwrite:z.array(z.string()).optional(),errorHandler:z.object({functionRef:z.string(),functionVersion:z.number().int().positive().optional()}).optional(),defer:z.boolean().optional(),command:z.object({enabled:z.boolean(),destinations:z.array(z.string()),graph:z.enum(["current","parent"]).optional(),update:z.record(z.string(),bindingSchema).optional()}).optional() }).partial().passthrough();
+export type NodeAuthoring = { interrupt?: NodeInteraction; retry?: { maxAttempts: number; intervalMs: number; backoffFactor?:number; maxIntervalMs?:number; retryOn?:string[] }; timeoutMs?: number; cache?: { ttlMs: number }; errorHandler?: { functionRef: string; functionVersion?:number }; failureOutlet?: boolean; collectStatus?: boolean; failureCodeField?: string; overwrite?:string[]; defer?:boolean; command?: { enabled: boolean; destinations: string[]; graph?:"current"|"parent"; update?:Record<string, import("./types").Binding> } };
+const nodeAuthoringSchema = z.object({ interrupt:z.object({title:z.string(),schema:z.record(z.string(),jsonValueSchema),resumeWrites:z.record(z.string(),z.string()),presentation:interactionPresentationSchema.optional(),submitLabel:z.string().optional(),writeIfMissing:z.array(z.string()).optional()}), retry:z.object({maxAttempts:z.number().int().min(1).max(10),intervalMs:z.number().nonnegative(),backoffFactor:z.number().min(1).optional(),maxIntervalMs:z.number().nonnegative().optional(),retryOn:z.array(z.string()).optional()}).optional(), timeoutMs:z.number().positive().optional(),cache:z.object({ttlMs:z.number().positive()}).optional(),failureOutlet:z.boolean().optional(),collectStatus:z.boolean().optional(),failureCodeField:z.string().optional(),overwrite:z.array(z.string()).optional(),errorHandler:z.object({functionRef:z.string(),functionVersion:z.number().int().positive().optional()}).optional(),defer:z.boolean().optional(),command:z.object({enabled:z.boolean(),destinations:z.array(z.string()),graph:z.enum(["current","parent"]).optional(),update:z.record(z.string(),bindingSchema).optional()}).optional() }).partial().passthrough();
 export function nodeAuthoring(node: WorkflowNodeV2): NodeAuthoring { const result=nodeAuthoringSchema.safeParse(node.config.authoring??{});return result.success?result.data as NodeAuthoring:{}; }
 /**
  * Parsed nested graphs are cached by the immutable `config.graph` value they
@@ -85,15 +89,17 @@ export const scopeKey = (path: string[]) => JSON.stringify(path);
 export function editorAtPath(editor: EditorDocumentV2, path: string[], graph: WorkflowDefinitionV2): EditorDocumentV2 {
   if (!path.length) return editor;
   const saved = editor.graphs?.[scopeKey(path)];
-  return { schemaVersion: 1, workflowId: editor.workflowId, definitionRevision: editor.definitionRevision, editorRevision: editor.editorRevision, nodes: saved?.nodes ?? Object.fromEntries(graph.nodes.map((node, index) => [node.id, { x: 80 + index * 260, y: 160 }])), edges: saved?.edges ?? {}, viewport: saved?.viewport };
+  return { schemaVersion: 1, workflowId: editor.workflowId, definitionRevision: editor.definitionRevision, editorRevision: editor.editorRevision, nodes: saved?.nodes ?? Object.fromEntries(graph.nodes.map((node, index) => [node.id, { x: 80 + index * 260, y: 160 }])), edges: saved?.edges ?? {}, viewport: saved?.viewport, ...(saved?.resultPresentation ? { resultPresentation: saved.resultPresentation } : {}) };
 }
 export function replaceGraphEditor(editor: EditorDocumentV2, path: string[], layout: EditorDocumentV2): EditorDocumentV2 {
   if (!path.length) return layout;
-  return { ...editor, graphs: { ...editor.graphs, [scopeKey(path)]: { nodes: layout.nodes, edges: layout.edges, ...(layout.viewport ? { viewport: layout.viewport } : {}) } } };
+  return { ...editor, graphs: { ...editor.graphs, [scopeKey(path)]: { nodes: layout.nodes, edges: layout.edges, ...(layout.resultPresentation ? { resultPresentation: layout.resultPresentation } : {}), ...(layout.viewport ? { viewport: layout.viewport } : {}) } } };
 }
 export function createAuthoringNode(type: string, id: string): WorkflowNodeV2 {
-  const config: Record<string, JsonValue> = type === "core.progress" ? {message:"已完成当前处理阶段",percent:50} : type === "core.memory" ? {operation:"get",scope:"workflow",collection:"default",key:"value",ttlMinutes:1440} : type === "core.function" ? { implementation: "code", functionRef: "", functionVersion:1, language: "python", code: 'def process(input, context):\n    return {"value": input.get("value", 0)}'  }
-    : type === "core.subgraph" ? { graph: createWorkflowV2("子图") as unknown as JsonValue }
+  const config: Record<string, JsonValue> = type === "core.confirm" ? { authoring: { interrupt: {
+    title: "请确认后继续", schema: { type: "object", properties: {}, required: [], additionalProperties: false }, resumeWrites: {},
+  } } } : type === "core.progress" ? {message:"已完成当前处理阶段",percent:50} : type === "core.memory" ? {operation:"get",scope:"workflow",collection:"default",key:"value",ttlMinutes:1440} : type === "core.function" ? { implementation: "code", functionRef: "", functionVersion:1, language: "python", code: 'def process(input, context):\n    return {"value": input.get("value", 0)}'  }
+    : type === "core.subgraph" ? {}
     : type === "control.fork" ? { branches: ["branch_1", "branch_2"] }
     : type === "control.join" ? { waitFor: [], strategy: "all" }
     : { items: "/items", target: "", itemKey: "item", concurrency: 3 };
@@ -103,7 +109,7 @@ export function nodeOutlets(node: WorkflowNodeV2): string[] {
   if (node.type === "core.end") return [];
   if (node.type === "control.send") return ["item","next"];
   if (node.type === "control.fork") return Array.isArray(node.config.branches) ? node.config.branches.filter((item): item is string => typeof item === "string") : [];
-  if (node.type !== "core.router") return ["next"];
+  if (node.type !== "core.router") return nodeAuthoring(node).failureOutlet ? ["next", "failure"] : ["next"];
   const cases = node.config.cases as { id: string }[] | undefined;
   return [...(Array.isArray(cases) ? cases.filter(item => item && typeof item.id === "string").map(item => item.id) : []), String(node.config.defaultOutlet ?? "default")];
 }
@@ -114,7 +120,7 @@ export function nodeOutlets(node: WorkflowNodeV2): string[] {
  */
 export function outletDisplayName(node: WorkflowNodeV2 | undefined, outlet: string): string {
   if (outlet === "next") return "";
-  if (outlet === "has_calls") return "有工具调用";
+  if (outlet === "failure") return "执行失败";
   if (outlet === "item") return "逐项派发";
   if (node?.type === "core.router") {
     const cases = Array.isArray(node.config.cases) ? node.config.cases as { id?: unknown; label?: unknown; predicate?: Record<string, JsonValue> }[] : [];
@@ -198,9 +204,24 @@ export function authoringDiagnostics(graph: WorkflowDefinitionV2, prefix = "主�
   }
   return issues;
 }
+function pruneSendRoutes(definition: WorkflowDefinitionV2, edges: WorkflowGraphLayout["edges"]) {
+  const layouts = Object.entries(edges);
+  if (!layouts.some(([id]) => isSendTargetEdge(id))) return edges;
+  const liveIds = new Set([...definition.transitions, ...sendTargetRelations(definition)].map(edge => edge.id));
+  const live = layouts.filter(([id]) => !isSendTargetEdge(id) || liveIds.has(id));
+  return live.length === layouts.length ? edges : Object.fromEntries(live);
+}
+
 export function pruneGraphLayouts(definition: WorkflowDefinitionV2, editor: EditorDocumentV2): EditorDocumentV2 {
-  if (!editor.graphs) return editor;
-  return { ...editor, graphs: Object.fromEntries(Object.entries(editor.graphs).filter(([key]) => {
-    try { const path: unknown = JSON.parse(key); return Array.isArray(path) && path.length > 0 && Boolean(graphAtPath(definition, path)); } catch { return false; }
-  })) };
+  const edges = pruneSendRoutes(definition, editor.edges);
+  if (!editor.graphs) return edges === editor.edges ? editor : { ...editor, edges };
+  const graphs = Object.fromEntries(Object.entries(editor.graphs).flatMap(([key, layout]) => {
+    try {
+      const path: unknown = JSON.parse(key);
+      if (!Array.isArray(path) || !path.length) return [];
+      const edges = pruneSendRoutes(graphAtPath(definition, path), layout.edges);
+      return [[key, { ...layout, edges }]];
+    } catch { return []; }
+  }));
+  return { ...editor, edges, graphs };
 }

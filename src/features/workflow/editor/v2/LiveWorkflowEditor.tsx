@@ -2,11 +2,11 @@ import { validateSchemaValue } from "../../domain/v2/validation";
 import { executionObservation, executionTone, runStatusLabels } from "./executionObservation";
 import { NodeResponseForm, type ResponseDraft } from './NodeResponseForm';
 import { responsePresentation } from "./ResponsePresentation";
-import { initializeResponseDraft } from './responseDraft';
+import { initializeResponseDraft, readResponseDraft, removeResponseDraft, responseDraftStorageKey, writeResponseDraft } from './responseDraft';
 import { ReviewContext, reviewContextFacts } from './ReviewContext';
 import { StartInputFields } from './StartInputFields';
 import { ThreadRecoveryPanel } from './ThreadRecoveryPanel';
-import { sendTargetEdgeId, sendTargetRelations } from "./sendProjection";
+import { sendTargetEdgeId, sendTargetRelations } from "../../domain/v2/sendProjection";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ApiRequestError, subscribeApiAuthenticationFailure, type ApiAuthenticationFailure } from "@/shared/api/apiClient";
 import { acknowledgeWorkflowSessionRecovery, peekWorkflowSessionRecovery, rejectRecoveredWorkflowSubmission, retainWorkflowSessionRecovery } from "./workflowSessionRecovery";
@@ -18,12 +18,14 @@ import { runSubmittedNotice, useWorkflowV2Controller, workflowApiV2 } from "../.
 import { workflowErrorMessage } from "../../repository/v2/WorkflowApiV2";
 import { environmentAvailability } from "../../application/v2/environmentAvailability";
 import { AuthoringProcessing, NodeRuntimeFields } from "./AuthoringFields";
+import { ConfirmationFields } from "./ConfirmationFields";
 import { insertAuthoringNode } from "../../domain/v2/messageAuthoring";
-import { RouterFields } from "./RouterFields";
+import { RouterFields, RouterReads } from "./RouterFields";
 import { GraphRuntimeFields } from "./GraphRuntimeFields";
-import { GraphInterfaceFields } from "./GraphInterfaceFields";
+import { GraphInterfaceFields, GraphOutputFields } from "./GraphInterfaceFields";
+import { ResultPresentationFields } from "./ResultPresentationFields";
 import { scopedWorkflow } from "../../application/v2/scopedWorkflow";
-import { createScopeMemoryStore, navigationScopeUi, scopeMemoryKey, scopeUiHasVisiblePanel, type WorkflowScopeContext, type WorkflowScopeTab, type WorkflowScopeUi } from "./subgraphNavigation";import { authoringNodeTypes, createAuthoringNode, frontendCapabilities, graphAtPath, graphInNode, editorAtPath, nodeAtGraphPath, nodeOutlets, nodeAuthoring, outletDisplayName } from "../../domain/v2/authoring";
+import { createScopeMemoryStore, navigationScopeUi, scopeMemoryKey, scopeUiHasVisiblePanel, type WorkflowScopeContext, type WorkflowScopeTab, type WorkflowScopeUi } from "./subgraphNavigation";import { authoringNodeTypes, createAuthoringNode, frontendCapabilities, graphAtPath, graphInNode, editorAtPath, nodeAtGraphPath, nodeOutlets, nodeAuthoring, outletDisplayName, replaceGraph } from "../../domain/v2/authoring";
 import { workflowReferenceInNode, workflowReferenceUsages, type WorkflowReference } from "../../domain/v2/workflowReferences";
 import { referenceInputFields, referenceMappingIssues, referenceOutputFields, workflowReferenceConfig } from "../../domain/v2/workflowReferenceMapping";
 import { WorkflowReferencePicker, type ReferencePickerSelection } from "./WorkflowReferencePicker";
@@ -40,7 +42,7 @@ import { resolveWorkflowFocus } from "./workflowFocus";
 import { WorkflowLeaveBlocker, type WorkflowBlockerControl } from "./WorkflowLeaveBlocker";
 import { createNodeV2 } from "../../domain/v2/factory";
 import { nodeCardSummary } from "../../domain/v2/nodeSummary";
-import type { Binding, EditorDocumentV2, JsonSchema, JsonValue, LlmConfigV2, VariableEnvironment, WorkflowConfiguration, WorkflowDefinitionV2, WorkflowDiagnostic, WorkflowDocumentV2, WorkflowEditorFocus, WorkflowLaunchContext, WorkflowNodeV2, WorkflowReferenceTargetInfo, WorkflowRevisionSummary, WorkflowRouting, WorkflowRunV2, WorkflowTemplateSummary, WorkflowTool } from "../../domain/v2/types";
+import type { Binding, EditorDocumentV2, JsonSchema, JsonValue, LlmConfigV2, VariableEnvironment, WorkflowConfiguration, WorkflowDefinitionV2, WorkflowDiagnostic, WorkflowDocumentV2, WorkflowEditorFocus, WorkflowLaunchContext, WorkflowNodeV2, WorkflowReferenceTargetInfo, WorkflowRevisionSummary, WorkflowPortPlacement, WorkflowRouting, WorkflowRunV2, WorkflowTemplateSummary, WorkflowTool, WorkflowTransitionV2 } from "../../domain/v2/types";
 import { bindingSchema, executionPolicySchema, formatSchemaError, stateSchemaV2 } from "../../domain/v2/schema";
 import { z } from "zod";
 import { WorkflowDialog } from "./WorkflowDialog";
@@ -55,40 +57,42 @@ import { SubgraphInvocationHistory } from "./SubgraphInvocationHistory";
 import { definitionHasFixedReferences, expandRunDefinition } from "../../domain/v2/runReferences";
 import { useRunReferences } from "./useRunReferences";
 import { runWaitingResponseTarget } from "./runWaitingResponse";
+import { interruptRequiresChildState, interruptScopeThread, type InterruptScope } from "./interruptScope";
+import { useInterruptScopes } from "./useInterruptScopes";
 import { stepInvocationIdentity, subgraphInvocationDetails, subgraphInvocations } from "./subgraphInvocations";
 import { WorkflowOverview } from "./WorkflowOverview";
 import { ModelStreamFeed } from "./ModelStreamFeed";
 import { SessionHistoryWorkspace } from "./SessionHistoryWorkspace";
 import { EnvironmentPanel } from "./EnvironmentPanel";
 import { applyCapabilityBindings, referencedResourceUpdates, unresolvedCapabilities } from "../../domain/v2/connectionReferences";
-import { GRAPH_OUTPUT_NODE_ID, stateFieldConsumers, stateFieldProducers } from "../../domain/v2/dataFlow";
+import { GRAPH_OUTPUT_NODE_ID, pointerFieldName, stateFieldConsumers, stateFieldProducers } from "../../domain/v2/dataFlow";
 import { readOutputPointer } from "../../domain/v2/runData";
-import { toolParamRows } from "../../domain/v2/toolParams";
+import { reconcileToolInputs, toolParamRows } from "../../domain/v2/toolParams";
 import { NodeRunDataTab } from "./NodeRunDataTab";
-import { useExtensions } from "./FunctionExecutionFields";
+import { FunctionContractFields, useExtensions } from "./FunctionExecutionFields";
 import { isRetiredNode } from "../../domain/v2/nodeVersions";
 import { withRenamedNodeParams } from "../../domain/v2/promptAuthoring";
 import { NodeDebugDialog } from "./NodeDebugDialog";
 import { VariableEnvironmentSelect } from "./VariableEnvironmentSelect";
 import { inputChromeWidth, measureInputTextWidth, workflowNameInputWidth } from "./workflowNameWidth";
-import { historyRunBannerText, historyRunSelection } from "./historySelection";
+import { historyRunBannerText } from "./historySelection";
 import { RunWaitNotice } from "./RunWaitNotice";
-import { workflowQueueWaitNotice } from "../../domain/v2/runMessages";
 import { handleWorkflowShortcut } from "./workflowShortcuts";
 import { isFakeEndpointRef } from "../../resources/providerModel";
-import { pruneOrphanStateFields, renameStateField, stateFieldInitial, withStateField, withStateFieldInitial, withStateFieldInput, withStateFieldSchema, withStateFieldWrite, withStateReducer, type StateFieldType } from "../../domain/v2/stateAuthoring";
-import { nodeOutputItems, primaryToolOutput, stateTypeForOutput, structuredOutputFields } from "../../domain/v2/outputStructure";
+import { pruneOrphanStateFields, renameStateField, withStateField, stateFieldInitial, withDefaultNodeOutput, withStateFieldInitial, withStateFieldInput, withStateFieldSchema, withStateFieldWrite, withStateReducer, type StateFieldType } from "../../domain/v2/stateAuthoring";
+import { flattenOutputItems, nodeOutputItems, outputTypeMismatch, primaryToolOutput, structuredOutputFields } from "../../domain/v2/outputStructure";
+import { bindingOptionReason } from "./BindingSelect";
 import { laterProducerFields } from "../../domain/v2/nodeOrder";
 import { removeModelStructuredField, renameModelStructuredField, renameModelStructuredWriteField, withModelStructuredField } from "../../domain/v2/structuredOutput";
 import { ResourceCenterDialog } from "../../resources/ResourceCenterDialog";
 import { ResourcePanel } from "../../resources/ResourcePanel";
 import { ResourceEditor, type ResourceEditorTarget } from "../../resources/ResourceEditor";
 import type { ResourceSection } from "../../resources/resourceTypes";
-import { LlmAdvancedSettings, ProcessingFields, transformOperations } from "./ProcessingFields";
+import { LlmAdvancedSettings, LlmHistoryInput, ProcessingFields } from "./ProcessingFields";
 import { ExecutionDetails } from "./ExecutionDetails";
 import { ExecutionBubbles, WaitingResponseBubble } from "./ExecutionBubbles";
 import { executionPolicySummary, latestNodeSteps, presentRunSteps, processingDescription } from "./executionPresentation";
-import { formatRunDuration, relativeRunTime, runElapsed, runEnvironmentLabel, runInputSummary, runStatusTone } from "../../domain/v2/runSummary";
+import { relativeRunTime } from "../../domain/v2/runSummary";
 import { NodePanel, type NodePanelSection } from "./NodePanel";
 import type { AssistantProposalPreview } from "./assistantProposalPreview";
 import { AssistantProposalCard } from "./AssistantProposalCard";
@@ -96,9 +100,10 @@ import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssista
 import { useAssistantRuntime } from "@/features/assistant/AssistantRuntimeContext";
 import type { AssistantContext } from "@/features/assistant/assistantContext";
 import { ComponentLibrary } from "./ComponentLibrary";
+import { WorkflowRunHistory } from "./WorkflowRunHistory";
 import { EmptyCanvasStart } from "./EmptyCanvasStart";
 import { applyStartingTemplate } from "../../domain/v2/startingTemplates";
-import { nodeIssueReason, preflightIssuesForReadyCatalog, runPreflight, type RunPreflightIssue } from "./runPreflight";
+import { nodeIssueReason, preflightIssuesForReadyCatalog, runPreflight, toolOutputRemoved, type RunPreflightIssue } from "./runPreflight";
 import { presentExecutionError, type ErrorActionHint } from "./errorPresentation";
 import { ExecutionErrorCard } from "./ExecutionErrorCard";
 import { addDeclaredParam, NodeParamsTable } from "./NodeParamsTable";
@@ -106,15 +111,15 @@ import { applyWorkbenchBinding, workbenchUseHint } from "./workbenchBinding";
 import { NodeOutputsTable } from "./NodeOutputsTable";
 import { StatePanel } from "./StatePanel";
 import { nodeLabelIndex } from "./StateFields";
-import { EdgeEditingContext, WorkflowEdge, WorkflowNode, type CanvasNode } from "./WorkflowGraph";
+import { EdgeAnchorContext, EdgeAnchorPreviewProvider, EdgeEditingContext, EdgeInsertionContext, WorkflowEdge, WorkflowNode, type CanvasNode } from "./WorkflowGraph";
 import { edgesWithMeasuredPorts } from "./portReadiness";
 import { overviewFitOptions, viewportShowsBounds, type CanvasViewport } from "./viewport";
 import { diagnosticTarget, diagnosticText, runFailureTarget } from "./diagnostics";
-import { readableAnswer, StructuredValue, ReadableRunOutput, RunEffectNotice, RunToolActivity, ToolStepOutput } from "./RunOutput";
+import { readableAnswer, StructuredValue, presentRunResult, FinalRunResult, RunEffectNotice, RunToolActivity, ToolStepOutput } from "./RunOutput";
 import { RunEvaluationReport, RunEvaluationSummary } from "./RunEvaluationReport";
 import { WorkflowEvaluationSettings } from "./WorkflowEvaluationSettings";
 import { definitionHasExternalWriteTools, externalEffectNotice } from "./toolActivity";
-import { additionPosition, removeCanvasElements } from "./graphEditing";
+import { syncJoinPredecessors, additionPosition, insertionOutlet, insertOnEdge, removeCanvasElements } from "./graphEditing";
 import "./workflowV2.css";
 
 const runInputDraftId = "runtime-input";
@@ -122,7 +127,6 @@ const bindingMapSchema = z.record(z.string(), bindingSchema);
 const validateForm = (schema: z.ZodType) => (value: unknown) => { const result = schema.safeParse(value); return result.success ? undefined : formatSchemaError(result.error); };
 const canvasAria = { "controls.zoomIn.ariaLabel": "放大画布", "controls.zoomOut.ariaLabel": "缩小画布", "controls.fitView.ariaLabel": "适应画布", "controls.interactive.ariaLabel": "切换交互锁定", "minimap.ariaLabel": "流程小地图" };
 const canvasTypes = { workflowV2: WorkflowNode }; const edgeTypes = { editable: WorkflowEdge };
-const transformOperationLabels: Record<string, string> = { "core.identity": "原样传递", "core.add": "数字相加", "core.concat": "文本连接", "core.message": "构建用户消息" };
 // React Flow queues fitView; keep this prop stable so a mode render cannot overwrite the requested fit.
 const readableFitOptions = { minZoom: .9, maxZoom: 1 };
 const statusLabel = runStatusLabels;
@@ -137,9 +141,23 @@ function loadReferenceDocument(workflowId: string, revision: number) {
 function toolRefs(node: WorkflowNodeV2): string[] { const value = node.config.allowedToolRefs; return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []; }
 let liveWorkflowEditorCount = 0;
 const outlets = nodeOutlets;
-function transitionLabel(node: WorkflowNodeV2 | undefined, outlet: string) { return outletDisplayName(node, outlet); }
+function visibleOutletLabel(node: WorkflowNodeV2 | undefined, outlet: string) {
+  // Send schedules `item` tasks and its `next` continuation together, so both
+  // outlets need a visible name; ordinary `next` edges stay unlabelled.
+  return node?.type === "control.send" && outlet === "next" ? "下一步" : outletDisplayName(node, outlet);
+}
+function transitionLabel(node: WorkflowNodeV2 | undefined, outlet: string) { return visibleOutletLabel(node, outlet); }
+function insertionEdgeLocation(definition: WorkflowDefinitionV2, edgeId: string | null) {
+  const edge = edgeId ? definition.transitions.find(item => item.id === edgeId) : undefined;
+  if (!edge) return null;
+  const from = definition.nodes.find(node => node.id === edge.from);
+  const to = definition.nodes.find(node => node.id === edge.to);
+  const outlet = transitionLabel(from, edge.outlet);
+  return { id: edge.id, label: `${from?.label ?? edge.from}${outlet ? ` · ${outlet}` : ""} → ${to?.label ?? edge.to}` };
+}
 function snapshotNodes(document: WorkflowDocumentV2): CanvasNode[] {
-  return document.definition.nodes.map((node,index) => { const summary = nodeCardSummary(node); return { id: node.id, type: "workflowV2", position: document.editor.nodes[node.id] ?? { x: 80 + index * 240, y: 160 }, data: { label: node.label, type: node.type, summary: summary.text, summaryMono: summary.mono, active: false, outlets: outlets(node), outletLabels: Object.fromEntries(outlets(node).map(outlet => [outlet, outletDisplayName(node, outlet)])), sources: Object.fromEntries(document.definition.transitions.filter(edge=>edge.from===node.id&&document.editor.edges[edge.id]?.routing?.source).map(edge=>[edge.outlet,document.editor.edges[edge.id].routing!.source!])), targets: [...document.definition.transitions,...sendTargetRelations(document.definition)].filter(edge=>edge.to===node.id).map((edge,index,list)=>({id:edge.id,placement:document.editor.edges[edge.id]?.routing?.target??{side:"left",offset:(index+1)/(list.length+1)}})) } }; });
+  const transitions = [...document.definition.transitions, ...sendTargetRelations(document.definition)];
+  return document.definition.nodes.map((node,index) => { const summary = nodeCardSummary(node); return { id: node.id, type: "workflowV2", position: document.editor.nodes[node.id] ?? { x: 80 + index * 240, y: 160 }, data: { label: node.label, type: node.type, summary: summary.text, summaryMono: summary.mono, active: false, outlets: outlets(node), outletLabels: Object.fromEntries(outlets(node).map(outlet => [outlet, visibleOutletLabel(node, outlet)])), sources: Object.fromEntries(transitions.filter(edge=>edge.from===node.id&&document.editor.edges[edge.id]?.routing?.source).map(edge=>[edge.outlet,document.editor.edges[edge.id].routing!.source!])), targets: transitions.filter(edge=>edge.to===node.id).map((edge,index,list)=>({id:edge.id,placement:document.editor.edges[edge.id]?.routing?.target??{side:"left",offset:(index+1)/(list.length+1)}})) } }; });
 }
 function SnapshotCanvas({ snapshot: rootSnapshot, focusedNode, focusedPath=[] }: { snapshot: WorkflowDocumentV2; focusedNode?: string | null; focusedPath?:string[] }) {
   const [path,setPath]=useState<string[]>(focusedPath);
@@ -147,23 +165,28 @@ function SnapshotCanvas({ snapshot: rootSnapshot, focusedNode, focusedPath=[] }:
   const snapshot=useMemo(()=>({definition,editor:editorAtPath(rootSnapshot.editor,path,definition)}),[rootSnapshot,definition,path]);
   const historyViews=useRef(new Map<string,{x:number;y:number;zoom:number}>());
   const pathKey=JSON.stringify(path);
-  function navigateHistory(next:string[]){setPath(next);setSelectedNodeId("");setSizes({});positioned.current=false;}
+  const initialFocus = focusedNode && pathKey === JSON.stringify(focusedPath) && definition.nodes.some(node => node.id === focusedNode) ? focusedNode : undefined;
+  function navigateHistory(next:string[]){setPath(next);setSelectedNodeId("");setSizes({});}
   const graph = useRef<ReactFlowInstance<CanvasNode> | null>(null);
-  const positioned = useRef(false);
   const [selectedNodeId, setSelectedNodeId] = useState(focusedNode ?? "");
   const [viewMode, setViewMode] = useState<"readable" | "overview" | "custom">("readable");
   const [zoom, setZoom] = useState(.9);
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const nodes = useMemo<CanvasNode[]>(() => snapshotNodes(snapshot).map(node => ({ ...node, selected: node.id === selectedNodeId, measured: sizes[node.id] })), [snapshot, selectedNodeId, sizes]);
   const edges = useMemo<Edge[]>(() => [...snapshot.definition.transitions,...sendTargetRelations(snapshot.definition)].map(edge => ({ id: edge.id,style:edge.id===sendTargetEdgeId(edge.from)?{strokeDasharray:"6 5"}:undefined, source: edge.from, target: edge.to, sourceHandle: edge.outlet, targetHandle: `target-${edge.id}`, label: transitionLabel(snapshot.definition.nodes.find(node => node.id === edge.from), edge.outlet), type: "editable", data: { routing: snapshot.editor.edges[edge.id]?.routing, sourceBounds: nodeBounds(snapshot.definition, snapshot.editor, edge.from, sizes), targetBounds: nodeBounds(snapshot.definition, snapshot.editor, edge.to, sizes) }, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 } })), [snapshot, sizes]);
-  useEffect(() => {
-    if (positioned.current || !graph.current || nodes.some(node => !sizes[node.id])) return;
-    positioned.current = true;
-    if (focusedNode) void graph.current.fitView({ nodes: [{ id: focusedNode }], minZoom: .9, maxZoom: 1 });
-  }, [nodes, sizes, focusedNode]);
+  function centerNode(instance: ReactFlowInstance<CanvasNode>, id: string) {
+    const { x, y, width, height } = nodeBounds(snapshot.definition, snapshot.editor, id, sizes);
+    void instance.setCenter(x + width / 2, y + height / 2, { zoom: readableFitOptions.minZoom });
+  }
+  function initializeGraph(instance: ReactFlowInstance<CanvasNode>) {
+    graph.current = instance;
+    const saved = historyViews.current.get(pathKey);
+    if (saved) void instance.setViewport(saved);
+    else if (initialFocus) centerNode(instance, initialFocus);
+  }
   function locateNode(id: string) {
     setSelectedNodeId(id); setViewMode("readable");
-    if (id) void graph.current?.fitView({ nodes: [{ id }], minZoom: .9, maxZoom: 1 });
+    if (id && graph.current) centerNode(graph.current, id);
   }
   function measure(changes: NodeChange<CanvasNode>[]) {
     for (const change of changes) if (change.type === "dimensions" && change.dimensions) {
@@ -172,7 +195,7 @@ function SnapshotCanvas({ snapshot: rootSnapshot, focusedNode, focusedPath=[] }:
     }
   }
   return <>
-    <div className="wf-v2-snapshot-canvas" aria-label="历史定义画布"><ReactFlow key={pathKey} ariaLabelConfig={canvasAria} nodes={nodes} edges={edges} onInit={instance => { graph.current = instance;const saved=historyViews.current.get(pathKey);if(saved)void instance.setViewport(saved); }} onNodesChange={measure} onNodeClick={(_, node) => setSelectedNodeId(node.id)} onMoveEnd={(event, viewport) => { historyViews.current.set(pathKey,viewport);setZoom(viewport.zoom); if (event) setViewMode("custom"); }} edgeTypes={edgeTypes} nodeTypes={canvasTypes} nodesDraggable={false} nodesConnectable={false} edgesReconnectable={false} deleteKeyCode={null} minZoom={.02} fitView={!historyViews.current.has(pathKey)} fitViewOptions={readableFitOptions}><Background gap={24}/><MiniMap style={{width:120,height:80}} pannable zoomable/></ReactFlow></div>
+    <div className="wf-v2-snapshot-canvas" aria-label="历史定义画布"><ReactFlow key={pathKey} ariaLabelConfig={canvasAria} nodes={nodes} edges={edges} onInit={initializeGraph} onNodesChange={measure} onNodeClick={(_, node) => setSelectedNodeId(node.id)} onMoveEnd={(event, viewport) => { historyViews.current.set(pathKey,viewport);setZoom(viewport.zoom); if (event) setViewMode("custom"); }} edgeTypes={edgeTypes} nodeTypes={canvasTypes} nodesDraggable={false} nodesConnectable={false} edgesReconnectable={false} deleteKeyCode={null} minZoom={.02} fitView={!initialFocus && !historyViews.current.has(pathKey)} fitViewOptions={readableFitOptions}><Background gap={24}/><MiniMap style={{width:120,height:80}} pannable zoomable/></ReactFlow></div>
     <nav className="wf-snapshot-tools" aria-label="历史画布导航">
       <div className="wf-graph-crumb"><button onClick={()=>navigateHistory([])}>历史主流程</button>{path.map((id,index)=><button key={index} onClick={()=>navigateHistory(path.slice(0,index+1))}>› {graphAtPath(rootSnapshot.definition,path.slice(0,index)).nodes.find(node=>node.id===id)?.label??id}</button>)}</div>
       {snapshot.definition.nodes.some(node=>node.id===selectedNodeId&&graphInNode(node))?<button onClick={()=>navigateHistory([...path,selectedNodeId])}>进入只读子图</button>:null}
@@ -187,29 +210,30 @@ function SnapshotCanvas({ snapshot: rootSnapshot, focusedNode, focusedPath=[] }:
   </>;
 }
 function nodeBounds(definition: WorkflowDefinitionV2, editor: EditorDocumentV2, id: string, sizes: Record<string, { width: number; height: number }>) {
-  return { ...(editor.nodes[id] ?? { x: 80 + definition.nodes.findIndex(node => node.id === id) * 240, y: 160 }), width: sizes[id]?.width ?? 170, height: sizes[id]?.height ?? 150 };
+  const index = definition.nodes.findIndex(node => node.id === id);
+  const type = definition.nodes[index]?.type;
+  const round = type === "core.start" || type === "core.end";
+  return { ...(editor.nodes[id] ?? { x: 80 + index * 240, y: 160 }), width: sizes[id]?.width ?? (round ? 64 : 170), height: sizes[id]?.height ?? (round ? 64 : 150), round };
 }
-function outputText(value: JsonValue | undefined): string {
-  const answer=readableAnswer(value);if(answer!==undefined)return answer;
-  if (value === undefined) return "尚无输出";
-  if (value === null) return "结果为空值（null）";
-  if (typeof value === "string") return value;
-  if (typeof value === "object" && !Array.isArray(value)) {
-    if (typeof value.final_answer === "string") return value.final_answer;
-    if (typeof value.answer === "string") return value.answer;
-    if (Array.isArray(value.messages)) { const message = [...value.messages].reverse().find(item => item && typeof item === "object" && !Array.isArray(item) && item.role === "assistant"); if (message && typeof message === "object" && !Array.isArray(message) && Array.isArray(message.content)) return message.content.map(block => block && typeof block === "object" && !Array.isArray(block) ? String(block.text ?? "") : "").join("\n") || "模型没有文本输出；请查看工具返回与技术详情。"; }
-    return Object.entries(value).map(([name,content]) => `${name}：${typeof content === "object" ? JSON.stringify(content,null,2) : String(content)}`).join("\n");
-  }
-  return JSON.stringify(value,null,2);
-}
-export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext, assistantProposal, onBack, onOpen, reference, initialEnvironmentRef, initialFocus, forceReadOnly = false, onDirtyChange, historyKey }: { initial: WorkflowDocumentV2; ownerId: string; navigation: ReactNode; launchContext?: WorkflowLaunchContext; assistantProposal?: AssistantProposalPreview; onBack: () => void; onOpen: (id: string) => void; reference?: ReferenceEditorContext; initialEnvironmentRef?: string; initialFocus?: WorkflowEditorFocus; forceReadOnly?: boolean; onDirtyChange?: (dirty: boolean) => void; historyKey?: string }) {
+export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext, assistantProposal, onBack, onOpen, onAssignmentRun, reference, initialEnvironmentRef, initialFocus, forceReadOnly = false, onDirtyChange, historyKey }: { initial: WorkflowDocumentV2; ownerId: string; navigation: ReactNode; launchContext?: WorkflowLaunchContext; assistantProposal?: AssistantProposalPreview; onBack: () => void; onOpen: (id: string) => void; onAssignmentRun?: (runId: string) => void; reference?: ReferenceEditorContext; initialEnvironmentRef?: string; initialFocus?: WorkflowEditorFocus; forceReadOnly?: boolean; onDirtyChange?: (dirty: boolean) => void; historyKey?: string }) {
+  const [operations, setOperations] = useState<import("../../domain/v2/types").TransformOperations>();
+  useEffect(() => {
+    let active = true;
+    void workflowApiV2.capabilities().then(catalog => {
+      if (active) setOperations(catalog.operations ?? {});
+    }).catch(() => {
+      if (active) setOperations({});
+    });
+    return () => { active = false; };
+  }, []);
   const [sessionRecovery] = useState(() => peekWorkflowSessionRecovery(ownerId, initial.definition.workflowId));
   const rejectRecoverySubmission = useCallback((key: string) => rejectRecoveredWorkflowSubmission(ownerId, initial.definition.workflowId, key), [ownerId, initial.definition.workflowId]);
   const rootController = useWorkflowV2Controller(initial, launchContext, sessionRecovery?.controller, rejectRecoverySubmission, initialEnvironmentRef);
   const callerInputKey = launchContext?.workflowInput === undefined ? "" : JSON.stringify(launchContext.workflowInput);
   const callerInputReadOnly = callerInputKey !== "";
   useEffect(() => { if (callerInputKey) rootController.replaceInput(JSON.parse(callerInputKey) as JsonValue); }, [callerInputKey]);
-  const [viewingRun,setViewingRun] = useState(false);
+  const initialRunLink = useRef(reference ? null : new URLSearchParams(window.location.search).get("run"));
+  const [viewingRun,setViewingRun] = useState(Boolean(initialRunLink.current));
   // A live run never replaces the editing draft. Only an explicit history selection is read-only.
   const executionView=viewingRun;
   // A just-completed live Run has no history selection yet but still owns the
@@ -217,6 +241,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   // Run; the hook generation-guards switches and caches by Run id.
   const {runReferences,runReferencesLoading,runReferencesError}=useRunReferences(rootController.run);
   const inspection = useMemo(()=>{
+    if (initialRunLink.current) return null;
     if(!executionView||!rootController.runSnapshot)return null;
     return {...rootController.runSnapshot,definition:expandRunDefinition(rootController.runSnapshot.definition,runReferences)};
   },[executionView,rootController.runSnapshot,runReferences]);
@@ -245,6 +270,10 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   let safePath = graphPath;
   try { graphAtPath(projectionRoot.definition, safePath); } catch { safePath = []; }
   const controller = scopedWorkflow(projectionRoot, safePath); const { definition, editor, run } = controller;
+  const assignmentRunReady = run?.status === "success" && run.mode === "live" && launchContext && onAssignmentRun
+    && run.launchContext?.courseId === launchContext.courseId && run.launchContext.assignmentId === launchContext.assignmentId
+    && run.launchContext.workflowTemplateId === launchContext.workflowTemplateId;
+  const assignmentRunAction = assignmentRunReady ? <button type="button" className="wf-assignment-run-return" onClick={() => onAssignmentRun(run.runId)}>返回作业提交</button> : null;
   // Run details (including a live Run before any history selection) read the
   // exact saved revision, never the current editing draft or a target head.
   const runScopeDefinition = useMemo(
@@ -278,10 +307,13 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 900px)").matches);
   const [tab, setTab] = useState<WorkflowScopeTab>("node"); const [paletteOpen, setPaletteOpen] = useState(false); const [inspectorOpen, setInspectorOpen] = useState(false); const [minimapOpen, setMinimapOpen] = useState(false);
   const [historyOpen,setHistoryOpen] = useState(false), [bubblesOpen,setBubblesOpen] = useState(true);
+  const [insertionEdgeId, setInsertionEdgeId] = useState<string | null>(null);
+  const standalonePaletteOpen = paletteOpen && insertionEdgeId === null;
   const [assistantPreviewOpen,setAssistantPreviewOpen] = useState(false);
   const [assistantPreviewPosition,setAssistantPreviewPosition] = useState<{ left: number; top: number; width: number; maxHeight: number }>({ left: 16, top: 80, width: 340, maxHeight: 320 });
-  const historyDockRef=useRef<HTMLElement>(null); const [historyDockHeight,setHistoryDockHeight]=useState(0);
-  useLayoutEffect(()=>{const element=historyDockRef.current;if(!element)return;const update=()=>setHistoryDockHeight(element.getBoundingClientRect().height);update();const observer=new ResizeObserver(update);observer.observe(element);return()=>observer.disconnect();},[]);
+  const historyReturn = useRef<{ path: string[]; nodeId: string | null; edgeId: string | null; run: WorkflowRunV2 | null } | null>(null);
+  const lastHistoryRow = useRef<string | null>(null);
+  const historyTrigger = useRef<HTMLButtonElement>(null);
   const [debugOpen,setDebugOpen] = useState(false); const [debugFocus,setDebugFocus] = useState<"config"|"test">("config");
   const [variableConfiguration,setVariableConfiguration] = useState<WorkflowConfiguration | null>(null);
   const [variableEnvironmentId,setVariableEnvironmentId] = useState<string | null>(null);
@@ -302,6 +334,9 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   useEffect(() => { controller.setVariableEnvironment(variableEnvironmentId); }, [variableEnvironmentId]);
   const variableEnvironments = useMemo<VariableEnvironment[]>(() => variableConfiguration?.environments ?? [], [variableConfiguration]);
   const [resourceCenter,setResourceCenter] = useState<{ open: boolean; initialSection?: ResourceSection; intent?: { kind: "create"; section: ResourceSection; onCreated: (ref: string, version: number, content?: Record<string, JsonValue>) => void } } | null>(null);
+  const [resourceNotice, setResourceNotice] = useState("");
+  const [toolChoice, setToolChoice] = useState<{ tools: WorkflowTool[]; apply: (tool: WorkflowTool) => void } | null>(null);
+  const [repairReturn, setRepairReturn] = useState<{ producer: string; consumer: string } | null>(null);
   const [resourcePanelOpen,setResourcePanelOpen] = useState(false);
   const [resourceEditor,setResourceEditor] = useState<{ target: ResourceEditorTarget; onSaved?: (ref: string, version: number, content?: Record<string, JsonValue>) => void } | null>(null);
   const [nodeTab,setNodeTab] = useState<"config"|"execution">("config"), [selectedStepId,setSelectedStepId] = useState<string|null>(null);
@@ -341,12 +376,13 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     const status = assistantLatestRun ? runStatusLabels[assistantLatestRun.status] ?? assistantLatestRun.status : "还没有运行";
     return `工作流 · ${displayedDefinition.nodes.length} 个节点 · ${assistantSelectedNode ? `已选：${assistantSelectedNode.label}` : "未选节点"} · 最近运行：${status}`;
   }, [assistantLatestRun, assistantSelectedNode, displayedDefinition.nodes.length]);
-  const canvasIdentity = `${definition.workflowId}:${definition.revision}:${JSON.stringify(safePath)}`;
+  const canvasModeKey = executionView ? `run:${rootController.observedRunId ?? "loading"}` : "draft";
+  const canvasIdentity = `${definition.workflowId}:${canvasModeKey}:${definition.revision}:${JSON.stringify(safePath)}`;
   // Autosave bumps the revision without changing what the user is looking at.
-  const canvasViewKey = `${definition.workflowId}:${JSON.stringify(safePath)}`;
-  const readOnly = executionView || Boolean(initial.archived) || forceReadOnly;
+  const canvasViewKey = `${definition.workflowId}:${canvasModeKey}:${JSON.stringify(safePath)}`;
+  const readOnly = executionView || safePath.length > 0 || Boolean(initial.archived) || forceReadOnly;
   const referenceCrumbs = reference ? referenceBreadcrumb({ ancestors: reference.ancestors, currentName: workflowName, currentRevision: definition.revision, pinnedRevision: reference.pinnedRevision }) : [];
-  const executionByNode = latestNodeSteps(visibleSteps);
+  const executionByNode = useMemo(() => latestNodeSteps(visibleSteps), [visibleSteps]);
   const [inputReuseOmissions, setInputReuseOmissions] = useState<RunInputReuseOmission[]>([]);
   const [reusedRunRevision, setReusedRunRevision] = useState<number | null>(null);
   const [dialog, setDialog] = useState<"leave" | "run" | "rerun" | "template" | "archive" | "versions" | "conflict" | "preflight" | null>(null);
@@ -356,8 +392,10 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   useEffect(() => { if (run) setResultCardOpen(true); }, [run?.runId]);
   const [snapshot, setSnapshot] = useState<WorkflowDocumentV2 | null>(null); const [snapshotFocus, setSnapshotFocus] = useState<string | null>(null); const [snapshotPath, setSnapshotPath] = useState<string[]>([]); const [revisions, setRevisions] = useState<WorkflowRevisionSummary[]>([]);
   const [responseDrafts,setResponseDrafts]=useState<Record<string,ResponseDraft>>({});
+  const [collapsedWaitingRun, setCollapsedWaitingRun] = useState<string | null>(null);
+  const lastWaitingDrafts = useRef<{ runId: string; threadId: string; keys: string[] } | null>(null);
   const focusedResponse=useRef('');
-  const [artifactContent, setArtifactContent] = useState<{ runId: string; value: JsonValue } | null>(null);
+  const [artifactContent, setArtifactContent] = useState<{ runId: string; value?: JsonValue; url?: string } | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<{ runId: string; failed: boolean; message: string } | null>(null);
   const [viewZoom, setViewZoom] = useState(1); const [measurements, setMeasurements] = useState<Record<string, { width: number; height: number }>>({}); const graphRef = useRef<ReactFlowInstance<CanvasNode> | null>(null); const editorRoot = useRef<HTMLElement>(null);
   const settledViews = useRef(new Set<string>()); const pendingInitialView = useRef<string | null>(null); const panelViewport = useRef<{ key: string; viewport: CanvasViewport } | null>(null); const previousInspector = useRef(false);
@@ -377,15 +415,16 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
       const canvas = editorRoot.current?.querySelector<HTMLElement>(".wf-v2-canvas");
       if (!canvas) return;
       const canvasBox = canvas.getBoundingClientRect();
+      const controls = editorRoot.current?.querySelector<HTMLElement>(".wf-floating-left")?.getBoundingClientRect();
       const node = selection ? canvas.querySelector<HTMLElement>(`.react-flow__node[data-id="${selection}"]`) : null;
       const nodeBox = node?.getBoundingClientRect();
       const width = Math.min(340, Math.max(280, canvasBox.width - 32));
       const left = nodeBox
         ? Math.min(Math.max(16, nodeBox.left - canvasBox.left), Math.max(16, canvasBox.width - width - 16))
         : 16;
-      const top = nodeBox
-        ? Math.min(Math.max(16, nodeBox.bottom - canvasBox.top + 8), Math.max(16, canvasBox.height - 132))
-        : Math.min(80, Math.max(16, canvasBox.height - 132));
+      const topLimit = Math.max(16, canvasBox.height - 132);
+      const controlsBottom = controls ? controls.bottom - canvasBox.top + 8 : 80;
+      const top = Math.min(topLimit, Math.max(16, controlsBottom, nodeBox ? nodeBox.bottom - canvasBox.top + 8 : 0));
       const maxHeight = Math.max(180, canvasBox.height - top - 16);
       setAssistantPreviewPosition(current => Math.abs(current.left - left) < 1 && Math.abs(current.top - top) < 1 && current.width === width && Math.abs(current.maxHeight - maxHeight) < 1 ? current : { left, top, width, maxHeight });
     };
@@ -471,13 +510,94 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   // itself and accept a same-id node from a sibling graph.
   const waitingResponse=runWaitingResponseTarget({phase:observedState.phase,runId:run?.runId,thread:pendingThread,interrupt:pendingInterrupt,graphPath:safePath,nodeExists:Boolean(pendingInterrupt&&(!executionView||inspection)&&displayedEditor.nodes[pendingInterrupt.nodeId])});
   const responseReady=Boolean(waitingResponse);
-  const responseKey=pendingInterrupt&&pendingThread?`${pendingThread.threadId}:${pendingInterrupt.id}`:'';
+  const responseKey = pendingInterrupt && pendingThread
+    ? responseDraftStorageKey(ownerId, rootController.definition.workflowId, pendingThread.currentRunId, pendingThread.threadId, pendingInterrupt.id) : "";
+  const pendingRunId = pendingThread?.currentRunId;
+  useEffect(() => {
+    if (!pendingThread || observedState.phase !== "waiting") return;
+    const previous = lastWaitingDrafts.current;
+    const continued = previous?.threadId === pendingThread.threadId && previous.runId !== pendingThread.currentRunId ? previous : null;
+    const recovered: Record<string, ResponseDraft> = {};
+    const keys: string[] = [];
+    for (const interrupt of pendingThread.interrupts) {
+      const key = responseKeyFor(pendingThread, interrupt.id);
+      keys.push(key);
+      let value = readResponseDraft(key, interrupt.schema);
+      if (!value && continued) {
+        const oldKey = responseDraftStorageKey(ownerId, rootController.definition.workflowId, continued.runId, continued.threadId, interrupt.id);
+        value = readResponseDraft(oldKey, interrupt.schema);
+        if (value) writeResponseDraft(key, interrupt.schema, value, pendingThread.waitExpiresAt);
+      }
+      if (value) recovered[key] = { value: initializeResponseDraft(interrupt.schema, value) };
+    }
+    if (continued) clearResponseDrafts(continued.keys);
+    lastWaitingDrafts.current = { runId: pendingThread.currentRunId, threadId: pendingThread.threadId, keys };
+    if (Object.keys(recovered).length) setResponseDrafts(current => ({ ...recovered, ...current }));
+  }, [responseKey, pendingRunId, observedState.phase]);
+  useEffect(() => {
+    const previous = lastWaitingDrafts.current;
+    if (!previous || previous.runId !== run?.runId || !["cancelled", "failed", "success"].includes(run.status)) return;
+    lastWaitingDrafts.current = null;
+    clearResponseDrafts(previous.keys);
+  }, [run?.runId, run?.status]);
   const responseDraft=responseDrafts[responseKey]??{value:pendingInterrupt?initializeResponseDraft(pendingInterrupt.schema,{}):{}};
-  const reviewFacts=pendingInterrupt&&pendingThread?reviewContextFacts(definition,pendingThread,pendingInterrupt,visibleSteps):null;
-  const reviewBlocked=Boolean(reviewFacts?.missing&&!pendingInterrupt?.breakpoint);
+  function responseKeyFor(thread: NonNullable<typeof pendingThread>, interruptId: string) {
+    return responseDraftStorageKey(ownerId, rootController.definition.workflowId, thread.currentRunId, thread.threadId, interruptId);
+  }
+  function clearResponseDrafts(keys: string[]) {
+    for (const key of keys) removeResponseDraft(key);
+    setResponseDrafts(current => Object.fromEntries(Object.entries(current).filter(([key]) => !keys.includes(key))));
+  }
+  function followResumedRun() {
+    if (executionView) {
+      setViewingRun(false);
+      setGraphPath([]);
+      setSelection(null);
+      setSelectedSubgraphInvocation("");
+      historyReturn.current = null;
+      setHistoryUrl(null);
+    }
+    setHistoryOpen(false);
+    showTab("run");
+  }
+  const interruptScopes=useInterruptScopes(observedState.phase==='waiting'?pendingThread:null);
+  const pendingScope=pendingInterrupt?interruptScopes.scopeFor(pendingInterrupt):undefined;
+  // A nested business wait reads its exact child checkpoint. Only a root wait
+  // may use the root thread's State; a child wait never falls back to it.
+  const pendingScopedThread=pendingThread&&pendingInterrupt&&pendingScope?interruptScopeThread(pendingThread,pendingScope,pendingInterrupt):null;
+  function graphForInterrupt(interrupt: NonNullable<typeof pendingInterrupt>): WorkflowDefinitionV2 | null {
+    const path=interrupt.graphPath??[];
+    try { return path.length?graphAtPath(projectionRoot.definition,path):projectionRoot.definition; } catch { return null; }
+  }
+  function stepsForInterrupt(interrupt: NonNullable<typeof pendingInterrupt>) {
+    const path=JSON.stringify(interrupt.graphPath??[]);
+    return presentRunSteps(controller.run,rootController.steps).filter(step=>JSON.stringify(step.graphPath??[])===path);
+  }
+  function reviewMissingFor(interrupt: NonNullable<typeof pendingInterrupt>, scope: InterruptScope): boolean {
+    if (interrupt.breakpoint) return false;
+    const graph=graphForInterrupt(interrupt);
+    if (!graph||!graph.nodes.some(node=>node.id===interrupt.nodeId)) return true;
+    if (interruptRequiresChildState(interrupt)) {
+      if (scope.status!=="ready") return true;
+      return reviewContextFacts(graph,scope.thread,interrupt,stepsForInterrupt(interrupt)).missing;
+    }
+    if (!pendingThread) return true;
+    return reviewContextFacts(graph,pendingThread,interrupt,stepsForInterrupt(interrupt)).missing;
+  }
+  const reviewFacts=pendingInterrupt&&pendingScopedThread?reviewContextFacts(definition,pendingScopedThread,pendingInterrupt,visibleSteps):null;
+  const reviewBlocked=Boolean(pendingScope?.status==="loading"||pendingScope?.status==="failed"||(reviewFacts?.missing&&!pendingInterrupt?.breakpoint));
   const pendingNode=reviewFacts?.node;
-  const formPresentation=pendingInterrupt&&pendingThread&&pendingNode ? responsePresentation(nodeAuthoring(pendingNode).interrupt,pendingInterrupt.schema,pendingThread.state) : undefined;
-  const batchReviewBlocked=pendingThread?pendingThread.interrupts.some(item=>!item.breakpoint&&reviewContextFacts(definition,pendingThread,item,visibleSteps).missing):false;
+  const formPresentation=pendingInterrupt&&pendingScopedThread&&pendingNode ? responsePresentation(nodeAuthoring(pendingNode).interrupt,pendingInterrupt.schema,pendingScopedThread.state) : undefined;
+  const batchReviewBlocked=pendingThread?pendingThread.interrupts.some(item=>reviewMissingFor(item,interruptScopes.scopeFor(item))):false;
+  const responseTaskSelect=pendingThread&&pendingInterrupt&&pendingThread.interrupts.length>1?<label>选择待回应任务<select aria-label="选择待回应任务" value={pendingInterrupt.id} onChange={e=>{const item=pendingThread.interrupts.find(i=>i.id===e.target.value);if(item)locateResponse(item.nodeId,item.graphPath,item.id);}}>{pendingThread.interrupts.map(item=><option key={item.id} value={item.id}>{item.graphPath?.length?"子图 / ":""}{item.title} · {item.taskId?.slice(0,8)??item.id.slice(0,8)}</option>)}</select></label>:null;
+  const scopeNotices: ReactNode[]=[];
+  if (pendingThread) for (const item of pendingThread.interrupts) {
+    if (!interruptRequiresChildState(item)) continue;
+    const scope=interruptScopes.scopeFor(item);
+    if (scope.status==="failed") scopeNotices.push(<p key={`${item.id}:failed`} role="alert" className="wf-review-blocked">子图「{item.title}」的审核依据读取失败：{scope.message} <button type="button" disabled={controller.busy} onClick={interruptScopes.retry}>重试读取</button></p>);
+    else if (scope.status==="loading") scopeNotices.push(<p key={`${item.id}:loading`} role="status">正在读取子图「{item.title}」的审核依据…</p>);
+  }
+  const responseBeforeFields=pendingInterrupt?<>{responseTaskSelect}{pendingInterrupt.breakpoint?<p className="wf-field-note">调试断点无需审核依据；继续会沿用当前检查点。</p>:pendingScopedThread?<ReviewContext definition={definition} thread={pendingScopedThread} interrupt={pendingInterrupt} steps={visibleSteps}/>:null}{scopeNotices}</>:null;
   function locateNodeOnCanvas(nodeId: string) {
     const bounds = nodeBounds(displayedDefinition, displayedEditor, nodeId, measurements);
     const zoom = graphRef.current?.getViewport().zoom ?? 1;
@@ -485,17 +605,20 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     void graphRef.current?.setCenter(bounds.x + bounds.width / 2 + panelWidth / (2 * zoom), bounds.y + bounds.height / 2, { zoom, duration: 200 });
   }
   function locateResponse(nodeId:string,path?:string[],interruptId?:string){
+    setCollapsedWaitingRun(null);
     if(interruptId)setSelectedInterruptId(interruptId);
     if(path&&JSON.stringify(path)!==JSON.stringify(safePath)){
       focusedResponse.current='';
       const needsFrozenTarget=!executionView&&expectsFrozenReferences&&!nodeAtGraphPath(rootController.definition,path,nodeId);
       if(needsFrozenTarget){
+        const loadingMessage="正在读取本次运行的固定引用快照，请稍后进入回应。";
         if(!nodeAtGraphPath(runTabDefinition,path,nodeId)){
           controller.setError(runReferencesLoading||!rootController.runSnapshot
-            ?"正在读取本次运行的固定引用快照，请稍后进入回应。"
+            ?loadingMessage
             :"本次运行的固定引用快照未包含此回应节点。请查看运行详情。");
           return;
         }
+        controller.setError(current=>current===loadingMessage?"":current);
         navigateGraph(path,{context:"history",selectNodeId:nodeId});
         setViewingRun(true);
       }else{
@@ -510,24 +633,44 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   }
   useEffect(()=>{
     const key=responseKey;
-    if(!key||!waitingResponse||focusedResponse.current===key)return;
+    if(!key||!waitingResponse||focusedResponse.current===key||executionView||historyOpen)return;
     focusedResponse.current=key;
     const frame=requestAnimationFrame(()=>locateResponse(waitingResponse.nodeId));return()=>cancelAnimationFrame(frame);
-  },[responseKey,responseReady,JSON.stringify(safePath)]);
+  },[responseKey,responseReady,JSON.stringify(safePath),executionView,historyOpen]);
   const nestedWaiting=observedState.phase==='waiting'?pendingThread?.interrupts.filter(item=>(item.graphPath?.length??0)>safePath.length&&safePath.every((id,index)=>item.graphPath?.[index]===id)):[];
   const waitingBubble=nestedWaiting?.length&&pendingThread&&JSON.stringify(pendingInterrupt?.graphPath??[])!==JSON.stringify(safePath)?{
     runId:pendingThread.currentRunId,nodeId:nestedWaiting[0].graphPath![safePath.length],content:<div className="wf-response-bubble-body nowheel"><strong>子图内部有 {nestedWaiting.length} 项等待回应</strong>{nestedWaiting.map(item=><button key={item.id} onClick={()=>locateResponse(item.nodeId,item.graphPath,item.id)}>进入回应：{item.title}</button>)}</div>
   }:pendingInterrupt&&pendingThread&&waitingResponse?{
     runId:pendingThread.currentRunId,nodeId:pendingInterrupt.nodeId,
-    content:<NodeResponseForm presentation={formPresentation} beforeFields={<>{pendingThread.interrupts.length>1?<label>选择待回应任务<select aria-label="选择待回应任务" value={pendingInterrupt.id} onChange={e=>{const item=pendingThread.interrupts.find(i=>i.id===e.target.value);if(item)locateResponse(item.nodeId,item.graphPath,item.id);}}>{pendingThread.interrupts.map(item=><option key={item.id} value={item.id}>{item.graphPath?.length?"子图 / ":""}{item.title} · {item.taskId?.slice(0,8)??item.id.slice(0,8)}</option>)}</select></label>:null}<ReviewContext definition={definition} thread={pendingThread} interrupt={pendingInterrupt} steps={visibleSteps}/></>} additionalActions={pendingThread.interrupts.length>1?<button type="button" disabled={controller.busy||batchReviewBlocked||pendingThread.interrupts.some(item=>{if(item.breakpoint)return false;const draft=responseDrafts[`${pendingThread.threadId}:${item.id}`];const value=draft?.value??initializeResponseDraft(item.schema,{});return Boolean(draft?.invalid)||!validateSchemaValue(item.schema,value).valid;})} onClick={()=>void controller.resumeThread(pendingThread,Object.fromEntries(pendingThread.interrupts.map(item=>[item.id,responseDrafts[`${pendingThread.threadId}:${item.id}`]?.value??(item.breakpoint?{}:initializeResponseDraft(item.schema,{}))])))}>提交全部已填写回应并继续</button>:null} key={responseKey} title={`${pendingInterrupt.title}${pendingThread.interrupts.length>1?` · 待回应 ${pendingThread.interrupts.length} 项`:""}`} schema={pendingInterrupt.schema} value={responseDraft.value} busy={controller.busy} breakpoint={pendingInterrupt.breakpoint} batchOnly={pendingThread.interrupts.length>1&&pendingThread.interrupts.some(item=>item.breakpoint)}
-      onChange={value=>setResponseDrafts(current=>({...current,[responseKey]:{value}}))}
+    content:pendingScope?.status==="loading"?<div className="wf-response-bubble-body nowheel"><strong>{pendingInterrupt.title}</strong>{responseTaskSelect}<p role="status">正在读取此子图的冻结流程数据…</p></div>:pendingScope?.status==="failed"?<div className="wf-response-bubble-body nowheel"><strong>{pendingInterrupt.title}</strong>{responseTaskSelect}<p role="alert" className="wf-review-blocked">{pendingScope.message}</p><p className="wf-field-note">未核对当前子图检查点前不能提交回应。</p><button type="button" disabled={controller.busy} onClick={interruptScopes.retry}>重试读取审核依据</button></div>:<NodeResponseForm submitLabel={pendingNode ? nodeAuthoring(pendingNode).interrupt?.submitLabel : undefined} presentation={formPresentation} beforeFields={responseBeforeFields} additionalActions={pendingThread.interrupts.length>1?<button type="button" disabled={controller.busy||batchReviewBlocked||pendingThread.interrupts.some(item=>{if(item.breakpoint)return false;const draft=responseDrafts[responseKeyFor(pendingThread,item.id)];const value=draft?.value??initializeResponseDraft(item.schema,{});return Boolean(draft?.invalid)||!validateSchemaValue(item.schema,value).valid;})} onClick={() => {
+        const values = Object.fromEntries(pendingThread.interrupts.map(item => [item.id, responseDrafts[responseKeyFor(pendingThread, item.id)]?.value ?? (item.breakpoint ? {} : initializeResponseDraft(item.schema, {}))]));
+        void controller.resumeThread(pendingThread, values).then(ok => {
+          if (ok) {
+            clearResponseDrafts(pendingThread.interrupts.map(item => responseKeyFor(pendingThread, item.id)));
+            followResumedRun();
+          }
+        });
+      }}>提交全部已填写回应并继续</button>:null} key={responseKey} title={`${pendingInterrupt.title}${pendingThread.interrupts.length>1?` · 待回应 ${pendingThread.interrupts.length} 项`:""}`} schema={pendingInterrupt.schema} value={responseDraft.value} busy={controller.busy} breakpoint={pendingInterrupt.breakpoint} batchOnly={pendingThread.interrupts.length>1&&pendingThread.interrupts.some(item=>item.breakpoint)}
+      onChange={value => {
+        setResponseDrafts(current => ({ ...current, [responseKey]: { value } }));
+        writeResponseDraft(responseKey, pendingInterrupt.schema, value, pendingThread.waitExpiresAt);
+      }}
       onInvalid={invalid=>setResponseDrafts(current=>({...current,[responseKey]:{...(current[responseKey]??{value:responseDraft.value}),invalid}}))}
-      onSubmit={async()=>{if(responseDraft.invalid)return false;const ok=await controller.resumeThread(pendingThread,{[pendingInterrupt.id]:responseDraft.value});if(ok){setViewingRun(true);showTab("run");}return ok;}} contextMissing={reviewBlocked} onCancel={()=>setPendingConfirm({title:"取消本次执行？",message:"已完成的步骤会保留，等待中的回应不会提交。",confirmLabel:"确认取消",danger:true,onConfirm:()=>void controller.cancel()})}/>
+      onSubmit={async response => {
+        if (responseDraft.invalid) return false;
+        const ok = await controller.resumeThread(pendingThread, { [pendingInterrupt.id]: response });
+        if (ok) {
+          clearResponseDrafts([responseKey]);
+          followResumedRun();
+        }
+        return ok;
+      }} contextMissing={reviewBlocked} onCancel={()=>setPendingConfirm({title:"取消本次执行？",message:"已完成的步骤会保留，等待中的回应不会提交。",confirmLabel:"确认取消",danger:true,onConfirm:()=>void controller.cancel()})}/>
   }:undefined;
   const waitingNode = waitingBubble && displayedDefinition.nodes.find(node => node.id === waitingBubble.nodeId);
   const waitingPoint = waitingNode && displayedEditor.nodes[waitingNode.id];
-  const activeStep = [...visibleSteps].reverse().find(item => item.status === "running"); const failureTarget = run && run.status!=="cancelled" ? runFailureTarget(run, controller.steps, inspection?.definition ?? controller.runSnapshot?.definition) : undefined; const selectedNode = displayedDefinition.nodes.find(item => item.id === selection); const selectedEdge = displayedDefinition.transitions.find(item => item.id === edgeSelection); const inspectorVisible = inspectorOpen && (tab !== "node" || Boolean(selectedNode || selectedEdge));
-  const [referencePicker, setReferencePicker] = useState<{ mode: "create"; position?: { x: number; y: number } } | { mode: "edit"; nodeId: string } | null>(null);
+  const displayedTransitions = useMemo(() => [...displayedDefinition.transitions, ...sendTargetRelations(displayedDefinition)], [displayedDefinition]);
+  const activeStep = [...visibleSteps].reverse().find(item => item.status === "running"); const failureTarget = run && run.status!=="cancelled" ? runFailureTarget(run, controller.steps, inspection?.definition ?? controller.runSnapshot?.definition) : undefined; const selectedNode = displayedDefinition.nodes.find(item => item.id === selection); const selectedEdge = displayedTransitions.find(item => item.id === edgeSelection); const selectedSend = selectedEdge?.id === sendTargetEdgeId(selectedEdge?.from ?? ""); const inspectorVisible = inspectorOpen && (tab !== "node" || Boolean(selectedNode || selectedEdge));
+  const [referencePicker, setReferencePicker] = useState<{ mode: "create"; position?: { x: number; y: number }; edgeId?: string } | { mode: "edit"; nodeId: string } | null>(null);
   const [referenceUpgrade, setReferenceUpgrade] = useState<{ nodeId: string; initialRevision?: number; environmentRef?: string } | null>(null);
   const [referenceNotice, setReferenceNotice] = useState("");
   const [referenceTarget, setReferenceTarget] = useState<ReferenceOpenRequest | null>(null);
@@ -564,7 +707,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   function nodeSubgraphNav(node: WorkflowNodeV2): { label: string; description: string; onClick: () => void } | undefined {
     if (node.type !== "core.subgraph") return undefined;
     const child = graphInNode(node);
-    if (child) return { label: `进入子图${readOnly ? "查看" : "编辑"}`, description: readOnly ? "只读查看子图结构，返回后仍停留在当前节点" : "打开子图独立画布；返回时恢复此节点、面板与视图", onClick: () => navigateGraph([...safePath, node.id]) };
+    if (child) return { label: "查看历史子图", description: "只读查看原子图结构", onClick: () => navigateGraph([...safePath, node.id]) };
     const reference = workflowReferenceInNode(node);
     if (!reference) return undefined;
     if (executionView) {
@@ -656,7 +799,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   const nodePreflightIssues = useMemo(() => {
     if (readOnly) return new Map<string, RunPreflightIssue>();
     const issues = preflightIssuesForReadyCatalog(
-      runPreflight({ definition, input: controller.input, environment: activeEnvironment, tools: controller.tools, variableValues: activeVariableValues }),
+      runPreflight({ definition, input: controller.input, environment: activeEnvironment, tools: controller.tools, operations, variableValues: activeVariableValues }),
       controller.toolsLoaded && !controller.toolsLoading,
     );
     const byNode = new Map<string, RunPreflightIssue>();
@@ -665,7 +808,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
       if (!byNode.has(issue.nodeId)) byNode.set(issue.nodeId, issue);
     }
     return byNode;
-  }, [definition, controller.input, controller.tools, controller.toolsLoading, controller.toolsLoaded, activeEnvironment, activeVariableValues, readOnly]);
+  }, [definition, controller.input, controller.tools, controller.toolsLoading, controller.toolsLoaded, operations, activeEnvironment, activeVariableValues, readOnly]);
   const envAvailability = environmentAvailability({ status: controller.initialLoadStatus, environments: controller.environments, selectedRef: controller.environmentRef });
   const resourcesLoading = envAvailability === "loading" || (envAvailability === "ready" && (controller.toolsLoading || (!controller.toolsLoaded && !controller.toolsError)));
   const resourcesReady = controller.initialLoadStatus === "ready" && Boolean(environment) && controller.toolsLoaded && !controller.toolsLoading && !controller.toolsError;
@@ -675,16 +818,53 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     : "正在加载资源与工具目录，完成后即可运行。";
   const unresolved = unresolvedCapabilities(rootController.definition);
   const selectedTool = selectedNode?.type === "core.tool" ? controller.tools.find(tool => tool.ref === selectedNode.config.toolRef) : undefined;
+  const highlightedEdgeTarget = displayedDefinition.transitions.find(edge => edge.id === (hoveredEdgeId ?? edgeSelection))?.to;
   const nodes = useMemo<CanvasNode[]>(() => displayedDefinition.nodes.map((node,index) => {
     const provider = node.type === "core.llm" ? activeEnvironment?.providers.find(item => item.ref === node.config.providerRef) : undefined;
     const missingModel = node.type === "core.llm" && (!node.config.providerRef || !node.config.modelRef || !provider || !provider.modelRefs.includes(String(node.config.modelRef)));
     const tool = node.type === "core.tool" || node.type === "core.tool_dispatch" ? controller.tools.find(item => item.ref === node.config.toolRef) : undefined;
     const reference = workflowReferenceInNode(node);
-    const summary = nodeCardSummary(node, { toolName: tool?.name, modelName: String(node.config.modelRef ?? ""), outputCount: nodeOutputKeys(node).length, ...(reference ? { referenceName: referenceNameFor(node), referenceRevision: reference.revision } : {}) });
-    return { id: node.id, type: "workflowV2", measured: measurements[node.id], position: displayedEditor.nodes[node.id] ?? { x: 80 + index * 240, y: 160 }, selected: selection === node.id, data: { spotlight: spotlightNodeId === node.id, needsFix: nodeIssueReason(nodePreflightIssues.get(node.id)), onPortsReady: reportPortsReady, outletLabels: Object.fromEntries(outlets(node).map(outlet => [outlet, outletDisplayName(node, outlet)])), label: node.label, type: node.type, summary: summary.text, summaryMono: summary.mono, active: run?.revision === definition.revision && !controller.definitionDirty && activeStep?.nodeId === node.id, status: ((pendingInterrupt?.nodeId===node.id&&JSON.stringify(pendingInterrupt.graphPath??[])===JSON.stringify(safePath)||nestedWaiting?.some(item=>item.graphPath?.[safePath.length]===node.id))?"waiting":(executionView || run?.revision===definition.revision&&!controller.definitionDirty) ? executionByNode.get(node.id)?.status : undefined), onConfigure: () => { setSelection(node.id); setEdgeSelection(null); setNodeTab("config"); showTab("node"); }, onDelete: readOnly ? undefined : () => deleteNode(node.id), failed: run?.revision === definition.revision && !controller.definitionDirty && failureTarget?.nodeId === node.id, missingModel, onAddModel: missingModel && !readOnly ? () => openModelForNode(node.id) : undefined, outlets: outlets(node), sources: Object.fromEntries(displayedDefinition.transitions.filter(edge => edge.from === node.id && displayedEditor.edges[edge.id]?.routing?.source).map(edge => [edge.outlet, displayedEditor.edges[edge.id].routing!.source!])), targets: [...displayedDefinition.transitions,...sendTargetRelations(displayedDefinition)].filter(edge => edge.to === node.id).map((edge, index, list) => ({ id: edge.id, placement: displayedEditor.edges[edge.id]?.routing?.target ?? { side: "left", offset: (index + 1) / (list.length + 1) } })) } };
-  }), [displayedDefinition.nodes, displayedDefinition.transitions, displayedEditor.nodes, displayedEditor.edges, selection, spotlightNodeId, activeStep?.nodeId, failureTarget?.nodeId, controller.definitionDirty, controller.tools, run?.revision, definition.revision, measurements, visibleSteps, readOnly, executionView, reportPortsReady,pendingInterrupt?.nodeId,pendingInterrupt?.graphPath,nestedWaiting?.length, activeEnvironment, nodePreflightIssues, controller.toolsLoading, referenceDocuments, referenceSummaries]);
-  const edges = useMemo<Edge[]>(() => [...displayedDefinition.transitions,...sendTargetRelations(displayedDefinition)].map(edge => ({ id: edge.id, reconnectable: edge.id===sendTargetEdgeId(edge.from)?"target":true, source: edge.from, target: edge.to, sourceHandle: edge.outlet, targetHandle: `target-${edge.id}`, label: transitionLabel(displayedDefinition.nodes.find(node => node.id === edge.from), edge.outlet), type: "editable", markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 }, style: edge.id===sendTargetEdgeId(edge.from)?{strokeDasharray:"6 5"}:undefined, selected: edge.id === edgeSelection, animated: run?.revision === definition.revision && !controller.definitionDirty && activeStep?.nodeId === edge.from, data: { routing: displayedEditor.edges[edge.id]?.routing, zoom: viewZoom, hovered: hoveredEdgeId === edge.id, sourceBounds: nodeBounds(displayedDefinition, displayedEditor, edge.from, measurements), targetBounds: nodeBounds(displayedDefinition, displayedEditor, edge.to, measurements) }, className: edge.id === edgeSelection ? "wf-v2-diagnostic-edge" : undefined })), [displayedDefinition, displayedEditor, measurements, activeStep?.nodeId, edgeSelection, viewZoom, hoveredEdgeId, controller.definitionDirty, run?.revision]);
-  // Opening a workflow restores the saved viewport only when every node still fits.
+    const summary = nodeCardSummary(node, { operationLabel: operations?.[String(node.config.operationRef ?? "")]?.label, toolName: tool?.name, modelName: String(node.config.modelRef ?? ""), outputCount: nodeOutputKeys(node).length, ...(reference ? { referenceName: referenceNameFor(node), referenceRevision: reference.revision } : {}) });
+    const step = executionByNode.get(node.id);
+    const showRun = executionView || (run?.revision === definition.revision && !controller.definitionDirty);
+    const waiting = (pendingInterrupt?.nodeId === node.id && JSON.stringify(pendingInterrupt.graphPath ?? []) === JSON.stringify(safePath))
+      || nestedWaiting?.some(item => item.graphPath?.[safePath.length] === node.id);
+    const joinPredecessors = node.type === "control.join" && node.config.strategy !== "any" && Array.isArray(node.config.waitFor)
+      ? node.config.waitFor.filter((item): item is string => typeof item === "string") : [];
+    const completed = showRun && !step ? joinPredecessors.filter(id => executionByNode.get(id)?.status === "completed").length : 0;
+    const retried = showRun && step?.status === "completed" ? Math.max(step.attempt - 1, 0) : 0;
+    return {
+      id: node.id,
+      type: "workflowV2",
+      measured: measurements[node.id],
+      position: displayedEditor.nodes[node.id] ?? { x: 80 + index * 240, y: 160 },
+      selected: selection === node.id,
+      data: {
+        spotlight: spotlightNodeId === node.id,
+        edgeTarget: highlightedEdgeTarget === node.id,
+        needsFix: nodeIssueReason(nodePreflightIssues.get(node.id)),
+        onPortsReady: reportPortsReady,
+        outletLabels: Object.fromEntries(outlets(node).map(outlet => [outlet, visibleOutletLabel(node, outlet)])),
+        label: node.label, type: node.type, summary: summary.text, summaryMono: summary.mono,
+        active: showRun && activeStep?.nodeId === node.id,
+        status: waiting ? "waiting" : showRun ? step?.status : undefined,
+        statusText: completed > 0 ? `已完成 ${completed}/${joinPredecessors.length}` : retried ? `成功 · 重试 ${retried} 次` : undefined,
+        onConfigure: () => { setSelection(node.id); setEdgeSelection(null); setNodeTab("config"); showTab("node"); },
+        onDelete: readOnly ? undefined : () => deleteNode(node.id),
+        failed: showRun && failureTarget?.nodeId === node.id,
+        missingModel,
+        onAddModel: missingModel && !readOnly ? () => openModelForNode(node.id) : undefined,
+        outlets: outlets(node),
+        sources: Object.fromEntries(displayedTransitions.filter(edge => edge.from === node.id && displayedEditor.edges[edge.id]?.routing?.source).map(edge => [edge.outlet, displayedEditor.edges[edge.id].routing!.source!])),
+        targets: displayedTransitions
+          .filter(edge => edge.to === node.id)
+          .map((edge, index, list) => ({ id: edge.id, placement: displayedEditor.edges[edge.id]?.routing?.target ?? { side: "left", offset: (index + 1) / (list.length + 1) } })),
+      },
+    };
+  }), [displayedDefinition, displayedTransitions, displayedEditor, selection, spotlightNodeId, highlightedEdgeTarget, activeStep?.nodeId, failureTarget?.nodeId, controller.definitionDirty, controller.tools, run?.revision, definition.revision, measurements, executionByNode, readOnly, executionView, reportPortsReady, pendingInterrupt?.nodeId, pendingInterrupt?.graphPath, nestedWaiting, activeEnvironment, nodePreflightIssues, referenceDocuments, referenceSummaries, operations]);
+  const edges = useMemo<Edge[]>(() => displayedTransitions.map(edge => ({ id: edge.id, reconnectable: edge.id===sendTargetEdgeId(edge.from)?"target":true, source: edge.from, target: edge.to, sourceHandle: edge.outlet, targetHandle: `target-${edge.id}`, label: transitionLabel(displayedDefinition.nodes.find(node => node.id === edge.from), edge.outlet), type: "editable", markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 }, style: edge.id===sendTargetEdgeId(edge.from)?{strokeDasharray:"6 5"}:undefined, selected: edge.id === edgeSelection, animated: run?.revision === definition.revision && !controller.definitionDirty && activeStep?.nodeId === edge.from, data: { routing: displayedEditor.edges[edge.id]?.routing, zoom: viewZoom, hovered: hoveredEdgeId === edge.id, insertable: edge.id !== sendTargetEdgeId(edge.from), sourceBounds: nodeBounds(displayedDefinition, displayedEditor, edge.from, measurements), targetBounds: nodeBounds(displayedDefinition, displayedEditor, edge.to, measurements) }, className: edge.id === edgeSelection ? "wf-v2-diagnostic-edge" : undefined })), [displayedDefinition, displayedTransitions, displayedEditor, measurements, activeStep?.nodeId, edgeSelection, viewZoom, hoveredEdgeId, controller.definitionDirty, run?.revision]);
+  // Root canvases open in overview. An embedded graph can author a readable
+  // starting view and still offer the full overview through the canvas toolbar.
   useEffect(() => {
     const key = pendingInitialView.current;
     const instance = graphRef.current;
@@ -693,15 +873,18 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     if (nodes.some(node => !measurements[node.id])) return;
     pendingInitialView.current = null;
     settledViews.current.add(key);
+    if (safePath.length && editor.viewport) return;
     const frame = requestAnimationFrame(() => {
       const rect = stage.getBoundingClientRect();
       const bounds = instance.getNodesBounds(nodes);
-      if (!viewportShowsBounds(instance.getViewport(), bounds, { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })) {
+      if (rect.width <= 600) {
+        void instance.fitView({ nodes: [{ id: displayedDefinition.entryNodeId }], minZoom: .85, maxZoom: 1 });
+      } else if (!viewportShowsBounds(instance.getViewport(), bounds, { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })) {
         void instance.fitView({ ...overviewFitOptions, duration: 220 });
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [canvasViewKey, nodes, measurements]);
+  }, [canvasViewKey, nodes, measurements, safePath.length, editor.viewport]);
   // The panel pans aside only while it is open; closing it returns to the pre-panel viewport.
   useLayoutEffect(() => {
     const open = inspectorOpen && (tab !== "node" || Boolean(selectedNode || selectedEdge));
@@ -789,8 +972,9 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     };
     const targetKey = scopeMemoryKey(workflowId, path, targetContext, targetContext === "history" ? run?.runId ?? null : null);
     const nextUi = navigationScopeUi(scopeMemory.current.read(targetKey), { tab, nodeTab }, graphIndex, options?.selectNodeId);
-    const targetViewKey = `${workflowId}:${JSON.stringify(path)}`;
-    const targetIdentity = `${workflowId}:${definition.revision}:${JSON.stringify(path)}`;
+    const modeKey = targetContext === "history" ? `run:${run?.runId ?? "loading"}` : "draft";
+    const targetViewKey = `${workflowId}:${modeKey}:${JSON.stringify(path)}`;
+    const targetIdentity = `${workflowId}:${modeKey}:${definition.revision}:${JSON.stringify(path)}`;
     const targetViewport = nextUi.viewport ?? scopeViews.current.get(targetViewKey) ?? scopeViews.current.get(targetIdentity);
 
     setGraphPath(path);
@@ -830,8 +1014,99 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   function showTab(next: typeof tab) { setResourcePanelOpen(false); setTab(next); setInspectorOpen(true); if(narrow){setPaletteOpen(false);setHistoryOpen(false);} }
   function openResourcePanel() { setResourcePanelOpen(true); setInspectorOpen(false); }
   function toggleResourcePanel() { if (resourcePanelOpen) setResourcePanelOpen(false); else openResourcePanel(); }
-  function togglePalette() { const open = !paletteOpen; setPaletteOpen(open); if (open) setHistoryOpen(false); if(open && narrow) setInspectorOpen(false); setSelection(null);setEdgeSelection(null); }
-  function clearSelection() { setSelection(null);setEdgeSelection(null); if(tab === "node")setInspectorOpen(false); }
+  function openInsertion(edgeId?: string) {
+    if (readOnly) return;
+    setInsertionEdgeId(edgeId ?? null);
+    setHistoryOpen(false);
+    if (narrow) setInspectorOpen(false);
+    setPaletteOpen(true);
+  }
+  function closePalette() { setPaletteOpen(false); setInsertionEdgeId(null); setHoveredEdgeId(null); }
+  function togglePalette() { if (standalonePaletteOpen) closePalette(); else openInsertion(); }
+  function setHistoryUrl(runId: string | null) {
+    if (reference) return;
+    const url = new URL(window.location.href);
+    if (runId) url.searchParams.set("run", runId); else url.searchParams.delete("run");
+    window.history.replaceState(window.history.state, "", url);
+  }
+  function openHistoryList() {
+    closePalette();
+    setInspectorOpen(false);
+    if (narrow) setResourcePanelOpen(false);
+    setHistoryOpen(true);
+    requestAnimationFrame(() => {
+      const row = lastHistoryRow.current && editorRoot.current?.querySelector<HTMLElement>(`.wf-history-dock [data-run-id="${CSS.escape(lastHistoryRow.current)}"]`);
+      if (row) row.focus();
+      else editorRoot.current?.querySelector<HTMLElement>(".wf-history-dock h2")?.focus();
+    });
+  }
+  function closeHistoryList() {
+    setHistoryOpen(false);
+    historyTrigger.current?.focus();
+  }
+  function openHistoryRun(record: WorkflowRunV2) {
+    if (!executionView) historyReturn.current = { path: [...safePath], nodeId: selection, edgeId: edgeSelection, run: run ?? null };
+    lastHistoryRow.current = record.runId;
+    rootController.selectRun(record);
+    setViewingRun(true);
+    setHistoryOpen(false);
+    setGraphPath([]);
+    setSelection(null);
+    setEdgeSelection(null);
+    setSelectedSubgraphInvocation("");
+    setInspectorOpen(false);
+    if (record.status === "waiting") setCollapsedWaitingRun(record.runId);
+    setHistoryUrl(record.runId);
+  }
+  function returnToCanvas() {
+    initialRunLink.current = null;
+    if (executionView) {
+      const previous = historyReturn.current;
+      historyReturn.current = null;
+      if (previous?.run) rootController.selectRun(previous.run);
+      else rootController.exitObservation();
+      setGraphPath(previous?.path ?? []);
+      setSelection(previous?.nodeId ?? null);
+      setEdgeSelection(previous?.edgeId ?? null);
+      setViewingRun(false);
+      setHistoryUrl(null);
+    }
+    setHistoryOpen(false);
+  }
+  useEffect(() => {
+    const requested = initialRunLink.current;
+    if (!requested) return;
+    let live = true;
+    void workflowApiV2.run(requested).then(record => {
+      if (!live || initialRunLink.current !== requested) return;
+      if (record.workflowId !== initial.definition.workflowId) throw new Error("运行记录不属于此作品");
+      initialRunLink.current = null;
+      openHistoryRun(record);
+    }).catch(() => {
+      if (!live || initialRunLink.current !== requested) return;
+      initialRunLink.current = null;
+      setViewingRun(false);
+      setHistoryUrl(null);
+      openHistoryList();
+      rootController.setError("无法打开此运行记录。记录可能已过期或无权访问。");
+    });
+    return () => { live = false; };
+  }, [initial.definition.workflowId, reference]);
+  function clearSelection() { setSelection(null);setEdgeSelection(null);setInspectorOpen(false); }
+  useEffect(() => {
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || referenceTarget || assistantPreviewOpen) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+      if (historyOpen) closeHistoryList();
+      else if (paletteOpen) closePalette();
+      else if (inspectorOpen) setInspectorOpen(false);
+      else if (waitingBubble && collapsedWaitingRun !== waitingBubble.runId) setCollapsedWaitingRun(waitingBubble.runId);
+      else return;
+      event.preventDefault();
+    }
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [paletteOpen, inspectorOpen, waitingBubble, collapsedWaitingRun, historyOpen, referenceTarget, assistantPreviewOpen]);
   function openExecution(nodeId: string, stepId: string) { setSelection(nodeId);setEdgeSelection(null);setSelectedStepId(stepId);setNodeTab("execution");showTab("node"); }
   function exportDocument() { const exported = (executionView ? inspection : null) ?? {definition:rootController.definition,editor:rootController.editor}; const blob = new Blob([JSON.stringify(exported,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=`${displayedDefinition.name}.json`;document.body.append(anchor);anchor.click();anchor.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);setExportNotice("已发起 JSON 文件下载，请查看浏览器下载列表。"); }
   useEffect(()=>{if(queuedDiagnostic&&JSON.stringify(queuedDiagnostic.graphPath??[])===JSON.stringify(safePath)){const item=queuedDiagnostic;setQueuedDiagnostic(null);locateDiagnostic({...item,graphPath:undefined});}},[queuedDiagnostic,JSON.stringify(safePath)]);
@@ -946,19 +1221,15 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     locateDiagnostic({ code: run.error?.code ?? "INVALID_NODE_INPUT", severity: "error", scope: "run", message: "", nodeId: failureTarget.nodeId, pointer: failureTarget.pointer });
   }
   function updateNode(updates: Partial<WorkflowNodeV2>) { if (!selectedNode || readOnly) return; controller.editDocument(current => {
-      const changed = { ...selectedNode, ...updates };
+      let changed = { ...selectedNode, ...updates };
       let nextDefinition = current.definition;
       if (selectedNode.type === "core.tool" && updates.config && String(updates.config.toolRef ?? "") !== String(selectedNode.config.toolRef ?? "")) {
-        const primary = primaryToolOutput(controller.tools.find(tool => tool.ref === updates.config!.toolRef));
-        const currentWrites = changed.writes ?? {};
-        const placeholder = !Object.keys(currentWrites).length || (Object.keys(currentWrites).length === 1 && currentWrites.result === "/result");
-        if (primary && placeholder) {
-          changed.writes = { [primary.name]: primary.pointer };
-          nextDefinition = withStateField(nextDefinition, primary.name, stateTypeForOutput(primary.type) ?? "object", primary.name);
-        }
+        const result = applyToolOutputDefaults(nextDefinition, changed, controller.tools.find(tool => tool.ref === updates.config!.toolRef));
+        nextDefinition = result.definition;
+        changed = result.node;
       }
       const transitions = nextDefinition.transitions.filter(edge=>edge.from!==selectedNode.id || outlets(changed).includes(edge.outlet));
-      return {definition:{...nextDefinition,nodes:nextDefinition.nodes.map(node=>node.id===selectedNode.id?changed:node),transitions},editor:{...current.editor,edges:Object.fromEntries(Object.entries(current.editor.edges).filter(([id])=>transitions.some(edge=>edge.id===id)))}};
+      return {definition:syncJoinPredecessors({...nextDefinition,nodes:nextDefinition.nodes.map(node=>node.id===selectedNode.id?changed:node)},transitions),editor:{...current.editor,edges:Object.fromEntries(Object.entries(current.editor.edges).filter(([id])=>transitions.some(edge=>edge.id===id)))}};
     }, `node-${selectedNode.id}-${Object.keys(updates).join()}`); }
   function updateNodeById(id: string, updates: Partial<WorkflowNodeV2>) {
     if (readOnly) return;
@@ -967,10 +1238,8 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   function openModelForNode(id: string) {
     if (readOnly) return;
     setSelection(id); setEdgeSelection(null); setNodeTab("config"); showTab("node");
-    openResourceCenter("providers", { kind: "create", section: "providers", onCreated: (ref, version, content) => {
-      const modelRefs = Array.isArray(content?.modelRefs) ? (content.modelRefs as JsonValue[]).map(String) : [];
-      updateNodeById(id, { config: { ...(definition.nodes.find(node => node.id === id)?.config ?? {}), providerRef: `p4:${ownerId}:${ref}:${version}`, modelRef: modelRefs[0] ?? "" } });
-    } });
+    const node = definition.nodes.find(item => item.id === id);
+    if (node) createNodeResource("providers", node);
   }
   function openToolSettings() { openResourceCenter("apis"); }
   function refreshReferenceDocument(workflowId: string, revision: number) {
@@ -1020,9 +1289,10 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
       inputs: {},
       writes: {},
     };
-    const position = referencePicker.position;
+    const { position, edgeId } = referencePicker;
     setReferencePicker(null);
     controller.editDocument(current => {
+      if (edgeId) return insertOnEdge(current, node, edgeId);
       const point = position ?? additionPosition(current);
       return insertAuthoringNode(current, node, point.x, point.y, { defaultOutput: false });
     }, `reference-${id}`);
@@ -1062,16 +1332,21 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     if (first) locateReferenceUsage(first);
     return true;
   }
-  function addNodeAt(type: string, position?: { x: number; y: number }) {
+  function addNodeAt(type: string, position?: { x: number; y: number }, edgeId?: string) {
     if (readOnly) return;
-    if (type === "core.subgraph") { setPaletteOpen(false); setReferencePicker({ mode: "create", position }); return; }
+    if (type === "core.subgraph") { closePalette(); setReferencePicker({ mode: "create", position, edgeId }); return; }
     const id = crypto.randomUUID();
     const node = authoringNodeTypes.some(item => item.type === type) ? createAuthoringNode(type,id) : createNodeV2(type,id);
-    controller.editDocument(current => { const point = position ?? additionPosition(current); return insertAuthoringNode(current,node,point.x,point.y); });
-    setSelection(id); showTab("node");
-    requestAnimationFrame(()=>{void graphRef.current?.fitView({nodes:[{id}],minZoom:.9,maxZoom:1,duration:200});});
+    controller.editDocument(current => {
+      if (edgeId && insertionOutlet(type) && current.definition.transitions.some(item => item.id === edgeId)) return insertOnEdge(current, node, edgeId);
+      const point = position ?? additionPosition(current);
+      return insertAuthoringNode(current, node, point.x, point.y);
+    });
+    closePalette();
+    setSelection(id); setEdgeSelection(null); setNodeTab("config"); showTab("node");
+    requestAnimationFrame(() => revealNodeBesidePanel(id, true));
   }
-  function addNode(type: string) { addNodeAt(type); }
+  function addNode(type: string, edgeId?: string) { addNodeAt(type, undefined, edgeId); }
   async function applyStarterTemplate(template: WorkflowTemplateSummary) {
     if (readOnly) return;
     let source = template.definition;
@@ -1079,12 +1354,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
       try { source = (await workflowApiV2.template(template.workflowId, "starter")).definition; }
       catch (reason) { setStarterError(workflowErrorMessage(reason)); return; }
     }
-    const provider = activeEnvironment?.providers[0];
-    let hnTool = controller.tools.find(tool => tool.ref === "hn_search") ?? controller.tools.find(tool => /hacker news/i.test(tool.name));
-    if (source.nodes.some(node => node.type === "core.tool") && !hnTool) {
-      try { hnTool = (await workflowApiV2.tools(controller.environmentRef)).items.find(tool => tool.ref === "hn_search"); } catch { hnTool = undefined; }
-    }
-    const document = applyStartingTemplate(source, rootController.definition, { providerRef: provider?.ref, modelRef: provider?.modelRefs[0], hnTool });
+    const document = applyStartingTemplate(source, rootController.definition);
     navigateGraph([]);
     controller.editDocument(() => document);
     replaceRunInput({}, true);
@@ -1116,24 +1386,37 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     setSelection(copyId); setEdgeSelection(null); showTab("node");
   }
   /**
-   * On an explicit canvas click, pan just enough to keep the node clear of the floating
-   * inspector. Zoom and node positions stay untouched; presentation never re-lays out.
+   * Keep a selected node clear of the side inspector and bring new nodes into view.
+   * Zoom and node positions stay untouched.
    */
-  function revealNodeBesidePanel(id: string) {
+  function revealNodeBesidePanel(id: string, newlyAdded = false) {
     const instance = graphRef.current;
     const root = editorRoot.current;
     if (!instance || !root) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const node = root.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
-      const panel = root.querySelector<HTMLElement>(".wf-v2-inspector:not(.closed)");
-      if (!node || !panel) return;
+      const stage = root.querySelector<HTMLElement>(".wf-v2-graph-stage");
+      if (!node || !stage) return;
       const nodeRect = node.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const panelRect = root.querySelector<HTMLElement>(".wf-v2-inspector:not(.closed)")?.getBoundingClientRect();
       const gap = 20;
-      const overlap = nodeRect.right - (panelRect.left - gap);
-      if (overlap <= 0) return;
+      const sidePanel = panelRect && panelRect.left >= stageRect.left + nodeRect.width + gap * 2;
+      const rightLimit = (sidePanel ? panelRect.left : stageRect.right) - gap;
+      const toolbarHeight = Number.parseFloat(root.style.getPropertyValue("--wf-floating-bottom")) || 0;
+      const topLimit = stageRect.top + toolbarHeight + gap;
+      const bottomToolbar = root.querySelector<HTMLElement>(".wf-canvas-tools-bottom")?.getBoundingClientRect();
+      const bottomLimit = Math.min(stageRect.bottom, bottomToolbar?.top ?? stageRect.bottom) - gap;
+      let dx = 0;
+      let dy = 0;
+      if ((sidePanel || newlyAdded) && nodeRect.right > rightLimit) dx = rightLimit - nodeRect.right;
+      else if (newlyAdded && nodeRect.left < stageRect.left + gap) dx = stageRect.left + gap - nodeRect.left;
+      if (newlyAdded && nodeRect.bottom > bottomLimit) dy = bottomLimit - nodeRect.bottom;
+      else if (newlyAdded && nodeRect.top < topLimit) dy = topLimit - nodeRect.top;
+      if (!dx && !dy) return;
+      if (newlyAdded) panelViewport.current = null;
       const viewport = instance.getViewport();
-      void instance.setViewport({ ...viewport, x: viewport.x - overlap }, { duration: 200 });
+      void instance.setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy }, { duration: 200 });
     }));
   }
   function revealKeyboardNode(event: FocusEvent<HTMLDivElement>) {
@@ -1160,7 +1443,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     const existing = definition.transitions.find(edge => edge.from === from.id && edge.outlet === connection.sourceHandle && edge.id !== edgeId);
     const replacedId = existing && edgeId ? existing.id : undefined;
     const id = edgeId ?? existing?.id ?? crypto.randomUUID();
-    controller.editDocument(current => ({ definition: { ...current.definition, transitions: [...current.definition.transitions.filter(edge => edge.id !== id && edge.id !== replacedId), { id, from: from.id, outlet: connection.sourceHandle!, to: to.id }] }, editor: { ...current.editor, edges: { ...Object.fromEntries(Object.entries(current.editor.edges).filter(([otherId]) => otherId !== replacedId)), [id]: { routing: { version: 1, mode: "auto" } } } } })); setEdgeSelection(id);
+    controller.editDocument(current => ({ definition: syncJoinPredecessors(current.definition, [...current.definition.transitions.filter(edge => edge.id !== id && edge.id !== replacedId), { id, from: from.id, outlet: connection.sourceHandle!, to: to.id }]), editor: { ...current.editor, edges: { ...Object.fromEntries(Object.entries(current.editor.edges).filter(([otherId]) => otherId !== replacedId)), [id]: { routing: { version: 1, mode: "auto" } } } } })); setEdgeSelection(id);
   }
   function onNodesChange(changes: NodeChange<CanvasNode>[]) {
     for (const change of changes) {
@@ -1178,6 +1461,21 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     else if (changes.some(change => change.type === "select" && change.id === edgeSelection && !change.selected)) setEdgeSelection(null);
   }
   function setRouting(id: string, routing: WorkflowRouting, group?: string) { if(readOnly)return; controller.editEditor(current => ({ ...current, edges: { ...current.edges, [id]: { ...current.edges[id], routing } } }),group); }
+  function setEdgeAnchor(id: string, end: "source" | "target", placement: WorkflowPortPlacement, group?: string) {
+    if (readOnly) return;
+    controller.editDocument(current => {
+      if (!current.definition.transitions.some(edge => edge.id === id) && !sendTargetRelations(current.definition).some(edge => edge.id === id)) return current;
+      const layout = current.editor.edges[id];
+      const routing = { version: 1 as const, mode: "auto" as const, ...layout?.routing, [end]: placement };
+      return { ...current, editor: { ...current.editor, edges: { ...current.editor.edges, [id]: { ...layout, routing } } } };
+    }, group);
+  }
+  function displayedPortPlacement(edge: WorkflowTransitionV2, end: "source" | "target"): WorkflowPortPlacement {
+    const ports = nodes.find(node => node.id === (end === "source" ? edge.from : edge.to))?.data;
+    if (end === "target") return ports?.targets?.find(target => target.id === edge.id)?.placement ?? { side: "left", offset: 0.5 };
+    const outlets = ports?.outlets ?? [edge.outlet];
+    return ports?.sources?.[edge.outlet] ?? { side: "right", offset: (outlets.indexOf(edge.outlet) + 1) / (outlets.length + 1) };
+  }
   function locateInputError() { setRunDialogOpen(true); showTab("run"); setInputFocusPointer(null); setInputFocusRequest(current => current + 1); }
   function locatePendingEdit() {
     const id = pendingFields[0]; const draft = drafts.current.get(id); if (!draft) return;
@@ -1192,20 +1490,40 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     });
   }
   function blockPending(action: "save" | "run" | "validate") { setPendingAction(action); controller.setError(""); locatePendingEdit(); }
+  const resultSnapshot = rootController.runSnapshot;
+  const finalResult = useMemo(() => {
+    if (!run) return null;
+    const value = run.output;
+    const presentation = resultSnapshot?.editor.resultPresentation;
+    const emptyObject = value && typeof value === "object" && !Array.isArray(value) && !Object.keys(value).length;
+    const legacyStepAnswer = !presentation && run.status === "success" && (value === undefined || emptyObject)
+      ? [...rootController.steps].reverse().map(step => readableAnswer(step.output)).find(Boolean)
+      : undefined;
+    return presentRunResult({
+      value,
+      status: run.status,
+      statusText: statusLabel[run.status] ?? run.status,
+      presentation,
+      schema: resultSnapshot?.definition.outputSchema,
+      legacyStepAnswer,
+    });
+  }, [run, resultSnapshot, rootController.steps]);
+  const resultLoading = run?.status === "success" && !rootController.runSnapshot && !rootController.runSnapshotError;
+  const outputReference = run?.outputRef && (run.output === undefined || run.outputRef !== `run:${run.runId}:output`)
+    ? run.outputRef : undefined;
+
   async function copyReadableResult() {
-    if (!run) return;
+    if (!run || !finalResult || resultLoading) return;
     const runId = run.runId;
     try {
-      const missingOutput = !readableAnswer(run.output) && Object.keys(run.output && typeof run.output === "object" && !Array.isArray(run.output) ? run.output : {}).length === 0;
-      const stepAnswer = missingOutput ? [...controller.steps].reverse().map(step => readableAnswer(step.output)).find(answer => answer !== undefined) : undefined;
-      await navigator.clipboard.writeText(stepAnswer ?? outputText(run.output ?? run.finalState));
+      await navigator.clipboard.writeText(finalResult.text);
       setCopyFeedback({ runId, failed: false, message: "已复制可读结果。" });
     } catch {
       setCopyFeedback({ runId, failed: true, message: "浏览器未允许复制。请允许剪贴板访问，或选中结果手动复制。" });
     }
   }
   function localPreflight(input: JsonValue = rootController.input) {
-    return runPreflight({ definition: rootController.definition, input, environment: activeEnvironment, tools: controller.tools, variableValues: activeVariableValues });
+    return runPreflight({ definition: rootController.definition, input, environment: activeEnvironment, tools: controller.tools, operations, variableValues: activeVariableValues });
   }
   function reportBlockingIssues(issues: readonly RunPreflightIssue[]) {
     const blocking = issues.filter(issue => issue.tab !== "run");
@@ -1264,7 +1582,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
       const created = await workflowApiV2.createRun(target.workflowId, target.revision, input, target.environmentRef, crypto.randomUUID(), target.launchContext ?? undefined);
       if (created.historyExpired) { controller.setError("请求已执行，但运行历史已清理；没有自动重试。"); return; }
       controller.selectRun(await workflowApiV2.run(created.runId));
-      setViewingRun(true); showTab("run"); setHistoryOpen(true);
+      setViewingRun(true); showTab("run"); setHistoryOpen(false);
     });
   }
   /** `reuse` is set by the error card and history rerun actions to prefill this Run's input. */
@@ -1345,24 +1663,84 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     }
     return controller.input;
   }, [run?.inputReuse, run?.finalState, controller.input, controller.steps, rootController.definition]);
-  function openResourceCenter(section: ResourceSection = "providers", intent?: { kind: "create"; section: ResourceSection; onCreated: (ref: string, version: number, content?: Record<string, JsonValue>) => void }) {
+  function openResourceCenter(section: ResourceSection, intent?: { kind: "create"; section: ResourceSection; onCreated: (ref: string, version: number, content?: Record<string, JsonValue>) => void }) {
+    setResourceNotice("");
     setResourceCenter({ open: true, initialSection: section, ...(intent ? { intent } : {}) });
   }
   function openResourceEditor(target: ResourceEditorTarget, onSaved?: (ref: string, version: number, content?: Record<string, JsonValue>) => void) { setResourcePanelOpen(false); setResourceEditor({ target, onSaved }); }
-  async function bindCreatedResource(section: ResourceSection, logicalRef: string, version: number, content?: Record<string, JsonValue>) {
-    const node = selectedNode;
-    if (!node || readOnly) return;
-    await controller.refreshEnvironmentResources();
-    if (section === "providers") {
-      const modelRefs = Array.isArray(content?.modelRefs) ? (content?.modelRefs as JsonValue[]).map(String) : [];
-      updateNode({ config: { ...node.config, providerRef: `p4:${ownerId}:${logicalRef}:${version}`, modelRef: modelRefs[0] ?? "" } });
-      return;
+  function applyToolOutputDefaults(graph: WorkflowDefinitionV2, node: WorkflowNodeV2, tool?: WorkflowTool) {
+    const primary = primaryToolOutput(tool);
+    const entries = Object.entries(node.writes);
+    const placeholder = entries.length === 1 && /^result(?:_\d+)?$/.test(entries[0][0]) && entries[0][1] === "/result";
+    if (!primary || (entries.length > 0 && (!placeholder || stateFieldConsumers(graph).has(entries[0][0])))) return { definition: graph, node };
+    const next = withDefaultNodeOutput(graph, { ...node, writes: {} }, tool);
+    return { ...next, definition: placeholder ? pruneOrphanStateFields(
+      { ...next.definition, nodes: next.definition.nodes.map(item => item.id === node.id ? next.node : item) },
+      [entries[0][0]],
+    ) : next.definition };
+  }
+  function createNodeResource(section: ResourceSection, source: WorkflowNodeV2, parameter?: { name: string; schema: JsonSchema }) {
+    if (readOnly) return;
+    const path = [...safePath];
+    const environmentRef = controller.environmentRef;
+    let attached = false;
+    function apply(patch: (current: WorkflowNodeV2, graph: WorkflowDefinitionV2) => { definition: WorkflowDefinitionV2; node: WorkflowNodeV2 }) {
+      if (attached) return;
+      rootController.editDefinition(root => {
+        const current = nodeAtGraphPath(root, path, source.id);
+        if (!current || current.type !== source.type) return root;
+        const graph = graphAtPath(root, path);
+        const next = patch(current, graph);
+        attached = true;
+        return replaceGraph(root, path, { ...next.definition, nodes: next.definition.nodes.map(item => item.id === current.id ? next.node : item) });
+      });
+      if (attached) {
+        setResourceCenter(null);
+        setToolChoice(null);
+        setSelection(source.id);
+        setEdgeSelection(null);
+        setNodeTab("config");
+        showTab("node");
+      } else setResourceNotice("资源已保存。原节点已更改，请回到画布选择需要绑定的步骤。");
     }
-    if (section === "apis" || section === "mcp") {
-      let tool: WorkflowTool | undefined;
-      try { const result = await workflowApiV2.tools(controller.environmentRef); tool = result.items.find(item => item.connectionRef === logicalRef && item.version === version) ?? result.items.find(item => item.connectionRef === logicalRef); } catch { tool = undefined; }
-      updateNode({ config: { ...node.config, toolRef: tool?.ref ?? `p4:${ownerId}:${logicalRef}:${version}`, contractDigest: tool?.contractDigest ?? "" } });
-    }
+    openResourceCenter(section, { kind: "create", section, onCreated: (ref, version, content) => {
+      if (section === "providers") {
+        const models = Array.isArray(content?.modelRefs) ? content.modelRefs.filter((item): item is string => typeof item === "string") : [];
+        apply((node, graph) => ({ definition: graph, node: { ...node, config: { ...node.config, providerRef: `p4:${ownerId}:${ref}:${version}`, modelRef: models[0] ?? "" } } }));
+      } else if (section === "functions") {
+        if (content?.purpose && content.purpose !== "node") { setResourceNotice("函数已发布。此节点需要用途为「节点」的函数。"); return; }
+        apply((node, graph) => ({
+          definition: graph,
+          node: { ...node, config: {
+            implementation: "registered", functionRef: ref, functionVersion: version,
+            ...(node.config.authoring ? { authoring: node.config.authoring } : {}),
+            ...(content?.inputSchema ? { inputSchema: content.inputSchema } : {}),
+            ...(content?.outputSchema ? { outputSchema: content.outputSchema } : {}),
+          }, writes: Object.fromEntries(Object.entries(node.writes).map(([field, pointer]) => [
+            field, /^result(?:_\d+)?$/.test(field) && pointer === "/result" ? "" : pointer,
+          ])) },
+        }));
+      } else if (section === "variables" && parameter) {
+        if (bindingOptionReason(parameter.schema, { type: typeof content?.value })) { setResourceNotice("变量已保存，类型与此参数不匹配。请选择兼容变量。"); return; }
+        const pointer = "/" + ref.replace(/~/g, "~0").split("/").join("~1");
+        apply((node, graph) => ({ definition: graph, node: { ...node, inputs: { ...node.inputs, [parameter.name]: { source: "environment", pointer, onMissing: { mode: "error" } } } } }));
+      } else if (section === "apis" || section === "mcp") {
+        const previous = controller.tools.find(tool => tool.ref === source.config.toolRef);
+        const useTool = (tool: WorkflowTool) => apply((node, graph) => applyToolOutputDefaults(graph, {
+          ...node,
+          config: { ...node.config, toolRef: tool.ref, contractDigest: tool.contractDigest },
+          inputs: reconcileToolInputs(previous?.inputSchema, tool.inputSchema, node.inputs).inputs,
+        }, tool));
+        void Promise.all([workflowApiV2.tools(environmentRef), rootController.refreshEnvironmentResources()]).then(([{ items }]) => {
+          const exact = `p4:${ownerId}:${ref}:${version}`;
+          const tools = items.filter(tool => tool.connectionRef === ref && tool.available !== false
+            && (tool.ref === exact || tool.ref.startsWith(exact + ":")));
+          if (tools.length === 1) useTool(tools[0]);
+          else if (tools.length > 1) { setResourceCenter(null); setToolChoice({ tools, apply: useTool }); }
+          else setResourceNotice("资源已保存，目录中暂未找到此版本的可用工具。刷新目录后可从节点重新选择。");
+        }).catch(() => setResourceNotice("资源已保存，暂时无法读取工具目录。刷新目录后可从节点重新选择。"));
+      }
+    } });
   }
   const providerValue = useMemo(() => drafts.current, []);
   const flowProducers = useMemo(() => stateFieldProducers(displayedDefinition), [displayedDefinition]);
@@ -1426,7 +1804,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   function editToolResource(tool: WorkflowTool | undefined) {
     if (!tool || readOnly) return;
     if (tool.connectionRef) openResourceEditor({ kind: "api", mode: "edit", ref: tool.connectionRef });
-    else openResourceEditor({ kind: "api", mode: "create", platformTool: tool });
+    else if (tool.apiCopy) openResourceEditor({ kind: "api", mode: "create", platformTool: tool });
   }
   function setOutputReducer(field: string, reducer: string) {
     if (readOnly) return;
@@ -1435,7 +1813,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   function removeRouterOutlet(nodeId: string, outletId: string) {
     controller.editDocument(current => {
       const transitions = current.definition.transitions.filter(edge => edge.from !== nodeId || edge.outlet !== outletId);
-      return { definition: { ...current.definition, nodes: current.definition.nodes.map(node => node.id === nodeId ? { ...node, config: { ...node.config, cases: (node.config.cases as { id: string }[]).filter(item => item.id !== outletId).map((item, index) => ({ ...item, priority: index + 1 })) } } : node), transitions }, editor: { ...current.editor, edges: Object.fromEntries(Object.entries(current.editor.edges).filter(([key]) => transitions.some(edge => edge.id === key))) } };
+      return { definition: syncJoinPredecessors({ ...current.definition, nodes: current.definition.nodes.map(node => node.id === nodeId ? { ...node, config: { ...node.config, cases: (node.config.cases as { id: string }[]).filter(item => item.id !== outletId).map((item, index) => ({ ...item, priority: index + 1 })) } } : node) }, transitions), editor: { ...current.editor, edges: Object.fromEntries(Object.entries(current.editor.edges).filter(([key]) => transitions.some(edge => edge.id === key))) } };
     });
   }
   function applyNodeParams(node: WorkflowNodeV2, inputs: Record<string, Binding>) {
@@ -1443,62 +1821,124 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     updateNode({ config: next.config, inputs: next.inputs });
   }
   function nodeOutputKeys(node: WorkflowNodeV2): string[] {
+    if (node.type === "core.llm" && node.config.agent) return nodeOutputItems(node).map(item => item.key);
     if (node.type === "core.llm") return ["text", ...structuredOutputFields(node).map(field => field.name), "messages", "toolCalls"];
     if (node.type === "core.tool") { const tool = controller.tools.find(item => item.ref === node.config.toolRef); return nodeOutputItems(node, tool).map(item => item.key); }
     if (node.type === "core.tool_dispatch") return ["toolMessages"];
-    if (node.type === "core.transform") return String(node.config.operationRef) === "core.message" ? ["messages"] : ["value"];
+    if (node.type === "core.transform") return nodeOutputItems(node, undefined, operations?.[String(node.config.operationRef ?? "")]).map(item => item.key);
     if (node.type === "core.function") { const properties = (node.config.outputSchema as JsonSchema | undefined)?.properties; return properties && typeof properties === "object" && !Array.isArray(properties) ? Object.keys(properties) : ["value"]; }
-    if (node.type === "core.memory") return ["value"];
+    if (node.type === "core.memory") return ["value", "found", "version"];
     if (node.type === "core.progress") return ["message", "percent"];
     if (node.type === "core.subgraph") { const reference = workflowReferenceInNode(node); if (reference) { const state = referenceDocumentFor(node); return state?.status === "ready" ? referenceOutputFields(state.document.definition.outputSchema).map(field => field.name) : []; } return ["result"]; }
     return [];
   }
-  function nodeProcessing(node: WorkflowNodeV2) {
-    if (node.type === "core.subgraph" && !graphInNode(node)) {
-      const reference = workflowReferenceInNode(node);
-      return <div className="wf-field-note" role="note">
-        {reference ? <p>此节点按固定版本调用一个独立工作流。输入接到目标启动输入，输出按目标返回字段写入父流程数据；运行环境来自调用目标配置。</p> : <p>此调用节点缺少有效的固定版本引用，请重新选择目标。</p>}
-      </div>;
+  function promptFields(node: WorkflowNodeV2): { label: string; binding: Binding }[] {
+    if (node.type !== "core.llm") return [];
+    const predecessors = new Map<string, string[]>();
+    for (const edge of [...definition.transitions, ...sendTargetRelations(definition)]) {
+      const input = predecessors.get(edge.to) ?? [];
+      input.push(edge.from);
+      predecessors.set(edge.to, input);
     }
-    if (authoringNodeTypes.some(item => item.type === node.type)) return <AuthoringProcessing environmentRef={environment?.environmentRef} node={node} graph={definition} onChange={updateNode} hideHeading onEditFunction={(ref, version) => openResourceEditor({ kind: "function", mode: "edit", ref, version })}/>;
-    if (node.type === "core.router") return <RouterFields node={node} stateSchema={definition.state.schema} onChange={updateNode} onRemoveOutlet={id => removeRouterOutlet(node.id, id)} hideHeading/>;
-    if (node.type === "core.start") return <StartInputFields definition={definition} onChange={controller.editDefinition}/>;
-    return <ProcessingFields node={node} environment={activeEnvironment} tools={controller.tools} stateSchema={definition.state.schema} onChange={updateNode} onAddModel={() => openResourceEditor({ kind: "provider", mode: "create" }, (ref, version, content) => void bindCreatedResource("providers", ref, version, content))} hideHeading/>;
+    const upstream = new Set<string>([node.id]);
+    const pending = [...(predecessors.get(node.id) ?? [])];
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (upstream.has(id)) continue;
+      upstream.add(id);
+      pending.push(...(predecessors.get(id) ?? []));
+    }
+    upstream.delete(node.id);
+    const fields = definition.state.schema.properties as Record<string, JsonSchema> | undefined;
+    return Object.entries(fields ?? {}).flatMap(([name, schema]) => {
+      const owners = (flowProducers.get(name) ?? []).filter(id => {
+        if (!upstream.has(id)) return false;
+        const producer = definition.nodes.find(item => item.id === id);
+        if (producer?.type !== "core.tool") return true;
+        const tool = controller.tools.find(item => item.ref === producer.config.toolRef);
+        return !toolOutputRemoved(tool, producer.writes[name] ?? "");
+      });
+      const origin = owners.length ? owners.map(id => flowNodeLabels[id] ?? id).join("、") : inputInitializedFields.has(name) ? "启动输入" : "";
+      if (!origin) return [];
+      return [{
+        label: `${origin} › ${String(schema?.title ?? name)}`,
+        binding: { source: "state" as const, pointer: "/"+name.replace(/~/g, "~0").split("/").join("~1"), onMissing: { mode: "error" as const } },
+      }];
+    });
+  }
+  function nodeProcessing(node: WorkflowNodeV2, part: "resource" | "rules" = "rules") {
+    if (node.type === "core.router") return <RouterFields node={node} inputSchema={definition.inputSchema}
+      stateSchema={definition.state.schema} onChange={updateNode} onRemoveOutlet={id => removeRouterOutlet(node.id, id)}/>;
+    if (authoringNodeTypes.some(item => item.type === node.type)) return <AuthoringProcessing
+      environmentRef={environment?.environmentRef} node={node} graph={definition} onChange={updateNode} part={part}
+      onCreateSendItem={(field, type) => controller.editDefinition(current => {
+        const next = withStateField(current, field, type);
+        return { ...next, nodes: next.nodes.map(item => item.id === node.id ? { ...item, config: { ...item.config, itemKey: field } } : item) };
+      })}
+      onEditFunction={(ref, version) => openResourceEditor({ kind: "function", mode: "edit", ref, version })}/>;
+    return <>
+      <ProcessingFields node={node} operations={operations} environment={activeEnvironment} tools={controller.tools}
+        onChange={updateNode} onAddModel={() => createNodeResource("providers", node)} promptFields={promptFields(node)} part={part} hideHeading/>
+      {part === "resource" && node.type === "core.tool" && !readOnly ? <div className="wf-insertion-actions">
+        <button type="button" onClick={() => createNodeResource("apis", node)}>新建 API</button>
+        <button type="button" onClick={() => createNodeResource("mcp", node)}>连接 MCP 服务</button>
+      </div> : null}
+    </>;
+  }
+  function renameForkOutlet(node: WorkflowNodeV2, outlet: string, name: string) {
+    if (readOnly || !Array.isArray(node.config.branches)) return false;
+    if (node.config.branches.includes(name) || ["next", "failure", "has_calls", "item", "default"].includes(name)) {
+      controller.setError("分支名称与现有出口重复，请使用其他名称。");
+      return false;
+    }
+    controller.editDefinition(current => ({
+      ...current,
+      nodes: current.nodes.map(item => item.id === node.id ? { ...item, config: {
+        ...item.config, branches: (item.config.branches as string[]).map(branch => branch === outlet ? name : branch),
+      } } : item),
+      transitions: current.transitions.map(edge => edge.from === node.id && edge.outlet === outlet ? { ...edge, outlet: name } : edge),
+    }));
+    return true;
   }
   function nodeOutletsSection(node: WorkflowNodeV2) {
     return <div data-config-field="outlets" className="wf-nodepanel-outlets">
       {outlets(node).map(outlet => {
         const connected = definition.transitions.find(edge => edge.from === node.id && edge.outlet === outlet);
-        const connectedTo = connected ? definition.nodes.find(candidate => candidate.id === connected.to) : undefined;
-        const value = node.type === "control.send" && outlet === "item" ? String(node.config.target ?? "") : connected?.to ?? "";
+        const sendItem = node.type === "control.send" && outlet === "item";
+        const label = node.type === "control.send" && outlet === "next" ? "同时继续（可选）" : visibleOutletLabel(node, outlet) || "下一步";
+        const value = sendItem ? String(node.config.target ?? "") : connected?.to ?? "";
+        const connectedTo = value ? definition.nodes.find(candidate => candidate.id === value) : undefined;
         return <label key={outlet}>
-          <span>{outletDisplayName(node, outlet) || "下一步"}</span>
-          <select aria-label={`出口 ${outlet}`} disabled={readOnly} value={value} onChange={event => {
+          <span>{label}{sendItem ? <small className="wf-required">＊必填</small> : null}</span>
+          <select aria-required={sendItem || undefined} aria-invalid={sendItem && !value || undefined} aria-label={`出口 ${node.type === "control.send" ? label : outlet}`} disabled={readOnly} value={value} onChange={event => {
             if (event.target.value) connect({ source: node.id, target: event.target.value, sourceHandle: outlet, targetHandle: "input" }, connected?.id);
-            else if (node.type === "control.send" && outlet === "item") updateNode({ config: { ...node.config, target: "" } });
+            else if (sendItem) updateNode({ config: { ...node.config, target: "" } });
             else if (connected) removeEdge(connected.id);
           }}>
             <option value="">未连接</option>
-            {definition.nodes.filter(candidate => candidate.id !== node.id && candidate.type !== "core.start").map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.label}</option>)}
+            {definition.nodes.filter(candidate => candidate.id !== node.id && candidate.type !== "core.start" && !(sendItem && candidate.type === "core.end")).map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.label}</option>)}
           </select>
           <small className={connectedTo ? "wf-outlet-connected" : "wf-outlet-unconnected"}>{connectedTo ? `已连接：${connectedTo.label}` : "未连接"}</small>
         </label>;
       })}
     </div>;
   }
-  function nodeAdvancedSection(node: WorkflowNodeV2) {
+  function nodeReducerFields(node: WorkflowNodeV2) {
     const writes = Object.keys(node.writes);
-    const reducerOptions = { replace: "替换", append: "追加", messages: "合并消息" } as Record<string, string>;
-    return <fieldset className="wf-node-form" disabled={readOnly}>
-      {node.type === "core.llm" ? <LlmAdvancedSettings node={node} stateSchema={definition.state.schema} onChange={updateNode}/> : null}
-      <details><summary>节点参数</summary><JsonField ownerNodeId={node.id} fieldId={`${node.id}-config`} label="节点参数" value={node.config} onChange={value => updateNode({ config: value })}/></details>
-      {writes.length ? <div className="wf-write-reducers"><h4>输出写入方式</h4>{writes.map(field => {
+    const reducerOptions: Record<string, string> = { replace: "替换", append: "追加", messages: "合并消息", "edu.sum": "数值累计", "edu.max": "最大值", "edu.unique": "列表去重" };
+    const needsMerge = writes.some(field => (flowProducers.get(field)?.length ?? 0) > 1 || definition.state.reducers[field]?.name !== undefined && definition.state.reducers[field]?.name !== "replace");
+    return writes.length ? <details className="wf-write-reducers" open={needsMerge || undefined}><summary>输出写入方式</summary>{writes.map(field => {
         const current = definition.state.reducers[field]?.name ?? "replace";
         const custom = !Object.prototype.hasOwnProperty.call(reducerOptions, current);
         return <label key={field}>{field}<select aria-label={`${field} 更新方式`} value={current} onChange={event => setOutputReducer(field, event.target.value)}>{Object.entries(reducerOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}{custom ? <option value={current}>自定义</option> : null}</select></label>;
-      })}<small>替换会覆盖旧值；追加会把新值加到列表末尾；合并消息按消息身份保留对话。</small></div> : null}
+      })}<small>替换会覆盖旧值；追加会把新值加到列表末尾；合并消息按消息身份保留对话。写入方式作用于同一流程数据字段的所有节点。</small></details> : null;
+  }
+  function nodeAdvancedSection(node: WorkflowNodeV2) {
+    return <fieldset className="wf-node-form" disabled={readOnly}>
+      {node.type === "core.llm" ? <LlmAdvancedSettings node={node} onChange={updateNode}/> : null}
+      <details><summary>节点参数</summary><JsonField ownerNodeId={node.id} fieldId={`${node.id}-config`} label="节点参数" value={node.config} onChange={value => updateNode({ config: value })}/></details>
       <details><summary>原始绑定与写入</summary><JsonField ownerNodeId={node.id} fieldId={`${node.id}-bindings`} label="输入绑定" value={node.inputs} onChange={inputs => updateNode({ inputs })}/><JsonField ownerNodeId={node.id} fieldId={`${node.id}-writes`} label="写入映射" value={node.writes} onChange={writes => updateNode({ writes })}/></details>
-      <NodeRuntimeFields environmentRef={environment?.environmentRef} persistent={environment?.capabilities.includes("interrupt")} key={`${node.id}-runtime`} node={node} graph={definition} onChange={updateNode}/>
+      <NodeRuntimeFields key={`${node.id}-runtime`} node={node} graph={definition} onChange={updateNode}/>
     </fieldset>;
   }
   function nodeProcessingDescription(node: WorkflowNodeV2) {
@@ -1513,12 +1953,51 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     if (node.type === "core.llm") {
       const provider = activeEnvironment?.providers.find(item => item.ref === node.config.providerRef);
       const model = String(node.config.modelRef || "模型");
-      return `调用 ${provider?.name ? `${provider.name} · ` : ""}${model} 生成回答`;
+      return `调用 ${provider?.name ? `${provider.name} · ` : ""}${model}${node.config.agent ? " 判断并按需执行已授权的工具" : " 生成回答"}`;
     }
-    return processingDescription(node);
+    return processingDescription(node, operations?.[String(node.config.operationRef ?? "")]?.label);
   }
   function nodeSections(node: WorkflowNodeV2, onDropBinding?: (target: string | null, binding: Binding) => void): NodePanelSection[] {
     const sections: NodePanelSection[] = [];
+    if (!readOnly && repairReturn?.consumer === node.id) {
+      const origin = definition.nodes.find(item => item.id === repairReturn.producer);
+      if (origin) sections.push({ id: "repair-return", title: "返回输出配置", content: <button type="button" onClick={() => {
+        setSelection(origin.id);
+        setRepairReturn(null);
+      }}>返回「{origin.label}」</button> });
+    }
+    const tool = node.type === "core.tool" ? controller.tools.find(item => item.ref === node.config.toolRef) : undefined;
+    const missingOutputs = Object.entries(node.writes).filter(([, pointer]) => toolOutputRemoved(tool, pointer));
+    const stateProperties = (definition.state.schema.properties ?? {}) as Record<string, JsonSchema>;
+    if (!readOnly && missingOutputs.length) sections.push({
+      id: "tool-output-warning", title: "替换工具后需要修复的数据",
+      content: <div role="alert">{missingOutputs.map(([field]) => {
+        const consumers = definition.nodes.filter(item => flowConsumers.get(field)?.includes(item.id));
+        const compatible = flattenOutputItems(nodeOutputItems(node, tool, operations?.[String(node.config.operationRef ?? "")])).filter(item => !item.displayOnly && !outputTypeMismatch(item.type, stateProperties[field]));
+        return <div className="wf-field-note" key={field}><p>当前工具已不再返回「{field}」的数据。请更换输出来源，或重新绑定引用它的节点。</p>
+          {compatible.length ? <label>替换输出
+            <select aria-label={`替换「${field}」的输出来源`} value="" onChange={event => {
+              if (event.target.value) applyNodeWrites({ ...node.writes, [field]: event.target.value });
+            }}>
+              <option value="">选择兼容输出</option>
+              {compatible.map(item => <option key={item.pointer} value={item.pointer}>{item.key}</option>)}
+            </select>
+          </label> : null}
+          {consumers.map(consumer => <button type="button" key={consumer.id} onClick={() => {
+            setRepairReturn({ producer: node.id, consumer: consumer.id });
+            setSelection(consumer.id); setEdgeSelection(null); setNodeTab("config");
+            const parameter = Object.entries(consumer.inputs).find(([, value]) => value.source === "state" && pointerFieldName(value.pointer) === field)?.[0];
+            requestAnimationFrame(() => {
+              const isChoice = pointerFieldName(nodeAuthoring(consumer).interrupt?.presentation?.choices?.source) === field;
+              const target = editorRoot.current?.querySelector<HTMLElement>(parameter
+                ? `[data-config-field="inputs/${CSS.escape(parameter)}"] .wf-binding-trigger`
+                : isChoice ? '[data-config-field="response/choices/source"] select' : '[data-config-field="节点配置"] .wf-nodepanel-title');
+              target?.focus();
+            });
+          }}>修复「{consumer.label}」的引用</button>)}
+        </div>;
+      })}</div>,
+    });
     const reference = workflowReferenceInNode(node);
     const referenceState = referenceDocumentFor(node);
     const referenceDocument = referenceState?.status === "ready" ? referenceState.document : undefined;
@@ -1557,29 +2036,96 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
         });
       }
     }
+    if (node.type === "core.end") return [
+    {
+      id: "outputs",
+      title: "输出与写入",
+      description: "工作流返回给调用方的数据",
+      content: <fieldset className="wf-node-form" disabled={readOnly}><GraphOutputFields definition={definition} onChange={controller.editDefinition}/></fieldset>,
+    }, {
+      id: "run-result",
+      title: "运行结果",
+      content: <ResultPresentationFields key={JSON.stringify(safePath)} definition={definition}
+        presentation={editor.resultPresentation} readOnly={readOnly}
+        onChange={resultPresentation => controller.editEditor(current => {
+          const { resultPresentation: previous, ...rest } = current;
+          if (resultPresentation) return { ...rest, resultPresentation };
+          return previous ? rest : current;
+        })}
+        onCreateAnswer={stateField => controller.editDocument(current => ({
+          editor: { ...current.editor, resultPresentation: { mode: "text", field: "answer" } },
+          definition: {
+            ...current.definition,
+            outputSchema: {
+              ...current.definition.outputSchema,
+              properties: { ...(current.definition.outputSchema.properties as Record<string, JsonValue>), answer: { type: "string", title: "结论" } },
+            },
+            outputBindings: {
+              ...current.definition.outputBindings,
+              answer: { source: "state", pointer: "/" + stateField.replace(/~/g, "~0").split("/").join("~1"), onMissing: { mode: "error" } },
+            },
+          },
+        }))}/>,
+    }];
+    const configForm = (content: React.ReactNode) => <fieldset className="wf-node-form" disabled={readOnly}>{content}</fieldset>;
+    if (node.type === "core.confirm") {
+      const confirmation = (part: "reads" | "rules" | "outputs") => configForm(<ConfirmationFields key={node.id + part} part={part}
+        node={node} graph={definition} samples={runSamples} onChange={updateNode}/>);
+      return [
+        { id: "inputs", title: "读取输入", content: confirmation("reads") },
+        { id: "processing", title: "执行规则", description: "用户填写后继续", content: confirmation("rules") },
+        { id: "outputs", title: "输出与写入", content: confirmation("outputs") },
+        { id: "outlets", title: "后续出口", content: nodeOutletsSection(node) },
+      ];
+    }
+    const hasResource = ["core.llm", "core.tool", "core.transform", "core.function"].includes(node.type);
+    if (hasResource) sections.push({ id: "resource", title: "执行资源", content: configForm(<>
+      {nodeProcessing(node, "resource")}
+      {node.type === "core.function" && !readOnly ? <button type="button" onClick={() => createNodeResource("functions", node)}>新建函数并绑定</button> : null}
+    </>) });
+    const hasOwnReads = ["control.send", "control.join", "core.memory"].includes(node.type);
+    if (node.type === "core.start") sections.push({ id: "inputs", title: "读取输入", content: configForm(<StartInputFields definition={definition} onChange={controller.editDefinition}/>) });
+    if (node.type === "core.router") sections.push({ id: "inputs", title: "读取输入", content: <RouterReads node={node} inputSchema={definition.inputSchema} stateSchema={definition.state.schema}/> });
+    if (hasOwnReads && node.type !== "core.memory") sections.push({ id: "inputs", title: "读取输入", content: configForm(<AuthoringProcessing part="reads" graph={definition} node={node} onChange={updateNode}/>) });
+    const hasRules = ["core.llm", "core.router", "core.tool_dispatch", "core.function", "core.memory", "core.progress", "control.join", "control.send"].includes(node.type)
+      && !(node.type === "core.function" && node.config.implementation === "registered");
+    const operationInput = operations?.[String(node.config.operationRef ?? "")]?.inputSchema;
+    const fixedOperationInputs = node.type === "core.transform" && operationInput?.additionalProperties === false;
+    const usesSchemaInputs = fixedOperationInputs || ["core.tool", "core.tool_dispatch", "core.memory"].includes(node.type) || (node.type === "core.function" && Boolean(node.config.inputSchema));
     const tableInputs = !node.type.startsWith("control.") && !["core.start", "core.end", "core.router"].includes(node.type);
+    const paramProducers = new Map(flowProducers);
+    for (const sender of definition.nodes) {
+      if (sender.type === "control.send" && sender.config.target === node.id && typeof sender.config.itemKey === "string") {
+        paramProducers.set(sender.config.itemKey, [sender.id, ...(paramProducers.get(sender.config.itemKey) ?? [])]);
+      }
+    }
     if (tableInputs) {
       const legacyTool = node.type === "core.tool" && node.typeVersion < 2;
-      const tool = node.type === "core.tool" ? controller.tools.find(item => item.ref === node.config.toolRef) : undefined;
-      const needsConnection = node.type === "core.tool" && Boolean(String(node.config.toolRef).startsWith("p4:") || tool?.connectionRef);
-      const inputCount = reference ? (referenceDocument ? referenceInputFields(referenceDocument.definition.inputSchema).length : Object.keys(node.inputs).length) : node.type === "core.tool" ? toolParamRows(tool?.inputSchema ?? { type: "object", properties: {} }, node.inputs).length : Object.keys(node.inputs).length;
-      sections.push({ id: "inputs", title: "输入", description: reference ? "从父流程接到目标工作流的启动输入" : "这个节点要用到的数据", count: inputCount, ...(reference ? {} : node.type !== "core.tool" && !legacyTool && !readOnly ? { action: { label: "＋ 添加输入", onClick: () => applyNodeParams(node, addDeclaredParam(node.inputs).inputs) } } : {}), content: <>{legacyTool ? <p className="wf-field-note">此工具节点仍是旧版定义；请删除后重新添加。</p> : null}{needsConnection ? <button type="button" className="wf-text-button" onClick={() => openResourceEditor({ kind: "api", mode: "create" }, (ref, version, content) => void bindCreatedResource("apis", ref, version, content))}>新建工具连接</button> : null}{reference && referenceState?.status === "loading" ? <p className="wf-field-note" role="status">正在读取目标接口；现有映射会保留。</p> : null}<NodeParamsTable mode={reference ? "schema" : node.type === "core.tool" ? "schema" : "declared"} readOnly={readOnly || legacyTool} inputs={node.type === "core.llm" ? Object.fromEntries(Object.entries(node.inputs).filter(([name]) => name !== "history")) : node.inputs} onChangeInputs={inputs => applyNodeParams(node, inputs)} paramSchema={nodeParamSchema(node)} startInputSchema={definition.inputSchema} stateSchema={definition.state.schema} environmentSchema={environmentSchema} environmentVariables={activeVariableValues} producers={flowProducers} laterProducerFields={laterProducerFields(definition, node.id, flowProducers)} nodeLabels={flowNodeLabels} samples={runSamples} inputInitializedFields={inputInitializedFields} onCreateStateField={(field, type, paramName) => commitStateFieldInput(node, paramName, field, type)} showAdd={false} {...(reference ? { paramSourceLabel: "目标工作流" as const, showSourceAction: false, flagUnknownInputs: Boolean(referenceDocument), emptyLabel: referenceState?.status === "ready" ? "目标工作流没有输入参数。" : referenceState?.status === "error" ? "无法读取目标接口。" : "正在读取目标接口…" } : { tool, onEditTool: () => editToolResource(tool) })} {...(onDropBinding ? { onDropBinding } : {})}/></> });
+      const inputCount = reference ? (referenceDocument ? referenceInputFields(referenceDocument.definition.inputSchema).length : Object.keys(node.inputs).length) : node.type === "core.tool" || fixedOperationInputs ? toolParamRows(nodeParamSchema(node), node.inputs).length : Object.keys(node.inputs).length;
+      sections.push({ id: "inputs", title: "读取输入", description: reference ? "从父流程接到目标工作流的启动输入" : "这个节点要用到的数据", count: inputCount, ...(reference ? {} : !usesSchemaInputs && !legacyTool && !readOnly ? { action: { label: "＋ 添加输入", onClick: () => applyNodeParams(node, addDeclaredParam(node.inputs).inputs) } } : {}), content: <>{node.type === "core.memory" ? configForm(<AuthoringProcessing part="reads" graph={definition} node={node} onChange={updateNode}/>) : null}
+        {node.type === "core.function" ? configForm(<FunctionContractFields node={node} direction="input" onChange={updateNode}/>) : null}
+        {node.type === "core.llm" ? configForm(<LlmHistoryInput node={node} stateSchema={definition.state.schema} onChange={updateNode}/>) : null}
+        {legacyTool ? <p className="wf-field-note">此工具节点仍是旧版定义；请删除后重新添加。</p> : null}{reference && referenceState?.status === "loading" ? <p className="wf-field-note" role="status">正在读取目标接口；现有映射会保留。</p> : null}<NodeParamsTable mode={reference || usesSchemaInputs ? "schema" : "declared"} readOnly={readOnly || legacyTool} inputs={node.type === "core.llm" ? Object.fromEntries(Object.entries(node.inputs).filter(([name]) => name !== "history")) : node.inputs} onChangeInputs={inputs => applyNodeParams(node, inputs)} paramSchema={nodeParamSchema(node)} startInputSchema={definition.inputSchema} stateSchema={definition.state.schema} environmentSchema={environmentSchema} environmentVariables={activeVariableValues} producers={paramProducers} laterProducerFields={laterProducerFields(definition, node.id, flowProducers)} nodeLabels={flowNodeLabels} samples={runSamples} inputInitializedFields={inputInitializedFields} onCreateStateField={(field, type, paramName) => commitStateFieldInput(node, paramName, field, type)} onCreateVariable={(name, schema) => createNodeResource("variables", node, { name, schema })} showAdd={false} {...(reference ? { paramSourceLabel: "目标工作流" as const, showSourceAction: false, flagUnknownInputs: Boolean(referenceDocument), emptyLabel: referenceState?.status === "ready" ? "目标工作流没有输入参数。" : referenceState?.status === "error" ? "无法读取目标接口。" : "正在读取目标接口…" } : usesSchemaInputs && node.type === "core.function" ? { paramSourceLabel: "函数", showSourceAction: false, emptyLabel: "这个函数没有输入参数。" } : node.type === "core.tool" ? { tool, onEditTool: () => editToolResource(tool) } : {
+          paramSourceLabel: node.type === "core.transform" ? "转换操作" : "节点",
+          showSourceAction: false, emptyLabel: "此节点没有要绑定的参数。",
+        })} {...(onDropBinding ? { onDropBinding } : {})}/></> });
     }
-    if (!reference) sections.push({ id: "processing", title: "处理", description: nodeProcessingDescription(node), content: <fieldset className="wf-node-form" disabled={readOnly}>{nodeProcessing(node)}</fieldset> });
+    if (hasRules) sections.push({ id: "processing", title: "执行规则", description: nodeProcessingDescription(node), content: configForm(nodeProcessing(node)) });
     if (isRetiredNode(node)) sections.push({ id: "retired", title: "旧版本节点", content: <p role="alert" className="wf-field-note">此节点是旧版本，请删除后重新添加。旧版定义不再执行，也不会自动转换。</p> });
     const outputKeys = nodeOutputKeys(node);
-    if (outputKeys.length || Object.keys(node.writes).length) {
+    if (outputKeys.length || Object.keys(node.writes).length || node.type === "core.function") {
       const addOpen = outputAddNode === node.id;
-      const structured = node.type === "core.llm" && structuredOutputFields(node).length > 0;
+      const structured = node.type === "core.llm" && !node.config.agent && structuredOutputFields(node).length > 0;
       const tool = node.type === "core.tool" ? controller.tools.find(item => item.ref === node.config.toolRef) : undefined;
       const outputNode = reference && referenceDocument ? { ...node, config: { ...node.config, graph: { outputSchema: referenceDocument.definition.outputSchema } as JsonValue } } : node;
       sections.push({
         id: "outputs",
-        title: "输出",
-        description: reference ? "把目标工作流返回的字段写入父流程数据" : structured ? "模型将按这些字段返回结果" : "把结果写入流程数据",
+        title: "输出与写入",
+        description: reference ? "把目标工作流返回的字段写入父流程数据" : structured ? "结构化输出 · 模型按字段返回" : node.type === "core.llm" ? "文本输出 · 可添加结构化字段" : node.type === "core.progress" ? "运行记录会自动显示进度。需要在后续节点读取时，可添加输出映射。" : "把结果写入流程数据",
         count: Object.keys(node.writes).length,
-        ...(!readOnly ? { action: { label: "＋ 添加输出", expanded: addOpen, onClick: () => setOutputAddNode(current => current === node.id ? null : node.id) } } : {}),
-        content: <NodeOutputsTable
+        ...(!readOnly ? { action: { label: node.type === "core.llm" ? "＋ 添加结构化字段" : "＋ 添加输出", expanded: addOpen, onClick: () => setOutputAddNode(current => current === node.id ? null : node.id) } } : {}),
+        content: <>{node.type === "core.function" ? configForm(<FunctionContractFields node={node} direction="output" onChange={updateNode}/>) : null}<NodeOutputsTable
+          operation={operations?.[String(node.config.operationRef ?? "")]}
           node={outputNode}
           writes={node.writes}
           onChangeWrites={applyNodeWrites}
@@ -1599,11 +2145,19 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
           producers={flowProducers}
           onChangeFieldType={applyFieldTypeFix}
           readOnly={readOnly}
-        />,
+        />{configForm(nodeReducerFields(node))}</>,
       });
     }
-    if (!node.type.startsWith("control.") && node.type !== "core.end") sections.push({ id: "outlets", title: "出口连接", description: "这个节点之后执行的节点", count: outlets(node).length, content: nodeOutletsSection(node) });
-    const advancedDescription = node.type === "core.llm" ? "对话历史 · 温度 · 更新方式 · 重试" : "更新方式 · 重试 · 超时";
+    if (outlets(node).length || node.type === "control.fork") sections.push({
+      id: "outlets", title: "后续出口", content: <>
+        {node.type === "core.router" ? configForm(<RouterFields mode="outlets" node={node} inputSchema={definition.inputSchema}
+          stateSchema={definition.state.schema} onChange={updateNode} onRemoveOutlet={id => removeRouterOutlet(node.id, id)}/>) : null}
+        {node.type === "control.fork" ? configForm(<AuthoringProcessing part="outlets" graph={definition} node={node} onChange={updateNode} onRenameForkOutlet={(outlet, name) => renameForkOutlet(node, outlet, name)}/>) : null}
+        {nodeOutletsSection(node)}
+        {configForm(<NodeRuntimeFields part="outlets" graph={definition} node={node} onChange={updateNode}/>)}
+      </>,
+    });
+    const advancedDescription = node.type === "core.llm" ? "温度 · 重试 · 超时" : "重试 · 超时 · 原始配置";
     sections.push({ id: "advanced", title: "高级", description: advancedDescription, defaultCollapsed: true, content: nodeAdvancedSection(node) });
     sections.push({ id: "test", title: "测试", description: "真实调用模型或工具，并检查本次结果", content: nodeFooter(node) });
     return sections;
@@ -1618,8 +2172,17 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
   }
   /** Parameter definition structure for this node; never the workflow startup input structure. */
   function nodeParamSchema(node: WorkflowNodeV2): JsonSchema {
+    if (node.type === "core.tool_dispatch") return { type: "object", properties: {
+      toolCalls: { type: "array", title: "工具调用列表", items: { type: "object", properties: {
+        id: { type: "string" }, name: { type: "string" }, arguments: { type: "object" },
+      }, required: ["id", "name", "arguments"], additionalProperties: false } },
+    }, required: ["toolCalls"], additionalProperties: false };
+    if (node.type === "core.memory") return { type: "object", properties: node.config.operation === "put"
+      ? { key: { type: "string", title: "覆盖默认键" }, value: { title: "记忆值" }, expectedVersion: { type: "integer", title: "期望的记忆版本" } }
+      : { key: { type: "string", title: "覆盖默认键" } }, required: node.config.operation === "put" ? ["value"] : [] };
     if (node.type === "core.tool") return toolInputSchema(node);
     if (node.type === "core.function") return functionInputSchema(node);
+    if (node.type === "core.transform") return operations?.[String(node.config.operationRef ?? "")]?.inputSchema ?? { type: "object" };
     if (node.type === "core.subgraph" && workflowReferenceInNode(node)) { const state = referenceDocumentFor(node); return state?.status === "ready" ? state.document.definition.inputSchema : { type: "object", properties: {} }; }
     return { type: "object", properties: {} };
   }
@@ -1651,9 +2214,9 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     if (reason) return <div className="wf-test-block"><button type="button" className="primary" disabled title={reason}>测试</button><small role="status">先修复本节点：{reason}</small></div>;
     return <button type="button" className="primary" onClick={() => openNodeWorkbench("test")}>测试</button>;
   }
-  return <JsonDraftProvider drafts={providerValue} onPending={pending}>{referenceTarget ? null : <WorkflowLeaveBlocker dirty={controller.dirty || controller.inputDirty} pendingFields={pendingFields.length} allowLeave={allowLeave} control={blockerControl} onBlockedChange={setBlockerBlocked} />}<main ref={editorRoot} className={`wf-v2-workspace wf-unified ${readOnly ? "read-only" : ""}`} style={{ "--wf-inspector-width": tab === "state" ? "640px" : "500px", "--wf-history-height": `${historyDockHeight}px`, "--wf-result-left": historyOpen ? "580px" : "16px", "--wf-result-right": resourcePanelOpen ? "484px" : inspectorVisible ? "calc(var(--wf-inspector-width) + 24px)" : "16px" } as CSSProperties} tabIndex={-1} onBlur={controller.endEditGroup} onPointerUp={controller.endEditGroup}>{navigation}
+  return <JsonDraftProvider drafts={providerValue} onPending={pending}>{referenceTarget ? null : <WorkflowLeaveBlocker dirty={controller.dirty || controller.inputDirty} pendingFields={pendingFields.length} allowLeave={allowLeave} control={blockerControl} onBlockedChange={setBlockerBlocked} />}<main ref={editorRoot} className={`wf-v2-workspace wf-unified ${readOnly ? "read-only" : ""}`} style={{ "--wf-inspector-width": tab === "state" ? "640px" : "500px", "--wf-result-right": resourcePanelOpen ? "484px" : inspectorVisible ? "calc(var(--wf-inspector-width) + 24px)" : "16px" } as CSSProperties} tabIndex={-1} onBlur={controller.endEditGroup} onPointerUp={controller.endEditGroup}>{navigation}
     <EduFlowAssistant context={assistantWorkflowContext} contextLabel={assistantWorkflowLabel} />
-    <header className="wf-v2-topbar"><button className="wf-topbar-back" aria-label={reference ? `返回调用节点：${reference.caller.nodeLabel}` : "返回工作流库"} title={reference ? `返回调用节点：${reference.caller.nodeLabel}` : undefined} onClick={requestBack}><ArrowLeft size={18}/></button><div className="wf-name"><small>工作流</small><div className="wf-name-line"><span ref={nameMeasureRef} className="wf-name-measure" aria-hidden="true">{workflowName || " "}</span><input ref={nameInputRef} aria-label="工作流名称" title={workflowName} style={{ width: workflowNameWidth }} value={workflowName} readOnly={readOnly} onChange={event => rootController.editDefinition(current => ({...current,name:event.target.value}),"name")} /><span className="wf-revision-badge">{executionView ? "流程版本" : "版本"} {inspection?.definition.revision ?? rootController.definition.revision}</span></div></div><div className="wf-v2-topbar-actions"><VariableEnvironmentSelect environments={variableEnvironments} value={variableEnvironmentId} disabled={readOnly} resourceUpdates={resourceUpdates.length} resourcesOpen={resourcePanelOpen} onToggleResources={toggleResourcePanel} onChange={id=>{setVariableEnvironmentId(id);controller.setVariableEnvironment(id);try{window.localStorage.setItem(`eduflow.workflow.variableEnvironment.${rootController.definition.workflowId}`,id);}catch{/* presentation preference only */}}}/><button title="撤销 Ctrl/Cmd+Z" aria-label="撤销" disabled={readOnly||!controller.canUndo} onClick={controller.undo}><Undo2 size={17}/></button><button title="重做 Ctrl+Y / Shift+Cmd+Z" aria-label="重做" disabled={readOnly||!controller.canRedo} onClick={controller.redo}><Redo2 size={17}/></button><button aria-label="运行历史" title="运行历史" onClick={() => setHistoryOpen(true)}><History size={17}/></button>{executionView ? <span className={`wf-save-state ${executionTone(observedState.phase)}`} role="status">{observationStatus}</span> : readOnly ? <span className="wf-save-state ready" role="status">只读 · {observationStatus}</span> : <span className={`wf-save-state ${autoSaveFailed ? "failed" : autoSaving || (controller.busy && controller.dirty) ? "saving" : controller.dirty ? "dirty" : "ready"}`} role="status" aria-live="polite"><i aria-hidden="true" />{autoSaveFailed ? "保存失败" : autoSaving || (controller.busy && controller.dirty) ? "保存中…" : controller.dirty ? "有未保存修改" : "已保存"}</span>}{!executionView&&observedState.phase==='waiting'?<span className="wf-run-submitted-hint" role="status">等待回应 · 请在节点气泡中填写并提交</span>:controller.notice === runSubmittedNotice ? <span className="wf-run-submitted-hint" role="status">运行已提交 · 编辑只影响下次运行</span> : null}<button className="primary" disabled={controller.busy || !environment || readOnly || !resourcesReady} title={!resourcesReady ? resourcesBlockedMessage : undefined} onClick={() => requestRun()}><Play size={17}/>运行</button>{run && !["success","failed","cancelled","continued"].includes(run.status) ? <button disabled={controller.busy || controller.cancelPending} aria-busy={controller.cancelPending} onClick={() => void controller.cancel()}><Square size={16}/>{controller.cancelPending ? "正在提交取消…" : "取消"}</button> : null}</div></header>
+    <header className="wf-v2-topbar"><button className="wf-topbar-back" aria-label={reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回动手任务" : "返回工作流库"} title={reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回动手任务" : undefined} onClick={requestBack}><ArrowLeft size={18}/></button><div className="wf-name"><small>工作流</small><div className="wf-name-line"><span ref={nameMeasureRef} className="wf-name-measure" aria-hidden="true">{workflowName || " "}</span><input ref={nameInputRef} aria-label="工作流名称" title={workflowName} style={{ width: workflowNameWidth }} value={workflowName} readOnly={readOnly} onChange={event => rootController.editDefinition(current => ({...current,name:event.target.value}),"name")} /><span className="wf-revision-badge">{executionView ? "流程版本" : "版本"} {inspection?.definition.revision ?? rootController.definition.revision}</span></div></div><div className="wf-v2-topbar-actions"><VariableEnvironmentSelect environments={variableEnvironments} value={variableEnvironmentId} disabled={readOnly} resourceUpdates={resourceUpdates.length} resourcesOpen={resourcePanelOpen} onToggleResources={toggleResourcePanel} onChange={id=>{setVariableEnvironmentId(id);controller.setVariableEnvironment(id);try{window.localStorage.setItem(`eduflow.workflow.variableEnvironment.${rootController.definition.workflowId}`,id);}catch{/* presentation preference only */}}}/><button title="撤销 Ctrl/Cmd+Z" aria-label="撤销" disabled={readOnly||!controller.canUndo} onClick={controller.undo}><Undo2 size={17}/></button><button title="重做 Ctrl+Y / Shift+Cmd+Z" aria-label="重做" disabled={readOnly||!controller.canRedo} onClick={controller.redo}><Redo2 size={17}/></button>{executionView ? <span className={`wf-save-state ${executionTone(observedState.phase)}`} role="status">{observationStatus}</span> : readOnly ? <span className="wf-save-state ready" role="status">只读 · {observationStatus}</span> : <span className={`wf-save-state ${autoSaveFailed ? "failed" : autoSaving || (controller.busy && controller.dirty) ? "saving" : controller.dirty ? "dirty" : "ready"}`} role="status" aria-live="polite"><i aria-hidden="true" />{autoSaveFailed ? "保存失败" : autoSaving || (controller.busy && controller.dirty) ? "保存中…" : controller.dirty ? "有未保存修改" : "已保存"}</span>}{!executionView&&observedState.phase==='waiting'?<span className="wf-run-submitted-hint" role="status">等待回应 · 请在节点气泡中填写并提交</span>:controller.notice === runSubmittedNotice ? <span className="wf-run-submitted-hint" role="status">运行已提交 · 编辑只影响下次运行</span> : null}<button className="primary" disabled={controller.busy || !environment || readOnly || !resourcesReady} title={!resourcesReady ? resourcesBlockedMessage : undefined} onClick={() => requestRun()}><Play size={17}/>运行</button>{run && !["success","failed","cancelled","continued"].includes(run.status) ? <button disabled={controller.busy || controller.cancelPending} className="wf-workspace-cancel" aria-label={controller.cancelPending ? "正在提交取消" : "取消运行"} aria-busy={controller.cancelPending} onClick={() => void controller.cancel()}><Square size={16}/><span>{controller.cancelPending ? "正在提交取消…" : "取消"}</span></button> : null}</div></header>
     {reference ? <div className={`wf-reference-context${reference.pinnedReadOnly ? " read-only" : ""}`} role="region" aria-label="调用上下文">
       <button type="button" className="wf-reference-context-back" aria-label={`返回调用节点：${reference.caller.nodeLabel}`} onClick={requestBack}><ArrowLeft size={14}/>返回调用节点</button>
       <nav className="wf-reference-context-trail" aria-label="调用路径">
@@ -1669,31 +2232,36 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
       </div>
     </div> : null}
     {visibleError ? <div className="wf-v2-alert" role="alert"><AlertTriangle size={18}/><span>{visibleError}</span>{controller.inputInvalid ? <button onClick={locateInputError}>定位外部调用数据</button> : pendingFields.length ? <button onClick={locatePendingEdit}>定位未完成编辑</button> : null}{controller.saveConflict ? <button onClick={() => setDialog("conflict")}>查看保存冲突</button> : null}<button onClick={() => { setPendingAction(null); controller.setError(""); }}>关闭</button></div> : null}{controller.notice && controller.notice !== runSubmittedNotice ? <div className={`wf-v2-notice ${controller.notice.includes("未通过") ? "warning" : ""}`} role="status">{controller.notice}</div> : null}
-    {!readOnly && resourcesLoading ? <div className="wf-v2-notice wf-v2-env-notice" role="status"><Loader2 size={15} aria-hidden="true" className="spin"/><span>正在加载资源与工具目录，完成后即可运行和测试节点。</span>{controller.toolsError ? <button type="button" onClick={() => void controller.refreshTools()}>重试加载工具</button> : null}</div> : !readOnly && controller.toolsError ? <div className="wf-v2-notice wf-v2-env-notice warning" role="alert"><span>工具目录加载失败：{controller.toolsError}</span><button type="button" onClick={() => void controller.refreshTools()}>重试加载工具</button></div> : null}
+    {!historyOpen && !readOnly && resourcesLoading ? <div className="wf-v2-notice wf-v2-env-notice" role="status"><Loader2 size={15} aria-hidden="true" className="spin"/><span>正在加载资源与工具目录，完成后即可运行和测试节点。</span>{controller.toolsError ? <button type="button" onClick={() => void controller.refreshTools()}>重试加载工具</button> : null}</div> : !readOnly && controller.toolsError ? <div className="wf-v2-notice wf-v2-env-notice warning" role="alert"><span>工具目录加载失败：{controller.toolsError}</span><button type="button" onClick={() => void controller.refreshTools()}>重试加载工具</button></div> : null}
     {referenceNotice ? <div className={`wf-v2-notice ${referenceNotice.includes("待修复") ? "warning" : ""}`} role="status"><span>{referenceNotice}</span><button type="button" onClick={() => setReferenceNotice("")}>关闭</button></div> : null}
     {referenceSaveBlocked && controller.dirty ? <div className="wf-v2-notice warning" role="status"><span>{referenceUnavailable ? "调用目标或固定版本无法读取，草稿会保留，但修复或更换目标后才能保存或运行。" : referenceLoading ? "正在读取调用目标与固定版本，草稿会保留；读取完成后会重新校验接口映射。" : "调用工作流的接口映射尚未完成，草稿会保留，但修复后才能保存或运行。"}</span><button type="button" disabled={referenceLoading && !referenceUnavailable} onClick={() => { const first = firstBlockingReferenceUsage(referenceValidation); if (first) locateReferenceUsage(first); }}>定位调用节点</button></div> : null}
     {runBlockedIssues.length ? <div className="wf-v2-run-blocked" role="alert"><AlertTriangle size={17}/><div className="wf-v2-run-blocked-copy"><strong>运行前发现 {runBlockedIssues.length} 处问题</strong><span>{runBlockedIssues[0].summary ?? `${runBlockedIssues[0].title}：${runBlockedIssues[0].detail}`}</span></div><button type="button" onClick={() => locatePreflightIssue(runBlockedIssues[0])}>定位</button><button type="button" className="wf-v2-run-blocked-close" aria-label="关闭运行前提示" onClick={() => setRunBlockedIssues([])}>×</button></div> : null}
 {envAvailability === "error" || envAvailability === "unavailable" ? <div className="wf-v2-notice wf-v2-env-notice warning" role="alert"><span>{envAvailability === "error" ? `工作流服务暂时不可用，暂时无法校验和运行${controller.environmentError ? `：${controller.environmentError}` : "。"}` : reference ? `目标运行环境「${controller.environmentRef}」当前不可用或无权访问，无法加载工具、校验或运行；不会回退到其他环境。请返回调用节点更换环境。` : controller.environments.length ? `所选运行环境「${controller.environmentRef}」当前不可用或无权访问，请选择本人已获授权的环境。` : "当前账号没有可用的运行环境，无法加载工具、校验或运行。"}</span><button type="button" disabled={controller.busy} onClick={() => void controller.refreshEnvironments()}>重试连接</button></div> : null}
-    {unresolved.length ? <div className="wf-v2-notice" role="status"><span>该流程有 {unresolved.length} 项执行能力未绑定。</span><button type="button" onClick={()=>showTab("environment")}>去绑定</button></div> : null}
+    {!historyOpen && !executionView && unresolved.length ? <div className="wf-v2-notice" role="status"><span>该流程有 {unresolved.length} 项执行能力未绑定。</span><button type="button" onClick={()=>showTab("environment")}>去绑定</button></div> : null}
     {visibleDiagnostics.length ? <section className="wf-problems" aria-label="问题摘要"><strong data-config-field="问题摘要" tabIndex={-1}>{visibleDiagnostics.length} 个问题</strong>{visibleDiagnostics.map((item,index) => { const text = diagnosticText(item,definition); return <button key={`${item.code}-${index}`} onClick={() => locateDiagnostic(item)}>{text.location}：{text.title}</button>; })}</section> : null}
     <ReactFlowProvider>
     <div className="wf-v2-body">
-    <div className="wf-floating-left"><button aria-label="添加组件" aria-pressed={paletteOpen} onClick={togglePalette}><Plus size={18}/>添加组件</button><div className="wf-assistant-trigger-group"><button type="button" className="wf-assistant-trigger" aria-label="助手提议 · 预览" aria-pressed={assistantPreviewOpen} aria-describedby="wf-assistant-preview-note" disabled={!assistantProposal} onClick={() => setAssistantPreviewOpen(value => !value)}><Sparkles size={16}/>助手提议 · 预览</button><small id="wf-assistant-preview-note" className="wf-assistant-trigger-note" role="note">{assistantProposal ? "示例数据 · 只读，不会分析当前流程或修改画布" : "示例预览尚未接入：当前没有可显示的示例建议"}</small></div>{(safePath.length > 0 || projectionRoot.definition.nodes.some(node => node.type === "core.subgraph" && Boolean(graphInNode(node)))) ? <nav className="wf-graph-crumb" aria-label="子图路径">{safePath.length ? <button type="button" className="wf-graph-back" aria-label={`返回调用节点：${callerNode?.label ?? "上层画布"}`} title={`返回调用节点：${callerNode?.label ?? "上层画布"}`} onClick={()=>navigateGraph(safePath.slice(0,-1),{selectNodeId:safePath[safePath.length-1]})}><ArrowLeft size={13}/>返回调用节点</button> : null}{safePath.length ? <span className="wf-graph-separator" aria-hidden="true"/> : null}{safePath.length ? <button type="button" onClick={()=>navigateGraph([])}>主流程</button> : <span className="wf-graph-current" aria-current="page">主流程</span>}{safePath.map((id,index)=>{const label=graphAtPath(projectionRoot.definition,safePath.slice(0,index)).nodes.find(node=>node.id===id)?.label??id;return index===safePath.length-1?<span key={`${id}-${index}`} className="wf-graph-current" aria-current="page">› {label}{currentScopeReference?<small className="wf-graph-reference-version"> · 目标版本 {currentScopeReference.revision} · 环境 {currentScopeReference.environmentRef}{currentScopeReference.targetAvailable?"":" · 快照缺失"}</small>:null}</span>:<button key={`${id}-${index}`} type="button" onClick={()=>navigateGraph(safePath.slice(0,index+1))}>› {label}</button>;})}</nav> : null}</div>
+    <div className="wf-floating-left"><button aria-label="添加步骤" disabled={readOnly} aria-pressed={standalonePaletteOpen} onClick={togglePalette}><Plus size={18}/>添加步骤</button><div className="wf-assistant-trigger-group"><button type="button" className="wf-assistant-trigger" aria-label="助手提议 · 预览" aria-pressed={assistantPreviewOpen} aria-describedby="wf-assistant-preview-note" disabled={!assistantProposal} onClick={() => setAssistantPreviewOpen(value => !value)}><Sparkles size={16}/>助手提议 · 预览</button><small id="wf-assistant-preview-note" className="wf-assistant-trigger-note" role="note">{assistantProposal ? "示例数据 · 只读，不会分析当前流程或修改画布" : "示例预览尚未接入：当前没有可显示的示例建议"}</small></div>{(safePath.length > 0 || projectionRoot.definition.nodes.some(node => node.type === "core.subgraph" && Boolean(graphInNode(node)))) ? <nav className="wf-graph-crumb" aria-label="子图路径">{safePath.length ? <button type="button" className="wf-graph-back" aria-label={`返回调用节点：${callerNode?.label ?? "上层画布"}`} title={`返回调用节点：${callerNode?.label ?? "上层画布"}`} onClick={()=>navigateGraph(safePath.slice(0,-1),{selectNodeId:safePath[safePath.length-1]})}><ArrowLeft size={13}/>返回调用节点</button> : null}{safePath.length ? <span className="wf-graph-separator" aria-hidden="true"/> : null}{safePath.length ? <button type="button" onClick={()=>navigateGraph([])}>主流程</button> : <span className="wf-graph-current" aria-current="page">主流程</span>}{safePath.map((id,index)=>{const label=graphAtPath(projectionRoot.definition,safePath.slice(0,index)).nodes.find(node=>node.id===id)?.label??id;return index===safePath.length-1?<span key={`${id}-${index}`} className="wf-graph-current" aria-current="page">› {label}{currentScopeReference?<small className="wf-graph-reference-version"> · 目标版本 {currentScopeReference.revision} · 环境 {currentScopeReference.environmentRef}{currentScopeReference.targetAvailable?"":" · 快照缺失"}</small>:null}</span>:<button key={`${id}-${index}`} type="button" onClick={()=>navigateGraph(safePath.slice(0,index+1))}>› {label}</button>;})}</nav> : null}</div>
     <nav className="wf-floating-tools" aria-label="工作区工具">
       {resourceUpdates.length ? <button type="button" className="wf-resource-updates" onClick={()=>showTab("environment")} title="打开本流程资源，逐个升级">已有 {resourceUpdates.length} 个资源新版本</button> : null}
       <button aria-label="打开数据面板" aria-pressed={inspectorOpen&&tab==="state"} onClick={()=>toggleTab("state")}><Braces size={16}/>数据</button>
       <details className="wf-canvas-more"><summary aria-label="更多画布操作" title="更多：导出、流程说明、画布设置"><MoreHorizontal size={16}/></summary><div className="wf-canvas-more-menu" role="menu"><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");exportDocument();}}><Download size={14}/>导出</button><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");showTab("graph");}}>流程说明</button><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");showTab("graph");}}><Settings2 size={14}/>画布设置</button><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");showTab("evaluation");}}><ClipboardCheck size={14}/>完成评价设置</button><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void openVersions();}}><History size={14}/>版本与恢复</button></div></details>
     </nav>
-    {paletteOpen ? <ComponentLibrary readOnly={readOnly} onAdd={addNode} onClose={()=>setPaletteOpen(false)} footer={<details><summary>工作流操作</summary><button disabled={controller.dirty||readOnly} onClick={()=>void controller.operation(async()=>{const result=await workflowApiV2.copy(rootController.definition.workflowId,rootController.definition.revision);onOpen(result.workflowId);})}><Copy size={16}/>复制已保存版本</button><button disabled={readOnly} onClick={()=>setDialog("archive")}><Trash2 size={16}/>归档工作流</button></details>}/> : null}
-    <section className={`wf-v2-canvas ${executionView&&!inspection?"loading-snapshot":""}`} aria-label="工作流画布">{executionView&&!inspection?<div className="wf-snapshot-loading" role="status">正在加载所选运行的只读快照…</div>:null}<EdgeEditingContext.Provider value={(id,point,index,phase) => { const current = editor.edges[id]?.routing; const points = [...(current?.points ?? [])]; points[index] = point; setRouting(id,{...current,version:1,mode:"manual",points},`route-${id}`); if (phase === "end") controller.endEditGroup(); }}><div className="wf-v2-graph-stage" onFocusCapture={revealKeyboardNode} onDragOver={event=>{if(event.dataTransfer.types.includes("application/x-eduflow-node"))event.preventDefault();}} onDrop={event=>{const type=event.dataTransfer.getData("application/x-eduflow-node");if(!type)return;event.preventDefault();const position=graphRef.current?.screenToFlowPosition({x:event.clientX,y:event.clientY});addNodeAt(type,position);}}><ReactFlow key={canvasIdentity} autoPanOnNodeFocus={false} ariaLabelConfig={canvasAria} nodes={emptyCanvas ? [] : nodes} edges={emptyCanvas ? [] : edgesWithMeasuredPorts(edges,nodes,readyPorts)} nodeTypes={canvasTypes} edgeTypes={edgeTypes} onInit={instance => { graphRef.current = instance; const restore = pendingScopeRestore.current; let initialView: Promise<boolean>; if (restore && restore.viewKey === canvasViewKey) { pendingScopeRestore.current = null; settledViews.current.add(canvasViewKey); pendingInitialView.current = null; setViewZoom(restore.viewport.zoom); initialView = instance.setViewport(restore.viewport); } else { if (!settledViews.current.has(canvasViewKey)) pendingInitialView.current = canvasViewKey; const saved = scopeViews.current.get(canvasIdentity) ?? scopeViews.current.get(canvasViewKey) ?? editor.viewport; initialView = saved ? instance.setViewport(saved) : instance.fitView({ ...overviewFitOptions }); } void initialView.then(()=>{if(graphRef.current===instance&&pendingInterrupt&&JSON.stringify(pendingInterrupt.graphPath??[])===JSON.stringify(safePath))locateResponse(pendingInterrupt.nodeId);}).then(()=>{if(graphRef.current===instance&&resolvedInitialFocus&&!restore)void instance.fitView({nodes:[{id:resolvedInitialFocus.nodeId}],minZoom:.9,maxZoom:1,duration:0});}); }} onConnect={connect} onReconnect={(edge,connection) => connect(connection,edge.id)} edgesReconnectable reconnectRadius={18} onBeforeDelete={async ({nodes:removedNodes,edges:removedEdges}) => { if(removedNodes.length || removedEdges.length) deleteElements(removedNodes.map(node=>node.id),removedEdges.map(edge=>edge.id)); return false; }} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onNodeClick={(_,node) => {setSpotlightNodeId(null);setSelection(node.id);setEdgeSelection(null);setNodeTab("config");showTab("node");revealNodeBesidePanel(node.id);}} onEdgeClick={(_,edge) => {if(edge.id===sendTargetEdgeId(edge.source)){setSelection(edge.source);setEdgeSelection(null);}else{setEdgeSelection(edge.id);setSelection(null);}showTab("node");}} onEdgeMouseEnter={(_,edge)=>setHoveredEdgeId(edge.id)} onEdgeMouseLeave={()=>setHoveredEdgeId(null)} onPaneClick={()=>{setSpotlightNodeId(null);setAssistantPreviewOpen(false);clearSelection();}} nodesDraggable={!readOnly} nodesConnectable={!readOnly} onMoveEnd={(_,viewport) => { scopeViews.current.set(canvasIdentity,viewport); scopeViews.current.set(canvasViewKey,viewport); setViewZoom(viewport.zoom); }} minZoom={.02} maxZoom={1.7} deleteKeyCode={readOnly?null:["Backspace","Delete"]}><Background gap={20}/>{(waitingBubble || bubblesOpen && (run && (executionView || run.revision===definition.revision&&!controller.definitionDirty))) ? <ExecutionBubbles definition={displayedDefinition} editor={displayedEditor} steps={visibleSteps} events={visibleEvents} sizes={measurements} onOpen={openExecution} waiting={waitingBubble} showCompleted={bubblesOpen}/> : null}{minimapOpen?<MiniMap style={{width:150,height:96}} pannable zoomable/>:null}</ReactFlow>
-      {waitingBubble && waitingNode && waitingPoint ? <WaitingResponseBubble
+    {paletteOpen ? <ComponentLibrary key={insertionEdgeId === null ? "standalone" : `edge:${insertionEdgeId}`} readOnly={readOnly} insertEdge={insertionEdgeLocation(definition, insertionEdgeId)} onAdd={addNode} onClose={closePalette} footer={<details><summary>工作流操作</summary><button disabled={controller.dirty||readOnly} onClick={()=>void controller.operation(async()=>{const result=await workflowApiV2.copy(rootController.definition.workflowId,rootController.definition.revision);onOpen(result.workflowId);})}><Copy size={16}/>复制已保存版本</button><button disabled={readOnly} onClick={()=>setDialog("archive")}><Trash2 size={16}/>归档工作流</button></details>}/> : null}
+    <section className={`wf-v2-canvas ${executionView&&!inspection?"loading-snapshot":""}`} aria-label="工作流画布">{executionView&&!inspection?<div className="wf-snapshot-loading" role={rootController.runSnapshotError ? "alert" : "status"}>{rootController.runSnapshotError ? <><p>无法读取本次运行的只读快照。</p><button type="button" onClick={rootController.retryRunSnapshot}>重新读取</button></> : "正在加载所选运行的只读快照…"}</div>:null}<EdgeInsertionContext.Provider value={readOnly ? null : openInsertion}><EdgeAnchorContext.Provider value={readOnly ? null : setEdgeAnchor}><EdgeAnchorPreviewProvider key={canvasIdentity}><EdgeEditingContext.Provider value={(id,point,index,phase) => { const current = editor.edges[id]?.routing; const points = [...(current?.points ?? [])]; points[index] = point; setRouting(id,{...current,version:1,mode:"manual",points},`route-${id}`); if (phase === "end") controller.endEditGroup(); }}><div className="wf-v2-graph-stage" onFocusCapture={revealKeyboardNode} onDragOver={event=>{if(event.dataTransfer.types.includes("application/x-eduflow-node"))event.preventDefault();}} onDrop={event=>{const type=event.dataTransfer.getData("application/x-eduflow-node");if(!type)return;event.preventDefault();const position=graphRef.current?.screenToFlowPosition({x:event.clientX,y:event.clientY});addNodeAt(type,position);}}>
+      {/* Drag-start selection would open the inspector through onNodesChange. */}
+      <ReactFlow key={canvasIdentity} selectNodesOnDrag={false} autoPanOnNodeFocus={false} ariaLabelConfig={canvasAria} nodes={emptyCanvas ? [] : nodes} edges={emptyCanvas ? [] : edgesWithMeasuredPorts(edges,nodes,readyPorts)} nodeTypes={canvasTypes} edgeTypes={edgeTypes} onInit={instance => { graphRef.current = instance; const restore = pendingScopeRestore.current; let initialView: Promise<boolean>; if (restore && restore.viewKey === canvasViewKey) { pendingScopeRestore.current = null; settledViews.current.add(canvasViewKey); pendingInitialView.current = null; setViewZoom(restore.viewport.zoom); initialView = instance.setViewport(restore.viewport); } else { if (!settledViews.current.has(canvasViewKey)) pendingInitialView.current = canvasViewKey; const saved = scopeViews.current.get(canvasIdentity) ?? scopeViews.current.get(canvasViewKey) ?? editor.viewport; initialView = saved ? instance.setViewport(saved) : instance.fitView({ ...overviewFitOptions }); } void initialView.then(()=>{if(graphRef.current===instance&&!executionView&&pendingInterrupt&&JSON.stringify(pendingInterrupt.graphPath??[])===JSON.stringify(safePath))locateResponse(pendingInterrupt.nodeId);}).then(()=>{if(graphRef.current===instance&&resolvedInitialFocus&&!restore)void instance.fitView({nodes:[{id:resolvedInitialFocus.nodeId}],minZoom:.9,maxZoom:1,duration:0});}); }} onConnect={connect} onReconnect={(edge,connection) => connect(connection,edge.id)} edgesReconnectable reconnectRadius={18} onBeforeDelete={async ({nodes:removedNodes,edges:removedEdges}) => { if(removedNodes.length || removedEdges.length) deleteElements(removedNodes.map(node=>node.id),removedEdges.map(edge=>edge.id)); return false; }} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onNodeClick={(_,node) => {setSpotlightNodeId(null);setSelection(node.id);setEdgeSelection(null);setNodeTab(executionView ? "execution" : "config");showTab("node");revealNodeBesidePanel(node.id);}} onEdgeClick={(_,edge) => {setEdgeSelection(edge.id);setSelection(null);showTab("node");}} onEdgeMouseEnter={(_,edge)=>setHoveredEdgeId(edge.id)} onEdgeMouseLeave={()=>setHoveredEdgeId(null)} onPaneClick={()=>{setSpotlightNodeId(null);setAssistantPreviewOpen(false);clearSelection();}} nodesDraggable={!readOnly} nodesConnectable={!readOnly} onMoveEnd={(_,viewport) => { scopeViews.current.set(canvasIdentity,viewport); scopeViews.current.set(canvasViewKey,viewport); setViewZoom(viewport.zoom); }} minZoom={.02} maxZoom={1.7} deleteKeyCode={readOnly?null:["Backspace","Delete"]}><Background gap={20}/>{(waitingBubble || bubblesOpen && (run && (executionView || run.revision===definition.revision&&!controller.definitionDirty))) ? <ExecutionBubbles definition={displayedDefinition} editor={displayedEditor} steps={visibleSteps} events={visibleEvents} sizes={measurements} onOpen={openExecution} waiting={waitingBubble} showCompleted={bubblesOpen}/> : null}{minimapOpen?<MiniMap style={{width:150,height:96}} pannable zoomable/>:null}</ReactFlow>
+      {waitingBubble && waitingNode && waitingPoint && collapsedWaitingRun !== waitingBubble.runId ? <WaitingResponseBubble
         key={`${waitingBubble.runId}:${waitingBubble.nodeId}`}
         waiting={waitingBubble}
+        onClose={() => setCollapsedWaitingRun(waitingBubble.runId)}
         label={waitingNode.label}
         x={waitingPoint.x}
         y={waitingPoint.y + (measurements[waitingNode.id]?.height ?? 140) + 20}
       /> : null}
-    </div></EdgeEditingContext.Provider>{assistantPreviewOpen && assistantProposal ? <AssistantProposalCard proposal={assistantProposal} position={assistantPreviewPosition} onClose={() => setAssistantPreviewOpen(false)} /> : null}{launchContext ? <WorkflowOverview definition={displayedDefinition} launchContext={launchContext}/> : null}<div className="wf-canvas-tools-bottom"><div className="wf-canvas-toolbar" role="toolbar" aria-label="画布视图"><button type="button" aria-label="缩小" title="缩小" onClick={()=>void graphRef.current?.zoomOut({duration:150})}><ZoomOut size={14}/></button><button type="button" className="wf-zoom-value" aria-label={`缩放比例 ${Math.round(viewZoom*100)}%，点击重置为 100%`} title="重置为 100%" onClick={()=>void graphRef.current?.zoomTo(1,{duration:180})}>{Math.round(viewZoom*100)}%</button><button type="button" aria-label="放大" title="放大" onClick={()=>void graphRef.current?.zoomIn({duration:150})}><ZoomIn size={14}/></button><span className="wf-canvas-toolbar-divider" aria-hidden="true"/><button type="button" aria-label="适应画布" title="适应画布" onClick={()=>void graphRef.current?.fitView({minZoom:.15,maxZoom:1,duration:220})}><Maximize size={14}/></button><button type="button" aria-label="小地图" title="小地图" aria-pressed={minimapOpen} onClick={()=>setMinimapOpen(!minimapOpen)}><MapIcon size={14}/></button><span className="wf-canvas-toolbar-divider" aria-hidden="true"/><button type="button" aria-label="运行结果气泡" title="运行结果气泡" aria-pressed={bubblesOpen} onClick={()=>setBubblesOpen(!bubblesOpen)}><MessageSquareText size={14}/></button></div><button type="button" className="wf-history-button" aria-label={`打开运行历史，${controller.history.length} 次`} title="运行历史" aria-pressed={historyOpen} onClick={()=>setHistoryOpen(!historyOpen)}><History size={14}/><span>{controller.history.length}</span></button></div>{emptyCanvas ? <EmptyCanvasStart templates={starterTemplates} loading={starterLoading} error={starterError} hasModel={Boolean(activeEnvironment?.providers.length)} onPick={template=>void applyStarterTemplate(template)} onBlank={()=>setStartCardsDismissed(true)} onRetry={()=>setStarterRetry(value=>value+1)}/> : null}{executionView?<div className={`wf-history-banner ${executionTone(observedState.phase)}`}><span>{historyRunBannerText(run, observationStatus, value => relativeRunTime(value) || new Date(value).toLocaleString("zh-CN"))}</span><button onClick={()=>{setViewingRun(false);controller.exitObservation();clearSelection();}}>回到编辑</button></div>:null}{run && resultCardOpen && !executionView && ["success","failed","cancelled","continued"].includes(run.status) ? <aside className={`wf-run-result-card${resultCardExpanded ? "" : " collapsed"}`} aria-label="运行结果"><header><strong>{observationStatus}</strong><span className="wf-run-result-summary">{presentedRunError ? presentedRunError.title : (readableAnswer(run.output ?? run.finalState) ?? "已完成，展开查看结果").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 90)}</span><button type="button" className="wf-run-result-toggle" aria-expanded={resultCardExpanded} aria-label={resultCardExpanded ? "收起运行结果" : "展开运行结果"} onClick={() => setResultCardExpanded(!resultCardExpanded)}>{resultCardExpanded ? "收起" : "展开"}</button><button type="button" aria-label="关闭运行结果" onClick={()=>{setResultCardOpen(false);setResultCardExpanded(false);}}><X size={15}/></button></header>{resultCardExpanded ? <>{presentedRunError ? <><p className="wf-run-result-title">{presentedRunError.title}</p><p className="wf-run-result-message">{presentedRunError.message}</p></> : <div className="wf-run-result-answer"><ReadableRunOutput value={run.output ?? run.finalState} text={outputText(run.output ?? run.finalState)}/></div>}<RunEvaluationSummary evaluations={controller.evaluations} loading={controller.evaluationLoading} error={controller.evaluationError} onOpen={()=>{setHistoryOpen(false);showTab("run");}}/><footer><button type="button" onClick={()=>{setHistoryOpen(false);showTab("run");}}>查看详情</button><button type="button" onClick={()=>setResultCardExpanded(false)}>折叠</button></footer></> : null}</aside> : null}</section>
+    </div></EdgeEditingContext.Provider></EdgeAnchorPreviewProvider></EdgeAnchorContext.Provider></EdgeInsertionContext.Provider>{assistantPreviewOpen && assistantProposal ? <AssistantProposalCard proposal={assistantProposal} position={assistantPreviewPosition} onClose={() => setAssistantPreviewOpen(false)} /> : null}{launchContext ? <WorkflowOverview definition={displayedDefinition} launchContext={launchContext}/> : null}<div className="wf-canvas-tools-bottom">
+      {pendingThread && pendingInterrupt && observedState.phase === "waiting" && (executionView || collapsedWaitingRun === pendingThread.currentRunId) ? <button type="button" className="wf-waiting-entry" onClick={() => locateResponse(pendingInterrupt.nodeId, pendingInterrupt.graphPath, pendingInterrupt.id)}>处理待办 · {pendingInterrupt.title}</button> : null}
+      <div className="wf-canvas-toolbar" role="toolbar" aria-label="画布视图"><button type="button" aria-label="缩小" title="缩小" onClick={()=>void graphRef.current?.zoomOut({duration:150})}><ZoomOut size={14}/></button><button type="button" className="wf-zoom-value" aria-label={`缩放比例 ${Math.round(viewZoom*100)}%，点击重置为 100%`} title="重置为 100%" onClick={()=>void graphRef.current?.zoomTo(1,{duration:180})}>{Math.round(viewZoom*100)}%</button><button type="button" aria-label="放大" title="放大" onClick={()=>void graphRef.current?.zoomIn({duration:150})}><ZoomIn size={14}/></button><span className="wf-canvas-toolbar-divider" aria-hidden="true"/><button type="button" aria-label="适应画布" title="适应画布" onClick={()=>void graphRef.current?.fitView({minZoom:.15,maxZoom:1,duration:220})}><Maximize size={14}/></button><button type="button" aria-label="小地图" title="小地图" aria-pressed={minimapOpen} onClick={()=>setMinimapOpen(!minimapOpen)}><MapIcon size={14}/></button><span className="wf-canvas-toolbar-divider" aria-hidden="true"/><button type="button" aria-label="运行结果气泡" title="运行结果气泡" aria-pressed={bubblesOpen} onClick={()=>setBubblesOpen(!bubblesOpen)}><MessageSquareText size={14}/></button></div><button ref={historyTrigger} type="button" className="wf-history-button" aria-label="运行历史" title="运行历史" aria-expanded={historyOpen} onClick={historyOpen ? closeHistoryList : openHistoryList}><History size={17} aria-hidden="true"/></button></div>{emptyCanvas ? <EmptyCanvasStart templates={starterTemplates} loading={starterLoading} error={starterError} hasModel={Boolean(activeEnvironment?.providers.length)} onPick={template=>void applyStarterTemplate(template)} onBlank={()=>setStartCardsDismissed(true)} onRetry={()=>setStarterRetry(value=>value+1)}/> : null}{executionView?<div className={`wf-history-banner ${executionTone(observedState.phase)}`}><span>{historyRunBannerText(run, observationStatus, value => relativeRunTime(value) || new Date(value).toLocaleString("zh-CN"))}</span><button type="button" onClick={() => { returnToCanvas(); historyTrigger.current?.focus(); }}>返回画布</button>{run && ["success","failed","cancelled","continued"].includes(run.status) ? <button type="button" onClick={() => showTab("run")}>查看结果</button> : null}{assignmentRunAction}</div>:null}{run && resultCardOpen && !executionView && ["success","failed","cancelled","continued"].includes(run.status) ? <aside className={`wf-run-result-card${resultCardExpanded ? "" : " collapsed"}`} aria-label="运行结果"><header><strong>{observationStatus}</strong>{(resultLoading || presentedRunError || (finalResult?.preview && finalResult.preview !== observationStatus)) ? <span className="wf-run-result-summary">{presentedRunError ? presentedRunError.title : (resultLoading ? "正在读取运行结果…" : finalResult?.preview ?? "").replace(/\s+/g, " ").trim().slice(0, 90)}</span> : null}<button type="button" className="wf-run-result-toggle" aria-expanded={resultCardExpanded} aria-label={resultCardExpanded ? "收起运行结果" : "展开运行结果"} onClick={() => setResultCardExpanded(!resultCardExpanded)}>{resultCardExpanded ? "收起" : "展开"}</button><button type="button" aria-label="关闭运行结果" onClick={()=>{setResultCardOpen(false);setResultCardExpanded(false);}}><X size={15}/></button>{assignmentRunAction}</header>{resultCardExpanded ? <>{presentedRunError ? <><p className="wf-run-result-title">{presentedRunError.title}</p><p className="wf-run-result-message">{presentedRunError.message}</p></> : <div className="wf-run-result-answer">{resultLoading ? <p role="status">正在读取运行结果…</p> : finalResult ? <FinalRunResult result={finalResult}/> : null}</div>}<RunEvaluationSummary evaluations={controller.evaluations} loading={controller.evaluationLoading} error={controller.evaluationError} onOpen={()=>{setHistoryOpen(false);showTab("run");}}/><footer><button type="button" onClick={()=>{setHistoryOpen(false);showTab("run");}}>查看详情</button><button type="button" onClick={()=>setResultCardExpanded(false)}>折叠</button></footer></> : null}</aside> : null}</section>
     <aside className={`wf-v2-inspector ${inspectorOpen && (tab !== "node" || selectedNode || selectedEdge) ? "" : "closed"}`} data-tab={tab} aria-label="工作流详情">
     {tab === "node" && selectedNode ? null : tab === "state" ? <header className="wf-panel-heading wf-data-heading"><span className="wf-data-icon" aria-hidden="true">{"{ }"}</span><div className="wf-data-heading-copy"><h2>数据</h2><p>流程中各节点共享的数据字段，节点里也可以直接添加</p></div><small>{Object.keys(displayedDefinition.state.schema.properties ?? {}).length} 个字段</small><button aria-label="关闭详情面板" onClick={()=>setInspectorOpen(false)}><X size={16}/></button></header> : <header className="wf-panel-heading"><h2>{({node:selectedEdge?"连线设置":"节点",graph:"流程说明",run:"运行",evaluation:"完成评价",environment:"资源",export:"导出"})[tab]}</h2>{selectedNode?<button aria-label="定位选中节点" onClick={()=>locateNodeOnCanvas(selectedNode.id)}>定位</button>:null}<button aria-label="关闭详情面板" onClick={()=>setInspectorOpen(false)}><X size={16}/></button></header>}
 <div className={`wf-v2-inspector-scroll${tab === "node" && selectedNode ? " wf-node-scroll" : ""}`}>
@@ -1701,14 +2269,49 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     <div hidden={tab !== "evaluation"}><WorkflowEvaluationSettings workflowId={rootController.definition.workflowId} environments={controller.environments} readOnly={readOnly} onOpenProviders={()=>openResourceCenter("providers")}/></div>
     <div hidden={tab !== "export"}><p>导出当前工作流定义、节点处理配置、流程数据与布局。</p><button onClick={exportDocument}><Download size={16}/>导出工作流 JSON</button>{exportNotice?<p role="status">{exportNotice}</p>:null}<p className="wf-field-note">文件不包含连接凭据。运行需要对应的 EduFlow 执行服务与授权环境。</p></div>
     <div hidden={tab !== "graph"}><p>当前图：{definition.name}。图的输入来自调用方；人工回应由运行中的具体节点请求。</p><button onClick={()=>setRunDialogOpen(true)} disabled={readOnly || !environment || callerInputReadOnly} title={callerInputReadOnly?"启动输入由课程动手任务提供，运行时只读":undefined}>{callerInputReadOnly?"调用方输入只读":"填写本次运行输入"}</button><fieldset className="wf-node-form" disabled={readOnly}><label>图说明<textarea value={definition.description} onChange={e=>controller.editDefinition(current=>({...current,description:e.target.value}))}/></label><GraphInterfaceFields definition={definition} onChange={controller.editDefinition}/><GraphRuntimeFields persistent={environment?.capabilities.includes("checkpoint")} definition={definition} onChange={controller.editDefinition}/><details><summary>高级接口定义</summary><JsonField<JsonSchema> label="启动输入 Schema" value={definition.inputSchema} onChange={inputSchema=>controller.editDefinition(current=>({...current,inputSchema}))}/><JsonField<JsonSchema> label="图输出 Schema" value={definition.outputSchema} onChange={outputSchema=>controller.editDefinition(current=>({...current,outputSchema}))}/><JsonField<Record<string,Binding>> label="图输出映射" value={definition.outputBindings} validate={validateForm(bindingMapSchema)} onChange={outputBindings=>controller.editDefinition(current=>({...current,outputBindings}))}/></details><JsonField label="运行限制" value={definition.policy} validate={validateForm(executionPolicySchema)} onChange={policy=>rootController.editDefinition(current=>({...current,policy}))}/>{environment?.connectors.map(connector=><button className="wf-text-button" key={connector.ref} onClick={()=>void controller.discover(connector.ref)}>发现 {connector.name} 工具</button>)}</fieldset></div>
-    <div hidden={tab !== "node"}>{selectedNode ? <><NodePanel node={selectedNode} subgraphNav={nodeSubgraphNav(selectedNode)} readOnly={readOnly} activeTab={nodeTab==="execution"?"runData":"config"} onTabChange={next=>setNodeTab(next==="runData"?"execution":"config")} showRunData={Boolean(currentRunId)} sections={nodeSections(selectedNode)} onRename={label=>updateNode({label})} onClose={()=>setInspectorOpen(false)} onLocate={()=>locateNodeOnCanvas(selectedNode.id)} onExpandDebug={()=>openNodeWorkbench("config")} onDuplicate={()=>duplicateNode(selectedNode.id)} onDelete={()=>deleteNode(selectedNode.id)} runData={<NodeRunDataTab definition={projectionRoot.definition} nodeId={selectedNode.id} graphPath={safePath} runId={currentRunId} runStatus={currentRunRecord?.status ?? controller.run?.status} runCreatedAt={currentRunRecord?.createdAt ?? controller.run?.createdAt} runError={failureTarget&&failureTarget.nodeId===selectedNode.id&&JSON.stringify(failureTarget.graphPath)===JSON.stringify(safePath) ? run?.error : undefined} runEnvironment={currentRunRecord?.variableEnvironment ?? controller.run?.variableEnvironment} steps={controller.observedRunId ? controller.steps : undefined} onErrorAction={handleErrorAction}/>}/></>: selectedEdge ? <><h2>连线编辑</h2><p>调整连接会改变执行路径；显示布局只整理线条。</p><label>来源节点<select aria-label="连线来源" value={selectedEdge.from} onChange={event=>{const node=definition.nodes.find(node=>node.id===event.target.value);if(node)connect({source:node.id,sourceHandle:outlets(node)[0],target:selectedEdge.to,targetHandle:"input"},selectedEdge.id);}}>{definition.nodes.filter(node=>outlets(node).length).map(node=><option key={node.id} value={node.id}>{node.label}</option>)}</select></label><label>来源出口<select aria-label="连线出口" value={selectedEdge.outlet} onChange={event=>connect({source:selectedEdge.from,sourceHandle:event.target.value,target:selectedEdge.to,targetHandle:"input"},selectedEdge.id)}>{outlets(definition.nodes.find(node=>node.id===selectedEdge.from)!).map(outlet=><option key={outlet} value={outlet}>{outletDisplayName(definition.nodes.find(node=>node.id===selectedEdge.from), outlet)}</option>)}</select></label><label>目标节点<select aria-label="连线目标" value={selectedEdge.to} onChange={event=>connect({source:selectedEdge.from,sourceHandle:selectedEdge.outlet,target:event.target.value,targetHandle:"input"},selectedEdge.id)}>{definition.nodes.filter(node=>node.type!=="core.start").map(node=><option key={node.id} value={node.id}>{node.label}</option>)}</select></label><h3>显示布局（不改变执行）</h3><small>控制点或线段进入相连节点时，画面会回退为自动走线并标明；可调整控制点或恢复自动走线。</small>{(['source','target'] as const).map(end=><fieldset key={end}><legend>{end==='source'?'来源显示端口':'目标显示端口'}</legend><label>节点侧边<select aria-label={`${end} 端口侧边`} value={editor.edges[selectedEdge.id]?.routing?.[end]?.side??(end==='source'?'right':'left')} onChange={event=>setRouting(selectedEdge.id,{...editor.edges[selectedEdge.id]?.routing,version:1,mode:'manual',[end]:{offset:editor.edges[selectedEdge.id]?.routing?.[end]?.offset??.5,side:event.target.value}} as WorkflowRouting)}>{['left','right','top','bottom'].map(side=><option key={side} value={side}>{({left:'左',right:'右',top:'上',bottom:'下'})[side]}</option>)}</select></label><label>端口位置<input aria-label={`${end} 端口位置`} type="range" min={.1} max={.9} step={.05} value={editor.edges[selectedEdge.id]?.routing?.[end]?.offset??.5} onChange={event=>setRouting(selectedEdge.id,{...editor.edges[selectedEdge.id]?.routing,version:1,mode:'manual',[end]:{side:editor.edges[selectedEdge.id]?.routing?.[end]?.side??(end==='source'?'right':'left'),offset:Number(event.target.value)}},`port-${selectedEdge.id}-${end}`)}/></label></fieldset>)}<button onClick={()=>setRouting(selectedEdge.id,{version:1,mode:'auto'})}>恢复自动走线</button><button onClick={()=>removeEdge(selectedEdge.id)}>删除此连线</button></> : <p>选择画布中的节点或连线查看配置。</p>}</div>
+    <div hidden={tab !== "node"}>{selectedNode ? <><NodePanel node={selectedNode} subgraphNav={nodeSubgraphNav(selectedNode)} readOnly={readOnly} activeTab={nodeTab==="execution"?"runData":"config"} onTabChange={next=>setNodeTab(next==="runData"?"execution":"config")} showRunData={Boolean(currentRunId)} sections={nodeSections(selectedNode)} onRename={label=>updateNode({label})} onClose={()=>setInspectorOpen(false)} onLocate={()=>locateNodeOnCanvas(selectedNode.id)} onExpandDebug={()=>openNodeWorkbench("config")} onDuplicate={()=>duplicateNode(selectedNode.id)} onDelete={()=>deleteNode(selectedNode.id)} runData={<NodeRunDataTab definition={projectionRoot.definition} nodeId={selectedNode.id} graphPath={safePath} runId={currentRunId} runStatus={currentRunRecord?.status ?? controller.run?.status} runCreatedAt={currentRunRecord?.createdAt ?? controller.run?.createdAt} runError={failureTarget&&failureTarget.nodeId===selectedNode.id&&JSON.stringify(failureTarget.graphPath)===JSON.stringify(safePath) ? run?.error : undefined} runEnvironment={currentRunRecord?.variableEnvironment ?? controller.run?.variableEnvironment} steps={controller.observedRunId ? controller.steps : undefined} onErrorAction={handleErrorAction}/>}/></>: selectedEdge ? <><h2>连线编辑</h2>{selectedSend ? <p>动态分发 · {definition.nodes.find(node => node.id === selectedEdge.from)?.label} → {definition.nodes.find(node => node.id === selectedEdge.to)?.label}</p> : <><p>调整连接会改变执行路径；显示布局只整理线条。</p>{!readOnly ? <div className="wf-insertion-actions"><button type="button" onClick={() => openInsertion(selectedEdge.id)}><Plus size={14} aria-hidden="true"/>在线上插入步骤</button></div> : null}<label>来源节点<select aria-label="连线来源" value={selectedEdge.from} onChange={event=>{const node=definition.nodes.find(node=>node.id===event.target.value);if(node)connect({source:node.id,sourceHandle:outlets(node)[0],target:selectedEdge.to,targetHandle:"input"},selectedEdge.id);}}>{definition.nodes.filter(node=>outlets(node).length).map(node=><option key={node.id} value={node.id}>{node.label}</option>)}</select></label><label>来源出口<select aria-label="连线出口" value={selectedEdge.outlet} onChange={event=>connect({source:selectedEdge.from,sourceHandle:event.target.value,target:selectedEdge.to,targetHandle:"input"},selectedEdge.id)}>{outlets(definition.nodes.find(node=>node.id===selectedEdge.from)!).map(outlet=><option key={outlet} value={outlet}>{transitionLabel(definition.nodes.find(node=>node.id===selectedEdge.from), outlet)}</option>)}</select></label><label>目标节点<select aria-label="连线目标" value={selectedEdge.to} onChange={event=>connect({source:selectedEdge.from,sourceHandle:selectedEdge.outlet,target:event.target.value,targetHandle:"input"},selectedEdge.id)}>{definition.nodes.filter(node=>node.type!=="core.start").map(node=><option key={node.id} value={node.id}>{node.label}</option>)}</select></label></>}<h3>显示布局（不改变执行）</h3>
+      <small>选中连线后，可在画布上拖动两端的布局手柄。</small>
+      {(["source", "target"] as const).map(end => {
+        const placement = displayedPortPlacement(selectedEdge, end);
+        return <fieldset key={end} disabled={readOnly}>
+          <legend>{end === "source" ? "来源显示端口" : "目标显示端口"}</legend>
+          <label>节点侧边<select aria-label={`${end} 端口侧边`} value={placement.side} onChange={event => setEdgeAnchor(selectedEdge.id, end, { ...placement, side: event.target.value as WorkflowPortPlacement["side"] })}>
+            <option value="left">左</option><option value="right">右</option><option value="top">上</option><option value="bottom">下</option>
+          </select></label>
+          <label>端口位置<input aria-label={`${end} 端口位置`} type="range" min={0} max={1} step={0.01} value={placement.offset} onChange={event => setEdgeAnchor(selectedEdge.id, end, { ...placement, offset: Number(event.target.value) }, `port-${selectedEdge.id}-${end}`)} /></label>
+        </fieldset>;
+      })}
+      <button disabled={readOnly} onClick={() => setRouting(selectedEdge.id, { version: 1, mode: "auto" })}>恢复自动走线</button>
+      <button disabled={readOnly} onClick={() => removeEdge(selectedEdge.id)}>删除此连线</button></> : <p>选择画布中的节点或连线查看配置。</p>}</div>
     <div hidden={tab !== "state"}><StatePanel definition={displayedDefinition} onChange={controller.editDefinition} readOnly={readOnly} latestValues={safePath.length===0?(panelRun?.finalState ?? panelRun?.output):undefined} runStatus={panelRun?.status} runCreatedAt={panelRun?.createdAt} runStartedAt={panelRun?.startedAt} runFinishedAt={panelRun?.finishedAt} runEnvironment={panelRun?.variableEnvironment} onLocateNode={id => { setSelection(id); setEdgeSelection(null); showTab("node"); void graphRef.current?.fitView({ nodes: [{ id }], minZoom: .9, maxZoom: 1, duration: 250 }); }}/></div>
-    <div hidden={tab !== "run"}>{presentedRunError ? <ExecutionErrorCard error={presentedRunError} onAction={handleErrorAction}/> : null}<section aria-label="启动输入摘要"><h3>启动输入</h3><InputReuseOmissions fields={inputReuseOmissions} onClose={()=>setInputReuseOmissions([])}/><p className="wf-field-note">{callerInputReadOnly?"启动输入由课程动手任务提供，运行时只读；当前页面不会改写调用方输入。继续已有会话请使用下方“下一轮输入”。":"启动输入在运行时填写，不随工作流定义保存。点击顶部“运行”打开运行对话框；继续已有会话请使用下方“下一轮输入”。"}</p>{callerInputReadOnly?null:<button type="button" onClick={()=>setRunDialogOpen(true)} disabled={readOnly || !environment}>查看/编辑启动输入</button>}<details><summary>{callerInputReadOnly?"查看调用方启动输入":"查看当前启动输入"}</summary><pre>{JSON.stringify(controller.input,null,2)}</pre></details></section><ModelStreamFeed definition={runTabDefinition} events={controller.events} steps={controller.steps}/>{showSessionTools ? <SessionHistoryWorkspace definition={rootController.definition} environmentRef={controller.environmentRef} run={controller.run} input={controller.input} focusedNamespace={invocationScoped?selectedInvocationGroup?.namespace:undefined} onObserve={record=>{controller.selectRun(record);setViewingRun(true);}} onStartNewRun={()=>{setViewingRun(false);controller.exitObservation();setRunDialogOpen(true);}}/> : null}{hasSubgraphHistory ? <SubgraphInvocationHistory definition={runTabDefinition} steps={rootController.steps} referenceSnapshot={runReferences} referenceLoading={runReferencesLoading} onSelect={group=>{setSelectedSubgraphInvocation(group.key);setSelectedInterruptId(null);}} onOpenPath={(path,nodeId)=>{setViewingRun(true);if(JSON.stringify(path)!==JSON.stringify(safePath))navigateGraph(path,{context:"history"});setSelection(nodeId??path[path.length-1]??null);setEdgeSelection(null);setNodeTab("execution");showTab("node");setBubblesOpen(true);}} onOpenWorkflow={id=>{window.open(`/works/${id}`,"_blank","noopener,noreferrer");}}/> : null}{showSessionTools ? <ThreadRecoveryPanel run={run} thread={controller.currentThread} historyExpired={controller.historyExpired} error={controller.threadsError} onLocate={locateResponse} onRecover={()=>{if(controller.currentThread)void controller.resumeThread(controller.currentThread,{});}}/> : null}<div>{controller.submitUnknown?<><p>确认会沿用原请求的修订、输入、环境和动手任务上下文；当前页面的新输入或动手任务不会替换原提交。</p><button disabled={controller.busy} onClick={()=>void controller.confirmSubmission()}>确认原提交状态</button></>:null}{run?<><div className="wf-run-summary" role="status"><div className="wf-run-status-line"><strong>{observationStatus}</strong><span>{controller.runOrigin === "history" ? "所选历史记录" : "本次执行"} · 流程版本 {run.revision}{run.variableEnvironment ? ` · 变量环境 ${run.variableEnvironment}` : ""}</span></div>{expectsFrozenReferences ? <p className="wf-run-reference-summary" role="status">{runReferencesLoading ? "正在读取本 Run 的固定引用冻结快照…" : referencesUnavailable ? "本 Run 的固定引用冻结快照缺失，目标历史只读画布不可用；不会改用目标当前最新版本。" : `本 Run 冻结了 ${frozenReferenceCount} 个固定引用目标；目标按运行时版本显示，不跟随当前最新版本。`}</p> : null}<RunWaitNotice run={run}/>{run.continuationRunId?<button onClick={()=>void controller.operation(async()=>controller.selectRun(await workflowApiV2.run(run.continuationRunId!)))}>查看继续后的运行</button>:null}<RunEffectNotice run={run} events={controller.events} complete={controller.observationComplete}/>{run.inputReuse?<RunInputSnapshot run={run} currentRevision={definition.revision} readOnly={callerInputReadOnly}/>:null}{failureTarget ? <button onClick={locateFailure}>{failureTarget.beforeExecution ? "定位输入准备错误" : "定位失败步骤"}：{failureTarget.label} · 执行序号 {failureTarget.invocation}</button> : null}{copyFeedback?.runId===run.runId?<p role={copyFeedback.failed?"alert":"status"} className="wf-copy-feedback">{copyFeedback.message}</p>:null}</div>{run.status==="failed" || run.status==="cancelled" ? <RunToolActivity run={run} events={controller.events} complete={controller.observationComplete} steps={controller.steps} revealResults/> : null}{run.error&&run.status==="cancelled"?<section role="status"><strong>运行已由用户取消</strong><p>后续节点已停止调度；未正常完成的步骤会标记为已取消。</p><details><summary>取消详情</summary>{run.error.code} · {run.error.message}</details></section>:null}{run.status==="failed"&&run.error?.code==="WAIT_EXPIRED"?<section className="wf-wait-expired" role="status"><strong>等待已到期</strong><p>超过回应截止时间仍未收到回应，本次运行已结束，不能继续此等待。可返回流程编辑后重新运行；此前完成的步骤不会因到期撤回。</p><details><summary>到期技术详情</summary><code>WAIT_EXPIRED</code></details></section>:null}{run.error?.effect&&run.error.effect!=='none'?<p className="wf-external-effect">外部操作可能已发生，请核对后再运行。</p>:null}<h3>{run.status==="failed"&&run.error?.code==="WAIT_EXPIRED"?"到期时流程数据":run.status==="success"?"最终输出":run.status==="waiting"?"暂停时流程数据":run.status==="continued"?"移交时流程数据":run.status==="failed"||run.status==="cancelled"?"停止时流程数据":"当前流程数据"}</h3>{run.status==="success"&&!readableAnswer(run.output)&&Object.keys((run.output&&typeof run.output==="object"&&!Array.isArray(run.output)?run.output:{})??{}).length===0&&controller.steps.some(step=>readableAnswer(step.output))?<section><p className="wf-field-note">图尚未配置最终输出。以下是模型步骤回复，可在图设置中配置返回字段。</p><div className="wf-readable-output">{readableAnswer([...controller.steps].reverse().find(step=>readableAnswer(step.output))?.output)}</div><button onClick={()=>showTab("graph")}>配置图输出</button></section>:null}<div className="wf-readable-output"><ReadableRunOutput value={run.output??run.finalState} text={outputText(run.output??run.finalState)}/></div><button onClick={()=>void copyReadableResult()}>复制可读结果</button><details><summary>{run.status==="success"?"原始输出 JSON":"技术详情（原始流程数据）"}</summary><pre>{JSON.stringify(run.output??run.finalState??null,null,2)}</pre></details>{run.outputRef?<button onClick={()=>void controller.operation(async()=>{const result=await workflowApiV2.artifact(run.outputRef!);setArtifactContent({runId:run.runId,value:result.content??result.url??null});})}>读取输出产物</button>:null}{artifactContent?.runId===run.runId?<pre>{JSON.stringify(artifactContent.value,null,2)}</pre>:null}<RunEvaluationReport evaluations={controller.evaluations} loading={controller.evaluationLoading} error={controller.evaluationError} runStatus={run.status} onRefresh={controller.refreshEvaluations} onRetry={()=>void controller.retryEvaluation()} busy={controller.busy}/>{callerInputReadOnly?<button disabled={controller.busy} title="调用方输入由课程动手任务提供；重新运行直接使用当前权威输入" onClick={()=>runNow()}>使用调用方输入重新运行</button>:<button title={run.revision!==definition.revision?`原运行修订 ${run.revision}；将创建当前修订 ${definition.revision} 的新运行`:undefined} disabled={!resourcesReady || !run.inputReuse?.available} onClick={()=>requestRun(run)}>{run.revision!==definition.revision?"用当前修订和相同输入重跑":run.inputReuse?.complete?"使用相同输入重新运行":"补齐缺失输入后重新运行"}</button>}{!readOnly&&!callerInputReadOnly&&run.revision!==definition.revision&&run.inputReuse?.complete?<button onClick={()=>void replayOriginal()}>使用原修订重跑</button>:null}<details className="wf-run-identity"><summary>执行环境、评价与运行身份</summary><small>环境：{run.environmentRef}。运行成功表示执行完成；业务评价{run.verification==='unverified'?'尚未验证':run.verification}。</small></details><button onClick={()=>{setSnapshotFocus(null);setSnapshotPath([]);void controller.operation(async()=>setSnapshot(inspection ?? controller.runSnapshot ?? await workflowApiV2.get(run.workflowId,run.revision)));}}>查看执行修订的定义与布局</button>{run.status!=="failed" && run.status!=="cancelled" ? <RunToolActivity run={run} events={controller.events} complete={controller.observationComplete} steps={controller.steps}/> : null}<section aria-label="执行策略摘要">{visibleSteps.filter(step=>executionPolicySummary(controller.events,step.stepId)).map(step=><p key={step.stepId}>{definition.nodes.find(node=>node.id===step.nodeId)?.label??step.nodeId}：{executionPolicySummary(controller.events,step.stepId)}</p>)}</section><h3>执行步骤</h3>{visibleSteps.map(step=><details key={`${step.stepId}-${step.attempt}`}><summary>{runTabDefinition.nodes.find(node=>node.id===step.nodeId)?.label??step.nodeId} · 执行序号 {step.invocation} · {statusLabel[step.status]??(step.status==='completed'?'完成':step.status)}</summary><ToolStepOutput step={step}/><details><summary>步骤技术详情</summary><pre>{JSON.stringify(step,null,2)}</pre></details></details>)}<details><summary>事件轨迹（{controller.events.length}）</summary><ol className="wf-v2-events">{controller.events.map(event=><li key={event.eventId}>#{event.seq} {event.type} {event.nodeId}<details><summary>查看数据</summary><pre>{JSON.stringify(event.payload,null,2)}</pre></details></li>)}</ol></details></>:controller.historyExpired?(controller.currentThread?null:<p>所选运行的早期日志已清理；此执行已继续，请从运行历史选择当前执行。</p>):<p>{controller.submitUnknown ? "原请求可能已被接受，当前状态待确认；请确认原提交，不要重复运行。" : controller.runPreparationStage === "preflight" ? "正在校验本次提交，运行尚未创建。" : controller.runPreparationStage === "save" ? "正在保存本次提交，保存成功后才会启动运行。" : controller.runPreparationStage === "submit" ? "正在提交运行，请等待结果，避免重复执行。" : controller.awaitingRunRecord ? "运行已提交，正在读取实际状态。" : controller.runPreparationFailure === "preflight" ? "上次运行未启动：预检未通过，请查看上方具体原因。输入草稿已保留。" : controller.runPreparationFailure === "save" ? "上次运行未启动：工作流未能保存，请处理上方错误后重试。编辑与输入草稿已保留。" : controller.runPreparationFailure === "submit" ? "上次运行未启动：提交已被拒绝，请处理上方提示后重试。输入草稿已保留。" : "点击顶部“运行”填写启动输入并开始执行。"}</p>}</div>
-    </div>{visibleDiagnostics.length?<section className="wf-v2-diagnostics"><h3>需要修正的问题</h3>{visibleDiagnostics.map((item,index)=>{const text=diagnosticText(item,definition);return <div key={`${item.code}-${index}`}><button onClick={()=>locateDiagnostic(item)}><strong>{text.location}：{text.title}</strong><span>{text.advice}</span></button><details><summary>技术详情</summary><code>{item.code}</code><p>{item.message}</p><small>{item.pointer} · {item.requestId}</small></details></div>;})}</section>:null}</div></aside></div><section ref={historyDockRef} className={`wf-history-dock ${historyOpen?"open":""}`} aria-label="运行历史"><header><button aria-expanded={historyOpen} onClick={()=>{setHistoryOpen(!historyOpen); if(!historyOpen)setPaletteOpen(false);}}><History size={15}/>运行历史 · {controller.history.length}<span>{historyOpen?"⌄":"⌃"}</span></button><small>最近 20 次</small>{historyOpen?<button type="button" className="wf-history-collapse" aria-label="收起运行历史" title="收起" onClick={()=>setHistoryOpen(false)}><ChevronLeft size={13}/></button>:null}</header>{historyOpen?<div className="wf-history-list">{controller.history.length ? controller.history.map(record=>{const tone=runStatusTone(record.status);const duration=formatRunDuration(runElapsed(record));const queueNotice=workflowQueueWaitNotice(record);return <button className="wf-history-row" key={record.runId} title={`保存版本 ${record.revision}${queueNotice ? ` · ${queueNotice}` : ""}`} aria-pressed={executionView&&run?.runId===record.runId} onClick={()=>{controller.selectRun(record);const action=historyRunSelection(Boolean(selection));if(action.resetGraph)setGraphPath([]);setViewingRun(true);if(action.clearSelection){setSelection(null);setEdgeSelection(null);}if(action.nodeTab)setNodeTab(action.nodeTab);showTab(action.tab);}}><span className={`wf-history-status ${tone}`} aria-hidden="true">{tone==="failed"?<XCircle size={15}/>:tone==="running"?<Loader2 size={15}/>:<CheckCircle2 size={15}/>}</span><span className="wf-history-title" title={runInputSummary(record, 60)}>{runInputSummary(record)}{queueNotice?<span className="wf-history-wait-note">{queueNotice}</span>:null}</span><span className="wf-history-duration">{duration||"—"}</span><span className="wf-history-relative">{relativeRunTime(record.createdAt)||"时间未知"}</span><span className="wf-run-env-tag">{runEnvironmentLabel(record)}</span>{record.referenceCount ? <span className="wf-run-ref-tag">固定引用 {record.referenceCount}</span> : null}</button>;}):<p>还没有运行记录。完成运行后可在这里查看结果与快照。</p>}</div>:null}</section></ReactFlowProvider>
+    <div hidden={tab !== "run"}>{presentedRunError ? <ExecutionErrorCard error={presentedRunError} onAction={handleErrorAction}/> : null}<section aria-label="启动输入摘要"><h3>启动输入</h3><InputReuseOmissions fields={inputReuseOmissions} onClose={()=>setInputReuseOmissions([])}/><p className="wf-field-note">{callerInputReadOnly?"启动输入由课程动手任务提供，运行时只读；当前页面不会改写调用方输入。继续已有会话请使用下方“下一轮输入”。":"启动输入在运行时填写，不随工作流定义保存。点击顶部“运行”打开运行对话框；继续已有会话请使用下方“下一轮输入”。"}</p>{callerInputReadOnly?null:<button type="button" onClick={()=>setRunDialogOpen(true)} disabled={readOnly || !environment}>查看/编辑启动输入</button>}<details><summary>{callerInputReadOnly?"查看调用方启动输入":"查看当前启动输入"}</summary><pre>{JSON.stringify(controller.input,null,2)}</pre></details></section><ModelStreamFeed definition={runTabDefinition} events={controller.events} steps={controller.steps}/>{showSessionTools ? <SessionHistoryWorkspace definition={rootController.definition} environmentRef={controller.environmentRef} run={controller.run} input={controller.input} focusedNamespace={invocationScoped?selectedInvocationGroup?.namespace:undefined} onObserve={record=>{controller.selectRun(record);setViewingRun(true);}} onStartNewRun={()=>{setViewingRun(false);controller.exitObservation();setRunDialogOpen(true);}}/> : null}{hasSubgraphHistory ? <SubgraphInvocationHistory definition={runTabDefinition} steps={rootController.steps} referenceSnapshot={runReferences} referenceLoading={runReferencesLoading} onSelect={group=>{setSelectedSubgraphInvocation(group.key);setSelectedInterruptId(null);}} onOpenPath={(path,nodeId)=>{setViewingRun(true);if(JSON.stringify(path)!==JSON.stringify(safePath))navigateGraph(path,{context:"history"});setSelection(nodeId??path[path.length-1]??null);setEdgeSelection(null);setNodeTab("execution");showTab("node");setBubblesOpen(true);}} onOpenWorkflow={id=>{window.open(`/works/${id}`,"_blank","noopener,noreferrer");}}/> : null}{showSessionTools ? <ThreadRecoveryPanel run={run} thread={controller.currentThread} historyExpired={controller.historyExpired} error={controller.threadsError} onLocate={locateResponse} onRecover={()=>{if(controller.currentThread)void controller.resumeThread(controller.currentThread,{});}}/> : null}<div>{controller.submitUnknown?<><p>确认会沿用原请求的修订、输入、环境和动手任务上下文；当前页面的新输入或动手任务不会替换原提交。</p><button disabled={controller.busy} onClick={()=>void controller.confirmSubmission()}>确认原提交状态</button></>:null}{run?<><div className="wf-run-summary" role="status"><div className="wf-run-status-line"><strong>{observationStatus}</strong><span>{controller.runOrigin === "history" ? "所选历史记录" : "本次执行"} · 流程版本 {run.revision}{run.variableEnvironment ? ` · 变量环境 ${run.variableEnvironment}` : ""}</span></div>{expectsFrozenReferences ? <p className="wf-run-reference-summary" role="status">{runReferencesLoading ? "正在读取本 Run 的固定引用冻结快照…" : referencesUnavailable ? "本 Run 的固定引用冻结快照缺失，目标历史只读画布不可用；不会改用目标当前最新版本。" : `本 Run 冻结了 ${frozenReferenceCount} 个固定引用目标；目标按运行时版本显示，不跟随当前最新版本。`}</p> : null}<RunWaitNotice run={run}/>{run.continuationRunId?<button onClick={()=>void controller.operation(async()=>controller.selectRun(await workflowApiV2.run(run.continuationRunId!)))}>查看继续后的运行</button>:null}<RunEffectNotice run={run} events={controller.events} complete={controller.observationComplete}/>{run.inputReuse?<RunInputSnapshot run={run} currentRevision={definition.revision} readOnly={callerInputReadOnly}/>:null}{failureTarget ? <button onClick={locateFailure}>{failureTarget.beforeExecution ? "定位输入准备错误" : "定位失败步骤"}：{failureTarget.label} · 执行序号 {failureTarget.invocation}</button> : null}{copyFeedback?.runId===run.runId?<p role={copyFeedback.failed?"alert":"status"} className="wf-copy-feedback">{copyFeedback.message}</p>:null}</div>{run.status==="failed" || run.status==="cancelled" ? <RunToolActivity run={run} events={controller.events} complete={controller.observationComplete} steps={controller.steps} revealResults/> : null}{run.error&&run.status==="cancelled"?<section role="status"><strong>运行已由用户取消</strong><p>后续节点已停止调度；未正常完成的步骤会标记为已取消。</p><details><summary>取消详情</summary>{run.error.code} · {run.error.message}</details></section>:null}{run.status==="failed"&&run.error?.code==="WAIT_EXPIRED"?<section className="wf-wait-expired" role="status"><strong>等待已到期</strong><p>超过回应截止时间仍未收到回应，本次运行已结束，不能继续此等待。可返回流程编辑后重新运行；此前完成的步骤不会因到期撤回。</p><details><summary>到期技术详情</summary><code>WAIT_EXPIRED</code></details></section>:null}{run.error?.effect&&run.error.effect!=='none'?<p className="wf-external-effect">外部操作可能已发生，请核对后再运行。</p>:null}<h3>{run.status==="failed"&&run.error?.code==="WAIT_EXPIRED"?"到期时流程数据":run.status==="success"?"最终输出":run.status==="waiting"?"暂停时流程数据":run.status==="continued"?"移交时流程数据":run.status==="failed"||run.status==="cancelled"?"停止时流程数据":"当前流程数据"}</h3><div className="wf-readable-output">{resultLoading ? <p role="status">正在读取运行结果…</p> : finalResult ? <FinalRunResult result={finalResult}/> : null}</div>
+    <button disabled={resultLoading} onClick={()=>void copyReadableResult()}>复制可读结果</button>
+    {run.status !== "success" || run.output !== undefined ? <details><summary>{run.status==="success"?"原始输出 JSON":"技术详情（原始流程数据）"}</summary><pre>{JSON.stringify(run.output??run.finalState??null,null,2)}</pre></details> : null}
+    {outputReference ? <button onClick={()=>void controller.operation(async()=>{
+      const result=await workflowApiV2.artifact(outputReference);
+      const url = result.url && /^(?:https?:\/\/[^/]|\/(?!\/))/.test(result.url) ? result.url : undefined;
+      setArtifactContent({runId:run.runId,value:result.content,url});
+    })}>读取输出产物</button> : null}
+    {outputReference && artifactContent?.runId===run.runId ? <>
+      {artifactContent.url ? <a href={artifactContent.url} target="_blank" rel="noreferrer">打开输出产物</a> : null}
+      {artifactContent.value !== undefined ? <pre>{JSON.stringify(artifactContent.value,null,2)}</pre> : null}
+    </> : null}<RunEvaluationReport evaluations={controller.evaluations} loading={controller.evaluationLoading} error={controller.evaluationError} runStatus={run.status} onRefresh={controller.refreshEvaluations} onRetry={()=>void controller.retryEvaluation()} busy={controller.busy}/>{callerInputReadOnly?<button disabled={controller.busy} title="调用方输入由课程动手任务提供；重新运行直接使用当前权威输入" onClick={()=>runNow()}>使用调用方输入重新运行</button>:<button title={run.revision!==definition.revision?`原运行修订 ${run.revision}；将创建当前修订 ${definition.revision} 的新运行`:undefined} disabled={!resourcesReady || !run.inputReuse?.available} onClick={()=>requestRun(run)}>{run.revision!==definition.revision?"用当前修订和相同输入重跑":run.inputReuse?.complete?"使用相同输入重新运行":"补齐缺失输入后重新运行"}</button>}{!readOnly&&!callerInputReadOnly&&run.revision!==definition.revision&&run.inputReuse?.complete?<button onClick={()=>void replayOriginal()}>使用原修订重跑</button>:null}<details className="wf-run-identity"><summary>执行环境、评价与运行身份</summary><small>环境：{run.environmentRef}。运行成功表示执行完成；业务评价{run.verification==='unverified'?'尚未验证':run.verification}。</small></details><button onClick={()=>{setSnapshotFocus(null);setSnapshotPath([]);void controller.operation(async()=>setSnapshot(inspection ?? controller.runSnapshot ?? await workflowApiV2.get(run.workflowId,run.revision)));}}>查看执行修订的定义与布局</button>{run.status!=="failed" && run.status!=="cancelled" ? <RunToolActivity run={run} events={controller.events} complete={controller.observationComplete} steps={controller.steps}/> : null}<section aria-label="执行策略摘要">{visibleSteps.filter(step=>executionPolicySummary(controller.events,step.stepId)).map(step=><p key={step.stepId}>{definition.nodes.find(node=>node.id===step.nodeId)?.label??step.nodeId}：{executionPolicySummary(controller.events,step.stepId)}</p>)}</section><h3>执行步骤</h3>{visibleSteps.map(step=><details key={`${step.stepId}-${step.attempt}`}><summary>{runTabDefinition.nodes.find(node=>node.id===step.nodeId)?.label??step.nodeId} · 执行序号 {step.invocation} · {statusLabel[step.status]??(step.status==='completed'?'完成':step.status)}</summary><ToolStepOutput step={step}/><details><summary>步骤技术详情</summary><pre>{JSON.stringify(step,null,2)}</pre></details></details>)}<details><summary>事件轨迹（{controller.events.length}）</summary><ol className="wf-v2-events">{controller.events.map(event=><li key={event.eventId}>#{event.seq} {event.type} {event.nodeId}<details><summary>查看数据</summary><pre>{JSON.stringify(event.payload,null,2)}</pre></details></li>)}</ol></details></>:controller.historyExpired?(controller.currentThread?null:<p>所选运行的早期日志已清理；此执行已继续，请从运行历史选择当前执行。</p>):<p>{controller.submitUnknown ? "原请求可能已被接受，当前状态待确认；请确认原提交，不要重复运行。" : controller.runPreparationStage === "preflight" ? "正在校验本次提交，运行尚未创建。" : controller.runPreparationStage === "save" ? "正在保存本次提交，保存成功后才会启动运行。" : controller.runPreparationStage === "submit" ? "正在提交运行，请等待结果，避免重复执行。" : controller.awaitingRunRecord ? "运行已提交，正在读取实际状态。" : controller.runPreparationFailure === "preflight" ? "上次运行未启动：预检未通过，请查看上方具体原因。输入草稿已保留。" : controller.runPreparationFailure === "save" ? "上次运行未启动：工作流未能保存，请处理上方错误后重试。编辑与输入草稿已保留。" : controller.runPreparationFailure === "submit" ? "上次运行未启动：提交已被拒绝，请处理上方提示后重试。输入草稿已保留。" : "点击顶部“运行”填写启动输入并开始执行。"}</p>}</div>
+    </div>{visibleDiagnostics.length?<section className="wf-v2-diagnostics"><h3>需要修正的问题</h3>{visibleDiagnostics.map((item,index)=>{const text=diagnosticText(item,definition);return <div key={`${item.code}-${index}`}><button onClick={()=>locateDiagnostic(item)}><strong>{text.location}：{text.title}</strong><span>{text.advice}</span></button><details><summary>技术详情</summary><code>{item.code}</code><p>{item.message}</p><small>{item.pointer} · {item.requestId}</small></details></div>;})}</section>:null}</div></aside><WorkflowRunHistory runs={rootController.history} observed={rootController.run} selectedId={executionView ? run?.runId : undefined} open={historyOpen} onOpen={openHistoryRun} onClose={closeHistoryList}/></div></ReactFlowProvider>
     {debugOpen&&selectedNode?<NodeDebugDialog open definition={displayedDefinition} node={selectedNode} graphPath={safePath} environmentRef={controller.environmentRef} environmentSchema={environmentSchema} producers={flowProducers} sections={nodeSections(selectedNode, dropWorkbenchBinding)} readOnly={readOnly} initialFocus={debugFocus} runId={currentRunId} runStatus={currentRunRecord?.status ?? controller.run?.status} runCreatedAt={currentRunRecord?.createdAt ?? controller.run?.createdAt} steps={controller.observedRunId?controller.steps:undefined} runInput={workbenchTestInput} runState={run?.finalState} history={controller.history} onSelectRun={record=>{controller.selectRun(record);setViewingRun(true);}} onUseBinding={binding=>dropWorkbenchBinding(null,binding)} useBindingHint={workbenchBindingHint(selectedNode)} testBlockReason={!resourcesReady ? (controller.toolsError ? "工具目录加载失败，请重试加载后再测试节点。" : "正在加载资源与工具目录，完成后即可测试节点。") : nodeIssueReason(nodePreflightIssues.get(selectedNode.id))} onClose={()=>setDebugOpen(false)}/>:null}
     {resourcePanelOpen?<ResourcePanel definition={rootController.definition} environment={activeEnvironment} tools={controller.tools} variableConfiguration={variableConfiguration} variableValues={activeVariableValues} locked={readOnly} onClose={()=>setResourcePanelOpen(false)} onExpand={next=>{setResourcePanelOpen(false);openResourceCenter(next);}} onEdit={target=>openResourceEditor(target)}/>:null}
     {resourceEditor?<ResourceEditor environmentRef={controller.environmentRef} target={resourceEditor.target} onClose={()=>setResourceEditor(null)} onSaved={(ref,version,content)=>{resourceEditor.onSaved?.(ref,version,content);setResourceEditor(null);}}/>:null}
-    {resourceCenter?.open?<ResourceCenterDialog open environmentRef={controller.environmentRef} environmentLoading={controller.initialLoadStatus==="loading"} environmentError={controller.initialLoadStatus==="failed"?controller.environmentError:""} onRetryEnvironment={()=>void controller.refreshEnvironments()} initialSection={resourceCenter.initialSection} intent={resourceCenter.intent} onClose={()=>setResourceCenter(null)} onResourcesChanged={()=>{void controller.refreshEnvironmentResources();refreshExtensions();}} onOpenReference={row=>{setResourceCenter(null);if(row.workflowId!==rootController.definition.workflowId){onOpen(row.workflowId);return;}setGraphPath(row.graphPath??[]);if(row.nodeId===GRAPH_OUTPUT_NODE_ID){setSelection(null);setEdgeSelection(null);showTab("graph");return;}setSelection(row.nodeId);setEdgeSelection(null);showTab("node");}}/>:null}
+    {resourceCenter?.open?<ResourceCenterDialog open definition={rootController.definition} environment={activeEnvironment} environmentRef={controller.environmentRef} environmentLoading={controller.initialLoadStatus==="loading"} environmentError={controller.initialLoadStatus==="failed"?controller.environmentError:""} onRetryEnvironment={()=>void controller.refreshEnvironments()} initialSection={resourceCenter.initialSection} notice={resourceNotice} onConfigurationSaved={setVariableConfiguration} intent={resourceCenter.intent} onClose={()=>setResourceCenter(null)} onResourcesChanged={()=>{void controller.refreshEnvironmentResources();refreshExtensions();}} onOpenReference={row => {
+      setResourceCenter(null);
+      if (row.workflowId !== rootController.definition.workflowId) { onOpen(row.workflowId); return; }
+      returnToCanvas();
+      const path = row.graphPath ?? [];
+      setGraphPath(path);
+      if (row.nodeId === GRAPH_OUTPUT_NODE_ID) { setSelection(null); setEdgeSelection(null); showTab("graph"); return; }
+      setReferenceFocus({ graphPath: path, nodeId: row.nodeId });
+    }}/>:null}
+    {toolChoice ? <WorkflowDialog title="选择要绑定的工具" onClose={() => setToolChoice(null)}>
+      {toolChoice.tools.map(tool => <button type="button" key={tool.ref} onClick={() => toolChoice.apply(tool)}>{tool.name}</button>)}
+    </WorkflowDialog> : null}
     {activeDialog&&activeDialog!=='archive'?<WorkflowDialog title={activeDialog==='versions'?'版本与恢复':activeDialog==='rerun'?'新建一次运行':activeDialog==='run'?'保存并运行':activeDialog==='leave'?'离开前保存':activeDialog==='template'?'选择起步流程':activeDialog==='preflight'?'运行前检查':activeDialog==='conflict'?'保存冲突':'归档工作流'} className={activeDialog==='leave'?'wf-leave-dialog':''} error={controller.error} onClose={closeDialog} showClose={activeDialog!=='run'&&activeDialog!=='rerun'&&activeDialog!=='preflight'}>{activeDialog==='rerun'?<><p>将使用当前工作流和当前输入创建新的运行，重新执行全部节点。历史输入不会自动带入，也不会续跑所选记录。</p>{run ? <p role="alert">{externalEffectNotice(run,controller.events,controller.observationComplete) || (definitionHasExternalWriteTools(rootController.definition, controller.tools) ? "这个流程会向外部服务发送数据，重新运行会再次发送。" : "请确认当前输入；这是一次独立的新运行。")}</p> : null}{controller.dirty ? <p>当前修改会先保存；保存失败不会启动运行。</p> : null}<button disabled={controller.busy} onClick={()=>{if(blockReferenceMutation("run"))return;setDialog(null);void controller.startRun(true);}}>{controller.dirty ? "保存当前修改并新建运行" : "确认新建运行"}</button></>:activeDialog==='run'?<><p>当前有未保存修改。保存成功后运行本次输入；取消会保留草稿。</p><button onClick={()=>{if(blockReferenceMutation("run"))return;setDialog(null);void controller.startRun(true);}}>保存并运行当前修改</button></>:activeDialog==='leave'?<><p>工作流修改尚未完成。外部调用数据仅在本页，离开会丢弃，保存工作流也不包含外部调用数据。</p><button onClick={()=>{if(blockReferenceMutation("save"))return;void controller.saveDocument().then(result=>{if(result)finishLeave();});}}>保存工作流并离开</button><button onClick={()=>{controller.discard();finishLeave();}}>放弃修改并离开</button><button onClick={closeDialog}>继续编辑</button></>:activeDialog==='template'?<><p>选择一个起步流程，节点、流程数据、参数绑定和提示词会自动放好；可先修改再运行。</p>{starterLoading?<p role="status">正在加载起步模板…</p>:starterError?<div role="alert"><p>起步模板暂时无法加载：{starterError}</p><button type="button" onClick={()=>setStarterRetry(value=>value+1)}>重新加载</button></div>:<div className="wf-dialog-start-list">{starterTemplates.map(template=><button key={template.workflowId} onClick={()=>void applyStarterTemplate(template)}><strong>{template.name}</strong><small>{template.description}</small></button>)}</div>}</>:activeDialog==='preflight'?<><p>{preflightIssues.length} 项需要在运行前处理。每一项都可以直接定位到对应节点或字段。</p><div className="wf-preflight-list">{preflightIssues.map(issue=><button key={issue.id} onClick={()=>locatePreflightIssue(issue)}><strong>{issue.title}</strong><small>{issue.detail}</small></button>)}</div></>:activeDialog==='versions'?<><p>旧定义只读预览。恢复会创建新修订，保留所有已有运行记录。</p>{revisions.map(revision=><button key={revision.revision} onClick={()=>void controller.operation(async()=>setSnapshot(await workflowApiV2.get(definition.workflowId,revision.revision)))}>修订 {revision.revision} · {revision.name} · {new Date(revision.createdAt).toLocaleString()}</button>)}</>:activeDialog==='conflict'?<><p>服务器版本已变化，本地草稿完整保留。可查看服务器版本比较；重新加载前请确认放弃本地修改。</p><button onClick={()=>void controller.operation(async()=>setSnapshot(await workflowApiV2.get(definition.workflowId)))}>查看服务器版本</button><button onClick={()=>{setDialog(null);setPendingConfirm({title:"重新加载？",message:"重新加载将放弃本地草稿和临时输入，是否继续？",confirmLabel:"重新加载",danger:true,onConfirm:()=>location.reload()});}}>重新加载</button></>:null}<button onClick={closeDialog}>取消</button></WorkflowDialog>:null}
     {pendingConfirm ? <ConfirmDialog title={pendingConfirm.title} confirmLabel={pendingConfirm.confirmLabel} danger={pendingConfirm.danger} onCancel={() => setPendingConfirm(null)} onConfirm={() => { const action = pendingConfirm.onConfirm; setPendingConfirm(null); action(); }}>
       <p>{pendingConfirm.message}</p>

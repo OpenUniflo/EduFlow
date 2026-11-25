@@ -1,3 +1,5 @@
+import type { ResultPresentation } from "@/shared/workflow/resultPresentation";
+
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonSchema = Record<string, JsonValue>;
 export type Binding = { source: "literal"; value: JsonValue } | { source: "input" | "state" | "environment"; pointer: string; onMissing: { mode: "error" } | { mode: "default"; value: JsonValue } };
@@ -14,8 +16,8 @@ export type WorkflowDefinitionV2 = {
 };
 export type WorkflowPortPlacement = { side: "left" | "right" | "top" | "bottom"; offset: number };
 export type WorkflowRouting = { version: 1; mode: "auto" | "manual"; source?: WorkflowPortPlacement; target?: WorkflowPortPlacement; points?: { x: number; y: number }[] };
-export type WorkflowGraphLayout = { nodes: Record<string, { x: number; y: number; width?: number; height?: number; collapsed?: boolean }>; edges: Record<string, { sourceHandle?: string; targetHandle?: string; routing?: WorkflowRouting }>; viewport?: { x: number; y: number; zoom: number } };
-export type EditorDocumentV2 = { schemaVersion: 1; workflowId: string; editorRevision: number; definitionRevision: number; graphs?: Record<string, WorkflowGraphLayout>; nodes: Record<string, { x: number; y: number; width?: number; height?: number; collapsed?: boolean }>; edges: Record<string, { sourceHandle?: string; targetHandle?: string; routing?: WorkflowRouting }>; viewport?: { x: number; y: number; zoom: number } };
+export type WorkflowGraphLayout = { resultPresentation?: ResultPresentation; nodes: Record<string, { x: number; y: number; width?: number; height?: number; collapsed?: boolean }>; edges: Record<string, { sourceHandle?: string; targetHandle?: string; routing?: WorkflowRouting }>; viewport?: { x: number; y: number; zoom: number } };
+export type EditorDocumentV2 = { schemaVersion: 1; workflowId: string; editorRevision: number; definitionRevision: number; graphs?: Record<string, WorkflowGraphLayout>; resultPresentation?: ResultPresentation; nodes: Record<string, { x: number; y: number; width?: number; height?: number; collapsed?: boolean }>; edges: Record<string, { sourceHandle?: string; targetHandle?: string; routing?: WorkflowRouting }>; viewport?: { x: number; y: number; zoom: number } };
 export type WorkflowDiagnostic = { code: string; severity: "error" | "warning"; message: string; graphPath?:string[]; nodeId?: string; transitionId?: string; pointer?: string; scope?: "definition" | "input" | "environment" | "run"; requestId?: string; clientRequestId?: string; draftGeneration?: number; runId?: string; stepId?: string; invocation?: number };
 export type WorkflowCompileResult = { valid: boolean; diagnostics: WorkflowDiagnostic[]; semanticHash?: string; compileFingerprint?: string; requiredCapabilities: string[]; environmentReadiness?: string; checks?: { structure: boolean; environment: boolean; input: "unchecked" | boolean }; requestId?: string; clientRequestId?: string; draftGeneration?: number };
 export type WorkflowDocumentV2 = { definition: WorkflowDefinitionV2; editor: EditorDocumentV2; structuralValidity?: boolean; diagnostics?: WorkflowDiagnostic[]; archived?: boolean };
@@ -31,7 +33,16 @@ export type WorkflowSummaryV2 = { workflowId: string; revision: number; name: st
 export type WorkflowLibraryQuery = { search: string; scope: "all" | "personal" | "course"; sort: "updated" | "name"; page: number; pageSize: number };
 export type WorkflowLibraryPage = { items: WorkflowSummaryV2[]; total: number; page: number; pageSize: number };
 export type WorkflowTemplateSummary = { workflowId: string; name: string; description: string; purpose?: "starter" | "course"; definition?: WorkflowDefinitionV2 };
-export type WorkflowTemplateDetail = WorkflowTemplateSummary & { definition: WorkflowDefinitionV2 };
+export type WorkflowTemplateBinding = {
+  componentId?: string; nodeId: string; graphPath: string[];
+  field: "providerRef" | "toolRef" | "allowedToolRefs" | "functionRef";
+  reference: string; modelRef?: string; contractDigest?: string; version?: number;
+};
+export type WorkflowTemplateRequirement = Omit<WorkflowTemplateBinding, "graphPath"> & { componentName: string; label: string };
+export type WorkflowTemplateDetail = WorkflowTemplateSummary & {
+  definition: WorkflowDefinitionV2;
+  package?: { componentCount: number; requirements: WorkflowTemplateRequirement[]; variables: { key: string; componentName: string; nodeId: string; label: string }[] };
+};
 export type WorkflowReferenceTargetInfo = {
   workflowId: string;
   revision: number;
@@ -75,7 +86,9 @@ export type WorkflowEditorFocus = { nodeId: string; graphPath: string[] };
 export type WorkflowReferencedByResult = { workflowId: string; mode: "current-closure" | "historical-index"; items: WorkflowReferenceBlock[] };
 export type WorkflowDeleteImpact = { revision: number; revisions: number; runs: number; activeRuns: number; referenceCount?: number; referencedBy?: number; blockingReferences?: WorkflowReferenceBlock[] };
 export type WorkflowEnvironment = { environmentRef: string; environmentRevision: string; name: string; access?: "owners" | "authenticated"; capabilities: string[]; providers: { ref: string; name: string; modelRefs: string[]; origin?: "environment" | "user"; connectionRef?: string; version?: number }[]; connectors: { ref: string; name: string; transport: string; origin?: "environment" | "user"; connectionRef?: string; version?: number; discoveredToolNames?: string[] }[]; limits?: JsonValue; variables?: Record<string,string|number|boolean>; configurationRevision?: number };
-export type WorkflowTool = { ref: string; name: string; description?: string; contractDigest: string; inputSchema: JsonSchema; outputSchema?: JsonSchema; available?: boolean; adapter?: string; sideEffect?: string; declaredReadOnly?: boolean; declaredDestructive?: boolean; diagnostics?: WorkflowDiagnostic[]; connectorRef?: string; origin?: "environment" | "user"; connectionRef?: string; version?: number; group?: string };
+export type TransformOperation = { label?: string; inputSchema: JsonSchema; outputSchema: JsonSchema };
+export type TransformOperations = Readonly<Record<string, TransformOperation>>;
+export type WorkflowTool = { ref: string; name: string; description?: string; contractDigest: string; inputSchema: JsonSchema; outputSchema?: JsonSchema; available?: boolean; adapter?: string; sideEffect?: string; declaredReadOnly?: boolean; declaredDestructive?: boolean; diagnostics?: WorkflowDiagnostic[]; connectorRef?: string; origin?: "environment" | "user"; connectionRef?: string; version?: number; group?: string; apiCopy?: Record<string, JsonValue> };
 export type WorkflowExecutionError = { code: string; category?: string; message: string; retryable?: boolean; externalStatus?: number; httpStatus?: number; reason?: string; provider?: string; model?: string; host?: string; tool?: string; effect?: string; elapsedMs?: number; timeoutMs?: number; graphPath?:string[]; nodeId?: string; invocation?: number; stage?: "input_resolution"; pointer?: string; field?: string; expectedType?: string; actualType?: string; expectedLabel?: string; actualLabel?: string; valueSource?: string };
 export type WorkflowRunV2 = {
   operation?: "initial" | "next" | "branch" | null;
@@ -112,7 +125,7 @@ export type WorkflowVariable = {key:string;value:string|number|boolean;overrides
 export type VariableEnvironment = {id:string;name:string;description?:string;order?:number};
 export type WorkflowConfiguration = {revision:number;variables:WorkflowVariable[];environments?:VariableEnvironment[];defaultEnvironmentId?:string|null};
 
-export type WorkflowThreadV2={threadId:string;workflowId:string;revision:number;status:'active'|'waiting'|'closed'|'expired';currentRunId:string;checkpointId:string;state:JsonValue;stateVersion:number;interrupts:{id:string;nodeId:string;title:string;schema:JsonSchema;graphPath?:string[];taskId?:string;namespace?:string;breakpoint?:boolean}[];waitExpiresAt?:string;updatedAt:string;lastError?:{code:string};nodeExecutions:number;toolCalls:number;computeMs:number};
+export type WorkflowThreadV2={threadId:string;workflowId:string;revision:number;status:'active'|'waiting'|'closed'|'expired';currentRunId:string;checkpointId:string;state:JsonValue;stateVersion:number;interrupts:{id:string;nodeId:string;title:string;schema:JsonSchema;graphPath?:string[];taskId?:string;namespace?:string;checkpointId?:string;breakpoint?:boolean}[];waitExpiresAt?:string;updatedAt:string;lastError?:{code:string};nodeExecutions:number;toolCalls:number;computeMs:number};
 
 /** Resource center and node configuration contracts (M1). These describe persisted definitions, never runtime answers. */
 export type ToolConfigV2 = { toolRef: string; contractDigest: string };

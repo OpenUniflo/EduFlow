@@ -25,10 +25,10 @@ function httpsLink(value: string) {
 
 function Facts({ facts, data }: { facts: Fact[]; data: JsonValue }) {
   return <dl className="wf-response-facts">{facts.map(fact => {
-    const value = display(valueAt(data, fact.path));
+    const value = display(valueAt(data, fact.path)) || (fact.fallbackPath ? display(valueAt(data, fact.fallbackPath)) : "");
     const link = fact.link ? httpsLink(value) : undefined;
     return <div key={fact.label}><dt>{fact.label}</dt>
-      <dd>{link ? <a href={link} target="_blank" rel="noopener noreferrer">查看原文</a> : fact.link ? "未提供" : value || "未提供"}</dd>
+      <dd>{link ? <a href={link} target="_blank" rel="noopener noreferrer">查看原文</a> : (fact.link ? "" : value) || fact.emptyText || "未提供"}</dd>
     </div>;
   })}</dl>;
 }
@@ -52,11 +52,16 @@ export function responsePresentation(interaction: NodeInteraction | undefined, s
     : [];
   const hiddenFields = new Set<string>();
   if (choices) hiddenFields.add(choices.field);
+  const shortcut = presentation.quickResponse;
+  const optionalShortcut = shortcut && properties[shortcut.field]?.type === "boolean"
+    && interaction.resumeWrites[shortcut.field] && !(Array.isArray(schema.required) && schema.required.includes(shortcut.field)) ? shortcut : undefined;
+  if (optionalShortcut) hiddenFields.add(optionalShortcut.field);
   if (presentation.checklist?.onlyMissing) {
     for (const field of checklist) if (!missing.includes(field)) hiddenFields.add(field);
   }
   return {
     choices, options, hiddenFields, summary: presentation.summary, state,
+    quickResponse: optionalShortcut && valueAt(state, optionalShortcut.availableWhen) === true ? optionalShortcut : undefined,
     missingLabels: missing.map(field => String(properties[field].title ?? field)),
   };
 }
@@ -74,8 +79,8 @@ export function ResponsePresentation({ model, value, choiceInvalid = false, onCh
   return <>
     {summary?.length ? <section aria-label="审批与核对依据" className="wf-response-summary"><Facts facts={summary} data={state}/></section> : null}
     {missingLabels.length ? <p className="wf-response-missing"><strong>待补齐</strong> {missingLabels.join("、")}</p> : null}
-    {choices ? <fieldset className="wf-response-choices" aria-describedby={choiceInvalid ? choiceErrorId : undefined}>
-      <legend>{choices.label}{options.length ? '（必选一项）' : ''}</legend>
+    {choices && (options.length || choices.required !== false) ? <fieldset className="wf-response-choices" aria-describedby={choiceInvalid ? choiceErrorId : undefined}>
+      <legend>{choices.label}{options.length && choices.required !== false ? '（必选一项）' : ''}</legend>
       {choiceInvalid ? <p id={choiceErrorId} className="wf-response-choice-error" role="alert">请点击一张候选卡片的标题或单选按钮。</p> : null}
       {options.length ? options.map(option => <div className="wf-response-option" key={option.value}>
         <label><input type="radio" name={choices.field} checked={value[choices.field] === option.value} value={option.value}

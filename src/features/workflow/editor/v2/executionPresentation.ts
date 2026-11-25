@@ -63,28 +63,7 @@ function reviewText(value: JsonValue[]): string | undefined {
   }).filter((item): item is string => Boolean(item));
   return parts.length ? parts.join("；") : undefined;
 }
-/** Finds a public search result array (hits) inside a tool/step output without exposing raw JSON. */
-export function searchResultCount(value: JsonValue | undefined, depth = 0): number | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value) || depth > 3) return undefined;
-  const object = value as Record<string, JsonValue>;
-  if (Array.isArray(object.hits)) return object.hits.length;
-  for (const key of ["result", "output", "response", "data"]) {
-    const nested = object[key];
-    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
-      const found = searchResultCount(nested, depth + 1);
-      if (found !== undefined) return found;
-    }
-  }
-  return undefined;
-}
-
-export function searchResultSummary(value: JsonValue | undefined): string | undefined {
-  const count = searchResultCount(value);
-  if (count === undefined) return undefined;
-  return count === 0 ? "搜索没有结果 · 0 条" : `搜索到 ${count} 条结果`;
-}
-
-export function processingDescription(node: WorkflowNodeV2): string {
+export function processingDescription(node: WorkflowNodeV2, operationLabel?: string): string {
   const type = node.type;
   if (type === "core.start") return "接收输入并初始化 State";
   if (type === "core.end") return "汇总流程输出";
@@ -98,8 +77,8 @@ export function processingDescription(node: WorkflowNodeV2): string {
   if (type === "control.parallel") return "并行分发任务";
   if (type === "control.join") return "汇合并行结果";
   if (type === "control.send") return "动态派发 Send";
-  const operation = String(node.config.operationRef);
-  return ({ "core.identity": "原样传递读取值", "core.add": "将两个数字相加", "core.concat": "按分隔符连接文本", "core.message": "构建对话消息" })[operation] ?? "执行节点处理";
+  if (type === "core.transform") return operationLabel || String(node.config.operationRef || "执行节点处理");
+  return "执行节点处理";
 }
 export function briefValue(value: JsonValue | undefined): string {
   if (value === undefined) return "尚无记录";
@@ -117,8 +96,6 @@ export function briefValue(value: JsonValue | undefined): string {
   }
   const object = objectValue(value);
   if (!object) return "";
-  const search = searchResultSummary(object);
-  if (search) return search;
   const message = messageText(object);
   if (message !== undefined) return compact(message);
   if (Array.isArray(object.messages)) return compact(`消息：${briefValue(object.messages)}`);
@@ -137,8 +114,6 @@ export function summaryFields(value: JsonValue | undefined): string {
   if (value === null) return "null";
   if (typeof value !== "object" || Array.isArray(value)) return briefValue(value);
   const object = objectValue(value)!;
-  const search = searchResultSummary(object);
-  if (search) return search;
   const message = messageText(object);
   if (message !== undefined) return compact(message);
   if (Array.isArray(object.messages)) return `messages · ${briefValue(object.messages)}`;
@@ -191,6 +166,7 @@ export function executionPolicySummary(events: import("../../domain/v2/types").W
   const cached=own.filter(event=>event.type==="node.cache");
   const cache=cached[cached.length-1];
   const attempts=own.filter(event=>event.type==="node.attempt.started").length;
-  const handled=own.some(event=>event.type==="node.handler.completed");
-  return [cache?(cache.payload as Record<string,import("../../domain/v2/types").JsonValue>).hit?"缓存命中，已复用计算结果":"未命中缓存，已实际计算":"",attempts>1?`共尝试 ${attempts} 次（重试 ${attempts-1} 次）`:"",handled?"已执行错误处理，原始失败保留":""].filter(Boolean).join("；");
+  const recovery=own.find(event=>event.type==="node.handler.completed");
+  const routed=(recovery?.payload as Record<string,unknown> | undefined)?.failureOutlet===true;
+  return [cache?(cache.payload as Record<string,import("../../domain/v2/types").JsonValue>).hit?"缓存命中，已复用计算结果":"未命中缓存，已实际计算":"",attempts>1?`共尝试 ${attempts} 次（重试 ${attempts-1} 次）`:"",recovery?(routed?"已沿失败出口继续":"已执行错误处理，原始失败保留"):""].filter(Boolean).join("；");
 }

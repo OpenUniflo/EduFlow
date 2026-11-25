@@ -21,6 +21,7 @@ PROMPT = {"type":"object","properties":{"system":{"type":"array","items":PROMPT_
 LLM_CONFIG = obj({"providerRef":STRING,"modelRef":STRING,"modelParameters":ANY_OBJ,"allowedToolRefs":{"type":"array","items":STRING},"prompt":PROMPT})
 STRUCTURED_OUTPUT = {"type":"object","properties":{"fields":{"type":"array","maxItems":20,"items":{"type":"object","properties":{"name":STRING,"type":{"enum":["string","number","boolean","array","object"]},"description":STRING},"required":["name","type"],"additionalProperties":False}}},"required":["fields"],"additionalProperties":False}
 LLM_CONFIG["properties"]["structuredOutput"] = STRUCTURED_OUTPUT
+LLM_CONFIG["properties"]["agent"] = ANY_OBJ
 # Declared parameters plus the optional reserved history binding; open object keeps both dynamic.
 LLM_INPUTS = {"type":"object","properties":{"history":MESSAGES},"additionalProperties":True}
 # Structured fields are returned as top-level output items (`/<field>`), so the
@@ -52,34 +53,14 @@ NODE_DESCRIPTORS = [
     descriptor("core.subgraph",SUBGRAPH_CONFIG,ANY_OBJ,ANY_OBJ),
     descriptor("core.function", obj({"implementation":{"enum":["registered","code"]},"functionRef":STRING,"functionVersion":{"type":"integer","minimum":1},"language":{"enum":["python","javascript"]},"code":STRING,"inputSchema":ANY_OBJ,"outputSchema":ANY_OBJ},["implementation"]),ANY_OBJ,ANY_OBJ),
     descriptor("core.start", OBJ), descriptor("core.end", OBJ, outlets=[]),
+    descriptor("core.confirm", OBJ),
     descriptor("core.router", obj({"cases":{"type":"array","items":{"type":"object"}},"defaultOutlet":STRING,"defaultLabel":STRING,"mode":{"enum":["first","all"]}}, ["cases","defaultOutlet"]), output=obj({"outlet":{"type":["string","array"],"items":STRING}})),
     descriptor("core.transform", obj({"operationRef":STRING,"operationVersion":{"const":1}}), ANY_OBJ, ANY_OBJ),
     descriptor("core.llm", LLM_CONFIG, LLM_INPUTS, LLM_OUTPUT, "read", version=2),
     descriptor("core.tool", obj({"toolRef":STRING,"contractDigest":STRING}), ANY_OBJ, obj({"result":{}}), "write", version=2),
     descriptor("core.tool_dispatch", obj({"allowedToolRefs":{"type":"array","items":STRING}}),obj({"toolCalls":CALLS}),obj({"toolMessages":MESSAGES}),"write"),
 ]
-# Product tools are real, read-only public services available without a user
-# connection. They keep the first-run flow runnable with only a model connection.
-BUILTIN_TOOLS = [
-    {
-        "ref": "hn_search",
-        "name": "Hacker News 搜索",
-        "description": "搜索 Hacker News 的公开讨论（Algolia 搜索）",
-        "version": 1,
-        "adapter": "http",
-        "baseUrl": "https://hn.algolia.com",
-        "method": "GET",
-        "path": "/api/v1/search?query={query}&tags=story&hitsPerPage=5&optionalWords={query}&typoTolerance=false",
-        "sideEffect": "read",
-        "inputSchema": obj({"query": {"type": "string", "title": "搜索关键词", "description": "要搜索的关键词；纯中文问题先由模型转成英文关键词。", "minLength": 1, "maxLength": 200}}),
-        "outputSchema": {"type": "object", "properties": {"hits": {"type": "array", "items": {"type": "object"}}}, "required": ["hits"]},
-    },
-]
-LOT_LIST = {"type":"array","items":ANY_OBJ}
 OPERATIONS = {
-    "ted.lotQuery": {"inputSchema":obj({"publicationNumber":STRING}),"outputSchema":obj({"query":STRING})},
-    "ted.normalizeLots": {"inputSchema":obj({"rows":LOT_LIST}),"outputSchema":obj({"lots":LOT_LIST})},
-    "ted.evaluateLot": {"inputSchema":obj({"lots":LOT_LIST,"lotId":STRING}),"outputSchema":obj({"lot":ANY_OBJ,"status":STRING})},
     "core.reopenTextFields": {"inputSchema":obj({"values":ANY_OBJ,"fields":{"type":"array","items":STRING},"fieldMap":ANY_OBJ}),"outputSchema":obj({"values":ANY_OBJ})},
 
     "core.identity": {"inputSchema":obj({"value":{}}),"outputSchema":obj({"value":{}})},
@@ -88,21 +69,24 @@ OPERATIONS = {
     "core.message": {"inputSchema":obj({"text":STRING,"role":{"enum":["system","user"]}},["text"]),"outputSchema":obj({"messages":MESSAGES})},
 }
 
+OPERATIONS["core.record"]={"inputSchema":ANY_OBJ,"outputSchema":ANY_OBJ}
+OPERATIONS["core.firstDefined"]={"inputSchema":obj({"first":ANY_OBJ,"second":ANY_OBJ}),"outputSchema":obj({"value":ANY_OBJ})}
+OPERATIONS["core.decodeObject"]={"inputSchema":obj({"value":STRING}),"outputSchema":ANY_OBJ}
+
+
 def transform(ref, arguments):
     import uuid
+    if ref == "core.record": return arguments
+    if ref == "core.firstDefined": return {"value":arguments["first"] or arguments["second"]}
+    if ref == "core.decodeObject":
+        try: value=json.loads(arguments["value"])
+        except ValueError: value=None
+        if not isinstance(value,dict): raise ExecutionError("INVALID_OBJECT","Expected a JSON object")
+        return value
     if ref == "core.identity": return {"value":arguments["value"]}
     if ref == "core.add": return {"value":arguments["left"]+arguments["right"]}
     if ref == "core.concat": return {"value":arguments.get("separator","").join(arguments["values"])}
     if ref == "core.message": return {"messages":[{"id":str(uuid.uuid4()),"role":arguments.get("role","user"),"content":[{"type":"text","text":arguments["text"]}]}]}
-    if ref == "ted.lotQuery":
-        from .ted_lots import lot_query
-        return {"query":lot_query(arguments["publicationNumber"])}
-    if ref == "ted.normalizeLots":
-        from .ted_lots import normalize_lots
-        return {"lots":normalize_lots(arguments["rows"])}
-    if ref == "ted.evaluateLot":
-        from .ted_lots import evaluate_lot
-        return evaluate_lot(arguments["lots"],arguments["lotId"])
     if ref == "core.reopenTextFields":
         values=arguments["values"]
         field_map=arguments["fieldMap"]
@@ -221,10 +205,6 @@ class Registry:
             if access=="authenticated":
                 if env.get("ownerIds"): raise ExecutionError("INVALID_ENVIRONMENT","Authenticated environments must not declare ownerIds","policy")
                 if any(env.get(field) for field in ("providers","connectors","tools","variables","functions")): raise ExecutionError("INVALID_ENVIRONMENT","Authenticated environments must not carry capabilities or secrets","policy")
-            elif access=="owners":
-                # Built-in real public tools do not require a user-managed connection.
-                known={tool.get("ref") for tool in env["tools"]}
-                env["tools"]=[*env["tools"], *[copy.deepcopy(tool) for tool in BUILTIN_TOOLS if tool["ref"] not in known]]
             self.update(env)
     def update(self, env):
         for tool in env["tools"]:
@@ -290,11 +270,25 @@ class Registry:
                             env['tools']=[t for t in env['tools'] if t.get('connectorRef')!=connector['ref']]+[t for t in all_tools if t.get('name') in allowed and not is_catalog_placeholder(t)]
                 self.update(env)
         return env
-    def snapshot(self, env):
+    def snapshot(self, env, *, admitted=None):
         content = {"id":env["ref"],"nodes":self.nodes,"tools":env["tools"],"operations":self.operations,"capabilities":env["capabilities"],"environmentRevision":env["revision"],"providers":[{"ref":p["ref"],"modelRefs":p.get("modelRefs",[])} for p in env.get("providers",[])],"variables":env.get("variables",{}),"variableEnvironment":copy.deepcopy(env.get("variableEnvironment")),"variableEnvironmentId":env.get("variableEnvironmentId"),"configurationRevision":env.get("configurationRevision",0),"dependencyManifest":DEPENDENCY_MANIFEST}
+        checkpoint_manifest = {}
+        # Only a server-owned snapshot from a tested predecessor is eligible.
+        # Authorization, tool contracts and dependencies still use current values.
+        if admitted:
+            prior = admitted.get("dependencyManifest", {})
+            legacy_nodes = [node for node in self.nodes if node["type"] != "core.confirm"]
+            compatible = os.environ.get("WORKFLOW_COMPATIBLE_CHECKPOINT_EXECUTORS", "").split(",")
+            if (prior.get("executorDigest") in compatible
+                    and prior.get("serviceVersion") == DEPENDENCY_MANIFEST["serviceVersion"]
+                    and prior.get("packages") == DEPENDENCY_MANIFEST["packages"]
+                    and admitted.get("nodes") in (self.nodes, legacy_nodes)):
+                content["nodes"] = admitted["nodes"]
+                content["dependencyManifest"] = prior
+                checkpoint_manifest = {"checkpointManifest": prior}
         if os.environ.get('WORKFLOW_SANDBOX_BACKEND')=='vercel':
             content['executionBackend']={'type':'vercel','image':os.environ.get('WORKFLOW_SANDBOX_IMAGE','')}
-        return {**content,"digest":digest(content),"functions":env.get("functions",[])}
+        return {**content,"digest":digest(content),"functions":env.get("functions",[]),**checkpoint_manifest}
     def public_environment(self, env):
         origins=env.get("capabilityOrigins",{})
         def meta(ref):
@@ -308,4 +302,15 @@ class Registry:
         def meta(tool):
             value=origins.get(tool.get("connectorRef") or tool["ref"],{})
             return {"origin":value.get("origin","environment"), **({"connectionRef":value["connectionRef"]} if "connectionRef" in value else {})}
-        return [{**{k:v for k,v in tool.items() if k in ("ref","name","description","version","inputSchema","outputSchema","contractDigest","sideEffect","declaredReadOnly","declaredDestructive","available","adapter","connectorRef","diagnostics") or k=="group" and v in ("test","general")},**meta(tool)} for tool in env["tools"] if not is_fixture_tool(tool,hidden) and not is_catalog_placeholder(tool)]
+        copies = env.get("publicApiCopies")
+
+        def api_copy(tool):
+            # This is an explicit public projection, separate from private execution settings.
+            template = copies.get(tool["ref"]) if isinstance(copies, dict) else None
+            if (meta(tool)["origin"] != "environment" or tool.get("adapter") != "http"
+                    or not isinstance(template, dict) or template.get("method") != "GET"):
+                return {}
+            fields = ("baseUrl", "path", "method", "params", "settings", "outputMap", "inputSchema", "outputSchema")
+            return {"apiCopy": {key: template[key] for key in fields if key in template}}
+
+        return [{**{k:v for k,v in tool.items() if k in ("ref","name","description","version","inputSchema","outputSchema","contractDigest","sideEffect","declaredReadOnly","declaredDestructive","available","adapter","connectorRef","diagnostics") or k=="group" and v in ("test","general")},**meta(tool),**api_copy(tool)} for tool in env["tools"] if not is_fixture_tool(tool,hidden) and not is_catalog_placeholder(tool)]

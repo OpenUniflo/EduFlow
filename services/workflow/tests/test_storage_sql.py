@@ -468,9 +468,28 @@ def test_queue_claim_functions_are_worker_only_and_seal_is_private():
     """)
 
 
+def _pinned_resource_fixture(owner, child, node):
+    """The parent will pin v1 even though the child's current v2 has no resource."""
+    quote = lambda value: "'" + json.dumps(value).replace("'", "''") + "'::jsonb"
+    base = {
+        "schemaVersion": "2.0", "workflowId": child, "name": "Resource child",
+        "inputSchema": {"type": "object", "properties": {}},
+        "outputSchema": {"type": "object", "properties": {}},
+        "nodes": [node], "transitions": [],
+    }
+    return f"""
+    select public.workflow_v2_save('{owner}','{child}',null,null,
+      {quote({**base, "revision": 1})},{_editor(child)},'child-v1',null,'local');
+    select public.workflow_v2_save('{owner}','{child}',1,1,
+      {quote({**base, "revision": 2, "nodes": []})},{_editor(child, 2)},'child-v2',null,'local');
+    """
+
+
 def test_connection_delete_rechecks_all_versions_and_nested_references_in_one_transaction():
     owner = str(uuid.uuid4())
     workflow = "connection-refs-" + str(uuid.uuid4())
+    child = workflow + "-child"
+    tool = {"id": "tool", "type": "core.tool", "config": {"toolRef": f"p4:{owner}:probe:2"}}
     run_sql(f"""
     begin;
     insert into auth.users(id,aud,role,email) values('{owner}','authenticated','authenticated','{owner}@integration.invalid');
@@ -484,6 +503,7 @@ def test_connection_delete_rechecks_all_versions_and_nested_references_in_one_tr
       select substring(content->>'secretRef' from 7)::uuid id
       from workflow_private.p4_catalog
       where owner_user_id='{owner}' and ref='probe' and content ? 'secretRef';
+    {_pinned_resource_fixture(owner, child, tool)}
     select workflow_v2_save('{owner}','{workflow}',null,null,
       jsonb_build_object(
         'name','Reference Check','revision',1,
@@ -496,11 +516,7 @@ def test_connection_delete_rechecks_all_versions_and_nested_references_in_one_tr
           jsonb_build_object(
             'id','sub','type','core.subgraph',
             'config',jsonb_build_object(
-              'graph',jsonb_build_object(
-                'nodes',jsonb_build_array(
-                  jsonb_build_object(
-                    'id','tool','type','core.tool',
-                    'config',jsonb_build_object('toolRef','p4:{owner}:probe:2'))))))),
+              'workflowRef',jsonb_build_object('workflowId','{child}','revision',1),'environmentRef','local'))),
         'transitions',jsonb_build_array()),
       jsonb_build_object(
         'schemaVersion',1,'workflowId','{workflow}','editorRevision',1,'definitionRevision',1,
@@ -551,14 +567,14 @@ def test_function_delete_rechecks_versions_nested_graphs_and_handlers_in_one_tra
     owner = str(uuid.uuid4())
     other = str(uuid.uuid4())
     workflow = "function-delete-" + str(uuid.uuid4())
+    child = workflow + "-child"
+    inner = {"id": "inner", "type": "core.function", "config": {"implementation": "registered", "functionRef": "cleanup", "functionVersion": 1}}
     definition = {
         "name": "Function References", "revision": 1,
         "nodes": [
             {"id": "fn", "type": "core.function", "config": {"implementation": "registered", "functionRef": "cleanup", "functionVersion": 1}},
             {"id": "model", "type": "core.llm", "config": {"providerRef": "platform", "modelRef": "m1", "authoring": {"errorHandler": {"functionRef": "cleanup", "functionVersion": 2}}}},
-            {"id": "sub", "type": "core.subgraph", "config": {"graph": {"nodes": [
-                {"id": "inner", "type": "core.function", "config": {"implementation": "registered", "functionRef": "cleanup", "functionVersion": 1}},
-            ]}}},
+            {"id": "sub", "type": "core.subgraph", "config": {"workflowRef": {"workflowId": child, "revision": 1}, "environmentRef": "local"}},
         ],
         "transitions": [],
     }
@@ -575,10 +591,11 @@ def test_function_delete_rechecks_versions_nested_graphs_and_handlers_in_one_tra
       jsonb_build_object('name','Cleanup v2','language','javascript','code','function process(input, context) {{ return {{}}; }}'),false);
     select workflow_private.p4_catalog_save('{other}','local','function','cleanup',1,
       jsonb_build_object('name','Other Cleanup','language','python','code','def process(input, context): return {{}}'),false);
+    {_pinned_resource_fixture(owner, child, inner)}
     select public.workflow_v2_save('{owner}','{workflow}',null,null,{quoted(definition)},{quoted(editor)},'hash',null,'local');
     do $$ declare n integer; begin
       select workflow_private.p4_function_reference_count('{owner}','cleanup') into n;
-      if n<>2 then raise exception 'FAILED function reference usage count %',n; end if;
+      if n<>3 then raise exception 'FAILED function reference usage count %',n; end if;
       begin perform workflow_private.p4_function_delete('{owner}','local','cleanup',2);
         raise exception 'FAILED function delete with references';
       exception when others then
@@ -850,6 +867,8 @@ def test_platform_deepseek_does_not_block_same_named_user_connection_but_real_p4
     platform_workflow = "platform-name-" + str(uuid.uuid4())
     user_owner = str(uuid.uuid4())
     user_workflow = "user-name-" + str(uuid.uuid4())
+    child = user_workflow + "-child"
+    tool = {"id": "tool", "type": "core.tool", "config": {"toolRef": f"p4:{user_owner}:deepseek:2"}}
     run_sql(f"""
     begin;
     insert into auth.users(id,aud,role,email) values('{platform_owner}','authenticated','authenticated','{platform_owner}@integration.invalid');
@@ -875,6 +894,7 @@ def test_platform_deepseek_does_not_block_same_named_user_connection_but_real_p4
       jsonb_build_object('type','deepseek','name','User DeepSeek','baseUrl','https://api.deepseek.com','modelRefs',jsonb_build_array('deepseek-chat')),'');
     select workflow_private.p4_connection_save('{user_owner}','local','deepseek',2,
       jsonb_build_object('type','deepseek','name','User DeepSeek','baseUrl','https://api.deepseek.com','modelRefs',jsonb_build_array('deepseek-reasoner')),'');
+    {_pinned_resource_fixture(user_owner, child, tool)}
     select public.workflow_v2_save('{user_owner}','{user_workflow}',null,null,
       jsonb_build_object('name','User DeepSeek Refs','revision',1,'nodes',jsonb_build_array(
         jsonb_build_object('id','platform','type','core.llm','config',jsonb_build_object(
@@ -883,9 +903,7 @@ def test_platform_deepseek_does_not_block_same_named_user_connection_but_real_p4
           'providerRef','p4:{user_owner}:deepseek:1','modelRef','deepseek-chat',
           'allowedToolRefs',jsonb_build_array('p4:{user_owner}:deepseek:1'))),
         jsonb_build_object('id','sub','type','core.subgraph','config',jsonb_build_object(
-          'graph',jsonb_build_object('nodes',jsonb_build_array(
-            jsonb_build_object('id','tool','type','core.tool','config',jsonb_build_object(
-              'toolRef','p4:{user_owner}:deepseek:2'))))))),'transitions',jsonb_build_array()),
+          'workflowRef',jsonb_build_object('workflowId','{child}','revision',1),'environmentRef','local'))),'transitions',jsonb_build_array()),
       jsonb_build_object('schemaVersion',1,'workflowId','{user_workflow}','editorRevision',1,'definitionRevision',1,
         'nodes',jsonb_build_object(),'edges',jsonb_build_object()),'hash',null,'local');
     do $$ begin

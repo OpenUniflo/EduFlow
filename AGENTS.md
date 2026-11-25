@@ -20,6 +20,8 @@ This file holds only cross-cutting rules. Domain rules live in `docs/rules/`. **
 - The repository keeps only: minimal synthetic test data in `tests/fixtures/` (never product content), and small Feature Preview sample datasets in `src/demo/preview/` with obviously sample identities. `src/app` performs the final wiring; `applicationServices` is a composition root, never a Core dependency, and UI/application adapters bind Core contracts to it.
 - `src/shared` owns only cross-Feature utilities, components, types and styles and MUST NOT depend on `src/features`, `src/demo` or `src/app`.
 - Core packages define reusable contracts, repositories, validation, algorithms, projections and governance, operating from explicit inputs. Demo depends on Core; Core never depends on Demo. Sample and test data are never runtime authority.
+- Platform code MAY provide reusable workflow execution, validation, resource binding and presentation driven by declared contracts.
+- Platform code MUST NOT special-case workflow or template IDs or hard-code their rules, prompts, tool bindings or output fields. Keep those in workflow definitions, template data or versioned resources.
 - Separation from sample/test data is enforced by dependency direction, not by blacklists of concrete names, IDs or fixture filenames. Generic barrels MUST NOT re-export sample or test data.
 - Cross-top-level imports SHOULD use the single `@/* -> src/*` alias; short relative imports within one Feature may remain relative.
 

@@ -40,9 +40,18 @@ export function updateMaterialReadingState(userId: string, courseId: string, les
   learningProgressRepository.updateMaterialReadingState(userId, courseId, lessonId, materialId, state);
 }
 
-export function workflowLaunchUrl(context: WorkflowLaunchContext) {
+export function workflowLaunchUrl(context: WorkflowLaunchContext, actionRunId?: string) {
   const query = new URLSearchParams({ courseId: context.courseId, assignmentId: context.assignmentId });
+  if (actionRunId) query.set("actionRunId", actionRunId);
   return `/works/${context.workflowTemplateId}?${query.toString()}`;
+}
+
+export function workflowAssignmentUrl(context: Pick<WorkflowLaunchContext, "courseId" | "assignmentId">, actionRunId?: string | null, workflowRunId?: string) {
+  const query = new URLSearchParams();
+  if (actionRunId) query.set("actionRunId", actionRunId);
+  if (workflowRunId) query.set("workflowRun", workflowRunId);
+  const path = `/courses/${encodeURIComponent(context.courseId)}/assignments/${encodeURIComponent(context.assignmentId)}`;
+  return query.size ? `${path}?${query}` : path;
 }
 
 export function workflowLaunchContextFromLocation(workflowTemplateId: string, search: string): WorkflowLaunchContext | null {

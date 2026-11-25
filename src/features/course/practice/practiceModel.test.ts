@@ -62,6 +62,8 @@ describe("practice submission payload", () => {
 
   it("derives real teacher and AI results without a preview path", () => {
     expect(practiceOutcomeView({ outcome: "passed", accepted: true, feedbackCode: "trace_root_cause_found", evaluator: "teacher" }).tone).toBe("accepted");
+    expect(practiceOutcomeView({ outcome: "passed", feedbackCode: "teacher_accepted", feedbackMessage: "Teacher accepted the submitted evidence." }).detail).toBe("老师已通过这次提交，正式结果已保存。");
+    expect(practiceOutcomeView({ outcome: "passed", feedbackCode: "teacher_accepted", feedbackMessage: "输出和映射符合要求。" }).detail).toBe("输出和映射符合要求。");
     expect(practiceOutcomeView({ outcome: "failed", evaluator: "ai", feedbackCode: "ai_evaluation_needs_revision" })).toMatchObject({ tone: "revision", label: "需要修改" });
     expect(practiceOutcomeView({ outcome: "pending", feedbackCode: "manual_review_required" }).tone).toBe("pending");
     expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai", evaluationStatus: "failed" }).tone).toBe("unavailable");

@@ -1,5 +1,5 @@
-import type { JsonSchema, JsonValue, StructuredOutputFieldType, WorkflowDefinitionV2, WorkflowEnvironment, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
-import { nodeOutputItems, outputItemAt, outputTypeMismatch, OUTPUT_TYPE_LABELS, stateFieldOutputType, stateTypeForOutput } from "../../domain/v2/outputStructure";
+import type { JsonSchema, JsonValue, StructuredOutputFieldType, TransformOperations, WorkflowDefinitionV2, WorkflowEnvironment, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
+import { nodeOutputItems, outputItemAt, outputSchemaItems, outputTypeMismatch, OUTPUT_TYPE_LABELS, stateFieldOutputType, stateTypeForOutput } from "../../domain/v2/outputStructure";
 import { llmConfigDiagnostics } from "../../domain/v2/validation";
 
 export type RunPreflightTab = "run" | "node" | "state" | "environment";
@@ -26,6 +26,7 @@ export type RunPreflightInput = {
   input: JsonValue;
   environment?: WorkflowEnvironment;
   tools: readonly WorkflowTool[];
+  operations?: TransformOperations;
   /** Resolved ordinary variables, when available. */
   variableValues?: Record<string, string | number | boolean>;
 };
@@ -53,8 +54,16 @@ function missing(value: JsonValue | undefined, schema: JsonSchema | undefined): 
 }
 function labelOf(node: WorkflowNodeV2): string { return node.label || node.id; }
 
+export function toolOutputRemoved(tool: WorkflowTool | undefined, pointer: string): boolean {
+  const root = /^\/result\/[^/]+/.exec(pointer)?.[0];
+  if (!root || !tool || !Object.keys(properties(tool.outputSchema)).length) return false;
+  const hasExactOutputs = closed(tool.outputSchema)
+    || (tool.origin === "user" && tool.adapter === "http" && tool.outputSchema?.additionalProperties !== true);
+  return hasExactOutputs && !outputItemAt(outputSchemaItems(tool.outputSchema, "/result"), root);
+}
+
 /** Local pre-run checklist. It mirrors the runtime's structural sources and blocks before a run is created. */
-export function runPreflight({ definition, input, environment, tools, variableValues }: RunPreflightInput): RunPreflightIssue[] {
+export function runPreflight({ definition, input, environment, tools, operations, variableValues }: RunPreflightInput): RunPreflightIssue[] {
   const issues: RunPreflightIssue[] = [];
   const inputProperties = properties(definition.inputSchema);
   const inputValue = record(input);
@@ -126,7 +135,7 @@ export function runPreflight({ definition, input, environment, tools, variableVa
       }
     }
     const outputTool = node.type === "core.tool" ? toolIndex.get(String(node.config.toolRef ?? "")) : undefined;
-    const items = nodeOutputItems(node, outputTool);
+    const items = nodeOutputItems(node, outputTool, operations?.[String(node.config.operationRef ?? "")]);
     for (const [field, pointer] of Object.entries(node.writes)) {
       if (typeof pointer !== "string") continue;
       const fieldSchema = stateProperties[field];
@@ -135,6 +144,15 @@ export function runPreflight({ definition, input, environment, tools, variableVa
         continue;
       }
       const item = outputItemAt(items, pointer);
+      if (!item && toolOutputRemoved(outputTool, pointer)) {
+        issues.push({
+          id: `write:${node.id}:${field}:removed`,
+          title: `「${labelOf(node)}」已不再返回字段「${field}」所需的数据`,
+          detail: "在节点的输出中改用当前工具返回的字段，或修改下游对这个数据的引用。",
+          tab: "node", nodeId: node.id, pointer,
+        });
+        continue;
+      }
       if (!item) continue;
       const mismatch = outputTypeMismatch(item.type, fieldSchema);
       if (!mismatch) continue;

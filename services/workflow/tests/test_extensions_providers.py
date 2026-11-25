@@ -874,13 +874,18 @@ async def test_streaming_probe_and_runtime_share_fixed_and_session_headers(local
     assert all(project=='review' and payload['stream'] and payload['response_format']=={'type':'json_object'} for project,_,payload in seen)
 
 
-def test_builtin_hacker_news_search_uses_optional_words_without_typo_fallback():
-    from eduflow_workflow.registry import BUILTIN_TOOLS
-    hn = next(tool for tool in BUILTIN_TOOLS if tool['ref'] == 'hn_search')
-    assert 'optionalWords={query}' in hn['path']
-    assert 'typoTolerance=false' in hn['path']
-    assert 'removeWordsIfNoResults' not in hn['path']
-    assert 'hitsPerPage=5' in hn['path']
+def test_only_explicit_public_http_copy_configuration_is_exported():
+    from eduflow_workflow.registry import Registry
+    tool = {"ref": "inventory", "adapter": "http", "baseUrl": "https://private.example",
+            "headers": {"Authorization": "never returned"}, "inputSchema": {"type": "object"}}
+    template = {"baseUrl": "https://inventory.example", "path": "/items/{{code}}", "method": "GET"}
+    env = {"tools": [tool], "publicApiCopies": {"inventory": template}}
+    item, = Registry({"environments": []}).public_tools(env)
+    assert item["apiCopy"] == template
+    assert "headers" not in item and "baseUrl" not in item
+    env["capabilityOrigins"] = {"inventory": {"origin": "user"}}
+    managed, = Registry({"environments": []}).public_tools(env)
+    assert "apiCopy" not in managed
 
 
 def test_restored_connection_stays_on_its_new_version_and_does_not_revive_old_bindings():

@@ -39,6 +39,17 @@ it("never treats unloaded or unfinished tool records as proof of no external eff
   expect(externalEffectNotice(run, [], true)).toBe("");
 });
 
+it("describes an uncertain failed call without marking it successful", () => {
+  const events = [
+    event(1, "tool.started", { toolCallId: "search", toolRef: "search_post" }),
+    event(2, "tool.failed", { toolCallId: "search", error: { effect: "unknown", httpStatus: 429 } }),
+  ];
+  const html = renderToStaticMarkup(<RunToolActivity run={run} events={events} complete/>);
+  expect(html).toContain("执行失败");
+  expect(html).toContain("外部影响尚未确认");
+  expect(html).not.toContain("调用成功");
+});
+
 it("does not rewrite historical MCP writes from today's mutable tool metadata", () => {
   const events = [
     event(1, "tool.started", { toolCallId: "read", toolRef: "p4:owner:docs:1:read_wiki_structure" }),
