@@ -254,12 +254,12 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const graphTitles = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node.title])), [graph.nodes]);
   const projection = useMemo(() => {
     if (!focusRuntime || !focusCourseState) return null;
-    return projectHomeCourse(focusRuntime, focusCourseState, records, graphTitles, navigationDecision);
-  }, [focusCourseState, focusRuntime, graphTitles, navigationDecision, records]);
+    return projectHomeCourse(focusRuntime, focusCourseState, records, graphTitles, graph, navigationDecision);
+  }, [focusCourseState, focusRuntime, graph, graphTitles, navigationDecision, records]);
   const routeProjection = useMemo(() => {
     if (!routeRuntime || !routeCourseState) return null;
-    return projectHomeCourse(routeRuntime, routeCourseState, records, graphTitles, routeDecision);
-  }, [graphTitles, records, routeCourseState, routeDecision, routeRuntime]);
+    return projectHomeCourse(routeRuntime, routeCourseState, records, graphTitles, graph, routeDecision);
+  }, [graph, graphTitles, records, routeCourseState, routeDecision, routeRuntime]);
 
   const nextStep = useMemo(() => {
     if (!navigationDecision || !focusRuntime) return null;
@@ -955,10 +955,12 @@ function projectHomeCourse(
   courseState: ReturnType<typeof applicationServices.learningProgressRepository.getCourseState>,
   records: ReturnType<typeof applicationServices.userKnowledgeRepository.getUserKnowledge>,
   titles: ReadonlyMap<string, string>,
+  graph: ReturnType<typeof applicationServices.knowledgeRepository.getVisibleGraph>,
   decision: NavigationDecision | null
 ) {
   return buildHomeCourseProjection({
     runtime,
+    graph,
     records,
     courseState,
     ...(decision ? { decision } : {}),

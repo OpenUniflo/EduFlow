@@ -1,6 +1,6 @@
 import { Home } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -8,7 +8,6 @@ import { createMicroLearningNavigation } from "@/features/learning/micro/microLe
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { buildHomeCourseProjection, type HomeMicroAsset } from "../path/courseLearnerProjection";
 import { CourseRoutePanel, type CourseRouteStepAction } from "../path/CourseRoutePanel";
-import "../path/coursePath.css";
 
 /**
  * The default learner Course page body: a normal route document. It reads the
@@ -21,7 +20,6 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
   session: MockSession | null;
 }) {
   const navigate = useNavigate();
-  const location = useLocation();
   const [searchParams] = useSearchParams();
   const [revision, setRevision] = useState(0);
   const [decision, setDecision] = useState<NavigationDecision | null>(null);
@@ -47,17 +45,23 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
     ? applicationServices.learningProgressRepository.getCourseState(session.userId, courseId)
     : { userId: "", courseId, isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: "" };
 
+  const focus = searchParams.get("focus");
   const focusNodeId = useMemo(() => {
+    if (focus?.startsWith("knowledge:")) {
+      const id = focus.slice("knowledge:".length);
+      if (runtime?.curriculumCoverages.some((coverage) => coverage.nodeId === id)) return id;
+    }
     if (!focusChapterId || !runtime) return undefined;
     const lessonIds = new Set(runtime.lessons.filter((lesson) => lesson.chapterId === focusChapterId).map((lesson) => lesson.id));
     return runtime.curriculumCoverages.find((coverage) => lessonIds.has(coverage.lessonId))?.nodeId;
-  }, [focusChapterId, runtime]);
+  }, [focus, focusChapterId, runtime]);
 
   const projection = useMemo(() => {
     if (!runtime) return null;
     const titles = new Map(graph.nodes.map((node) => [node.id, node.title]));
     return buildHomeCourseProjection({
       runtime,
+      graph,
       records,
       courseState,
       decision,
@@ -67,7 +71,7 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
       },
       titleFor: (nodeId) => titles.get(nodeId)
     });
-  }, [courseId, courseState, decision, graph.nodes, records, revision, runtime]);
+  }, [courseId, courseState, decision, graph, records, revision, runtime]);
 
   if (!runtime) return <section className="ef-course-route-missing" role="status"><h1>没有找到这门课程</h1><p>课程可能已下架，或链接不完整。</p><button type="button" className="ef-ui-btn ef-ui-btn--secondary" onClick={() => navigate("/")}><Home size={14} />回到首页</button></section>;
 
@@ -95,7 +99,6 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
       showHeader={false}
       mode="page"
       focusNodeId={focusNodeId}
-      onSelect={() => undefined}
       onStart={openAction}
     /> : <section className="ef-course-route-empty" role="status">
       <p>{authenticated ? "正在准备你的学习路线…" : "登录后可以查看学习状态和下一步。"}</p>

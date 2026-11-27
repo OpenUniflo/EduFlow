@@ -8,8 +8,7 @@ import { recommend } from "./recommendation.js";
 import { readLearningData, readPathCriterionMappings } from "./learningData.js";
 import { CRITERION_ESTIMATOR_VERSION } from "../../src/shared/learning/criterionState.js";
 import type { NavigationAsset, NavigationEngineInput, NavigationKnowledgeStatus } from "../../src/shared/learning/navigation.js";
-import { buildFirstSegment, type AssignmentProgressStatus } from "../../src/shared/learning/firstSegment.js";
-import { applyMainlineNext } from "../../src/shared/learning/mainlineNext.js";
+import { projectRouteAssignments, recommendRouteAssignment } from "../../src/shared/learning/routeAssignments.js";
 
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
@@ -56,13 +55,15 @@ export async function fetchNavigationRowsByChunks(values: string[], queryForChun
 export async function readNavigationDecision(client: SupabaseClient, userId: string, courseId: string) {
   await requirePublishedCourse(client, courseId);
   const server = createServerSupabase();
-  const [personal, courseMicro, assignmentRows, assignmentCoverageRows, materialsRows, materialCoverageRows] = await Promise.all([
+  const [personal, courseMicro, assignmentRows, assignmentCoverageRows, materialsRows, materialCoverageRows, dependencyRows, assignmentStateRows] = await Promise.all([
     readPersonalCourseRoute(client, userId, courseId),
     fetchAllNavigationRows(client.from("micro_learning_paths").select("id,knowledge_id,required").eq("course_id", courseId).eq("status", "published").eq("mode", "learn").order("knowledge_id").order("id"), "Course Micro navigation lookup"),
     fetchAllNavigationRows(client.from("course_assignments").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Navigation Assignment lookup"),
     fetchAllNavigationRows(client.from("assignment_coverages").select("id,assignment_id,node_id,required").eq("course_id", courseId).order("assignment_id").order("node_id").order("id"), "Navigation Assignment coverage lookup"),
     fetchAllNavigationRows(client.from("materials").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Navigation Materials order lookup"),
-    fetchAllNavigationRows(client.from("material_knowledge_coverages").select("id,material_id,node_id").eq("course_id", courseId).order("material_id").order("node_id").order("id"), "Navigation Material lookup")
+    fetchAllNavigationRows(client.from("material_knowledge_coverages").select("id,material_id,node_id").eq("course_id", courseId).order("material_id").order("node_id").order("id"), "Navigation Material lookup"),
+    fetchAllNavigationRows(client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId).order("id"), "Navigation Assignment dependencies"),
+    fetchAllNavigationRows(client.from("user_assignment_states").select("assignment_id,status").eq("course_id", courseId).eq("user_id", userId).order("assignment_id"), "Navigation learner Assignment states")
   ]);
   const { route, nodes, states } = personal;
   const courseNodeIds = new Set(route.orderedNodeIds);
@@ -126,29 +127,24 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
       ? { ...selection.selectedAction.navigationAction, reasonCode: selection.reasonCode, reason: selection.reason }
       : recommendation.baseline.nextAction
   };
-  // One shared first-segment rule for /api/navigation, the Assistant tool,
-  // candidate snapshots and every Home surface. The rule only moves the real
-  // opening Assignment ahead of the next Micro; it never invents a task.
-  const orderedNodeIds = input.personalRoute?.orderedNodeIds ?? input.nodes.map((node) => node.id);
-  const titleById = new Map(input.nodes.map((node) => [node.id, node.title]));
-  const microByNode = new Map(input.microPaths.map((path) => [path.nodeId, { pathId: path.id, title: titleById.get(path.nodeId) ?? path.nodeId }]));
-  const practiceByNode = new Map<string, { assignmentId: string; title: string }>();
-  for (const assignment of [...input.assignments].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))) {
-    if (!practiceByNode.has(assignment.nodeId)) practiceByNode.set(assignment.nodeId, { assignmentId: assignment.id, title: assignment.id });
+  const assignmentStatuses = new Map(assignmentStateRows.map((row) => [text(row, "assignment_id"), text(row, "status")]));
+  for (const [id, outcome] of Object.entries(outcomes)) {
+    if (!assignmentStatuses.has(id) && outcome) {
+      assignmentStatuses.set(id, outcome === "passed" ? "accepted" : outcome === "failed" ? "needs_revision" : "submitted");
+    }
   }
-  const assignmentStatus = new Map<string, AssignmentProgressStatus>(Object.entries(input.assignmentOutcomes).flatMap(([id, outcome]) => {
-    const status: AssignmentProgressStatus | undefined = outcome === "passed" ? "accepted" : outcome === "failed" ? "needs_revision" : outcome === "pending" ? "submitted" : undefined;
-    return status ? [[id, status] as const] : [];
-  }));
-  const firstSegment = buildFirstSegment({
-    orderedNodeIds,
-    microByNode,
-    practiceByNode,
-    knowledgeStatusByNode: new Map(Object.entries(input.knowledgeStatuses).filter((entry): entry is [string, Exclude<NavigationKnowledgeStatus, undefined>] => Boolean(entry[1]))),
-    assignmentStatusByAssignment: assignmentStatus
+  const routeAssignments = projectRouteAssignments({
+    orderedNodeIds: nodeIds,
+    assignments: assignmentRows.map((row) => ({ assignmentId: text(row, "id"), title: text(row, "id"), order: Number(row.display_order) })),
+    coverages: assignments.map((item) => ({ ...item, assignmentId: item.id })),
+    dependencies: dependencyRows.map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
+    knowledgeStatuses: new Map(states.map((row) => [text(row, "node_id"), text(row, "status")])),
+    assignmentStatuses,
+    published: true
   });
-  const plan = applyMainlineNext(basePlan, firstSegment);
-  const nextActionSource = plan.nextAction === basePlan.nextAction ? "navigation" as const : "first_segment" as const;
+  const assignmentAction = recommendRouteAssignment(routeAssignments, nodeIds, basePlan.nextAction);
+  const plan = assignmentAction ? { ...basePlan, nextAction: assignmentAction } : basePlan;
+  const nextActionSource = assignmentAction ? "first_segment" as const : "navigation" as const;
   const canonicalInput = {
     ...input,
     targetNodeIds: [...input.targetNodeIds].sort(),

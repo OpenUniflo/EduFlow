@@ -836,7 +836,8 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
       ?? (fallbackPath && (!courseFromEvidence || !text(fallbackPath, "course_id")) ? fallbackPath : undefined);
     const courseId = text(context, "courseId") || text(path, "course_id") || undefined;
     const course = courseId ? courseTitle.get(courseId) : undefined;
-    const chapterNumber = courseId ? chapterByNode.get(key(courseId, nodeId)) : undefined;
+    const chapterNumber = courseId ? chapterByNode.get(key(courseId, nodeId))
+      ?? chapterByNode.get(key(courseId, text(path, "knowledge_id"))) : undefined;
     const links: RecordLink[] = [];
     const seen = new Set<string>();
     if (path && text(path, "status") === "published") addLink(links, seen, { kind: "micro", label: "打开小练习", to: microPath(nodeId, courseId, text(path, "id")) });

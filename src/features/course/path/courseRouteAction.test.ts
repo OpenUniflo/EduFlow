@@ -1,33 +1,55 @@
 import { describe, expect, it } from "vitest";
-import { resolveCourseRouteAction } from "./courseLearnerProjection";
+import { firstPracticeByNode, projectRouteAssignments, recommendRouteAssignment } from "@/shared/learning/routeAssignments";
 
-describe("resolveCourseRouteAction", () => {
-  const micro = { pathId: "micro:node" };
-  const practice = { assignmentId: "assignment:node" };
+const nodes = ["intro", "generate", "tokens", "vectors", "parameters", "architecture"];
+const coverage = [
+  { assignmentId: "explore", nodeId: "intro" },
+  { assignmentId: "explore", nodeId: "generate" },
+  { assignmentId: "explore", nodeId: "parameters" },
+  { assignmentId: "compare", nodeId: "tokens" },
+  { assignmentId: "compare", nodeId: "vectors" }
+];
+const assignments = [
+  { assignmentId: "explore", title: "Explore", order: 0 },
+  { assignmentId: "compare", title: "Compare", order: 1 }
+];
 
-  it("opens the open practice when the Micro is learned and the practice is next", () => {
-    expect(resolveCourseRouteAction({
-      nodeId: "node", micro, practice,
-      currentStep: { nodeId: "node", kind: "practice" },
-      microLearned: true, practiceDone: false
-    })).toEqual({ kind: "practice", assignmentId: "assignment:node" });
+function project(learned: number, status?: string, hardDependency = false) {
+  return projectRouteAssignments({
+    orderedNodeIds: nodes,
+    assignments,
+    coverages: coverage,
+    dependencies: hardDependency ? [{ sourceAssignmentId: "compare", targetAssignmentId: "explore", strength: "hard" }] : [],
+    knowledgeStatuses: new Map(nodes.slice(0, learned).map((id) => [id, "learned"])),
+    assignmentStatuses: new Map(status ? [["compare", status]] : []),
+    published: true
+  });
+}
+
+const next = (nodeId: string) => ({ kind: "next", resourceKind: "micro", nodeId, reason: "", reasonCode: "" } as const);
+
+describe("course route tasks", () => {
+  it("anchors each assignment once after all of its knowledge", () => {
+    expect(project(0).map(({ assignmentId, nodeId }) => [assignmentId, nodeId])).toEqual([
+      ["explore", "parameters"], ["compare", "vectors"]
+    ]);
+    expect([...firstPracticeByNode(project(0)).keys()]).not.toContain("intro");
   });
 
-  it("keeps the Micro when it is the first-segment current step", () => {
-    expect(resolveCourseRouteAction({
-      nodeId: "node", micro, practice,
-      currentStep: { nodeId: "node", kind: "micro" },
-      microLearned: false, practiceDone: false
-    })).toEqual({ kind: "micro", pathId: "micro:node" });
+  it("continues to the second knowledge point after only the first is learned", () => {
+    expect(recommendRouteAssignment(project(1), nodes, next("generate"))).toBeUndefined();
   });
 
-  it("does not reopen a learned Micro for an unselected node with an open practice", () => {
-    expect(resolveCourseRouteAction({ nodeId: "node", micro, practice, microLearned: true, practiceDone: false }))
-      .toEqual({ kind: "practice", assignmentId: "assignment:node" });
+  it("suggests the newly available task without pulling the student back to a deferred task", () => {
+    expect(recommendRouteAssignment(project(4), nodes, next("parameters"))?.resourceId).toBe("compare");
+    expect(recommendRouteAssignment(project(4), nodes, { ...next("parameters"), kind: "review" })).toBeUndefined();
+    expect(recommendRouteAssignment(project(5), nodes, next("architecture"))?.resourceId).toBe("explore");
   });
 
-  it("falls back to the learned Micro only when no practice is open", () => {
-    expect(resolveCourseRouteAction({ nodeId: "node", micro, microLearned: true, practiceDone: false }))
-      .toEqual({ kind: "micro", pathId: "micro:node" });
+  it("keeps submitted work viewable and respects hard assignment prerequisites", () => {
+    const blocked = project(5, "submitted", true);
+    expect(blocked[1].eligibility).toMatchObject({ viewOnly: true, canStart: false });
+    expect(recommendRouteAssignment(blocked, nodes, next("architecture"))).toBeUndefined();
+    expect(recommendRouteAssignment(project(5, "accepted", true), nodes, next("architecture"))?.resourceId).toBe("explore");
   });
 });

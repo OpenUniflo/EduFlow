@@ -15,11 +15,11 @@ export type LearnerEvidenceStatus = "explore" | "learning" | "learned" | "practi
 export type AssignmentProgressStatus = "not_started" | "started" | "submitted" | "needs_revision" | "accepted" | "completed";
 
 export type FirstSegmentMicroAsset = { pathId: string; title: string; estimatedMinutes?: number };
-export type FirstSegmentPracticeAsset = { assignmentId: string; title: string; estimatedMinutes?: number };
+export type FirstSegmentPracticeAsset = { assignmentId: string; title: string; estimatedMinutes?: number; available?: boolean };
 
 export type FirstSegmentStep =
   | { id: string; kind: "micro"; nodeId: string; pathId: string; title: string; minutes?: number; status: "done" | "now" | "quiet" }
-  | { id: string; kind: "practice"; nodeId: string; assignmentId: string; title: string; minutes?: number; status: "done" | "now" | "quiet" };
+  | { id: string; kind: "practice"; nodeId: string; assignmentId: string; title: string; minutes?: number; status: "done" | "now" | "quiet"; available?: boolean };
 
 export type FirstSegment = {
   steps: FirstSegmentStep[];
@@ -75,6 +75,7 @@ export function buildFirstSegment(input: {
         nodeId,
         assignmentId: practice.assignmentId,
         title: practice.title,
+        available: practice.available,
         ...(practice.estimatedMinutes ? { minutes: practice.estimatedMinutes } : {}),
         status
       });
@@ -85,7 +86,9 @@ export function buildFirstSegment(input: {
 
   const resolved = steps.map((step) => ({ ...step }));
   const firstOpen = resolved.findIndex((step) => step.status !== "done");
-  if (firstOpen >= 0) resolved[firstOpen] = { ...resolved[firstOpen], status: "now" };
+  const candidate = resolved[firstOpen];
+  const currentIndex = candidate?.kind === "practice" && candidate.available === false ? -1 : firstOpen;
+  if (currentIndex >= 0) resolved[currentIndex] = { ...resolved[currentIndex], status: "now" };
   const completedCount = resolved.filter((step) => step.status === "done").length;
   const complete = resolved.length > 0 && completedCount === resolved.length;
   const started = resolved.length > 0 && (
@@ -103,7 +106,7 @@ export function buildFirstSegment(input: {
     totalMinutes: resolved.reduce((total, step) => total + (step.minutes ?? 0), 0),
     started,
     complete,
-    ...(firstOpen >= 0 ? { currentStep: resolved[firstOpen] } : {})
+    ...(currentIndex >= 0 ? { currentStep: resolved[currentIndex] } : {})
   };
 }
 

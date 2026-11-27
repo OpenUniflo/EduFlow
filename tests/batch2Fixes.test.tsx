@@ -183,9 +183,9 @@ describe("batch 2: page details", () => {
     expect(page).toContain("currentMarkerCount");
   });
 
-  it("distinguishes the Micro and Assignment on a route step", () => {
+  it("renders independent Assignment steps in the course route", () => {
     const panel = read("src/features/course/path/CourseRoutePanel.tsx");
-    expect(panel).toContain("之后有动手任务");
+    expect(panel).toContain("return [knowledge, ...tasks]");
     expect(panel).not.toContain('"小练习 · 动手任务"');
   });
 

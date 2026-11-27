@@ -23,7 +23,7 @@ function connection(ref: string, version: number, content: Record<string, JsonVa
 }
 
 describe("resolved workflow resources", () => {
-  it("lists one provider for three model nodes and resolves a referenced older version by ref", () => {
+  it("lists one provider for three model nodes and resolves the exact referenced connection version", () => {
     const resources = resolveWorkflowResources({
       definition: definition([
         node("research", "资料检索", "core.llm", { providerRef: "p4:owner:deepseek:1", modelRef: "deepseek-flash" }),
@@ -39,7 +39,7 @@ describe("resolved workflow resources", () => {
     expect(resources[0]).toMatchObject({
       kind: "provider",
       title: "DeepSeek",
-      meta: "已启用 2 个模型 · deepseek-flash、deepseek-reasoner",
+      meta: "已启用 1 个模型 · deepseek-flash",
       usage: "资料检索、初稿、审阅",
       edit: { kind: "provider", mode: "edit", ref: "deepseek" },
     });
@@ -61,7 +61,7 @@ describe("resolved workflow resources", () => {
     expect(resources.map(resource => resource.kind).sort()).toEqual(["api", "function", "provider", "variable"]);
     expect(resources.find(resource => resource.kind === "api")).toMatchObject({ title: "Hacker News 搜索", platform: true });
     expect(resources.find(resource => resource.kind === "function")).toMatchObject({ title: "整理结果", meta: "JavaScript · 本流程代码" });
-    expect(resources.find(resource => resource.kind === "provider")).toMatchObject({ title: "DeepSeek", meta: "已启用 1 个模型 · deepseek-chat", platform: true });
+    expect(resources.find(resource => resource.kind === "provider")).toMatchObject({ title: "模型连接待配置", meta: "请在资源中心配置自己的模型，并在节点中重新选择。" });
     expect(resources.find(resource => resource.kind === "variable")).toMatchObject({ title: "TOPIC", meta: "文本 · RAG" });
   });
 

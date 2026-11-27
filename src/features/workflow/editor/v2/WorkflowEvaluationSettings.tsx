@@ -1,3 +1,4 @@
+import { userModelProviders } from "../../resources/providerModel";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ClipboardCheck, Loader2, Save, Sparkles } from "lucide-react";
 import { workflowApiV2 } from "../../application/v2/useWorkflowV2Controller";
@@ -28,7 +29,7 @@ export function WorkflowEvaluationSettings({ workflowId, environments, readOnly,
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const models = useMemo(() => environments.flatMap(environment => environment.providers.flatMap(provider => provider.modelRefs.map(model => ({
+  const models = useMemo(() => environments.flatMap(environment => userModelProviders(environment.providers).flatMap(provider => provider.modelRefs.map(model => ({
     value: `${environment.environmentRef}|${provider.ref}|${model}`,
     label: `${environment.name} · ${provider.name} · ${model}`,
     environmentRef: environment.environmentRef,

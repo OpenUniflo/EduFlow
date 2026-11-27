@@ -1,3 +1,4 @@
+import { firstPracticeByNode, projectRouteAssignments } from "../../src/shared/learning/routeAssignments.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { tool } from "ai";
 import { z } from "zod";
@@ -16,7 +17,7 @@ import {
   progressCardDisplay,
   routeCardDisplay
 } from "../../src/features/assistant/cardDisplay.js";
-import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegmentMicroAsset, type FirstSegmentPracticeAsset, type LearnerEvidenceStatus } from "../../src/shared/learning/firstSegment.js";
+import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegmentMicroAsset, type LearnerEvidenceStatus } from "../../src/shared/learning/firstSegment.js";
 import type { GoalPlan } from "../../src/features/course/goal/goalPlanning.js";
 import { dataOrThrow } from "./query.js";
 import { getAssignmentContext, getCourseContext, getKnowledge, readableCourse } from "./assistantTools.js";
@@ -72,7 +73,7 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
   const ordered = orderedNodeIds(course);
   if (!ordered.length) return null;
   const assignmentIds = course.assignments.map((assignment) => assignment.id);
-  const [microResult, assignmentCoverageResult, knowledgeStateResult, assignmentStateResult] = await Promise.all([
+  const [microResult, assignmentCoverageResult, knowledgeStateResult, assignmentStateResult, dependencyResult] = await Promise.all([
     client.from("micro_learning_paths").select("id,knowledge_id,course_id,title,estimated_minutes,scope,status,mode").in("knowledge_id", ordered).eq("status", "published").eq("mode", "learn"),
     assignmentIds.length
       ? client.from("assignment_coverages").select("assignment_id,node_id,required").eq("course_id", courseId).in("assignment_id", assignmentIds)
@@ -80,6 +81,9 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
     client.from("user_knowledge_states").select("node_id,status").eq("user_id", user.id).in("node_id", ordered),
     assignmentIds.length
       ? client.from("user_assignment_states").select("assignment_id,status").eq("user_id", user.id).eq("course_id", courseId).in("assignment_id", assignmentIds)
+      : { data: [], error: null },
+    assignmentIds.length
+      ? client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId)
       : { data: [], error: null }
   ]);
   const microRows = dataOrThrow(microResult.data as Row[] | null, microResult.error, "Route card Micro lookup");
@@ -97,18 +101,18 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
       ...(minutes(preferred.estimated_minutes) != null ? { estimatedMinutes: minutes(preferred.estimated_minutes)! } : {})
     });
   }
-  const assignmentOrder = new Map(course.assignments.map((assignment) => [assignment.id, assignment.order]));
-  const practiceByNode = new Map<string, FirstSegmentPracticeAsset>();
-  for (const coverage of [...coverageRows].sort((left, right) => (assignmentOrder.get(text(left, "assignment_id")) ?? 0) - (assignmentOrder.get(text(right, "assignment_id")) ?? 0) || text(left, "assignment_id").localeCompare(text(right, "assignment_id")))) {
-    const nodeId = text(coverage, "node_id");
-    if (practiceByNode.has(nodeId)) continue;
-    const assignment = course.assignments.find((item) => item.id === text(coverage, "assignment_id"));
-    if (!assignment) continue;
-    practiceByNode.set(nodeId, { assignmentId: assignment.id, title: assignment.title });
-  }
   const knowledgeStatusByNode = new Map<string, LearnerEvidenceStatus>(knowledgeRows.map((row) => [text(row, "node_id"), text(row, "status") as LearnerEvidenceStatus]));
   const assignmentStatusByAssignment = new Map<string, AssignmentProgressStatus>(assignmentRows.map((row) => [text(row, "assignment_id"), text(row, "status") as AssignmentProgressStatus]));
-  const segment = buildFirstSegment({ orderedNodeIds: ordered, microByNode, practiceByNode, knowledgeStatusByNode, assignmentStatusByAssignment });
+  const routeAssignments = projectRouteAssignments({
+    orderedNodeIds: ordered,
+    assignments: course.assignments.map((assignment) => ({ assignmentId: assignment.id, title: assignment.title, order: assignment.order })),
+    coverages: coverageRows.map((row) => ({ assignmentId: text(row, "assignment_id"), nodeId: text(row, "node_id") })),
+    dependencies: dataOrThrow(dependencyResult.data as Row[] | null, dependencyResult.error, "Route card Assignment dependencies").map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
+    knowledgeStatuses: knowledgeStatusByNode,
+    assignmentStatuses: assignmentStatusByAssignment,
+    published: true
+  });
+  const segment = buildFirstSegment({ orderedNodeIds: ordered, microByNode, practiceByNode: firstPracticeByNode(routeAssignments), knowledgeStatusByNode, assignmentStatusByAssignment });
   return segment.steps.length ? { courseTitle: course.course.title, segment } : null;
 }
 

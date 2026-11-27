@@ -733,7 +733,7 @@ export type WindingStepInput = {
   chapterId: string;
   chapterTitle: string;
   chapterNumber: number;
-  status: "done" | "current" | "locked";
+  status: "done" | "current" | "locked" | "ready";
   /** Read-only label from learnerStateProjection: 已学 / 在学 / 未开始. */
   stateLabel: string;
   minutes?: number;

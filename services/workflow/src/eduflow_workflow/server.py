@@ -137,12 +137,34 @@ async def discovery(body:dict):
     connector=next((c for c in env["connectors"] if c["ref"]==body["connectorRef"]),None)
     return {"items":registry.public_tools(env),"nextCursor":None,"environment":registry.public_environment(env),"discoveredToolNames":list(connector.get("discoveredToolNames") or []) if connector else []}
 
+def enforce_owned_model_references(definition, owner):
+    nodes = definition.get("nodes")
+    for node in nodes if isinstance(nodes, list) else []:
+        if not isinstance(node, dict) or not isinstance(config := node.get("config"), dict):
+            continue
+        if node.get("type") == "core.llm" and (provider_ref := config.get("providerRef")):
+            parts = provider_ref.split(":") if isinstance(provider_ref, str) else []
+            is_owned = (
+                len(parts) == 4 and parts[0] == "p4" and bool(parts[1])
+                and (not owner or parts[1] == owner) and bool(parts[2]) and parts[3].isdigit()
+            )
+            if not is_owned:
+                raise ExecutionError(
+                    "WORKFLOW_MODEL_CONNECTION_REQUIRED",
+                    "Choose a model from your own Resource Center connections.",
+                    "auth",
+                )
+        if node.get("type") == "core.subgraph" and isinstance(config.get("graph"), dict):
+            enforce_owned_model_references(config["graph"], owner)
+
+
 @app.post("/v1/document")
 async def document(body:dict):
     definition=body["definition"]; envelope(definition)
     result=validate_structure(definition,registry.nodes,OPERATIONS)
     from .node_responsibilities import enforce_responsibilities, responsibility_issues
     if body.get("admission") in ("save", "template-package"):
+        enforce_owned_model_references(definition, body.get("ownerId"))
         references=None
         from .references import REFERENCE_VERSION, ReferenceSet, has_references
         if body.get("admission") == "save" and body.get("ownerId") and has_references(definition):

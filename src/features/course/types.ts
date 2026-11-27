@@ -136,6 +136,7 @@ export type CourseAssignment = {
   workflowInput?: CourseJsonValue;
   estimatedMinutes?: number;
   projectContribution?: string;
+  routePresentation?: { gradeWeightPercent?: number; materialId?: string; segmentId?: string };
   /** Generic execution/presentation metadata; concrete teaching content is supplied by Course fixtures. */
   experience?: AssignmentExperience;
   inheritedOutputs?: string[];

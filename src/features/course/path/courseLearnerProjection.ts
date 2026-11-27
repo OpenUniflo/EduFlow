@@ -3,6 +3,9 @@ import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegment, type LearnerEvidenceStatus } from "@/shared/learning/firstSegment";
+import { firstPracticeByNode, projectRouteAssignments } from "@/shared/learning/routeAssignments";
+import type { CourseAssignment } from "../types";
+import type { KnowledgeGraph, KnowledgeNode } from "@/features/knowledge/types";
 import { chapterDisplayNumbers } from "@/shared/learning/chapterNumbering";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 
@@ -24,7 +27,13 @@ export type HomeCourseProjection = {
   segment: FirstSegment;
   chapters: CourseChapterGroup[];
   microByNode: ReadonlyMap<string, HomeMicroAsset>;
-  practiceByNode: ReadonlyMap<string, { assignmentId: string; title: string; estimatedMinutes?: number }>;
+  courseId: string;
+  assignments: ReturnType<typeof projectRouteAssignments<{
+    assignmentId: string; title: string; order: number; estimatedMinutes?: number; assignment: CourseAssignment;
+  }>>;
+  detailsByNode: ReadonlyMap<string, Pick<KnowledgeNode, "description">>;
+  prerequisitesByNode: ReadonlyMap<string, readonly string[]>;
+  routeResources: ReadonlyMap<string, { materialId: string; segmentId?: string }>;
   titleByNode: ReadonlyMap<string, string>;
   knowledgeStatusByNode: ReadonlyMap<string, LearnerEvidenceStatus>;
   currentChapterId?: string;
@@ -55,6 +64,7 @@ export function buildHomeCourseProjection(input: {
   decision?: NavigationDecision | null;
   microFor(nodeId: string): HomeMicroAsset | undefined;
   titleFor?(nodeId: string): string | undefined;
+  graph?: KnowledgeGraph;
 }): HomeCourseProjection {
   const orderedNodeIds = orderedCourseNodeIds(input.runtime);
   const statusByNode = new Map(input.records.map((record) => [record.nodeId, record.status as LearnerEvidenceStatus]));
@@ -68,24 +78,33 @@ export function buildHomeCourseProjection(input: {
     const asset = input.microFor(nodeId);
     if (asset) microByNode.set(nodeId, asset);
   }
-  const assignmentOrder = new Map(input.runtime.assignments.map((assignment) => [assignment.id, assignment.order]));
-  const practiceByNode = new Map<string, { assignmentId: string; title: string; estimatedMinutes?: number }>();
-  for (const coverage of [...input.runtime.assignmentCoverages].sort((left, right) => (assignmentOrder.get(left.assignmentId) ?? 0) - (assignmentOrder.get(right.assignmentId) ?? 0))) {
-    if (practiceByNode.has(coverage.nodeId)) continue;
-    const assignment = input.runtime.assignments.find((item) => item.id === coverage.assignmentId);
-    if (assignment) practiceByNode.set(coverage.nodeId, {
-      assignmentId: assignment.id,
-      title: assignment.title,
-      ...(assignment.estimatedMinutes ? { estimatedMinutes: assignment.estimatedMinutes } : {})
-    });
-  }
+  const assignments = projectRouteAssignments({
+    orderedNodeIds,
+    assignments: input.runtime.assignments.map((assignment) => ({
+      assignmentId: assignment.id, title: assignment.title, order: assignment.order,
+      estimatedMinutes: assignment.estimatedMinutes, assignment
+    })),
+    coverages: input.runtime.assignmentCoverages,
+    dependencies: input.runtime.assignmentDependencies,
+    knowledgeStatuses: statusByNode,
+    assignmentStatuses: assignmentStatus,
+    published: input.runtime.course.lifecycle === "published"
+  });
   const segment = buildFirstSegment({
     orderedNodeIds,
     microByNode,
-    practiceByNode,
+    practiceByNode: firstPracticeByNode(assignments),
     knowledgeStatusByNode: statusByNode,
     assignmentStatusByAssignment: assignmentStatus
   });
+  const routeResources = new Map<string, { materialId: string; segmentId?: string }>();
+  for (const { assignment } of assignments) {
+    const resource = assignment.routePresentation;
+    const material = input.runtime.materials.find((item) => item.id === resource?.materialId);
+    if (material && (!resource?.segmentId || material.segments.some((segment) => segment.id === resource.segmentId))) {
+      routeResources.set(assignment.id, { materialId: material.id, segmentId: resource?.segmentId });
+    }
+  }
   const displayNumberById = chapterDisplayNumbers(input.runtime.chapters);
   const chapters = [...input.runtime.chapters].sort((left, right) => left.order - right.order).map((chapter): CourseChapterGroup => {
     const nodeIds = orderedNodeIds.filter((nodeId) => chapterForNode(input.runtime, nodeId)?.id === chapter.id);
@@ -101,45 +120,26 @@ export function buildHomeCourseProjection(input: {
   });
   const nextNodeId = input.decision?.nextAction.nodeId;
   const current = nextNodeId ? chapterForNode(input.runtime, nextNodeId) : chapters.find((chapter) => chapter.learnedCount < chapter.nodeIds.length);
-  const titleByNode = new Map(orderedNodeIds.map((nodeId) => [nodeId, microByNode.get(nodeId)?.title ?? practiceByNode.get(nodeId)?.title ?? input.titleFor?.(nodeId) ?? nodeId]));
+  const titleByNode = new Map(orderedNodeIds.map((nodeId) => [nodeId, microByNode.get(nodeId)?.title ?? input.titleFor?.(nodeId) ?? nodeId]));
+  const prerequisitesByNode = new Map<string, string[]>();
+  for (const edge of input.graph?.edges ?? []) {
+    if (edge.relation !== "prerequisite" || edge.teachingExcludedCourseIds?.includes(input.runtime.course.id)) continue;
+    const sources = prerequisitesByNode.get(edge.target) ?? [];
+    sources.push(edge.source);
+    prerequisitesByNode.set(edge.target, sources);
+  }
   return {
     orderedNodeIds,
     segment,
     chapters,
     microByNode,
-    practiceByNode,
+    courseId: input.runtime.course.id,
+    assignments,
+    detailsByNode: new Map(input.graph?.nodes.map((node) => [node.id, node])),
+    prerequisitesByNode,
+    routeResources,
     titleByNode,
     knowledgeStatusByNode: statusByNode,
     ...(current ? { currentChapterId: current.id, currentChapterTitle: current.title } : {})
   };
-}
-
-export type CourseRouteActionChoice =
-  | { kind: "micro"; pathId: string; assignmentId?: undefined }
-  | { kind: "practice"; assignmentId: string; pathId?: undefined }
-  | { kind: "none"; pathId?: undefined; assignmentId?: undefined };
-
-/**
- * The one action the current route step should open. Preference follows the
- * first-segment step, not asset existence: a completed Micro with an open
- * practice opens the practice. The old asset-first rule reopened learned Micros.
- */
-export function resolveCourseRouteAction(input: {
-  nodeId: string;
-  micro?: { pathId: string };
-  practice?: { assignmentId: string };
-  currentStep?: { nodeId: string; kind: "micro" | "practice" };
-  microLearned: boolean;
-  practiceDone: boolean;
-}): CourseRouteActionChoice {
-  const { micro, practice, currentStep, nodeId } = input;
-  if (currentStep?.nodeId === nodeId) {
-    if (currentStep.kind === "practice" && practice) return { kind: "practice", assignmentId: practice.assignmentId };
-    if (currentStep.kind === "micro" && micro) return { kind: "micro", pathId: micro.pathId };
-  }
-  if (micro && !input.microLearned) return { kind: "micro", pathId: micro.pathId };
-  if (practice && !input.practiceDone) return { kind: "practice", assignmentId: practice.assignmentId };
-  if (micro) return { kind: "micro", pathId: micro.pathId };
-  if (practice) return { kind: "practice", assignmentId: practice.assignmentId };
-  return { kind: "none" };
 }

@@ -103,3 +103,40 @@ def test_user_connection_metadata_is_projected_for_display():
     tool = next(item for item in registry.public_tools(environment) if item.get('connectionRef') == 'search')
     assert provider['origin'] == 'user' and provider['version'] == 2
     assert tool['origin'] == 'user' and tool['version'] == 3
+
+
+def test_operator_catalog_does_not_authorize_platform_models(monkeypatch):
+    monkeypatch.delenv("WORKFLOW_ENVIRONMENTS_FILE", raising=False)
+    monkeypatch.delenv("WORKFLOW_DATABASE_URL", raising=False)
+    monkeypatch.delenv("WORKFLOW_DEPLOYMENT_MODE", raising=False)
+    monkeypatch.setenv("WORKFLOW_ENVIRONMENTS_JSON", json.dumps({"environments": [{
+        "ref": "student", "ownerIds": ["student-a"],
+        "providers": [{"ref": "platform", "modelRefs": ["shared-model"]}],
+    }]}))
+    registry = Registry()
+    environment = registry.environment("student", "student-a")
+    assert registry.public_environment(environment)["providers"] == []
+    hydrate_connections(environment, "student-a", [{
+        "kind": "connection", "disabled": False, "ref": "mine", "version": 1,
+        "content": {"type": "openai-compatible", "baseUrl": "https://models.example",
+                    "modelRefs": ["shared-model"], "secretRef": "vault:owned"},
+    }])
+    providers = registry.public_environment(environment)["providers"]
+    assert [(p["ref"], p["origin"]) for p in providers] == [("p4:student-a:mine:1", "user")]
+
+
+@pytest.mark.parametrize("provider_ref", ["platform", "p4:another-student:mine:1"])
+def test_document_admission_rejects_unowned_model_refs(provider_ref):
+    node = {"type": "core.llm", "config": {"providerRef": provider_ref}}
+    with pytest.raises(ExecutionError) as failure:
+        server.enforce_owned_model_references({"nodes": [
+            {"type": "core.subgraph", "config": {"graph": {"nodes": [node]}}},
+        ]}, "student-a")
+    assert failure.value.code == "WORKFLOW_MODEL_CONNECTION_REQUIRED"
+
+
+@pytest.mark.parametrize("provider_ref", ["", "p4:student-a:mine:1"])
+def test_document_admission_accepts_unbound_or_owned_reference(provider_ref):
+    server.enforce_owned_model_references({"nodes": [
+        {"type": "core.llm", "config": {"providerRef": provider_ref}},
+    ]}, "student-a")

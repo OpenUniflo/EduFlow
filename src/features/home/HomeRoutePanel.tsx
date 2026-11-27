@@ -240,7 +240,6 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
           measureEpoch={settleEpoch}
           focusNodeId={focusNodeId}
           showHeader={false}
-          onSelect={() => undefined}
           onStart={onStart}
         />
       </div>

@@ -23,6 +23,9 @@ import { retireLegacyWorkflowStorage } from "@/features/workflow/editor/v2/retir
 import type { WorkflowEditorFocus } from "@/features/workflow/domain/v2/types";
 import { supabaseClient } from "@/shared/api/supabaseClient";
 import { resolveLegacyRoute } from "@/app/legacyRoutes";
+import { resolveKnowledgeUrlCompatibility } from "@/app/knowledgeUrlCompatibility";
+import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
+import type { KnowledgeNode } from "@/features/knowledge/types";
 import { ApiRequestError } from "@/shared/api/apiClient";
 import { CapabilityEvidenceBoundary } from "@/app/integrations/CapabilityEvidenceBoundary";
 import { AssistantRuntimeProvider } from "@/features/assistant/AssistantRuntimeContext";
@@ -103,6 +106,14 @@ function LegacyRedirect() {
   return <Navigate to={`${target}${location.hash}`} replace />;
 }
 
+function KnowledgeCompatibilityRoute({ nodes, children }: { nodes: readonly KnowledgeNode[]; children: ReactNode }) {
+  const location = useLocation();
+  const target = resolveKnowledgeUrlCompatibility({ pathname: location.pathname, search: location.search, hash: location.hash, nodes });
+  return target
+    ? <Navigate to={`${target.pathname}${target.search}${target.hash}`} replace state={location.state} />
+    : <>{children}</>;
+}
+
 function ConnectionScreen({ error, onRetry }: { error?: string; onRetry?: () => void }) {
   return (
     <main className="ef-connection ef-shell-bg">
@@ -124,6 +135,10 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [startupError, setStartupError] = useState("");
   const [globalResources, setGlobalResources] = useState<GlobalResources | null>(null);
+  const compatibilityKnowledgeNodes = useMemo(
+    () => ready ? applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess).nodes : [],
+    [ready]
+  );
   const workflowFocus = useMemo(() => workflowFocusFromState(location.state), [location.state]);
   const oauthWindowResult = useMemo(() => {
     const result = readMcpOAuthWindowResult(location.search);
@@ -342,8 +357,8 @@ export default function App() {
               <RouterRoute path="/forgot-password" element={session ? <Navigate to="/" replace /> : <ForgotPasswordPage enabled={passwordResetEnabled} />} />
               <RouterRoute path="/reset-password" element={<ResetPasswordPage enabled={passwordResetEnabled} />} />
               <RouterRoute path="/" element={session ? <LearningPage session={session} onLogout={logout} /> : <PublicHomePage />} />
-              <RouterRoute path="/archive" element={<ArchivePage session={session} onRetry={reloadArchiveData} />} />
-              <RouterRoute path="/learn/micro/:knowledgeId" element={<MicroLearningExperience session={session} onLogout={logout} repository={applicationServices.microLearningRepository} />} />
+              <RouterRoute path="/archive" element={<KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><ArchivePage session={session} onRetry={reloadArchiveData} /></KnowledgeCompatibilityRoute>} />
+              <RouterRoute path="/learn/micro/:knowledgeId" element={<KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><MicroLearningExperience session={session} onLogout={logout} repository={applicationServices.microLearningRepository} /></KnowledgeCompatibilityRoute>} />
               <RouterRoute path="/works" element={protectedElement(session ? <WorkflowLibraryPage userId={session.userId} learnerStateService={applicationServices.learnerStateService} onOpenWorkflow={(id, returnTo, focus) => navigate(`/works/${id}`, { state: { workflowLibraryReturn: returnTo, ...(focus ? { workflowFocus: focus } : {}) } })} versionPreviews={applicationServices.preview?.workflowVersions ?? []} /> : null)} />
               <RouterRoute path="/works/:workflowId" element={protectedElement(editor)} />
               <RouterRoute path="/courses" element={<LegacyRedirect />} />
@@ -352,7 +367,7 @@ export default function App() {
               <RouterRoute path="/teaching" element={!session ? protectedElement(null) : canManageCourses(session) ? <CourseManagementPage session={session} onLogout={logout} /> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/create" element={!session ? protectedElement(null) : canManageCourses(session) ? <CourseCreationWorkspacePage session={session} onLogout={logout} entryMode="teacher" /> : <Navigate to="/" replace />} />
               <RouterRoute path="/course-management" element={<LegacyRedirect />} />
-              <RouterRoute path="/courses/:courseId" element={<CourseGraphPage session={session} onLogout={logout} microLearningProvider={applicationServices.microLearningRepository} />} />
+              <RouterRoute path="/courses/:courseId" element={<KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><CourseGraphPage session={session} onLogout={logout} microLearningProvider={applicationServices.microLearningRepository} /></KnowledgeCompatibilityRoute>} />
               <RouterRoute path="/courses/:courseId/assignments/:assignmentId" element={<AssignmentExperiencePage session={session} onLogout={logout} />} />
               <RouterRoute path="/courses/:courseId/materials/:materialId" element={<LessonPage session={session} onLogout={logout} />} />
               <RouterRoute path="/courses/:courseId/chapters/:chapterId" element={<CourseGraphPage session={session} onLogout={logout} microLearningProvider={applicationServices.microLearningRepository} />} />

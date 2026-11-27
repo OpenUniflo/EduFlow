@@ -85,6 +85,15 @@ describe("records API ownership and validation", () => {
     expect(second.hasMore).toBe(false);
   });
 
+  it("keeps the original evidence and Micro link after its path moves to a shared knowledge node", async () => {
+    const data = fixture();
+    data.micro_learning_paths[1].knowledge_id = "shared";
+    const student = await readRecords(fakeClient(data), "student", { types: ["micro"], courseId: "c2", range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW });
+    expect(student.events).toHaveLength(1);
+    expect(student.events[0]).toMatchObject({ id: "micro:student-micro", status: "learned", meta: { estimatedMinutes: 5 } });
+    expect(student.events[0].links).toContainEqual({ kind: "micro", label: "打开小练习", to: "/learn/micro/k2?courseId=c2&pathId=p2" });
+  });
+
   it("parses valid filters and rejects invalid input", () => {
     expect(parseRecordsQuery({ types: "evaluation,micro", range: "last30", limit: "10", tz: "UTC" })).toMatchObject({
       types: ["micro", "evaluation"],

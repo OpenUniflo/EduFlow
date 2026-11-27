@@ -78,7 +78,7 @@ import { inputChromeWidth, measureInputTextWidth, workflowNameInputWidth } from 
 import { historyRunBannerText } from "./historySelection";
 import { RunWaitNotice } from "./RunWaitNotice";
 import { handleWorkflowShortcut } from "./workflowShortcuts";
-import { isFakeEndpointRef } from "../../resources/providerModel";
+import { userModelProviders } from "../../resources/providerModel";
 import { pruneOrphanStateFields, renameStateField, withStateField, stateFieldInitial, withDefaultNodeOutput, withStateFieldInitial, withStateFieldInput, withStateFieldSchema, withStateFieldWrite, withStateReducer, type StateFieldType } from "../../domain/v2/stateAuthoring";
 import { flattenOutputItems, nodeOutputItems, outputTypeMismatch, primaryToolOutput, structuredOutputFields } from "../../domain/v2/outputStructure";
 import { bindingOptionReason } from "./BindingSelect";
@@ -795,7 +795,7 @@ export function LiveWorkflowEditor({ initial, ownerId, navigation, launchContext
     }
     return values;
   }, [environment, variableConfiguration, variableEnvironmentId]);
-  const activeEnvironment = useMemo(() => environment ? { ...environment, providers: environment.providers.filter(provider => !isFakeEndpointRef(provider.ref)), variables: activeVariableValues } : undefined, [environment, activeVariableValues]);
+  const activeEnvironment = useMemo(() => environment ? { ...environment, providers: userModelProviders(environment.providers), variables: activeVariableValues } : undefined, [environment, activeVariableValues]);
   const nodePreflightIssues = useMemo(() => {
     if (readOnly) return new Map<string, RunPreflightIssue>();
     const issues = preflightIssuesForReadyCatalog(

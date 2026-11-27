@@ -23,7 +23,8 @@ export function useCourseProjection(session: MockSession, courseId: string | nul
   const runtime = courseId ? applicationServices.courseRepository.getCourse(courseId) : null;
   const records = useMemo(() => applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId), [revision, session.userId]);
   const courseState = courseId ? applicationServices.learningProgressRepository.getCourseState(session.userId, courseId) : undefined;
-  const graphTitles = useMemo(() => new Map(applicationServices.knowledgeRepository.getVisibleGraph({ visibleScopes: ["global", "tenant", "user"], userId: session.userId }).nodes.map((node) => [node.id, node.title])), [revision, session.userId]);
+  const graph = useMemo(() => applicationServices.knowledgeRepository.getVisibleGraph({ visibleScopes: ["global", "tenant", "user"], userId: session.userId }), [revision, session.userId]);
+  const graphTitles = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node.title])), [graph.nodes]);
   useEffect(() => {
     if (!courseId) { setDecision(null); return; }
     let live = true;
@@ -34,6 +35,7 @@ export function useCourseProjection(session: MockSession, courseId: string | nul
     if (!runtime || !courseState) return null;
     return buildHomeCourseProjection({
       runtime,
+      graph,
       records,
       courseState,
       ...(decision ? { decision } : {}),
@@ -43,6 +45,6 @@ export function useCourseProjection(session: MockSession, courseId: string | nul
       },
       titleFor: (nodeId) => graphTitles.get(nodeId)
     });
-  }, [courseState, decision, graphTitles, records, runtime]);
+  }, [courseState, decision, graph, graphTitles, records, runtime]);
   return { runtime, projection, decision };
 }

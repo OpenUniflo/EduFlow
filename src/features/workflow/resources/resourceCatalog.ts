@@ -22,18 +22,6 @@ export type WorkflowResourceDisplay = {
   edit?: ResourceEditorTarget;
 };
 
-function latestConnection(connections: readonly CatalogConnection[], ref: string): CatalogConnection | undefined {
-  const matching = connections.filter(connection => connection.ref === ref);
-  return matching
-    .slice()
-    .sort((left, right) => Number(left.disabled) - Number(right.disabled) || right.version - left.version)[0];
-}
-
-function referencedConnection(connections: readonly CatalogConnection[], ref: string): CatalogConnection | undefined {
-  const exact = connections.find(connection => connection.connectionKey === ref);
-  return latestConnection(connections, exact?.ref ?? ref) ?? exact;
-}
-
 function usageLabel(reference: WorkflowResourceReference) {
   return [...new Set(reference.usages.map(usage => usage.label))].join("、");
 }
@@ -63,7 +51,7 @@ export function resolveWorkflowResources(input: {
   return workflowResourceReferences(input.definition).map((reference): WorkflowResourceDisplay => {
     const usage = { usage: usageLabel(reference), usages: reference.usages };
     if (reference.kind === "provider") {
-      const connection = referencedConnection(connections, reference.ref);
+      const connection = connections.find(item => item.connectionKey === reference.ref && !item.disabled);
       if (connection) {
         return {
           key: reference.key,
@@ -76,18 +64,15 @@ export function resolveWorkflowResources(input: {
           edit: { kind: "provider", mode: "edit", ref: connection.ref },
         };
       }
-      const platform = input.environment?.providers.find(provider => provider.ref === reference.ref);
       return {
         key: reference.key,
         kind: "provider",
-        title: platform?.name || "未找到的模型供应商",
+        title: "模型连接待配置",
         badge: "模型供应商",
-        meta: platform ? providerModelSummary(platform.modelRefs) : "供应商引用暂不可用",
+        meta: "请在资源中心配置自己的模型，并在节点中重新选择。",
         ...usage,
         section: "providers",
-        platform: Boolean(platform),
         technicalId: reference.ref,
-        edit: platform ? undefined : { kind: "provider", mode: "edit", ref: reference.ref },
       };
     }
     if (reference.kind === "api") {

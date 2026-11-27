@@ -9,7 +9,7 @@
 | 结构化查询生成 | 让工具接收已确认的关键词、官方地区代码、公告编号、发布日期及结果上限，并在连接器边界按 TED 查询语法做白名单校验和转义 | HTTP 连接可发送 JSON 请求，查询字符串由工作流函数生成 |
 | 按字段查找、校验和去重 | 从本次响应按稳定 ID 回取记录，校验人工选择属于动态候选，按 URL 或规范化查询键去重并保留真实证据 | 人工回应支持静态 Schema 验证；现有去重按完整值比较。各业务检查由工作流函数完成 |
 
-[回应的服务端校验](../../services/workflow/src/eduflow_workflow/interrupts.py) · [字段绑定和去重](../../services/workflow/src/eduflow_workflow/contracts.py) · [标段内置操作](../../services/workflow/src/eduflow_workflow/ted_lots.py)
+[回应的服务端校验](../../services/workflow/src/eduflow_workflow/interrupts.py) · [字段绑定和去重](../../services/workflow/src/eduflow_workflow/contracts.py)
 
 ## 不补上述能力时的预算
 

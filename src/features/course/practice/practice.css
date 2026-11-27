@@ -1742,3 +1742,27 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+
+.ef-practice-shell[data-size="immersive"] .ef-ui-obj-stage {
+  overflow: auto;
+}
+
+.ef-practice-stage-group.is-centered {
+  display: flex;
+  box-sizing: border-box;
+  min-height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: var(--sp-24);
+}
+
+.ef-practice-stage-group.is-centered .ef-practice-workflow h3,
+.ef-practice-stage-group.is-centered .ef-practice-workflow p {
+  overflow-wrap: anywhere;
+}
+
+.ef-practice-stage-group.is-centered .ef-practice-eligibility-actions .ef-ui-btn {
+  max-width: 100%;
+  white-space: normal;
+}

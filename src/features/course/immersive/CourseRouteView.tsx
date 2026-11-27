@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, Edit3, Flag, Play } from "lucide-react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { BookOpen, Edit3, Flag, Play, Wrench } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import type { WindingRouteLayout, WindingStep, WindingStepInput } from "./courseTreeLayout";
 import "./immersive.css";
@@ -25,7 +25,8 @@ type Props = {
   measureEpoch?: number;
   cardWidth?: number;
   courseTitle?: string;
-  onSelect(step: WindingStep): void;
+  onSelect?(step: WindingStep): void;
+  renderDetails?(step: WindingStep, close: () => void): ReactNode;
   onStart(step: WindingStep): void;
   onAdjust?(): void;
 };
@@ -48,8 +49,8 @@ function overlapArea(a: Rect, b: Rect) {
 
 function stepActionLabel(step: WindingStep) {
   if (step.status === "current") return step.kind === "practice" ? "打开任务" : "开始";
-  if (step.status === "done") return step.kind === "practice" ? "再做" : "再练";
-  return "";
+  if (step.status === "done") return step.kind === "practice" ? "查看任务" : "再练";
+  return step.kind === "practice" ? "打开任务" : "开始";
 }
 
 type RouteStepRowProps = {
@@ -74,7 +75,7 @@ const RouteStepRow = memo(function RouteStepRow({ step, isCurrent, isSelected, l
     <button
       ref={(element) => registerStep(step.index, element)}
       type="button"
-      className={`ef-imm-route-step is-${step.status}${isSelected ? " is-selected" : ""}`}
+      className={`ef-imm-route-step is-${step.status}${step.kind === "practice" ? " is-practice" : ""}${isSelected ? " is-selected" : ""}`}
       style={{ left: `${step.x}px`, top: `${step.y - 48}px` }}
       data-route-interactive
       aria-label={`${step.title} · ${isCurrent ? "当前" : step.status === "locked" ? "未解锁" : step.stateLabel}`}
@@ -82,7 +83,7 @@ const RouteStepRow = memo(function RouteStepRow({ step, isCurrent, isSelected, l
       onClick={() => onChoose(step)}
     >
       <span className="ef-imm-route-disc" aria-hidden="true" />
-      <span className="ef-imm-route-icon" aria-hidden="true">{step.status === "done" ? "✓" : step.status === "current" ? "▶" : ""}</span>
+      <span className="ef-imm-route-icon" aria-hidden="true">{step.status === "done" ? "✓" : step.kind === "practice" ? <Wrench size={14} /> : step.status === "current" ? "▶" : ""}</span>
     </button>
     <button
       ref={(element) => registerLabel(step.index, element)}
@@ -110,11 +111,12 @@ export function CourseRouteView({
   continueStep, showHeader = true, showAdjust = true, labelWidth = 180, focusStepId, mode = "side", measureEpoch = 0,
   cardWidth = 200,
   courseTitle,
-  onSelect, onStart, onAdjust
+  onSelect, onStart, onAdjust, renderDetails
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
   const stepRefs = useRef(new Map<number, HTMLButtonElement>());
   const labelRefs = useRef(new Map<number, HTMLButtonElement>());
   const headerRefs = useRef(new Map<string, HTMLDivElement>());
@@ -134,11 +136,17 @@ export function CourseRouteView({
   const done = layout.steps.filter((step) => step.learned ?? step.status === "done").length;
   const routeLabel = routeRecommended ? "推荐路线" : "我的路线";
   const selected = selectedIndex == null ? current : layout.steps[selectedIndex];
+  const detail = renderDetails && selectedIndex != null ? selected : null;
+  const detailId = detail?.id;
+  useLayoutEffect(() => {
+    if (detailId) detailsRef.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [detailId]);
   const activeHeader = layout.headers.find((header) => header.id === activeHeaderId)
     ?? layout.headers.find((header) => header.id === headerForStep(layout, current)?.id)
     ?? layout.headers[0];
   const activeSteps = activeHeader ? steps.filter((step) => step.chapterId === activeHeader.chapterId) : [];
-  const activeDone = activeSteps.filter((step) => step.learned ?? step.status === "done").length;
+  const knowledgeSteps = activeSteps.filter((step) => step.kind !== "practice" || step.learned != null);
+  const activeDone = knowledgeSteps.filter((step) => step.learned ?? step.status === "done").length;
 
   /** The chapter a step belongs to when a chapter id repeats in the route. */
   function headerForStep(route: WindingRouteLayout, step: WindingStep | null) {
@@ -343,20 +351,25 @@ export function CourseRouteView({
     return () => observer.disconnect();
   }, [mode]);
 
-  // Esc returns the card to the current step first. Only a second Esc reaches
-  // the panel host (which closes the side panel or leaves the page form).
+  const closeDetail = useCallback(() => {
+    if (selectedIndex == null) return;
+    setSelectedIndex(null);
+    if (renderDetails) stepRefs.current.get(selectedIndex)?.focus({ preventScroll: true });
+    else revealCurrent(true);
+  }, [renderDetails, revealCurrent, selectedIndex]);
+
+  // Esc closes the detail before the enclosing route panel.
   useEffect(() => {
-    if (selectedIndex == null || mode === "page") return;
+    if (selectedIndex == null || (!renderDetails && mode === "page")) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      setSelectedIndex(null);
-      revealCurrent(true);
+      closeDetail();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [mode, revealCurrent, selectedIndex]);
+  }, [closeDetail, mode, renderDetails, selectedIndex]);
 
   useEffect(() => {
     if (selectedIndex != null && selectedIndex >= layout.steps.length) setSelectedIndex(null);
@@ -368,7 +381,7 @@ export function CourseRouteView({
 
   const chooseStep = useCallback((step: WindingStep) => {
     setSelectedIndex(step.index);
-    onSelect(step);
+    onSelect?.(step);
   }, [onSelect]);
 
   const registerStep = useCallback((index: number, element: HTMLButtonElement | null) => {
@@ -384,8 +397,7 @@ export function CourseRouteView({
   function clearSelection(event: React.MouseEvent<HTMLDivElement>) {
     if (selectedIndex == null) return;
     if ((event.target as Element).closest("[data-route-interactive]")) return;
-    setSelectedIndex(null);
-    revealCurrent(true);
+    closeDetail();
   }
 
   return <div className={`ef-course-route-shell is-${mode}${ready ? " is-ready" : ""}`} data-route-mode={mode}>
@@ -393,7 +405,7 @@ export function CourseRouteView({
       <div className="ef-imm-route-sticky" role="status" style={{ width: `${layout.width}px` }}>
         <BookOpen size={14} aria-hidden="true" />
         <b>{activeHeader?.title ?? currentChapterHeader?.title ?? courseTitle ?? "课程路线"}</b>
-        <span>已学 {activeDone} / {activeSteps.length}</span>
+        <span>已学 {activeDone} / {knowledgeSteps.length}</span>
       </div>
       <div className="ef-imm-route-wrap" style={{ width: `${layout.width}px`, maxWidth: "100%" }}>
         {showHeader ? <header className="ef-imm-route-head">
@@ -453,7 +465,7 @@ export function CourseRouteView({
             registerStep={registerStep}
             registerLabel={registerLabel}
           />)}
-          {selected ? <div
+          {selected && !detail ? <div
             ref={cardRef}
             className={`ef-imm-route-action${cardWidth <= 170 ? " is-stacked" : ""}`}
             data-route-interactive
@@ -467,17 +479,18 @@ export function CourseRouteView({
             onClick={(event) => event.stopPropagation()}
           >
             <div className="ef-imm-route-action-copy">
-              <small>{selected.status === "current" ? "当前步骤" : selected.status === "done" ? "已学" : selected.status === "locked" ? "未解锁" : selected.stateLabel}</small>
+              <small>{selected.status === "current" ? "当前步骤" : selected.status === "done" ? selected.stateLabel : selected.status === "locked" ? "未解锁" : selected.stateLabel}</small>
               <b title={selected.title}>{selected.title}</b>
             </div>
             {selected.status === "locked" ? <span className="ef-imm-route-action-locked" title="完成前置知识点后解锁">完成前置知识点后解锁</span> : selected.kind === "none" ? <span className="ef-imm-route-action-locked">无任务</span> : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(selected)}><Play size={14} />{stepActionLabel(selected)}</button>}
           </div> : null}
-          {!current && layout.steps.length ? <div className="ef-imm-route-complete" style={{ top: `${layout.steps[layout.steps.length - 1].y + 74}px` }}>
+          {!current && layout.steps.length > 0 && layout.steps.every((item) => item.status === "done") ? <div className="ef-imm-route-complete" style={{ top: `${layout.steps[layout.steps.length - 1].y + 74}px` }}>
             <b><Flag size={16} />路线已完成</b>
             <small>所有步骤都已获得；可在课程树里继续复习或调整路线。</small>
           </div> : null}
         </div>
       </div>
     </div>
+    {detail && <div className="ef-course-route-detail-slot" ref={detailsRef}>{renderDetails?.(detail, closeDetail)}</div>}
   </div>;
 }

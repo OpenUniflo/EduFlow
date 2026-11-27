@@ -36,6 +36,7 @@ export type RecordsQuery = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RECORD_MICRO_PATH_FIELDS = "id,knowledge_id,course_id,scope,title,estimated_minutes,status,mode";
 
 const text = (row: Row, key: string) => {
   const value = row[key];
@@ -121,9 +122,9 @@ async function rowsInOwned(
   return rows;
 }
 
-function contextCourseId(row: Row): string {
+function evidenceContext(row: Row, key: string): string {
   const context = row.context && typeof row.context === "object" && !Array.isArray(row.context) ? row.context as Row : null;
-  return context ? text(context, "courseId") : "";
+  return context ? text(context, key) : "";
 }
 
 function responseRunId(row: Row): string {
@@ -173,12 +174,13 @@ export async function readRecords(
     ...attempts.map((row) => text(row, "course_id")),
     ...results.map((row) => text(row, "course_id")),
     ...routeVersions.map((row) => text(row, "course_id")),
-    ...microEvidence.map(contextCourseId)
+    ...microEvidence.map((row) => evidenceContext(row, "courseId"))
   ].filter(Boolean))];
   const nodeIds = [...new Set(microEvidence.map((row) => text(row, "node_id")).filter(Boolean))];
+  const pathIds = [...new Set(microEvidence.map((row) => evidenceContext(row, "pathId") || text(row, "source_entity_id")).filter(Boolean))];
   const assignmentIds = new Set([...attempts, ...results].map((row) => text(row, "assignment_id")).filter(Boolean));
 
-  const [courses, knowledge, assignments, curriculumCoverages, lessons, chapters, assignmentCoverages, microPaths] = await Promise.all([
+  const [courses, knowledge, assignments, curriculumCoverages, lessons, chapters, assignmentCoverages, microPaths, evidencePaths] = await Promise.all([
     rowsIn(client, "courses", "id,title", "id", courseIds, "Learning records courses"),
     rowsIn(client, "knowledge_nodes", "id,title", "id", nodeIds, "Learning records knowledge"),
     rowsIn(client, "course_assignments", "course_id,id,title", "course_id", courseIds, "Learning records assignments"),
@@ -186,7 +188,8 @@ export async function readRecords(
     rowsIn(client, "curriculum_lessons", "course_id,id,chapter_id,display_order", "course_id", courseIds, "Learning records lessons"),
     rowsIn(client, "curriculum_chapters", "course_id,id,display_order", "course_id", courseIds, "Learning records chapters"),
     rowsIn(client, "assignment_coverages", "course_id,assignment_id,node_id", "course_id", courseIds, "Learning records assignment coverage"),
-    rowsIn(client, "micro_learning_paths", "id,knowledge_id,course_id,scope,title,estimated_minutes,status,mode", "knowledge_id", nodeIds, "Learning records micro paths")
+    rowsIn(client, "micro_learning_paths", RECORD_MICRO_PATH_FIELDS, "knowledge_id", nodeIds, "Learning records micro paths"),
+    rowsIn(client, "micro_learning_paths", RECORD_MICRO_PATH_FIELDS, "id", pathIds, "Learning records evidence paths")
   ]);
 
   // Assignment coverage can reference Knowledge that has no Micro evidence yet;
@@ -228,7 +231,7 @@ export async function readRecords(
     courses,
     knowledge,
     assignments,
-    microPaths,
+    microPaths: [...new Map([...microPaths, ...evidencePaths].map((path) => [text(path, "id"), path])).values()],
     curriculumCoverages,
     assignmentCoverages: assignmentCoverages.filter((row) => assignmentIds.has(text(row, "assignment_id"))),
     lessons,

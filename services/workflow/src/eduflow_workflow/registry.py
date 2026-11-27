@@ -167,7 +167,8 @@ def is_fixture_tool(tool, hidden=None):
 
 class Registry:
     def __init__(self, configuration=None):
-        if configuration is None:
+        operator_configuration = configuration is None
+        if operator_configuration:
             file = os.environ.get("WORKFLOW_ENVIRONMENTS_FILE")
             configuration = json.loads(Path(file).read_text()) if file else json.loads(os.environ.get("WORKFLOW_ENVIRONMENTS_JSON", '{"environments":[]}'))
         self.environments = copy.deepcopy(configuration["environments"])
@@ -205,6 +206,11 @@ class Registry:
             if access=="authenticated":
                 if env.get("ownerIds"): raise ExecutionError("INVALID_ENVIRONMENT","Authenticated environments must not declare ownerIds","policy")
                 if any(env.get(field) for field in ("providers","connectors","tools","variables","functions")): raise ExecutionError("INVALID_ENVIRONMENT","Authenticated environments must not carry capabilities or secrets","policy")
+            # Operator-defined model entries never grant workflow access. Live
+            # environments get models only from the owner's managed connections.
+            # Explicit constructor data is used by isolated runtime unit tests.
+            if operator_configuration:
+                env["providers"] = []
             self.update(env)
     def update(self, env):
         for tool in env["tools"]:

@@ -142,3 +142,58 @@
   .ef-course-route-shell.is-page { flex-direction: column; }
   .ef-course-route-card { display: none; }
 }
+
+.ef-course-route-shell:has(.ef-course-route-detail) {
+  position: relative;
+}
+
+.ef-course-route-detail.ef-ui-obj--panel {
+  position: absolute;
+  z-index: 5;
+  inset-block: var(--sp-12);
+  inset-inline-end: var(--sp-12);
+  width: min(360px, calc(100% - var(--sp-24)));
+  max-height: calc(100% - var(--sp-24));
+  background: var(--surface);
+  box-shadow: var(--sh-2);
+}
+
+.ef-course-route-detail .ef-ui-obj-body {
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.ef-course-route-detail h3 {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-14);
+}
+
+.ef-course-route-detail ul,
+.ef-course-route-detail ol {
+  margin: 0;
+  padding-inline-start: var(--sp-20);
+}
+
+.ef-course-route-detail li + li {
+  margin-block-start: var(--sp-8);
+}
+
+.ef-course-route-detail li .ef-ui-btn {
+  margin-inline-start: var(--sp-8);
+}
+
+.ef-course-route-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
+
+.ef-imm-route-step.is-ready:not(.is-practice) .ef-imm-route-icon {
+  display: none;
+}
+
+.ef-imm-route-step.is-practice.is-locked .ef-imm-route-icon {
+  display: grid;
+  color: var(--ink-2);
+  background: var(--line);
+}

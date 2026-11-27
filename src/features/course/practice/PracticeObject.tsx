@@ -395,7 +395,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       const action = decision.nextAction;
       const micro = action.nodeId ? applicationServices.microLearningRepository.getPath(action.nodeId, { courseId, mode: "learn" }) : null;
       const targetAssignment = action.resourceKind === "assignment" && action.resourceId ? runtime.assignments.find((item) => item.id === action.resourceId) : null;
-      const title = micro?.title ?? (action.nodeId ? nodeTitle.get(action.nodeId) : undefined) ?? targetAssignment?.title ?? (action.resourceKind === "course" ? runtime.course.title : undefined);
+      const title = targetAssignment?.title ?? micro?.title ?? (action.nodeId ? nodeTitle.get(action.nodeId) : undefined) ?? (action.resourceKind === "course" ? runtime.course.title : undefined);
       if (!title) { setNextStep(null); return; }
       setNextStep({
         title,
@@ -903,6 +903,10 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   function goToNextStep() {
     if (!nextStep) return;
     if (size === "panel" && onOpenNextStep) { onOpenNextStep(nextStep); return; }
+    if (nextStep.resourceKind === "assignment" && nextStep.resourceId) {
+      navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(nextStep.resourceId)}`, { state: { returnTo: "/" } });
+      return;
+    }
     if (nextStep.nodeId) {
       const micro = applicationServices.microLearningRepository.getPath(nextStep.nodeId, { courseId, mode: "learn" });
       if (micro) {
@@ -910,10 +914,6 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
         navigate(target.to, { state: target.state });
         return;
       }
-    }
-    if (nextStep.resourceKind === "assignment" && nextStep.resourceId) {
-      navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(nextStep.resourceId)}`, { state: { returnTo: "/" } });
-      return;
     }
     returnToLearning();
   }
@@ -1040,8 +1040,9 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""} · 约 {assignment.estimatedMinutes ?? 25} 分钟</span>;
 
   if (size === "immersive") {
+    const centerStage = viewState === "workflow" || viewState === "disabled" || (blocked && viewState === "draft");
     return <main className="ef-practice-page">
-      <ObjectShell size="immersive" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} overlay={overlay} stage={<>{body}{resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}</>} inspector={<>{requirements}{result ? <div className="ef-practice-evaluator-readonly"><span>评估者</span><strong>{evaluatorLabel}</strong></div> : evaluatorSection}</>} inspectorTitle="任务与评估" footer={footer} />
+      <ObjectShell size="immersive" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} overlay={overlay} stage={<div className={centerStage ? "ef-practice-stage-group is-centered" : "ef-practice-stage-group"}>{body}{resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}</div>} inspector={<>{requirements}{result ? <div className="ef-practice-evaluator-readonly"><span>评估者</span><strong>{evaluatorLabel}</strong></div> : evaluatorSection}</>} inspectorTitle="任务与评估" footer={footer} />
       {createOpen ? <WorkflowCreateDialog onClose={() => setCreateOpen(false)} onCreated={(id) => {
         setCreateOpen(false);
         void workflowApiV2.listPage({ search: "", scope: "all", sort: "updated", page: 1, pageSize: 24 }).then((page) => {

@@ -5,7 +5,7 @@ import { PromptEditor, type PromptEditorProps } from "./PromptEditor";
 import { reconcileToolInputs, refreshToolContract, toolContractRefreshMessage } from "../../domain/v2/toolParams";
 import { useExtensions } from "./FunctionExecutionFields";
 import { CURRENT_TYPE_VERSIONS, isRetiredNode } from "../../domain/v2/nodeVersions";
-import { isFakeEndpointRef } from "../../resources/providerModel";
+import { userModelProviders } from "../../resources/providerModel";
 
 function modelSelectValue(config: Record<string, JsonValue>): string {
   const provider = String(config.providerRef ?? "");
@@ -23,7 +23,7 @@ export function ProcessingFields({ node, environment, tools, operations, onChang
   const update = (patch: Record<string, JsonValue>) => onChange({ config: { ...config, ...patch } });
   const refs = Array.isArray(config.allowedToolRefs) ? config.allowedToolRefs as string[] : [];
   const providerRef = node.type === "core.llm" ? String(config.providerRef ?? "") : "";
-  const visibleProviders = (environment?.providers ?? []).filter(item => !isFakeEndpointRef(item.ref));
+  const visibleProviders = userModelProviders(environment?.providers ?? []);
   const selectedProvider = visibleProviders.find(item => item.ref === providerRef);
   const toolRef = node.type === "core.tool" ? String(config.toolRef ?? "") : "";
   const selectedTool = tools.find(item => item.ref === toolRef);
@@ -55,7 +55,7 @@ export function ProcessingFields({ node, environment, tools, operations, onChang
       {showResource ? <><div className="wf-model-field" data-config-field="config/modelRef">
         <div className="wf-model-label">模型{!config.modelRef ? <span className="wf-required">＊必填</span> : null}{matchModelProvider(visibleProviders, String(config.providerRef ?? "")) ? <small>● {matchModelProvider(visibleProviders, String(config.providerRef ?? ""))?.name} 已连接</small> : null}</div>
         <div className="wf-model-select">
-          <select aria-label="模型" aria-required="true" aria-invalid={!config.modelRef || !config.providerRef} value={modelSelectValue(config)} onChange={event => {
+          <select aria-label="模型" aria-required="true" aria-invalid={!selectedProvider?.modelRefs.includes(String(config.modelRef ?? ""))} value={modelSelectValue(config)} onChange={event => {
             const [nextProvider, ...modelParts] = event.target.value.split("\u0000");
             update({ providerRef: nextProvider, modelRef: modelParts.join("\u0000") });
           }}>
@@ -70,7 +70,7 @@ export function ProcessingFields({ node, environment, tools, operations, onChang
           {onAddModel ? <button type="button" className="wf-model-add" onClick={onAddModel}>＋ 添加模型</button> : null}
         </div>
       </div>
-      {providerRef.startsWith("p4:") && !selectedProvider ? <p role="alert">原连接不可用，请重新选择模型。</p> : null}
+      {!selectedProvider ? <p className="wf-field-note">请在资源中心添加自己的模型供应商，然后为这个节点选择模型。</p> : null}
       {(() => { const candidate = upgradeCandidate("provider"); return candidate ? <div className="wf-upgrade-hint" role="status"><span>已有更新版本，本节点仍使用当前连接{candidate.modelMissing ? " · 新版本未包含当前模型" : ""}</span><button type="button" onClick={() => applyUpgrade("provider", candidate)}>使用新版本</button></div> : null; })()}
       </> : null}
       {showRules ? agent ? <>

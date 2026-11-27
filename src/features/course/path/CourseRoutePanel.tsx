@@ -3,7 +3,14 @@ import type { NavigationDecision } from "@/shared/learning/navigation";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { buildWindingRoute, type WindingStep, type WindingStepInput } from "@/features/course/immersive/courseTreeLayout";
 import { CourseRouteView } from "@/features/course/immersive/CourseRouteView";
-import { resolveCourseRouteAction, type HomeCourseProjection } from "./courseLearnerProjection";
+import { BookOpen, Wrench, X } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ObjectShell } from "@/shared/ui/ObjectShell";
+import { assignmentStatusPresentation } from "@/shared/learning/assignmentPresentation";
+import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
+import { recommendRouteAssignment } from "@/shared/learning/routeAssignments";
+import type { HomeCourseProjection } from "./courseLearnerProjection";
+import "./coursePath.css";
 
 export type CourseRouteStepAction = {
   step: WindingStep;
@@ -32,7 +39,6 @@ export function CourseRoutePanel({
   mode = "side",
   measureEpoch = 0,
   focusNodeId,
-  onSelect,
   onStart
 }: {
   projection: HomeCourseProjection;
@@ -45,50 +51,50 @@ export function CourseRoutePanel({
   measureEpoch?: number;
   /** Open the route at this Knowledge step (chapter/card deep link). */
   focusNodeId?: string;
-  onSelect(action: CourseRouteStepAction): void;
   onStart(action: CourseRouteStepAction): void;
 }) {
+  const assignmentByStepId = useMemo(() => new Map(projection.assignments.map((entry) => [`assignment:${entry.assignmentId}`, entry])), [projection.assignments]);
   const steps = useMemo<WindingStepInput[]>(() => {
-    const opening = projection.segment.started && !projection.segment.complete ? projection.segment.currentStep?.nodeId : undefined;
-    const nextNodeId = decision?.nextAction.nodeId;
-    const chapterByNode = new Map<string, HomeCourseProjection["chapters"][number]>();
-    projection.chapters.forEach((chapter) => chapter.nodeIds.forEach((nodeId) => chapterByNode.set(nodeId, chapter)));
-    return projection.chapters.flatMap((chapter) => chapter.nodeIds.map((nodeId) => {
+    const pathByNode = new Map(decision?.path.map((item) => [item.nodeId, item]));
+    const firstUnfinished = projection.orderedNodeIds.find((id) => !satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(id)));
+    const fallback = { nodeId: firstUnfinished, resourceKind: "course", kind: "next", reason: "", reasonCode: firstUnfinished ? "" : "course_route_complete" } as const;
+    const next = decision?.nextAction ?? recommendRouteAssignment(projection.assignments, projection.orderedNodeIds, fallback) ?? fallback;
+    const currentId = next.resourceKind === "assignment" ? `assignment:${next.resourceId}` : next.nodeId;
+    const tasksAtNode = new Map<string, typeof projection.assignments>();
+    for (const task of projection.assignments) {
+      if (!task.nodeId) continue;
+      const tasks = tasksAtNode.get(task.nodeId) ?? [];
+      tasks.push(task);
+      tasksAtNode.set(task.nodeId, tasks);
+    }
+    return projection.chapters.flatMap((chapter) => chapter.nodeIds.flatMap((nodeId) => {
+      const meta = { chapterId: chapter.id, chapterTitle: chapter.title, chapterNumber: chapter.displayNumber };
       const micro = projection.microByNode.get(nodeId);
-      const practice = projection.practiceByNode.get(nodeId);
-      const nodeStatus = projection.knowledgeStatusByNode.get(nodeId);
-      const learned = satisfiesTeachingPrerequisite(nodeStatus);
-      const currentId = opening ?? nextNodeId;
+      const learned = satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(nodeId));
       const current = currentId === nodeId;
-      const choice = resolveCourseRouteAction({
-        nodeId,
-        ...(micro ? { micro } : {}),
-        ...(practice ? { practice } : {}),
-        ...(projection.segment.currentStep ? { currentStep: { nodeId: projection.segment.currentStep.nodeId, kind: projection.segment.currentStep.kind } } : {}),
-        microLearned: learned,
-        practiceDone: projection.segment.steps.find((item) => item.kind === "practice" && item.nodeId === nodeId)?.status === "done"
+      const path = pathByNode.get(nodeId);
+      const knowledge: WindingStepInput = {
+        ...meta, id: nodeId, title: projection.titleByNode.get(nodeId) ?? nodeId, learned,
+        status: path?.state === "blocked" ? "locked" : current ? "current" : learned ? "done" : path?.state === "eligible" || path?.state === "underway" ? "ready" : "locked",
+        stateLabel: learned ? "已学" : path?.state === "underway" ? "学习中" : "待学习",
+        minutes: micro?.estimatedMinutes,
+        kind: micro ? "micro" : "none",
+        meta: micro ? "小练习" : undefined
+      };
+      const tasks = (tasksAtNode.get(nodeId) ?? []).map((task): WindingStepInput => {
+        const id = `assignment:${task.assignmentId}`;
+        const weight = task.assignment.routePresentation?.gradeWeightPercent;
+        return {
+          ...meta, id, title: task.title, kind: "practice",
+          status: currentId === id && task.eligibility.canStart ? "current" : task.status === "accepted" || task.status === "completed" ? "done" : task.eligibility.canStart || task.eligibility.viewOnly ? "ready" : "locked",
+          stateLabel: assignmentStatusPresentation(task.status).label,
+          minutes: task.estimatedMinutes,
+          meta: weight ? `动手任务 · 占总评 ${weight}%` : "动手任务"
+        };
       });
-      const chosenMinutes = choice.kind === "micro" ? micro?.estimatedMinutes : choice.kind === "practice" ? practice?.estimatedMinutes : undefined;
-      const meta = choice.kind === "micro"
-        ? `小练习${practice ? " · 之后有动手任务" : ""}`
-        : choice.kind === "practice"
-          ? "动手任务"
-          : undefined;
-      return {
-        id: nodeId,
-        title: projection.titleByNode.get(nodeId) ?? nodeId,
-        chapterId: chapterByNode.get(nodeId)?.id ?? chapter.id,
-        chapterTitle: chapterByNode.get(nodeId)?.title ?? chapter.title,
-        chapterNumber: chapterByNode.get(nodeId)?.displayNumber ?? chapter.displayNumber,
-        status: current ? "current" : learned ? "done" : "locked",
-        stateLabel: current ? "当前" : learned ? "已学" : "未解锁",
-        learned,
-        ...(chosenMinutes ? { minutes: chosenMinutes } : {}),
-        ...(meta ? { meta } : {}),
-        kind: choice.kind === "micro" ? "micro" : choice.kind === "practice" ? "practice" : "none"
-      } satisfies WindingStepInput;
+      return [knowledge, ...tasks];
     }));
-  }, [decision?.nextAction.nodeId, projection]);
+  }, [decision, projection]);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const [hostWidth, setHostWidth] = useState<number | null>(null);
@@ -122,23 +128,49 @@ export function CourseRoutePanel({
   const maxLabelWidth = effectiveWidth < 400 ? 90 : effectiveWidth < 480 ? 110 : effectiveWidth < 540 ? 130 : 140;
   const resolvedLabelWidth = Math.min(labelWidth ?? maxLabelWidth, maxLabelWidth);
   const layout = useMemo(() => buildWindingRoute(steps, effectiveWidth), [effectiveWidth, steps]);
-  const actionFor = (step: WindingStep): CourseRouteStepAction => {
+  function actionFor(step: WindingStep): CourseRouteStepAction {
+    const task = assignmentByStepId.get(step.id);
+    if (task) return { step, nodeId: task.nodeId, kind: "practice", assignmentId: task.assignmentId };
     const micro = projection.microByNode.get(step.id);
-    const practice = projection.practiceByNode.get(step.id);
-    const currentStep = projection.segment.currentStep;
-    const practiceStatus = projection.segment.steps.find((item) => item.kind === "practice" && item.nodeId === step.id)?.status;
-    const choice = resolveCourseRouteAction({
-      nodeId: step.id,
-      ...(micro ? { micro } : {}),
-      ...(practice ? { practice } : {}),
-      ...(currentStep ? { currentStep: { nodeId: currentStep.nodeId, kind: currentStep.kind } } : {}),
-      microLearned: satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(step.id)),
-      practiceDone: practiceStatus === "done"
-    });
-    if (choice.kind === "micro") return { step, nodeId: step.id, kind: "micro", pathId: choice.pathId };
-    if (choice.kind === "practice") return { step, nodeId: step.id, kind: "practice", assignmentId: choice.assignmentId };
-    return { step, nodeId: step.id, kind: "none" };
-  };
+    return micro ? { step, nodeId: step.id, kind: "micro", pathId: micro.pathId } : { step, nodeId: step.id, kind: "none" };
+  }
+
+  function detailsFor(step: WindingStep, close: () => void) {
+    const action = actionFor(step);
+    const task = assignmentByStepId.get(step.id);
+    const resource = task && projection.routeResources.get(task.assignmentId);
+    const prerequisiteIds = task?.nodeIds ?? projection.prerequisitesByNode.get(step.id) ?? [];
+    const description = task?.assignment.description || projection.detailsByNode.get(step.id)?.description;
+    const nextKnowledge = task && !task.required ? layout.steps.slice(step.index + 1).find((item) => item.kind === "micro" && item.status === "ready") : undefined;
+    return <ObjectShell size="panel" className="ef-course-route-detail" dataFloatingPanel
+      title={step.title} kicker={task ? "动手任务" : "知识点"} icon={task ? <Wrench size={17} /> : <BookOpen size={17} />}
+      context={step.meta ?? step.stateLabel}
+      tools={<button type="button" className="ef-home-icon" aria-label="关闭节点详情" onClick={close}><X size={16} /></button>}
+      footer={<div className="ef-course-route-detail-actions">
+        {step.status !== "locked" && action.kind !== "none" && <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(action)}>
+          {task ? task.eligibility.cta : step.learned ? "复习小练习" : "打开小练习"}
+        </button>}
+        {nextKnowledge && <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => onStart(actionFor(nextKnowledge))}>继续学习 {nextKnowledge.title}</button>}
+      </div>}>
+      {description && <section><h3>{task ? "任务目标" : "学习目标"}</h3><p>{description}</p></section>}
+      <section><h3>先修知识</h3>
+        {prerequisiteIds.length ? <ul>{prerequisiteIds.map((id) => {
+          const learned = satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(id));
+          const related = layout.steps.find((item) => item.id === id);
+          return <li key={id}><span>{projection.titleByNode.get(id) ?? id} · {learned ? "已学" : "待学习"}</span>
+            {!learned && related?.kind === "micro" && <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => onStart(actionFor(related))}>去学习</button>}
+          </li>;
+        })}</ul> : <p>无先修知识点</p>}
+      </section>
+      {task && <>
+        {task.eligibility.reason && <p role="status">{task.eligibility.reason}</p>}
+        {resource && <Link to={buildMaterialDeepLink({ courseId: projection.courseId, ...resource })}>打开手册与模板</Link>}
+        {task.assignment.requirements.length > 0 && <section><h3>任务步骤</h3><ol>{task.assignment.requirements.map((item, index) => <li key={index}>{item}</li>)}</ol></section>}
+        <section><h3>提交要求</h3><p>{task.assignment.expectedOutput}</p></section>
+        <section><h3>评价标准</h3><ul>{task.assignment.acceptanceCriteria.map((item, index) => <li key={index}>{item}</li>)}</ul></section>
+      </>}
+    </ObjectShell>;
+  }
 
   return <div className="ef-course-route-host" ref={hostRef}>
     <CourseRouteView
@@ -155,7 +187,7 @@ export function CourseRoutePanel({
       showHeader={showHeader}
       showAdjust={false}
       labelWidth={resolvedLabelWidth}
-      onSelect={(step) => onSelect(actionFor(step))}
+      renderDetails={detailsFor}
       onStart={(step) => onStart(actionFor(step))}
     />
   </div>;
