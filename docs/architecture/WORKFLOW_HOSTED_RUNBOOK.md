@@ -70,6 +70,12 @@ Vercel Queues 与 Sandbox SDK 使用平台定期轮换的 `VERCEL_OIDC_TOKEN_FIL
 - **会话配额和历史保留影响复测。** 验收账号曾触及新会话配额。另有运行历史到期后检查点仍在等待，但画布未显示提交表单。待核对历史清理与续办入口的衔接。
 - **磁盘突发读写额度告警待核实。** Preview 和正式环境共用 Hosted Supabase。告警时段的连接活动和锁超时均已确认。连接认证日志用于衡量连接活动，实际磁盘 I/O、余额是否归零及各来源的消耗仍待结合控制台 Disk IO Balance 曲线核对。
 
+#### 工作流页面空闲时仍产生轮询请求
+
+- **2026-11-28 记录，待处理。** Vercel 的近 30 天用量显示 `edu-flow` 累计使用了 4 小时 41 分钟 Active CPU，超过 Hobby 的 4 小时额度，团队预览被暂停。Python 占 2 小时 49 分钟，Node.js 占 1 小时 52 分钟。11 月 25 日附近出现约 2 小时 20 分钟的单日峰值。峰值当天的函数日志已经超出 Hobby 可回查范围，尚无法量化各接口或轮询对峰值的贡献。 [Vercel 用量明细](https://vercel.com/july-nanas-projects/~/usage/vercel-functions-fluid-cpu-duration)
+- **已确认的触发条件。** 工作流编辑器打开后，即使未执行流程，每轮会话查询结束约 2.5 秒后仍会再查。观察未结束的运行时，每轮查询运行状态、事件和步骤三个接口。追平事件后，前台约 400 毫秒后再查，隐藏标签页约 5 秒后再查，等待人工确认期间也会继续。关闭页面会停止该页面的轮询，已提交的运行、队列重试和超时检查仍由各自的队列消息触发。 [轮询实现](../../src/features/workflow/application/v2/useWorkflowV2Controller.ts#L190) · [Active CPU 计量](https://vercel.com/docs/functions/usage-and-pricing#active-cpu)
+- **后续复测。** 分别记录空闲编辑器、执行中、等待人工确认和隐藏标签页的请求数。评估按运行状态降频或暂停轮询，复验终态显示、刷新恢复和人工确认续办，再对比相同用例的函数调用量与 Active CPU。
+
 ## 备份、恢复与轮换
 
 完整相关备份包含 public/auth、workflow_private、workflow_checkpoints、workflow_memory、workflow_archive、PGMQ真实消息/metadata，以及迁移/角色权限与环境引用。CLI默认dump可能不包含扩展动态表；必须显式核验，不只保存迁移前的Legacy数据。本轮另用单MVCC SQL快照补齐34张工作流/PGMQ表，与基线schema/auth一起恢复并逐表比对，再经官方Saver/Store反序列化和产品资格检查。
