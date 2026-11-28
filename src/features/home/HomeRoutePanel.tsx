@@ -1,3 +1,4 @@
+import { PersonalGoalRoute } from "@/features/course/path/PersonalGoalRoute";
 import { ArrowLeft, ArrowRight, Route, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -230,6 +231,7 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
         </div>
       </header>
       <div className="ef-home-route-panel-body">
+        <PersonalGoalRoute decision={decision} />
         <CourseRoutePanel
           projection={projection}
           decision={decision}
@@ -244,7 +246,7 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
         />
       </div>
       <footer className="ef-home-route-panel-foot">
-        <span>一条路线走完所有章节</span>
+        {decision?.adoptedStudyPlan && <span>个人路线 V{decision.adoptedStudyPlan.version}</span>}
         <div className="ef-home-route-panel-actions">
           <PanelActions expand={{ kind: "in-place", onOpen: () => changeMode("page") }} variant="secondary" />
           <Button variant="primary" size="32" icon={<ArrowRight size={14} aria-hidden="true" />} onClick={enterCourse}>进入课程</Button>

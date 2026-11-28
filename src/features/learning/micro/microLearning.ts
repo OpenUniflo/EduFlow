@@ -72,6 +72,8 @@ export type MicroUnit = {
 };
 
 export type MicroLearningPath = {
+  revision?: number;
+  referenceCourseIds?: string[];
   id:string;
   knowledgeId:string;
   courseId?:string;

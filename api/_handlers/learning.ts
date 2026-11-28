@@ -1,3 +1,6 @@
+import { invitedWorkflowReviews, reviewerOptions } from "../_lib/privateWorkflowReviews.js";
+import { proposePersonalWork } from "../_lib/personalCourseWork.js";
+import { previewStandardBindings } from "../_lib/standardBindings.js";
 import { parseResultPresentation } from "../../src/shared/workflow/resultPresentation.js";
 import { readActiveVersion } from '../_lib/routePlanning.js';
 import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
@@ -66,6 +69,34 @@ async function requireTeacher(userId: string) {
 
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
   const { client, user } = await createUserSupabase(request);
+  if ((request.method==="GET" && request.query.view==="research-consent") || (request.method==="POST" && request.body?.action==="research-consent")) {
+    const db=createServerSupabase();
+    const now=new Date();
+    if(request.method==="POST") {
+      const grant=request.body?.grant;
+      if(typeof grant!=="boolean") throw new ApiError(400,"invalid_consent","请明确选择授权或撤回");
+      const days=90*24*60*60_000;
+      const changed=grant ? await db.from("learning_research_consent").upsert({owner_id:user.id,granted_at:now.toISOString(),window_start:new Date(+now-days).toISOString(),expires_at:new Date(+now+days).toISOString(),revoked_at:null}) :
+        await db.from("learning_research_consent").update({revoked_at:now.toISOString()}).eq("owner_id",user.id);
+      dataOrThrow(changed.data,changed.error,"Update learning data consent");
+    }
+    const read=await db.from("learning_research_consent").select("expires_at,revoked_at").eq("owner_id",user.id).maybeSingle();
+    const row=dataOrThrow(read.data,read.error,"Read learning data consent");
+    json(response,200,{enabled:Boolean(row && !row.revoked_at && Date.parse(row.expires_at)>+now),expiresAt:row?.expires_at});return;
+  }
+
+  if (request.query?.view === "private-workflow-review") {
+    const attempt = request.query.attemptId;
+    if (typeof attempt !== "string" || !REVIEW_ATTEMPT_ID.test(attempt)) throw new ApiError(400,"invalid_attempt","请选择冻结提交。");
+    const db = createServerSupabase();
+    if (request.method === "GET") { json(response,200,await reviewerOptions(db,user.id,attempt)); return; }
+    if (request.method !== "POST") return methodNotAllowed(response,["GET","POST"]);
+    const reviewer=request.body?.reviewerId;
+    if (reviewer !== null && (typeof reviewer!=="string" || !REVIEW_ATTEMPT_ID.test(reviewer))) throw new ApiError(400,"invalid_reviewer","请选择评审者。");
+    const change=await db.rpc("assign_private_workflow_reviewer",{p_owner:user.id,p_attempt:attempt,p_reviewer:reviewer});
+    if(change.error) throw new ApiError(change.error.code==="42501"?403:409,"review_unavailable","邀请未保存，请核对本次待评提交和评审者。");
+    json(response,200,{selected:reviewer});return;
+  }
   if (request.query?.resource === "practice-submissions") {
     if (request.method !== "GET") return methodNotAllowed(response, ["GET"]);
     json(response, 200, await readMyPracticeSubmissions(client, user.id)); return;
@@ -80,19 +111,20 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       .eq("id", reviewAttemptId).maybeSingle();
     const attempt = dataOrThrow(attemptResult.data as Row | null, attemptResult.error, "Review Attempt lookup");
     if (!attempt || attempt.withdrawn_at != null) throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
+    const visibility = await server.from("courses").select("id").eq("id",text(attempt,"course_id")).eq("course_type","standard").maybeSingle();
+    if (!dataOrThrow(visibility.data,visibility.error,"Review course visibility")) {
+      const grant=await server.from("pending_private_workflow_reviews").select("attempt_id").eq("attempt_id",reviewAttemptId).eq("reviewer_id",user.id).maybeSingle();
+      if(!dataOrThrow(grant.data,grant.error,"Private review permission")) throw new ApiError(404,"review_unavailable","Submission unavailable");
+    }
     if (attempt.action_run_id == null) {
-      const stored = objectRow(attempt.response);
-      if (stored?.kind !== "workflow") throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
-      // Standalone workflow Attempts reach the queue only when they match the
-      // latest counting Assignment state and remain the latest such Attempt.
       const stateResult = await server.from("user_assignment_states").select("status,submitted_at")
         .eq("user_id", text(attempt, "user_id")).eq("course_id", text(attempt, "course_id")).eq("assignment_id", text(attempt, "assignment_id"))
-        .in("status", ["submitted", "accepted"]).maybeSingle();
+        .in("status", ["submitted", "accepted","needs_revision"]).maybeSingle();
       const state = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Review Assignment state lookup");
       if (!state || state.submitted_at !== attempt.submitted_at) throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
       const latestResult = await server.from("learning_attempts").select("id")
         .eq("user_id", text(attempt, "user_id")).eq("course_id", text(attempt, "course_id")).eq("assignment_id", text(attempt, "assignment_id"))
-        .is("action_run_id", null).is("withdrawn_at", null).eq("response->>kind", "workflow")
+        .is("action_run_id", null).is("withdrawn_at", null)
         .order("attempt_number", { ascending: false }).limit(1).maybeSingle();
       const latest = dataOrThrow(latestResult.data as Row | null, latestResult.error, "Latest Workflow review Attempt lookup");
       if (!latest || text(latest, "id") !== text(attempt, "id")) throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
@@ -169,22 +201,50 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     }
     const server = await requireTeacher(user.id);
     const courseId = learnerCourseId;
-    let statesQuery = server.from("user_assignment_states").select("user_id,course_id,assignment_id,status,submitted_at,accepted_at").in("status", ["submitted", "accepted"]).order("submitted_at", { ascending: false });
+    const invited = request.query?.includeInvitations==="1" ? await invitedWorkflowReviews(server,user.id,courseId) : [];
+    const reviewCourses = await allRows(client.from("courses").select("id").eq("course_type","standard").order("id"),"Reviewable courses");
+    const reviewCourseIds = reviewCourses.map(row=>String(row.id));
+    if (!reviewCourseIds.length || (courseId && !reviewCourseIds.includes(courseId))) {
+      json(response,200,{submissions:invited}); return;
+    }
+    const goalCriteria = await allRows(server.from("personal_learning_goal_criteria")
+      .select("course_id,assignment_id,criterion_id,criterion_version,rubric_text").order("position").order("criterion_id"), "Review criteria");
+    const definitions = await allRows(server.from("course_assignments").select("course_id,id,acceptance_criteria").order("course_id").order("id"), "Review rubric");
+    const [coverages,standards] = await Promise.all([
+      allRows(server.from("assignment_coverages").select("course_id,assignment_id,node_id").order("course_id").order("id"),"Assessed knowledge"),
+      allRows(server.from("mastery_criteria").select("id,version,title,knowledge_id").eq("status","active").order("id").order("version"),"Current standards")
+    ]);
+    const standardsFor = (task: Row) => {
+      const nodes = new Set(coverages.filter(row => row.course_id===task.course_id && row.assignment_id===task.assignment_id).map(row=>row.node_id));
+      return standards.filter(row => nodes.has(row.knowledge_id)).map(row=>({id:row.id,version:row.version,title:row.title}));
+    };
+    const criteriaFor = (row: Row) => {
+      const approved = goalCriteria.filter(link => link.course_id === row.course_id && link.assignment_id === row.assignment_id);
+      if (!approved.length && !standardsFor(row).length) return [];
+      const rubric = definitions.find(task => task.course_id === row.course_id && task.id === row.assignment_id)?.acceptance_criteria;
+      return Array.isArray(rubric) ? rubric.map(text => {
+        const link = approved.find(item => item.rubric_text === text);
+        return {rubric:text, criterionId:link?.criterion_id, version:link?.criterion_version};
+      }) : [];
+    };
+    let statesQuery = server.from("user_assignment_states").select("user_id,course_id,assignment_id,status,submitted_at,accepted_at").in("course_id",reviewCourseIds).in("status", ["submitted", "accepted","needs_revision"]).order("submitted_at", { ascending: false });
     if (courseId) statesQuery = statesQuery.eq("course_id", courseId);
     const statesResult = await statesQuery;
     const states = dataOrThrow(statesResult.data as Row[] | null, statesResult.error, "Assignment submissions lookup");
-    let workflowAttemptsQuery = server.from("learning_attempts").select("id,user_id,course_id,assignment_id,attempt_number,submitted_at,response")
-      .is("action_run_id", null).is("withdrawn_at", null).eq("response->>kind", "workflow").order("id");
-    if (courseId) workflowAttemptsQuery = workflowAttemptsQuery.eq("course_id", courseId);
-    const workflowAttempts = await allRows(workflowAttemptsQuery, "Standalone Workflow review attempts");
-    const latestWorkflowReviews = new Map<string, Row>();
+    let standaloneQuery = server.from("learning_attempts").select("id,user_id,course_id,assignment_id,attempt_number,submitted_at,response")
+      .is("action_run_id", null).is("withdrawn_at", null).order("id");
+    standaloneQuery = standaloneQuery.in("course_id",reviewCourseIds);
+    if (courseId) standaloneQuery = standaloneQuery.eq("course_id", courseId);
+    const standaloneAttempts = await allRows(standaloneQuery, "Standalone Workflow review attempts");
+    const latestReviews = new Map<string, Row>();
     const reviewKey = (row: Row) => JSON.stringify([row.user_id, row.course_id, row.assignment_id]);
-    for (const attempt of workflowAttempts) {
+    for (const attempt of standaloneAttempts) {
       const key = reviewKey(attempt);
-      const previous = latestWorkflowReviews.get(key);
-      if (!previous || Number(attempt.attempt_number) > Number(previous.attempt_number)) latestWorkflowReviews.set(key, attempt);
+      const previous = latestReviews.get(key);
+      if (!previous || Number(attempt.attempt_number) > Number(previous.attempt_number)) latestReviews.set(key, attempt);
     }
     let actionAttemptsQuery = server.from('learning_attempts').select('id,user_id,course_id,assignment_id,action_run_id,attempt_number,submitted_at,response').not('action_run_id', 'is', null).is('withdrawn_at', null).order('id');
+    actionAttemptsQuery = actionAttemptsQuery.in("course_id",reviewCourseIds);
     if (courseId) actionAttemptsQuery = actionAttemptsQuery.eq('course_id', courseId);
     const actionAttempts = await allRows(actionAttemptsQuery, 'Action Assignment review attempts');
     const actionResults = actionAttempts.length ? await allRows(server.from('performance_results').select('attempt_id,outcome,version,evaluated_at').in('attempt_id', actionAttempts.map(row => row.id)).order('id'), 'Action review results') : [];
@@ -195,28 +255,91 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const learnerIds = [...new Set([...states.map((state) => text(state, "user_id")), ...actionAttempts.map(attempt => String(attempt.user_id))])];
     const profilesResult = learnerIds.length ? await server.from("profiles").select("id,display_name").in("id", learnerIds) : { data: [], error: null };
     const profiles = dataOrThrow(profilesResult.data as Row[] | null, profilesResult.error, "Assignment learner profiles lookup");
+    const reviewed = await allRows(server.from("performance_results").select("id,attempt_id,version,outcome").in("course_id",reviewCourseIds)
+      .order("version",{ascending:false}).order("id"),"Frozen result versions");
     const displayNameById = new Map(profiles.map((profile) => [text(profile, "id"), text(profile, "display_name")]));
-    json(response, 200, { submissions: [...states.map((state) => {
-      const attempt = latestWorkflowReviews.get(reviewKey(state));
+    json(response, 200, { submissions: [...invited,...states.map((state) => {
+      const attempt = latestReviews.get(reviewKey(state));
       const matching = attempt && attempt.submitted_at === state.submitted_at;
       return {
         learnerUserId: text(state, "user_id"), learnerName: displayNameById.get(text(state, "user_id")) || "Learner",
         courseId: text(state, "course_id"), assignmentId: text(state, "assignment_id"), status: text(state, "status"),
         submittedAt: state.submitted_at == null ? undefined : text(state, "submitted_at"), acceptedAt: state.accepted_at == null ? undefined : text(state, "accepted_at"),
+        criteria: criteriaFor(state), standards: standardsFor(state), resultId: matching ? reviewed.find(result=>result.attempt_id===attempt.id)?.id : undefined,
         ...(matching ? { attemptId: String(attempt.id), attemptNumber: Number(attempt.attempt_number), response: reviewResponse(attempt.response) } : {}),
       };
     }), ...currentActionResults.map(({ attempt, result }) => ({
       learnerUserId: String(attempt.user_id), learnerName: displayNameById.get(String(attempt.user_id)) || 'Learner',
       courseId: String(attempt.course_id), assignmentId: String(attempt.assignment_id), status: result.outcome === 'passed' ? 'accepted' : 'submitted',
       submittedAt: String(attempt.submitted_at), acceptedAt: result.outcome === 'passed' ? String(result.evaluated_at) : undefined,
+      criteria: criteriaFor(attempt), standards: standardsFor(attempt),
       attemptId: String(attempt.id), actionRunId: String(attempt.action_run_id), attemptNumber: Number(attempt.attempt_number), response: reviewResponse(attempt.response),
     }))] });
     return;
   }
   if (request.method !== "POST") return methodNotAllowed(response, ["GET", "POST"]);
-  const body = request.body as { action?: "start-material" | "start-assignment" | "submit-assignment" | "accept-assignment" | "evaluate-assignment" | "handoff-assignment-evaluation" | "withdraw-attempt"; nodeId?: string; courseId?: string; materialId?: string; assignmentId?: string; learnerUserId?: string; idempotencyKey?: string; response?: unknown; actionRunId?: string; conversation?: boolean; attemptId?: string; repeatAttemptId?: string; evaluator?: unknown; assistantSessionId?: string; source?: "panel" | "assistant" };
+  if (request.body?.action==="find-private-workflows" || request.body?.action==="adopt-private-workflow") {
+    const {courseId,sourceAssignment,resourceVersion}=request.body;
+    if(typeof courseId!=="string")throw new ApiError(400,"invalid_course","请选择私有课。");
+    const server=createServerSupabase();
+    if(request.body.action==="find-private-workflows"){
+      const result=await server.rpc("available_private_workflows",{p_owner:user.id,p_course:courseId});
+      json(response,200,{items:dataOrThrow(result.data,result.error,"读取适用的正式工作流")});return;
+    }
+    if(typeof sourceAssignment!=="string" || typeof resourceVersion!=="string")throw new ApiError(400,"invalid_resource","请先预览任务。");
+    const result=await server.rpc("adopt_private_workflow",{p_owner:user.id,p_course:courseId,p_source:sourceAssignment,p_version:resourceVersion});
+    if(result.error)throw new ApiError(409,"workflow_resource_changed","课程范围或来源任务已变化，请重新选择。");
+    json(response,200,{assignmentId:result.data});return;
+  }
+  if (request.body?.action === "suggest-private-work" || request.body?.action === "adopt-private-work") {
+    const {courseId,proposalId}=request.body;
+    if (typeof courseId!=="string") throw new ApiError(400,"invalid_course","请选择私有课");
+    const server=createServerSupabase();
+    if(request.body.action==="suggest-private-work") {json(response,200,await proposePersonalWork(server,client,user.id,courseId));return;}
+    if(typeof proposalId!=="string" || !REVIEW_ATTEMPT_ID.test(proposalId)) throw new ApiError(400,"invalid_proposal","请选择作品建议");
+    const saved=await server.rpc("apply_personal_work",{p_owner:user.id,p_course:courseId,p_id:proposalId});
+    if(saved.error) throw new ApiError(409,"private_work_changed","标准或课程已更改，请刷新后重试");
+    json(response,200,{assignmentId:saved.data});return;
+  }
+  if (request.body?.action === "supplement-work-proofs") {
+    const server=await requireTeacher(user.id);
+    const {attemptId,resultId,proofs}=request.body;
+    if (!REVIEW_ATTEMPT_ID.test(attemptId) || !REVIEW_ATTEMPT_ID.test(resultId) || !Array.isArray(proofs)) throw new ApiError(400,"invalid_review","缺少作品版本或证据");
+    const result=await server.rpc("supplement_work_proofs",{p_reviewer:user.id,p_attempt:attemptId,p_expected_result:resultId,p_proofs:proofs});
+    if(result.error) throw new ApiError(409,"review_conflict","作品、评价或标准发生变化，请刷新核对");
+    json(response,200,{count:result.data});return;
+  }
+  if (request.body?.action === "preview-standard-bindings" || request.body?.action === "approve-standard-bindings") {
+    const server = await requireTeacher(user.id);
+    const {courseId,assignmentId,rubric,bindings} = request.body;
+    if (typeof courseId !== "string" || typeof assignmentId !== "string") throw new ApiError(400,"invalid_target","请选择课程和作业");
+    if (request.body.action === "preview-standard-bindings") {
+      json(response,200,await previewStandardBindings(server,courseId,assignmentId)); return;
+    }
+    if (!Array.isArray(bindings) || !Array.isArray(rubric)) throw new ApiError(400,"missing_bindings","需要确认建议");
+    const saved = await server.rpc("approve_course_standard_bindings", {p_actor:user.id,p_course:courseId,p_assignment:assignmentId,p_rubric:rubric,p_bindings:bindings});
+    if (saved.error) throw new ApiError(409,"binding_conflict","标准或量规发生变化，请重新生成建议");
+    json(response,200,{count:saved.data}); return;
+  }
+  const body = request.body as { action?: "start-material" | "start-assignment" | "submit-assignment" | "accept-assignment" | "evaluate-assignment" | "handoff-assignment-evaluation" | "withdraw-attempt" | "review-personal-goal"; judgments?: unknown; nodeId?: string; courseId?: string; materialId?: string; assignmentId?: string; learnerUserId?: string; idempotencyKey?: string; response?: unknown; actionRunId?: string; conversation?: boolean; attemptId?: string; repeatAttemptId?: string; evaluator?: unknown; assistantSessionId?: string; source?: "panel" | "assistant" };
   if (!body.action) throw new ApiError(400, "invalid_learning_action", "An action is required");
-  if (!["start-material","start-assignment","submit-assignment","accept-assignment","evaluate-assignment","handoff-assignment-evaluation","withdraw-attempt"].includes(body.action)) throw new ApiError(400,"invalid_learning_action","Unsupported learning action");
+  if (!["start-material","start-assignment","submit-assignment","accept-assignment","evaluate-assignment","handoff-assignment-evaluation","withdraw-attempt","review-personal-goal"].includes(body.action)) throw new ApiError(400,"invalid_learning_action","Unsupported learning action");
+  if (body.action === "review-personal-goal") {
+    const server = await requireTeacher(user.id);
+    if (typeof body.attemptId !== "string" || !REVIEW_ATTEMPT_ID.test(body.attemptId) || !Array.isArray(body.judgments) || body.judgments.length > 30) {
+      throw new ApiError(400, "invalid_rubric_judgments", "需要正式提交与完整的分项判定");
+    }
+    const result = await server.rpc("review_work_and_standards", {
+      p_reviewer: user.id, p_attempt: body.attemptId, p_judgments: body.judgments, p_proofs: request.body.proofs ?? []
+    });
+    if (result.error?.code === "42501") throw new ApiError(403, "reviewer_authority_required", "需要独立评审权限");
+    if (result.error?.code === "P0002") throw new ApiError(404, "review_attempt_not_found", "没有找到该提交");
+    if (result.error?.code === "22023" || result.error?.code === "23514") {
+      throw new ApiError(409, "invalid_rubric_judgments", "提交或量规已变更，请刷新后重新核对分项");
+    }
+    json(response, 200, { result: dataOrThrow(result.data, result.error, "Criterion review")[0] });
+    return;
+  }
   if (body.conversation != null && typeof body.conversation !== "boolean") throw new ApiError(400,"invalid_conversation_flag","Conversation flag must be boolean");
   if (body.evaluator != null && body.evaluator !== "teacher" && body.evaluator !== "ai") throw new ApiError(400, "invalid_evaluator", "The evaluator must be teacher or ai");
   if (body.action === "start-material") {
@@ -265,6 +388,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (body.action === "accept-assignment") {
     if (!body.learnerUserId) throw new ApiError(400, "invalid_learning_action", "learnerUserId is required");
     const server = await requireTeacher(user.id);
+    const course = await client.from("courses").select("id").eq("id",body.courseId).eq("course_type","standard").maybeSingle();
+    if (!dataOrThrow(course.data,course.error,"Review course")) throw new ApiError(403,"item_review_required","私有课程作品需由获邀评审者逐项评价。");
     const stateResult = await server.from("user_assignment_states").select("status,started_at,submitted_at").eq("user_id", body.learnerUserId).eq("course_id", body.courseId).eq("assignment_id", body.assignmentId).maybeSingle();
     const state = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Assignment submission lookup");
     if (!body.attemptId && (!state || text(state, "status") !== "submitted")) throw new ApiError(409, "assignment_not_submitted", "Only a submitted Assignment can be accepted");

@@ -1,3 +1,4 @@
+import { readPersonalLearning } from "./personalLearning.js";
 import { readPersonalCourseRoute } from "./personalCourseRoute.js";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -12,40 +13,8 @@ import { projectRouteAssignments, recommendRouteAssignment } from "../../src/sha
 
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
-type RangeQuery = { range(from: number, to: number): PromiseLike<{ data: unknown[] | null; error: { code?: string; message: string } | null }> };
-
-export async function fetchAllNavigationRows(query: RangeQuery, label: string) {
-  const rows: Row[] = [];
-  const pageSize = 500;
-  for (let from = 0; ; from += pageSize) {
-    const result = await query.range(from, from + pageSize - 1);
-    const page = dataOrThrow(result.data as Row[] | null, result.error as never, label);
-    rows.push(...page);
-    if (page.length < pageSize) return rows;
-  }
-}
-
-export async function fetchNavigationRowsByChunks(values: string[], queryForChunk: (chunk: string[]) => RangeQuery, label: string) {
-  const rows: Row[] = [];
-  const uniqueValues = [...new Set(values)].sort();
-  const maximumIds = 100;
-  const maximumEncodedCharacters = 4_000;
-  let chunk: string[] = [];
-  let encodedCharacters = 0;
-  for (const value of uniqueValues) {
-    const encodedSize = encodeURIComponent(value).length + 3;
-    if (chunk.length && (chunk.length >= maximumIds || encodedCharacters + encodedSize > maximumEncodedCharacters)) {
-      rows.push(...await fetchAllNavigationRows(queryForChunk(chunk), label));
-      chunk = [];
-      encodedCharacters = 0;
-    }
-    chunk.push(value);
-    encodedCharacters += encodedSize;
-  }
-  if (chunk.length) rows.push(...await fetchAllNavigationRows(queryForChunk(chunk), label));
-  return rows;
-}
-
+export { fetchAllNavigationRows, fetchNavigationRowsByChunks } from "./rowChunks.js";
+import { fetchAllNavigationRows, fetchNavigationRowsByChunks } from "./rowChunks.js";
 /**
  * The single deterministic Navigation Engine read used by GET /api/navigation
  * and the Assistant navigation tool. Learner identity is always the
@@ -65,6 +34,9 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     fetchAllNavigationRows(client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId).order("id"), "Navigation Assignment dependencies"),
     fetchAllNavigationRows(client.from("user_assignment_states").select("assignment_id,status").eq("course_id", courseId).eq("user_id", userId).order("assignment_id"), "Navigation learner Assignment states")
   ]);
+  const referenced = await fetchAllNavigationRows(client.from("personal_course_micro_references")
+    .select("id,knowledge_id,required").eq("course_id",courseId).eq("owner_user_id",userId).order("id"), "Referenced course activities");
+  courseMicro.push(...referenced);
   const { route, nodes, states } = personal;
   const courseNodeIds = new Set(route.orderedNodeIds);
   const nodeIds = route.orderedNodeIds;
@@ -115,7 +87,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     materials: (() => { const order = new Map(materialsRows.map((row) => [text(row, "id"), Number(row.display_order)])); return materialCoverageRows.map((row) => ({ id: text(row, "material_id"), nodeId: text(row, "node_id"), order: order.get(text(row, "material_id")) ?? 0 })); })()
   };
   const [learningData, mappings, policyResult] = await Promise.all([
-    readLearningData(client, userId, nodeIds),
+    readLearningData(client, userId, [...new Set([...nodeIds, ...(personal.evidenceExcluded ?? [])])]),
     readPathCriterionMappings(client, microPaths.map(path => path.id)),
     server.from("course_recommendation_policies").select("policy_key").eq("course_id", courseId).maybeSingle(),
   ]);
@@ -158,19 +130,29 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     mainlineNextAction: plan.nextAction,
     materials: [...input.materials].sort((left, right) => `${left.nodeId}:${left.id}`.localeCompare(`${right.nodeId}:${right.id}`))
   };
-  const inputHash = createHash("sha256").update(JSON.stringify({ input: canonicalInput, states: learningData.states, evidenceCutoff: learningData.cutoff, candidates, policy: policy.key, policyVersion: policy.version })).digest("hex");
+  const focusResult=await server.from("personal_learning_focus").select("assignment_id").eq("user_id",userId).eq("course_id",courseId).maybeSingle();
+  const focus=dataOrThrow(focusResult.data,focusResult.error,"Learner course focus");
+  const personalLearning=await readPersonalLearning(client,server,userId,courseId,personal,learningData,new Set(input.completedMicroPathIds),focus?.assignment_id ?? undefined);
+  // Review prose belongs to the learner-facing response, not the decision log.
+  const loggedPlans = personalLearning?.map(plan => {
+    const copy = { ...plan };
+    delete copy.recentReview;
+    return copy;
+  });
+  const inputHash = createHash("sha256").update(JSON.stringify({ input: canonicalInput, states: learningData.states, personalLearning: loggedPlans, evidenceCutoff: learningData.cutoff, candidates, policy: policy.key, policyVersion: policy.version })).digest("hex");
   const write = await server.from("navigation_decisions").upsert({
     user_id: userId, course_id: courseId, policy_version: plan.policyVersion, input_hash: inputHash, path: plan.path, next_action: plan.nextAction, reason_code: plan.nextAction.reasonCode,
     recommendation_policy: policy.key, recommendation_version: policy.version, candidate_set: candidates,
-    selected_action: selection.selectedAction, state_snapshot: learningData.states, state_hash: learningData.stateHash,
+    selected_action: selection.selectedAction, ...(loggedPlans ? { personal_learning: loggedPlans } : {}), state_snapshot: learningData.states, state_hash: learningData.stateHash,
     evidence_cutoff: learningData.cutoff, estimator_version: CRITERION_ESTIMATOR_VERSION
   }, { onConflict: "user_id,course_id,policy_version,input_hash", ignoreDuplicates: true });
   dataOrThrow(write.data, write.error, "NavigationDecision write");
   const decisionResult = await server.from("navigation_decisions").select("id,decided_at").eq("user_id", userId).eq("course_id", courseId).eq("policy_version", plan.policyVersion).eq("input_hash", inputHash).single();
   const decision = dataOrThrow(decisionResult.data as Row | null, decisionResult.error, "NavigationDecision readback");
   return {
+    ...(personal.adoptedStudyPlan ? {adoptedStudyPlan:personal.adoptedStudyPlan} : {}),
     decisionId: text(decision, "id"), decidedAt: text(decision, "decided_at"), ...plan, nextActionSource,
     recommendationPolicy: policy.key, recommendationVersion: policy.version, candidates, selectedAction: selection.selectedAction,
-    criterionStates: learningData.states, stateHash: learningData.stateHash, evidenceCutoff: learningData.cutoff
+    focusAssignmentId: focus?.assignment_id ?? undefined, personalLearning, criterionStates: learningData.states, stateHash: learningData.stateHash, evidenceCutoff: learningData.cutoff
   };
 }

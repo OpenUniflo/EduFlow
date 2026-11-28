@@ -22,7 +22,13 @@ function responseRecorder() {
 
 function serverFor(draftRow: Row | null, rpc = vi.fn()) {
   return {
-    rpc,
+    rpc(name: string, args: unknown) {
+      if(name === "course_standard_readiness") {
+        const query = { order: () => query, range: async () => ({data:[{node_id:"knowledge",id:"criterion",version:1,title:"Goal",teaching:true,independent_check:true}],error:null}) };
+        return query;
+      }
+      return rpc(name, args);
+    },
     from(table: string) {
       let inserted: Row | null = null;
       const builder = {

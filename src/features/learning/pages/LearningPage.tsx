@@ -245,10 +245,16 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   useEffect(() => {
     if (!routePanelOpen || !routeCourseId) { setRouteDecision(null); return; }
     let live = true;
-    void applicationServices.learnerStateService.getNavigation(routeCourseId)
-      .then((decision) => { if (live) setRouteDecision(decision); })
-      .catch(() => { if (live) setRouteDecision(null); });
-    return () => { live = false; };
+    let request = 0;
+    const refreshRoute = () => {
+      const generation = ++request;
+      void applicationServices.learnerStateService.getNavigation(routeCourseId)
+        .then((decision) => { if (live && generation === request) setRouteDecision(decision); })
+        .catch(() => { if (live && generation === request) setRouteDecision(null); });
+    };
+    refreshRoute();
+    window.addEventListener("focus", refreshRoute);
+    return () => { live = false; window.removeEventListener("focus", refreshRoute); };
   }, [routePanelOpen, routeCourseId, revision]);
 
   const graphTitles = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node.title])), [graph.nodes]);
@@ -467,6 +473,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     });
   }
 
+  const [planningGoal, setPlanningGoal] = useState(false);
   const [freshAttachments, setFreshAttachments] = useState<ComposerAttachment[]>([]);
   const [freshAttachmentError, setFreshAttachmentError] = useState("");
 
@@ -494,6 +501,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   }
 
   async function send(message: string, extras?: ComposerExtras & { attachments?: ComposerAttachment[] }) {
+    if (planningGoal && !extras?.attachments?.length && !extras?.mentions?.length && !extras?.links?.length) {
+      const result = await assistant.planGoal(message, assistantContext());
+      if (result.ok && result.status !== "needs_clarification") setPlanningGoal(false);
+      return result.ok;
+    }
     let draft: { note?: string; link?: string } | undefined;
     if (activeObject?.kind === "practice") {
       try {
@@ -814,6 +826,10 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     void expandPanelFromRect(objectPanelRef.current, origin, reducedMotion);
   }, [activeObjectIdentity, panelOrigin, reducedMotion, rightPanel.kind]);
 
+  const planningControl = <button type="button" className="ef-ui-chip" aria-pressed={planningGoal}
+    disabled={assistant.sending} onClick={() => setPlanningGoal(value => !value)}>
+    {planningGoal ? "正在规划 · 输入目标或取消" : "找课或创建专属课程"}
+  </button>;
   const emptyExamples = config.examples.map((example) => ({ id: example.id, label: example.label, onSelect: () => void send(example.prompt) }));
 
   return <ActiveAssistantObjectContext.Provider value={activeObject}><MicroHostProvider host={microHost}><main onPointerDownCapture={(event) => { if ((event.target as Element | null)?.closest?.(".ef-assistant-micro-frame, .ef-home-route-panel, .ef-home-workspace, .ef-home-knowledge-panel-host, .ef-home-object-panel-host")) setDismissedObjectKey(null); }} className={`ef-home ${panelOpen ? "has-panel" : ""} ${workspace || sideMicroVisible ? "has-workspace" : ""} ${routePanelOpen ? "has-route" : ""} ${knowledgePanelOpen ? "has-knowledge" : ""} ${materialPanel ? "has-material" : ""} ${recordsPanelOpen ? "has-records" : ""} ${briefPanel ? "has-brief" : ""} ${routePageOpen ? "is-route-page" : ""}`} data-view={view} data-history={historyOpen ? "open" : "closed"} data-micro-form={microForm} data-workspace={sideMicroVisible ? "micro" : workspace?.kind ?? ""} data-route-page={routePageOpen ? "1" : undefined}>
@@ -823,6 +839,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       <div className="ef-home-fresh-inner">
         <h1>想聊点什么？</h1>
         <p className="ef-home-fresh-sub">可以问问题、说说想学什么，或者只是随便看看。</p>
+        {planningControl}
         {composer}
         {emptyExamples.length ? <div className="ef-home-example-row" aria-label="示例">
           {emptyExamples.map((example) => <button key={example.id} type="button" className="ef-ui-chip" onClick={example.onSelect}>{example.label}</button>)}
@@ -859,6 +876,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
             error={assistant.error}
             contexts={contexts}
             onRemoveContext={removeContext}
+            planningControl={planningControl}
             onSend={send}
             suggestions={[]}
             emptyExamples={emptyExamples}

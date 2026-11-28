@@ -231,7 +231,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
     if (reviewUnit && reviewStep) {
       const previous = previousMicroReviewStep(path, reviewing);
       const next = nextMicroReviewStep(path, reviewing);
-      const reviewBody = <MicroStepPanel
+      const reviewBody = <MicroStepPanel contextCourseId={courseId}
         key={`review:${path.id}:${reviewUnit.id}:${reviewStep.id}`}
         path={path}
         unitId={reviewUnit.id}
@@ -304,7 +304,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
   const body = <div ref={stepRegionRef} className={`ef-home-micro ${panel ? "is-panel" : "is-inline"}${panel && complex ? " is-panel-complex" : ""}`}>
     {error ? <p className="ef-home-micro-error" role="alert">{error}</p> : null}
     {panel && complex ? <div className="ef-home-micro-rail"><MicroUnitRail path={path} currentUnitId={displayedUnit?.id ?? currentUnit?.id} repository={applicationServices.microLearningRepository} /></div> : null}
-    {displayedUnit && displayedStep ? <MicroStepPanel key={`home:${path.id}:${displayedUnit.id}:${displayedStep.id}`} path={path} unitId={displayedUnit.id} step={displayedStep} repository={applicationServices.microLearningRepository} session={session} review={false} active busy={busy} previous={null} footerMount={panel ? footerMount : null} progressLabel={progressLabel} inlineFormActions={inlineFormActions} onFeedbackShown={onContentChange} onBack={() => undefined} onNext={() => setPinned(null)} onReturn={() => undefined} onComplete={complete} /> : <p className="ef-home-micro-error">该小练习内容尚未完整发布。</p>}
+    {displayedUnit && displayedStep ? <MicroStepPanel contextCourseId={courseId} key={`home:${path.id}:${displayedUnit.id}:${displayedStep.id}`} path={path} unitId={displayedUnit.id} step={displayedStep} repository={applicationServices.microLearningRepository} session={session} review={false} active busy={busy} previous={null} footerMount={panel ? footerMount : null} progressLabel={progressLabel} inlineFormActions={inlineFormActions} onFeedbackShown={onContentChange} onBack={() => undefined} onNext={() => setPinned(null)} onReturn={() => undefined} onComplete={complete} /> : <p className="ef-home-micro-error">该小练习内容尚未完整发布。</p>}
   </div>;
 
   if (panel) return panelShell(body);

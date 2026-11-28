@@ -1,3 +1,6 @@
+import { proposeNodeResources } from "../_lib/courseResourceDraft.js";
+import { creatorCheckpoint } from "../_lib/creatorCheckpoint.js";
+import { courseReadiness, requireReviewedReadiness, suggestResourceRepair } from "../_lib/courseReadiness.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createOptionalUserSupabase, createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
@@ -62,6 +65,31 @@ async function validatePersistedCourseForPublish(client: ReturnType<typeof creat
 }
 
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
+  if(typeof request.query.creatorCheckpoint==="string" && (request.method==="GET" || request.method==="PUT")){
+    json(response,200,await creatorCheckpoint(request,request.query.creatorCheckpoint));return;
+  }
+  if (typeof request.query.readinessCourseId === "string" && ["GET","POST"].includes(request.method ?? "")) {
+    const {client,user}=await createUserSupabase(request);
+    const id=request.query.readinessCourseId;
+    const [course,profile]=await Promise.all([
+      client.from("courses").select("id,course_type,owner_user_id").eq("id",id).maybeSingle(),
+      client.from("profiles").select("role").eq("id",user.id).maybeSingle()
+    ]);
+    const courseRow=dataOrThrow(course.data,course.error,"Course resource review");
+    const role=dataOrThrow(profile.data,profile.error,"Course resource reviewer")?.role;
+    if (!courseRow || !(courseRow.course_type==="personal" ? courseRow.owner_user_id===user.id : ["teacher","admin"].includes(role)))
+      throw new ApiError(403,"course_edit_required","须由课程维护者查看发布检查。");
+    const server=createServerSupabase();
+    const draft=courseRow.course_type==="standard" && request.query.draft==="1";
+    if (request.method === "GET") json(response,200,await courseReadiness(server,id,draft));
+    else if(request.body?.action==="draft-resources")json(response,200,await proposeNodeResources(server,user.id,id,request.body.node,draft));
+    else if(request.body?.action==="apply-resource-draft"){
+      const applied=await server.rpc("publish_course_resource_draft",{p_actor:user.id,p_course:id,p_id:request.body.proposalId,p_checks:Array.isArray(request.body.checks)?request.body.checks:[]});
+      json(response,200,{added:dataOrThrow(applied.data,applied.error,"采用已审阅的教学资源")});
+    }
+    else json(response,200,await suggestResourceRepair(server,id,draft,request.body?.node,request.body?.standard ?? null));
+    return;
+  }
   if (request.method === "POST") {
     const { client, user } = await createUserSupabase(request);
     const body = request.body as { title?: string; description?: string; targetOutcome?: string; accentColor?: string; creationBriefMessageId?: string; requirements?: { goal?: string; learnerFoundation?: string; timeConstraint?: string; preferences?: string[]; referenceCourseId?: string }; scope?: { targetKnowledgeIds?: string[]; prerequisiteKnowledgeIds?: string[]; optionalKnowledgeIds?: string[] }; curriculum?: { chapters?: Array<{ id?: string; title?: string; knowledgeIds?: string[] }> }; creatorMetadata?: { desiredMaterialKnowledgeIds?: string[]; desiredMicroKnowledgeIds?: string[]; desiredAssignmentKnowledgeIds?: string[] } };
@@ -159,7 +187,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
   if (request.method === "PATCH") {
     const { client, user } = await createUserSupabase(request);
-    const body = request.body as { courseId?: string; lifecycle?: string };
+    const body = request.body as { courseId?: string; lifecycle?: string; readinessDigest?: string };
     if (!body.courseId || !["draft", "published", "archived"].includes(String(body.lifecycle))) throw new ApiError(400, "invalid_course_lifecycle", "courseId and a valid lifecycle are required");
     const [profile, courseResult] = await Promise.all([
       client.from("profiles").select("role").eq("id", user.id).maybeSingle(),
@@ -173,7 +201,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const personalOwner = courseType === "personal" && optionalText(courseRow, "owner_user_id") === user.id;
     if (!(manager && courseType === "standard") && !personalOwner) throw new ApiError(403, "course_lifecycle_forbidden", "Course lifecycle permission is required");
     const server = createServerSupabase();
-    if (body.lifecycle === "published") await validatePersistedCourseForPublish(server, body.courseId);
+    if (body.lifecycle === "published") {
+      await validatePersistedCourseForPublish(server, body.courseId);
+      requireReviewedReadiness(await courseReadiness(server,body.courseId,false),body.readinessDigest);
+    }
     const write = await server.from("courses").update({ lifecycle: body.lifecycle, generation_status: body.lifecycle === "published" ? "ready" : undefined, updated_at: new Date().toISOString() }).eq("id", body.courseId).select("id,lifecycle").maybeSingle();
     const row = dataOrThrow(write.data as Row | null, write.error, "Course lifecycle update");
     if (!row) throw new ApiError(404, "course_not_found", "Course not found");

@@ -91,10 +91,12 @@ function sourceChapters(source: CourseRuntimeData, included: Set<string>): Curri
       if (!chapterId) return;
       byChapter.set(chapterId, unique([...(byChapter.get(chapterId) ?? []), coverage.nodeId]));
     });
+  const placed = new Set<string>();
   return [...source.chapters]
     .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
     .flatMap((chapter, index) => {
-      const knowledgeIds = byChapter.get(chapter.id) ?? [];
+      const knowledgeIds = (byChapter.get(chapter.id) ?? []).filter(id => !placed.has(id));
+      for (const id of knowledgeIds) placed.add(id);
       return knowledgeIds.length ? [{ id: `creator-chapter-${index + 1}`, title: chapter.title, knowledgeIds }] : [];
     });
 }

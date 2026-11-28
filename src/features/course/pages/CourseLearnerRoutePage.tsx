@@ -1,3 +1,5 @@
+import { PersonalCourseWork } from "../path/PersonalCourseWork";
+import { PersonalGoalRoute } from "@/features/course/path/PersonalGoalRoute";
 import { Home } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -92,6 +94,8 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
 
   return <section className="ef-course-route-content" aria-label={`${courseTitle}路线`}>
     {decisionError ? <p className="ef-course-route-error" role="alert">下一步暂时无法读取；路线仍可按课程顺序查看。<button type="button" onClick={() => setRevision((value) => value + 1)}>重试</button></p> : null}
+    <PersonalGoalRoute decision={decision} />
+    {runtime.course.courseType === "personal" && session && <PersonalCourseWork courseId={courseId} />}
     {projection ? <CourseRoutePanel
       projection={projection}
       decision={decision}

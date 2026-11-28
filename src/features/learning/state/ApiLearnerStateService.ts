@@ -4,11 +4,15 @@ import type { NavigationDecision } from "@/shared/learning/navigation";
 import type { MyPracticeSubmission } from "@/shared/learning/practiceSubmission";
 
 export type AssignmentSubmissionReview = {
+  assignmentTitle?: string; courseTitle?: string;
   learnerUserId: string;
   learnerName: string;
+  standards?: Array<{id:string;version:number;title:string}>;
+  criteria?: Array<{ criterionId?: string; version?: number; rubric: string }>;
   courseId: string;
   assignmentId: string;
-  status: "submitted" | "accepted";
+  status: "submitted" | "accepted" | "needs_revision";
+  resultId?: string;
   submittedAt?: string;
   acceptedAt?: string;
   attemptId?: string;
@@ -52,7 +56,7 @@ export class ApiLearnerStateService {
     return response;
   }
   handoffAssignmentEvaluation(courseId: string, assignmentId: string, attemptId: string) { return apiRequest<{ status: string; attemptId: string; evaluationStatus: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "handoff-assignment-evaluation", courseId, assignmentId, attemptId }) }); }
-  listAssignmentSubmissions(courseId?: string) { return apiRequest<{ submissions: AssignmentSubmissionReview[] }>(`/api/learning${courseId ? `?courseId=${encodeURIComponent(courseId)}` : ""}`); }
+  listAssignmentSubmissions(courseId?: string) { return apiRequest<{ submissions: AssignmentSubmissionReview[] }>(`/api/learning?includeInvitations=1${courseId ? `&courseId=${encodeURIComponent(courseId)}` : ""}`); }
   getAssignmentSubmissionReview(attemptId: string) { return apiRequest<{ submission: AssignmentSubmissionDetail }>(`/api/learning?reviewAttemptId=${encodeURIComponent(attemptId)}`); }
   listMyPracticeSubmissions() { return apiRequest<{ items: MyPracticeSubmission[] }>("/api/learner?resource=practice-submissions"); }
   acceptAssignment(courseId: string, assignmentId: string, learnerUserId: string, attemptId?: string) { return apiRequest<{ status: "accepted"; accepted: true }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "accept-assignment", courseId, assignmentId, learnerUserId, attemptId }) }); }

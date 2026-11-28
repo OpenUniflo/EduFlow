@@ -42,7 +42,7 @@ export async function readLearningData(client: SupabaseClient, userId: string, n
   const states = stateReferences.map(ref => estimateCriterionState(ref, evidence));
   const definitions: MasteryCriterion[] = relevantCriteria.map(row => ({ id: String(row.id), version: Number(row.version), knowledgeId: String(row.knowledge_id), knowledgeRevisionId: String(row.knowledge_revision_id),
     title: String(row.title), description: String(row.description), cognitiveLevel: row.cognitive_level as MasteryCriterion['cognitiveLevel'],
-    criterionType: row.criterion_type as MasteryCriterion['criterionType'], required: Boolean(row.required), displayOrder: Number(row.display_order), status: row.status as MasteryCriterion['status'] }));
+    criterionType: row.criterion_type as MasteryCriterion['criterionType'], required: Boolean(row.required), fromRevision: Boolean(row.from_revision), displayOrder: Number(row.display_order), status: row.status as MasteryCriterion['status'] }));
   return { criteria: definitions, states, attempts, cutoff, stateHash: learningDataHash(states) };
 }
 

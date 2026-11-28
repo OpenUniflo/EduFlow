@@ -17,7 +17,7 @@ export type PanelExpandTarget =
   | { kind: "overlay"; onOpen(): void }
   | { kind: "none" };
 
-export function PanelActions({ expand, variant = "primary" }: { expand: PanelExpandTarget; variant?: "primary" | "secondary" }) {
+export function PanelActions({ expand, variant = "primary", label = "放大" }: { expand: PanelExpandTarget; label?: string; variant?: "primary" | "secondary" }) {
   const navigate = useNavigate();
   if (expand.kind === "none") return null;
   const open = () => {
@@ -29,6 +29,6 @@ export function PanelActions({ expand, variant = "primary" }: { expand: PanelExp
     });
   };
   return <div className="ef-object-panel-actions">
-    <button type="button" className={`ef-ui-btn ef-ui-btn--${variant} ef-ui-btn--32`} onClick={open}><Maximize2 size={13} aria-hidden="true" />放大</button>
+    <button type="button" className={`ef-ui-btn ef-ui-btn--${variant} ef-ui-btn--32`} onClick={open}><Maximize2 size={13} aria-hidden="true" />{label}</button>
   </div>;
 }

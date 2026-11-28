@@ -1,0 +1,86 @@
+
+.ef-personal-goal-list {
+  display: grid;
+  gap: 12px;
+}
+.ef-personal-goal {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+.ef-personal-goal h3, .ef-personal-goal p {
+  margin: 0;
+}
+.ef-personal-goal ol {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 20px;
+  margin: 0;
+}
+.ef-personal-goal li > strong {
+  margin-inline-end: 8px;
+}
+.ef-personal-goal small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.ef-personal-goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 8px;
+}
+
+.ef-personal-goal ol {
+  padding: 0;
+  list-style: none;
+}
+.ef-personal-goal li[data-step-state] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--sp-8);
+  padding: var(--sp-12);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-12);
+}
+.ef-personal-goal li[data-step-state="current"] {
+  border-color: var(--brand);
+}
+.ef-personal-goal li[data-step-state="proved"] {
+  background: var(--target-soft);
+}
+.ef-personal-goal li[data-step-state] > small,
+.ef-personal-goal li[data-step-state] > details {
+  grid-column: 1 / -1;
+}
+.ef-personal-goal-reason {
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: var(--lh-14);
+}
+.ef-personal-goal .ef-ui-btn {
+  max-width: 100%;
+  min-height: var(--ctl-40);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  text-decoration: none;
+}
+.ef-personal-goal summary {
+  cursor: pointer;
+  padding-block: var(--sp-8);
+  color: var(--ink-2);
+}
+.ef-personal-goal-actions details[open] {
+  flex-basis: 100%;
+}
+.ef-personal-goal-actions details[open] > a {
+  margin: 0 var(--sp-8) var(--sp-8) 0;
+}
+.ef-personal-goal > a {
+  justify-self: start;
+  color: var(--brand-ink);
+  text-underline-offset: 0.16em;
+}

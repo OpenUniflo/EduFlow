@@ -60,6 +60,7 @@ function responseRecorder() {
 }
 
 function clients(tableRows: Record<string, Row[]>) {
+  tableRows.courses ??= [{ id:"course", title:"测试课程", course_type:"standard" }];
   tableRows.personal_course_routes = [{ user_id: 'learner', course_id: 'course', active_version_id: 'version-1' }];
   tableRows.personal_course_route_versions = [{ id: 'version-1', user_id: 'learner', course_id: 'course', route_id: 'route', version_number: 1, source: 'initial', include_node_ids: [], exclude_node_ids: [], snapshot: {}, structure_fingerprint: 'fixture', created_at: '2026-10-02' }];
   const navigationDecisions: Row[] = [];

@@ -29,10 +29,10 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
   getPath(knowledgeId: string, context: { courseId?: string; mode?: MicroLearningPath["mode"]; pathId?: string } = {}) {
     const compatible = this.paths.filter((path) => path.knowledgeId === knowledgeId && (!context.mode || path.mode === context.mode));
     if (context.pathId) {
-      if (context.courseId) return compatible.find(path => path.id === context.pathId && (path.courseId === context.courseId || (!path.courseId && path.scope === "global"))) ?? null;
+      if (context.courseId) return compatible.find(path => path.id === context.pathId && (path.courseId === context.courseId || path.referenceCourseIds?.includes(context.courseId!) || (!path.courseId && path.scope === "global"))) ?? null;
       return compatible.find(path => path.id === context.pathId) ?? null;
     }
-    return compatible.find((path) => path.courseId === context.courseId) ?? compatible.find((path) => path.scope === "global") ?? null;
+    return compatible.find((path) => path.courseId === context.courseId) ?? compatible.find(path => context.courseId && path.referenceCourseIds?.includes(context.courseId)) ?? compatible.find((path) => path.scope === "global") ?? null;
   }
 
   getLesson(knowledgeId: string, context: { courseId?: string; coverageRole?: string } = {}) {

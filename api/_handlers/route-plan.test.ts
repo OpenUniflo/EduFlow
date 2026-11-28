@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), course: vi.fn(), input: vi.fn(), active: vi.fn(), read: vi.fn(), persist: vi.fn(), current: vi.fn(),options:vi.fn(),runs:vi.fn() }));
+const mocks = vi.hoisted(() => ({ navigation:vi.fn(), auth: vi.fn(), course: vi.fn(), input: vi.fn(), active: vi.fn(), read: vi.fn(), persist: vi.fn(), current: vi.fn(),options:vi.fn(),runs:vi.fn() }));
 vi.mock('../_lib/supabase.js', () => ({ createUserSupabase: mocks.auth }));
+vi.mock('../_lib/navigationDecision.js', () => ({readNavigationDecision:mocks.navigation}));
 vi.mock('../_lib/courseMembership.js', () => ({ requirePublishedCourse: mocks.course }));
 vi.mock('../_lib/routeExecution.js',()=>({readRouteActionOptions:mocks.options,readOwnedRouteRuns:mocks.runs}));
 vi.mock('../_lib/routePlanning.js', () => ({ readRouteInput: mocks.input, readActiveVersion: mocks.active, readVersion: mocks.read, persistRoute: mocks.persist, currentRoute: mocks.current, mapRouteVersion: (r: unknown) => r }));
@@ -268,4 +269,35 @@ it('rejects a selected branch whose full hard gate is outside model paths withou
  expect((await invoke({action:'adopt',baseVersionId:base,...intent})).status).toBe(422);expect(mocks.persist).not.toHaveBeenCalled();
  const clean={...intent,scopeMode:'replan',includeNodeIds:['A','X'],selectedEdgeIds:['A>X','X>T'],actionChoices:intent.actionChoices.filter(choice=>['A>X','X>T'].includes(choice.edgeId))};
  const adopted=await invoke({action:'adopt',baseVersionId:base,...clean});expect(adopted.status,JSON.stringify(adopted.result)).toBe(200);expect(mocks.persist.mock.calls[0][4].selectedNodeIds).toEqual(['A','T','X']);
+});
+
+it('previews removal of an independently proven leaf and adopts the same reviewed graph', async () => {
+  const constraints={includeNodeIds:[],excludeNodeIds:[]};
+  const snapshot={...historicalSnapshot(),selectedNodeIds:['A','T','X']};
+  mocks.active.mockResolvedValue({id:base,constraints,snapshot});
+  mocks.input.mockResolvedValue({...data,input:{...data.input,currentNodeIds:['A'],courseOrder:[
+    ...data.input.courseOrder,{nodeId:'X',lessonOrder:1,coverageOrder:0}
+  ]}});
+  mocks.navigation.mockResolvedValue({personalLearning:[{steps:[
+    {nodeId:'X',criterionId:'leaf',version:1,proof:{id:'submission'}},
+    {nodeId:'T',criterionId:'target',version:1}
+  ],studyRoute:[{nodeId:'T',criterionId:'target',version:1}]}]});
+  const intent={...constraints,fromEvidence:true,scopeMode:'replan'};
+  const preview=await invoke({...intent,action:'preview'});
+  expect(preview.status).toBe(200);
+  expect(preview.result.removed).toEqual(['X']);
+  expect(preview.result.studyPlan.proved).toHaveLength(1);
+  const adopted=await invoke({...intent,action:'adopt',baseVersionId:base,previewState:preview.result.previewState,
+    selectedEdgeIds:preview.result.plan.execution.steps.map((step:{edgeId:string})=>step.edgeId),
+    actionChoices:preview.result.plan.execution.steps.map((step:{edgeId:string;actionId:string})=>({edgeId:step.edgeId,actionId:step.actionId}))});
+  expect(adopted.status).toBe(200);
+  expect(mocks.persist.mock.calls[0][4].selectedNodeIds).not.toContain('X');
+  const write = mocks.persist.mock.calls[0];
+  expect(write[write.length - 1]).toEqual(preview.result.studyPlan);
+});
+it('reports that the initial route is unavailable before an evidence preview can be mounted', async () => {
+  mocks.active.mockResolvedValue(null);
+  const res=await invoke({action:'preview',fromEvidence:true,includeNodeIds:[],excludeNodeIds:[]});
+  expect(res.status).toBe(409);
+  expect(mocks.persist).not.toHaveBeenCalled();
 });

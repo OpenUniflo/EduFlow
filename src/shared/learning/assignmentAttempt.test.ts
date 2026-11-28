@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAttemptEvaluation, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem } from "./assignmentAttempt";
+import { assignmentReviewCriteria, applyAttemptEvaluation, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem } from "./assignmentAttempt";
 
 const attempt = (attemptNumber: number, withdrawn: boolean, outcome?: "passed" | "failed" | "pending"): AssignmentAttemptHistoryItem => ({
   attemptId: `a${attemptNumber}`,
@@ -39,5 +39,18 @@ describe("applyAttemptEvaluation", () => {
     expect(evaluated[0]).toMatchObject({ attemptId: "a1", outcome: "failed", resultId: "r1" });
     expect(summarizeAssignmentAttempts(evaluated).latestCountingSubmission).toMatchObject({ attemptNumber: 1, status: "needs_revision" });
     expect(pending[0].outcome).toBe("pending");
+  });
+});
+
+describe("assignment review presentation", () => {
+  it("preserves each signed rubric judgment and excludes malformed historical entries", () => {
+    expect(assignmentReviewCriteria({ criterionReview: [
+      { rubric: "Method", passed: false, evidence: "The intermediate step is missing." },
+      { rubric: "Output", passed: true, evidence: "See the returned observation." }, null,
+      { rubric: "Missing evidence", passed: true }
+    ] }).map(row => [row.criterion, row.passed, row.reason])).toEqual([
+      ["Method", false, "The intermediate step is missing."], ["Output", true, "See the returned observation."]
+    ]);
+    expect(assignmentReviewCriteria()).toEqual([]);
   });
 });

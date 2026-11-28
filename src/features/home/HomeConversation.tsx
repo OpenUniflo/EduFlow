@@ -23,6 +23,7 @@ export type HomeConversationProps = {
   replying?: boolean;
   error: string;
   onStop?: () => void;
+  planningControl?: ReactNode;
   contexts: ComposerContext[];
   onRemoveContext: (id: string) => void;
   onSend: (message: string, extras?: ComposerExtras & { attachments?: ComposerAttachment[] }) => Promise<boolean> | boolean;
@@ -46,7 +47,7 @@ export type HomeConversationProps = {
 };
 
 /** Home conversation workbench. It renders the Global Assistant timeline and never writes directly. */
-export function HomeConversation({ messages, session, cardActions, loading, sending, replying = false, error, onStop = () => undefined, contexts, onRemoveContext, onSend, suggestions, emptyExamples, emptyTitle, emptyDescription, previewPerson, onRetry, title, conversationKey = null, onExpandHistory, layoutEpoch = "", onSuggestion }: HomeConversationProps) {
+export function HomeConversation({ messages, session, cardActions, loading, sending, replying = false, error, onStop = () => undefined, planningControl, contexts, onRemoveContext, onSend, suggestions, emptyExamples, emptyTitle, emptyDescription, previewPerson, onRetry, title, conversationKey = null, onExpandHistory, layoutEpoch = "", onSuggestion }: HomeConversationProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const titleBarRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -264,6 +265,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
           <div className="ef-home-jump-slot">
             <button type="button" className="ef-home-jump" data-visible={showJump ? "true" : "false"} tabIndex={showJump ? 0 : -1} onClick={() => scrollToLatest("auto")}>回到最新<span aria-hidden="true">↓</span></button>
           </div>
+          {planningControl}
           <HomeComposer
             contexts={contexts}
             onRemoveContext={onRemoveContext}

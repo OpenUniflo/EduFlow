@@ -95,6 +95,10 @@ describe("GET /api/courses", () => {
     createOptionalUserSupabase.mockImplementation((request) => createUserSupabase(request));
     createServerSupabase.mockReset();
     serverRpc.mockReset();
+    serverRpc.mockImplementation((name: string) => {
+      if (name === "course_standard_readiness") return queryResult([{node_id:"route-knowledge",id:"criterion",version:1,title:"Goal",teaching:true,independent_check:true}]);
+      throw new Error("Unexpected RPC: " + name);
+    });
     createSignedUrl.mockReset();
     createServerSupabase.mockReturnValue({ from: (table: string) => queryResult(tableRows[table] ?? []), rpc: serverRpc });
   });

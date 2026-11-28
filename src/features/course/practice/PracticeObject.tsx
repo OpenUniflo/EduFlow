@@ -18,7 +18,7 @@ import { FrozenRunResult, readableAnswer } from "@/features/workflow/editor/v2/R
 import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
 import { uploadEvidence } from "@/features/evidence/evidenceClient";
 import { apiRequest } from "@/shared/api/apiClient";
-import { applyAttemptEvaluation, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem, type AssignmentFeedback, type AssignmentResponse, type AssignmentResult } from "@/shared/learning/assignmentAttempt";
+import { assignmentReviewCriteria, applyAttemptEvaluation, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem, type AssignmentFeedback, type AssignmentResponse, type AssignmentResult } from "@/shared/learning/assignmentAttempt";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { shouldHandleShellEscape } from "@/shared/ui/escapeLayer";
 import { ObjectShell, ObjectShellSection } from "@/shared/ui/ObjectShell";
@@ -32,6 +32,7 @@ import {
   isLearnerFacingExpectedOutput, learnerAcceptanceCriteria, practiceResultActions, practiceViewState, shouldStartPracticeOnInput,
   type PracticeDraft, type PracticeEvaluator
 } from "./practiceModel";
+import { PrivateWorkflowReviewer } from "./PrivateWorkflowReviewer";
 import "./practice.css";
 
 type LoadedResult = AssignmentResult;
@@ -384,6 +385,9 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     const statusByNode = new Map(knowledge.map((record) => [record.nodeId, record.status]));
     return [...new Set(coverages.map((coverage) => coverage.nodeId))].filter((nodeId) => !satisfiesTeachingPrerequisite(statusByNode.get(nodeId)));
   }, [coverages, knowledge]);
+  const missingAssignments = runtime?.assignmentDependencies
+    .filter(edge => edge.targetAssignmentId === assignmentId && edge.strength === "hard" && courseState.assignmentStates[edge.sourceAssignmentId]?.status !== "accepted")
+    .flatMap(edge => runtime.assignments.filter(item => item.id === edge.sourceAssignmentId)) ?? [];
   const assignmentStatus = courseState.assignmentStates[assignmentId]?.status;
   const blocked = Boolean(eligibility && !eligibility.canStart && !eligibility.viewOnly);
 
@@ -675,7 +679,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       <span className="ef-practice-radio" aria-hidden="true" />
       <span className="ef-practice-evaluator-copy"><strong>{option.label}</strong><small>{option.detail}</small></span>
     </label>)}
-    {!aiAvailable ? <p className="ef-practice-note">这个动手任务没有可用的验收标准，或提交类型需要老师验收；请交给老师。</p> : null}
+    {!aiAvailable ? <p className="ef-practice-note">本次提交由老师按任务要求评审。</p> : null}
   </fieldset>;
 
   const submissionItems = <ul className="ef-practice-submission-list">
@@ -744,7 +748,10 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     <div className="ef-practice-eligibility-copy">
       <strong>还不能开始这次动手任务</strong>
       <p>{eligibility.reason}</p>
-      {missingKnowledgeIds.length ? <div className="ef-practice-eligibility-actions">{missingKnowledgeIds.map((nodeId) => <button key={nodeId} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => learnMissingKnowledge(nodeId)}>去学习「{nodeTitle.get(nodeId) ?? nodeId}」<ArrowRight size={14} aria-hidden="true" /></button>)}</div> : null}
+      {missingAssignments.length > 0 && <div className="ef-practice-eligibility-actions">{missingAssignments.map(item =>
+        <button key={item.id} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(item.id)}`)}>查看前置任务「{item.title}」<ArrowRight size={14} aria-hidden="true" /></button>
+      )}</div>}
+      {missingKnowledgeIds.length ? <div className="ef-practice-eligibility-actions">{missingKnowledgeIds.map((nodeId) => <button key={nodeId} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => learnMissingKnowledge(nodeId)}>{applicationServices.microLearningRepository.getPath(nodeId, {courseId, mode:"learn"}) ? "去学习" : "查看课程知识点"}「{nodeTitle.get(nodeId) ?? nodeId}」<ArrowRight size={14} aria-hidden="true" /></button>)}</div> : null}
     </div>
   </section> : null;
 
@@ -763,8 +770,9 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const attachmentBlock = <>
     <div className="ef-practice-attachment-row">
       {draft.attachmentNames.map((name, index) => <span className="ef-practice-file" key={`${name}:${index}`}><Paperclip size={13} aria-hidden="true" /><span title={name}>{name}</span><button type="button" aria-label={`移除 ${name}`} onClick={() => removeAttachment(index)}><X size={12} /></button></span>)}
-      <label className={`ef-practice-upload ${uploading ? "is-busy" : ""}`}><Upload size={14} aria-hidden="true" />{uploading ? "上传中…" : "添加附件"}<input type="file" accept=".txt,.md,.csv" disabled={uploading} onChange={(event) => { const file = event.target.files?.[0]; if (file) void attach(file); event.target.value = ""; }} /></label>
+      <label className={`ef-practice-upload ${uploading ? "is-busy" : ""}`}><Upload size={14} aria-hidden="true" />{uploading ? "上传中…" : "添加附件"}<input type="file" accept=".txt,.md,.csv,.json,.jsonl" disabled={uploading} onChange={(event) => { const file = event.target.files?.[0]; if (file) void attach(file); event.target.value = ""; }} /></label>
     </div>
+    {error && <p className="ef-practice-error" role="alert">{error}</p>}
     {uploadProgress ? <small role="status">{uploadProgress}</small> : null}
   </>;
   const workBlock = <div className="ef-practice-work">
@@ -777,7 +785,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       <Button variant="secondary" size="32" icon={<Search size={15} aria-hidden="true" />} onClick={() => setWorkPicker(true)}>从我的作品选择</Button>
     </div>}
   </div>;
-  const draftHint = <p className="ef-practice-note"><Lock size={13} aria-hidden="true" />备注、链接、附件或关联作品至少提供一项；支持 UTF-8 的 .txt、.md、.csv，最多 {ATTACHMENT_LIMIT} 份。草稿会自动保存在当前浏览器会话；正式提交后才会成为可评价的提交记录。</p>;
+  const draftHint = <p className="ef-practice-note"><Lock size={13} aria-hidden="true" />备注、链接、附件或关联作品至少提供一项；支持 UTF-8 的 .txt、.md、.csv、.json、.jsonl，最多 {ATTACHMENT_LIMIT} 份。草稿会自动保存在当前浏览器会话；正式提交后才会成为可评价的提交记录。</p>;
 
   const draftSection = <ObjectShellSection icon={<PenLine size={15} />} title="我的提交草稿" description="只有你可见" actions={<Pill tone="quiet">草稿</Pill>}>
     {isInstruction ? <>
@@ -798,7 +806,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   </ObjectShellSection>;
 
   const revisionFeedback = revisionBase?.feedback;
-  const revisionCriteria = revisionFeedback?.criteria ?? [];
+  const revisionCriteria = assignmentReviewCriteria(revisionFeedback);
   const revisionFailedCount = revisionCriteria.filter((criterion) => !criterion.passed).length;
   const revisionView = revisionBase && revisionCriteria.length ? <ObjectShellSection icon={<FileText size={15} />} title="上次评价" description={revisionFailedCount ? `${revisionFailedCount} 项需要修改` : "已通过"}>
     <details className="ef-practice-previous" open={revisionFailedCount > 0}>
@@ -876,7 +884,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
 
   const feedback: AssignmentFeedback | undefined = result?.feedback;
   const aiEvaluator = feedback?.evaluator === "ai" || feedback?.evaluatorKind === "ai" || result?.evaluatorKind === "ai";
-  const criteria = feedback?.criteria ?? [];
+  const criteria = assignmentReviewCriteria(feedback);
   const passedCriteria = criteria.filter((criterion) => criterion.passed).length;
   const evaluationFailed = evaluationPhase === "failed" || result?.evaluation?.status === "failed";
   const evaluationHandedOff = evaluationPhase === "handed_off" || result?.evaluation?.status === "handed_off";
@@ -921,7 +929,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     setSubmittedOpen(true);
     window.requestAnimationFrame(() => snapshotRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
   }
-  const attemptNumber = editingAttemptNumber ?? result?.attemptNumber ?? (repeatAttemptId && latestAttemptNumber ? latestAttemptNumber + 1 : latestAttemptNumber ?? 1);
+  const attemptNumber = editingAttemptNumber ?? result?.attemptNumber ?? ((latestAttemptNumber ?? 0) + 1);
   const evaluatedLabel = result?.evaluatedAt ? new Date(result.evaluatedAt).toLocaleString("zh-CN") : undefined;
   const workflowSnapshot = submittedWorkflow;
   const submittedText = result ? (result.response.kind === "answer" ? result.response.text : result.response.kind === "code" ? result.response.code ?? result.response.fileName ?? "文件提交" : result.response.kind === "workflow" ? workflowSnapshot ? `${workflowSnapshot.name} · v${workflowSnapshot.revision}` : "工作流运行" : result.response.kind) : "";
@@ -942,6 +950,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       </div>
     </div>
     {historySection}
+    {runtime?.course.courseType === "personal" && submittedWorkflow && result.outcome === "pending" && <PrivateWorkflowReviewer key={result.attemptId} attemptId={result.attemptId} />}
     {nextStep ? <ObjectShellSection icon={<ArrowRight size={15} />} title="下一步" description={nextStep.minutes ? `约 ${nextStep.minutes} 分钟` : undefined}>
       <div className="ef-practice-next-step">
         <strong>{nextStep.title}</strong>
@@ -1017,7 +1026,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     if (viewState === "result") {
       const actions = practiceResultActions(resultView?.tone ?? "pending");
       const resultStatus = evaluationRunning ? "正式结果 · 评价中" : evaluationFailed ? "正式结果 · 待重试" : evaluationHandedOff ? "正式结果 · 待老师验收" : "正式结果 · 只读";
-      return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={returnToLearning}><ArrowLeft size={14} />回到学习</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={practiceAgain} loading={startingRevision} disabled={busy}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
+      return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => navigate(`/?object=route&objectCourseId=${encodeURIComponent(courseId)}`)}><ArrowLeft size={14} />回首页看下一步</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={practiceAgain} loading={startingRevision} disabled={busy}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
     }
     return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibility.reason}</> : <><RotateCcw size={13} aria-hidden="true" />自动保存于 {savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => setPreviewOpen(true)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => setConfirming(true)}>提交<ArrowRight size={14} /></Button></div></div>;
   })();

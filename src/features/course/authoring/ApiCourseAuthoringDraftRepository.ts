@@ -8,7 +8,7 @@ export class ApiCourseAuthoringDraftRepository implements CourseAuthoringDraftRe
   async saveDraft(courseId: string, input: Omit<PersistedCourseAuthoringDraft, "updatedAt"> & { expectedRevision: number }) {
     return apiRequest<{ revision: number; updatedAt: string }>(`/api/course-authoring?courseId=${encodeURIComponent(courseId)}`, { method: "PUT", body: JSON.stringify(input) });
   }
-  async publish(courseId: string, expectedRevision: number) {
-    return apiRequest<{ revision: string }>(`/api/course-authoring?courseId=${encodeURIComponent(courseId)}`, { method: "POST", body: JSON.stringify({ expectedRevision }) });
+  async publish(courseId: string, expectedRevision: number, readinessDigest?: string) {
+    return apiRequest<{ revision: string }>(`/api/course-authoring?courseId=${encodeURIComponent(courseId)}`, { method: "POST", body: JSON.stringify({ expectedRevision, readinessDigest }) });
   }
 }

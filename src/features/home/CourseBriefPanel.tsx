@@ -32,9 +32,9 @@ export function CourseBriefPanel({ messageId, messages, onClose }: {
         {brief.targetKnowledge.length ? <ul className="ef-object-brief-list">
           {brief.targetKnowledge.map((item) => <li key={item.id}><strong>{item.title}</strong>{item.description ? <small>{item.description}</small> : null}</li>)}
         </ul> : <p className="ef-object-empty">这份简报还没有确定的目标知识点；进入创建页可以继续调整。</p>}
-        <p className="ef-object-note">简报是课程创建的输入，不是已创建的课程。进入创建页检查后再创建。</p>
+        <p className="ef-object-note">打开课程工作区可核对目标、继续已保存的设计。</p>
       </> : <p className="ef-object-empty">这份课程简介暂时无法读取，或来自更早的对话。进入课程创建页仍可检查它。</p>}
     </div>
-    <footer className="ef-object-panel-foot"><span>未创建课程</span><PanelActions expand={{ kind: "page", href: `/courses/create?briefId=${encodeURIComponent(messageId)}` }} /></footer>
+    <footer className="ef-object-panel-foot"><span>课程设计简报</span><PanelActions expand={{kind:"page",href:`/courses/create?briefId=${encodeURIComponent(messageId)}`}} label="打开课程工作区" /></footer>
   </aside>;
 }

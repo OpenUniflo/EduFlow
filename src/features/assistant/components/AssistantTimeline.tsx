@@ -220,8 +220,48 @@ function unansweredUserMessages(messages: AssistantUIMessage[]) {
  * adapted into the same card references and display props the current cards
  * use; there is no second view implementation.
  */
+function CourseBriefAction({ content, actions, messageId }: {
+  content: CourseSearchTimelineContent; actions: AssistantCardActions; messageId: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [source,setSource] = useState(content.plan.matches[0]?.courseId ?? "");
+  const [error,setError] = useState("");
+  if (!actions.prepareBrief) return null;
+  return <form className="ef-assistant-card-foot" onSubmit={async event => {
+    event.preventDefault();
+    if (busy) return;
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    try {
+      await actions.prepareBrief?.(messageId, {
+        sourceCourseId: String(fields.get("source") || "") || undefined,
+        requestedAdjustments: String(fields.get("changes") || "").trim() || undefined,
+        referenceMaterialIntent: "none"
+      }, { workspace: "learning", experienceMode: "learn" });
+    } finally { setBusy(false); }
+  }}>
+    <label>参考课程<select name="source" value={source} onChange={event => setSource(event.target.value)}>
+      {content.plan.matches.map(item =>
+        <option key={item.courseId} value={item.courseId}>{item.courseTitle}</option>)}
+      <option value="">从目标开始</option>
+    </select></label>
+    {actions.useCourse && source && <button type="button" disabled={busy} onClick={async () => {
+      setBusy(true); setError("");
+      try {
+        const id = await actions.useCourse!(messageId,source,{workspace:"learning",experienceMode:"learn"});
+        window.location.assign("/courses/"+encodeURIComponent(id));
+      } catch { setError("课程暂时无法打开，请重试。"); } finally { setBusy(false); }
+    }}>开始学习所选课程</button>}
+    {error && <span role="alert">{error}</span>}
+    <label>想怎样调整<input name="changes" placeholder="例如每天二十分钟" maxLength={2000} /></label>
+    <button type="submit" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy}>
+      {busy ? "正在准备…" : "生成我的课程简报"}
+    </button>
+  </form>;
+}
+
 function LegacyStructuredCard({ content, messageId, session, actions }: { content: AssistantStructuredContent; messageId: string; session: MockSession; actions: AssistantCardActions }) {
-  if (content.type === "course_search") return <LegacyCourseSearchCard content={content} session={session} actions={actions} />;
+  if (content.type === "course_search") return <><LegacyCourseSearchCard content={content} session={session} actions={actions} /><CourseBriefAction content={content} actions={actions} messageId={messageId} /></>;
   if (content.type === "course_creation_brief") return <LegacyBriefCard content={content} messageId={messageId} session={session} actions={actions} />;
   return null;
 }

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ function fixtureDirectory() {
   writeFileSync(join(directory, "older.sql"), snapshot());
   writeFileSync(join(directory, "notes.txt"), "ignore me");
   writeFileSync(join(directory, "newer.sql"), snapshot("insert into public.knowledge_nodes (id) values ('fixture-node');"));
+  utimesSync(join(directory, "older.sql"), new Date(0), new Date(0));
   return directory;
 }
 

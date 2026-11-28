@@ -465,7 +465,7 @@ function BriefCard({ messageId, display, actions }: { messageId?: string; displa
   const active = useActiveAssistantObject();
   const isActive = Boolean(messageId) && cardMatchesActiveObject(active, { kind: "brief", messageId: messageId! });
   return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="brief" data-message-id={messageId ?? ""}>
-    <Frame card={{ cardType: "brief", messageId: messageId ?? "legacy" }} display={display} footer={<div className="ef-assistant-card-foot"><span>未创建课程</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => { if (messageId) openTarget(event, actions, { kind: "brief", messageId }); }}>查看课程简介</button></div>} />
+    <Frame card={{ cardType: "brief", messageId: messageId ?? "legacy" }} display={display} footer={<div className="ef-assistant-card-foot"><span>课程设计简报</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => { if (messageId) openTarget(event, actions, { kind: "brief", messageId }); }}>查看课程简介</button></div>} />
   </div>;
 }
 

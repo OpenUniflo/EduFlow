@@ -340,6 +340,7 @@ describe('Teacher review queue frozen snapshots', () => {
     mocks.server.mockReset();
     tables = {
       profiles: [{ id: 'teacher', role: 'teacher' }],
+      courses: [{id:'course',course_type:'standard',lifecycle:'published'}],
       user_assignment_states: [{ user_id: 'learner', course_id: 'course', assignment_id: 'task', status: 'submitted', submitted_at: submittedAt }],
       learning_attempts: [workflowAttempt()],
     };

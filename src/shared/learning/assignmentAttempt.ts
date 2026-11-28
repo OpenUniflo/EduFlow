@@ -60,6 +60,17 @@ export type AssignmentFeedback = {
   [key: string]: unknown;
 };
 
+/** Both evaluator paths keep their original evidence on the immutable result. */
+export function assignmentReviewCriteria(feedback?: AssignmentFeedback): AssignmentCriterionFeedback[] {
+  if (Array.isArray(feedback?.criterionReview)) {
+    return feedback.criterionReview.flatMap((entry, index) =>
+      entry && typeof entry.rubric === "string" && typeof entry.passed === "boolean" && typeof entry.evidence === "string"
+        ? [{ index, criterion: entry.rubric, passed: entry.passed, reason: entry.evidence, validated: true, quote: "" }]
+        : []);
+  }
+  return feedback?.criteria ?? [];
+}
+
 export type AssignmentAttemptHistoryItem = {
   attemptId: string;
   attemptNumber: number;

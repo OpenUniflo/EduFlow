@@ -1,3 +1,4 @@
+import { LearningDataConsent } from "./LearningDataConsent";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bell, KeyRound, Lock, MonitorSmartphone, Search, ShieldCheck, UserRound } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthContext";
@@ -296,6 +297,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
               <Lock size={14} aria-hidden />
               <span><b>永不展示：</b>分数、失败尝试、对话内容、AI 评价细节、未完成提交。分享链接可以随时撤销。</span>
             </div>
+          <LearningDataConsent />
           </Card>
         </div>
       </div>

@@ -1,3 +1,5 @@
+import type { PersonalLearningPlan } from "./personalLearning";
+
 export const NAVIGATION_POLICY_VERSION = "course-rule-v6" as const;
 export type NavigationKnowledgeStatus = "explore" | "mastered" | "learning" | "learned" | "practicing";
 export type NavigationActionKind = "skip" | "remediation" | "review" | "practice" | "next";
@@ -7,7 +9,7 @@ export type NavigationNode = { id: string; title: string; lessonOrder: number; c
 export type NavigationPathItem = { nodeId: string; title: string; state: "skipped" | "learned" | "underway" | "eligible" | "blocked"; blockedBy: string[] };
 export type NavigationNextAction = { kind: NavigationActionKind; nodeId?: string; resourceKind: NavigationResourceKind; resourceId?: string; reasonCode: string; reason: string };
 export type NavigationPlan = { policyVersion: typeof NAVIGATION_POLICY_VERSION; courseId: string; path: NavigationPathItem[]; skippedNodeIds: string[]; nextAction: NavigationNextAction };
-export type NavigationDecision = NavigationPlan & { decisionId: string; decidedAt: string; recommendationPolicy?: "fixed" | "rule_v1"; recommendationVersion?: string; /** `first_segment` means the opening task closed the first segment before the next Micro. */ nextActionSource?: "navigation" | "first_segment" };
+export type NavigationDecision = NavigationPlan & { decisionId: string; adoptedStudyPlan?: {version:number; proved:number; remaining:number}; focusAssignmentId?: string; decidedAt: string; personalLearning?: PersonalLearningPlan[]; recommendationPolicy?: "fixed" | "rule_v1"; recommendationVersion?: string; /** `first_segment` means the opening task closed the first segment before the next Micro. */ nextActionSource?: "navigation" | "first_segment" };
 export type NavigationEngineInput = {
   courseId: string;
   targetNodeIds: string[];

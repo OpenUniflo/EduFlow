@@ -2922,6 +2922,7 @@
   border-top: 1px solid var(--line);
 }
 
+.ef-home-route-panel-foot > div { margin-inline-start: auto; }
 .ef-home-route-panel-foot > span { color: var(--muted); font-size: var(--fs-12); }
 
 /* My pushes the start screen instead of hiding the only entry point. */

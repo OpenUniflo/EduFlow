@@ -1,9 +1,9 @@
 /** Design attributes describe the criterion, never an overall learner score. */
 export type MasteryCriterion = {
   id: string; knowledgeId: string; knowledgeRevisionId: string; title: string; description: string;
-  cognitiveLevel: 'remember' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create';
-  criterionType: 'conceptual' | 'procedural'; required: boolean;
-  displayOrder: number; status: 'active' | 'archived'; version: number;
+  cognitiveLevel: 'remember' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create' | null;
+  criterionType: 'conceptual' | 'procedural' | null; required: boolean;
+  fromRevision?: boolean; displayOrder: number; status: 'active' | 'archived'; version: number;
 };
 export type CriterionReference = { criterionId: string; version: number };
 /** A source adapter supplies observations; the estimator does not depend on Micro. */

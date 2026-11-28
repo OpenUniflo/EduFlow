@@ -55,14 +55,14 @@ export async function readVersion(client: SupabaseClient, userId: string, course
   if (!row) throw new ApiError(404, 'route_version_not_found', 'Route version is unavailable');
   return mapRouteVersion(row);
 }
-export async function persistRoute(userId: string, courseId: string, data: Awaited<ReturnType<typeof readRouteInput>>, constraints: RouteConstraints, route: SelectedRoute | null, baseVersionId: string | null, source: RouteVersion['source'], restoredFromVersionId: string | null = null, initialConflicts: RouteConflict[] = [], executionSteps?: RouteExecutionStep[]) {
+export async function persistRoute(userId: string, courseId: string, data: Awaited<ReturnType<typeof readRouteInput>>, constraints: RouteConstraints, route: SelectedRoute | null, baseVersionId: string | null, source: RouteVersion['source'], restoredFromVersionId: string | null = null, initialConflicts: RouteConflict[] = [], executionSteps?: RouteExecutionStep[], studyPlan?: RouteVersion["snapshot"]["studyPlan"]) {
   if (!route && source !== 'initial') throw new ApiError(422, 'route_constraints_conflict', 'Only initial history can record an unplannable default.');
   const snapshot = route ?? { selectedNodeIds: [], orderedNodeIds: [], prerequisiteEdges: [], effectiveTargetNodeIds: [...new Set(data.input.courseOrder.map(row => row.nodeId).filter(id => data.input.nodeIds.includes(id)))].sort(), currentKnowledgeIds: [], bridgeKnowledgeIds: [] };
   const selected = new Set([...(route?.selectedNodeIds ?? snapshot.effectiveTargetNodeIds), ...constraints.includeNodeIds, ...constraints.excludeNodeIds, ...snapshot.effectiveTargetNodeIds]);
   const result = await createServerSupabase().rpc('adopt_personal_course_route', {
     p_user_id: userId, p_course_id: courseId, p_base_version_id: baseVersionId, p_source: source,
     p_include_node_ids: [...new Set(constraints.includeNodeIds)].sort(), p_exclude_node_ids: [...new Set(constraints.excludeNodeIds)].sort(),
-    p_snapshot: { ...snapshot, planningCurrentNodeIds:[...data.input.currentNodeIds], planningKnowledgeStates:data.states.filter(row=>data.input.nodeIds.includes(String(row.node_id))).map(row=>({nodeId:row.node_id,status:row.status})), ...(executionSteps === undefined ? {} : { executionSteps }), valid: route !== null, conflicts: initialConflicts, titles: Object.fromEntries(data.nodes.filter(row => selected.has(String(row.id))).map(row => [String(row.id), String(row.title)])) },
+    p_snapshot: { ...snapshot, ...(studyPlan ? {studyPlan} : {}), planningCurrentNodeIds:[...data.input.currentNodeIds], planningKnowledgeStates:data.states.filter(row=>data.input.nodeIds.includes(String(row.node_id))).map(row=>({nodeId:row.node_id,status:row.status})), ...(executionSteps === undefined ? {} : { executionSteps }), valid: route !== null, conflicts: initialConflicts, titles: Object.fromEntries(data.nodes.filter(row => selected.has(String(row.id))).map(row => [String(row.id), String(row.title)])) },
     p_structure_fingerprint: fingerprint(data.input, constraints), p_restored_from_version_id: restoredFromVersionId,
   });
   if (result.error?.code === 'PT409') throw new ApiError(409, 'route_version_conflict', '路线已在其他页面更新，请重新载入后规划。');

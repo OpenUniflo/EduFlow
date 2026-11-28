@@ -1,3 +1,7 @@
+import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
+import { CourseActivitySuggestions } from "./CourseActivitySuggestions";
+import { CourseStandardBindings } from "./CourseStandardBindings";
+import { PersonalGoalReview } from "./PersonalGoalReview";
 import { Archive, BookOpen, Check, Plus, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState, type SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -97,6 +101,8 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"all" | CourseLifecycle>("all");
   const [revision, setRevision] = useState(0);
+  const [reviewCourse,setReviewCourse]=useState("");
+  const [readinessDigest,setReadinessDigest]=useState("");
   const [lifecycleBusy, setLifecycleBusy] = useState("");
   const [lifecycleError, setLifecycleError] = useState<{ courseId: string; lifecycle: CourseLifecycle; message: string } | null>(null);
   const [submissions, setSubmissions] = useState<AssignmentSubmissionReview[]>([]);
@@ -127,7 +133,7 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
     try {
       const result = await apiRequest<{ courseId: string; lifecycle: CourseLifecycle }>("/api/courses", {
         method: "PATCH",
-        body: JSON.stringify({ courseId, lifecycle }),
+        body: JSON.stringify({ courseId, lifecycle, readinessDigest }),
       });
       // The repository is hydrated for the page lifetime; apply the server
       // result to its shared projection so navigating away and back is stable.
@@ -194,9 +200,13 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
             <div><dt>知识点</dt><dd>{new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId)).size}</dd></div>
             <div><dt>动手任务</dt><dd>{runtime.assignments.length}</dd></div>
           </dl>
+          <button type="button" onClick={()=>{setReadinessDigest("");setReviewCourse(reviewCourse===runtime.course.id?"":runtime.course.id);}}>核对教学与独立检查</button>
+          {reviewCourse===runtime.course.id && <CourseReadinessPanel courseId={runtime.course.id} onReview={setReadinessDigest}/>}
+          {lifecycle === "published" && <CourseActivitySuggestions courseId={runtime.course.id} />}
+          <CourseStandardBindings courseId={runtime.course.id} assignments={runtime.assignments} />
           <div className="ef-teach-actions">
             <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => navigate(`/courses/${runtime.course.id}?experience=design`)}><BookOpen size={15} aria-hidden="true" />设计课程</button>
-            {lifecycle === "draft" ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" disabled={lifecycleBusy === runtime.course.id} onClick={() => void setLifecycle(runtime.course.id, "published")}><Rocket size={15} aria-hidden="true" />{lifecycleBusy === runtime.course.id ? "更新中…" : "发布"}</button>
+            {lifecycle === "draft" ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" disabled={lifecycleBusy === runtime.course.id} onClick={() => {if(reviewCourse===runtime.course.id && readinessDigest)void setLifecycle(runtime.course.id,"published");else {setReadinessDigest("");setReviewCourse(runtime.course.id);}}}><Rocket size={15} aria-hidden="true" />{lifecycleBusy === runtime.course.id ? "更新中…" : "发布"}</button>
               : lifecycle !== "archived" ? <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" disabled={lifecycleBusy === runtime.course.id} onClick={() => void setLifecycle(runtime.course.id, "archived")}><Archive size={15} aria-hidden="true" />{lifecycleBusy === runtime.course.id ? "归档中…" : "归档"}</button> : null}
           </div>
           {lifecycleError?.courseId === runtime.course.id ? <div className="ef-teach-alert" role="alert">
@@ -228,12 +238,14 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
             const status = assignmentStatusPresentation(submission.status);
             return <article key={key}>
               <div className="ef-teach-review-copy">
-                <strong>{assignment?.title ?? "动手任务"}</strong>
-                <span>{runtime?.course.title ?? "课程"} · {submission.learnerName}{submission.attemptNumber ? ` · 第 ${submission.attemptNumber} 次提交` : ""}</span>
+                <strong>{assignment?.title ?? submission.assignmentTitle ?? "动手任务"}</strong>
+                <span>{runtime?.course.title ?? submission.courseTitle ?? "课程"} · {submission.learnerName}{submission.attemptNumber ? ` · 第 ${submission.attemptNumber} 次提交` : ""}</span>
                 <ReviewSubmissionDetails submission={submission} load={async (attemptId) => (await applicationServices.learnerStateService.getAssignmentSubmissionReview(attemptId)).submission} />
               </div>
               <Pill tone={status.tone}>{status.label}</Pill>
-              {submission.status === "submitted"
+              {(submission.status === "submitted" || submission.resultId) && submission.attemptId && submission.criteria?.length
+                ? <PersonalGoalReview submission={submission} onSaved={loadSubmissions} />
+                : submission.status === "submitted"
                 ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" disabled={accepting === key} onClick={() => void accept(submission)}>{accepting === key ? "正在验收…" : "通过验收"}</button>
                 : <span className="ef-teach-accepted"><Check size={15} aria-hidden="true" />已验收</span>}
             </article>;
