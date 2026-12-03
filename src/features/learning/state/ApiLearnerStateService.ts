@@ -30,6 +30,7 @@ export type AssignmentSubmissionDetail = {
   courseId: string;
   assignmentId: string;
   response: AssignmentResponse;
+  attachments?: {id:string; title:string; sha256:string; lines:{line:number;text:string}[]}[];
 };
 
 export type LearnerStateRefresher = (userId: string) => Promise<void>;

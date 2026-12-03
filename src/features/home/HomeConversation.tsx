@@ -23,6 +23,7 @@ export type HomeConversationProps = {
   replying?: boolean;
   error: string;
   onStop?: () => void;
+  starter?: string;
   planningControl?: ReactNode;
   contexts: ComposerContext[];
   onRemoveContext: (id: string) => void;
@@ -47,7 +48,7 @@ export type HomeConversationProps = {
 };
 
 /** Home conversation workbench. It renders the Global Assistant timeline and never writes directly. */
-export function HomeConversation({ messages, session, cardActions, loading, sending, replying = false, error, onStop = () => undefined, planningControl, contexts, onRemoveContext, onSend, suggestions, emptyExamples, emptyTitle, emptyDescription, previewPerson, onRetry, title, conversationKey = null, onExpandHistory, layoutEpoch = "", onSuggestion }: HomeConversationProps) {
+export function HomeConversation({ messages, session, cardActions, loading, sending, replying = false, error, onStop = () => undefined, planningControl, starter, contexts, onRemoveContext, onSend, suggestions, emptyExamples, emptyTitle, emptyDescription, previewPerson, onRetry, title, conversationKey = null, onExpandHistory, layoutEpoch = "", onSuggestion }: HomeConversationProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const titleBarRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -278,9 +279,9 @@ export function HomeConversation({ messages, session, cardActions, loading, send
             onRemoveAttachment={removeAttachment}
             attachmentError={attachmentError}
             uploadingAttachments={attachments.some((attachment) => attachment.uploading)}
-            insertText={suggestionInsertion?.text}
-            insertKey={suggestionInsertion?.id}
-            placeholder="问知识点、看路线、读资料，或拖入 .txt / .md / .csv 交任务"
+            insertText={suggestionInsertion?.text ?? starter}
+            insertKey={suggestionInsertion?.id ?? starter}
+            placeholder="说说你最近想做的事，或者问我一个问题"
             hint={<span>Enter 发送 · Shift + Enter 换行 · @ 提及 · / 功能</span>}
           />
         </div>

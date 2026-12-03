@@ -151,7 +151,7 @@ export type McpMarketItem = {
   oauthScopes: string[];
 };
 export type McpMarketSync = { status: "idle" | "running" | "ok" | "error"; cursor: string | null; hasMore: boolean; pageCount: number; serverCount: number; fullSyncCompleted: boolean; lastSuccessAt: string | null; lastAttemptAt: string | null; error: string | null };
-export type McpMarketPage = { items: McpMarketItem[]; page: number; limit: number; total: number; hasMore: boolean; categories: McpMarketCategory[]; recommendedIds: string[]; sync: McpMarketSync; canAdmin: boolean };
+export type McpMarketPage = { items: McpMarketItem[]; page: number; limit: number; total: number; hasMore: boolean; categories: McpMarketCategory[]; recommendedTotal: number; recommendedIds: string[]; sync: McpMarketSync; canAdmin: boolean };
 export type McpConnectionAuthType = "none" | "bearer" | "api-key" | "oauth" | "legacy";
 export type McpOAuthDiscovery = { issuer: string; authorizationEndpoint: string; tokenEndpoint: string; resource: string; resourceMetadataUrl?: string; scopes: string[] };
 

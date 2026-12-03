@@ -9,7 +9,9 @@ function requiredClientEnv(name: string, value: string | undefined) {
 /** Captured before Supabase consumes the recovery fragment from the URL. */
 export const passwordRecoveryRequested = typeof window !== "undefined" && /(?:^|[#&])type=recovery(?:&|$)/.test(window.location.hash);
 
+export const supabaseUrl = requiredClientEnv("VITE_SUPABASE_URL", import.meta.env.VITE_SUPABASE_URL);
+
 export const supabaseClient = createClient(
-  requiredClientEnv("VITE_SUPABASE_URL", import.meta.env.VITE_SUPABASE_URL),
+  supabaseUrl,
   requiredClientEnv("VITE_SUPABASE_PUBLISHABLE_KEY", import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
 );

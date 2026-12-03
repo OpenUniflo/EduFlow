@@ -1,9 +1,11 @@
+import { learnerReceiptText } from "../learnerReceiptText";
 import { AlertTriangle, Check, RefreshCw, Sparkles } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { ASSISTANT_REPLY_FAILURE, type AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
 import type { AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "@/features/assistant/assistantContract";
-import { AssistantCardView, type AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
+import { AssistantCardView, CourseMatchCard, type AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
 import { AssistantMarkdown } from "@/features/assistant/cards/AssistantMarkdown";
 import { PROTOCOL_HIDDEN_MESSAGE } from "@/features/assistant/protocolGuard";
 import type { MockSession } from "@/features/auth/types";
@@ -133,7 +135,7 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
     if (isTextPart(part)) {
       const first = textIndex === 0;
       textIndex += 1;
-      const text = hidden ? PROTOCOL_HIDDEN_MESSAGE : part.text;
+      const text = hidden ? PROTOCOL_HIDDEN_MESSAGE : learnerReceiptText(part.text, legacy?.type);
       if (!text.trim()) continue;
       ordered.push({ kind: "text", node: <AssistantText key={`text-${partIndex}`} meta={first ? formatTime(metadata?.createdAt) : undefined}>
         <AssistantMarkdown text={text} streaming={streaming && partIndex === parts.length - 1} />
@@ -178,8 +180,8 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
   return <>
     <div className={`ef-assistant-turn${isAction ? " is-action" : ""}`} data-role="assistant" data-message-id={message.id} data-message-kind={metadata?.messageKind ?? "utterance"}>
       {content}
+      {legacy ? <LegacyStructuredCard content={legacy} messageId={message.id} session={session} actions={actions} /> : null}
     </div>
-    {legacy ? <LegacyStructuredCard content={legacy} messageId={message.id} session={session} actions={actions} /> : null}
     {failed ? <div className="ef-assistant-failed" role="alert">
       <AlertTriangle size={14} aria-hidden="true" />
       <span>{ASSISTANT_REPLY_FAILURE}</span>
@@ -220,17 +222,30 @@ function unansweredUserMessages(messages: AssistantUIMessage[]) {
  * adapted into the same card references and display props the current cards
  * use; there is no second view implementation.
  */
-function CourseBriefAction({ content, actions, messageId }: {
+function visibleGoalMatches(content: CourseSearchTimelineContent) {
+  return content.plan.matches.filter(item =>
+    (item.targetCoverage > 0 || item.requiredCoverage > 0) && applicationServices.courseRepository.getCourse(item.courseId)
+  );
+}
+
+function CourseBriefAction({ content, actions, messageId, session }: {
+  session: MockSession;
   content: CourseSearchTimelineContent; actions: AssistantCardActions; messageId: string;
 }) {
   const [busy, setBusy] = useState(false);
-  const [source,setSource] = useState(content.plan.matches[0]?.courseId ?? "");
+  const navigate = useNavigate();
+  const location = useLocation();
+  const candidates = visibleGoalMatches(content);
+  const [source,setSource] = useState(candidates[0]?.targetCoverage ? candidates[0].courseId : "");
+  const enrolled = Boolean(source && applicationServices.learningProgressRepository.getCourseState(session.userId, source).isActive);
+  const enter = (id: string) => navigate("/courses/" + encodeURIComponent(id), {state: {returnTo: location.pathname + location.search}});
   const [error,setError] = useState("");
-  if (!actions.prepareBrief) return null;
-  return <form className="ef-assistant-card-foot" onSubmit={async event => {
+  if (!actions.prepareBrief || content.plan.resolution.status !== "ready") return null;
+  return <form className="ef-assistant-card-foot ef-course-brief-actions" onSubmit={async event => {
     event.preventDefault();
     if (busy) return;
     const fields = new FormData(event.currentTarget);
+    setError("");
     setBusy(true);
     try {
       await actions.prepareBrief?.(messageId, {
@@ -238,62 +253,65 @@ function CourseBriefAction({ content, actions, messageId }: {
         requestedAdjustments: String(fields.get("changes") || "").trim() || undefined,
         referenceMaterialIntent: "none"
       }, { workspace: "learning", experienceMode: "learn" });
-    } finally { setBusy(false); }
+    } catch { setError("课程简报暂时没有生成，请重试。"); } finally { setBusy(false); }
   }}>
     <label>参考课程<select name="source" value={source} onChange={event => setSource(event.target.value)}>
-      {content.plan.matches.map(item =>
-        <option key={item.courseId} value={item.courseId}>{item.courseTitle}</option>)}
+      {candidates.map(item =>
+        <option key={item.courseId} value={item.courseId}>{item.courseTitle}{item.targetCoverage === 0 ? " · 可补基础" : ""}</option>)}
       <option value="">从目标开始</option>
     </select></label>
-    {actions.useCourse && source && <button type="button" disabled={busy} onClick={async () => {
+    {actions.useCourse && source && <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy} onClick={async () => {
+      if (enrolled) { enter(source); return; }
       setBusy(true); setError("");
       try {
         const id = await actions.useCourse!(messageId,source,{workspace:"learning",experienceMode:"learn"});
-        window.location.assign("/courses/"+encodeURIComponent(id));
+        enter(id);
       } catch { setError("课程暂时无法打开，请重试。"); } finally { setBusy(false); }
-    }}>开始学习所选课程</button>}
+    }}>{enrolled ? "进入课程" : "加入并进入课程"}</button>}
     {error && <span role="alert">{error}</span>}
     <label>想怎样调整<input name="changes" placeholder="例如每天二十分钟" maxLength={2000} /></label>
     <button type="submit" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy}>
-      {busy ? "正在准备…" : "生成我的课程简报"}
+      {busy ? "正在准备…" : source ? "以这门课为参考生成简报" : "从目标生成个人课程简报"}
     </button>
   </form>;
 }
 
 function LegacyStructuredCard({ content, messageId, session, actions }: { content: AssistantStructuredContent; messageId: string; session: MockSession; actions: AssistantCardActions }) {
-  if (content.type === "course_search") return <><LegacyCourseSearchCard content={content} session={session} actions={actions} /><CourseBriefAction content={content} actions={actions} messageId={messageId} /></>;
+  if (content.type === "course_search") return <><LegacyCourseSearchCard content={content} session={session} actions={actions} /><CourseBriefAction session={session} content={content} actions={actions} messageId={messageId} /></>;
   if (content.type === "course_creation_brief") return <LegacyBriefCard content={content} messageId={messageId} session={session} actions={actions} />;
   return null;
 }
 
 function LegacyCourseSearchCard({ content, session, actions }: { content: CourseSearchTimelineContent; session: MockSession; actions: AssistantCardActions }) {
-  const matches = content.plan.matches;
-  if (!matches.length) return <p className="ef-home-structured-note">课程匹配结果 · 暂无匹配课程</p>;
+  const matches = visibleGoalMatches(content);
+  if (!matches.length) return <p className="ef-home-structured-note">课程匹配结果 · 暂无匹配课程。{content.plan.resolution.status === "ready" ? "可以从目标生成个人课程简报。" : "请补充想学的知识和希望完成的任务。"}</p>;
   const targetKnowledgeIds = content.plan.resolution.targetKnowledge.map((item) => item.id);
-  return <AssistantCardView
-    output={{
-      card: {
+  return <CourseMatchCard
+    card={{
         cardType: "course_match",
         courseIds: matches.map((match) => match.courseId),
         targetKnowledgeIds,
         goalText: content.goalText
-      },
-      display: {
+    }}
+    display={{
         title: "课程匹配",
         kicker: "课程匹配结果",
         description: content.intentSummary,
         items: matches.map((match) => ({
           id: match.courseId,
           title: match.courseTitle,
-          meta: `目标覆盖 ${Math.round(match.targetCoverage * 100)}% · 必要范围 ${Math.round(match.requiredCoverage * 100)}%`,
+          meta: [
+            match.targetCoverage === 0 ? "可补基础" : match.level === "high" ? "匹配目标" : "部分匹配",
+            `目标覆盖 ${Math.round(match.targetCoverage * 100)}% · 必要范围 ${Math.round(match.requiredCoverage * 100)}%`,
+            match.missingTargetKnowledgeIds?.length ? `还有 ${match.missingTargetKnowledgeIds.length} 项目标知识需要补充` : "",
+            match.missingPrerequisiteKnowledgeIds?.length ? `还有 ${match.missingPrerequisiteKnowledgeIds.length} 项先修知识需要补充` : ""
+          ].filter(Boolean).join(" · "),
           state: "quiet" as const
         })),
         actionLabel: "查看课程"
-      }
     }}
     session={session}
     actions={actions}
-    cardKey={`legacy-course-search:${content.planningId}`}
   />;
 }
 

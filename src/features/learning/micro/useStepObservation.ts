@@ -27,12 +27,14 @@ function replay(userId: string) {
 }
 
 export function useStepObservation(userId: string | undefined, courseId: string | undefined, pathId: string,
-  revision: number, stepId: string, explanation: boolean) {
+  revision: number, stepId: string, explanation: boolean,choiceId?:string) {
+  const observation = useRef<{visitId:string;hintSeen:boolean} | undefined>(undefined);
   const report = useRef<((kind: string) => void) | undefined>(undefined);
   useEffect(() => {
     if (!userId) return;
     const owner = userId;
     const visitId = crypto.randomUUID();
+    observation.current={visitId,hintSeen:false};
     let ordinal = 0;
     let last = performance.now();
     let visible = !document.hidden;
@@ -50,7 +52,7 @@ export function useStepObservation(userId: string | undefined, courseId: string 
       tick(performance.now());
       const eventId = crypto.randomUUID();
       const key = "eduflow:step-observation:"+owner+":"+eventId;
-      const body = JSON.stringify({ action:"observe-step", expectedUserId:owner, eventId, visitId,
+      const body = JSON.stringify({ action:"observe-step", expectedUserId:owner, eventId, visitId, choiceId,
         ordinal:ordinal++, courseId,pathId,revision,stepId,kind,clientAt:new Date().toISOString(),
         visibleMs:Math.round(elapsed),activeMs:Math.round(active) });
       try { localStorage.setItem(key,body); } catch { /* Continue with live delivery. */ }
@@ -74,8 +76,9 @@ export function useStepObservation(userId: string | undefined, courseId: string 
       document.removeEventListener("visibilitychange",visibility);
       for (const type of ["pointerdown","keydown","scroll"]) document.removeEventListener(type,interact,true);
       window.removeEventListener("online",recover);
-      record("leave"); report.current=undefined;
+      record("leave"); report.current=undefined; observation.current=undefined;
     };
-  }, [userId,courseId,pathId,revision,stepId]);
-  useEffect(() => { if (explanation) report.current?.("explanation"); }, [explanation]);
+  }, [userId,courseId,pathId,revision,stepId,choiceId]);
+  useEffect(() => { if (explanation && observation.current) { observation.current.hintSeen=true; report.current?.("explanation"); } }, [explanation,userId,courseId,pathId,revision,stepId,choiceId]);
+  return observation;
 }

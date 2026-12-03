@@ -29,7 +29,16 @@ function query(rows: Row[], navigationDecisions?: Row[]) {
     limit: () => builder,
     lte: (key: string, value: number) => { selected = selected.filter(row => Number(row[key]) <= value); return builder; },
     maybeSingle: () => result().then(({ data, error }) => ({ data: data[0] ?? null, error })),
-    eq: (key: string, value: unknown) => { selected = selected.filter((row) => row[key] === value); return builder; },
+    eq: (key: string, value: unknown) => {
+      const [relation, field] = key.split(".");
+      if (field) {
+        selected = selected.map(row => {
+          const child = row[relation] as Row | null;
+          return { ...row, [relation]: child?.[field] === value ? child : null };
+        });
+      } else selected = selected.filter(row => row[key] === value);
+      return builder;
+    },
     is: (key: string, value: unknown) => { selected = selected.filter((row) => value === null ? row[key] == null : row[key] === value); return builder; },
     not: (key: string, operator: string, value: unknown) => { if (operator === "is" && value === null) selected = selected.filter((row) => row[key] != null); return builder; },
     in: (key: string, values: unknown[]) => { selected = selected.filter((row) => values.includes(row[key])); return builder; },
@@ -61,8 +70,9 @@ function responseRecorder() {
 
 function clients(tableRows: Record<string, Row[]>) {
   tableRows.courses ??= [{ id:"course", title:"测试课程", course_type:"standard" }];
-  tableRows.personal_course_routes = [{ user_id: 'learner', course_id: 'course', active_version_id: 'version-1' }];
   tableRows.personal_course_route_versions = [{ id: 'version-1', user_id: 'learner', course_id: 'course', route_id: 'route', version_number: 1, source: 'initial', include_node_ids: [], exclude_node_ids: [], snapshot: {}, structure_fingerprint: 'fixture', created_at: '2026-10-02' }];
+  const active = tableRows.personal_course_route_versions[0];
+  tableRows.personal_course_routes = [{ user_id: active.user_id, course_id: active.course_id, active_version_id: active.id, version: active }];
   const navigationDecisions: Row[] = [];
   const userClient = { from: (table: string) => query((tableRows[table] ?? []).map(row => table === "knowledge_nodes" ? { status: "active", ...row } : row)) };
   const serverClient = { from: (table: string) => query(table === "navigation_decisions" ? navigationDecisions : (tableRows[table] ?? []), navigationDecisions) };

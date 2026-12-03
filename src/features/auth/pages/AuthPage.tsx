@@ -8,6 +8,7 @@ import { API_AUTHENTICATION_FAILURE_TTL_MS, getApiAuthenticationFailure, subscri
 import { BrandMark } from "@/shared/ui/BrandMark";
 import { Button } from "@/shared/ui/Button";
 import { TextField } from "@/shared/ui/Field";
+import { inviteOnly, pilotAdmissionHint } from "../pilotAdmission";
 import { AuthArt } from "./AuthArt";
 import "./auth.css";
 
@@ -40,7 +41,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [authenticationFailure, setAuthenticationFailure] = useState(getApiAuthenticationFailure);
-  const isRegister = mode === "register";
+  const isRegister = mode === "register" && !inviteOnly;
   const destination = location.state ? resolveAuthRedirect(location.state) : null;
   const notice = !isRegister && location.state && typeof location.state === "object" && "notice" in location.state && typeof location.state.notice === "string" ? location.state.notice : "";
   const passwordResetEnabled = isPasswordResetEnabled();
@@ -88,7 +89,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           <span>EduFlow</span>
         </div>
         <h1 id="ef-auth-title">{isRegister ? "创建账号" : "登录"}</h1>
-        <p className="ef-auth-sub">{isRegister ? "注册后会保存学习进度、作品和路线。" : "继续你的学习路线。"}</p>
+        <p className="ef-auth-sub">{isRegister ? "注册后会保存学习进度、作品和路线。" : inviteOnly ? pilotAdmissionHint : "继续你的学习路线。"}</p>
         {notice ? <div className="ef-auth-success" role="status">{notice}</div> : null}
         {!isRegister && authenticationFailure ? (
           <div className="ef-auth-alert" role="alert" aria-label="登录状态提醒">
@@ -163,12 +164,12 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
         <Button className="ef-auth-submit" variant="primary" type="submit" loading={submitting}>
           {submitting ? "请稍候…" : isRegister ? "注册并开始" : "登录"}
         </Button>
-        <p className="ef-auth-alt">
+        {!inviteOnly && <p className="ef-auth-alt">
           {isRegister ? "已有账号？" : "还没有账号？"}
           <button type="button" onClick={() => navigate(isRegister ? "/login" : "/register", { state: location.state })}>
             {isRegister ? "登录" : "注册"}
           </button>
-        </p>
+        </p>}
       </form>
     </main>
   );

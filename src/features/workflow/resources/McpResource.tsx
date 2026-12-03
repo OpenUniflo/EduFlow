@@ -84,21 +84,22 @@ export function McpResource({ environmentRef, create = false, onCreated, onResou
   const [noticeDismissed, setNoticeDismissed] = useState(false);
   const [focusedRef, setFocusedRef] = useState(focusRef);
   const quickConnectRef = useRef(false);
+  const marketRequest = useRef(0);
 
   useEffect(() => {
     if (focusRef) setFocusedRef(focusRef);
   }, [focusRef]);
 
   useEffect(() => {
-    let active = true;
+    const request = ++marketRequest.current;
+    setMarket(null); setMarketLoading(true); setLoadingMore(false); setMarketError("");
     const timer = window.setTimeout(() => {
-      setMarketLoading(true); setMarketError("");
       workflowApiV2.mcpMarket({ q: search.trim() || undefined, category: category || undefined, page: 1, limit: 120 })
-        .then(result => { if (active) setMarket(result); })
-        .catch(reason => { if (active) setMarketError(workflowErrorMessage(reason)); })
-        .finally(() => { if (active) setMarketLoading(false); });
+        .then(result => { if (marketRequest.current === request) setMarket(result); })
+        .catch(reason => { if (marketRequest.current === request) setMarketError(workflowErrorMessage(reason)); })
+        .finally(() => { if (marketRequest.current === request) setMarketLoading(false); });
     }, search.trim() ? 260 : 0);
-    return () => { active = false; window.clearTimeout(timer); };
+    return () => { marketRequest.current++; window.clearTimeout(timer); };
   }, [search, category, marketGeneration]);
 
   useEffect(() => {
@@ -236,12 +237,14 @@ export function McpResource({ environmentRef, create = false, onCreated, onResou
   }, [connected, toolPool, tests]);
   async function loadMore() {
     if (!market?.hasMore || loadingMore) return;
+    const request = marketRequest.current;
     setLoadingMore(true); setMarketError("");
     try {
       const next = await workflowApiV2.mcpMarket({ q: search.trim() || undefined, category: category || undefined, page: market.page + 1, limit: market.limit });
+      if (marketRequest.current !== request) return;
       setMarket(current => current ? { ...next, items: [...current.items, ...next.items.filter(item => !current.items.some(existing => existing.id === item.id))] } : next);
-    } catch (reason) { setMarketError(workflowErrorMessage(reason)); }
-    finally { setLoadingMore(false); }
+    } catch (reason) { if (marketRequest.current === request) setMarketError(workflowErrorMessage(reason)); }
+    finally { if (marketRequest.current === request) setLoadingMore(false); }
   }
   async function syncMarket() {
     setBusyKey("market-sync"); setMarketError("");
@@ -321,13 +324,18 @@ export function McpResource({ environmentRef, create = false, onCreated, onResou
       </div>
       <div className="wf-mcp-category-row" aria-label="MCP 分类">
         <button type="button" aria-pressed={!category} onClick={() => setCategory("")}>全部</button>
+        <button type="button" aria-pressed={category === "recommended"} onClick={() => setCategory("recommended")}>推荐服务{market && <small>{market.recommendedTotal}</small>}</button>
         {(market?.categories ?? []).filter(item => item.count > 0 || item.key === category).map(item => <button key={item.key} type="button" aria-pressed={category === item.key} onClick={() => setCategory(item.key)}>{item.label}<small>{item.count}</small></button>)}
       </div>
       {market ? <p className={`wf-mcp-sync ${market.sync.status === "error" ? "is-error" : ""}`} role={market.sync.status === "error" ? "alert" : "status"}>{mcpSyncLabel(market.sync)} · 已加载 {items.length} / {market.total} 个匹配服务</p> : null}
       {marketError ? <div className="wf-mcp-error" role="alert"><CircleAlert size={15} aria-hidden /><span>{marketError}</span><button type="button" onClick={() => setMarketGeneration(value => value + 1)}>重试</button></div> : null}
       {marketLoading && !market ? <p className="wf-mcp-loading" role="status"><LoaderCircle size={15} aria-hidden /> 正在读取官方 Registry 目录…</p> : null}
       {!marketLoading && market && !items.length ? <div className="wf-mcp-empty"><Server size={24} aria-hidden /><h4>没有匹配的 MCP 服务</h4><p>{search || category ? "试试清除搜索或分类筛选。" : "官方 Registry 暂时没有可用的远程服务；稍后再更新目录。"}</p></div> : null}
-      {search || category ? <section className="wf-mcp-section" aria-label="搜索结果"><header><div><h4>{category ? market?.categories.find(item => item.key === category)?.label ?? "筛选结果" : "搜索结果"}</h4><p>{items.length} 个服务</p></div></header><div className="wf-mcp-grid">{items.map(renderMarketCard)}</div></section> : null}
+      {search || category ? <section className="wf-mcp-section" aria-label="搜索结果"><header><div><h4>{category === "recommended" ? "推荐服务" : category ? market?.categories.find(item => item.key === category)?.label ?? "筛选结果" : "搜索结果"}</h4><p>{items.length} 个服务</p></div></header><div className="wf-mcp-grid">{items.map(renderMarketCard)}</div></section> : null}
+      {!search && !category && recommendedItems.length > 0 ? <section className="wf-mcp-section" aria-label="推荐服务">
+        <header><div><h4>推荐服务</h4><p>{market?.recommendedTotal} 个服务</p></div><button type="button" className="wf-mcp-link" onClick={() => setCategory("recommended")}>查看全部 <ChevronRight size={13} aria-hidden /></button></header>
+        <div className="wf-mcp-grid">{recommendedItems.slice(0, 9).map(renderMarketCard)}</div>
+      </section> : null}
       {!search && !category ? groups.map(group => <section className="wf-mcp-section" key={group.key} aria-label={group.label}>
         <header><div><h4>{group.label}</h4><p>{group.items.length} 个服务</p></div><button type="button" className="wf-mcp-link" onClick={() => setCategory(group.key)}>查看全部 <ChevronRight size={13} aria-hidden /></button></header>
         <div className="wf-mcp-grid">{group.items.slice(0, 9).map(renderMarketCard)}</div>

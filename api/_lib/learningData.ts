@@ -47,21 +47,18 @@ export async function readLearningData(client: SupabaseClient, userId: string, n
 }
 
 export async function readPathCriterionMappings(client: SupabaseClient, pathIds: string[]) {
-  const [mappings, units, steps, criteria] = await Promise.all([
-    allRows(client.from('micro_step_criteria').select('step_id,criterion_id,criterion_version,purpose').eq('purpose', 'evidence').order('step_id').order('criterion_id').order('criterion_version'), 'Micro Criterion mappings'),
-    allRows(client.from('micro_units').select('id,path_id').order('id'), 'Criterion unit lookup'),
-    allRows(client.from('micro_steps').select('id,unit_id').order('id'), 'Criterion step lookup'),
-    allRows(client.from('mastery_criteria').select('id,version').eq('status', 'active').order('id'), 'Active Criterion lookup'),
-  ]);
-  const active = new Set(criteria.map(row => JSON.stringify([row.id, row.version])));
-  const pathByUnit = new Map(units.map(row => [String(row.id), String(row.path_id)]));
-  const pathByStep = new Map(steps.map(row => [String(row.id), pathByUnit.get(String(row.unit_id))]));
+  const wanted = new Set(pathIds);
+  const rows = await allRows(client.from('micro_step_criteria').select(
+    'criterion_id,step:micro_steps!inner(unit:micro_units!inner(path_id)),criterion:mastery_criteria!inner()'
+  ).eq('purpose', 'evidence').eq('criterion.status', 'active')
+    .order('step_id').order('criterion_id').order('criterion_version'), 'Micro Criterion mappings');
   const output = new Map<string, string[]>();
-  for (const mapping of mappings) {
-    const pathId = pathByStep.get(String(mapping.step_id));
-    if (pathId && pathIds.includes(pathId) && active.has(JSON.stringify([mapping.criterion_id, mapping.criterion_version]))) {
-      output.set(pathId, [...(output.get(pathId) ?? []), String(mapping.criterion_id)]);
-    }
+  for (const row of rows) {
+    const { unit } = row.step as { unit: { path_id: string } };
+    if (!unit.path_id || !wanted.has(unit.path_id)) continue;
+    const ids = output.get(unit.path_id);
+    if (ids) ids.push(String(row.criterion_id));
+    else output.set(unit.path_id, [String(row.criterion_id)]);
   }
   return output;
 }

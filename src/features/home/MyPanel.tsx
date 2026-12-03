@@ -11,10 +11,12 @@ import "./home.css";
 type PanelProps = {
   session: MockSession;
   open: boolean;
+  integrated?: boolean;
   loading?: boolean;
   onClose: () => void;
   onBack?: () => void;
   backLabel?: string;
+  returnCourseId?: string;
   onOpenCourse(courseId: string, origin?: DOMRect): void;
   onOpenPractice(courseId: string, assignmentId: string, title: string, origin?: DOMRect): void;
   onOpenRecent(nodeId: string): void;
@@ -31,7 +33,7 @@ const statusLabels = new Proxy({} as Record<string, string>, {
  * tasks that need learner action and recent learning. Every row opens its
  * object. It holds no conversation list and no "new conversation" action.
  */
-export function MyPanel({ session, open, loading = false, onClose, onBack, backLabel = "返回", onOpenCourse, onOpenPractice, onOpenRecent, extraAssignmentKeys = [] }: PanelProps) {
+export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returnCourseId, onOpenCourse, onOpenPractice, onOpenRecent, extraAssignmentKeys = [] }: PanelProps) {
   const { courses, tasks, recent, titles } = useMyPanelModel(session);
   // Kept for the Home caller's contract; My reads durable task state directly.
   void extraAssignmentKeys;
@@ -44,14 +46,14 @@ export function MyPanel({ session, open, loading = false, onClose, onBack, backL
       <div><h2>我的</h2><p>{session.name}</p></div>
       <div className="ef-my-panel-tools">
         {onBack ? <Button variant="ghost" size="32" icon={<ArrowLeft size={14} aria-hidden="true" />} onClick={onBack} aria-label={backLabel}>{backLabel}</Button> : null}
-        <button type="button" className="ef-home-icon" onClick={onClose} aria-label="关闭我的面板"><X size={15} /></button>
+        <button type="button" className="ef-home-icon" autoFocus={integrated && !returnCourseId} onClick={onClose} aria-label="关闭我的面板"><X size={15} /></button>
       </div>
     </header>
 
     <div className="ef-my-panel-body">
       <section className="ef-my-section" aria-labelledby="my-courses">
         <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{courses.length} 门</small></div>
-        {courses.length ? courses.map((course) => <button key={course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
+        {courses.length ? courses.map((course) => <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
           <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
             <strong>{course.title}</strong>
             {course.nextStep ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}

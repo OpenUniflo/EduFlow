@@ -98,9 +98,6 @@ export function useMyPanelModel(session: MockSession): {
         });
         if (navigator.nextPractice) {
           nextAssignmentByCourse.set(courseId, navigator.nextPractice.assignment.id);
-          if (!nextStepByCourse.has(courseId)) {
-            nextStepByCourse.set(courseId, { kind: "assignment", title: navigator.nextPractice.assignment.title });
-          }
         }
       } catch {
         // An incomplete Course route must not take the whole My panel down.

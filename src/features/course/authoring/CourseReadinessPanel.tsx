@@ -1,8 +1,9 @@
+import type { AssessmentWork } from "@/shared/learning/assessmentResources";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 
-type Gap={node_id:string;id:string|null;version:number|null;title:string;teaching:boolean;independent_check:boolean};
-type Report={total:number;digest:string;gaps:Gap[]};
+type Gap={node_id:string;id:string|null;version:number|null;title:string;teaching:boolean;independent_check:boolean;work?:AssessmentWork[]};
+type Report={total:number;digest:string;gaps:Gap[];teaching?:number;independentChecks?:number;works?:number};
 type Question={prompt:string;options:string[];correct:number;reason:string};
 type ResourceDraft={id:string;items:Array<{id:string;title:string;lesson:string;practice:Question;check:Question|null;work:string;needsTeaching:boolean;needsCheck:boolean}>};
 type Suggestion={lesson:string;assessment:string;passCondition:string};
@@ -48,13 +49,14 @@ export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,o
   }
   return <section aria-label="个性化学习资源检查">
     <h3>个性化学习资源检查</h3>
-    {report ? <p role="status">{report.total ? `已检查 ${report.total} 项，${report.gaps.length} 项待补。` : "课程尚无可检查的目标。"}</p> : !error && <p role="status">正在核对活动与独立检查…</p>}
+    {report ? <p role="status">{report.total ? `已检查 ${report.total} 项，${report.gaps.length} 项待补。` : "课程尚无可检查的目标。"}</p> : !error && <p role="status">正在核对教学活动、自测与作品评分…</p>}
+    {report?.teaching !== undefined && <p>有教学活动 {report.teaching} 项，支持独立自测 {report.independentChecks} 项，可提交作品评分 {report.works} 项。同一标准可以有两种考核方式。</p>}
     {gap && <><label>待补项目<select value={index} disabled={busy} onChange={e=>{setResources(undefined);setIndex(Number(e.target.value));setSuggestion(undefined);}}>
       {report?.gaps.map((item,i)=><option key={JSON.stringify([item.node_id,item.id,item.version])} value={i}>{item.title}</option>)}
     </select></label>
-    <p>{[!gap.id && "缺少已确认的学习标准",!gap.teaching && "缺少对应教学活动",!gap.independent_check && "缺少独立检查"].filter(Boolean).join(" · ")}</p>
+    <p>{[!gap.id && "缺少已确认的学习标准",!gap.teaching && "缺少对应教学活动",!gap.independent_check && !gap.work?.length && "缺少独立检查或可评分作品"].filter(Boolean).join(" · ")}</p>
     <button type="button" disabled={busy} onClick={()=>void advise()}>{busy?"正在生成…":"请模型建议补充方案"}</button>
-    {suggestion && <dl>{!gap.teaching && <><dt>教学活动</dt><dd>{suggestion.lesson}</dd></>}{!gap.independent_check && <><dt>独立检查</dt><dd>{suggestion.assessment}</dd><dt>验收依据</dt><dd>{suggestion.passCondition}</dd></>}</dl>}
+    {suggestion && <dl>{!gap.teaching && <><dt>教学活动</dt><dd>{suggestion.lesson}</dd></>}{!gap.independent_check && !gap.work?.length && <><dt>考核方式</dt><dd>{suggestion.assessment}</dd><dt>验收依据</dt><dd>{suggestion.passCondition}</dd></>}</dl>}
     {gap.id && <button type="button" disabled={busy} onClick={()=>void repair(false)}>生成此知识点的资源草稿</button>}
     {resources && <section><h4>待审核的课程资源</h4>{resources.items.map(item=><article key={item.id}><strong>{item.title}</strong>
       {item.needsTeaching && <><p>{item.lesson}</p><p>练习 · {item.practice.prompt}</p><ol>{item.practice.options.map((v,i)=><li key={v}>{v}{i===item.practice.correct?"（正确）":""}</li>)}</ol><p>{item.practice.reason}</p></>}

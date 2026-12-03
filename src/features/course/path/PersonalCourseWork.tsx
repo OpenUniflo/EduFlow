@@ -41,16 +41,16 @@ export function PersonalCourseWork({courseId}:{courseId:string}) {
     } catch(cause){setError(cause instanceof Error?cause.message:"作品建议暂时无法读取，请重试。");}
     finally {setBusy(false);}
   }
-  return <details className="ef-personal-goal"><summary>用作品检验这门课的学习目标</summary>
-    <button type="button" disabled={busy} onClick={()=>void workflow(false)}>查找适合本课的工作流作品</button>
+  return <details className="ef-personal-goal ef-private-work"><summary>用作品检验这门课的学习目标</summary>
+    <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy} onClick={()=>void workflow(false)}>查找适合本课的工作流作品</button>
     {options && (options.length ? <section><label>参考课作品<select value={index} disabled={busy} onChange={e=>setIndex(Number(e.target.value))}>
       {options.map((item,i)=><option key={item.source_assignment} value={i}>{item.title}</option>)}</select></label>
       <p>{options[index].deliverable}</p><ul>{options[index].rubric.map((item,i)=><li key={i}>{item}</li>)}</ul>
-      <button type="button" disabled={busy} onClick={()=>void workflow(true)}>采用工作流并打开作业</button></section>:<p>参考课暂无完整落在当前学习范围内的可独立运行作业。</p>)}
-    {!preview && <button type="button" disabled={busy} onClick={()=>void submit(false)}>为我设计作品任务</button>}
+      <button type="button" className="ef-ui-btn ef-ui-btn--primary" disabled={busy} onClick={()=>void workflow(true)}>采用工作流并打开作业</button></section>:<p>参考课暂无完整落在当前学习范围内的可独立运行作业。</p>)}
+    {!preview && <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy} onClick={()=>void submit(false)}>为我设计作品任务</button>}
     {preview && <><h3>{preview.title}</h3><p>{preview.description}</p><ul>{preview.requirements.map(t=><li key={t}>{t}</li>)}</ul>
       <p>交付物 · {preview.deliverable}</p><p>采用的课程标准</p><ul>{preview.standards.map(s=><li key={s.id}>{s.title}（v{s.version}）</li>)}</ul>
-      <button type="button" disabled={busy} onClick={()=>void submit(true)}>加入我的课并打开作品任务</button></>}
+      <button type="button" className="ef-ui-btn ef-ui-btn--primary" disabled={busy} onClick={()=>void submit(true)}>加入我的课并打开作品任务</button></>}
     {busy && <p role="status">正在处理…</p>}{error && <p role="alert">{error}</p>}
   </details>;
 }

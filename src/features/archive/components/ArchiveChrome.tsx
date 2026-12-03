@@ -20,6 +20,26 @@ const COURSE_STATE_LABEL: Record<ArchiveCourse["state"], string> = {
   published: "已发布"
 };
 
+export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
+  courses: readonly ArchiveCourse[];
+  onFocusCourse(courseId: string): void;
+  onOpenCourse(courseId: string): void;
+}) {
+  return <>
+      {courses.map((course) => (
+        <div key={course.id} className="ef-archive-course-mini-row">
+          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)} title={`在星图中查看 ${course.title}`}>
+            <b>{course.title}</b>
+            <small>{COURSE_STATE_LABEL[course.state]} · {course.nextLabel}</small>
+          </button>
+          <em>{course.progress}%</em>
+          <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter" onClick={() => onOpenCourse(course.id)} aria-label={`进入课程 ${course.title}`}>进入<ArrowRight size={12} aria-hidden /></button>
+        </div>
+      ))}
+      {!courses.length ? <p className="ef-archive-muted">还没有可进入的课程。</p> : null}
+  </>;
+}
+
 /** The always-reachable Course entry: existing Courses only, never a fake row. */
 export function ArchiveCourseMini({ model, anchor, onClose, onFocusCourse, onOpenCourse }: {
   model: ArchiveModel;
@@ -52,17 +72,7 @@ export function ArchiveCourseMini({ model, anchor, onClose, onFocusCourse, onOpe
   return (
     <section ref={panelRef} className="ef-archive-course-mini ef-atlas-courses" aria-label="课程入口" style={{ left: position.left, top: position.top }}>
       <header><span><BookOpen size={13} aria-hidden />课程</span><button type="button" onClick={onClose}>收起</button></header>
-      {model.courses.map((course) => (
-        <div key={course.id} className="ef-archive-course-mini-row">
-          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)} title={`在星图中查看 ${course.title}`}>
-            <b>{course.title}</b>
-            <small>{COURSE_STATE_LABEL[course.state]} · {course.nextLabel}</small>
-          </button>
-          <em>{course.progress}%</em>
-          <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter" onClick={() => onOpenCourse(course.id)} aria-label={`进入课程 ${course.title}`}>进入<ArrowRight size={12} aria-hidden /></button>
-        </div>
-      ))}
-      {!model.courses.length ? <p className="ef-archive-muted">还没有可进入的课程。</p> : null}
+      <ArchiveCourseRows courses={model.courses} onFocusCourse={onFocusCourse} onOpenCourse={onOpenCourse} />
     </section>
   );
 }

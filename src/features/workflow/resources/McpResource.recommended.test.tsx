@@ -24,7 +24,7 @@ if (dialogProto) {
 }
 
 const emptyMarket = {
-  items: [], page: 1, limit: 120, total: 0, hasMore: false, categories: [], recommendedIds: [],
+  items: [], page: 1, limit: 120, total: 0, hasMore: false, categories: [], recommendedTotal: 0, recommendedIds: [],
   sync: { status: "ok", cursor: null, hasMore: false, pageCount: 1, serverCount: 0, fullSyncCompleted: true, lastSuccessAt: null, lastAttemptAt: null, error: null },
   canAdmin: false,
 };
@@ -119,14 +119,14 @@ describe("McpResource recommendations from the catalog API", () => {
     });
     api.mcpMarket.mockResolvedValue({
       ...emptyMarket, items: [quick, login, pinned, duplicate, normal], total: 5,
-      recommendedIds: [quick.id, login.id, pinned.id], canAdmin: false,
+      recommendedTotal: 3, recommendedIds: [quick.id, login.id, pinned.id], canAdmin: false,
     });
 
     await render();
 
-    expect(container.querySelectorAll('[data-mcp-url="https://quick.example/mcp"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[data-mcp-url="https://login.example/mcp"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[data-mcp-url="https://pinned.example/mcp"]')).toHaveLength(1);
+    expect(container.querySelectorAll('section[aria-label="推荐服务"] [data-mcp-url="https://quick.example/mcp"]')).toHaveLength(1);
+    expect(container.querySelectorAll('section[aria-label="推荐服务"] [data-mcp-url="https://login.example/mcp"]')).toHaveLength(1);
+    expect(container.querySelectorAll('section[aria-label="推荐服务"] [data-mcp-url="https://pinned.example/mcp"]')).toHaveLength(1);
     expect(container.textContent).not.toContain("Registry Duplicate");
     expect(container.querySelectorAll('[data-mcp-url="https://normal.example/mcp"]')).toHaveLength(1);
 
@@ -134,13 +134,30 @@ describe("McpResource recommendations from the catalog API", () => {
     const quickCard = card("https://quick.example/mcp");
     const loginCard = card("https://login.example/mcp");
     const pinnedCard = card("https://pinned.example/mcp");
-    expect(container.querySelector(".wf-mcp-recommended")).toBeNull();
+    expect(container.querySelector('section[aria-label="推荐服务"]')?.textContent).toContain("3 个服务");
     expect(container.textContent).not.toContain("目录置顶");
     expect(search!.compareDocumentPosition(quickCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(quickCard.closest("section")).toBe(card("https://normal.example/mcp").closest("section"));
+    const ordinarySection = card("https://normal.example/mcp").closest("section");
+    expect(ordinarySection?.querySelector('[data-mcp-url="https://quick.example/mcp"]')).toBeTruthy();
+    expect(quickCard.closest("section")?.getAttribute("aria-label")).toBe("推荐服务");
     for (const row of [quickCard, loginCard, pinnedCard]) expect(row.textContent).toContain("推荐");
     expect(quickCard.querySelector(".wf-mcp-card-actions .primary")?.textContent).toBe("一键连接");
     expect(loginCard.querySelector(".wf-mcp-card-actions .primary")?.textContent).toBe("登录授权");
+  });
+
+  it("opens the full recommended filter from its nine-card preview and preserves search", async () => {
+    const picks = Array.from({ length: 15 }, (_, i) => item({ id: `pick-${i}`, url: `https://fixture.example/${i}` }));
+    api.mcpMarket.mockResolvedValue({ ...emptyMarket, items: picks, total: 15, recommendedTotal: 15 });
+    await render();
+    const preview = container.querySelector('section[aria-label="推荐服务"]')!;
+    expect(preview.querySelectorAll(".wf-mcp-card")).toHaveLength(9);
+    await act(async () => { preview.querySelector("button")!.click(); });
+    await act(async () => { await new Promise(resolve => window.setTimeout(resolve, 5)); });
+    expect(api.mcpMarket).toHaveBeenLastCalledWith(expect.objectContaining({ category: "recommended", page: 1 }));
+    expect(container.querySelectorAll(".wf-mcp-card")).toHaveLength(15);
+    setInput(container.querySelector('input[aria-label="搜索 MCP 市场"]')!, "fixture");
+    await act(async () => { await new Promise(resolve => window.setTimeout(resolve, 300)); });
+    expect(api.mcpMarket).toHaveBeenLastCalledWith(expect.objectContaining({ q: "fixture", category: "recommended" }));
   });
 
   it("quick-connects a guest row without opening a form and grants no tools", async () => {
@@ -243,7 +260,7 @@ describe("McpResource recommendations from the catalog API", () => {
 
     await render();
 
-    expect(container.querySelectorAll('[data-mcp-url="https://agent.qcc.com/mcp/company/stream"]')).toHaveLength(1);
+    expect(container.querySelectorAll('section[aria-label="数据服务"] [data-mcp-url="https://agent.qcc.com/mcp/company/stream"]')).toHaveLength(1);
     const platformCard = card("https://agent.qcc.com/mcp/company/stream");
     expect(platformCard.closest(".wf-mcp-grid")).not.toBeNull();
     expect(platformCard.closest("section")?.textContent).toContain("数据服务");

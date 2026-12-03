@@ -113,8 +113,8 @@ const dbMarketItem = (overrides: Partial<McpMarketItem>): McpMarketItem => ({
 
 describe("platform-owned MCP catalog", () => {
   it("keeps the real Qichacha row and adds nine verified OAuth login cards", () => {
-    expect(PLATFORM_MCP_SERVICES).toHaveLength(10);
-    expect(PLATFORM_MCP_SERVICES[0]).toMatchObject({
+    expect(PLATFORM_MCP_SERVICES.filter(service => service.connectMode === "login")).toHaveLength(10);
+    expect(PLATFORM_MCP_SERVICES.find(service => service.sourceId === "qichacha-company")).toMatchObject({
       id: "platform-qichacha-company",
       url: "https://agent.qcc.com/mcp/company/stream",
       transport: "streamable-http",
@@ -145,11 +145,11 @@ describe("platform-owned MCP catalog", () => {
     }
     expect(byId.get("platform-cloudbase-cn")?.title).toContain("国内站");
     expect(byId.get("platform-cloudbase-intl")?.title).toContain("国际站");
-    expect(new Set(PLATFORM_MCP_SERVICES.map((service) => service.id)).size).toBe(10);
-    expect(new Set(PLATFORM_MCP_SERVICES.map((service) => service.url)).size).toBe(10);
+    expect(new Set(PLATFORM_MCP_SERVICES.map((service) => service.id)).size).toBe(PLATFORM_MCP_SERVICES.length);
+    expect(new Set(PLATFORM_MCP_SERVICES.map((service) => service.url)).size).toBe(PLATFORM_MCP_SERVICES.length);
 
-    expect(platformMcpMarketItems()).toHaveLength(10);
-    expect(platformMcpMarketItems()[0]).toMatchObject({
+    expect(platformMcpMarketItems()).toHaveLength(25);
+    expect(platformMcpMarketItems().find(item => item.sourceId === "qichacha-company")).toMatchObject({
       id: "platform-qichacha-company",
       source: "platform",
       sourceId: "qichacha-company",
@@ -163,6 +163,16 @@ describe("platform-owned MCP catalog", () => {
     });
   });
 
+  it("offers all 15 public endpoints as credential-free quick connections with unique refs", () => {
+    const publicItems = platformMcpMarketItems().filter(item => item.connectMode === "quick");
+    expect(publicItems).toHaveLength(15);
+    expect(new Set(PLATFORM_MCP_SERVICES.map(item => item.suggestedRef)).size).toBe(PLATFORM_MCP_SERVICES.length);
+    for (const item of publicItems) {
+      expect(item).toMatchObject({ source: "platform", recommended: true, authHint: "none", transport: "streamable-http", oauthScopes: [] });
+      expect(item.url).toMatch(/^https:\/\//);
+    }
+  });
+
   it("matches platform services by Chinese name, English name, host, and category", () => {
     const ids = (query = "", category = "") => platformMarketItemsForQuery(query, category).map((item) => item.id);
     expect(ids("企查查")).toEqual(["platform-qichacha-company"]);
@@ -173,13 +183,13 @@ describe("platform-owned MCP catalog", () => {
     expect(ids("Linear")).toEqual(["platform-linear"]);
     expect(ids("cloudbase")).toEqual(["platform-cloudbase-cn", "platform-cloudbase-intl"]);
     expect(ids("国际站")).toEqual(["platform-cloudbase-intl"]);
-    expect(ids("", "data")).toEqual(["platform-qichacha-company", "platform-globalentity"]);
-    expect(ids("", "productivity")).toEqual(["platform-linear", "platform-notion", "platform-atlassian-rovo"]);
+    expect(ids("", "data")).toEqual(["platform-open-meteo", "platform-train-tickets", "platform-food-barcode", "platform-qichacha-company", "platform-globalentity"]);
+    expect(ids("", "productivity")).toEqual(["platform-china-calendar", "platform-linear", "platform-notion", "platform-atlassian-rovo"]);
     expect(ids("", "developer")).toEqual([
       "platform-cloudbase-cn", "platform-cloudbase-intl", "platform-aliyun-yunxiao", "platform-sentry",
     ]);
-    expect(ids("", "creative")).toEqual(["platform-canva"]);
-    expect(ids("", "finance")).toEqual([]);
+    expect(ids("", "creative")).toEqual(["platform-musicbrainz", "platform-tvmaze", "platform-canva"]);
+    expect(ids("", "finance")).toEqual(["platform-frankfurter", "platform-china-stock"]);
     expect(ids("unrelated")).toEqual([]);
   });
 
@@ -190,7 +200,7 @@ describe("platform-owned MCP catalog", () => {
     expect(platformCatalogPageWindow(10, 1, 12)).toEqual({ start: 0, platformOnPage: 10, dbStart: 0, dbLimit: 2 });
     expect(platformCatalogPageWindow(10, 2, 6)).toEqual({ start: 6, platformOnPage: 4, dbStart: 0, dbLimit: 2 });
 
-    const platform = platformMcpMarketItems()[0];
+    const platform = platformMarketItemsForQuery("qichacha", "data")[0];
     const categories = [
       { key: "data", label: "数据服务", count: 9 },
       { key: "finance", label: "金融投资", count: 2 },

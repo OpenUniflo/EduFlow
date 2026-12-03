@@ -240,3 +240,7 @@
 .ef-micro-side[hidden] {
   display: none;
 }
+
+.ef-micro-form-tools { display: grid; justify-items: end; gap: var(--sp-4); }
+.ef-micro-location-note { font-size: var(--fs-12); color: var(--muted); }
+.ef-micro-seg button:disabled { color: var(--muted); cursor: default; }

@@ -10,7 +10,7 @@ import { windowedRange } from "./virtualWindow";
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, initialAspectRatio, render, onFatalError }: {
+function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, initialAspectRatio, render, onViewedSegment, onFatalError }: {
   document: PDFDocumentProxy;
   page: number;
   segment: MaterialSegment;
@@ -19,6 +19,7 @@ function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, 
   active: boolean;
   initialAspectRatio: number;
   render: boolean;
+  onViewedSegment?(segmentId: string): void;
   onFatalError(reason: unknown): void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -60,13 +61,26 @@ function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, 
     };
   }, [availableWidth, document, onFatalError, page, render, zoom]);
 
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!rendered || !active || !canvas || !onViewedSegment) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting && entry.intersectionRatio > 0)) {
+        onViewedSegment(segment.id);
+        observer.disconnect();
+      }
+    });
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [active, onViewedSegment, rendered, segment.id]);
+
   return <article className={`atlas-pdf-page ${active ? "current" : ""}`} data-segment-id={segment.id} data-page-number={page} style={{ width: availableWidth > 0 ? `${Math.round(availableWidth * zoom)}px` : "min(100%, 820px)", aspectRatio: `1 / ${aspectRatio}` }}>
     {render || rendered ? <canvas ref={canvasRef} aria-label={`PDF 第 ${page} 页`} /> : null}
     {render && !rendered ? <div className="atlas-pdf-page-loading">{renderError ? <><AlertTriangle size={20} /><span>第 {page} 页渲染失败</span></> : <><LoaderCircle size={20} className="atlas-spin" /><span>正在渲染第 {page} 页</span></>}</div> : null}
   </article>;
 }
 
-export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourcePageCount, segments, activePage, zoom, navigationRequest, onVisiblePageChange, onNavigationSettled, onFatalError }: {
+export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourcePageCount, segments, activePage, zoom, navigationRequest, onVisiblePageChange, onNavigationSettled, onViewedSegment, onFatalError }: {
   courseId: string;
   materialId: string;
   staticSourceUrl?: string;
@@ -76,6 +90,7 @@ export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourc
   zoom: number;
   navigationRequest: MaterialNavigationRequest | null;
   onVisiblePageChange(page: number): void;
+  onViewedSegment?(segmentId: string): void;
   onNavigationSettled(token: number): void;
   onFatalError?(message: string): void;
 }) {
@@ -203,7 +218,7 @@ export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourc
     {error ? <div className="atlas-pdf-state atlas-pdf-error"><AlertTriangle size={28} /><h2>课件 PDF 加载失败</h2><p>{error}</p><button className="atlas-primary" onClick={reloadManually}><RotateCcw size={15} />重新加载</button></div> : !document ? <div className="atlas-pdf-state"><LoaderCircle size={30} className="atlas-spin" /><h2>正在加载原始 PDF</h2><p>首次打开可能需要几秒钟。</p></div> : <div className="atlas-pdf-pages" style={{ "--pdf-zoom": zoom } as React.CSSProperties}>
       {segments.map((segment, index) => {
         const page = segment.page ?? segment.order;
-        return <PdfPageCanvas key={segment.id} document={document} page={page} segment={segment} availableWidth={availableWidth} zoom={zoom} active={page === activePage} initialAspectRatio={defaultAspectRatio} render={index >= visible.start && index < visible.end} onFatalError={recoverDocumentAfterPageFailure} />;
+        return <PdfPageCanvas key={segment.id} document={document} page={page} segment={segment} availableWidth={availableWidth} zoom={zoom} active={page === activePage} initialAspectRatio={defaultAspectRatio} render={index >= visible.start && index < visible.end} onViewedSegment={onViewedSegment} onFatalError={recoverDocumentAfterPageFailure} />;
       })}
     </div>}
   </section>;

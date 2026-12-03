@@ -218,11 +218,12 @@ function marketQuery(client: SupabaseClient, term: string, category: string, opt
   // A database row for a platform-owned endpoint is superseded by the platform
   // metadata, so it must not also appear in rows, totals, or category counts.
   for (const service of PLATFORM_MCP_SERVICES) {
-    query = query.neq("url", service.url).neq("url", `${service.url}/`);
+    const url = service.url.replace(/\/+$/, "");
+    query = query.neq("url", url).neq("url", `${url}/`);
   }
   if (term) {
     const escaped = term.replace(/[%_]/g, "");
-    query = query.or(["title", "name", "description", "source_id"].map((column) => `${column}.ilike.%${escaped}%`).join(","));
+    query = query.or(["title", "name", "description", "source_id", "url"].map((column) => `${column}.ilike.%${escaped}%`).join(","));
   }
   if (category) query = query.eq("category", category);
   return query;
@@ -426,6 +427,7 @@ export function platformCatalogPageWindow(platformCount: number, page: number, l
 export function mergePlatformMarketPage(input: {
   platformItems: readonly McpMarketItem[];
   dbItems: readonly McpMarketItem[];
+  categoryPlatformItems?: readonly McpMarketItem[];
   dbTotal: number;
   dbCategories: readonly { key: string; label: string; count: number }[];
   page: number;
@@ -434,7 +436,7 @@ export function mergePlatformMarketPage(input: {
   const start = (input.page - 1) * input.limit;
   const platformItems = input.platformItems.slice(start, start + input.limit);
   const platformByCategory = new Map<string, number>();
-  for (const item of input.platformItems) platformByCategory.set(item.category, (platformByCategory.get(item.category) ?? 0) + 1);
+  for (const item of input.categoryPlatformItems ?? input.platformItems) platformByCategory.set(item.category, (platformByCategory.get(item.category) ?? 0) + 1);
   const categories = input.dbCategories.map((item) => ({
     ...item,
     count: item.count + (platformByCategory.get(item.key) ?? 0),
@@ -448,6 +450,24 @@ export function mergePlatformMarketPage(input: {
     recommendedIds: items.filter((item) => item.recommended).map((item) => item.id),
     hasMore: start + items.length < total,
   };
+}
+
+// Featured supplements can share an endpoint. Resolve their identities before counting or slicing a page.
+async function recommendedMarketRows(client: SupabaseClient, query: string) {
+  const byUrl = new Map<string, McpMarketServerRow>();
+  const batchSize = 200;
+  for (let offset = 0; ; offset += batchSize) {
+    const { data, error } = await marketQuery(client, query, "").eq("featured", true)
+      .order("title").order("id").range(offset, offset + batchSize - 1);
+    if (error) throw new ApiError(503, "MCP_MARKET_UNAVAILABLE", "MCP 推荐目录暂时不可用");
+    const rows = (data ?? []) as McpMarketServerRow[];
+    for (const row of rows) {
+      const key = row.url.replace(/\/+$/, "");
+      const existing = byUrl.get(key);
+      if (!existing || (row.source === "admin" && existing.source !== "admin")) byUrl.set(key, row);
+    }
+    if (rows.length < batchSize) return [...byUrl.values()];
+  }
 }
 
 export async function readMcpMarket(input: { query?: string; category?: string; page?: number; limit?: number; sync?: boolean } = {}) {
@@ -466,13 +486,23 @@ export async function readMcpMarket(input: { query?: string; category?: string; 
   const categoryFilter = input.category && CATEGORY_KEYS.has(input.category as McpMarketCategory) ? input.category : "";
   const page = Math.max(1, Math.min(input.page ?? 1, 10000));
   const limit = Math.max(1, Math.min(input.limit ?? 120, 200));
-  const platformItems = platformMarketItemsForQuery(query, categoryFilter);
+  const recommendedOnly = input.category === "recommended";
+  const matchingPlatform = platformMarketItemsForQuery(query, "");
+  const featuredPlatform = matchingPlatform.filter(item => item.recommended);
+  const featuredRows = await recommendedMarketRows(client, query);
+  const recommendedTotal = featuredPlatform.length + featuredRows.length;
+  const platformItems = recommendedOnly ? featuredPlatform : matchingPlatform.filter(item => !categoryFilter || item.category === categoryFilter);
   const window = platformCatalogPageWindow(platformItems.length, page, limit);
-  const countResult = await marketQuery(client, query, categoryFilter, { count: "exact", head: true });
-  if (countResult.error) throw new ApiError(503, "MCP_MARKET_UNAVAILABLE", "MCP 目录暂时不可用");
-  const dbTotal = countResult.count ?? 0;
+  let dbTotal = featuredRows.length;
+  if (!recommendedOnly) {
+    const countResult = await marketQuery(client, query, categoryFilter, { count: "exact", head: true });
+    if (countResult.error) throw new ApiError(503, "MCP_MARKET_UNAVAILABLE", "MCP 目录暂时不可用");
+    dbTotal = countResult.count ?? 0;
+  }
   let pageRows: McpMarketServerRow[] = [];
-  if (window.dbLimit > 0) {
+  if (recommendedOnly) {
+    pageRows = featuredRows.slice(window.dbStart, window.dbStart + window.dbLimit);
+  } else if (window.dbLimit > 0) {
     const rowsResult = await marketQuery(client, query, categoryFilter)
       .order("featured", { ascending: false })
       .order("title", { ascending: true })
@@ -491,12 +521,13 @@ export async function readMcpMarket(input: { query?: string; category?: string; 
     dbItems: pageRows.map((row) => marketDto(row)),
     dbTotal,
     dbCategories: categories,
+    categoryPlatformItems: matchingPlatform,
     page,
     limit,
   });
   return {
     items: merged.items, page, limit, total: merged.total, hasMore: merged.hasMore, categories: merged.categories,
-    recommendedIds: merged.recommendedIds,
+    recommendedIds: merged.recommendedIds, recommendedTotal,
     sync: {
       status: state.status, cursor: state.cursor, hasMore: Boolean(state.cursor) && !state.full_sync_completed,
       pageCount: state.page_count, serverCount: state.server_count, fullSyncCompleted: state.full_sync_completed,

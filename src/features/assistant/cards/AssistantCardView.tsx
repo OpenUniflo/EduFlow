@@ -140,7 +140,7 @@ function openTarget(event: { currentTarget: EventTarget | null }, actions: Assis
 type MicroEntry = ReturnType<typeof useMicroEntry>;
 
 /** The latest mounted card is the inline target; Host moves the one runner here. */
-function MicroFrameShell({ pathId, cardKey, cardType, children }: { pathId: string; cardKey: string; cardType: string; children: ReactNode }) {
+function MicroFrameShell({ pathId, cardKey, cardType, courseId, children }: { courseId?: string; pathId: string; cardKey: string; cardType: string; children: ReactNode }) {
   const { registerCard } = useMicroHost();
   const active = useActiveAssistantObject();
   const isActive = cardMatchesActiveObject(active, { kind: "micro", pathId });
@@ -148,7 +148,7 @@ function MicroFrameShell({ pathId, cardKey, cardType, children }: { pathId: stri
     if (!node) return;
     return registerCard(pathId, cardKey, node, cardType);
   }, [registerCard, pathId, cardKey, cardType]);
-  return <div className={`ef-assistant-micro-frame${isActive ? " is-context-active" : ""}`} ref={ref} data-card-type={cardType} data-path-id={pathId}>{children}</div>;
+  return <div className={`ef-assistant-micro-frame${isActive ? " is-context-active" : ""}`} ref={ref} data-card-key={cardKey} data-course-id={courseId} data-card-type={cardType} data-path-id={pathId}>{children}</div>;
 }
 
 function MicroFormTools({ entry, title }: { entry: MicroEntry; title: string }) {
@@ -207,7 +207,7 @@ function MicroPracticeCard({ card, display, entry, cardKey }: { card: AssistantC
     }
   );
   if (owner && (entry.form === "side" || entry.form === "focus")) {
-    return <MicroFrameShell pathId={entry.pathId} cardKey={cardKey} cardType="micro"><MicroAway entry={entry} /></MicroFrameShell>;
+    return <MicroFrameShell courseId={entry.courseId} pathId={entry.pathId} cardKey={cardKey} cardType="micro"><MicroAway entry={entry} /></MicroFrameShell>;
   }
   const inline = owner && entry.form === "inline";
   const footer = inline ? undefined : <MicroEntryActions
@@ -215,7 +215,7 @@ function MicroPracticeCard({ card, display, entry, cardKey }: { card: AssistantC
     label={entry.completed ? "再看一遍" : entry.progress ? "继续这道小练习" : "开始这道小练习"}
     note={entry.progress ? `${entry.completeSteps} / ${total} 步` : ""}
   />;
-  return <MicroFrameShell pathId={entry.pathId} cardKey={cardKey} cardType="micro">
+  return <MicroFrameShell courseId={entry.courseId} pathId={entry.pathId} cardKey={cardKey} cardType="micro">
     <Frame
       card={card}
       display={{ ...liveDisplay, description: inline ? undefined : liveDisplay.description }}
@@ -336,7 +336,7 @@ function RouteCard({ card, display, actions, session, cardKey }: CardProps & { c
   const owner = Boolean(entry.active && entry.form !== "closed" && host.presence?.cardKey === cardKey && host.presence?.pathId === microPathId);
   const inline = owner && entry.form === "inline";
   if (owner && (entry.form === "side" || entry.form === "focus")) {
-    return <div className={`ef-assistant-micro-frame${activeClass}`} data-card-type="route" data-course-id={card.courseId} data-path-id={microPathId}>
+    return <div className={`ef-assistant-micro-frame${activeClass}`} data-card-type="route" data-card-key={cardKey} data-course-id={card.courseId} data-path-id={microPathId}>
       <MicroAway entry={entry} />
     </div>;
   }
@@ -355,7 +355,7 @@ function RouteCard({ card, display, actions, session, cardKey }: CardProps & { c
   const runningDisplay = entry.path
     ? { ...display, title: entry.path.title, kicker: `小练习 · 约 ${entry.path.estimatedMinutes} 分钟`, description: undefined, meta: [], steps: undefined }
     : display;
-  return <div className={`ef-assistant-micro-frame${activeClass}`} data-card-type="route" data-course-id={card.courseId} data-path-id={microPathId}>
+  return <div className={`ef-assistant-micro-frame${activeClass}`} data-card-type="route" data-card-key={cardKey} data-course-id={card.courseId} data-path-id={microPathId}>
     <Frame
       card={card}
       display={inline ? runningDisplay : display}
@@ -417,7 +417,7 @@ function ChapterCard({ card, display, actions }: CardProps) {
   return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="course_chapter" data-course-id={card.courseId} data-chapter-id={card.chapterId}><Frame card={card} display={display} size="l" footer={<div className="ef-assistant-card-foot"><span>{display.meta?.[0] ?? ""}</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: card.courseId, chapterId: card.chapterId })}>{display.actionLabel ?? "打开这一章"}</button></div>} /></div>;
 }
 
-function CourseMatchCard({ card, display, actions }: CardProps) {
+export function CourseMatchCard({ card, display, actions }: CardProps) {
   if (card.cardType !== "course_match") return null;
   return <div className="ef-assistant-card-frame" data-card-type="course_match"><Frame card={card} display={display} size="l" footer={<div className="ef-assistant-card-foot"><span>目标：{card.goalText}</span></div>}>
     <div className="ef-assistant-card-choices">
@@ -477,7 +477,12 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
   const card = useMemo(() => parseAssistantCardRef(source.card), [cardIdentity]);
   const display = source.display && typeof source.display === "object" ? source.display as AssistantCardDisplay : null;
   const hydrated = useHydratedCard(card, display, session);
-  if (!card || !hydrated) return null;
+  if (!card) return null;
+  if (!hydrated) {
+    return hydrated === undefined && (card.cardType === "route" || card.cardType === "micro")
+      ? <span hidden data-pending-micro-card={identity} />
+      : null;
+  }
   const props: CardProps = { card, display: hydrated, session, actions };
   switch (card.cardType) {
     case "route": return <RouteCard {...props} cardKey={identity} />;
@@ -496,10 +501,10 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
 }
 
 /** Live responses carry server display data; history re-reads current state. */
-function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDisplay | null, session: MockSession): AssistantCardDisplay | null {
-  const [display, setDisplay] = useState<AssistantCardDisplay | null>(initial);
+function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDisplay | null, session: MockSession): AssistantCardDisplay | null | undefined {
+  const [display, setDisplay] = useState<AssistantCardDisplay | null | undefined>(initial ?? undefined);
   const [revision, setRevision] = useState(0);
-  useEffect(() => { setDisplay(initial); }, [initial]);
+  useEffect(() => { setDisplay(initial ?? undefined); }, [initial]);
   useEffect(() => {
     const update = () => setRevision((value) => value + 1);
     const unsubscribers = [
@@ -513,12 +518,12 @@ function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDi
     if (!card) return;
     let live = true;
     void hydrateCard(card, session).then((next) => {
-      if (!live || !next) return;
-      setDisplay(next);
+      if (!live) return;
+      setDisplay(next ?? initial);
       window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("eduflow:conversation-card-hydrated")));
-    }).catch(() => undefined);
+    }).catch(() => { if (live) setDisplay(initial); });
     return () => { live = false; };
-  }, [card, revision, session]);
+  }, [card, revision, session, initial]);
   return display;
 }
 

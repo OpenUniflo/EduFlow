@@ -201,9 +201,32 @@ export class WorkflowApiV2 {
     return apiRequest<{ items: WorkflowRunV2[] }>(endpoint("runs", { op: "assignment-active", workflowId, courseId, assignmentId, limit: 1 }));
   }
   events(runId: string, afterSeq = 0) { return apiRequest<{ events: WorkflowEventV2[]; nextSeq: number; hasMore: boolean; status: string; gap?:boolean }>(endpoint("events", { runId, afterSeq, limit: 100 })); }
-  async steps(runId: string) {
-    const items: WorkflowStepV2[] = []; let cursor: number | undefined;
-    do { const page = await apiRequest<{ items: WorkflowStepV2[]; nextCursor?: number }>(endpoint("steps", { runId, limit: 100, cursor })); items.push(...page.items); cursor = page.nextCursor ?? undefined; } while (cursor !== undefined);
+  async observe(runId: string, afterSeq: number) {
+    const observation = await apiRequest<WorkflowRunV2 | {
+      run: WorkflowRunV2;
+      page: Awaited<ReturnType<WorkflowApiV2["events"]>>;
+      detail: { items: WorkflowStepV2[]; nextCursor?: number | null };
+    }>(endpoint("runs", { id: runId, op: "observe", afterSeq, limit: 100 }));
+    // A still-open editor may reconnect to an older API during a deployment rollback.
+    if (!("detail" in observation)) {
+      if (observation.runId !== runId) throw new ApiResponseError();
+      const [page, detail] = await Promise.all([this.events(runId, afterSeq), this.steps(runId)]);
+      return { run: observation, page, detail };
+    }
+    const { items, nextCursor } = observation.detail;
+    if (nextCursor != null) {
+      const remaining = await this.steps(runId, nextCursor);
+      return { ...observation, detail: { items: items.concat(remaining.items) } };
+    }
+    return observation;
+  }
+  async steps(runId: string, cursor?: number) {
+    const items: WorkflowStepV2[] = [];
+    do {
+      const page = await apiRequest<{ items: WorkflowStepV2[]; nextCursor?: number }>(endpoint("steps", { runId, limit: 100, cursor }));
+      items.push(...page.items);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined);
     return { items };
   }
   threads(workflowId:string){return apiRequest<{items:WorkflowThreadV2[]}>(endpoint('threads',{workflowId}));}

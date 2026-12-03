@@ -12,8 +12,7 @@
   font-size: var(--fs-20);
   line-height: var(--lh-20);
   letter-spacing: -.01em;
-}.ef-micro-shell .ef-ui-obj-body--immersive{
-  flex-direction: row-reverse;
+
 }.ef-micro-shell .ef-ui-obj-stage{
   overflow: auto;
   border-right: 0;
@@ -454,11 +453,28 @@
   font-size: var(--fs-14);
   line-height: var(--lh-14);
 }@media (max-width: 900px){.ef-micro-page{
-    height: auto;
-    min-height: 100dvh;
+    height: calc(100dvh - var(--ef-mobile-nav-clearance, 76px));
+    min-height: 0;
     padding: var(--sp-8);
-  }.ef-micro-stage{
+  }
+  .ef-micro-shell .ef-ui-obj-body--immersive {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .ef-micro-shell .ef-ui-obj-stage,
+  .ef-micro-shell .ef-ui-obj-inspector {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  .ef-micro-stage {
+    min-width: 0;
+    min-height: 0;
     padding: var(--sp-16);
+    overflow-wrap: anywhere;
   }}@media (prefers-reduced-motion: reduce){.ef-micro-icon,.ef-micro-rail li{
     transition: none;
   }}
@@ -705,3 +721,12 @@
 .micro-h5p-host .h5p-content,
 .micro-h5p-host .h5p-iframe { min-height: 320px; }
 .micro-h5p-host .h5p-content > * { max-width: 100%; }
+
+@media (min-width: 901px) {
+  .ef-micro-shell .ef-ui-obj-body--immersive {
+    flex-direction: row-reverse;
+  }
+}
+
+.micro-source-materials { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.micro-source-materials button { max-width: 100%; white-space: normal; text-align: left; }

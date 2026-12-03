@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import { writeStudentClientConfig } from "./student-client-config.mjs";
 import { build } from "vite";
 
 const [outDirArg, release] = process.argv.slice(2);
@@ -12,11 +13,18 @@ const base = `/assets/${release}/`;
 
 await build({
   base,
-  define: { "import.meta.env.VITE_SUPABASE_URL": "window.location.origin" },
+  define: { "import.meta.env.VITE_EDUFLOW_INVITE_ONLY": JSON.stringify("true"),
+    "import.meta.env.VITE_SUPABASE_URL": "window.location.origin",
+    "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": "window.eduFlowPublishableKey" },
   build: { outDir, manifest: true }
 });
 
-const html = readFileSync(resolve(outDir, "index.html"), "utf8");
+writeStudentClientConfig(outDir);
+const htmlPath = resolve(outDir, "index.html");
+const raw = readFileSync(htmlPath, "utf8");
+if (!raw.includes("<head>")) throw new Error("Missing HTML head.");
+const html = raw.replace("<head>", `<head>\n    <script src="${base}student-config.js"></script>`);
+writeFileSync(htmlPath, html);
 const manifest = JSON.parse(readFileSync(resolve(outDir, ".vite/manifest.json"), "utf8"));
 const entries = Object.values(manifest).filter((asset) => asset.isEntry);
 const modules = [...html.matchAll(/<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1]);

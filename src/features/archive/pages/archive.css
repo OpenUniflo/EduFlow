@@ -1475,3 +1475,66 @@
   transition: opacity var(--dur-fast) var(--ease-out);
   pointer-events: none;
 }
+
+.ef-archive-assistant.is-locked {
+  max-width: min(275px, calc(100vw - 48px));
+}
+@media (max-width: 760px) {
+.ef-archive-assistant.is-locked {
+    top: 72px;
+    bottom: auto;
+    right: var(--sp-12);
+    left: auto;
+    max-width: 190px;
+    padding: 10px;
+  }
+.ef-archive-assistant.is-locked > p,
+.ef-archive-assistant.is-locked > header {
+    display: none;
+  }
+.ef-archive-assistant.is-locked > strong {
+    font-size: var(--fs-12);
+  }
+}
+@media (max-width: 760px) {
+.ef-atlas-people {
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+
+}
+@media (max-width: 760px) {
+.ef-archive[data-focus="course"]
+.ef-archive-guest-assistant,
+.ef-archive:has(.ef-atlas-courses, #atlas-discover)
+.ef-archive-guest-assistant {
+    display: none;
+  }
+}
+.atlas-discover-trigger {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--sp-4);
+  align-items: center;
+  white-space: nowrap;
+}
+.atlas-discover-trigger[aria-expanded="true"] {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  border-color: var(--brand);
+}
+#atlas-discover { background: var(--surface); }
+#atlas-discover > header, #atlas-discover > label { flex: none; }
+#atlas-discover .atlas-course-list, #atlas-discover .ef-archive-search-results {
+  overflow-y: auto;
+  min-height: 0;
+}
+#atlas-discover .ef-atlas-course-enter {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: var(--ctl-32);
+}
+#atlas-discover .ef-archive-course-mini-main {
+  min-height: var(--ctl-40);
+  align-content: center;
+}

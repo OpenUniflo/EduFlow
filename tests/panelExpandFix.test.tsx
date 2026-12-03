@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { PanelActions } from "@/features/home/PanelActions";
 import { rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
@@ -17,11 +20,28 @@ describe("one panel expand action", () => {
     expect(html).not.toContain("进入");
   });
 
-  it("navigates with returnTo so the conversation and panel can be restored", () => {
-    const source = read("src/features/home/PanelActions.tsx");
-    expect(source).toContain("navigate(expand.href, {");
-    expect(source).toContain("courseEntryState(expand.courseEntry.source, returnTo)");
-    expect(source).toContain("window.location.pathname");
+  it("restores the full conversation URL after expanding a panel", async () => {
+    const original = "/?conversation=sample&panel=1#latest";
+    const router = createMemoryRouter([
+      { path: "/", element: <PanelActions expand={{ kind: "page", href: "/records" }} /> },
+      { path: "/records", element: <span>Records</span> }
+    ], { initialEntries: [original] });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<RouterProvider router={router} />));
+      const button = container.querySelector("button");
+      expect(button).not.toBeNull();
+      await act(async () => button!.click());
+      expect(router.state.location.pathname).toBe("/records");
+      expect(router.state.location.state?.returnTo).toBe(original);
+      await act(async () => { await router.navigate(router.state.location.state.returnTo); });
+      const { pathname, search, hash } = router.state.location;
+      expect(pathname + search + hash).toBe(original);
+    } finally {
+      await act(async () => root.unmount());
+      router.dispose();
+    }
   });
 
   it("has one expand action in every affected panel", () => {

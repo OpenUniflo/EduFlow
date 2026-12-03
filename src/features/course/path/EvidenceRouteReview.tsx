@@ -31,12 +31,12 @@ export function EvidenceRouteReview({goal,adopted}:{goal:PersonalLearningPlan;ad
   }
   return <section className="ef-personal-goal" aria-label="个人路线调整">
     {currentPlan && <p>已采用 V{currentPlan.version} · 采用时已证明 {currentPlan.proved} 项，待学 {currentPlan.remaining} 项。</p>}
-    <button disabled={busy} onClick={()=>void change(false)}>按已有证明预览个人路线</button>
-    {preview && <><p>可免 {preview.studyPlan.proved.length} 项，仍需 {preview.studyPlan.remaining.length} 项。课程图新增 {preview.added.length} 个节点，移出 {preview.removed.length} 个节点。</p>
+    <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy} onClick={()=>void change(false)}>按已有证明预览全课路线</button>
+    {preview && <><p>全课标准中可免 {preview.studyPlan.proved.length} 项，仍需 {preview.studyPlan.remaining.length} 项。课程图新增 {preview.added.length} 个节点，移出 {preview.removed.length} 个节点。</p>
       <details><summary>核对已证明和待学步骤</summary><ul>{preview.studyPlan.proved.map(s=><li key={s.id}>已证明 · {title.get(s.id)??s.id}</li>)}</ul>
       <ol>{preview.studyPlan.remaining.map(s=><li key={s.criterionId}>{title.get(s.criterionId)??s.criterionId}</li>)}</ol></details>
       {preview.plan.execution && !preview.plan.execution.complete && <p>图结构调整尚缺可执行行动，请在课程能力图中补齐后采用。</p>}
-      <button disabled={busy} onClick={()=>{setPreview(undefined);setMessage("已保留原路线。");}}>保留原路线</button>
-      <button disabled={busy || preview.plan.execution?.complete===false} onClick={()=>void change(true)}>采用这条个人路线</button></>}
+      <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy} onClick={()=>{setPreview(undefined);setMessage("已保留原路线。");}}>保留原路线</button>
+      <button type="button" className="ef-ui-btn ef-ui-btn--primary" disabled={busy || preview.plan.execution?.complete===false} onClick={()=>void change(true)}>采用这条全课路线</button></>}
     <span role="status">{busy?"正在校验…":message}</span></section>;
 }

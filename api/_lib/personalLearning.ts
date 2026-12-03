@@ -11,6 +11,17 @@ import { allRows } from "./query.js";
 type Row = Record<string, unknown>;
 type CourseRoute = Awaited<ReturnType<typeof import("./personalCourseRoute.js").readPersonalCourseRoute>>;
 
+function groupRows(rows: readonly Row[], keyOf: (row: Row) => unknown) {
+  const groups = new Map<unknown, Row[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return groups;
+}
+
 export async function readPersonalLearning(client: SupabaseClient, server: SupabaseClient, userId: string, courseId: string, personal: CourseRoute, learning: Awaited<ReturnType<typeof readLearningData>>, completedPaths: ReadonlySet<string>, focusAssignment?:string): Promise<PersonalLearningPlan[]> {
   const courseResult = await client.from("courses").select("id,title,course_type,source_course_id,owner_user_id").eq("id",courseId).single();
   if (courseResult.error) throw courseResult.error;
@@ -23,7 +34,7 @@ export async function readPersonalLearning(client: SupabaseClient, server: Supab
   const configured = await allRows(server.from("personal_learning_goal_criteria").select("*").eq("course_id", courseId).order("position").order("criterion_id"), "Personal goal criteria");
 
 
-  const [assessed,proofRows,assignments, activityRows, availablePaths, attempts, results] = await Promise.all([
+  const [assessed,proofRows,assignments, activityRows, availablePaths, attempts, results, workRows] = await Promise.all([
     allRows(client.from("assignment_coverages").select("assignment_id,node_id,role,required").eq("course_id",courseId).order("id"),"Assessed standards"),
     allRows(client.from("work_standard_proofs").select("result_id,criterion_id,criterion_version,evidence_location,recorded_at,proof_scope").order("result_id").order("criterion_id"),"My independently reviewed standards"),
     allRows(client.from("course_assignments").select("id,title,acceptance_criteria").eq("course_id", courseId).order("id"), "Personal goal assignments"),
@@ -31,16 +42,21 @@ export async function readPersonalLearning(client: SupabaseClient, server: Supab
     allRows(client.from("micro_learning_paths").select("id,course_id,knowledge_id,title,description,revision").in("course_id", resourceCourses).eq("mode", "learn").eq("status", "published").order("id"), "Personal goal paths"),
     allRows(client.from("learning_attempts").select("id,course_id,assignment_id,attempt_number").eq("user_id", userId).is("withdrawn_at", null).order("id"), "Personal goal attempts"),
     allRows(client.from("performance_results").select("id,course_id,attempt_id,version,outcome,feedback,evaluated_at").eq("user_id", userId).order("version", { ascending: false }).order("id"), "Personal goal results"),
+    allRows(server.from("course_work_criterion_resources").select("node_id,criterion_id,criterion_version,assignment_id,title,rubric_text,position").eq("course_id",courseId).order("assignment_id").order("position").order("criterion_id"), "Course work resources"),
   ]);
+  const visibleAssignments = new Set(assignments.map(row => row.id));
   const paths = availablePaths.filter(path => path.course_id === courseId || visibleReferences.has(path.id));
-  const units = await fetchNavigationRowsByChunks(paths.map(p => String(p.id)), ids =>
-    client.from("micro_units").select("id,path_id").in("path_id",ids).order("id"), "Goal activity units");
-  const steps = await fetchNavigationRowsByChunks(units.map(u => String(u.id)), ids =>
-    client.from("micro_steps").select("id,unit_id,kind,interaction").in("unit_id",ids).order("id"), "Goal activity steps");
+  const steps = await fetchNavigationRowsByChunks(paths.map(path => String(path.id)), ids =>
+    client.from("micro_steps").select("id,kind,interaction,unit:micro_units!inner(path_id)")
+      .in("unit.path_id",ids).order("id"), "Goal activity steps");
+  const stepPath = (step: Row) => (step.unit as {path_id:string}).path_id;
   const mapping = await fetchNavigationRowsByChunks(steps.map(s => String(s.id)), ids =>
     client.from("micro_step_criteria").select("purpose,step_id,criterion_id,criterion_version").in("step_id",ids)
       .order("step_id").order("criterion_id").order("criterion_version"), "Goal activity standards");
-  const unitPath = new Map(units.map((row) => [row.id, row.path_id]));
+  const stepsByPath = groupRows(steps, stepPath);
+  const pathsByKnowledge = groupRows(paths, path => path.knowledge_id);
+  const mappingsByCriterion = groupRows(mapping, link => link.criterion_id);
+  const activitiesByCriterion = groupRows(activityRows, activity => activity.criterion_id);
   const latestResult = new Map<unknown, Row>();
   for (const row of results) if (!latestResult.has(row.attempt_id)) latestResult.set(row.attempt_id, row);
   const acquired = new Set(personal.states.filter((row) => satisfiesTeachingPrerequisite(String(row.status))).map((row) => String(row.node_id)));
@@ -57,7 +73,7 @@ export async function readPersonalLearning(client: SupabaseClient, server: Supab
     if (!rules.length && !preparation.length) return [];
     return [{ assignmentId: String(assignment.id), title: rules.length === rubric.length ? String(assignment.title) : String(assignment.title) + (mandatory.length ? " · 关联知识准备" : " · 相关知识练习"), rules:[...rules,...preparation] }];
   });
-  const standards = learning.criteria.filter(item => routeIds.has(item.knowledgeId) && (item.required || mapping.some(link => link.criterion_id === item.id && link.criterion_version === item.version && link.purpose === "evidence" && paths.some(path => path.knowledge_id === item.knowledgeId && steps.some(step => step.id === link.step_id && unitPath.get(step.unit_id) === path.id)))));
+  const standards = learning.criteria.filter(item => routeIds.has(item.knowledgeId) && (item.required || mapping.some(link => link.criterion_id === item.id && link.criterion_version === item.version && link.purpose === "evidence" && paths.some(path => path.knowledge_id === item.knowledgeId && steps.some(step => step.id === link.step_id && stepPath(step) === path.id)))));
   const order = new Map(personal.route.orderedNodeIds.map((id,index) => [id,index]));
   standards.sort((a,b) => (order.get(a.knowledgeId) ?? 0) - (order.get(b.knowledgeId) ?? 0) || a.displayOrder-b.displayOrder || a.id.localeCompare(b.id));
   const courseRules: Row[] = standards.map(item => ({ criterion_id: item.id, criterion_version: item.version }));
@@ -67,31 +83,32 @@ export async function readPersonalLearning(client: SupabaseClient, server: Supab
       const criterion = learning.criteria.find((item) => item.id === row.criterion_id && item.version === row.criterion_version);
       if (!criterion || !routeIds.has(criterion.knowledgeId)) return [];
       const blocked = Boolean(personal.evidenceExcluded?.includes(criterion.knowledgeId) || hasUnmetHardPrerequisite(criterion.knowledgeId, acquired, personal.route.prerequisiteEdges));
-      const activities: PersonalLearningActivity[] = activityRows.flatMap((activity) => {
-        if (activity.criterion_id !== criterion.id || activity.criterion_version !== criterion.version) return [];
-        const path = paths.find((item) => item.id === activity.path_id && item.revision === activity.path_revision && item.knowledge_id === criterion.knowledgeId);
+      const relevantPaths = pathsByKnowledge.get(criterion.knowledgeId) ?? [];
+      const links = (mappingsByCriterion.get(criterion.id) ?? []).filter(link => link.criterion_version === criterion.version);
+      const activities: PersonalLearningActivity[] = (activitiesByCriterion.get(criterion.id) ?? []).flatMap((activity) => {
+        if (activity.criterion_version !== criterion.version) return [];
+        const path = relevantPaths.find((item) => item.id === activity.path_id && item.revision === activity.path_revision);
         if (!path) return [];
         const purpose = activity.purpose as PersonalLearningActivity["purpose"];
         if (purpose === "check") {
-          const pathSteps = steps.filter((step) => unitPath.get(step.unit_id) === path.id);
+          const pathSteps = stepsByPath.get(path.id) ?? [];
           if (pathSteps.length !== 1 || pathSteps[0].kind !== "check" || !pathSteps[0].interaction ||
-            !mapping.some((link) => link.purpose === "evidence" && link.step_id === pathSteps[0].id && link.criterion_id === criterion.id && link.criterion_version === criterion.version)) return [];
+            !links.some(link => link.purpose === "evidence" && link.step_id === pathSteps[0].id)) return [];
         }
         return [{ pathId: String(path.id), revision: Number(path.revision), title: String(path.title), purpose }];
       });
-      for (const path of paths) {
-        if (path.knowledge_id !== criterion.knowledgeId || activities.some(item => item.pathId === path.id)) continue;
-        const linkedSteps = steps.filter(step => unitPath.get(step.unit_id) === path.id);
-        const mapped = mapping.filter(link => link.criterion_id === criterion.id && link.criterion_version === criterion.version
-          && linkedSteps.some(step => step.id === link.step_id));
+      for (const path of relevantPaths) {
+        if (activities.some(item => item.pathId === path.id)) continue;
+        const linkedSteps = stepsByPath.get(path.id) ?? [];
+        const mapped = links.filter(link => linkedSteps.some(step => step.id === link.step_id));
         const check = linkedSteps.length === 1 && linkedSteps[0].kind === "check" && linkedSteps[0].interaction && mapped.some(link => link.purpose === "evidence");
         if (check || mapped.some(link => link.purpose === "instruction")) activities.push({
           pathId: String(path.id), revision: Number(path.revision), title: String(path.title), purpose: check ? "check" : "guided"
         });
       }
       if (!activities.some(a => a.purpose !== "check")) {
-        for (const path of paths.filter(p => p.knowledge_id === criterion.knowledgeId && !activities.some(a => a.pathId === p.id))) {
-          const pathSteps = steps.filter(s => unitPath.get(s.unit_id) === path.id);
+        for (const path of relevantPaths.filter(path => !activities.some(a => a.pathId === path.id))) {
+          const pathSteps = stepsByPath.get(path.id) ?? [];
           if (pathSteps.length < 2 || !pathSteps.some(s => s.kind !== "check") || activityRows.some(a => a.path_id === path.id)) continue;
           activities.push({pathId:String(path.id),revision:Number(path.revision),title:String(path.title),purpose:"study",alignment:"knowledge"});
         }
@@ -121,6 +138,9 @@ export async function readPersonalLearning(client: SupabaseClient, server: Supab
       const resourceCoverage = {
         learning: activities.some(activity => activity.purpose !== "check" && activity.alignment !== "knowledge"),
         independentCheck: activities.some(activity => activity.purpose === "check"),
+        work: workRows.filter(item => item.node_id === criterion.knowledgeId && item.criterion_id === criterion.id
+          && item.criterion_version === criterion.version && visibleAssignments.has(item.assignment_id))
+          .map(item => ({assignmentId:String(item.assignment_id), title:String(item.title), position:Number(item.position), rubric:String(item.rubric_text)})),
       };
       const practiceNeedsSupport = practiceResults[practiceResults.length - 1]?.outcome === "incorrect";
       return [{ criterionId: criterion.id, version: criterion.version, practiceNeedsSupport, resourceCoverage, nodeId: criterion.knowledgeId, title: criterion.title, blocked, activities: blocked ? [] : activities.filter(a => a.purpose === "check" || !completedPaths.has(a.pathId)), evidence }];

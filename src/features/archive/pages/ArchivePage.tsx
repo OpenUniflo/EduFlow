@@ -1,6 +1,6 @@
 import { Lock, Network, RefreshCcw } from "lucide-react";
 import { useReducedMotion } from "motion/react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { useAssistantRuntime, AssistantRuntimeProvider } from "@/features/assistant/AssistantRuntimeContext";
@@ -22,11 +22,10 @@ import { ArchivePeopleBar } from "../components/ArchivePeopleBar";
 import { ArchivePersonPanel, ArchivePeopleSharePanel, type PanelPerson } from "../components/ArchivePeoplePanels";
 import { ArchiveNotificationsDialog } from "../components/ArchiveSocialDialogs";
 import { ArchiveAssistantPanel, GuestAssistantCard } from "../components/ArchiveAssistantPanel";
-import { ArchiveCourseFocusBar, ArchiveCourseMini, ArchiveDraftFocusBar, ArchiveLevelChip, ArchiveNodePanel } from "../components/ArchiveChrome";
+import { ArchiveCourseFocusBar, ArchiveDraftFocusBar, ArchiveLevelChip, ArchiveNodePanel } from "../components/ArchiveChrome";
 import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
 import { ArchiveSearchPanel } from "../components/ArchiveSearchPanel";
 import type { ArchiveAtlasSceneHandle } from "../components/ArchiveAtlasScene";
-import type { PopoverAnchor } from "../model/anchoredPopover";
 import { archiveCourseKnowledgeIds, searchArchive, type ArchiveModel } from "../model/atlasModel";
 import { useArchiveModelData } from "../model/useArchiveModel";
 import { communityByNodeId, detectAtlasCommunities } from "../model/atlasCommunities";
@@ -176,9 +175,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [percent, setPercent] = useState(100);
   const [level, setLevel] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [searchOpen, setSearchOpen] = useState(urlState.panel === "search");
-  const [coursesOpen, setCoursesOpen] = useState(false);
-  const [coursesAnchor, setCoursesAnchor] = useState<PopoverAnchor | null>(null);
+  const [searchOpen, setSearchOpen] = useState((urlState.panel === "search" || urlState.panel === "courses"));
+
   const [query, setQuery] = useState(urlState.search);
   const [focusedCourseId, setFocusedCourseId] = useState<string | null>(urlState.focus.type === "course" ? urlState.focus.id : null);
   const [selectedPeopleIds, setSelectedPeopleIds] = useState<string[]>(urlState.comparePersonIds);
@@ -234,7 +232,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const visibleAssistant = assistantOpen ? assistant : EMPTY_PRESENTATION;
   const draftActive = Boolean(session) && visibleAssistant.state === "brief" && visibleAssistant.draftIds.length > 0 && !focusedCourse;
   const selectedNode = model && selectedId ? model.nodeById.get(selectedId) ?? null : null;
-  const searchResults = useMemo(() => model ? searchArchive(model, query, people) : null, [model, people, query]);
+  const searchResults = useMemo(() => model ? searchArchive(model, query, !session ? [] : people) : null, [model, people, query, session]);
   const courseNodeIds = useMemo(() => model && focusedCourse ? archiveCourseKnowledgeIds(model, focusedCourse.id) : new Set<string>(), [focusedCourse, model]);
   const draftNodeIds = useMemo(() => new Set(draftActive ? visibleAssistant.draftIds : []), [draftActive, visibleAssistant.draftIds]);
   const selectedPeople = useMemo<PanelPerson[]>(() => {
@@ -304,7 +302,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     } else if (urlState.focus.type === "me") {
       setSelectedPeopleIds(["me"]);
     }
-    if (urlState.panel === "search") setSearchOpen(true);
+    if ((urlState.panel === "search" || urlState.panel === "courses")) setSearchOpen(true);
     if (urlState.panel === "people" || urlState.panel === "share") setSocialOpen(true);
     if (urlState.comparePersonIds.length) setSelectedPeopleIds(urlState.comparePersonIds);
   }, [model, urlState]);
@@ -313,7 +311,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   // knowledge result; follow URL changes without resetting the camera.
   useEffect(() => {
     if (!model || !initialisedRef.current) return;
-    if (urlState.panel === "search") {
+    if ((urlState.panel === "search" || urlState.panel === "courses")) {
       setSearchOpen(true);
       setQuery(urlState.search);
     }
@@ -484,28 +482,15 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   const openSearch = useCallback(() => {
     setAssistantOpen(false);
-    setCoursesOpen(false);
     setSearchOpen(true);
     setPanelParam("search");
   }, [setPanelParam]);
-
-  const toggleCourses = useCallback((event: MouseEvent<HTMLButtonElement>) => {
-    const opening = !coursesOpen;
-    setCoursesOpen(opening);
-    if (opening) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      setCoursesAnchor({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
-      setSearchOpen(false);
-      setAssistantOpen(false);
-      setSelectedId(null);
-      sceneRef.current?.shiftForDetail(false);
-    }
-  }, [coursesOpen]);
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
     setQuery("");
     setPanelParam(null);
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".atlas-discover-trigger")?.focus({preventScroll: true}));
   }, [setPanelParam]);
 
   const handleAssistantOpenChange = useCallback((next: boolean) => {
@@ -518,7 +503,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   const openCourse = useCallback((courseId: string, origin?: DOMRect, focusKnowledgeId?: string) => {
     if (!courseId || leavingForCourse) return;
-    setCoursesOpen(false);
     // Capture the exact course-plane cards and camera before the Archive panels
     // fade. The entry overlay replays those rectangles, and returning restores
     // the same camera instead of refitting a clipped plane.
@@ -538,7 +522,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   const focusCourse = useCallback((courseId: string) => {
     if (!courseId) return;
-    setCoursesOpen(false);
     courseFramedRef.current = false;
     void preloadCourseImmersive().catch(() => undefined);
     setSelectedId(null);
@@ -572,10 +555,15 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   const selectNode = useCallback((id: string | null) => {
     setSelectedId(id);
-    if (id) setCoursesOpen(false);
     sceneRef.current?.shiftForDetail(Boolean(id));
     if (id) {
       const next = new URLSearchParams(searchParams);
+      if (searchOpen) {
+        setSearchOpen(false);
+        setQuery("");
+        next.delete("panel");
+        next.delete("search");
+      }
       next.set("focus", `knowledge:${id}`);
       setSearchParams(next, { replace: true });
     } else {
@@ -584,7 +572,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       else if (next.get("focus")?.startsWith("knowledge:")) next.delete("focus");
       setSearchParams(next, { replace: true });
     }
-  }, [focusedCourse, searchParams, setSearchParams]);
+  }, [focusedCourse, searchParams, setSearchParams, searchOpen]);
 
   const focusNodeCamera = useCallback((id: string) => {
     if (!model) return;
@@ -646,13 +634,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   }, []);
 
   const closeDetailOrFocus = useCallback(() => {
-    if (selectedId) { selectNode(null); return; }
-    if (coursesOpen) { setCoursesOpen(false); return; }
-    if (focusedCourse) { clearCourseFocus(); return; }
     if (searchOpen) { closeSearch(); return; }
+    if (selectedId) { selectNode(null); return; }
+    if (focusedCourse) { clearCourseFocus(); return; }
     if (draftActive) return;
     if (selectedPeopleIds.length) { clearPeople(); return; }
-  }, [clearCourseFocus, clearPeople, closeSearch, coursesOpen, draftActive, focusedCourse, searchOpen, selectedId, selectNode, selectedPeopleIds.length]);
+  }, [searchOpen, clearCourseFocus, clearPeople, closeSearch, draftActive, focusedCourse, selectedId, selectNode, selectedPeopleIds.length]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -661,7 +648,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       if (event.key === "Escape") {
         event.preventDefault();
         if (notificationsOpen) { closeNotifications(); return; }
-        if (socialOpen) { setSocialOpen(false); return; }
+        if (socialOpen && !searchOpen) { setSocialOpen(false); return; }
         closeDetailOrFocus();
         return;
       }
@@ -670,7 +657,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [closeDetailOrFocus, closeNotifications, notificationsOpen, openSearch, socialOpen]);
+  }, [closeDetailOrFocus, closeNotifications, notificationsOpen, openSearch, socialOpen, searchOpen]);
 
   useEffect(() => {
     if (!assistantOpen || visibleAssistant.state === "idle") return;
@@ -768,7 +755,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {!session ? (
         <div className="ef-atlas-guest">
           <button type="button" className="ef-atlas-guest-login" onClick={() => navigate("/login", { state: authGateState(location) })}>登录</button>
-          <button type="button" className="ef-atlas-guest-courses" aria-pressed={coursesOpen} onClick={toggleCourses}>课程</button>
+          <button type="button" className="ef-atlas-guest-courses atlas-discover-trigger" aria-expanded={searchOpen} aria-controls="atlas-discover" onClick={searchOpen ? closeSearch : openSearch}>课程与搜索</button>
           <span><Lock size={11} aria-hidden />未登录 · 仅公开可见知识点</span>
         </div>
       ) : (
@@ -776,25 +763,13 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           sessionName={session.name}
           people={people}
           selectedIds={selectedPeopleIds}
-          courseCount={model.courses.length}
-          coursesOpen={coursesOpen}
+          searchExpanded={searchOpen}
           onToggleMe={toggleMe}
           onTogglePerson={togglePerson}
           onOpenPeople={() => setSocialOpen((value) => !value)}
-          onOpenSearch={() => { if (searchOpen) closeSearch(); else openSearch(); }}
-          onOpenCourses={toggleCourses}
+          onOpenSearch={searchOpen ? closeSearch : openSearch}
         />
       )}
-
-      {coursesOpen && coursesAnchor ? (
-        <ArchiveCourseMini
-          model={model}
-          anchor={coursesAnchor}
-          onClose={() => setCoursesOpen(false)}
-          onFocusCourse={focusCourse}
-          onOpenCourse={(id) => openCourse(id)}
-        />
-      ) : null}
 
       <ArchiveNotificationsDialog open={notificationsOpen} onClose={closeNotifications} />
 
@@ -828,6 +803,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
       {searchOpen ? (
         <ArchiveSearchPanel
+          catalog={model.courses}
+          guest={!session}
           belowStrip={searchYieldsPanel}
           query={query}
           results={searchResults}
@@ -843,7 +820,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           onSelectNode={(id) => { selectNode(id); focusNodeCamera(id); }}
           onFocusCourse={focusCourse}
           onOpenCourse={openCourse}
-          onSelectPerson={handlePersonSelect}
+          onSelectPerson={(person) => { closeSearch(); handlePersonSelect(person); }}
           onAskAssistant={(goal) => { closeSearch(); handleAssistantOpenChange(true); setSeedGoal({ key: `${Date.now()}`, goal }); }}
         />
       ) : null}
@@ -908,7 +885,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           />
         </AssistantRuntimeProvider>
       ) : (
-        <GuestAssistantCard onLogin={() => navigate("/login", { state: authGateState(location) })} onRegister={() => navigate("/register", { state: authGateState(location) })} />
+        <div className="ef-archive-guest-assistant"><GuestAssistantCard onLogin={() => navigate("/login", { state: authGateState(location) })} onRegister={() => navigate("/register", { state: authGateState(location) })} /></div>
       )}
 
       {session ? <EduFlowAssistant context={{ ...context, userRole: session.role, capabilities: session.capabilities } as AssistantContext} contextLabel="我的地图" ownedCapabilities={ARCHIVE_OWNED_CAPABILITIES} /> : null}

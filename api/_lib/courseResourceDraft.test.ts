@@ -8,7 +8,7 @@ import { proposeNodeResources } from "./courseResourceDraft.js";
 
 it("generates every standard across model request batches before saving one proposal", async () => {
   const gaps = Array.from({length:7}, (_, i) => ({
-    node_id:"node",id:"criterion-" + i,version:1,title:"Standard " + i,teaching:false,independent_check:false
+    node_id:"node",id:"criterion-" + i,version:1,title:"Standard " + i,teaching:false,independent_check:false,work:[]
   }));
   mocks.readiness.mockResolvedValue({gaps});
   mocks.generate.mockImplementation(async ({user}) => {

@@ -28,10 +28,13 @@ const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
 type SlotEntry = { element: HTMLElement; key: string; kind?: string };
 
 /** A card must be mounted in this conversation before inline becomes a target. */
-function timelineHasCard(pathId: string): boolean {
-  if (typeof document === "undefined" || !pathId) return false;
-  const escaped = pathId.replace(/["\\]/g, "\\$&");
-  return Boolean(document.querySelector(`.ef-home-timeline [data-card-type][data-path-id="${escaped}"]`));
+function inlineCardKey(input: MicroOpenInput): string | undefined {
+  if (typeof document === "undefined") return undefined;
+  const cards = Array.from(document.querySelectorAll<HTMLElement>(".ef-home-timeline [data-card-key][data-path-id]"))
+    .filter(card => card.dataset.pathId === input.pathId &&
+      (!input.courseId || !card.dataset.courseId || card.dataset.courseId === input.courseId));
+  if (input.cardKey) return cards.find(card => card.dataset.cardKey === input.cardKey)?.dataset.cardKey;
+  return cards.length === 1 ? cards[0].dataset.cardKey : undefined;
 }
 type SlotRegistry = Map<string, SlotEntry[]>;
 
@@ -362,16 +365,16 @@ export function useMicroHostController(options: {
 
   const open = useCallback((input: MicroOpenInput, form?: MicroForm) => {
     const current = stateRef.current.presence;
-    const hasInlineCard = timelineHasCard(input.pathId) || Boolean(input.cardKey);
+    const owner = inlineCardKey(input);
     inlineUserScrolledRef.current = false;
     // The single Micro entry starts a fresh scroll-follow window, whether it
     // came from a card button, the next-step strip or a route step.
     window.dispatchEvent(new Event("eduflow:learner-action-start"));
     captureOrigin();
     const preferred = preferredForm(input);
-    const base: MicroNonFocusForm = preferred === "inline" && !hasInlineCard ? "side" : preferred;
+    const base: MicroNonFocusForm = preferred === "inline" && !owner ? "side" : preferred;
     let next: MicroForm = form ?? base;
-    if (next === "inline" && !hasInlineCard) next = "side";
+    if (next === "inline" && !owner) next = "side";
     if (current?.form === "focus" && next !== "focus") restoreFocusRef.current = { pathId: current.pathId, form: next };
     if ((current?.form === "inline" && next === "closed") || ((!current || current.form === "closed") && next === "inline")) {
       requestHeight(current && current.pathId === input.pathId ? current.pathId : input.pathId);
@@ -379,7 +382,7 @@ export function useMicroHostController(options: {
     if (next === "focus") focusReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (next !== "focus") restoreFocusRef.current = { pathId: input.pathId, form: next };
     if (next !== "closed") writeMicroFormPreference(next);
-    dispatch({ type: "open", input, form: next, defaultForm: base });
+    dispatch({ type: "open", input: { ...input, cardKey: owner ?? input.cardKey }, form: next, defaultForm: base });
   }, [captureOrigin, latestCard, preferredForm, requestHeight]);
 
   const setForm = useCallback((form: MicroForm) => {
@@ -387,13 +390,18 @@ export function useMicroHostController(options: {
     if (!current || current.form === form) return;
     // A conversation card must exist before the runner can move into it. Never
     // leave an invisible inline state behind.
-    if (form === "inline" && !timelineHasCard(current.pathId)) return;
+    const owner = form === "inline" ? inlineCardKey(current) : undefined;
+    if (form === "inline" && !owner) return;
     captureOrigin();
     if (form === "focus") focusReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (form !== "focus") restoreFocusRef.current = { pathId: current.pathId, form };
     if ((current.form === "inline" && form === "closed") || (current.form === "closed" && form === "inline")) requestHeight(current.pathId);
     if (form !== "closed") writeMicroFormPreference(form);
-    dispatch({ type: "set-form", form });
+    if (form === "inline" && owner) {
+      dispatch({ type: "open", input: { ...current, cardKey: owner }, form, defaultForm: form });
+    } else {
+      dispatch({ type: "set-form", form });
+    }
   }, [captureOrigin, latestCard, requestHeight]);
 
   const close = useCallback(() => setForm("closed"), [setForm]);
@@ -411,7 +419,7 @@ export function useMicroHostController(options: {
   const exitFocus = useCallback(() => {
     const current = stateRef.current.presence;
     if (!current || current.form !== "focus") return;
-    setForm(current.returnForm);
+    setForm(current.returnForm === "inline" && !inlineCardKey(current) ? "side" : current.returnForm);
   }, [setForm]);
 
   const handleCompleted = useCallback(() => {
@@ -743,13 +751,13 @@ export function MicroCardAnchor({ pathId, cardKey, children }: { pathId: string;
 
 export function MicroFormSwitch({ current, onChange, label = "切换小练习形态", allowInline = true }: { current: MicroForm; onChange(form: MicroForm): void; label?: string; allowInline?: boolean }) {
   const forms: Array<{ form: Exclude<MicroForm, "closed">; label: string; icon: ReactNode }> = [
-    ...(allowInline ? [{ form: "inline" as const, label: "对话内", icon: <MessageSquare size={13} aria-hidden="true" /> }] : []),
+    { form: "inline", label: "对话内", icon: <MessageSquare size={13} aria-hidden="true" /> },
     { form: "side", label: "侧边", icon: <PanelRight size={13} aria-hidden="true" /> },
     { form: "focus", label: "沉浸", icon: <Maximize2 size={13} aria-hidden="true" /> }
   ];
-  return <div className="ef-micro-seg" role="group" aria-label={label}>
-    {forms.map((item) => <button key={item.form} type="button" data-micro-form={item.form} aria-pressed={current === item.form} title={`切换到${item.label}`} onClick={() => onChange(item.form)}>{item.icon}{item.label}</button>)}
-  </div>;
+  return <div className="ef-micro-form-tools"><div className="ef-micro-seg" role="group" aria-label={label}>
+    {forms.map((item) => <button key={item.form} type="button" data-micro-form={item.form} aria-pressed={current === item.form} disabled={item.form === "inline" && !allowInline} title={item.form === "inline" && !allowInline ? "当前对话没有可确定的练习卡位置" : `切换到${item.label}`} onClick={() => onChange(item.form)}>{item.icon}{item.label}</button>)}
+  </div>{!allowInline && <small className="ef-micro-location-note">当前对话没有可确定的练习卡位置</small>}</div>;
 }
 
 /** Side workspace, modal dialog and the one fixed portal container. */
@@ -834,7 +842,7 @@ export function MicroHostLayer({ host, session, sideVisible = true }: { host: Mi
       session={session}
       surface={panelForm ? "panel" : "inline"}
       hideHeader={!panelForm}
-      formControls={panelForm ? <MicroFormSwitch current={form} onChange={host.setForm} label={`切换 ${path.title} 的形态`} allowInline={timelineHasCard(presence.pathId)} /> : undefined}
+      formControls={panelForm ? <MicroFormSwitch current={form} onChange={host.setForm} label={`切换 ${path.title} 的形态`} allowInline={Boolean(inlineCardKey(presence))} /> : undefined}
       onFormChange={host.setForm}
       onCompleted={host.handleCompleted}
       onClose={panelForm ? host.close : undefined}

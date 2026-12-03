@@ -32,7 +32,11 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       if (context.courseId) return compatible.find(path => path.id === context.pathId && (path.courseId === context.courseId || path.referenceCourseIds?.includes(context.courseId!) || (!path.courseId && path.scope === "global"))) ?? null;
       return compatible.find(path => path.id === context.pathId) ?? null;
     }
-    return compatible.find((path) => path.courseId === context.courseId) ?? compatible.find(path => context.courseId && path.referenceCourseIds?.includes(context.courseId)) ?? compatible.find((path) => path.scope === "global") ?? null;
+    const inCourse = compatible.filter(path => path.courseId === context.courseId);
+    const referenced = compatible.filter(path => context.courseId && path.referenceCourseIds?.includes(context.courseId));
+    const global = compatible.filter(path => !path.courseId && path.scope === "global");
+    const ordered = [...inCourse, ...referenced, ...global];
+    return ordered.find(path => path.required) ?? ordered[0] ?? null;
   }
 
   getLesson(knowledgeId: string, context: { courseId?: string; coverageRole?: string } = {}) {
@@ -71,8 +75,8 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     return apiRequest<H5PContentDescriptor>("/api/micro",{method:"POST",body:JSON.stringify({action:"resolve-h5p",pathId,unitId,stepId,contentRef})});
   }
 
-  async completeStep(pathId: string, unitId: string, stepId: string, submission?: MicroLearningSubmission,contextCourseId?:string,metadata?:{decisionId?:string;clientDurationMs?:number;actionRunId?:string}) {
-    const identity = JSON.stringify([this.userId,pathId,unitId,stepId,submission,contextCourseId,metadata?.decisionId,metadata?.actionRunId]);
+  async completeStep(pathId: string, unitId: string, stepId: string, submission?: MicroLearningSubmission,contextCourseId?:string,metadata?:{visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}) {
+    const identity = JSON.stringify([this.userId,pathId,unitId,stepId,submission,contextCourseId,metadata?.decisionId,metadata?.choiceId,metadata?.visitId,metadata?.actionRunId]);
     const idempotencyKey = this.pendingAttempts.get(identity) ?? crypto.randomUUID();
     this.pendingAttempts.set(identity,idempotencyKey);
     const result = await apiRequest<{ correct: boolean; completed: boolean; pathProgress?: MicroPathProgress; actionStepIds?: string[] }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "complete-step", pathId, unitId, stepId, submission,contextCourseId,idempotencyKey,...metadata }) });

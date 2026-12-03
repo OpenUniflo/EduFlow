@@ -976,3 +976,13 @@
     animation: none;
   }
 }
+
+.ef-rec-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-16);
+}
+
+.ef-rec-view {
+  white-space: nowrap;
+}

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AssessmentWork } from "../../src/shared/learning/assessmentResources.js";
 import { z } from "zod";
 import { ApiError } from "./http.js";
 import { createJsonGenerationClient } from "./llm.js";
@@ -11,16 +12,16 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
   if (draft) {
     const saved = await client.from("course_authoring_drafts").select("revision,payload").eq("course_id", courseId).maybeSingle();
     if (saved.error) throw saved.error;
-    if (saved.data?.payload?.state?.microPathsEdited === true) replacementRevision = saved.data.revision;
+    if (saved.data?.payload?.previewRuntime || saved.data?.payload?.state?.microPathsEdited === true) replacementRevision = saved.data.revision;
     const coverages = saved.data?.payload?.previewRuntime?.curriculumCoverages;
     if (Array.isArray(coverages)) nodes = [...new Set(coverages.map(item => String(item.nodeId)))];
   }
-  type Item = {node_id:string; id:string|null; version:number|null; title:string; teaching:boolean; independent_check:boolean};
+  type Item = {node_id:string; id:string|null; version:number|null; title:string; teaching:boolean; independent_check:boolean; work:AssessmentWork[]};
   const rows:Item[] = [];
   for (let offset=0; ; offset+=500) {
     const query = replacementRevision === undefined
-      ? client.rpc("course_standard_readiness",{p_course:courseId,p_nodes:nodes})
-      : client.rpc("preview_authored_resource_readiness",{p_course:courseId,p_revision:replacementRevision});
+      ? client.rpc("course_assessment_readiness",{p_course:courseId,p_nodes:nodes})
+      : client.rpc("preview_course_assessment_readiness",{p_course:courseId,p_revision:replacementRevision});
     const result = await query.order("node_id").order("id").range(offset,offset+499);
     if (replacementRevision !== undefined && result.error?.code === "23503")
       throw new ApiError(409,"resources_in_use","这份草稿会替换已有证据或课程活动引用的资源，请保留原路径，通过资源审核补充新的活动。");
@@ -28,12 +29,13 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
     rows.push(...page);
     if (page.length < 500) break;
   }
-  const gaps = rows.filter(row => !row.teaching || !row.independent_check);
+  const gaps = rows.filter(row => !row.teaching || (!row.independent_check && !row.work.length));
   const digest = createHash("sha256").update(JSON.stringify([courseId, rows])).digest("hex");
-  return {total:rows.length, gaps, digest};
+  return {total:rows.length, gaps, digest, teaching:rows.filter(row => row.teaching).length,
+    independentChecks:rows.filter(row => row.independent_check).length, works:rows.filter(row => row.work.length).length};
 }
 
-export function requireReviewedReadiness(report: Awaited<ReturnType<typeof courseReadiness>>, digest: unknown) {
+export function requireReviewedReadiness(report: {total:number; gaps:readonly unknown[]; digest:string}, digest: unknown) {
   if (!report.total) throw new ApiError(422,"course_standards_missing","请先确定课程目标与学习标准。");
   if (report.gaps.length && report.digest !== digest)
     throw new ApiError(409,"course_resource_gaps","课程资源尚未齐备，请查看最新缺口，补充资源或明确确认仅启用已有内容。");

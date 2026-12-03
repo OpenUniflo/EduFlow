@@ -84,3 +84,33 @@
   color: var(--brand-ink);
   text-underline-offset: 0.16em;
 }
+
+.ef-scope-controls, .ef-course-replan {
+  display: grid;
+  gap: var(--sp-12);
+  padding: var(--sp-12);
+  border: 1px solid var(--line);
+  border-radius: var(--r-12);
+  background: var(--surface);
+}
+.ef-scope-controls label, .ef-course-brief-actions label, .ef-private-work label {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-4);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.ef-scope-controls select, .ef-course-brief-actions select, .ef-course-brief-actions input, .ef-private-work select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ctl-40);
+  padding: var(--sp-8) var(--sp-12);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-12);
+  font: inherit;
+}
+.ef-course-replan summary { cursor: pointer; color: var(--brand-ink); }
+.ef-personal-goal a:not(.ef-ui-btn) { color: var(--brand-ink); text-underline-offset: .18em; }
+.ef-personal-goal button { justify-self: start; }

@@ -1,8 +1,9 @@
 import { mechanismSchema, mechanismFeedback, type MicroMechanism, type MechanismAnswer } from "./microMechanisms.js";
+import { isTokenLab, tokenLabSchema, tokenLabWasExplored, type TokenLab } from "./tokenLabs.js";
 export type NativeMicroAnswer = string | string[] | number[] | MechanismAnswer;
 export type InteractionMode = "explore" | "challenge";
 
-export type NativeMicroInteraction = MicroMechanism
+export type NativeMicroInteraction = MicroMechanism | TokenLab
   | { type: "choice"; options: string[]; correctIndex: number }
   | { type: "multiple-choice"; options: string[]; correctIndexes: number[] }
   | { type: "fill-blank"; answers: string[]; caseSensitive?: boolean }
@@ -24,6 +25,7 @@ export function validateNativeMicroInteraction(interaction: NativeMicroInteracti
   try { return validateInteraction(interaction); } catch { return ["Malformed interaction definition."]; }
 }
 function validateInteraction(interaction: NativeMicroInteraction): string[] {
+  if (isTokenLab(interaction)) return tokenLabSchema.safeParse(interaction).success ? [] : ["Invalid token lab definition."];
   if (interaction.type === "flow-execution" || interaction.type === "simulation" || interaction.type === "data-transform") { const result = mechanismSchema.safeParse(interaction); return result.success ? [] : result.error.issues.map((issue) => issue.message); }
   if (interaction.type === "choice") return interaction.options.length >= 2 && unique(interaction.options) && Number.isInteger(interaction.correctIndex) && interaction.correctIndex >= 0 && interaction.correctIndex < interaction.options.length ? [] : ["Choice requires unique options and a valid answer."];
   if (interaction.type === "multiple-choice") return interaction.options.length >= 2 && unique(interaction.options) && interaction.correctIndexes.length > 0 && unique(interaction.correctIndexes) && interaction.correctIndexes.every((index) => Number.isInteger(index) && index >= 0 && index < interaction.options.length) ? [] : ["Multiple Choice requires unique options and valid answers."];
@@ -87,6 +89,7 @@ export function nativeChoiceOptionStates(
 
 export function isNativeMicroInteractionCorrect(interaction: NativeMicroInteraction, answer: unknown) {
   if (validateNativeMicroInteraction(interaction).length) return false;
+  if (isTokenLab(interaction)) return tokenLabWasExplored(interaction, answer);
   if (interaction.type === "flow-execution" || interaction.type === "simulation" || interaction.type === "data-transform") return mechanismFeedback(interaction, answer).correct;
   if (interaction.type === "choice") return typeof answer === "string" && answer === interaction.options[interaction.correctIndex];
   if (interaction.type === "multiple-choice") return numberArray(answer) && exactSet(answer.map(String), interaction.correctIndexes.map(String));

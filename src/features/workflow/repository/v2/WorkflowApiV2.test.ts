@@ -11,6 +11,30 @@ vi.mock("@/shared/api/apiClient", async importOriginal => ({
 describe("Workflow request failures", () => {
   beforeEach(() => request.mockReset());
 
+  it("fetches a complete observation with only one request for a short run", async () => {
+    const value = { run: { runId: "run" }, page: { events: [], nextSeq: 7 }, detail: { items: [], nextCursor: null } };
+    request.mockResolvedValueOnce(value);
+    expect(await new WorkflowApiV2().observe("run", 7)).toEqual(value);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toContain("op=observe&afterSeq=7");
+  });
+
+  it("finishes a legacy run response when reconnecting to an older server", async () => {
+    request.mockResolvedValueOnce({ runId: "run", status: "success" })
+      .mockResolvedValueOnce({ events: [], nextSeq: 9 }).mockResolvedValueOnce({ items: [] });
+    expect(await new WorkflowApiV2().observe("run", 9)).toEqual({
+      run: { runId: "run", status: "success" }, page: { events: [], nextSeq: 9 }, detail: { items: [] },
+    });
+  });
+
+  it("continues every overflow step page from its actual cursor", async () => {
+    request.mockResolvedValueOnce({ run: {}, page: {}, detail: { items: [{ invocation: 1 }], nextCursor: 9 } })
+      .mockResolvedValueOnce({ items: [{ invocation: 15 }], nextCursor: 15 })
+      .mockResolvedValueOnce({ items: [{ invocation: 29 }], nextCursor: null });
+    expect((await new WorkflowApiV2().observe("run", 1)).detail.items.map(row => row.invocation)).toEqual([1, 15, 29]);
+    expect(request.mock.calls.slice(1).map(([url]) => new URL(url, "https://example.invalid").searchParams.get("cursor"))).toEqual(["9", "15"]);
+  });
+
   it("reports an interrupted read in Chinese without retrying it", async () => {
     const failure = new TypeError("Failed to fetch");
     request.mockRejectedValueOnce(failure);

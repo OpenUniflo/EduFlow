@@ -25,7 +25,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const { client, user } = await createOptionalUserSupabase(request);
   if (request.method === "POST" && request.body?.action === "observe-step") {
     if (!user) throw new ApiError(401,"unauthorized","A valid session is required");
-    const event = z.object({expectedUserId:z.uuid().optional(),clientAt:z.iso.datetime().optional(),activeMs:z.number().int().nonnegative().optional(),eventId:z.uuid(),visitId:z.uuid(),ordinal:z.number().int().nonnegative(),
+    const event = z.object({expectedUserId:z.uuid().optional(),clientAt:z.iso.datetime().optional(),activeMs:z.number().int().nonnegative().optional(),eventId:z.uuid(),choiceId:z.uuid().optional(),visitId:z.uuid(),ordinal:z.number().int().nonnegative(),
       courseId:z.string().max(256).optional(),pathId:z.string().max(256),stepId:z.string().max(256),
       revision:z.number().int().positive(),visibleMs:z.number().int().min(0).max(2147483647),
       kind:z.enum(["enter","hidden","resume","explanation","leave"])}).parse(request.body);
@@ -46,9 +46,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       .eq("micro_units.path_id",event.pathId).maybeSingle();
     if (!dataOrThrow(step.data,step.error,"Observation step")) throw new ApiError(404,"step_unavailable","Unavailable step");
     const result = await createServerSupabase().from("learning_step_observations").upsert({
-      user_id:user.id,event_id:event.eventId,visit_id:event.visitId,ordinal:event.ordinal,course_id:courseId,
+      user_id:user.id,choice_id:event.choiceId,event_id:event.eventId,visit_id:event.visitId,ordinal:event.ordinal,course_id:courseId,
       path_id:event.pathId,path_revision:event.revision,step_id:event.stepId,kind:event.kind,visible_ms:event.visibleMs,client_at:event.clientAt,active_ms:event.activeMs
     },{onConflict:"user_id,event_id",ignoreDuplicates:true});
+    if (result.error?.code === "42501") throw new ApiError(409,"activity_choice_mismatch","活动选择与该资源不匹配。");
     dataOrThrow(result.data,result.error,"Step observation"); json(response,200,{recorded:true});return;
   }
   if (request.method === "GET" && request.query.view === "learning-data") {
@@ -208,15 +209,17 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     correct = h5pCompletionPasses(completion,policy);
   } else correct = nativeInteractionCorrect(interaction, body.submission === undefined ? body.answer : body.submission as NativeAnswer);
   if (!user) { json(response, 200, { correct, completed: false }); return; }
-  const metadata = z.object({ idempotencyKey: z.string().min(8).max(160).optional(), decisionId: z.uuid().optional(), actionRunId: z.uuid().optional(),
+  const metadata = z.object({ visitId:z.uuid().optional(),choiceId:z.uuid().optional(),hintSeen:z.boolean().optional(),idempotencyKey: z.string().min(8).max(160).optional(), decisionId: z.uuid().optional(), actionRunId: z.uuid().optional(),
     clientDurationMs: z.number().int().min(0).max(86400000).optional() }).safeParse(body);
   if (!metadata.success) throw new ApiError(400, "invalid_attempt_metadata", "Invalid attempt metadata");
   const submission = body.submission === undefined ? body.answer ?? null : body.submission;
   if (JSON.stringify(submission).length > 65536) throw new ApiError(400, "response_too_large", "Micro response is too large");
   const instruction = !interaction || interaction.mode === "explore" || step.kind === "explanation" || step.kind === "summary";
   const outcome = interaction?.type === "h5p" ? "reported_completion" : instruction ? "observed" : correct ? "correct" : "incorrect";
-  const recorded = await createServerSupabase().rpc(metadata.data.actionRunId ? 'record_action_micro_step' : "record_micro_step_attempt_v2", {
-    ...(metadata.data.actionRunId ? { p_run_id: metadata.data.actionRunId } : {}),
+  const recorded = await createServerSupabase().rpc(metadata.data.visitId ? "record_micro_step_with_visit" : metadata.data.actionRunId ? 'record_action_micro_step'  : "record_micro_step_attempt_v2", {
+    ...(metadata.data.visitId ? {p_visit_id:metadata.data.visitId,p_choice_id:metadata.data.choiceId ?? null,
+      p_hint_seen:metadata.data.hintSeen ?? null,p_run_id:metadata.data.actionRunId ?? null} :
+      metadata.data.actionRunId ? { p_run_id: metadata.data.actionRunId } : {}),
     p_route_node_ids: authorization?.selectedNodeIds ?? null,
     p_expected_version_id: authorization?.activeVersionId ?? null,
     p_user_id: user.id, p_path_id: body.pathId, p_unit_id: body.unitId, p_step_id: body.stepId,

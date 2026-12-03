@@ -29,6 +29,8 @@ export type ObjectPanelRoute = {
   runtime: CourseRuntimeData;
   projection: HomeCourseProjection;
   decision: NavigationDecision | null;
+  continueAction?: { title: string; run(): void };
+  onGoalSaved?(decision: NavigationDecision): void;
   onModeChange?(mode: CourseRouteMode): void;
   originRect?: DOMRect | null;
   originElement?: HTMLElement | null;
@@ -41,6 +43,8 @@ export type ObjectPanelRoute = {
 };
 
 export type ObjectPanelPractice = {
+  onBack?(): void;
+  backLabel?: string;
   panel: Extract<RightPanel, { kind: "practice" }>;
   assistantSessionId?: string;
   onOpenNextStep(step: { nodeId?: string; resourceKind: string; resourceId?: string; microPathId?: string; title: string }): void;
@@ -91,7 +95,8 @@ export function ObjectPanelSwitch({
       assistantSessionId={practice.assistantSessionId}
       onOpenNextStep={practice.onOpenNextStep}
       onClose={practice.onClose}
-      onReturn={practice.onClose}
+      onReturn={practice.onBack ?? practice.onClose}
+      returnLabel={practice.backLabel}
     />
   </Surface> : null;
 
@@ -109,6 +114,8 @@ export function ObjectPanelSwitch({
         courseTitle={route.runtime.course.title}
         projection={route.projection}
         decision={route.decision}
+        continueAction={route.continueAction}
+        onGoalSaved={route.onGoalSaved}
         {...(route.onBack ? { onBack: route.onBack } : {})}
         {...(route.backLabel ? { backLabel: route.backLabel } : {})}
         {...(route.entrySource ? { entrySource: route.entrySource } : {})}

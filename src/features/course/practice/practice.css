@@ -1766,3 +1766,5 @@
   max-width: 100%;
   white-space: normal;
 }
+
+.ef-practice-snapshot .ef-practice-full-text { white-space: pre-wrap; overflow-wrap: anywhere; }

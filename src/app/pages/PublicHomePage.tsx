@@ -1,4 +1,6 @@
 import { ArrowRight, BookOpen, Compass, Lock, Network, Sparkles, Target, Wrench } from "lucide-react";
+import { inviteOnly, pilotAdmissionHint } from "@/features/auth/pilotAdmission";
+import { authGateState } from "@/features/auth/authRedirect";
 import { useNavigate } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
@@ -19,28 +21,28 @@ export function PublicHomePage() {
     <main className="ef-pub">
       <section className="ef-pub-hero">
         <h1>想学什么，从一句话开始</h1>
-        <p>EduFlow 会帮你找到合适的课程，补齐前置知识，并在对话里陪你学完。</p>
+        <p>说说最近遇到的一件事，或者先试个简单的。</p>
         <GlassSurface radius={24} className="ef-pub-lock">
           <Lock size={18} aria-hidden />
-          <span>登录后可以和 EduFlow 对话</span>
+          <span>{inviteOnly ? pilotAdmissionHint : "登录后可以和 EduFlow 对话"}</span>
           <Button variant="primary" size="32" onClick={() => navigate("/login")}>登录</Button>
-          <Button variant="secondary" size="32" onClick={() => navigate("/register")}>注册</Button>
+          {!inviteOnly && <Button variant="secondary" size="32" onClick={() => navigate("/register")}>注册</Button>}
         </GlassSurface>
         <div className="ef-pub-chips" aria-label="你可以这样开始">
-          <span className="ef-pub-chip">我想做一个能查资料的 Agent</span>
-          <span className="ef-pub-chip">从零学 RAG</span>
-          <span className="ef-pub-chip">工具调用怎么做</span>
+          {["我还没想好，想随便看看", "我只有几分钟，想试个简单的", "我想把一件事讲清楚"].map(text =>
+            <button type="button" className="ef-ui-chip" key={text} onClick={() => navigate("/login", {state: authGateState({pathname: "/", search: "?" + new URLSearchParams({starter: text})})})}>{text}</button>
+          )}
         </div>
       </section>
 
       <section className="ef-pub-sec" aria-labelledby="ef-pub-courses">
-        <h2 id="ef-pub-courses">公开课程<button type="button" onClick={() => navigate("/archive")}>查看全部<ArrowRight size={14} aria-hidden /></button></h2>
+        <h2 id="ef-pub-courses">公开课程<button type="button" onClick={() => navigate("/archive?panel=courses")}>查看全部<ArrowRight size={14} aria-hidden /></button></h2>
         <div className="ef-pub-grid">
           {previewCourses.map((runtime) => (
             <article className="ef-pub-card" key={runtime.course.id}>
               <div className="ef-pub-tag"><Pill tone="quiet">公开</Pill></div>
               <h3>{runtime.course.subtitle ?? runtime.course.title}</h3>
-              <p>{runtime.course.description}</p>
+              {runtime.chapters[0] && <p>从「{runtime.chapters[0].title}」开始</p>}
               <span className="ef-pub-meta">{runtime.chapters.length} 章 · {runtime.lessons.length} 课 · {runtime.assignments.length} 个实践</span>
               <Button variant="ghost" size="32" onClick={() => navigate(`/courses/${runtime.course.id}`, { state: courseEntryState("home", "/") })}>浏览课程<ArrowRight size={14} aria-hidden /></Button>
             </article>

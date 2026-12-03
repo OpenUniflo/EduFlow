@@ -8,7 +8,7 @@ vi.mock("react", () => ({
   useCallback(fn: any, deps: any[]) { const i = host.index++; const old = host.slots[i]; if (!old || deps.some((d, j) => d !== old.deps[j])) host.slots[i] = { fn, deps }; return host.slots[i].fn; },
   useEffect(fn: any, deps: any[]) { const i = host.index++; const old = host.slots[i]; if (!old || deps.some((d, j) => d !== old.deps[j])) { host.effects.push(() => { old?.cleanup?.(); host.slots[i].cleanup = fn(); }); host.slots[i] = { deps }; } },
 }));
-const api = vi.hoisted(() => ({ environments: vi.fn(), history: vi.fn(), activeAssignmentRun: vi.fn(), tools: vi.fn(), get: vi.fn(), runSnapshot: vi.fn(), run: vi.fn(), events: vi.fn(), steps: vi.fn(), save: vi.fn(), saveEditor: vi.fn(), validateDraft: vi.fn(), createRun: vi.fn(), cancel: vi.fn(), resumeThread:vi.fn(), threads:vi.fn(), thread:vi.fn(), cancelThread:vi.fn(), discover: vi.fn(), evaluations: vi.fn(), retryEvaluation: vi.fn() }));
+const api = vi.hoisted(() => ({ environments: vi.fn(), history: vi.fn(), activeAssignmentRun: vi.fn(), tools: vi.fn(), get: vi.fn(), runSnapshot: vi.fn(), run: vi.fn(), observe: vi.fn(), events: vi.fn(), steps: vi.fn(), save: vi.fn(), saveEditor: vi.fn(), validateDraft: vi.fn(), createRun: vi.fn(), cancel: vi.fn(), resumeThread:vi.fn(), threads:vi.fn(), thread:vi.fn(), cancelThread:vi.fn(), discover: vi.fn(), evaluations: vi.fn(), retryEvaluation: vi.fn() }));
 vi.mock("@/shared/api/supabaseClient", () => ({ supabaseClient: { auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "test-bearer" } } }), signOut: vi.fn() } } }));
 vi.mock("../../repository/v2/WorkflowApiV2", () => ({
   WorkflowApiV2: class { constructor() { return api; } },
@@ -60,6 +60,10 @@ beforeEach(() => {
   api.retryEvaluation.mockResolvedValue({ evaluation: { evaluationId: "evaluation", runId: "old", status: "queued" } });
   api.get.mockResolvedValue(initial);
   api.runSnapshot.mockResolvedValue(initial);
+  api.observe.mockImplementation(async (id: string, after: number) => {
+    const [run, page, detail] = await Promise.all([api.run(id), api.events(id, after), api.steps(id)]);
+    return { run, page, detail };
+  });
   api.run.mockImplementation(async (id: string) => ({ ...oldRun, runId: id }));
   api.events.mockImplementation(async (id: string) => ({ events: [{ protocolVersion: "1", eventId: `event-${id}`, runId: id, seq: 1, type: "run.success", occurredAt: oldRun.createdAt, payload: {} }], nextSeq: 1, hasMore: false }));
   api.steps.mockResolvedValue({ items: [{ stepId: "step", nodeId: "end" }] });

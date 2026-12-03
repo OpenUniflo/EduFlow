@@ -16,7 +16,7 @@ describe("Inline Micro actions", () => {
     const html = renderToStaticMarkup(<MicroStepPanel path={path} unitId="unit" step={path.units[0].steps[0]} repository={repository} session={null} review={false} active busy={false} previous={null} onBack={() => undefined} onNext={() => undefined} onReturn={() => undefined} />);
     // No distinct explanation is available, so the why control is not shown.
     expect(html).not.toContain("为什么？");
-    expect(html).toContain("继续");
+    expect(html).toMatch(/<button class="atlas-primary">标记已读/);
     expect(html).not.toContain("上一步");
   });
 

@@ -3,7 +3,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock, FileText, GitBranch, PenLine,
   Link2, LoaderCircle, Lock, Paperclip, Plus, RefreshCw, RotateCcw, Search, Send, Upload, Wrench, X
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -50,6 +50,7 @@ export type PracticeObjectProps = {
   size: "panel" | "immersive";
   onClose?: () => void;
   onReturn?: () => void;
+  returnLabel?: string;
   /** Conversation thread that should receive the submission / result. */
   assistantSessionId?: string;
   onSubmitted?: (attemptId: string) => void;
@@ -93,7 +94,7 @@ function PracticeConfirmDialog({ titleId, kicker, title, description, children, 
  * route. It keeps the real Attempt/PerformanceResult authorities: the client
  * never chooses pass/fail and the AI evaluator path never writes.
  */
-export function PracticeObject({ session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep }: PracticeObjectProps) {
+export function PracticeObject({ session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep }: PracticeObjectProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -103,6 +104,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const requestedWorkflowRunId = searchParams.get("workflowRun") ?? "";
   const runtime = applicationServices.courseRepository.getCourse(courseId);
   const assignment = runtime?.assignments.find((item) => item.id === assignmentId);
+  const evaluatorGroupId = useId();
   const compatibility = practiceCompatibility(assignment);
   const workflowTemplateId = compatibility === "workflow" ? assignment?.workflowTemplateId : undefined;
   const isInstruction = assignment?.mode === "instruction";
@@ -417,7 +419,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const canSubmit = canSubmitPractice(compatibility);
   const workflowRun = workflowRuns.find(run => run.runId === selectedWorkflowRunId);
   const response: AssignmentResponse | null = compatibility === "workflow"
-    ? workflowRun ? { kind: "workflow", runId: workflowRun.runId } : null
+    ? workflowRun ? { kind: "workflow", runId: workflowRun.runId, ...(draft.attachmentIds.length ? {attachmentSourceIds:draft.attachmentIds} : {}) } : null
     : buildPracticeResponse(compatibility, draft);
   const ready = Boolean(response);
   const submitting = busy || uploading;
@@ -672,10 +674,10 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     </details>
   </div>;
 
-  const evaluatorSection = <fieldset className="ef-practice-evaluator">
+  const evaluatorSection = (surface: "confirmation" | "inspector") => <fieldset className="ef-practice-evaluator">
     <legend>提交给</legend>
     {evaluatorOptions.filter((option) => option.id === "teacher" || aiAvailable).map((option) => <label key={option.id} className={`ef-practice-evaluator-option ${evaluator === option.id ? "is-selected" : ""}`}>
-      <input type="radio" name="practice-evaluator" value={option.id} checked={evaluator === option.id} onChange={() => setEvaluator(option.id)} />
+      <input type="radio" name={evaluatorGroupId + "-" + surface} value={option.id} checked={evaluator === option.id} onChange={() => setEvaluator(option.id)} />
       <span className="ef-practice-radio" aria-hidden="true" />
       <span className="ef-practice-evaluator-copy"><strong>{option.label}</strong><small>{option.detail}</small></span>
     </label>)}
@@ -693,7 +695,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次动手任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready} onCancel={() => setConfirming(false)} onConfirm={() => void submit()}>
     {submissionItems}
     <p className="ef-practice-warning" role="note"><AlertTriangle size={15} aria-hidden="true" />提交内容会保存为只读记录；交错了可以撤回这次提交，再重新提交。</p>
-    {evaluatorSection}
+    {evaluatorSection("confirmation")}
     {error ? <p className="ef-practice-error" role="alert">{error}</p> : null}
   </PracticeConfirmDialog>;
 
@@ -879,7 +881,11 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       </label> : null}
       {workflowRunList === "ready" && requestedWorkflowRunId && !workflowRuns.some(candidate => candidate.runId === requestedWorkflowRunId) ? <p role="status">带回的运行不可用于本作业，请选择本作业已完成的运行。</p> : null}
     </section> : null}
-    {error ? <p className="ef-practice-error" role="alert">{error}</p> : null}
+    {workflowRun ? <section aria-label="实验报告与逐题记录">
+      <h3>实验报告与逐题记录</h3>
+      <p>可随这次运行提交报告和逐题结果。教师会看到本次提交的附件。</p>
+      {attachmentBlock}
+    </section> : error && <p className="ef-practice-error" role="alert">{error}</p>}
   </div>;
 
   const feedback: AssignmentFeedback | undefined = result?.feedback;
@@ -902,7 +908,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   function learnMissingKnowledge(nodeId: string) {
     const micro = applicationServices.microLearningRepository.getPath(nodeId, { courseId, mode: "learn" });
     if (micro) {
-      const target = createMicroLearningNavigation(nodeId, { courseId, returnTo: `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}` });
+      const target = createMicroLearningNavigation(nodeId, { courseId, pathId: micro.id, returnTo: `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}` });
       navigate(target.to, { state: target.state });
       return;
     }
@@ -950,7 +956,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       </div>
     </div>
     {historySection}
-    {runtime?.course.courseType === "personal" && submittedWorkflow && result.outcome === "pending" && <PrivateWorkflowReviewer key={result.attemptId} attemptId={result.attemptId} />}
+    {runtime?.course.courseType === "personal" && result.outcome === "pending" && <PrivateWorkflowReviewer key={result.attemptId} attemptId={result.attemptId} />}
     {nextStep ? <ObjectShellSection icon={<ArrowRight size={15} />} title="下一步" description={nextStep.minutes ? `约 ${nextStep.minutes} 分钟` : undefined}>
       <div className="ef-practice-next-step">
         <strong>{nextStep.title}</strong>
@@ -993,7 +999,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       <ObjectShellSection icon={<Lock size={15} />} title="提交快照" description={`第 ${attemptNumber} 次尝试 · 只读`} actions={<Pill tone="quiet">只读</Pill>}>
         <dl className="ef-practice-snapshot">
           <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? "文字 / 附件提交" : result.response.kind === "code" ? "文件 / 链接提交" : result.response.kind === "workflow" ? "工作流冻结版本" : result.response.kind}</dd></div>
-          <div><dt>提交内容</dt><dd>{submittedText ? submittedText.slice(0, 240) : "仅附件"}</dd></div>
+          <div><dt>提交内容</dt><dd className={submittedOpen ? "ef-practice-full-text" : undefined}>{submittedText ? (submittedOpen ? submittedText : submittedText.slice(0, 240)) : "仅附件"}</dd></div>
           <div><dt>附件</dt><dd>{attachmentCount ? `${attachmentCount} 份原始文件` : "无"}</dd></div>
           <div><dt>评估者</dt><dd>{evaluatorLabel} · {evaluatedLabel ?? "结果已保存"}</dd></div>
         </dl>
@@ -1041,6 +1047,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     : viewState === "disabled" ? { label: "已停用", tone: "danger" as const }
     : { label: "未开始", tone: "quiet" as const };
   const tools = <div className="ef-practice-tools">
+    {size === "panel" && returnLabel && <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={returnToLearning}><ArrowLeft size={15} />{returnLabel}</button>}
     {size === "immersive" ? <button type="button" className="ef-home-icon" onClick={returnToLearning} aria-label="返回学习来源" title="返回学习来源"><ArrowLeft size={15} /></button> : null}
     {onClose ? <button type="button" className="ef-home-icon" onClick={onClose} aria-label="关闭动手任务面板"><X size={15} /></button> : null}
   </div>;
@@ -1051,7 +1058,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   if (size === "immersive") {
     const centerStage = viewState === "workflow" || viewState === "disabled" || (blocked && viewState === "draft");
     return <main className="ef-practice-page">
-      <ObjectShell size="immersive" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} overlay={overlay} stage={<div className={centerStage ? "ef-practice-stage-group is-centered" : "ef-practice-stage-group"}>{body}{resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}</div>} inspector={<>{requirements}{result ? <div className="ef-practice-evaluator-readonly"><span>评估者</span><strong>{evaluatorLabel}</strong></div> : evaluatorSection}</>} inspectorTitle="任务与评估" footer={footer} />
+      <ObjectShell size="immersive" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} overlay={overlay} stage={<div className={centerStage ? "ef-practice-stage-group is-centered" : "ef-practice-stage-group"}>{body}{resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}</div>} inspector={<>{requirements}{result ? <div className="ef-practice-evaluator-readonly"><span>评估者</span><strong>{evaluatorLabel}</strong></div> : evaluatorSection("inspector")}</>} inspectorTitle="任务与评估" footer={footer} />
       {createOpen ? <WorkflowCreateDialog onClose={() => setCreateOpen(false)} onCreated={(id) => {
         setCreateOpen(false);
         void workflowApiV2.listPage({ search: "", scope: "all", sort: "updated", page: 1, pageSize: 24 }).then((page) => {

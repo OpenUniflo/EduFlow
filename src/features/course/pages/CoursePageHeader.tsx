@@ -46,7 +46,7 @@ export function CoursePageHeader({
           aria-valuenow={model.learned}
         ><i style={{ width: `${model.progress}%` }} /></span> : null}
         <span>{progressLabel}</span>
-        {authenticated && model.currentChapter ? <span className="ef-course-page-current">当前：{model.currentChapter}</span> : null}
+        {authenticated && model.currentChapter ? <span className="ef-course-page-current" title="依据课程中正在学习或已有学习记录的知识点">学习记录 · {model.currentChapter}</span> : null}
       </div>
     </div>
     <nav className="ef-course-page-tabs" aria-label="课程视图" role="tablist">

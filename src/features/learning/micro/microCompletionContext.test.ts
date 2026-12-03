@@ -24,7 +24,7 @@ describe("Micro optional completion context", () => {
     expect(resolveMicroCompletionContext(input)).toEqual([
       { kind: "material", title: "Book", href: "/courses/route-only-course/materials/book?segment=page-15" },
       { kind: "practice", title: "Practice", href: "/courses/route-only-course/assignments/practice" },
-      { kind: "next", title: "Next Knowledge", href: "/learn/micro/next?courseId=route-only-course" }
+      { kind: "next", title: "Next Knowledge", href: "/learn/micro/next?courseId=route-only-course&pathId=path-identity" }
     ]);
   });
   it("has no fabricated context for standalone or an unrelated Course", () => {
@@ -92,7 +92,7 @@ it("continues across server-computed bridges without adding material or assignme
     { nodeId: 'bridge-two', title: 'Bridge two', state: 'eligible', blockedBy: [] },
   ], nextAction: { ...decision.nextAction, nodeId: 'bridge-two' } };
   expect(resolveMicroCompletionContext({ ...input, knowledgeId: 'bridge-one', decision: bridgeDecision })).toEqual([
-    { kind: 'next', title: 'Bridge two', href: '/learn/micro/bridge-two?courseId=route-only-course' },
+    { kind: 'next', title: 'Bridge two', href: '/learn/micro/bridge-two?courseId=route-only-course&pathId=path-identity' },
   ]);
 });
 
@@ -102,6 +102,6 @@ it("continues from Course Knowledge to a server-computed bridge", () => {
     { nodeId: 'bridge-next', title: 'Bridge next', state: 'eligible', blockedBy: [] },
   ], nextAction: { ...decision.nextAction, nodeId: 'bridge-next' } };
   expect(resolveMicroCompletionContext({ ...input, decision: bridgeDecision }).find(action => action.kind === 'next')).toEqual(
-    { kind: 'next', title: 'Bridge next', href: '/learn/micro/bridge-next?courseId=route-only-course' },
+    { kind: 'next', title: 'Bridge next', href: '/learn/micro/bridge-next?courseId=route-only-course&pathId=path-identity' },
   );
 });

@@ -23,7 +23,95 @@ export type PlatformMcpService = {
   oauthResourceMetadataUrl?: string;
 };
 
+type PublicMcpListing = Pick<PlatformMcpService, "sourceId" | "name" | "title" | "category" | "url" | "description">;
+
+const publicServices: readonly PublicMcpListing[] = [
+  {
+    sourceId: "frankfurter", name: "Frankfurter", title: "汇率换算", category: "finance",
+    url: "https://mcp.frankfurter.dev/",
+    description: "按最新或历史参考汇率换算金额，例如查一万日元约合多少人民币。",
+  },
+  {
+    sourceId: "open-meteo", name: "Open-Meteo", title: "城市天气", category: "data",
+    url: "https://open-meteo.caseyjhand.com/mcp",
+    description: "查目的地的气温和降雨概率，看看明天出门要不要带伞。",
+  },
+  {
+    sourceId: "china-stock", name: "Stock MCP", title: "A 股行情", category: "finance",
+    url: "https://mcp.pianam.cn/stock-mcp/mcp",
+    description: "用股票名称或代码查询最近行情、涨跌幅和数据更新时间。",
+  },
+  {
+    sourceId: "train-tickets", name: "12306 Train MCP", title: "火车票余票", category: "data",
+    url: "https://mcp.pianam.cn/train-mcp/mcp",
+    description: "查询指定日期两地之间的车次、出发时间和各席别余票。",
+  },
+  {
+    sourceId: "bibooks", name: "bibooks", title: "英语听读", category: "education",
+    url: "https://bibooks.org/mcp",
+    description: "按英语水平和时长找双语故事，获取阅读页和音频链接。",
+  },
+  {
+    sourceId: "hot-trending", name: "Hot Trending MCP", title: "中文热榜", category: "research",
+    url: "https://mcp.pianam.cn/hot-mcp/mcp",
+    description: "看看 B 站、微博等平台上哪些话题正在上榜，打开原始链接。",
+  },
+  {
+    sourceId: "pantry-recipes", name: "Al Horno con Papa", title: "按食材找菜谱", category: "other",
+    url: "https://mcp.alhornoconpapa.com.ar/mcp",
+    description: "输入家里已有的食材，查找匹配的西班牙语菜谱和还需准备的材料。",
+  },
+  {
+    sourceId: "astronomy", name: "Astronomy MCP", title: "月相与观星", category: "education",
+    url: "https://astronomy.caseyjhand.com/mcp",
+    description: "查询今晚的月相、天体升落时间和下一次满月的日期。",
+  },
+  {
+    sourceId: "food-barcode", name: "Open Food Facts", title: "食品条码查询", category: "data",
+    url: "https://openfoodfacts.caseyjhand.com/mcp",
+    description: "用包装条码查询食品品牌、规格和已收录的配料记录。",
+  },
+  {
+    sourceId: "china-calendar", name: "China Calendar & Lunar", title: "中国节假日与农历", category: "productivity",
+    url: "https://mcp.pianam.cn/calendar-mcp/mcp",
+    description: "查公历对应的农历日期，核对已收录年份的节假日和调休安排。",
+  },
+  {
+    sourceId: "tablejourney", name: "TableJourney", title: "旅行美食体验", category: "other",
+    url: "https://tablejourney.com/mcp",
+    description: "按目的地和菜系找餐厅、美食之旅和烹饪体验。",
+  },
+  {
+    sourceId: "musicbrainz", name: "MusicBrainz", title: "音乐专辑查询", category: "creative",
+    url: "https://musicbrainz.caseyjhand.com/mcp",
+    description: "查歌手、专辑和曲目信息，例如周杰伦的《范特西》是哪年发行的。",
+  },
+  {
+    sourceId: "tvmaze", name: "TVmaze", title: "剧集版本查询", category: "creative",
+    url: "https://tvmaze.caseyjhand.com/mcp",
+    description: "比较同名剧集的首播日期、播出平台和平均片长。",
+  },
+  {
+    sourceId: "unesco-heritage", name: "UNESCO Heritage MCP", title: "世界遗产研学", category: "education",
+    url: "https://unesco-heritage.caseyjhand.com/mcp",
+    description: "查良渚等遗产地的入选年份、评选标准和遗产说明。",
+  },
+  {
+    sourceId: "met-museum", name: "Met Museum MCP", title: "大都会博物馆藏品", category: "education",
+    url: "https://met-museum.caseyjhand.com/mcp",
+    description: "查馆藏作品的作者、年代、材质，以及博物馆的藏品详情页。",
+  },
+];
+
+function quickService(listing: PublicMcpListing): PlatformMcpService {
+  return {
+    ...listing, id: `platform-${listing.sourceId}`, suggestedRef: listing.sourceId.replace(/-/g, "_"),
+    version: "", transport: "streamable-http", authHint: "none", featured: true, connectMode: "quick", oauthScopes: [],
+  };
+}
+
 export const PLATFORM_MCP_SERVICES: readonly PlatformMcpService[] = [
+  ...publicServices.map(quickService),
   {
     id: "platform-qichacha-company",
     sourceId: "qichacha-company",

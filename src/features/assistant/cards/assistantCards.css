@@ -82,6 +82,24 @@
 .ef-assistant-card-foot > span { min-width: 0; overflow-wrap: anywhere; }
 .ef-assistant-card-foot .ef-ui-btn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--sp-4); }
 
+form.ef-course-brief-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  gap: var(--sp-8);
+}
+.ef-course-brief-actions label {
+  display: grid;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.ef-course-brief-actions :is(select, input, textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.ef-course-brief-actions button { justify-self: start; }
+
 .ef-assistant-card-choices { display: grid; gap: var(--sp-8); margin-top: var(--sp-8); }
 
 .ef-assistant-card-choice {

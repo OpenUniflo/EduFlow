@@ -46,9 +46,18 @@ export async function useExistingCourse(client: SupabaseClient, user: User, inpu
   if (plan.resolution.status !== "ready" || plan.prerequisiteCycleDetected) throw new ApiError(409, "goal_not_ready", "The learning goal is not ready for Course selection");
   const match = plan.matches.find((candidate) => candidate.courseId === input.courseId);
   if (!match) throw new ApiError(404, "course_not_available", "The selected Course is unavailable");
-  const write = await client.from("user_course_states").upsert({ user_id: user.id, course_id: input.courseId, is_active: true, updated_at: new Date().toISOString() });
-  dataOrThrow(write.data, write.error, "Goal existing Course membership activation");
-  return { courseId: input.courseId, match };
+  const membership = { user_id: user.id, course_id: input.courseId };
+  const activation = { is_active: true, updated_at: new Date().toISOString() };
+  const inserted = await client.from("user_course_states").upsert({ ...membership, ...activation }, {
+    onConflict: "user_id,course_id", ignoreDuplicates: true
+  }).select("course_id");
+  let changed = Boolean(dataOrThrow(inserted.data, inserted.error, "Join existing course")?.length);
+  if (!changed) {
+    const resumed = await client.from("user_course_states").update(activation)
+      .match(membership).eq("is_active", false).select("course_id");
+    changed = Boolean(dataOrThrow(resumed.data, resumed.error, "Reactivate existing course")?.length);
+  }
+  return { courseId: input.courseId, match, changed };
 }
 
 export async function createPersonalCourse(server: SupabaseClient, client: SupabaseClient, user: User, input: { goalText: string; sourceCourseId?: string }) {
@@ -78,5 +87,6 @@ export function goalPlanSummary(plan: GoalPlan) {
   if (plan.resolution.status === "no_match") return `已理解你的目标，但当前学习内容覆盖不足：${plan.resolution.reason ?? "没有合适匹配"}`;
   if (plan.resolution.status === "needs_clarification") return `还需要确认目标：${plan.resolution.reason ?? "请补充具体成果"}`;
   const best = plan.matches[0];
-  return `已解析目标 Knowledge：${plan.resolution.targetKnowledge.map((item) => item.title).join("、")}。${best ? `最佳现有课程为「${best.courseTitle}」，目标覆盖 ${Math.round(best.targetCoverage * 100)}%，所需范围覆盖 ${Math.round(best.requiredCoverage * 100)}%。` : "当前没有可访问的现有课程。"}`;
+  if (best && !best.targetCoverage && !best.requiredCoverage) return "现有课程尚未覆盖这个目标，可以从目标生成个人课程简报。";
+  return `已识别目标知识：${plan.resolution.targetKnowledge.map((item) => item.title).join("、")}。${best ? `覆盖度最高的现有课程为「${best.courseTitle}」，目标覆盖 ${Math.round(best.targetCoverage * 100)}%，所需范围覆盖 ${Math.round(best.requiredCoverage * 100)}%。` : "当前没有可访问的现有课程。"}`;
 }

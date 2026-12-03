@@ -1,4 +1,4 @@
-import { supabaseClient } from "@/shared/api/supabaseClient";
+import { supabaseClient, supabaseUrl } from "@/shared/api/supabaseClient";
 import { apiRequest } from "@/shared/api/apiClient";
 
 type MaterialMetadata = {
@@ -15,7 +15,13 @@ type MaterialMetadata = {
 export async function getMaterialSourceUrl(courseId: string, materialId: string) {
   const query = new URLSearchParams({ courseId, materialId });
   const result = await apiRequest<{ sourceUrl: string; expiresIn: number }>(`/api/materials?${query}`);
-  return result.sourceUrl;
+  // The server may sign through an internal gateway. The browser reads the
+  // identical signed object through its configured public Storage endpoint.
+  const signed = new URL(result.sourceUrl, supabaseUrl);
+  const storagePrefix = "/storage/v1/object/sign/course-materials/";
+  const start = signed.pathname.indexOf(storagePrefix);
+  if (start < 0) throw new Error("课件签名链接缺少课程材料路径。");
+  return supabaseUrl.replace(/\/$/, "") + signed.pathname.slice(start) + signed.search;
 }
 
 export class ApiMaterialStorageService {

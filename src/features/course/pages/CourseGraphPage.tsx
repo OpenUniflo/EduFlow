@@ -112,7 +112,7 @@ export function CourseGraphPage(props: CourseGraphPageProps) {
     <div className="ef-course-page" data-view={view}>
       <div className="ef-course-page-header-region">
         <CoursePageHeader
-          courseTitle={runtime.course.title}
+          courseTitle={runtime.course.courseType === "personal" ? runtime.course.subtitle || runtime.course.title : runtime.course.title}
           model={headerModel}
           authenticated={Boolean(props.session)}
           view={view}

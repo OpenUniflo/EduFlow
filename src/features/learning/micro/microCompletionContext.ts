@@ -38,7 +38,7 @@ export function resolveMicroCompletionContext(input: {
       ? runtime.assignments.find((item) => item.id === next.resourceId)
       : undefined;
     const href = next.resourceKind === "micro" && input.hasMicro(next.nodeId)
-      ? `/learn/micro/${encodeURIComponent(next.nodeId)}?${new URLSearchParams({ courseId })}`
+      ? `/learn/micro/${encodeURIComponent(next.nodeId)}?${new URLSearchParams({ courseId, ...(next.resourceId ? {pathId:next.resourceId} : {}) })}`
       : material ? buildMaterialDeepLink({ courseId, materialId: material.materialId, segmentId: material.segmentId })
         : assignment ? `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignment.id)}`
           : undefined;

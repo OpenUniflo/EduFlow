@@ -143,7 +143,7 @@ type RouteBandRuntime = {
 
 type EngineApi = {
   animateCamera(position: THREE.Vector3, target: THREE.Vector3, duration?: number): void;
-  fit(animated?: boolean): void;
+  fit(animated?: boolean, fullGraph?: boolean): void;
   frontView(): void;
   capPresetView(): void;
   markLabelsDirty(): void;
@@ -712,7 +712,7 @@ export function TiltedCourseStage({
       frame = requestAnimationFrame(step);
     }
 
-    function fit(animated = true) {
+    function fit(animated = true, fullGraph = false) {
       // Once the user has taken the camera, a late initial fit must not yank it
       // back to the front. The toolbar fit resets this guard explicitly.
       if (engine.fitted && engine.userInteracted) return;
@@ -746,7 +746,11 @@ export function TiltedCourseStage({
       // Knowledge labels must stay readable. If the seven chapter columns do
       // not fit at the floor, the view starts at the left edge and the user
       // pans; zooming out to ~6px text was the P4R2 problem this guard fixes.
-      const scale = Math.max(0.28, Math.min(1.12, Math.min(usableWidth / contentWidth, usableHeight / contentHeight)));
+      const fullScale = Math.min(usableWidth / contentWidth, usableHeight / contentHeight);
+      const current = !fullGraph && fullScale < 0.5
+        ? currentNodes.find(node => node.current && !node.ghost) ?? currentNodes.find(node => node.kind === "knowledge" && !node.ghost)
+        : undefined;
+      const scale = Math.min(1.12, current ? Math.max(0.76, fullScale) : fullScale);
       engine.pxPerWorld = scale;
       const distance = engine.height / (2 * scale * FOV_T);
       engine.fitDistance = distance;
@@ -761,9 +765,9 @@ export function TiltedCourseStage({
         nearCardViewportRatio: 0.27
       });
       engine.minDistance = limits.minDistance;
-      engine.maxDistance = limits.maxDistance;
+      engine.maxDistance = Math.max(limits.maxDistance, distance * 3);
       controls.minDistance = limits.minDistance;
-      controls.maxDistance = limits.maxDistance;
+      controls.maxDistance = engine.maxDistance;
       const wasFitted = engine.fitted;
       engine.fitted = true;
       const visibleWidth = usableWidth / scale;
@@ -771,6 +775,10 @@ export function TiltedCourseStage({
       const nextTarget = center.clone();
       if (contentWidth > visibleWidth) nextTarget.x = minX + visibleWidth / 2;
       if (contentHeight > visibleHeight) nextTarget.y = maxY - (engine.height / 2 - safeTop) / scale;
+      if (current) {
+        nextTarget.x = current.x;
+        nextTarget.y = -current.y + (safeTop - safeBottom) / (2 * scale);
+      }
       // Top align tall content under the header, otherwise centre it.
       const nextPosition = nextTarget.clone().add(new THREE.Vector3(0, 0, distance));
       engine.panBounds = panBoundsFor([
@@ -784,7 +792,7 @@ export function TiltedCourseStage({
       animateCamera(nextPosition, nextTarget, animated && wasFitted ? 620 : 0);
       engine.emitZoom(true);
     }
-    (engine as unknown as { fit(animated?: boolean): void }).fit = fit;
+    (engine as unknown as { fit(animated?: boolean, fullGraph?: boolean): void }).fit = fit;
 
     /** Pan the camera only when the selected node is outside the free area. */
     function revealNode(id: string) {
@@ -3260,7 +3268,7 @@ export function TiltedCourseStage({
       if (!engine) return;
       cancelDetailReveal();
       engine.userInteracted = false;
-      apiRef.current?.fit(!reducedMotion);
+      apiRef.current?.fit(!reducedMotion, true);
     },
     resetPose: () => {
       const engine = runtimeRef.current;

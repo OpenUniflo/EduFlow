@@ -134,10 +134,20 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const latest = dataOrThrow(result.data as Row | null, result.error, "Review PerformanceResult lookup");
       if (!latest || text(latest, "outcome") === "failed") throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
     }
+    const selectedFiles = objectRow(attempt.response)?.attachmentSourceIds;
+    const ids = Array.isArray(selectedFiles) ? selectedFiles.filter((id): id is string => typeof id === "string" && REVIEW_ATTEMPT_ID.test(id)) : [];
+    const attachments = ids.length ? await server.from("user_evidence_sources")
+      .select("id,title,parsed_lines,source_sha256").eq("user_id",text(attempt,"user_id")).in("id",ids)
+      .eq("parse_status","ready") : {data:[],error:null};
+    const files = dataOrThrow(attachments.data,attachments.error,"Submitted attachment review");
     json(response, 200, { submission: {
       attemptId: text(attempt, "id"), attemptNumber: Number(attempt.attempt_number), submittedAt: text(attempt, "submitted_at"),
       learnerUserId: text(attempt, "user_id"), courseId: text(attempt, "course_id"), assignmentId: text(attempt, "assignment_id"),
       response: await reviewAttemptResponse(attempt.response),
+      ...(ids.length ? { attachments:ids.flatMap(id => {
+        const file=files.find(row=>row.id===id);
+        return file ? [{id, title:file.title, sha256:file.source_sha256, lines:file.parsed_lines}] : [];
+      }) } : {}),
     } });
     return;
   }

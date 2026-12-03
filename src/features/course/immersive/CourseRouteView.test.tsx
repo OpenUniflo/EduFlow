@@ -69,7 +69,7 @@ describe("route progress and current label", () => {
       onStart={vi.fn()}
     />);
     expect(html).toContain("已学 2 / 2");
-    expect(html).toContain("当前 · 8 分钟 · 小练习");
+    expect(html).toContain("路线位置 · 8 分钟 · 小练习");
     expect(html).not.toContain("已学 · 当前");
   });
 });

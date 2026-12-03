@@ -1,4 +1,5 @@
 
+import type { CriterionResourceCoverage } from "./assessmentResources";
 import type { CriterionReference } from "./criterionState";
 
 export type PersonalLearningActivity = {
@@ -21,7 +22,7 @@ export type PersonalLearningCriterion = CriterionReference & {
   title: string;
   blocked: boolean;
   practiceNeedsSupport?:boolean;
-  resourceCoverage?: { learning: boolean; independentCheck: boolean };
+  resourceCoverage?: CriterionResourceCoverage;
   activities: PersonalLearningActivity[];
   evidence: PersonalLearningEvidence[];
 };

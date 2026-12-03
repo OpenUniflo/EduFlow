@@ -108,7 +108,7 @@ export interface MicroLearningRepository extends MicroLearningProvider {
   getUnitProgress(unitId:string):MicroUnitProgress|undefined;
   start(pathId:string, contextCourseId?:string):Promise<void>;
   resolveH5PContent(pathId:string,unitId:string,stepId:string,contentRef:string):Promise<H5PContentDescriptor>;
-  completeStep(pathId:string, unitId:string, stepId:string, submission?:MicroLearningSubmission,contextCourseId?:string,metadata?:{decisionId?:string;clientDurationMs?:number;actionRunId?:string}):Promise<{correct:boolean; completed:boolean;actionStepIds?:string[]}>;
+  completeStep(pathId:string, unitId:string, stepId:string, submission?:MicroLearningSubmission,contextCourseId?:string,metadata?:{visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}):Promise<{correct:boolean; completed:boolean;actionStepIds?:string[]}>;
   subscribe(listener:()=>void):()=>void;
 }
 
@@ -116,9 +116,10 @@ export function canCompleteMicroLesson(steps:readonly MicroStep[], completedStep
   return steps.length>0&&steps.every((step)=>completedStepIds.has(step.id));
 }
 
-export function createMicroLearningNavigation(knowledgeId:string, options:{courseId?:string;returnTo:string}) {
+export function createMicroLearningNavigation(knowledgeId:string, options:{courseId?:string;pathId?:string;returnTo:string}) {
   const params=new URLSearchParams();
   if(options.courseId)params.set("courseId",options.courseId);
+  if(options.pathId)params.set("pathId",options.pathId);
   const search=params.toString();
   return {to:`/learn/micro/${encodeURIComponent(knowledgeId)}${search?`?${search}`:""}`,state:{returnTo:options.returnTo}};
 }

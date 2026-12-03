@@ -22,7 +22,7 @@ const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
  * container that is moved between the side slot and a native modal dialog, so
  * switching 侧边 / 整页 never remounts the route or loses its scroll/selection.
  */
-export function HomeRoutePanel({ courseId, chapterId, originRect, originElement, focusNodeId, courseTitle, projection, decision, onClose, onBack, backLabel = "返回", entrySource = "home", entryReturnTo, onInteract, onStart, onModeChange }: {
+export function HomeRoutePanel({ courseId, chapterId, originRect, originElement, focusNodeId, courseTitle, projection, decision, continueAction, onGoalSaved, onClose, onBack, backLabel = "返回", entrySource = "home", entryReturnTo, onInteract, onStart, onModeChange }: {
   courseId: string;
   chapterId?: string;
   originRect?: DOMRect | null;
@@ -31,6 +31,8 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
   courseTitle: string;
   projection: HomeCourseProjection;
   decision?: NavigationDecision | null;
+  continueAction?: { title: string; run(): void };
+  onGoalSaved?(decision: NavigationDecision): void;
   onClose(): void;
   onBack?(): void;
   backLabel?: string;
@@ -42,6 +44,7 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
   onModeChange?(mode: CourseRouteMode): void;
 }) {
   const navigate = useNavigate();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [mode, setMode] = useState<CourseRouteMode>("side");
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 900px)").matches);
   const reducedMotion = Boolean(useReducedMotion());
@@ -64,6 +67,19 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
     element.dataset.routeInstance = "1";
     return element;
   });
+
+  const chapterScroll = useRef<number | null>(null);
+  function showGoalDetails() {
+    if (detailsOpen) return;
+    chapterScroll.current = container.querySelector<HTMLElement>(".ef-imm-route-view")?.scrollTop ?? null;
+    setDetailsOpen(true);
+  }
+  useLayoutEffect(() => {
+    if (detailsOpen || chapterScroll.current === null) return;
+    const chapters = container.querySelector<HTMLElement>(".ef-imm-route-view");
+    if (chapters) chapters.scrollTop = chapterScroll.current;
+    chapterScroll.current = null;
+  }, [container, detailsOpen]);
 
   useEffect(() => onModeChange?.(mode), [mode, onModeChange]);
 
@@ -111,7 +127,10 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
     };
     if (restoreScrollPending.current) {
       restoreScroll();
-      window.requestAnimationFrame(restoreScroll);
+      window.requestAnimationFrame(() => {
+        restoreScroll();
+        if (mode === "side") container.querySelector<HTMLButtonElement>(".ef-object-panel-actions button")?.focus({preventScroll:true});
+      });
       restoreScrollPending.current = false;
     }
     const to = container.getBoundingClientRect();
@@ -230,8 +249,18 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
           <button type="button" className="ef-home-icon" onClick={() => void closeWithMorph()} aria-label="关闭路线面板"><X size={16} /></button>
         </div>
       </header>
-      <div className="ef-home-route-panel-body">
-        <PersonalGoalRoute decision={decision} />
+      {!detailsOpen && continueAction && <div className="ef-route-continue">
+        <Button variant="primary" size="32" onClick={continueAction.run}>继续学习 · {continueAction.title}</Button>
+        {decision?.nextAction.reason && <small>{decision.nextAction.reason}</small>}
+      </div>}
+      {decision?.personalLearning?.length ? <div className="ef-route-tabs" aria-label="课程视图">
+        <Button variant={detailsOpen ? "ghost" : "secondary"} size="32" aria-pressed={!detailsOpen} onClick={() => setDetailsOpen(false)}>章节路线</Button>
+        <Button variant={detailsOpen ? "secondary" : "ghost"} size="32" aria-pressed={detailsOpen} onClick={showGoalDetails}>学习目标与证明</Button>
+      </div> : null}
+      {detailsOpen && <div className="ef-route-details">
+        <PersonalGoalRoute decision={decision} courseTitle={courseTitle} onGoalSaved={onGoalSaved} />
+      </div>}
+      <div className="ef-home-route-panel-body" hidden={detailsOpen}>
         <CourseRoutePanel
           projection={projection}
           decision={decision}

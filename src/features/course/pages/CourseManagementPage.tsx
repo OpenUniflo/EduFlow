@@ -43,7 +43,7 @@ function ReviewSubmissionDetails({ submission, load }: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const queuedSnapshot = submission.response?.kind === "workflow" ? submission.response.workflowSnapshot : undefined;
-  const lazySnapshot = Boolean(submission.attemptId && queuedSnapshot);
+  const lazySnapshot = Boolean(submission.attemptId && (queuedSnapshot || submission.response?.attachmentSourceIds?.length));
   const snapshot: SubmissionSnapshot | undefined = (detail?.response.kind === "workflow" ? detail.response.workflowSnapshot : undefined) ?? queuedSnapshot;
   const response = detail?.response ?? submission.response;
 
@@ -68,13 +68,18 @@ function ReviewSubmissionDetails({ submission, load }: {
 
   if (!submission.response) return null;
   return <details onToggle={handleToggle}>
-    <summary>{lazySnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
+    <summary>{queuedSnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
     {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}</p> : null}
     {lazySnapshot && loading ? <p role="status">正在读取冻结提交…</p> : null}
     {lazySnapshot && error ? <div className="ef-teach-alert" role="alert">
       {error}
       <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void loadDetail()}>重试</button>
     </div> : null}
+    {detail?.attachments?.map(file => <details key={file.id} className="ef-teach-attachment">
+      <summary>阅读提交附件 · {file.title}</summary>
+      <p>文件校验值 <code>{file.sha256}</code></p>
+      <pre>{file.lines.map(line => line.text).join("\n")}</pre>
+    </details>)}
     {snapshot ? <>
       <p>工作流 {snapshot.workflowId ?? "未知工作流"} · 定义哈希 {snapshot.definitionHash ?? "未记录"}</p>
       {!lazySnapshot || detail ? <>

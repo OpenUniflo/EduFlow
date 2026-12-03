@@ -15,6 +15,27 @@ type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
 export { fetchAllNavigationRows, fetchNavigationRowsByChunks } from "./rowChunks.js";
 import { fetchAllNavigationRows, fetchNavigationRowsByChunks } from "./rowChunks.js";
+export async function recordNavigationDecision(server: SupabaseClient, row: {
+  user_id: string; course_id: string; policy_version: string; input_hash: string;
+} & Row): Promise<Row> {
+  const identity = () => server.from("navigation_decisions").select("id,decided_at")
+    .eq("user_id", row.user_id).eq("course_id", row.course_id)
+    .eq("policy_version", row.policy_version).eq("input_hash", row.input_hash);
+  const existing = await identity().maybeSingle();
+  const receipt = dataOrThrow(existing.data as Row | null, existing.error, "NavigationDecision lookup");
+  if (receipt) return receipt;
+
+  const write = await server.from("navigation_decisions").upsert(row, {
+    onConflict: "user_id,course_id,policy_version,input_hash", ignoreDuplicates: true,
+  }).select("id,decided_at");
+  const inserted = dataOrThrow(write.data as Row[] | null, write.error, "NavigationDecision write");
+  if (inserted?.length) return inserted[0];
+
+  // Another request inserted the same decision between lookup and write.
+  const winner = await identity().single();
+  return dataOrThrow(winner.data as Row, winner.error, "NavigationDecision readback");
+}
+
 /**
  * The single deterministic Navigation Engine read used by GET /api/navigation
  * and the Assistant navigation tool. Learner identity is always the
@@ -140,15 +161,12 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     return copy;
   });
   const inputHash = createHash("sha256").update(JSON.stringify({ input: canonicalInput, states: learningData.states, personalLearning: loggedPlans, evidenceCutoff: learningData.cutoff, candidates, policy: policy.key, policyVersion: policy.version })).digest("hex");
-  const write = await server.from("navigation_decisions").upsert({
+  const decision = await recordNavigationDecision(server, {
     user_id: userId, course_id: courseId, policy_version: plan.policyVersion, input_hash: inputHash, path: plan.path, next_action: plan.nextAction, reason_code: plan.nextAction.reasonCode,
     recommendation_policy: policy.key, recommendation_version: policy.version, candidate_set: candidates,
     selected_action: selection.selectedAction, ...(loggedPlans ? { personal_learning: loggedPlans } : {}), state_snapshot: learningData.states, state_hash: learningData.stateHash,
     evidence_cutoff: learningData.cutoff, estimator_version: CRITERION_ESTIMATOR_VERSION
-  }, { onConflict: "user_id,course_id,policy_version,input_hash", ignoreDuplicates: true });
-  dataOrThrow(write.data, write.error, "NavigationDecision write");
-  const decisionResult = await server.from("navigation_decisions").select("id,decided_at").eq("user_id", userId).eq("course_id", courseId).eq("policy_version", plan.policyVersion).eq("input_hash", inputHash).single();
-  const decision = dataOrThrow(decisionResult.data as Row | null, decisionResult.error, "NavigationDecision readback");
+  });
   return {
     ...(personal.adoptedStudyPlan ? {adoptedStudyPlan:personal.adoptedStudyPlan} : {}),
     decisionId: text(decision, "id"), decidedAt: text(decision, "decided_at"), ...plan, nextActionSource,

@@ -1,5 +1,5 @@
 import { Maximize2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { courseEntryState, type CourseEntrySource } from "@/features/course/pages/courseEntry";
 
 /**
@@ -19,10 +19,11 @@ export type PanelExpandTarget =
 
 export function PanelActions({ expand, variant = "primary", label = "放大" }: { expand: PanelExpandTarget; label?: string; variant?: "primary" | "secondary" }) {
   const navigate = useNavigate();
+  const location = useLocation();
   if (expand.kind === "none") return null;
   const open = () => {
     if (expand.kind === "overlay" || expand.kind === "in-place") { expand.onOpen(); return; }
-    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const current = `${location.pathname}${location.search}${location.hash}`;
     const returnTo = expand.courseEntry?.returnTo ?? current;
     navigate(expand.href, {
       state: expand.courseEntry ? { ...courseEntryState(expand.courseEntry.source, returnTo), returnTo } : { returnTo }

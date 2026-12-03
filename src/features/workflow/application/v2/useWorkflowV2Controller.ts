@@ -225,7 +225,7 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
     async function observe() {
       if (!current()) return;
       try {
-        const [record, page, detail] = await Promise.all([workflowApiV2.run(runId!), workflowApiV2.events(runId!, sequence.current), workflowApiV2.steps(runId!)]);
+        const { run: record, page, detail } = await workflowApiV2.observe(runId!, sequence.current);
         if (!current()) return;
         sequence.current = page.nextSeq;
         if(page.gap)setNotice("部分过程记录已过期，已按服务器最终状态校准；不会重新执行。");

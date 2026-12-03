@@ -25,8 +25,9 @@ type Props = {
   measureEpoch?: number;
   cardWidth?: number;
   courseTitle?: string;
+  microActionLabel?(step: WindingStep): string | undefined;
   onSelect?(step: WindingStep): void;
-  renderDetails?(step: WindingStep, close: () => void): ReactNode;
+  renderDetails?(step: WindingStep, close: () => void, anchor?: HTMLButtonElement): ReactNode;
   onStart(step: WindingStep): void;
   onAdjust?(): void;
 };
@@ -78,7 +79,7 @@ const RouteStepRow = memo(function RouteStepRow({ step, isCurrent, isSelected, l
       className={`ef-imm-route-step is-${step.status}${step.kind === "practice" ? " is-practice" : ""}${isSelected ? " is-selected" : ""}`}
       style={{ left: `${step.x}px`, top: `${step.y - 48}px` }}
       data-route-interactive
-      aria-label={`${step.title} · ${isCurrent ? "当前" : step.status === "locked" ? "未解锁" : step.stateLabel}`}
+      aria-label={`${step.title} · ${isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel}`}
       aria-current={isCurrent ? "step" : undefined}
       onClick={() => onChoose(step)}
     >
@@ -95,7 +96,7 @@ const RouteStepRow = memo(function RouteStepRow({ step, isCurrent, isSelected, l
       onClick={() => onChoose(step)}
     >
       <b>{step.title}</b>
-      <small>{isCurrent ? "当前" : step.status === "locked" ? "未解锁" : step.stateLabel}{step.minutes ? ` · ${step.minutes} 分钟` : ""}{step.meta ? ` · ${step.meta}` : ""}</small>
+      <small>{isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel}{step.minutes ? ` · ${step.minutes} 分钟` : ""}{step.meta ? ` · ${step.meta}` : ""}</small>
     </button>
   </div>;
 });
@@ -111,7 +112,7 @@ export function CourseRouteView({
   continueStep, showHeader = true, showAdjust = true, labelWidth = 180, focusStepId, mode = "side", measureEpoch = 0,
   cardWidth = 200,
   courseTitle,
-  onSelect, onStart, onAdjust, renderDetails
+  onSelect, onStart, onAdjust, renderDetails, microActionLabel
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -351,10 +352,18 @@ export function CourseRouteView({
     return () => observer.disconnect();
   }, [mode]);
 
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (selectedIndex == null && returnFocus.current) {
+      returnFocus.current.focus({ preventScroll: true });
+      returnFocus.current = null;
+    }
+  }, [selectedIndex]);
+
   const closeDetail = useCallback(() => {
     if (selectedIndex == null) return;
     setSelectedIndex(null);
-    if (renderDetails) stepRefs.current.get(selectedIndex)?.focus({ preventScroll: true });
+    if (renderDetails) returnFocus.current = stepRefs.current.get(selectedIndex) ?? null;
     else revealCurrent(true);
   }, [renderDetails, revealCurrent, selectedIndex]);
 
@@ -479,18 +488,18 @@ export function CourseRouteView({
             onClick={(event) => event.stopPropagation()}
           >
             <div className="ef-imm-route-action-copy">
-              <small>{selected.status === "current" ? "当前步骤" : selected.status === "done" ? selected.stateLabel : selected.status === "locked" ? "未解锁" : selected.stateLabel}</small>
+              <small>{selected.status === "current" ? "路线所在步骤" : selected.status === "done" ? selected.stateLabel : selected.status === "locked" ? "未解锁" : selected.stateLabel}</small>
               <b title={selected.title}>{selected.title}</b>
             </div>
-            {selected.status === "locked" ? <span className="ef-imm-route-action-locked" title="完成前置知识点后解锁">完成前置知识点后解锁</span> : selected.kind === "none" ? <span className="ef-imm-route-action-locked">无任务</span> : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(selected)}><Play size={14} />{stepActionLabel(selected)}</button>}
+            {selected.status === "locked" ? <span className="ef-imm-route-action-locked" title="完成前置知识点后解锁">完成前置知识点后解锁</span> : selected.kind === "none" ? <span className="ef-imm-route-action-locked">无任务</span> : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(selected)}><Play size={14} />{(selected.kind === "micro" && microActionLabel?.(selected)) || stepActionLabel(selected)}</button>}
           </div> : null}
           {!current && layout.steps.length > 0 && layout.steps.every((item) => item.status === "done") ? <div className="ef-imm-route-complete" style={{ top: `${layout.steps[layout.steps.length - 1].y + 74}px` }}>
-            <b><Flag size={16} />路线已完成</b>
-            <small>所有步骤都已获得；可在课程树里继续复习或调整路线。</small>
+            <b><Flag size={16} />路线内活动已完成</b>
+            <small>你可以选择已学知识点复习。</small>
           </div> : null}
         </div>
       </div>
     </div>
-    {detail && <div className="ef-course-route-detail-slot" ref={detailsRef}>{renderDetails?.(detail, closeDetail)}</div>}
+    {detail && <div className="ef-course-route-detail-slot" ref={detailsRef}>{renderDetails?.(detail, closeDetail, stepRefs.current.get(detail.index))}</div>}
   </div>;
 }

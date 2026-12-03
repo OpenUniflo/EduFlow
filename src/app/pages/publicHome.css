@@ -272,3 +272,14 @@
     flex-wrap: wrap;
   }
 }
+
+.ef-pub-sec h2 {
+  font-size: var(--fs-20);
+}
+.ef-pub-card {
+  background: var(--surface);
+  box-shadow: var(--sh-1);
+}
+.ef-pub-hero {
+  padding-block: clamp(26px, 5vh, 54px);
+}

@@ -20,7 +20,7 @@ export type LearnerFacts = {
  */
 export async function buildAssistantLearnerFacts(client: SupabaseClient, user: User): Promise<LearnerFacts> {
   const [activeResult, knowledgeResult] = await Promise.all([
-    client.from("user_course_states").select("course_id,is_active,recent_lesson_id,updated_at").eq("user_id", user.id).eq("is_active", true).order("updated_at", { ascending: false }).limit(8),
+    client.from("user_course_states").select("course_id,recent_lesson_id,course:courses(title)").eq("user_id", user.id).eq("is_active", true).order("updated_at", { ascending: false }).limit(8),
     client.from("user_knowledge_states").select("node_id,status").eq("user_id", user.id).limit(500)
   ]);
   const activeStates = dataOrThrow(activeResult.data as Row[] | null, activeResult.error, "Assistant active Course facts") ?? [];
@@ -30,18 +30,9 @@ export async function buildAssistantLearnerFacts(client: SupabaseClient, user: U
     const status = text(row, "status");
     if (status in counts) counts[status as keyof typeof counts] += 1;
   }
-  const activeIds = activeStates.map((row) => text(row, "course_id"));
-  const titles = new Map<string, string>();
-  if (activeIds.length) {
-    const titleResult = await client.from("courses").select("id,title").in("id", activeIds);
-    for (const row of dataOrThrow(titleResult.data as Row[] | null, titleResult.error, "Assistant Course titles")) {
-      titles.set(text(row, "id"), text(row, "title"));
-    }
-  }
   const activeCourses = activeStates.flatMap((row) => {
-    const courseId = text(row, "course_id");
-    const title = titles.get(courseId);
-    return title ? [{ courseId, title }] : [];
+    const course = row.course as { title: string } | null;
+    return course?.title ? [{ courseId: text(row, "course_id"), title: course.title }] : [];
   });
   const facts: LearnerFacts = {
     started: activeStates.length > 0 || knowledgeRows.length > 0,

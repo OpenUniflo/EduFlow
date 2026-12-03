@@ -11,6 +11,15 @@ import json
 from pathlib import Path
 
 
+def independent_first(step, lineage):
+    if (step.get("recordType") != "step" or step.get("assessmentContext") != "independent"
+            or step.get("attempt") != 1 or step.get("outcome") not in ("correct", "incorrect")):
+        return False
+    details = lineage.get(step["sequence"])
+    # A historical independent check has unknown hint status. Keep it out of unassisted labels.
+    return bool(details and details["unassistedFirstCheck"])
+
+
 def read_samples(files):
     samples = []
     decisions = set()
@@ -22,14 +31,11 @@ def read_samples(files):
         if len(owners) != 1 or owners[0] in subjects:
             raise ValueError("Expected a single, distinct authorized learner per export")
         subjects.add(owners[0])
+        lineage = {r["sequence"]: r for r in records if r.get("recordType") == "attemptLineage"}
         for record in records:
             if record.get("recordType") == "decision":
                 decisions.add((file, record["decision"]))
-            if record.get("recordType") != "step" or record.get("attempt") != 1:
-                continue
-            if record.get("assessmentContext") != "independent":
-                continue
-            if record["outcome"] not in ("correct", "incorrect") or not record["standards"]:
+            if not independent_first(record, lineage) or not record["standards"]:
                 continue
             for ref in record["standards"]:
                 samples.append((datetime.fromisoformat(record["at"]), (ref["criterionId"], ref["version"]),
@@ -44,27 +50,32 @@ def exposure_coverage(files):
     for file in files:
         records = [json.loads(line) for line in file.read_text().splitlines()]
         subject = next(row["subject"] for row in records if row.get("recordType") == "subject")
-        for row in records:
-            if row.get("recordType") != "decision":
+        decisions = {r["decision"]: r for r in records if r.get("recordType") == "decision"}
+        lineage = {r["sequence"]: r for r in records if r.get("recordType") == "attemptLineage"}
+        offers = {r["event"]: r for r in records if r.get("recordType") == "activityOffer"}
+        labels = [r for r in records if independent_first(r, lineage)]
+        for event_id, event in offers.items():
+            if event["kind"] != "opened" or event.get("exposure") not in offers:
                 continue
-            observations = row["observations"]
-            for event in observations:
-                if event.get("kind") != "opened" or not event.get("scoped"):
-                    continue
-                target = next((t for t in row["targets"] if t["assignment"] == event["goalAssignment"]), None)
-                if not target:
-                    continue
-                method = next((a["method"] for a in target.get("activities") or [] if a["path"] == event["path"]), "unknown")
-                previous_proof = any(s.get("proofKind") for s in target.get("standards") or [])
-                group = groups[(previous_proof, method, event.get("selectionSource") or "unknown")]
-                group["choices"] += 1
-                group["subjects"].add(subject)
-                matching = [s for s in records if s.get("recordType") == "step" and s.get("assessmentContext") == "independent"
-                            and s.get("attempt") == 1 and s.get("decision") == row["decision"] and s["at"] >= event["time"]
-                            and any(r["criterionId"] == target["current"] and r["version"] == target["currentVersion"] for r in s["standards"])]
-                if matching:
-                    group["linkedChecks"] += 1
-                    group["lagSeconds"].append((datetime.fromisoformat(matching[0]["at"]) - datetime.fromisoformat(event["time"])).total_seconds())
+            row = decisions.get(event["decision"])
+            if not row:
+                continue
+            target = next((t for t in row["targets"] if t["assignment"] == event["goalAssignment"]), None)
+            if not target:
+                continue
+            method = next((a["method"] for a in target.get("activities") or [] if a["path"] == event["path"]), "unknown")
+            previous_proof = any(s.get("proofKind") for s in target.get("standards") or [])
+            group = groups[(previous_proof, method, event.get("choiceSource") or "unknown")]
+            group["choices"] += 1
+            group["subjects"].add(subject)
+            following = {key for key, check in offers.items() if check.get("parentChoice") == event_id}
+            matching = [step for step in labels if lineage[step["sequence"]]["choice"] in following | {event_id}
+                        and step["decision"] == row["decision"] and step["at"] >= event["at"]
+                        and any(ref["criterionId"] == target["current"] and ref["version"] == target["currentVersion"]
+                                for ref in step["standards"])]
+            if matching:
+                group["linkedChecks"] += 1
+                group["lagSeconds"].append((datetime.fromisoformat(matching[0]["at"]) - datetime.fromisoformat(event["at"])).total_seconds())
     return [{"priorProof": key[0], "method": key[1], "source": key[2], "learners":len(g["subjects"]),
              "choices":g["choices"], "linkedChecks":g["linkedChecks"], "missingFraction":1-g["linkedChecks"]/g["choices"],
              "meanLabelLagSeconds":sum(g["lagSeconds"])/len(g["lagSeconds"]) if g["lagSeconds"] else None}

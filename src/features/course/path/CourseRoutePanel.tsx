@@ -3,6 +3,8 @@ import type { NavigationDecision } from "@/shared/learning/navigation";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { buildWindingRoute, type WindingStep, type WindingStepInput } from "@/features/course/immersive/courseTreeLayout";
 import { CourseRouteView } from "@/features/course/immersive/CourseRouteView";
+import { RouteNodeInspector } from "./RouteNodeInspector";
+import { createPortal } from "react-dom";
 import { BookOpen, Wrench, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ObjectShell } from "@/shared/ui/ObjectShell";
@@ -38,6 +40,7 @@ export function CourseRoutePanel({
   labelWidth,
   mode = "side",
   measureEpoch = 0,
+  detailHost, microButtonLabel,
   focusNodeId,
   onStart
 }: {
@@ -51,6 +54,8 @@ export function CourseRoutePanel({
   measureEpoch?: number;
   /** Open the route at this Knowledge step (chapter/card deep link). */
   focusNodeId?: string;
+  detailHost?: HTMLElement | null;
+  microButtonLabel?(pathId: string): string;
   onStart(action: CourseRouteStepAction): void;
 }) {
   const assignmentByStepId = useMemo(() => new Map(projection.assignments.map((entry) => [`assignment:${entry.assignmentId}`, entry])), [projection.assignments]);
@@ -106,6 +111,8 @@ export function CourseRoutePanel({
     const host = hostRef.current;
     if (!host) return;
     const measure = () => {
+      // A hidden tab has no layout box. Keep the last real width and its chapter positions.
+      if (!host.clientWidth) return;
       const next = Math.max(280, Math.floor(host.clientWidth / 8) * 8 - 16);
       setHostWidth((current) => current === next ? current : next);
     };
@@ -135,20 +142,20 @@ export function CourseRoutePanel({
     return micro ? { step, nodeId: step.id, kind: "micro", pathId: micro.pathId } : { step, nodeId: step.id, kind: "none" };
   }
 
-  function detailsFor(step: WindingStep, close: () => void) {
+  function detailsFor(step: WindingStep, close: () => void, anchor?: HTMLButtonElement) {
     const action = actionFor(step);
     const task = assignmentByStepId.get(step.id);
     const resource = task && projection.routeResources.get(task.assignmentId);
     const prerequisiteIds = task?.nodeIds ?? projection.prerequisitesByNode.get(step.id) ?? [];
     const description = task?.assignment.description || projection.detailsByNode.get(step.id)?.description;
     const nextKnowledge = task && !task.required ? layout.steps.slice(step.index + 1).find((item) => item.kind === "micro" && item.status === "ready") : undefined;
-    return <ObjectShell size="panel" className="ef-course-route-detail" dataFloatingPanel
-      title={step.title} kicker={task ? "动手任务" : "知识点"} icon={task ? <Wrench size={17} /> : <BookOpen size={17} />}
-      context={step.meta ?? step.stateLabel}
-      tools={<button type="button" className="ef-home-icon" aria-label="关闭节点详情" onClick={close}><X size={16} /></button>}
+    const shell = <ObjectShell size="panel" className="ef-course-route-detail" dataFloatingPanel={!detailHost}
+      title={step.title} kicker={task ? "动手任务" : detailHost && action.pathId ? "小练习" : "知识点"} icon={task ? <Wrench size={17} /> : <BookOpen size={17} />}
+      context={detailHost && action.pathId ? [step.minutes && `约 ${step.minutes} 分钟`, `知识点：${step.stateLabel}`].filter(Boolean).join(" · ") : step.meta ?? step.stateLabel}
+      tools={!detailHost && <button type="button" className="ef-home-icon" aria-label="关闭节点详情" onClick={close}><X size={16} /></button>}
       footer={<div className="ef-course-route-detail-actions">
         {step.status !== "locked" && action.kind !== "none" && <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(action)}>
-          {task ? task.eligibility.cta : step.learned ? "复习小练习" : "打开小练习"}
+          {task ? task.eligibility.cta : microButtonLabel && action.pathId ? microButtonLabel(action.pathId) : step.learned ? "复习小练习" : "打开小练习"}
         </button>}
         {nextKnowledge && <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => onStart(actionFor(nextKnowledge))}>继续学习 {nextKnowledge.title}</button>}
       </div>}>
@@ -170,6 +177,7 @@ export function CourseRoutePanel({
         <section><h3>评价标准</h3><ul>{task.assignment.acceptanceCriteria.map((item, index) => <li key={index}>{item}</li>)}</ul></section>
       </>}
     </ObjectShell>;
+    return detailHost ? createPortal(<RouteNodeInspector anchor={anchor} title={step.title} onClose={close}>{shell}</RouteNodeInspector>, detailHost) : shell;
   }
 
   return <div className="ef-course-route-host" ref={hostRef}>
@@ -187,6 +195,10 @@ export function CourseRoutePanel({
       showHeader={showHeader}
       showAdjust={false}
       labelWidth={resolvedLabelWidth}
+      microActionLabel={microButtonLabel ? step => {
+        const micro = projection.microByNode.get(step.id);
+        return micro ? microButtonLabel(micro.pathId) : undefined;
+      } : undefined}
       renderDetails={detailsFor}
       onStart={(step) => onStart(actionFor(step))}
     />
