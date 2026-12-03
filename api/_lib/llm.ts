@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { meteredAssistantFetch } from "./assistantModelUsage.js";
 import { readLlmEnvironment, type LlmEnvironment } from "./env.js";
 import type { StructuredGenerationClient, StructuredGenerationRequest, StructuredGenerationResult } from "../../src/features/knowledge/generation/types.js";
 
@@ -114,5 +115,5 @@ export class OpenAICompatibleJsonGenerationClient implements StructuredGeneratio
 }
 
 export function createJsonGenerationClient(env: LlmEnvironment = readLlmEnvironment()) {
-  return new OpenAICompatibleJsonGenerationClient(env);
+  return new OpenAICompatibleJsonGenerationClient(env, meteredAssistantFetch(env));
 }

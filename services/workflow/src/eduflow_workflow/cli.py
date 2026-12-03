@@ -70,7 +70,7 @@ async def execute_claim(claim, registry, storage, *, stop=None, signal_role="wor
         beat.cancel()
         await asyncio.gather(beat, return_exceptions=True)
 
-async def worker(stop=None):
+async def worker(stop=None, *, isolated=False):
     from .operations import signal, publish
     stop = stop or asyncio.Event()
     from .server import registry,refresh
@@ -78,16 +78,24 @@ async def worker(stop=None):
     record_cache_info()
     storage=Storage(os.environ["WORKFLOW_DATABASE_URL"])
     worker_id=str(uuid.uuid4())
+    from .queue_wake import QueueWake
+    wake = QueueWake(os.environ["WORKFLOW_DATABASE_URL"], os.environ.get('WORKFLOW_QUEUE_NOTIFY') == '1')
     while not stop.is_set():
         try:
             refresh()
+            await wake.connect()
             claim=await storage.call("claim",worker_id)
             await publish("worker", "draining" if stop.is_set() else "ok")
-            if not claim: await asyncio.sleep(3 if os.environ.get("WORKFLOW_DEPLOYMENT_MODE")=="hosted" else .5); continue
-            await execute_claim(claim, registry, storage, stop=stop, signal_role="worker")
+            if not claim:
+                await wake.wait(3 if os.environ.get("WORKFLOW_DEPLOYMENT_MODE")=="hosted" else .5)
+                continue
+            from .execution_resource import observe_claim
+            async with observe_claim(claim, isolated=isolated) as observation:
+                observation.update(await execute_claim(claim, registry, storage, stop=stop, signal_role="worker"))
         except Exception:
             signal("worker", "error", "STORAGE_UNAVAILABLE")
             await asyncio.sleep(2)
+    await wake.close()
     await publish("worker", "draining")
 
 WATCHDOG_POLL_SECONDS = 5
@@ -136,17 +144,22 @@ async def service(port):
     await asyncio.gather(serve(port),worker(),evaluation_worker())
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument("command",choices=["service","worker","watchdog","compiler"]);parser.add_argument("--port",type=int,default=18110)
+    parser=argparse.ArgumentParser();parser.add_argument("command",choices=["service","worker","watchdog","compiler","evaluation-worker"]);parser.add_argument("--port",type=int,default=18110)
     args=parser.parse_args()
     from .operations import assert_hosted_configuration
     assert_hosted_configuration()
     async def run():
-        if args.command == "worker":
+        if args.command in ("worker", "evaluation-worker"):
             import signal
             stop = asyncio.Event()
             asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
             from .evaluation_worker import evaluation_worker
-            await asyncio.gather(worker(stop),evaluation_worker(stop))
+            if args.command == "evaluation-worker":
+                await evaluation_worker(stop)
+            elif os.environ.get("EDUFLOW_SEPARATE_EVALUATOR") == "1":
+                await worker(stop, isolated=True)
+            else:
+                await asyncio.gather(worker(stop),evaluation_worker(stop))
         else:
             await (service(args.port) if args.command=="service" else serve(args.port) if args.command=="compiler" else watchdog())
     asyncio.run(run())

@@ -85,8 +85,12 @@ async def test_prepared_wrapper_preserves_complete_tool_input_and_sdk_result(nod
         tool.update(connectorRef="mcp",outputSchema=obj({"content":{"type":"array"},"isError":{"type":"boolean"}}))
         expected={"content":[{"type":"text","text":"Echo: wrapper-marker"}],"isError":False}
         class Session:
-            async def call_tool(self,name,arguments):
-                received.append((name,arguments))
+            async def list_tools(self):
+                from mcp.types import ListToolsResult
+                return ListToolsResult(tools=[])
+
+            async def send_request(self,request,result_type):
+                received.append((request.root.params.name,request.root.params.arguments))
                 return CallToolResult(content=[TextContent(type="text",text="Echo: wrapper-marker")],isError=False)
         @asynccontextmanager
         async def session(connector,env):yield Session()

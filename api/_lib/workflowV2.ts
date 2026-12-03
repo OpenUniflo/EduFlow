@@ -39,12 +39,34 @@ async function head(client: SupabaseClient, owner: string, id: string) {
   if (!row) throw new ApiError(404, "NOT_FOUND", "Workflow not found"); return row;
 }
 export async function readWorkflowDocument(client: SupabaseClient, owner: string, id: string, revision?: number, layout: "snapshot" | "current" = revision === undefined ? "current" : "snapshot") {
-  const current = await head(client, owner, id);
-  const selected = revision ?? Number(current.current_revision);
-  const row = result(await client.from("workflow_revisions").select("*").eq("owner_user_id", owner).eq("workflow_id", id).eq("revision", selected).maybeSingle()) as WorkflowRow | null;
+  const fields = layout === "current"
+    ? "definition,editor_snapshot,layouts:workflow_editor_documents(document)"
+    : "definition,editor_snapshot";
+  let current: WorkflowRow;
+  let row: WorkflowRow | null;
+  if (revision === undefined) {
+    current = await head(client, owner, id);
+    revision = Number(current.current_revision);
+    row = result(await client.from("workflow_revisions").select(fields)
+      .eq("owner_user_id", owner).eq("workflow_id", id).eq("revision", revision).maybeSingle()) as WorkflowRow | null;
+  } else {
+    const joined = result(await client.from("workflow_v2_definitions")
+      .select(`current_revision,archived,provenance,revisions:workflow_revisions(${fields})`)
+      .eq("owner_user_id", owner).eq("workflow_id", id).eq("revisions.revision", revision)
+      .maybeSingle()) as WorkflowRow | null;
+    if (!joined) throw new ApiError(404, "NOT_FOUND", "Workflow not found");
+    current = joined;
+    row = (joined.revisions as WorkflowRow[])[0] ?? null;
+  }
   if (!row) throw new ApiError(404, "NOT_FOUND", "Workflow revision not found");
   let editor = row.editor_snapshot;
-  if (layout === "current" && selected === Number(current.current_revision)) editor = (result(await client.from("workflow_editor_documents").select("document").eq("owner_user_id", owner).eq("workflow_id", id).single()) as WorkflowRow).document;
+  if (layout === "current" && revision === Number(current.current_revision)) {
+    // Older documents can still point to the previous definition revision.
+    const attached = (row.layouts as WorkflowRow[])[0];
+    const saved = attached ?? result(await client.from("workflow_editor_documents").select("document")
+      .eq("owner_user_id", owner).eq("workflow_id", id).single()) as WorkflowRow;
+    editor = saved.document;
+  }
   return { definition: workflowObject(row.definition), editor: workflowObject(editor), archived: current.archived === true, provenance: current.provenance };
 }
 const REFERENCE_PAGE_SIZE = 100;
@@ -268,9 +290,26 @@ async function saveCreation(client: SupabaseClient, owner: string, definition: W
   try { return await rpc(client,"workflow_v2_save",{p_owner:owner,p_workflow:workflowId,p_base:null,p_editor_base:null,p_definition:definition,p_editor:editor,p_definition_hash:hash,p_provenance:{...provenance,creationHash},p_environment:environmentRef}); }
   catch (error) { if (error instanceof ApiError && error.code === "REVISION_CONFLICT") { const receipt = await previous(); if (receipt) return receipt; } throw error; }
 }
-async function liveRun(client: SupabaseClient, owner: string, id: string) {
+async function liveRun(client: SupabaseClient, owner: string, id: string, fields = "*", summary = false) {
   workflowUuid(id);
-  const row = result(await client.from("workflow_live_runs").select("*").eq("owner_user_id", owner).eq("run_id", id).maybeSingle()) as WorkflowRow | null;
+  const row = result(await client.from(summary ? "workflow_live_run_summaries" : "workflow_live_runs").select(fields).eq("owner_user_id", owner).eq("run_id", id).maybeSingle()) as WorkflowRow | null;
+  return requireLiveRun(client, owner, id, row);
+}
+/** Read the immutable revision and the current archive flag for this owner's run. */
+export async function readWorkflowRunSnapshot(client: SupabaseClient, owner: string, id: string) {
+  const run = await liveRun(client, owner, id,
+    "workflow_id,revision,frozen_editor:registry_snapshot->editorSnapshot,document:workflow_revisions(definition,editor_snapshot,workflow:workflow_v2_definitions(archived))");
+  const revision = run.document as WorkflowRow | null;
+  const workflow = revision?.workflow as WorkflowRow | null;
+  // Preserve the existing missing-workflow and missing-revision responses under RLS.
+  const doc = revision && workflow
+    ? { definition: workflowObject(revision.definition), editor: workflowObject(revision.editor_snapshot), archived: workflow.archived === true }
+    : await readWorkflowDocument(client, owner, String(run.workflow_id), Number(run.revision));
+  const frozen = run.frozen_editor;
+  const editor = frozen && typeof frozen === "object" && !Array.isArray(frozen) ? workflowObject(frozen) : doc.editor;
+  return { definition: doc.definition, editor, archived: doc.archived };
+}
+async function requireLiveRun(client: SupabaseClient, owner: string, id: string, row: WorkflowRow | null) {
   if (!row) {
     const tombstone = result(await client.from("workflow_run_tombstones").select("run_id").eq("owner_user_id", owner).eq("run_id", id).maybeSingle());
     throw new ApiError(tombstone ? 410 : 404, tombstone ? "HISTORY_EXPIRED" : "NOT_FOUND", tombstone ? "Run history has expired" : "Run not found");
@@ -278,7 +317,12 @@ async function liveRun(client: SupabaseClient, owner: string, id: string) {
   return row;
 }
 /** Current variable-environment names for display fallback when a Run has no frozen name. */
-async function variableEnvironmentNames(client: SupabaseClient, owner: string, ids: readonly (string | null | undefined)[]) {
+async function variableEnvironmentNames(client: SupabaseClient, owner: string, runs: readonly WorkflowRow[]) {
+  const ids = runs.map((run) => {
+    const frozen = frozenVariableEnvironment(run.registry_snapshot);
+    if (frozen.name !== null) return null;
+    return typeof run.variable_environment_id === "string" && run.variable_environment_id ? run.variable_environment_id : frozen.id;
+  });
   const unique = [...new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))];
   if (!unique.length) return new Map<string, string>();
   const rows = result(await client.from("workflow_variable_environments").select("id,name").eq("owner_user_id", owner).in("id", unique)) as WorkflowRow[];
@@ -299,10 +343,10 @@ async function selectedVariableEnvironment(client: SupabaseClient, owner: string
     if (!row) throw new ApiError(400, "INVALID_VARIABLE_ENVIRONMENT", "Variable environment not found");
     return { id: String(row.id), name: String(row.name) };
   }
-  const configuration = result(await client.from("workflow_workspace_configuration").select("default_environment_id").eq("owner_user_id", owner).maybeSingle()) as WorkflowRow | null;
-  const defaultId = typeof configuration?.default_environment_id === "string" ? configuration.default_environment_id : "";
-  if (!defaultId) return null;
-  const row = result(await client.from("workflow_variable_environments").select("id,name").eq("owner_user_id", owner).eq("id", defaultId).maybeSingle()) as WorkflowRow | null;
+  const configuration = result(await client.from("workflow_workspace_configuration")
+    .select("environment:workflow_variable_environments!default_environment_id(id,name)")
+    .eq("owner_user_id", owner).eq("environment.owner_user_id", owner).maybeSingle()) as WorkflowRow | null;
+  const row = configuration?.environment as { id: string; name: string } | null | undefined;
   return row ? { id: String(row.id), name: String(row.name) } : null;
 }
 /**
@@ -317,8 +361,30 @@ export function workflowRunDto(row: WorkflowRow, includeInputReuse = false, envi
   const projected = workflowProjection({ runId: row.run_id, threadId: row.thread_id, resumeOfRunId: row.resume_of_run_id, continuationRunId: row.continuation_run_id, workflowId: row.workflow_id, revision: row.revision, mode: row.mode, verification: row.verification, status: row.status, variableEnvironmentId: variableEnvironmentId ?? null, variableEnvironment: variableEnvironment ?? null, launchContext: row.launch_context ?? undefined, definitionHash: row.definition_hash, semanticHash: row.semantic_hash, compileFingerprint: row.compile_fingerprint, environmentRef: row.environment_ref, environmentRevision: row.environment_revision, operation: row.operation, policyVersion: row.policy_version, inputRef: `run:${row.run_id}:input`, referenceCount: workflowRunReferenceCount(row.registry_snapshot), ...(row.output === null ? {} : { output: row.output, outputRef: `run:${row.run_id}:output` }), finalState: row.raw_state, error: row.error ? { ...workflowObject(row.error), scope: "run", runId: row.run_id } : undefined, createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at, cancelRequestedAt: row.cancel_requested_at, lastSeq: row.last_seq }) as WorkflowRow;
   return { ...projected, ...(includeInputReuse ? { inputReuse: workflowInputReuse(row.input) } : {}) };
 }
+function eventPage(run: WorkflowRow, rows: WorkflowRow[], after: number, limit: number) {
+  const visible = rows.slice(0, limit);
+  const lastSeq = Number(run.last_seq);
+  const gap = visible.length ? Number(visible[0].seq) > after + 1 : lastSeq > after;
+  return {
+    events: visible.map(eventDto),
+    nextSeq: visible[visible.length - 1]?.seq ?? (gap ? lastSeq : after),
+    hasMore: rows.length > limit,
+    status: run.status,
+    gap,
+    ...(gap ? { calibration: { status: run.status, state: workflowProjection(run.raw_state), output: workflowProjection(run.output), lastSeq } } : {}),
+  };
+}
+
+function stepPage(rows: WorkflowRow[], limit: number) {
+  return {
+    items: rows.slice(0, limit).map(stepDto),
+    nextCursor: rows.length > limit ? rows[limit - 1]?.invocation : null,
+  };
+}
+
 function eventDto(row: WorkflowRow) { return workflowProjection({ protocolVersion: "1", eventId: row.event_id, runId: row.run_id, seq: row.seq, type: row.type, occurredAt: row.occurred_at, stepId: row.step_id, nodeId: row.node_id, attempt: row.attempt, stateVersion: row.state_version, payload: row.payload }); }
 function stepDto(row: WorkflowRow) { return workflowProjection({ ...(row.execution_identity ? {execution: row.execution_identity, graphPath: workflowObject(row.execution_identity).graphPath ?? [], taskId: workflowObject(row.execution_identity).taskId} : {}), runId: row.run_id, stepId: row.step_id, nodeId: row.node_id, invocation: row.invocation, attempt: row.attempt, status: row.status, input: row.input, output: row.output, inputRef: `step:${row.run_id}:${row.step_id}:input`, outputRef: `step:${row.run_id}:${row.step_id}:output`, stateVersionBefore: row.state_version_before, stateVersionAfter: row.state_version_after, startedAt: row.started_at, finishedAt: row.finished_at, error: row.error ? { ...workflowObject(row.error), scope: "run", runId: row.run_id, stepId: row.step_id, invocation: row.invocation } : undefined, usage: row.usage, toolCallIds: row.tool_call_ids }); }
+const threadFields = "thread_id,workflow_id,revision,status,current_run_id,checkpoint_id,state,state_version,interrupts,wait_expires_at,updated_at,last_error,node_executions,tool_calls,compute_ms";
 function threadDto(row: WorkflowRow) {
   return workflowProjection({threadId:row.thread_id,workflowId:row.workflow_id,revision:row.revision,status:row.status,currentRunId:row.current_run_id,checkpointId:row.checkpoint_id,state:row.state,stateVersion:row.state_version,interrupts:row.interrupts,waitExpiresAt:row.wait_expires_at,updatedAt:row.updated_at,lastError:row.last_error,nodeExecutions:row.node_executions,toolCalls:row.tool_calls,computeMs:row.compute_ms});
 }
@@ -694,11 +760,17 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       json(response, 200, { ...doc, ...validation, diagnostics: workflowScopedDiagnostics(validation.diagnostics) }); return true;
     }
     if (request.method === "GET") {
-      let query = client.from("workflow_v2_definitions").select("*").eq("owner_user_id", owner).order("workflow_id").limit(pageLimit(request) + 1);
+      let query = client.from("workflow_library_summaries").select("*").eq("owner_user_id", owner).order("workflow_id").limit(pageLimit(request) + 1);
       if (queryString(request, "archived") !== "true") query = query.eq("archived", false);
       const cursor = queryString(request, "cursor"); if (cursor) query = query.gt("workflow_id", cursor);
       const heads = result(await query) as WorkflowRow[]; const visible = heads.slice(0, pageLimit(request));
-      const items = await Promise.all(visible.map(async (row) => { const doc = await readWorkflowDocument(client, owner, String(row.workflow_id)); const group = workflowLibraryGroup(row.provenance); return { workflowId: row.workflow_id, revision: row.current_revision, name: doc.definition.name, description: doc.definition.description, archived: row.archived, nodeCount: (doc.definition.nodes as unknown[]).length, provenance: row.provenance, updatedAt: row.updated_at, ...(group ? { group } : {}) }; }));
+      const items = visible.map(row => {
+        const group = workflowLibraryGroup(row.provenance);
+        return { workflowId: row.workflow_id, revision: row.current_revision, name: row.name,
+          ...(row.description == null ? {} : { description: row.description }), archived: row.archived,
+          nodeCount: row.node_count, provenance: row.provenance, updatedAt: row.updated_at,
+          ...(group ? { group } : {}) };
+      });
       json(response, 200, { items, nextCursor: heads.length > visible.length ? visible[visible.length - 1]?.workflow_id : null }); return true;
     }
     if (request.method === "DELETE" && id) {
@@ -781,7 +853,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
     if(request.method==='GET'&&id){json(response,200,threadDto(await executionThread(client,owner,id)));return true;}
     if(request.method==='GET'){
       const workflowId=workflowString(queryString(request,'workflowId'));await head(client,owner,workflowId);
-      const rows=result(await client.from('workflow_execution_threads').select('*').eq('owner_user_id',owner).eq('workflow_id',workflowId).or('status.eq.waiting,and(status.eq.closed,last_error.not.is.null,last_error->>code.not.in.(RUN_CANCELLED,WAIT_EXPIRED))').not('checkpoint_id','is',null).order('updated_at',{ascending:false}).limit(20)) as WorkflowRow[];
+      const rows=result(await client.from('workflow_execution_threads').select(threadFields).eq('owner_user_id',owner).eq('workflow_id',workflowId).or('status.eq.waiting,and(status.eq.closed,last_error.not.is.null,last_error->>code.not.in.(RUN_CANCELLED,WAIT_EXPIRED))').not('checkpoint_id','is',null).order('updated_at',{ascending:false}).limit(20)) as WorkflowRow[];
       json(response,200,{items:rows.filter(row=>row.status!=='closed'||Boolean(row.last_error)&&!['RUN_CANCELLED','WAIT_EXPIRED'].includes(String(workflowObject(row.last_error).code))).map(threadDto)});return true;
     }
     if(request.method==='POST'&&id&&op==='resume'){const body=workflowStrictBody(request.body,['checkpointId','responses','currentRunId'],['checkpointId','responses']);json(response,202,await resumeThread(client,owner,workflowUuid(id),body));return true;}
@@ -790,6 +862,27 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
   if (resource === "runs") {
     if (request.method === "POST" && id && op === "resume") { const run=await liveRun(client,owner,id); const body=workflowStrictBody(request.body,['checkpointId','responses','currentRunId'],['checkpointId','responses']);json(response,202,await resumeThread(client,owner,String(run.thread_id),body));return true; }
     if (request.method === "POST" && id && op === "cancel") { workflowStrictBody(request.body, []); const cancelled = await rpc(client, "workflow_v2_cancel", { p_owner: owner, p_run: workflowUuid(id) }); json(response, cancelled.terminal ? 200 : 202, cancelled); return true; }
+    if (request.method === "GET" && id && op === "observe") {
+      const runId = workflowUuid(id);
+      const after = workflowInteger(Number(queryString(request, "afterSeq") ?? 0));
+      const limit = pageLimit(request);
+      const query = client.from("workflow_live_run_summaries")
+        .select("*,workflow_run_events(*),workflow_run_steps(*)")
+        .eq("owner_user_id", owner).eq("run_id", runId)
+        .gt("workflow_run_events.seq", after)
+        .order("seq", { referencedTable: "workflow_run_events" }).limit(limit + 1, { referencedTable: "workflow_run_events" })
+        .gt("workflow_run_steps.invocation", 0)
+        .order("invocation", { referencedTable: "workflow_run_steps" }).limit(limit + 1, { referencedTable: "workflow_run_steps" });
+      const row = result(await query.maybeSingle()) as WorkflowRow | null;
+      const run = await requireLiveRun(client, owner, runId, row);
+      const names = await variableEnvironmentNames(client, owner, [run]);
+      json(response, 200, {
+        run: workflowRunDto(run, true, names),
+        page: eventPage(run, run.workflow_run_events as WorkflowRow[], after, limit),
+        detail: stepPage(run.workflow_run_steps as WorkflowRow[], limit),
+      });
+      return true;
+    }
     if (request.method === "GET" && id && op === "references") {
       // Exact frozen closure of this owner's Run. Never resolve the target's
       // current head here: history must remain the launch-time snapshot.
@@ -797,12 +890,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       json(response, 200, workflowRunReferencesDto(run.registry_snapshot)); return true;
     }
     if (request.method === "GET" && id && op === "snapshot") {
-      const run = await liveRun(client, owner, id);
-      const doc = await readWorkflowDocument(client, owner, String(run.workflow_id), Number(run.revision));
-      const frozen = (run.registry_snapshot as WorkflowRow | undefined)?.editorSnapshot;
-      // Runs saved before editor snapshots used the immutable revision layout.
-      const editor = frozen && typeof frozen === "object" && !Array.isArray(frozen) ? workflowObject(frozen) : doc.editor;
-      json(response, 200, { definition: doc.definition, editor, archived: doc.archived }); return true;
+      json(response, 200, await readWorkflowRunSnapshot(client, owner, id)); return true;
     }
     if (request.method === "POST" && !id) {
       const body = workflowStrictBody(request.body, ["workflowId", "revision", "input", "environmentRef", "launchContext", "variableEnvironmentId"], ["workflowId", "revision", "input", "environmentRef"]); const variableEnvironmentId = body.variableEnvironmentId === undefined ? undefined : workflowUuid(body.variableEnvironmentId); const key = workflowString(request.headers["idempotency-key"]); const requestHash = await workflowDigest(body);
@@ -831,13 +919,13 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       json(response, 202, accepted); return true;
     }
     if (request.method === "GET" && id) {
-      const run = await liveRun(client, owner, id);
-      const names = await variableEnvironmentNames(client, owner, [typeof run.variable_environment_id === "string" ? run.variable_environment_id : frozenVariableEnvironment(run.registry_snapshot).id]);
+      const run = await liveRun(client, owner, id, "*", true);
+      const names = await variableEnvironmentNames(client, owner, [run]);
       json(response, 200, workflowRunDto(run, true, names)); return true;
     }
     if (request.method === "GET") {
       const workflowId = workflowString(queryString(request, "workflowId")); await head(client, owner, workflowId); await rpc(client, "workflow_v2_prune", { p_owner: owner, p_workflow: workflowId });
-      const runs = client.from("workflow_live_runs").select("*").eq("owner_user_id", owner).eq("workflow_id", workflowId);
+      const runs = client.from("workflow_live_run_summaries").select("*").eq("owner_user_id", owner).eq("workflow_id", workflowId);
       if (op === "assignment-active") {
         const courseId = workflowString(queryString(request, "courseId"));
         const assignmentId = workflowString(queryString(request, "assignmentId"));
@@ -845,20 +933,29 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
           .eq("launch_context->>workflowTemplateId", workflowId).in("status", ["queued", "running", "waiting"]);
       }
       const rows = result(await runs.order("created_at", { ascending: false }).limit(pageLimit(request))) as WorkflowRow[];
-      const names = await variableEnvironmentNames(client, owner, rows.map((row) => typeof row.variable_environment_id === "string" ? row.variable_environment_id : frozenVariableEnvironment(row.registry_snapshot).id));
+      const names = await variableEnvironmentNames(client, owner, rows);
       json(response, 200, { items: rows.map((row) => workflowRunDto(row, true, names)), nextCursor: null }); return true;
     }
   }
   if (["events", "steps"].includes(resource) && request.method === "GET") {
-    const runId = workflowString(queryString(request, "runId")); const run = await liveRun(client, owner, runId); const limit = pageLimit(request);
-    if (resource === "events") {
-      const after = workflowInteger(Number(queryString(request, "afterSeq") ?? 0)); const rows = result(await client.from("workflow_run_events").select("*").eq("run_id", runId).gt("seq", after).order("seq").limit(limit + 1)) as WorkflowRow[]; const visible = rows.slice(0, limit);
-      const gap=visible.length?Number(visible[0].seq)>after+1:Number(run.last_seq)>after;
-      json(response, 200, { events: visible.map(eventDto), nextSeq: visible[visible.length - 1]?.seq ?? (gap?Number(run.last_seq):after), hasMore: rows.length > limit, status: run.status, gap, ...(gap?{calibration:{status:run.status,state:workflowProjection(run.raw_state),output:workflowProjection(run.output),lastSeq:run.last_seq}}:{}) });
-    } else {
-      const after = workflowInteger(Number(queryString(request, "cursor") ?? 0)); const rows = result(await client.from("workflow_run_steps").select("*").eq("run_id", runId).gt("invocation", after).order("invocation").limit(limit + 1)) as WorkflowRow[];
-      json(response, 200, { items: rows.slice(0, limit).map(stepDto), nextCursor: rows.length > limit ? rows[limit - 1]?.invocation : null });
-    } return true;
+    const runId = workflowString(queryString(request, "runId"));
+    workflowUuid(runId);
+    const events = resource === "events";
+    const child = events ? "workflow_run_events" : "workflow_run_steps";
+    const sequence = events ? "seq" : "invocation";
+    const fields = events ? "status,last_seq,raw_state,output" : "run_id";
+    const after = workflowInteger(Number(queryString(request, events ? "afterSeq" : "cursor") ?? 0));
+    const limit = pageLimit(request);
+    const query = client.from("workflow_live_runs").select(`${fields},${child}(*)`)
+      .eq("owner_user_id", owner).eq("run_id", runId)
+      .gt(`${child}.${sequence}`, after)
+      .order(sequence, { referencedTable: child })
+      .limit(limit + 1, { referencedTable: child });
+    const row = result(await query.maybeSingle()) as WorkflowRow | null;
+    const run = await requireLiveRun(client, owner, runId, row);
+    const rows = run[child] as WorkflowRow[];
+    json(response, 200, events ? eventPage(run, rows, after, limit) : stepPage(rows, limit));
+    return true;
   }
   if (resource === "artifacts" && request.method === "GET" && id) {
     const [kind, runId, part, field] = id.split(":"); const run = await liveRun(client, owner, workflowString(runId));

@@ -324,8 +324,11 @@ class RegistryConnection:
         return False
 
     def execute(self, query, params=None):
-        if "p4_catalog_read" in query:
-            return _RegistryCursor(copy.deepcopy(self.rows))
+        if "environment_variables" in query and "p4_catalog_read" in query:
+            class CatalogSnapshot:
+                def fetchone(inner):
+                    return (None, copy.deepcopy(self.rows), copy.deepcopy(self.discovered))
+            return CatalogSnapshot()
         if "p6_catalog_list" in query:
             return _RegistryCursor(copy.deepcopy(self.discovered))
         raise AssertionError(query)
@@ -408,3 +411,46 @@ def test_registry_startup_filters_placeholders_and_keeps_legacy_full_entries(mon
     refs = {tool["ref"] for tool in registry.environments[0]["tools"]}
     assert full["ref"] in refs
     assert not any(is_catalog_placeholder(tool) for tool in registry.environments[0]["tools"])
+
+
+def test_live_catalog_tracks_rewrites_and_permission_revocation(monkeypatch, tmp_path):
+    import os
+
+    content, _ = mcp_environment(["notion-search"])
+    connector = extensions.mcp_connector(content, "p4:owner:notion:2", "owner", 2)
+    connector["policyVersion"] = 2
+    tool = notion_tools()[0]
+    discovered = {"local:p4:owner:notion:2": {
+        "connectorDigest": connector_cache_digest(connector), "tools": [tool],
+    }}
+    row = {"kind": "connection", "ref": "notion", "version": 2, "disabled": False, "content": content}
+    source = tmp_path / "catalog.json"
+    tool["description"] = "first"
+    source.write_text(json.dumps(discovered))
+    monkeypatch.setenv("WORKFLOW_CATALOG_FILE", str(source))
+    monkeypatch.setenv("WORKFLOW_DATABASE_URL", "postgresql://fixture")
+    monkeypatch.delenv("WORKFLOW_DEPLOYMENT_MODE", raising=False)
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kw: RegistryConnection([row], {}))
+    registry = Registry({"environments": [{"ref": "local", "ownerIds": ["owner"]}]})
+    read = lambda: registry.environment("local", "owner")
+    first = read()
+    assert read() == first
+    first["tools"][0]["inputSchema"]["properties"].clear()
+    assert read()["tools"][0]["inputSchema"]["properties"]
+    before = source.stat()
+    tool["description"] = "other"
+    source.write_text(json.dumps(discovered))
+    os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+    changed = read()
+    assert changed["revision"] != first["revision"]
+    assert changed["tools"][0]["description"] == "other"
+    tool["inputSchema"] = {"type": "not-a-json-schema-type"}
+    source.write_text(json.dumps(discovered))
+    assert read()["tools"][0]["available"] is False
+    row["disabled"] = True
+    assert not read()["tools"]
+    with pytest.raises(ExecutionError, match="not authorized"):
+        registry.environment("local", "someone-else")
+    source.write_text("{")
+    with pytest.raises(json.JSONDecodeError):
+        read()

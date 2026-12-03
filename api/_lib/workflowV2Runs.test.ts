@@ -32,13 +32,14 @@ function setup(assignmentInput: unknown, options: { environment?: Record<string,
         async single() { return { data: { document: launchEditor }, error: null }; },
         in(key: string, values: unknown[]) { filters[`in:${key}`] = values; return query; },
         async maybeSingle() {
-          const data = table === 'workflow_v2_definitions' ? { current_revision: 1, archived: false }
-            : table === 'workflow_revisions' ? { definition: { schemaVersion: '2.0', workflowId, revision: 1, name: 'Test' }, editor_snapshot: {} }
+          const savedRevision = { definition: { schemaVersion: '2.0', workflowId, revision: 1, name: 'Test' }, editor_snapshot: {}, layouts: [{ document: launchEditor }] };
+          const data = table === 'workflow_v2_definitions' ? { current_revision: 1, archived: false, revisions: [savedRevision] }
+            : table === 'workflow_revisions' ? savedRevision
               : table === 'courses' ? { id: courseId, lifecycle: 'published', course_type: 'standard' }
                 : table === 'course_assignments' ? { id: assignmentId, workflow_template_id: workflowId, mode: 'workflow', workflow_input: assignmentInput }
-                  : table === 'workflow_workspace_configuration' ? (options.defaultEnvironmentId ? { default_environment_id: options.defaultEnvironmentId } : null)
+                  : table === 'workflow_workspace_configuration' ? (options.defaultEnvironmentId ? { environment: environments.find((item) => item.id === options.defaultEnvironmentId) ?? null } : null)
                     : table === 'workflow_variable_environments' ? environments.find((item) => item.id === filters.id) ?? null
-                      : table === 'workflow_live_runs' ? (options.run ?? null)
+                      : (table === 'workflow_live_runs' || table === 'workflow_live_run_summaries') ? (options.run ?? null)
                         : table === 'workflow_idempotency' ? (options.prior ?? null)
                           : null;
           return { data, error: null };
@@ -101,7 +102,7 @@ it('limits assignment recovery to the current owner, assignment and active runs'
   const state = setup(null);
   const request = { method: 'GET', query: { resource: 'runs', op: 'assignment-active', workflowId, courseId, assignmentId, limit: '1' } } as unknown as VercelRequest;
   await handleWorkflowV2(request, state.response, 'owner');
-  expect(state.reads).toContainEqual({ table: 'workflow_live_runs', filters: {
+  expect(state.reads).toContainEqual({ table: 'workflow_live_run_summaries', filters: {
     owner_user_id: 'owner', workflow_id: workflowId,
     'launch_context->>courseId': courseId, 'launch_context->>assignmentId': assignmentId,
     'launch_context->>workflowTemplateId': workflowId, 'in:status': ['queued', 'running', 'waiting'], limit: 1,
@@ -123,20 +124,24 @@ it('forwards an explicit variable environment to Worker validation and freezes i
 it('reads the owner-scoped Run layout and falls back to the saved revision for older Runs', async () => {
   const runId = '11111111-1111-4111-8111-111111111111';
   const request = { method: 'GET', query: { resource: 'runs', id: runId, op: 'snapshot' }, headers: {} } as unknown as VercelRequest;
-  for (const [registry, expected] of [[{ editorSnapshot: launchEditor, privateRegistryValue: 'internal' }, launchEditor], [{}, {}]]) {
-    const { response, reads } = setup(null, { run: { run_id: runId, workflow_id: workflowId, revision: 1, registry_snapshot: registry } });
+  for (const [frozen, expected] of [[launchEditor, launchEditor], [null, {}]]) {
+    const { response, reads } = setup(null, { run: { run_id: runId, workflow_id: workflowId, revision: 1, frozen_editor: frozen,
+      document: { definition: { schemaVersion: '2.0', workflowId, revision: 1, name: 'Test' }, editor_snapshot: {}, workflow: { archived: false } } } });
     await handleWorkflowV2(request, response, 'owner');
     expect(response.json).toHaveBeenCalledWith({
       definition: { schemaVersion: '2.0', workflowId, revision: 1, name: 'Test' }, editor: expected, archived: false,
     });
-    expect(reads).toContainEqual({ table: 'workflow_live_runs', filters: { owner_user_id: 'owner', run_id: runId } });
-    expect(reads.some(read => read.table === 'workflow_editor_documents')).toBe(false);
+    expect(reads).toEqual([{ table: 'workflow_live_runs', filters: { owner_user_id: 'owner', run_id: runId } }]);
   }
 });
 
 it('uses the owner default environment when the request omits one', async () => {
   const state = setup(null, { environment, defaultEnvironmentId: environment.id });
   await handleWorkflowV2(request({ query: 'manual' }), state.response, 'owner');
+  expect(state.reads.filter(read => read.table === 'workflow_workspace_configuration')).toEqual([{
+    table: 'workflow_workspace_configuration', filters: { owner_user_id: 'owner', 'environment.owner_user_id': 'owner' },
+  }]);
+  expect(state.reads.some(read => read.table === 'workflow_variable_environments')).toBe(false);
   expect(deps.compiler).toHaveBeenCalledWith('/v1/validate', expect.objectContaining({ variableEnvironmentId: environment.id }));
   expect(deps.rpc).toHaveBeenCalledWith('workflow_v2_enqueue', expect.objectContaining({ p_variable_environment: environment.id }));
 });
@@ -232,4 +237,21 @@ it('forces queue mode on Vercel and leaves daemon mode to local development', as
   expect(resolveWorkflowRunnerMode({ VERCEL_ENV: 'production' } as NodeJS.ProcessEnv)).toBe('queue');
   expect(resolveWorkflowRunnerMode({} as NodeJS.ProcessEnv)).toBe('daemon');
   expect(resolveWorkflowRunnerMode({ WORKFLOW_RUNNER_MODE: 'queue' } as NodeJS.ProcessEnv)).toBe('queue');
+});
+
+it('calibrates an observation when all intervening events have expired', async () => {
+  const id = '11223344-1111-4111-8111-111111111111';
+  const state = setup(null, { run: {
+    run_id: id, workflow_id: workflowId, status: 'success', last_seq: 12,
+    raw_state: { attempts: 2 }, output: { value: 9 }, input: {},
+    workflow_run_events: [], workflow_run_steps: [],
+  } });
+  const req = { method: 'GET', query: { resource: 'runs', id, op: 'observe', afterSeq: '3' } } as unknown as VercelRequest;
+  await handleWorkflowV2(req, state.response, 'owner');
+  expect(state.reads[0].filters).toMatchObject({ owner_user_id: 'owner', run_id: id });
+  expect(state.response.json).toHaveBeenCalledWith(expect.objectContaining({
+    page: { events: [], nextSeq: 12, hasMore: false, status: 'success', gap: true,
+      calibration: { status: 'success', state: { attempts: 2 }, output: { value: 9 }, lastSeq: 12 } },
+    detail: { items: [], nextCursor: null },
+  }));
 });

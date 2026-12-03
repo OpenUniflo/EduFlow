@@ -11,6 +11,7 @@ from .contracts import ExecutionError,validate_value,schema_check,digest
 from .storage import Storage
 from .execution_policies import catalog,REDUCERS
 from .sandbox import IMAGES,LIMITS,available
+from .model_usage import meter_model
 from .model_transport import DEEPSEEK_BASE_URL, JSON_RESPONSE_FORMAT, create_model_client, model_request_headers, normalize_model_headers, parse_structured_output, structured_instruction
 
 CONNECTION_TYPES=('http','deepseek','mcp-http','openai-compatible')
@@ -434,7 +435,7 @@ def model_connection_provider(content,key):
             'adapter':'deepseek' if deepseek else 'openai',
             **{name:content[name] for name in ('headers','sessionAffinityHeader','secretRef') if name in content}}
 
-async def test_model_connection(content,key,body,env,started,credential=None):
+async def test_model_connection(content,key,body,env,started,credential=None,*,store=None,owner=None):
     provider=model_connection_provider(content,key)
     message=body.get('testMessage')
     if not isinstance(message,str):
@@ -444,7 +445,8 @@ async def test_model_connection(content,key,body,env,started,credential=None):
     mode=body.get('testMode','text')
     if not isinstance(model,str) or not model.strip(): raise ExecutionError('CONNECTION_TEST_FAILED','Choose a model to test')
     if mode not in ('text','stream-json'): raise ExecutionError('CONNECTION_TEST_FAILED','Unsupported model test mode')
-    reply=await fetch_model_reply(provider,model.strip(),message,env,credential=credential,structured=mode=='stream-json')
+    async with meter_model(store, owner, model.strip(), 'connection-test'):
+        reply=await fetch_model_reply(provider,model.strip(),message,env,credential=credential,structured=mode=='stream-json')
     return {'ok':True,'elapsedMs':elapsed_ms(started),'reply':reply,'models':[model.strip()]}
 
 def preview_text(content):
@@ -593,7 +595,7 @@ async def catalog_operation(body,registry):
                 c=await validate_connection(draft,credential,env,credential_reused=bool(reused))
                 if reused: c['secretRef']=reused
                 if credential and credential in json.dumps(c): raise ExecutionError('CREDENTIAL_IN_CONFIGURATION','Place credentials only in the protected credential field','policy')
-                return await test_model_connection(c,key,body,env,started,credential)
+                return await test_model_connection(c,key,body,env,started,credential,store=store,owner=owner)
             except ExecutionError as error:
                 return {'ok':False,'elapsedMs':elapsed_ms(started),'error':{'code':error.code,'message':str(error)}}
         if not saved: raise ExecutionError('CONNECTION_UNAVAILABLE','Connection unavailable','auth')
@@ -605,7 +607,7 @@ async def catalog_operation(body,registry):
         started=time.monotonic()
         try:
             if c['type'] in MODEL_CONNECTION_TYPES:
-                return await test_model_connection(c,key,body,env,started)
+                return await test_model_connection(c,key,body,env,started,store=store,owner=owner)
             if c['type']=='http':
                 result=await http_test_preview(tool,env,body.get('arguments',{}))
                 return {**result,'elapsedMs':elapsed_ms(started)}

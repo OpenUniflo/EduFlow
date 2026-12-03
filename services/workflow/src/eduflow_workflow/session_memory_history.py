@@ -159,7 +159,17 @@ async def stream_model(execution,model,messages):
 async def load(owner,thread,registry,*,allow_stale=False):
     from .storage import Storage
     data=await Storage(os.environ['WORKFLOW_DATABASE_URL']).call('p5_read',owner,'thread',thread)
-    t=data['thread'];definition=data['definition'];env=registry.environment(t['snapshot']['environment_ref'],owner)
+    return inspect_thread(data, owner, registry, allow_stale=allow_stale)
+
+def inspect_thread(data, owner, registry, *, allow_stale=False, environments=None, fingerprints=None):
+    t=data['thread'];definition=data['definition']
+    ref=t['snapshot']['environment_ref']
+    if environments is None:
+        env=registry.environment(ref,owner)
+    else:
+        if ref not in environments:
+            environments[ref]=registry.environment(ref,owner)
+        env=copy.deepcopy(environments[ref])
     # Variables and the variable environment selection are frozen with the thread;
     # restore them before recompiling so the stored compile fingerprint still matches.
     from .registry import restore_frozen_environment
@@ -168,8 +178,19 @@ async def load(owner,thread,registry,*,allow_stale=False):
     from .compiler import compile_definition
     from .references import frozen_references_from_snapshot
     references=frozen_references_from_snapshot(t.get('snapshot',{}).get('registry_snapshot') or {})
-    accepted=compile_definition(definition,registry.snapshot(env,admitted=t['snapshot'].get('registry_snapshot')),references)
-    eligible=accepted['valid'] and accepted['compileFingerprint']==t['snapshot']['compile_fingerprint']
+    snapshot = t['snapshot'].get('registry_snapshot')
+    key = None
+    if fingerprints is not None:
+        # One owner's page has fixed revisions; include the exact admitted snapshot.
+        key = (t['workflow_id'], t['revision'], ref, json.dumps(snapshot, sort_keys=True))
+    if fingerprints is None or key not in fingerprints:
+        accepted=compile_definition(definition,registry.snapshot(env,admitted=snapshot),references)
+        fingerprint=accepted['compileFingerprint'] if accepted['valid'] else None
+        if fingerprints is not None:
+            fingerprints[key]=fingerprint
+    else:
+        fingerprint=fingerprints[key]
+    eligible=fingerprint is not None and fingerprint==t['snapshot']['compile_fingerprint']
     if not eligible and not allow_stale:fail('COMPILE_FINGERPRINT_CHANGED','Execution version or authorization changed','auth')
     if datetime.now(timezone.utc)-datetime.fromisoformat(t['updated_at'])>__import__('datetime').timedelta(days=7):fail('THREAD_EXPIRED','Thread retention has expired')
     return data,env,eligible
@@ -280,9 +301,11 @@ async def operation(body,registry):
     from .compiler import graph_for,encode_patch,decode_state
     owner=body['ownerId'];action=body.get('action');storage=Storage(os.environ['WORKFLOW_DATABASE_URL'])
     if action=='threads':
-        items=await storage.call('p5_read',owner,'threads',body['workflowId'])
+        items=await storage.call('thread_history_page',owner,body['workflowId'])
+        environments, fingerprints = {}, {}
         annotated=[]
-        for item in items:
+        for data in items:
+            item={k:v for k,v in data['thread'].items() if k!='snapshot'}
             row={**item,'resumable':False,'blockedCode':None,'blockedReason':None}
             status=item.get('status')
             if status in ('waiting','active'):
@@ -290,7 +313,7 @@ async def operation(body,registry):
                 row['blockedReason']=None if status=='waiting' else '会话正在执行；请等待本轮结束'
                 annotated.append(row);continue
             try:
-                data,_,eligible=await load(owner,item['thread_id'],registry,allow_stale=True)
+                _,_,eligible=inspect_thread(data,owner,registry,allow_stale=True,environments=environments,fingerprints=fingerprints)
                 t=data['thread'];run=data.get('run') or {}
                 if not eligible:
                     row.update(blockedCode='COMPILE_FINGERPRINT_CHANGED',blockedReason='执行版本或授权已变化，只能只读查看历史检查点')

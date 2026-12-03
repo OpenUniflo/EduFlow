@@ -565,7 +565,7 @@ def _semantic_evidence(payload: dict[str, Any], rules: dict[str, Any]) -> tuple[
     return _bounded_json(input_data, 16000), _bounded_json(actual_data, 20000)
 
 
-def _grading_model(delegate: Any, provider_name: str, model_name: str):
+def _grading_model(delegate: Any, provider_name: str, model_name: str, *, store=None, owner=None, run_id=None):
     """Pinned DeepEval model adapter over the existing managed provider SDK.
 
     It deliberately has no tool binding and no method that can execute a workflow node.
@@ -635,10 +635,14 @@ def _grading_model(delegate: Any, provider_name: str, model_name: str):
             return str(response.content)
 
         def generate(self, prompt: str, schema: Any = None):
+            if store is not None:
+                return asyncio.run(self.a_generate(prompt, schema))
             return self._call_sync(prompt, schema)
 
         async def a_generate(self, prompt: str, schema: Any = None):
-            return await self._call_async(prompt, schema)
+            from .model_usage import meter_model
+            async with meter_model(store, owner, model_name, "semantic-evaluation", run_id):
+                return await self._call_async(prompt, schema)
 
     return Adapter()
 
@@ -681,7 +685,7 @@ def _resolve_model(payload: dict[str, Any], registry: Any):
     default_headers = {"x-opencode-session": session, "User-Agent": "eduflow/1.0"}
     try:
         if provider.get("adapter") == "openai":
-            from langchain_openai import ChatOpenAI
+            from .model_transport import ChatOpenAI
 
             delegate = ChatOpenAI(
                 model=model_ref,
@@ -695,7 +699,7 @@ def _resolve_model(payload: dict[str, Any], registry: Any):
                 http_async_client=model_http_client(str(provider.get("baseUrl") or ""), environment),
             )
         else:
-            from langchain_deepseek import ChatDeepSeek
+            from .model_transport import ChatDeepSeek
 
             delegate = ChatDeepSeek(
                 model=model_ref,
@@ -707,12 +711,16 @@ def _resolve_model(payload: dict[str, Any], registry: Any):
                 temperature=0,
                 default_headers=default_headers,
                 extra_body={"thinking": {"type": "disabled"}},
+                http_async_client=model_http_client(str(provider.get("baseUrl") or "https://api.deepseek.com"), environment),
             )
     except EvaluationUnavailable:
         raise
     except Exception:
         raise EvaluationUnavailable("EVALUATION_MODEL_UNAVAILABLE", "评估模型适配器初始化失败；未调用模型。") from None
-    return _grading_model(delegate, provider_name, model_ref), provider_name, model_ref
+    from .storage import Storage
+    store = Storage(os.environ["WORKFLOW_DATABASE_URL"]) if os.environ.get("WORKFLOW_DATABASE_URL") else None
+    return _grading_model(delegate, provider_name, model_ref, store=store, owner=payload.get("ownerId"),
+                          run_id=payload.get("runId")), provider_name, model_ref
 
 
 def _geval_metrics(payload: dict[str, Any], rules: dict[str, Any], model: Any):

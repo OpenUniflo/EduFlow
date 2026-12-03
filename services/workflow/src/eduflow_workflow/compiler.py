@@ -6,6 +6,7 @@ from jsonschema import Draft202012Validator
 from langgraph.graph import StateGraph, START, END
 from langgraph.runtime import Runtime
 from contextvars import ContextVar
+from .mcp_schema import validate_tool_value
 from .contracts import ExecutionError, VERSION, bind, digest, semantic_hash, schema_check, validate_value, check_json, HARD_LIMITS, DEPENDENCY_MANIFEST, reduce_field
 from .node_responsibilities import has_failure_outlet
 from .references import ReferenceSet, reference_config, MAX_REFERENCE_NODES, MAX_REFERENCE_TARGETS, MAX_DIRECT_REFERENCES
@@ -171,6 +172,8 @@ def validate_llm_authoring(node, definition, diagnostics):
                     if expected in ("string", "number", "boolean", "array", "object") and expected != actual:
                         diagnostics.append({"code":"INVALID_STATE_WRITE_TYPE","severity":"error","nodeId":nid,"pointer":pointer+"/writes/"+escape_token(name),"message":"Written field type does not match the structured output field type"})
 
+
+
 def validate_tool_authoring(node, definition, registry_snapshot, tools, diagnostics):
     """core.tool v2: one input per declared tool argument, checked against its sub-schema."""
     nid = node["id"]; pointer = node_pointer(nid); tool = tools.get(node["config"].get("toolRef"))
@@ -188,11 +191,11 @@ def validate_tool_authoring(node, definition, registry_snapshot, tools, diagnost
         if not isinstance(value, dict) or value.get("source") not in ("input", "state", "literal", "environment"): continue
         target = properties.get(name) or {}
         try:
-            if value["source"] == "literal": validate_value(target, value.get("value"), "INVALID_NODE_INPUT")
+            if value["source"] == "literal": validate_tool_value(tool, "inputSchema", value.get("value"), "INVALID_NODE_INPUT", name)
             else: binding_schema_check(value, definition, target)
             if value["source"] == "environment":
                 from .contracts import resolve
-                validate_value(target, resolve(value, {}, {}, registry_snapshot.get("variables", {})), "INVALID_NODE_INPUT")
+                validate_tool_value(tool, "inputSchema", resolve(value, {}, {}, registry_snapshot.get("variables", {})), "INVALID_NODE_INPUT", name)
         except ExecutionError as error:
             diagnostics.append({"code":error.code,"severity":"error","nodeId":nid,"pointer":location+(getattr(error,"pointer",None) or ""),"message":str(error)})
     required = schema.get("required")

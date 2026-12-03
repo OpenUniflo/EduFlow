@@ -48,6 +48,9 @@ async def test_node(body,registry):
     validate_value(definition["state"]["schema"],state,"INVALID_TEST_STATE")
     validate_value(definition["inputSchema"],run_input,"INVALID_RUN_INPUT")
     storage=TestStorage()
+    if os.environ.get("WORKFLOW_DATABASE_URL"):
+        from .storage import Storage
+        storage.usage_storage = Storage(os.environ["WORKFLOW_DATABASE_URL"])
     run={"run_id":str(uuid.uuid4()),"owner_user_id":body["ownerId"],"environment_ref":env["ref"],"environment_revision":env["revision"],"input":run_input}
     executor=RunExecution({"run":run,"definition":definition,"token":0},registry,storage)
     executor.assert_no_secrets(state);executor.assert_no_secrets(run_input)

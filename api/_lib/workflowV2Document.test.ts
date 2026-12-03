@@ -11,7 +11,7 @@ vi.mock("./workflowV2Protocol.js", async importOriginal => ({
 import { handleWorkflowV2, readWorkflowDocument } from "./workflowV2.js";
 
 type Row = Record<string, unknown>;
-function fixture(headRevision = 1) {
+function fixture(headRevision = 1, attached = true) {
   const original = { workflowId: "workflow", definitionRevision: 1, editorRevision: 1, nodes: { calc: { x: 280, y: 180 } }, edges: {} };
   const second = { ...original, definitionRevision: 2, editorRevision: 3, nodes: { calc: { x: 400, y: 300 } } };
   const current = { ...original, definitionRevision: headRevision, editorRevision: headRevision === 1 ? 2 : 4, nodes: { calc: { x: 999, y: 999 } } };
@@ -22,8 +22,16 @@ function fixture(headRevision = 1) {
       const query = {
         select() { return query; }, eq(key: string, value: unknown) { filters[key] = value; return query; },
         async maybeSingle() {
-          if (table === "workflow_v2_definitions") return { data: { current_revision: headRevision, archived: false }, error: null };
-          if (table === "workflow_revisions") return { data: { definition: { workflowId: "workflow", revision: filters.revision, name: "Saved workflow", description: "", nodes: [] }, editor_snapshot: filters.revision === 1 ? original : second }, error: null };
+          const revision = filters["revisions.revision"] ?? filters.revision;
+          const row = {
+            definition: { workflowId: "workflow", revision, name: "Saved workflow", description: "", nodes: [] },
+            editor_snapshot: revision === 1 ? original : second,
+            layouts: attached && revision === headRevision ? [{ document: current }] : [],
+          };
+          if (table === "workflow_v2_definitions") return { data: {
+            current_revision: headRevision, archived: false, revisions: revision === 1 || revision === 2 ? [row] : [],
+          }, error: null };
+          if (table === "workflow_revisions") return { data: row, error: null };
           return { data: null, error: null };
         },
         async single() { return { data: { document: current }, error: null }; },
@@ -48,7 +56,24 @@ describe("Definition revision and Editor Document authority", () => {
     const current = await readWorkflowDocument(state.client, "owner", "workflow");
     expect(current.editor).toEqual(state.current);
     expect(current.definition.revision).toBe(1);
-    expect(state.calls).toContain("workflow_editor_documents");
+    expect(state.calls).toEqual(["workflow_v2_definitions", "workflow_revisions"]);
+  });
+  it("reads a supplied revision and current editor in one database request", async () => {
+    const state = fixture();
+    const current = await readWorkflowDocument(state.client, "owner", "workflow", 1, "current");
+    expect(current.editor).toEqual(state.current);
+    expect(state.calls).toEqual(["workflow_v2_definitions"]);
+  });
+  it("recovers the live editor for a legacy record attached to another revision", async () => {
+    const state = fixture(2, false);
+    const result = await readWorkflowDocument(state.client, "owner", "workflow", 2, "current");
+    expect(result.editor).toEqual(state.current);
+    expect(state.calls).toEqual(["workflow_v2_definitions", "workflow_editor_documents"]);
+  });
+  it("keeps a missing revision distinct from a missing workflow", async () => {
+    const state = fixture();
+    await expect(readWorkflowDocument(state.client, "owner", "workflow", 99))
+      .rejects.toMatchObject({ status: 404, message: "Workflow revision not found" });
   });
   it("copying the current saved definition keeps its latest matching editor document", async () => {
     const state = fixture();

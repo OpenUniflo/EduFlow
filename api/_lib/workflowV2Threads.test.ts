@@ -11,7 +11,7 @@ function setup(prior=false){
  const reads:{table:string;filters:Record<string,unknown>}[]=[];
  deps.client={from(table:string){const filters:Record<string,unknown>={};reads.push({table,filters});const query={select(){return query;},eq(key:string,value:unknown){filters[key]=value;return query;},gt(){return query;},async maybeSingle(){
   if(filters.owner_user_id!=='owner')return {data:null,error:null};
-  const data=table==='workflow_execution_threads'?thread:table==='workflow_v2_definitions'?{current_revision:4}:table==='workflow_revisions'?{definition:{revision:2},editor_snapshot:{}}:table==='workflow_idempotency'&&prior?{run_id:runId,revision:2}:table==='workflow_live_runs'&&prior?{status:'queued',last_seq:1}:null;
+  const data=table==='workflow_execution_threads'?thread:table==='workflow_v2_definitions'?{current_revision:4,revisions:[{definition:{revision:2},editor_snapshot:{},layouts:[]}]}:table==='workflow_revisions'?{definition:{revision:2},editor_snapshot:{}}:table==='workflow_idempotency'&&prior?{run_id:runId,revision:2}:table==='workflow_live_runs'&&prior?{status:'queued',last_seq:1}:null;
   return {data,error:null};}};return query;},rpc:deps.rpc} as unknown as SupabaseClient;
  const response={status:vi.fn().mockReturnThis(),json:vi.fn()} as unknown as VercelResponse;
  return {response,reads,output:()=>vi.mocked(response.json).mock.calls[0]?.[0]};

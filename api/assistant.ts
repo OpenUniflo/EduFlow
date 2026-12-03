@@ -1,5 +1,8 @@
+import { dispatchIsolated, isAssistantExecution } from "./_lib/isolatedAssistant.js";
+import { observeAssistant } from "./_lib/executionResource.js";
 import { readPracticeReview } from './_lib/practiceContext.js';
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { assistantTurnTrace, meteredAssistantFetch, type AssistantTurnTrace } from "./_lib/assistantModelUsage.js";
 import { llmRequestHeaders } from "./_lib/llm.js";
 import { pipeUIMessageStreamToResponse, stepCountIs, streamText, type AssistantModelMessage, type ModelMessage, type ToolModelMessage, type UIMessage, type UIMessageChunk } from "ai";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
@@ -54,6 +57,8 @@ For a substantive learning answer that names or implies a useful next step, you 
 When the learner asks to open the task requirements, the course route, a material, records, My, or the knowledge map, call openWorkspacePanel with identities already returned by tools. This is true even when you already know or can read the same content: the learner asked for the panel, so open the real existing panel instead of only repeating the content or telling them to navigate there. Do not add an operation message.
 
 Cards are part of the answer, never page state. Use the component directory below to decide whether a card helps, then put displayCard at the point in the reply where that object belongs. There is no fixed per-answer card count and zero cards is normal for a plain explanation, small talk, a meta question, or when no real object was found. Never invent a card type, object ID, title, duration, percentage or progress number: the server builds every card from real product data. The prose must stay complete and readable if every card is removed, and it must not repeat the card's numbers. If the prose names a specific object as something the learner can start, nominate that same real object in the same answer; otherwise do not say it can be started.
+
+For an undecided learner (for example “不知道从哪儿开始”, “随便看看”, or “只有几分钟”), no course preference has been expressed. Never choose a default subject, infer an interest from the catalog or learner history, or offer a named course or chapter in follow-ups on that basis. Invite them to describe a recent situation in their own words, or offer a single easy everyday activity in this conversation. If they accept a simple try, give them the first small action directly. A short everyday practice is informal and does not count toward course evidence. Respect their time budget and any change of direction. For a concrete everyday problem help with it immediately. Discuss formal courses when the learner expresses a relevant goal or asks for a course. Suggest ordinary sentences they could plausibly say without knowing EduFlow. Refer to a displayed card in the conversation; mention a panel only when it has actually been opened.
 
 Follow these four conversation rules in every reply:
 1. Answer first: answer what the learner asked before any guidance; guidance comes after the answer. Do not narrate reading tools or data: no "我先…", "让我先…", "我正在查…".
@@ -124,9 +129,9 @@ async function ownedSession(client: Awaited<ReturnType<typeof createUserSupabase
   return session;
 }
 
-async function getOrCreateSession(client: Awaited<ReturnType<typeof createUserSupabase>>["client"], userId: string, sessionId: unknown, title: string, source: string) {
+async function getOrCreateSession(client: Awaited<ReturnType<typeof createUserSupabase>>["client"], userId: string, sessionId: unknown, title: string, source: string, newSessionId?: string) {
   if (typeof sessionId === "string" && sessionId.trim()) return ownedSession(client, userId, sessionId.trim());
-  const result = await client.from("assistant_sessions").insert({ user_id: userId, title: title.slice(0, 80), source }).select("*").single();
+  const result = await client.from("assistant_sessions").insert({ ...(newSessionId ? { id: newSessionId } : {}), user_id: userId, title: title.slice(0, 80), source }).select("*").single();
   return dataOrThrow(result.data as Row | null, result.error, "Assistant session creation");
 }
 
@@ -137,11 +142,11 @@ function assertSessionSource(session: Row, source: string) {
   }
 }
 
-async function persistAssistantExchange(client: Awaited<ReturnType<typeof createUserSupabase>>["client"], sessionId: string, userContent: string, assistantContent: string, context: AssistantContextSnapshot, structuredContent?: AssistantStructuredContent, userMessageKind: "utterance" | "action" = "utterance", assistantMessageKind: "utterance" | "goal_clarification" = "utterance", assistantParts?: TimelinePart[]) {
+async function persistAssistantExchange(client: Awaited<ReturnType<typeof createUserSupabase>>["client"], sessionId: string, turnId: string, userContent: string, assistantContent: string, context: AssistantContextSnapshot, structuredContent?: AssistantStructuredContent, userMessageKind: "utterance" | "action" = "utterance", assistantMessageKind: "utterance" | "goal_clarification" = "utterance", assistantParts?: TimelinePart[]) {
   const userParts: TimelinePart[] = [{ type: "text", text: userContent }];
   const parts = assistantParts ?? [{ type: "text" as const, text: assistantContent }];
   const write = await client.from("assistant_messages").insert([
-    { session_id: sessionId, role: "user", content: userContent, message_kind: userMessageKind, parts: userParts, context_snapshot: context },
+    { id: turnId, session_id: sessionId, role: "user", content: userContent, message_kind: userMessageKind, parts: userParts, context_snapshot: context },
     { session_id: sessionId, role: "assistant", content: assistantContent, message_kind: assistantMessageKind, parts, structured_content: structuredContent ?? null, context_snapshot: context }
   ]).select("*");
   const rows = dataOrThrow(write.data as Row[] | null, write.error, "Assistant structured exchange write");
@@ -296,7 +301,16 @@ function assistantText(parts: readonly unknown[]): string {
 
 /** Research messages for the final call: keep tool calls/results, drop model prose. */
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
-  const { client, user } = await createUserSupabase(request);
+  const auth = await createUserSupabase(request);
+  const trace: AssistantTurnTrace = { ownerId: auth.user.id, turnId: crypto.randomUUID() };
+  const execution = isAssistantExecution(request);
+  if (execution && await dispatchIsolated(request,response,auth.user.id)) return;
+  if (execution && !response.headersSent) response.setHeader("X-EduFlow-Turn-Id",trace.turnId);
+  const handle = () => handleAuthenticated(request, response, auth, trace);
+  return assistantTurnTrace.run(trace, () => execution ? observeAssistant(trace,handle,() => response.destroyed && !response.writableFinished) : handle());
+});
+
+async function handleAuthenticated(request: VercelRequest, response: VercelResponse, { client, user }: Awaited<ReturnType<typeof createUserSupabase>>, trace: AssistantTurnTrace) {
   if (request.method === "GET") {
     const messageId = typeof request.query.messageId === "string" ? request.query.messageId : undefined;
     if (messageId) {
@@ -455,6 +469,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       if (existingSession) assertSessionSource(existingSession, source);
       const existingSessionId = existingSession ? String(existingSession.id) : undefined;
       if (clarification && typeof body.sessionId === "string" && body.sessionId.trim() && body.sessionId.trim() !== existingSessionId) throw new ApiError(409, "goal_clarification_session_mismatch", "Goal clarification belongs to another session");
+      // Reserve the identity for usage attribution even if the provider fails before a new chat can be saved.
+      trace.sessionId = existingSessionId ?? crypto.randomUUID();
+      trace.refreshResource?.();
       const conversationResult = clarification
         ? await client.from("assistant_messages").select("role,content,message_kind,invalid_reason").eq("session_id", existingSessionId!).lte("sequence", Number(clarification.row.sequence)).order("sequence", { ascending: false }).limit(20)
         : { data: [], error: null };
@@ -470,11 +487,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       // Create a new session only after language resolution reached a valid
       // business state. Provider and parse failures therefore cannot leave an
       // empty conversation behind.
-      const session = existingSession ?? await getOrCreateSession(client, user.id, undefined, goalText, source);
+      const session = existingSession ?? await getOrCreateSession(client, user.id, undefined, goalText, source, trace.sessionId);
       const sessionId = String(session.id);
       if (resolved.status === "needs_clarification") {
         const language = resolved.language;
-        const assistantRow = await persistAssistantExchange(client, sessionId, goalText, language.clarificationQuestion, context, undefined, "utterance", "goal_clarification");
+        const assistantRow = await persistAssistantExchange(client, sessionId, trace.turnId, goalText, language.clarificationQuestion, context, undefined, "utterance", "goal_clarification");
         json(response, 200, { sessionId, status: language.status, assistantMessage: language.clarificationQuestion, messageId: String(assistantRow.id) });
         return;
       }
@@ -483,7 +500,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         const language = resolved.language;
         const summary = goalPlanSummary(plan);
         const structuredContent: CourseSearchTimelineContent = { type: "course_search", schemaVersion: 1, planningId: crypto.randomUUID(), goalText: language.primaryOutcome, intentSummary: language.intentSummary, practiceEmphasis: language.practiceEmphasis, plan };
-        const assistantRow = await persistAssistantExchange(client, sessionId, goalText, summary, context, structuredContent);
+        const assistantRow = await persistAssistantExchange(client, sessionId, trace.turnId, goalText, summary, context, structuredContent);
         json(response, 200, { sessionId, status: "no_match", goalStatus: "ready", catalogStatus: "no_match", plan, assistantMessage: summary, messageId: String(assistantRow.id) });
         return;
       }
@@ -491,7 +508,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const resolvedGoalText = language.primaryOutcome;
       const summary = goalPlanSummary(plan);
       const structuredContent: CourseSearchTimelineContent = { type: "course_search", schemaVersion: 1, planningId: crypto.randomUUID(), goalText: resolvedGoalText, intentSummary: language.intentSummary, practiceEmphasis: language.practiceEmphasis, plan };
-      const assistantRow = await persistAssistantExchange(client, sessionId, goalText, summary, context, structuredContent);
+      const assistantRow = await persistAssistantExchange(client, sessionId, trace.turnId, goalText, summary, context, structuredContent);
       json(response, 200, { sessionId, status: "ready", plan, assistantMessage: summary, messageId: String(assistantRow.id) });
       return;
     }
@@ -507,6 +524,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const chapters = Array.isArray(curriculum.chapters) ? curriculum.chapters as Row[] : [];
       const knowledgeResult = await client.from("knowledge_nodes").select("id,title,description").eq("status", "active").limit(1000);
       const visibleKnowledge = dataOrThrow(knowledgeResult.data as Row[] | null, knowledgeResult.error, "Course Creator Knowledge catalog lookup").map((row) => ({ id: String(row.id), title: String(row.title), description: String(row.description).slice(0, 600) }));
+      trace.sessionId = String(briefMessage.row.session_id);
+      trace.refreshResource?.();
       let generated;
       try {
         generated = await generateCourseCreatorProposal({ stage, instruction, brief: briefMessage.content, current, visibleKnowledge, chapterIds: chapters.map((chapter) => String(chapter.id)).filter(Boolean) });
@@ -538,7 +557,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       }
       const proposal = { id: crypto.randomUUID(), kind: creatorIntent, stage, title: generated.title, summary: generated.summary, operations };
       const sessionId = String(briefMessage.row.session_id);
-      await persistAssistantExchange(client, sessionId, instruction, creatorIntent === "explain" ? generated.summary : `已准备「${generated.title}」Proposal。请先查看可视化差异和确定性验证，再决定是否 Apply。`, context);
+      await persistAssistantExchange(client, sessionId, trace.turnId, instruction, creatorIntent === "explain" ? generated.summary : `已准备「${generated.title}」Proposal。请先查看可视化差异和确定性验证，再决定是否 Apply。`, context);
       json(response, 200, { sessionId, intent: creatorIntent, proposal });
       return;
     }
@@ -547,6 +566,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const session = await ownedSession(client, user.id, String(planningMessage.row.session_id));
     assertSessionSource(session, source);
     const sessionId = String(session.id);
+    trace.sessionId = sessionId;
+    trace.refreshResource?.();
     if (body.action === "refine-goal") {
       const refinement = typeof body.refinement === "string" ? body.refinement.trim() : "";
       if (!refinement || refinement.length > 1000) throw new ApiError(400, "invalid_refinement", "A refinement between 1 and 1000 characters is required");
@@ -564,22 +585,22 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       }
       if (language.status !== "ready") {
         const summary = language.status === "needs_clarification" ? language.clarificationQuestion : language.reason;
-        const assistantRow = await persistAssistantExchange(client, sessionId, refinement, summary, context, undefined, "utterance", language.status === "needs_clarification" ? "goal_clarification" : "utterance");
+        const assistantRow = await persistAssistantExchange(client, sessionId, trace.turnId, refinement, summary, context, undefined, "utterance", language.status === "needs_clarification" ? "goal_clarification" : "utterance");
         json(response, 200, { sessionId, status: language.status, assistantMessage: summary, messageId: String(assistantRow.id) });
         return;
       }
       const plan = await planLearningGoal(client, snapshot.goalText, language.candidateKnowledgeIds);
       const summary = goalPlanSummary(plan);
       const structuredContent: CourseSearchTimelineContent = { type: "course_search", schemaVersion: 1, planningId: crypto.randomUUID(), goalText: snapshot.goalText, intentSummary: language.intentSummary, practiceEmphasis: snapshot.practiceEmphasis, refinement, refinedFromPlanningId: snapshot.planningId, plan };
-      const assistantRow = await persistAssistantExchange(client, sessionId, refinement, summary, context, structuredContent);
+      const assistantRow = await persistAssistantExchange(client, sessionId, trace.turnId, refinement, summary, context, structuredContent);
       json(response, 200, { sessionId, status: "ready", plan, assistantMessage: summary, messageId: String(assistantRow.id) });
       return;
     }
     if (body.action === "use-existing-course") {
       if (typeof body.courseId !== "string" || !body.courseId.trim()) throw new ApiError(400, "course_id_required", "courseId is required");
       const selection = await useExistingCourse(client, user, { goalText: snapshot.goalText, courseId: body.courseId.trim(), candidateKnowledgeIds: targetIds(snapshot) });
-      const summary = `已将现有课程「${selection.match.courseTitle}」加入我的课程；未复制 Course identity。`;
-      await persistAssistantExchange(client, sessionId, `使用现有课程：${selection.match.courseTitle}`, summary, context, undefined, "action");
+      const summary = selection.changed ? `已将「${selection.match.courseTitle}」加入我的课程。` : `可继续学习「${selection.match.courseTitle}」。`;
+      if (selection.changed) await persistAssistantExchange(client, sessionId, trace.turnId, `使用现有课程：${selection.match.courseTitle}`, summary, context, undefined, "action");
       json(response, 200, { sessionId, courseId: selection.courseId, assistantMessage: summary });
       return;
     }
@@ -597,8 +618,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         ...(snapshot.practiceEmphasis != null ? { practiceEmphasis: snapshot.practiceEmphasis } : {})
       };
       const userContent = sourceCourseId ? `基于课程 ${sourceCourseId} 准备创建需求` : "准备个性化学习路线的创建需求";
-      const summary = "我整理好了你的 Course Creation Brief。你可以继续修改，或进入课程创建页面检查后再创建。";
-      const assistantRow = await persistAssistantExchange(client, sessionId, userContent, summary, context, brief, "action");
+      const summary = "课程简报已准备好。你可以调整目标，或打开课程工作区检查并创建课程。";
+      const assistantRow = await persistAssistantExchange(client, sessionId, trace.turnId, userContent, summary, context, brief, "action");
       json(response, 201, { sessionId, brief, messageId: String(assistantRow.id), assistantMessage: summary });
       return;
     }
@@ -685,6 +706,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     baseURL: env.llmBaseUrl,
     apiKey: env.llmApiKey,
     includeUsage: true,
+    fetch: meteredAssistantFetch(env),
     headers: llmRequestHeaders(sessionId)
   });
   const model = provider(env.llmModel);
@@ -714,6 +736,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (!userRow) {
     userRow = await persistUserMessageOnce(client, sessionId, message, context, clientUser.id, turnAttachments.map((attachment) => ({ id: attachment.sourceId, title: attachment.title })));
   }
+  if (!userRow || typeof userRow.id !== "string") throw new Error("Assistant user message identity is missing");
+  trace.turnId = userRow.id;
+  if (!response.headersSent) response.setHeader("X-EduFlow-Turn-Id",trace.turnId);
+  trace.sessionId = sessionId;
+  trace.refreshResource?.();
   console.info(`assistant_user_persisted session=${sessionId}`);
   messages.push({ role: "user", content: message });
 
@@ -892,4 +919,4 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   } catch (error) {
     console.error("Assistant timeline persistence failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
   }
-});
+}

@@ -2,11 +2,21 @@
 import json
 import re
 
-from langchain_deepseek import ChatDeepSeek
-from langchain_openai import ChatOpenAI
+from langchain_deepseek import ChatDeepSeek as _ChatDeepSeek
+from langchain_openai import ChatOpenAI as _ChatOpenAI
 
 from .contracts import ExecutionError, digest, validate_value
 from .tools import model_http_client, secret
+from .model_usage import ReceiptMixin
+
+
+class ChatDeepSeek(ReceiptMixin, _ChatDeepSeek):
+    pass
+
+
+class ChatOpenAI(ReceiptMixin, _ChatOpenAI):
+    pass
+
 
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 JSON_RESPONSE_FORMAT = {"type": "json_object"}

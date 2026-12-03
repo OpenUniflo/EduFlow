@@ -150,6 +150,8 @@ jsonschema==4.26.0
     # via
     #   eduflow-workflow
     #   mcp
+jsonschema-rs==0.64.0
+    # via eduflow-workflow
 jsonschema-specifications==2025.9.1
     # via jsonschema
 langchain-core==1.6.10

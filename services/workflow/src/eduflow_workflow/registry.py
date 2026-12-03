@@ -1,13 +1,20 @@
 """Trusted operations and versioned descriptor catalog; configuration is server-only."""
 import copy
+import hashlib
+from collections import OrderedDict
+from functools import lru_cache
+from threading import Lock
 import json
 import os
 from pathlib import Path
-from .contracts import digest, schema_check, ExecutionError, HARD_LIMITS, DEPENDENCY_MANIFEST
+from .mcp_schema import mcp_validator
+from .contracts import check_json, digest, schema_check, ExecutionError, HARD_LIMITS, DEPENDENCY_MANIFEST
 
 OBJ = {"type":"object", "properties":{}, "additionalProperties":False}
 ANY_OBJ = {"type":"object"}
 STRING = {"type":"string"}
+from .db_connections import connection as managed_connection
+
 def obj(properties, required=None): return {"type":"object","properties":properties,"required":required if required is not None else list(properties),"additionalProperties":False}
 MESSAGE_SCHEMA = {"type":"object", "properties":{"id":STRING, "role":{"enum":["system","user","assistant","tool","remove"]}, "content":{"type":"array","items":{"type":"object","properties":{"type":{"const":"text"},"text":STRING},"required":["type","text"],"additionalProperties":False}}, "toolCalls":{"type":"array","items":{"type":"object","properties":{"id":STRING,"name":STRING,"arguments":ANY_OBJ},"required":["id","name","arguments"],"additionalProperties":False}},"toolCallId":STRING},"required":["id","role","content"],"additionalProperties":False}
 MESSAGES = {"type":"array", "items":MESSAGE_SCHEMA}
@@ -165,8 +172,25 @@ def is_fixture_tool(tool, hidden=None):
     parts = ref.split(":")
     return len(parts) >= 4 and parts[0] == "p4" and parts[2] in hidden
 
+
+# Keep one parsed, server-owned discovery document. Reading the file still happens
+# on every lookup; replacement and in-place edits invalidate by exact content.
+@lru_cache(maxsize=1)
+def _parse_catalog(text):
+    return json.loads(text)
+
+
+def _revision_fields(env):
+    return {key: value for key, value in env.items() if key not in (
+        "revision", "functions", "variables", "configurationRevision", "capabilityOrigins",
+        "variableEnvironment", "variableEnvironmentId", "defaultVariableEnvironmentId",
+    )}
+
+
 class Registry:
     def __init__(self, configuration=None):
+        self._validated = OrderedDict()
+        self._validated_lock = Lock()
         operator_configuration = configuration is None
         if operator_configuration:
             file = os.environ.get("WORKFLOW_ENVIRONMENTS_FILE")
@@ -178,7 +202,7 @@ class Registry:
         if hosted or catalog_file and Path(catalog_file).exists():
             if hosted:
                 import psycopg
-                with psycopg.connect(os.environ['WORKFLOW_DATABASE_URL'],connect_timeout=5,tcp_user_timeout=20000,options='-c statement_timeout=15000 -c lock_timeout=3000') as connection:
+                with managed_connection(os.environ['WORKFLOW_DATABASE_URL']) as connection:
                     catalog = connection.execute('select workflow_private.p6_catalog_list()').fetchone()[0]
             else:
                 catalog = json.loads(Path(catalog_file).read_text())
@@ -215,11 +239,45 @@ class Registry:
     def update(self, env):
         for tool in env["tools"]:
             try:
-                schema_check(tool["inputSchema"]); schema_check(tool.get("outputSchema",{})); tool["available"]=True;tool.pop("diagnostics",None)
+                check = mcp_validator if tool.get("adapter") == "mcp" else schema_check
+                check(tool["inputSchema"])
+                check(tool.get("outputSchema", {}))
+                tool["available"] = True
+                tool.pop("diagnostics", None)
             except Exception as error:
                 tool["available"]=False;tool["diagnostics"]=[{"code":getattr(error,"code","INVALID_TOOL_SCHEMA"),"severity":"error","message":"Tool Schema is unsupported or invalid in M1"}]
             tool["contractDigest"]=digest({key:value for key,value in tool.items() if key not in ("contractDigest","available","diagnostics")})
-        env["revision"] = digest({key:value for key,value in env.items() if key not in ("revision","functions","variables","configurationRevision","capabilityOrigins","variableEnvironment","variableEnvironmentId","defaultVariableEnvironmentId")})
+        env["revision"] = digest(_revision_fields(env))
+
+    def _update_live(self, env, owner):
+        # Only derived metadata is retained. The live owner permissions, variables,
+        # provider bindings and catalog contents have already been resolved afresh.
+        fields = _revision_fields(env)
+        try:
+            check_json(fields)
+            encoded = json.dumps(fields, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (TypeError, ValueError, ExecutionError):
+            return self.update(env)
+        signature = hashlib.sha256(encoded).digest()
+        key = (owner, env["ref"])
+        with self._validated_lock:
+            cached = self._validated.get(key)
+        if cached is not None and cached[0] == signature:
+            env["revision"] = cached[1]
+            for tool, contract in zip(env["tools"], cached[2], strict=True):
+                tool["available"] = True
+                tool.pop("diagnostics", None)
+                tool["contractDigest"] = contract
+            return
+        self.update(env)
+        if all(tool["available"] for tool in env["tools"]):
+            entry = (signature, env["revision"], tuple(tool["contractDigest"] for tool in env["tools"]))
+            with self._validated_lock:
+                self._validated[key] = entry
+                self._validated.move_to_end(key)
+                if len(self._validated) > 32:
+                    self._validated.popitem(last=False)
+
     def environment_allowed(self, env, owner):
         if not owner or env.get("disabled"): return False
         return env.get("access","owners")=="authenticated" or owner in env.get("ownerIds",[]) or "*" in env.get("ownerIds",[])
@@ -227,7 +285,7 @@ class Registry:
         database=os.environ.get("WORKFLOW_DATABASE_URL")
         if not database: return None
         import psycopg
-        with psycopg.connect(database,connect_timeout=5,tcp_user_timeout=20000,options='-c statement_timeout=15000 -c lock_timeout=3000') as connection:
+        with managed_connection(database) as connection:
             row=connection.execute("select workflow_private.environment_variables(%s::uuid)",(owner,)).fetchone()
         return row[0] if row and row[0] else None
     def environment(self, ref, owner, variable_environment_id=None):
@@ -237,7 +295,16 @@ class Registry:
         env["variables"]={};env["configurationRevision"]=0
         env["variableEnvironment"]=None;env["variableEnvironmentId"]=None;env["defaultVariableEnvironmentId"]=None
         database=os.environ.get("WORKFLOW_DATABASE_URL")
-        configuration=self.variable_configuration(owner)
+        hosted = os.environ.get('WORKFLOW_DEPLOYMENT_MODE') == 'hosted'
+        if database:
+            with managed_connection(database) as connection:
+                discovery_sql = 'workflow_private.p6_catalog_list()' if hosted else 'null'
+                configuration, rows, discovered = connection.execute(
+                    "select workflow_private.environment_variables(%s::uuid), "
+                    "workflow_private.p4_catalog_read(%s::uuid,%s), " + discovery_sql,
+                    (owner,owner,ref)).fetchone()
+        else:
+            configuration=self.variable_configuration(owner)
         if configuration:
             resolution=resolve_variable_configuration(configuration,variable_environment_id)
             env["configurationRevision"]=resolution["revision"]
@@ -249,32 +316,26 @@ class Registry:
             raise ExecutionError("INVALID_VARIABLE_ENVIRONMENT","Variable environment is unavailable","policy")
         env['functions']=[]
         if database:
-            import psycopg
-            with psycopg.connect(database,connect_timeout=5,tcp_user_timeout=20000,options='-c statement_timeout=15000 -c lock_timeout=3000') as connection:
-                rows=connection.execute('select workflow_private.p4_catalog_read(%s::uuid,%s)',(owner,ref)).fetchone()[0]
-                for row in rows:
-                    if row['kind']=='function': env['functions'].append({**row['content'],'ref':row['ref'],'version':row['version'],'disabled':row['disabled']})
-                from .extensions import connector_cache_digest, hydrate_connections, is_catalog_placeholder
-                hydrate_connections(env,owner,rows)
-                catalog_file=os.environ.get('WORKFLOW_CATALOG_FILE')
-                if os.environ.get('WORKFLOW_DEPLOYMENT_MODE')=='hosted' or catalog_file and Path(catalog_file).exists():
-                    if os.environ.get('WORKFLOW_DEPLOYMENT_MODE')=='hosted':
-                        with psycopg.connect(database,connect_timeout=5,tcp_user_timeout=20000,options='-c statement_timeout=15000 -c lock_timeout=3000') as connection:
-                            discovered=connection.execute('select workflow_private.p6_catalog_list()').fetchone()[0]
-                    else:
-                        discovered=json.loads(Path(catalog_file).read_text())
-                    for connector in env['connectors']:
-                        saved=discovered.get(ref+':'+connector['ref'])
-                        if saved and saved['connectorDigest']==connector_cache_digest(connector):
-                            # The cache contains the complete tools/list result. Only
-                            # explicitly allowed tools may enter execution/selection;
-                            # full names remain non-sensitive discovery metadata.
-                            # Compact placeholders contribute names only.
-                            all_tools=[tool for tool in (saved.get('tools') or []) if isinstance(tool,dict)]
-                            connector['discoveredToolNames']=list(dict.fromkeys(str(t.get('name','')) for t in all_tools if t.get('name')))
-                            allowed=set(connector.get('allowedToolNames') or [])
-                            env['tools']=[t for t in env['tools'] if t.get('connectorRef')!=connector['ref']]+[t for t in all_tools if t.get('name') in allowed and not is_catalog_placeholder(t)]
-                self.update(env)
+            for row in rows:
+                if row['kind']=='function': env['functions'].append({**row['content'],'ref':row['ref'],'version':row['version'],'disabled':row['disabled']})
+            from .extensions import connector_cache_digest, hydrate_connections, is_catalog_placeholder
+            hydrate_connections(env,owner,rows)
+            catalog_file=os.environ.get('WORKFLOW_CATALOG_FILE')
+            if os.environ.get('WORKFLOW_DEPLOYMENT_MODE')=='hosted' or catalog_file and Path(catalog_file).exists():
+                if not hosted:
+                    discovered=_parse_catalog(Path(catalog_file).read_text())
+                for connector in env['connectors']:
+                    saved=discovered.get(ref+':'+connector['ref'])
+                    if saved and saved['connectorDigest']==connector_cache_digest(connector):
+                        # The cache contains the complete tools/list result. Only
+                        # explicitly allowed tools may enter execution/selection;
+                        # full names remain non-sensitive discovery metadata.
+                        # Compact placeholders contribute names only.
+                        all_tools=[tool for tool in (saved.get('tools') or []) if isinstance(tool,dict)]
+                        connector['discoveredToolNames']=list(dict.fromkeys(str(t.get('name','')) for t in all_tools if t.get('name')))
+                        allowed=set(connector.get('allowedToolNames') or [])
+                        env['tools']=[t for t in env['tools'] if t.get('connectorRef')!=connector['ref']]+[copy.deepcopy(t) for t in all_tools if t.get('name') in allowed and not is_catalog_placeholder(t)]
+            self._update_live(env, owner)
         return env
     def snapshot(self, env, *, admitted=None):
         content = {"id":env["ref"],"nodes":self.nodes,"tools":env["tools"],"operations":self.operations,"capabilities":env["capabilities"],"environmentRevision":env["revision"],"providers":[{"ref":p["ref"],"modelRefs":p.get("modelRefs",[])} for p in env.get("providers",[])],"variables":env.get("variables",{}),"variableEnvironment":copy.deepcopy(env.get("variableEnvironment")),"variableEnvironmentId":env.get("variableEnvironmentId"),"configurationRevision":env.get("configurationRevision",0),"dependencyManifest":DEPENDENCY_MANIFEST}

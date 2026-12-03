@@ -10,14 +10,17 @@ import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse, quote, urlencode, parse_qsl, urlunparse
 import httpx
-from mcp import ClientSession, StdioServerParameters
+from mcp import ClientSession, StdioServerParameters, types as mcp_types
+from .mcp_schema import validate_tool_value
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamablehttp_client
 from mcp.client.sse import sse_client
-from .contracts import ExecutionError, validate_value, canonical
+from .contracts import ExecutionError, canonical
 from .registry import transform
 from .credentials import assert_no_secrets
 
+
+from .db_connections import connection as managed_connection
 
 def declared_effect(node, tools):
     """Conservative effect authority shared by journaling and timeout policies.
@@ -220,7 +223,7 @@ def secret(ref):
     if ref.startswith('vault:'):
         import psycopg
         try:
-            with psycopg.connect(os.environ['WORKFLOW_DATABASE_URL'],connect_timeout=5,tcp_user_timeout=20000,options='-c statement_timeout=15000 -c lock_timeout=3000') as connection:
+            with managed_connection(os.environ['WORKFLOW_DATABASE_URL']) as connection:
                 return connection.execute('select workflow_private.p4_secret(%s)',(ref,)).fetchone()[0]
         except Exception: raise ExecutionError('SECRET_REVOKED','Managed credential is unavailable','auth') from None
     value=os.environ.get(ref)
@@ -428,14 +431,16 @@ class LazyPinnedTransport(httpx.AsyncBaseTransport):
 
 def model_http_client(base_url,env):
     """Model traffic shares the tool outbound limits: pinned destination, no proxy, no redirects."""
-    return httpx.AsyncClient(transport=LazyPinnedTransport(base_url,env),timeout=30,follow_redirects=False,trust_env=False)
+    from .model_usage import after_model_http, before_model_http
+    return httpx.AsyncClient(transport=LazyPinnedTransport(base_url,env), timeout=30, follow_redirects=False, trust_env=False,
+                             event_hooks={"request": [before_model_http], "response": [after_model_http]})
 
 
 async def invoke_tool(tool, env, arguments, timeout):
     assert_no_secrets(arguments,env)
     # Tools execute exactly the arguments resolved by the flow. Query translation
     # belongs to a model node, never to a prose regex in the tool adapter.
-    validate_value(tool["inputSchema"],arguments,"INVALID_TOOL_ARGUMENTS")
+    validate_tool_value(tool,"inputSchema",arguments,"INVALID_TOOL_ARGUMENTS")
     try:
         if tool["adapter"]=="function": result=transform(tool["operationRef"],arguments)
         elif tool["adapter"]=="http":
@@ -488,16 +493,33 @@ async def invoke_tool(tool, env, arguments, timeout):
                 raise ExecutionError("MCP_TOOL_NOT_ALLOWED","This MCP tool is not in the current allowed scope","auth")
             try:
                 async with mcp_session(connector,env) as session:
-                    response=await asyncio.wait_for(session.call_tool(tool["name"],arguments),timeout=max(1,timeout))
+                    # Parse the SDK response, then validate it against the frozen contract
+                    # below, using the same offline, bounded regex engine as admission.
+                    request = mcp_types.ClientRequest(mcp_types.CallToolRequest(
+                        params=mcp_types.CallToolRequestParams(name=tool["name"], arguments=arguments)))
+                    response = await asyncio.wait_for(session.send_request(request, mcp_types.CallToolResult), timeout=max(1,timeout))
+                    if not response.isError:
+                        # The SDK usually checks the server's current output contract.
+                        # Preserve that check if it differs from the frozen contract.
+                        listed = await session.list_tools()
+                        current = next((item for item in listed.tools if item.name == tool["name"]), None)
+                        live_schema = current.outputSchema if current else None
+                        if live_schema is not None and (not tool.get("businessOutput") or live_schema != tool["outputSchema"]):
+                            if response.structuredContent is None:
+                                raise ExecutionError("INVALID_TOOL_OUTPUT", "MCP tool omitted its declared structured result")
+                            validate_tool_value({"adapter": "mcp", "outputSchema": live_schema}, "outputSchema",
+                                                response.structuredContent, "INVALID_TOOL_OUTPUT")
             except ExecutionError: raise
             except Exception as error:
                 if _mcp_status(error) in (401,403): raise ExecutionError("MCP_AUTH_REQUIRED","MCP service rejected the credential","auth",reason="auth_failed") from None
                 raise
             if response.isError: raise ExecutionError("MCP_TOOL_FAILED","MCP tool reported an error","tool",effect="unknown",reason="provider_error",**({"host":_host(connector.get("url"))} if connector.get("url") else {}))
+            if tool.get("businessOutput") and response.structuredContent is None:
+                raise ExecutionError("INVALID_TOOL_OUTPUT", "MCP tool omitted its declared structured result")
             result=response.structuredContent if tool.get("businessOutput") else {"content":[item.model_dump(mode="json",by_alias=True,exclude_none=True) for item in response.content],"isError":False}
         else: raise ExecutionError("UNKNOWN_TOOL_ADAPTER","Unregistered adapter")
         assert_no_secrets(result,env)
-        validate_value(tool["outputSchema"],result,"INVALID_TOOL_OUTPUT")
+        validate_tool_value(tool,"outputSchema",result,"INVALID_TOOL_OUTPUT")
         return result
     except ExecutionError as error:
         if not error.tool:

@@ -87,7 +87,13 @@ async def evaluation_worker(stop=None):
             if not payload:
                 await asyncio.sleep(IDLE_SECONDS)
                 continue
-            await execute_evaluation(payload, registry, storage, worker_id)
+            if os.environ.get("EDUFLOW_SEPARATE_EVALUATOR") == "1" and payload.get("runId") and payload.get("ownerId"):
+                from .execution_resource import observe_claim
+                claim = {"run": {"run_id": payload["runId"], "owner_user_id": payload["ownerId"]}}
+                async with observe_claim(claim, isolated=True, phase="evaluation") as observation:
+                    observation.update(await execute_evaluation(payload, registry, storage, worker_id))
+            else:
+                await execute_evaluation(payload, registry, storage, worker_id)
         except Exception as error:
             # A storage outage must not stop the daemon; the claimed row lease will
             # recover after its deadline, and another round can claim it.

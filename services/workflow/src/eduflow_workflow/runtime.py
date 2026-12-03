@@ -15,6 +15,7 @@ from .contracts import ExecutionError, bind, validate_value, canonical, digest, 
 from .messages import from_langchain, to_langchain
 from .registry import OPERATIONS, restore_frozen_environment
 from .references import ReferenceSet, frozen_references_from_snapshot, authorize_frozen_references, current_reference_snapshot, reference_config, environment_for
+from .mcp_schema import validate_tool_value
 from .tools import invoke_tool, model_http_client
 from .model_transport import DEEPSEEK_BASE_URL, JSON_RESPONSE_FORMAT, create_model_client, model_output_limit, parse_structured_output, structured_instruction
 
@@ -350,7 +351,7 @@ class RunExecution:
             tool=names.get(call["name"])
             if not tool or not tool["available"]: raise ExecutionError("TOOL_FORBIDDEN","Tool is not authorized","auth")
             self.assert_no_secrets(call["arguments"])
-            validate_value(tool["inputSchema"],call["arguments"],"INVALID_TOOL_ARGUMENTS"); selected.append(tool)
+            validate_tool_value(tool,"inputSchema",call["arguments"],"INVALID_TOOL_ARGUMENTS"); selected.append(tool)
         messages=[]
         for index,(call,tool) in enumerate(zip(calls,selected)):
             call_id=str(uuid.uuid4())
@@ -453,7 +454,11 @@ class RunExecution:
             async with model_http_client(base_url,self.env) as http_client:
                 model=self.model_adapter(config,http_client)
                 if fields: model=model.bind(response_format=JSON_RESPONSE_FORMAT)
-                response=await stream_model(self,model,messages)
+                from .model_usage import meter_model
+                storage = self.storage if hasattr(self.storage, "url") else getattr(self.storage, "usage_storage", None)
+                run_id = self.run.get("run_id") if storage is self.storage else None
+                async with meter_model(storage, self.run.get("owner_user_id"), config["modelRef"], node["id"], run_id):
+                    response=await stream_model(self,model,messages)
         except ExecutionError as error:
             if not error.reason:
                 error.reason="auth_failed" if error.code=="SECRET_REVOKED" else "provider_error"

@@ -14,7 +14,7 @@ function setup(headOwner = "a", revision = 3) {
   dependencies.client = {
     from(table: string) {
       const call = { table, filters: {} as Row, order: {} as Row, limit: 0 }; reads.push(call);
-      const rows = () => call.filters.owner_user_id !== headOwner ? null : table === "workflow_v2_definitions" ? { current_revision: revision } : table === "workflow_revisions" ? { definition, editor_snapshot: {} } : null;
+      const rows = () => call.filters.owner_user_id !== headOwner ? null : table === "workflow_v2_definitions" ? { current_revision: revision, revisions: [{ definition, editor_snapshot: {}, layouts: [] }] } : table === "workflow_revisions" ? { definition, editor_snapshot: {}, layouts: [] } : null;
       const query = {
         select() { return query; }, eq(key: string, value: unknown) { call.filters[key] = value; return query; },
         lt(key: string, value: unknown) { call.filters[`lt:${key}`] = value; return query; },

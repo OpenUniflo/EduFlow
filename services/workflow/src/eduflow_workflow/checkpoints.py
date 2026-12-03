@@ -2,7 +2,7 @@
 import copy
 import hashlib
 from contextlib import asynccontextmanager
-from psycopg import AsyncConnection
+from .db_connections import async_connection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -59,7 +59,7 @@ class PostgresCoordinator(BaseCheckpointSaver):
 
     @asynccontextmanager
     async def connection(self):
-        async with await AsyncConnection.connect(self.execution.storage.url, connect_timeout=5, tcp_user_timeout=20000, autocommit=True,
+        async with async_connection(self.execution.storage.url, connect_timeout=5, tcp_user_timeout=20000, autocommit=True,
                 row_factory=dict_row, options='-c search_path=workflow_checkpoints,workflow_memory -c statement_timeout=15000 -c lock_timeout=3000') as connection:
             yield connection
 

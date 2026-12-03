@@ -151,12 +151,12 @@ async def test_thread_list_marks_stale_compile_fingerprint_as_read_only(monkeypa
     definition=sample();registry=Registry({"environments":[{"ref":"test-env","name":"Test","ownerIds":["test-user"]}]})
     env=registry.environment("test-env","test-user")
     current=compile_definition(definition,registry.snapshot(env))["compileFingerprint"]
-    thread={"thread_id":"00000000-0000-4000-8000-000000000001","current_run_id":"run","checkpoint_id":"cp","status":"closed","round_number":1,"state":{},"updated_at":datetime.now(timezone.utc).isoformat()}
+    thread={"workflow_id":"w","revision":1,"thread_id":"00000000-0000-4000-8000-000000000001","current_run_id":"run","checkpoint_id":"cp","status":"closed","round_number":1,"state":{},"updated_at":datetime.now(timezone.utc).isoformat()}
     read={"thread":{**thread,"snapshot":{"environment_ref":"test-env","registry_snapshot":{},"compile_fingerprint":current}},"definition":definition,"run":{"status":"success"},"archived":False}
     class FakeStorage:
         def __init__(self,*args,**kwargs):pass
         async def call(self,operation,*args):
-            if operation=="p5_read" and args[1]=="threads":return [{**thread,"snapshot":{}}]
+            if operation=="thread_history_page":return [read]
             if operation=="p5_read" and args[1]=="thread":return read
             raise AssertionError(operation)
     monkeypatch.setattr(storage_module,"Storage",FakeStorage)
@@ -167,7 +167,7 @@ async def test_thread_list_marks_stale_compile_fingerprint_as_read_only(monkeypa
     stale={**read,"thread":{**read["thread"],"snapshot":{**read["thread"]["snapshot"],"compile_fingerprint":"stale"}}}
     class StaleStorage(FakeStorage):
         async def call(self,operation,*args):
-            if operation=="p5_read" and args[1]=="threads":return [{**thread,"snapshot":{}}]
+            if operation=="thread_history_page":return [stale]
             if operation=="p5_read" and args[1]=="thread":return stale
             raise AssertionError(operation)
     monkeypatch.setattr(storage_module,"Storage",StaleStorage)
