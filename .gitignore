@@ -46,3 +46,19 @@ dist/
 
 # Local agent scratch output (self-check scripts, screenshots, logs).
 /scratchpad/
+
+# Local course content and archived acceptance screenshots.
+/data/gold-courses/ai-agents-in-depth-book-audit.tsv
+/data/gold-courses/ai-agents-in-depth-lesson1.json
+/data/gold-courses/ai-agents-in-depth-rich-content.json
+/docs/acceptance/assets/workflow-user-review-20261020/01-scenario-a-input.png
+/docs/acceptance/assets/workflow-user-review-20261020/02-scenario-b-history.png
+/docs/acceptance/assets/workflow-user-review-20261020/03-scenario-c-blank.png
+/public/materials/agentic-ai/lesson-04.pdf
+/public/materials/python-engineering/lesson-02.pdf
+/public/materials/python-engineering/lesson-04.pdf
+/public/materials/python-engineering/lesson-07.pdf
+/supabase/course-materials/shared/agentic-ai/lesson-04.pdf
+/supabase/course-materials/shared/python-engineering/lesson-02.pdf
+/supabase/course-materials/shared/python-engineering/lesson-04.pdf
+/supabase/course-materials/shared/python-engineering/lesson-07.pdf

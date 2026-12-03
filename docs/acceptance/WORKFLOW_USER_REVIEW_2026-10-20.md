@@ -37,7 +37,7 @@
 
 这里需要记录的体验缺口是：页面只显示运行表单，没有清楚说明“谁声明、谁消费、之后写到哪里”，用户必须点配置或看代码才知道。用户关于“状态字段与节点”的疑问，不能通过强行建立一节点一字段的新规则解决。
 
-截图：[20:47:04，场景 A 运行输入](assets/workflow-user-review-20261020/01-scenario-a-input.png)。图中订单号/客户诉求为空，二者当前均有 `minLength: 1`，提示非空是符合现有契约的；这张图本身不证明“可留空字段被错误拒绝”。
+截图：20:47:04，场景 A 运行输入（本地存档）。图中订单号/客户诉求为空，二者当前均有 `minLength: 1`，提示非空是符合现有契约的；这张图本身不证明“可留空字段被错误拒绝”。
 
 来源：历史场景 A 定义 `src/demo/workflow/scenarios/order-service.json`（已随演示 seed 移除）、[创建脚本](../../scripts/workflow/examples/create-agent-scenarios.mjs:37)。本次另以普通认证 GET 核对数据库当前定义，仍为 revision 1，与上述输入及绑定一致。
 
@@ -53,7 +53,7 @@
 
 这并不是没有记录输入输出，而是摘要方式不足以支持用户理解。右侧已有更详细的节点执行记录，也不能抵消气泡本身难读的问题。
 
-截图：[20:54:47，场景 B 汇总与子图气泡](assets/workflow-user-review-20261020/02-scenario-b-history.png)、[21:04:37，场景 C 消息与草稿气泡](assets/workflow-user-review-20261020/03-scenario-c-blank.png)。
+截图：20:54:47，场景 B 汇总与子图气泡（本地存档）、21:04:37，场景 C 消息与草稿气泡（本地存档）。
 
 来源：[摘要函数](../../src/features/workflow/editor/v2/executionPresentation.ts:15)、[执行气泡](../../src/features/workflow/editor/v2/ExecutionBubbles.tsx)、[详细步骤切换](../../src/features/workflow/editor/v2/ExecutionDetails.tsx:6)。
 
@@ -138,7 +138,7 @@
 | `{"approved":false,"finalNote":""}` | 通过 | false 是明确选择，不是缺失 |
 | `{"approved":true,"finalNote":null}` | 不通过 | null 不符合 string 类型 |
 
-截图：[21:04:37，C 的空白最终记录报必填](assets/workflow-user-review-20261020/03-scenario-c-blank.png)。源码：[全属性 required 的生成器](../../scripts/workflow/examples/create-agent-scenarios.mjs:21)、[空白控件与事件写值](../../src/features/workflow/editor/v2/SchemaForm.tsx:122)、[空草稿](../../src/features/workflow/editor/v2/LiveWorkflowEditor.tsx:220)、[统一提交校验](../../src/features/workflow/editor/v2/NodeResponseForm.tsx:11)、[服务端回应校验](../../services/workflow/src/eduflow_workflow/interrupts.py:27)。
+截图：21:04:37，C 的空白最终记录报必填（本地存档）。源码：[全属性 required 的生成器](../../scripts/workflow/examples/create-agent-scenarios.mjs:21)、[空白控件与事件写值](../../src/features/workflow/editor/v2/SchemaForm.tsx:122)、[空草稿](../../src/features/workflow/editor/v2/LiveWorkflowEditor.tsx:220)、[统一提交校验](../../src/features/workflow/editor/v2/NodeResponseForm.tsx:11)、[服务端回应校验](../../services/workflow/src/eduflow_workflow/interrupts.py:27)。
 
 ### 本轮验证与此前验收的限度
 
