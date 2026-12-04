@@ -13,7 +13,7 @@ import { activateCourse, requireCourseKnowledge, requirePublishedCourse } from "
 import { evaluateAssignmentResponse, parseAssignmentResponse } from "../_lib/assignmentEvaluator.js";
 import { freezeAssignmentWorkflow, projectAssignmentWorkflowReferences } from "../_lib/assignmentWorkflowSnapshot.js";
 import { evaluateAssignmentAttempt, handoffAssignmentEvaluation, readAssignmentEvaluationStatus } from "../_lib/assignmentAiEvaluation.js";
-import { workflowProjection } from "../_lib/workflowV2Protocol.js";
+import { workflowDigest, workflowProjection, workflowSecretProjection } from "../_lib/workflowV2Protocol.js";
 
 import { readAssignmentEligibility } from "../_lib/assignmentEligibility.js";
 import { requireAssignmentActionRun } from "../_lib/edgeActionRuns.js";
@@ -57,6 +57,7 @@ async function reviewAttemptResponse(value: unknown) {
     ...(references ? { references } : {}),
     ...(projected.output === undefined ? {} : { output: projected.output }),
     ...(resultPresentation ? { resultPresentation } : {}),
+    ...(snapshot.origin === "browser" ? { origin: "browser" } : {}),
   } };
 }
 async function requireTeacher(userId: string) {
@@ -377,6 +378,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const row = rows[0];
     json(response, 200, { withdrawn: true, attemptId: body.attemptId, alreadyWithdrawn: Boolean(row?.already_withdrawn), restoredStatus: row?.restored_status ?? null }); return;
   }
+  if (process.env.EDUFLOW_BROWSER_RUNTIME === "1" &&
+      (body.action === "evaluate-assignment" || body.action === "handoff-assignment-evaluation" || body.evaluator === "ai")) {
+    throw new ApiError(410, "CLOUD_EVALUATION_DISABLED", "请使用自己配置的模型生成个人反馈，或提交给老师审查。");
+  }
   if (body.action === "evaluate-assignment" || body.action === "handoff-assignment-evaluation") {
     if (!body.courseId || !body.assignmentId || !body.attemptId) throw new ApiError(400, "invalid_learning_action", "courseId, assignmentId and attemptId are required");
     await requirePublishedCourse(client, body.courseId);
@@ -435,16 +440,20 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     repeatAssignment=previousAttempt?.id===body.repeatAttemptId && !previousAttempt.action_run_id;
     if(!repeatAssignment) throw new ApiError(409,'repeat_attempt_conflict','This attempt is no longer the latest standalone practice. Read its saved result.');
   }
+  // The teacher receives learner-provided work. The API checks the course,
+  // assignment and official dependencies without receiving local Micro progress.
+  const browserReview = process.env.EDUFLOW_BROWSER_RUNTIME === "1" && !actionRun;
   const { previous, eligibility } = await readAssignmentEligibility(client, user.id, body.courseId, body.assignmentId, actionRun ? {
     targetId: actionRun.execution_snapshot.targetId,
     reachableNodeIds:actionRun.executionReachableNodeIds,
     status: actionRun.status === 'in_progress' ? 'started' : actionRun.status === 'completed' ? 'completed' : 'not_started',
-  } : undefined, repeatAssignment ? 'started' : undefined);
+  } : undefined, repeatAssignment ? 'started' : undefined, browserReview);
   if (body.action === 'start-assignment' && actionRun?.status === 'completed') { json(response, 200, { status: 'completed' }); return; }
   if (eligibility.reason) throw new ApiError(403, "assignment_prerequisite_required", eligibility.reason);
   const now = new Date().toISOString();
   if (body.action === "start-assignment") {
     if (!eligibility.canStart) throw new ApiError(409, "assignment_state_conflict", "This Assignment is submitted or complete; view its saved result instead");
+    if (browserReview) { json(response, 200, { status: "started" }); return; }
     await activateCourse(client, user.id, body.courseId);
     if (actionRun) {
       const server = createServerSupabase();
@@ -469,12 +478,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (workflowAssignment !== (submission.kind === "workflow")) throw new ApiError(422, "assignment_response_kind_mismatch", "提交类型与本次动手任务不符。");
   // A retry of a saved attempt remains idempotent, even after its state became submitted/accepted.
   // The existing RPC checks response equality and does not create another attempt for that key.
-  if (!eligibility.canSubmit) {
+  if (!eligibility.canSubmit && !(browserReview && eligibility.canStart)) {
     const retryResult = await client.from("learning_attempts").select("id").eq("user_id", user.id).eq("course_id", body.courseId).eq("assignment_id", body.assignmentId).eq("idempotency_key", body.idempotencyKey).maybeSingle();
     const retry = dataOrThrow(retryResult.data as Row | null, retryResult.error, "Assignment retry lookup");
     if (!retry) throw new ApiError(409, "assignment_not_started", "Start an eligible Assignment before submitting; submitted or completed work cannot be resubmitted");
   }
-  if (submission.kind !== 'workflow') {
+  {
     const ids = submission.attachmentSourceIds ?? [];
     if (submission.kind==='code' && !submission.code?.trim() && !ids.length) throw new ApiError(400, 'file_content_required', '请提交实际代码或已上传的文件。');
     if (ids.length) {
@@ -496,15 +505,34 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     ? { outcome: "pending" as const, score: undefined, evaluatorKind: "ai" as const, feedback: { code: "ai_evaluation_pending", message: "提交已保存，AI 评估者正在逐条核对。", requestedEvaluator: "ai", evaluator: "ai" } }
     : ruleEvaluation;
   const server = createServerSupabase();
-  const persistedSubmission = submission.kind === "workflow" ? {
-    ...submission,
-    workflowSnapshot: await freezeAssignmentWorkflow(server, user.id, body.courseId, body.assignmentId, text(assignment, "workflow_template_id"), submission.runId),
-  } : submission;
-  const recorded = await server.rpc(actionRun ? 'record_conversation_action_assignment_attempt' : 'record_conversation_assignment_attempt', {
-    ...(actionRun ? { p_user_id: user.id, p_run_id: actionRun.id } : { p_learner_user_id: user.id, p_course_id: body.courseId, p_assignment_id: body.assignmentId }), p_idempotency_key: body.idempotencyKey,
-    p_response: {...persistedSubmission,submissionMode:"conversation"}, p_outcome: evaluation.outcome, p_score: evaluation.score ?? null,
-    p_feedback: evaluation.feedback, p_evaluator_kind: evaluation.evaluatorKind
-  });
+  let persistedSubmission = submission;
+  if (submission.kind === "workflow") {
+    const { browserArtifact, ...response } = submission;
+    const templateId = text(assignment, "workflow_template_id");
+    if (browserArtifact) {
+      const serialized = JSON.stringify(browserArtifact);
+      if (!REVIEW_ATTEMPT_ID.test(response.runId) || browserArtifact.templateId !== templateId ||
+          browserArtifact.definition.schemaVersion !== "2.0" || Buffer.byteLength(serialized) > 512 * 1024 ||
+          serialized !== JSON.stringify(workflowSecretProjection(browserArtifact))) {
+        throw new ApiError(400, "invalid_browser_artifact", "本机工作流提交与作业不匹配，或包含不可提交的数据。");
+      }
+      persistedSubmission = { ...response, workflowSnapshot: { ...browserArtifact, origin: "browser", definitionHash: await workflowDigest(browserArtifact.definition) } };
+    } else {
+      persistedSubmission = { ...response, workflowSnapshot: await freezeAssignmentWorkflow(server, user.id, body.courseId, body.assignmentId, templateId, response.runId) };
+    }
+  }
+  const responseFields = { p_idempotency_key: body.idempotencyKey, p_response: { ...persistedSubmission, submissionMode: "conversation" } };
+  const assignmentIdentity = { p_learner_user_id: user.id, p_course_id: body.courseId, p_assignment_id: body.assignmentId };
+  const recorded = browserReview
+    ? await server.rpc("record_browser_assignment_review", { ...assignmentIdentity, ...responseFields })
+    : await server.rpc(actionRun ? 'record_conversation_action_assignment_attempt' : 'record_conversation_assignment_attempt', {
+        ...(actionRun ? { p_user_id: user.id, p_run_id: actionRun.id } : assignmentIdentity), ...responseFields,
+        p_outcome: evaluation.outcome, p_score: evaluation.score ?? null,
+        p_feedback: evaluation.feedback, p_evaluator_kind: evaluation.evaluatorKind,
+      });
+  if (browserReview && recorded.error?.message === "assignment_review_already_submitted") {
+    throw new ApiError(409, "assignment_state_conflict", "这次作业已有待审查或已通过的提交，请查看已有记录。");
+  }
   if (recorded.error?.code === "23505") throw new ApiError(409, "assignment_idempotency_conflict", "This idempotency key was already used with a different response");
   if (actionRun && ['23514', 'PT409'].includes(recorded.error?.code ?? '')) throw new ApiError(409, 'assignment_action_changed', '行动条件或本次提交状态已变化，请刷新执行记录。');
   const result = dataOrThrow(recorded.data as Row[] | null, recorded.error, "Assignment Attempt and PerformanceResult write")[0];

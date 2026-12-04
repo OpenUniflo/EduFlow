@@ -35,8 +35,13 @@ export function AssistantSurface({ context, contextLabel, children, drawerOpen =
   useEffect(() => { if (open) panelRef.current?.querySelector<HTMLInputElement>("input,button")?.focus(); }, [open]);
   useEffect(() => {
     const closeSurface = () => setOpen(false);
+    const openSurface = () => { setHasOpened(true); setOpen(true); };
     window.addEventListener("eduflow:assistant-close", closeSurface);
-    return () => window.removeEventListener("eduflow:assistant-close", closeSurface);
+    window.addEventListener("eduflow:assistant-open", openSurface);
+    return () => {
+      window.removeEventListener("eduflow:assistant-close", closeSurface);
+      window.removeEventListener("eduflow:assistant-open", openSurface);
+    };
   }, []);
   useEffect(() => {
     const root = document.documentElement;

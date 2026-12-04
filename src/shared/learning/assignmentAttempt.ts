@@ -10,7 +10,18 @@ export type AssignmentWorkflowReference = {
   definition: Record<string, unknown>;
 };
 
+export type BrowserSubmissionArtifact = {
+  workflowId: string;
+  name: string;
+  revision: number;
+  templateId: string;
+  definition: Record<string, unknown>;
+  output: unknown;
+};
+
 export type AssignmentWorkflowSnapshot = {
+  origin?: "browser";
+  templateId?: string;
   workflowId: string;
   revision: number;
   definitionHash: string;
@@ -26,7 +37,7 @@ export type AssignmentResponse = (
   | { kind: "answer"; text: string }
   | { kind: "code"; code?: string; fileName?: string; attachmentSourceIds?: string[] }
   | { kind: "trace"; selectedStepId: string }
-  | { kind: "workflow"; runId: string; workflowSnapshot?: AssignmentWorkflowSnapshot }) & { attachmentSourceIds?: string[] };
+  | { kind: "workflow"; runId: string; workflowSnapshot?: AssignmentWorkflowSnapshot; browserArtifact?: BrowserSubmissionArtifact }) & { attachmentSourceIds?: string[] };
 
 export type PerformanceOutcome = "passed" | "failed" | "pending";
 

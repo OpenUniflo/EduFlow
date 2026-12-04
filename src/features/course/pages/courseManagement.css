@@ -232,6 +232,7 @@
 
 .ef-teach-review-copy details {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ef-teach-review-copy pre {
@@ -271,6 +272,79 @@
   font-weight: var(--fw-600);
 }
 
+.ef-teach-review-list > article:has(> .ef-teach-rubric) {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto minmax(260px, 0.9fr);
+}
+
+.ef-teach-answer {
+  margin: var(--sp-8) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ef-teach-checksum code {
+  overflow-wrap: anywhere;
+}
+
+.ef-teach-rubric {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-12);
+  margin: 0;
+}
+
+.ef-teach-rubric fieldset {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-8);
+  margin: 0;
+  padding: var(--sp-12);
+  border: 1px solid var(--line);
+  border-radius: var(--r-12);
+}
+
+.ef-teach-rubric legend {
+  max-width: 100%;
+  padding-inline: var(--sp-4);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-600);
+  overflow-wrap: anywhere;
+}
+
+.ef-teach-rubric label {
+  display: grid;
+  gap: var(--sp-4);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.ef-teach-rubric select,
+.ef-teach-rubric textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--ctl-32) + var(--sp-12));
+  padding: var(--sp-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-8);
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ef-teach-rubric textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.ef-teach-rubric > button.ef-ui-btn,
+.ef-teach-review-copy .ef-practice-evaluator .ef-ui-btn,
+.ef-teach-review-list > article > button.ef-ui-btn {
+  justify-self: start;
+  min-height: calc(var(--ctl-32) + var(--sp-12));
+}
+
 @media (max-width: 760px) {
   .ef-teach-page {
     padding: var(--sp-32) var(--sp-16) var(--sp-32);
@@ -280,12 +354,23 @@
     flex-direction: column;
   }
 
-  .ef-teach-review-list > article {
+  .ef-teach-review-list > article,
+  .ef-teach-review-list > article:has(> .ef-teach-rubric) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .ef-teach-review-list > article > :last-child {
     grid-column: 1 / -1;
     justify-self: start;
+  }
+
+  .ef-teach-review-list > article > .ef-teach-rubric {
+    width: 100%;
+  }
+
+  .ef-teach-review-copy summary,
+  .ef-teach-rubric summary {
+    min-height: calc(var(--ctl-32) + var(--sp-12));
+    align-content: center;
   }
 }

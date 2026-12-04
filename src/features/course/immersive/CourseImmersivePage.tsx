@@ -1,3 +1,4 @@
+import { browserFirstRelease } from "@/shared/browser/release";
 import {
   ArrowRight, BookOpen, Check, ChevronRight, Clock3, Edit3, FileText, Layers3,
   LocateFixed, Lock, LogIn, Network, Sparkles, Target, X
@@ -297,7 +298,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
     const segmentId = node.materialContexts.find((context) => context.materialId === materialId)?.primarySegmentId ?? userCourseState?.materialStates[materialId]?.recentSegmentId;
     if (node.status !== "locked") {
       await applicationServices.learnerStateService.startMaterial(runtime.course.id, materialId, node.id);
-      await refreshLearnerState(session.userId);
+      if (!browserFirstRelease) await refreshLearnerState(session.userId);
     }
     navigate(buildMaterialDeepLink({ courseId: runtime.course.id, materialId, segmentId }));
   }, [navigate, openLogin, runtime, session, userCourseState]);

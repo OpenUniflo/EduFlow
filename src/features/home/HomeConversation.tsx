@@ -1,3 +1,5 @@
+import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { AlertTriangle, ArrowRight, PanelLeft, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ASSISTANT_NO_REPLY, ASSISTANT_REPLY_FAILURE, type AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
@@ -9,7 +11,7 @@ import { HomeComposer, type ComposerAttachment, type ComposerContext, type Compo
 import { PreviewBadge } from "@/shared/ui/PreviewBadge";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
 import { archiveHref } from "@/features/archive/model/atlasParams";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useConversationScroll } from "./useConversationScroll";
 import { uploadEvidence } from "@/features/evidence/evidenceClient";
 import { attachmentCountMessage, attachmentFileError, attachmentRoom } from "@/shared/assistant/attachments";
@@ -185,8 +187,9 @@ export function HomeConversation({ messages, session, cardActions, loading, send
     setAttachments((current) => [...current, ...accepted.map(({ file, key }) => ({ id: key, name: file.name, uploading: true }))]);
     for (const { file, key } of accepted) {
       try {
-        const sourceId = await uploadEvidence(file, {});
-        setAttachments((current) => current.map((attachment) => attachment.id === key ? { id: sourceId, name: file.name } : attachment));
+        const sourceId = browserFirstRelease ? key : await uploadEvidence(file, {});
+        const localText = browserFirstRelease ? (await file.text()).slice(0, 7000) : undefined;
+        setAttachments((current) => current.map((attachment) => attachment.id === key ? { id: sourceId, name: file.name, ...(localText === undefined ? {} : { localText }) } : attachment));
       } catch (uploadFailure) {
         setAttachments((current) => current.filter((attachment) => attachment.id !== key));
         setAttachmentError(uploadFailure instanceof Error ? uploadFailure.message : "文件上传失败，请重试。");
@@ -256,7 +259,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
             onSuggestion={onSuggestion ?? ((text) => setSuggestionInsertion({ id: crypto.randomUUID(), text }))}
             onRetry={onRetry}
           />
-          {visibleError ? <div className="ef-home-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>{visibleError}</span><button type="button" onClick={onRetry}><RefreshCw size={13} />重试</button></div> : null}
+          {visibleError ? <div className="ef-home-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>{visibleError}</span>{visibleError.includes("配置本机 AI 模型") ? <Link to="/settings#browser-model-settings">配置模型</Link> : <button type="button" onClick={onRetry}><RefreshCw size={13} />重试</button>}</div> : null}
           <div className="ef-home-tail-space" ref={tailRef} aria-hidden="true" />
         </div>
         <div className="ef-home-composer" ref={composerRef}>
@@ -268,6 +271,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
           </div>
           {planningControl}
           <HomeComposer
+            loadMentions={browserFirstRelease ? searchBrowserAssistantMentions : undefined}
             contexts={contexts}
             onRemoveContext={onRemoveContext}
             onSubmit={send}

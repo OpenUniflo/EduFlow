@@ -20,6 +20,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (request.method !== "GET") return methodNotAllowed(response, ["GET"]);
   const { client, user } = await createOptionalUserSupabase(request);
   if (user) await ensureProfile(user);
+  if (request.query.view === "profile") {
+    if (!user) return json(response, 401, { error: { code: "unauthorized", message: "Sign-in is required." } });
+    const result = await client.from("profiles").select("display_name, role, capabilities").eq("id", user.id).single();
+    const profile = dataOrThrow(result.data, result.error, "Profile query");
+    return json(response, 200, { displayName: profile.display_name, role: profile.role, capabilities: profile.capabilities });
+  }
   const [nodesResult, revisionsResult, edgesResult, domainsResult, assignmentsResult, candidatesResult, proposalsResult, metadataResult, profileResult] = await Promise.all([
     user ? client.from("knowledge_nodes").select("*").order("id") : client.from("knowledge_nodes").select("*").eq("scope", "global").eq("status", "active").order("id"),
     client.from("knowledge_node_revisions").select("*").order("node_id").order("version"),

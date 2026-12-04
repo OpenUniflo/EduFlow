@@ -28,7 +28,7 @@ export function GlobalAssistantSurface({session,children,onUpdateCapabilities,fo
   const scope=foreground?'page:evidence':assistantSessionScopeForPath(location.pathname);
   // Home is the full-chat surface; every other page keeps the contextual
   // trigger. Micro reserves room for it in the bottom action bar.
-  const hideFloating=!foreground&&location.pathname==="/";
+  const hideFloating=!foreground&&(location.pathname==="/"||location.pathname==="/settings");
   const surface=<AssistantSurface {...props} session={session} assistantScope={scope} locked={false} onUpdateCapabilities={()=>onUpdateCapabilities(props.context?.courseId)}/>;
   return <RegistrationContext.Provider value={register}>{children}{!hideFloating?(portalContainer?createPortal(surface,portalContainer):surface):null}</RegistrationContext.Provider>;
 }

@@ -4,6 +4,12 @@ import { workflowErrorMessage } from "../../repository/v2/WorkflowApiV2";
 import type { JsonSchema, JsonValue, WorkflowEnvironment, WorkflowNodeV2 } from "../../domain/v2/types";
 import { InterfaceSchema } from "./GraphInterfaceFields";
 import { reconcileToolInputs } from "../../domain/v2/toolParams";
+import { browserFirstRelease } from "@/shared/browser/release";
+export const browserFunctionTemplate = {
+  implementation: "code",
+  language: "javascript",
+  code: "function process(input, context) { return { result: { value: input.value ?? 0 } }; }",
+};
 export type FunctionVersion = {ref:string;version:number;name?:string;language:string;disabled?:boolean;purpose?:string;inputSchema?:JsonSchema;outputSchema?:JsonSchema};
 export type Extensions = {functions:FunctionVersion[];reducers:{name:string;version:number}[];runtime:{available:Record<string,boolean>;limits:Record<string,number>};connections:{connectionKey:string;ref:string;version:number;disabled:boolean;hasCredential:boolean;content:Record<string,JsonValue>}[];environment?:WorkflowEnvironment};
 export function useExtensions(environmentRef?:string, binding?:string) {
@@ -14,8 +20,20 @@ export function useExtensions(environmentRef?:string, binding?:string) {
 export function FunctionExecutionFields({node,environmentRef,onChange,onEditFunction,part="all"}:{node:WorkflowNodeV2;environmentRef?:string;onChange:(patch:Partial<WorkflowNodeV2>)=>void;onEditFunction?:(ref:string,version:number)=>void;part?:"resource"|"rules"|"all"}) {
  const c=node.config;
  const binding=c.implementation==="registered"?`${c.functionRef}@${c.functionVersion}`:undefined;
- const {data,error,refresh}=useExtensions(part === "resource" && c.implementation === "code" || part === "rules" && c.implementation === "registered" ? undefined : environmentRef,binding);const [purpose,setPurpose]=useState("node");const [drafts,setDrafts]=useState<Record<string,string>>({});const [ref,setRef]=useState("");const [version,setVersion]=useState(1);const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);
+ const {data,error,refresh}=useExtensions(browserFirstRelease || part === "resource" && c.implementation === "code" || part === "rules" && c.implementation === "registered" ? undefined : environmentRef,binding);const [purpose,setPurpose]=useState("node");const [drafts,setDrafts]=useState<Record<string,string>>({});const [ref,setRef]=useState("");const [version,setVersion]=useState(1);const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);
  const update=(patch:Record<string,JsonValue>)=>onChange({config:{...c,...patch}});
+ if (browserFirstRelease) {
+   const supported = c.implementation === "code" && c.language === "javascript";
+   if (!supported) return <>
+     <p>此配置需要原有执行环境。浏览器运行使用隔离的 JavaScript。</p>
+     <button type="button" onClick={() => update(browserFunctionTemplate)}>改为 JavaScript 脚本</button>
+   </>;
+   if (part === "resource") return <p>在浏览器本机执行 JavaScript</p>;
+   return <>
+     <label>函数代码<textarea className="wf-code-input" aria-label="函数代码" spellCheck={false} value={String(c.code ?? "")} onChange={event => update({ code: event.target.value })}/></label>
+     <small>实现 process(input, context) 并返回字段对象。脚本使用启动输入和流程状态，在隔离环境运行，内存上限 24 MB，单次最多 2 秒。</small>
+   </>;
+ }
  const choose = (value: string) => {
    const selected = data?.functions.find(item => `${item.ref}@${item.version}` === value);
    if (!selected) return;

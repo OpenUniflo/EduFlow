@@ -1,0 +1,19 @@
+.ef-browser-tools { display:grid; gap:var(--sp-16); min-width:0; }
+.ef-browser-tools-heading, .ef-browser-tool-row, .ef-browser-tools-actions { display:flex; align-items:center; gap:var(--sp-8); flex-wrap:wrap; }
+.ef-browser-tools-heading, .ef-browser-tool-row { justify-content:space-between; }
+.ef-browser-tools-heading h3 { margin:0; }
+.ef-browser-tool-row { padding:var(--sp-12); border:1px solid var(--line); border-radius:var(--r-12); background:var(--surface); min-width:0; }
+.ef-browser-tool-row small { display:block; color:var(--muted); }
+.ef-browser-tool-form { display:grid; gap:var(--sp-12); min-width:0; padding:var(--sp-16); border:1px solid var(--line); border-radius:var(--r-12); background:var(--page); }
+.ef-browser-tool-form label { display:grid; min-width:0; gap:var(--sp-4); }
+.ef-browser-tool-form fieldset { border:1px solid var(--line); border-radius:var(--r-8); padding:var(--sp-8); max-height:17rem; overflow:auto; }
+.ef-browser-tool-form label.ef-browser-tool-choice { display:flex; align-items:center; min-height:44px; }
+.wf-resource-dialog .ef-browser-tools button,
+.wf-resource-dialog .ef-browser-tool-form input:not([type=checkbox]),
+.wf-resource-dialog .ef-browser-tools select,
+.wf-resource-dialog .ef-browser-tools-heading input { min-height:44px; }
+.ef-browser-tool-form input:not([type=checkbox]), .ef-browser-tools select, .ef-browser-tools-heading input { min-width:0; max-width:100%; }
+.ef-browser-tool-assist { background:var(--surface); border-radius:var(--r-8); padding:var(--sp-8); overflow-wrap:anywhere; }
+.ef-browser-tool-assist a { display:inline-flex; align-items:center; min-height:44px; }
+.ef-browser-tool-market { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:var(--sp-8); }
+.ef-browser-tool-error { margin:0; color:var(--danger); }

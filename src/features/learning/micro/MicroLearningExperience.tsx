@@ -1,3 +1,4 @@
+import { browserFirstRelease } from "@/shared/browser/release";
 import { MicroCompletionOffer } from "./MicroCompletionOffer";
 import type { ActivityChoice } from "./useActivityOffer";
 import { useStepObservation } from "./useStepObservation";
@@ -105,7 +106,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const complete=useCallback(async(unitId:string,stepId:string,submission?:Parameters<MicroLearningRepository["completeStep"]>[3],clientDurationMs?:number,visit?:{visitId:string;hintSeen:boolean})=>{
     if(!path)return false;
     setBusy(true);setPinned({unitId,stepId});
-    try { const result=await repository.completeStep(path.id,unitId,stepId,submission,courseId,{decisionId:recommendationDecisionId,clientDurationMs,actionRunId,choiceId:choice?.eventId,...visit});if(actionRunId)setActionProgress({stepIds:result.actionStepIds??[],complete:result.completed});if(result.correct&&session)await refreshLearnerState(session.userId);return result.correct; }
+    try { const result=await repository.completeStep(path.id,unitId,stepId,submission,courseId,{decisionId:recommendationDecisionId,clientDurationMs,actionRunId,choiceId:choice?.eventId,...visit});if(actionRunId)setActionProgress({stepIds:result.actionStepIds??[],complete:result.completed});if(result.correct&&session&&(!browserFirstRelease||actionRunId))await refreshLearnerState(session.userId);return result.correct; }
     finally { setBusy(false); }
   },[courseId,path,repository,session,recommendationDecisionId,actionRunId,choice?.eventId]);
   if(actionRunId&&!actionProgress)return <MicroShellFallback title={actionError?'无法继续本次行动':'正在读取本次行动…'} body={actionError||'正在核对执行资源和起点能力。'} onBack={()=>navigate(returnTarget)}/>;
@@ -135,7 +136,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     <button type="button" className="ef-micro-icon" onClick={minimize} aria-label="缩小为侧面板" title="缩小为侧面板"><Minimize2 size={16} aria-hidden="true" /></button>
     <button type="button" className="ef-micro-icon" onClick={() => navigate(returnTarget)} aria-label="退出小练习"><X size={16} aria-hidden="true" /></button>
   </>;
-  const footerMeta = <div className="ef-micro-foot-progress" aria-label={actionRunId ? `本次行动进度 ${completedCount}/${total}` : `正式学习进度 ${completedCount}/${total}`}>
+  const footerMeta = <div className="ef-micro-foot-progress" aria-label={actionRunId ? `本次行动进度 ${completedCount}/${total}` : `${browserFirstRelease ? "本机" : "正式"}学习进度 ${completedCount}/${total}`}>
     <span className="ef-micro-segments" aria-hidden="true">{path.units.map((item) => {
       const unitProgress = repository.getUnitProgress(item.id)?.status;
       return <i key={item.id} data-state={unitProgress === "completed" ? "done" : item.id === unit.id ? "now" : "todo"} />;

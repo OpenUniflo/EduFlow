@@ -1,6 +1,6 @@
 /* P2 unified practice object. Tokens only; no page-specific colours or sizes. */
 .ef-practice-page {
-  height: 100dvh;
+  height: calc(100dvh - var(--ef-mobile-nav-clearance));
   padding: var(--sp-16);
   overflow: hidden;
 }
@@ -746,6 +746,20 @@
   justify-content: flex-end;
   gap: var(--sp-8);
   margin-left: auto;
+}
+
+@media (max-width: 900px) {
+  .ef-practice-page .ef-ui-obj-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ef-practice-footer .ef-ui-btn {
+    min-height: calc(var(--ctl-32) + var(--sp-12));
+  }
 }
 
 .ef-practice-skeleton {

@@ -1,3 +1,5 @@
+import { BrowserWorkflowApi } from "../../browser/BrowserWorkflowApi";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { pruneGraphLayouts } from "../../domain/v2/authoring";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { recordEdit, rebaseSnapshot, restoreAutomaticRoutes, snapshotChanges, travelHistory, type EditorHistory, type EditorSnapshot, type WorkflowControllerRecovery } from "./editorHistory";
@@ -5,10 +7,10 @@ import { ApiRequestError, type ApiAuthenticationFailure } from "@/shared/api/api
 import { WorkflowApiV2, workflowErrorMessage } from "../../repository/v2/WorkflowApiV2";
 import type { EditorDocumentV2, JsonValue, WorkflowDiagnostic, WorkflowDocumentV2, WorkflowEnvironment, WorkflowEvaluation, WorkflowEventV2, WorkflowLaunchContext, WorkflowRunV2, WorkflowStepV2, WorkflowTool, WorkflowThreadV2 } from "../../domain/v2/types";
 
-export const workflowApiV2 = new WorkflowApiV2();
+export const workflowApiV2: WorkflowApiV2 = browserFirstRelease ? new BrowserWorkflowApi() : new WorkflowApiV2();
 export type WorkflowRunOrigin = "current" | "history" | null;
 const terminal = new Set(["success", "failed", "cancelled", "continued"]);
-export const runSubmittedNotice = "运行已提交。编辑只影响下次运行。";
+export const runSubmittedNotice = browserFirstRelease ? "正在此浏览器运行。" : "运行已提交。编辑只影响下次运行。";
 export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchContext?: WorkflowLaunchContext, recovery?: WorkflowControllerRecovery, onRecoverySubmissionRejected?: (key: string) => void, initialEnvironmentRef?: string) {
   const [definition, setDefinition] = useState(recovery?.timeline.present.definition ?? initial.definition);
   const [editor, setEditor] = useState(recovery?.timeline.present.editor ?? initial.editor);

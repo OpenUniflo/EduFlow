@@ -4,12 +4,12 @@
 
 ## Workflow Module Boundaries
 
-- Workflow uses one V2 Definition, API repository, server-side LangGraph execution boundary and React Flow editor. Legacy editor/simulation/persistence/migration paths MUST NOT be reintroduced.
+- Workflow uses one V2 Definition and React Flow editor. The browser-first release uses account-scoped browser repositories and a LangGraph.js Worker. It exposes cloud persistence only for explicitly selected definitions and layouts, while hosted execution and queue consumption are disabled. Legacy editor/simulation/persistence/migration paths MUST NOT be reintroduced.
 - Pure Workflow types, factories and graph operations live under `src/features/workflow/domain/v2` and MUST NOT depend on React, browser storage, Demo fixtures, `src/app` or application singletons.
 - Workflow Editor and presentation state belong to the Workflow Feature. App owns assembly and navigation only.
 - The editor reads operation names and input/output schemas from the executor contract. An unavailable operation keeps its saved reference and bindings until the author explicitly replaces it.
 - Resolve template resources from declared bindings and contracts. Require a compatible authorized selection for unresolved run dependencies. Copy environment APIs only from explicitly public request configuration.
-- Production definitions and Runs use authenticated APIs. Removed Legacy browser storage keys MUST NOT become authority or compatibility fallback.
+- Hosted definitions and historic Runs use authenticated APIs. The browser-first release stores personal drafts and new Runs by account in browser storage. A teacher submission may freeze a browser-supplied artifact with an explicit local provenance label. Removed Legacy browser storage keys MUST NOT become authority or compatibility fallback.
 - Course starting templates are database content attached to the Course; the repository holds none, and nothing falls back to bundled templates. Multi-work templates publish a pinned dependency manifest and store the independent component revisions separately. The server resolves the manifest and binds the learner's own authorized resources. The database creates the complete dependency closure and root in one transaction; returning to the practice or retrying a creation reuses its existing receipt. Credentials and execution records are never part of a template.
 - Every authored child graph is a standalone Workflow that can be opened, edited and run as a work. Only fixed references are admitted for new revisions, template packages, node tests, runs and checkpoint branches. The embedded form is read-only history and is supported by continuation of previously admitted executions.
 - Ordinary environment variables, State and managed credentials remain distinct. Variable Bindings are structural; Runs freeze ordinary variable values/configuration revisions at launch while server authorization/revocation is revalidated.

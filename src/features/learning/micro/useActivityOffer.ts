@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 
+import { browserFirstRelease } from "@/shared/browser/release";
+
 type Scope = string | null;
 type Surface = "personal_route" | "alternative_list" | "posttest" | "next_step";
 export type ActivityChoice = {
@@ -12,6 +14,7 @@ export type ActivityChoice = {
 };
 
 function deliver(body: Record<string, unknown>) {
+  if (browserFirstRelease) return Promise.resolve(undefined);
   return apiRequest("/api/navigation", { method: "POST", keepalive: true,
     body: JSON.stringify({ action: "personal-learning-event", ...body }) });
 }

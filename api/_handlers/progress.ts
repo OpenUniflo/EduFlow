@@ -8,6 +8,15 @@ type Row = Record<string, unknown>;
 
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
   const { client, user } = await createUserSupabase(request);
+  if (request.method === "GET" && request.query.view === "reviews") {
+    const result = await client.from("user_assignment_states").select("course_id,assignment_id,status,progress,updated_at").eq("user_id", user.id);
+    const reviews: Record<string, Record<string, { assignmentId: string; status: string; progress?: number; updatedAt?: string }>> = Object.create(null);
+    for (const row of dataOrThrow(result.data, result.error, "Practice review status")) {
+      const course = reviews[row.course_id] ??= Object.create(null);
+      course[row.assignment_id] = { assignmentId: row.assignment_id, status: row.status, progress: row.progress ?? undefined, updatedAt: row.updated_at ?? undefined };
+    }
+    return json(response, 200, { reviews });
+  }
   if (request.method === "GET") {
     const [knowledgeResult, coursesResult, assignmentsResult, materialsResult, evidenceResult] = await Promise.all([
       client.from("user_knowledge_states").select("*").eq("user_id", user.id),

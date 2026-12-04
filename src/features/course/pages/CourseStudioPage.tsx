@@ -1,3 +1,4 @@
+import { browserFirstRelease } from "@/shared/browser/release";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { PlanningNavigationGuard } from '../capability/PlanningNavigationGuard';
 import { coursePresentationContext } from '@/features/assistant/presentationContext';
@@ -259,7 +260,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   function selectKnowledge(node: CourseSkillTreeNode) { selectAnchor({ kind: "knowledge", id: node.id }); }
   const selectedMicroLesson = selectedNode ? microLearningProvider?.getLesson(selectedNode.id, { courseId: runtime?.course.id }) : null;
   async function launchMicroLearning(nodeId:string){if(!runtime||personalDraftPreview||courseSkillTreeNodes.find(node=>node.id===nodeId)?.status === "locked"||!microLearningProvider?.getLesson(nodeId,{courseId:runtime.course.id}))return;const target=createMicroLearningNavigation(nodeId,{courseId:runtime.course.id,returnTo:`${location.pathname}${location.search}`});navigate(target.to,{state:target.state});}
-  async function launchMaterialLearning(nodeId:string,materialId:string){if(!runtime||personalDraftPreview)return;if(session && courseSkillTreeNodes.find(node=>node.id===nodeId)?.status !== "locked"){await applicationServices.learnerStateService.startMaterial(runtime.course.id,materialId,nodeId);await refreshLearnerState(session.userId);}navigate(materialLink(materialId));}
+  async function launchMaterialLearning(nodeId:string,materialId:string){if(!runtime||personalDraftPreview)return;if(session && courseSkillTreeNodes.find(node=>node.id===nodeId)?.status !== "locked"){await applicationServices.learnerStateService.startMaterial(runtime.course.id,materialId,nodeId);if (!browserFirstRelease) await refreshLearnerState(session.userId);}navigate(materialLink(materialId));}
   function switchMode() { setMode((current) => current === "knowledge" ? "assignment" : "knowledge"); setActiveAssignmentId(null); setDrawerTab("detail"); }
 
   function updateAuthoringDraft(update: (state: CourseAuthoringDraftState) => CourseAuthoringDraftState) {

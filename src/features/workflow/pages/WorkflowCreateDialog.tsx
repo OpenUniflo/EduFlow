@@ -1,3 +1,4 @@
+import { browserFirstRelease } from "@/shared/browser/release";
 import { useEffect, useRef, useState } from "react";
 import { Bot, ChevronRight, FilePlus2, GitBranch, Loader2, Search, Wrench } from "lucide-react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
@@ -25,6 +26,7 @@ export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, on
   const [courseTemplates, setCourseTemplates] = useState<WorkflowTemplateSummary[]>([]);
   const [selected, setSelected] = useState<WorkflowTemplateSummary | null>(initialTemplate ?? null);
   const [name, setName] = useState(initialTemplate?.name ?? "新建工作流");
+  const [browseTemplates, setBrowseTemplates] = useState(!browserFirstRelease);
   const [search, setSearch] = useState(""), [templatesLoading, setTemplatesLoading] = useState(!courseLaunch), [templatesError, setTemplatesError] = useState("");
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0);
   const [detail, setDetail] = useState<WorkflowTemplateDetail | null>(null);
@@ -37,7 +39,7 @@ export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, on
   const pending = useRef(false), creationId = useRef(crypto.randomUUID());
 
   useEffect(() => {
-    if (courseLaunch) { setTemplatesLoading(false); return; }
+    if (courseLaunch || !browseTemplates) { setTemplatesLoading(false); return; }
     let active = true;
     setTemplatesLoading(true); setTemplatesError("");
     void Promise.all([workflowApiV2.templates("starter"), workflowApiV2.templates("course")]).then(([starters, courses]) => {
@@ -45,7 +47,7 @@ export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, on
       setStarterTemplates(starters.items); setCourseTemplates(courses.items); setTemplatesError("");
     }).catch(reason => { if (active) setTemplatesError(workflowErrorMessage(reason)); }).finally(() => { if (active) setTemplatesLoading(false); });
     return () => { active = false; };
-  }, [retry, courseLaunch]);
+  }, [retry, courseLaunch, browseTemplates]);
 
   useEffect(() => {
     let active = true;
@@ -217,6 +219,7 @@ export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, on
           {!bindingRequired && isStarter ? <small>可先绑定当前连接，也可创建后在画布中配置。</small> : null}
         </> : null}
       </section> : null}
+      {browserFirstRelease && !courseLaunch && !browseTemplates ? <button type="button" className="wf-template-more" onClick={() => setBrowseTemplates(true)}>浏览课程模板</button> : null}
       <label className="wf-dialog-name">工作流名称<input autoComplete="off" maxLength={120} value={name} onChange={e => { setName(e.target.value); creationId.current = crypto.randomUUID(); }} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void create(); } }}/></label>
     </fieldset></div>
     <footer className="wf-dialog-actions"><button disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={!canCreate} onClick={() => void create()}>{busy ? "正在创建…" : "创建并打开画布"}</button></footer>

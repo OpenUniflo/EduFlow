@@ -5,7 +5,7 @@ import type { WorkflowTemplateSummary } from "../../domain/v2/types";
 const icons = { assistant: Bot, search: Wrench, triage: GitBranch, flow: GitBranch } as const;
 const tones = { assistant: "violet", search: "slate", triage: "green", flow: "violet" } as const;
 
-export function EmptyCanvasStart({ templates, loading, error, hasModel, onPick, onBlank, onRetry }: {
+export function EmptyCanvasStart({ templates, loading, error, hasModel, onPick, onBlank, onRetry, onBrowse }: {
   templates: WorkflowTemplateSummary[];
   loading: boolean;
   error: string;
@@ -13,12 +13,13 @@ export function EmptyCanvasStart({ templates, loading, error, hasModel, onPick, 
   onPick: (template: WorkflowTemplateSummary) => void;
   onBlank: () => void;
   onRetry: () => void;
+  onBrowse?: () => void;
 }) {
   return <div className="wf-empty-start" role="region" aria-label="从起步流程开始">
     <div className="wf-empty-start-inner">
       <h2>从一个想法开始</h2>
       <p>选一个起点，节点和连接会自动放好</p>
-      {loading ? <p className="wf-empty-start-status" role="status"><Loader2 size={15} aria-hidden="true" className="wf-spin" />正在加载起步模板…</p> : error ? <div className="wf-empty-start-status is-error" role="alert"><p>起步模板暂时无法加载。</p><button type="button" onClick={onRetry}>重新加载模板</button><small>仍可从空白开始。</small></div> : templates.length ? <div className="wf-empty-start-cards">{templates.map(template => {
+      {onBrowse ? <button type="button" className="wf-start-blank" onClick={onBrowse}>浏览起步模板</button> : loading ? <p className="wf-empty-start-status" role="status"><Loader2 size={15} aria-hidden="true" className="wf-spin" />正在加载起步模板…</p> : error ? <div className="wf-empty-start-status is-error" role="alert"><p>起步模板暂时无法加载。</p><button type="button" onClick={onRetry}>重新加载模板</button><small>仍可从空白开始。</small></div> : templates.length ? <div className="wf-empty-start-cards">{templates.map(template => {
         const visual = startingTemplateVisual(template.definition);
         const Icon = icons[visual];
         return <button type="button" className="wf-start-card" key={template.workflowId} onClick={() => onPick(template)}>

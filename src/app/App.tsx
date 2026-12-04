@@ -14,7 +14,7 @@ import { GlobalCommandPalette } from "@/app/components/GlobalCommandPalette";
 import { NotFoundPage } from "@/app/pages/PlaceholderPages";
 import { EMPTY_SETTINGS_PREVIEW } from "@/features/settings/model/settingsForm";
 import { PublicHomePage } from "@/app/pages/PublicHomePage";
-import { applicationServices, hydrateApplicationServices, hydratePublicApplicationServices, resetAuthenticatedApplicationServices } from "@/app/services/applicationServices";
+import { applicationServices, hydrateApplicationServices, hydratePublicApplicationServices, refreshBrowserPublication, resetAuthenticatedApplicationServices } from "@/app/services/applicationServices";
 import { resolveWorkflowAssignmentContext } from "@/app/integrations/workflowAssignmentIntegration";
 import { workflowAssignmentUrl } from "@/features/learning/progress/progressService";
 import { LearningPage } from "@/features/learning/pages/LearningPage";
@@ -32,6 +32,7 @@ import { AssistantRuntimeProvider } from "@/features/assistant/AssistantRuntimeC
 import { authGateState, resolveAuthRedirect } from "@/features/auth/authRedirect";
 import { Button } from "@/shared/ui/Button";
 import { ResourceCenterDialog } from "@/features/workflow/resources/ResourceCenterDialog";
+import { clearBrowserToolCredentials } from "@/features/workflow/browser/browserTools";
 import type { McpTab } from "@/features/workflow/resources/mcpMarketModel";
 import { cleanMcpOAuthSearch, closeCurrentOAuthWindow, isMcpOAuthPopupReturn, notifyMcpOAuthResult, readMcpOAuthWindowResult } from "@/features/workflow/resources/mcpOAuthWindow";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
@@ -133,11 +134,12 @@ export default function App() {
   const routeWorkflowId = useMatch("/works/:id")?.params.id;
   const [session, setSession] = useState<MockSession | null>(null);
   const [ready, setReady] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const [startupError, setStartupError] = useState("");
   const [globalResources, setGlobalResources] = useState<GlobalResources | null>(null);
   const compatibilityKnowledgeNodes = useMemo(
     () => ready ? applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess).nodes : [],
-    [ready]
+    [ready, catalogRevision]
   );
   const workflowFocus = useMemo(() => workflowFocusFromState(location.state), [location.state]);
   const oauthWindowResult = useMemo(() => {
@@ -169,6 +171,7 @@ export default function App() {
       } catch (error) {
         console.error("Post-login application initialization failed", error);
         if (authSession && error instanceof ApiRequestError && error.status === 401) {
+          clearBrowserToolCredentials();
           resetAuthenticatedApplicationServices();
           setSession(null);
           await hydratePublicApplicationServices();
@@ -183,6 +186,7 @@ export default function App() {
     void restore();
     const { data } = supabaseClient.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT" && active) {
+        clearBrowserToolCredentials();
         clearSavedResponseDrafts();
         resetAuthenticatedApplicationServices();
         setSession(null);
@@ -191,6 +195,23 @@ export default function App() {
     });
     return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    const refresh = () => {
+      void refreshBrowserPublication().then(changed => {
+        if (active && changed) setCatalogRevision(value => value + 1);
+      }).catch(() => { /* Existing release remains readable during a transient outage. */ });
+    };
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [ready]);
+
   const assignmentContext = useMemo(
     () => routeWorkflowId && !oauthWindowResult ? resolveWorkflowAssignmentContext(applicationServices.courseRepository, routeWorkflowId, location.search) : null,
     [location.search, routeWorkflowId, ready, oauthWindowResult]

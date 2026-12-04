@@ -16,7 +16,21 @@ function parseCoreResponse(value: unknown): AssignmentResponse | null {
     if (!String(response.code ?? "").trim() && !(Array.isArray(ids) && ids.length)) return null;
     return { kind:"code", code:typeof response.code === "string" ? response.code : undefined, fileName:typeof response.fileName === "string" ? response.fileName : undefined, ...(Array.isArray(ids) ? { attachmentSourceIds:ids as string[] } : {}) };
   }
-  if (response?.kind === "workflow" && typeof response.runId === "string" && response.runId.trim()) return { kind: "workflow", runId: response.runId };
+  if (response?.kind === "workflow" && typeof response.runId === "string" && response.runId.trim()) {
+    const stored = object(response.workflowSnapshot);
+    const artifact = object(response.browserArtifact ?? (stored?.origin === "browser" ? stored : undefined));
+    if (artifact) {
+      const definition = object(artifact.definition);
+      if (!definition || typeof artifact.workflowId !== "string" || typeof artifact.templateId !== "string" ||
+        typeof artifact.name !== "string" || artifact.name.length > 120 || typeof artifact.revision !== "number" ||
+        !Number.isInteger(artifact.revision) || artifact.revision < 1 || !("output" in artifact) ||
+        definition.workflowId !== artifact.workflowId || definition.revision !== artifact.revision) return null;
+      return { kind: "workflow", runId: response.runId, browserArtifact: { workflowId: artifact.workflowId, templateId: artifact.templateId,
+        name: artifact.name, revision: artifact.revision, definition, output: artifact.output } };
+    }
+    if (response.browserArtifact !== undefined) return null;
+    return { kind: "workflow", runId: response.runId };
+  }
   return null;
 }
 

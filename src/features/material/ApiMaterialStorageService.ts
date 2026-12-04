@@ -1,6 +1,9 @@
 import { supabaseClient, supabaseUrl } from "@/shared/api/supabaseClient";
 import { apiRequest } from "@/shared/api/apiClient";
 
+import { browserFirstRelease } from "@/shared/browser/release";
+import { loadPublishedCatalog, publishedMaterialUrl } from "@/shared/browser/publishedCatalog";
+
 type MaterialMetadata = {
   courseId: string;
   materialId: string;
@@ -13,6 +16,11 @@ type MaterialMetadata = {
 };
 
 export async function getMaterialSourceUrl(courseId: string, materialId: string) {
+  if (browserFirstRelease) {
+    await loadPublishedCatalog();
+    const published = publishedMaterialUrl(courseId, materialId);
+    if (published) return published;
+  }
   const query = new URLSearchParams({ courseId, materialId });
   const result = await apiRequest<{ sourceUrl: string; expiresIn: number }>(`/api/materials?${query}`);
   // The server may sign through an internal gateway. The browser reads the

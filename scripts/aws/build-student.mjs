@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { writeStudentClientConfig } from "./student-client-config.mjs";
 import { build } from "vite";
 
-const [outDirArg, release] = process.argv.slice(2);
+const [outDirArg, release, catalogDirectory] = process.argv.slice(2);
 if (!outDirArg || !/^student-[a-z0-9-]+$/.test(release ?? "")) {
   throw new Error("Usage: node scripts/aws/build-student.mjs OUTPUT_DIRECTORY student-RELEASE");
 }
@@ -15,9 +15,27 @@ await build({
   base,
   define: { "import.meta.env.VITE_EDUFLOW_INVITE_ONLY": JSON.stringify("true"),
     "import.meta.env.VITE_SUPABASE_URL": "window.location.origin",
+    "import.meta.env.VITE_EDUFLOW_BROWSER_FIRST": JSON.stringify(catalogDirectory ? "true" : "false"),
+    "import.meta.env.VITE_EDUFLOW_CATALOG_BOOTSTRAP": JSON.stringify(catalogDirectory ? base + "published/manifest.json" : ""),
     "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": "window.eduFlowPublishableKey" },
   build: { outDir, manifest: true }
 });
+
+if (catalogDirectory) {
+  const source = resolve(catalogDirectory);
+  const manifest = JSON.parse(readFileSync(resolve(source, "manifest.json"), "utf8"));
+  const rewrite = (record) => Object.fromEntries(Object.entries(record).map(([key, path]) => {
+    if (typeof path !== "string" || !path.startsWith("/published/") || path.includes("..")) throw new Error("Invalid catalog resource path");
+    return [key, base + path.slice(1)];
+  }));
+  cpSync(source, resolve(outDir, "published"), { recursive: true });
+  writeFileSync(resolve(outDir, "published/manifest.json"), JSON.stringify({
+    version: release + "-" + manifest.version, files: rewrite(manifest.files), materials: rewrite(manifest.materials),
+    h5p: Object.fromEntries(Object.entries(manifest.h5p ?? {}).map(([key, descriptor]) => [
+      key, { ...descriptor, contentUrl: rewrite({ url: descriptor.contentUrl }).url },
+    ])),
+  }));
+}
 
 writeStudentClientConfig(outDir);
 const htmlPath = resolve(outDir, "index.html");

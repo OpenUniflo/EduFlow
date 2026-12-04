@@ -180,6 +180,9 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
   return <>
     <div className={`ef-assistant-turn${isAction ? " is-action" : ""}`} data-role="assistant" data-message-id={message.id} data-message-kind={metadata?.messageKind ?? "utterance"}>
       {content}
+      {metadata?.modelUsage && !streaming ? <small className="ef-home-muted">
+        浏览器直连模型 · {metadata.modelUsage.totalTokens === undefined ? "模型未提供 Token 用量" : `${metadata.modelUsage.totalTokens} Token`}
+      </small> : null}
       {legacy ? <LegacyStructuredCard content={legacy} messageId={message.id} session={session} actions={actions} /> : null}
     </div>
     {failed ? <div className="ef-assistant-failed" role="alert">

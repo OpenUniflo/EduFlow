@@ -4,6 +4,9 @@
 
 ## Global EduFlow Assistant
 
+- The browser-first release runs the personal Assistant in the browser, with account-scoped conversations and an explicitly user-configured model endpoint. Published content may supply read-only context. Private data reads and authoritative tool actions use authenticated server boundaries; personal prompts, output and model credentials stay outside EduFlow's business API.
+
+
 - Learner-facing Assistant/chat surfaces MUST use the one Global Assistant runtime. Pages provide explicit `AssistantContext` identities and MUST NOT introduce page-specific learner LLM runtimes.
 - Contextual Assistant and Full Chat share the authenticated session/message model, server execution boundary, tool registry, model adapter, and policy. Each historical message persists only a small identity snapshot; the browser MUST NOT send complete product entities as authoritative context.
 - Assistant entity and learner-state access MUST be revalidated server-side through authenticated product data. Browser-supplied user IDs, roles, capabilities, or context payloads are never authority.

@@ -159,7 +159,7 @@ export function nodeOutputItems(node: WorkflowNodeV2, tool?: WorkflowTool, opera
     case "core.tool": {
       const schema = tool?.outputSchema;
       const declared = outputSchemaItems(schema, "/result");
-      const items: NodeOutputItem[] = declared.length ? declared : [{ key: "工具结果", pointer: "/result", type: "object" }];
+      const items: NodeOutputItem[] = declared.length ? declared : [{ key: "工具结果", pointer: "/result", type: schema ? schemaOutputType(schema) : "object" }];
       if (objectValue(node.config.authoring)?.collectStatus === true) {
         items.push({ key: "工具状态", pointer: "/status", type: "string", description: "ok 或 unavailable" });
       }

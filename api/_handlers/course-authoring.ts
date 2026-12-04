@@ -1,3 +1,4 @@
+import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
@@ -157,6 +158,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const result = await server.rpc("publish_course_authoring_draft", { p_course_id: courseId, p_expected_revision: expectedRevision });
     const rows = rpcRows(result, "Course publish");
     if (!rows[0]) throw new ApiError(500, "course_publish_failed", "Course was not published");
+    schedulePublishedCatalogRefresh();
     json(response, 200, { revision: text(rows[0], "revision"), published: true });
     return;
   }

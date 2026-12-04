@@ -1,6 +1,8 @@
+import { BrowserModelSettingsCard } from "./BrowserModelSettingsCard";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { LearningDataConsent } from "./LearningDataConsent";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Bell, KeyRound, Lock, MonitorSmartphone, Search, ShieldCheck, UserRound } from "lucide-react";
+import { Bell, KeyRound, Lock, MonitorSmartphone, Search, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthContext";
 import { roleLabel } from "@/features/auth/roles";
 import type { MockSession } from "@/features/auth/types";
@@ -10,10 +12,11 @@ import { validateDisplayName, validatePasswordChange } from "../model/settingsFo
 import type { ProfileVisibility, SettingsPreview } from "../model/settingsPreview";
 import "./settingsPage.css";
 
-type SettingsCategory = "account" | "notifications" | "privacy";
+type SettingsCategory = "account" | "model" | "notifications" | "privacy";
 
 const CATEGORIES: Array<{ id: SettingsCategory; label: string; icon: typeof UserRound }> = [
   { id: "account", label: "账户", icon: UserRound },
+  ...(browserFirstRelease ? [{ id: "model" as const, label: "AI 模型", icon: Sparkles }] : []),
   { id: "notifications", label: "通知", icon: Bell },
   { id: "privacy", label: "隐私", icon: ShieldCheck }
 ];
@@ -45,7 +48,7 @@ export type SettingsPageProps = {
 
 export function SettingsPage({ session, preview, onDisplayNameChange }: SettingsPageProps) {
   const { changePassword } = useAuth();
-  const [active, setActive] = useState<SettingsCategory>("account");
+  const [active, setActive] = useState<SettingsCategory>(() => browserFirstRelease && window.location.hash === "#browser-model-settings" ? "model" : "account");
   const accountRef = useRef<HTMLElement>(null);
   const notificationsRef = useRef<HTMLElement>(null);
   const privacyRef = useRef<HTMLElement>(null);
@@ -75,7 +78,8 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
 
   function jumpTo(category: SettingsCategory) {
     setActive(category);
-    const target = category === "account" ? accountRef.current : category === "notifications" ? notificationsRef.current : privacyRef.current;
+    const target = category === "model" ? document.getElementById("browser-model-settings")
+      : category === "account" ? accountRef.current : category === "notifications" ? notificationsRef.current : privacyRef.current;
     const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     target?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   }
@@ -176,6 +180,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
         </nav>
 
         <div className="ef-set-content">
+          {browserFirstRelease ? <BrowserModelSettingsCard key={session.userId} accountId={session.userId} /> : null}
           <Card ref={accountRef} className="ef-set-card" id="settings-account" aria-labelledby="settings-account-title">
             <div className="ef-set-card-head">
               <h2 id="settings-account-title">账户</h2>

@@ -1,3 +1,4 @@
+import { schedulePublishedCatalogRefresh } from "./_lib/refreshPublishedCatalog.js";
 import { randomUUID } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createOptionalUserSupabase, createServerSupabase, createUserSupabase, requireCapability } from "./_lib/supabase.js";
@@ -121,6 +122,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       status: "pending", parser_version: "docling-2.119.0", adapter_version: "course-material-v1"
     }).select("id, status").single();
     const job = dataOrThrow(parsingJob.data, parsingJob.error, "Material parsing job insert");
+    schedulePublishedCatalogRefresh();
     json(response, 201, { material: { id: body.materialId, courseId: body.courseId, storagePath: body.path, type: materialType }, parsingJob: job });
     return;
   }

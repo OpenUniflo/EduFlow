@@ -1,3 +1,5 @@
+import { BrowserEvaluation } from "@/features/learning/BrowserEvaluation";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { CourseActivitySuggestions } from "./CourseActivitySuggestions";
 import { CourseStandardBindings } from "./CourseStandardBindings";
@@ -35,7 +37,8 @@ function FrozenReferenceDetails({ reference }: {
   </li>;
 }
 
-function ReviewSubmissionDetails({ submission, load }: {
+function ReviewSubmissionDetails({ submission, load, accountId }: {
+  accountId: string;
   submission: AssignmentSubmissionReview;
   load(attemptId: string): Promise<AssignmentSubmissionDetail>;
 }) {
@@ -69,7 +72,7 @@ function ReviewSubmissionDetails({ submission, load }: {
   if (!submission.response) return null;
   return <details onToggle={handleToggle}>
     <summary>{queuedSnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
-    {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}</p> : null}
+    {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}{snapshot.origin === "browser" ? " · 学生提供的本机运行快照" : ""}</p> : null}
     {lazySnapshot && loading ? <p role="status">正在读取冻结提交…</p> : null}
     {lazySnapshot && error ? <div className="ef-teach-alert" role="alert">
       {error}
@@ -77,7 +80,7 @@ function ReviewSubmissionDetails({ submission, load }: {
     </div> : null}
     {detail?.attachments?.map(file => <details key={file.id} className="ef-teach-attachment">
       <summary>阅读提交附件 · {file.title}</summary>
-      <p>文件校验值 <code>{file.sha256}</code></p>
+      <details className="ef-teach-checksum"><summary>文件校验值</summary><code>{file.sha256}</code></details>
       <pre>{file.lines.map(line => line.text).join("\n")}</pre>
     </details>)}
     {snapshot ? <>
@@ -98,7 +101,10 @@ function ReviewSubmissionDetails({ submission, load }: {
           />)}</ul>
         </> : null}
       </> : null}
-    </> : response ? <pre>{JSON.stringify(response, null, 2)}</pre> : null}
+    </> : response?.kind === "answer" ? <p className="ef-teach-answer">{response.text}</p> : response ? <pre>{JSON.stringify(response, null, 2)}</pre> : null}
+    {browserFirstRelease && response ? <BrowserEvaluation accountId={accountId} contextId={`review:${submission.attemptId}`}
+      title="提交内容反馈" criteria={submission.criteria?.map(item => item.rubric)}
+      submission={JSON.stringify({ response, attachments: detail?.attachments?.map(file => file.lines.map(line => line.text).join("\n")) })} /> : null}
   </details>;
 }
 
@@ -245,7 +251,7 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
               <div className="ef-teach-review-copy">
                 <strong>{assignment?.title ?? submission.assignmentTitle ?? "动手任务"}</strong>
                 <span>{runtime?.course.title ?? submission.courseTitle ?? "课程"} · {submission.learnerName}{submission.attemptNumber ? ` · 第 ${submission.attemptNumber} 次提交` : ""}</span>
-                <ReviewSubmissionDetails submission={submission} load={async (attemptId) => (await applicationServices.learnerStateService.getAssignmentSubmissionReview(attemptId)).submission} />
+                <ReviewSubmissionDetails accountId={session.userId} submission={submission} load={async (attemptId) => (await applicationServices.learnerStateService.getAssignmentSubmissionReview(attemptId)).submission} />
               </div>
               <Pill tone={status.tone}>{status.label}</Pill>
               {(submission.status === "submitted" || submission.resultId) && submission.attemptId && submission.criteria?.length

@@ -304,6 +304,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const auth = await createUserSupabase(request);
   const trace: AssistantTurnTrace = { ownerId: auth.user.id, turnId: crypto.randomUUID() };
   const execution = isAssistantExecution(request);
+  if (execution && process.env.EDUFLOW_BROWSER_RUNTIME === "1") {
+    throw new ApiError(410, "CLOUD_ASSISTANT_DISABLED", "请使用浏览器中配置的模型继续。");
+  }
   if (execution && await dispatchIsolated(request,response,auth.user.id)) return;
   if (execution && !response.headersSent) response.setHeader("X-EduFlow-Turn-Id",trace.turnId);
   const handle = () => handleAuthenticated(request, response, auth, trace);

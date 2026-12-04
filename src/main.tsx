@@ -1,3 +1,4 @@
+import { browserFirstRelease } from "@/shared/browser/release";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
@@ -8,12 +9,23 @@ import "@/shared/styles/shell.css";
 import "@/shared/styles/legacy.css";
 import "@/shared/styles/product.css";
 import "@/shared/styles/page-frame.css";
+import { finishBrowserToolAuthorization } from "@/features/workflow/browser/browserToolOAuth";
 
-const router = createBrowserRouter([{ path: "*", element: <App /> }]);
+const browserToolCallback = browserFirstRelease && finishBrowserToolAuthorization();
+if (!browserToolCallback) {
+  const router = createBrowserRouter([{ path: "*", element: <App /> }]);
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <GlassDefs />
+      <RouterProvider router={router} />
+    </React.StrictMode>
+  );
+}
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <GlassDefs />
-    <RouterProvider router={router} />
-  </React.StrictMode>
-);
+if (browserFirstRelease && !browserToolCallback && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/browser-offline.js").then(async () => {
+    const worker = (await navigator.serviceWorker.ready).active;
+    const assets = performance.getEntriesByType("resource").map(resource => resource.name);
+    worker?.postMessage({ type: "cache-eduflow-shell", assets });
+  }).catch(() => undefined);
+}

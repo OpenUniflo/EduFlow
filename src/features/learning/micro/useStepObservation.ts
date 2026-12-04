@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 
+import { browserFirstRelease } from "@/shared/browser/release";
+
 const idleAfterMs = 60_000;
 const retentionMs = 7 * 86_400_000;
 const deliveries = new Set<string>();
@@ -31,7 +33,7 @@ export function useStepObservation(userId: string | undefined, courseId: string 
   const observation = useRef<{visitId:string;hintSeen:boolean} | undefined>(undefined);
   const report = useRef<((kind: string) => void) | undefined>(undefined);
   useEffect(() => {
-    if (!userId) return;
+    if (browserFirstRelease || !userId) return;
     const owner = userId;
     const visitId = crypto.randomUUID();
     observation.current={visitId,hintSeen:false};

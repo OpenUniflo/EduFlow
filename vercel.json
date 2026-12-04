@@ -22,19 +22,6 @@
     "api/course.ts": {
       "maxDuration": 300
     },
-    "api/workflow-run-consumer.py": {
-      "maxDuration": 300,
-      "includeFiles": "services/workflow/src/**",
-      "excludeFiles": "{.vercel_python_packages/**,dist/**,src/**,docs/**,supabase/**,tests/**,fixtures/**,scripts/**,build/**,data/**,.acceptance/**,output/**,content-snapshots/**}",
-      "experimentalTriggers": [
-        {
-          "type": "queue/v2beta",
-          "topic": "workflow-runs",
-          "retryAfterSeconds": 60,
-          "maxDeliveries": 5
-        }
-      ]
-    },
     "api/**/*.ts": {
       "maxDuration": 30
     },

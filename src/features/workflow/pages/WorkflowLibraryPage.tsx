@@ -1,3 +1,6 @@
+import { browserFirstRelease } from "@/shared/browser/release";
+import { BrowserWorkflowApi } from "../browser/BrowserWorkflowApi";
+import { BrowserWorkflowHistory } from "../browser/BrowserWorkflowHistory";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, Clock3, FileText, FolderOpen, GitBranch, History, Link2, MoreHorizontal, Paperclip, Plus, Search, X } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -127,6 +130,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   const [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [retry, setRetry] = useState(0), [creating, setCreating] = useState(false), [action, setAction] = useState<Action | null>(null);
   const [menu, setMenu] = useState<string | null>(null), [versions, setVersions] = useState<WorkflowSummaryV2 | null>(null), [relations, setRelations] = useState<WorkflowSummaryV2 | null>(null), [notice, setNotice] = useState("");
+  const [showCloudHistory, setShowCloudHistory] = useState(false);
   const restored = useRef(false);
   const returnTo = `/works${params.size ? `?${params.toString()}` : ""}`;
   const scrollKey = `${userId}:${returnTo}`;
@@ -142,12 +146,12 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   useEffect(() => {
     let active = true;
     setLoading(true); setError("");
-    void Promise.all([loadAllWorkflows(), learnerStateService.listMyPracticeSubmissions()]).then(([workflowItems, submissions]) => {
+    void Promise.all([loadAllWorkflows(), browserFirstRelease && tab !== "practice" ? Promise.resolve({ items: [] }) : learnerStateService.listMyPracticeSubmissions()]).then(([workflowItems, submissions]) => {
       if (!active) return;
       setWorkflows(workflowItems); setPractice(submissions.items); setError("");
     }).catch(reason => { if (active) setError(workflowErrorMessage(reason)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [retry, learnerStateService]);
+  }, [retry, learnerStateService, tab]);
 
   useEffect(() => {
     if (loading || restored.current) return;
@@ -211,6 +215,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   const counts: Record<WorksTab, number> = { all: totalCount, workflow: workflowCount, practice: practiceCount };
 
   return <main className="ef-works-page">
+    {showCloudHistory ? <BrowserWorkflowHistory onClose={() => setShowCloudHistory(false)} /> : null}
     <header className="ef-works-head">
       <div className="ef-works-copy">
         <nav className="ef-works-crumb" aria-label="面包屑"><Link to="/">首页</Link><span aria-hidden="true">/</span><b>作品</b><span aria-hidden="true">/</span><span>总览</span></nav>
@@ -218,6 +223,13 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       </div>
       <div className="ef-works-actions">
         <TextField className="ef-works-search" icon={<Search size={16} aria-hidden="true" />} aria-label="搜索作品" placeholder="搜索作品、课程或评价" maxLength={200} value={search} onChange={event => change("q", event.target.value)} />
+        {browserFirstRelease && workflowApiV2 instanceof BrowserWorkflowApi ? <Button variant="secondary" onClick={() => {
+          const local = workflowApiV2;
+          if (!(local instanceof BrowserWorkflowApi)) return;
+          void local.importCloudDocuments().then(count => refresh(count ? "已读取云端工作流。" : "云端暂无已同步的工作流。"))
+            .catch(reason => setError(workflowErrorMessage(reason)));
+        }}>读取云端工作流</Button> : null}
+        {browserFirstRelease ? <Button variant="secondary" onClick={() => setShowCloudHistory(true)}>旧版云端历史</Button> : null}
         <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCreating(true)}>新建作品</Button>
       </div>
     </header>

@@ -1,3 +1,4 @@
+import { browserFirstRelease } from "@/shared/browser/release";
 import { MicroCompletionOffer } from "@/features/learning/micro/MicroCompletionOffer";
 import type { ActivityChoice } from "@/features/learning/micro/useActivityOffer";
 import { ArrowRight, BookOpen, Maximize2, PanelRight, Play, X } from "lucide-react";
@@ -111,7 +112,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
     setBusy(true); setError("");
     try {
       await applicationServices.microLearningRepository.start(path.id, courseId);
-      void refreshLearnerState(session.userId).catch(() => undefined);
+      if (!browserFirstRelease) void refreshLearnerState(session.userId).catch(() => undefined);
       setStarted(true);
       onContext?.(path.title);
     } catch {
@@ -128,7 +129,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
       // The completion flag is the authoritative result. Reading the local
       // progress store here races the repository hydration (A02 happened to
       // win, R10 did not), leaving the immersive page open after the last step.
-      void refreshLearnerState(session.userId).catch(() => undefined);
+      if (!browserFirstRelease) void refreshLearnerState(session.userId).catch(() => undefined);
       if (result.completed) {
         // Do not keep the just-graded step pinned: reopening this path from
         // "再看一遍" must show the completion page (and its related actions),

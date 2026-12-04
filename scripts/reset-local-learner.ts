@@ -43,6 +43,7 @@ export const LEARNER_RESET_INDIRECT_TABLES = ["assistant_messages", "storage:use
 
 /** User-authored products and workflows are intentionally preserved. */
 export const PRESERVED_USER_TABLES = [
+  "browser_workflow_drafts",
   "model_request_usage",
   "execution_resource_spans",
   "courses",

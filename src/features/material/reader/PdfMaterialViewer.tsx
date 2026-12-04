@@ -1,3 +1,4 @@
+import { readPublishedPdf } from "@/shared/browser/publishedCatalog";
 import { AlertTriangle, LoaderCircle, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
@@ -140,7 +141,9 @@ export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourc
       resolveSourceUrl: () => resolvePdfSourceUrl(staticSourceUrl, () => getMaterialSourceUrl(courseId, materialId)),
       shouldRefresh: (reason) => !staticSourceUrl && !(reason instanceof Error && reason.name === "PasswordException"),
       load: async (freshSourceUrl) => {
-        loadingTask = getDocument({ url: freshSourceUrl });
+        const local = await readPublishedPdf(freshSourceUrl);
+        if (disposed) throw new DOMException("PDF reader closed.", "AbortError");
+        loadingTask = getDocument(local ? { data: local } : { url: freshSourceUrl });
         try {
           const loaded = await loadingTask.promise;
           if (loaded.numPages !== sourcePageCount) throw new Error(`PDF page count ${loaded.numPages} does not match Material source ${sourcePageCount}`);

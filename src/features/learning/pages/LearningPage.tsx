@@ -1,3 +1,6 @@
+import { readAccountData } from "@/shared/browser/accountStore";
+import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { PanelRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -519,8 +522,9 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     setFreshAttachments((current) => [...current, ...accepted.map(({ file, key }) => ({ id: key, name: file.name, uploading: true }))]);
     for (const { file, key } of accepted) {
       try {
-        const sourceId = await uploadEvidence(file, {});
-        setFreshAttachments((current) => current.map((attachment) => attachment.id === key ? { id: sourceId, name: file.name } : attachment));
+        const sourceId = browserFirstRelease ? key : await uploadEvidence(file, {});
+        const localText = browserFirstRelease ? (await file.text()).slice(0, 7000) : undefined;
+        setFreshAttachments((current) => current.map((attachment) => attachment.id === key ? { id: sourceId, name: file.name, ...(localText === undefined ? {} : { localText }) } : attachment));
       } catch (uploadFailure) {
         setFreshAttachments((current) => current.filter((attachment) => attachment.id !== key));
         setFreshAttachmentError(uploadFailure instanceof Error ? uploadFailure.message : "文件上传失败，请重试。");
@@ -538,9 +542,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     let draft: { note?: string; link?: string } | undefined;
     if (activeObject?.kind === "practice") {
       try {
-        const raw = window.sessionStorage.getItem(`eduflow.practice-draft:${session.userId}:${activeObject.courseId}:${activeObject.assignmentId}`);
-        if (raw) {
-          const parsed = JSON.parse(raw) as { note?: unknown; link?: unknown };
+        const key = `eduflow.practice-draft:${session.userId}:${activeObject.courseId}:${activeObject.assignmentId}`;
+        const parsed = browserFirstRelease
+          ? await readAccountData<{ note?: unknown; link?: unknown }>(session.userId, key)
+          : JSON.parse(window.sessionStorage.getItem(key) ?? "null") as { note?: unknown; link?: unknown } | null;
+        if (parsed) {
           const note = typeof parsed.note === "string" ? parsed.note.slice(0, 8_000) : undefined;
           const link = typeof parsed.link === "string" ? parsed.link.slice(0, 2_000) : undefined;
           if (note || link) draft = { ...(note ? { note } : {}), ...(link ? { link } : {}) };
@@ -548,7 +554,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       } catch { /* an unsaved draft is optional context, never authority */ }
     }
     return assistant.send(message, assistantContext(), {
-      ...(extras?.attachments?.length ? { attachments: extras.attachments.map((attachment) => ({ id: attachment.id, name: attachment.name })) } : {}),
+      ...(extras?.attachments?.length ? { attachments: extras.attachments.map((attachment) => ({ id: attachment.id, name: attachment.name, localText: attachment.localText })) } : {}),
       ...(extras?.mentions?.length ? { mentions: extras.mentions.map((mention) => mention.value) } : {}),
       ...(extras?.links?.length ? { links: extras.links } : {}),
       ...(draft ? { draft } : {})
@@ -743,7 +749,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     if (path && !applicationServices.microLearningRepository.getPathProgress(path.id)) {
       try {
         await applicationServices.microLearningRepository.start(path.id, step.courseId);
-        void refreshLearnerState(session.userId).catch(() => undefined);
+        if (!browserFirstRelease) void refreshLearnerState(session.userId).catch(() => undefined);
       } catch {
         /* the runner still opens and shows its own retry state */
       }
@@ -842,6 +848,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
 
   const conversationTitle = assistant.activeSessionTitle.trim() || assistant.sessions.find((item) => item.id === assistant.activeSessionId)?.title?.trim() || "新对话";
   const composer = <HomeComposer
+    loadMentions={browserFirstRelease ? searchBrowserAssistantMentions : undefined}
     insertText={starter} insertKey={starter}
     contexts={contexts}
     onRemoveContext={removeContext}

@@ -361,3 +361,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.ef-set-model-form {
+  max-width: 600px;
+}
+
+@media (max-width: 600px) {
+  .ef-set-model-form .ef-set-form-actions {
+    flex-wrap: wrap;
+  }
+
+  .ef-set-model-form .ef-set-form-actions button {
+    min-height: calc(var(--ctl-32) + var(--sp-12));
+  }
+}

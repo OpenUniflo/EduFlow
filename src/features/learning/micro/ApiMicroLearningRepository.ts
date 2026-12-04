@@ -1,5 +1,10 @@
 import { apiRequest } from "@/shared/api/apiClient";
-import type { H5PContentDescriptor, MicroLearningPath, MicroLearningRepository, MicroLearningSubmission, MicroPathProgress, MicroUnitProgress } from "./microLearning";
+import { advanceKnowledgeState, stateForLearningEvent } from "@/features/learning/state/learningState";
+import type { UserKnowledgeRecord } from "@/features/profile/types";
+import { publishedH5p } from "@/shared/browser/publishedCatalog";
+import { browserFirstRelease } from "@/shared/browser/release";
+import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
+import { isMicroReviewSubmissionCorrect, type H5PContentDescriptor, type MicroLearningPath, type MicroLearningRepository, type MicroLearningSubmission, type MicroPathProgress, type MicroUnitProgress } from "./microLearning";
 
 type Payload = { paths: MicroLearningPath[]; pathProgress: MicroPathProgress[]; unitProgress: MicroUnitProgress[] };
 
@@ -7,18 +12,18 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
   private paths: MicroLearningPath[] = [];
   private pathProgress = new Map<string, MicroPathProgress>();
   private unitProgress = new Map<string, MicroUnitProgress>();
-  private guestCompletedSteps = new Map<string, Set<string>>();
   private userId: string | undefined;
   private listeners = new Set<() => void>();
   private pendingAttempts = new Map<string, string>();
 
-  async hydrate(userId?: string) {
+  async hydrate(userId?: string, snapshot?: Pick<Payload, "paths">) {
     this.userId = userId;
-    const result = await apiRequest<Payload>("/api/micro");
+    const local = snapshot && userId ? await readAccountData<Pick<Payload, "pathProgress" | "unitProgress">>(userId, "micro-progress") : undefined;
+    const result = snapshot ? { paths: snapshot.paths, pathProgress: local?.pathProgress ?? [], unitProgress: local?.unitProgress ?? [] } : await apiRequest<Payload>("/api/micro");
+    if (this.userId !== userId) return;
     this.paths = result.paths;
     this.pathProgress = new Map(result.pathProgress.map((progress) => [progress.pathId, progress]));
     this.unitProgress = new Map(result.unitProgress.map((progress) => [progress.unitId, progress]));
-    if (userId) this.guestCompletedSteps.clear();
     this.emit();
   }
 
@@ -44,6 +49,22 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     return path ? { id: path.id, knowledgeId: path.knowledgeId, title: path.title, estimatedMinutes: path.estimatedMinutes, mode: path.mode, steps: path.units.flatMap((unit) => unit.steps) } : null;
   }
 
+  browserKnowledgeProjection(): UserKnowledgeRecord[] {
+    const records = new Map<string, UserKnowledgeRecord>();
+    for (const path of this.paths) {
+      if (path.mode !== "learn") continue;
+      const progress = this.pathProgress.get(path.id);
+      if (!progress) continue;
+      const previous = records.get(path.knowledgeId);
+      const status = stateForLearningEvent(progress.status === "completed" ? "learn_path_completed" : "start_knowledge");
+      records.set(path.knowledgeId, {
+        nodeId: path.knowledgeId, status: advanceKnowledgeState(previous?.status, status),
+        updatedAt: !previous?.updatedAt || progress.updatedAt > previous.updatedAt ? progress.updatedAt : previous.updatedAt,
+      });
+    }
+    return [...records.values()];
+  }
+
   listSupportedKnowledgeIds() { return Array.from(new Set(this.paths.map((path) => path.knowledgeId))); }
 
   getPathProgress(pathId: string) { return this.pathProgress.get(pathId); }
@@ -53,16 +74,18 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     this.userId = undefined;
     this.pathProgress.clear();
     this.unitProgress.clear();
-    this.guestCompletedSteps.clear();
     this.pendingAttempts.clear();
     this.emit();
   }
 
   async start(pathId: string, contextCourseId?: string) {
-    if (!this.userId) {
+    if (!this.userId || browserFirstRelease) {
+      const owner = this.userId;
       const path = this.paths.find((item) => item.id === pathId);
-      const firstUnit = path?.units[0]; const firstStep = firstUnit?.steps[0]; const now = new Date().toISOString();
+      if (!path || this.pathProgress.has(pathId)) return;
+      const firstUnit = path.units[0]; const firstStep = firstUnit?.steps[0]; const now = new Date().toISOString();
       this.pathProgress.set(pathId, { pathId, status: "in_progress", currentUnitId: firstUnit?.id, currentStepId: firstStep?.id, startedAt: now, updatedAt: now });
+      await this.saveBrowserProgress(owner, pathId);
       this.emit();
       return;
     }
@@ -71,22 +94,43 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     this.emit();
   }
 
-  resolveH5PContent(pathId:string,unitId:string,stepId:string,contentRef:string) {
+  async resolveH5PContent(pathId:string,unitId:string,stepId:string,contentRef:string) {
+    if (browserFirstRelease) {
+      const descriptor = publishedH5p(pathId, unitId, stepId, contentRef);
+      if (!descriptor) throw new Error("该互动活动尚未随课程发布。");
+      return descriptor;
+    }
     return apiRequest<H5PContentDescriptor>("/api/micro",{method:"POST",body:JSON.stringify({action:"resolve-h5p",pathId,unitId,stepId,contentRef})});
+  }
+
+  private async saveBrowserProgress(owner: string | undefined, pathId: string) {
+    if (!browserFirstRelease || !owner) return;
+    const pathProgress = this.pathProgress.get(pathId);
+    if (!pathProgress) return;
+    const units = [...this.unitProgress.values()].filter((entry) => entry.pathId === pathId);
+    await updateAccountData<Pick<Payload, "pathProgress" | "unitProgress">>(owner, "micro-progress", (current) => ({
+      pathProgress: [...(current?.pathProgress ?? []).filter((entry) => entry.pathId !== pathId), pathProgress],
+      unitProgress: [...(current?.unitProgress ?? []).filter((entry) => entry.pathId !== pathId), ...units],
+    }));
   }
 
   async completeStep(pathId: string, unitId: string, stepId: string, submission?: MicroLearningSubmission,contextCourseId?:string,metadata?:{visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}) {
     const identity = JSON.stringify([this.userId,pathId,unitId,stepId,submission,contextCourseId,metadata?.decisionId,metadata?.choiceId,metadata?.visitId,metadata?.actionRunId]);
     const idempotencyKey = this.pendingAttempts.get(identity) ?? crypto.randomUUID();
     this.pendingAttempts.set(identity,idempotencyKey);
-    const result = await apiRequest<{ correct: boolean; completed: boolean; pathProgress?: MicroPathProgress; actionStepIds?: string[] }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "complete-step", pathId, unitId, stepId, submission,contextCourseId,idempotencyKey,...metadata }) });
+    const owner = this.userId;
+    const activeStep = browserFirstRelease ? this.paths.find((path) => path.id === pathId)?.units.find((unit) => unit.id === unitId)?.steps.find((step) => step.id === stepId) : undefined;
+    const result = browserFirstRelease
+      ? { correct: Boolean(activeStep && isMicroReviewSubmissionCorrect(activeStep.interaction, submission)), completed: false, pathProgress: undefined, actionStepIds: undefined }
+      : await apiRequest<{ correct: boolean; completed: boolean; pathProgress?: MicroPathProgress; actionStepIds?: string[] }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "complete-step", pathId, unitId, stepId, submission,contextCourseId,idempotencyKey,...metadata }) });
     // An answered retry is new work; a network failure retains this exact identity.
     this.pendingAttempts.delete(identity);
-    if (!this.userId) {
+    if (!owner || browserFirstRelease) {
+      if (this.userId !== owner) return { correct: false, completed: false };
       if (!result.correct) return { correct: false, completed: false };
       const path = this.paths.find((item) => item.id === pathId); const unit = path?.units.find((item) => item.id === unitId);
       if (!path || !unit) return { correct: true, completed: false };
-      const completedSteps = this.guestCompletedSteps.get(unitId) ?? new Set<string>(); completedSteps.add(stepId); this.guestCompletedSteps.set(unitId, completedSteps);
+      const completedSteps = new Set(this.unitProgress.get(unitId)?.completedStepIds ?? []); completedSteps.add(stepId);
       const unitCompleted = unit.steps.every((step) => completedSteps.has(step.id));
       const nextStep = unit.steps.find((step) => !completedSteps.has(step.id));
       const now = new Date().toISOString(); const previous = this.pathProgress.get(pathId);
@@ -95,6 +139,7 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       const requiredUnits = path.units.filter((item) => item.required); const pathCompleted = requiredUnits.length > 0 && requiredUnits.every((item) => completedUnitIds.has(item.id));
       const nextUnit = path.units.find((item) => !completedUnitIds.has(item.id));
       this.pathProgress.set(pathId, { pathId, status: pathCompleted ? "completed" : "in_progress", currentUnitId: pathCompleted ? undefined : (unitCompleted ? nextUnit?.id : unitId), currentStepId: pathCompleted ? undefined : (unitCompleted ? nextUnit?.steps[0]?.id : nextStep?.id), startedAt: previous?.startedAt ?? now, completedAt: pathCompleted ? now : undefined, updatedAt: now });
+      await this.saveBrowserProgress(owner, pathId);
       this.emit();
       return { correct: true, completed: pathCompleted };
     }

@@ -1,3 +1,5 @@
+import { browserFirstRelease } from "@/shared/browser/release";
+import { useBrowserAssistantRuntime } from "./browserAssistant";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -18,6 +20,8 @@ type AssistantMetadata = {
   stopped?: boolean;
   /** The server persisted a failed generation; partial text/cards stay visible. */
   failedReason?: string;
+  modelUsage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
+  browserContext?: string;
   structuredContent?: AssistantStructuredContent;
   context?: AssistantContextSnapshot;
 };
@@ -34,7 +38,7 @@ export type AssistantGoalPlanResult = {
   assistantMessage?: string;
 };
 
-type RuntimeValue = {
+export type RuntimeValue = {
   session: MockSession;
   /** Conversation partition for this runtime instance. */
   scope: string;
@@ -68,7 +72,7 @@ type RuntimeValue = {
   reloadSessions(): Promise<AssistantSession[]>;
 };
 
-export type AssistantSendAttachment = { id: string; name: string };
+export type AssistantSendAttachment = { id: string; name: string; localText?: string };
 export type AssistantSendExtras = {
   attachments?: AssistantSendAttachment[];
   draft?: { note?: string; link?: string };
@@ -144,7 +148,7 @@ function visibleMessages(messages: AssistantMessage[]): AssistantMessage[] {
   return messages.filter((message) => message.messageKind !== "action" || Boolean(message.structuredContent));
 }
 
-export function AssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE, children }: { session: MockSession; scope?: string; children: ReactNode }) {
+function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE, children }: { session: MockSession; scope?: string; children: ReactNode }) {
   const normalizedScope = useMemo(() => normalizeAssistantSessionSource(scope), [scope]);
   const isHome = normalizedScope === ASSISTANT_HOME_SOURCE;
   const storageKey = isHome ? `eduflow:assistant:active:${session.userId}` : `eduflow:assistant:active:${session.userId}:${normalizedScope}`;
@@ -685,6 +689,18 @@ export function AssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURC
   }), [activeSessionId, activeSessionTitle, chat.messages, deleteSession, error, loadMoreSessions, loading, messages, normalizedScope, planGoal, prepareCourseBrief, refineGoal, reloadSessions, renameSession, replying, retry, searchSessions, selectSession, send, sending, session, sessions, sessionsHasMore, sessionsLoadingMore, sessionsQuery, stop, useExistingCourse]);
 
   return <AssistantRuntimeContext.Provider value={value}>{children}</AssistantRuntimeContext.Provider>;
+}
+
+type AssistantProviderProps = { session: MockSession; scope?: string; children: ReactNode };
+
+function BrowserAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE, children }: AssistantProviderProps) {
+  const value = useBrowserAssistantRuntime(session, normalizeAssistantSessionSource(scope));
+  return <AssistantRuntimeContext.Provider value={value}>{children}</AssistantRuntimeContext.Provider>;
+}
+
+export function AssistantRuntimeProvider(props: AssistantProviderProps) {
+  const Provider = browserFirstRelease ? BrowserAssistantRuntimeProvider : CloudAssistantRuntimeProvider;
+  return <Provider key={`${props.session.userId}:${props.scope ?? ""}`} {...props} />;
 }
 
 export function useAssistantRuntime() {

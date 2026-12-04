@@ -8,11 +8,11 @@ import { ComposerActionButton, composerHint, onComposerKeyDown } from "./Compose
 import "./ui.css";
 
 export type ComposerContext = { id: string; label: string };
-export type ComposerAttachment = { id: string; name: string; uploading?: boolean };
+export type ComposerAttachment = { id: string; name: string; uploading?: boolean; localText?: string };
 export type ComposerMention = { id: string; kind: "task" | "course" | "knowledge" | "material"; label: string; value: string };
 export type ComposerExtras = { mentions: ComposerMention[]; links: string[] };
 type MentionCandidate = { id: string; kind: ComposerMention["kind"]; label: string; meta?: string; value: string };
-type MentionPage = { items: MentionCandidate[]; total: number; hasMore: boolean; nextCursor: string | null };
+export type ComposerMentionPage = { items: MentionCandidate[]; total: number; hasMore: boolean; nextCursor: string | null };
 type SlashCommand = { id: string; label: string; detail: string; prompt: string };
 type Menu = { kind: "at" | "slash"; query: string; start: number } | null;
 
@@ -22,6 +22,11 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { id: "draft", label: "帮我看看草稿", detail: "只给反馈，不提交", prompt: "帮我看看我现在打开的动手任务草稿，先给反馈，不要提交。" },
   { id: "requirements", label: "打开任务要求", detail: "打开右侧任务面板", prompt: "打开当前动手任务的要求。" }
 ];
+
+function fetchMentions(query: string, cursor?: string | null) {
+  const params = new URLSearchParams({ resource: "mentions", q: query, limit: "20", ...(cursor ? { cursor } : {}) });
+  return apiRequest<ComposerMentionPage>(`/api/assistant?${params}`);
+}
 
 export type HomeComposerProps = {
   contexts?: ComposerContext[];
@@ -46,6 +51,7 @@ export type HomeComposerProps = {
   /** Fill the composer instead of sending; used by every follow-up suggestion. */
   insertText?: string;
   insertKey?: string;
+  loadMentions?: (query: string, cursor?: string | null) => Promise<ComposerMentionPage>;
 };
 
 /** Home conversation composer: context pills, attachments, @ mentions, / commands, one send/stop action. */
@@ -69,7 +75,8 @@ export function HomeComposer({
   attachmentError,
   uploadingAttachments = false,
   insertText,
-  insertKey
+  insertKey,
+  loadMentions = fetchMentions
 }: HomeComposerProps) {
   const [draft, setDraft] = useState(defaultValue);
   const [mentions, setMentions] = useState<ComposerMention[]>([]);
@@ -104,7 +111,7 @@ export function HomeComposer({
     setMentionLoadingMore(false);
     const timer = window.setTimeout(() => {
       setMenuLoading(true);
-      void apiRequest<MentionPage>(`/api/assistant?resource=mentions&q=${encodeURIComponent(menu.query)}&limit=20`)
+      void loadMentions(menu.query)
         .then((result) => {
           if (epoch !== mentionEpoch.current) return;
           setCandidates(result.items ?? []);
@@ -122,7 +129,7 @@ export function HomeComposer({
         .finally(() => { if (epoch === mentionEpoch.current) setMenuLoading(false); });
     }, 140);
     return () => { window.clearTimeout(timer); };
-  }, [menu?.kind, menu?.query]);
+  }, [menu?.kind, menu?.query, loadMentions]);
 
   async function loadMoreMentions() {
     if (menu?.kind !== "at" || !mentionHasMore || mentionLoadingMore) return;
@@ -130,7 +137,7 @@ export function HomeComposer({
     setMentionLoadingMore(true);
     try {
       const query = menu.query;
-      const result = await apiRequest<MentionPage>(`/api/assistant?resource=mentions&q=${encodeURIComponent(query)}&limit=20${mentionCursor ? `&cursor=${encodeURIComponent(mentionCursor)}` : ""}`);
+      const result = await loadMentions(query, mentionCursor);
       if (epoch !== mentionEpoch.current) return;
       setCandidates((current) => {
         const seen = new Set(current.map((item) => item.value));

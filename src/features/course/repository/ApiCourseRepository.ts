@@ -9,8 +9,8 @@ export class ApiCourseRepository implements CourseRepository {
 
   constructor(private readonly knowledgeRepository: KnowledgeRepository) {}
 
-  async hydrate(userId?: string) {
-    const result = await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses");
+  async hydrate(userId?: string, snapshot?: { courses: CourseRuntimeData[] }) {
+    const result = snapshot ?? await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses");
     const access = userId ? userKnowledgeAccess(userId) : globalKnowledgeAccess;
     result.courses.forEach((runtime) => runtime.course.lifecycle === "draft"
       ? validateCourseIntegrity(runtime, this.knowledgeRepository, access)

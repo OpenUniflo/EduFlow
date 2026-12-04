@@ -39,12 +39,14 @@ export function PersonalGoalReview({ submission, onSaved }: { submission: Assign
       setBusy(false);
     }
   }
-  return <form className="ef-personal-goal" onSubmit={(event) => void submit(event)}>
+  return <form className="ef-personal-goal ef-teach-rubric" onSubmit={(event) => void submit(event)}>
     {submission.status === "submitted" && submission.criteria?.map((criterion) => <fieldset key={criterion.rubric}>
       <legend>{criterion.rubric}</legend>
-      <select name={`outcome-${criterion.rubric}`} aria-label={`${criterion.rubric}判定`} required defaultValue="">
-        <option value="">选择判定</option><option value="passed">独立证明</option><option value="failed">待补</option>
-      </select>
+      <label>判定
+        <select name={`outcome-${criterion.rubric}`} aria-label={`${criterion.rubric}判定`} required defaultValue="">
+          <option value="">选择判定</option><option value="passed">独立证明</option><option value="failed">待补</option>
+        </select>
+      </label>
       <label>作品位置或待补原因
         <textarea name={`evidence-${criterion.rubric}`} maxLength={2000} required />
       </label>

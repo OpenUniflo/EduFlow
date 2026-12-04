@@ -61,10 +61,8 @@ describe("Course Creator persistence and authority boundaries", () => {
     expect(entries.map((entry) => entry.name)).not.toContain("course-mapping.ts");
     const config = JSON.parse(read("vercel.json"));
     expect(config).not.toHaveProperty("daemons");
-    expect(config.functions["api/workflow-run-consumer.py"]).toMatchObject({
-      maxDuration: 300,
-      experimentalTriggers: [{ type: "queue/v2beta", topic: "workflow-runs" }],
-    });
+    expect(config.functions["api/workflow-run-consumer.py"]).toBeUndefined();
+    expect(Object.values(config.functions).some(value => JSON.stringify(value).includes("workflow-runs"))).toBe(false);
   });
 
   it("keeps database Functions and the existing Assistant in Singapore", () => {

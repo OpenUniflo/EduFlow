@@ -58,6 +58,9 @@
 
 ## Learner State, Evidence, and Assignment Lifecycle
 
+- The browser-first release persists personal practice and AI evaluation in the current account's browser store. Calling a user-configured model for private feedback never changes authoritative submission results, Evidence or Knowledge mastery. Submission for teacher review remains an explicit server action with a frozen response and independent of personal cloud synchronization.
+
+
 - Durable `UserKnowledgeState` values are `explore`, `learning`, `learned`, `practicing`, and `mastered`. State transitions are monotonic and belong to a centralized policy/application action, never an individual React component. The only exception is Attempt withdrawal, which may reconcile `mastered` downward as defined in the withdrawal rule below.
 - Assignment entry raises every covered Knowledge to at least `practicing` through the centralized policy. The write is server-only, idempotent and never downgrades an existing `practicing`/`mastered` state.
 - Mastery requires a completed required Learn Path plus every explicitly required Assignment accepted. A required Assignment is an `assignment_coverages.required` row; a required Learn Path is a published `mode='learn', required` path, course-specific when present and otherwise the published Global fallback. A Knowledge without an explicit required Assignment remains `learned` after its required Learn Path and MUST NOT become `mastered`.
@@ -97,3 +100,5 @@
 - Fixed and Rule MUST share action/selection contracts and the existing NavigationDecision authority. Model policy remains unsupported until independently implemented and validated; LLM output is not recommendation authority.
 - State–Action–Outcome lineage MUST use explicit validated decision attribution, bounded state summaries, version/hash/cutoff and immutable observations. Manual actions MUST NOT be attributed to a guessed previous recommendation.
 - Course policy is server configuration. Browsers and learners MUST NOT select production policy, write authoritative criterion state, or provide authoritative evaluations. Review remains presentation-local.
+
+- Browser-first personal learning uses account-scoped progress. The on-device Knowledge projection follows the learner-state policy and does not enter formal evidence. Explicit stand-alone teacher review verifies assignment visibility, coverage, ownership, and official hard Assignment dependencies. It records a pending review without uploading local Micro progress or recording an AI result.

@@ -1,3 +1,4 @@
+import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { proposeNodeResources } from "../_lib/courseResourceDraft.js";
 import { creatorCheckpoint } from "../_lib/creatorCheckpoint.js";
 import { courseReadiness, requireReviewedReadiness, suggestResourceRepair } from "../_lib/courseReadiness.js";
@@ -16,7 +17,11 @@ async function fetchAll(query: RangeQuery, label: string) {
   const output: Row[] = [];
   const pageSize = 500;
   for (let from = 0; ; from += pageSize) {
-    const result = await query.range(from, from + pageSize - 1);
+    let result = await query.range(from, from + pageSize - 1);
+    if (result.error?.message === "JWT issued at future") {
+      await new Promise(resolve => setTimeout(resolve, 1050));
+      result = await query.range(from, from + pageSize - 1);
+    }
     if (result.error) throw new Error(`${label}: ${result.error.message}`);
     const page = (result.data ?? []) as Row[];
     output.push(...page);
@@ -212,6 +217,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const membership = await server.from("user_course_states").upsert({ user_id: user.id, course_id: body.courseId, is_active: true, updated_at: new Date().toISOString() });
       dataOrThrow(membership.data, membership.error, "Personal Course membership activation");
     }
+    if (courseType === "standard") schedulePublishedCatalogRefresh();
     json(response, 200, { courseId: text(row, "id"), lifecycle: text(row, "lifecycle") }); return;
   }
   if (request.method !== "GET") return methodNotAllowed(response, ["GET", "POST", "PATCH"]);
@@ -228,34 +234,45 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const courseId = typeof request.query.id === "string" ? request.query.id : undefined;
   const creationBriefMessageId = typeof request.query.creationBriefMessageId === "string" ? request.query.creationBriefMessageId : undefined;
   if (creationBriefMessageId && !user) throw new ApiError(401, "authentication_required", "Authentication is required");
-  const queries = await Promise.all([
-    fetchAll(client.from("courses").select("*").order("id"),"Course list"),
-    fetchAll(client.from("course_curricula").select("*").order("course_id"),"Course curricula"),
-    fetchAll(client.from("curriculum_chapters").select("*").order("course_id").order("display_order").order("id"),"Course chapters"),
-    fetchAll(client.from("curriculum_lessons").select("*").order("course_id").order("display_order").order("id"),"Course lessons"),
-    fetchAll(client.from("curriculum_coverages").select("*").order("course_id").order("lesson_id").order("display_order").order("id"),"Course coverages"),
-    fetchAll(client.from("curriculum_sequences").select("*").order("course_id").order("id"),"Course sequences"),
-    fetchAll(client.from("course_assignments").select("*").order("course_id").order("display_order").order("id"),"Course assignments"),
-    fetchAll(client.from("assignment_coverages").select("*").order("course_id").order("id"),"Assignment coverages"),
-    fetchAll(client.from("assignment_dependencies").select("*").order("course_id").order("id"),"Assignment dependencies"),
-    fetchAll(client.from("chapter_outcomes").select("*").order("course_id").order("id"),"Chapter outcomes"),
-    fetchAll(client.from("assignment_outcome_compositions").select("*").order("course_id").order("id"),"Assignment outcomes"),
-    fetchAll(client.from("final_projects").select("*").order("course_id").order("id"),"Final projects"),
-    fetchAll(client.from("final_project_outcome_compositions").select("*").order("course_id").order("id"),"Final project outcomes"),
-    fetchAll(client.from("materials").select("*").order("course_id").order("display_order").order("id"),"Course materials"),
-    fetchAll(client.from("material_segments").select("*").order("course_id").order("material_id").order("display_order").order("id"),"Material segments"),
-    fetchAll(client.from("material_knowledge_coverages").select("*").order("course_id").order("id"),"Material coverages"),
-    fetchAll(client.from("course_target_knowledge").select("*").order("course_id").order("knowledge_id"),"Course targets")
+  const onlyPrivate = request.query.view === "private";
+  if (onlyPrivate && !user) throw new ApiError(401, "authentication_required", "Authentication is required");
+  const [courseRows, profileResult] = await Promise.all([
+    fetchAll(client.from("courses").select("*").order("id"), "Course list"),
+    user ? client.from("profiles").select("role").eq("id", user.id).maybeSingle() : { data: null, error: null },
   ]);
-  const [courseRows, curriculumRows, chapterRows, lessonRows, coverageRows, sequenceRows, assignmentRows, assignmentCoverageRows, assignmentDependencyRows, chapterOutcomeRows, assignmentOutcomeRows, finalProjectRows, finalProjectOutcomeRows, materialRows, segmentRows, materialCoverageRows, targetKnowledgeRows] = queries;
-  const profileResult = user ? await client.from("profiles").select("role").eq("id", user.id).maybeSingle() : { data: null, error: null };
   const profile = dataOrThrow(profileResult.data as Row | null, profileResult.error, "Course role lookup");
   const canManage = profile && ["teacher", "admin"].includes(text(profile, "role"));
   const readableCourseRows = courseRows.filter((row) => {
-    const personal = text(row, "course_type") === "personal";
-    if (personal) return Boolean(user && optionalText(row, "owner_user_id") === user.id);
-    return Boolean(canManage || text(row, "lifecycle") === "published");
+    if (courseId && text(row, "id") !== courseId) return false;
+    if (text(row, "course_type") === "personal") return Boolean(user && optionalText(row, "owner_user_id") === user.id);
+    return text(row, "lifecycle") === "published" ? !onlyPrivate : Boolean(canManage);
   });
+  if (courseId && !readableCourseRows.length) throw new ApiError(404, "course_not_found", "Course not found");
+  if (onlyPrivate && !readableCourseRows.length) return json(response, 200, { courses: [] });
+  const scopedIds = onlyPrivate || courseId ? readableCourseRows.map(row => text(row, "id")) : undefined;
+  function selectCourseRows(table: string) {
+    const query = client.from(table).select("*");
+    return scopedIds ? query.in("course_id", scopedIds) : query;
+  }
+  const queries = await Promise.all([
+    fetchAll(selectCourseRows("course_curricula").order("course_id"),"Course curricula"),
+    fetchAll(selectCourseRows("curriculum_chapters").order("course_id").order("display_order").order("id"),"Course chapters"),
+    fetchAll(selectCourseRows("curriculum_lessons").order("course_id").order("display_order").order("id"),"Course lessons"),
+    fetchAll(selectCourseRows("curriculum_coverages").order("course_id").order("lesson_id").order("display_order").order("id"),"Course coverages"),
+    fetchAll(selectCourseRows("curriculum_sequences").order("course_id").order("id"),"Course sequences"),
+    fetchAll(selectCourseRows("course_assignments").order("course_id").order("display_order").order("id"),"Course assignments"),
+    fetchAll(selectCourseRows("assignment_coverages").order("course_id").order("id"),"Assignment coverages"),
+    fetchAll(selectCourseRows("assignment_dependencies").order("course_id").order("id"),"Assignment dependencies"),
+    fetchAll(selectCourseRows("chapter_outcomes").order("course_id").order("id"),"Chapter outcomes"),
+    fetchAll(selectCourseRows("assignment_outcome_compositions").order("course_id").order("id"),"Assignment outcomes"),
+    fetchAll(selectCourseRows("final_projects").order("course_id").order("id"),"Final projects"),
+    fetchAll(selectCourseRows("final_project_outcome_compositions").order("course_id").order("id"),"Final project outcomes"),
+    fetchAll(selectCourseRows("materials").order("course_id").order("display_order").order("id"),"Course materials"),
+    fetchAll(selectCourseRows("material_segments").order("course_id").order("material_id").order("display_order").order("id"),"Material segments"),
+    fetchAll(selectCourseRows("material_knowledge_coverages").order("course_id").order("id"),"Material coverages"),
+    fetchAll(selectCourseRows("course_target_knowledge").order("course_id").order("knowledge_id"),"Course targets")
+  ]);
+  const [curriculumRows, chapterRows, lessonRows, coverageRows, sequenceRows, assignmentRows, assignmentCoverageRows, assignmentDependencyRows, chapterOutcomeRows, assignmentOutcomeRows, finalProjectRows, finalProjectOutcomeRows, materialRows, segmentRows, materialCoverageRows, targetKnowledgeRows] = queries;
   const runtimes = readableCourseRows.map((courseRow) => {
     const id = text(courseRow, "id");
     const curriculumRow = curriculumRows.find((row) => text(row, "course_id") === id);
