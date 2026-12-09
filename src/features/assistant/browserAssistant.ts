@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComposerMentionPage } from "@/shared/ui/HomeComposer";
 import type { MockSession } from "@/features/auth/types";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { applicationServices } from "@/app/services/applicationServices";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { readBrowserModelConfiguration, streamBrowserModel } from "@/shared/browser/modelClient";
-import type { AssistantContextSnapshot, AssistantSession } from "./assistantContract";
-import type { AssistantSendExtras, AssistantUIMessage, RuntimeValue } from "./AssistantRuntimeContext";
+import type { AssistantContextSnapshot, AssistantSession, AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "./assistantContract";
+import type { AssistantGoalPlanResult, AssistantSendExtras, AssistantUIMessage, RuntimeValue } from "./AssistantRuntimeContext";
+import { buildBrowserGoalPlan, resolveBrowserGoal } from "./browserGoalPlanning";
+import { noMatchGoalPlan } from "@/features/course/goal/goalPlanning";
 
 type Conversation = AssistantSession & { messages: AssistantUIMessage[] };
 type AccountConversations = { active: string | null; conversations: Record<string, Conversation> };
@@ -14,6 +16,10 @@ type AccountConversations = { active: string | null; conversations: Record<strin
 const empty = (): AccountConversations => ({ active: null, conversations: {} });
 const byUpdated = (left: Conversation, right: Conversation) => right.updatedAt.localeCompare(left.updatedAt);
 const textOf = (message: AssistantUIMessage) => message.parts.flatMap(part => part.type === "text" ? [part.text] : []).join("");
+
+export function readBrowserCourseBrief(accountId: string, messageId: string) {
+  return readAccountData<CourseCreationBrief>(accountId, `course-brief:${messageId}`);
+}
 
 export async function searchBrowserAssistantMentions(query: string, cursor?: string | null): Promise<ComposerMentionPage> {
   const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -166,19 +172,90 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
     if (!activeRequest.current) await update((previous) => ({ ...previous, active: id && previous.conversations[id] ? id : null }));
   }
 
+  async function appendPlanningReply(input: string, output: string, context: AssistantContextSnapshot,
+    structuredContent?: AssistantStructuredContent, messageKind?: "goal_clarification" | "action",
+    messageId: string = crypto.randomUUID()) {
+    const id = current?.id ?? crypto.randomUUID();
+    const timestamp = new Date().toISOString();
+    await update(previous => {
+      const prior = previous.conversations[id];
+      const conversation: Conversation = {
+        id, source: scope, title: prior?.title ?? input.slice(0, 45), createdAt: prior?.createdAt ?? timestamp, updatedAt: timestamp,
+        messages: [
+          ...prior?.messages ?? [],
+          { id: crypto.randomUUID(), role: "user", parts: [{ type: "text", text: input }],
+            metadata: { createdAt: timestamp, context, ...(messageKind === "action" ? { messageKind } : {}) } },
+          { id: messageId, role: "assistant", parts: [{ type: "text", text: output }],
+            metadata: { createdAt: timestamp, context, structuredContent, messageKind } },
+        ],
+      };
+      return { active: id, conversations: { ...previous.conversations, [id]: conversation } };
+    });
+    return { sessionId: id, messageId };
+  }
+
+  async function planGoal(value: string, context: AssistantContextSnapshot): Promise<AssistantGoalPlanResult> {
+    const goal = value.trim();
+    if (!goal || activeRequest.current) return { ok: false };
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    setError("");
+    setSending(true);
+    try {
+      const history = current?.messages ?? [];
+      const last = history[history.length - 1];
+      const preceding = history[history.length - 2];
+      const clarification = last?.metadata?.messageKind === "goal_clarification" && preceding?.role === "user"
+        ? { goal: textOf(preceding), question: textOf(last) } : undefined;
+      const result = await resolveBrowserGoal(session.userId, goal, controller.signal, clarification);
+      controller.signal.throwIfAborted();
+      if (result.status === "needs_clarification") {
+        const persisted = await appendPlanningReply(goal, result.clarificationQuestion, context, undefined, "goal_clarification");
+        return { ok: true, ...persisted, status: result.status, assistantMessage: result.clarificationQuestion };
+      }
+      const plan = result.status === "ready" ? buildBrowserGoalPlan(result.primaryOutcome, result.candidateKnowledgeIds)
+        : noMatchGoalPlan(result.primaryOutcome, result.reason);
+      const output = plan.resolution.status === "ready" ? result.intentSummary : plan.resolution.reason ?? result.intentSummary;
+      const persisted = await appendPlanningReply(goal, output, context, {
+        type: "course_search", schemaVersion: 1, planningId: crypto.randomUUID(), goalText: result.primaryOutcome,
+        intentSummary: result.intentSummary, practiceEmphasis: result.practiceEmphasis, plan,
+      });
+      return { ok: true, ...persisted, status: plan.resolution.status, assistantMessage: output };
+    } catch (reason) {
+      if (!controller.signal.aborted && mounted.current) {
+        const message = reason instanceof Error ? reason.message : "";
+        setError(message.startsWith("请先") || message.startsWith("模型未") ? message : "学习目标规划失败。请检查模型连接或重试。");
+      }
+      return { ok: false };
+    } finally {
+      if (activeRequest.current === controller) {
+        activeRequest.current = null;
+        if (mounted.current) setSending(false);
+      }
+    }
+  }
+
+  function planningCard(id: string): CourseSearchTimelineContent {
+    const card = current?.messages.find(message => message.id === id)?.metadata?.structuredContent;
+    if (card?.type !== "course_search" || card.plan.resolution.status !== "ready") throw new Error("请先生成包含目标知识点的学习规划。");
+    return card;
+  }
+
   function summary(record: AccountConversations) {
     return Object.values(record.conversations).sort(byUpdated);
   }
 
   const sessions = summary(data).filter((item) => !query || (item.title ?? "").toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-  const chatMessages: AssistantUIMessage[] = partial
-    ? [...current?.messages ?? [], { id: "browser-stream", role: "assistant", parts: [{ type: "text", text: partial }] }]
-    : current?.messages ?? [];
-  const messages = chatMessages.map((message) => ({
+  const savedMessages = current?.messages;
+  const chatMessages = useMemo<AssistantUIMessage[]>(() => partial
+    ? [...savedMessages ?? [], { id: "browser-stream", role: "assistant", parts: [{ type: "text", text: partial }] }]
+    : savedMessages ?? [], [partial, savedMessages]);
+  const messages = useMemo(() => chatMessages.map((message) => ({
     id: message.id, sessionId: data.active ?? "pending", role: message.role === "assistant" ? "assistant" as const : "user" as const,
     content: textOf(message), parts: message.parts, createdAt: message.metadata?.createdAt ?? new Date().toISOString(),
     context: message.metadata?.context ?? { workspace: "learning" as const, experienceMode: "learn" as const },
-  }));
+    ...(message.metadata?.structuredContent ? { structuredContent: message.metadata.structuredContent } : {}),
+  })), [chatMessages, data.active]);
 
   return {
     session, scope, sessions, activeSessionId: current?.id ?? null, activeSessionTitle: current?.title ?? "",
@@ -204,14 +281,36 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       const last = entries[entries.length - 1];
       return last?.role === "user" ? generate(textOf(last), last.metadata?.context ?? { workspace: "learning", experienceMode: "learn" }, undefined, true) : false;
     },
-    async planGoal(value, context) { return { ok: await generate(value, context) }; },
-    async refineGoal(_id, refinement, context) { await generate(refinement, context); },
-    async useExistingCourse(_id, courseId) {
-      if (!applicationServices.courseRepository.getCourse(courseId)) throw new Error("课程未加载。");
+    planGoal,
+    async refineGoal(id, refinement, context) {
+      if (!refinement.trim() || activeRequest.current) return;
+      const previous = planningCard(id);
+      const plan = buildBrowserGoalPlan(previous.goalText, previous.plan.resolution.targetKnowledge.map(node => node.id));
+      await appendPlanningReply(refinement, plan.resolution.reason ?? previous.intentSummary, context, {
+        ...previous, planningId: crypto.randomUUID(), refinedFromPlanningId: previous.planningId, refinement: refinement.trim(), plan,
+      });
+    },
+    async useExistingCourse(id, courseId) {
+      if (!planningCard(id).plan.matches.some(course => course.courseId === courseId) ||
+        applicationServices.courseRepository.getCourse(courseId)?.course.lifecycle !== "published") throw new Error("课程未加载。");
+      await applicationServices.learningProgressRepository.activateCourse(courseId);
       return courseId;
     },
     async prepareCourseBrief(input, context) {
-      await generate("整理这门课程的创建需求草稿。" + (input.requestedAdjustments ?? ""), context);
+      if (activeRequest.current) throw new Error("请先结束当前回复。");
+      const previous = planningCard(input.planningMessageId);
+      const plan = buildBrowserGoalPlan(previous.goalText, previous.plan.resolution.targetKnowledge.map(node => node.id));
+      if (plan.resolution.status !== "ready" || plan.prerequisiteCycleDetected) throw new Error("学习范围已更新，请重新寻找课程。");
+      if (input.sourceCourseId && !plan.matches.some(course => course.courseId === input.sourceCourseId)) throw new Error("参考课程已不可用。");
+      const brief: CourseCreationBrief = {
+        type: "course_creation_brief", schemaVersion: 1, briefId: crypto.randomUUID(),
+        planningMessageId: input.planningMessageId, planningId: previous.planningId, goal: previous.goalText,
+        sourceCourseId: input.sourceCourseId, targetKnowledge: plan.resolution.targetKnowledge,
+        requestedAdjustments: input.requestedAdjustments?.trim().slice(0, 2000), referenceMaterialIntent: input.referenceMaterialIntent,
+        practiceEmphasis: previous.practiceEmphasis,
+      };
+      await updateAccountData(session.userId, `course-brief:${brief.briefId}`, () => brief);
+      await appendPlanningReply("生成课程创建简报", "课程创建简报已准备好。", context, brief, "action", brief.briefId);
     },
   };
 }

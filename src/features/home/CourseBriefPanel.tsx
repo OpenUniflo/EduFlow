@@ -1,6 +1,9 @@
 import { FileText, X } from "lucide-react";
 import type { AssistantMessage, CourseCreationBrief } from "@/features/assistant/assistantContract";
 import { PanelActions } from "./PanelActions";
+import { useEffect, useState } from "react";
+import { browserFirstRelease } from "@/shared/browser/release";
+import { readBrowserCourseBrief } from "@/features/assistant/browserAssistant";
 
 function briefOf(messages: readonly AssistantMessage[], messageId: string): CourseCreationBrief | null {
   const message = messages.find((item) => item.id === messageId);
@@ -9,12 +12,22 @@ function briefOf(messages: readonly AssistantMessage[], messageId: string): Cour
 }
 
 /** Course creation brief: one panel before the explicit creator page entry. */
-export function CourseBriefPanel({ messageId, messages, onClose }: {
+export function CourseBriefPanel({ accountId, messageId, messages, onClose }: {
+  accountId: string;
   messageId: string;
   messages: readonly AssistantMessage[];
   onClose(): void;
 }) {
-  const brief = briefOf(messages, messageId);
+  const [saved, setSaved] = useState<CourseCreationBrief>();
+  useEffect(() => {
+    if (!browserFirstRelease) return;
+    let live = true;
+    void readBrowserCourseBrief(accountId, messageId).then(brief => { if (live) setSaved(brief); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [accountId, messageId]);
+  const local = saved?.briefId === messageId ? saved : undefined;
+  const brief = local ?? briefOf(messages, messageId);
+  const createHref = local ? `/courses/create?localBriefId=${encodeURIComponent(messageId)}` : `/courses/create?briefId=${encodeURIComponent(messageId)}`;
   return <aside className="ef-object-panel" aria-label="课程简介面板">
     <header className="ef-object-panel-head">
       <span className="ef-object-panel-icon" aria-hidden="true"><FileText size={16} /></span>
@@ -35,6 +48,6 @@ export function CourseBriefPanel({ messageId, messages, onClose }: {
         <p className="ef-object-note">打开课程工作区可核对目标、继续已保存的设计。</p>
       </> : <p className="ef-object-empty">这份课程简介暂时无法读取，或来自更早的对话。进入课程创建页仍可检查它。</p>}
     </div>
-    <footer className="ef-object-panel-foot"><span>课程设计简报</span><PanelActions expand={{kind:"page",href:`/courses/create?briefId=${encodeURIComponent(messageId)}`}} label="打开课程工作区" /></footer>
+    <footer className="ef-object-panel-foot"><span>课程设计简报</span>{brief ? <PanelActions expand={{kind:"page",href:createHref}} label="打开课程工作区" /> : null}</footer>
   </aside>;
 }

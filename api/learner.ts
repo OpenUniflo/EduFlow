@@ -8,9 +8,11 @@ import routePlan from "./_handlers/route-plan.js";
 import navigation from "./_handlers/navigation.js";
 import profile from "./_handlers/profile.js";
 import records from "./_handlers/records.js";
+import browserModelSettings from "./_handlers/browser-model-settings.js";
 import { methodNotAllowed } from "./_lib/http.js";
 
 export default async function learner(request: VercelRequest, response: VercelResponse) {
+  if (request.query.resource === "browser-model-settings") return browserModelSettings(request, response);
   if (request.query.resource === "edge-actions") return edgeActions(request, response);
   if (request.query.resource === "evidence") return evidence(request, response);
   if (request.query.resource === "route-plan") return routePlan(request, response);

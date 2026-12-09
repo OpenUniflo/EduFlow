@@ -150,7 +150,7 @@ export function ObjectPanelSwitch({
     active = <Surface surface={surfaces?.records}><RecordsPanel onClose={onClose} /></Surface>;
   } else if (panel.kind === "brief") {
     active = <Surface surface={surfaces?.brief}>
-      <CourseBriefPanel messageId={panel.messageId} messages={messages} onClose={onClose} />
+      <CourseBriefPanel key={`${session.userId}:${panel.messageId}`} accountId={session.userId} messageId={panel.messageId} messages={messages} onClose={onClose} />
     </Surface>;
   }
 

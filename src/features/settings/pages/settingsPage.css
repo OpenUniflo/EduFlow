@@ -366,11 +366,34 @@
   max-width: 600px;
 }
 
+.ef-set-model-storage label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  min-height: var(--ctl-32);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+
+.ef-set-model-storage input {
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.ef-set-model-storage p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: var(--lh-12);
+}
+
 @media (max-width: 600px) {
   .ef-set-model-form .ef-set-form-actions {
     flex-wrap: wrap;
   }
 
+  .ef-set-model-storage label,
   .ef-set-model-form .ef-set-form-actions button {
     min-height: calc(var(--ctl-32) + var(--sp-12));
   }

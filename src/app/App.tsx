@@ -14,7 +14,7 @@ import { GlobalCommandPalette } from "@/app/components/GlobalCommandPalette";
 import { NotFoundPage } from "@/app/pages/PlaceholderPages";
 import { EMPTY_SETTINGS_PREVIEW } from "@/features/settings/model/settingsForm";
 import { PublicHomePage } from "@/app/pages/PublicHomePage";
-import { applicationServices, hydrateApplicationServices, hydratePublicApplicationServices, refreshBrowserPublication, resetAuthenticatedApplicationServices } from "@/app/services/applicationServices";
+import { applicationServices, browserPrivateCoursesUnavailable, hydrateApplicationServices, hydratePublicApplicationServices, refreshBrowserPublication, resetAuthenticatedApplicationServices, retryBrowserPrivateCourses } from "@/app/services/applicationServices";
 import { resolveWorkflowAssignmentContext } from "@/app/integrations/workflowAssignmentIntegration";
 import { workflowAssignmentUrl } from "@/features/learning/progress/progressService";
 import { LearningPage } from "@/features/learning/pages/LearningPage";
@@ -135,6 +135,7 @@ export default function App() {
   const [session, setSession] = useState<MockSession | null>(null);
   const [ready, setReady] = useState(false);
   const [catalogRevision, setCatalogRevision] = useState(0);
+  const [retryingPrivateCourses, setRetryingPrivateCourses] = useState(false);
   const [startupError, setStartupError] = useState("");
   const [globalResources, setGlobalResources] = useState<GlobalResources | null>(null);
   const compatibilityKnowledgeNodes = useMemo(
@@ -410,6 +411,17 @@ export default function App() {
           </Suspense>
         </AssistantRuntimeBoundary>
       </AppChrome>
+      {session && browserPrivateCoursesUnavailable(session.userId) ? <aside
+        className="ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-16"
+        style={{ position: "fixed", right: "var(--sp-16)", bottom: "calc(var(--ef-mobile-nav-clearance) + var(--sp-40))", zIndex: 80, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-8)", padding: "var(--sp-12)", maxWidth: "calc(100% - var(--sp-32))" }}
+        role="status">
+        <span>私有课程暂时无法更新。</span>
+        <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" disabled={retryingPrivateCourses} onClick={() => {
+          setRetryingPrivateCourses(true);
+          void retryBrowserPrivateCourses(session.userId).then(() => setCatalogRevision(value => value + 1))
+            .catch(error => console.error("Private course retry failed", error)).finally(() => setRetryingPrivateCourses(false));
+        }}>{retryingPrivateCourses ? "正在重试…" : "重试"}</button>
+      </aside> : null}
       <GlobalResourceCenter view={globalResources} onClose={() => setGlobalResources(null)} onOpenReference={(workflowId) => navigate(`/works/${workflowId}`)} />
       <GlobalCommandPalette session={session} />
     </AuthProvider>

@@ -259,7 +259,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
             onSuggestion={onSuggestion ?? ((text) => setSuggestionInsertion({ id: crypto.randomUUID(), text }))}
             onRetry={onRetry}
           />
-          {visibleError ? <div className="ef-home-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>{visibleError}</span>{visibleError.includes("配置本机 AI 模型") ? <Link to="/settings#browser-model-settings">配置模型</Link> : <button type="button" onClick={onRetry}><RefreshCw size={13} />重试</button>}</div> : null}
+          <HomeAssistantError message={visibleError} onRetry={onRetry} />
           <div className="ef-home-tail-space" ref={tailRef} aria-hidden="true" />
         </div>
         <div className="ef-home-composer" ref={composerRef}>
@@ -291,6 +291,17 @@ export function HomeConversation({ messages, session, cardActions, loading, send
         </div>
       </div>
     </section>;
+}
+
+export function HomeAssistantError({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  if (!message) return null;
+  return <div className="ef-home-error" role="alert">
+    <AlertTriangle size={15} aria-hidden="true" />
+    <span>{message}</span>
+    {message.includes("配置本机 AI 模型")
+      ? <Link to="/settings#browser-model-settings">配置模型</Link>
+      : onRetry && <button type="button" onClick={onRetry}><RefreshCw size={13} />重试</button>}
+  </div>;
 }
 
 function PreviewPersonCard({ person }: { person: FollowedPerson }) {

@@ -9,7 +9,7 @@ import { useAssistantRuntime } from "@/features/assistant/AssistantRuntimeContex
 import type { MockSession } from "@/features/auth/types";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { ConversationHistory } from "@/features/home/ConversationHistory";
-import { HomeConversation } from "@/features/home/HomeConversation";
+import { HomeAssistantError, HomeConversation } from "@/features/home/HomeConversation";
 import { MicroHostLayer, MicroHostProvider, useMicroHostController } from "@/features/home/MicroHost";
 import { formatMicroParam, parseMicroParam, parseMicroView } from "@/features/home/microPresence";
 import { MyPanel } from "@/features/home/MyPanel";
@@ -505,6 +505,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   }
 
   const [planningGoal, setPlanningGoal] = useState(false);
+  const [freshDraft, setFreshDraft] = useState("");
   const [freshAttachments, setFreshAttachments] = useState<ComposerAttachment[]>([]);
   const [freshAttachmentError, setFreshAttachmentError] = useState("");
 
@@ -847,12 +848,25 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   }
 
   const conversationTitle = assistant.activeSessionTitle.trim() || assistant.sessions.find((item) => item.id === assistant.activeSessionId)?.title?.trim() || "新对话";
+  const composerPlaceholder = planningGoal ? "输入你想学习的目标" : "说说你最近想做的事，或者问我一个问题";
+
+  async function submitFreshMessage(value: string, extras: ComposerExtras) {
+    const attachments = freshAttachments.filter((attachment) => !attachment.uploading);
+    const ok = await send(value, { ...extras, attachments });
+    if (!ok) return;
+    setFreshDraft((draft) => draft.trim() === value ? "" : draft);
+    setFreshAttachments([]);
+    setFreshAttachmentError("");
+  }
+
   const composer = <HomeComposer
     loadMentions={browserFirstRelease ? searchBrowserAssistantMentions : undefined}
     insertText={starter} insertKey={starter}
     contexts={contexts}
     onRemoveContext={removeContext}
-    onSubmit={(value, extras) => void send(value, { ...extras, attachments: freshAttachments.filter((attachment) => !attachment.uploading) }).then((ok) => { if (ok) { setFreshAttachments([]); setFreshAttachmentError(""); } })}
+    value={freshDraft}
+    onChange={setFreshDraft}
+    onSubmit={(value, extras) => void submitFreshMessage(value, extras)}
     onStop={() => void assistant.stop()}
     disabled={assistant.loading || (assistant.sending && !assistant.replying)}
     replying={assistant.replying && !assistant.loading}
@@ -861,7 +875,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     onRemoveAttachment={(id) => setFreshAttachments((current) => current.filter((attachment) => attachment.id !== id))}
     attachmentError={freshAttachmentError}
     uploadingAttachments={freshAttachments.some((attachment) => attachment.uploading)}
-    placeholder="说说你最近想做的事，或者问我一个问题"
+    placeholder={composerPlaceholder}
     hint={<span>Enter 发送 · Shift + Enter 换行 · @ 提及 · / 功能</span>}
   />;
 
@@ -881,7 +895,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
 
   const planningControl = <button type="button" className="ef-ui-chip" aria-pressed={planningGoal}
     disabled={assistant.sending} onClick={() => setPlanningGoal(value => !value)}>
-    {planningGoal ? "正在规划 · 输入目标或取消" : "找课或创建专属课程"}
+    {planningGoal ? (assistant.sending ? "正在规划学习目标…" : "学习规划 · 点击取消") : "找课或创建专属课程"}
   </button>;
   const emptyExamples = config.examples.map((example) => ({ id: example.id, label: example.label, onSelect: () => void send(example.prompt) }));
 
@@ -894,6 +908,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
         <p className="ef-home-fresh-sub">可以问问题、说说想学什么，或者只是随便看看。</p>
         {planningControl}
         {composer}
+        <HomeAssistantError message={assistant.error} />
         {emptyExamples.length ? <div className="ef-home-example-row" aria-label="示例">
           {emptyExamples.map((example) => <button key={example.id} type="button" className="ef-ui-chip" onClick={example.onSelect}>{example.label}</button>)}
         </div> : null}

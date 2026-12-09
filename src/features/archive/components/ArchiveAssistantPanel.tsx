@@ -11,14 +11,16 @@ import { deriveAssistantPresentation, type ArchiveAssistantPresentation } from "
 import { knowledgeScopeLabelFor, knowledgeStateLabelFor } from "@/shared/learning/knowledgePresentation";
 import { courseEntryState } from "@/features/course/pages/courseEntry";
 import { archiveHref } from "../model/atlasParams";
+import { inviteOnly, pilotAdmissionHint } from "@/features/auth/pilotAdmission";
+import { browserFirstRelease } from "@/shared/browser/release";
 
 export function GuestAssistantCard({ onLogin, onRegister }: { onLogin: () => void; onRegister: () => void }) {
   return (
     <aside className="ef-archive-assistant is-locked" aria-label="EduFlow 小助手（未登录）">
       <header><span className="ef-archive-assistant-icon"><Lock size={15} aria-hidden /></span><div><b>小助手</b><span>未登录</span></div></header>
       <strong>登录后可使用助手</strong>
-      <p>助手可以按你的目标寻找课程、整理课程创建简报。未登录时只浏览公开知识。</p>
-      <div className="ef-archive-assistant-actions"><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={onLogin}>登录</button><button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={onRegister}>注册</button></div>
+      <p className={inviteOnly ? "ef-archive-pilot-hint" : undefined}>{inviteOnly ? pilotAdmissionHint : "助手可以按你的目标寻找课程、整理课程创建简报。未登录时只浏览公开知识。"}</p>
+      <div className="ef-archive-assistant-actions"><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={onLogin}>登录</button>{inviteOnly ? null : <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={onRegister}>注册</button>}</div>
     </aside>
   );
 }
@@ -104,10 +106,20 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
     }
   }
 
+  function editGoal(value: string | undefined) {
+    setGoal(value ?? "");
+    setActiveGoal("");
+    setClarification("");
+    setLocalError("");
+    setShowAdjustments(false);
+    onReplan();
+  }
+
   function createCourse() {
     if (!presentation.briefMessageId) return;
-    const base = canManageCourses(session) ? "/teaching/create" : "/courses/create";
-    navigate(`${base}?briefId=${encodeURIComponent(presentation.briefMessageId)}`);
+    const base = !browserFirstRelease && canManageCourses(session) ? "/teaching/create" : "/courses/create";
+    const key = browserFirstRelease ? "localBriefId" : "briefId";
+    navigate(`${base}?${key}=${encodeURIComponent(presentation.briefMessageId)}`);
   }
 
   if (!open) {
@@ -142,7 +154,6 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
             />
             <div><span>{contextLabel}</span><button type="submit" disabled={runtime.sending}><Search size={13} aria-hidden />{runtime.sending ? "寻找中…" : "让助手寻找"}</button></div>
           </form>
-          {localError ? <p className="ef-archive-assistant-error" role="alert">{localError}</p> : null}
         </>
       ) : null}
 
@@ -161,7 +172,9 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
       {status === "results" ? (
         <>
           <div className="ef-archive-assistant-query"><span>{contextLabel}</span></div>
-          <p className="ef-archive-assistant-lede" data-assistant-step="results">{presentation.intentSummary || "我已经把目标对应到可用的知识与课程。"}</p>
+          <p className="ef-archive-assistant-lede" data-assistant-step="results">{presentation.plan?.resolution.status === "no_match"
+            ? presentation.plan.resolution.reason || "当前公开知识尚未覆盖这个目标。"
+            : presentation.intentSummary || "我已经把目标对应到可用的知识与课程。"}</p>
           <div className="ef-archive-assistant-stats"><span><b>{targetCount}</b>目标知识点</span><span><b>{prerequisiteCount}</b>必要前置</span><span><b>{presentation.matchCount}</b>门相关课程</span></div>
           {presentation.candidateIds.length ? <CandidateList model={model} ids={presentation.candidateIds} /> : null}
           {matches.length ? <div className="ef-archive-assistant-matches">
@@ -172,10 +185,10 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
                 <button type="button" onClick={() => navigate(`/courses/${encodeURIComponent(match.courseId)}`, { state: courseEntryState("archive", archiveHref({ focus: `course:${match.courseId}` })) })}>使用这门课程<ArrowRight size={12} aria-hidden /></button>
               </div>
             ))}
-          </div> : <p className="ef-archive-muted">当前没有覆盖目标的现有课程，但仍可整理成个人课程简报。</p>}
+          </div> : presentation.plan?.resolution.status === "ready" ? <p className="ef-archive-muted">当前没有覆盖目标的现有课程。你仍可整理成个人课程简报。</p> : null}
           <div className="ef-archive-assistant-actions">
-            <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => setShowAdjustments((value) => !value)} disabled={runtime.sending}><Target size={13} aria-hidden />锁定成形</button>
-            <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void findRoute(presentation.goalText)} disabled={runtime.sending}>重新寻找</button>
+            {presentation.plan?.resolution.status === "ready" && !presentation.plan.prerequisiteCycleDetected ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => setShowAdjustments((value) => !value)} disabled={runtime.sending}><Target size={13} aria-hidden />锁定成形</button> : null}
+            <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => editGoal(presentation.goalText)} disabled={runtime.sending}>重新寻找</button>
           </div>
           {showAdjustments ? <div className="ef-archive-assistant-adjust" data-assistant-step="adjust">
             <label><span>还有哪些偏好或限制？（可选）</span><textarea value={adjustments} onChange={(event) => setAdjustments(event.target.value)} placeholder="例如：更偏实践、只有三周、不要额外资料" rows={2} /></label>
@@ -201,7 +214,7 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
             {brief.targetKnowledge.length > 8 ? <span>+{brief.targetKnowledge.length - 8}</span> : null}
           </div>
           <div className="ef-archive-assistant-actions">
-            <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void findRoute(brief.goal)} disabled={runtime.sending}><Search size={13} aria-hidden />继续搜索</button>
+            <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => editGoal(brief.goal)} disabled={runtime.sending}><Search size={13} aria-hidden />继续搜索</button>
             <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={createCourse}>开始创建<ArrowRight size={13} aria-hidden /></button>
           </div>
           <button type="button" className="ef-archive-text-btn" onClick={() => { setShowAdjustments(true); void lockBrief(); }} disabled={runtime.sending}>继续调整简报范围</button>

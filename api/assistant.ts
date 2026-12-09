@@ -1,3 +1,5 @@
+import { courseCreatorProposal } from "../src/features/course/creation/courseCreatorProposal.js";
+import type { CourseCreatorStage } from "../src/features/course/creation/courseCreator.js";
 import { dispatchIsolated, isAssistantExecution } from "./_lib/isolatedAssistant.js";
 import { observeAssistant } from "./_lib/executionResource.js";
 import { readPracticeReview } from './_lib/practiceContext.js';
@@ -540,25 +542,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
         throw new ApiError(422, "invalid_creator_proposal", "Assistant Proposal 未通过产品边界校验；请缩小调整范围或重试。未应用任何修改。");
       }
       const creatorIntent = generated.intent;
-      const operations: Array<Record<string, unknown>> = [];
-      if (creatorIntent === "edit" && stage === "requirements") {
-        if (generated.goal != null) operations.push({ type: "setRequirement", field: "goal", value: generated.goal });
-        if (generated.learnerFoundation != null) operations.push({ type: "setRequirement", field: "learnerFoundation", value: generated.learnerFoundation });
-        if (generated.timeConstraint != null) operations.push({ type: "setRequirement", field: "timeConstraint", value: generated.timeConstraint });
-        if (generated.preferences != null) operations.push({ type: "setPreferences", values: generated.preferences });
-      }
-      if (creatorIntent === "edit" && stage === "scope") {
-        (generated.removeKnowledgeIds ?? []).forEach((nodeId) => operations.push({ type: "excludeKnowledge", nodeId }));
-        (generated.knowledgeChanges ?? []).forEach((change) => operations.push({ type: "includeKnowledge", nodeId: change.nodeId, role: change.role }));
-      }
-      if (creatorIntent === "edit" && stage === "structure") {
-        (generated.moves ?? []).forEach((move) => operations.push({ type: "moveKnowledge", nodeId: move.nodeId, chapterId: move.chapterId }));
-        if (generated.orderedKnowledgeIds?.length) operations.push({ type: "reorderKnowledge", orderedKnowledgeIds: generated.orderedKnowledgeIds });
-      }
-      if (creatorIntent === "edit" && stage === "assets") {
-        (generated.desiredAssets ?? []).forEach((item) => operations.push({ type: "setDesiredAsset", ...item }));
-      }
-      const proposal = { id: crypto.randomUUID(), kind: creatorIntent, stage, title: generated.title, summary: generated.summary, operations };
+      const proposal = courseCreatorProposal(stage as CourseCreatorStage, generated);
       const sessionId = String(briefMessage.row.session_id);
       await persistAssistantExchange(client, sessionId, trace.turnId, instruction, creatorIntent === "explain" ? generated.summary : `已准备「${generated.title}」Proposal。请先查看可视化差异和确定性验证，再决定是否 Apply。`, context);
       json(response, 200, { sessionId, intent: creatorIntent, proposal });

@@ -41,8 +41,9 @@ export const LEARNER_RESET_TABLES = [
 /** Indirect learning tables and Storage objects covered by the same function. */
 export const LEARNER_RESET_INDIRECT_TABLES = ["assistant_messages", "storage:user-evidence"] as const;
 
-/** User-authored products and workflows are intentionally preserved. */
+/** User settings, authored products, and workflows are intentionally preserved. */
 export const PRESERVED_USER_TABLES = [
+  "browser_model_cloud_settings",
   "browser_workflow_drafts",
   "model_request_usage",
   "execution_resource_spans",

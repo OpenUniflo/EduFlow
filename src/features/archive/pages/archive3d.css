@@ -693,6 +693,19 @@
     z-index: 63;
   }
 
+  .ef-archive .ef-archive-assistant.is-locked {
+    top: 72px;
+    right: var(--sp-12);
+    bottom: auto;
+    left: auto;
+    width: auto;
+    max-width: min(240px, calc(100% - var(--sp-24)));
+  }
+
+  .ef-archive .ef-archive-assistant.is-locked > .ef-archive-pilot-hint {
+    display: block;
+  }
+
   .ef-archive .ef-archive-search-panel {
     left: var(--sp-16);
     width: min(370px, calc(100% - var(--sp-32)));

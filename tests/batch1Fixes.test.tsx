@@ -128,8 +128,8 @@ describe("batch 1: layout roots", () => {
 describe("batch 1: interactions", () => {
   it("mounts H5P in the document so its xAPI dispatcher is reachable", () => {
     const source = read("src/features/learning/micro/H5PInteraction.tsx");
-    expect(source).toContain('embedType:"div"');
-    expect(source).toContain("waitForContent");
+    expect(source).toMatch(/\bembedType\s*:\s*"div"/);
+    expect(source).toMatch(/\.on\(\s*"xAPI",\s*listener\s*\)/);
   });
 
   it("sends the course page back to its recorded source, defaulting to the archive course plane", () => {

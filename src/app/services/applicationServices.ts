@@ -30,6 +30,7 @@ import { loadPublishedCatalog } from "@/shared/browser/publishedCatalog";
 import { forgetBrowserModelKey } from "@/shared/browser/modelClient";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import { EMPTY_HOME_MAINLINE_CONFIG, SupabaseHomeMainlineConfigRepository, type HomeMainlineConfigRepository } from "@/features/home/HomeMainlineConfigRepository";
+import { overlayPrivateKnowledge } from "./publishedKnowledgeOverlay";
 
 export type ApplicationServices = {
   courseRepository: CourseRepository;
@@ -117,19 +118,51 @@ function getBrowserNavigation(courseId: string): NavigationDecision {
 }
 
 let publishedVersion = "";
+let privateCourseRead: { userId: string; courses: CourseRuntimeData[]; unavailable: boolean; knowledge?: KnowledgeHydration } | undefined;
+
+export function browserPrivateCoursesUnavailable(userId: string) {
+  return privateCourseRead?.userId === userId && privateCourseRead.unavailable;
+}
+
+async function loadBrowserPrivateCourses(userId: string) {
+  const last = privateCourseRead?.userId === userId ? privateCourseRead : undefined;
+  if (!navigator.onLine) return last?.courses ?? [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { courses } = await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses?view=private");
+      privateCourseRead = { userId, courses, unavailable: false, knowledge: last?.knowledge };
+      return courses;
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) throw error;
+      const transient = !(error instanceof ApiRequestError) || error.status >= 500;
+      if (attempt === 0 && transient) continue;
+      console.warn("Private course list unavailable", error instanceof ApiRequestError ? error.status : "network");
+      const courses = transient ? last?.courses ?? [] : [];
+      privateCourseRead = { userId, courses, unavailable: true, knowledge: transient ? last?.knowledge : undefined };
+      return courses;
+    }
+  }
+}
 
 type KnowledgeHydration = { graph: KnowledgeGraph; governance: DomainGovernanceState; profile: { displayName: string; role: UserRole; capabilities: UserCapability[] } | null };
 
 async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<typeof loadPublishedCatalog>>) {
   const snapshot = browserFirstRelease ? publication ?? await loadPublishedCatalog() : undefined;
   const publishedCourses = snapshot?.courses as { courses: CourseRuntimeData[] } | undefined;
-  const privateCourses = snapshot && userId && navigator.onLine
-    ? await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses?view=private").then(result => result.courses).catch(error => {
-        if (error instanceof ApiRequestError && error.status === 401) throw error;
-        return [];
-      }) : [];
-  const knowledge = snapshot && !privateCourses.length
-    ? snapshot.knowledge as KnowledgeHydration : await apiRequest<KnowledgeHydration>("/api/knowledge");
+  const privateCourses = snapshot && userId ? await loadBrowserPrivateCourses(userId) : [];
+  const privateState = userId && privateCourseRead?.userId === userId ? privateCourseRead : undefined;
+  let knowledge: KnowledgeHydration;
+  if (snapshot) {
+    knowledge = snapshot.knowledge as KnowledgeHydration;
+    if (userId && privateCourses.length && privateState) {
+      const authorized = privateState.knowledge && (!navigator.onLine || privateState.unavailable)
+        ? privateState.knowledge : await apiRequest<KnowledgeHydration>("/api/knowledge");
+      if (privateCourseRead === privateState) privateState.knowledge = authorized;
+      knowledge = { ...knowledge, graph: overlayPrivateKnowledge(knowledge.graph, authorized.graph, userId) };
+    }
+  } else {
+    knowledge = await apiRequest<KnowledgeHydration>("/api/knowledge");
+  }
   knowledgeRepository.hydrate(knowledge.graph);
   previewApplicationServices.bindKnowledgeCatalog(knowledge.graph.nodes.filter((node) => node.status === "active").map((node) => node.id));
   domainGovernanceRepository.hydrate(knowledge.governance);
@@ -182,6 +215,10 @@ export async function refreshBrowserPublication() {
   return true;
 }
 
+export async function retryBrowserPrivateCourses(userId: string) {
+  if (browserFirstRelease && browserAccount === userId) await hydrateCatalog(userId);
+}
+
 /** Refreshes durable learner projections after a state-machine action. */
 export async function refreshLearnerState(userId: string) {
   if (browserFirstRelease) {
@@ -197,6 +234,7 @@ export async function refreshLearnerState(userId: string) {
 /** Synchronously drops every user-scoped projection before another identity can hydrate. */
 export function resetAuthenticatedApplicationServices() {
   browserAccount = undefined;
+  privateCourseRead = undefined;
   forgetBrowserModelKey();
   userKnowledgeRepository.hydrate([]);
   learningProgressRepository.resetAuthenticatedState();

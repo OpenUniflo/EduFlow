@@ -13,6 +13,11 @@ import { CourseGraph } from "@/features/course/graph/CourseGraph";
 import { auditCourseAssetCoverage } from "@/features/course/runtime/courseAssetCoverage";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { apiRequest } from "@/shared/api/apiClient";
+import { browserFirstRelease } from "@/shared/browser/release";
+import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
+import { readBrowserCourseBrief } from "@/features/assistant/browserAssistant";
+import { browserStructuredGeneration } from "@/features/assistant/browserStructuredGeneration";
+import { courseCreatorProposal, generateCourseCreatorProposalWith } from "../creation/courseCreatorProposal";
 
 const stageLabels = ["学习需求", "要学什么", "课程结构", "内容准备", "课程草稿", "最后检查"];
 const stageOutputLabels = ["需求卡", "学习范围", "课程结构预览", "学习内容计划", "已保存的草稿", "最终课程预览"];
@@ -39,6 +44,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
   const navigate = useNavigate();
   const location = useLocation();
   const routeParams = new URLSearchParams(location.search); const briefMessageId = routeParams.get("briefId"); const teacherCourseId=routeParams.get("courseId"); const isTeacher=entryMode==="teacher";
+  const localBriefId = browserFirstRelease && !isTeacher ? routeParams.get("localBriefId") : null;
   const initialFiles = ((location.state as { files?: File[] } | null)?.files ?? []);
   const [files, setFiles] = useState<File[]>(initialFiles);
   const [goldenReference, setGoldenReference] = useState<CourseCreationScenario | null>(null);
@@ -59,6 +65,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
   const [published, setPublished] = useState(false);
   const [draftRevision,setDraftRevision]=useState(0);
   type Checkpoint={stage:number;confirmed:number;design:Pick<CourseCreatorDesign,"requirements"|"scope"|"curriculum"> & {assets:Partial<CourseCreatorDesign["assets"]>}};
+  const checkpointKey = localBriefId ? `course-creator:${localBriefId}` : null;
   const [checkpoint,setCheckpoint]=useState<Checkpoint|null>(null);
   const [checkpointRevision,setCheckpointRevision]=useState(0);
   const [recoveryChecked, setRecoveryChecked] = useState(false);
@@ -77,6 +84,13 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
   useEffect(() => {
     let alive = true;
     if(isTeacher){if(!brief)setBrief({goal:"",targetKnowledge:[],availableKnowledgeIds:graph.nodes.filter((node)=>node.status==="active").map((node)=>node.id),profile:{courseType:"standard",authoringRole:"teacher",visibility:"platform-published",source:"teacher-manual"}});return()=>{alive=false;};}
+    if (localBriefId) {
+      void readBrowserCourseBrief(session.userId, localBriefId).then(saved => {
+        if (!saved) throw new Error("当前浏览器找不到这份简报。请从地图重新打开或生成简报。");
+        if (alive) setBrief({ ...saved, profile: { courseType: "personal", authoringRole: "learner", visibility: "owner-private", source: "assistant-brief" } });
+      }).catch(error => { if (alive) setBriefError(error instanceof Error ? error.message : "课程简报读取失败。"); });
+      return () => { alive = false; };
+    }
     if (!briefMessageId) { setBriefError("还没有课程创建简报。"); return; }
     void getAssistantTimelineMessage(briefMessageId).then((message) => {
       if (!alive) return;
@@ -85,7 +99,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
       setBrief({...message.structuredContent,profile:{courseType:"personal",authoringRole:"learner",visibility:"owner-private",source:"assistant-brief"}});
     }).catch((error) => { if (alive) setBriefError(error instanceof Error ? error.message : "Course Creation Brief 加载失败"); });
     return () => { alive = false; };
-  }, [briefMessageId,graph.nodes,isTeacher]);
+  }, [briefMessageId,graph.nodes,isTeacher,localBriefId,session.userId]);
   useEffect(() => {
     if (!draftCourseId) { setPublishValidation(null); return; }
     if(isTeacher){setPublishValidation(persistedRuntime?creatorPublishValidation(persistedRuntime):null);return;}
@@ -99,6 +113,18 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
         if(!alive)return; const runtime=authoring.draft?.previewRuntime??loaded.course; setDraftCourseId(teacherCourseId);setPersistedRuntime(runtime);setDraftRevision(authoring.draft?.revision??0);
         if(loaded.course.course.lifecycle==="published"){setPublished(true);setConfirmedThrough(5);setStageIndex(5);}else{setConfirmedThrough(3);setStageIndex(4);}setRecoveryChecked(true);
       }).catch((error)=>{if(alive){setBriefError(error instanceof Error?error.message:"教师课程草稿恢复失败");setRecoveryChecked(true);}});return()=>{alive=false;};
+    }
+    if (checkpointKey) {
+      void readAccountData<Checkpoint>(session.userId, checkpointKey).then(saved => {
+        if (!alive) return;
+        if (saved) {
+          setCheckpoint(saved);
+          setStageIndex(saved.stage);
+          setConfirmedThrough(saved.confirmed);
+        }
+        setRecoveryChecked(true);
+      }).catch(() => { if (alive) setBriefError("本机课程设计进度暂时无法读取。"); });
+      return () => { alive = false; };
     }
     if (!briefMessageId) return;
     void Promise.all([apiRequest<{ course: CourseRuntimeData | null; courseId: string | null; lifecycle: "draft" | "published" | null }>(`/api/courses?creationBriefMessageId=${encodeURIComponent(briefMessageId)}`),
@@ -119,7 +145,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
       setRecoveryChecked(true);
     });
     return () => { alive = false; };
-  }, [briefMessageId,isTeacher,teacherCourseId]);
+  }, [briefMessageId,isTeacher,teacherCourseId,checkpointKey,session.userId]);
   useEffect(() => {
     let alive = true;
     if (!resolver) { setGoldenReference(null); return () => { alive = false; }; }
@@ -176,20 +202,35 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
     setDesign(proposedDesign); setPendingProposal(null); setConfirmedThrough((value) => invalidateConfirmedThrough(value, stageIndex));
   }
   async function askAssistant() {
-    if (!design || !briefMessageId || isTeacher || !assistantInput.trim()) return;
+    if (!design || (!briefMessageId && !localBriefId) || isTeacher || !assistantInput.trim()) return;
     setAssistantBusy(true); setAssistantError("");
     try {
-      const result = await proposeCourseCreatorAdjustment({ briefMessageId, stage: courseCreatorStages[stageIndex], instruction: assistantInput.trim(), current: design, context: { workspace: "courses", experienceMode: "design", courseId: draftCourseId ?? undefined, selectedObject: `course-creator:${courseCreatorStages[stageIndex]}` } });
-      setPendingProposal(result.proposal);
+      const stage = courseCreatorStages[stageIndex];
+      if (browserFirstRelease) {
+        const visibleKnowledge = graph.nodes.filter(node => node.status === "active" && node.scope === "global")
+          .map(({ id, title, description }) => ({ id, title, description: description.slice(0, 75) }));
+        const generated = await generateCourseCreatorProposalWith({
+          stage, instruction: assistantInput.trim(), brief, current: design, visibleKnowledge,
+          chapterIds: design.curriculum.chapters.map(chapter => chapter.id),
+        }, browserStructuredGeneration(session.userId));
+        setPendingProposal(courseCreatorProposal(stage, generated));
+      } else if (briefMessageId) {
+        const result = await proposeCourseCreatorAdjustment({ briefMessageId, stage, instruction: assistantInput.trim(), current: design, context: { workspace: "courses", experienceMode: "design", courseId: draftCourseId ?? undefined, selectedObject: `course-creator:${stage}` } });
+        setPendingProposal(result.proposal);
+      }
       setAssistantInput("");
     } catch (error) { setAssistantError(error instanceof Error ? error.message : "助手提议生成失败"); }
     finally { setAssistantBusy(false); }
   }
   async function saveCheckpoint(next:CourseCreatorDesign,stage:number,confirmed:number) {
-    if(isTeacher || !briefMessageId || draftCourseId)return true;
+    if(isTeacher || (!briefMessageId && !checkpointKey) || draftCourseId)return true;
     setPublishing(true);setAssistantError("");
     try {
-      const result=await apiRequest<{revision:number}>(`/api/courses?creatorCheckpoint=${encodeURIComponent(briefMessageId)}`,{
+      if (checkpointKey) {
+        await updateAccountData<Checkpoint>(session.userId, checkpointKey, () => ({ design: next, stage, confirmed }));
+        return true;
+      }
+      const result=await apiRequest<{revision:number}>(`/api/courses?creatorCheckpoint=${encodeURIComponent(briefMessageId!)}`,{
         method:"PUT",body:JSON.stringify({revision:checkpointRevision,progress:{design:next,stage,confirmed}})});
       setCheckpointRevision(result.revision);return true;
     }catch(error){setAssistantError(error instanceof Error?error.message:"保存失败");return false;}
@@ -201,7 +242,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
     setConfirmedThrough((value) => Math.max(value, stageIndex)); setStageIndex((value) => Math.min(5, value + 1)); setPendingProposal(null);
   }
   async function createDraft() {
-    if (!design || (!isTeacher&&!briefMessageId) || !validation.valid) return;
+    if (!design || (!isTeacher&&!briefMessageId&&!localBriefId) || !validation.valid || publishing) return;
     setPublishing(true); setAssistantError("");
     try {
       if(isTeacher){
@@ -212,7 +253,27 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
         setDraftCourseId(courseId);setPersistedRuntime(runtime);setDraftRevision(saved.revision);setPublishValidation(creatorPublishValidation(runtime));setConfirmedThrough(3);setStageIndex(4);
         if(!draftCourseId)navigate(`/teaching/create?courseId=${encodeURIComponent(courseId)}`,{replace:true});return;
       }
-      const result = await apiRequest<{ courseId: string; lifecycle: "draft" | "published" }>("/api/courses", { method: "POST", body: JSON.stringify({ creationBriefMessageId: briefMessageId, requirements: design.requirements, scope: design.scope, curriculum: design.curriculum, creatorMetadata: courseCreatorMetadata(design) }) });
+      const { goal, learnerFoundation, timeConstraint, preferences, referenceCourseId } = design.requirements;
+      const { targetKnowledgeIds, prerequisiteKnowledgeIds, optionalKnowledgeIds } = design.scope;
+      const metadata = courseCreatorMetadata(design);
+      const { desiredMaterialKnowledgeIds, desiredMicroKnowledgeIds, desiredAssignmentKnowledgeIds } = metadata;
+      const payload = localBriefId ? {
+        browserBriefId: localBriefId,
+        requirements: { goal, learnerFoundation, timeConstraint, preferences, referenceCourseId },
+        scope: { targetKnowledgeIds, prerequisiteKnowledgeIds, optionalKnowledgeIds },
+        curriculum: { chapters: design.curriculum.chapters.map(({ title, knowledgeIds }) => ({ title, knowledgeIds })) },
+        creatorMetadata: { desiredMaterialKnowledgeIds, desiredMicroKnowledgeIds, desiredAssignmentKnowledgeIds },
+      } : {
+        creationBriefMessageId: briefMessageId, requirements: design.requirements, scope: design.scope,
+        curriculum: design.curriculum, creatorMetadata: metadata,
+      };
+      const result = await apiRequest<{ courseId: string; lifecycle: "draft" | "published"; briefMessageId?: string }>("/api/courses", {
+        method: "POST", body: JSON.stringify(payload),
+      });
+      if (localBriefId && result.briefMessageId) {
+        window.location.replace(`/courses/create?briefId=${encodeURIComponent(result.briefMessageId)}`);
+        return;
+      }
       const [loaded, check] = await Promise.all([
         apiRequest<{ course: CourseRuntimeData }>(`/api/courses?id=${encodeURIComponent(result.courseId)}`),
         apiRequest<{ validation: NonNullable<typeof publishValidation> }>(`/api/courses?publishCheckCourseId=${encodeURIComponent(result.courseId)}`)
@@ -259,11 +320,16 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
       {stage === "assets" ? <AssetsResult design={design} includedIds={includedIds} executableMicroKnowledgeIds={executableMicroKnowledgeIds} titleById={titleById} files={files} sourceRuntime={sourceRuntime} setProposal={setPendingProposal}/> : null}
       {stage === "draft" ? <DraftResult design={design} includedCount={includedIds.length} validation={validation} graphData={draftCourseId ? displayGraphData : graphData!} runtime={persistedRuntime} assetAudit={assetAudit}/> : null}
       {stage === "publish" && draftCourseId && !published && <CourseReadinessPanel courseId={draftCourseId} draft={isTeacher} privateCourse={!isTeacher} onReview={setReadinessDigest}/>}
+      {localBriefId && stage === "draft" ? <p className="creator-warning">创建课程草稿会把你确认的课程设计保存到账号。</p> : null}
       {stage === "publish" ? <PublishResult runtime={displayRuntime} graphData={displayGraphData} assetAudit={assetAudit} validation={publishValidation}/> : null}
       {pendingProposal && proposedValidation ? <ProposalPreview proposal={pendingProposal} validation={proposedValidation} titleById={titleById} cancel={() => setPendingProposal(null)} apply={applyPending}/> : null}
     </section>
     <aside className="creator-assistant glass-v2"><header><Bot/><span><strong>EduFlow Assistant</strong><small>同一个全局助手 · {stageLabels[stageIndex]}阶段</small></span></header><div className="creator-assistant-context"><span>当前产物</span><strong>{stageOutputLabels[stageIndex]}</strong><small>助手先生成提议和预览，校验通过并经你确认后才会应用。</small></div><p>{isTeacher?"教师手动入口使用同一套提议、预览、校验与应用流程；完成草稿后可进入高级设计模式。":["澄清目标、基础、限制与偏好。", "缩放知识点范围；只引用真实可见的知识点。", "调整章节与教学顺序；不修改知识点的前置事实。", "解释资源缺口；缺失资源不阻止创建。", "检查草稿与校验结果；不能自行落库。", "解释发布提醒；不能自行发布。"][stageIndex]}</p><textarea disabled={isTeacher} value={assistantInput} onChange={(event) => setAssistantInput(event.target.value)} placeholder={isTeacher?"教师入口暂不伪造助手简报；请使用左侧正式手动提议。":stageIndex === 1 ? "例如：内容太多，只保留做出第一个模型必须学的" : stageIndex === 2 ? "例如：不要先讲太多理论，早点让我完成第一次实践" : "告诉助手你想怎样微调当前阶段"}/><button className="atlas-primary" disabled={isTeacher||assistantBusy || !assistantInput.trim()} onClick={() => void askAssistant()}>{assistantBusy ? "正在生成修改提议…" : "生成修改提议"}</button>{assistantError ? <p role="alert" className="creator-assistant-error">{assistantError}</p> : null}<small>助手不直接修改数据库，也不能替你发布。</small></aside></div>
-    <footer className="creator-footer">{!isTeacher && !draftCourseId && briefMessageId && design && <button type="button" className="atlas-secondary" disabled={publishing||Boolean(pendingProposal)} onClick={async()=>{if(await saveCheckpoint(design,stageIndex,confirmedThrough))navigate("/?"+new URLSearchParams({object:"brief",objectMessageId:briefMessageId,session:briefSession}));}}>保存并回对话</button>}<button className="atlas-secondary" disabled={stageIndex === 0 || published} onClick={() => { setStageIndex((value) => Math.max(0, value - 1)); setPendingProposal(null); }}><ArrowLeft size={15}/>返回修改</button><span>{validation.fatal[0] ?? validation.warnings[0] ?? "当前阶段通过确定性检查"}</span>{stageIndex < 4 ? <button className="atlas-primary" disabled={publishing || !validation.valid || Boolean(pendingProposal)} onClick={confirmAndContinue}>确认{stageLabels[stageIndex]}并继续<ChevronRight size={15}/></button> : stageIndex === 4 ? draftCourseId ? <><button className="atlas-secondary" onClick={() => window.location.assign(previewHref)}>打开课程草稿</button><button className="atlas-secondary" disabled={publishing || !validation.valid} onClick={() => void createDraft()}>{publishing ? "正在保存…" : "保存当前修改"}</button><button className="atlas-primary" onClick={() => { setConfirmedThrough(4); setStageIndex(5); }}>确认草稿，进入最后检查<ChevronRight size={15}/></button></> : <button className="atlas-primary" disabled={publishing || !validation.valid} onClick={() => void createDraft()}>{publishing ? "正在创建课程草稿…" : "创建课程草稿"}</button> : published ? <button className="atlas-primary" onClick={() => window.location.assign(completedHref)}>{isTeacher?"进入高级设计模式":"打开我的课程"}</button> : <><button className="atlas-secondary" onClick={() => window.location.assign(previewHref)}>打开草稿预览</button><button className="atlas-primary" disabled={publishing || !draftCourseId || !publishValidation?.valid || !readinessDigest} onClick={() => void publishCourse()}>{publishing ? "正在完成…" : isTeacher?"发布标准课程":"完成创建"}</button></>}</footer>
+    <footer className="creator-footer">{!isTeacher && !draftCourseId && (briefMessageId || localBriefId) && design && <button type="button" className="atlas-secondary" disabled={publishing || Boolean(pendingProposal)} onClick={async () => {
+      if (!await saveCheckpoint(design, stageIndex, confirmedThrough)) return;
+      if (localBriefId) navigate("/?" + new URLSearchParams({ object: "brief", objectMessageId: localBriefId }));
+      else if (briefMessageId) navigate("/?" + new URLSearchParams({ object: "brief", objectMessageId: briefMessageId, session: briefSession }));
+    }}>{localBriefId ? "保存到浏览器并返回地图" : "保存并回对话"}</button>}<button className="atlas-secondary" disabled={stageIndex === 0 || published} onClick={() => { setStageIndex((value) => Math.max(0, value - 1)); setPendingProposal(null); }}><ArrowLeft size={15}/>返回修改</button><span>{validation.fatal[0] ?? validation.warnings[0] ?? "当前阶段通过确定性检查"}</span>{stageIndex < 4 ? <button className="atlas-primary" disabled={publishing || !validation.valid || Boolean(pendingProposal)} onClick={confirmAndContinue}>确认{stageLabels[stageIndex]}并继续<ChevronRight size={15}/></button> : stageIndex === 4 ? draftCourseId ? <><button className="atlas-secondary" onClick={() => window.location.assign(previewHref)}>打开课程草稿</button><button className="atlas-secondary" disabled={publishing || !validation.valid} onClick={() => void createDraft()}>{publishing ? "正在保存…" : "保存当前修改"}</button><button className="atlas-primary" onClick={() => { setConfirmedThrough(4); setStageIndex(5); }}>确认草稿，进入最后检查<ChevronRight size={15}/></button></> : <button className="atlas-primary" disabled={publishing || !validation.valid} onClick={() => void createDraft()}>{publishing ? "正在创建课程草稿…" : "创建课程草稿"}</button> : published ? <button className="atlas-primary" onClick={() => window.location.assign(completedHref)}>{isTeacher?"进入高级设计模式":"打开我的课程"}</button> : <><button className="atlas-secondary" onClick={() => window.location.assign(previewHref)}>打开草稿预览</button><button className="atlas-primary" disabled={publishing || !draftCourseId || !publishValidation?.valid || !readinessDigest} onClick={() => void publishCourse()}>{publishing ? "正在完成…" : isTeacher?"发布标准课程":"完成创建"}</button></>}</footer>
   </div></main>;
 }
 

@@ -460,6 +460,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     ...(focusedCourse ? { courseId: focusedCourse.id } : {}),
     ...(selectedId ? { knowledgeId: selectedId } : {})
   } as AssistantContextSnapshot), [focusedCourse, selectedId]);
+  const surfaceContext = useMemo(() => ({
+    ...context, userRole: session?.role, capabilities: session?.capabilities,
+  } as AssistantContext), [context, session?.role, session?.capabilities]);
 
   const handlePresentation = useCallback((next: ArchiveAssistantPresentation) => {
     setAssistant(next);
@@ -888,7 +891,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         <div className="ef-archive-guest-assistant"><GuestAssistantCard onLogin={() => navigate("/login", { state: authGateState(location) })} onRegister={() => navigate("/register", { state: authGateState(location) })} /></div>
       )}
 
-      {session ? <EduFlowAssistant context={{ ...context, userRole: session.role, capabilities: session.capabilities } as AssistantContext} contextLabel="我的地图" ownedCapabilities={ARCHIVE_OWNED_CAPABILITIES} /> : null}
+      {session ? <EduFlowAssistant context={surfaceContext} contextLabel="我的地图" ownedCapabilities={ARCHIVE_OWNED_CAPABILITIES} /> : null}
 
       {error ? (
         <div className="ef-atlas-error-banner" role="alert">

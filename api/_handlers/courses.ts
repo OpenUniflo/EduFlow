@@ -7,6 +7,7 @@ import { createOptionalUserSupabase, createServerSupabase, createUserSupabase } 
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { dataOrThrow } from "../_lib/query.js";
 import { parseAssistantStructuredContent } from "../../src/features/assistant/assistantContract.js";
+import { parseBrowserCourseDraft, saveConfirmedBrowserBrief } from "../_lib/browserCourseBrief.js";
 
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
@@ -97,17 +98,25 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
   if (request.method === "POST") {
     const { client, user } = await createUserSupabase(request);
-    const body = request.body as { title?: string; description?: string; targetOutcome?: string; accentColor?: string; creationBriefMessageId?: string; requirements?: { goal?: string; learnerFoundation?: string; timeConstraint?: string; preferences?: string[]; referenceCourseId?: string }; scope?: { targetKnowledgeIds?: string[]; prerequisiteKnowledgeIds?: string[]; optionalKnowledgeIds?: string[] }; curriculum?: { chapters?: Array<{ id?: string; title?: string; knowledgeIds?: string[] }> }; creatorMetadata?: { desiredMaterialKnowledgeIds?: string[]; desiredMicroKnowledgeIds?: string[]; desiredAssignmentKnowledgeIds?: string[] } };
-    if (body.creationBriefMessageId) {
-      const messageResult = await client.from("assistant_messages").select("structured_content,session_id").eq("id", body.creationBriefMessageId).maybeSingle();
-      const messageRow = dataOrThrow(messageResult.data as Row | null, messageResult.error, "Course Creation Brief lookup");
-      if (!messageRow) throw new ApiError(404, "course_creation_brief_not_found", "Course Creation Brief not found");
-      const sessionResult = await client.from("assistant_sessions").select("id").eq("id", text(messageRow, "session_id")).eq("user_id", user.id).maybeSingle();
-      if (!dataOrThrow(sessionResult.data as Row | null, sessionResult.error, "Course Creation Brief ownership lookup")) throw new ApiError(404, "course_creation_brief_not_found", "Course Creation Brief not found");
-      let brief;
-      try { brief = parseAssistantStructuredContent(messageRow.structured_content); }
-      catch { throw new ApiError(409, "invalid_course_creation_brief", "Course Creation Brief is invalid"); }
-      if (brief?.type !== "course_creation_brief") throw new ApiError(409, "course_creation_brief_required", "The timeline item is not a Course Creation Brief");
+    const payload = request.body as { title?: string; description?: string; targetOutcome?: string; accentColor?: string; browserBriefId?: string; creationBriefMessageId?: string; requirements?: { goal?: string; learnerFoundation?: string; timeConstraint?: string; preferences?: string[]; referenceCourseId?: string }; scope?: { targetKnowledgeIds?: string[]; prerequisiteKnowledgeIds?: string[]; optionalKnowledgeIds?: string[] }; curriculum?: { chapters?: Array<{ id?: string; title?: string; knowledgeIds?: string[] }> }; creatorMetadata?: { desiredMaterialKnowledgeIds?: string[]; desiredMicroKnowledgeIds?: string[]; desiredAssignmentKnowledgeIds?: string[] } };
+    if (payload?.browserBriefId !== undefined && (process.env.EDUFLOW_BROWSER_RUNTIME !== "1" || payload.creationBriefMessageId)) {
+      throw new ApiError(400, "invalid_browser_course_draft", "当前入口不支持此课程草稿请求。");
+    }
+    const body: typeof payload = payload?.browserBriefId !== undefined ? parseBrowserCourseDraft(payload) : payload ?? {};
+    if (body.creationBriefMessageId || body.browserBriefId) {
+      let brief: Extract<ReturnType<typeof parseAssistantStructuredContent>, { type: "course_creation_brief" }> | undefined;
+      if (body.creationBriefMessageId) {
+        const messageResult = await client.from("assistant_messages").select("structured_content,session_id").eq("id", body.creationBriefMessageId).maybeSingle();
+        const messageRow = dataOrThrow(messageResult.data as Row | null, messageResult.error, "Course Creation Brief lookup");
+        if (!messageRow) throw new ApiError(404, "course_creation_brief_not_found", "Course Creation Brief not found");
+        const sessionResult = await client.from("assistant_sessions").select("id").eq("id", text(messageRow, "session_id")).eq("user_id", user.id).maybeSingle();
+        if (!dataOrThrow(sessionResult.data as Row | null, sessionResult.error, "Course Creation Brief ownership lookup")) throw new ApiError(404, "course_creation_brief_not_found", "Course Creation Brief not found");
+        let stored;
+        try { stored = parseAssistantStructuredContent(messageRow.structured_content); }
+        catch { throw new ApiError(409, "invalid_course_creation_brief", "Course Creation Brief is invalid"); }
+        if (stored?.type !== "course_creation_brief") throw new ApiError(409, "course_creation_brief_required", "The timeline item is not a Course Creation Brief");
+        brief = stored;
+      }
       const goal = body.requirements?.goal?.trim() ?? "";
       const targetKnowledgeIds = [...new Set(body.scope?.targetKnowledgeIds ?? [])];
       const prerequisiteKnowledgeIds = [...new Set(body.scope?.prerequisiteKnowledgeIds ?? [])];
@@ -119,11 +128,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       if (placedIds.length !== new Set(placedIds).size || placedIds.length !== scopeIds.length || scopeIds.some((id) => !placedIds.includes(id))) throw new ApiError(400, "invalid_course_creator_structure", "Curriculum placement must contain every scoped Knowledge exactly once");
       if (chapters.some((chapter) => !chapter.title?.trim() || !chapter.knowledgeIds?.length)) throw new ApiError(400, "invalid_course_creator_structure", "Every Chapter requires a title and Knowledge placement");
       const [knowledgeResult, edgeResult] = await Promise.all([
-        client.from("knowledge_nodes").select("id").in("id", scopeIds).eq("status", "active"),
+        client.from("knowledge_nodes").select("id,title,description").in("id", scopeIds).eq("status", "active"),
         client.from("knowledge_edges").select("source_node_id,target_node_id,relation").eq("relation", "prerequisite").eq("lifecycle_status", "active")
       ]);
-      const visibleIds = new Set(dataOrThrow(knowledgeResult.data as Row[] | null, knowledgeResult.error, "Course Creator Knowledge validation").map((row) => text(row, "id")));
-      if (visibleIds.size !== scopeIds.length) throw new ApiError(422, "course_creator_knowledge_unavailable", "Course scope includes unavailable Knowledge");
+      const visible = new Map(dataOrThrow(knowledgeResult.data as Row[] | null, knowledgeResult.error, "Course Creator Knowledge validation").map(row => [text(row, "id"), row]));
+      if (visible.size !== scopeIds.length) throw new ApiError(422, "course_creator_knowledge_unavailable", "Course scope includes unavailable Knowledge");
       const edgeRows = dataOrThrow(edgeResult.data as Row[] | null, edgeResult.error, "Course Creator prerequisite validation");
       const byTarget = new Map<string, string[]>();
       edgeRows.forEach((row) => byTarget.set(text(row, "target_node_id"), [...(byTarget.get(text(row, "target_node_id")) ?? []), text(row, "source_node_id")]));
@@ -136,8 +145,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       targetKnowledgeIds.forEach((id) => visit(id));
       if (prerequisiteKnowledgeIds.some((id) => !factual.has(id))) throw new ApiError(422, "invalid_course_creator_prerequisite", "Prerequisite labels must come from factual KnowledgeEdges");
       if ([...factual].some((id) => !targetKnowledgeIds.includes(id) && !prerequisiteKnowledgeIds.includes(id))) throw new ApiError(422, "incomplete_course_creator_prerequisite", "Course scope must include the factual prerequisite closure");
-      const sourceCourseId = body.requirements?.referenceCourseId?.trim() || brief.sourceCourseId;
-      if (sourceCourseId !== brief.sourceCourseId) throw new ApiError(422, "invalid_course_creator_reference", "Reference Course must come from the owned Course Creation Brief");
+      const sourceCourseId = body.requirements?.referenceCourseId?.trim() || brief?.sourceCourseId;
+      if (brief && sourceCourseId !== brief.sourceCourseId) throw new ApiError(422, "invalid_course_creator_reference", "Reference Course must come from the owned Course Creation Brief");
       const learnerFoundationValue = body.requirements?.learnerFoundation;
       const timeConstraintValue = body.requirements?.timeConstraint;
       const preferenceValues = body.requirements?.preferences;
@@ -161,20 +170,26 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         learnerFoundation,
         timeConstraint,
         preferences,
-        ...(brief.requestedAdjustments ? { requestedAdjustments: brief.requestedAdjustments } : {}),
+        ...(brief?.requestedAdjustments ? { requestedAdjustments: brief.requestedAdjustments } : {}),
         desiredMaterialKnowledgeIds,
         desiredMicroKnowledgeIds,
         desiredAssignmentKnowledgeIds
       };
+      const briefMessageId = body.browserBriefId ? await saveConfirmedBrowserBrief(client, user.id, {
+        browserBriefId: body.browserBriefId, goal, sourceCourseId,
+        targetKnowledge: targetKnowledgeIds.map(id => ({
+          id, title: text(visible.get(id)!, "title"), description: text(visible.get(id)!, "description"),
+        })),
+      }) : body.creationBriefMessageId;
       const result = await createServerSupabase().rpc("create_personal_course_draft_for_brief", {
-        p_owner_user_id: user.id, p_creation_brief_message_id: body.creationBriefMessageId, p_goal_text: goal, p_source_course_id: sourceCourseId ?? null,
+        p_owner_user_id: user.id, p_creation_brief_message_id: briefMessageId, p_goal_text: goal, p_source_course_id: sourceCourseId ?? null,
         p_target_knowledge_ids: targetKnowledgeIds,
         p_chapters: chapters.map((chapter) => ({ title: chapter.title!.trim(), knowledgeIds: chapter.knowledgeIds })),
         p_creator_metadata: creatorMetadata
       });
       const rows = dataOrThrow(result.data as Row[] | null, result.error, "Personal Course Draft creation");
       if (!rows[0]) throw new ApiError(500, "course_draft_creation_failed", "Course Draft was not created");
-      json(response, 201, { courseId: text(rows[0], "course_id"), lifecycle: text(rows[0], "lifecycle") }); return;
+      json(response, 201, { courseId: text(rows[0], "course_id"), lifecycle: text(rows[0], "lifecycle"), ...(body.browserBriefId ? { briefMessageId } : {}) }); return;
     }
     const title = body.title?.trim(); const targetOutcome = body.targetOutcome?.trim();
     if (!title) throw new ApiError(400, "invalid_course", "title is required");
