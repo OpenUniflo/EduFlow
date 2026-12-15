@@ -35,3 +35,9 @@ sudo eduflow-set-student-origin NEW_PUBLIC_IPV4 PRIVATE_IPV4
 4. 用输出文件哈希复核，打开推荐页，验证搜索、分类和翻页。资源服务应按原始 gzip 文件提供 pack，由浏览器主动解压。若无法获得分发授权，不发布此版本。
 
 文件扫描服务可通过 systemd 覆盖配置指定安装位置。服务和 API 应使用相同的 `WORKFLOW_FILE_SOCKET`，保持套接字仅对授权服务账号可用。
+
+### 动态课程与浏览器运行模式
+
+启用 VITE_EDUFLOW_BROWSER_RUNTIME 时也必须提供市场。AWS 继续使用上面的本地目录。托管构建改用 MCP_MARKET_JSON_URL 和 MCP_MARKET_PACK_URL，同时提供两个 SHA-256 值，不设 MCP_MARKET_DIR。两个对象必须来自 SUPABASE_URL 对应项目的私有桶 eduflow-mcp-catalog，同一版本与哈希子目录，分别以 application/json 和 application/octet-stream 存储。构建输出包含可供用户读取的目录元数据，必须先审核来源、许可和凭据。
+
+仅为受信分支设置敏感的服务端构建变量。用 90 天的只读签名，每次在到期前 14 天为同一对对象重新签发，更新两项链接并触发一次构建验证。旧链接在到期前仍可用。不要在工单、构建日志或客户端配置中记录链接。更新目录时新建版本，不覆盖原对象，重新核对两个哈希。无目录的普通 CI 应关闭两种浏览器运行开关并省略所有市场变量。

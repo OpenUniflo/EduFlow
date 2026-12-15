@@ -8,7 +8,7 @@ import { z } from "zod";
 
 const snapshot = z.object({
   updatedAt: z.string().min(1),
-  total: z.number().int().nonnegative(),
+  total: z.number().int().positive(),
   categories: z.array(z.object({ key: z.string(), label: z.string(), count: z.number().int().nonnegative() }).passthrough()),
   items: z.array(z.object({ id: z.string().min(1), name: z.string(), title: z.string(), category: z.string() }).passthrough()),
 });
@@ -32,18 +32,85 @@ export function validateCatalog(first: Buffer, full: Buffer, env: NodeJS.Process
   }
 }
 
+const limits = { json: 2 * 1024 * 1024, pack: 32 * 1024 * 1024 };
+type Part = keyof typeof limits;
+
+function signedInput(env: NodeJS.ProcessEnv, part: Part) {
+  const raw = part === "json" ? env.MCP_MARKET_JSON_URL : env.MCP_MARKET_PACK_URL;
+  // Never attach the original error or URL to build diagnostics.
+  const url = raw && URL.canParse(raw) ? new URL(raw) : undefined;
+  const prefix = "/storage/v1/object/sign/eduflow-mcp-catalog/";
+  const folder = url?.pathname.slice(prefix.length, url.pathname.lastIndexOf("/"));
+  if (!url || !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url.origin) ||
+      url.origin !== env.SUPABASE_URL?.replace(/\/$/, "") || url.username || url.password || url.hash ||
+      !folder || !/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i.test(folder) ||
+      url.pathname !== prefix + folder + "/mcp-market." + part ||
+      url.searchParams.size !== 1 || !url.searchParams.get("token")) {
+    throw Error("Expected signed MCP catalog object on the configured Supabase project");
+  }
+  return { url, folder };
+}
+
+async function download(url: URL, part: Part, request: typeof fetch) {
+  try {
+    const response = await request(url, { redirect: "error", signal: AbortSignal.timeout(30000) });
+    const type = response.headers.get("content-type")?.split(";")[0];
+    if (response.status !== 200 || !response.body || response.redirected ||
+        type !== (part === "json" ? "application/json" : "application/octet-stream") ||
+        Number(response.headers.get("content-length")) > limits[part]) throw Error();
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    const reader = response.body.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > limits[part]) {
+        await reader.cancel();
+        throw Error();
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks, length);
+  } catch {
+    throw Error("MCP catalog download failed for " + part + ". Check access, expiry, size and content type.");
+  }
+}
+
+export async function loadCatalog(env: NodeJS.ProcessEnv, request = fetch) {
+  const dir = env.MCP_MARKET_DIR;
+  const remote = env.MCP_MARKET_JSON_URL || env.MCP_MARKET_PACK_URL;
+  if (!dir && !remote && !env.MCP_MARKET_JSON_SHA256 && !env.MCP_MARKET_PACK_SHA256 &&
+      env.VITE_EDUFLOW_BROWSER_FIRST !== "true" && env.VITE_EDUFLOW_BROWSER_RUNTIME !== "true") return;
+  if (dir && remote) throw Error("Choose one MCP catalog source");
+  if (![env.MCP_MARKET_JSON_SHA256, env.MCP_MARKET_PACK_SHA256].every(pin => pin && /^[a-f0-9]{64}$/i.test(pin))) {
+    throw Error("Both MCP catalog SHA-256 pins are required");
+  }
+  let first: Buffer, full: Buffer;
+  if (dir) {
+    first = readFileSync(resolve(dir, "mcp-market.json"));
+    full = readFileSync(resolve(dir, "mcp-market.pack"));
+  } else {
+    const json = signedInput(env, "json");
+    const pack = signedInput(env, "pack");
+    if (json.folder !== pack.folder) throw Error("Mixed MCP catalog versions");
+    first = await download(json.url, "json", request);
+    full = await download(pack.url, "pack", request);
+  }
+  if (first.length > limits.json || full.length > limits.pack) throw Error("Oversized MCP catalog");
+  validateCatalog(first, full, env);
+  return { first, full };
+}
+
 // The two approved inputs are emitted verbatim. Never expose the source directory.
 export function mcpCatalog(env: NodeJS.ProcessEnv): Plugin {
   return {
     name: "eduflow-mcp-catalog",
     apply: "build",
-    buildStart() {
-      const dir = env.MCP_MARKET_DIR;
-      if (!dir && env.VITE_EDUFLOW_BROWSER_FIRST !== "true" && !env.MCP_MARKET_JSON_SHA256 && !env.MCP_MARKET_PACK_SHA256) return;
-      if (!dir) throw new Error("Browser-first builds require MCP_MARKET_DIR");
-      const first = readFileSync(resolve(dir, "mcp-market.json"));
-      const full = readFileSync(resolve(dir, "mcp-market.pack"));
-      validateCatalog(first, full, env);
+    async buildStart() {
+      const inputs = await loadCatalog(env);
+      if (!inputs) return;
+      const { first, full } = inputs;
       this.emitFile({ type: "asset", fileName: "mcp-market.json", source: first });
       this.emitFile({ type: "asset", fileName: "mcp-market.pack", source: full });
     },
