@@ -450,7 +450,7 @@ export function createDisplayCardTool(client: SupabaseClient, user: User, contex
         return { skipped: "card_lookup_failed" };
       }
     },
-    toModelOutput: ({ output }) => ({
+    toModelOutput: ({ output }: { output: AssistantDisplayCardOutput }) => ({
       type: "json",
       value: "card" in output
         ? { shown: true, cardType: output.card.cardType }
