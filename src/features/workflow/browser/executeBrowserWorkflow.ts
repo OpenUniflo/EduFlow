@@ -6,6 +6,7 @@ import type { WorkflowNodeTestResult } from "../repository/v2/WorkflowApiV2";
 import { browserNodeTestBlockReason } from "./browserNodeTest";
 import { Annotation, END, START, StateGraph, messagesStateReducer } from "@langchain/langgraph/web";
 import { HumanMessage, RemoveMessage } from "@langchain/core/messages";
+import { modelFailure } from "./modelFailure";
 import type { ModelMessage } from "ai";
 import Ajv from "ajv";
 import type { StepRecovery, Binding, JsonSchema, JsonValue, Predicate, WorkflowDefinitionV2, WorkflowNodeV2, WorkflowTool } from "../domain/v2/types";
@@ -373,7 +374,7 @@ async function processNode(...args:Parameters<typeof computeNode>) {
   try{return {...await computeNode(...args), recovery:undefined}}
   catch(cause){
     const issue=recovery(node,runtime.tools,cause,runtime.deadline);
-    if(!issue)throw cause;
+    if (!issue) throw node.type === "core.llm" ? modelFailure(cause) : cause;
     const unavailable=issue.mode==="unavailable";
     const output:RecordValue=unavailable?{result:{},status:"unavailable"}:{};
     return {output,outlets:[unavailable?"next":"failure"],tokens:undefined,modelUsage:undefined,recovery:issue};
