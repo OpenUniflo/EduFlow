@@ -75,6 +75,8 @@ export function fileFields(schema: unknown) {
     .filter(([, v]) => obj(v)["x-file"] === true)
     .map(([key, v]) => ({ key, schema: obj(v) }));
 }
+export const localFileUsed = { kind: "local-file-used" };
+export const isLocalFileUsed = (value: unknown) => obj(value).kind === localFileUsed.kind && Object.keys(obj(value)).length === 1;
 export const studentSlot = { kind: "student-upload" };
 export const isSlot = (v: unknown) => obj(v).kind === "student-upload";
 export const studentValue = { kind: "student-input" };
@@ -102,7 +104,7 @@ export function sameCaseInput(expected: unknown, actual: unknown, equal: (a: unk
       fixed[key]=studentValue;
       continue;
     }
-    if (!isRef(v) && !(Array.isArray(v) && v.length && v.every(isRef))) return false;
+    if (!isLocalFileUsed(v) && !isRef(v) && !(Array.isArray(v) && v.length && v.every(isRef))) return false;
     fixed[key] = studentSlot;
   }
   return equal(expected, fixed);

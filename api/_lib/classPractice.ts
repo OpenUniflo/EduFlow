@@ -1,3 +1,5 @@
+import { requireSafeSubmission } from "./submissionPrivacy.js";
+import { submissionRun } from "../../src/features/course/classroom/submission.js";
 import {sameCaseInput} from "../../src/features/workflow/domain/v2/files.js";
 import { checkMarks, calculate, rubricError, executionShape, ruleMarks, reportSchema, rubricSchema } from "../../src/features/course/classroom/assessment.js";
 import { z } from "zod";
@@ -181,7 +183,8 @@ export function validateClassRuns(task: PracticeTask, value: unknown, releaseId?
       "invalid_run",
       "运行记录不完整，请重新运行后选择。",
     );
-  const runs = parsed.data as unknown as PracticeRun[];
+  requireSafeSubmission(value);
+  const runs = (parsed.data as unknown as PracticeRun[]).map(submissionRun);
   if (runs.some(run => run.document.definition.workflowId !== runs[0].document.definition.workflowId))
     throw new ApiError(422, "mixed_workflows", "请选择同一个工作流的案例运行。");
   if (

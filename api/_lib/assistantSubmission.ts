@@ -1,4 +1,4 @@
-import { ATTACHMENT_LIMIT } from "../../src/shared/assistant/attachments.js";
+import { requireSafeSubmission } from "./submissionPrivacy.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { ApiError } from "./http.js";
 import { dataOrThrow } from "./query.js";
@@ -40,13 +40,13 @@ function buildResponse(assignment: Row, input: AssistantSubmissionInput): Assign
   const link = input.link?.trim().slice(0, 2_000) ?? "";
   if (link && !/^https?:\/\/[^\s]+$/i.test(link)) throw new ApiError(400, "invalid_assignment_link", "链接必须以 http:// 或 https:// 开头");
   const body = [note, ...(link ? [`链接：${link}`] : [])].filter(Boolean).join("\n");
-  const ids = [...new Set(input.attachmentSourceIds ?? [])].slice(0, ATTACHMENT_LIMIT);
-  if (!body && !ids.length) throw new ApiError(400, "invalid_assignment_response", "请提供备注、链接或一份本人文件");
+  requireSafeSubmission({ body, attachmentSourceIds: input.attachmentSourceIds });
+  if (!body) throw new ApiError(400, "invalid_assignment_response", "请提供备注或链接");
   const experience = (assignment.experience ?? null) as Row | null;
   const kind = experience?.type === "code" || experience?.type === "trace" ? "code" : "answer";
   const response = kind === "code"
-    ? { kind: "code" as const, ...(body ? { code: body } : {}), fileName: "对话提交", ...(ids.length ? { attachmentSourceIds: ids } : {}) }
-    : { kind: "answer" as const, text: body, ...(ids.length ? { attachmentSourceIds: ids } : {}) };
+    ? { kind: "code" as const, ...(body ? { code: body } : {}), fileName: "对话提交" }
+    : { kind: "answer" as const, text: body };
   const parsed = parseAssignmentResponse(response);
   if (!parsed) throw new ApiError(400, "invalid_assignment_response", "提交内容无法保存");
   return parsed;
@@ -68,17 +68,7 @@ export async function submitAssignmentFromAssistant(input: AssistantSubmissionIn
     throw new ApiError(422, "practice_executor_unavailable", "这个动手任务不能通过提交收口。");
   }
   if (assignment.mode === "workflow" || (assignment.experience as Row | null)?.type === "workflow") {
-    throw new ApiError(422, "workflow_submission_required", "工作流动手任务要在作品画布中提交，对话提交只适用于文本与文件成果。");
-  }
-
-  const ids = response.attachmentSourceIds ?? [];
-  if (ids.length) {
-    const sources = await client.from("user_evidence_sources").select("id,source_sha256")
-      .in("id", ids).eq("user_id", user.id).eq("parse_status", "ready").is("archived_at", null);
-    const rows = dataOrThrow(sources.data as Row[] | null, sources.error, "Assistant submission attachments");
-    if (rows.length !== ids.length || rows.some((source) => !source.source_sha256)) {
-      throw new ApiError(404, "practice_attachment_unavailable", "请选择本人已解析且未归档的文件。");
-    }
+    throw new ApiError(422, "workflow_submission_required", "工作流动手任务要在作品画布中提交，对话提交只适用于文字和链接。");
   }
 
   let { eligibility } = await readAssignmentEligibility(client, user.id, courseId, assignmentId);

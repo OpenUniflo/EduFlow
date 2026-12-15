@@ -1,6 +1,7 @@
+import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
 import { supabaseClient } from "@/shared/api/supabaseClient";
 import { compactAccountCollection, readAccountData, updateAccountData } from "@/shared/browser/accountStore";
-import { isRef, MiB, type FileRef } from "../domain/v2/files";
+import { refs, isRef, MiB, type FileRef } from "../domain/v2/files";
 
 const collection = "workflow-file-blobs";
 type Files = Record<string, { ref: FileRef; blob: Blob; saved: number }>;
@@ -91,4 +92,26 @@ export async function manageFiles(owner: string, remove?: string) {
       }) : await readAccountData<Files>(owner, collection);
   await account(owner);
   return Object.values(files ?? {}).map(item => item.ref);
+}
+
+/** A model or script can echo the entire input as its output. Block that copy too. */
+export async function checkFileCopies(input: unknown, value: unknown) {
+  assertSubmissionSafe(value);
+  const serialized = JSON.stringify(value);
+  for (const ref of refs(input)) {
+    if (!ref.id.startsWith("local:")) throw Error("请重新选择本机文件后运行。");
+    const file = await readLocalFile(ref);
+    if (ref.size > 1024 * 1024) continue;
+    const text = await file.text();
+    const raw = new Uint8Array(await file.arrayBuffer());
+    let bytes = "";
+    for (let i=0; i<raw.length; i+=8192) bytes += String.fromCharCode(...raw.subarray(i,i+8192));
+    const encoded = btoa(bytes);
+    const contains = (item: unknown): boolean => {
+      if (typeof item === "string") return item === text || item === encoded ||
+        (text.trim().length >= 8 && item.includes(text.trim())) || (encoded.length >= 12 && item.includes(encoded));
+      return !!item && typeof item === "object" && Object.values(item).some(contains);
+    };
+    if (serialized.includes(ref.id) || contains(value)) throw Error("结果包含文件原件或本机引用。请仅输出需要提交的分析结果。");
+  }
 }

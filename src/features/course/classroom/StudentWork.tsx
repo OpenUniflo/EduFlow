@@ -1,3 +1,4 @@
+import { prepareSubmission } from "./prepareSubmission";
 import { TaskRound } from "./TaskRound";
 import {WorkflowDialog} from "@/features/workflow/editor/v2/WorkflowDialog";
 import {uploadKeys} from "@/features/workflow/domain/v2/files";
@@ -365,7 +366,7 @@ function TaskWorkspace({
       await classRequest(
         "submit",
         { id: d.id },
-        { releaseId: d.releaseId, requestId, runs: draft.runs },
+        { releaseId: d.releaseId, requestId, runs: await prepareSubmission(draft.runs) },
       );
       // A committed request identity must never authorize a later Attempt.
       submitRequest.current = undefined;

@@ -1,3 +1,5 @@
+import { projectRuns } from "../../src/features/course/classroom/submission.js";
+import { fileSchema, studentSlot, localFileUsed } from "../../src/features/workflow/domain/v2/files.js";
 import { describe, expect, it } from "vitest";
 import {
   createEditorV2,
@@ -142,3 +144,29 @@ describe("versioned student reports",()=>{
     expect(()=>validateClassRuns(assignment,runs,releaseId)).toThrow(/依据/)
   })
 })
+
+describe("classroom privacy boundary", () => {
+  const input = { source: studentSlot };
+  const fileTask = { ...task, cases: [{ ...task.cases[0], input }], minimumRuns: 1,
+    inputSchema: {type:"object",properties:{source:fileSchema()}} };
+  it("submits an untrusted local-use marker and only step metadata", () => {
+    const run = sample(0);
+    run.input = {source:{kind:"workflow-file",id:"local:123",mime:"text/plain",sha256:"abc",size:8,name:"never-send.txt"}};
+    run.steps[0].input = "marker-never-send";
+    run.steps[0].output = {secret:"marker-never-send"};
+    expect(()=>validateClassRuns(fileTask,[run])).toThrow();
+    const [safe] = projectRuns([run]);
+    const result = validateClassRuns(fileTask,[safe]);
+    expect(result.runs[0].input).toEqual({source:localFileUsed});
+    expect(JSON.stringify(result.runs)).not.toContain("never-send");
+    expect(result.runs[0].steps[0]).not.toHaveProperty("output");
+    expect(()=>validateClassRuns(fileTask,[{...safe,input:{source:{...localFileUsed,verified:true}}}])).toThrow();
+  });
+  it.each(["blob:https://example.test/abc", "local:123", "data:application/pdf;base64,YQ==",
+    "https://example.test/storage/v1/object/sign/course/x", {apiKey:"example"}, {kind:"workflow-file"}])(
+    "blocks private values on client and server", output => {
+      const run = {...sample(0), output};
+      expect(()=>projectRuns([run])).toThrow();
+      expect(()=>validateClassRuns(task,[run,sample(1)])).toThrow();
+    });
+});

@@ -1,3 +1,4 @@
+import { fileIssue, isLocalFileUsed, obj } from "@/features/workflow/domain/v2/files";
 import { useEffect, useState } from "react";
 import { BrowserWorkflowApi } from "@/features/workflow/browser/BrowserWorkflowApi";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
@@ -6,7 +7,24 @@ import type { JsonValue, WorkflowThreadV2 } from "@/features/workflow/domain/v2/
 import { RunSummary } from "./FrozenRunViewer";
 import type { PracticeRun } from "./model";
 
-export function SubmissionTrial({ source: submitted, onTrace }: { source: PracticeRun; onTrace(trace: PracticeRun): void }) {
+export function SubmissionTrial({source,onTrace}: {source: PracticeRun; onTrace(trace: PracticeRun): void}) {
+  const [files,setFiles] = useState<JsonValue>({});
+  const [ready,start] = useState(false);
+  const [error,setError] = useState("");
+  const keys = Object.keys(obj(source.input)).filter(key => isLocalFileUsed(obj(source.input)[key]));
+  if (!keys.length) return <Trial source={source} onTrace={onTrace}/>;
+  const fields = obj(source.document.definition.inputSchema.properties);
+  const properties = Object.fromEntries(keys.map(key=>[key, fields[key]]));
+  const invalid = keys.some(key=>!obj(fields[key])["x-file"] || !!fileIssue(obj(fields[key]),obj(files)[key]));
+  if (!ready) return <section><p>学生使用了本机文件。请用自己的测试文件和个人模型复跑。</p>
+    <SchemaForm schema={{type:"object",properties,required:keys,additionalProperties:false}}
+      label="教师测试文件" value={files} onChange={setFiles} onInvalid={setError}/>
+    {error && <p role="alert">{error}</p>}
+    <button disabled={invalid || !!error} onClick={()=>start(true)}>使用我的文件试运行</button></section>;
+  return <Trial source={{...source,input:{...obj(source.input),...obj(files)}}} onTrace={onTrace}/>;
+}
+
+function Trial({ source: submitted, onTrace }: { source: PracticeRun; onTrace(trace: PracticeRun): void }) {
   const [source] = useState(submitted);
   const [attempt, restart] = useState(0);
   const [record, setRecord] = useState<PracticeRun>();

@@ -1,10 +1,12 @@
+import { deploymentFeatures } from "../_lib/runtime.js";
+import { requireSafeSubmission } from "../_lib/submissionPrivacy.js";
 import {classRounds} from "../_lib/classRounds.js";
 import {allRows} from "../_lib/query.js";
 import {createHash} from 'node:crypto';
 import {teachingPack,type TeachingPack} from '../../src/features/workflow/domain/v2/teachingPack.js';
 import {workflowSecretProjection} from '../_lib/workflowV2Protocol.js';
 import {checkFiles} from "./workflowFiles.js";
-import {caseSchema,uploadKeys} from "../../src/features/workflow/domain/v2/files.js";
+import {caseSchema,uploadKeys,localFileUsed,isSlot,obj,fileFields,refs} from "../../src/features/workflow/domain/v2/files.js";
 import {publicTask,ruleMarks} from "../../src/features/course/classroom/assessment.js";
 import { listOwnClassReceipts } from "../_lib/classReceipts.js";
 import { loadTemplatePackage } from "../_lib/workflowTemplatePackage.js";
@@ -592,7 +594,11 @@ export default handleApi(async (req, res) => {
     if (selected && (tasks.length !== selected.length || (p.taskId && (selected.length !== 1 || selected[0] !== p.taskId))))
       throw new ApiError(409,"selection_changed","任务范围已变更，请重新核对。");
     if(p.taskIds && !p.expectedRounds)throw new ApiError(409,"missing_preview","请重新核对任务轮次。");
-    for (const task of tasks) for(const sample of task.cases) await checkFiles(db,actor,sample.input,task.inputSchema,true);
+    for (const task of tasks) for(const sample of task.cases) {
+      if (deploymentFeatures().workflowFileMode === "local" && refs(sample.input).length)
+        throw new ApiError(422, "local_files_only", "案例文件须由学生在本机选择。");
+      await checkFiles(db,actor,sample.input,task.inputSchema,true);
+    }
     if (!tasks.length) throw new ApiError(422,"no_workflow_tasks","请先补全一个可发布的工作流实训。");
     data(
       await db.rpc(p.expectedRounds?"publish_selected_class_tasks":"publish_class_tasks", {
@@ -826,6 +832,7 @@ export default handleApi(async (req, res) => {
     }
     if(op==="check-case"){
       const input=parse(z.object({caseId:text,output:z.json()}),b)
+      requireSafeSubmission(input.output);
       const ex=d.task.cases.find(c=>c.id===input.caseId)
       if(!d.started||!ex||!d.task.rubric)throw missing()
       json(res,200,{marks:ruleMarks(d.task.rubric,ex,input.output)})
@@ -833,9 +840,20 @@ export default handleApi(async (req, res) => {
     }
     const { runs, metrics } = validateClassRuns(d.task, b.runs,d.releaseId);
     for(const run of runs){
-      const keys=uploadKeys(d.task.cases.find(c=>c.id===run.caseId)?.input);
-      if(keys.length && (!d.task.inputSchema || !validateSchemaValue(d.task.inputSchema,run.input).valid))throw new ApiError(422,"invalid_files","请按题面提供案例输入，并检查文件和字段类型。");
-      await checkFiles(db,actor,run.input,d.task.inputSchema,false,keys);
+      const sample = d.task.cases.find(c=>c.id===run.caseId)!;
+      const keys = uploadKeys(sample.input);
+      const schema = d.task.inputSchema;
+      if (keys.length) {
+        if (!schema) throw new ApiError(422,"invalid_files","缺少案例输入定义。");
+        const properties = {...obj(schema.properties)};
+        for (const field of fileFields(schema)) {
+          if (isSlot(obj(sample.input)[field.key])) properties[field.key] = {const:localFileUsed};
+        }
+        if (!validateSchemaValue({...schema,properties},run.input).valid)
+          throw new ApiError(422,"invalid_files","请重新运行并检查文件使用标记及案例字段。");
+      }
+      if (d.task.outputSchema && !validateSchemaValue(d.task.outputSchema,run.output).valid)
+        throw new ApiError(422,"invalid_output","运行结果不符合题面格式。");
     }
     const id = data(
       await db.rpc("submit_class_work", {

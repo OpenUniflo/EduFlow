@@ -1,3 +1,5 @@
+import { checkFileCopies } from "@/features/workflow/browser/localFiles";
+import { submissionInput } from "./submission";
 import {pendingNode} from "@/features/workflow/domain/v2/workflowPackage";
 import {caseSchema,refs} from "@/features/workflow/domain/v2/files";
 import { z } from "zod";
@@ -82,6 +84,7 @@ export async function evaluate(
   const r = d.task.rubric!;
   const criteria = r.criteria.filter((c) => c.method === "ai");
   const report: Report = { ...run.selfReview, marks: [], status: "pending" };
+  await checkFileCopies(run.input, run.output);
   const secrets = browserToolCredentialValues(owner);
   if (containsBrowserRunSecret(run.output, secrets)) throw Error("输出含敏感字段，未发送评价请求。");
   if (criteria.length !== r.criteria.length) {
@@ -106,7 +109,7 @@ export async function evaluate(
     const data = JSON.stringify({
       inputFieldLabels: labels,
       task: d.task.description,
-      input: run.input,
+      input: submissionInput(run.input),
       ...modelScope(d.task, run.output),
     });
     const protectedValues = [...secrets, configuration.key ?? ""];

@@ -1,3 +1,4 @@
+import { projectRuns } from "./submission";
 import { useState, useMemo, useEffect } from "react";
 import {
   isSlot,
@@ -149,7 +150,7 @@ export function useCaseFiles(owner: string, d: PracticeDelivery) {
           <small>
             修改输入后只需重跑此案例。
             {keys.some((k) => isSlot(obj(c.input)[k]))
-              ? "提交后，评阅教师可以查看原文件。"
+              ? "原文件留在本机，教师只看到使用标记和提交结果。"
               : ""}
           </small>
         )}
@@ -175,14 +176,13 @@ export function checkCase(input: unknown) {
   if (error) throw Error(error);
 }
 export function SubmissionFiles({ runs }: { runs: PracticeRun[] }) {
-  const files = Array.from(
-    new Map(runs.flatMap((r) => refs(r.input)).map((f) => [f.id, f])).values(),
-  );
-  return files.length ? (
-    <section className="wf-case-files">
-      <b>将随运行提交 {files.length} 份文件</b>
-      <p>评阅教师可查看和下载这些版本的原文件。后续修改不会影响已提交版本。</p>
-      <FileList value={files} />
-    </section>
-  ) : null;
+  try {
+    const projected = projectRuns(runs);
+    return <section className="wf-case-files">
+      <b>教师可见内容 · {runs.length} 次运行</b>
+      <p>提交工作流定义、案例字段、执行状态、结果和自评。模型生成的结果也会提交，请先检查。文件仅显示使用标记，不提供原件。</p>
+      {projected.map((run,i) => <details key={run.runId}><summary>案例 {i+1} · 查看提交内容</summary>
+        <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:"32vh",overflow:"auto"}}>{JSON.stringify(run,null,2)}</pre></details>)}
+    </section>;
+  } catch (error) { return <p role="alert">{(error as Error).message}</p>; }
 }

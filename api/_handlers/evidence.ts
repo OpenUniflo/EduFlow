@@ -71,15 +71,7 @@ export default handleApi(async(request,response)=>{
     json(response,200,{added,next:nodes?.length===12?nodes[nodes.length-1].id:null,model:env.embeddingModel,dimensions:env.embeddingDimensions});return;
   }
   if(body.action==='upload') {
-    if(body.assignmentId) {
-      if(!body.courseId)throw new ApiError(400,'course_required','Course required');
-      const assignment=await client.from('course_assignments').select('id').eq('course_id',body.courseId).eq('id',body.assignmentId).maybeSingle();
-      if(!dataOrThrow(assignment.data,assignment.error,'Practice upload context'))throw new ApiError(404,'assignment_not_found','Assignment unavailable');
-    }
-    if(body.actionRunId) {
-      const run=await client.from('edge_action_runs').select('id').eq('user_id',user.id).eq('id',body.actionRunId).eq('course_id',body.courseId??'').eq('assignment_id',body.assignmentId??'').maybeSingle();
-      if(!dataOrThrow(run.data,run.error,'Practice upload execution'))throw new ApiError(404,'run_not_found','Execution unavailable');
-    }
+    if (body.assignmentId || body.actionRunId) throw new ApiError(410, "attachments_disabled", "作业不再接收附件。");
     const id=randomUUID();const path=`${user.id}/${id}`;
     const result=await server.from('user_evidence_sources').insert({id,user_id:user.id,title:body.title,storage_path:path,content_type:body.contentType,byte_size:body.size,provenance:{kind:body.assignmentId?'practice-attachment':body.supplement?'user-supplement':'user-upload',...(body.courseId?{courseId:body.courseId}:{}),...(body.assignmentId?{assignmentId:body.assignmentId}:{}),...(body.actionRunId?{actionRunId:body.actionRunId}:{})}}).select().single();
     const source=dataOrThrow(result.data,result.error,'Evidence source creation');

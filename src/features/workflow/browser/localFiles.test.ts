@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { portableFiles, fileSchema } from "../domain/v2/files";
-import { readLocalFile, saveLocalFile, validateFile, manageFiles } from "./localFiles";
+import { checkFileCopies, readLocalFile, saveLocalFile, validateFile, manageFiles } from "./localFiles";
 const state = vi.hoisted(() => ({ id: "student", db: new Map<string, unknown>() }));
 vi.mock("@/shared/api/supabaseClient", () => ({ supabaseClient: {auth:{getSession: async () => ({data:{session:{user:{id:state.id}}}})}} }));
 vi.mock("@/shared/browser/accountStore", () => ({
@@ -25,4 +25,11 @@ describe("local workflow files", () => {
   it.each(["bad.json", "bad.png", "bad.pdf", "bad.exe", "bad/evil.csv"])("rejects %s", name => {
     expect(() => validateFile(name, new TextEncoder().encode("invalid").buffer)).toThrow();
   });
+});
+
+it("blocks indirect copies in results, including short base64 strings", async () => {
+  const ref = await saveLocalFile(new File(["synthetic-input-15"], "source.txt"));
+  await expect(checkFileCopies(ref, {result:"quote: synthetic-input-15"})).rejects.toThrow();
+  await expect(checkFileCopies(ref, {result:btoa("synthetic-input-15")})).rejects.toThrow();
+  await expect(checkFileCopies(ref, {result:"analysis complete"})).resolves.toBeUndefined();
 });

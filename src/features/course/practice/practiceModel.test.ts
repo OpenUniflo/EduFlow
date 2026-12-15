@@ -33,12 +33,14 @@ describe("unified practice compatibility", () => {
 });
 
 describe("practice submission payload", () => {
-  it("uses the unified answer payload for new practices and note + link + attachments", () => {
+  it("uses the unified answer payload for new practices and note + link without old attachments", () => {
     const response = buildPracticeResponse("unified", {
       note: "复现命令已记录", link: "https://example.test/run", linkedWorkName: "ReAct 工作流", linkedWorkVersion: "预览 v3",
       attachmentIds: ["a", "b", "a"], attachmentNames: ["run.md", "readme.md"]
     });
-    expect(response).toMatchObject({ kind: "answer", attachmentSourceIds: ["a", "b"] });
+    expect(response).toMatchObject({ kind: "answer" });
+    expect(response).not.toHaveProperty("attachmentSourceIds");
+    expect(buildPracticeResponse("unified", {note:"",link:"",attachmentIds:["a"],attachmentNames:["run.md"]})).toBeNull();
     expect(response && "text" in response ? response.text : "").toContain("链接：https://example.test/run");
     expect(response && "text" in response ? response.text : "").toContain("预览 v3");
   });

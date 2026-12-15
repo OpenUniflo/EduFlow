@@ -1,3 +1,4 @@
+import { requireSafeSubmission } from "../_lib/submissionPrivacy.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
 import { invitedWorkflowReviews, reviewerOptions } from "../_lib/privateWorkflowReviews.js";
 import { proposePersonalWork } from "../_lib/personalCourseWork.js";
@@ -478,6 +479,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
 
     json(response, 200, { status: "started" }); return;
   }
+  requireSafeSubmission(body.response);
   const submission = parseAssignmentResponse(body.response);
   if (!submission || !body.idempotencyKey) throw new ApiError(400, "invalid_assignment_response", "A valid response and idempotency key are required");
   const workflowAssignment = assignment.mode === "workflow" || (assignment.experience as Row | null)?.type === "workflow";
@@ -489,15 +491,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const retry = dataOrThrow(retryResult.data as Row | null, retryResult.error, "Assignment retry lookup");
     if (!retry) throw new ApiError(409, "assignment_not_started", "Start an eligible Assignment before submitting; submitted or completed work cannot be resubmitted");
   }
-  {
-    const ids = submission.attachmentSourceIds ?? [];
-    if (submission.kind==='code' && !submission.code?.trim() && !ids.length) throw new ApiError(400, 'file_content_required', '请提交实际代码或已上传的文件。');
-    if (ids.length) {
-      const sources = await client.from('user_evidence_sources').select('id,source_sha256').in('id', ids).eq('user_id',user.id).eq('parse_status','ready').is('archived_at',null);
-      const rows = dataOrThrow(sources.data,sources.error,'Practice attachment ownership');
-      if (rows.length !== ids.length || rows.some(source => !source.source_sha256)) throw new ApiError(404,'practice_attachment_unavailable','请选择本人已解析且未归档的文件。');
-    }
-  }
+  if (submission.kind === "code" && !submission.code?.trim()) throw new ApiError(400, "file_content_required", "请提交实际代码。");
   const evaluator: "teacher" | "ai" = body.evaluator === "ai" ? "ai" : "teacher";
   if (evaluator === "ai") {
     if (workflowAssignment) throw new ApiError(422, "ai_evaluation_unsupported_submission", "工作流提交需要老师验收，不能使用 AI 评估者。");

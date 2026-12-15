@@ -117,20 +117,16 @@ export function buildPracticeResponse(
 ): AssignmentResponse | null {
   if (!canSubmitPractice(compatibility)) return null;
   const text = practiceSubmissionText(draft);
-  const attachmentSourceIds = [...new Set(draft.attachmentIds)].slice(0, ATTACHMENT_LIMIT);
-  if (!text.trim() && !attachmentSourceIds.length) return null;
+  if (!text.trim()) return null;
   if (compatibility === "legacy-code" || compatibility === "legacy-trace") {
     return {
       kind: "code",
       ...(text.trim() ? { code: text } : {}),
-      ...(draft.attachmentNames.length ? { fileName: draft.attachmentNames.slice(0, ATTACHMENT_LIMIT).join("、") } : {}),
-      ...(attachmentSourceIds.length ? { attachmentSourceIds } : {})
     };
   }
   return {
     kind: "answer",
     text,
-    ...(attachmentSourceIds.length ? { attachmentSourceIds } : {})
   };
 }
 
@@ -168,16 +164,15 @@ export type PracticeChecklistItem = {
 };
 
 /**
- * The server accepts any one of note, link, attachment or linked Work. Show one
+ * The server accepts any one of note, link or linked Work. Show one
  * required "submission content" condition plus optional supporting inputs; do
  * not mark each supporting input as mandatory.
  */
 export function practiceChecklist(draft: PracticeDraft): PracticeChecklistItem[] {
-  const hasContent = Boolean(draft.note.trim() || draft.link.trim() || draft.attachmentIds.length || draft.linkedWorkName);
+  const hasContent = Boolean(draft.note.trim() || draft.link.trim() || draft.linkedWorkName);
   return [
-    { id: "content", label: "提交内容", detail: "备注、链接、附件或关联作品至少一项", done: hasContent, required: true },
+    { id: "content", label: "提交内容", detail: "备注、链接或关联作品至少一项", done: hasContent, required: true },
     { id: "note", label: "提交备注", detail: draft.note.trim() ? "已写明完成过程与验证结果" : "可选：完成过程、结果与边界", done: Boolean(draft.note.trim()), required: false },
-    { id: "attachment", label: "附件 / 运行记录", detail: draft.attachmentNames.length ? `${draft.attachmentNames.length} 份原始文件` : "可选：上传可复核的文件", done: draft.attachmentNames.length > 0, required: false },
     { id: "link", label: "外部链接", detail: draft.link.trim() ? "已附仓库或演示链接" : "可选：仓库或演示链接", done: Boolean(draft.link.trim()), required: false },
     { id: "work", label: "关联作品", detail: draft.linkedWorkName ? `${draft.linkedWorkName}${draft.linkedWorkVersion ? ` · ${draft.linkedWorkVersion}` : ""}` : "可选：从我的作品选择", done: Boolean(draft.linkedWorkName), required: false }
   ];

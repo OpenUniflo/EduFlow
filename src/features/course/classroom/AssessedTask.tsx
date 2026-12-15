@@ -1,3 +1,4 @@
+import { prepareSubmission } from "./prepareSubmission";
 import { BrowserModelProviders } from "@/features/workflow/browser/BrowserModelProviders";
 import { WorkflowTransfer } from "@/features/workflow/editor/v2/WorkflowTransfer";
 import { type WorkflowPackage, packageNeeds } from "@/features/workflow/domain/v2/workflowPackage";
@@ -315,11 +316,7 @@ export function AssessedTask({
           {
             releaseId: d.releaseId,
             requestId: p.requestId,
-            runs: recent.map((row) => {
-              const { digest: hash, ...run } = row;
-              void hash;
-              return run;
-            }),
+            runs: await prepareSubmission(recent),
           }
         );
       } else await classRequest("withdraw", {}, { id: confirm, source: "panel" });
