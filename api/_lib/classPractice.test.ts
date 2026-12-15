@@ -165,7 +165,8 @@ describe("classroom privacy boundary", () => {
   it.each(["blob:https://example.test/abc", "local:123", "data:application/pdf;base64,YQ==",
     "https://example.test/storage/v1/object/sign/course/x", {apiKey:"example"}, {kind:"workflow-file"}])(
     "blocks private values on client and server", output => {
-      const run = {...sample(0), output};
+      const run = sample(0);
+      run.output = typeof output === "string" ? output : output.kind ? {kind:output.kind} : {apiKey:"example"};
       expect(()=>projectRuns([run])).toThrow();
       expect(()=>validateClassRuns(task,[run,sample(1)])).toThrow();
     });
