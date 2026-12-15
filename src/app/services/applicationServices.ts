@@ -1,3 +1,4 @@
+import { hydrateFeatures, type DeploymentFeatures } from "@/shared/browser/deploymentFeatures";
 import { computeNavigationPlan } from "@/shared/learning/navigationEngine";
 import type { NavigationDecision, NavigationEngineInput } from "@/shared/learning/navigation";
 import type { CourseCreationService } from "@/features/course/creation/CourseCreationService";
@@ -144,7 +145,7 @@ async function loadBrowserPrivateCourses(userId: string) {
   }
 }
 
-type KnowledgeHydration = { graph: KnowledgeGraph; governance: DomainGovernanceState; profile: { displayName: string; role: UserRole; capabilities: UserCapability[] } | null };
+type KnowledgeHydration = { features?: DeploymentFeatures; graph: KnowledgeGraph; governance: DomainGovernanceState; profile: { displayName: string; role: UserRole; capabilities: UserCapability[] } | null };
 
 async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<typeof loadPublishedCatalog>>) {
   const snapshot = browserFirstRelease ? publication ?? await loadPublishedCatalog() : undefined;
@@ -163,6 +164,7 @@ async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<
   } else {
     knowledge = await apiRequest<KnowledgeHydration>("/api/knowledge");
   }
+  if (!snapshot) hydrateFeatures(knowledge.features);
   knowledgeRepository.hydrate(knowledge.graph);
   previewApplicationServices.bindKnowledgeCatalog(knowledge.graph.nodes.filter((node) => node.status === "active").map((node) => node.id));
   domainGovernanceRepository.hydrate(knowledge.governance);
@@ -192,7 +194,8 @@ export async function hydrateApplicationServices(userId: string) {
       if (!cachedProfile) throw new Error("Reconnect once to load the account profile.");
       return cachedProfile;
     }
-    const identity = await apiRequest<Profile | Pick<KnowledgeHydration, "profile">>("/api/knowledge?view=profile");
+    const identity = await apiRequest<(Profile | Pick<KnowledgeHydration, "profile">) & { features?: DeploymentFeatures }>("/api/knowledge?view=profile");
+    hydrateFeatures(identity.features);
     const profile = "profile" in identity ? identity.profile : identity;
     if (!profile) throw new Error("Authenticated profile hydration returned no profile");
     await updateAccountData<Profile>(userId, "browser-profile", () => profile).catch(() => undefined);

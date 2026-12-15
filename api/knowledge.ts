@@ -1,3 +1,4 @@
+import { deploymentFeatures } from "./_lib/runtime.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createOptionalUserSupabase, ensureProfile } from "./_lib/supabase.js";
 import { handleApi, json, methodNotAllowed } from "./_lib/http.js";
@@ -24,7 +25,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (!user) return json(response, 401, { error: { code: "unauthorized", message: "Sign-in is required." } });
     const result = await client.from("profiles").select("display_name, role, capabilities").eq("id", user.id).single();
     const profile = dataOrThrow(result.data, result.error, "Profile query");
-    return json(response, 200, { displayName: profile.display_name, role: profile.role, capabilities: profile.capabilities });
+    return json(response, 200, { features: deploymentFeatures(), displayName: profile.display_name, role: profile.role, capabilities: profile.capabilities });
   }
   const [nodesResult, revisionsResult, edgesResult, domainsResult, assignmentsResult, candidatesResult, proposalsResult, metadataResult, profileResult] = await Promise.all([
     user ? client.from("knowledge_nodes").select("*").order("id") : client.from("knowledge_nodes").select("*").eq("scope", "global").eq("status", "active").order("id"),
@@ -67,5 +68,5 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const proposals = dataOrThrow(proposalsResult.data as ProposalRow[] | null, proposalsResult.error, "Domain proposal query").map((row) => ({ id: row.id, suggestedName: row.suggested_name, suggestedDescription: row.suggested_description ?? undefined, suggestedColor: row.suggested_color, suggestedNodeIds: row.suggested_node_ids, confidence: row.confidence, status: row.status, algorithmVersion: row.algorithm_version, generatedAt: row.generated_at }));
   const metadata = dataOrThrow(metadataResult.data as { revision: number } | null, metadataResult.error, "Domain governance metadata query");
   const profile = dataOrThrow(profileResult.data as { display_name: string; role: string; capabilities: string[] } | null, profileResult.error, "Profile query");
-  json(response, 200, { graph: { nodes, revisions, edges }, governance: { domains, assignments, candidates, proposals, revision: metadata?.revision ?? 0 }, profile: profile ? { displayName: profile.display_name, role: profile.role, capabilities: profile.capabilities } : null });
+  json(response, 200, { features: deploymentFeatures(), graph: { nodes, revisions, edges }, governance: { domains, assignments, candidates, proposals, revision: metadata?.revision ?? 0 }, profile: profile ? { displayName: profile.display_name, role: profile.role, capabilities: profile.capabilities } : null });
 });
