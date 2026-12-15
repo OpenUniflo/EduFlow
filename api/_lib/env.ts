@@ -1,3 +1,5 @@
+import { ApiError } from "./http.js";
+
 export type ServerEnvironment = {
   supabaseUrl: string;
   supabaseSecretKey: string;
@@ -71,6 +73,9 @@ export function readServerEnvironment(env: NodeJS.ProcessEnv = process.env): Ser
 }
 
 export function readEmbeddingEnvironment(env: NodeJS.ProcessEnv = process.env): EmbeddingEnvironment {
+  if (env.EDUFLOW_EMBEDDING_ENABLED !== "true") {
+    throw new ApiError(503, "embedding_disabled", "向量检索暂未开放，无法生成课程知识或分析能力。");
+  }
   const provider = required("EMBEDDING_PROVIDER", env.EMBEDDING_PROVIDER);
   if (provider !== "dmxapi" && provider !== "aliyun") throw new Error("EMBEDDING_PROVIDER must be dmxapi or aliyun");
   return {

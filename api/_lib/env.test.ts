@@ -14,8 +14,14 @@ describe("server environment", () => {
     });
   });
 
+  it.each([undefined, "false"])("blocks vector operations before provider setup when enabled is %s", enabled => {
+    expect(() => readEmbeddingEnvironment({ EDUFLOW_EMBEDDING_ENABLED: enabled }))
+      .toThrow(expect.objectContaining({ status: 503, code: "embedding_disabled" }));
+  });
+
   it("validates the fixed embedding contract", () => {
     expect(readEmbeddingEnvironment({
+      EDUFLOW_EMBEDDING_ENABLED: "true",
       EMBEDDING_PROVIDER: "dmxapi",
       EMBEDDING_BASE_URL: "https://www.dmxapi.cn/v1/",
       EMBEDDING_API_KEY: "embedding-server-only",
@@ -31,7 +37,7 @@ describe("server environment", () => {
   });
 
   it("accepts the configured Aliyun embedding contract without weakening dimension validation", () => {
-    const config = { EMBEDDING_PROVIDER: "aliyun", EMBEDDING_BASE_URL: "https://example.aliyuncs.com/compatible-mode/v1/", EMBEDDING_API_KEY: "server-only", EMBEDDING_MODEL: "qwen3.7-text-embedding", EMBEDDING_DIMENSIONS: "1024" };
+    const config = { EDUFLOW_EMBEDDING_ENABLED: "true", EMBEDDING_PROVIDER: "aliyun", EMBEDDING_BASE_URL: "https://example.aliyuncs.com/compatible-mode/v1/", EMBEDDING_API_KEY: "server-only", EMBEDDING_MODEL: "qwen3.7-text-embedding", EMBEDDING_DIMENSIONS: "1024" };
     expect(readEmbeddingEnvironment(config)).toMatchObject({ embeddingProvider: "aliyun", embeddingModel: "qwen3.7-text-embedding", embeddingDimensions: 1024 });
     expect(() => readEmbeddingEnvironment({ ...config, EMBEDDING_DIMENSIONS: "768" })).toThrow(/EMBEDDING_DIMENSIONS/);
     expect(() => readEmbeddingEnvironment({ ...config, EMBEDDING_MODEL: "text-embedding-3-small" })).toThrow(/EMBEDDING_MODEL/);
@@ -55,6 +61,7 @@ describe("server environment", () => {
 
   it.each(["0", "-1", "1.5", "768", "not-a-number"])("rejects invalid embedding dimensions: %s", (dimensions) => {
     expect(() => readEmbeddingEnvironment({
+      EDUFLOW_EMBEDDING_ENABLED: "true",
       EMBEDDING_PROVIDER: "dmxapi",
       EMBEDDING_BASE_URL: "https://www.dmxapi.cn/v1",
       EMBEDDING_API_KEY: "embedding-server-only",
@@ -65,6 +72,7 @@ describe("server environment", () => {
 
   it("rejects unsupported provider and model values", () => {
     expect(() => readEmbeddingEnvironment({
+      EDUFLOW_EMBEDDING_ENABLED: "true",
       EMBEDDING_PROVIDER: "openai",
       EMBEDDING_BASE_URL: "https://www.dmxapi.cn/v1",
       EMBEDDING_API_KEY: "embedding-server-only",
@@ -72,6 +80,7 @@ describe("server environment", () => {
       EMBEDDING_DIMENSIONS: "1024"
     })).toThrow(/EMBEDDING_PROVIDER must be dmxapi/);
     expect(() => readEmbeddingEnvironment({
+      EDUFLOW_EMBEDDING_ENABLED: "true",
       EMBEDDING_PROVIDER: "dmxapi",
       EMBEDDING_BASE_URL: "https://www.dmxapi.cn/v1",
       EMBEDDING_API_KEY: "embedding-server-only",
@@ -82,6 +91,7 @@ describe("server environment", () => {
 
   it.each([undefined, "", "not-a-url", "ftp://example.com/v1"])("rejects an invalid embedding base URL: %s", (baseUrl) => {
     expect(() => readEmbeddingEnvironment({
+      EDUFLOW_EMBEDDING_ENABLED: "true",
       EMBEDDING_PROVIDER: "dmxapi",
       EMBEDDING_BASE_URL: baseUrl,
       EMBEDDING_API_KEY: "embedding-server-only",
@@ -92,6 +102,7 @@ describe("server environment", () => {
 
   it("requires the server-only embedding API key", () => {
     expect(() => readEmbeddingEnvironment({
+      EDUFLOW_EMBEDDING_ENABLED: "true",
       EMBEDDING_PROVIDER: "dmxapi",
       EMBEDDING_BASE_URL: "https://www.dmxapi.cn/v1",
       EMBEDDING_MODEL: "text-embedding-3-small",

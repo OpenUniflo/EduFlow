@@ -2,6 +2,8 @@ import { useState, useRef } from "react";
 import { FileText, UploadCloud, LockKeyhole } from "lucide-react";
 import {
   type FileRef,
+  workflowFileUploadsEnabled,
+  uploadDisabledMessage,
   obj,
   fileIssue,
   fileLimit,
@@ -155,7 +157,7 @@ export function FileField({
           {title}
           {required ? " · 必填" : ""}
         </b>
-        {teacher && (
+        {teacher && workflowFileUploadsEnabled && (
           <select
             disabled={!!status}
             aria-label={title + "来源"}
@@ -170,7 +172,7 @@ export function FileField({
         )}
       </div>
       {schema.description && <small>{String(schema.description)}</small>}
-      {slot ? (
+      {slot && workflowFileUploadsEnabled ? (
         <small>每位学生运行此案例前上传，提交后教师可查看原件。</small>
       ) : (
         <>
@@ -187,7 +189,7 @@ export function FileField({
                     )
             }
           />
-          <label
+          {!workflowFileUploadsEnabled ? <small role="status">{uploadDisabledMessage}</small> : <label
             className={"wf-file-zone" + (drag ? " is-over" : "")}
             onDragOver={(e) => {
               e.preventDefault();
@@ -216,14 +218,14 @@ export function FileField({
                 void upload(files);
               }}
             />
-          </label>
+          </label>}
         </>
       )}
-      <small>
+      {workflowFileUploadsEnabled && <small>
         {extensions || "通过安全检查的文件"} · 每份 ≤{" "}
         {String(schema["x-size"] ?? 20)} MB
         {many ? " · 最多 " + String(schema.maxItems ?? 10) + " 份" : ""}
-      </small>
+      </small>}
       {error && (
         <div role="alert">
           {error}{" "}

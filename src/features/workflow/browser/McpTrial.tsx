@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { obj } from "../domain/v2/files";
+import { obj, workflowFileUploadsEnabled, uploadDisabledMessage } from "../domain/v2/files";
 import type { JsonValue, JsonSchema } from "../domain/v2/types";
 import type { DiscoveredBrowserTool } from "./browserTools";
 import { permission } from "./McpPermissions";
@@ -142,7 +142,9 @@ export function McpTrial({
             <label key={k}>
               {k}
               {required(schema).includes(k) ? " *" : ""}
-              {file ? (
+              {file && !workflowFileUploadsEnabled ? (
+                <small>{uploadDisabledMessage}</small>
+              ) : file ? (
                 <input
                   type="file"
                   disabled={busy}
@@ -171,7 +173,7 @@ export function McpTrial({
                 />
               )}
               <small>
-                {file ? "将发送 Base64 原文件。" : ""}
+                {file && workflowFileUploadsEnabled ? "将发送 Base64 原文件。" : ""}
                 {String(spec.description ?? "")}
               </small>
             </label>
