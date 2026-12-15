@@ -1,3 +1,4 @@
+import { formats, localExtensions } from "./localFormats";
 import type { JsonSchema, JsonValue } from "../domain/v2/types";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
 import { supabaseClient } from "@/shared/api/supabaseClient";
@@ -14,11 +15,6 @@ function storageError(error: unknown) {
   if (name === "SecurityError" || name === "NotAllowedError") return Error("浏览器禁止本机存储，请检查网站存储权限。");
   return Error("无法访问本机文件存储，请检查浏览器设置后重试。");
 }
-const formats: Record<string, string> = {
-  txt: "text/plain", md: "text/markdown", csv: "text/csv", tsv: "text/tab-separated-values",
-  json: "application/json", jsonl: "application/x-ndjson", png: "image/png",
-  jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", pdf: "application/pdf",
-};
 async function account(expected?: string) {
   const { data } = await supabaseClient.auth.getSession();
   const id = data.session?.user.id;
@@ -31,12 +27,17 @@ async function digest(bytes: ArrayBuffer) {
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function validateFile(name: string, bytes: ArrayBuffer) {
+export async function validateFile(name: string, bytes: ArrayBuffer) {
   if (!bytes.byteLength || bytes.byteLength > 20 * MiB || name.length > 240 || /[\/\\\x00-\x1f\u202e]/u.test(name))
     throw Error("文件名或大小无效，单个文件须大于 0 且不超过 20 MB。");
   const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
-  if (!name.includes(".") || !Object.prototype.hasOwnProperty.call(formats, ext)) throw Error("不支持此格式，请选择文本、表格、JSON、图片或 PDF。");
+  if (!name.includes(".") || !Object.prototype.hasOwnProperty.call(formats, ext)) throw Error("本机文件支持以下格式：" + localExtensions.join("、"));
   const mime = formats[ext];
+  if (ext === "xlsx" || ext === "docx") {
+    const { validateOffice } = await import("./officeFile");
+    validateOffice(bytes, ext);
+    return mime;
+  }
   const head = String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength)));
   const signatures: Record<string, boolean> = {
     "application/pdf": head.startsWith("%PDF-"),
@@ -62,7 +63,7 @@ export async function saveLocalFile(file: File): Promise<FileRef> {
   if (file.size > 20 * MiB) throw Error("单个文件不能超过 20 MB。");
   const bytes = await file.arrayBuffer();
   const ref: FileRef = { kind: "workflow-file", id: "local:" + crypto.randomUUID(), name: file.name,
-    size: file.size, mime: validateFile(file.name, bytes), sha256: await digest(bytes) };
+    size: file.size, mime: await validateFile(file.name, bytes), sha256: await digest(bytes) };
   await account(id);
   // WebKit ephemeral IndexedDB rejects Blob values but supports typed arrays.
   const item = { ref, bytes: new Uint8Array(bytes), saved: Date.now() };

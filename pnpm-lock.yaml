@@ -97,6 +97,9 @@ importers:
       elkjs:
         specifier: ^0.12.0
         version: 0.12.0
+      fflate:
+        specifier: 0.8.2
+        version: 0.8.2
       h5p-standalone:
         specifier: 3.8.2
         version: 3.8.2(patch_hash=quk52xxxfqbmbue67x6i3oapni)
@@ -136,6 +139,9 @@ importers:
       remark-gfm:
         specifier: 4.0.1
         version: 4.0.1
+      saxes:
+        specifier: 6.0.0
+        version: 6.0.0
       three:
         specifier: ^0.185.1
         version: 0.185.1
@@ -167,9 +173,6 @@ importers:
       eslint:
         specifier: ^10.8.0
         version: 10.8.1
-      fflate:
-        specifier: 0.8.2
-        version: 0.8.2
       jsdom:
         specifier: ^30.1.3
         version: 30.1.3(@noble/hashes@1.8.0)

@@ -1,3 +1,4 @@
+import { supportedExtensions } from "../../browser/localFormats";
 import { deployment } from "@/shared/browser/deploymentFeatures";
 import { useState, useRef } from "react";
 import { FileText, UploadCloud, LockKeyhole } from "lucide-react";
@@ -149,6 +150,7 @@ export function FileField({
     }
   }
   const local = deployment.workflowFileMode === "local";
+  const supported = local ? supportedExtensions(extensions) : [];
   const slot = isSlot(value);
   if (teacher && local) return <section className="wf-files"><b>{title}</b>
     <label><input type="checkbox" checked={slot} onChange={e=>change(e.target.checked ? studentSlot : undefined)}/>
@@ -213,6 +215,7 @@ export function FileField({
             </span>
             <input
               type="file"
+              accept={local && supported.length ? supported.map(x => "." + x).join(",") : undefined}
               aria-label={title + (local ? "选择本机文件" : "上传")}
               multiple={many}
               disabled={!!status}
@@ -226,7 +229,7 @@ export function FileField({
         </>
       )}
       <small>
-        {extensions || (local ? "文本、CSV、JSON、图片、PDF" : "通过安全检查的文件")} · 每份 ≤{" "}
+        {local ? supported.join("、") || "本机暂不支持此字段要求的格式" : extensions || "通过安全检查的文件"} · 每份 ≤{" "}
         {String(schema["x-size"] ?? 20)} MB
         {many ? " · 最多 " + String(schema.maxItems ?? 10) + " 份" : ""}
       </small>
