@@ -30,7 +30,7 @@ export function PrivateWorkflowReviewer({ attemptId }: { attemptId: string }) {
     finally { setBusy(false); }
   }
   return <ObjectShellSection icon={<UserCheck size={15} />} title="本次作品评审">
-    <p>你可以邀请一位教师查看本次提交、附件和评分标准。邀请只对这次提交生效。</p>
+    <p>你可以邀请一位教师查看本次提交内容和评分标准。邀请只对这次提交生效。</p>
     {options && <><label>本次作品评审者 <select value={choice} disabled={busy} onChange={e => setChoice(e.target.value)}>
       <option value="">请选择评审者</option>{options.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select></label>
@@ -40,4 +40,8 @@ export function PrivateWorkflowReviewer({ attemptId }: { attemptId: string }) {
     </div><p role="status">{options.selected ? "已邀请 " + options.people.find(p => p.id === options.selected)?.name : options.people.length ? "尚未邀请评审者。" : "当前没有可邀请的评审者。"}</p></>}
     {error && <p role="alert">{error} <button onClick={() => setReload(n => n + 1)}>重新加载</button></p>}
   </ObjectShellSection>;
+}
+
+export function SubmissionAttachments({ count }: { count: number }) {
+  return count > 0 ? <div><dt>附件</dt><dd>{count} 份原始文件</dd></div> : null;
 }

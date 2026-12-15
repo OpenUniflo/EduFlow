@@ -35,7 +35,7 @@ import {
   isLearnerFacingExpectedOutput, learnerAcceptanceCriteria, practiceResultActions, practiceViewState, shouldStartPracticeOnInput,
   type PracticeDraft, type PracticeEvaluator
 } from "./practiceModel";
-import { PrivateWorkflowReviewer } from "./PrivateWorkflowReviewer";
+import { PrivateWorkflowReviewer, SubmissionAttachments } from "./PrivateWorkflowReviewer";
 import "./practice.css";
 
 type LoadedResult = AssignmentResult;
@@ -996,9 +996,9 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     <div ref={snapshotRef}>
       <ObjectShellSection icon={<Lock size={15} />} title="提交快照" description={`第 ${attemptNumber} 次尝试 · 只读`} actions={<Pill tone="quiet">只读</Pill>}>
         <dl className="ef-practice-snapshot">
-          <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? "文字提交" : result.response.kind === "code" ? "文件 / 链接提交" : result.response.kind === "workflow" ? "工作流冻结版本" : result.response.kind}</dd></div>
-          <div><dt>提交内容</dt><dd className={submittedOpen ? "ef-practice-full-text" : undefined}>{submittedText ? (submittedOpen ? submittedText : submittedText.slice(0, 240)) : "仅附件"}</dd></div>
-          <div><dt>附件</dt><dd>{attachmentCount ? `${attachmentCount} 份原始文件` : "无"}</dd></div>
+          <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? "文字提交" : result.response.kind === "code" ? (attachmentCount ? "文件 / 链接提交" : "文字 / 链接提交") : result.response.kind === "workflow" ? "工作流冻结版本" : result.response.kind}</dd></div>
+          <div><dt>提交内容</dt><dd className={submittedOpen ? "ef-practice-full-text" : undefined}>{submittedText ? (submittedOpen ? submittedText : submittedText.slice(0, 240)) : attachmentCount ? "仅附件" : "无文字内容"}</dd></div>
+          <SubmissionAttachments count={attachmentCount} />
           <div><dt>评估者</dt><dd>{evaluatorLabel} · {evaluatedLabel ?? "结果已保存"}</dd></div>
         </dl>
         {workflowSnapshot?.resultPresentation ? <FrozenRunResult snapshot={workflowSnapshot}/> : null}
