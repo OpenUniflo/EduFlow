@@ -5,7 +5,15 @@ import { compactAccountCollection, readAccountData, updateAccountData } from "@/
 import { fileFields, fileIssue, obj, refs, isRef, MiB, type FileRef } from "../domain/v2/files";
 
 const collection = "workflow-file-blobs";
-type Files = Record<string, { ref: FileRef; blob: Blob; saved: number }>;
+type StoredFile = { ref: FileRef; saved: number } & ({ bytes: Uint8Array } | { blob: Blob });
+type Files = Record<string, StoredFile>;
+
+function storageError(error: unknown) {
+  const name = error instanceof Error || error instanceof DOMException ? error.name : "";
+  if (name === "QuotaExceededError") return Error("本机存储空间不足，请清理空间后重试。");
+  if (name === "SecurityError" || name === "NotAllowedError") return Error("浏览器禁止本机存储，请检查网站存储权限。");
+  return Error("无法访问本机文件存储，请检查浏览器设置后重试。");
+}
 const formats: Record<string, string> = {
   txt: "text/plain", md: "text/markdown", csv: "text/csv", tsv: "text/tab-separated-values",
   json: "application/json", jsonl: "application/x-ndjson", png: "image/png",
@@ -56,21 +64,31 @@ export async function saveLocalFile(file: File): Promise<FileRef> {
   const ref: FileRef = { kind: "workflow-file", id: "local:" + crypto.randomUUID(), name: file.name,
     size: file.size, mime: validateFile(file.name, bytes), sha256: await digest(bytes) };
   await account(id);
-  const item = { ref, blob: new Blob([bytes], { type: ref.mime }), saved: Date.now() };
+  // WebKit ephemeral IndexedDB rejects Blob values but supports typed arrays.
+  const item = { ref, bytes: new Uint8Array(bytes), saved: Date.now() };
   try { await updateAccountData<Files>(id, collection, files => ({ ...files, [ref.id]: item })); }
-  catch { throw Error("无法保存到本机，请检查浏览器存储权限或清理空间后重试。"); }
+  catch (error) { throw storageError(error); }
   await account(id);
   return ref;
 }
 
 export async function readLocalFile(ref: FileRef) {
   const owner = await account();
-  const item = (await readAccountData<Files>(owner, collection))?.[ref.id];
-  if (!item || item.blob.size !== ref.size || item.ref.name !== ref.name || item.ref.mime !== ref.mime ||
-      item.ref.sha256 !== ref.sha256 || await digest(await item.blob.arrayBuffer()) !== ref.sha256)
-    throw Error("本机未找到匹配文件，请在当前账号下重新选择文件。");
+  const files = await readAccountData<Files>(owner, collection).catch(error => { throw storageError(error); });
+  const item = Object.prototype.hasOwnProperty.call(files ?? {}, ref.id) ? files?.[ref.id] : undefined;
+  if (!item) throw Error("本机未找到匹配文件，请在当前账号下重新选择文件。");
+  const corrupt = () => Error("本机文件损坏或与记录不符，请重新选择文件。");
+  if (item.ref?.id !== ref.id || item.ref.name !== ref.name || item.ref.mime !== ref.mime ||
+      item.ref.size !== ref.size || item.ref.sha256 !== ref.sha256 || ref.size > 20 * MiB) throw corrupt();
+  let buffer: ArrayBuffer;
+  if ("bytes" in item && item.bytes instanceof Uint8Array && item.bytes.byteLength === ref.size) {
+    buffer = item.bytes.slice().buffer;
+  } else if ("blob" in item && item.blob instanceof Blob && item.blob.size === ref.size) {
+    buffer = await item.blob.arrayBuffer().catch(() => { throw corrupt(); });
+  } else throw corrupt();
+  if (await digest(buffer) !== ref.sha256) throw corrupt();
   await account(owner);
-  return item.blob;
+  return new Blob([buffer], { type: ref.mime });
 }
 
 export async function manageFiles(owner: string, remove?: string) {

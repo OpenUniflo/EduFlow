@@ -49,3 +49,25 @@ it("restores just the selected refs for this workflow and this account", async (
   await saveFileSelection("A",schema,{});
   expect(await loadFileSelection("A",schema)).toEqual({});
 });
+
+it("stores bytes, restores MIME and accepts legacy blobs while detecting corruption", async () => {
+  state.id = "webkit";
+  const ref = await saveLocalFile(new File(["hello"], "doc.txt"));
+  const files = state.db.get(state.id + "workflow-file-blobs") as Record<string, { bytes: Uint8Array }>;
+  const item = files[ref.id];
+  expect(item.bytes).toBeInstanceOf(Uint8Array);
+  expect(item).not.toHaveProperty("blob");
+  expect((await readLocalFile(ref)).type).toBe("text/plain");
+  item.bytes[1] = 0;
+  await expect(readLocalFile(ref)).rejects.toThrow("损坏");
+  state.db.set(state.id + "workflow-file-blobs", { [ref.id]: { ref, blob: new Blob(["hello"], { type: ref.mime }) } });
+  expect(await (await readLocalFile(ref)).text()).toBe("hello");
+});
+
+it.each([["QuotaExceededError", "空间不足"], ["SecurityError", "禁止本机存储"]])("explains %s", async (name, message) => {
+  const db = await import("@/shared/browser/accountStore");
+  const mock = vi.spyOn(db, "updateAccountData").mockRejectedValueOnce(new DOMException("write", name));
+  try {
+    await expect(saveLocalFile(new File(["hello"], "file.txt"))).rejects.toThrow(message);
+  } finally { mock.mockRestore(); }
+});
