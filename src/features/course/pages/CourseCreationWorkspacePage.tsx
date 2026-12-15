@@ -13,7 +13,7 @@ import { CourseGraph } from "@/features/course/graph/CourseGraph";
 import { auditCourseAssetCoverage } from "@/features/course/runtime/courseAssetCoverage";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { apiRequest } from "@/shared/api/apiClient";
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserAI } from "@/shared/browser/release";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { readBrowserCourseBrief } from "@/features/assistant/browserAssistant";
 import { browserStructuredGeneration } from "@/features/assistant/browserStructuredGeneration";
@@ -44,7 +44,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
   const navigate = useNavigate();
   const location = useLocation();
   const routeParams = new URLSearchParams(location.search); const briefMessageId = routeParams.get("briefId"); const teacherCourseId=routeParams.get("courseId"); const isTeacher=entryMode==="teacher";
-  const localBriefId = browserFirstRelease && !isTeacher ? routeParams.get("localBriefId") : null;
+  const localBriefId = browserAI && !isTeacher ? routeParams.get("localBriefId") : null;
   const initialFiles = ((location.state as { files?: File[] } | null)?.files ?? []);
   const [files, setFiles] = useState<File[]>(initialFiles);
   const [goldenReference, setGoldenReference] = useState<CourseCreationScenario | null>(null);
@@ -206,7 +206,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
     setAssistantBusy(true); setAssistantError("");
     try {
       const stage = courseCreatorStages[stageIndex];
-      if (browserFirstRelease) {
+      if (browserAI) {
         const visibleKnowledge = graph.nodes.filter(node => node.status === "active" && node.scope === "global")
           .map(({ id, title, description }) => ({ id, title, description: description.slice(0, 75) }));
         const generated = await generateCourseCreatorProposalWith({

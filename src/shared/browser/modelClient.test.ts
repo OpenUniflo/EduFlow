@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetBrowserModelKey, readBrowserModelConfiguration, readBrowserModelSettings, saveBrowserModelSettings, selectBrowserModelSource, BrowserModelCloudUnavailable } from "./modelClient";
+import { forgetBrowserModelKey, readBrowserModelCopies, readBrowserModelConfiguration, readBrowserModelSettings, saveBrowserModelSettings, selectBrowserModelSource, BrowserModelCloudUnavailable } from "./modelClient";
 
 const records = vi.hoisted(() => new Map<string, unknown>());
-const runtime = vi.hoisted(() => ({ browserFirst: false, request: vi.fn() }));
-vi.mock("./release", () => ({ get browserFirstRelease() { return runtime.browserFirst; } }));
+const runtime = vi.hoisted(() => ({ browserFirst: false, hosted: false, request: vi.fn() }));
+vi.mock("./release", () => ({ get browserModels() { return runtime.browserFirst || runtime.hosted; }, get browserFirstRelease() { return runtime.browserFirst; } }));
 vi.mock("../api/apiClient", async (original) => ({
   ...await original<typeof import("../api/apiClient")>(),
   apiRequest: runtime.request,
@@ -24,6 +24,7 @@ const settings = { endpoint: "https://models.example.test/v1", model: "example-m
 beforeEach(() => {
   records.clear();
   runtime.browserFirst = false;
+  runtime.hosted = false;
   runtime.request.mockReset();
   forgetBrowserModelKey();
 });
@@ -102,4 +103,15 @@ describe("model source preference", () => {
     await saveBrowserModelSettings("learner", { ...settings, key: "local-test-key", rememberKey: true });
     await expect(readBrowserModelConfiguration("learner")).rejects.toBeInstanceOf(BrowserModelCloudUnavailable);
   });
+});
+
+it("keeps hosted personal model keys out of the business API and other accounts", async () => {
+  runtime.hosted = true;
+  await saveBrowserModelSettings("owner", { ...settings, key: "temporary-test-key" });
+  expect(await readBrowserModelCopies("owner")).toMatchObject({ source: "local", cloudUnavailable: false });
+  expect(await readBrowserModelConfiguration("owner")).toMatchObject({ key: "temporary-test-key" });
+  expect(await readBrowserModelConfiguration("other")).toBeUndefined();
+  forgetBrowserModelKey();
+  expect(await readBrowserModelConfiguration("owner")).toMatchObject({ key: "" });
+  expect(runtime.request).not.toHaveBeenCalled();
 });

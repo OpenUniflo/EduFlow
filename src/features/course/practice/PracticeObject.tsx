@@ -1,6 +1,6 @@
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { BrowserEvaluation } from "@/features/learning/BrowserEvaluation";
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserAI, browserFirstRelease, browserWorkflow } from "@/shared/browser/release";
 import { ATTACHMENT_LIMIT } from "@/shared/assistant/attachments";
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock, FileText, GitBranch, PenLine,
@@ -111,7 +111,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const compatibility = practiceCompatibility(assignment);
   const workflowTemplateId = compatibility === "workflow" ? assignment?.workflowTemplateId : undefined;
   const isInstruction = assignment?.mode === "instruction";
-  const aiAvailable = !browserFirstRelease && aiEvaluationAvailable(compatibility, assignment?.acceptanceCriteria);
+  const aiAvailable = !browserAI && aiEvaluationAvailable(compatibility, assignment?.acceptanceCriteria);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<LoadedResult | null>(null);
   const [attemptHistory, setAttemptHistory] = useState<AssignmentAttemptHistoryItem[]>([]);
@@ -202,7 +202,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
         else if (historyNumber) setLatestAttemptNumber(historyNumber);
         const loaded = value && value.attemptId !== repeatAttemptId ? value as LoadedResult : null;
         setResult(loaded);
-        if (!browserFirstRelease && (loaded?.feedback?.evaluator === "ai" || loaded?.feedback?.requestedEvaluator === "ai")) {
+        if (!browserAI && (loaded?.feedback?.evaluator === "ai" || loaded?.feedback?.requestedEvaluator === "ai")) {
           setEvaluator("ai");
           if (loaded.evaluation?.status === "failed") { setEvaluationPhase("failed"); setEvaluationError(evaluationFailureCopy(loaded.evaluation.errorCode)); }
           else if (loaded.evaluation?.status === "handed_off") setEvaluationPhase("handed_off");
@@ -249,7 +249,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   }, [evaluationPhase]);
 
   useEffect(() => {
-    if (browserFirstRelease || evaluationPhase !== "evaluating" || !result || result.outcome !== "pending") return;
+    if (browserAI || evaluationPhase !== "evaluating" || !result || result.outcome !== "pending") return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
@@ -285,7 +285,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   }, [onResultPassed, result?.attemptId, result?.outcome]);
 
   useEffect(() => {
-    if (browserFirstRelease || !result || result.outcome !== "pending") return;
+    if (browserAI || !result || result.outcome !== "pending") return;
     const feedback = result.feedback;
     if (feedback?.evaluator !== "ai" && feedback?.requestedEvaluator !== "ai") return;
     if (evaluationPhase === "failed" || evaluationPhase === "handed_off") return;
@@ -580,7 +580,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
         }
         payload = { ...payload, attachmentSourceIds: attachmentIds };
       }
-      if (browserFirstRelease && payload.kind === "workflow" && workflowRun?.compileFingerprint === "langgraph-browser") {
+      if (browserWorkflow && payload.kind === "workflow" && workflowRun?.compileFingerprint === "langgraph-browser") {
         const snapshot = await workflowApiV2.runSnapshot(payload.runId);
         const templateId = workflowRun.launchContext?.workflowTemplateId;
         if (!templateId || workflowRun.status !== "success") throw new Error("请先完成一次本机工作流运行。");
@@ -588,7 +588,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
         payload = { ...payload, browserArtifact: { workflowId: definition.workflowId, templateId, name: definition.name,
           revision: definition.revision, definition, output: workflowRun.output ?? null } };
       }
-      const submissionEvaluator = browserFirstRelease || payload.kind === "workflow" ? "teacher" : evaluator;
+      const submissionEvaluator = browserAI || payload.kind === "workflow" ? "teacher" : evaluator;
       const submitted = await applicationServices.learnerStateService.submitAssignment(
         courseId, assignmentId, payload, submissionKey.current, actionRunId, true, submissionEvaluator, assistantSessionId
       );
@@ -709,7 +709,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     </ObjectShellSection>
     <details className="ef-practice-details" open={detailsOpen} onToggle={(event) => setDetailsOpen((event.currentTarget as HTMLDetailsElement).open)}>
       <summary><ChevronDown size={14} aria-hidden="true" />详情</summary>
-      <p>{browserFirstRelease ? "这次提交由老师审查。" : aiAvailable ? "可交给老师验收，也可交给 AI 评估者逐条核对；两种结果的效力相同。" : "本次动手任务由老师验收；当前提交类型或验收标准不支持 AI 评估者。"}</p>
+      <p>{browserAI ? "这次提交由老师审查。" : aiAvailable ? "可交给老师验收，也可交给 AI 评估者逐条核对；两种结果的效力相同。" : "本次动手任务由老师验收；当前提交类型或验收标准不支持 AI 评估者。"}</p>
       {chapter ? <p>课程章节：{chapter.title}</p> : null}
       <dl className="ef-practice-facts">
         {learnerExpectedOutput ? <div><dt>预期输出</dt><dd>{learnerExpectedOutput}</dd></div> : null}
@@ -850,7 +850,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       {noteField}
     </>}
     {draftHint}
-    {browserFirstRelease ? <BrowserEvaluation key={draftKey} accountId={session.userId} contextId={draftKey}
+    {browserAI ? <BrowserEvaluation key={draftKey} accountId={session.userId} contextId={draftKey}
       title={assignment.title} submission={[draft.note, draft.link].filter(Boolean).join("\n")}
       criteria={assignment.acceptanceCriteria} /> : null}
   </ObjectShellSection>;

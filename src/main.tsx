@@ -1,4 +1,4 @@
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserFirstRelease, browserWorkflow } from "@/shared/browser/release";
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { createBrowserRouter, Link, RouterProvider, useRouteError } from "react-router-dom";
@@ -54,7 +54,7 @@ function ReleaseNotice() {
   return available ? <aside className="ef-release-notice" role="status">新版本已就绪，保存手头的编辑后可刷新。 <button onClick={()=>location.reload()}>刷新页面</button> <button onClick={()=>setAvailable(false)}>稍后</button></aside> : null;
 }
 
-const browserToolCallback = browserFirstRelease && finishBrowserToolAuthorization();
+const browserToolCallback = browserWorkflow && finishBrowserToolAuthorization();
 if (!browserToolCallback) {
   const router = createBrowserRouter([{ path: "*", element: <App />, errorElement: <ApplicationErrorPage /> }]);
   ReactDOM.createRoot(document.getElementById("root")!).render(

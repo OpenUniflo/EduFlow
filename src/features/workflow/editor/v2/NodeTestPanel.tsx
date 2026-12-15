@@ -3,7 +3,7 @@ import {readOutputPointer} from "../../domain/v2/runData";
 import {obj,refs} from "../../domain/v2/files";
 import {reusableRunInput} from "./runInputReuse";
 import { useEffect, useRef, useState } from "react";
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserWorkflow } from "@/shared/browser/release";
 import { browserNodeTestBlockReason } from "../../browser/browserNodeTest";
 import { workflowApiV2 } from "../../application/v2/useWorkflowV2Controller";
 import { ApiRequestError } from "@/shared/api/apiClient";
@@ -91,14 +91,14 @@ export function NodeTestRunner({ history=[],graphPath=[],definition, node, envir
   if (["core.start", "core.end"].includes(node.type)) return null;
   if (node.type.startsWith("control.") || node.type === "core.subgraph") return <p className="wf-test-note">控制流和子图请运行整个工作流验证。</p>;
 
-  const browserReason = browserFirstRelease ? browserNodeTestBlockReason(node) : undefined;
+  const browserReason = browserWorkflow ? browserNodeTestBlockReason(node) : undefined;
   if (browserReason) return <p className="wf-test-note">{browserReason}</p>;
   async function test(upstream=false) {
     if(upstream&&!window.confirm("从入口执行到当前节点之前。可能调用模型和只读服务，产生费用。继续吗？"))return;
     if (active.current) return;
     const request = new AbortController();
     active.current = request;
-    if (browserFirstRelease) setConfirmed(false);
+    if (browserWorkflow) setConfirmed(false);
     setBusy(true); setError(""); setResult(null); setElapsed(null);
     const started = typeof performance !== "undefined" ? performance.now() : Date.now();
     try {
@@ -121,7 +121,7 @@ export function NodeTestRunner({ history=[],graphPath=[],definition, node, envir
   }
 
   return <div className="wf-test-runner">
-    {browserFirstRelease&&<div className="wf-test-source">
+    {browserWorkflow&&<div className="wf-test-source">
       <label>测试数据来源<select value={source} disabled={busy} onChange={e=>void useSource(e.target.value)}>
         <option value="recent">当前输入与最近执行数据</option>
         {source==="upstream"&&<option value="upstream">已重新运行上游</option>}
@@ -137,10 +137,10 @@ export function NodeTestRunner({ history=[],graphPath=[],definition, node, envir
     <details className="wf-test-state" open={depends.length>0}><summary>流程数据测试值</summary>
     {depends.length>0&&<button type="button" onClick={()=>expand(!expanded)}>{expanded?"仅显示本节点所需字段":"查看全部字段"}</button>}
     <SchemaForm label="流程数据测试值" draftKind="run-input" prefix={`test-state-${node.id}`} schema={partialState?filtered:definition.state.schema} value={visibleState} onChange={changeState} onInvalid={setInvalidState} /></details>
-    {["core.tool", "core.tool_dispatch"].includes(node.type) && (!browserFirstRelease || toolMayWrite) ? <label className="wf-v2-checkbox wf-test-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /><span>允许本次测试调用工具，可能修改外部数据。</span></label> : null}
+    {["core.tool", "core.tool_dispatch"].includes(node.type) && (!browserWorkflow || toolMayWrite) ? <label className="wf-v2-checkbox wf-test-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /><span>允许本次测试调用工具，可能修改外部数据。</span></label> : null}
     <button type="button" className="primary wf-test-run" disabled={busy || blocked || Boolean(blockedReason) || !environmentRef || !inputValid || !stateValid || Boolean(invalidInput || invalidState)} onClick={() => void test()}>{busy ? "正在测试…" : "测试这个节点"}</button>
-    {busy && browserFirstRelease ? <button type="button" onClick={() => active.current?.abort()}>停止测试</button> : null}
-    <small className="wf-test-note">{browserFirstRelease
+    {busy && browserWorkflow ? <button type="button" onClick={() => active.current?.abort()}>停止测试</button> : null}
+    <small className="wf-test-note">{browserWorkflow
       ? (["core.llm", "core.tool"].includes(node.type) ? "通过浏览器真实调用，结果仅显示在本次测试。" : "在浏览器执行，结果仅显示在本次测试。")
       : "会真实调用模型或工具，并消耗一次调用。"}</small>
     {blockedReason ? <p role="status" className="wf-test-block-reason">先修复本节点：{blockedReason}</p> : blocked ? <p role="status">请先完成未应用的配置编辑。</p> : null}

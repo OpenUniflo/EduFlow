@@ -1,3 +1,4 @@
+import { browserWorkflow } from "@/shared/browser/release";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComposerMentionPage } from "@/shared/ui/HomeComposer";
 import type { MockSession } from "@/features/auth/types";
@@ -49,7 +50,7 @@ async function getContext(context: AssistantContextSnapshot, account: string) {
   const selectedKnowledge = context.knowledgeId ? applicationServices.knowledgeRepository.getNode(context.knowledgeId, globalKnowledgeAccess) : null;
   const catalog = applicationServices.courseRepository.listCourseRuntimes().map(({ course }) => ({ title: course.title, id: course.id }));
   let workflow;
-  if (context.workflowId) {
+  if (browserWorkflow && context.workflowId) {
     const { BrowserWorkflowApi } = await import("@/features/workflow/browser/BrowserWorkflowApi");
     const document = await new BrowserWorkflowApi().get(context.workflowId).catch(() => undefined);
     const { data } = await import("@/shared/api/supabaseClient").then(({ supabaseClient }) => supabaseClient.auth.getSession());

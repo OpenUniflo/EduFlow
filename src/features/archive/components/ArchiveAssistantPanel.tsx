@@ -12,7 +12,7 @@ import { knowledgeScopeLabelFor, knowledgeStateLabelFor } from "@/shared/learnin
 import { courseEntryState } from "@/features/course/pages/courseEntry";
 import { archiveHref } from "../model/atlasParams";
 import { inviteOnly, pilotAdmissionHint } from "@/features/auth/pilotAdmission";
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserAI } from "@/shared/browser/release";
 
 export function GuestAssistantCard({ onLogin, onRegister }: { onLogin: () => void; onRegister: () => void }) {
   return (
@@ -117,8 +117,8 @@ export function ArchiveAssistantPanel({ session, model, context, presentation, o
 
   function createCourse() {
     if (!presentation.briefMessageId) return;
-    const base = !browserFirstRelease && canManageCourses(session) ? "/teaching/create" : "/courses/create";
-    const key = browserFirstRelease ? "localBriefId" : "briefId";
+    const base = !browserAI && canManageCourses(session) ? "/teaching/create" : "/courses/create";
+    const key = browserAI ? "localBriefId" : "briefId";
     navigate(`${base}?${key}=${encodeURIComponent(presentation.briefMessageId)}`);
   }
 
