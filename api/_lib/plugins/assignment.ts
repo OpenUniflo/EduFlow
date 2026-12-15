@@ -1,4 +1,3 @@
-import { ATTACHMENT_LIMIT } from "../../../src/shared/assistant/attachments.js";
 import { tool } from "ai";
 import { z } from "zod";
 import { getAssignmentContext } from "../assistantData.js";
@@ -123,9 +122,9 @@ export const assignmentPlugin: AssistantPlugin = {
       })
     }),
     submitAssignment: tool({
-      description: "Submit the authenticated learner's own Assignment only when the conversation clearly means to submit it (for example 帮我交 / 提交吧 / 这是结果). Do not call for 帮我看看 or a request for feedback. If it is genuinely unclear, ask one short question instead. The server revalidates the published Course, Assignment eligibility, attachment ownership and evaluator; the Attempt is immutable and AI evaluation uses the ordinary flow. Use the attachmentSourceIds from the current learner turn; omit them only when the learner attached no file. Never invent content or an attempt result.",
-      inputSchema: z.object({ courseId: assistantToolId.optional(), assignmentId: assistantToolId.optional(), note: z.string().trim().max(8000).optional(), link: z.string().trim().max(2000).optional(), attachmentSourceIds: z.array(z.string().uuid()).max(4).optional(), evaluator: z.enum(["ai", "teacher"]).optional() }),
-      execute: ({ courseId, assignmentId, note, link, attachmentSourceIds, evaluator }: { courseId?: string; assignmentId?: string; note?: string; link?: string; attachmentSourceIds?: string[]; evaluator?: "ai" | "teacher" }) => safeTool(async () => {
+      description: "Submit the authenticated learner's own Assignment only when the conversation clearly means to submit it (for example 帮我交 / 提交吧 / 这是结果). Do not call for 帮我看看 or a request for feedback. If it is genuinely unclear, ask one short question instead. The server revalidates the published Course, Assignment eligibility, text-only submission and evaluator; the Attempt is immutable and AI evaluation uses the ordinary flow. Use the attachmentSourceIds from the current learner turn; omit them only when the learner attached no file. Never invent content or an attempt result.",
+      inputSchema: z.object({ courseId: assistantToolId.optional(), assignmentId: assistantToolId.optional(), note: z.string().trim().max(8000).optional(), link: z.string().trim().max(2000).optional(), evaluator: z.enum(["ai", "teacher"]).optional() }),
+      execute: ({ courseId, assignmentId, note, link, evaluator }: { courseId?: string; assignmentId?: string; note?: string; link?: string; evaluator?: "ai" | "teacher" }) => safeTool(async () => {
         const resolvedCourseId = courseId ?? context.courseId;
         let resolvedAssignmentId = assignmentId ?? context.assignmentId;
         if (!resolvedCourseId) return { status: "assignment_required" };
@@ -135,17 +134,16 @@ export const assignmentPlugin: AssistantPlugin = {
           if (row) resolvedAssignmentId = text(row, "assignment_id");
         }
         if (!resolvedAssignmentId) return { status: "assignment_required" };
-        const ids = [...new Set(attachmentSourceIds ?? dependencies.attachmentSourceIds ?? [])].slice(0, ATTACHMENT_LIMIT);
         const turnId = dependencies.turnId ?? `${Date.now()}`;
         const idempotencyKey = `assistant:${turnId}:${resolvedAssignmentId}`.slice(0, 160);
         const resolvedLink = link ?? dependencies.links?.[0];
         const submitted = await submitAssignmentFromAssistant({
           client, server: createServerSupabase(), user, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId,
-          ...(note ? { note } : {}), ...(resolvedLink ? { link: resolvedLink } : {}), ...(ids.length ? { attachmentSourceIds: ids } : {}),
+          ...(note ? { note } : {}), ...(resolvedLink ? { link: resolvedLink } : {}),
           ...(evaluator ? { evaluator } : {}), idempotencyKey
         });
         console.info(`assistant_submit attempt=${submitted.attemptId} status=${submitted.status} outcome=${submitted.outcome}`);
-        return { ...submitted, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId, attachmentCount: ids.length };
+        return { ...submitted, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId, attachmentCount: 0 };
       })
     })
   })

@@ -44,11 +44,11 @@ describe("assistant submission boundary", () => {
       client, server: client, user: { id: "learner" } as never,
       courseId: "course", assignmentId: "task", note: "我的结果",
       attachmentSourceIds: ["11111111-1111-4111-8111-111111111111"], idempotencyKey: "assistant-turn-task"
-    })).rejects.toMatchObject({ status: 404, code: "practice_attachment_unavailable" });
+    })).rejects.toMatchObject({ status: 422, code: "private_submission" });
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("writes the same immutable Attempt transaction after ownership passes", async () => {
+  it("writes a text-only Attempt even when the account owns evidence", async () => {
     const rpc = vi.fn((name: string) => name === "record_conversation_assignment_attempt"
       ? { data: [{ attempt_id: "attempt", result_id: "result", outcome: "pending", duplicate: false }], error: null }
       : { data: [], error: null });
@@ -58,12 +58,13 @@ describe("assistant submission boundary", () => {
     const result = await submitAssignmentFromAssistant({
       client, server: client, user: { id: "learner" } as never,
       courseId: "course", assignmentId: "task", note: "我的结果",
-      attachmentSourceIds: ["11111111-1111-4111-8111-111111111111"], idempotencyKey: "assistant-turn-task"
+      idempotencyKey: "assistant-turn-task"
     });
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain("attachmentSourceIds");
     expect(result).toMatchObject({ status: "submitted", attemptId: "attempt", duplicate: false });
     expect(rpc).toHaveBeenCalledWith("record_conversation_assignment_attempt", expect.objectContaining({
       p_learner_user_id: "learner", p_idempotency_key: "assistant-turn-task",
-      p_response: expect.objectContaining({ submissionMode: "conversation", attachmentSourceIds: ["11111111-1111-4111-8111-111111111111"] })
+      p_response: expect.objectContaining({ submissionMode: "conversation" })
     }));
   });
 });
