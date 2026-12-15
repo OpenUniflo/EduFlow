@@ -1,5 +1,5 @@
 import {TeachingSource} from "./TeachingSources";
-import {caseSchema,isValueSlot,isSlot,refs} from "@/features/workflow/domain/v2/files";
+import {caseSchema,isValueSlot,isSlot,isLocalFileUsed,refs} from "@/features/workflow/domain/v2/files";
 import {FieldEditor} from "./FieldEditor";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, Copy, Pencil, Trash2, Target, BookOpen, ChevronDown, X, Flag } from "lucide-react";
@@ -70,7 +70,7 @@ export function valueSummary(v: JsonValue | undefined, schema?: JsonSchema) {
         return (
           ((prop && typeof prop === "object" && !Array.isArray(prop) && prop.title) || k) +
           " " +
-          (isValueSlot(x) ? "由学生填写" : isSlot(x) ? "由学生在本机选择" : refs(x).length ? refs(x).map(f=>f.name).join("、") : typeof x === "boolean" ? (x ? "是" : "否") : summaryText(x))
+          (isLocalFileUsed(x) ? "已使用本机文件（未提交原件）" : isValueSlot(x) ? "由学生填写" : isSlot(x) ? "由学生在本机选择" : refs(x).length ? refs(x).map(f=>f.name).join("、") : typeof x === "boolean" ? (x ? "是" : "否") : summaryText(x))
         );
       })
       .join(" · ") || "—"

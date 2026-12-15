@@ -1,5 +1,5 @@
 import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
-import {refs,isValueSlot,isSlot,obj} from "@/features/workflow/domain/v2/files";
+import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
 import {FileList} from "@/features/workflow/editor/v2/FileInput";
 import { draftPracticeNotice, publicationGroups } from "./practicePresentation";
 import {ruleText} from "./assessment";
@@ -16,7 +16,7 @@ export function CaseInput({input,schema,example}:{example?:unknown;input:Practic
     const title=field && typeof field==="object" && !Array.isArray(field) && typeof field.title==="string" ? field.title : key;
     const demo=obj(example)[key];
     const source=example===undefined ? "" : isSlot(demo)||isValueSlot(demo)?"学生提供":"教师指定";
-    return <div key={key} className={refs(value).length?"cw-case-attachment":undefined}><dt>{title}{source && <small> · {source}</small>}</dt><dd>{isValueSlot(value)?"学生填写":isSlot(value)?("学生本机选择 · "+String(obj(field)["x-extensions"]||"支持的文件格式")+" · 每份 ≤ "+String(obj(field)["x-size"]||20)+" MB"):refs(value).length?<FileList value={value}/>:typeof value==="boolean" ? (value?"是":"否") : typeof value==="object" ? JSON.stringify(value) : String(value)}</dd></div>;
+    return <div key={key} className={refs(value).length?"cw-case-attachment":undefined}><dt>{title}{source && <small> · {source}</small>}</dt><dd>{isLocalFileUsed(value)?"已使用本机文件（未提交原件）":isValueSlot(value)?"学生填写":isSlot(value)?("学生本机选择 · "+String(obj(field)["x-extensions"]||"支持的文件格式")+" · 每份 ≤ "+String(obj(field)["x-size"]||20)+" MB"):refs(value).length?<FileList value={value}/>:typeof value==="boolean" ? (value?"是":"否") : typeof value==="object" ? JSON.stringify(value) : String(value)}</dd></div>;
   })}</dl>;
 }
 export function TaskBrief({

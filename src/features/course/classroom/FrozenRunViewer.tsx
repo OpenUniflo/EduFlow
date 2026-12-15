@@ -1,3 +1,12 @@
+import { isLocalFileUsed } from "@/features/workflow/domain/v2/files";
+import type { JsonValue as DisplayValue } from "@/features/workflow/domain/v2/types";
+
+function displayInput(value: DisplayValue): DisplayValue {
+  if (isLocalFileUsed(value)) return "已使用本机文件（未提交原件）";
+  if (Array.isArray(value)) return value.map(displayInput);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, displayInput(v)]));
+  return value;
+}
 import { useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from "react";
 import { Background, Controls, MiniMap, ReactFlow, MarkerType, Panel, useReactFlow, useViewport, type ReactFlowInstance, type Edge } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -47,7 +56,7 @@ function SnapshotResult({run, review, input, playback, source="案例运行"}:Su
           status={recovery?"已完成 · "+recovery.message+(recovery.mode==="failure"?"，已转失败分支":"，已记录不可用"):"运行成功"}
           result={result} loading={false} detail steps={run.steps} definition={run.document.definition}
           references={run.references} inputLocked currentRevision={record.revision}
-          input={<details><summary>启动输入快照 · 保存版本 {record.revision}</summary>{input??<StructuredValue value={run.input}/>}</details>}
+          input={<details><summary>案例输入 · 保存版本 {record.revision}</summary>{input??<StructuredValue value={displayInput(run.input)}/>}</details>}
           environment={<p>工作流 v{record.revision} · 只读快照 · 执行环境未记录</p>}
           actions={null} copyNotice={copy&&<span role="status">{copy}</span>}
           onCopy={async()=>{try{await navigator.clipboard.writeText(result.text);notice("已复制可读结果。")}catch{notice("复制失败，请手动选择文字。")}}}/>
@@ -356,9 +365,9 @@ export function FrozenGraph({run, example = false, immersive = false}: {run: Pra
                 </select>
               </label>
             )}
-            {!path.length&&current.type==="core.start"&&<section><h3>本次测试输入</h3><Value value={run.input}/></section>}
+            {!path.length&&current.type==="core.start"&&<section><h3>本次测试输入</h3><Value value={displayInput(run.input)}/></section>}
             {!example&&!path.length&&current.type==="core.end"&&<section><h3>工作流最终输出</h3><Value value={run.output}/></section>}
-            {step ? (
+            {step && step.input === undefined && step.output === undefined ? <p>仅保留节点执行状态，未提交中间输入与输出。</p> : step ? (
               <div className="cw-grid">
                 <section>
                   <h3>节点输入</h3>

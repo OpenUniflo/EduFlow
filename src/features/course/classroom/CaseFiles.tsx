@@ -182,7 +182,11 @@ export function SubmissionFiles({ runs }: { runs: PracticeRun[] }) {
       <b>教师可见内容 · {runs.length} 次运行</b>
       <p>提交工作流定义、案例字段、执行状态、结果和自评。模型生成的结果也会提交，请先检查。文件仅显示使用标记，不提供原件。</p>
       {projected.map((run,i) => <details key={run.runId}><summary>案例 {i+1} · 查看提交内容</summary>
-        <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:"32vh",overflow:"auto"}}>{JSON.stringify(run,null,2)}</pre></details>)}
+        <h4>提交结果</h4><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(run.output,null,2)}</pre>
+        <h4>案例输入</h4><CaseInput input={run.input} schema={run.document.definition.inputSchema}/>
+        <details><summary>查看工作流定义、状态与自评</summary>
+          <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:"32vh",overflow:"auto"}}>{JSON.stringify({document:run.document,references:run.references,steps:run.steps,selfReview:run.selfReview},null,2)}</pre>
+        </details></details>)}
     </section>;
   } catch (error) { return <p role="alert">{(error as Error).message}</p>; }
 }
