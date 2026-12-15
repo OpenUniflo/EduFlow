@@ -79,14 +79,22 @@ async function inspect(data: Buffer, ext: string) {
   }
   if (ext === "pdf") {
     if (!data.subarray(0, 5).equals(Buffer.from("%PDF-")) || !data.subarray(-1024).includes("%%EOF")) rejectFile();
-    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    const task = getDocument({ data: Uint8Array.from(data), stopAtErrors: true, verbosity: 0 });
-    try {
-      const pdf = await task.promise;
-      if (!pdf.numPages || await pdf.hasJSActions()) rejectFile();
-      await pdf.getPage(1);
-    } finally {
-      await task.destroy();
+    // Serverless functions need structural validation, not a canvas or a PDF renderer.
+    const { PDFDocument, PDFDict, PDFArray, PDFName, PDFStream } = await import("pdf-lib");
+    const pdf = await PDFDocument.load(data, { throwOnInvalidObject: true, updateMetadata: false });
+    if (pdf.isEncrypted || !pdf.getPageCount()) rejectFile();
+    const pending = pdf.context.enumerateIndirectObjects().map(([, value]) => value);
+    const blocked = new Set(["JS", "JavaScript", "Launch", "EmbeddedFiles", "EmbeddedFile", "RichMedia", "XFA"]);
+    while (pending.length) {
+      const object = pending.pop();
+      if (object instanceof PDFName && blocked.has(object.decodeText())) rejectFile();
+      if (object instanceof PDFArray) {
+        for (const item of object.asArray()) pending.push(item);
+      }
+      const dict = object instanceof PDFStream ? object.dict : object;
+      if (dict instanceof PDFDict) {
+        for (const [key, value] of dict.entries()) pending.push(key, value);
+      }
     }
     return "application/pdf";
   }

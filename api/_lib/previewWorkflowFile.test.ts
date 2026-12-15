@@ -73,3 +73,16 @@ it("denies unauthorized access before touching storage and enforces upload limit
     expect(response.status).toHaveBeenCalledWith(code);
   }
 });
+
+it("accepts plain PDF pages without a canvas, rejects active or malformed documents", async () => {
+  const { PDFDocument } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  doc.addPage();
+  await expect(validatePreviewUpload(Buffer.from(await doc.save()), "sample.pdf"))
+    .resolves.toEqual({ mime: "application/pdf" });
+  doc.addJavaScript("empty", "");
+  await expect(validatePreviewUpload(Buffer.from(await doc.save()), "active.pdf"))
+    .rejects.toMatchObject({ status: 422 });
+  await expect(validatePreviewUpload(Buffer.from("%PDF-1.7\n%%EOF"), "invalid.pdf"))
+    .rejects.toMatchObject({ status: 422 });
+});
