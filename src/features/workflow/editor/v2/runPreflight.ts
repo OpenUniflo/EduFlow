@@ -1,5 +1,5 @@
-import type { JsonSchema, JsonValue, StructuredOutputFieldType, WorkflowDefinitionV2, WorkflowEnvironment, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
-import { nodeOutputItems, outputItemAt, outputTypeMismatch, OUTPUT_TYPE_LABELS, stateFieldOutputType, stateTypeForOutput } from "../../domain/v2/outputStructure";
+import type { JsonSchema, JsonValue, StructuredOutputFieldType, TransformOperations, WorkflowDefinitionV2, WorkflowEnvironment, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
+import { nodeOutputItems, outputItemAt, outputSchemaItems, outputTypeMismatch, OUTPUT_TYPE_LABELS, stateFieldOutputType, stateTypeForOutput } from "../../domain/v2/outputStructure";
 import { llmConfigDiagnostics } from "../../domain/v2/validation";
 
 export type RunPreflightTab = "run" | "node" | "state" | "environment";
@@ -16,11 +16,17 @@ export type RunPreflightIssue = {
   fix?: { field: string; type: StructuredOutputFieldType };
 };
 
+/** While the tool catalog is loading or failed, only structural issues are actionable. */
+export function preflightIssuesForReadyCatalog(issues: readonly RunPreflightIssue[], catalogReady: boolean): RunPreflightIssue[] {
+  return catalogReady ? [...issues] : issues.filter(issue => !issue.id.startsWith("tool:"));
+}
+
 export type RunPreflightInput = {
   definition: WorkflowDefinitionV2;
   input: JsonValue;
   environment?: WorkflowEnvironment;
   tools: readonly WorkflowTool[];
+  operations?: TransformOperations;
   /** Resolved ordinary variables, when available. */
   variableValues?: Record<string, string | number | boolean>;
 };
@@ -48,8 +54,16 @@ function missing(value: JsonValue | undefined, schema: JsonSchema | undefined): 
 }
 function labelOf(node: WorkflowNodeV2): string { return node.label || node.id; }
 
+export function toolOutputRemoved(tool: WorkflowTool | undefined, pointer: string): boolean {
+  const root = /^\/result\/[^/]+/.exec(pointer)?.[0];
+  if (!root || !tool || !Object.keys(properties(tool.outputSchema)).length) return false;
+  const hasExactOutputs = closed(tool.outputSchema)
+    || (tool.origin === "user" && tool.adapter === "http" && tool.outputSchema?.additionalProperties !== true);
+  return hasExactOutputs && !outputItemAt(outputSchemaItems(tool.outputSchema, "/result"), root);
+}
+
 /** Local pre-run checklist. It mirrors the runtime's structural sources and blocks before a run is created. */
-export function runPreflight({ definition, input, environment, tools, variableValues }: RunPreflightInput): RunPreflightIssue[] {
+export function runPreflight({ definition, input, environment, tools, operations, variableValues }: RunPreflightInput): RunPreflightIssue[] {
   const issues: RunPreflightIssue[] = [];
   const inputProperties = properties(definition.inputSchema);
   const inputValue = record(input);
@@ -110,15 +124,19 @@ export function runPreflight({ definition, input, environment, tools, variableVa
         issues.push({ id: `tool:${node.id}:missing`, title: `为「${labelOf(node)}」选择工具`, detail: "这个工具节点还没有选择要调用的工具。", tab: "node", nodeId: node.id });
       } else {
         const tool = toolIndex.get(toolRef);
-        if (!tool || tool.available === false) issues.push({ id: `tool:${node.id}:unavailable`, title: `「${labelOf(node)}」的工具不可用`, detail: "工具连接已失效或未授权，请重新选择。", tab: "node", nodeId: node.id });
+        if(toolRef.startsWith("eflow:pending:"))issues.push({id:"pending:"+node.id,title:"请连接自己的工具",detail:"原有参数已保留，连接后会自动核对。",tab:"node",nodeId:node.id});
+        else if (!tool || tool.available === false) issues.push({ id: `tool:${node.id}:unavailable`, title: `「${labelOf(node)}」的工具不可用`, detail: tool?.adapter==="mcp"?"请在资源中心的「我的连接」中验证工具或重新认证，原有参数已保留。":"工具连接已失效或未授权，请重新选择。", tab: "node", nodeId: node.id });
         else {
           const digest = typeof node.config.contractDigest === "string" ? node.config.contractDigest : "";
-          if (digest !== tool.contractDigest) issues.push({ id: `tool:${node.id}:digest`, title: `「${labelOf(node)}」的工具配置已变化`, detail: "请重新选择工具以刷新参数。", tab: "node", nodeId: node.id });
+          if (digest !== tool.contractDigest) issues.push({ id: `tool:${node.id}:digest`, title: `「${labelOf(node)}」的工具配置已变化`, detail: "工具定义已更新，请在节点面板点「刷新工具配置」。", tab: "node", nodeId: node.id });
+          for (const name of required(tool.inputSchema)) {
+            if (!Object.prototype.hasOwnProperty.call(node.inputs, name)) issues.push({ id: `tool:${node.id}:required:${name}`, title: `「${labelOf(node)}」的必填参数 ${name} 未接上`, detail: "这是当前工具的必填参数，请在节点面板中接上。", tab: "node", nodeId: node.id });
+          }
         }
       }
     }
     const outputTool = node.type === "core.tool" ? toolIndex.get(String(node.config.toolRef ?? "")) : undefined;
-    const items = nodeOutputItems(node, outputTool);
+    const items = nodeOutputItems(node, outputTool, operations?.[String(node.config.operationRef ?? "")]);
     for (const [field, pointer] of Object.entries(node.writes)) {
       if (typeof pointer !== "string") continue;
       const fieldSchema = stateProperties[field];
@@ -127,6 +145,15 @@ export function runPreflight({ definition, input, environment, tools, variableVa
         continue;
       }
       const item = outputItemAt(items, pointer);
+      if (!item && toolOutputRemoved(outputTool, pointer)) {
+        issues.push({
+          id: `write:${node.id}:${field}:removed`,
+          title: `「${labelOf(node)}」已不再返回字段「${field}」所需的数据`,
+          detail: "在节点的输出中改用当前工具返回的字段，或修改下游对这个数据的引用。",
+          tab: "node", nodeId: node.id, pointer,
+        });
+        continue;
+      }
       if (!item) continue;
       const mismatch = outputTypeMismatch(item.type, fieldSchema);
       if (!mismatch) continue;

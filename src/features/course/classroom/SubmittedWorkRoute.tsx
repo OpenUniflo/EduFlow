@@ -1,0 +1,85 @@
+import { useState } from "react";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useClassData } from "./client";
+import { receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
+import { SubmittedWorkflow, type ClassSubmission } from "./SubmittedWorkflow";
+import { SubmissionGrade } from "./SubmissionGrade";
+
+type Props = {
+  owner: string;
+  submissionId: string;
+  teacher?: boolean;
+  expectedDelivery?: string;
+};
+
+export function LegacyTeacherSubmission({owner}: {owner:string}) {
+  const {submissionId = ""} = useParams();
+  return <SubmittedWorkRoute owner={owner} submissionId={submissionId} teacher/>;
+}
+
+/** Load the frozen work authorized for this actor before opening the ordinary work canvas. */
+export function SubmittedWorkRoute({owner, submissionId, teacher = false, expectedDelivery}: Props) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [query] = useSearchParams();
+  const [graded, setGraded] = useState<ClassSubmission>();
+  const result = useClassData<ClassSubmission>(teacher ? "submission" : "own-submission", {id: submissionId}, 0, true, owner);
+  const entry = teacher && graded?.submission.id === submissionId ? graded : result.data;
+  const receipts = useClassData<{receipts: ClassReceiptSummary[]}>("my-receipts", {}, 0, !teacher && !!entry, owner).data?.receipts;
+  const current = receipts?.find(item => item.id === submissionId);
+  const versions = current && receipts?.filter(item => receiptTaskKey(item) === receiptTaskKey(current));
+
+  const context = teacher ? new URLSearchParams(query) : new URLSearchParams();
+  for (const key of ["run", "submission", "review"]) context.delete(key);
+  const fromCompare = teacher && context.has("left") && context.has("right");
+  const origin = location.state?.receiptOrigin;
+  const backLabel = teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "records" ? "返回记录" : origin === "works" ? "返回作品" : "返回任务";
+  const delivery = expectedDelivery ?? entry?.submission.delivery_id;
+  function back() {
+    if (teacher && location.state?.fromClassSubmission) {
+      navigate(-1);
+    } else if (teacher) {
+      if (!context.has("group") && entry) context.set("group", entry.roundId);
+      navigate((fromCompare ? "/teaching/compare?" : "/teaching/submissions?") + context, {replace:true});
+    } else if (location.state?.fromReceiptButton || origin === "works" || origin === "records") {
+      navigate(-1);
+    } else if (delivery) {
+      navigate("/classwork/" + encodeURIComponent(delivery) + "/course?" + new URLSearchParams({task:delivery}), {replace:true});
+    } else navigate("/works", {replace:true});
+  }
+
+  const submittedRuns = entry?.submission.runs;
+  const requestedRun = query.get("run");
+  const run = submittedRuns?.find(item => item.runId === requestedRun) ?? submittedRuns?.[0];
+  if (!entry || !run || (expectedDelivery && entry.submission.delivery_id !== expectedDelivery)) {
+    const error = result.error ?? (entry ? "此提交不属于当前任务或没有运行记录。" : "");
+    return <main className="wf-v2-loading"><section className="wf-loading-error">
+      <p role={error ? "alert" : "status"}>{error || "正在打开工作流…"}</p>
+      {error && <button onClick={back}>{backLabel}</button>}
+    </section></main>;
+  }
+
+  const linkContext = new URLSearchParams(context);
+  if (teacher) linkContext.set("review", "1");
+  function target(workflowId:string, receiptId:string, runId?:string) {
+    return submittedWorkUrl(workflowId, receiptId, runId, linkContext);
+  }
+  const workflowId = run.document.definition.workflowId;
+  const canonical = target(workflowId, submissionId, run.runId);
+  // Old bookmarks, alternate cases, and prior attempts may point to a different
+  // work identity. The authorized receipt supplies the definitive work and run IDs.
+  if (location.pathname + location.search !== canonical) return <Navigate replace to={canonical} state={location.state}/>;
+
+  // Only the explicit canvas action opts out of opening submission details.
+  return <SubmittedWorkflow showResult={location.state?.showResult !== false} key={submissionId} entry={entry} run={run} backLabel={backLabel} onBack={back}
+    taskVersions={versions}
+    onRun={id => {
+      const selected = entry.submission.runs.find(item => item.runId === id);
+      if (selected) navigate(target(selected.document.definition.workflowId, submissionId, id), {replace:true, state:location.state});
+    }}
+    onVersion={id => {
+      const selected = versions?.find(item => item.id === id)?.workflows?.[0];
+      navigate(target(selected?.workflowId ?? workflowId, id, selected?.runId), {replace:true, state:location.state});
+    }}
+    grade={teacher ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={setGraded}/> : undefined}/>;
+}

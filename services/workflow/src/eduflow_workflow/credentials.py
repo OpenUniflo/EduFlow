@@ -8,8 +8,17 @@ def secret_values(environment):
     refs.update(tool["authSecretRef"] for tool in environment["tools"] if tool.get("authSecretRef"))
     refs.update(ref for connector in environment["connectors"] for ref in connector.get("headerSecretRefs",{}).values())
     values=[os.environ[ref] for ref in refs if os.environ.get(ref)]
-    from .tools import secret
-    values.extend(secret(ref) for ref in refs if ref.startswith('vault:'))
+    managed = sorted(ref for ref in refs if ref.startswith('vault:'))
+    if managed:
+        from .db_connections import connection
+        try:
+            with connection(os.environ['WORKFLOW_DATABASE_URL']) as db:
+                cursor = db.execute(
+                    'select workflow_private.p4_secret(ref) from unnest(%s::text[]) as refs(ref)',
+                    (managed,))
+                values.extend(row[0] for row in cursor.fetchall())
+        except Exception:
+            raise ExecutionError('SECRET_REVOKED','Managed credential is unavailable','auth') from None
     return values
 
 def assert_no_secrets(value,environment):

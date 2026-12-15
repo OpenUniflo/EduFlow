@@ -2,12 +2,12 @@
 
 本部署按用户要求仅使用 Vercel 与 Supabase。当前执行方式是 Vercel Queues push：Run 先写入数据库，API 再发送仅含 `runId` 的队列消息，由该部署自己的 `/api/workflow-run-consumer` 认领并执行；**没有常驻 `worker`/`watchdog` Daemon**。设计、缺口处理和已知限制见 [Workflow 队列推送执行](WORKFLOW_QUEUE_PUSH.md)。配置和容量决策见 [ADR 0006](decisions/0006-workflow-p6-hosted.md)（历史 P6 记录）；自 M14 起单一 Vercel 项目的部署决定见 [ADR 0007](decisions/0007-workflow-backend-in-main-project.md)，能力与历史验收限制见 [当前交付摘要](../acceptance/DELIVERY_STATUS.md)。执行新验收须检查实际部署与就绪状态，不能以某次 READY 或 Local 测试代替。
 
-历史兼容发布对为 7b65 执行器：A `dpl_BQPdKjWiXZV95xWgwGZZM1BMo441`、B `dpl_jQ1dsHSgfTrAS253RygGeFu3byYk`，主前端为 `dpl_DbSCNySXWbvQiBqbHA1Q6phQBs2T`。这些是历史证据/恢复范围，不把旧身份改写成当前执行器。
+历史兼容发布对为 7b65 执行器：A `<deployment-id>`、B `<deployment-id>`，主前端为 `<deployment-id>`。这些是历史证据/恢复范围，不把旧身份改写成当前执行器。
 
 ## 部署和版本
 
 - 主应用：`edu-flow`。前端、认证 Node API、Python Compiler Function 与队列消费者同属这一个项目（M14，[ADR 0007](decisions/0007-workflow-backend-in-main-project.md)）。每次部署核对真实 Function 产物，最多 12 个；当前为 **9 个 TypeScript 入口 + 2 个 Python 入口 = 11**（`api/workflow-compiler.py`、`api/workflow-run-consumer.py`）。`vercel.json` 不再声明 `daemons`；原 `edu-flow-workflow` 项目不再承载当前运行。
-- Supabase `uyljtdbvlivxniililay`，session pooler SSL，受限 `workflow_worker`；数据库是排队、租约、State、官方 checkpoint/Store 和共享发现目录权威。不得用开发机进程或临时磁盘补 Hosted 运行。
+- Supabase `<supabase-project-ref>`，session pooler SSL，受限 `workflow_worker`；数据库是排队、租约、State、官方 checkpoint/Store 和共享发现目录权威。不得用开发机进程或临时磁盘补 Hosted 运行。
 - 使用 pnpm/uv 锁文件。Vercel CLI 部署在**仓库根**执行（`--cwd` 仓库根，`--local-config <root>/vercel.json`）；不要再用 `--cwd services/workflow`，否则既缺根配置也会误判项目路由。核对实际 `/api/workflow-compiler` 的认证 capabilities、真实 Function 数量、queue consumer 的 `queue/v2beta` 触发器和 `maxDuration`，不能只看部署状态，也不再核对 Worker/watchdog 实例。
 - 部署配置只有仓库根 `vercel.json`：Python Compiler Function（`api/workflow-compiler.py`，`includeFiles: services/workflow/src/**`，`maxDuration` 120）、队列消费者（`api/workflow-run-consumer.py`，同一 `includeFiles`，`maxDuration` 300，topic `workflow-runs`，`retryAfterSeconds` 60，`maxDeliveries` 5）与 `/api/workflow-compiler/:path*` 改写都在此声明。Python 依赖来自根 `requirements.txt`，由 `scripts/workflow/export-requirements.mjs` 从 `services/workflow/uv.lock` 生成并由 `pnpm test:workflow` 检查漂移；根 `.python-version` 固定 `3.13`。不要手改 `requirements.txt`，也不要把 `services/workflow` 当作独立 Vercel 项目部署（其 `vercel.json` 已删除）。Hosted 不再提供 `api/health.ts` 的 `/api/health`；仓库内只有本地工具使用它。保留清单包含源码散列、deployment ID、执行器 digest、迁移清单、环境/发现目录修订。SDK 或受执行器指纹覆盖的代码变化使旧检查点不兼容，不静默改写旧快照。
 
@@ -57,6 +57,24 @@ Vercel Queues 与 Sandbox SDK 使用平台定期轮换的 `VERCEL_OIDC_TOKEN_FIL
 - `WORKER_LOST` 仅显式恢复检查点并沿用累计预算。未知外部效果先核对实际目标计数/回执；已 prepare 分支也要在正式执行前再验，不因重试/分支绕过。
 - SDK 节点 deadline 同样受外部效果约束：声明可能写外部的工具节点超时按 unknown 处理，不能经 retry 或错误 handler 转为安全重做。受控计数首轮曾实际重复写入 3 次，修复与同用例复验必须保留；代码/只读节点的许可超时策略单独验证。
 - 当前没有 Daemon 缩放或终止宽限；部署滚动以队列重投、有效租约和 `claim_run` 幂等为准。不得把取消构建当成停止已运行 Daemon，也不应依赖常驻进程来推进清理。
+
+### 待处理的 Hosted 问题
+
+2026-11-26 Preview 复测记录。Hosted 复测已暂停。
+
+- **数据库频繁建立短连接。** 北京时间 01:00–01:58，Supavisor 记录了 `workflow_worker` 的 51,647 条会话认证日志，对应同样数量的连接处理进程。SQL 调用通常各自建连。模型流式输出期间约每 0.5 秒可能触发完整校验，一轮涉及租约、变量、目录和子流程授权。逐类操作在该时段的连接占比待测。
+- **流式事件和检查点读写放大负载。** 一次成功运行调用了 4 次 Exa，却写入了 325 条事件，其中 141 条是模型文本片段。每个片段独立写入，触发租约校验和运行事件数量、体积统计。检查点操作也分别建立连接。后续评估批量写入展示片段与复用连接，保留终态、工具回执和恢复所需检查点。
+- **租约检查的锁超时被归类为租约丢失。** PostgreSQL 记录 `workflow_private.check_lease` 锁定 `workflow_execution_threads` 时触发 `55P03`。其中一轮报错时租约仍有约 27 秒，运行却以 `LEASE_LOST` 结束。持锁方当时执行的语句待查。后续需区分临时存储错误和租约失效，保留执行令牌保护。
+- **MCP 工具错误缺少诊断信息。** 两次 Exa 搜索均成功，但以相同参数和工具契约读取同一个网页时，Exa MCP 返回 `isError: true`。另一次相同调用返回了正文。适配器只保存 `MCP_TOOL_FAILED`，供应方或目标站点的具体原因待查。
+- **单次执行时限与收尾共用预算。** 250 秒和 270 秒均实测触发超时。270 秒组的两次完成均在 250 秒内，新增预算的收益尚未验证。独立测试 Preview 将执行预算设为 300 秒，与 Vercel 函数硬上限重合，贴近边界时存在终态保存失败的风险。
+- **会话配额和历史保留影响复测。** 验收账号曾触及新会话配额。另有运行历史到期后检查点仍在等待，但画布未显示提交表单。待核对历史清理与续办入口的衔接。
+- **磁盘突发读写额度告警待核实。** Preview 和正式环境共用 Hosted Supabase。告警时段的连接活动和锁超时均已确认。连接认证日志用于衡量连接活动，实际磁盘 I/O、余额是否归零及各来源的消耗仍待结合控制台 Disk IO Balance 曲线核对。
+
+#### 工作流页面空闲时仍产生轮询请求
+
+- **2026-11-28 记录，待处理。** Vercel 的近 30 天用量显示 `edu-flow` 累计使用了 4 小时 41 分钟 Active CPU，超过 Hobby 的 4 小时额度，团队预览被暂停。Python 占 2 小时 49 分钟，Node.js 占 1 小时 52 分钟。11 月 25 日附近出现约 2 小时 20 分钟的单日峰值。峰值当天的函数日志已经超出 Hobby 可回查范围，尚无法量化各接口或轮询对峰值的贡献。 [Vercel 用量明细](https://vercel.com/team-slug/~/usage/vercel-functions-fluid-cpu-duration)
+- **已确认的触发条件。** 工作流编辑器打开后，即使未执行流程，每轮会话查询结束约 2.5 秒后仍会再查。观察未结束的运行时，每轮查询运行状态、事件和步骤三个接口。追平事件后，前台约 400 毫秒后再查，隐藏标签页约 5 秒后再查，等待人工确认期间也会继续。关闭页面会停止该页面的轮询，已提交的运行、队列重试和超时检查仍由各自的队列消息触发。 [轮询实现](../../src/features/workflow/application/v2/useWorkflowV2Controller.ts#L190) · [Active CPU 计量](https://vercel.com/docs/functions/usage-and-pricing#active-cpu)
+- **后续复测。** 分别记录空闲编辑器、执行中、等待人工确认和隐藏标签页的请求数。评估按运行状态降频或暂停轮询，复验终态显示、刷新恢复和人工确认续办，再对比相同用例的函数调用量与 Active CPU。
 
 ## 备份、恢复与轮换
 

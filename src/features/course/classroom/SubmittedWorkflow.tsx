@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ClipboardList, Play, X } from "lucide-react";
+import { BrowserWorkflowApi } from "@/features/workflow/browser/BrowserWorkflowApi";
+import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
+import { LiveWorkflowEditor } from "@/features/workflow/editor/v2/LiveWorkflowEditor";
+import type { ClassReceiptSummary } from "./receiptLinks";
+import {Evidence} from "./ReviewReport";
+import { RunSummary } from "./FrozenRunViewer";
+import { CaseInput,TaskBrief } from "./PublishPanel";
+import { SubmissionTrial } from "./SubmissionTrial";
+import { statusText } from "./client";
+import type { PracticeReceipt, PracticeRun, PracticeTask } from "./model";
+import "./submittedWorkflow.css";
+
+export type ClassSubmission = {
+  roundNumber?:number;
+  versions: { id: string; created_at: string; status: string; withdrawn_at?: string | null; withdrawal_source?: PracticeReceipt["withdrawal_source"] }[];
+  roundId: string; studentId: string; student: string;
+  task: PracticeTask; revision: number;
+  submission: PracticeReceipt & { delivery_id: string; runs: PracticeRun[] };
+};
+type Props = {
+  showResult?: boolean;
+  entry: ClassSubmission; run: PracticeRun; grade?: ReactNode; onRun(id: string): void;
+  taskVersions?: ClassReceiptSummary[]; onVersion(id: string, delivery?: string): void; backLabel: string; onBack(): void;
+};
+type Panel = "result" | "materials" | "grade" | "trial";
+
+/** Supply a frozen document and optional review tools to the work editor. */
+export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVersion, taskVersions, backLabel, onBack }: Props) {
+  const [panel, setPanel] = useState<Panel | null>(grade || showResult ? "result" : null);
+  const [playback, setPlayback] = useState(false);
+  const [trial, setTrial] = useState(false);
+  const [trialTrace, setTrialTrace] = useState<PracticeRun>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelElement = useRef<HTMLElement>(null);
+  const panelOpen = panel !== null;
+  useEffect(() => {
+    if (panelOpen) panelElement.current?.focus();
+  }, [panelOpen]);
+  const teacher = grade !== undefined;
+  const canTrial = teacher && workflowApiV2 instanceof BrowserWorkflowApi;
+  const actionLabel = teacher ? "评阅" : "任务记录";
+  const caseName = (record: PracticeRun) => entry.task.cases.find(c => c.id === record.caseId)?.name ?? "案例";
+  const displayed = trial && panel === "trial" && trialTrace ? trialTrace : run;
+  function closePanel() {
+    setPanel(null);
+    trigger.current?.focus();
+  }
+  function openHistory() {
+    setPlayback(false);
+    setPanel(current => current === "result" ? null : "result");
+  }
+  const actions = <div className="cw-work-actions">
+    <button type="button" ref={trigger} aria-expanded={panel !== null} onClick={() => {
+      setPlayback(false);
+      setPanel(current => current ? null : "result");
+    }}><ClipboardList size={16}/>{actionLabel}</button>
+    {canTrial && <button type="button" className="primary" onClick={() => {
+      setTrial(true); setPlayback(false); setPanel("trial");
+    }}><Play size={16}/>试运行</button>}
+  </div>;
+  const contextPanel = (panel || trial) && <aside data-wf-side-panel="" ref={panelElement} tabIndex={-1} hidden={!panel} className="cw-work-panel" aria-label={actionLabel}
+    onKeyDown={event => { if (event.key === "Escape" && !event.defaultPrevented) { event.stopPropagation(); closePanel(); } }}>
+    <header><div><small>{entry.student} · {entry.roundNumber && <>第 {entry.roundNumber} 轮 · </>} {entry.submission.withdrawn_at ? "已撤回" : statusText(entry.submission.status)}</small><h2>{entry.task.title}</h2></div>
+      <button type="button" aria-label="收起面板" onClick={closePanel}><X size={16}/></button></header>
+    <div className="cw-work-fields">
+      <label>提交版本<select aria-label="提交历史" value={entry.submission.id}
+        onChange={e => onVersion(e.target.value, taskVersions?.find(v => v.id === e.target.value)?.delivery)}>
+        {taskVersions?.length ? taskVersions.map(v => <option key={v.id} value={v.id}>
+          {v.roundNumber && <>第 {v.roundNumber} 轮 · </>}第 {v.attempt} 次 · 题面 v{v.revision} · {v.withdrawnAt ? "已撤回" : statusText(v.status)}{taskVersions.some(item => item.id !== v.id && item.attempt === v.attempt && item.revision === v.revision) ? " · " + new Date(v.time).toLocaleString("zh-CN") : ""}
+        </option>) : entry.versions.map((v, i) => <option key={v.id} value={v.id}>第 {entry.versions.length-i} 次 · {v.withdrawn_at ? "已撤回" : statusText(v.status)}</option>)}
+      </select></label>
+      <label>案例<select aria-label="提交的运行" value={run.runId} onChange={e => {
+        setTrial(false); setTrialTrace(undefined); setPlayback(false); setPanel("result"); onRun(e.target.value);
+      }}>{entry.submission.runs.map((r, i) => <option key={r.runId} value={r.runId}>{caseName(r)} · 运行 {i+1}</option>)}</select></label>
+    </div>
+    <nav aria-label="任务记录内容">
+      <button aria-pressed={panel === "result"} onClick={() => setPanel("result")}>提交详情</button>
+      <button aria-pressed={panel === "materials"} onClick={() => setPanel("materials")}>参考材料</button>
+      <button aria-pressed={panel === "grade"} onClick={() => setPanel("grade")}>作业评价</button>
+    </nav>
+    {panel === "result" && <RunSummary run={run}
+      source="提交快照" playback={()=>{setPlayback(true);closePanel()}}
+      input={<CaseInput input={run.input} schema={entry.task.inputSchema} example={entry.task.cases.find(c=>c.id===run.caseId)?.input}/>}
+      review={<><Evidence task={entry.task} run={run}/>
+        <h3>教师评价</h3><p>{entry.submission.withdrawn_at?"已撤回":statusText(entry.submission.status)}</p>
+        {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
+        {teacher&& !entry.submission.withdrawn_at&&<button type="button" onClick={()=>setPanel("grade")}>填写作业评价</button>}
+      </>}/>}
+    {panel === "materials" && <TaskBrief task={entry.task}/>}
+    {panel === "grade" && (entry.submission.withdrawn_at ? <div className="cw-grade-form"><strong>已撤回 · 撤回前{statusText(entry.submission.status)}</strong>
+      {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div> : grade ?? <div className="cw-grade-form"><strong>{statusText(entry.submission.status)}</strong>
+      {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div>)}
+    {trial && <div hidden={panel !== "trial"}><h3>{caseName(run)} · 试运行</h3>
+      <SubmissionTrial key={run.runId} source={run} onTrace={setTrialTrace}/></div>}
+  </aside>;
+  return <LiveWorkflowEditor key={JSON.stringify([run.document.definition.workflowId, run.document.definition.revision])} initial={run.document} ownerId={entry.studentId} snapshotRun={displayed}
+    snapshotControls={{ backLabel, actions, panel: contextPanel, playback, showTrace: playback || panel === "result" || panel === "trial", panelOpen, onHistory:openHistory, onInspect:() => setPanel(null) }}
+    navigation={null} onBack={onBack} onOpen={() => undefined}/>;
+}

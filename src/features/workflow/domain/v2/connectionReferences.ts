@@ -1,4 +1,5 @@
 import type { JsonValue, WorkflowDefinitionV2, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
+import { workflowResourceReferences } from "./resourceReferences";
 
 export type ConnectionCatalogEntry = {
   connectionKey: string;
@@ -34,58 +35,44 @@ export type UnresolvedCapability = {
   field: "providerRef" | "toolRef";
   kind: "provider" | "tool";
   label: string;
+  inputNames?: string[];
+  modelRef?: string;
 };
 
 export type CapabilityBinding = UnresolvedCapability & {
   reference: string;
-  modelRef?: string;
   contractDigest?: string;
 };
 
 const USER_REF = "p4:";
 
-function walk(definition: WorkflowDefinitionV2, graphPath: string[], references: ConnectionReference[]) {
-  for (const node of definition.nodes) {
-    const config = node.config;
-    if (node.type === "core.llm" && typeof config.providerRef === "string" && config.providerRef.startsWith(USER_REF)) {
-      references.push({
-        nodeId: node.id,
-        graphPath,
-        field: "providerRef",
-        kind: "provider",
-        oldRef: config.providerRef,
-        ...(typeof config.modelRef === "string" ? { modelRef: config.modelRef } : {}),
-      });
-    }
-    if (node.type === "core.tool" && typeof config.toolRef === "string" && config.toolRef.startsWith(USER_REF)) {
-      references.push({
-        nodeId: node.id,
-        graphPath,
-        field: "toolRef",
-        kind: "tool",
-        oldRef: config.toolRef,
-        ...(typeof config.contractDigest === "string" ? { contractDigest: config.contractDigest } : {}),
-      });
-    }
-    if ((node.type === "core.llm" || node.type === "core.tool_dispatch") && Array.isArray(config.allowedToolRefs)) {
-      config.allowedToolRefs.forEach((value, index) => {
-        if (typeof value === "string" && value.startsWith(USER_REF)) {
-          references.push({ nodeId: node.id, graphPath, field: "allowedToolRefs", index, kind: "tool", oldRef: value });
-        }
-      });
-    }
-    if (node.type === "core.subgraph") {
-      const graph = node.config.graph;
-      if (graph && typeof graph === "object" && Array.isArray((graph as unknown as WorkflowDefinitionV2).nodes)) {
-        walk(graph as unknown as WorkflowDefinitionV2, [...graphPath, node.id], references);
+export function connectionReferences(definition: WorkflowDefinitionV2): ConnectionReference[] {
+  const references: ConnectionReference[] = [];
+  for (const resource of workflowResourceReferences(definition)) {
+    if (!resource.ref.startsWith(USER_REF)) continue;
+    for (const usage of resource.usages) {
+      if (resource.kind === "provider") {
+        references.push({
+          nodeId: usage.nodeId,
+          graphPath: usage.graphPath,
+          field: "providerRef",
+          kind: "provider",
+          oldRef: resource.ref,
+          ...(usage.modelRef ? { modelRef: usage.modelRef } : {}),
+        });
+      } else if (resource.kind === "api" && usage.field) {
+        references.push({
+          nodeId: usage.nodeId,
+          graphPath: usage.graphPath,
+          field: usage.field,
+          kind: "tool",
+          oldRef: resource.ref,
+          ...(typeof usage.index === "number" ? { index: usage.index } : {}),
+          ...(usage.contractDigest ? { contractDigest: usage.contractDigest } : {}),
+        });
       }
     }
   }
-}
-
-export function connectionReferences(definition: WorkflowDefinitionV2): ConnectionReference[] {
-  const references: ConnectionReference[] = [];
-  walk(definition, [], references);
   return references;
 }
 
@@ -93,10 +80,10 @@ function walkUnresolved(definition: WorkflowDefinitionV2, graphPath: string[], u
   for (const node of definition.nodes) {
     const config = node.config;
     if (node.type === "core.llm" && typeof config.providerRef === "string" && !config.providerRef.trim()) {
-      unresolved.push({ nodeId: node.id, graphPath, field: "providerRef", kind: "provider", label: node.label });
+      unresolved.push({ nodeId: node.id, graphPath, field: "providerRef", kind: "provider", label: node.label, ...(typeof config.modelRef === "string" && config.modelRef ? { modelRef: config.modelRef } : {}) });
     }
     if (node.type === "core.tool" && typeof config.toolRef === "string" && !config.toolRef.trim()) {
-      unresolved.push({ nodeId: node.id, graphPath, field: "toolRef", kind: "tool", label: node.label });
+      unresolved.push({ nodeId: node.id, graphPath, field: "toolRef", kind: "tool", label: node.label, inputNames: Object.keys(node.inputs) });
     }
     if (node.type === "core.subgraph") {
       const graph = node.config.graph;
@@ -111,6 +98,17 @@ export function unresolvedCapabilities(definition: WorkflowDefinitionV2): Unreso
   const unresolved: UnresolvedCapability[] = [];
   walkUnresolved(definition, [], unresolved);
   return unresolved;
+}
+
+/** Legacy templates declare tool parameters through their node bindings. */
+export function templateToolCompatible(item: UnresolvedCapability, tool: WorkflowTool): boolean {
+  if (tool.available === false) return false;
+  const schema = tool.inputSchema;
+  const allowed = schema.properties && typeof schema.properties === "object" ? Object.keys(schema.properties) : [];
+  const provided = item.inputNames ?? [];
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  return required.every(name => typeof name !== "string" || provided.includes(name))
+    && (schema.additionalProperties !== false || provided.every(name => allowed.includes(name)));
 }
 
 export function applyCapabilityBindings(definition: WorkflowDefinitionV2, bindings: readonly CapabilityBinding[]): WorkflowDefinitionV2 {
@@ -129,6 +127,53 @@ export function applyCapabilityBindings(definition: WorkflowDefinitionV2, bindin
   return next;
 }
 
+function updateForReference(
+  reference: ConnectionReference,
+  connections: readonly ConnectionCatalogEntry[],
+  catalog: ReadonlyMap<string, ConnectionCatalogEntry>,
+  toolCatalog: ReadonlyMap<string, WorkflowTool>,
+): ConnectionUpdate | undefined {
+  const current = catalog.get(reference.oldRef);
+  if (!current) return undefined;
+  const next = connections
+    .filter(connection => connection.ref === current.ref && !connection.disabled && connection.version > current.version)
+    .sort((left, right) => right.version - left.version)[0];
+  if (!next) return undefined;
+  const type = String(next.content.type ?? "");
+  if (reference.kind === "provider" && type !== "deepseek" && type !== "openai-compatible") return undefined;
+  if (reference.kind === "tool" && type !== "http" && type !== "mcp-http") return undefined;
+
+  const tool = reference.kind === "tool" ? toolCatalog.get(next.connectionKey) : undefined;
+  let requiresConfirmation = reference.kind === "tool" && !tool;
+  let reason = requiresConfirmation ? "新版本工具合同尚未读取，请先刷新工具目录" : "";
+  if (reference.kind === "provider") {
+    const models = Array.isArray(next.content.modelRefs) ? next.content.modelRefs.map(String) : [];
+    if (reference.modelRef && !models.includes(reference.modelRef)) {
+      requiresConfirmation = true;
+      reason = "新版本不包含当前模型，请在节点中重新选择模型";
+    }
+  }
+  if (reference.kind === "tool" && tool) {
+    if (tool.available === false) {
+      requiresConfirmation = true;
+      reason = "新版本工具当前不可用";
+    } else if (reference.contractDigest && tool.contractDigest !== reference.contractDigest) {
+      requiresConfirmation = true;
+      reason = "工具合同已变化，需要人工确认";
+    }
+  }
+  return {
+    ...reference,
+    newRef: next.connectionKey,
+    connectionRef: current.ref,
+    version: next.version,
+    requiresConfirmation,
+    reason,
+    ...(tool ? { contractDigest: tool.contractDigest } : {}),
+  };
+}
+
+/** Per-node upgrade candidates; EnvironmentPanel applies these to the definition. */
 export function connectionUpdates({ definition, connections, tools }: {
   definition: WorkflowDefinitionV2;
   connections: readonly ConnectionCatalogEntry[];
@@ -138,46 +183,37 @@ export function connectionUpdates({ definition, connections, tools }: {
   const toolCatalog = new Map(tools.map(tool => [tool.ref, tool]));
   const updates: ConnectionUpdate[] = [];
   for (const reference of connectionReferences(definition)) {
-    const current = catalog.get(reference.oldRef);
-    if (!current) continue;
-    const next = connections
-      .filter(connection => connection.ref === current.ref && !connection.disabled && connection.version > current.version)
-      .sort((left, right) => right.version - left.version)[0];
-    if (!next) continue;
-    const type = String(next.content.type ?? "");
-    if (reference.kind === "provider" && type !== "deepseek" && type !== "openai-compatible") continue;
-    if (reference.kind === "tool" && type !== "http" && type !== "mcp-http") continue;
-
-    const tool = reference.kind === "tool" ? toolCatalog.get(next.connectionKey) : undefined;
-    let requiresConfirmation = reference.kind === "tool" && !tool;
-    let reason = requiresConfirmation ? "新版本工具合同尚未读取，请先刷新工具目录" : "";
-    if (reference.kind === "provider") {
-      const models = Array.isArray(next.content.modelRefs) ? next.content.modelRefs.map(String) : [];
-      if (reference.modelRef && !models.includes(reference.modelRef)) {
-        requiresConfirmation = true;
-        reason = "新版本不包含当前模型，请在节点中重新选择模型";
-      }
-    }
-    if (reference.kind === "tool" && tool) {
-      if (tool.available === false) {
-        requiresConfirmation = true;
-        reason = "新版本工具当前不可用";
-      } else if (reference.contractDigest && tool.contractDigest !== reference.contractDigest) {
-        requiresConfirmation = true;
-        reason = "工具合同已变化，需要人工确认";
-      }
-    }
-    updates.push({
-      ...reference,
-      newRef: next.connectionKey,
-      connectionRef: current.ref,
-      version: next.version,
-      requiresConfirmation,
-      reason,
-      ...(tool ? { contractDigest: tool.contractDigest } : {}),
-    });
+    const update = updateForReference(reference, connections, catalog, toolCatalog);
+    if (update) updates.push(update);
   }
   return updates;
+}
+
+/**
+ * One row per referenced resource with an available upgrade, not one row per
+ * node. The toolbar count and the resource panel therefore describe the same
+ * set of resources even when several nodes share one provider or API.
+ */
+export function referencedResourceUpdates({ definition, connections, tools }: {
+  definition: WorkflowDefinitionV2;
+  connections: readonly ConnectionCatalogEntry[];
+  tools: readonly WorkflowTool[];
+}): ConnectionUpdate[] {
+  const catalog = new Map(connections.map(connection => [connection.connectionKey, connection]));
+  const toolCatalog = new Map(tools.map(tool => [tool.ref, tool]));
+  const unique = new Map<string, ConnectionUpdate>();
+  for (const reference of connectionReferences(definition)) {
+    const update = updateForReference(reference, connections, catalog, toolCatalog);
+    if (!update) continue;
+    const identity = `${update.kind}:${update.connectionRef}`;
+    const current = unique.get(identity);
+    if (!current) {
+      unique.set(identity, update);
+    } else if (update.requiresConfirmation && !current.requiresConfirmation) {
+      unique.set(identity, { ...current, requiresConfirmation: true, reason: update.reason });
+    }
+  }
+  return [...unique.values()];
 }
 
 function findNode(definition: WorkflowDefinitionV2, graphPath: string[], nodeId: string): WorkflowNodeV2 | undefined {

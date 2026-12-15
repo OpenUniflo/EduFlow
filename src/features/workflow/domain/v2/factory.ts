@@ -1,6 +1,6 @@
 import type { Binding, EditorDocumentV2, WorkflowDefinitionV2, WorkflowNodeV2 } from "./types";
 
-export const workflowPolicy = { timeoutMs: 120000, nodeTimeoutMs: 30000, maxNodeExecutions: 50, maxToolCalls: 10, maxInputBytes: 65536, maxStateBytes: 1048576, maxEventBytes: 65536, maxOutputTokens: 2048, maxAttempts: 1 };
+export const workflowPolicy = { timeoutMs: 120000, nodeTimeoutMs: 30000, maxNodeExecutions: 50, maxToolCalls: 10, maxInputBytes: 65536, maxStateBytes: 1048576, maxEventBytes: 65536, maxAttempts: 1 };
 const objectSchema = { type: "object", properties: {}, additionalProperties: false };
 export function createWorkflowV2(name = "新建工作流"): WorkflowDefinitionV2 {
   return { schemaVersion: "2.0", workflowId: "", revision: 0, name, description: "", inputSchema: { ...objectSchema }, outputSchema: { ...objectSchema },
@@ -24,7 +24,7 @@ export function createNodeV2(type: string, id: string): WorkflowNodeV2 {
   if (type === "core.llm") return { ...common, typeVersion: 2, config: { providerRef: "", modelRef: "", modelParameters: {}, allowedToolRefs: [], prompt: { system: [], messages: [{ role: "user", content: [] }] } }, inputs: {}, writes: { answer: "/text" } };
   if (type === "core.tool") return { ...common, typeVersion: 2, config: { toolRef: "", contractDigest: "" }, inputs: {}, writes: {} };
   if (type === "core.tool_dispatch") return { ...common, config: { allowedToolRefs: [] }, inputs: { toolCalls: stateBinding("/pendingCalls") }, writes: { messages: "/toolMessages" } };
-  if (type === "core.router") return { ...common, config: { cases: [{ id: "has_calls", priority: 1, predicate: { op: "nonEmpty", source: "state", pointer: "/pendingCalls" } }], defaultOutlet: "default" } };
+  if (type === "core.router") return { ...common, config: { cases: [], defaultOutlet: "default" } };
   if (type === "core.transform") return { ...common, config: { operationRef: "core.identity", operationVersion: 1 }, inputs: { value: { source: "literal", value: {} } } };
   return common;
 }

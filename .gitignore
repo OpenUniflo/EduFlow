@@ -20,6 +20,8 @@ dist/
 /.acceptance/
 /output/
 /.playwright-cli/
+/.local-handoffs/
+/.tmp-preview/
 
 # Generated reports, raw captures and immutable local evidence archives.
 # Reusable inputs belong in fixtures/acceptance; conclusions in docs/acceptance.
@@ -37,3 +39,53 @@ dist/
 /tests/workflow-integration/acceptance/
 
 .pnpm-store/
+
+# Product content snapshots (courses, knowledge, materials …). Content lives in the
+# database; snapshots are local-only and MUST NOT be committed.
+/content-snapshots/
+
+# Local agent scratch output (self-check scripts, screenshots, logs).
+/scratchpad/
+
+# Local course content and archived acceptance screenshots.
+/data/gold-courses/ai-agents-in-depth-book-audit.tsv
+/data/gold-courses/ai-agents-in-depth-lesson1.json
+/data/gold-courses/ai-agents-in-depth-rich-content.json
+/docs/acceptance/assets/workflow-user-review-20261020/01-scenario-a-input.png
+/docs/acceptance/assets/workflow-user-review-20261020/02-scenario-b-history.png
+/docs/acceptance/assets/workflow-user-review-20261020/03-scenario-c-blank.png
+/public/materials/agentic-ai/lesson-04.pdf
+/public/materials/python-engineering/lesson-02.pdf
+/public/materials/python-engineering/lesson-04.pdf
+/public/materials/python-engineering/lesson-07.pdf
+/supabase/course-materials/shared/agentic-ai/lesson-04.pdf
+/supabase/course-materials/shared/python-engineering/lesson-02.pdf
+/supabase/course-materials/shared/python-engineering/lesson-04.pdf
+/supabase/course-materials/shared/python-engineering/lesson-07.pdf
+
+# Server releases and linked dependencies must never enter a source commit.
+/.eduflow-release/
+node_modules
+/.cache/
+/coverage/
+/supabase/.temp/
+/supabase/.branches/
+*.log
+*.tgz
+*.tar.gz
+*.dump
+*.sqlite*
+*.key
+*.pem
+*.p12
+*.pfx
+*.credentials.json
+/credentials/
+/backups/
+/exports/
+/public/published/
+/public/materials/**/*.pdf
+/supabase/course-materials/
+# Supplied as verified build inputs, never checked in.
+/public/mcp-market.json
+/public/mcp-market.pack

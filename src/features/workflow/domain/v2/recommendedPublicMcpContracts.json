@@ -1,0 +1,1423 @@
+{
+  "openmeteo_get_forecast": {
+    "url": "https://open-meteo.caseyjhand.com/mcp",
+    "group": "城市天气",
+    "name": "Openmeteo Get Forecast",
+    "input": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90,
+          "description": "Latitude in decimal degrees (e.g., 47.6062 for Seattle). Use openmeteo_search_locations to resolve a place name to coordinates."
+        },
+        "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180,
+          "description": "Longitude in decimal degrees (e.g., -122.3321 for Seattle)."
+        },
+        "current_variables": {
+          "description": "Variables to return for the current instant (e.g., [\"temperature_2m\", \"precipitation\", \"wind_speed_10m\", \"weather_code\"]). Uses Open-Meteo's 15-minute current-conditions data, so it answers \"what is it doing right now?\" without requesting an hourly series and picking a row. Takes the hourly variable names; a daily-only name such as precipitation_sum belongs in daily_variables and is rejected here. Satisfies the variable requirement on its own.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hourly_variables": {
+          "description": "Hourly variables to fetch (e.g., [\"temperature_2m\", \"precipitation\", \"wind_speed_10m\", \"relative_humidity_2m\", \"cloud_cover\", \"uv_index\", \"apparent_temperature\"]). Hourly names only — a daily aggregate such as precipitation_sum or wind_speed_10m_max belongs in daily_variables and is rejected here. At least one of current_variables, hourly_variables, or daily_variables is required.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "daily_variables": {
+          "description": "Daily summary variables (e.g., [\"temperature_2m_max\", \"temperature_2m_min\", \"precipitation_sum\", \"wind_speed_10m_max\", \"sunrise\", \"sunset\", \"uv_index_max\"]). Daily names only — an hourly name such as cloud_cover or temperature_2m belongs in hourly_variables and is rejected here; for a daily summary of an hourly variable use its published aggregate (cloud_cover_max, cloud_cover_mean, cloud_cover_min). At least one of current_variables, hourly_variables, or daily_variables is required.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "models": {
+          "description": "Deterministic forecast models to read from, to compare modeling centers side by side. Documented: best_match, ecmwf_ifs, ecmwf_ifs025, ecmwf_aifs025_single, cma_grapes_global, bom_access_global, ncep_gfs_seamless, ncep_gfs_global, ncep_hrrr_conus, ncep_nbm_conus, ncep_nam_conus, ncep_aigfs025, ncep_hgefs025_ensemble_mean, jma_seamless, jma_msm, jma_gsm, kma_seamless, kma_ldps, kma_gdps, dwd_icon_seamless, dwd_icon_global, dwd_icon_global_native, dwd_aicon_global_native, dwd_icon_eu, dwd_icon_eu_native, dwd_icon_d2, dwd_icon_d2_native, dwd_icon_d2_ruc_native, cmc_gem_seamless, cmc_gem_gdps, cmc_gem_rdps, cmc_gem_hrdps, cmc_gem_hrdps_west, meteofrance_seamless, meteofrance_arpege_world, meteofrance_arpege_europe, meteofrance_arome_france, meteofrance_arome_france_hd, italia_meteo_arpae_icon_2i, metno_seamless, metno_nordic, knmi_seamless, knmi_harmonie_arome_europe, knmi_harmonie_arome_netherlands, dmi_seamless, dmi_harmonie_arome_europe, ukmo_seamless, ukmo_global_deterministic_10km, ukmo_uk_deterministic_2km, meteoswiss_icon_seamless, meteoswiss_icon_ch1, meteoswiss_icon_ch2, geosphere_seamless, geosphere_arome_austria, chmi_aladin_seamless, chmi_aladin_central_europe_2km, chmi_aladin_cz_1km. Older spellings such as gfs_seamless, icon_seamless, icon_d2, and gfs_hrrr still resolve. Omit to use Open-Meteo's best_match blend. With 2+ models every hourly and daily column and unit key is suffixed with the model name (temperature_2m_max_ecmwf_ifs025); one model keeps plain names. Regional models serve only their own domain: when every requested model misses the coordinate the call fails as coverage_gap, and when only some do, Open-Meteo drops those and the notice names them, or, when one model is left with unsuffixed columns, says the values cannot be attributed to a model. current_variables takes at most one model. A name outside this list is sent upstream rather than rejected here.",
+          "maxItems": 57,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "forecast_days": {
+          "description": "Number of forecast days (1–16). Omit for 7. Mutually exclusive with start_date/end_date — omit it entirely when sending a date range.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "past_days": {
+          "default": 0,
+          "description": "Include this many days of past data before today (0–92). Use for recent history — the archive’s ERA5 components lag by about a week. Default 0. Must stay 0 when start_date/end_date are used.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 92
+        },
+        "start_date": {
+          "description": "First day of a date range (YYYY-MM-DD, e.g., \"2026-12-04\"), for specific dates in place of forecast_days / past_days. Must fall inside the window the forecast endpoint serves — about 92 days back to 16 days ahead; older dates belong to openmeteo_get_historical. Requires end_date — the pair must be sent together, and neither combines with forecast_days or a non-zero past_days.",
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "end_date": {
+          "description": "Last day of the date range (YYYY-MM-DD, inclusive). Must be on or after start_date, inside the same window. Requires start_date — the pair must be sent together, and neither combines with forecast_days or a non-zero past_days.",
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "temperature_unit": {
+          "default": "celsius",
+          "description": "Temperature unit. Default \"celsius\".",
+          "type": "string",
+          "enum": [
+            "celsius",
+            "fahrenheit"
+          ]
+        },
+        "wind_speed_unit": {
+          "default": "kmh",
+          "description": "Wind speed unit: \"kmh\" (km/h), \"mph\", \"ms\" (m/s), or \"kn\" (knots). Default \"kmh\".",
+          "type": "string",
+          "enum": [
+            "kmh",
+            "mph",
+            "ms",
+            "kn"
+          ]
+        },
+        "precipitation_unit": {
+          "default": "mm",
+          "description": "Precipitation unit: \"mm\" or \"inch\". Default \"mm\".",
+          "type": "string",
+          "enum": [
+            "mm",
+            "inch"
+          ]
+        },
+        "cell_selection": {
+          "description": "Which grid cell answers the coordinate. Omitted, Open-Meteo picks a land cell, so a point offshore reads conditions on shore. Set \"sea\" for a point on the water — wind for sailing, surf, or offshore wind — so a water cell answers; keep the default for a point on land, which \"sea\" moves onto the water. \"nearest\" takes the closest cell, land or water. The response latitude and longitude name the cell that answered.",
+          "type": "string",
+          "enum": [
+            "land",
+            "sea",
+            "nearest"
+          ]
+        },
+        "tilt": {
+          "description": "Panel tilt in degrees from horizontal (0–90: 0 flat, 90 vertical), for global_tilted_irradiance and global_tilted_irradiance_instant. Omitted, Open-Meteo computes them for a horizontal surface, the same irradiance as shortwave_radiation and shortwave_radiation_instant, and the notice says so. No other variable reads it.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 90
+        },
+        "azimuth": {
+          "description": "Panel azimuth in degrees (-180–180): 0 south, -90 east, 90 west, ±180 north. Applies to global_tilted_irradiance and global_tilted_irradiance_instant once tilt is above 0. Omitted with tilt set, Open-Meteo faces the panel south (0) and the notice says so; a panel in the Southern Hemisphere usually faces north (180). No other variable reads it.",
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "timezone": {
+          "default": "auto",
+          "description": "IANA timezone (e.g., \"America/Los_Angeles\") or \"auto\" to use the location's local timezone. Default \"auto\". The timezone from openmeteo_search_locations is ideal to pass here.",
+          "type": "string"
+        },
+        "canvas_id": {
+          "description": "DataCanvas token for wide past_days, date-range, or multi-variable queries. When a result is too large to return inline — driven by total payload size, so a wide multi-variable pull can spill at any row count — it spills to this canvas: pass the returned token to openmeteo_dataframe_describe to list the staged table and its columns, then to openmeteo_dataframe_query to run SQL against it. Omit to create a fresh canvas.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{10}$"
+        }
+      },
+      "required": [
+        "latitude",
+        "longitude"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude of the grid cell that answered, picked by cell_selection (a land cell when omitted) — with models set, on the grid of the first listed model that covers the coordinate"
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude of the grid cell that answered (with models set, on the grid of the first listed model that covers the coordinate)"
+        },
+        "elevation": {
+          "type": "number",
+          "description": "Terrain elevation of the requested coordinate (meters), whichever cell answered"
+        },
+        "timezone": {
+          "type": "string",
+          "description": "Resolved IANA timezone"
+        },
+        "utc_offset_seconds": {
+          "type": "number",
+          "description": "UTC offset in seconds that Open-Meteo applied when it answered (the zone's offset at request time). It bounds the requested window and each daily row; every timestamp carries the offset of its own instant in its suffix, unless the notice says every time is given at this offset."
+        },
+        "models": {
+          "description": "Forecast models requested — echoes the models parameter. Absent when models was omitted, which means the data came from Open-Meteo's best_match blend.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start_date": {
+          "description": "First day of the date range requested (YYYY-MM-DD) — echoes start_date. Absent when no range was sent, which means the forecast_days / past_days window answered.",
+          "type": "string"
+        },
+        "end_date": {
+          "description": "Last day of the date range requested (YYYY-MM-DD, inclusive) — echoes end_date. Absent when no range was sent.",
+          "type": "string"
+        },
+        "record_count": {
+          "type": "number",
+          "description": "Total number of records (hourly + daily rows) — the full upstream total when truncated is true, not the combined length of the hourly and daily previews."
+        },
+        "current": {
+          "description": "Conditions at a single instant: one key per requested current variable alongside time and interval. Units are in the current_units map. Absent when current_variables was not requested.",
+          "type": "object",
+          "properties": {
+            "time": {
+              "type": "string",
+              "description": "Timestamp of these values (ISO 8601 with the UTC offset that instant observes in the resolved timezone, e.g. \"2026-11-29T14:15-08:00\")"
+            },
+            "interval": {
+              "type": "number",
+              "description": "Aggregation interval of the current block, in seconds (900 = 15 minutes) — metadata, not a requested variable. Summed or averaged values such as precipitation and sunshine_duration cover the preceding interval seconds ending at current.time; instantaneous values such as temperature_2m are valid at current.time"
+            }
+          },
+          "required": [
+            "time",
+            "interval"
+          ],
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          }
+        },
+        "hourly": {
+          "description": "Per-hour records. Each object has a \"time\" field (ISO 8601 with the UTC offset that instant observes in timezone, e.g. \"2024-03-10T03:00-07:00\"; \"+00:00\" for GMT) plus one key per requested variable with its value — one key per variable per model, suffixed with the model name (temperature_2m_ecmwf_ifs025), when 2+ models were requested. Units are in the hourly_units map. Absent when only daily_variables were requested. When truncated, contains only a preview — query canvas_id for the full dataset when one is present.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "daily": {
+          "description": "Per-day records. Each object has a \"time\" field (YYYY-MM-DD) plus one key per requested variable with its value — per model, suffixed with the model name, when 2+ models were requested; sunrise and sunset carry the UTC offset their instant observes, like hourly \"time\". Units are in the daily_units map. Absent when only hourly_variables were requested. When truncated, contains only a preview — query canvas_id for the full dataset when one is present.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "current_units": {
+          "description": "Map of key → unit string for the current block, covering time and interval as well as each requested variable (e.g., {\"interval\": \"seconds\", \"temperature_2m\": \"°C\"}). Absent when no current_variables were requested.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "hourly_units": {
+          "description": "Map of variable name → unit string for hourly data (e.g., {\"temperature_2m\": \"°C\", \"precipitation\": \"mm\"}), keyed by the same model-suffixed names as the records when 2+ models were requested. Absent when no hourly_variables were requested.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "daily_units": {
+          "description": "Map of variable name → unit string for daily data, model-suffixed like the records when 2+ models were requested. Absent when no daily_variables were requested.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "canvas_id": {
+          "description": "DataCanvas token for the staged full dataset. Present only when truncated is true AND DataCanvas is enabled (CANVAS_PROVIDER_TYPE=duckdb) — absent otherwise, in which case the preview is all this response carries. Pass to openmeteo_dataframe_describe to list the staged table and its columns, then to openmeteo_dataframe_query to run SQL against it.",
+          "type": "string"
+        },
+        "table_name": {
+          "description": "DuckDB table name for the staged data — use as the FROM target in openmeteo_dataframe_query SQL; openmeteo_dataframe_describe lists its columns. Present only alongside canvas_id.",
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when the response was too large to return inline, so hourly and daily carry a bounded preview rather than the full set. With DataCanvas enabled the complete data is staged at canvas_id — every hourly and daily row, including any column the preview omits. With it disabled there is no canvas_id, and the omitted rows are reached only by narrowing the request."
+        },
+        "notice": {
+          "description": "Everything this response needs to say beyond the data, composed into one advisory: columns the endpoint returned with the unit \"undefined\" (a name it parsed but does not serve, or — on a model-suffixed column — a variable that model does not serve); requested models Open-Meteo left out for having no data at this coordinate, or the plain-named columns a multi-model request cannot attribute to one model; current values that are null under a real unit (no coverage at this location and time); recognized variables that came back null under a real unit, with the timestamps that do carry values — a variable null across the whole window is attributed to the selected model that returned it empty when another selected model returned values for it, and otherwise to the location, the window, or the selected models; the plane Open-Meteo filled in for a requested global_tilted_irradiance or global_tilted_irradiance_instant (a horizontal surface when tilt was omitted, a south-facing panel when tilt was set without azimuth); the daily dates whose aggregates do not run midnight to midnight local time, because Open-Meteo bounds every daily row at utc_offset_seconds and those dates observe another offset; that every time is given at utc_offset_seconds when this server cannot resolve the echoed time zone, or when its time-zone data gives that zone another offset at the moment Open-Meteo answered; and, when the result spilled, either the canvas and table holding the full row set plus the two dataframe tools that read it, or — with DataCanvas disabled — why there is no canvas_id and how to reach the rows the preview omits.",
+          "type": "string"
+        },
+        "error": {
+          "description": "Present when the call failed. Absent on success.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "JSON-RPC error code for this failure."
+            },
+            "message": {
+              "type": "string",
+              "description": "Human-readable description of what went wrong."
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "description": "Machine-readable failure mode. Declared by this tool: `invalid_variable`: An unknown variable name or forecast model was requested. `current_multi_model`: current_variables was combined with two or more models — Open-Meteo answers current conditions from a single model in one unsuffixed block, so the values could not be attributed — caught before the request is sent. `variable_wrong_cadence`: A variable sat in a field Open-Meteo does not serve it under — for example cloud_cover in daily_variables, or precipitation_sum in hourly_variables or current_variables — caught before the request is sent. `no_variables_requested`: None of current_variables, hourly_variables, or daily_variables named a variable — blank or whitespace-only entries do not count. `invalid_timezone`: timezone was blank, or upstream did not recognize the requested time zone. `request_too_large`: Open-Meteo refused the request as asking for too much data in one call. `forecast_window_conflict`: A start_date or end_date was combined with forecast_days or a non-zero past_days value — caught before the request is sent. `date_range_incomplete`: Only one of start_date / end_date was provided — a date range needs the pair together — caught before the request is sent. `date_order_invalid`: The end_date value is earlier than the start_date value — caught before the request is sent. `date_out_of_range`: Upstream rejected start_date or end_date as outside the window the forecast endpoint serves — about 92 days back to 16 days ahead, counted on Open-Meteo's clock; its message names that window. `coverage_gap`: Open-Meteo has no data at this coordinate for the requested dataset or model, because its grid or domain does not reach the point. `rate_limited`: Open-Meteo answered HTTP 429 because a free-tier request limit was reached. `upstream_unavailable`: Open-Meteo was unreachable, answered with a server error, or returned an unreadable response on all three attempts. `upstream_timeout`: Open-Meteo failed on all three attempts, and the last one got no answer within 15 seconds. `upstream_rejected`: The configured Open-Meteo endpoint, or a layer in front of it, answered with an HTTP 4xx that is not an input rejection, an over-long request, or a request timeout — an error page, a body without Open-Meteo's error envelope, or an envelope on a status other than 400, such as a 404 for a path it does not serve. `request_too_long`: Open-Meteo answered HTTP 414: the request URL built from this call's arguments is longer than its server accepts. Other values are possible when a failure originates below the handler.",
+                  "examples": [
+                    "invalid_variable",
+                    "current_multi_model",
+                    "variable_wrong_cadence",
+                    "no_variables_requested",
+                    "invalid_timezone",
+                    "request_too_large",
+                    "forecast_window_conflict",
+                    "date_range_incomplete",
+                    "date_order_invalid",
+                    "date_out_of_range",
+                    "coverage_gap",
+                    "rate_limited",
+                    "upstream_unavailable",
+                    "upstream_timeout",
+                    "upstream_rejected",
+                    "request_too_long"
+                  ]
+                },
+                "recovery": {
+                  "description": "Actionable next step for the caller.",
+                  "type": "object",
+                  "properties": {
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "hint"
+                  ],
+                  "additionalProperties": {}
+                },
+                "retryable": {
+                  "description": "Whether retrying may succeed.",
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "not": {
+            "required": [
+              "error"
+            ]
+          },
+          "required": [
+            "latitude",
+            "longitude",
+            "elevation",
+            "timezone",
+            "utc_offset_seconds",
+            "record_count",
+            "truncated"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ]
+    }
+  },
+  "astronomy_get_moon_phase": {
+    "url": "https://astronomy.caseyjhand.com/mcp",
+    "group": "月相与观星",
+    "name": "astronomy-mcp-server: get moon phase",
+    "input": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "description": "Instant to evaluate as an ISO 8601 UTC string, e.g. \"2024-12-15T00:00:00Z\". Defaults to now. A value with no zone designator is read as UTC, not the local zone of the server process.",
+          "type": "string"
+        },
+        "timezone": {
+          "description": "IANA timezone for localized output, e.g. \"America/Los_Angeles\". When omitted, output is UTC-only.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "time_utc": {
+          "type": "string",
+          "description": "The instant the phase was computed for, in ISO 8601 UTC."
+        },
+        "time_local": {
+          "description": "The same instant in the observer-local timezone with offset, present only when a timezone was supplied.",
+          "type": "string"
+        },
+        "phase_longitude_degrees": {
+          "type": "number",
+          "description": "The Moon's ecliptic longitude minus the Sun's, in degrees [0,360): 0 = new, 90 = first quarter, 180 = full, 270 = last quarter. Not the Sun–body–observer phase angle astronomy_get_sky_position reports as phase_angle_degrees, which reads 0 at full moon."
+        },
+        "illuminated_fraction": {
+          "type": "number",
+          "description": "Fraction of the lunar disc illuminated, 0 to 1."
+        },
+        "phase_name": {
+          "type": "string",
+          "description": "Human-readable phase name (New Moon, Waxing Crescent, First Quarter, …, Waning Crescent)."
+        },
+        "age_days": {
+          "type": "number",
+          "description": "Synodic age in days since the previous new moon."
+        },
+        "next_quarters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "quarter": {
+                "type": "string",
+                "enum": [
+                  "new",
+                  "first_quarter",
+                  "full",
+                  "last_quarter"
+                ],
+                "description": "Which quarter phase this entry is."
+              },
+              "time_utc": {
+                "type": "string",
+                "description": "Time of the quarter phase in ISO 8601 UTC."
+              },
+              "time_local": {
+                "description": "Time of the quarter phase in the observer-local timezone, present only when a timezone was supplied.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "quarter",
+              "time_utc"
+            ],
+            "additionalProperties": false,
+            "description": "A single lunar quarter phase with its timestamp."
+          },
+          "description": "The next four lunar quarter phases (new/first/full/last) in chronological order."
+        },
+        "error": {
+          "description": "Present when the call failed. Absent on success.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "JSON-RPC error code for this failure."
+            },
+            "message": {
+              "type": "string",
+              "description": "Human-readable description of what went wrong."
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "description": "Machine-readable failure mode. Declared by this tool: `invalid_time`: The `time` value is not a parseable ISO 8601 instant, or names a calendar date that does not exist (e.g. 2026-02-30). `time_out_of_range`: The requested instant is outside the engine's high-accuracy span (≈1900–2100). `invalid_timezone`: The `timezone` value is not an IANA zone this runtime knows. Other values are possible when a failure originates below the handler.",
+                  "examples": [
+                    "invalid_time",
+                    "time_out_of_range",
+                    "invalid_timezone"
+                  ]
+                },
+                "recovery": {
+                  "description": "Actionable next step for the caller.",
+                  "type": "object",
+                  "properties": {
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "hint"
+                  ],
+                  "additionalProperties": {}
+                },
+                "retryable": {
+                  "description": "Whether retrying may succeed.",
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "not": {
+            "required": [
+              "error"
+            ]
+          },
+          "required": [
+            "time_utc",
+            "phase_longitude_degrees",
+            "illuminated_fraction",
+            "phase_name",
+            "age_days",
+            "next_quarters"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ]
+    }
+  },
+  "met_search_collections": {
+    "url": "https://met-museum.caseyjhand.com/mcp",
+    "group": "大都会博物馆藏品",
+    "name": "Search Met Collection",
+    "input": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Keyword query, matched across title, artist name, culture, medium, tags, and other text fields; matchField narrows the match to titles, tags, or artists and cultures. Broad terms return large ID sets. \"*\" matches every object, for a search narrowed by filters alone; paging still reaches only the first 10,000 matches. An accession number (e.g., \"29.100.5\") ranks its object first, with near-numbered objects after it — confirm the match from accessionNumber on met_get_object."
+        },
+        "matchField": {
+          "description": "Restrict the keyword match to one field: \"title\" matches object titles only, \"tags\" matches subject tags only, \"artistOrCulture\" matches the artist an object is attributed to (artistDisplayName on met_get_object) or its culture. A qualified attribution such as \"Style of\" matches too, so read artistPrefix on met_get_object; another person on the record, such as a sitter, does not. Omit it to match across all text fields. Combines with every filter. Has no effect when q is \"*\".",
+          "type": "string",
+          "enum": [
+            "title",
+            "tags",
+            "artistOrCulture"
+          ]
+        },
+        "hasImages": {
+          "description": "When true, restricts results to objects that have at least one associated image, including copyrighted works whose images cannot be reproduced; false restricts them to objects with none. For freely reusable CC0 images, confirm per object from the isPublicDomain and hasCC0Image fields on met_get_object.",
+          "type": "boolean"
+        },
+        "isHighlight": {
+          "description": "Opt-in filter, true only — omit it rather than passing false, which the search ignores. Selects objects the Met has designated as highlights — major works central to the collection.",
+          "type": "boolean",
+          "const": true
+        },
+        "isOnView": {
+          "description": "When true, restricts results to objects currently on display in a Met gallery; false restricts them to objects not on view. The GalleryNumber field on the met_get_object record identifies the specific gallery.",
+          "type": "boolean"
+        },
+        "medium": {
+          "description": "Filter by one object type, case-sensitive and spelled as the Met spells it (e.g., \"Paintings\", \"Drawings\", \"Prints\", \"Ceramics\", \"Sculpture\", \"Photographs\", \"Textiles\", \"Watercolors\") — \"paintings\" matches nothing. A material description like \"Oil on canvas\" matches nothing either, and neither does a \"|\"-joined list (\"Prints|Paintings\"). The filter is the evidence for a match: a matching object's classification on met_get_object can be empty or name another type, and one object can match several values, so counts split by medium can double-count.",
+          "type": "string"
+        },
+        "departmentId": {
+          "description": "Restrict results to one curatorial department. Valid IDs come from met_list_departments — the Met exposes a sparse set (roughly 1–21, with gaps); an unrecognized ID is rejected with an invalid_department error rather than silently widening the search. Can be combined with other filters. The Met searches 7 (The Cloisters) and 17 (Medieval Art) as one combined result set: for either, objectIDs keeps only the requested department's matches while total and paging count both, so a page can hold fewer than limit IDs while more remain.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "geoLocation": {
+          "description": "Filter by geographic origin: one place, whole and case-sensitive as the Met spells it, as a one-element array (e.g., [\"Greece\"], [\"Japan\"]). A different case (\"greece\"), a fragment (\"Gree\"), or a \"|\"-joined list matches nothing, and an adjective such as \"Japanese\" matches nothing either. A matching record may show the place in none of its fields.",
+          "maxItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "One place, spelled and capitalized as the Met spells it (e.g., \"Greece\")."
+          }
+        },
+        "dateBegin": {
+          "description": "First year of the date window, inclusive. Negative integers for BCE (e.g., -500 for 500 BCE). Requires dateEnd. The window keeps only objects whose whole date span (objectBeginDate to objectEndDate on met_get_object) lies inside it, so a span crossing either bound is excluded: a \"ca.\" date can be stored as a 20-year span, so widen the window around a displayed year. A window spanning year 0 also matches undated records, whose dates read null on met_get_object.",
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "dateEnd": {
+          "description": "Last year of the date window, inclusive. Negative integers for BCE. Requires dateBegin. The window keeps only objects whose whole date span (objectBeginDate to objectEndDate on met_get_object) lies inside it, so a span crossing either bound is excluded: a \"ca.\" date can be stored as a 20-year span. A window spanning year 0 also matches undated records, whose dates read null on met_get_object.",
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 20,
+          "description": "Maximum number of object IDs to return in this page. A page holds at most 500 IDs, the Met search maximum: a larger value reads a 500-ID page and the notice says so — continue from nextOffset. Paging reaches only the first 10,000 matches, so a page that would cross 10,000 is cut short there.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "offset": {
+          "default": 0,
+          "description": "Zero-based index of the first match to return (default 0); pass the nextOffset from a previous response to continue paging. Only the first 10,000 matches are reachable, so an offset at or beyond 10,000, or at or beyond total, returns an empty page rather than an error. Matches with tied relevance can change order between requests, so an ID can occasionally repeat or be skipped at a page boundary.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "q"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Total number of objects in the Met collection matching the search. Can exceed 10,000, the most that paging reaches."
+        },
+        "objectIDs": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "A Met object ID."
+          },
+          "description": "Object IDs for this page, up to `limit` results and never more than 500. For departmentId 7 or 17, only the requested department's matches among the positions this page read, so it can hold fewer than `limit`, or none, while more remain."
+        },
+        "returned": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Count of object IDs in this page."
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when reachable matches remain after this page (offset + the positions this page read < the smaller of total and 10,000); false when this page is the last one paging reaches. The positions read equal returned, except for departmentId 7 or 17, where they also count the matches the department filter left out. An empty page reports false: it ends paging even inside that window."
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Count of reachable matches after this page: the smaller of total and 10,000, minus (offset + the positions this page read), floored at 0 — positions read as described under truncated. An empty page reports 0. 0 means no further page exists."
+        },
+        "nextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The offset to pass on the next call to continue paging, or null when no further page is reachable (truncated is false): offset plus the positions this page read, which for departmentId 7 or 17 can exceed returned."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "The resolved offset this page was read from — the offset input after its default of 0. When it is nonzero and at or beyond the smaller of total and 10,000, the page is empty because the offset ran past what paging reaches, not because the search found nothing."
+        },
+        "notice": {
+          "description": "Present when total is 0, when total exceeds 10,000, when a limit above 500 was read as a 500-ID page with matches still remaining, or when departmentId is 7 or 17; several apply as one string. For a limit above 500 it says the page was read with limit 500 and to continue from nextOffset. With total 0 it says whether the keyword matches nothing or the filters removed every match, naming the filters to correct or drop. Above 10,000 it states that only the first 10,000 matches are reachable by paging, and that filters or a more specific keyword bring the rest into reach. For departmentId 7 or 17 it states that total counts both departments and a page can hold fewer than limit IDs, or that the department filter could not be applied to this page.",
+          "type": "string"
+        },
+        "effectiveQuery": {
+          "description": "The search as applied: q and each filter set, as name=value pairs with JSON-encoded values in parameter order, without limit or offset.",
+          "type": "string"
+        },
+        "error": {
+          "description": "Present when the call failed. Absent on success.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "JSON-RPC error code for this failure."
+            },
+            "message": {
+              "type": "string",
+              "description": "Human-readable description of what went wrong."
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "description": "Machine-readable failure mode. Declared by this tool: `invalid_date_range`: dateBegin or dateEnd is provided without the other, or dateBegin > dateEnd. `invalid_filter`: q is whitespace-only, or medium or geoLocation was supplied blank — an empty array, or an entry with no non-whitespace characters. `invalid_department`: departmentId is provided but is not one of the Met department IDs. `upstream_blocked`: The Met API's firewall refused the request with HTTP 403 — it blocks this server's address, not one endpoint. `upstream_unavailable`: The Met API answered HTTP 500, 502, 503, or 504 to the department lookup or the search until the retry ladder ran out — an outage on its side. `upstream_rate_limited`: The Met API answered HTTP 429 to the department lookup or the search until the retry ladder ran out, or asked for a wait longer than the ladder or the call's time budget allows — it throttles this server's address, not one query. `retry_deadline_exceeded`: The call's time budget ran out, retries and backoff included, before the Met API returned a successful response to the department lookup or the search. Other values are possible when a failure originates below the handler.",
+                  "examples": [
+                    "invalid_date_range",
+                    "invalid_filter",
+                    "invalid_department",
+                    "upstream_blocked",
+                    "upstream_unavailable",
+                    "upstream_rate_limited",
+                    "retry_deadline_exceeded"
+                  ]
+                },
+                "recovery": {
+                  "description": "Actionable next step for the caller.",
+                  "type": "object",
+                  "properties": {
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "hint"
+                  ],
+                  "additionalProperties": {}
+                },
+                "retryable": {
+                  "description": "Whether retrying may succeed.",
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "not": {
+            "required": [
+              "error"
+            ]
+          },
+          "required": [
+            "total",
+            "objectIDs",
+            "returned",
+            "truncated",
+            "remaining",
+            "nextOffset",
+            "offset"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ]
+    }
+  },
+  "off_get_product": {
+    "url": "https://openfoodfacts.caseyjhand.com/mcp",
+    "group": "食品条码查询",
+    "name": "Get Food Product by Barcode",
+    "input": {
+      "type": "object",
+      "properties": {
+        "barcode": {
+          "type": "string",
+          "pattern": "^0*[1-9]\\d{3,39}$",
+          "description": "Product barcode, digits only: 4–40 digits after any leading zeros; the barcode of an off_search_products row works as is. Example: \"3017620422003\" (Nutella FR)."
+        },
+        "fields": {
+          "description": "Subset of fields to return, to cut payload; omitting it returns all standard fields. A field arrives with what it depends on: nutriments brings serving_size, serving_quantity, and serving_quantity_unit; serving_quantity and serving_quantity_unit each bring the other plus serving_size; nutrient_levels brings nutriments and the same serving fields; ingredients_text and ingredients_text_languages bring lang; nutriscore_score brings nutriscore_grade and ecoscore_score brings ecoscore_grade. requested_fields echoes the full set fetched.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "product_name",
+              "generic_name",
+              "brands",
+              "quantity",
+              "lang",
+              "ingredients_text",
+              "ingredients_text_languages",
+              "ingredients",
+              "allergens_tags",
+              "traces_tags",
+              "additives_tags",
+              "ingredients_analysis_tags",
+              "nutriscore_grade",
+              "nutriscore_score",
+              "nova_group",
+              "ecoscore_grade",
+              "ecoscore_score",
+              "nutrient_levels",
+              "nutriments",
+              "serving_size",
+              "serving_quantity",
+              "serving_quantity_unit",
+              "categories_tags",
+              "labels_tags",
+              "packaging_tags",
+              "origins_tags",
+              "countries_tags",
+              "image_url",
+              "image_ingredients_url",
+              "image_nutrition_url",
+              "completeness",
+              "data_quality_tags",
+              "last_modified",
+              "created"
+            ]
+          }
+        }
+      },
+      "required": [
+        "barcode"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "barcode": {
+          "type": "string",
+          "description": "The input barcode, echoed back unchanged, even when Open Food Facts holds the record under another form of the code (030000010402 resolves to 0030000010402)."
+        },
+        "product": {
+          "type": "object",
+          "properties": {
+            "product_name": {
+              "description": "Product name.",
+              "type": "string"
+            },
+            "generic_name": {
+              "description": "What the product is, in its main language (e.g. \"Cacao fortement dégraissé sucré.\" for \"1848\"), often the only description when product_name is a brand or line name. Absent when none is entered in the main language, even if a translation exists.",
+              "type": "string"
+            },
+            "brands": {
+              "description": "Brand name(s), comma-separated.",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Net quantity as printed on packaging (e.g. \"400g\").",
+              "type": "string"
+            },
+            "lang": {
+              "description": "Language code of the record's main language (e.g. \"en\"), the language ingredients_text is in.",
+              "type": "string"
+            },
+            "ingredients_text": {
+              "description": "Raw ingredients text in the record's main language, the one lang names. It can be a contributor's translation rather than the text on the pack, so when it is short or disagrees with allergens_tags, check ingredients_text_languages and the image_ingredients_url photo.",
+              "type": "string"
+            },
+            "ingredients_text_languages": {
+              "description": "Ingredients text in every language entered, keyed by language code, the main language included; empty ones are left out.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "description": "Language code (e.g. \"fr\")."
+              },
+              "additionalProperties": {
+                "type": "string",
+                "description": "The ingredients text entered in that language."
+              }
+            },
+            "ingredients": {
+              "description": "Parsed ingredient list, top level in label order, each entry carrying its sub-ingredients.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "description": "Canonical ingredient ID (e.g. \"en:sugar\").",
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "Ingredient name as it appears in the list."
+                  },
+                  "percent_estimate": {
+                    "description": "Estimated share of the whole product, in percent.",
+                    "type": "number"
+                  },
+                  "vegan": {
+                    "description": "Vegan verdict: \"yes\", \"no\", or \"maybe\"; absent when unknown.",
+                    "type": "string"
+                  },
+                  "vegetarian": {
+                    "description": "Vegetarian verdict, in the same values.",
+                    "type": "string"
+                  },
+                  "ingredients": {
+                    "description": "Sub-ingredients of this entry (e.g. the flours under \"cereal\"), in the same entry shape, nested up to two more levels; absent when it has none.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "description": "Canonical ID of the sub-ingredient.",
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "Name of the sub-ingredient as listed."
+                        },
+                        "percent_estimate": {
+                          "description": "Its share of the whole product, not of its parent, in percent — the parent's estimate already includes it, so summing across levels double-counts.",
+                          "type": "number"
+                        },
+                        "vegan": {
+                          "description": "Vegan verdict for the sub-ingredient.",
+                          "type": "string"
+                        },
+                        "vegetarian": {
+                          "description": "Vegetarian verdict for the sub-ingredient.",
+                          "type": "string"
+                        },
+                        "ingredients": {
+                          "description": "Its sub-ingredients; anything nested deeper upstream is listed here too, right after the entry it belongs under, so none is dropped.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "description": "Canonical ID of the third-level entry.",
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "string",
+                                "description": "Name of the third-level entry as listed."
+                              },
+                              "percent_estimate": {
+                                "description": "Share of the whole product, in percent, as at the second level.",
+                                "type": "number"
+                              },
+                              "vegan": {
+                                "description": "Vegan verdict for the third-level entry.",
+                                "type": "string"
+                              },
+                              "vegetarian": {
+                                "description": "Vegetarian verdict for the third-level entry.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "text"
+                            ],
+                            "additionalProperties": false,
+                            "description": "A third-level sub-ingredient, or one nested deeper upstream."
+                          }
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "additionalProperties": false,
+                      "description": "A sub-ingredient of a top-level entry."
+                    }
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "description": "A top-level ingredient entry."
+              }
+            },
+            "allergens_tags": {
+              "description": "Canonical allergen tag IDs (e.g. \"en:milk\"). Absence means not yet entered — not that the product is allergen-free.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "traces_tags": {
+              "description": "Allergen tag IDs the label warns the product may contain as traces (e.g. \"en:nuts\"), apart from the allergens_tags it declares. [\"en:none\"] means the label states no traces; empty or absent means not yet entered, not trace-free. Values resolve through off_browse_taxonomy's allergens facet.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "additives_tags": {
+              "description": "E-number additive tag IDs (e.g. \"en:e322\", \"en:e322i\").",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ingredients_analysis_tags": {
+              "description": "Product-level vegan, vegetarian, and palm-oil verdicts Open Food Facts computes from the parsed ingredients (e.g. \"en:non-vegan\", \"en:palm-oil-free\"); \"maybe-\" and \"-status-unknown\" values mean the ingredients could not settle it.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "nutriscore_grade": {
+              "description": "Nutri-Score grade: \"a\" (highest nutritional quality) through \"e\"; \"unknown\" when the nutrition entered cannot compute it, or \"not-applicable\" for categories the score does not cover. Regional formula variants exist.",
+              "type": "string"
+            },
+            "nutriscore_score": {
+              "description": "Nutri-Score points behind nutriscore_grade; lower is better. They rank products of one kind only: beverages, and fats, oils, nuts, and seeds, have their own grade thresholds. Absent when none was computed (points are never derived from the grade) or mirror_fields_unread names it.",
+              "type": "number"
+            },
+            "nova_group": {
+              "description": "NOVA food processing class (1=unprocessed, 2=culinary ingredients, 3=processed, 4=ultra-processed). Absent when not enough data.",
+              "type": "number"
+            },
+            "ecoscore_grade": {
+              "description": "Green-Score (formerly Eco-Score) environmental impact grade: \"a-plus\" (lowest impact), then \"a\" through \"f\"; \"unknown\" when its data is missing, or \"not-applicable\" for categories it does not cover. Varies with how complete the packaging, origins, and transport data are.",
+              "type": "string"
+            },
+            "ecoscore_score": {
+              "description": "Green-Score points behind ecoscore_grade: the world score, higher meaning lower environmental impact (\"a\" from 75, \"a-plus\" from 90); bonuses can take it past 100. Absent when Open Food Facts computed none (it is never derived from the grade) or mirror_fields_unread names it.",
+              "type": "number"
+            },
+            "nutrient_levels": {
+              "description": "Open Food Facts' verdict on fat, saturated fat, sugars, and salt per 100 g, or per 100 ml for liquids: each \"low\", \"moderate\", or \"high\" against fixed thresholds (halved for en:beverages), and absent when Open Food Facts has no figure for that nutrient. It is computed on one set of figures, the prepared ones when the record holds them; basis says which. Absent when none was computed, as for a record without nutrition figures or an exempt category (tea, coffee).",
+              "type": "object",
+              "properties": {
+                "basis": {
+                  "type": "string",
+                  "enum": [
+                    "as_sold",
+                    "prepared"
+                  ],
+                  "description": "Which figures the levels describe: \"as_sold\", or \"prepared\" when this read's nutrition is the prepared product's, which Open Food Facts prefers for the levels. A prepared verdict can disagree with the as-sold figures nutriments fills from the stored set."
+                },
+                "fat": {
+                  "description": "Fat level.",
+                  "type": "string"
+                },
+                "saturated_fat": {
+                  "description": "Saturated fat level.",
+                  "type": "string"
+                },
+                "sugars": {
+                  "description": "Sugars level.",
+                  "type": "string"
+                },
+                "salt": {
+                  "description": "Salt level.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "basis"
+              ],
+              "additionalProperties": false
+            },
+            "nutriments": {
+              "description": "Nutrition figures under underscore keys: a _100g figure is per 100 g, or per 100 ml for liquids, and a _serving figure is per serving_size, absent when no serving size is recorded. The named fields hold as-sold figures; keys ending in _prepared in the additional maps hold prepared-product ones. Open Food Facts returns one preparation state per read, and prepared wins, so when the product read returns only prepared figures the record's stored as-sold set is read as well and fills the as-sold _100g fields, never the per-serving ones; stored_as_sold says how that went.",
+              "type": "object",
+              "properties": {
+                "energy_kcal_100g": {
+                  "description": "Energy in kcal.",
+                  "type": "number"
+                },
+                "fat_100g": {
+                  "description": "Total fat in grams.",
+                  "type": "number"
+                },
+                "saturated_fat_100g": {
+                  "description": "Saturated fat in grams.",
+                  "type": "number"
+                },
+                "carbohydrates_100g": {
+                  "description": "Carbohydrates in grams: Open Food Facts' carbohydrates nutrient, which records entered from US labels often fill with the label's total, fiber included; carbohydrates_total_100g is the separate total.",
+                  "type": "number"
+                },
+                "carbohydrates_total_100g": {
+                  "description": "Total carbohydrates including fiber in grams. A separate Open Food Facts nutrient from carbohydrates_100g, never derived from or merged into it; a record can hold either, both, or neither, and its per-serving figure is additional_serving's carbohydrates_total.",
+                  "type": "number"
+                },
+                "sugars_100g": {
+                  "description": "Total sugars in grams.",
+                  "type": "number"
+                },
+                "fiber_100g": {
+                  "description": "Dietary fiber in grams.",
+                  "type": "number"
+                },
+                "proteins_100g": {
+                  "description": "Protein in grams.",
+                  "type": "number"
+                },
+                "salt_100g": {
+                  "description": "Salt in grams.",
+                  "type": "number"
+                },
+                "sodium_100g": {
+                  "description": "Sodium in grams.",
+                  "type": "number"
+                },
+                "energy_kcal_serving": {
+                  "description": "Energy in kcal.",
+                  "type": "number"
+                },
+                "fat_serving": {
+                  "description": "Total fat in grams.",
+                  "type": "number"
+                },
+                "sugars_serving": {
+                  "description": "Total sugars in grams.",
+                  "type": "number"
+                },
+                "additional_100g": {
+                  "description": "Every other nutrient this read returned on the _100g basis, keyed by normalized name (calcium, iron, vitamin_c, trans_fat, added_sugars, cholesterol, energy in kJ, …), so a nutrient appears in exactly one place. A key ending in _prepared (energy_kcal_prepared, …) is a prepared-product figure. Micronutrients are in grams: calcium 0.071 g is 71 mg.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "description": "Nutrient name, hyphens normalized to underscores."
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "number",
+                        "description": "The figure Open Food Facts holds."
+                      },
+                      "unit": {
+                        "description": "Unit Open Food Facts normalizes this nutrient to: \"g\" for most, \"kJ\" for energy, energy_kj, and energy_from_fat, \"kcal\" for energy_kcal, \"% vol\" for alcohol, \"%\" for the fruits-vegetables, collagen, cocoa, whole-grain, moisture, and crude (ash, fat, fibre, protein) ratios, and \"mmol/l\" for water hardness; a _prepared entry takes its base nutrient's unit. Absent for the unitless pH and glycemic index.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "additionalProperties": false,
+                    "description": "One nutrient figure with the unit it is expressed in."
+                  }
+                },
+                "additional_serving": {
+                  "description": "The same nutrients per serving, plus the per-serving figures of macros named only on the _100g side (saturated_fat, carbohydrates, carbohydrates_total, fiber, proteins, salt, sodium). Percent, % vol, and unitless figures are concentrations, equal to the per-100 figure. A _prepared key is scaled from the per-100 figure by serving_quantity, often a powder's dry portion rather than the prepared serving, so it can describe a fraction of what is consumed.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "description": "Nutrient name, as additional_100g keys it."
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "number",
+                        "description": "The figure Open Food Facts holds per serving."
+                      },
+                      "unit": {
+                        "description": "Its unit, as in additional_100g.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "additionalProperties": false,
+                    "description": "One per-serving figure with its unit."
+                  }
+                },
+                "stored_as_sold": {
+                  "description": "How the follow-up read of this product's stored as-sold figures went. Present only when its product read returned prepared figures and no as-sold ones, the case that read runs for.",
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "read",
+                          "description": "A stored as-sold set was read."
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The as-sold fields hold one stored set, never merged: the per-100 set (per 100 g, or per 100 ml for liquids) when stored, else a serving of at least 5 g or ml scaled to 100, from the manufacturer, packaging, USDA, or another non-estimate source, in that order. Each nutrient is the entered value, else the computed one; IU and % DV figures are left out."
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "none",
+                          "description": "No stored set qualifies."
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false,
+                      "description": "No entered as-sold figures the record stores can be given per 100 g, or per 100 ml for liquids: it stores no sets, or only prepared, ingredient-estimated, under-5 g or ml serving, or unconvertible ones. The as-sold fields stay absent because nothing is entered."
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "unread",
+                          "description": "The read of the stored sets failed."
+                        },
+                        "reason": {
+                          "type": "string",
+                          "description": "Why the read failed: upstream_error, upstream_timeout, upstream_rejected, or rate_limited."
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "What went wrong reading the stored sets and what to do about it."
+                        },
+                        "retryAfter": {
+                          "description": "Whole seconds to wait before reading again, from this server's product budget or a 429's Retry-After; absent when none was named.",
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reason",
+                        "error"
+                      ],
+                      "additionalProperties": false,
+                      "description": "As-sold figures the record can still hold went unread, so the prepared figures are all this call holds. Never a failed call."
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "serving_size": {
+              "description": "Serving size as printed on the label (e.g. \"28 g\", \"1 can (12 fl oz)\"), the denominator of every per-serving figure; without it, per-serving and per-100 values cannot be converted.",
+              "type": "string"
+            },
+            "serving_quantity": {
+              "description": "Serving size parsed to a number, in serving_quantity_unit; absent when the printed size did not parse.",
+              "type": "number"
+            },
+            "serving_quantity_unit": {
+              "description": "Unit of serving_quantity: usually \"g\", but \"ml\" for liquids, so never assume grams.",
+              "type": "string"
+            },
+            "categories_tags": {
+              "description": "Category tag IDs (e.g. \"en:spreads\"), usable as off_search_products filter values.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "labels_tags": {
+              "description": "Label/certification tag IDs (e.g. \"en:organic\"). Absence means not yet entered.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "packaging_tags": {
+              "description": "Packaging material tag IDs (e.g. \"en:cardboard\"). Often absent.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "origins_tags": {
+              "description": "Ingredient origin tag IDs (e.g. \"en:france\"). Frequently empty.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "countries_tags": {
+              "description": "Countries where the product is sold (e.g. \"en:france\"), the values off_search_products takes as countries_tag; origins_tags is where the ingredients come from.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "image_url": {
+              "description": "Front image URL (CDN-hosted JPEG).",
+              "type": "string"
+            },
+            "image_ingredients_url": {
+              "description": "Photo of the ingredients panel (CDN-hosted JPEG): the one selected for English, else the main language, else the first by language code; absent when none is selected.",
+              "type": "string"
+            },
+            "image_nutrition_url": {
+              "description": "Photo of the nutrition table, chosen the same way.",
+              "type": "string"
+            },
+            "completeness": {
+              "description": "Data completeness as Open Food Facts reports it: higher is fuller, and it can exceed 1 (e.g. 1.0875); below 0.5, many fields are missing.",
+              "type": "number"
+            },
+            "data_quality_tags": {
+              "description": "Crowd-sourced data quality flags (e.g. \"en:nutrition-completed\"). Absence means not yet checked.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "last_modified": {
+              "description": "When the record was last edited, as an ISO 8601 time (e.g. \"2026-05-26T19:35:02.000Z\"); when source is \"off_mirror\", that of the revision the local copy holds.",
+              "type": "string"
+            },
+            "created": {
+              "description": "When the record was created, as an ISO 8601 time (e.g. \"2014-11-09T21:02:13.000Z\").",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Product data, always present on success; a barcode with no contributor record raises not_found instead."
+        },
+        "requested_fields": {
+          "description": "When fields was passed, the subset fetched: those fields plus the ones they depend on. A field outside it is missing because it was not requested, not because Open Food Facts lacks it. Absent when all standard fields were requested.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "off_api",
+            "off_mirror"
+          ],
+          "description": "Where this product was read: \"off_api\", Open Food Facts itself, or \"off_mirror\", this server's local copy of the Open Food Facts export, which serves the barcodes it holds where a deployment keeps one. A stored as-sold read reads the same source."
+        },
+        "mirror_as_of": {
+          "description": "ISO 8601 time up to which the local copy reflects every product contributed or edited on Open Food Facts. Present only when source is \"off_mirror\".",
+          "type": "string"
+        },
+        "mirror_fields_unread": {
+          "description": "Present when source is \"off_mirror\", the local copy predates some requested fields, and the live read for them failed or found no product; names those fields, which are not read rather than not entered.",
+          "type": "string"
+        },
+        "mirror_snapshot": {
+          "description": "Freshness caveats for a product read from the local copy; present only when source is \"off_mirror\".",
+          "type": "string"
+        },
+        "error": {
+          "description": "Present when the call failed. Absent on success.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "JSON-RPC error code for this failure."
+            },
+            "message": {
+              "type": "string",
+              "description": "Human-readable description of what went wrong."
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "description": "Machine-readable failure mode. Declared by this tool: `not_found`: Open Food Facts answers HTTP 404 or status 0 for the barcode — no contributor has recorded it. `upstream_error`: Open Food Facts answers a 5xx other than 501 or 504, an HTML error page, or a malformed envelope, drops the connection, or is unreachable. `upstream_timeout`: Open Food Facts misses the request or retry deadline, or answers 408, 425, or 504. `upstream_rejected`: Open Food Facts refuses the request this server built, or this client, with a 4xx other than 404, 408, 425, or 429, a 501, or a redirect this server cannot follow. `rate_limited`: This server's per-minute product budget is spent, or Open Food Facts answers 429. Other values are possible when a failure originates below the handler.",
+                  "examples": [
+                    "not_found",
+                    "upstream_error",
+                    "upstream_timeout",
+                    "upstream_rejected",
+                    "rate_limited"
+                  ]
+                },
+                "recovery": {
+                  "description": "Actionable next step for the caller.",
+                  "type": "object",
+                  "properties": {
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "hint"
+                  ],
+                  "additionalProperties": {}
+                },
+                "retryable": {
+                  "description": "Whether retrying may succeed.",
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "not": {
+            "required": [
+              "error"
+            ]
+          },
+          "required": [
+            "barcode",
+            "product",
+            "source"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ]
+    }
+  }
+}

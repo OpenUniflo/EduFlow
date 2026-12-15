@@ -23,6 +23,35 @@ function mapProgress(row: Row) {
 
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
   const { client, user } = await createOptionalUserSupabase(request);
+  if (request.method === "POST" && request.body?.action === "observe-step") {
+    if (!user) throw new ApiError(401,"unauthorized","A valid session is required");
+    const event = z.object({expectedUserId:z.uuid().optional(),clientAt:z.iso.datetime().optional(),activeMs:z.number().int().nonnegative().optional(),eventId:z.uuid(),choiceId:z.uuid().optional(),visitId:z.uuid(),ordinal:z.number().int().nonnegative(),
+      courseId:z.string().max(256).optional(),pathId:z.string().max(256),stepId:z.string().max(256),
+      revision:z.number().int().positive(),visibleMs:z.number().int().min(0).max(2147483647),
+      kind:z.enum(["enter","hidden","resume","explanation","leave"])}).parse(request.body);
+    if (event.expectedUserId && event.expectedUserId !== user.id) throw new ApiError(403,"observation_owner_changed","学习账号已切换");
+    if (event.activeMs !== undefined && event.activeMs > event.visibleMs) throw new ApiError(400,"invalid_active_time","活跃时长超出可见时长");
+    const path = await client.from("micro_learning_paths").select("course_id,knowledge_id").eq("status","published")
+      .eq("id",event.pathId).eq("revision",event.revision).maybeSingle();
+    const source = dataOrThrow(path.data,path.error,"Observation resource");
+    if (!source) throw new ApiError(404,"path_unavailable","Unavailable activity");
+    const courseId = event.courseId ?? source.course_id;
+    if (courseId) await requireCourseKnowledge(client,courseId,source.knowledge_id);
+    if (source.course_id && courseId !== source.course_id) {
+      const ref = await client.from("personal_course_micro_references").select("id")
+        .eq("id",event.pathId).eq("course_id",courseId).eq("owner_user_id",user.id).maybeSingle();
+      if (!dataOrThrow(ref.data,ref.error,"Resource reference")) throw new ApiError(404,"reference_unavailable","Unavailable reference");
+    }
+    const step = await client.from("micro_steps").select("id,micro_units!inner(path_id)").eq("id",event.stepId)
+      .eq("micro_units.path_id",event.pathId).maybeSingle();
+    if (!dataOrThrow(step.data,step.error,"Observation step")) throw new ApiError(404,"step_unavailable","Unavailable step");
+    const result = await createServerSupabase().from("learning_step_observations").upsert({
+      user_id:user.id,choice_id:event.choiceId,event_id:event.eventId,visit_id:event.visitId,ordinal:event.ordinal,course_id:courseId,
+      path_id:event.pathId,path_revision:event.revision,step_id:event.stepId,kind:event.kind,visible_ms:event.visibleMs,client_at:event.clientAt,active_ms:event.activeMs
+    },{onConflict:"user_id,event_id",ignoreDuplicates:true});
+    if (result.error?.code === "42501") throw new ApiError(409,"activity_choice_mismatch","活动选择与该资源不匹配。");
+    dataOrThrow(result.data,result.error,"Step observation"); json(response,200,{recorded:true});return;
+  }
   if (request.method === "GET" && request.query.view === "learning-data") {
     if (!user) throw new ApiError(401, "unauthorized", "A valid session is required");
     const cutoff = request.query.throughSequence === undefined ? undefined : Number(request.query.throughSequence);
@@ -43,13 +72,15 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
   if (request.method === "GET") {
-    const [pathsResult, unitsResult, stepsResult, pathProgressResult, unitProgressResult] = await Promise.all([
+    const [pathsResult, unitsResult, stepsResult, pathProgressResult, unitProgressResult, refsResult] = await Promise.all([
       client.from("micro_learning_paths").select("*").eq("status", "published").order("id"),
       client.from("micro_units").select("*").order("path_id").order("position"),
       client.from("micro_steps").select("*").order("unit_id").order("position"),
       user ? client.from("user_micro_path_progress").select("*").eq("user_id", user.id) : Promise.resolve({ data: [], error: null }),
-      user ? client.from("user_micro_unit_progress").select("*").eq("user_id", user.id) : Promise.resolve({ data: [], error: null })
+      user ? client.from("user_micro_unit_progress").select("*").eq("user_id", user.id) : Promise.resolve({ data: [], error: null }),
+      user ? client.from("personal_course_micro_references").select("course_id,id").eq("owner_user_id",user.id) : Promise.resolve({data:[],error:null})
     ]);
+    const refs = dataOrThrow(refsResult.data as Row[] | null,refsResult.error,"Personal course resources");
     const paths = dataOrThrow(pathsResult.data as Row[] | null, pathsResult.error, "Micro paths query");
     const units = dataOrThrow(unitsResult.data as Row[] | null, unitsResult.error, "Micro units query");
     const steps = dataOrThrow(stepsResult.data as Row[] | null, stepsResult.error, "Micro steps query");
@@ -57,6 +88,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const unitProgress = dataOrThrow(unitProgressResult.data as Row[] | null, unitProgressResult.error, "Micro unit progress query");
     json(response, 200, {
       paths: paths.map((path) => ({
+        revision: Number(path.revision),
+        referenceCourseIds: refs.filter(ref => ref.id === path.id).map(ref => String(ref.course_id)),
         id: text(path, "id"), knowledgeId: text(path, "knowledge_id"), courseId: optionalText(path, "course_id"), scope: text(path, "scope"), title: text(path, "title"), description: optionalText(path, "description"), mode: text(path, "mode"), estimatedMinutes: Number(value(path, "estimated_minutes")), required: Boolean(value(path, "required")), status: text(path, "status"),
         units: units.filter((unit) => text(unit, "path_id") === text(path, "id")).map((unit) => ({
           id: text(unit, "id"), pathId: text(unit, "path_id"), title: text(unit, "title"), description: optionalText(unit, "description"), position: Number(value(unit, "position")), estimatedMinutes: Number(value(unit, "estimated_minutes")), required: Boolean(value(unit, "required")),
@@ -100,17 +133,25 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     json(response, 200, { id: text(content,"id"), title: text(content,"title"), contentType: text(content,"content_type"), libraryName: text(content,"library_name"), libraryVersion: `${text(content,"library_major")}.${text(content,"library_minor")}`, contentUrl: publicAsset.publicUrl, completionPolicy: text(content,"completion_policy") });
     return;
   }
+  async function requireReference(context: string) {
+    if (user) {
+      const result = await client.from("personal_course_micro_references").select("id")
+        .eq("owner_user_id",user.id).eq("course_id",context).eq("id",body.pathId).maybeSingle();
+      if (dataOrThrow(result.data,result.error,"Personal course resource")) return;
+    }
+    throw new ApiError(400,"micro_context_mismatch","该活动不属于当前课程。");
+  }
   if (body.action === "start") {
     const pathCourseId = optionalText(path, "course_id");
     const effectiveCourse = body.contextCourseId ?? pathCourseId;
     if(user && body.actionRunId && effectiveCourse) {
       const run=await client.from('edge_action_runs').select('id').eq('id',body.actionRunId).eq('user_id',user.id).eq('course_id',effectiveCourse).eq('micro_path_id',body.pathId).maybeSingle();
-      if(!dataOrThrow(run.data,run.error,'Micro Action start')) throw new ApiError(404,'micro_action_unavailable','微学习执行记录不匹配。');
+      if(!dataOrThrow(run.data,run.error,'Micro Action start')) throw new ApiError(404,'micro_action_unavailable','小练习执行记录不匹配。');
     }
     const authorization = user && effectiveCourse ? body.actionRunId ? await requireActionMicroEligibility(client,user.id,effectiveCourse,text(path,"knowledge_id"),true,body.actionRunId) : await requireMicroTeachingEligibility(client, user.id, effectiveCourse, text(path, "knowledge_id")) : null;
     if (body.contextCourseId) {
       if (!user) await requireCourseKnowledge(client, body.contextCourseId, text(path, "knowledge_id"));
-      if (pathCourseId && pathCourseId !== body.contextCourseId) throw new ApiError(400, "micro_context_mismatch", "Micro path does not belong to the selected Course context");
+      if (pathCourseId && pathCourseId !== body.contextCourseId) await requireReference(body.contextCourseId);
 
     } else if (pathCourseId) {
       if (!user) await requireCourseKnowledge(client, pathCourseId, text(path, "knowledge_id"));
@@ -148,11 +189,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (effectiveCourseId) {
     if (user && body.actionRunId) {
       const runResult = await client.from('edge_action_runs').select('id').eq('id', body.actionRunId).eq('user_id', user.id).eq('course_id', effectiveCourseId).eq('micro_path_id', body.pathId).maybeSingle();
-      if (!dataOrThrow(runResult.data, runResult.error, 'Micro action context')) throw new ApiError(404, 'micro_action_unavailable', '该微学习执行记录不存在。');
+      if (!dataOrThrow(runResult.data, runResult.error, 'Micro action context')) throw new ApiError(404, 'micro_action_unavailable', '该小练习执行记录不存在。');
       authorization = await requireActionMicroEligibility(client, user.id, effectiveCourseId, text(path, 'knowledge_id'), true, body.actionRunId);
     } else if (user) authorization = await requireMicroTeachingEligibility(client, user.id, effectiveCourseId, text(path, "knowledge_id"));
     else await requireCourseKnowledge(client, effectiveCourseId, text(path, "knowledge_id"));
-    if(pathCourseId && pathCourseId !== effectiveCourseId) throw new ApiError(400, "micro_context_mismatch", "Micro path does not belong to the selected Course");
+    if(pathCourseId && pathCourseId !== effectiveCourseId) await requireReference(effectiveCourseId!);
   }
   const interaction = object(value(step, "interaction"));
   let correct = true;
@@ -168,15 +209,17 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     correct = h5pCompletionPasses(completion,policy);
   } else correct = nativeInteractionCorrect(interaction, body.submission === undefined ? body.answer : body.submission as NativeAnswer);
   if (!user) { json(response, 200, { correct, completed: false }); return; }
-  const metadata = z.object({ idempotencyKey: z.string().min(8).max(160).optional(), decisionId: z.uuid().optional(), actionRunId: z.uuid().optional(),
+  const metadata = z.object({ visitId:z.uuid().optional(),choiceId:z.uuid().optional(),hintSeen:z.boolean().optional(),idempotencyKey: z.string().min(8).max(160).optional(), decisionId: z.uuid().optional(), actionRunId: z.uuid().optional(),
     clientDurationMs: z.number().int().min(0).max(86400000).optional() }).safeParse(body);
   if (!metadata.success) throw new ApiError(400, "invalid_attempt_metadata", "Invalid attempt metadata");
   const submission = body.submission === undefined ? body.answer ?? null : body.submission;
   if (JSON.stringify(submission).length > 65536) throw new ApiError(400, "response_too_large", "Micro response is too large");
   const instruction = !interaction || interaction.mode === "explore" || step.kind === "explanation" || step.kind === "summary";
   const outcome = interaction?.type === "h5p" ? "reported_completion" : instruction ? "observed" : correct ? "correct" : "incorrect";
-  const recorded = await createServerSupabase().rpc(metadata.data.actionRunId ? 'record_action_micro_step' : "record_micro_step_attempt_v2", {
-    ...(metadata.data.actionRunId ? { p_run_id: metadata.data.actionRunId } : {}),
+  const recorded = await createServerSupabase().rpc(metadata.data.visitId ? "record_micro_step_with_visit" : metadata.data.actionRunId ? 'record_action_micro_step'  : "record_micro_step_attempt_v2", {
+    ...(metadata.data.visitId ? {p_visit_id:metadata.data.visitId,p_choice_id:metadata.data.choiceId ?? null,
+      p_hint_seen:metadata.data.hintSeen ?? null,p_run_id:metadata.data.actionRunId ?? null} :
+      metadata.data.actionRunId ? { p_run_id: metadata.data.actionRunId } : {}),
     p_route_node_ids: authorization?.selectedNodeIds ?? null,
     p_expected_version_id: authorization?.activeVersionId ?? null,
     p_user_id: user.id, p_path_id: body.pathId, p_unit_id: body.unitId, p_step_id: body.stepId,

@@ -85,8 +85,12 @@ async def test_prepared_wrapper_preserves_complete_tool_input_and_sdk_result(nod
         tool.update(connectorRef="mcp",outputSchema=obj({"content":{"type":"array"},"isError":{"type":"boolean"}}))
         expected={"content":[{"type":"text","text":"Echo: wrapper-marker"}],"isError":False}
         class Session:
-            async def call_tool(self,name,arguments):
-                received.append((name,arguments))
+            async def list_tools(self):
+                from mcp.types import ListToolsResult
+                return ListToolsResult(tools=[])
+
+            async def send_request(self,request,result_type):
+                received.append((request.root.params.name,request.root.params.arguments))
                 return CallToolResult(content=[TextContent(type="text",text="Echo: wrapper-marker")],isError=False)
         @asynccontextmanager
         async def session(connector,env):yield Session()
@@ -110,7 +114,11 @@ async def test_prepared_wrapper_preserves_complete_tool_input_and_sdk_result(nod
         assert message["role"]=="tool" and message["toolCallId"]=="original-call" and json.loads(message["content"][0]["text"])==expected
     assert [kind for kind,_ in run.storage.events]==["tool.started","tool.completed"]
     assert run.storage.events[1][1]["result"]==expected
-    if adapter=="mcp":assert received==[("wrapper_tool",{"value":"wrapper-marker"})]
+    if adapter=="mcp":
+        assert received==[("wrapper_tool",{"value":"wrapper-marker"})]
+        assert run.storage.events[1][1]["effect"]=="unknown"
+        assert run.storage.events[1][1]["effectSource"]=="adapter"
+    else: assert run.storage.events[1][1]["effect"]=="none"
 
 async def test_commit_failure_stops_remaining_graph():
     storage=MemoryStorage(fail_commit=True);run=execution(storage=storage)
@@ -153,6 +161,7 @@ async def test_batch_preserves_first_success_and_skips_tail(monkeypatch):
     assert count==2
     kinds=[kind for kind,_ in run.storage.events]
     assert kinds==["tool.started","tool.completed","tool.started","tool.failed","tool.skipped"]
+    assert run.storage.events[1][1]["effect"]=="confirmed" and run.storage.events[1][1]["effectSource"]=="declared"
 
 async def test_credentials_never_enter_state_or_event_storage(monkeypatch):
     run=execution();run.env["providers"]=[{"ref":"provider","secretRef":"WORKFLOW_TEST_SECRET"}]
@@ -200,7 +209,7 @@ async def test_thinking_parameter_uses_official_sdk_extra_body(monkeypatch,think
 def test_invalid_thinking_configuration_is_rejected_before_sdk(monkeypatch,thinking):
     run=execution();run.env['providers']=[{'ref':'provider','secretRef':'unused','modelRefs':['deepseek-flash']}]
     def forbidden(**kwargs):raise AssertionError('Invalid config must not initialize model')
-    monkeypatch.setattr('eduflow_workflow.runtime.ChatDeepSeek',forbidden)
+    monkeypatch.setattr('eduflow_workflow.model_transport.ChatDeepSeek',forbidden)
     with pytest.raises(ExecutionError) as error:
         run.model_adapter({'providerRef':'provider','modelRef':'deepseek-flash','modelParameters':{'thinking':thinking},'allowedToolRefs':[]})
     assert error.value.code=='UNSUPPORTED_MODEL_PARAMETER'
@@ -214,7 +223,7 @@ async def test_model_adapter_failures_do_not_expose_provider_or_proxy_credential
     monkeypatch.setenv("WORKFLOW_TEST_MODEL_KEY","synthetic-offline-sdk-key")
     def fail(*args,**kwargs): raise ImportError("synthetic-offline-sdk-key socks5://proxy-user:proxy-password@127.0.0.1:19876")
     factory=fail if failure_stage=="initialization" else lambda **kwargs:SimpleNamespace(bind_tools=fail)
-    monkeypatch.setattr("eduflow_workflow.runtime.ChatDeepSeek",factory)
+    monkeypatch.setattr("eduflow_workflow.model_transport.ChatDeepSeek",factory)
     with pytest.raises(ExecutionError) as error:
         run.model_adapter({"providerRef":"provider","modelRef":"deepseek-flash","modelParameters":{},"allowedToolRefs":["f"]})
     assert error.value.code=="MODEL_ADAPTER_FAILED"

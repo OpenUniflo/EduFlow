@@ -16,7 +16,21 @@ function parseCoreResponse(value: unknown): AssignmentResponse | null {
     if (!String(response.code ?? "").trim() && !(Array.isArray(ids) && ids.length)) return null;
     return { kind:"code", code:typeof response.code === "string" ? response.code : undefined, fileName:typeof response.fileName === "string" ? response.fileName : undefined, ...(Array.isArray(ids) ? { attachmentSourceIds:ids as string[] } : {}) };
   }
-  if (response?.kind === "workflow" && typeof response.runId === "string" && response.runId.trim()) return { kind: "workflow", runId: response.runId };
+  if (response?.kind === "workflow" && typeof response.runId === "string" && response.runId.trim()) {
+    const stored = object(response.workflowSnapshot);
+    const artifact = object(response.browserArtifact ?? (stored?.origin === "browser" ? stored : undefined));
+    if (artifact) {
+      const definition = object(artifact.definition);
+      if (!definition || typeof artifact.workflowId !== "string" || typeof artifact.templateId !== "string" ||
+        typeof artifact.name !== "string" || artifact.name.length > 120 || typeof artifact.revision !== "number" ||
+        !Number.isInteger(artifact.revision) || artifact.revision < 1 || !("output" in artifact) ||
+        definition.workflowId !== artifact.workflowId || definition.revision !== artifact.revision) return null;
+      return { kind: "workflow", runId: response.runId, browserArtifact: { workflowId: artifact.workflowId, templateId: artifact.templateId,
+        name: artifact.name, revision: artifact.revision, definition, output: artifact.output } };
+    }
+    if (response.browserArtifact !== undefined) return null;
+    return { kind: "workflow", runId: response.runId };
+  }
   return null;
 }
 
@@ -31,6 +45,10 @@ export function evaluateAssignmentResponse(assignment: Row, response: Assignment
   const experience = object(assignment.experience);
   const type = typeof experience?.type === "string" ? experience.type : assignment.mode === "workflow" ? "workflow" : "answer";
   if (type === "trace") {
+    // P2 removed the trace answer editor. A trace record edited through the
+    // unified file/link practice is recorded as an open response for the
+    // evaluator instead of being failed by a client-shaped rule.
+    if (response.kind === "code") return { outcome: "pending", feedback: { code: "manual_review_required", message: "The file/link response is recorded and requires teacher review." }, evaluatorKind: "manual" };
     if (response.kind !== "trace" || typeof experience?.faultyStepId !== "string") return { outcome: "failed", score: 0, feedback: { code: "trace_response_invalid", message: "Trace response does not match the published validator." }, evaluatorKind: "rule" };
     const passed = response.selectedStepId === experience.faultyStepId;
     return { outcome: passed ? "passed" : "failed", score: passed ? 1 : 0, feedback: { code: passed ? "trace_root_cause_found" : "trace_root_cause_missed", message: passed ? "The earliest failing step was identified." : "Review the trace and locate the earliest failing step." }, evaluatorKind: "rule" };

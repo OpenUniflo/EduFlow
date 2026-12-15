@@ -16,9 +16,12 @@ dist/
 /.acceptance/
 /output/
 /.playwright-cli/
+/.local-handoffs/
+/.tmp-preview/
 /.cache/
 /.pnpm-store/
 /.vercel_python_packages/
+/content-snapshots/
 
 # Python worker sources are part of the single edu-flow deployment: the compiler
 # and queue-consumer Functions use services/workflow/src/**. The Dockerfile and
@@ -35,3 +38,33 @@ dist/
 /tsconfig.tsbuildinfo
 /tmp/
 /artifacts/
+
+# Server-only working files, credentials, and backups.
+/.eduflow-release/
+node_modules
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env.*.example
+*.log
+*.tgz
+*.tar.gz
+*.dump
+*.sqlite*
+*.key
+*.pem
+*.p12
+*.pfx
+*.credentials.json
+/credentials/
+/backups/
+/exports/
+/coverage/
+/scratchpad/
+/public/published/
+/public/materials/**/*.pdf
+/supabase/course-materials/
+/public/mcp-market.json
+/public/mcp-market.pack

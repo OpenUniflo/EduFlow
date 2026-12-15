@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { evidenceRoute } from "../_lib/evidenceRoute.js";
 import { routePreviewState } from '../_lib/routePreviewState.js';
 import { z } from 'zod';
 import { handleApi, ApiError, json, methodNotAllowed } from '../_lib/http.js';
@@ -10,7 +12,7 @@ import { planCourseRoute, buildCapabilityModel, PrerequisiteCycleError, type Cap
 import { inspectRouteExecution, planRouteExecution, isExecutionScopeValid, isNodeScope, executionEdgeIds, sameActionScope, runMatchesStep } from '../../src/shared/learning/routeExecution.js';
 import { readRouteActionOptions, readOwnedRouteRuns } from '../_lib/routeExecution.js';
 const ids = z.array(z.string().min(1).max(512)).max(10000);
-const intent = { includeNodeIds: ids, excludeNodeIds: ids };
+const intent = { fromEvidence:z.literal(true).optional(), includeNodeIds: ids, excludeNodeIds: ids };
 const choices = { actionChoices:z.array(z.union([z.object({scope:z.literal('node'),nodeId:z.string().min(1).max(512),actionId:z.uuid()}).strict(),z.object({scope:z.literal('edge').optional(),edgeId:z.string().min(1).max(512),actionId:z.uuid()}).strict()])).max(10000).optional(), selectedEdgeIds:ids.optional(), scopeMode:z.enum(['current','replan']).optional() };
 const bodySchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('preview'), ...intent,...choices }).strict(),
@@ -57,9 +59,27 @@ export default handleApi(async (request, response) => {
   const [data, active] = await Promise.all([readRouteInput(client, user.id, courseId), readActiveVersion(client, user.id, courseId)]);
   if (body.action !== 'preview' && (active?.id ?? null) !== body.baseVersionId) throw new ApiError(409, 'route_version_conflict', '路线已在其他页面更新，请重新载入后规划。');
   const historical = body.action === 'restore' ? await readVersion(client,user.id,courseId,body.versionId) : null;
-  if (historical?.id === active?.id) throw new ApiError(409,'route_version_current','当前使用中的版本无需恢复。');
-  const constraints = historical ? historical.constraints : body.action !== 'restore' ? { includeNodeIds: body.includeNodeIds, excludeNodeIds: body.excludeNodeIds } : {includeNodeIds:[],excludeNodeIds:[]};
+  if (historical && historical.id === active?.id) throw new ApiError(409,'route_version_current','当前使用中的版本无需恢复。');
+  if (!active && body.action !== 'restore' && body.fromEvidence)
+    throw new ApiError(409, 'route_not_ready', '课程路线尚未建立，请重新打开课程后预览。');
+  const evidence=active && body.action!=='restore' && body.fromEvidence ? await evidenceRoute(client,user.id,courseId,active,data.input) : null;
+  const constraints = evidence ? evidence.constraints : historical ? historical.constraints : body.action !== 'restore' ? { includeNodeIds: body.includeNodeIds, excludeNodeIds: body.excludeNodeIds } : {includeNodeIds:[],excludeNodeIds:[]};
   const sameIds=(left:readonly string[],right:readonly string[])=>JSON.stringify([...new Set(left)].sort())===JSON.stringify([...new Set(right)].sort());
+  if (active && evidence && body.action!=='restore' && sameIds(constraints.excludeNodeIds,active.constraints.excludeNodeIds)) {
+    const current=await currentRoute(client,user.id,courseId);
+    if(!current.view.plan.valid || current.view.activeVersion?.id!==active.id)
+      throw new ApiError(409,"route_preview_stale","正式路线已变化，请刷新后重新预览。");
+    const previewState=createHash("sha256").update(JSON.stringify([active.id,evidence.studyPlan,data.input])).digest("hex");
+    if(body.action==="preview"){
+      json(response,200,{plan:current.view.plan,baseVersionId:active.id,previewState,studyPlan:evidence.studyPlan,added:[],removed:[]});return;
+    }
+    if(body.previewState!==previewState)throw new ApiError(409,"route_preview_stale","学习证明或可用活动已经变化，请重新预览。");
+    if(JSON.stringify(active.snapshot.studyPlan)===JSON.stringify(evidence.studyPlan)){
+      json(response,200,{activeVersion:active,plan:current.view.plan});return;
+    }
+    const version=await persistRoute(user.id,courseId,data,constraints,active.snapshot,active.id,"adjustment",null,[],active.snapshot.executionSteps,evidence.studyPlan);
+    json(response,200,{activeVersion:version,plan:current.view.plan});return;
+  }
   const formal=active?.snapshot;
   const historicalExecution = historical?.snapshot?.executionSteps !== undefined;
   const retained = historicalExecution ? historical!.snapshot : formal;
@@ -82,7 +102,7 @@ export default handleApi(async (request, response) => {
   );
   const retainedRoute=retained?{...retained,currentKnowledgeIds:[...data.input.currentNodeIds].filter(id=>retained.selectedNodeIds.includes(id)),prerequisiteEdges:historicalExecution?retained.prerequisiteEdges:(model?.prerequisiteEdges??[]).filter(edge=>retained.selectedNodeIds.includes(edge.source)&&retained.selectedNodeIds.includes(edge.target))}:null;
   const plan = retainScope?{valid:true as const,route:retainedRoute!,conflicts:[]}:planCourseRoute(data.input, constraints);
-  if (body.action === 'preview' && !plan.valid) { json(response, 200, { plan, baseVersionId: active?.id ?? null }); return; }
+  if (body.action === 'preview' && !plan.valid && !evidence) { json(response, 200, { plan, baseVersionId: active?.id ?? null }); return; }
   if (!plan.valid) throw new ApiError(422, 'route_constraints_conflict', '当前规划约束无法满足。', { conflicts: plan.conflicts });
   const executionChoices = historical ? historical.snapshot?.executionSteps : body.action !== 'restore' ? body.actionChoices ?? active?.snapshot?.executionSteps?.filter(step=>isNodeScope(step)?plan.route.selectedNodeIds.includes(step.nodeId):plan.route.selectedNodeIds.includes(step.sourceNodeId)&&plan.route.selectedNodeIds.includes(step.targetNodeId)) : undefined;
   const selectedEdgeIds = historical ? historical.snapshot?.executionSteps ? executionEdgeIds(historical.snapshot.executionSteps) : undefined : body.action !== 'restore' ? body.selectedEdgeIds : undefined;
@@ -100,9 +120,10 @@ export default handleApi(async (request, response) => {
     if(!model?.supportEdges.some(edge=>edge.id===edgeId)) execution.issues.push({kind:'edge_not_in_route',edgeId,reason:'这条历史关系不属于当前项目能力模型，请整理草稿后重新预览。'});
   }
   execution.complete=execution.complete&&execution.issues.length===0;
-  const previewState=routePreviewState(data.input,data.states,constraints,active?.id??null,options,{selectedNodeIds:plan.route.selectedNodeIds,steps:execution.steps});
+  const structuralPreview=routePreviewState(data.input,data.states,constraints,active?.id??null,options,{selectedNodeIds:plan.route.selectedNodeIds,steps:execution.steps});
+  const previewState=evidence?createHash("sha256").update(JSON.stringify([structuralPreview,evidence.studyPlan])).digest("hex"):structuralPreview;
   if(body.action==='adopt' && body.previewState!==previewState)throw new ApiError(409,'route_preview_stale','能力或路线状态已经变化，需要重新计算路线。');
-  if (body.action === 'preview') { json(response,200,{plan:{...plan,execution},baseVersionId:active?.id??null,previewState});return; }
+  if (body.action === 'preview') { json(response,200,{plan:{...plan,execution},baseVersionId:active?.id??null,previewState,...(evidence?{studyPlan:evidence.studyPlan,added:plan.route.selectedNodeIds.filter(id=>!active?.snapshot.selectedNodeIds.includes(id)),removed:active?.snapshot.selectedNodeIds.filter(id=>!plan.route.selectedNodeIds.includes(id))}: {})});return; }
   // New adoption always carries explicit execution decisions. Historical node-only
   // snapshots remain readable and retain their existing restoration contract.
   const explicitExecution = historical ? historical.snapshot?.executionSteps !== undefined : body.action !== 'restore' && (body.actionChoices !== undefined || body.selectedEdgeIds !== undefined);
@@ -112,6 +133,6 @@ export default handleApi(async (request, response) => {
   if(activeRuns.some(run=>!execution.steps.some(step=>runMatchesStep(run,step)) || (!runs.some(done=>done.status==='completed' && done.edge_id===run.edge_id && (done.node_id??null)===(run.node_id??null) && done.action_id===run.action_id) && execution.steps.filter(step=>isNodeScope(step)?step.nodeId===run.node_id:step.edgeId===run.edge_id).find(step=>!runs.some(done=>done.status==='completed' && runMatchesStep(done,step)))?.actionId!==run.action_id))) throw new ApiError(409,'route_active_run_conflict','当前行动尚在执行，请先完成或明确处理后再采用路线。');
   // No snapshot, route node list, user identity, or preview result is accepted from the browser.
   const version = await persistRoute(user.id, courseId, data, constraints, plan.route, body.baseVersionId,
-    body.action === 'restore' ? 'restore' : 'adjustment', body.action === 'restore' ? body.versionId : null, [], explicitExecution ? execution.steps : undefined);
+    body.action === 'restore' ? 'restore' : 'adjustment', body.action === 'restore' ? body.versionId : null, [], explicitExecution ? execution.steps : undefined,...(evidence ? [evidence.studyPlan] as const : historical?.snapshot?.studyPlan ? [historical.snapshot.studyPlan] as const : [] as const));
   json(response, 200, { activeVersion: version, plan:{...plan,execution} });
 });

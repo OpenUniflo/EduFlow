@@ -6,9 +6,9 @@
 
 | 项 | 值 |
 | --- | --- |
-| Vercel 项目 | `edu-flow`（`prj_po8NNFg8tIXZJnanYCDR8uxGnpDz`，team `july-nanas-projects`） |
-| 生产域名 | `https://edu-flow-six-phi.vercel.app` |
-| Hosted Supabase | KnowledgeAtlas `uyljtdbvlivxniililay` |
+| Vercel 项目 | `edu-flow`（`<deployment-id>`，team `team-slug`） |
+| 生产域名 | `https://deployment.example.invalid` |
+| Hosted Supabase | KnowledgeAtlas `<supabase-project-ref>` |
 | 执行方式 | Vercel Queues push；数据库写入 Run 后发送仅含 `runId` 的消息，由当前部署的 `api/workflow-run-consumer.py` 认领执行 |
 | 常驻进程 | 无 `worker`/`watchdog` Daemon；`vercel.json` 不再声明 `daemons` |
 | Function 数量 | 11（9 个 TypeScript + `workflow-compiler.py` + `workflow-run-consumer.py`） |
@@ -79,8 +79,8 @@
 
 - commit：`bb89bbf02847937a7fcb578f1d13b28d64702aa5`（`feat/workflow`）。
 - GitHub Deployment：`7332374098`，state `success`（`vercel[bot]`）。
-- 部署 URL：`https://edu-flow-p852e92aw-july-nanas-projects.vercel.app`；分支别名：`https://edu-flow-git-feat-workflow-july-nanas-projects.vercel.app`（两者 ETag 一致）。
-- Vercel CLI 登录 token 已过期；`dpl_...` 从部署 HTML 的 Vercel Live `data-deployment-id` 读回：代码 Preview 为 `dpl_7VDxB7sXUbdyRrWp2pCzuQwmN6FF`。最终 docs commit 的分支别名在推送后读回。
+- 部署 URL：`https://deployment.example.invalid`；分支别名：`https://deployment.example.invalid`（两者 ETag 一致）。
+- Vercel CLI 登录 token 已过期；`dpl_...` 从部署 HTML 的 Vercel Live `data-deployment-id` 读回：代码 Preview 为 `<deployment-id>`。最终 docs commit 的分支别名在推送后读回。
 - Function 数量：仓库 `api/` 为 **11** 个物理入口（9 TS + `workflow-compiler.py` + `workflow-run-consumer.py`）；`tests/courseCreatorArchitecture.test.ts` 断言 11。Preview 实测 9 个 TS 入口均由 Function 处理（401/405/500 JSON，不是 SPA HTML），`/api/workflow-compiler/health` 返回 401 JSON；consumer 无公网入口（POST 405 / SPA fallback）。
 - `daemons`：`vercel.json` 不再声明；该 Preview 成功构建自上述 commit。Vercel 控制面构建日志原文因 CLI token 过期未读取，未把本地 `vercel build` 的 2.2GB 依赖错误当作部署失败。
 - 前端产物包含本轮文案：`运行已排队超过 30 秒`、`运行超过时长上限`、`排队超时`，证明部署执行的是本轮代码。

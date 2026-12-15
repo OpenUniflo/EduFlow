@@ -1,0 +1,213 @@
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { TeachingShelf, type CatalogCourse } from "./TeachingShelf";
+import { Link, useNavigate } from "react-router-dom";
+
+import { apiRequest } from "@/shared/api/apiClient";
+import { useClassData } from "../classroom/client";
+import type { MockSession } from "@/features/auth/types";
+import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
+import "./courseManagement.css";
+
+export function TeachingCatalog({
+  session,
+  children,
+}: {
+  session: MockSession;
+  children: ReactNode;
+}) {
+  const [generation, refresh] = useState(0);
+  const result = useClassData<{ courses: CatalogCourse[] }>(
+    "owned-courses",
+    {},
+    generation,
+    true,
+    session.userId,
+  );
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const navigate = useNavigate();
+  const confirmDialog = useRef<HTMLDialogElement>(null);
+  const [pending, setPending] = useState<{
+    kind: "copy" | "archive" | "restore";
+    course: CatalogCourse;
+  }>();
+  function ask(
+    course: CatalogCourse,
+    kind: NonNullable<typeof pending>["kind"],
+  ) {
+    setError("");
+    setPending({ course, kind });
+    confirmDialog.current?.showModal();
+  }
+  const action =
+    pending?.kind === "copy"
+      ? "复制为草稿"
+      : pending?.kind === "restore"
+        ? "恢复课程"
+        : "归档课程";
+  async function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!pending || busy) return;
+    const { course, kind } = pending;
+    setBusy(true);
+    setError("");
+    try {
+      if (kind === "copy") {
+        const response = await apiRequest<{ courseId: string }>(
+          "/api/courses",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              title: course.title.slice(0, 175) + " · 副本",
+              targetOutcome: course.goal,
+              copyFrom: course.id,
+              classScoped: true,
+            }),
+          },
+        );
+        confirmDialog.current?.close();
+        navigate("/teaching/courses/" + response.courseId);
+      } else {
+        await apiRequest("/api/courses", {
+          method: "PATCH",
+          body: JSON.stringify({
+            courseId: course.id,
+            lifecycle: kind === "restore" ? "draft" : "archived",
+          }),
+        });
+        confirmDialog.current?.close();
+        refresh((n) => n + 1);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function create() {
+    setError("");
+    dialog.current?.showModal();
+  }
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const response = await apiRequest<{ courseId: string }>("/api/courses", {
+        method: "POST",
+        body: JSON.stringify({
+          title: fields.get("title"),
+          targetOutcome: fields.get("goal"),
+          classScoped: true,
+        }),
+      });
+      navigate("/teaching/courses/" + response.courseId);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="ef-teach-page ts-page">
+      <div className="ef-teach-wrap">
+        <TeachingShelf
+          owner={session.userId}
+          courses={result.data?.courses}
+          create={create}
+          copy={(c) => ask(c, "copy")}
+          archive={(c) =>
+            ask(c, c.lifecycle === "archived" ? "restore" : "archive")
+          }
+          busy={busy}
+        />
+        {!result.data && <p role="status">{result.error ?? "正在读取课程…"}</p>}
+        {children}
+        <dialog
+          ref={confirmDialog}
+          className="ef-course-create"
+          aria-labelledby="course-action"
+          onClose={() => {
+            setPending(undefined);
+            setError("");
+          }}
+          onCancel={(e) => {
+            if (busy) e.preventDefault();
+          }}
+        >
+          <form onSubmit={apply}>
+            <h2 id="course-action">{action}</h2>
+            <strong>{pending?.course.title}</strong>
+            <p>
+              {pending?.kind === "copy"
+                ? "复制章节、知识点和任务，生成独立草稿。班级关联和学生记录仅保留在原课程中。"
+                : pending?.kind === "restore"
+                  ? "课程会作为草稿回到「我的课程」，可继续编辑。"
+                  : "课程将移到「已归档」。已有的班级提交仍可查看，之后可以恢复课程。"}
+            </p>
+            {error && <p role="alert">{error}</p>}
+            <footer>
+              <button
+                type="button"
+                className="ef-ui-btn ef-ui-btn--secondary"
+                disabled={busy}
+                onClick={() => confirmDialog.current?.close()}
+              >
+                取消
+              </button>
+              <button disabled={busy} className="ef-ui-btn ef-ui-btn--primary">
+                {busy ? "处理中…" : action}
+              </button>
+            </footer>
+          </form>
+        </dialog>
+        <dialog
+          ref={dialog}
+          className="ef-course-create"
+          aria-labelledby="course-create-title"
+          onCancel={(e) => {
+            if (busy) e.preventDefault();
+          }}
+        >
+          <form onSubmit={save}>
+            <h2 id="course-create-title">创建课程</h2>
+            <label>
+              课程名称
+              <input name="title" required maxLength={180} autoFocus />
+            </label>
+            <label>
+              课程目标
+              <textarea name="goal" required rows={3} />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <footer>
+              <Link to="/teaching/create">辅助建课</Link>
+              <button
+                type="button"
+                className="ef-ui-btn ef-ui-btn--secondary"
+                disabled={busy}
+                onClick={() => dialog.current?.close()}
+              >
+                取消
+              </button>
+              <button disabled={busy} className="ef-ui-btn ef-ui-btn--primary">
+                {busy ? "正在创建…" : "创建课程"}
+              </button>
+            </footer>
+          </form>
+        </dialog>
+      </div>
+      <EduFlowAssistant
+        context={{
+          workspace: "teaching",
+          experienceMode: "design",
+          userRole: session.role,
+          capabilities: session.capabilities,
+        }}
+        contextLabel="我的课程"
+      />
+    </main>
+  );
+}

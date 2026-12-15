@@ -57,3 +57,12 @@ it("warns when no related output or State fact is available", () => {
   expect(html).toContain("暂无已完成步骤输出");
   expect(html).toContain("当前没有可用的审核依据");
 });
+
+it("reads review facts from the scoped child thread instead of root State", () => {
+  const childThread: WorkflowThreadV2 = { ...thread, state: { approved: false, receipt: "CHILD-ONLY" }, checkpointId: "child-checkpoint" };
+  const html = renderToStaticMarkup(createElement(ReviewContext, { definition, thread: childThread, interrupt: childThread.interrupts[0], steps: [] }));
+  expect(html).toContain("CHILD-ONLY");
+  expect(html).toContain("否");
+  expect(html).not.toContain("R-1");
+  expect(html).not.toContain("hidden");
+});

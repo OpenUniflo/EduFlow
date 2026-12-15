@@ -10,16 +10,15 @@ import {
   internalValueKey,
   runStepDuration,
   runValueView,
-  searchHitCount,
   summarizeNodeRun,
 } from "./runSummary";
 
 const step = (output: unknown, status = "completed") => ({ status, output: output as never });
 
 describe("run bubbles", () => {
-  it("summarizes real search results and turns zero hits amber", () => {
-    expect(summarizeNodeRun(createNodeV2("core.tool", "search"), step({ result: { hits: [{}, {}, {}, {}, {}] } }))).toEqual({ tone: "ok", text: "搜到 5 条" });
-    expect(summarizeNodeRun(createNodeV2("core.tool", "search"), step({ result: { hits: [] } }))).toEqual({ tone: "empty", text: "搜索没有结果 · 0 条" });
+  it("treats hits as any other tool output field", () => {
+    const node = createNodeV2("core.tool", "process");
+    expect(summarizeNodeRun(node, step({ result: { hits: [] } }))).toEqual({ tone: "ok", text: "得到 1 个字段" });
   });
 
   it("counts visible model text instead of raw JSON", () => {
@@ -68,10 +67,7 @@ describe("run values", () => {
     expect(runFieldRows({ question: "q", id: "01a16ea9-2d68-7592-b5b5-5323122b7cb4", messageId: "x" }).map(row => row.name)).toEqual(["question"]);
   });
 
-  it("finds hit arrays nested in a bounded result", () => {
-    expect(searchHitCount({ result: { data: { hits: [1, 2] } } })).toBe(2);
-    expect(searchHitCount({ result: { hits: "no" } })).toBeUndefined();
-  });
+
 });
 
 describe("run timing and history labels", () => {

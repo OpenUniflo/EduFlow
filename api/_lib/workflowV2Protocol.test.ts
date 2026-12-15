@@ -52,6 +52,15 @@ describe("Versioned display routing", () => {
     expect(() => validateWorkflowEditor({ ...older, edges: { ab: { routing: { version: 1, mode: "auto" } } } }, definition, previous)).not.toThrow();
     expect(() => validateWorkflowEditor({ ...older, edges: {} }, { ...definition, transitions: [] }, previous)).not.toThrow();
   });
+  it("accepts a route for a real Send target and rejects routes for missing or invented targets", () => {
+    const send = { id: "a", type: "control.send", config: { target: "b" } };
+    const graph = { ...definition, nodes: [send, { id: "b" }], transitions: [] };
+    const route = editor().edges.ab;
+    const projected = { ...editor(), edges: { "view-send-target:a": route } };
+    expect(() => validateWorkflowEditor(projected, graph)).not.toThrow();
+    expect(() => validateWorkflowEditor(projected, { ...graph, nodes: [{ ...send, config: { target: "missing" } }, { id: "b" }] })).toThrow("unknown transition");
+    expect(() => validateWorkflowEditor({ ...editor(), edges: { "view-send-target:b": route } }, graph)).toThrow("unknown transition");
+  });
 });
 
 describe("Safe explicit input reuse", () => {
@@ -178,6 +187,46 @@ describe("Service-authenticated compiler requests", () => {
     expect(url.toString()).toBe("http://127.0.0.1:18110/capabilities");
     expect(init.method).toBe("GET");
     expect(init.body).toBeUndefined();
+  });
+
+  it("maps transaction-level connection conflicts to a retryable 409", async () => {
+    const fetchMock = vi.fn(async (_url: URL, _init: RequestInit) => ({
+      ok: false, status: 422,
+      json: async () => ({ error: { code: "CONNECTION_IN_USE", message: "referenced", category: "validation" } }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("WORKFLOW_COMPILER_URL", "http://127.0.0.1:18110");
+    vi.stubEnv("WORKFLOW_INTERNAL_TOKEN", "internal-token");
+    await expect(workflowCompiler("/v1/extensions", { action: "delete" }))
+      .rejects.toMatchObject({ status: 409, code: "CONNECTION_IN_USE" });
+  });
+
+  it("maps function reference and busy conflicts to a retryable 409", async () => {
+    vi.stubEnv("WORKFLOW_COMPILER_URL", "http://127.0.0.1:18110");
+    vi.stubEnv("WORKFLOW_INTERNAL_TOKEN", "internal-token");
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: false, status: 422,
+      json: async () => ({ error: { code: "FUNCTION_IN_USE", message: "referenced", category: "validation" } }),
+    })));
+    await expect(workflowCompiler("/v1/extensions", { action: "delete", kind: "function" }))
+      .rejects.toMatchObject({ status: 409, code: "FUNCTION_IN_USE" });
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: false, status: 422,
+      json: async () => ({ error: { code: "FUNCTION_BUSY", message: "run active", category: "validation" } }),
+    })));
+    await expect(workflowCompiler("/v1/extensions", { action: "delete", kind: "function" }))
+      .rejects.toMatchObject({ status: 409, code: "FUNCTION_BUSY" });
+  });
+
+  it("maps an unfinished-run deletion conflict to 409", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: false, status: 422,
+      json: async () => ({ error: { code: "CONNECTION_BUSY", message: "run active", category: "validation" } }),
+    })));
+    vi.stubEnv("WORKFLOW_COMPILER_URL", "http://127.0.0.1:18110");
+    vi.stubEnv("WORKFLOW_INTERNAL_TOKEN", "internal-token");
+    await expect(workflowCompiler("/v1/extensions", { action: "delete" }))
+      .rejects.toMatchObject({ status: 409, code: "CONNECTION_BUSY" });
   });
 
   it("fails closed before issuing a request when the compiler identity is unconfigured", async () => {

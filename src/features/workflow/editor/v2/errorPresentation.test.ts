@@ -24,11 +24,27 @@ describe("execution error presentation", () => {
     expect(state?.actions[0].hint).toBe("field");
     expect(state?.technical).toContain("INVALID_STATE_UPDATE");
   });
+  it("explains a text response that is not strict UTF-8 text", () => {
+    const card = presentExecutionError({ code: "TOOL_RESPONSE_ENCODING_INVALID", message: "HTTP text response is not valid UTF-8", reason: "provider_error", tool: "O*NET", host: "www.onetonline.org" });
+    expect(card?.title).toBe("工具响应格式不符");
+    expect(card?.message).toContain("text/* UTF-8");
+    expect(card?.actions[0].hint).toBe("tool-settings");
+  });
   it("keeps tool identity readable", () => {
     const card = presentExecutionError({ code: "HTTP_TOOL_FAILED", message: "HTTP tool returned status 401", reason: "auth_failed", provider: "Hacker News 搜索", tool: "Hacker News 搜索", host: "hn.algolia.com", httpStatus: 401 });
     expect(card?.title).toBe("工具请求失败");
     expect(card?.message).toContain("Hacker News 搜索 返回 401");
     expect(card?.actions[0].hint).toBe("tool-settings");
+  });
+  it("distinguishes tool timeouts and rate limits from other request failures", () => {
+    const timeout = presentExecutionError({ code: "TOOL_TIMEOUT", message: "", reason: "timeout", tool: "标段查询" });
+    expect(timeout?.title).toBe("工具请求超时");
+    expect(timeout?.message).toContain("标段查询");
+    expect(timeout?.actions[0].hint).toBe("run");
+    const limited = presentExecutionError({ code: "HTTP_TOOL_FAILED", message: "", reason: "rate_limited", provider: "TED 公告搜索", externalStatus: 429 });
+    expect(limited?.title).toBe("工具服务限流");
+    expect(limited?.message).toContain("TED 公告搜索 返回 429");
+    expect(limited?.actions[0].hint).toBe("run");
   });
 });
   it("explains model timeouts and interrupted streams with elapsed seconds and model names", () => {
@@ -36,7 +52,7 @@ describe("execution error presentation", () => {
     expect(timeout?.title).toBe("模型回复超时");
     expect(timeout?.message).toContain("模型「deepseek-flash」回复超时（已等待 120 秒）");
     expect(timeout?.message).toContain("缩短回答要求");
-    expect(timeout?.actions.map(action => action.hint)).toEqual(["model-settings", "run"]);
+    expect(timeout?.actions.map(action => action.hint)).toEqual(["node", "model-settings", "run"]);
     const interrupted = presentExecutionError({ code: "MODEL_STREAM_INTERRUPTED", message: "Model stream stopped producing output", reason: "stream_interrupted", model: "deepseek-flash", elapsedMs: 41000 });
     expect(interrupted?.title).toBe("模型输出中断");
     expect(interrupted?.message).toContain("已等待 41 秒");

@@ -1,0 +1,388 @@
+.cw-class-course .ef-course-page-body.is-route {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.ct-trail {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 322px);
+  gap: 18px;
+  padding: 16px 22px;
+  background:
+    radial-gradient(ellipse at top left, var(--brand-soft), transparent 55%),
+    var(--page);
+  color: var(--ink);
+}
+.ct-trail .ct-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ct-top,
+.ct-top div,
+.ct-top button,
+.ct-aside h3,
+.ct-aside button,
+.ct-chapter-tools form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ct-top {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+}
+.ct-top div,
+.ct-top > button,
+.ct-aside section {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--sh-1);
+  border-radius: var(--r-16);
+  padding: 4px;
+}
+.ct-trail .ct-top button,
+.ct-trail .ct-aside button,
+.ct-trail .ct-chapter-tools button {
+  justify-content: center;
+  min-height: 36px;
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-600);
+  border-radius: var(--r-8);
+  padding: 6px 10px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.ct-trail :is(.ct-top div, .ct-aside, .ct-chapter-tools) button {
+  background: transparent;
+  box-shadow: none;
+  border: 1px solid transparent;
+}
+.ct-top svg,
+.ct-aside svg,
+.ct-chapter-tools svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ct-trail
+  :is(.ct-top, .ct-aside, .ct-chapter-tools)
+  button:is([aria-pressed="true"], :hover, :focus-visible) {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.ct-trail button.ct-index {
+  display: none;
+}
+.ct-road {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  isolation: isolate;
+}
+.ct-road .ef-course-route-shell.is-page {
+  display: block;
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  height: 100%;
+}
+.ct-road .ef-imm-route-view {
+  background: none;
+  backdrop-filter: none;
+  height: 100%;
+  padding: 0;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.ct-road .ef-imm-route-wrap {
+  padding: 0 0 48px;
+}
+.ct-road .ef-imm-route-sticky {
+  top: 0;
+  margin: 0 auto 10px;
+  max-width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--r-12);
+  z-index: 9;
+}
+.ct-road .ef-imm-route-sticky b {
+  font-size: var(--fs-13);
+}
+.ct-road .ef-imm-route-svg path:first-child {
+  stroke: color-mix(in srgb, var(--brand) 66%, var(--surface));
+  stroke-dasharray: none;
+}
+.ct-road .ef-imm-route-svg path:nth-child(2) {
+  stroke: var(--acquired);
+}
+.ct-road .ef-imm-route-chapter {
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  max-width: calc(100% - 10px);
+  padding: 0 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-16);
+  box-shadow: var(--sh-1);
+  height: 54px;
+}
+.ct-road .ef-imm-route-chapter div {
+  min-width: 0;
+  padding: 0 9px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.ct-road .ef-imm-route-chapter b {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ct-road .ef-imm-route-chapter .ct-chapter-tools {
+  flex-flow: row;
+  gap: 3px;
+  width: auto;
+  padding: 0;
+  flex: none;
+}
+.ct-road .ct-chapter-tools form {
+  max-width: 100%;
+  background: var(--surface);
+}
+.ct-road .ct-chapter-tools input {
+  min-width: 0;
+  width: 150px;
+  border: 1px solid var(--line-strong);
+  padding: 6px;
+  border-radius: var(--r-8);
+}
+.ct-road .ef-imm-route-chapter:has(form) > div:first-child {
+  display: none;
+}
+.ct-road .ef-imm-route-chapter .ct-chapter-tools:has(form) {
+  max-width: 100%;
+}
+.ct-road .ef-imm-route-step {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  cursor: pointer;
+}
+.ct-road .ef-imm-route-step.is-ready .ef-imm-route-icon {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.ct-road .ef-imm-route-icon svg {
+  width: 19px;
+  height: 19px;
+}
+.ct-road .ef-imm-route-step.is-current .ef-imm-route-icon,
+.ct-trail[data-editing="true"] .ef-imm-route-step .ef-imm-route-icon {
+  background: var(--brand);
+  color: var(--surface);
+}
+.ct-trail[data-editing="true"]
+  .ef-imm-route-step.is-practice
+  .ef-imm-route-icon {
+  background: var(--acquired);
+}
+.ct-road .ef-imm-route-step.is-current .ef-imm-route-disc,
+.ct-trail[data-editing="true"] .ef-imm-route-step .ef-imm-route-disc {
+  background: linear-gradient(var(--surface), var(--brand-soft));
+  border-bottom-color: var(--brand);
+}
+.ct-road .ef-imm-route-label {
+  padding: 0 4px;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  gap: 4px;
+}
+.ct-road .ef-imm-route-label b {
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ct-road .ef-imm-route-label small {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ct-road .ef-imm-route-label:hover b,
+.ct-road .ef-imm-route-step:hover + .ef-imm-route-label b {
+  color: var(--brand-ink);
+}
+.ct-road .st-step-tools {
+  margin-top: 13px;
+}
+.ct-road .st-step-tools button {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 5px 7px;
+  min-height: 27px;
+  border-radius: var(--r-8);
+  color: var(--ink-2);
+}
+.ct-road .st-step-tools button:hover {
+  color: var(--brand-ink);
+  border-color: var(--brand);
+}
+.ct-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: 2px 4px 22px;
+  overflow-wrap: anywhere;
+}
+.ct-aside section {
+  padding: 18px;
+  display: grid;
+  gap: 10px;
+  line-height: 1.6;
+}
+.ct-aside h3,
+.ct-aside p {
+  margin: 0;
+  font-size: var(--fs-14);
+  color: var(--ink-2);
+}
+.ct-aside h3,
+.ct-aside b {
+  color: var(--brand-ink);
+}
+.ct-aside small {
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.ct-trail .ct-aside button {
+  justify-content: start;
+  text-align: left;
+}
+.ct-trail .ct-aside button.ct-next {
+  background: var(--brand);
+  color: var(--surface);
+  justify-content: center;
+}
+@media (max-width: 900px) {
+  .ct-trail {
+    grid-template-columns: 1fr;
+    padding: 10px;
+  }
+  .ct-aside {
+    display: none;
+  }
+  .ct-trail button.ct-index {
+    display: flex;
+  }
+}
+.ct-trail .ct-aside[data-expanded="true"] {
+  display: flex;
+}
+@media (max-width: 900px) {
+  .ct-trail .ct-aside[data-expanded="true"] {
+    position: absolute;
+    inset: 60px 4px 6px auto;
+    padding: 10px;
+    width: min(340px, 98%);
+    background: var(--page);
+    border-radius: var(--r-16);
+    box-shadow: var(--sh-3);
+    z-index: 12;
+  }
+}
+@media (max-width: 600px) {
+  .ct-trail {
+    padding: 8px 4px;
+  }
+  .ct-top {
+    gap: 3px;
+  }
+  .ct-top div {
+    gap: 0;
+  }
+  .ct-top > button span {
+    display: none;
+  }
+  .ct-trail .ct-top button,
+  .ct-trail .ct-chapter-tools button {
+    padding: 5px 7px;
+  }
+  .ct-road .ef-imm-route-view {
+    scrollbar-gutter: auto;
+  }
+  .ct-road .ef-imm-route-chapter div {
+    padding: 0 3px;
+  }
+  .ct-road .ef-imm-route-sticky {
+    font-size: var(--fs-12);
+    padding: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ct-road .ef-imm-route-disc,
+  .ct-road .ef-imm-route-icon {
+    transition: translate var(--dur-fast) ease-out;
+  }
+  .ct-road .ef-imm-route-step:is(:hover, :focus-visible) .ef-imm-route-icon {
+    translate: 0 -5px;
+  }
+  .ct-road .ef-imm-route-step:active .ef-imm-route-disc {
+    translate: 0 3px;
+  }
+  .ct-road .ef-imm-route-step.is-current .ef-imm-route-icon {
+    animation: ct-float calc(6 * var(--dur-slow)) ease-in-out infinite alternate;
+  }
+  @keyframes ct-float {
+    to {
+      translate: 0 -4px;
+    }
+  }
+}
+.ct-trail .ct-road .ef-imm-route-label {
+  display: grid;
+  grid-template-columns: 1fr;
+  justify-items: stretch;
+  align-content: start;
+  white-space: normal;
+}
+.ct-trail .ct-road .ef-imm-route-label small,
+.ct-trail .ct-road .ef-imm-route-label b {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ct-trail .ct-road .ef-imm-route-label.is-right {
+  text-align: left;
+}
+.ct-trail .ct-road .ef-imm-route-label.is-left {
+  text-align: right;
+}
+.ct-road .ef-imm-route-step.is-locked,
+.ct-road .ef-imm-route-label.is-pending {
+  cursor: default;
+}
+.ct-trail .ct-road .ef-imm-route-step.is-locked .ef-imm-route-icon {
+  display: grid;
+  color: var(--muted);
+  background: var(--line);
+}
+.ct-trail .ct-road .ef-imm-route-icon {
+  box-shadow: var(--sh-1);
+}

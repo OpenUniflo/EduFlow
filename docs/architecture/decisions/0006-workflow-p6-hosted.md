@@ -4,11 +4,11 @@
 
 ## 部署决定
 
-前端及认证 Node API 保留 `edu-flow` 项目。Python Compiler、一个 Worker 与独立 watchdog 部署到 `edu-flow-workflow`（`prj_tDaQ3riDUpFHggr8rtBye9jJcFyd`），通过 HTTPS 与服务端令牌连接。两个项目分别冻结源码和构建；前端每部署现有12个API入口，后台一个FastAPI Function；最终以真实生成产物核验，不以目录计数签署。
+前端及认证 Node API 保留 `edu-flow` 项目。Python Compiler、一个 Worker 与独立 watchdog 部署到 `edu-flow-workflow`（`<deployment-id>`），通过 HTTPS 与服务端令牌连接。两个项目分别冻结源码和构建；前端每部署现有12个API入口，后台一个FastAPI Function；最终以真实生成产物核验，不以目录计数签署。
 
 Worker/watchdog使用[Vercel Daemons](https://vercel.com/docs/daemons)公共Beta，由平台监督，各一个sin1实例、1Gi内存；Worker配置termination宽限660秒，watchdog独立进程。真实活跃跨promote曾失联，配置不等于无损排空保证；最终采用暂停两个owner提交、自然排空并全局preflight后发布的受控维护流程，非开放流量原子维护闸。Beta仅Production运行，因此后台验收目标为该项目Production；前端的实际发布环境与URL另记，不能把Preview证据泛化为所有Production。不使用SSH、独立服务器、反向隧道或开发机常驻进程。
 
-Supabase项目为`uyljtdbvlivxniililay`、ap-southeast-1。持久执行使用受限`workflow_worker`角色和SSL session pooler；正式门槛需实测官方Saver/Store、search_path/options、事务/CAS而非只测select。PGMQ、checkpoint、Store、权限、环境变量和函数目录保留已有权威。新增私有操作信号与发现目录供跨实例共享，不把临时文件当Hosted权威。发现目录最多128条、单条256KiB；事务锁保护并发新增配额，已有条目可更新，超限明确拒绝，由运维按实际被撤销版本精确清理，不自动丢弃有效连接。
+Supabase项目为`<supabase-project-ref>`、ap-southeast-1。持久执行使用受限`workflow_worker`角色和SSL session pooler；正式门槛需实测官方Saver/Store、search_path/options、事务/CAS而非只测select。PGMQ、checkpoint、Store、权限、环境变量和函数目录保留已有权威。新增私有操作信号与发现目录供跨实例共享，不把临时文件当Hosted权威。发现目录最多128条、单条256KiB；事务锁保护并发新增配额，已有条目可更新，超限明确拒绝，由运维按实际被撤销版本精确清理，不自动丢弃有效连接。
 
 隔离执行使用官方`vercel-sandbox==0.9.1`及`vercel-oidc>=0.10.0`薄适配，避免引入无关Workflow/Queue框架。镜像固定amd64 Python3.13+Node24，原始base digest和构建记录留证，实际执行固定VCR digest。每次新VM deny-all、persistent=False、无业务/平台凭据；平台40秒以内到期兜底；VM内用cgroup限制256MiB、0.5CPU、32进程，mount/PID namespace、只读根、16MiB tmpfs、无sudo的65534用户与no_new_privs及文件/输出限额。任一步限制失败则拒绝执行，不降级到宿主运行。Local仍用原Docker适配；两者分别验收。
 

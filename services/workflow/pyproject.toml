@@ -18,6 +18,8 @@ dependencies = [
   "vercel-oidc>=0.10.0",
   "vercel-queue==0.10.0",
   "vercel-sandbox==0.9.1",
+  "deepeval==3.7.0",
+  "jsonschema-rs>=0.64,<0.65",
 ]
 
 [dependency-groups]

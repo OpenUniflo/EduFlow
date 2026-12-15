@@ -21,3 +21,23 @@ export function viewportShowsBounds(
 }
 
 export const overviewFitOptions = { padding: 0.18, minZoom: 0.15, maxZoom: 1 } as const;
+
+// Use a translation only. If a long flow cannot fit, favor its active step.
+export function clearRunOverlay(boxes: ScreenBox[], focus: ScreenBox, free: ScreenBox) {
+  function offset(start: "left" | "top", end: "right" | "bottom") {
+    let low = Math.min(...boxes.map(box => box[start]));
+    let high = Math.max(...boxes.map(box => box[end]));
+    if (high - low > free[end] - free[start]) {
+      low = focus[start];
+      high = focus[end];
+      // Include the final step if both it and the active step fit in the remaining space.
+      const last = boxes[boxes.length - 1];
+      if (last && Math.max(high, last[end]) - Math.min(low, last[start]) <= free[end] - free[start]) {
+        low = Math.min(low, last[start]);
+        high = Math.max(high, last[end]);
+      }
+    }
+    return Math.max(free[start] - low, Math.min(0, free[end] - high));
+  }
+  return { dx: offset("left", "right"), dy: offset("top", "bottom") };
+}

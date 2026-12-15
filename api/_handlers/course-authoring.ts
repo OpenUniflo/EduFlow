@@ -1,6 +1,9 @@
+import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
+import { courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
+import { readCourseActivityGaps, suggestCourseActivities } from "../_lib/courseActivityProposals.js";
 import { dataOrThrow } from "../_lib/query.js";
 
 type Row = Record<string, unknown>;
@@ -80,7 +83,40 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const courseId = typeof request.query.courseId === "string" ? request.query.courseId : undefined;
   if (!courseId) throw new ApiError(400, "course_id_required", "courseId is required");
   const { user, server } = await requireTeacher(request);
+  const owned = await server.from("courses").select("author_user_id,lifecycle,class_scoped").eq("id",courseId).maybeSingle();
+  const author = dataOrThrow(owned.data as Row | null,owned.error,"Course author lookup");
+  if (!author || (author.class_scoped && author.author_user_id!==user.id)) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
 
+
+  if (request.method === "POST" && ["bound-rubric","reword-rubric"].includes(request.body?.action)) {
+    const {assignmentId,action,id,version,previous,next}=request.body;
+    if(typeof assignmentId!=="string")throw new ApiError(400,"assignment_required","请选择作业。");
+    if(action==="bound-rubric"){
+      const rows=await server.from("personal_learning_goal_criteria").select("criterion_id,criterion_version,rubric_text")
+        .eq("course_id",courseId).eq("assignment_id",assignmentId).order("position");
+      json(response,200,{items:dataOrThrow(rows.data,rows.error,"读取已确认量规")});return;
+    }
+    if (typeof previous!=="string" || typeof next!=="string" || typeof id!=="string" || !Number.isInteger(version))
+      throw new ApiError(400,"invalid_rubric","请选择标准并填写新表述。");
+    const result=await server.rpc("reword_bound_rubric",{p_actor:user.id,p_course:courseId,p_assignment:assignmentId,p_id:id,p_version:version,p_previous:previous,p_next:next});
+    if(result.error)throw new ApiError(409,"rubric_changed","量规已变化或文字重复，请重新读取。");
+    json(response,200,{updated:true});return;
+  }
+  if (request.method === "POST" && ["activity-gaps","suggest-activities","publish-activities"].includes(request.body?.action)) {
+    const course = await server.from("courses").select("id").eq("id",courseId).eq("course_type","standard").eq("lifecycle","published").maybeSingle();
+    if (!dataOrThrow(course.data,course.error,"Teaching course")) throw new ApiError(404,"course_not_available","课程当前不可用");
+    if (request.body.action === "activity-gaps") {
+      json(response,200,{standards:await readCourseActivityGaps(server,courseId)}); return;
+    }
+    if (request.body.action === "suggest-activities") {
+      const {id,version}=request.body;
+      if (typeof id !== "string" || !Number.isSafeInteger(version)) throw new ApiError(400,"invalid_standard","请选择有效标准");
+      json(response,200,await suggestCourseActivities(server,user.id,courseId,id,version)); return;
+    }
+    const result=await server.rpc("apply_course_activity_proposal",{p_actor:user.id,p_id:request.body.proposalId,p_course:courseId});
+    if (result.error) throw new ApiError(409,"proposal_unavailable","建议或标准已改变，请重新检查");
+    json(response,200,{added:result.data});return;
+  }
   if (request.method === "GET") {
     const [result, baseMicroPaths] = await Promise.all([
       server.from("course_authoring_drafts").select("payload,revision,updated_at").eq("course_id", courseId).maybeSingle(),
@@ -117,14 +153,17 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
 
   if (request.method === "POST") {
+    if(author.class_scoped)throw new ApiError(422,"class_publication_only","请在课程画布中发布到班级。");
     const expectedRevision = Number((request.body as { expectedRevision?: unknown }).expectedRevision);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 1) throw new ApiError(400, "invalid_authoring_revision", "A saved draft revision is required");
     const payload=await readAuthoringDraftPayload(server,courseId);
     assertPublishablePreview(payload);
     await assertPublishedH5PReferences(server,payload);
+    requireReviewedReadiness(await courseReadiness(server,courseId,true),request.body.readinessDigest);
     const result = await server.rpc("publish_course_authoring_draft", { p_course_id: courseId, p_expected_revision: expectedRevision });
     const rows = rpcRows(result, "Course publish");
     if (!rows[0]) throw new ApiError(500, "course_publish_failed", "Course was not published");
+    schedulePublishedCatalogRefresh();
     json(response, 200, { revision: text(rows[0], "revision"), published: true });
     return;
   }

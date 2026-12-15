@@ -1,3 +1,4 @@
+import { schedulePublishedCatalogRefresh } from "./_lib/refreshPublishedCatalog.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase, requireCapability } from "./_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "./_lib/http.js";
@@ -63,5 +64,6 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
   const metadata = await server.from("domain_governance_metadata").upsert({ singleton: true, revision: state.revision, updated_at: new Date().toISOString() });
   dataOrThrow(metadata.data, metadata.error, "Domain governance metadata update");
+  schedulePublishedCatalogRefresh();
   json(response, 200, { ok: true, revision: state.revision });
 });

@@ -72,6 +72,8 @@ export type MicroUnit = {
 };
 
 export type MicroLearningPath = {
+  revision?: number;
+  referenceCourseIds?: string[];
   id:string;
   knowledgeId:string;
   courseId?:string;
@@ -101,11 +103,12 @@ export interface MicroLearningProvider {
 export interface MicroLearningRepository extends MicroLearningProvider {
   hydrate(userId:string):Promise<void>;
   getPath(knowledgeId:string, context?:{courseId?:string; mode?:MicroLearningPath["mode"];pathId?:string}):MicroLearningPath|null;
+  listPathsForKnowledge(knowledgeId:string, context?:{mode?:MicroLearningPath["mode"]}):MicroLearningPath[];
   getPathProgress(pathId:string):MicroPathProgress|undefined;
   getUnitProgress(unitId:string):MicroUnitProgress|undefined;
   start(pathId:string, contextCourseId?:string):Promise<void>;
   resolveH5PContent(pathId:string,unitId:string,stepId:string,contentRef:string):Promise<H5PContentDescriptor>;
-  completeStep(pathId:string, unitId:string, stepId:string, submission?:MicroLearningSubmission,contextCourseId?:string,metadata?:{decisionId?:string;clientDurationMs?:number;actionRunId?:string}):Promise<{correct:boolean; completed:boolean;actionStepIds?:string[]}>;
+  completeStep(pathId:string, unitId:string, stepId:string, submission?:MicroLearningSubmission,contextCourseId?:string,metadata?:{visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}):Promise<{correct:boolean; completed:boolean;actionStepIds?:string[]}>;
   subscribe(listener:()=>void):()=>void;
 }
 
@@ -113,9 +116,10 @@ export function canCompleteMicroLesson(steps:readonly MicroStep[], completedStep
   return steps.length>0&&steps.every((step)=>completedStepIds.has(step.id));
 }
 
-export function createMicroLearningNavigation(knowledgeId:string, options:{courseId?:string;returnTo:string}) {
+export function createMicroLearningNavigation(knowledgeId:string, options:{courseId?:string;pathId?:string;returnTo:string}) {
   const params=new URLSearchParams();
   if(options.courseId)params.set("courseId",options.courseId);
+  if(options.pathId)params.set("pathId",options.pathId);
   const search=params.toString();
   return {to:`/learn/micro/${encodeURIComponent(knowledgeId)}${search?`?${search}`:""}`,state:{returnTo:options.returnTo}};
 }
@@ -138,4 +142,67 @@ export function resolveMicroLearningReturnTarget(state:unknown, courseId?:string
 export function resolveMicroResumeStep(unit: MicroUnit, progress: MicroUnitProgress | undefined, currentStepId?: string) {
   const completed = new Set(progress?.completedStepIds ?? []);
   return unit.steps.find((step) => !completed.has(step.id)) ?? unit.steps.find((step) => step.id === currentStepId) ?? unit.steps[0];
+}
+
+export type MicroStepPosition = {
+  /** 1-based unit and in-unit step position for the current location. */
+  unitIndex: number;
+  unitCount: number;
+  stepIndex: number;
+  stepCount: number;
+  /** 1-based position in the whole path; all labels count the current step. */
+  globalStepIndex: number;
+  globalStepCount: number;
+};
+
+/**
+ * One source for every Micro step label: the current step (never a completed
+ * count) in both its Unit and the whole path, from the real ordered step list.
+ */
+export function microStepPosition(path: MicroLearningPath, unitId: string, stepId: string): MicroStepPosition | null {
+  const unitIndex = path.units.findIndex((unit) => unit.id === unitId);
+  if (unitIndex < 0) return null;
+  const unit = path.units[unitIndex];
+  const stepIndex = unit.steps.findIndex((step) => step.id === stepId);
+  if (stepIndex < 0) return null;
+  return {
+    unitIndex: unitIndex + 1,
+    unitCount: path.units.length,
+    stepIndex: stepIndex + 1,
+    stepCount: unit.steps.length,
+    globalStepIndex: path.units.slice(0, unitIndex).reduce((sum, item) => sum + item.steps.length, 0) + stepIndex + 1,
+    globalStepCount: path.units.reduce((sum, item) => sum + item.steps.length, 0)
+  };
+}
+
+/** Global current-step label, e.g. 第 2 / 7 步. */
+export function microStepPositionLabel(position: MicroStepPosition) {
+  return `第 ${position.globalStepIndex} / ${position.globalStepCount} 步`;
+}
+
+/** Unit-scoped current-step label, e.g. 第 1 / 2 单元 · 第 2 / 4 步. */
+export function microUnitStepPositionLabel(position: MicroStepPosition) {
+  return `第 ${position.unitIndex} / ${position.unitCount} 单元 · 第 ${position.stepIndex} / ${position.stepCount} 步`;
+}
+
+/** Both scopes from the same position, e.g. 第 2 / 7 步 · 第 1 / 2 单元 · 第 2 / 4 步. */
+export function microStepPositionDetailLabel(position: MicroStepPosition) {
+  return `${microStepPositionLabel(position)} · ${microUnitStepPositionLabel(position)}`;
+}
+
+/**
+ * Keeps the step a learner just submitted visible until they explicitly move
+ * on. Progress can advance immediately after a successful submission; without
+ * this pin the step panel would remount and its success/retry feedback would
+ * never be seen (Home inline Micro and the panel share this rule).
+ */
+export function resolveDisplayedMicroStep(
+  path: MicroLearningPath,
+  currentUnit: MicroUnit | undefined,
+  currentStep: MicroStep | undefined,
+  pinned: { unitId: string; stepId: string } | null
+) {
+  const unit = pinned ? path.units.find((item) => item.id === pinned.unitId) ?? currentUnit : currentUnit;
+  const step = unit ? (pinned ? unit.steps.find((item) => item.id === pinned.stepId) : currentStep) : undefined;
+  return { unit, step };
 }

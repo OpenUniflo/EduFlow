@@ -5,7 +5,9 @@ import {
   STATE_FIELD_TYPE_LABELS, removeStateField, renameStateField, stateFieldNameIssue, stateTypeLabel, withStateField,
   withStateFieldInitial, withStateFieldSchema, withStateReducer, type StateFieldType,
 } from "../../domain/v2/stateAuthoring";
-import { JsonField } from "./JsonField";
+import { SchemaForm } from "./SchemaForm";
+import { FieldSchema, InterfaceSchema } from "./GraphInterfaceFields";
+import { objectSchema } from "./FieldPathSelect";
 
 const reducerOptions: Record<string, string> = { replace: "替换", append: "追加", messages: "合并消息", "edu.sum": "数值累计", "edu.max": "最大值", "edu.unique": "列表去重" };
 const fieldNamePattern = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -169,9 +171,13 @@ export function StateFields({ definition, onChange, readOnly = false, onLocateNo
               </>;
             })()}
             <label>类型<select aria-label={`${name} 字段类型`} value={type} onChange={event => modify(name, { type: event.target.value, ...(event.target.value === "array" ? { items: schema.items ?? {} } : {}) })}>{Object.entries(STATE_FIELD_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            {type === "array" ? <fieldset className="wf-connection-card">
+              <legend>列表元素</legend><FieldSchema schema={objectSchema(schema.items)} onChange={items => modify(name, { items })}/>
+            </fieldset> : null}
+            {type === "object" ? <InterfaceSchema label="对象字段" schema={schema} onChange={next => modify(name, next)}/> : null}
             <label>字段说明<input aria-label={`${name} 字段说明`} value={String(schema.description ?? "")} onChange={event => modify(name, { description: event.target.value })} /></label>
             <label>初始值{type === "boolean" ? <select aria-label={`${name} 初始值`} value={String(definition.state.initial[name] === true)} onChange={event => setInitial(name, event.target.value === "true")}><option value="false">否</option><option value="true">是</option></select> : type === "array" || type === "object" ? null : <input aria-label={`${name} 初始值`} type={type === "number" ? "number" : "text"} value={hasInitial ? String(definition.state.initial[name] ?? "") : ""} placeholder="未设置" onChange={event => setInitial(name, event.target.value === "" ? undefined : type === "number" ? Number(event.target.value) : event.target.value)} />}</label>
-            {type === "array" || type === "object" ? <JsonField label={`${name} 初始值`} value={definition.state.initial[name] ?? defaultInitialValue(type)} onChange={value => setInitial(name, value)} /> : null}
+            {type === "array" || type === "object" ? <SchemaForm label={`${name} 初始值`} prefix={`state-initial-${name}`} schema={schema} value={definition.state.initial[name] ?? defaultInitialValue(type)} onChange={value => setInitial(name, value)} /> : null}
             <label>更新方式<select aria-label={`${name} 更新方式`} value={isCustom ? "custom.reducer" : reducer} onChange={event => setReducer(name, event.target.value)}>{Object.entries(reducerOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}{isCustom ? <option value="custom.reducer">自定义</option> : null}</select></label>
             {isCustom ? <small>当前字段使用自定义更新方式。</small> : null}
             <div className="wf-state-row-actions"><small>缺少字段时运行会停止；所有写入共享同一份数据。</small><button type="button" className="wf-text-button" onClick={() => remove(name)}>删除字段</button></div>

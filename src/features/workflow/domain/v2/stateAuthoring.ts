@@ -340,7 +340,6 @@ export function defaultNodeOutput(type: string): DefaultNodeOutput | undefined {
     case "core.function": return { field: "result", pointer: "/result", type: "object", title: "函数结果" };
     case "core.subgraph": return { field: "result", pointer: "/result", type: "object", title: "子图结果" };
     case "core.memory": return { field: "memoryValue", pointer: "/value", type: "object", title: "记忆内容" };
-    case "core.progress": return { field: "progressMessage", pointer: "/message", type: "string", title: "进度说明" };
     default: return undefined;
   }
 }

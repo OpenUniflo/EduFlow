@@ -1,0 +1,80 @@
+import { assignmentEligibility } from "./assignmentEligibility.js";
+import type { FirstSegmentPracticeAsset } from "./firstSegment.js";
+
+export function projectRouteAssignments<T extends FirstSegmentPracticeAsset & { order: number }>(input: {
+  orderedNodeIds: readonly string[];
+  assignments: readonly T[];
+  coverages: readonly { assignmentId: string; nodeId: string; required?: boolean }[];
+  dependencies: readonly { sourceAssignmentId: string; targetAssignmentId: string; strength: string }[];
+  knowledgeStatuses: ReadonlyMap<string, string>;
+  assignmentStatuses: ReadonlyMap<string, string>;
+  published: boolean;
+}) {
+  const order = new Map(input.orderedNodeIds.map((id, index) => [id, index]));
+  return [...input.assignments].sort((left, right) => left.order - right.order || left.assignmentId.localeCompare(right.assignmentId)).map((assignment) => {
+    const coverage = input.coverages.filter((item) => item.assignmentId === assignment.assignmentId);
+    const nodeIds = [...new Set(coverage.map((item) => item.nodeId))];
+    const anchor = nodeIds.reduce((latest, id) => Math.max(latest, order.get(id) ?? -1), -1);
+    const hardDependencies = input.dependencies.filter((item) => item.targetAssignmentId === assignment.assignmentId && item.strength === "hard");
+    const status = input.assignmentStatuses.get(assignment.assignmentId);
+    const eligibility = assignmentEligibility({
+      published: input.published,
+      coverageValid: nodeIds.every((id) => order.has(id)),
+      knowledgeStatuses: nodeIds.map((id) => input.knowledgeStatuses.get(id)),
+      hardDependencyStatuses: hardDependencies.map((item) => input.assignmentStatuses.get(item.sourceAssignmentId)),
+      status
+    });
+    return {
+      ...assignment,
+      nodeId: input.orderedNodeIds[anchor < 0 ? input.orderedNodeIds.length - 1 : anchor],
+      nodeIds,
+      status,
+      required: coverage.some((item) => item.required),
+      eligibility
+    };
+  });
+}
+
+export function firstPracticeByNode<T extends FirstSegmentPracticeAsset & {
+  nodeId?: string;
+  eligibility: { canStart: boolean };
+}>(assignments: readonly T[]) {
+  const result = new Map<string, FirstSegmentPracticeAsset>();
+  for (const assignment of assignments) {
+    if (assignment.nodeId && !result.has(assignment.nodeId)) {
+      result.set(assignment.nodeId, {
+        ...assignment,
+        available: assignment.eligibility.canStart
+      });
+    }
+  }
+  return result;
+}
+
+/** Recommend ready tasks at the end of the learner's current stretch of knowledge. */
+export function recommendRouteAssignment(
+  assignments: readonly {
+    assignmentId: string;
+    nodeId?: string;
+    required: boolean;
+    eligibility: { canStart: boolean };
+  }[],
+  orderedNodeIds: readonly string[],
+  next: import("./navigation.js").NavigationNextAction
+): import("./navigation.js").NavigationNextAction | undefined {
+  const frontier = next.nodeId ? orderedNodeIds.indexOf(next.nodeId) : orderedNodeIds.length;
+  const ready = assignments.filter((item) => item.eligibility.canStart && item.nodeId && orderedNodeIds.indexOf(item.nodeId) < frontier);
+  // Started knowledge takes precedence over a suggested, skippable task.
+  const assignment = ready.find((item) => item.required)
+    ?? (next.kind === "review" ? undefined : ready.find((item) => item.nodeId === orderedNodeIds[frontier - 1]))
+    ?? (next.reasonCode === "course_route_complete" ? ready[0] : undefined);
+  if (!assignment) return undefined;
+  return {
+    kind: "practice",
+    nodeId: assignment.nodeId,
+    resourceKind: "assignment",
+    resourceId: assignment.assignmentId,
+    reasonCode: assignment.required ? "complete_required_assignment" : "practice_after_learning",
+    reason: "已满足任务的学习条件，可以开始动手。"
+  };
+}

@@ -27,7 +27,16 @@ from eduflow_workflow.operations import assert_hosted_configuration
 assert_hosted_configuration()
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from eduflow_workflow.server import app as compiler_app
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+@app.middleware("http")
+async def reject_runtime_calls(request, call_next):
+    path = request.url.path.rstrip("/")
+    if request.method == "POST" and path.rsplit("/", 1)[-1] in {"test-node", "p5", "resume-validate"}:
+        return JSONResponse({"error": {"code": "CLOUD_WORKFLOW_DISABLED"}}, status_code=410)
+    return await call_next(request)
+
+
 app.mount("/api/workflow-compiler", compiler_app)

@@ -19,5 +19,5 @@ export type CourseAuthoringDraftRead = {
 export interface CourseAuthoringDraftRepository {
   getDraft(courseId: string): Promise<CourseAuthoringDraftRead>;
   saveDraft(courseId: string, input: Omit<PersistedCourseAuthoringDraft, "updatedAt"> & { expectedRevision: number }): Promise<{ revision: number; updatedAt: string }>;
-  publish(courseId: string, expectedRevision: number): Promise<{ revision: string }>;
+  publish(courseId: string, expectedRevision: number, readinessDigest?: string): Promise<{ revision: string }>;
 }

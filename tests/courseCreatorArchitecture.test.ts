@@ -61,10 +61,8 @@ describe("Course Creator persistence and authority boundaries", () => {
     expect(entries.map((entry) => entry.name)).not.toContain("course-mapping.ts");
     const config = JSON.parse(read("vercel.json"));
     expect(config).not.toHaveProperty("daemons");
-    expect(config.functions["api/workflow-run-consumer.py"]).toMatchObject({
-      maxDuration: 300,
-      experimentalTriggers: [{ type: "queue/v2beta", topic: "workflow-runs" }],
-    });
+    expect(config.functions["api/workflow-run-consumer.py"]).toBeUndefined();
+    expect(Object.values(config.functions).some(value => JSON.stringify(value).includes("workflow-runs"))).toBe(false);
   });
 
   it("keeps database Functions and the existing Assistant in Singapore", () => {
@@ -74,7 +72,7 @@ describe("Course Creator persistence and authority boundaries", () => {
   });
 
   it("restores Personal Creator and teaching authoring to their source contexts", () => {
-    const page = read("src/features/course/pages/CourseGraphPage.tsx");
+    const page = read("src/features/course/pages/CourseStudioPage.tsx");
     expect(page).toContain("window.location.assign(`/courses/create?briefId=");
     expect(page).toContain("teacherCreatorPreview");
     expect(page).toContain("/teaching/create?courseId=");
@@ -97,7 +95,9 @@ describe("Course Creator persistence and authority boundaries", () => {
     expect(app).toContain('entryMode="learner"');
     expect(app).toContain('path="/teaching/create"');
     expect(app).toContain('entryMode="teacher"');
-    expect(app).not.toContain("<ManualCourseCreationPage");
+    const routes=app.split("\n").filter(line=>line.includes("<RouterRoute"));
+    for(const path of ["/courses/create","/teaching/create"]) expect(routes.find(line=>line.includes('path="'+path+'"'))).toContain("<CourseCreationWorkspacePage");
+    expect(routes.find(line=>line.includes('path="/teaching/create/blank"'))).toContain("<ManualCourseCreationPage");
     expect(workspace).toContain('profile:{courseType:"standard",authoringRole:"teacher"');
     expect(workspace).toContain("courseAuthoringDraftRepository.saveDraft");
     expect(workspace).toContain("courseAuthoringDraftRepository.publish");

@@ -1,3 +1,4 @@
+import {obj} from "../../domain/v2/files";
 import { useEffect, useMemo, useState } from "react";
 import { Copy } from "lucide-react";
 import { workflowApiV2 } from "../../application/v2/useWorkflowV2Controller";
@@ -16,6 +17,7 @@ export type NodeRunDataTabProps = {
   /** Selected run from history observation; when absent the tab resolves the latest run itself. */
   runId?: string | null;
   runStatus?: string;
+  selectedStepId?: string | null;
   runCreatedAt?: string;
   /** Run-level error used when the failed step did not persist its own error. */
   runError?: WorkflowExecutionError;
@@ -60,13 +62,13 @@ function runTime(value: string | undefined): string {
   return date.toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function NodeRunDataTab({ definition, nodeId, graphPath, runId, runStatus, runCreatedAt, runError, runEnvironment, steps, onErrorAction }: NodeRunDataTabProps) {
+export function NodeRunDataTab({ definition, nodeId, graphPath, runId, runStatus, runCreatedAt, runError, runEnvironment, steps, selectedStepId, onErrorAction }: NodeRunDataTabProps) {
   const [copied, setCopied] = useState("");
   const resolved = useRunSteps({ runId, steps });
   const supplied = resolved.steps;
   const loading = resolved.loading;
   const error = resolved.error;
-  const data = useMemo(() => supplied ? nodeRunData(definition, supplied, nodeId, graphPath) : null, [definition, nodeId, graphPath, supplied]);
+  const data = useMemo(() => supplied ? nodeRunData(definition, supplied, nodeId, graphPath, selectedStepId) : null, [definition, nodeId, graphPath, supplied, selectedStepId]);
   const presentedError = data?.error ? presentExecutionError(data.error, { savedAt: runCreatedAt }) : runStatus === "failed" && runError ? presentExecutionError(runError, { savedAt: runCreatedAt }) : undefined;
 
   function copyJson() {

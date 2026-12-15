@@ -1,0 +1,90 @@
+import { useEffect, useState } from "react";
+import { apiRequest } from "@/shared/api/apiClient";
+export async function classRequest<T>(
+  action: string,
+  params: Record<string, string> = {},
+  body?: unknown,
+) {
+  const result = await apiRequest<T>(
+    "/api/learner?" +
+      new URLSearchParams({ resource: "classwork", action, ...params }),
+    body === undefined
+      ? undefined
+      : { method: "POST", body: JSON.stringify(body) },
+  );
+  if (body !== undefined && action!=="pin-workflow" && typeof window !== "undefined") {
+    window.dispatchEvent(new Event("classwork-change"));
+    if (typeof BroadcastChannel !== "undefined") {
+      const channel = new BroadcastChannel("eduflow-classwork");
+      channel.postMessage("refresh");
+      channel.close();
+    }
+  }
+  return result;
+}
+export function observeClasswork(update: () => void) {
+  const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("eduflow-classwork");
+  channel?.addEventListener("message", update);
+  window.addEventListener("focus", update);
+  window.addEventListener("classwork-change", update);
+  return () => {
+    channel?.close();
+    window.removeEventListener("focus", update);
+    window.removeEventListener("classwork-change", update);
+  };
+}
+export function useClassData<T>(
+  action: string,
+  params: Record<string, string>,
+  generation = 0,
+  enabled = true,
+  identity = "",
+): { data?: T; error?: string } {
+  const query = new URLSearchParams(params).toString();
+  const [changes, refresh] = useState(0);
+  useEffect(() => {
+    if (!enabled || !["counts","mine","delivery","groups"].includes(action)) return;
+    return observeClasswork(() => refresh(n => n + 1));
+  }, [enabled, action]);
+  const key =
+    identity + ":" + action + "?" + query + "#" + generation;
+  const [result, setResult] = useState<{
+    key: string;
+    data?: T;
+    error?: string;
+  }>();
+  useEffect(() => {
+    let live = true;
+    if (enabled)
+      void classRequest<T>(
+        action,
+        Object.fromEntries(new URLSearchParams(query)),
+      )
+        .then((data) => {
+          if (live) setResult({ key, data });
+        })
+        .catch((e) => {
+          if (live)
+            setResult({
+              key,
+              error: e instanceof Error ? e.message : "读取失败，请重试。",
+            });
+        });
+    return () => {
+      live = false;
+    };
+  }, [action, key, query, enabled, changes]);
+  return enabled && result?.key === key ? result : {};
+}
+export const statusText = (status?: string, started = false) =>
+  status === "accepted"
+    ? "已通过"
+    : status === "needs_revision"
+      ? "需修改"
+      : status === "submitted"
+        ? "待评价"
+        : started
+          ? "进行中"
+          : "未提交";
+export const durationText = (ms: number) =>
+  ms < 1000 ? Math.round(ms) + " 毫秒" : (ms / 1000).toFixed(1) + " 秒";

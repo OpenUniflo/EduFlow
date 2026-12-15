@@ -1,6 +1,7 @@
 """Isolated node invocation. Reuses execution/authorization, never creates a formal Run."""
 import asyncio
 import copy
+import os
 import uuid
 from .contracts import ExecutionError, validate_value
 from .compiler import compile_definition
@@ -16,15 +17,26 @@ class TestStorage:
 
 async def test_node(body,registry):
     from .registry import requested_variable_environment
-    env=registry.environment(body["environmentRef"],body["ownerId"],requested_variable_environment(body))
+    from .references import resolve_definition_references
+    variable_environment_id=requested_variable_environment(body)
+    env=registry.environment(body["environmentRef"],body["ownerId"],variable_environment_id)
     definition=copy.deepcopy(body["definition"])
+    from .node_responsibilities import enforce_responsibilities
+    enforce_responsibilities(definition)
     selected=next((node for node in definition["nodes"] if node["id"]==body["nodeId"]),None)
     if not selected: raise ExecutionError("NODE_NOT_FOUND","Node does not exist")
     if selected["type"].startswith("control.") or selected["type"] in ("core.subgraph","core.memory"): raise ExecutionError("NODE_TEST_REQUIRES_RUN","Run the workflow to test control flow and subgraphs")
+    if any(step["kind"]=="memory" for step in selected["config"].get("agent",{}).get("steps",[])):
+        raise ExecutionError("NODE_TEST_REQUIRES_RUN","Run the workflow to check Agent memory in isolation from node tests")
     if selected["type"] in ("core.start","core.end"): raise ExecutionError("NODE_TEST_UNAVAILABLE","Test a processing node")
     if selected["config"].get("authoring",{}).get("interrupt"): raise ExecutionError("NODE_TEST_REQUIRES_RUN","Run the workflow to respond to a node interrupt")
-    refs=([selected["config"]["toolRef"]] if selected["type"]=="core.tool" else selected["config"].get("allowedToolRefs",[]))
-    if any(tool["ref"] in refs and tool.get("sideEffect")=="write" for tool in env["tools"]) and body.get("confirmExternalEffect") is not True:
+    from .storage import Storage
+    storage=Storage(os.environ["WORKFLOW_DATABASE_URL"]) if os.environ.get("WORKFLOW_DATABASE_URL") else None
+    references=await resolve_definition_references(storage,registry,body["ownerId"],definition,env["ref"],variable_environment_id)
+    if references is not None:
+        enforce_responsibilities(definition,references)
+    refs=([selected["config"]["toolRef"]] if selected["type"]=="core.tool" else selected["config"].get("allowedToolRefs",[]) if selected["type"]=="core.tool_dispatch" or selected["config"].get("agent") else [])
+    if any(tool["ref"] in refs and tool.get("sideEffect") in ("write","unknown") for tool in env["tools"]) and body.get("confirmExternalEffect") is not True:
         raise ExecutionError("EXTERNAL_EFFECT_CONFIRMATION_REQUIRED","Confirm possible external changes before testing","policy")
     start={"id":"test-start-"+str(uuid.uuid4()),"label":"Test start","type":"core.start","typeVersion":1,"config":{},"inputs":{},"writes":{}}
     end={**start,"id":"test-end-"+str(uuid.uuid4()),"type":"core.end"}
@@ -36,6 +48,9 @@ async def test_node(body,registry):
     validate_value(definition["state"]["schema"],state,"INVALID_TEST_STATE")
     validate_value(definition["inputSchema"],run_input,"INVALID_RUN_INPUT")
     storage=TestStorage()
+    if os.environ.get("WORKFLOW_DATABASE_URL"):
+        from .storage import Storage
+        storage.usage_storage = Storage(os.environ["WORKFLOW_DATABASE_URL"])
     run={"run_id":str(uuid.uuid4()),"owner_user_id":body["ownerId"],"environment_ref":env["ref"],"environment_revision":env["revision"],"input":run_input}
     executor=RunExecution({"run":run,"definition":definition,"token":0},registry,storage)
     executor.assert_no_secrets(state);executor.assert_no_secrets(run_input)

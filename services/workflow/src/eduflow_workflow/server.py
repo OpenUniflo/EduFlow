@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request, HTTPException
 from .compiler import compile_definition, envelope, validate_structure
 from .contracts import ExecutionError, VERSION, digest, validate_value, canonical, bind, DEPENDENCY_MANIFEST
 from .registry import Registry, HARD_LIMITS, OPERATIONS, requested_variable_environment, restore_frozen_environment
+from .references import resolve_definition_references, frozen_references_from_snapshot, authorize_frozen_references, current_reference_snapshot, environment_for
 from .tools import discover
 from .credentials import assert_no_secrets
 from .support import stategraph_support
@@ -78,8 +79,24 @@ async def worker_cache_info():
     if any(not isinstance(counters.get(key),int) or isinstance(counters.get(key),bool) or counters[key]<0 for key in ("hits","misses","maxsize","currsize")): return {"available":False}
     return {"available":True,"source":"worker","cacheInfo":{key:counters[key] for key in ("hits","misses","maxsize","currsize")},"observedAt":payload.get("observedAt"),"processId":payload.get("processId"),"executorDigest":payload["executorDigest"]}
 
+_OPERATION_LABELS = {
+    "core.identity": "原样传递",
+    "core.add": "数字相加",
+    "core.concat": "文本连接",
+    "core.message": "构建对话消息",
+    "core.record": "组合字段",
+    "core.firstDefined": "选择第一个非空对象",
+    "core.decodeObject": "解析 JSON 对象",
+    "core.reopenTextFields": "清空指定文本字段",
+}
+
 @app.get("/capabilities")
-async def capabilities(): return {"protocolVersion":"1","nodes":registry.nodes,"operations":OPERATIONS,"features":["serial","bounded-loop","live","polling"],"limits":HARD_LIMITS,"dependencyManifest":DEPENDENCY_MANIFEST,"stategraph":stategraph_support()}
+async def capabilities():
+    operations = {
+        ref: {**contract, "label": _OPERATION_LABELS.get(ref, ref)}
+        for ref, contract in registry.operations.items()
+    }
+    return {"protocolVersion":"1","nodes":registry.nodes,"operations":operations,"features":["serial","bounded-loop","live","polling"],"limits":HARD_LIMITS,"dependencyManifest":DEPENDENCY_MANIFEST,"stategraph":stategraph_support()}
 
 @app.post("/v1/catalog")
 async def catalog(body:dict):
@@ -95,7 +112,7 @@ async def catalog(body:dict):
 async def discovery(body:dict):
     env=registry.environment(body["environmentRef"],body["ownerId"],requested_variable_environment(body))
     try:
-        tools=await discover(registry,env,body["connectorRef"])
+        tools=await discover(registry,env,body["connectorRef"],include_all=True)
     except ExecutionError:
         raise
     except Exception:
@@ -103,26 +120,66 @@ async def discovery(body:dict):
     path=os.environ.get("WORKFLOW_CATALOG_FILE")
     if os.environ.get('WORKFLOW_DEPLOYMENT_MODE') == 'hosted':
         from .storage import Storage
+        from .extensions import save_discovered_catalog
         connector=next(c for c in env['connectors'] if c['ref']==body['connectorRef'])
-        await Storage(os.environ['WORKFLOW_DATABASE_URL']).call('p6_catalog_put',
-            env['ref']+':'+connector['ref'],digest(connector),tools)
+        await save_discovered_catalog(Storage(os.environ['WORKFLOW_DATABASE_URL']),env['ref']+':'+connector['ref'],connector,tools)
         registry._refreshed_at=-100
         refresh();env=registry.environment(env['ref'],body['ownerId'])
     elif path:
         from pathlib import Path
+        from .extensions import connector_cache_digest
         connector=next(c for c in env["connectors"] if c["ref"]==body["connectorRef"])
         catalog=json.loads(Path(path).read_text()) if Path(path).exists() else {}
-        catalog[env["ref"]+":"+connector["ref"]]={"connectorDigest":digest(connector),"tools":tools}
+        catalog[env["ref"]+":"+connector["ref"]]={"connectorDigest":connector_cache_digest(connector),"tools":tools}
         temporary=Path(path+".tmp");temporary.write_text(json.dumps(catalog));temporary.replace(path)
         # Reload so all process roles observe the same catalog revision.
         refresh();env=registry.environment(body["environmentRef"],body["ownerId"])
-    return {"items":registry.public_tools(env),"nextCursor":None,"environment":registry.public_environment(env)}
+    connector=next((c for c in env["connectors"] if c["ref"]==body["connectorRef"]),None)
+    return {"items":registry.public_tools(env),"nextCursor":None,"environment":registry.public_environment(env),"discoveredToolNames":list(connector.get("discoveredToolNames") or []) if connector else []}
+
+def enforce_owned_model_references(definition, owner):
+    nodes = definition.get("nodes")
+    for node in nodes if isinstance(nodes, list) else []:
+        if not isinstance(node, dict) or not isinstance(config := node.get("config"), dict):
+            continue
+        if node.get("type") == "core.llm" and (provider_ref := config.get("providerRef")):
+            parts = provider_ref.split(":") if isinstance(provider_ref, str) else []
+            is_owned = (
+                len(parts) == 4 and parts[0] == "p4" and bool(parts[1])
+                and (not owner or parts[1] == owner) and bool(parts[2]) and parts[3].isdigit()
+            )
+            if not is_owned:
+                raise ExecutionError(
+                    "WORKFLOW_MODEL_CONNECTION_REQUIRED",
+                    "Choose a model from your own Resource Center connections.",
+                    "auth",
+                )
+        if node.get("type") == "core.subgraph" and isinstance(config.get("graph"), dict):
+            enforce_owned_model_references(config["graph"], owner)
+
 
 @app.post("/v1/document")
 async def document(body:dict):
     definition=body["definition"]; envelope(definition)
     result=validate_structure(definition,registry.nodes,OPERATIONS)
-    return {"definitionHash":digest(definition),"structuralValidity":result["valid"],"diagnostics":result["diagnostics"]}
+    from .node_responsibilities import enforce_responsibilities, responsibility_issues
+    if body.get("admission") in ("save", "template-package"):
+        enforce_owned_model_references(definition, body.get("ownerId"))
+        references=None
+        from .references import REFERENCE_VERSION, ReferenceSet, has_references
+        if body.get("admission") == "save" and body.get("ownerId") and has_references(definition):
+            from .storage import Storage
+            if os.environ.get("WORKFLOW_DATABASE_URL"):
+                resolved=await Storage(os.environ["WORKFLOW_DATABASE_URL"]).call("workflow_reference_resolve",body["ownerId"],definition)
+                references=ReferenceSet.from_snapshot({
+                    "version":REFERENCE_VERSION,"root":resolved.get("root",{}),"rootEnvironmentRef":body.get("environmentRef") or "local",
+                    "targets":resolved["targets"],"environments":[],
+                })
+        issues=enforce_responsibilities(definition,references)
+    else:
+        issues=responsibility_issues(definition)
+    return {"definitionHash":digest(definition),"structuralValidity":result["valid"],
+            "diagnostics":[*result["diagnostics"],*({**item,"severity":"warning"} for item in issues)]}
 
 @app.post("/v1/hash")
 async def hash_value(body:dict): return {"digest":digest(body["value"])}
@@ -131,16 +188,25 @@ async def hash_value(body:dict): return {"digest":digest(body["value"])}
 async def validation(body:dict):
     # Authorization is always fresh. This endpoint performs no save, enqueue,
     # provider construction, model invocation, discovery or tool execution.
-    env=registry.environment(body["environmentRef"],body["ownerId"],requested_variable_environment(body))
+    variable_environment_id=requested_variable_environment(body)
+    env=environment_for(registry,body["environmentRef"],body["ownerId"],variable_environment_id)
     definition=body["definition"]
     assert_no_secrets(definition,env)
     snapshot=registry.snapshot(env)
     structure=validate_structure(definition,registry.nodes,OPERATIONS)
     diagnostics=[{**item,"scope":"definition"} for item in structure["diagnostics"]]
     result=structure
+    references=None
     environment_ready=False
     if structure["valid"]:
-        result=compile_definition(definition,snapshot)
+        from .storage import Storage
+        storage=Storage(os.environ["WORKFLOW_DATABASE_URL"]) if os.environ.get("WORKFLOW_DATABASE_URL") else None
+        references=await resolve_definition_references(storage,registry,body["ownerId"],definition,env["ref"],variable_environment_id)
+        from .node_responsibilities import enforce_responsibilities
+        enforce_responsibilities(definition,references)
+        result=compile_definition(definition,snapshot,references)
+        if references is not None:
+            snapshot={**snapshot,"workflowReferences":references}
         # Authoring warnings are already reported by structure validation; only
         # blocking environment diagnostics decide readiness.
         diagnostics.extend({**item,"scope":"environment"} for item in result["diagnostics"] if item.get("severity","error")=="error")
@@ -186,24 +252,35 @@ async def node_test(body:dict):
 @app.post('/v1/resume-validate')
 async def resume_validation(body:dict):
     from .interrupts import validate_resume
+    from .storage import Storage
     thread=body['thread']; snapshot=thread['snapshot']; definition=body['definition']
-    env=registry.environment(snapshot['environment_ref'],body['ownerId'])
+    variable_environment_id=snapshot['registry_snapshot'].get('variableEnvironmentId') if isinstance(snapshot.get('registry_snapshot'),dict) else None
+    env=environment_for(registry,snapshot['environment_ref'],body['ownerId'],variable_environment_id)
     # Ordinary workspace values and the variable environment selection are frozen;
     # authorization/catalog identity stays fresh.
     restore_frozen_environment(env,snapshot['registry_snapshot'])
-    result=compile_definition(definition,registry.snapshot(env))
+    references=frozen_references_from_snapshot(snapshot.get('registry_snapshot'))
+    storage=Storage(os.environ["WORKFLOW_DATABASE_URL"]) if os.environ.get("WORKFLOW_DATABASE_URL") else None
+    current_environments=await authorize_frozen_references(storage,registry,body['ownerId'],references,env['ref'],variable_environment_id)
+    current_references=current_reference_snapshot(references,current_environments) if references is not None else None
+    result=compile_definition(definition,registry.snapshot(env,admitted=snapshot['registry_snapshot']),current_references)
     if not result['valid'] or result['compileFingerprint']!=snapshot['compile_fingerprint'] or env['revision']!=snapshot['environment_revision']:
         raise ExecutionError('COMPILE_FINGERPRINT_CHANGED','Frozen checkpoint executor or authorization has changed')
     await assert_checkpoints(thread)
-    validate_resume(definition,thread,body['responses'],env)
+    validate_resume(definition,thread,body['responses'],env,references)
     return {'valid':True}
 
 
 async def assert_checkpoints(thread):
-    from psycopg import AsyncConnection
+    from psycopg.errors import ConnectionTimeout
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg.rows import dict_row
-    async with await AsyncConnection.connect(os.environ['WORKFLOW_DATABASE_URL'],connect_timeout=5, tcp_user_timeout=20000,autocommit=True,row_factory=dict_row,options='-c search_path=workflow_checkpoints -c statement_timeout=15000 -c lock_timeout=3000') as connection:
+    from .storage import open_connection
+    try:
+        connection=await open_connection(os.environ['WORKFLOW_DATABASE_URL'],connect_timeout=5, tcp_user_timeout=20000,autocommit=True,row_factory=dict_row,options='-c search_path=workflow_checkpoints -c statement_timeout=15000 -c lock_timeout=3000')
+    except ConnectionTimeout:
+        raise ExecutionError('CHECKPOINT_TEMPORARILY_UNAVAILABLE','暂时无法读取检查点，请重试这次回应。','infrastructure',retryable=True,effect='none') from None
+    async with connection:
         saver=AsyncPostgresSaver(connection)
         root=await saver.aget_tuple({'configurable':{'thread_id':str(thread['thread_id']),'checkpoint_ns':'','checkpoint_id':thread['checkpoint_id']}})
         if root is None: raise ExecutionError('CHECKPOINT_MISSING','The persisted root checkpoint is missing; execution was not restarted')

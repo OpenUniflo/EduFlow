@@ -1,0 +1,179 @@
+import {sameCaseInput} from "../../workflow/domain/v2/files.js";
+import { runUsage } from "../../workflow/domain/v2/runUsage.js";
+import type {Report,Rubric} from "./assessment.js"
+import type {
+  JsonValue, JsonSchema,
+  WorkflowDocumentV2,
+  WorkflowStepV2,
+} from "@/features/workflow/domain/v2/types";
+
+export type PracticeCase = { id: string; name: string; description?:string; expected?:JsonValue; input: JsonValue };
+export type TaskExclusion = {id:string; title:string; node:string; field:"knowledge"|"type"|"description"|"output"|"criteria"|"template"|"cases"; reason:string};
+export type PracticeSettings = { cases: PracticeCase[]; minimumRuns: number; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
+export type PracticeTask = PracticeSettings & {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  title: string;
+  description: string;
+  expectedOutput: string;
+  acceptanceCriteria: string[];
+  requirements: string[];
+  workflowTemplateId: string;
+  knowledge: { id: string; title: string }[];
+  inputSchema?: JsonSchema;
+  starter?: { root: WorkflowDocumentV2; children: WorkflowDocumentV2[] };
+  materials: { title: string; content: string; version?:number }[];
+  prerequisites: string[];
+};
+export type PracticeRun = {
+  selfReview?:Report;
+  caseId: string;
+  runId: string;
+  startedAt: string;
+  finishedAt: string;
+  input: JsonValue;
+  output: JsonValue;
+  document: WorkflowDocumentV2;
+  steps: WorkflowStepV2[];
+  references: WorkflowDocumentV2["definition"][];
+};
+export type PracticeMetrics = {
+  runs: number;
+  cases: number;
+  tokens: number | null;
+  missingReceipts: number;
+  calls: number;
+  medianMs: number;
+};
+export type PracticeClass = {
+  id: string;
+  name: string;
+  students: PracticeStudent[];
+};
+export type PracticeStudent = { id: string; name: string; number: string };
+export type PracticeSubmissionStatus = "submitted" | "accepted" | "needs_revision";
+export type PracticeWithdrawalSource = "panel" | "assistant";
+export type PracticeReceipt = {
+  work?: { workflowId: string; runId: string };
+  id: string;
+  created_at: string;
+  status: PracticeSubmissionStatus;
+  feedback: string | null;
+  metrics: PracticeMetrics;
+  withdrawn_at?: string | null;
+  withdrawal_source?: PracticeWithdrawalSource | null;
+};
+/** One immutable submission row. Withdrawal marks it; it never removes history. */
+export type PracticeSubmission = Pick<PracticeReceipt, "id" | "created_at" | "status" | "metrics" | "withdrawn_at" | "withdrawal_source"> & {
+  workflowId?: string | null;
+};
+/** The learner's selected work and runs for one delivery, stored per user/task. */
+export type PracticeDraft = {
+  releaseId: string;
+  workflowId?: string;
+  runs: PracticeRun[];
+};
+export type RoundInfo = { roundId?:string; roundNumber?:number; roundOpenedAt?:string };
+export type PracticeDelivery = RoundInfo & {
+  id: string;
+  releaseId: string;
+  className: string;
+  started: boolean;
+  revision: number;
+  task: PracticeTask;
+  latest: PracticeReceipt | null;
+  history: PracticeSubmission[];
+  blocked: string | null;
+};
+export type PracticeGroup = RoundInfo & {
+  submitted?:number; accepted?:number;
+  id: string;
+  classId: string;
+  className: string;
+  courseId: string;
+  courseTitle: string;
+  taskId: string;
+  taskTitle: string;
+  publishedAt: string;
+  revision: number;
+  deliveredVersions: number[];
+  pending: number;
+};
+export type PracticeRow = {
+  id: string;
+  student: string;
+  version: number;
+  latest: PracticeReceipt | null;
+  started: boolean;
+};
+export function sameInput(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== "object" ||
+    typeof b !== "object" ||
+    Array.isArray(a) !== Array.isArray(b)
+  )
+    return false;
+  const x = a as Record<string, unknown>,
+    y = b as Record<string, unknown>;
+  return (
+    Object.keys(x).length === Object.keys(y).length &&
+    Object.keys(x).every(
+      (k) =>
+        Object.prototype.hasOwnProperty.call(y, k) && sameInput(x[k], y[k]),
+    )
+  );
+}
+export function practiceMetrics(runs: PracticeRun[]): PracticeMetrics {
+  let calls = 0,
+    tokens = 0,
+    missingReceipts = 0;
+  const times = runs
+    .map((run) => {
+      const usage = runUsage(run.steps, run.document.definition, run.references);
+      calls += usage.calls;
+      tokens += usage.tokens;
+      missingReceipts += usage.missingReceipts;
+      return Date.parse(run.finishedAt) - Date.parse(run.startedAt);
+    })
+    .sort((a, b) => a - b);
+  const middle = Math.floor(times.length / 2);
+  return {
+    runs: runs.length,
+    cases: new Set(runs.map((r) => r.caseId)).size,
+    calls,
+    tokens: calls > 0 && calls === missingReceipts ? null : tokens,
+    missingReceipts,
+    medianMs: times.length
+      ? times.length % 2
+        ? times[middle]
+        : (times[middle - 1] + times[middle]) / 2
+      : 0,
+  };
+}
+export function missingPracticeCases(
+  task: PracticeSettings,
+  runs: PracticeRun[],
+) {
+  return task.cases.filter(
+    (c) => !runs.some((r) => r.caseId === c.id && sameCaseInput(c.input,r.input,sameInput)),
+  );
+}
+
+export type StudentDelivery = RoundInfo & {
+  assessed?:boolean;
+  id: string;
+  courseId: string;
+  taskId: string;
+  classId: string;
+  title: string;
+  courseTitle: string;
+  publishedAt: string;
+  className: string;
+  revision: number;
+  started: boolean;
+  latest: PracticeReceipt | null;
+};
