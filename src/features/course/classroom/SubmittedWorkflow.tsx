@@ -17,7 +17,7 @@ export type ClassSubmission = {
   versions: { id: string; created_at: string; status: string; withdrawn_at?: string | null; withdrawal_source?: PracticeReceipt["withdrawal_source"] }[];
   roundId: string; studentId: string; student: string;
   task: PracticeTask; revision: number;
-  submission: PracticeReceipt & { delivery_id: string; runs: PracticeRun[] };
+  submission: PracticeReceipt & { delivery_id: string; artifact?: import("./workArtifact").WorkArtifact; runs: PracticeRun[] };
 };
 type Props = {
   showResult?: boolean;

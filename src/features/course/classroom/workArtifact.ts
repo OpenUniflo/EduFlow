@@ -40,7 +40,7 @@ export function readWorkArtifact(value: unknown, task: PracticeTask): WorkArtifa
     if ((expected.type && actual.type !== expected.type) ||
         Object.entries(obj(expected.properties)).some(([k, spec]) => {
           const provided = fields[k];
-          return !Object.hasOwn(fields,k) || !provided || (obj(spec).type && obj(provided).type !== obj(spec).type);
+          return !Object.prototype.hasOwnProperty.call(fields,k) || !provided || (obj(spec).type && obj(provided).type !== obj(spec).type);
         })) throw Error("作品输出字段与任务要求不匹配。");
   }
   return {...source, pack};

@@ -36,6 +36,7 @@ export function ResultTask({
     true,
     owner,
   );
+  const artifact=receipt.data?.submission.artifact;
   const runs = receipt.data?.submission.runs;
   const task = receipt.data?.task ?? d.task;
   const inspect = (id?: string) => {
@@ -66,7 +67,7 @@ export function ResultTask({
     setError("");
     try {
       if (passed) {
-        const doc = runs?.[0]?.document;
+        const doc = artifact?.pack.root ?? runs?.[0]?.document;
         if (!doc) throw Error("未能读取提交版本，请刷新重试。");
         const copy = await browserApi().openClassStarter(
           crypto.randomUUID(),
@@ -77,7 +78,7 @@ export function ResultTask({
               name: doc.definition.name.slice(0, 110) + " · 再次练习",
             },
           },
-          (runs?.[0]?.references ?? []).map((definition) => ({
+          artifact?.pack.children ?? (runs?.[0]?.references ?? []).map((definition) => ({
             definition,
             editor: createEditorV2(definition),
           })),
@@ -109,8 +110,8 @@ export function ResultTask({
             <TaskRound delivery={d}/>
           </div>
         </div>
-        <button disabled={!runs?.length} onClick={() => view(latest.id)}>
-          提交快照 · {runs?.length ?? "…"}
+        <button disabled={!artifact && !runs?.length} onClick={() => view(latest.id)}>
+          提交快照 · {artifact?"v"+artifact.revision:runs?.length ?? "…"}
         </button>
       </header>
       <div className="rf-scroll">
@@ -119,7 +120,9 @@ export function ResultTask({
             <p role="alert">{error || receipt.error}</p>
           )}
           {!runs && !receipt.error && <p role="status">正在读取提交版本…</p>}
-          {task.rubric ? (
+          {artifact ? <section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
+            <p>{artifact.pack.root.definition.nodes.length} 个节点 · 已冻结作品，未提交个人输入和运行结果。</p>
+            <button onClick={()=>view(latest.id)}>查看画布</button></section> : task.rubric ? (
             runs?.length ? (
               <AssessedBody
                 task={task}
@@ -185,7 +188,7 @@ export function ResultTask({
             {latest.feedback && <p>{latest.feedback}</p>}
             <small>
               {new Date(latest.created_at).toLocaleString()} · 已提交{" "}
-              {latest.metrics.cases} 个案例
+              {artifact?"工作流作品":latest.metrics.cases+" 个案例"}
             </small>
           </section>
           <section className="rf-card">
@@ -208,7 +211,7 @@ export function ResultTask({
       </div>
       <footer className="rf-line">
         <button
-          disabled={busy || (passed && !runs?.length)}
+          disabled={busy || (passed && !artifact && !runs?.length)}
           onClick={() => (passed ? void act() : setConfirm(true))}
         >
           {passed ? "再次练习" : "撤回"}

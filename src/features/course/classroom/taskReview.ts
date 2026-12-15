@@ -1,7 +1,7 @@
 import { checkFileCopies } from "@/features/workflow/browser/localFiles";
 import { submissionInput } from "./submission";
 import {pendingNode} from "@/features/workflow/domain/v2/workflowPackage";
-import {caseSchema,refs} from "@/features/workflow/domain/v2/files";
+import {caseSchema,refs,uploadKeys} from "@/features/workflow/domain/v2/files";
 import { z } from "zod";
 import { readBrowserModelConfiguration } from "@/shared/browser/modelClient";
 import { streamBrowserModel } from "@/shared/browser/streamBrowserModel";
@@ -13,15 +13,15 @@ import type { WorkflowDefinitionV2, JsonSchema } from "@/features/workflow/domai
 import { validateSchemaValue } from "@/features/workflow/domain/v2/validation";
 import {
   calculate,
-  checkMarks,
+  checkMarks, ruleMarks,
   executionShape,
   stableJson,
   markSchema,
   modelScope,
   type Report,
-  type Mark,
+
 } from "./assessment";
-import { classRequest } from "./client";
+
 import type { PracticeRun, PracticeDelivery, PracticeTask } from "./model";
 
 export type Attempt = PracticeRun & { selfReview: Report; digest: string };
@@ -87,14 +87,9 @@ export async function evaluate(
   await checkFileCopies(run.input, run.output);
   const secrets = browserToolCredentialValues(owner);
   if (containsBrowserRunSecret(run.output, secrets)) throw Error("输出含敏感字段，未发送评价请求。");
-  if (criteria.length !== r.criteria.length) {
-    const rules = await classRequest<{ marks: Mark[] }>(
-      "check-case",
-      { id: d.id },
-      { releaseId: d.releaseId, caseId: run.caseId, output: run.output }
-    );
-    report.marks.push(...rules.marks);
-  }
+  const sample=d.task.cases.find(c=>c.id===run.caseId);
+  if (sample && uploadKeys(sample.input).length)
+    report.marks.push(...ruleMarks({...r,criteria:r.criteria.filter(c=>c.method==="exact")},sample,run.output));
   if (criteria.length) {
     const configuration = await readBrowserModelConfiguration(owner);
     if (!configuration) throw Error("已保留运行结果。请到「评价」设置默认模型并重试。");
@@ -154,6 +149,7 @@ export async function evaluate(
       throw Error("个人模型调用失败或评分证据不完整。运行结果已保留，可重试评价或交给老师。");
     }
   }
+  if(report.marks.length<r.criteria.length)return {...run,selfReview:report};
   if (!checkMarks(r.criteria, report.marks, run.output)) throw Error("评价依据不完整，请重试。");
   const { score, passed } = calculate(r, report.marks);
   return {

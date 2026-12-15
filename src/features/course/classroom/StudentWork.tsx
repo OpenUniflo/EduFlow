@@ -1,9 +1,10 @@
-import { prepareSubmission } from "./prepareSubmission";
+import { verifyPreview, WorkPreview } from "./WorkPreview";
+import type {WorkArtifact} from "./workArtifact";
 import { TaskRound } from "./TaskRound";
 import {WorkflowDialog} from "@/features/workflow/editor/v2/WorkflowDialog";
 import {uploadKeys} from "@/features/workflow/domain/v2/files";
 import {ResultTask} from "./ResultTask";
-import {useCaseFiles,checkCase,SubmissionFiles} from "./CaseFiles";
+import {useCaseFiles,checkCase} from "./CaseFiles";
 import { WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspace";
 import {AssessedTask} from "./AssessedTask";
 import { receiptUrl, submittedWorkUrl } from "./receiptLinks";
@@ -15,7 +16,7 @@ import {
   type PracticeRun,
   type PracticeSubmission,
 } from "./model";
-import { TaskScreen, CaseProgress, TaskFooter } from "./TaskScreen";
+import { TaskScreen, CaseProgress } from "./TaskScreen";
 import { WorkflowV2Route } from "@/features/workflow/pages/WorkflowV2Entry";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import { BrowserWorkflowApi } from "@/features/workflow/browser/BrowserWorkflowApi";
@@ -26,7 +27,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { FrozenRunViewer, ResourceUsage } from "./FrozenRunViewer";
 import {
   practiceDraftCategory,
-  practiceDraftReady,
+
   readOrMigratePracticeDraft,
   readPracticeDraft,
   removePracticeRun,
@@ -88,6 +89,7 @@ function TaskWorkspace({
   refresh(): void;
 }) {
   const [promptId,ask]=useState("");
+  const [artifact,setArtifact]=useState<WorkArtifact>();
   const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,d);
   // One stable per-learner, per-delivery draft. The request key lives only for
   // an in-flight submit, so every acknowledged resubmission is a new Attempt.
@@ -215,7 +217,7 @@ function TaskWorkspace({
   }, [draft?.workflowId, currentWorkRefresh]);
   const runs = draft?.runs ?? [],
     history = d.history ?? [];
-  const canSubmit = !uploading && runs.every(run=>sameInput(run.input,task.cases.find(x=>x.id===run.caseId)?.input)) && practiceDraftReady(task, draft) && !d.blocked;
+  const canSubmit = !uploading && !!draft?.workflowId && !d.blocked;
   const mutable = !d.latest || d.latest.status === "needs_revision";
   const withdrawCandidate = history.find(
     (item) => item.id === withdrawCandidateId,
@@ -357,16 +359,18 @@ function TaskWorkspace({
     }
   }
   async function submit() {
-    if (!canSubmit || busy || !draft) return;
+    if (!canSubmit || busy || !artifact || artifact.workflowId!==draft?.workflowId) return;
     setBusy(true);
     setError("");
     try {
+      await verifyPreview(d.task,artifact);
+      if(!d.started) await classRequest("start",{id:d.id},{releaseId:d.releaseId});
       const requestId = submitRequest.current ?? crypto.randomUUID();
       submitRequest.current = requestId;
       await classRequest(
         "submit",
         { id: d.id },
-        { releaseId: d.releaseId, requestId, runs: await prepareSubmission(draft.runs) },
+        { releaseId: d.releaseId, requestId, artifact },
       );
       // A committed request identity must never authorize a later Attempt.
       submitRequest.current = undefined;
@@ -580,8 +584,9 @@ function TaskWorkspace({
             </>
           )}
         footer={<>{error && <p role="alert">{error}</p>}{mutable ?
-          <TaskFooter task={task} counts={counts} submit={() => setConfirm(true)} disabled={!canSubmit || busy} status={d.blocked ?? (!d.latest && latestHistory?.withdrawn_at ? "最近一次提交已撤回，可修改后重新提交。" : undefined)}/> :
-          <div className="cw-submit-foot"><strong>{d.latest?.metrics.cases} 个案例 · {d.latest?.metrics.runs} 次运行</strong><button disabled>已提交</button></div>}</>}
+          <div className="cw-submit-foot"><strong>{d.blocked ?? (latestHistory?.withdrawn_at ? "已撤回，可重新提交作品" : "仅提交已保存的工作流，练习可选")}</strong>
+          <button className="cw-primary" disabled={!canSubmit||busy} onClick={()=>{setArtifact(undefined);setConfirm(true)}}>{history.length?"重新提交":"提交作业"}</button></div> :
+          <div className="cw-submit-foot"><strong>已提交作品</strong></div>}</>}
       />
       {inspect && mutable && (
         <article ref={detailRef} className="cw-card">
@@ -607,16 +612,12 @@ function TaskWorkspace({
             aria-label="确认提交作业"
             className="cw-card cw-dialog"
           >
-            <SubmissionFiles runs={runs}/>
             <h2>确认提交作业</h2>
-            <p>
-              向{d.className}提交 {runs.length} 次运行，覆盖 {task.cases.length}{" "}
-              个案例。老师将看到此刻的节点设计和执行结果。
-            </p>
+            {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={d.task} onReady={setArtifact}/>}
             {error && <p role="alert">{error}</p>}
             <footer>
               <button onClick={() => setConfirm(false)}>返回检查</button>
-              <button className="cw-primary" disabled={busy} onClick={submit}>
+              <button className="cw-primary" disabled={busy||!artifact} onClick={submit}>
                 确认提交
               </button>
             </footer>
@@ -630,7 +631,7 @@ function TaskWorkspace({
               <h2>更换工作流</h2>
               <button onClick={() => setWorkPicker(false)}>关闭</button>
             </header>
-            <p>只显示你自己的工作流。更换后会移除其他作品的已选运行，案例输入规则不变；重新完成全部案例后即可提交。</p>
+            <p>只显示你自己的工作流。更换后会移除其他作品的已选运行，案例输入规则不变；无需运行即可提交。</p>
             <label className="cw-work-search">
               搜索作品
               <input value={workQuery} onChange={(event) => setWorkQuery(event.target.value)} placeholder="搜索全部个人作品" />
@@ -706,7 +707,7 @@ function TaskWorkspace({
         <div className="cw-overlay">
           <section role="dialog" aria-modal="true" aria-label="确认撤回提交" className="cw-card cw-dialog">
             <h2>确认撤回这次提交？</h2>
-            <p>第 {history.findIndex((item) => item.id === withdrawCandidate.id) >= 0 ? history.length - history.findIndex((item) => item.id === withdrawCandidate.id) : ""} 次提交会被标记为已撤回。评分结果与运行记录会保留在历史中，不会删除；撤回后可以修改并重新提交。</p>
+            <p>第 {history.findIndex((item) => item.id === withdrawCandidate.id) >= 0 ? history.length - history.findIndex((item) => item.id === withdrawCandidate.id) : ""} 次提交会被标记为已撤回。评分结果与提交版本会保留在历史中，不会删除；撤回后可以修改并重新提交。</p>
             {error && <p role="alert">{error}</p>}
             <footer>
               <button onClick={() => setWithdrawCandidateId(undefined)}>保留提交</button>

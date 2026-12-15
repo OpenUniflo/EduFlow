@@ -17,14 +17,14 @@ export function TaskScreen({task, context, tools, work, receipt, footer, preview
 }
 export function CaseProgress({task, counts, open, disabled, preview, suppressPrimary}: {preview?:boolean; task: PracticeTask; counts: number[]; open?(id:string):void; disabled?:boolean; suppressPrimary?:boolean}) {
   if(task.rubric)return <><h3>{task.rubric.source==="preset"?"教师预设 · 个人副本":"学生自选兼容工作流"}</h3>
-    <p>同一版工作流运行全部 {task.cases.length} 个案例，自动采用每例最近的运行。</p>
+    <p>共 {task.cases.length} 个练习案例，运行结果仅保留在本机。</p>
     <ul className="cw-list">{task.cases.map((c,i)=><li key={c.id}><span>{c.name} · {counts[i]?"已运行":"待运行"}</span><button disabled={!open||disabled} onClick={()=>open?.(c.id)}>预览此案例</button></li>)}</ul></>
   const next=task.cases.find((_,i)=>!counts[i])??task.cases[0];
-  return <><p>统一测试输入 · {task.cases.map(c=>c.name).join("、")} · 至少提交 {task.minimumRuns} 次运行</p>
+  return <><p>统一测试输入 · {task.cases.map(c=>c.name).join("、")} · 练习可选，仅提交作品</p>
     {next&&!suppressPrimary&&<button className="cw-primary" disabled={!open||disabled} onClick={()=>open?.(next.id)}>{preview?"查看起步工作流":"打开工作流"}</button>}
-    <h3>选入本次作业的运行</h3>
+    <h3>本机练习</h3>
     <ul className="cw-list">{task.cases.map((c,i) => <li key={c.id}><span><strong>{c.name}</strong>
-      {c.description && <small>{c.description}</small>}<small>{counts[i] ?? 0} 次已选</small></span><button disabled={!open || disabled} onClick={() => open?.(c.id)}>{preview?"预览此案例":"运行此案例"}</button></li>)}</ul></>;
+      {c.description && <small>{c.description}</small>}<small>{counts[i] ?? 0} 次练习</small></span><button disabled={!open || disabled} onClick={() => open?.(c.id)}>{preview?"预览此案例":"运行此案例"}</button></li>)}</ul></>;
 }
 export function TaskFooter({task, counts, status, submit, disabled, submitted}: { task: PracticeTask; counts:number[]; status?:string;
   submit?:()=>void; disabled?:boolean; submitted?:boolean }) {

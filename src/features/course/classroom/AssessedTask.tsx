@@ -1,11 +1,12 @@
-import { prepareSubmission } from "./prepareSubmission";
+import { verifyPreview, WorkPreview } from "./WorkPreview";
+import type {WorkArtifact} from "./workArtifact";
 import { BrowserModelProviders } from "@/features/workflow/browser/BrowserModelProviders";
 import { WorkflowTransfer } from "@/features/workflow/editor/v2/WorkflowTransfer";
 import { type WorkflowPackage, packageNeeds } from "@/features/workflow/domain/v2/workflowPackage";
 import { TaskRound } from "./TaskRound";
 import { WorkflowDialog } from "@/features/workflow/editor/v2/WorkflowDialog";
 import {uploadKeys} from "@/features/workflow/domain/v2/files";
-import {useCaseFiles,checkCase,SubmissionFiles} from "./CaseFiles";
+import {useCaseFiles,checkCase} from "./CaseFiles";
 import { CaseRunButton, WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspace";
 import { latestCaseAttempts } from "./practicePresentation";
 import { useEffect, useState, useRef } from "react";
@@ -44,6 +45,7 @@ export function AssessedTask({
   close(): void;
   refresh(): void;
 }) {
+  const [artifact,setArtifact]=useState<WorkArtifact>();
   const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,d),
     r = task.rubric!,
     key = category(d);
@@ -84,8 +86,6 @@ export function AssessedTask({
   const current = recent.find((a) => a.caseId === selection);
   const sample = task.cases.find((c) => c.id === selection);
   const selected = historyRows.find((a) => a.runId === detail);
-  const full = recent.length === task.cases.length;
-  const incomplete = recent.filter((a) => a.selfReview.status === "pending").length;
   const wid = work?.definition.workflowId;
   const ctx = {
     deliveryId: d.id,
@@ -306,9 +306,9 @@ export function AssessedTask({
     if (!confirm || !progress) return;
     await busy("正在处理", async () => {
       if (confirm === "submit") {
-        if (!wid || !full || d.blocked) return;
-        if ((await inspectWork(task, wid)).digest !== work.digest)
-          throw Error("工作流有新版本，请返回任务并重新运行。");
+        if (!wid || !artifact || artifact.workflowId!==wid || d.blocked) return;
+        await verifyPreview(d.task,artifact);
+        if(!d.started) await classRequest("start",{id:d.id},{releaseId:d.releaseId});
         const p = await save((x) => ({ ...x, requestId: x.requestId ?? crypto.randomUUID() }));
         await classRequest(
           "submit",
@@ -316,7 +316,7 @@ export function AssessedTask({
           {
             releaseId: d.releaseId,
             requestId: p.requestId,
-            runs: await prepareSubmission(recent),
+            artifact,
           }
         );
       } else await classRequest("withdraw", {}, { id: confirm, source: "panel" });
@@ -497,27 +497,14 @@ export function AssessedTask({
           title={confirm === "submit" ? "提交给老师" : "撤回本次提交"}
           close={() => confirming(undefined)}
           footer={
-            <button className="rf-primary" disabled={pending} onClick={submit}>
+            <button className="rf-primary" disabled={pending || (confirm==="submit" && !artifact)} onClick={submit}>
               {confirm === "submit" ? "确认提交" : "确认撤回"}
             </button>
           }
         >
           {confirm === "submit" ? (
             <>
-              <h3>
-                {work?.definition.name} · {recent.length} 个案例
-              </h3>
-              <SubmissionFiles runs={recent}/>
-              {recent.map((a) => (
-                <div className="rf-line" key={a.caseId}>
-                  {task.cases.find((c) => c.id === a.caseId)?.name}
-                  <Grade run={a} />
-                </div>
-              ))}
-              {incomplete > 0 && <p className="rf-warn">{incomplete} 项评价未完成，仍可交给老师。</p>}
-              <p>
-                提交当前执行版本的工作流快照、运行记录和学生自评。后续修改不影响本次提交。成绩由老师最终确认。
-              </p>
+              {wid&&<WorkPreview id={wid} task={d.task} onReady={setArtifact}/>}
             </>
           ) : (
             <p>保留历史报告，撤回后可以修改并重新提交。</p>
@@ -660,21 +647,13 @@ export function AssessedTask({
         <div>
           <b>{loading || "本版已运行 " + recent.length + " / " + task.cases.length + " 个案例"}</b>
           <p>
-            {full
-              ? incomplete
-                ? "评价未完成，仍可交给老师。"
-                : "提交时附带自评报告，由老师最终验收。"
-              : "待运行 · " +
-                task.cases
-                  .filter((c) => !recent.some((x) => x.caseId === c.id))
-                  .map((c) => c.name)
-                  .join("、")}
+            只提交已保存的作品，练习和自评可选。
           </p>
         </div>
         {d.latest && d.latest.status !== "needs_revision" ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id))}>查看提交</button>
         ) : (
-          <button className="rf-primary" disabled={blocked || !full} onClick={() => confirming("submit")}>
+          <button className="rf-primary" disabled={blocked || !wid} onClick={() => {setArtifact(undefined);confirming("submit")}}>
             <Send />
             {d.history.length ? "重新提交" : "提交作业"}
           </button>
