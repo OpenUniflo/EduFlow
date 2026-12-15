@@ -86,3 +86,31 @@ export async function updateAccountPair<A, B>(
     tx.onabort = () => reject(failure ?? tx.error ?? new Error("本机数据写入已取消。"));
   });
 }
+
+/** Inspect other records and compact one collection atomically, including concurrent tabs. */
+export async function compactAccountCollection<T>(account: string, category: string,
+  visit: (value: unknown) => void, compact: (collection: T | undefined) => T): Promise<T> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, "readwrite");
+    const store = tx.objectStore(storeName);
+    const prefix = JSON.stringify([account]).slice(0, -1) + ",";
+    const request = store.openCursor(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+    const key = accountKey(account, category);
+    let collection: T | undefined;
+    let result: T;
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor) {
+        if (cursor.key === key) collection = cursor.value;
+        else visit(cursor.value);
+        cursor.continue();
+      } else {
+        result = compact(collection);
+        store.put(result, key);
+      }
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(tx.error ?? Error("本机文件清理失败。"));
+  });
+}

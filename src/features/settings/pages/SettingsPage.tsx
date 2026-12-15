@@ -1,3 +1,6 @@
+import { deployment } from "@/shared/browser/deploymentFeatures";
+import { manageFiles } from "@/features/workflow/browser/localFiles";
+import type { FileRef } from "@/features/workflow/domain/v2/files";
 import { BrowserModelSettingsCard } from "./BrowserModelSettingsCard";
 import { browserModels } from "@/shared/browser/release";
 import { LearningDataConsent } from "./LearningDataConsent";
@@ -181,6 +184,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
 
         <div className="ef-set-content">
           {browserModels ? <BrowserModelSettingsCard key={session.userId} accountId={session.userId} /> : null}
+          {deployment.workflowFileMode === "local" && <LocalFiles key={"files-" + session.userId} account={session.userId}/>}
           <Card ref={accountRef} className="ef-set-card" id="settings-account" aria-labelledby="settings-account-title">
             <div className="ef-set-card-head">
               <h2 id="settings-account-title">账户</h2>
@@ -308,4 +312,37 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
       </div>
     </main>
   );
+}
+
+function LocalFiles({ account }: { account: string }) {
+  const [files, setFiles] = useState<FileRef[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void manageFiles(account).then(items => { if (active) setFiles(items); })
+      .catch(() => { if (active) setError("暂时无法读取本机文件。"); });
+    return () => { active = false; };
+  }, [account]);
+  async function remove(key: string) {
+    if (!window.confirm(key === "unused" ? "清理保存超过一小时且未关联到本机记录的文件？" : "删除本机文件？下次运行时需重新选择。")) return;
+    setBusy(true);
+    setError("");
+    try { setFiles(await manageFiles(account, key)); }
+    catch { setError("未能清理文件，请重试。"); }
+    finally { setBusy(false); }
+  }
+  const size = (value: number) => value < 1024 ? value + " B" : Math.ceil(value / 1024).toLocaleString() + " KB";
+  return <Card className="ef-set-card" aria-label="本机工作流文件">
+    <div className="ef-set-card-head"><h2>本机工作流文件</h2><span>{files.length} 份 · {size(files.reduce((sum, file) => sum + file.size, 0))}</span></div>
+    <p>仅保存在此浏览器，清除数据或更换设备后需重新选择。最近一小时内的文件不会被自动清理。</p>
+    {error && <p role="alert">{error}</p>}
+    {!!files.length && <details><summary>管理文件</summary>
+      {files.map(file => <div key={file.id} className="ef-set-model-actions">
+        <span style={{overflowWrap:"anywhere"}}>{file.name} · {size(file.size)}</span>
+        <Button variant="ghost" size="32" disabled={busy} onClick={() => void remove(file.id)}>删除</Button>
+      </div>)}
+      <Button variant="secondary" size="32" disabled={busy} onClick={() => void remove("unused")}>清理无关联文件</Button>
+    </details>}
+  </Card>;
 }

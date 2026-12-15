@@ -466,9 +466,9 @@ async function computeNode(graph: WorkflowDefinitionV2, node: WorkflowNodeV2, re
     const issue=attachmentIssue(selectedModel.model,attachments,node.config.attachmentCapability);
     if(issue)throw Error(issue);
     const files=Array.from(new Map([...refs(context.input),...refs(resolved)].map(f=>[f.id,f])).values());
-    if(files.length){
+    if(options.file || files.length){
       if(!options.file)throw Error("当前环境无法确认文件发送。");
-      const permission=await options.file({files,attachments,model:new URL(selectedModel.endpoint).host+" / "+selectedModel.model},nodeSignal);
+      const permission=await options.file({files,attachments,model:selectedModel.model,endpoint:selectedModel.endpoint},nodeSignal);
       const raw=permission.attachments as unknown as Array<{name:string;mime:string;buffer:ArrayBuffer}>;
       if(raw.length)messages.push({role:"user",content:raw.map(f=>f.mime.startsWith("image/")?{type:"image" as const,image:new Uint8Array(f.buffer),mediaType:f.mime}:{type:"file" as const,filename:f.name,mediaType:f.mime,data:new Uint8Array(f.buffer)})});
     }

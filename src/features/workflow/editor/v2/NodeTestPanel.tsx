@@ -94,7 +94,7 @@ export function NodeTestRunner({ history=[],graphPath=[],definition, node, envir
   const browserReason = browserWorkflow ? browserNodeTestBlockReason(node) : undefined;
   if (browserReason) return <p className="wf-test-note">{browserReason}</p>;
   async function test(upstream=false) {
-    if(upstream&&!window.confirm("从入口执行到当前节点之前。可能调用模型和只读服务，产生费用。继续吗？"))return;
+    if(!browserWorkflow&&upstream&&!window.confirm("从入口执行到当前节点之前。可能调用模型和只读服务，产生费用。继续吗？"))return;
     if (active.current) return;
     const request = new AbortController();
     active.current = request;

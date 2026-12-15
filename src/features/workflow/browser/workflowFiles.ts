@@ -1,3 +1,5 @@
+import { deployment } from "@/shared/browser/deploymentFeatures";
+import { saveLocalFile, readLocalFile } from "./localFiles";
 import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
 import { supabaseClient } from "@/shared/api/supabaseClient";
 import { type FileRef, refs, isRef, fileLimit, obj } from "../domain/v2/files";
@@ -42,6 +44,10 @@ export async function finishUpload(id: string, stage: (msg: string) => void) {
   }
 }
 export async function uploadFile(file: File, stage: (msg: string) => void) {
+  if (deployment.workflowFileMode === "local") {
+    stage("正在校验并保存到此浏览器");
+    return saveLocalFile(file);
+  }
   stage("准备上传");
   const { id, token, path } = await call<{ id: string; token: string; path: string }>("start", {
     name: file.name,
@@ -56,6 +62,13 @@ export async function uploadFile(file: File, stage: (msg: string) => void) {
   return finishUpload(id,stage);
 }
 export async function fileUrl(f: FileRef, signal?: AbortSignal) {
+  if (f.id.startsWith("local:")) {
+    const blob = await readLocalFile(f);
+    signal?.throwIfAborted();
+    const url = URL.createObjectURL(blob);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return url;
+  }
   const { url } = await call<{ url: string }>("read", { id: f.id }, signal);
   return url;
 }
@@ -63,6 +76,8 @@ export async function pinFiles(input: unknown, signal?: AbortSignal) {
   const issue = fileLimit(input);
   if (issue) throw Error(issue);
   for (const f of refs(input)) {
+    signal?.throwIfAborted();
+    if (f.id.startsWith("local:")) { await readLocalFile(f); continue; }
     const current = await call<FileRef>("pin", { id: f.id }, signal);
     if (
       current.sha256 !== f.sha256 ||
@@ -74,6 +89,12 @@ export async function pinFiles(input: unknown, signal?: AbortSignal) {
   }
 }
 export async function operateFile(request: JsonSchema, signal: AbortSignal, approval?:import('./runConsent').RunApproval): Promise<JsonSchema> {
+  if (approval) {
+    const { coveredFiles, ApprovalMismatch } = await import("./runConsent");
+    const { data } = await supabaseClient.auth.getSession();
+    if (!approval.account || data.session?.user.id !== approval.account || !coveredFiles(approval, refs(request)))
+      throw new ApprovalMismatch();
+  }
   if(request.readFields){
     const {scriptArguments}=await import("./fileArguments");
     return await scriptArguments(obj(request.readFields),signal) as unknown as JsonSchema;
@@ -83,18 +104,9 @@ export async function operateFile(request: JsonSchema, signal: AbortSignal, appr
     const attached = refs(request.attachments);
     if (attached.length) await pinFiles(attached, signal);
     signal.throwIfAborted();
-    if (
-      !(approval && approval.models.has(String(request.model)) && (await import('./runConsent')).coveredFiles(approval, [...files,...attached])) &&
-      !window.confirm(
-        "发送到 " +
-          String(request.model) +
-          "？\n" +
-          (attached.length ? attached : files).map((f) => f.name + " (" + f.sha256.slice(0, 8) + ")").join("、") +
-          "\n" +
-          (attached.length ? "包含原文件和本次提示词。" : "仅发送提示词及其中引用的解析内容。"),
-      )
-    )
-      throw Error("已取消发送。");
+    const { coveredFiles, ApprovalMismatch, modelGrant } = await import("./runConsent");
+    if (!approval || !approval.models.has(modelGrant(String(request.endpoint), String(request.model), attached.length > 0)) ||
+        !coveredFiles(approval, [...files, ...attached])) throw new ApprovalMismatch();
     signal.throwIfAborted();
     const values = [];
     for (const f of attached) {

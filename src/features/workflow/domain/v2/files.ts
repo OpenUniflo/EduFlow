@@ -122,3 +122,14 @@ export function attachmentIssue(model: string, files: FileRef[], capability?:Jso
     return "模型附件仅支持图片或 PDF，请改用支持此格式的 MCP 或 API。";
   return fileLimit(files);
 }
+
+// Preserve schema declarations (including kind.const) while removing runtime values.
+export function portableFiles<T>(data: T): T {
+  return JSON.parse(JSON.stringify(data, (_key, value) => {
+    if (value?.kind === "workflow-file" || (typeof Blob !== "undefined" && value instanceof Blob) ||
+        value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return undefined;
+    if (typeof value === "string" && /^(?:local:|blob:|data:[\w.+/-]+[;,])|\/storage\/v1\/object\/sign\/|[?&]X-Amz-Signature=/i.test(value))
+      return undefined;
+    return value;
+  })) as T;
+}

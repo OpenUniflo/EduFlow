@@ -390,8 +390,10 @@ export async function runBrowserTool(account: string, request: BrowserToolReques
   if(stored.kind==="mcp"&&!matched.available)throw Error("请先在资源中心验证或重新认证此 MCP 连接。");
   const entry = connectionForRequest(account, stored);
   const covered=approval && (await import("./runConsent")).coveredTool(approval,entry,request);
-  if (approval && !covered && !request.contextFiles?.length && !(await import("../domain/v2/files")).refs(request.input).length &&
-      !window.confirm([new URL(entry.url).origin,matched.name,matched.declaredReadOnly&&!matched.declaredDestructive?"只读调用":"可能写入外部服务","参数 · "+Object.keys(request.input).join("、"),"允许这次调用？"].join("\n"))) throw Error("已取消调用。");
+  if (approval && (!covered || approval.account !== account)) {
+    const { ApprovalMismatch } = await import("./runConsent");
+    throw new ApprovalMismatch();
+  }
   const {input,body}=await toolArguments(entry,request,signal,covered);
   signal.throwIfAborted();
   if (!validateBrowserToolInput(matched.inputSchema, input)) throw new Error("工具参数不符合当前连接契约。");

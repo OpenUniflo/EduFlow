@@ -1,3 +1,4 @@
+import { deploymentFeatures } from "../_lib/runtime.js";
 import { createHash, randomUUID } from "node:crypto";
 import { request } from "node:http";
 import { z } from "zod";
@@ -126,12 +127,14 @@ function scanUpload(data: Buffer, name: string) {
 export default handleApi(async (req, res) => {
   if (req.method !== "POST") return methodNotAllowed(res, ["POST"]);
   res.setHeader("Cache-Control", "private, no-store");
-  const { user } = await createUserSupabase(req),
-    db = createServerSupabase(),
-    storage = db.storage.from(bucket);
+  const { user } = await createUserSupabase(req);
   const body = schema.safeParse(req.body);
   if (!body.success) invalid("请检查文件信息，单文件最多 20 MB。");
   const { op, name, size } = body.data;
+  if (deploymentFeatures().workflowFileMode === "local" && (op === "start" || op === "finish")) {
+    throw new ApiError(410, "local_files_only", "工作流文件仅保存在浏览器，请刷新页面后重新选择。");
+  }
+  const db = createServerSupabase(), storage = db.storage.from(bucket);
   if (op === "start") {
     if (!name || !size || /[\/\\\x00-\x1f\u202e]/u.test(name)) invalid("文件名称或大小无效。");
     // Unfinished signed uploads can be abandoned when the picker is closed.

@@ -1,3 +1,4 @@
+import { deployment } from "@/shared/browser/deploymentFeatures";
 import { useState, useRef } from "react";
 import { FileText, UploadCloud, LockKeyhole } from "lucide-react";
 import {
@@ -129,7 +130,7 @@ export function FileField({
         fileLimit(check) ||
         fileIssue(schema, many ? check : mock[0]);
       if (issue) throw Error(issue);
-      invalid?.("请等待文件上传完成");
+      invalid?.("请等待文件处理完成");
       for (const [index, file] of files.entries()) {
         if (!file.size) throw Error("文件内容为空");
         const ref = await uploadFile(file, (msg) =>
@@ -141,13 +142,17 @@ export function FileField({
       change(many ? list : list[0]);
       retry.current = [];
     } catch (e) {
-      fail(e instanceof Error ? e.message : "上传失败");
+      fail(e instanceof Error ? e.message : "文件处理失败");
     } finally {
       set("");
       invalid?.("");
     }
   }
+  const local = deployment.workflowFileMode === "local";
   const slot = isSlot(value);
+  if (teacher && local) return <section className="wf-files"><b>{title}</b>
+    <label><input type="checkbox" checked={slot} onChange={e=>change(e.target.checked ? studentSlot : undefined)}/>
+    由学生在本机选择文件</label><small>提交后仅显示使用标记，教师复跑时需自备文件。</small></section>;
   return (
     <section className="wf-files">
       <div className="wf-file-heading">
@@ -169,6 +174,7 @@ export function FileField({
           </select>
         )}
       </div>
+      {local && <small>仅保存在此浏览器，换设备后请重新选择。对外发送前需确认。</small>}
       {schema.description && <small>{String(schema.description)}</small>}
       {slot ? (
         <small>每位学生运行此案例前上传，提交后教师可查看原件。</small>
@@ -207,7 +213,7 @@ export function FileField({
             </span>
             <input
               type="file"
-              aria-label={title + "上传"}
+              aria-label={title + (local ? "选择本机文件" : "上传")}
               multiple={many}
               disabled={!!status}
               onChange={(e) => {
@@ -220,7 +226,7 @@ export function FileField({
         </>
       )}
       <small>
-        {extensions || "通过安全检查的文件"} · 每份 ≤{" "}
+        {extensions || (local ? "文本、CSV、JSON、图片、PDF" : "通过安全检查的文件")} · 每份 ≤{" "}
         {String(schema["x-size"] ?? 20)} MB
         {many ? " · 最多 " + String(schema.maxItems ?? 10) + " 份" : ""}
       </small>

@@ -1,3 +1,4 @@
+import { portableFiles } from "./files.js";
 import { publicHttpTool, type PublicHttpConnection } from "./publicHttpConnections.js";
 import { publicMcpConnectionSchema, publicMcpTools, type PublicMcpConnection } from "./publicMcpConnections.js";
 import { syncedBrowserConnectionSchema, syncedBrowserTools, type SyncedBrowserConnection } from "./syncedBrowserConnections.js";
@@ -87,5 +88,5 @@ export async function validateDraftDependencies(document: BrowserSyncedDocument)
 }
 
 export function syncedDraftDocument({ definition, editor }: WorkflowDocumentV2): WorkflowDocumentV2 {
-  return { definition, editor };
+  return portableFiles({ definition, editor });
 }

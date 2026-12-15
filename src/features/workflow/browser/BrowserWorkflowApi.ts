@@ -1,3 +1,5 @@
+import { portableFiles } from "../domain/v2/files";
+import { ApprovalMismatch } from "./runConsent";
 import { checkMcpBindings } from "./mcpVerification";
 import { McpRun } from "./mcpRun";
 import {operationError} from "./browserRecovery";
@@ -348,11 +350,11 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     const original=savedDocument(data,root.definition.workflowId,root.definition.revision);
     const full={...root,resourceHints:original?.resourceHints??root.resourceHints};
     const source:WorkflowPackage={format:"eduflow.workflow",version:2,root:full,children};
-    if(!share)return source;
+    if(!share)return portableFiles(source);
     const tools=await describeTools(await browserToolConnections(account));
     source.root=withHints(full,tools);
     source.children=children.map(d=>withHints(d,tools));
-    const pack=portablePackage(source);
+    const pack=portableFiles(portablePackage(source));
     const env=await readBrowserModelEnvironment(account);
     const secrets=[...browserToolCredentialValues(account),env.legacy?.key??"",...env.localProviders.map(p=>providerKey(account,p))];
     if(containsBrowserRunSecret(pack as unknown as JsonValue,secrets))throw Error("发现可能的密钥或私密配置，请检查提示词、代码和固定值后重试。");
@@ -746,7 +748,7 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     if (!entry || entry.document.archived || !sameHead(document, entry.document) || (entry.cloud && entry.cloud.version !== version)) {
       throw new Error("工作流已变化，请重新打开后再上传。");
     }
-    const saved = await sharedApiRequest<{ version: number }>(browserDraftEndpoint, { method: "PUT", body: JSON.stringify({ document, version }) });
+    const saved = await sharedApiRequest<{ version: number }>(browserDraftEndpoint, { method: "PUT", body: JSON.stringify({ document: portableFiles(document), version }) });
     await update(account, data => {
       const local = data.documents[id];
       if (!local || (local.cloud?.version ?? 0) >= saved.version) return data;
@@ -971,7 +973,14 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     const [models, connections] = await Promise.all([
       this.workflowModels(account, body.upstream?body.definition:{ ...body.definition, nodes: [node] }, {}), browserToolConnections(account),
     ]);
-    checkMcpBindings([body.upstream?body.definition:{...body.definition,nodes:[node]}],connections);
+    const definitions = [body.upstream ? body.definition : { ...body.definition, nodes: [node] }];
+    checkMcpBindings(definitions, connections);
+    const { runPlan, approveRun } = await import("./runConsent");
+    const input = { input: body.input, state: body.state };
+    const plan = runPlan(definitions, input, models, connections.map(c => ({...c,url:browserToolUrl(account,c)})), account);
+    const approval = await approveRun(plan);
+    if (!approval || await owner() !== account) throw requestError(422, "CANCELLED", "已取消节点测试。");
+    await pinFiles(input, signal);
     signal?.throwIfAborted();
     const mcp=new McpRun();
     const worker = new Worker(new URL("./browserWorkflow.worker.ts", import.meta.url), { type: "module" });
@@ -996,9 +1005,9 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
         if (data.type === "tool" || data.type==="file") {
           const request = new AbortController();
           requests.set(data.id, request);
-          void (data.type==="file"?operateFile(data.request,request.signal):runBrowserTool(account, data.request as BrowserToolRequest, request.signal,undefined,mcp))
+          void (data.type==="file"?operateFile(data.request,request.signal,approval):runBrowserTool(account, data.request as BrowserToolRequest, request.signal,approval,mcp))
             .then(value => { if (!finished) worker.postMessage({ type: "operation-result", id: data.id, value }); })
-            .catch(error => { if (!finished) worker.postMessage({ type: "operation-result", id: data.id,
+            .catch(error => { if (error instanceof ApprovalMismatch) return finish(undefined, error); if (!finished) worker.postMessage({ type: "operation-result", id: data.id,
               ...operationError(error) }); })
             .finally(() => requests.delete(data.id));
         } else if (data.type === "result") finish(data.result as WorkflowNodeTestResult);
@@ -1117,6 +1126,7 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
         void operation.then(value=>{if(!complete)worker.postMessage({type:"operation-result",id:data.id,value});})
           .catch(cause => {
             if (complete) return;
+            if (cause instanceof ApprovalMismatch) return finish("failed", {error:{code:"APPROVAL_CHANGED",message:cause.message}});
             worker.postMessage({ type: "operation-result", id: data.id,
               ...operationError(cause),
             });
