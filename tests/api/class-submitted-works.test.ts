@@ -13,16 +13,26 @@ async function read(action: string, rows: unknown[], id?: string) {
   server.mockReturnValue(createClient("https://example.invalid", "test", {global: {
     fetch: async input => {
       received.push(new URL(String(input)));
-      return Response.json(rows);
+      const query=received[received.length-1].searchParams;
+      const frozen=query.has("artifact->>workflowId");
+      return Response.json(action!=="own-workflow" ? rows :
+        rows.filter(row=>!!(row as {artifact?:unknown}).artifact===frozen));
     },
   }}));
   const status = vi.fn(), json = vi.fn();
   const res = { status, json, setHeader: vi.fn() };
   status.mockReturnValue(res);
   await handler({method:"GET",query:{ action, id }} as unknown as VercelRequest, res as unknown as VercelResponse);
-  expect(received).toHaveLength(1);
-  expect(received[0].searchParams.get("delivery.student_id")).toBe("eq.owner");
-  return {url: received[0], status: status.mock.calls[0][0], body: json.mock.calls[0][0]};
+  const own = action === "own-workflow";
+  const fallback = own && !rows.some(row => (row as {artifact?:unknown}).artifact);
+  expect(received).toHaveLength(fallback ? 2 : 1);
+  for (const request of received)
+    expect(request.searchParams.get("delivery.student_id")).toBe("eq.owner");
+  if (own) {
+    expect(received[0].searchParams.get("artifact->>workflowId")).toBe("eq." + id);
+    expect(received[0].searchParams.get("limit")).toBe("1");
+  }
+  return {url: received[received.length-1], status: status.mock.calls[0][0], body: json.mock.calls[0][0]};
 }
 
 describe("class submission work projections", () => {
@@ -50,6 +60,17 @@ describe("class submission work projections", () => {
       {workflowId:"work",name:"My workflow",revision:3,runId:"first",caseId:"a"},
       {workflowId:"other",name:"Another workflow",revision:2,runId:"last",caseId:"b"},
     ]);
+  });
+
+  it("reads a submitted definition without fetching or fabricating a run", async () => {
+    const root={definition:{workflowId:"root"},editor:{workflowId:"root"}};
+    const artifact={workflowId:"work",revision:7,pack:{root,children:[]}};
+    const {url,status,body}=await read("own-workflow",[{artifact,created_at:"2026-12-12"}],"work");
+    expect(status).toBe(200);
+    expect(url.searchParams.get("select")).not.toContain("runs");
+    expect(body.document.definition).toEqual({workflowId:"work",revision:7});
+    expect(body.document.editor).toEqual({workflowId:"work",definitionRevision:7});
+    expect(body).not.toHaveProperty("runs");
   });
 
   it("sends a JSONB exact-ID filter and returns only the chosen work and pinned definitions", async () => {

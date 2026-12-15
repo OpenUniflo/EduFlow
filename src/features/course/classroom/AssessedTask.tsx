@@ -1,3 +1,4 @@
+import {resumeWorkflowId} from "./studentWorkDraft";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
 import type {WorkArtifact} from "./workArtifact";
 import { BrowserModelProviders } from "@/features/workflow/browser/BrowserModelProviders";
@@ -110,7 +111,13 @@ export function AssessedTask({
     let alive = true;
     void (async () => {
       let data = await readAccountData<Progress>(owner, key);
-      if (!data && !d.blocked && r.source === "preset" && task.starter) {
+      const resumed = resumeWorkflowId(d);
+      if (!data && !d.blocked && resumed) {
+        await browserApi().get(resumed);
+        if (!alive) return;
+        await linkWork(owner,d,resumed);
+        data = await readAccountData<Progress>(owner,key);
+      } else if (!data && !d.blocked && r.source === "preset" && task.starter) {
         const opened = await browserApi().openClassStarter(d.id, task.starter.root, task.starter.children);
         if (!alive) return;
         await linkWork(owner, d, opened.workflowId);
@@ -507,7 +514,7 @@ export function AssessedTask({
               {wid&&<WorkPreview id={wid} task={d.task} onReady={setArtifact}/>}
             </>
           ) : (
-            <p>保留历史报告，撤回后可以修改并重新提交。</p>
+            <p>保留已提交的版本，撤回后可以修改并重新提交。</p>
           )}
           {message}
         </Modal>

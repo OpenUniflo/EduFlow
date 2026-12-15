@@ -1,4 +1,3 @@
-import { projectRuns } from "./submission";
 import { useState, useMemo, useEffect } from "react";
 import {
   isSlot,
@@ -19,7 +18,7 @@ import {
   readAccountData,
   updateAccountData,
 } from "@/shared/browser/accountStore";
-import type { PracticeDelivery, PracticeRun } from "./model";
+import type { PracticeDelivery } from "./model";
 
 export function useCaseFiles(owner: string, d: PracticeDelivery) {
   const key = "workflow-files-" + d.id + "-" + d.releaseId;
@@ -150,7 +149,7 @@ export function useCaseFiles(owner: string, d: PracticeDelivery) {
           <small>
             修改输入后只需重跑此案例。
             {keys.some((k) => isSlot(obj(c.input)[k]))
-              ? "原文件留在本机，教师只看到使用标记和提交结果。"
+              ? "文件保存在本机，提交作品时不含文件和运行结果。"
               : ""}
           </small>
         )}
@@ -174,19 +173,4 @@ export function checkCase(input: unknown) {
   if (uploadKeys(input).length) throw Error("请补齐案例输入。");
   const error = fileLimit(input);
   if (error) throw Error(error);
-}
-export function SubmissionFiles({ runs }: { runs: PracticeRun[] }) {
-  try {
-    const projected = projectRuns(runs);
-    return <section className="wf-case-files">
-      <b>教师可见内容 · {runs.length} 次运行</b>
-      <p>提交工作流定义、案例字段、执行状态、结果和自评。模型生成的结果也会提交，请先检查。文件仅显示使用标记，不提供原件。</p>
-      {projected.map((run,i) => <details key={run.runId}><summary>案例 {i+1} · 查看提交内容</summary>
-        <h4>提交结果</h4><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(run.output,null,2)}</pre>
-        <h4>案例输入</h4><CaseInput input={run.input} schema={run.document.definition.inputSchema}/>
-        <details><summary>查看工作流定义、状态与自评</summary>
-          <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:"32vh",overflow:"auto"}}>{JSON.stringify({document:run.document,references:run.references,steps:run.steps,selfReview:run.selfReview},null,2)}</pre>
-        </details></details>)}
-    </section>;
-  } catch (error) { return <p role="alert">{(error as Error).message}</p>; }
 }

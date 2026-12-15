@@ -53,7 +53,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const run = submittedRuns?.find(item => item.runId === requestedRun) ?? submittedRuns?.[0];
   const artifact=entry?.submission.artifact;
   if (!entry || (!run && !artifact) || (expectedDelivery && entry.submission.delivery_id !== expectedDelivery)) {
-    const error = result.error ?? (entry ? "此提交不属于当前任务或没有运行记录。" : "");
+    const error = result.error ?? (entry ? "此提交不属于当前任务或缺少作品快照。" : "");
     return <main className="wf-v2-loading"><section className="wf-loading-error">
       <p role={error ? "alert" : "status"}>{error || "正在打开工作流…"}</p>
       {error && <button onClick={back}>{backLabel}</button>}

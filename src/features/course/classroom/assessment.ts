@@ -85,7 +85,6 @@ export function rubricError(r: Rubric, cases: PracticeCase[]) {
   return "";
 }
 export function publicTask(t: PracticeTask): PracticeTask {
-  if (!t.rubric) return t;
   return {
     ...t,
     cases: t.cases.map(({ id, name, description, input }) => ({ id, name, description, input })),
@@ -107,7 +106,7 @@ export function ruleMarks(r: Rubric, ex: PracticeCase, output: JsonValue): Mark[
         id: c.id,
         score: ok ? c.max : 0,
         quote: asText(value).slice(0, 500),
-        reason: selfSelected ? (ok?"学生提供输入的案例已输出此项，内容是否正确由教师核对。":"缺少此项输出，请检查运行结果。") : ok
+        reason: selfSelected ? (ok?"本机测试已输出此项，内容是否正确由教师核对。":"缺少此项输出，请检查运行结果。") : ok
           ? "符合案例要求。"
           : value === undefined
           ? "输出中缺少指定字段。"

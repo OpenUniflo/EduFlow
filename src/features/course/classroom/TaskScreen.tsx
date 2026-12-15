@@ -29,8 +29,7 @@ export function CaseProgress({task, counts, open, disabled, preview, suppressPri
 export function TaskFooter({task, counts, status, submit, disabled, submitted}: { task: PracticeTask; counts:number[]; status?:string;
   submit?:()=>void; disabled?:boolean; submitted?:boolean }) {
   const covered=counts.filter(n=>n>0).length, total=counts.reduce((a,b)=>a+b,0);
-  const missing=task.cases.filter((_,i)=>!counts[i]);
-  return <div className="cw-submit-foot"><div><strong>{covered}/{task.cases.length} 个案例 · {total}/{task.minimumRuns} 次运行</strong>
-    <small>{status || (missing.length ? "还需覆盖：" + missing.map(c=>c.name).join("、") : total < task.minimumRuns ? "还需选入运行" : "可以提交")}</small></div>
+  return <div className="cw-submit-foot"><div><strong>本机练习 · {covered}/{task.cases.length} 个案例 · {total} 次运行</strong>
+    <small>{status || "仅提交工作流作品，无需先运行。"}</small></div>
     <button className="cw-primary" disabled={disabled || !submit} onClick={submit}>{submitted ? "已提交" : "提交作业"}</button></div>;
 }

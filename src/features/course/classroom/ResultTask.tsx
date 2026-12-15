@@ -230,7 +230,7 @@ export function ResultTask({
             </button>
           }
         >
-          保留历史报告，撤回后可修改并重新提交。
+          保留已提交的版本，撤回后可修改并重新提交。
         </Modal>
       )}
     </main>

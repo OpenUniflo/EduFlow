@@ -114,7 +114,7 @@ export function AssessedBody({
         )}
         {!frozen && (
           <div className="rf-line">
-            <small>所有案例共用一份作品，修改执行逻辑后需重新运行。</small>
+            <small>所有案例共用一份作品。调试和自评仅供自己参考，不影响提交。</small>
             <div className="rf-row">
               <button
                 disabled={blocked || !hasWork}
@@ -132,7 +132,7 @@ export function AssessedBody({
             ["本版已运行", recent.length + " / " + task.cases.length],
             ["已评平均分", grades.average ?? "—"],
             ["通过案例", grades.passedCount + " / " + task.cases.length],
-            ["任务自评", full ? verdict(grades.passed) : "待跑完"],
+            ["任务自评", full ? verdict(grades.passed) : "可选"],
           ].map(([n, v]) => (
             <div key={n}>
               <small>{n}</small>

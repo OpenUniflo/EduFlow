@@ -58,8 +58,7 @@ export function TaskBrief({
       </ul>
       <h3>测试案例</h3>
       <p>
-        完成全部 {task.cases.length} 个案例，至少提交 {task.minimumRuns}{" "}
-        次运行。
+        共 {task.cases.length} 个案例。学生可直接提交工作流，教师使用自己的资源和文件复跑。
       </p>
       {task.cases.map((c) => (
         <details key={c.id}>

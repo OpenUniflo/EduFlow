@@ -90,6 +90,11 @@ describe("classwork draft work selection", () => {
     }))).toBe("active-work");
   });
 
+  it("resumes a withdrawn definition without a run", () => {
+    expect(resumeWorkflowId({history:[{id:"s",source:"saved",status:"submitted",
+      created_at:"",withdrawn_at:"2026-12-12",metrics:{runs:0,cases:0,tokens:0,missingReceipts:0,calls:0,medianMs:0}}],latest:null})).toBe("saved");
+  });
+
   it("drops runs frozen from another work when the learner changes work", () => {
     const draft: PracticeDraft = {
       ...beginPracticeDraft("release-1", "work-a"),

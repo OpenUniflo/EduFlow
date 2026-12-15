@@ -1,3 +1,4 @@
+import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
 import {classRounds} from "../_lib/classRounds.js";
@@ -629,12 +630,16 @@ export default handleApi(async (req, res) => {
   if (op === "own-workflow") {
     const workflowId = parse(text, req.query.id);
     const frozen = data(await db.from("class_task_submissions")
-      .select("created_at,artifact,delivery:class_task_deliveries!inner(student_id)")
+      .select("id,created_at,artifact,delivery:class_task_deliveries!inner(student_id)")
       .eq("delivery.student_id",actor).eq("artifact->>workflowId",workflowId)
       .order("created_at",{ascending:false}).limit(1).maybeSingle());
     if(frozen?.artifact){
       const {pack,revision} = frozen.artifact as WorkArtifact;
       const document=pack.root;
+      // Portable child IDs are relative to a single export. Namespace them
+      // before restoring multiple works to the same browser account.
+      if(pack.children.length)
+        remapDocuments(pack,[workflowId,...pack.children.map((_,i)=>frozen.id+"-child-"+i)]);
       document.definition.workflowId=document.editor.workflowId=workflowId;
       document.definition.revision=document.editor.definitionRevision=revision;
       json(res,200,{ownerId:actor,document,references:pack.children.map(d=>d.definition),updatedAt:frozen.created_at});

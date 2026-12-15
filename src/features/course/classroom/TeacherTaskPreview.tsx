@@ -46,10 +46,10 @@ export function TeacherTaskPreview({draft,close,initialRelease,initialClassId,fr
       tools={<>{version || <label>题面版本 <select value={release??""} onChange={e=>{setEdition(e.target.value);show("")}}>{!initialRelease&&<option value="">当前草稿</option>}{saved.data?.editions.map(v=><option key={v.id} value={v.id}>{v.className} · v{v.revision}</option>)}</select></label>}
       <label>模拟进度 <select value={state} onChange={e=>{simulate(e.target.value);show("")}}>{["未运行","缺一个案例","可提交","已提交"].map(x=><option key={x}>{x}</option>)}</select></label>
       <button onClick={close}>{initialRelease&&!frozen?"返回班级提交":"返回课程"}</button></>}
-      receipt={state==="已提交" && <><p><strong>待评价</strong> · {counts.reduce((a,b)=>a+b,0)} 次运行</p><button onClick={()=>show(task.cases[0]?.id??"")}>查看示例回执</button></>}
-      work={state!=="已提交" && <><CaseProgress preview task={task} counts={counts} open={id=>show(id)}/><h3>{task.rubric?"本版已运行":"已选运行"} · {counts.reduce((a,b)=>a+b,0)}/{task.minimumRuns}</h3>{task.cases.map((c,i)=>counts[i]>0&&<button key={c.id} onClick={()=>show(c.id)}>{c.name} · 示例运行</button>)}</>}
+      receipt={state==="已提交" && <><p><strong>待评价</strong> · 工作流作品</p><button onClick={()=>show(task.cases[0]?.id??"")}>查看示例作品</button></>}
+      work={state!=="已提交" && <><CaseProgress preview task={task} counts={counts} open={id=>show(id)}/><h3>{task.rubric?"本版已运行":"本机练习"} · {counts.reduce((a,b)=>a+b,0)} 次</h3>{task.cases.map((c,i)=>counts[i]>0&&<button key={c.id} onClick={()=>show(c.id)}>{c.name} · 示例运行</button>)}</>}
       footer={<TaskFooter task={task} counts={counts} submitted={state==="已提交"} status={state==="已提交" ? "待评价" : undefined}/>} />
-    {selectedCase&&<dialog ref={dialog} aria-label="示例工作流" onCancel={()=>show("")} className="cw-card cw-example-dialog"><header><h2>示例回执 · {selectedCase.name}</h2><button onClick={()=>show("")}>关闭示例</button></header>
+    {selectedCase&&<dialog ref={dialog} aria-label="示例工作流" onCancel={()=>show("")} className="cw-card cw-example-dialog"><header><h2>示例作品 · {selectedCase.name}</h2><button onClick={()=>show("")}>关闭示例</button></header>
       <p>教师预览 · 仅查看题面输入和起步工作流设计</p>
       <CaseInput input={selectedCase.input} schema={task.inputSchema ?? starter?.root.definition.inputSchema}/>
       {starter&&<FrozenRunViewer key={selectedCase.id} example context={task.title+" · "+selectedCase.name} run={{caseId:selectedCase.id,runId:"preview",startedAt:"",finishedAt:"",input:selectedCase.input,output:null,steps:[],document:starter.root,references:starter.children.map(c=>c.definition)}}/>}

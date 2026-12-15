@@ -35,6 +35,11 @@ export function ArtifactTrial({task,pack,onTrace}:{
   const capture = useCallback((run:PracticeRun)=>{
     onTrace(run);
     if (run.finishedAt) record(old=>({...old,[run.caseId]:run}));
+    else if (run.runId === "trial-pending") record(old=>{
+      const next={...old};
+      delete next[run.caseId];
+      return next;
+    });
   },[onTrace]);
   function reset(){
     start(undefined);

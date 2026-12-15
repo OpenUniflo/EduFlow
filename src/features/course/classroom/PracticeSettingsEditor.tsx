@@ -150,18 +150,7 @@ export function PracticeSettingsEditor({
       >
         添加案例
       </button>
-      <label>
-        最少提交的运行次数
-        <input
-          type="number"
-          min={1}
-          max={12}
-          value={settings.minimumRuns}
-          onChange={(e) =>
-            change({ ...settings, minimumRuns: Number(e.target.value) })
-          }
-        />
-      </label>
+      <p>学生直接提交工作流作品，案例用于本机练习和教师独立复跑。</p>
       </>}
       {error && <p role="alert">{error}</p>}
     </div>

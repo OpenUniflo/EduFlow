@@ -217,7 +217,7 @@ function TaskWorkspace({
   }, [draft?.workflowId, currentWorkRefresh]);
   const runs = draft?.runs ?? [],
     history = d.history ?? [];
-  const canSubmit = !uploading && !!draft?.workflowId && !d.blocked;
+  const canSubmit = !uploading && !!draft && !d.blocked;
   const mutable = !d.latest || d.latest.status === "needs_revision";
   const withdrawCandidate = history.find(
     (item) => item.id === withdrawCandidateId,
@@ -339,7 +339,7 @@ function TaskWorkspace({
       if (!expected || !sameInput(expected.input, record.input))
         throw new Error("这次运行使用了其他输入，请运行当前指定案例后再选择。");
       if (runs.length >= 12 && !runs.some((r) => r.runId === id))
-        throw new Error("每次最多可交 12 次运行。请返回作业移除一次后再选择。");
+        throw new Error("本机最多保留 12 次练习，请先移除一次。");
       await save((current) => {
         const workflowId =
           current.workflowId ?? record.document.definition.workflowId;
@@ -356,6 +356,20 @@ function TaskWorkspace({
       setError("");
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+  async function previewWork() {
+    if (!canSubmit || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await ensureWorkflowId();
+      setArtifact(undefined);
+      setConfirm(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
   async function submit() {
@@ -443,11 +457,7 @@ function TaskWorkspace({
             <LiveUsage runId={id} caseId={sample.id} task={task} />
           ) : undefined}
           assignmentRunLabel={sample ? (
-            "选入本次作业 · 已选 " +
-            runs.length +
-            "/" +
-            task.minimumRuns +
-            " 次"
+            "保存本机练习 · 已保存 " + runs.length + " 次"
           ) : undefined}
           onAssignmentRun={sample ? (id) => void choose(id) : undefined}
         />
@@ -471,7 +481,7 @@ function TaskWorkspace({
                 <p>
                   <b>{submissionStatusText(d.latest)}</b> ·{" "}
                   {new Date(d.latest.created_at).toLocaleString()} ·{" "}
-                  {d.latest.metrics.runs} 次运行
+                  {d.latest.metrics?.runs == null ? "工作流作品" : d.latest.metrics.runs+" 次运行"}
                 </p>
               ) : (
                 <p><b>已撤回</b> · 最近一次提交已撤回，可以修改后重新提交。</p>
@@ -495,7 +505,7 @@ function TaskWorkspace({
                   <li key={item.id} className={item.withdrawn_at ? "is-withdrawn" : ""}>
                     <span>
                       <strong>第 {history.length - index} 次 · {submissionStatusText(item)}</strong>
-                      <small>{new Date(item.created_at).toLocaleString()} · {item.metrics?.runs ?? 0} 次运行</small>
+                      <small>{new Date(item.created_at).toLocaleString()} · {item.metrics?.runs == null ? "工作流作品" : item.metrics.runs+" 次运行"}</small>
                     </span>
                     <span className="cw-submission-actions">
                       <button onClick={() => navigate(receiptUrl(d.id, item.id), {state:{receiptOrigin:"task"}})}>查看</button>
@@ -562,7 +572,7 @@ function TaskWorkspace({
                 suppressPrimary
               />
               <h3>
-                已选运行 · {runs.length}/{task.minimumRuns}
+                本机练习记录 · {runs.length} 次
               </h3>
               {runs.map((r, i) => (
                 <div className="cw-row" key={r.runId}>
@@ -585,7 +595,7 @@ function TaskWorkspace({
           )}
         footer={<>{error && <p role="alert">{error}</p>}{mutable ?
           <div className="cw-submit-foot"><strong>{d.blocked ?? (latestHistory?.withdrawn_at ? "已撤回，可重新提交作品" : "仅提交已保存的工作流，练习可选")}</strong>
-          <button className="cw-primary" disabled={!canSubmit||busy} onClick={()=>{setArtifact(undefined);setConfirm(true)}}>{history.length?"重新提交":"提交作业"}</button></div> :
+          <button className="cw-primary" disabled={!canSubmit||busy} onClick={()=>void previewWork()}>{history.length?"重新提交":"提交作业"}</button></div> :
           <div className="cw-submit-foot"><strong>已提交作品</strong></div>}</>}
       />
       {inspect && mutable && (
@@ -631,7 +641,7 @@ function TaskWorkspace({
               <h2>更换工作流</h2>
               <button onClick={() => setWorkPicker(false)}>关闭</button>
             </header>
-            <p>只显示你自己的工作流。更换后会移除其他作品的已选运行，案例输入规则不变；无需运行即可提交。</p>
+            <p>只显示你自己的工作流。更换后会移除其他作品的练习记录，案例输入规则不变；无需运行即可提交。</p>
             <label className="cw-work-search">
               搜索作品
               <input value={workQuery} onChange={(event) => setWorkQuery(event.target.value)} placeholder="搜索全部个人作品" />

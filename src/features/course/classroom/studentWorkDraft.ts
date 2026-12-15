@@ -156,8 +156,9 @@ export async function readOrMigratePracticeDraft(
 export function resumeWorkflowId(
   delivery: Pick<PracticeDelivery, "latest" | "history">,
 ): string | undefined {
+  const recent = delivery.history?.find(item => item.source || item.workflowId);
   return (
-    (delivery.history ?? []).find((item) => item.workflowId)?.workflowId ??
+    recent?.source ?? recent?.workflowId ??
     delivery.latest?.work?.workflowId ??
     undefined
   );

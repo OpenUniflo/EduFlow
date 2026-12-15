@@ -163,7 +163,7 @@ export function AssessedPreview({
           示例进度 · {rows.length} / {task.cases.length} 个案例
         </b>
         <button
-          disabled={!full || submitted}
+          disabled={submitted}
           className="rf-primary"
           onClick={() => preset("已提交")}
         >
