@@ -18,6 +18,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   await requireCapability(user, "global-domain-admin");
   const body = request.body as { parsingJobId?: unknown; scope?: CourseMaterialScope };
   if (typeof body?.parsingJobId !== "string" || !body.parsingJobId.trim()) throw new ApiError(400, "invalid_generation_request", "A completed parsingJobId is required");
+  const embedding = readEmbeddingEnvironment();
   const env = readLlmEnvironment();
   const repository = new SupabaseKnowledgeGenerationRepository(createServerSupabase());
   const prepared = await repository.prepare({
@@ -30,7 +31,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const result = await runKnowledgeGenerationPipeline(
       { courseId: prepared.courseId, ownerId: user.id, material },
       createJsonGenerationClient(env),
-      createEmbeddingService(readEmbeddingEnvironment())
+      createEmbeddingService(embedding)
     );
     await repository.persist(prepared.runId, result);
     json(response, 201, {

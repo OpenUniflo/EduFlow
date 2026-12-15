@@ -4,7 +4,7 @@ import { workflowErrorMessage } from "../../repository/v2/WorkflowApiV2";
 import type { JsonSchema, JsonValue, WorkflowEnvironment, WorkflowNodeV2 } from "../../domain/v2/types";
 import { InterfaceSchema } from "./GraphInterfaceFields";
 import { reconcileToolInputs } from "../../domain/v2/toolParams";
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserWorkflow } from "@/shared/browser/release";
 export const browserFunctionTemplate = {
   implementation: "code",
   language: "javascript",
@@ -20,9 +20,9 @@ export function useExtensions(environmentRef?:string, binding?:string) {
 export function FunctionExecutionFields({node,environmentRef,onChange,onEditFunction,part="all"}:{node:WorkflowNodeV2;environmentRef?:string;onChange:(patch:Partial<WorkflowNodeV2>)=>void;onEditFunction?:(ref:string,version:number)=>void;part?:"resource"|"rules"|"all"}) {
  const c=node.config;
  const binding=c.implementation==="registered"?`${c.functionRef}@${c.functionVersion}`:undefined;
- const {data,error,refresh}=useExtensions(browserFirstRelease || part === "resource" && c.implementation === "code" || part === "rules" && c.implementation === "registered" ? undefined : environmentRef,binding);const [purpose,setPurpose]=useState("node");const [drafts,setDrafts]=useState<Record<string,string>>({});const [ref,setRef]=useState("");const [version,setVersion]=useState(1);const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);
+ const {data,error,refresh}=useExtensions(browserWorkflow || part === "resource" && c.implementation === "code" || part === "rules" && c.implementation === "registered" ? undefined : environmentRef,binding);const [purpose,setPurpose]=useState("node");const [drafts,setDrafts]=useState<Record<string,string>>({});const [ref,setRef]=useState("");const [version,setVersion]=useState(1);const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);
  const update=(patch:Record<string,JsonValue>)=>onChange({config:{...c,...patch}});
- if (browserFirstRelease) {
+ if (browserWorkflow) {
    const supported = c.implementation === "code" && c.language === "javascript";
    if (!supported) return <>
      <p>此配置需要原有执行环境。浏览器运行使用隔离的 JavaScript。</p>

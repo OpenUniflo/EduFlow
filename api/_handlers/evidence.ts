@@ -128,7 +128,7 @@ export default handleApi(async(request,response)=>{
     const selected=await client.from('user_evidence_sources').select('*').in('id',body.sourceIds).eq('parse_status','ready').is('archived_at',null);
     const sources=dataOrThrow(selected.data,selected.error,'Selected evidence');
     if(sources.length!==body.sourceIds.length) throw new ApiError(404,'source_not_ready','请选择已解析且未归档的本人资料。');
-    const env=readLlmEnvironment();const embeddingEnv=readEmbeddingEnvironment();
+    const embeddingEnv=readEmbeddingEnvironment();const env=readLlmEnvironment();
     const indexStatus=await server.rpc('evidence_index_missing',{p_model:embeddingEnv.embeddingModel});
     if(indexStatus.error || Number(indexStatus.data)>0) throw new ApiError(503,'index_not_ready','知识检索索引尚未完成，请稍后再试。');
     const created=await server.from('capability_diagnosis_runs').insert({user_id:user.id,source_ids:body.sourceIds,model:env.llmModel,prompt_version:EVIDENCE_PROMPT_VERSION}).select().single();

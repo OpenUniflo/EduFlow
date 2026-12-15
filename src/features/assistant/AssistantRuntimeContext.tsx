@@ -1,4 +1,4 @@
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserAI } from "@/shared/browser/release";
 import { useBrowserAssistantRuntime } from "./browserAssistant";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
@@ -699,7 +699,7 @@ function BrowserAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURC
 }
 
 export function AssistantRuntimeProvider(props: AssistantProviderProps) {
-  const Provider = browserFirstRelease ? BrowserAssistantRuntimeProvider : CloudAssistantRuntimeProvider;
+  const Provider = browserAI ? BrowserAssistantRuntimeProvider : CloudAssistantRuntimeProvider;
   return <Provider key={`${props.session.userId}:${props.scope ?? ""}`} {...props} />;
 }
 

@@ -1,3 +1,4 @@
+import { browserFirstRelease } from "@/shared/browser/release";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Card, Pill, TextField } from "@/shared/ui";
@@ -11,7 +12,7 @@ import {
 
 const sources = ["local", "cloud"] as const;
 const sourceLabel = { local: "此浏览器", cloud: "云端" };
-const emptyDraft: BrowserModelConfiguration = { endpoint: "", model: "", key: "", rememberKey: true };
+const emptyDraft: BrowserModelConfiguration = { endpoint: "", model: "", key: "", rememberKey: browserFirstRelease };
 type Panel = BrowserModelSource | "manage" | null;
 
 export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
@@ -202,7 +203,7 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
         </div> : null}
         {panel === "manage" && copies && <>
           <div className="ef-set-rows">
-            {sources.map((source) => {
+            {sources.filter(source => browserFirstRelease || source === "local").map((source) => {
               const configured = copies[source];
               const unavailable = source === "cloud" && copies.cloudUnavailable;
               return <div className="ef-set-row ef-set-model-source" key={source}>
@@ -224,9 +225,9 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
             })}
           </div>
           <div className="ef-set-model-tools">
-            <p>保存云端副本后，换浏览器登录即可使用。EduFlow 会加密保存，并在取回时解密。</p>
+            {browserFirstRelease ? <p>保存云端副本后，换浏览器登录即可使用。EduFlow 会加密保存，并在取回时解密。</p> : <p>模型配置仅保存在此浏览器。密钥默认只在当前会话中使用。</p>}
             <div className="ef-set-model-actions">
-              {copies.local && !copies.cloudUnavailable && <Button variant="secondary" size="32" disabled={working} onClick={syncLocal}>
+              {browserFirstRelease && copies.local && !copies.cloudUnavailable && <Button variant="secondary" size="32" disabled={working} onClick={syncLocal}>
                 {copies.cloud ? "用此浏览器的配置更新云端" : "保存到云端"}
               </Button>}
               {copies.cloud && <Button variant="ghost" size="32" disabled={working} onClick={() => setConfirmRemoval("cloud")}>删除云端副本</Button>}
@@ -248,7 +249,7 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
           <TextField label="API Key" type="password" value={draft.key} onChange={(event) => setDraft({ ...draft, key: event.target.value })}
             disabled={working} autoComplete="off" hint={saved?.key && draft.key === saved.key ? "已保存，可在此替换。" : "无需鉴权的端点可以留空。"} />
           {editor === "local" && <label className="ef-set-model-remember">
-            <input type="checkbox" checked={draft.rememberKey ?? true} disabled={working}
+            <input type="checkbox" checked={draft.rememberKey ?? browserFirstRelease} disabled={working}
               onChange={(event) => setDraft({ ...draft, rememberKey: event.target.checked })} />
             在此浏览器记住 API Key
           </label>}

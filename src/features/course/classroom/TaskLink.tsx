@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Link2, ChevronDown } from "lucide-react";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserWorkflow } from "@/shared/browser/release";
 import "./classroom.css";
 import { Modal } from "./RatingStudio";
 import { classRequest } from "./client";
@@ -151,7 +151,7 @@ export function TaskLink({
   );
 }
 export function WorkWithLinks({ owner, id, children }: { owner: string; id: string; children: ReactNode }) {
-  return browserFirstRelease ? (
+  return browserWorkflow ? (
     <WorkflowWorkspace.Provider value={{
       link: disabled => <TaskLink owner={owner} id={id} disabled={disabled} />,
       badge: <span className="wf-context-caption">自定义调试 · 不计入任务</span>
