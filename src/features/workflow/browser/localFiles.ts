@@ -1,7 +1,8 @@
+import type { JsonSchema, JsonValue } from "../domain/v2/types";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
 import { supabaseClient } from "@/shared/api/supabaseClient";
 import { compactAccountCollection, readAccountData, updateAccountData } from "@/shared/browser/accountStore";
-import { refs, isRef, MiB, type FileRef } from "../domain/v2/files";
+import { fileFields, fileIssue, obj, refs, isRef, MiB, type FileRef } from "../domain/v2/files";
 
 const collection = "workflow-file-blobs";
 type Files = Record<string, { ref: FileRef; blob: Blob; saved: number }>;
@@ -114,4 +115,34 @@ export async function checkFileCopies(input: unknown, value: unknown) {
     };
     if (serialized.includes(ref.id) || contains(value)) throw Error("结果包含文件原件或本机引用。请仅输出需要提交的分析结果。");
   }
+}
+
+// Store references only. Free-form text, credentials and derived values stay out of the draft.
+export async function saveFileSelection(scope: string, schema: JsonSchema, input: JsonValue) {
+  const fields = fileFields(schema);
+  if (!fields.length) return;
+  const owner = await account();
+  const selection: JsonSchema = {};
+  for (const field of fields) {
+    const value = obj(input)[field.key];
+    if (value && !fileIssue(field.schema, value) && refs(value).every(file => file.id.startsWith("local:")))
+      selection[field.key] = value;
+  }
+  await updateAccountData(owner, "workflow-selection:" + scope, () => selection);
+}
+
+export async function loadFileSelection(scope: string, schema: JsonSchema) {
+  const fields = fileFields(schema);
+  const selection: JsonSchema = {};
+  if (!fields.length) return selection;
+  const owner = await account();
+  const saved = await readAccountData<JsonSchema>(owner, "workflow-selection:" + scope);
+  for (const field of fields) {
+    const value = saved?.[field.key];
+    if (!value || fileIssue(field.schema, value)) continue;
+    for (const ref of refs(value)) await readLocalFile(ref);
+    selection[field.key] = value;
+  }
+  await account(owner);
+  return selection;
 }

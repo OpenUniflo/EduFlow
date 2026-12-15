@@ -1,3 +1,6 @@
+import { deployment } from "@/shared/browser/deploymentFeatures";
+import { loadFileSelection, saveFileSelection } from "../../browser/localFiles";
+import { obj, refs } from "../../domain/v2/files";
 import {ConsentSummary, type RunPlan} from "../../browser/runConsent";
 import { useEffect, useRef, useState } from "react";
 import type { JsonSchema, JsonValue } from "../../domain/v2/types";
@@ -12,8 +15,9 @@ import { WorkflowDialog } from "./WorkflowDialog";
  * The single run entry. Required startup input, inline startup checks and one Run button;
  * no separate preflight/rerun dialogs. The caller auto-saves dirty definitions on Run.
  */
-export function RunPreparationDialog({ draftId, schema, value, onChange, onInvalid, busy, dirty, inputInvalid, consent, confirmOutbound, warning, reuseNotice, omissions, issues = [], focusErrorRequest = 0, focusPointer = null, onCancel, onRun, onIssue, hasRun = false, fileBytesLimit }: {
+export function RunPreparationDialog({ draftId, fileScope, schema, value, onChange, onInvalid, busy, dirty, inputInvalid, consent, confirmOutbound, warning, reuseNotice, omissions, issues = [], focusErrorRequest = 0, focusPointer = null, onCancel, onRun, onIssue, hasRun = false, fileBytesLimit }: {
   draftId: string;
+  fileScope?: string;
   schema: JsonSchema;
   value: JsonValue;
   onChange: (value: JsonValue) => void;
@@ -47,6 +51,31 @@ export function RunPreparationDialog({ draftId, schema, value, onChange, onInval
   const fileRead = useRef<AbortController | undefined>(undefined);
   useEffect(() => { latestInput.current = { value, onChange, inputInvalid }; }, [value, onChange, inputInvalid]);
   useEffect(() => () => fileRead.current?.abort(), []);
+  const changed = useRef(false);
+  const [restoreMessage, setRestoreMessage] = useState("");
+  const scope = deployment.workflowFileMode === "local" ? fileScope : undefined;
+  useEffect(() => {
+    if (!scope || changed.current || refs(latestInput.current.value).length) return;
+    let mounted = true;
+    void loadFileSelection(scope, schema).then(selection => {
+      if (!mounted || changed.current || !Object.keys(selection).length) return;
+      const current = latestInput.current;
+      current.onChange({...obj(current.value), ...selection});
+      setRestoreMessage("已恢复上次在本机选择的文件，请核对后运行。");
+    }).catch(() => {
+      if (mounted && !changed.current) setRestoreMessage("本机文件已清理或无法读取，请重新选择。");
+    });
+    return () => { mounted = false; };
+  }, [scope, schema]);
+
+  function editInput(next: JsonValue) {
+    changed.current = true;
+    setRestoreMessage("");
+    setTouched(true);
+    onChange(next);
+    if (scope) void saveFileSelection(scope, schema, next).catch(() => setRestoreMessage("无法保存选择，刷新后需重新选择文件。"));
+  }
+
   const validation = validateSchemaValue(schema, value);
   const valid = validation.valid && !inputInvalid;
   const hasDraft = Boolean(value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length);
@@ -102,7 +131,8 @@ export function RunPreparationDialog({ draftId, schema, value, onChange, onInval
       {fileError ? <p role="alert">{fileError}</p> : null}
       {fileStatus ? <p role="status">{fileStatus}</p> : null}
     </details> : null}
-    {fields ? <SchemaForm draftId={draftId} draftKind="run-input" label="启动输入" modeToggle="link" schema={schema} value={value} onChange={next => { setTouched(true); onChange(next); }} onInvalid={onInvalid} showValidation={touched || focusErrorRequest > 0 || hasDraft} focusErrorRequest={focusErrorRequest} focusPointer={focusPointer} /> : <p className="wf-dialog-intro">这次运行不需要填写启动输入。</p>}
+    {fields ? <SchemaForm draftId={draftId} draftKind="run-input" label="启动输入" modeToggle="link" schema={schema} value={value} onChange={editInput} onInvalid={onInvalid} showValidation={touched || focusErrorRequest > 0 || hasDraft} focusErrorRequest={focusErrorRequest} focusPointer={focusPointer} /> : <p className="wf-dialog-intro">这次运行不需要填写启动输入。</p>}
+    {restoreMessage && <p role="status" className="wf-field-note">{restoreMessage}</p>}
     {showIssue ? <p role="alert">请先补齐或修正启动输入；当前不会创建运行。</p> : null}
     {dirty ? <p className="wf-field-note">当前修改会在运行前自动保存；保存失败不会启动运行。</p> : null}
     {consent ? <ConsentSummary plan={consent}/> : warning ? <p role="alert">{warning}</p> : null}
