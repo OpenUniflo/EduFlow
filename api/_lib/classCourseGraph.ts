@@ -109,3 +109,30 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     }] : [];
   });
 }
+
+// An explicitly issued practical task may itself be the first activity for a
+// class-authored node. This only permits starting the review flow. It never
+// declares the covered knowledge learned or bypasses a required Learn path.
+export function reviewOnlyTargets(ids: string[], graph: KnowledgeGraph, acquired: Set<string>, required: Set<string>) {
+  return ids.length > 0 && ids.every(id => {
+    if (acquired.has(id)) return true;
+    const node = graph.nodes.find(n => n.id === id);
+    return node?.scope === "user" && node.status === "active" && !required.has(id) &&
+      !graph.edges.some(edge => edge.target === id && edge.strength === "hard" && !acquired.has(edge.source));
+  });
+}
+
+export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[]) {
+  const course = await db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle();
+  if (!dataOrThrow(course.data,course.error,"Class course scope")?.class_scoped) return false;
+  const result = await db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle();
+  const map = dataOrThrow(result.data,result.error,"Class edition")?.course_map as ClassCourseMap | undefined;
+  if (!map || map.relations?.some(edge => !edge.strength && ids.includes(edge.target))) return false;
+  const graph = await readClassCourseGraph(db,courseId,map);
+  const statuses = await readClassKnowledgeStatuses(db,actor,graph.nodes.map(n=>n.id));
+  const paths = await db.from("micro_learning_paths").select("knowledge_id,course_id")
+    .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published");
+  const required = (dataOrThrow(paths.data,paths.error,"Class learning requirements") ?? [])
+    .filter(row => !row.course_id || row.course_id === courseId).map(row=>row.knowledge_id);
+  return reviewOnlyTargets(ids, graph, new Set(acquiredClassKnowledge(statuses)), new Set(required));
+}

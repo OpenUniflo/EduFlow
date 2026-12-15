@@ -16,7 +16,7 @@ import type {
   WorkflowDefinitionV2,
   WorkflowDocumentV2,
 } from "../../src/features/workflow/domain/v2/types.js";
-import { acquiredClassKnowledge, readClassCourseCounts, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
+import { issuedReviewOnly, acquiredClassKnowledge, readClassCourseCounts, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
 import { courseMap } from "../../src/features/course/classroom/courseMap.js";
 import { z } from "zod";
 import { handleApi, ApiError, json, methodNotAllowed } from "../_lib/http.js";
@@ -354,7 +354,9 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
       (n) => knowledge.find((k) => k.node_id === n.id)?.status,
     ),
     hardDependencyStatuses: dependencies,
-    browserReview: process.env.EDUFLOW_BROWSER_RUNTIME === "1",
+    browserReview: process.env.EDUFLOW_BROWSER_RUNTIME === "1" ||
+      (process.env.VITE_EDUFLOW_BROWSER_RUNTIME === "true" && task.knowledge.length > 0 &&
+       await issuedReviewOnly(db, actor, r.course_id, r.draft_revision, task.knowledge.map(n => n.id))),
   }).reason;
   return {
     id,

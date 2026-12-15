@@ -57,7 +57,7 @@ export function fileIssue(s: JsonSchema, v: unknown) {
     .map((x) => x.replace(/^\./, ""))
     .filter(Boolean);
   for (const f of list) {
-    if (!isRef(f)) return "请先上传文件";
+    if (!isRef(f)) return "请先选择文件";
     if (f.size > Math.min(20, Number(s["x-size"] ?? 20)) * MiB) return "文件超过大小限制";
     if (ext.length && !ext.includes(f.name.split(".").pop()!.toLowerCase()))
       return "请选择 " + ext.join("、") + " 格式的文件";

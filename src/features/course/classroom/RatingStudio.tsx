@@ -70,7 +70,7 @@ export function valueSummary(v: JsonValue | undefined, schema?: JsonSchema) {
         return (
           ((prop && typeof prop === "object" && !Array.isArray(prop) && prop.title) || k) +
           " " +
-          (isValueSlot(x) ? "由学生填写" : isSlot(x) ? "由学生上传" : refs(x).length ? refs(x).map(f=>f.name).join("、") : typeof x === "boolean" ? (x ? "是" : "否") : summaryText(x))
+          (isValueSlot(x) ? "由学生填写" : isSlot(x) ? "由学生在本机选择" : refs(x).length ? refs(x).map(f=>f.name).join("、") : typeof x === "boolean" ? (x ? "是" : "否") : summaryText(x))
         );
       })
       .join(" · ") || "—"
