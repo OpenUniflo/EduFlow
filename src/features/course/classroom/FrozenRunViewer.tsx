@@ -1,7 +1,6 @@
 import { isLocalFileUsed } from "@/features/workflow/domain/v2/files";
-import type { JsonValue as DisplayValue } from "@/features/workflow/domain/v2/types";
 
-function displayInput(value: DisplayValue): DisplayValue {
+function displayInput(value: JsonValue): JsonValue {
   if (isLocalFileUsed(value)) return "已使用本机文件（未提交原件）";
   if (Array.isArray(value)) return value.map(displayInput);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, displayInput(v)]));
