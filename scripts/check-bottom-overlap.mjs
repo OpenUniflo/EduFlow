@@ -4,7 +4,7 @@
  *
  * Requires Playwright from the environment; this repository intentionally does
  * not add it as a dependency. Example:
- *   NODE_PATH=/Users/fanyuhang/Documents/OpenUniflo/playwright/node_modules \
+ *   NODE_PATH="$PLAYWRIGHT_MODULES" \
  *     node scripts/check-bottom-overlap.mjs
  *
  * The primary graph/canvas/reading workspace is excluded: its 3D cards and
@@ -26,7 +26,7 @@ try {
 
 const BASE = process.env.EDUFLOW_BASE_URL ?? "http://localhost:5173";
 const ACCOUNT_DIR = process.env.EDUFLOW_ACCOUNT_DIR
-  ?? "/private/tmp/claude-501/-Users-fanyuhang-Documents-OpenUniflo-EduFlow/9f4374c6-ac1f-468f-a0ea-e3aafba16fea/scratchpad/conv-f/my4";
+  ?? path.resolve(".acceptance/accounts");
 const SHOTS_DIR = process.env.EDUFLOW_SHOTS_DIR ?? path.resolve("artifacts/bottom-overlap");
 const REPORT = process.env.EDUFLOW_REPORT ?? path.join(SHOTS_DIR, "overlap-report.json");
 fs.mkdirSync(SHOTS_DIR, { recursive: true });

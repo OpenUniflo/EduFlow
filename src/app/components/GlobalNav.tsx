@@ -1,3 +1,5 @@
+import { useClassData } from "@/features/course/classroom/client";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { Bell, Blocks, Eye, GraduationCap, History, Home, LayoutGrid, LogIn, Network, Settings2, ShieldCheck, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -44,12 +46,12 @@ export function getPrimaryNavigationItems(session?: MockSession | null): GlobalN
   }).map((id) => learnerNavigationItems[id]);
 }
 
-function NavItem({ item }: { item: GlobalNavItem }) {
+function NavItem({ item, pending=0 }: { item: GlobalNavItem;pending?:number }) {
   const Icon = item.icon;
   return (
-    <NavLink className="ef-nav-item" data-nav-id={item.id} end={item.to === "/"} to={item.to}>
+    <NavLink className="ef-nav-item" data-nav-id={item.id} end={item.to === "/"} to={item.to} aria-label={item.label}>
       <Icon size={20} aria-hidden />
-      <span>{item.label}</span>
+      <span>{item.label}{pending>0&&<sup title={pending+" 份待评作业"}>{pending}</sup>}</span>
     </NavLink>
   );
 }
@@ -68,6 +70,7 @@ export function GlobalNav({ session, onLogout, onOpenResources }: { session?: Mo
     }
   }, [lastPath, location.pathname]);
 
+  const assigned = useClassData<{assigned:number;todo:number;pending:number}>("counts",{},0,browserFirstRelease && !!session && canManageCourses(session),session?.userId);
   const accountLabel = session ? shortDisplayName(session.name) : "";
   const accountMenu: ReactNode = accountOpen && session && typeof document !== "undefined"
     ? createPortal(
@@ -100,7 +103,7 @@ export function GlobalNav({ session, onLogout, onOpenResources }: { session?: Mo
           <BrandMark variant="rail" size={22} />
         </NavLink>
         <div className="ef-nav-grp">
-          {getPrimaryNavigationItems(session).map((item) => <NavItem key={item.id} item={item} />)}
+          {getPrimaryNavigationItems(session).map((item) => <NavItem key={item.id} item={item} pending={item.id==="teaching"?assigned.data?.pending:0} />)}
         </div>
         <div className="ef-nav-spacer" />
         {session ? (

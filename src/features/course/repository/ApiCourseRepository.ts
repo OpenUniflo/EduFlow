@@ -12,7 +12,7 @@ export class ApiCourseRepository implements CourseRepository {
   async hydrate(userId?: string, snapshot?: { courses: CourseRuntimeData[] }) {
     const result = snapshot ?? await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses");
     const access = userId ? userKnowledgeAccess(userId) : globalKnowledgeAccess;
-    result.courses.forEach((runtime) => runtime.course.lifecycle === "draft"
+    result.courses.forEach((runtime) => (runtime.course.lifecycle === "draft" || runtime.course.classScoped && runtime.course.lifecycle === "archived")
       ? validateCourseIntegrity(runtime, this.knowledgeRepository, access)
       : validateCourseRuntime(runtime, this.knowledgeRepository, access));
     this.runtimes = result.courses;

@@ -1,3 +1,4 @@
+import type {ResourceHint} from "./portableResources";
 import type { ResultPresentation } from "@/shared/workflow/resultPresentation";
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -20,7 +21,7 @@ export type WorkflowGraphLayout = { resultPresentation?: ResultPresentation; nod
 export type EditorDocumentV2 = { schemaVersion: 1; workflowId: string; editorRevision: number; definitionRevision: number; graphs?: Record<string, WorkflowGraphLayout>; resultPresentation?: ResultPresentation; nodes: Record<string, { x: number; y: number; width?: number; height?: number; collapsed?: boolean }>; edges: Record<string, { sourceHandle?: string; targetHandle?: string; routing?: WorkflowRouting }>; viewport?: { x: number; y: number; zoom: number } };
 export type WorkflowDiagnostic = { code: string; severity: "error" | "warning"; message: string; graphPath?:string[]; nodeId?: string; transitionId?: string; pointer?: string; scope?: "definition" | "input" | "environment" | "run"; requestId?: string; clientRequestId?: string; draftGeneration?: number; runId?: string; stepId?: string; invocation?: number };
 export type WorkflowCompileResult = { valid: boolean; diagnostics: WorkflowDiagnostic[]; semanticHash?: string; compileFingerprint?: string; requiredCapabilities: string[]; environmentReadiness?: string; checks?: { structure: boolean; environment: boolean; input: "unchecked" | boolean }; requestId?: string; clientRequestId?: string; draftGeneration?: number };
-export type WorkflowDocumentV2 = { definition: WorkflowDefinitionV2; editor: EditorDocumentV2; structuralValidity?: boolean; diagnostics?: WorkflowDiagnostic[]; archived?: boolean };
+export type WorkflowDocumentV2 = { resourceHints?: ResourceHint[]; definition: WorkflowDefinitionV2; editor: EditorDocumentV2; structuralValidity?: boolean; diagnostics?: WorkflowDiagnostic[]; archived?: boolean };
 export type WorkflowNodeOutline = { id: string; type: string; label: string };
 /** Distinct-Workflow counts for the Works card. Call sites are counted separately. */
 export type WorkflowRelationSummary = {
@@ -40,6 +41,7 @@ export type WorkflowTemplateBinding = {
 };
 export type WorkflowTemplateRequirement = Omit<WorkflowTemplateBinding, "graphPath"> & { componentName: string; label: string };
 export type WorkflowTemplateDetail = WorkflowTemplateSummary & {
+  editor?:EditorDocumentV2; components?:{definition:WorkflowDefinitionV2;editor?:EditorDocumentV2}[];
   definition: WorkflowDefinitionV2;
   package?: { componentCount: number; requirements: WorkflowTemplateRequirement[]; variables: { key: string; componentName: string; nodeId: string; label: string }[] };
 };
@@ -88,7 +90,7 @@ export type WorkflowDeleteImpact = { revision: number; revisions: number; runs: 
 export type WorkflowEnvironment = { environmentRef: string; environmentRevision: string; name: string; access?: "owners" | "authenticated"; capabilities: string[]; providers: { ref: string; name: string; modelRefs: string[]; origin?: "environment" | "user"; connectionRef?: string; version?: number }[]; connectors: { ref: string; name: string; transport: string; origin?: "environment" | "user"; connectionRef?: string; version?: number; discoveredToolNames?: string[] }[]; limits?: JsonValue; variables?: Record<string,string|number|boolean>; configurationRevision?: number };
 export type TransformOperation = { label?: string; inputSchema: JsonSchema; outputSchema: JsonSchema };
 export type TransformOperations = Readonly<Record<string, TransformOperation>>;
-export type WorkflowTool = { ref: string; name: string; description?: string; contractDigest: string; inputSchema: JsonSchema; outputSchema?: JsonSchema; available?: boolean; adapter?: string; sideEffect?: string; declaredReadOnly?: boolean; declaredDestructive?: boolean; diagnostics?: WorkflowDiagnostic[]; connectorRef?: string; origin?: "environment" | "user"; connectionRef?: string; version?: number; group?: string; apiCopy?: Record<string, JsonValue> };
+export type WorkflowTool = { portable?: Omit<ResourceHint,"node"|"index">; ref: string; name: string; description?: string; contractDigest: string; inputSchema: JsonSchema; outputSchema?: JsonSchema; available?: boolean; adapter?: string; sideEffect?: string; declaredReadOnly?: boolean; declaredDestructive?: boolean; diagnostics?: WorkflowDiagnostic[]; connectorRef?: string; origin?: "environment" | "user"; connectionRef?: string; version?: number; group?: string; apiCopy?: Record<string, JsonValue> };
 export type WorkflowExecutionError = { code: string; category?: string; message: string; retryable?: boolean; externalStatus?: number; httpStatus?: number; reason?: string; provider?: string; model?: string; host?: string; tool?: string; effect?: string; elapsedMs?: number; timeoutMs?: number; graphPath?:string[]; nodeId?: string; invocation?: number; stage?: "input_resolution"; pointer?: string; field?: string; expectedType?: string; actualType?: string; expectedLabel?: string; actualLabel?: string; valueSource?: string };
 export type WorkflowRunV2 = {
   operation?: "initial" | "next" | "branch" | null;
@@ -114,8 +116,9 @@ export type WorkflowStepExecutionV2 = {
   graphPath?: string[]; graphNamespace?: string; parentTaskId?: string;
   workflowId?: string; revision?: number; workflowPath?: WorkflowPathEntry[];
 };
-export type WorkflowStepV2 = { execution?: WorkflowStepExecutionV2; taskId?: string; graphPath?: string[]; namespace?: string[]; parentStepId?: string; stepId: string; runId: string; nodeId: string; invocation: number; attempt: number; status: string; input?: JsonValue; output?: JsonValue; inputRef?: string; outputRef?: string; stateVersionBefore?: number; stateVersionAfter?: number; startedAt?: string; finishedAt?: string; error?: { code: string; message: string; category?: string; retryable?: boolean; externalStatus?: number; httpStatus?: number; reason?: string; provider?: string; model?: string; host?: string; tool?: string; effect?: string; elapsedMs?: number; timeoutMs?: number }; toolCallIds?: string[] };
-export type WorkflowLaunchContext = { courseId: string; assignmentId: string; workflowTemplateId: string; workflowInput?: JsonValue };
+export type StepRecovery = { code:string; category:string; message:string; mode:"failure"|"unavailable"; httpStatus?:number };
+export type WorkflowStepV2 = { recovery?:StepRecovery; modelUsage?: {model?:string;inputTokens?:number;outputTokens?:number;totalTokens?:number}; execution?: WorkflowStepExecutionV2; taskId?: string; graphPath?: string[]; namespace?: string[]; parentStepId?: string; stepId: string; runId: string; nodeId: string; invocation: number; attempt: number; status: string; input?: JsonValue; output?: JsonValue; inputRef?: string; outputRef?: string; stateVersionBefore?: number; stateVersionAfter?: number; startedAt?: string; finishedAt?: string; error?: { code: string; message: string; category?: string; retryable?: boolean; externalStatus?: number; httpStatus?: number; reason?: string; provider?: string; model?: string; host?: string; tool?: string; effect?: string; elapsedMs?: number; timeoutMs?: number }; toolCallIds?: string[] };
+export type WorkflowLaunchContext = { deliveryId?:string; releaseId?:string; caseId?:string; rubricVersion?:number; courseId: string; assignmentId: string; workflowTemplateId: string; workflowInput?: JsonValue };
 
 
 export type WorkflowRevisionSummary = { revision: number; name: string; createdAt: string; definitionHash: string; availability: "available" };

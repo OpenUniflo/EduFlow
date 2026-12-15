@@ -212,8 +212,13 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     }
     const server = await requireTeacher(user.id);
     const courseId = learnerCourseId;
+    if (request.query?.scope === "invited") {
+      json(response, 200, { submissions: await invitedWorkflowReviews(server, user.id, courseId) });
+      return;
+    }
     const invited = request.query?.includeInvitations==="1" ? await invitedWorkflowReviews(server,user.id,courseId) : [];
-    const reviewCourses = await allRows(client.from("courses").select("id").eq("course_type","standard").order("id"),"Reviewable courses");
+    const scopedCourses = client.from("courses").select("id").eq("course_type","standard");
+    const reviewCourses = await allRows((request.query?.scope === "owned" ? scopedCourses.eq("author_user_id",user.id) : scopedCourses).order("id"),"Reviewable courses");
     const reviewCourseIds = reviewCourses.map(row=>String(row.id));
     if (!reviewCourseIds.length || (courseId && !reviewCourseIds.includes(courseId))) {
       json(response,200,{submissions:invited}); return;

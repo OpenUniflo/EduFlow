@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Navigate, Route as RouterRoute, Routes, useLocation, useMatch, useNavigate } from "react-router-dom";
+import { Navigate, Route as RouterRoute, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
 import { Network } from "lucide-react";
 import { AuthProvider } from "@/features/auth/AuthContext";
 import { clearSavedResponseDrafts } from "@/features/workflow/editor/v2/responseDraft";
@@ -43,11 +43,20 @@ const ArchivePage = lazy(() => import("@/features/archive/pages/ArchivePage").th
 const AssignmentExperiencePage = lazy(() => import("@/features/course/pages/AssignmentExperiencePage").then(module => ({ default: module.AssignmentExperiencePage })));
 const CourseCreationWorkspacePage = lazy(() => import("@/features/course/pages/CourseCreationWorkspacePage").then(module => ({ default: module.CourseCreationWorkspacePage })));
 const CourseGraphPage = lazy(() => import("@/features/course/pages/CourseGraphPage").then(module => ({ default: module.CourseGraphPage })));
+const ManualCourseCreationPage = lazy(() => import("@/features/course/pages/ManualCourseCreationPage").then(module => ({ default: module.ManualCourseCreationPage })));
+const SubmittedWorkRoute = lazy(() => import("@/features/course/classroom/SubmittedWorkRoute").then(module => ({ default: module.SubmittedWorkRoute })));
+const LegacyTeacherSubmission = lazy(() => import("@/features/course/classroom/SubmittedWorkRoute").then(module => ({ default: module.LegacyTeacherSubmission })));
+const SubmissionsPage = lazy(() => import("@/features/course/classroom/TeacherWork").then(module => ({ default: module.SubmissionsPage })));
+const ComparePage = lazy(() => import("@/features/course/classroom/TeacherWork").then(module => ({ default: module.ComparePage })));
+const ClassCourseEditor = lazy(()=>import("@/features/course/classroom/ClassCourseEditor").then(m=>({default:m.ClassCourseEditor})));
+const StudentCourse = lazy(()=>import("@/features/course/classroom/StudentCourse").then(m=>({default:m.StudentCourse})));
+const ClassesPage = lazy(() => import("@/features/course/classroom/ClassesPage"));
 const CourseManagementPage = lazy(() => import("@/features/course/pages/CourseManagementPage").then(module => ({ default: module.CourseManagementPage })));
 const LessonPage = lazy(() => import("@/features/material/pages/LessonPage").then(module => ({ default: module.LessonPage })));
 const RecordsPage = lazy(() => import("@/features/records/pages/RecordsPage").then(module => ({ default: module.RecordsPage })));
 const SettingsPage = lazy(() => import("@/features/settings/pages/SettingsPage").then(module => ({ default: module.SettingsPage })));
 const WorkflowLibraryPage = lazy(() => import("@/features/workflow/pages/WorkflowLibraryPage").then(module => ({ default: module.WorkflowLibraryPage })));
+const WorkWithLinks = lazy(() => import("@/features/course/classroom/TaskLink").then(m=>({default:m.WorkWithLinks})));
 const WorkflowV2Route = lazy(() => import("@/features/workflow/pages/WorkflowV2Entry").then(module => ({ default: module.WorkflowV2Route })));
 
 type GlobalResources = { tab: McpTab; focusRef: string; notice: string };
@@ -99,6 +108,13 @@ const passwordResetEnabled = isPasswordResetEnabled();
 
 function AssistantRuntimeBoundary({ session, children }: { session: MockSession | null; children: ReactNode }) {
   return session ? <AssistantRuntimeProvider session={session}><CapabilityEvidenceBoundary session={session}>{children}</CapabilityEvidenceBoundary></AssistantRuntimeProvider> : children;
+}
+
+function SubmissionBookmark() {
+  const {deliveryId} = useParams();
+  const query = new URLSearchParams(useLocation().search);
+  query.set("task", deliveryId ?? "");
+  return <Navigate to={"/classwork/"+deliveryId+"/course?"+query} replace/>;
 }
 
 function LegacyRedirect() {
@@ -352,9 +368,12 @@ export default function App() {
     />;
   }
 
-  const launchActionRun = new URLSearchParams(location.search).get("actionRunId");
+  const workQuery = new URLSearchParams(location.search);
+  const submissionId = workQuery.get("submission");
+  const review = workQuery.get("review") === "1";
+  const launchActionRun = workQuery.get("actionRunId");
   const libraryReturn = typeof location.state?.workflowLibraryReturn === "string" && /^\/works(?:\?|$)/.test(location.state.workflowLibraryReturn) ? location.state.workflowLibraryReturn : "/works";
-  const editor = routeWorkflowId && session
+  const workEditor = routeWorkflowId && session
     ? <WorkflowV2Route
       key={JSON.stringify([session.userId, routeWorkflowId, assignmentContext?.courseId, assignmentContext?.assignmentId])}
       ownerId={session.userId} workflowId={routeWorkflowId} navigation={null} focus={workflowFocus}
@@ -365,6 +384,7 @@ export default function App() {
     />
     : <NotFoundPage onHome={() => navigate("/")} onArchive={() => navigate("/archive")} />;
 
+  const editor = routeWorkflowId && session && !assignmentContext ? <WorkWithLinks owner={session.userId} id={routeWorkflowId}>{workEditor}</WorkWithLinks> : workEditor;
   if (!ready) return <ConnectionScreen />;
   if (startupError) return <ConnectionScreen error={startupError} onRetry={() => void retryStartup()} />;
 
@@ -381,11 +401,22 @@ export default function App() {
               <RouterRoute path="/" element={session ? <LearningPage session={session} onLogout={logout} /> : <PublicHomePage />} />
               <RouterRoute path="/archive" element={<KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><ArchivePage session={session} onRetry={reloadArchiveData} /></KnowledgeCompatibilityRoute>} />
               <RouterRoute path="/learn/micro/:knowledgeId" element={<KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><MicroLearningExperience session={session} onLogout={logout} repository={applicationServices.microLearningRepository} /></KnowledgeCompatibilityRoute>} />
-              <RouterRoute path="/works" element={protectedElement(session ? <WorkflowLibraryPage userId={session.userId} learnerStateService={applicationServices.learnerStateService} onOpenWorkflow={(id, returnTo, focus) => navigate(`/works/${id}`, { state: { workflowLibraryReturn: returnTo, ...(focus ? { workflowFocus: focus } : {}) } })} versionPreviews={applicationServices.preview?.workflowVersions ?? []} /> : null)} />
-              <RouterRoute path="/works/:workflowId" element={protectedElement(editor)} />
+              <RouterRoute path="/works" element={protectedElement(session ? <WorkflowLibraryPage key={session.userId} userId={session.userId} learnerStateService={applicationServices.learnerStateService} onOpenWorkflow={(id, returnTo, focus) => navigate(`/works/${id}`, { state: { workflowLibraryReturn: returnTo, ...(focus ? { workflowFocus: focus } : {}) } })} versionPreviews={applicationServices.preview?.workflowVersions ?? []} /> : null)} />
+              <RouterRoute path="/works/:workflowId" element={protectedElement(session && submissionId
+                ? <SubmittedWorkRoute key={session.userId+submissionId} owner={session.userId} submissionId={submissionId} teacher={review}/>
+                : editor)} />
               <RouterRoute path="/courses" element={<LegacyRedirect />} />
               <RouterRoute path="/courses/" element={<LegacyRedirect />} />
               <RouterRoute path="/courses/create" element={protectedElement(session ? <CourseCreationWorkspacePage session={session} onLogout={logout} entryMode="learner" /> : null)} />
+              <RouterRoute path="/teaching/courses/:courseId" element={session && canManageCourses(session)?<ClassCourseEditor owner={session.userId} key={session.userId}/>:protectedElement(<Navigate to="/" replace />)}/>
+              <RouterRoute path="/classwork/:deliveryId/course" element={protectedElement(session ? <StudentCourse key={session.userId} session={session}/> : null)}/>
+              <RouterRoute path="/classwork/:deliveryId" element={protectedElement(<SubmissionBookmark/>)}/>
+              <RouterRoute path="/classwork" element={<Navigate to="/?panel=1" replace/>} />
+              <RouterRoute path="/teaching/classes" element={!session ? protectedElement(null) : canManageCourses(session) ? <ClassesPage/> : <Navigate to="/" replace />} />
+              <RouterRoute path="/teaching/submissions" element={!session ? protectedElement(null) : canManageCourses(session) ? <SubmissionsPage/> : <Navigate to="/" replace />} />
+              <RouterRoute path="/teaching/submissions/:submissionId" element={!session ? protectedElement(null) : canManageCourses(session) ? <LegacyTeacherSubmission owner={session.userId}/> : <Navigate to="/" replace />} />
+              <RouterRoute path="/teaching/compare" element={!session ? protectedElement(null) : canManageCourses(session) ? <ComparePage/> : <Navigate to="/" replace />} />
+              <RouterRoute path="/teaching/create/blank" element={!session ? protectedElement(null) : canManageCourses(session) ? <ManualCourseCreationPage session={session} onLogout={logout}/> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching" element={!session ? protectedElement(null) : canManageCourses(session) ? <CourseManagementPage session={session} onLogout={logout} /> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/create" element={!session ? protectedElement(null) : canManageCourses(session) ? <CourseCreationWorkspacePage session={session} onLogout={logout} entryMode="teacher" /> : <Navigate to="/" replace />} />
               <RouterRoute path="/course-management" element={<LegacyRedirect />} />

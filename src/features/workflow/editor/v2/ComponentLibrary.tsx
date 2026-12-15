@@ -7,7 +7,7 @@ type ComponentGroup = { title: string; items: ComponentItem[] };
 
 const groups: ComponentGroup[] = [
   { title: "AI", items: [{ type: "core.llm", label: "使用模型生成内容", description: "根据提示词生成、分析或提取内容", group: "AI", tone: "violet", icon: Bot }] },
-  { title: "获取数据", items: [{ type: "core.tool", label: "调用接口或工具", description: "发送 HTTP API 请求，或调用 MCP 工具", group: "获取数据", tone: "slate", icon: Wrench }] },
+  { title: "获取数据", items: [{ type: "core.tool", label: "调用工具", description: "连接 MCP 服务或 HTTP API", group: "获取数据", tone: "slate", icon: Wrench }] },
   {
     title: "流程控制",
     items: [

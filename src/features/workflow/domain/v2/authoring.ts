@@ -1,7 +1,7 @@
-import { definitionSchemaV2, jsonValueSchema, bindingSchema } from "./schema";
+import { definitionSchemaV2, jsonValueSchema, bindingSchema } from "./schema.js";
 import { z } from "zod";
-import { workflowReferenceIssue, workflowReferenceInNode } from "./workflowReferences";
-import { isSendTargetEdge, sendTargetRelations } from "./sendProjection";
+import { workflowReferenceIssue, workflowReferenceInNode } from "./workflowReferences.js";
+import { isSendTargetEdge, sendTargetRelations } from "./sendProjection.js";
 import type { EditorDocumentV2, JsonSchema, JsonValue, WorkflowDefinitionV2, WorkflowGraphLayout, WorkflowNodeV2 } from "./types";
 
 /** Frontend authoring contracts. These are saved drafts, never an executor registry. */

@@ -36,14 +36,20 @@ export type RecordEventType = (typeof RECORD_EVENT_TYPES)[number];
 export const RECORD_RANGES = ["today", "week", "last30", "all"] as const;
 export type RecordRange = (typeof RECORD_RANGES)[number];
 
-export type RecordStatus = "learned" | "pending" | "needs_revision" | "passed" | "version";
+export type RecordStatus = "learned" | "pending" | "needs_revision" | "passed" | "withdrawn" | "version";
 
-export type RecordLinkKind = "practice" | "course" | "knowledge" | "micro" | "workflow" | "conversation";
+export type RecordLinkKind = "practice" | "classwork" | "course" | "knowledge" | "micro" | "workflow" | "conversation";
+
+export type RecordLinkState = {
+  /** Class submissions open the reader's frozen work and return to the record page. */
+  receiptOrigin?: "records";
+};
 
 export type RecordLink = {
   kind: RecordLinkKind;
   label: string;
   to: string;
+  state?: RecordLinkState;
 };
 
 export type RecordFeedbackItem = {
@@ -71,6 +77,12 @@ export type RecordEventMeta = {
   source?: "initial" | "adjustment" | "restore";
   estimatedMinutes?: number;
   basisCount?: number;
+  /** Real class name copied from the authorized class receipt. */
+  className?: string;
+  /** Published task revision shown as 题面 vN. */
+  taskRevision?: number;
+  /** Server withdrawal timestamp; the submission time itself never moves. */
+  withdrawnAt?: string;
 };
 
 export type RecordEvent = {
@@ -544,6 +556,27 @@ function outcomeStatus(outcome: string): RecordStatus {
   if (outcome === "passed") return "passed";
   if (outcome === "failed") return "needs_revision";
   return "pending";
+}
+
+/** Converts a class receipt status without inventing an outcome or a timestamp. */
+export function classSubmissionRecordStatus(status: string | null | undefined, withdrawn = false): RecordStatus {
+  if (withdrawn) return "withdrawn";
+  switch ((status ?? "").trim().toLowerCase()) {
+    case "accepted":
+    case "passed":
+      return "passed";
+    case "needs_revision":
+    case "needs_changes":
+      return "needs_revision";
+    case "withdrawn":
+      return "withdrawn";
+    case "submitted":
+    case "pending":
+    case "in_review":
+      return "pending";
+    default:
+      return "pending";
+  }
 }
 
 function itemScoreMaximum(item: RawRecordRow): number | undefined {

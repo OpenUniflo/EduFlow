@@ -1,16 +1,28 @@
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { jsonSchema, streamText, tool, type ModelMessage, type ToolSet } from "ai";
 import { readAccountData, updateAccountData } from "./accountStore";
-import { browserNetworkAddressSpace } from "./networkAddressSpace";
 import { modelEndpoint } from "./modelEndpoint";
 import { browserFirstRelease } from "./release";
-import { ApiRequestError, apiRequest } from "../api/apiClient";
+import { browserModelBindingKey, forgetModelProviderKeys, legacyBrowserModelRef, providerKey, readModelProviderLibrary, type BrowserModelBinding } from "./modelProviderStore";
 
 export { modelEndpoint } from "./modelEndpoint";
 
 export type BrowserModelSettings = { endpoint: string; model: string };
 type ModelCredentials = BrowserModelSettings & { key: string };
 export type BrowserModelConfiguration = ModelCredentials & { rememberKey?: boolean; cloudSync?: boolean };
+
+export type BrowserModelSource = "local" | "cloud";
+export type BrowserModelCopies = {
+  local?: BrowserModelConfiguration;
+  cloud?: ModelCredentials;
+  source?: BrowserModelSource;
+  cloudUnavailable: boolean;
+};
+
+export class BrowserModelCloudUnavailable extends Error {
+  constructor() {
+    super("暂时无法读取云端模型配置。请重试，或在设置中切换到此浏览器。");
+    this.name = "BrowserModelCloudUnavailable";
+  }
+}
 
 type StoredBrowserModelSettings = BrowserModelSettings & { rememberedKey?: string };
 
@@ -52,13 +64,21 @@ export async function readLocalBrowserModelConfiguration(accountId: string): Pro
   };
 }
 
-function readCloudBrowserModelConfiguration(accountId: string) {
+function readCloudBrowserModelConfiguration(accountId: string, refresh = false) {
   const cached = cloudReads.get(accountId);
-  if (cached && cached.expiresAt > Date.now()) return cached.result;
-  const result = apiRequest<{ configuration: ModelCredentials | null }>(cloudSettingsPath, {
-    cache: "no-store", headers: accountHeaders(accountId), signal: AbortSignal.timeout(8_000),
-  }).then(({ configuration }) => configuration).catch((error) => {
-    if (error instanceof ApiRequestError && error.status === 404) return null;
+  if (!refresh && cached && cached.expiresAt > Date.now()) return cached.result;
+  // The workflow worker also imports this module. Account APIs may use window during initialization.
+  const result = import("../api/apiClient").then(async ({ apiRequest, ApiRequestError }) => {
+    try {
+      const { configuration } = await apiRequest<{ configuration: ModelCredentials | null }>(cloudSettingsPath, {
+        cache: "no-store", headers: accountHeaders(accountId), signal: AbortSignal.timeout(8_000),
+      });
+      return configuration;
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 404 && error.code === "MODEL_SYNC_DISABLED") return null;
+      throw error;
+    }
+  }).catch((error) => {
     if (cloudReads.get(accountId)?.result === result) cloudReads.delete(accountId);
     throw error;
   });
@@ -66,21 +86,81 @@ function readCloudBrowserModelConfiguration(accountId: string) {
   return result;
 }
 
-export async function readBrowserModelConfiguration(accountId: string): Promise<BrowserModelConfiguration | undefined> {
-  const local = await readLocalBrowserModelConfiguration(accountId);
-  if (!browserFirstRelease || (typeof navigator !== "undefined" && !navigator.onLine)) return local;
+function readBrowserModelSource(accountId: string) {
+  return readAccountData<BrowserModelSource>(accountId, "model-source");
+}
+
+export function selectBrowserModelSource(accountId: string, source: BrowserModelSource) {
+  return updateAccountData<BrowserModelSource>(accountId, "model-source", () => source);
+}
+
+export async function readBrowserModelCopies(accountId: string, refresh = false): Promise<BrowserModelCopies> {
+  const [local, preference, cloud] = await Promise.all([
+    readLocalBrowserModelConfiguration(accountId),
+    readBrowserModelSource(accountId),
+    readCloudBrowserModelConfiguration(accountId, refresh).catch(() => undefined),
+  ]);
+  const source = preference === "local" && local
+    ? "local" : cloud ? "cloud" : cloud === null && local ? "local" : undefined;
+  return { local, cloud: cloud ?? undefined, source, cloudUnavailable: cloud === undefined };
+}
+
+export async function removeLocalBrowserModelConfiguration(accountId: string) {
+  await updateAccountData<StoredBrowserModelSettings | undefined>(accountId, "model-settings", () => undefined);
+  sessionKeys.delete(accountId);
+  await selectBrowserModelSource(accountId, "cloud");
+}
+
+export async function readLegacyBrowserModelConfiguration(accountId: string): Promise<BrowserModelConfiguration | undefined> {
+  const [local, preference] = await Promise.all([
+    readLocalBrowserModelConfiguration(accountId), readBrowserModelSource(accountId),
+  ]);
+  if (!browserFirstRelease || (preference === "local" && local)) return local;
   try {
     const cloud = await readCloudBrowserModelConfiguration(accountId);
     return cloud ? { ...cloud, cloudSync: true } : local;
-  } catch (error) {
-    if (!local || (error instanceof ApiRequestError && (error.status === 401 || error.status === 409))) throw error;
-    return local;
+  } catch {
+    throw new BrowserModelCloudUnavailable();
   }
+}
+
+export async function readBrowserModelConfiguration(accountId: string): Promise<BrowserModelConfiguration | undefined> {
+  if (!browserFirstRelease) return readLegacyBrowserModelConfiguration(accountId);
+  const library = await readModelProviderLibrary(accountId);
+  if (!library.defaultBinding) return readLegacyBrowserModelConfiguration(accountId);
+  const binding = library.defaultBinding;
+  const provider = library.providers.find(item => item.ref === binding.providerRef && item.models.includes(binding.modelRef));
+  if (!provider) throw new Error("默认模型已停用，请在资源中心选择一个可用的模型。");
+  return { endpoint: provider.endpoint, model: binding.modelRef, key: providerKey(accountId, provider) };
+}
+
+export async function readBrowserModelEnvironment(account: string) {
+  const library = await readModelProviderLibrary(account);
+  const legacy = await readLegacyBrowserModelConfiguration(account).catch(() => undefined);
+  const providers = [
+    ...(legacy ? [{ ref: legacyBrowserModelRef, name: legacy.cloudSync ? "云端模型配置" : "本机配置的模型", modelRefs: [legacy.model] }] : []),
+    ...library.providers.map(item => ({ ref: item.ref, name: item.name, modelRefs: item.models })),
+  ];
+  const defaultBinding = library.defaultBinding ?? (legacy ? { providerRef: legacyBrowserModelRef, modelRef: legacy.model } : undefined);
+  return { providers, localProviders: library.providers, defaultBinding, legacy };
+}
+
+export async function resolveBrowserWorkflowModels(account: string, bindings: BrowserModelBinding[]) {
+  const library = await readModelProviderLibrary(account);
+  const legacy = bindings.some(item => item.providerRef === legacyBrowserModelRef)
+    ? await readLegacyBrowserModelConfiguration(account) : undefined;
+  return Object.fromEntries(bindings.flatMap(({ providerRef, modelRef }) => {
+    const pair = browserModelBindingKey(providerRef, modelRef);
+    if (providerRef === legacyBrowserModelRef) return legacy?.model === modelRef ? [[pair, legacy] as const] : [];
+    const entry = library.providers.find(item => item.ref === providerRef && item.models.includes(modelRef));
+    return entry ? [[pair, { endpoint: entry.endpoint, model: modelRef, key: providerKey(account, entry) }] as const] : [];
+  })) satisfies Record<string, BrowserModelConfiguration>;
 }
 
 export async function saveCloudBrowserModelConfiguration(accountId: string, value: ModelCredentials) {
   const configuration = { endpoint: modelEndpoint(value.endpoint), model: value.model.trim(), key: value.key.trim() };
   const generation = cloudSessionGeneration;
+  const { apiRequest } = await import("../api/apiClient");
   await apiRequest(cloudSettingsPath, {
     method: "PUT", headers: accountHeaders(accountId), body: JSON.stringify(configuration),
   });
@@ -91,6 +171,7 @@ export async function saveCloudBrowserModelConfiguration(accountId: string, valu
 
 export async function removeCloudBrowserModelConfiguration(accountId: string) {
   const generation = cloudSessionGeneration;
+  const { apiRequest } = await import("../api/apiClient");
   await apiRequest(cloudSettingsPath, { method: "DELETE", headers: accountHeaders(accountId) });
   if (generation === cloudSessionGeneration) {
     cloudReads.set(accountId, { expiresAt: Date.now() + cloudCacheLifetime, result: Promise.resolve(null) });
@@ -99,6 +180,7 @@ export async function removeCloudBrowserModelConfiguration(accountId: string) {
 
 export function forgetBrowserModelKey(accountId?: string) {
   cloudSessionGeneration++;
+  forgetModelProviderKeys(accountId);
   if (accountId) {
     sessionKeys.delete(accountId);
     cloudReads.delete(accountId);
@@ -108,54 +190,4 @@ export function forgetBrowserModelKey(accountId?: string) {
   }
 }
 
-export async function streamBrowserModel(options: {
-  configuration: BrowserModelConfiguration;
-  messages: ModelMessage[];
-  system?: string;
-  signal?: AbortSignal;
-  maxOutputTokens?: number;
-  tools?: { name: string; description?: string; schema: Record<string, unknown> }[];
-  onText?: (text: string) => void;
-}) {
-  const endpoint = modelEndpoint(options.configuration.endpoint);
-  const targetAddressSpace = browserNetworkAddressSpace(new URL(endpoint).hostname);
-  const secureFetch: typeof fetch = (input, init) => {
-    const options: RequestInit & { targetAddressSpace?: "local" | "loopback" } = {
-      ...init, credentials: "omit", redirect: "error", ...(targetAddressSpace ? { targetAddressSpace } : {}),
-    };
-    return fetch(input, options);
-  };
-  const provider = createOpenAICompatible({
-    name: "browser",
-    baseURL: endpoint,
-    ...(options.configuration.key ? { apiKey: options.configuration.key } : {}),
-    supportsStructuredOutputs: false,
-    includeUsage: true,
-    fetch: secureFetch,
-  });
-  const tools: ToolSet = Object.fromEntries((options.tools ?? []).map(entry => [
-    entry.name, tool({ description: entry.description, inputSchema: jsonSchema<Record<string, unknown>>(entry.schema) }),
-  ]));
-  const result = streamText({
-    model: provider.chatModel(options.configuration.model),
-    system: options.system,
-    messages: options.messages,
-    abortSignal: options.signal,
-    maxOutputTokens: options.maxOutputTokens,
-    maxRetries: 0,
-    ...(Object.keys(tools).length ? { tools } : {}),
-  });
-  let text = "";
-  for await (const part of result.fullStream) {
-    if (part.type === "error") throw part.error;
-    if (part.type === "abort") throw new DOMException("已停止生成。", "AbortError");
-    if (part.type === "text-delta") {
-      text += part.text;
-      options.onText?.(part.text);
-    }
-  }
-  const toolCalls = (await result.toolCalls).map(call => ({ id: call.toolCallId, name: call.toolName, arguments: call.input }));
-  if (!text.trim() && !toolCalls.length) throw new Error("模型未返回可显示的内容。");
-  const usage = await result.usage;
-  return { text, toolCalls, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, totalTokens: usage.totalTokens };
-}
+export { streamBrowserModel } from "./streamBrowserModel";

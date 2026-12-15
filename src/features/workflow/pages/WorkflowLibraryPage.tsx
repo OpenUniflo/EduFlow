@@ -1,6 +1,11 @@
+import { runStatusLabels } from "../editor/v2/executionObservation";
+import "../editor/v2/runDetails.css";
+import { CloudVersionChoice } from "../browser/BrowserWorkflowSync";
+import type { SyncConflict } from "../browser/browserDraftSync";
+import { WorkflowTransfer, resumeImport } from "../editor/v2/WorkflowTransfer";
+import {TemplateGallery} from "@/features/course/classroom/TeachingSources";
 import { browserFirstRelease } from "@/shared/browser/release";
 import { BrowserWorkflowApi } from "../browser/BrowserWorkflowApi";
-import { BrowserWorkflowHistory } from "../browser/BrowserWorkflowHistory";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, Clock3, FileText, FolderOpen, GitBranch, History, Link2, MoreHorizontal, Paperclip, Plus, Search, X } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -20,12 +25,96 @@ import type { WorkflowVersionPreview } from "./worksPreview";
 import { thumbnailNodes } from "./worksThumbnail";
 import "./worksOverview.css";
 
+import type { StudentDelivery } from "@/features/course/classroom/model";
+import { currentTasks, deliveryKey, roundLabel, studentTaskStatus } from "@/features/course/classroom/studentCourseTasks";
+import { classRequest, statusText, observeClasswork } from "@/features/course/classroom/client";
+import { receiptTaskKey, receiptWorkflowSummaries, type ClassReceiptSummary } from "@/features/course/classroom/receiptLinks";
+
+type PortfolioTask = MyPracticeSubmission & { classTask?: { delivery?:StudentDelivery; due?:number; key: string; deliveryId: string; className: string; revision: number; withdrawnAt: string | null } };
+
+function receiptTimestamp(receipt: ClassReceiptSummary) {
+  const parsed = Date.parse(receipt.time);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+/** Receipt history arrives newest first; equal timestamps keep that order. */
+function latestClassReceipt(receipts: readonly ClassReceiptSummary[]) {
+  let latest: ClassReceiptSummary | undefined;
+  for (const receipt of receipts) {
+    if (!latest || receiptTimestamp(receipt) > receiptTimestamp(latest)) latest = receipt;
+  }
+  return latest;
+}
+
+/**
+ * Summarize receipt metadata. The live task list scopes receipts to current deliveries first.
+ */
+export function classPortfolioItems(receipts: readonly ClassReceiptSummary[]): PortfolioTask[] {
+  const groups = new Map<string, ClassReceiptSummary[]>();
+  for (const receipt of receipts) {
+    const key = receiptTaskKey(receipt);
+    const group = groups.get(key);
+    if (group) group.push(receipt);
+    else groups.set(key, [receipt]);
+  }
+  return [...groups].map(([key, history]) => {
+    const latest = latestClassReceipt(history)!;
+    const currentDelivery = history.filter(receipt => receipt.delivery === latest.delivery);
+    const valid = currentDelivery.filter(receipt => !receipt.withdrawnAt);
+    const receipt = latestClassReceipt(valid) ?? latest;
+    const withdrawnAt = valid.length ? null : receipt.withdrawnAt || receipt.time;
+    return {
+      classTask: {key, deliveryId: receipt.delivery, className: receipt.className, revision: receipt.revision, withdrawnAt},
+      courseId: receipt.courseId, assignmentId: receipt.taskId, courseTitle: receipt.course,
+      assignmentTitle: receipt.title, status: receipt.status, attemptNumber: receipt.attempt,
+      updatedAt: withdrawnAt ?? receipt.time, submittedAt: receipt.time,
+      content: {kind:"workflow", attachmentCount:0},
+    };
+  });
+}
+
+export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassReceiptSummary[]): PortfolioTask[] {
+  const current = currentTasks(rows);
+  const ids = new Set(current.map(d => d.id));
+  const due = new Map<string,number>();
+  for (const d of rows) {
+    if (ids.has(d.id) || (d.latest && d.latest.status !== "needs_revision")) continue;
+    const key = deliveryKey(d);
+    due.set(key, (due.get(key) ?? 0) + 1);
+  }
+  const metadata = new Map(classPortfolioItems(receipts.filter(r => ids.has(r.delivery))).map(item => [item.classTask?.deliveryId, item]));
+  return current.map(d => {
+    const key = deliveryKey(d);
+    const prior = metadata.get(d.id);
+    return {
+      classTask: {key, deliveryId:d.id, delivery:d, className:d.className, revision:d.revision, withdrawnAt:prior?.classTask?.withdrawnAt??null, due:due.get(key)},
+      courseId:d.courseId, assignmentId:d.taskId, courseTitle:d.courseTitle, assignmentTitle:d.title,
+      status:d.latest?.status??"draft", attemptNumber:prior?.attemptNumber??null,
+      updatedAt:d.latest?.created_at??prior?.updatedAt??d.publishedAt, submittedAt:d.latest?.created_at,
+      content:{kind:"workflow",attachmentCount:0},
+    };
+  });
+}
+
+export function portfolioStatus(item: PortfolioTask): { label: string; tone: PillTone } {
+  if (item.classTask?.delivery) return {label:studentTaskStatus(item.classTask.delivery),tone:statusTone[item.status].tone};
+  if (item.classTask?.withdrawnAt) return {label: "已撤回", tone: "quiet"};
+  if (item.classTask) return {label: statusText(item.status), tone: statusTone[item.status].tone};
+  return statusTone[item.status];
+}
+
+export function portfolioSearchText(item: PortfolioTask) {
+  const status = portfolioStatus(item).label;
+  const date = item.classTask ? `${item.classTask.delivery ? roundLabel(item.classTask.delivery) : ""} ${item.updatedAt} ${formatTime(item.updatedAt)}` : "";
+  return `${item.courseTitle} ${item.assignmentTitle} ${item.classTask?.className ?? ""} ${status}${date}`.toLocaleLowerCase();
+}
+
 type WorksTab = "all" | "workflow" | "practice";
 type WorksSort = "updated" | "name";
 type Action = { kind: "rename" | "copy" | "delete"; item: WorkflowSummaryV2 };
-type WorksItem = { kind: "workflow"; item: WorkflowSummaryV2 } | { kind: "practice"; item: MyPracticeSubmission };
+type WorksItem = { kind: "workflow"; item: WorkflowSummaryV2 } | { kind: "practice"; item: PortfolioTask };
 const scrollPositions = new Map<string, number>();
-const tabItems: { id: WorksTab; label: string }[] = [{ id: "all", label: "全部" }, { id: "workflow", label: "工作流" }, { id: "practice", label: "实践提交" }];
+const tabItems: { id: WorksTab; label: string }[] = [{ id: "all", label: "全部" }, { id: "workflow", label: "工作流" }, { id: "practice", label: "任务" }];
 const statusTone: Record<PracticeSubmissionStatus, { label: string; tone: PillTone }> = {
   draft: { label: "草稿", tone: "quiet" },
   submitted: { label: "审核中", tone: "warn" },
@@ -55,7 +144,8 @@ function timestamp(value?: string) {
 }
 
 function workflowSource(item: WorkflowSummaryV2) {
-  return item.sourceTemplateId ? `课程模板${item.sourceName ? `：${item.sourceName}` : ""}` : "独立作品";
+  if (item.sourceTemplateId) return `课程模板${item.sourceName ? `：${item.sourceName}` : ""}`;
+  return item.sourceName ?? "独立作品";
 }
 
 function workflowStatus(item: WorkflowSummaryV2): { label: string; tone: PillTone } {
@@ -120,17 +210,43 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const search = (params.get("q") ?? "").slice(0, 200);
+  const gallery=params.get("type")==="templates";
   const tab: WorksTab = params.get("type") === "workflow" ? "workflow" : params.get("type") === "practice" ? "practice" : "all";
   const scope = params.get("scope") === "course" ? "course" : params.get("scope") === "personal" ? "personal" : "all";
   const sort: WorksSort = params.get("sort") === "name" ? "name" : "updated";
   const requestedPage = Math.max(1, Math.min(1000000, Number(params.get("page")) || 1));
   const pageSize = params.get("size") === "24" ? 24 : 12;
   const [workflows, setWorkflows] = useState<WorkflowSummaryV2[] | null>(null);
-  const [practice, setPractice] = useState<MyPracticeSubmission[] | null>(null);
+  const [practice, setPractice] = useState<PortfolioTask[] | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState("");
+  const [classroomError, setClassroomError] = useState(false);
+  const [importing, setImporting]=useState(()=>resumeImport(userId));
   const [retry, setRetry] = useState(0), [creating, setCreating] = useState(false), [action, setAction] = useState<Action | null>(null);
+  const [runsFor,showRuns]=useState<WorkflowSummaryV2>();
   const [menu, setMenu] = useState<string | null>(null), [versions, setVersions] = useState<WorkflowSummaryV2 | null>(null), [relations, setRelations] = useState<WorkflowSummaryV2 | null>(null), [notice, setNotice] = useState("");
-  const [showCloudHistory, setShowCloudHistory] = useState(false);
+  const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [readRequest, setReadRequest] = useState(0);
+  useEffect(() => {
+    const api = workflowApiV2;
+    if (!browserFirstRelease || !(api instanceof BrowserWorkflowApi)) return;
+    let active = true;
+    setSyncing(true);
+    setConflicts([]);
+    void api.checkCloudDocuments(readRequest ? "import" : "auto").then(result => {
+      if (!active) return;
+      setConflicts(result.conflicts);
+      if (result.updated) {
+        setNotice(`已从云端更新 ${result.updated} 个工作流。`);
+        setRetry(value => value + 1);
+      } else if (readRequest) {
+        setNotice(result.count ? "已检查云端工作流，保留本机修改。" : "云端暂无已同步的工作流。");
+      }
+    }).catch(reason => {
+      if (active) setNotice(readRequest ? workflowErrorMessage(reason) : "暂时无法检查云端更新，仍可使用本机工作流。");
+    }).finally(() => { if (active) setSyncing(false); });
+    return () => { active = false; };
+  }, [userId, readRequest]);
   const restored = useRef(false);
   const returnTo = `/works${params.size ? `?${params.toString()}` : ""}`;
   const scrollKey = `${userId}:${returnTo}`;
@@ -145,13 +261,36 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
 
   useEffect(() => {
     let active = true;
-    setLoading(true); setError("");
-    void Promise.all([loadAllWorkflows(), browserFirstRelease && tab !== "practice" ? Promise.resolve({ items: [] }) : learnerStateService.listMyPracticeSubmissions()]).then(([workflowItems, submissions]) => {
-      if (!active) return;
-      setWorkflows(workflowItems); setPractice(submissions.items); setError("");
-    }).catch(reason => { if (active) setError(workflowErrorMessage(reason)); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [retry, learnerStateService, tab]);
+    setLoading(true); setError(""); setClassroomError(false);
+    let generation = 0;
+    async function loadPortfolio() {
+      const request = ++generation;
+      const latest = () => active && request === generation;
+      try {
+        const api = workflowApiV2;
+        let failed = false;
+        const receipts = browserFirstRelease ? classRequest<{receipts:ClassReceiptSummary[]}>("my-receipts")
+          .then(result=>result.receipts).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
+        const rows = browserFirstRelease ? classRequest<{deliveries:StudentDelivery[]}>("mine")
+          .then(result=>result.deliveries).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
+        const works = browserFirstRelease && api instanceof BrowserWorkflowApi
+          ? receipts.then(items => api.portfolioWorkflows(receiptWorkflowSummaries(items))) : loadAllWorkflows();
+        const [workflowItems, submissions, deliveries, history] = await Promise.all([works, learnerStateService.listMyPracticeSubmissions(), rows, receipts]);
+        if (!latest()) return;
+        setClassroomError(failed);
+        setError("");
+        setWorkflows(workflowItems);
+        setPractice([...submissions.items, ...classDeliveryItems(deliveries,history)]);
+      } catch (reason) {
+        if (latest()) setError(workflowErrorMessage(reason));
+      } finally {
+        if (latest()) setLoading(false);
+      }
+    }
+    void loadPortfolio();
+    const stop = browserFirstRelease ? observeClasswork(() => void loadPortfolio()) : undefined;
+    return () => { active = false; stop?.(); };
+  }, [retry, learnerStateService, userId]);
 
   useEffect(() => {
     if (loading || restored.current) return;
@@ -176,31 +315,45 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
   }, [versions]);
 
+  const latestFilters = useRef(params);
+  useLayoutEffect(() => { latestFilters.current = params; }, [params]);
+  function applyFilters(next: URLSearchParams) {
+    latestFilters.current = next;
+    setParams(next, {replace:true, flushSync:true});
+    setMenu(null);
+    setVersions(null);
+  }
   function change(key: string, value: string) {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(latestFilters.current);
     if (value) next.set(key, value); else next.delete(key);
     if (key !== "page") next.delete("page");
-    setParams(next, { replace: true }); setMenu(null); setVersions(null);
+    applyFilters(next);
   }
   function chooseTab(nextTab: WorksTab) {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(latestFilters.current);
     if (nextTab === "all") next.delete("type"); else next.set("type", nextTab);
     if (nextTab !== "workflow") next.delete("scope");
-    next.delete("page"); setParams(next, { replace: true }); setMenu(null); setVersions(null);
+    next.delete("page"); applyFilters(next);
   }
-  function clearFilters() { setParams({}, { replace: true }); setMenu(null); setVersions(null); }
+  function clearFilters() { applyFilters(new URLSearchParams()); }
   function refresh(message: string) { setNotice(message); setLoading(true); setAction(null); setVersions(null); setRetry(value => value + 1); }
   function openWorkflow(item: WorkflowSummaryV2) { scrollPositions.set(scrollKey, window.scrollY); onOpenWorkflow(item.workflowId, returnTo); }
   function openRelatedWorkflow(id: string, focus?: WorkflowEditorFocus) { setRelations(null); setMenu(null); setVersions(null); scrollPositions.set(scrollKey, window.scrollY); onOpenWorkflow(id, returnTo, focus); }
   function openDependencyWorkflow(id: string, focus?: WorkflowEditorFocus) { setAction(null); openRelatedWorkflow(id, focus); }
-  function openPractice(item: MyPracticeSubmission) { scrollPositions.set(scrollKey, window.scrollY); navigate(`/courses/${encodeURIComponent(item.courseId)}/assignments/${encodeURIComponent(item.assignmentId)}`); }
+  function openPractice(item: PortfolioTask) { scrollPositions.set(scrollKey, window.scrollY);
+    if (item.classTask) {
+      const delivery = item.classTask.deliveryId;
+      navigate(`/classwork/${encodeURIComponent(delivery)}/course?${new URLSearchParams({task: delivery})}`);
+      return;
+    }
+    navigate(`/courses/${encodeURIComponent(item.courseId)}/assignments/${encodeURIComponent(item.assignmentId)}`); }
 
   const searchText = search.trim().toLocaleLowerCase();
   const workflowCount = workflows?.length ?? 0;
   const practiceCount = practice?.length ?? 0;
-  const scopedWorkflows = (workflows ?? []).filter(item => scope === "all" || (scope === "course" ? Boolean(item.sourceTemplateId) : !item.sourceTemplateId));
+  const scopedWorkflows = (workflows ?? []).filter(item => scope === "all" || (scope === "course" ? Boolean(item.sourceTemplateId || item.sourceName) : !item.sourceTemplateId && !item.sourceName));
   const filteredWorkflows = scopedWorkflows.filter(item => `${item.name} ${item.description} ${item.sourceName ?? ""}`.toLocaleLowerCase().includes(searchText));
-  const filteredPractice = (practice ?? []).filter(item => `${item.courseTitle} ${item.assignmentTitle}`.toLocaleLowerCase().includes(searchText));
+  const filteredPractice = (practice ?? []).filter(item => portfolioSearchText(item).includes(searchText));
   const filtered: WorksItem[] = tab === "workflow"
     ? filteredWorkflows.map(item => ({ kind: "workflow" as const, item }))
     : tab === "practice"
@@ -215,43 +368,41 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   const counts: Record<WorksTab, number> = { all: totalCount, workflow: workflowCount, practice: practiceCount };
 
   return <main className="ef-works-page">
-    {showCloudHistory ? <BrowserWorkflowHistory onClose={() => setShowCloudHistory(false)} /> : null}
     <header className="ef-works-head">
       <div className="ef-works-copy">
         <nav className="ef-works-crumb" aria-label="面包屑"><Link to="/">首页</Link><span aria-hidden="true">/</span><b>作品</b><span aria-hidden="true">/</span><span>总览</span></nav>
-        <div className="ef-works-title-row"><h1>我的作品</h1><p className="ef-works-sum" aria-live="polite">{error ? <b>作品暂时不可用</b> : <><b>{loading && !workflows ? "正在读取…" : `${totalCount} 项作品`}</b><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !workflows ? "…" : `${workflowCount} 个工作流`}</span><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !practice ? "…" : `${practiceCount} 份实践提交`}</span></>}</p></div>
+        <div className="ef-works-title-row"><h1>我的作品</h1><p className="ef-works-sum" aria-live="polite">{error ? <b>作品暂时不可用</b> : <><b>{loading && !workflows ? "正在读取…" : `${totalCount} 项作品`}</b><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !workflows ? "…" : `${workflowCount} 个工作流`}</span><span aria-hidden="true" className="ef-works-sep" /><span>{loading && !practice ? "…" : `${practiceCount} 项任务`}</span></>}</p></div>
       </div>
       <div className="ef-works-actions">
-        <TextField className="ef-works-search" icon={<Search size={16} aria-hidden="true" />} aria-label="搜索作品" placeholder="搜索作品、课程或评价" maxLength={200} value={search} onChange={event => change("q", event.target.value)} />
-        {browserFirstRelease && workflowApiV2 instanceof BrowserWorkflowApi ? <Button variant="secondary" onClick={() => {
-          const local = workflowApiV2;
-          if (!(local instanceof BrowserWorkflowApi)) return;
-          void local.importCloudDocuments().then(count => refresh(count ? "已读取云端工作流。" : "云端暂无已同步的工作流。"))
-            .catch(reason => setError(workflowErrorMessage(reason)));
-        }}>读取云端工作流</Button> : null}
-        {browserFirstRelease ? <Button variant="secondary" onClick={() => setShowCloudHistory(true)}>旧版云端历史</Button> : null}
+        <TextField className="ef-works-search" icon={<Search size={16} aria-hidden="true" />} aria-label="搜索作品" placeholder={gallery?"搜索模板名称或说明":"搜索作品、课程、状态或日期"} maxLength={200} value={search} onChange={event => change("q", event.target.value)} />
+        {browserFirstRelease && workflowApiV2 instanceof BrowserWorkflowApi &&
+          <Button variant="secondary" disabled={syncing} onClick={() => setReadRequest(value => value + 1)}>读取云端工作流</Button>}
+        {browserFirstRelease&&workflowApiV2 instanceof BrowserWorkflowApi&&<Button variant="secondary" onClick={()=>setImporting(true)}>导入工作流</Button>}
         <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCreating(true)}>新建作品</Button>
       </div>
     </header>
 
     <div className="ef-works-toolbar">
       <div className="ef-works-tabs" role="group" aria-label="作品类型">
-        {tabItems.map(item => <button key={item.id} type="button" className="ef-works-tab" aria-pressed={tab === item.id} onClick={() => chooseTab(item.id)}>{item.label} <b>{workflows === null || practice === null ? "…" : counts[item.id]}</b></button>)}
+        {tabItems.map(item => <button key={item.id} type="button" className="ef-works-tab" aria-pressed={!gallery&&tab === item.id} onClick={() => chooseTab(item.id)}>{item.label} <b>{workflows === null || practice === null ? "…" : counts[item.id]}</b></button>)}
+        {browserFirstRelease&&<button className="ef-works-tab" aria-pressed={gallery} onClick={()=>change("type","templates")}>模板库</button>}
       </div>
-      <div className="ef-works-tools">
-        {tab === "workflow" ? <label className="ef-works-select"><span>来源</span><select aria-label="工作流来源" value={scope} onChange={event => change("scope", event.target.value)}><option value="all">全部来源</option><option value="personal">独立作品</option><option value="course">课程模板</option></select></label> : null}
+      <div className="ef-works-tools" style={gallery?{display:"none"}:undefined}>
+        {tab === "workflow" ? <label className="ef-works-select"><span>来源</span><select aria-label="工作流来源" value={scope} onChange={event => change("scope", event.target.value)}><option value="all">全部来源</option><option value="personal">独立作品</option><option value="course">来自课程</option></select></label> : null}
         <label className="ef-works-sort"><Clock3 size={14} aria-hidden="true" /><select aria-label="作品排序" value={sort} onChange={event => change("sort", event.target.value)}><option value="updated">最近更新</option><option value="name">名称</option></select><ChevronDown size={14} aria-hidden="true" /></label>
       </div>
     </div>
 
+    {gallery?<TemplateGallery search={searchText} open={id=>onOpenWorkflow(id,returnTo)}/>:<>
+    {classroomError && !error && <div className="ef-works-notice" role="alert">班级任务和关联工作流读取失败。 <Button size="32" variant="secondary" onClick={() => setRetry(value => value + 1)}>重新读取</Button></div>}
     {notice ? <p className="ef-works-notice" role="status">{notice}</p> : null}
     {error ? <section className="ef-works-state ef-works-state--error" role="alert"><AlertTriangle size={26} aria-hidden="true" /><h2>作品暂时无法加载</h2><p>{error}</p><Button variant="secondary" onClick={() => { setLoading(true); setRetry(value => value + 1); }}>重试</Button></section>
       : loading ? <div className="ef-works-grid" aria-busy="true" aria-label="正在加载作品">{Array.from({ length: 8 }, (_, index) => <div className="ef-works-skeleton" key={index}><span /><span /><span /><span /></div>)}</div>
       : visible.length ? <>
         <section className="ef-works-grid" aria-label="我的作品列表">
           {visible.map(entry => entry.kind === "workflow"
-            ? <WorkflowCard key={entry.item.workflowId} item={entry.item} menuOpen={menu === entry.item.workflowId} versionsOpen={versions?.workflowId === entry.item.workflowId} onOpen={() => openWorkflow(entry.item)} onRelations={() => { setMenu(null); setVersions(null); setRelations(entry.item); }} onMenu={() => { setVersions(null); setRelations(null); setMenu(menu === entry.item.workflowId ? null : entry.item.workflowId); }} onVersions={() => { setMenu(null); setRelations(null); setVersions(versions?.workflowId === entry.item.workflowId ? null : entry.item); }} onCloseVersions={() => setVersions(null)} versionPreviews={versionPreviews} onAction={kind => { setMenu(null); setVersions(null); setRelations(null); setAction({ kind, item: entry.item }); }} />
-            : <PracticeCard key={`${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onOpen={() => openPractice(entry.item)} />)}
+            ? <WorkflowCard key={entry.item.workflowId} item={entry.item} menuOpen={menu === entry.item.workflowId} versionsOpen={versions?.workflowId === entry.item.workflowId} onHistory={()=>{setMenu(null);showRuns(entry.item)}} onOpen={() => openWorkflow(entry.item)} onRelations={() => { setMenu(null); setVersions(null); setRelations(entry.item); }} onMenu={() => { setVersions(null); setRelations(null); setMenu(menu === entry.item.workflowId ? null : entry.item.workflowId); }} onVersions={() => { setMenu(null); setRelations(null); setVersions(versions?.workflowId === entry.item.workflowId ? null : entry.item); }} onCloseVersions={() => setVersions(null)} versionPreviews={versionPreviews} onAction={kind => { setMenu(null); setVersions(null); setRelations(null); setAction({ kind, item: entry.item }); }} />
+            : <PracticeCard key={entry.item.classTask?.key ?? `${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onOpen={() => openPractice(entry.item)} />)}
         </section>
         <nav className="ef-works-pagination" aria-label="作品分页">
           <label>每页 <select aria-label="每页数量" value={pageSize} onChange={event => change("size", event.target.value)}><option value="12">12 条</option><option value="24">24 条</option></select></label>
@@ -260,12 +411,25 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
         </nav>
       </> : <section className="ef-works-state">
         <FolderOpen size={30} aria-hidden="true" />
-        <h2>{filtering ? "没有匹配的作品" : tab === "practice" ? "还没有实践提交" : tab === "workflow" ? "还没有工作流" : "还没有作品"}</h2>
-        <p>{filtering ? "调整搜索词或来源后再试。" : tab === "practice" ? "完成课程实践后，提交会出现在这里。" : "从空白画布或起步模板开始搭建第一个工作流。"}</p>
+        <h2>{filtering ? "没有匹配的作品" : tab === "practice" ? "还没有任务作品" : tab === "workflow" ? "还没有工作流" : "还没有作品"}</h2>
+        <p>{filtering ? "调整搜索词或来源后再试。" : tab === "practice" ? "提交课程任务后，可以在这里重新打开任务。" : "从空白画布或起步模板开始搭建第一个工作流。"}</p>
         <div className="ef-works-state-actions">{filtering ? <Button variant="secondary" onClick={clearFilters}>清除筛选</Button> : null}{tab !== "practice" ? <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCreating(true)}>新建作品</Button> : null}</div>
       </section>}
+    </>}
+    {conflicts[0]?.account === userId && workflowApiV2 instanceof BrowserWorkflowApi &&
+      <CloudVersionChoice key={conflicts[0].remote.workflow_id} api={workflowApiV2} conflict={conflicts[0]}
+        onClose={() => setConflicts(current => current.slice(1))}
+        onDone={useCloud => {
+          setConflicts(current => current.slice(1));
+          refresh(useCloud ? "已备份本机并使用云端版本。" : "已保留本机版本，未上传。");
+        }}/>}
+    {importing && workflowApiV2 instanceof BrowserWorkflowApi && <WorkflowTransfer api={workflowApiV2} request={{mode:"import",open:id=>onOpenWorkflow(id,returnTo)}} close={()=>setImporting(false)}/>}
     {creating ? <WorkflowCreateDialog onClose={() => setCreating(false)} onCreated={id => onOpenWorkflow(id, returnTo)} /> : null}
     {relations ? <WorkflowRelationsDialog key={`${relations.workflowId}:${relations.revision}`} item={relations} onClose={() => setRelations(null)} onOpenWorkflow={openRelatedWorkflow} /> : null}
+    {runsFor&&<WorkRuns work={runsFor} close={()=>showRuns(undefined)} open={runId=>{
+      scrollPositions.set(scrollKey,window.scrollY);
+      navigate("/works/"+encodeURIComponent(runsFor.workflowId)+"?run="+encodeURIComponent(runId),{state:{workflowLibraryReturn:returnTo}});
+    }}/>}
     {action ? <WorkflowLibraryAction key={`${action.kind}:${action.item.workflowId}`} action={action} onClose={() => setAction(null)} onDone={refresh} onOpenWorkflow={openDependencyWorkflow} /> : null}
   </main>;
 }
@@ -286,8 +450,28 @@ function useThumbnailWidth() {
   return { ref, width };
 }
 
-function WorkflowCard({ item, menuOpen, versionsOpen, onOpen, onRelations, onMenu, onVersions, onCloseVersions, versionPreviews, onAction }: {
+function WorkRuns({work,close,open}:{work:WorkflowSummaryV2;close:()=>void;open:(runId:string)=>void}){
+  const [runs,setRuns]=useState<Awaited<ReturnType<typeof workflowApiV2.history>>["items"]>();
+  const [error,fail]=useState("");
+  useEffect(()=>{
+    let live=true;
+    workflowApiV2.history(work.workflowId).then(result=>{if(live)setRuns(result.items)},()=>{if(live)fail("读取失败，请关闭后重试。")});
+    return ()=>{live=false};
+  },[work.workflowId]);
+  return <WorkflowDialog title="运行记录" onClose={close} className="wf-library-dialog" error={error}>
+    <section className="rd-work-list"><h3>{work.name}</h3>
+    {!error && !runs && <p role="status">正在读取运行记录…</p>}
+    {runs?.length===0&&<p>当前浏览器没有这件作品的运行记录。</p>}
+    {runs?.map(run=><button key={run.runId} type="button" onClick={()=>open(run.runId)}>
+      <span>{new Date(run.startedAt??run.createdAt).toLocaleString("zh-CN")} · v{run.revision}</span>
+      <strong>{runStatusLabels[run.status]??run.status}</strong></button>)}
+    </section>
+  </WorkflowDialog>;
+}
+
+function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelations, onMenu, onVersions, onCloseVersions, versionPreviews, onAction }: {
   item: WorkflowSummaryV2;
+  onHistory:()=>void;
   menuOpen: boolean;
   versionsOpen: boolean;
   onOpen: () => void;
@@ -306,12 +490,13 @@ function WorkflowCard({ item, menuOpen, versionsOpen, onOpen, onRelations, onMen
     <div className="ef-works-thumb ef-works-thumb--flow">
       <button ref={thumbRef} type="button" className="ef-works-thumb-button" onClick={onOpen} aria-label={`打开工作流 ${item.name}`}>
         <span className="ef-works-kind">工作流</span>
-        <span className="ef-works-flow" aria-hidden="true">{visible.length ? visible.map((node, index) => <Fragment key={`${node.id}:${index}`}>{index ? <span className="ef-works-line" /> : null}<span className="ef-works-node"><span className={`ef-works-dot ef-works-dot--${nodeTone[node.type] ?? "pending"}`} /></span></Fragment>) : <span className="ef-works-node"><span className="ef-works-dot ef-works-dot--pending" /></span>}{remaining > 0 ? <><span className="ef-works-line" /><span className="ef-works-more">+{remaining}</span></> : null}</span>
+        <span className="ef-works-flow" aria-hidden="true">{visible.length ? visible.map((node, index) => <Fragment key={`${node.id}:${index}`}>{index ? <span className="ef-works-line" /> : null}<span className="ef-works-node"><span className={`ef-works-dot ef-works-dot--${nodeTone[node.type] ?? "pending"}`} /></span></Fragment>) : <GitBranch size={22} />}{remaining > 0 ? <><span className="ef-works-line" /><span className="ef-works-more">+{remaining}</span></> : null}</span>
       </button>
     </div>
     <div className="ef-works-menu">
       <button type="button" className="ef-works-menu-button" aria-label={`管理 ${item.name}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={onMenu}><MoreHorizontal size={18} /></button>
       {menuOpen ? <div className="ef-works-menu-pop" role="menu">
+        <button type="button" role="menuitem" onClick={onHistory}><History size={14}/>运行记录</button>
         <button type="button" role="menuitem" className="ef-works-menu-versions" aria-haspopup="dialog" onClick={onVersions}><History size={14} aria-hidden="true" />版本历史（预览）</button>
         {(['rename', 'copy', 'delete'] as const).map(kind => <button key={kind} type="button" role="menuitem" className={kind === "delete" ? "is-danger" : ""} onClick={() => onAction(kind)}>{kind === "rename" ? "重命名" : kind === "copy" ? "复制" : "删除"}</button>)}
       </div> : null}
@@ -327,7 +512,7 @@ function WorkflowCard({ item, menuOpen, versionsOpen, onOpen, onRelations, onMen
     </div>
     <button type="button" className="ef-works-card-main" onClick={onOpen}>
       <span className="ef-works-title" role="heading" aria-level={2} title={item.name}>{item.name}</span>
-      <span className="ef-works-meta" title={workflowSource(item)}><span className="ef-works-meta-copy">{workflowSource(item)} · {item.nodeCount ?? nodes.length} 个节点</span></span>
+      <span className="ef-works-meta" title={workflowSource(item)}><span className="ef-works-meta-copy">{workflowSource(item)}{item.nodeCount !== undefined || item.nodes ? ` · ${item.nodeCount ?? nodes.length} 个节点` : ""}</span></span>
       <span className="ef-works-foot"><Pill tone={status.tone} dot>{status.label}</Pill><time dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time></span>
     </button>
     <button type="button" className="ef-works-relations" onClick={onRelations} aria-label={`查看 ${item.name} 的引用关系`}>
@@ -337,20 +522,20 @@ function WorkflowCard({ item, menuOpen, versionsOpen, onOpen, onRelations, onMen
   </article>;
 }
 
-function PracticeCard({ item, onOpen }: { item: MyPracticeSubmission; onOpen: () => void }) {
-  const status = statusTone[item.status];
-  const { Icon, summary } = practiceContentSummary(item);
+function PracticeCard({ item, onOpen }: { item: PortfolioTask; onOpen: () => void }) {
+  const status = portfolioStatus(item);
+  const { Icon, summary } = item.classTask ? {Icon: FileText, summary: "工作流实训"} : practiceContentSummary(item);
   const thumbnailAttempt = practiceAttemptThumbnail(item);
   const thumbnailTime = formatTime(item.submittedAt ?? item.updatedAt);
-  const meta = practiceMetaParts(item);
+  const meta = item.classTask ? {copy:item.courseTitle, tail:item.classTask.className} : practiceMetaParts(item);
   return <article className="ef-works-card">
-    <button type="button" className="ef-works-thumb ef-works-thumb--code" onClick={onOpen} aria-label={`打开实践 ${item.assignmentTitle}`}>
-      <span className="ef-works-kind">实践提交</span>
+    <button type="button" className="ef-works-thumb ef-works-thumb--code" onClick={onOpen} aria-label={`打开任务 ${item.assignmentTitle}`}>
+      <span className="ef-works-kind">任务</span>
       <span className="ef-works-practice">
         <span className="ef-works-practice-icon" aria-hidden="true"><Icon size={18} /></span>
         <span className="ef-works-practice-copy">
           {summary ? <strong title={summary}>{summary}</strong> : null}
-          <small>{summary ? `${thumbnailAttempt} · ${thumbnailTime}` : thumbnailAttempt}</small>
+          {item.classTask?.delivery ? <small>{roundLabel(item.classTask.delivery)}{item.classTask.due ? " · 历史待补交 "+item.classTask.due : ""}</small> : <small>{summary ? `${thumbnailAttempt} · ${thumbnailTime}` : thumbnailAttempt}</small>}
         </span>
       </span>
     </button>

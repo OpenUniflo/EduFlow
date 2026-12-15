@@ -1,0 +1,27 @@
+[Unit]
+Description=EduFlow upload safety scanner
+After=clamav-freshclam.service
+
+[Service]
+DynamicUser=yes
+User=eduflow-parser
+Group=eduflow
+RuntimeDirectory=eduflow-parser
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 -I /opt/eduflow-parser/workflow_parser.py
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=1500M
+TasksMax=24
+CPUQuota=100%
+LimitFSIZE=96M
+[Install]
+WantedBy=multi-user.target

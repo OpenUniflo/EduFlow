@@ -263,13 +263,52 @@
 .route-next button { min-height: var(--ctl-40); }
 .ef-course-route-error { grid-column: 1/-1; }
 .ef-course-route-content:has(.ef-course-route-error) { grid-template-rows: auto minmax(0, 1fr); }
+.route-lane-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding-bottom: 8px;
+}
+.route-index { display: none; }
 @media (max-width: 900px) {
+  .ef-course-page:not(.cw-map) .ef-course-page-body.is-route { padding: 0; }
   .ef-course-route-content {
-    display: flex; height: auto; min-height: 100%; padding-bottom: calc(80px + env(safe-area-inset-bottom));
+    position: relative;
+    display: flex;
+    gap: 0;
+    padding: 8px 4px;
   }
-  .ef-course-page-body.is-route { overflow-y: auto; }
-  .route-lane { flex: none; height: clamp(350px, 62dvh, 640px); }
-  .route-sidebar { overflow: visible; }
+  .route-lane { flex: 1 1 auto; }
+  .route-lane-heading { min-height: 44px; padding-left: 6px; }
+  .route-lane-heading .route-lane-title { font-size: var(--fs-16); }
+  .route-index {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    min-height: 36px;
+    color: var(--ink-2);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--sh-1);
+    border-radius: var(--r-8);
+    cursor: pointer;
+  }
+  .route-index[aria-expanded="true"] { color: var(--brand-ink); background: var(--brand-soft); }
+  .ef-course-route-content .route-sidebar { overflow: visible; padding: 0; }
+  .route-overview[data-expanded="false"] { display: none; }
+  .route-overview[data-expanded="true"] {
+    position: absolute;
+    inset: auto 6px 70px;
+    z-index: 14;
+    max-height: 64%;
+    padding: 8px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--surface);
+    border-radius: var(--r-16);
+    box-shadow: var(--sh-3);
+  }
 }
 .route-detail-anchor:empty,
 .route-lane .ef-course-route-detail-slot:empty { display: none; }
@@ -337,4 +376,173 @@
   .ef-course-page-title { grid-row: 2; grid-column: 1/-1; }
   .ef-course-page-tabs { grid-row: 1; grid-column: 2; }
   .ef-course-page-title h1 { font-size: var(--fs-16); }
+}
+
+/* Keep the course title and view switch in place as the body changes. */
+.ef-course-page[data-view]:not(.cw-map) .ef-course-page-header-region {
+  position: relative;
+  inset: auto;
+  padding: 0;
+  z-index: 12;
+  background: var(--surface);
+}
+.ef-course-page[data-view]:not(.cw-map) .ef-course-page-header {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 20px;
+  box-shadow: none;
+  background: var(--surface);
+}
+.ef-course-page-body.is-tree { position: relative; }
+.ef-course-page-body.is-route {
+  background: radial-gradient(ellipse at top left, var(--brand-soft), transparent 55%), var(--page);
+}
+.ef-course-page-body .ef-course-route-content { max-width: none; }
+@media (min-width: 901px) {
+  .ef-course-page-body .ef-course-route-content {
+    grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 322px);
+    gap: 18px;
+    padding-top: 16px;
+  }
+}
+.route-lane-title { line-height: 36px; margin: 0; }
+.route-lane .ct-road .ef-imm-route-icon,
+.ef-course-page .ct-road .ef-imm-route-step.is-ready:not(.is-practice) .ef-imm-route-icon {
+  display: grid;
+}
+/* Filtering a projected CSS3D surface can clip the title at narrow sizes. */
+.ef-course-page .ef-imm-tilt-chapter-title {
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  will-change: auto;
+}
+.route-lane .ct-road .ef-imm-route-label {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  white-space: normal;
+}
+.route-lane .ct-road .ef-imm-route-label.is-left { text-align: right; }
+.route-lane .ct-road .ef-imm-route-label.is-right { text-align: left; }
+.route-overview .route-goal-text {
+  font-size: var(--fs-14);
+  font-weight: normal;
+  line-height: 1.7;
+  color: var(--ink-2);
+}
+.route-overview .route-next button { width: 100%; }
+.route-overview .route-chapter-nav { display: grid; gap: 8px; }
+.route-chapter-nav button {
+  font: inherit;
+  padding: 8px;
+  background: none;
+  border: 0;
+  border-radius: var(--r-8);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-600);
+  text-align: left;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.route-chapter-nav button:is(:focus-visible,:hover) { background: var(--brand-soft); }
+.route-chapter-nav b { color: var(--brand-ink); }
+.ef-course-locate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+.ef-course-locate select {
+  min-height: 30px;
+  max-width: 144px;
+  padding-inline: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-8);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+@media(max-width: 900px) {
+  .ef-course-page[data-view]:not(.cw-map) .ef-course-page-header { padding: 8px 10px; }
+  .ef-course-locate { max-width: 42vw; }
+  .ef-course-locate select { min-width: 0; }
+  .ef-course-page .ef-imm-toolbar { flex-wrap: wrap; max-width: calc(100% - 16px); }
+}
+
+.route-overview > section + section { margin-top: 14px; }
+.route-lane .ct-road .ef-imm-route-step.is-locked .ef-imm-route-icon {
+  background: var(--line);
+  color: var(--muted);
+}
+.ef-course-page-body .route-sidebar { padding-bottom: 68px; }
+.ef-course-page-body .route-overview { padding-bottom: 6px; }
+.ef-course-page-body.is-tree .ef-imm-page .ef-imm-detail {
+  top: 12px;
+  right: 12px;
+  max-height: calc(100% - 100px);
+  width: clamp(310px, 30vw, 395px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-16);
+  box-shadow: var(--sh-2);
+}
+.ef-course-page-body.is-tree .ef-imm-page .ef-imm-stage-wrap.has-detail { right: 0; }
+.ef-course-page-body.is-tree .ef-imm-stage-wrap .ef-imm-toolbar,
+.ef-course-page-body.is-tree .ef-imm-bottombar { border-radius: var(--r-12); }
+.ef-course-page-body.is-tree .ef-imm-toolbar {
+  backdrop-filter: none;
+  background: var(--surface);
+  box-shadow: var(--sh-1);
+}
+.ef-course-page-body.is-tree .ef-imm-stage-wrap.has-detail .ef-imm-toolbar {
+  left: calc((100% - clamp(310px, 30vw, 395px)) / 2);
+  max-width: calc(100% - clamp(310px, 30vw, 395px) - 28px);
+  flex-wrap: wrap;
+}
+@media (max-width: 1050px) {
+  .ef-course-page-body.is-tree .ef-imm-toolbar .ef-imm-toolbar-note { display: none; }
+  .ef-course-page-body.is-tree .ef-imm-bottombar .ef-imm-status-legend.ef-bottom-legend { display: none; }
+  .ef-course-page-body.is-tree .ef-imm-bottombar { display: flex; justify-content: center; }
+}
+@media (max-width: 900px) {
+  .ef-app-main .ef-course-page:not(.cw-map) {
+    height: calc(100dvh - 88px);
+    min-height: 0;
+  }
+  .ef-course-page-body.is-tree .ef-imm-page .ef-imm-detail {
+    inset: auto 6px 8px;
+    width: auto;
+    max-height: 70%;
+  }
+  .ef-course-page-body.is-tree .ef-imm-stage-wrap.has-detail :is(.ef-imm-toolbar, .ef-imm-bottombar) { visibility: hidden; }
+  .ef-course-page-body.is-tree .ef-imm-stage-wrap .ef-imm-toolbar {
+    width: max-content;
+    max-width: calc(100% - 16px);
+    bottom: 70px;
+    left: 50%;
+    transform: translateX(-50%);
+    justify-content: center;
+    gap: 4px;
+    box-sizing: border-box;
+  }
+  .ef-course-page-body.is-tree .ef-imm-stage-wrap .ef-imm-bottombar {
+    inset: auto 68px 12px 6px;
+    justify-content: center;
+    align-items: center;
+  }
+  .ef-course-page-body.is-tree .ef-imm-page .ef-imm-toolbar button { padding-inline: 7px; }
+  .ef-course-page-body.is-tree .ef-course-locate { max-width: 100%; }
+  .eduflow-assistant.course-design-assistant.ef-imm-assistant { bottom: 88px; }
+  body:has(.ef-course-page-body.is-route) .eduflow-assistant.course-design-assistant { bottom: 88px; }
+  .ef-course-page-body.is-tree .ef-imm-stage-wrap.has-detail .ef-imm-toolbar { display: none; }
+}
+@media(prefers-reduced-motion: reduce) {
+  .ef-course-page .ef-imm-route-step .ef-imm-route-icon, .ef-course-page .ef-imm-detail { animation: none; }
 }

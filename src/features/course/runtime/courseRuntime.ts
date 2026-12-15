@@ -94,8 +94,11 @@ export function validateCourseIntegrity(runtime: CourseRuntimeData, knowledgeRep
 
   if (!runtime.curriculum.id.trim()) errors.push("Curriculum id must be a non-empty string");
   if (runtime.curriculum.courseId !== runtime.course.id) errors.push(`Curriculum ${runtime.curriculum.id} belongs to another Course`);
-  if (!runtime.chapters.length) errors.push("Course must contain at least one Chapter");
-  if (!runtime.lessons.length) errors.push("Course must contain at least one Lesson");
+  const emptyClassDraft = runtime.course.classScoped && courseType === "standard" &&
+    (runtime.course.lifecycle === "draft" || runtime.course.lifecycle === "archived") &&
+    !runtime.chapters.length && !runtime.lessons.length;
+  if (!emptyClassDraft && !runtime.chapters.length) errors.push("Course must contain at least one Chapter");
+  if (!emptyClassDraft && !runtime.lessons.length) errors.push("Course must contain at least one Lesson");
   if (chapterIds.size !== runtime.chapters.length) errors.push("Chapter ids must be unique");
   if (lessonIds.size !== runtime.lessons.length) errors.push("Lesson ids must be unique");
   if (assignmentIds.size !== runtime.assignments.length) errors.push("Assignment ids must be unique");

@@ -124,7 +124,8 @@ export function runPreflight({ definition, input, environment, tools, operations
         issues.push({ id: `tool:${node.id}:missing`, title: `为「${labelOf(node)}」选择工具`, detail: "这个工具节点还没有选择要调用的工具。", tab: "node", nodeId: node.id });
       } else {
         const tool = toolIndex.get(toolRef);
-        if (!tool || tool.available === false) issues.push({ id: `tool:${node.id}:unavailable`, title: `「${labelOf(node)}」的工具不可用`, detail: "工具连接已失效或未授权，请重新选择。", tab: "node", nodeId: node.id });
+        if(toolRef.startsWith("eflow:pending:"))issues.push({id:"pending:"+node.id,title:"请连接自己的工具",detail:"原有参数已保留，连接后会自动核对。",tab:"node",nodeId:node.id});
+        else if (!tool || tool.available === false) issues.push({ id: `tool:${node.id}:unavailable`, title: `「${labelOf(node)}」的工具不可用`, detail: tool?.adapter==="mcp"?"请在资源中心的「我的连接」中验证工具或重新认证，原有参数已保留。":"工具连接已失效或未授权，请重新选择。", tab: "node", nodeId: node.id });
         else {
           const digest = typeof node.config.contractDigest === "string" ? node.config.contractDigest : "";
           if (digest !== tool.contractDigest) issues.push({ id: `tool:${node.id}:digest`, title: `「${labelOf(node)}」的工具配置已变化`, detail: "工具定义已更新，请在节点面板点「刷新工具配置」。", tab: "node", nodeId: node.id });

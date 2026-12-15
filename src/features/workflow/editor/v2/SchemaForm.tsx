@@ -1,3 +1,5 @@
+import { caseSchema, studentValue, isValueSlot } from "../../domain/v2/files";
+import { FileField } from "./FileInput";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { JsonSchema, JsonValue } from "../../domain/v2/types";
 import { schemaDiagnostics, validateSchemaValue } from "../../domain/v2/validation";
@@ -70,7 +72,8 @@ function constraintHint(schema: JsonSchema, type: JsonValue | undefined) {
   }
   return parts.join("；");
 }
-export function SchemaForm({ schema, value, onChange, label, prefix = "input", onInvalid, draftId, draftKind = "definition", ownerNodeId, ownerInputName, ownerStateField, focusErrorRequest = 0, focusPointer, showValidation = true, modeToggle = "tabs", hiddenFields }: { schema: JsonSchema; value: JsonValue; onChange: (value: JsonValue) => void; label: string; prefix?: string; onInvalid?: (message: string) => void; draftId?: string; draftKind?: "definition" | "run-input"; ownerNodeId?: string; ownerInputName?: string; ownerStateField?: string; focusErrorRequest?: number; focusPointer?: string | null; showValidation?:boolean; modeToggle?: "tabs" | "link"; hiddenFields?: ReadonlySet<string> }) {
+export function SchemaForm({ schema, value, onChange, label, prefix = "input", onInvalid, draftId, draftKind = "definition", ownerNodeId, ownerInputName, ownerStateField, focusErrorRequest = 0, focusPointer, showValidation = true, modeToggle = "tabs", hiddenFields }: { schema: JsonSchema; value: JsonValue; onChange: (value: JsonValue) => void; label: string; prefix?: string; onInvalid?: (message: string) => void; draftId?: string; draftKind?: "definition" | "run-input"; ownerNodeId?: string; ownerInputName?: string; ownerStateField?: string; focusErrorRequest?: number; focusPointer?: string | null; showValidation?:boolean; modeToggle?: "tabs" | "link" | "none"; hiddenFields?: ReadonlySet<string> }) {
+  const teaching = prefix==="example" || prefix.startsWith("case-");
   const context = useJsonDraftContext(); const serialized = JSON.stringify(value, null, 2);
   const cached = draftId ? context?.drafts.get(draftId) : undefined;
   const validCache = cached?.baseline === serialized ? cached : undefined;
@@ -107,7 +110,7 @@ export function SchemaForm({ schema, value, onChange, label, prefix = "input", o
     context.onPending(draftId, draftKind === "definition" && Boolean(error || Object.values(invalidFields.current).find(Boolean)));
   }
   const unsupported = useMemo(() => schemaDiagnostics(schema), [schema]);
-  const result = useMemo(() => validateSchemaValue(schema, value), [schema, value]);
+  const result = useMemo(() => validateSchemaValue(teaching ? caseSchema(schema,value) : schema, value), [schema, value,teaching]);
   function invalidField(path: string, invalid: string) { const next = { ...invalidFields.current, [path]: invalid }; invalidFields.current = next; setFieldInvalid(next); onInvalid?.(Object.values(next).find(Boolean) || ""); cache(raw ?? serialized, jsonError); }
   function change(next: JsonValue) { setRaw(null); setJsonError(""); cache(JSON.stringify(next, null, 2), "", next); onChange(next); }
   function field(original: JsonSchema | boolean, pointer: string, name: string, required: boolean): React.ReactNode {
@@ -133,6 +136,7 @@ export function SchemaForm({ schema, value, onChange, label, prefix = "input", o
     const set = (next: JsonValue | undefined) => { invalidField(pointer, ""); change(putValue(value, pointer, next)); };
     const errors = showValidation ? result.issues.filter(error => error.pointer === pointer) : [];
     if (showValidation && required && pointer && current === undefined && !errors.some(error=>error.keyword==="required")) errors.push({ pointer, keyword: "required" });
+    if(declared["x-file"])return <FileField key={pointer} title={title||name} required={required} schema={declared} value={current} change={set} invalid={msg=>invalidField(pointer,msg)} teacher={prefix==="example"||prefix.startsWith("case-")}/>;
     const header = <span>{title}{required ? <span className="wf-required"> *必填</span> : null}</span>;
     const hint = constraintHint(definition, type);
     const expectedTypes = (Array.isArray(definition.type) ? definition.type : [definition.type]).map(item=>formTypeLabels[String(item)] ?? "声明的类型").join("或");
@@ -160,7 +164,19 @@ export function SchemaForm({ schema, value, onChange, label, prefix = "input", o
         {fixedEmptyObject ? <p>此对象无需填写字段。</p> : null}
         {pointer && !required ? <button type="button" onClick={() => set(current === undefined ? {} : undefined)}>{current === undefined ? `填写${title}` : `省略${title}`}</button> : null}
         {canFill ? Object.entries(properties).filter(([key]) => pointer || !hiddenFields?.has(key))
-          .map(([key, property]) => field(asFormSchema(property), `${pointer}/${escapePointer(key)}`, key, requiredKeys.includes(key))) : null}
+          .map(([key, property]) => {
+          const item = field(asFormSchema(property), `${pointer}/${escapePointer(key)}`, key, requiredKeys.includes(key));
+          const spec=asSchema(property);
+          if(pointer || !teaching || spec["x-file"] || spec.const!==undefined || !["string","number","integer","boolean"].includes(String(spec.type))) return item;
+          const path="/"+escapePointer(key),student=isValueSlot(valueAt(value,path)), name=String(spec.title||key);
+          return <div className="wf-files" key={key}>
+            <div className="wf-file-heading"><b>{name} · {formTypeLabels[String(spec.type)]}</b>
+              <select aria-label={name+"来源"} value={student?"student":"fixed"} onChange={event=>{invalidField(path,"");change(putValue(value,path,event.target.value==="student"?studentValue:initialValue(spec)))}}>
+                <option value="fixed">教师指定</option><option value="student">学生填写</option>
+              </select>
+            </div>{student?<small>运行案例时由学生填写，教师根据实际输入评阅。</small>:item}
+          </div>
+        }) : null}
         {canFill ? additionalKeys.filter(key => pointer || !hiddenFields?.has(key)).map(key => <div className="wf-connection-card" key={key}>
           {field(additional, `${pointer}/${escapePointer(key)}`, key, false)}
         </div>) : null}
@@ -182,5 +198,5 @@ export function SchemaForm({ schema, value, onChange, label, prefix = "input", o
     else control = <textarea id={id} aria-describedby={`${id}-error`} aria-required={required} aria-invalid={errors.length > 0 || Boolean(fieldInvalid[pointer])} aria-label={title} rows={pointer === "/question" ? 4 : 2} value={typeof current === "string" ? current : ""} placeholder={typeof definition.description === "string" ? definition.description : `请填写${title}`} onChange={event => set(event.target.value)} />;
     return <div className="wf-form-field" key={pointer} data-field-pointer={pointer}><label htmlFor={id}>{header}</label>{typeControl}{control}{annotation}<div className="wf-field-options">{!required ? <button type="button" onClick={() => set(undefined)}>省略此字段</button> : null}{nullable ? <button type="button" onClick={() => set(null)}>设为空值 null</button> : null}{current === null ? <small>当前值：null</small> : null}{definition.default !== undefined ? <button type="button" onClick={() => set(definition.default)}>采用建议值：{JSON.stringify(definition.default)}</button> : null}</div></div>;
   }
-  return <section ref={section} className="wf-schema-form" aria-label={label} data-draft-id={draftId}><div className={`wf-form-tabs${modeToggle === "link" ? " wf-form-tabs-link" : ""}`}><strong>{label}</strong>{modeToggle === "link" ? <button type="button" className="wf-text-button" onClick={() => { if (mode === "form") { setMode("json"); cache(raw ?? serialized, jsonError, value, "json"); } else { setMode("form"); cache(raw ?? serialized, jsonError, value, "form"); } }}>{mode === "form" ? "用 JSON 填写" : "用表单填写"}</button> : <><button type="button" onClick={() => { setMode("form"); cache(raw ?? serialized, jsonError, value, "form"); }} aria-pressed={mode === "form"}>表单</button><button type="button" onClick={() => { setMode("json"); cache(raw ?? serialized, jsonError, value, "json"); }} aria-pressed={mode === "json"}>高级 JSON</button></>}</div>{unsupported.length ? <div role="alert">该结构当前不能执行：{unsupported.map(item => item.message).join("；")}</div> : null}{mode === "form" ? <>{raw !== null && jsonError ? <div role="alert">高级 JSON 尚有错误，请返回修正；当前不能运行。</div> : null}<fieldset disabled={Boolean(jsonError)} className="wf-form-body">{unsupported.length ? <p>该结构暂不能生成表单。原输入已保留，可在高级 JSON 中查看或修改；请修正结构后再运行。</p> : field(schema, "", label, true)}</fieldset>{jsonError ? <button type="button" onClick={() => { invalidFields.current = {}; setFieldInvalid({}); setRaw(null); setJsonError(""); cache(serialized, ""); onInvalid?.(""); }}>放弃错误原文，返回已生效值</button> : null}</> : <label>高级 {label}<textarea aria-label={label === "运行输入" ? "运行输入 JSON" : `${label} JSON`} aria-invalid={Boolean(jsonError)} spellCheck={false} rows={8} value={raw ?? serialized} onChange={event => { const text = event.target.value; setRaw(text); try { const parsed = jsonValueSchema.parse(JSON.parse(text)); invalidFields.current = {}; cache(text, "", parsed); onChange(parsed); setJsonError(""); onInvalid?.(""); setFieldInvalid({}); } catch { const message = "JSON 格式有误，请修正；不会使用旧值运行。"; setJsonError(message); cache(text, message); onInvalid?.(`${label} JSON 格式有误，请修正。`); } }} />{jsonError ? <span role="alert">{jsonError}</span> : null}</label>}{showValidation&&!result.valid ? <details><summary>查看输入检查详情</summary>{result.errors.map(error => <p key={error}>{error}</p>)}</details> : null}</section>;
+  return <section ref={section} className="wf-schema-form" aria-label={modeToggle==="none"?undefined:label} data-draft-id={draftId}>{modeToggle!=="none" && <div className={`wf-form-tabs${modeToggle === "link" ? " wf-form-tabs-link" : ""}`}><strong>{label}</strong>{modeToggle === "link" ? <button type="button" className="wf-text-button" onClick={() => { if (mode === "form") { setMode("json"); cache(raw ?? serialized, jsonError, value, "json"); } else { setMode("form"); cache(raw ?? serialized, jsonError, value, "form"); } }}>{mode === "form" ? "用 JSON 填写" : "用表单填写"}</button> : <><button type="button" onClick={() => { setMode("form"); cache(raw ?? serialized, jsonError, value, "form"); }} aria-pressed={mode === "form"}>表单</button><button type="button" onClick={() => { setMode("json"); cache(raw ?? serialized, jsonError, value, "json"); }} aria-pressed={mode === "json"}>高级 JSON</button></>}</div>}{unsupported.length ? <div role="alert">该结构当前不能执行：{unsupported.map(item => item.message).join("；")}</div> : null}{mode === "form" ? <>{raw !== null && jsonError ? <div role="alert">高级 JSON 尚有错误，请返回修正；当前不能运行。</div> : null}<fieldset disabled={Boolean(jsonError)} className="wf-form-body">{unsupported.length ? <p>该结构暂不能生成表单。原输入已保留，可在高级 JSON 中查看或修改；请修正结构后再运行。</p> : field(schema, "", label, true)}</fieldset>{jsonError ? <button type="button" onClick={() => { invalidFields.current = {}; setFieldInvalid({}); setRaw(null); setJsonError(""); cache(serialized, ""); onInvalid?.(""); }}>放弃错误原文，返回已生效值</button> : null}</> : <label>高级 {label}<textarea aria-label={label === "运行输入" ? "运行输入 JSON" : `${label} JSON`} aria-invalid={Boolean(jsonError)} spellCheck={false} rows={8} value={raw ?? serialized} onChange={event => { const text = event.target.value; setRaw(text); try { const parsed = jsonValueSchema.parse(JSON.parse(text)); invalidFields.current = {}; cache(text, "", parsed); onChange(parsed); setJsonError(""); onInvalid?.(""); setFieldInvalid({}); } catch { const message = "JSON 格式有误，请修正；不会使用旧值运行。"; setJsonError(message); cache(text, message); onInvalid?.(`${label} JSON 格式有误，请修正。`); } }} />{jsonError ? <span role="alert">{jsonError}</span> : null}</label>}{showValidation&&!result.valid ? <details><summary>查看输入检查详情</summary>{result.errors.map(error => <p key={error}>{error}</p>)}</details> : null}</section>;
 }

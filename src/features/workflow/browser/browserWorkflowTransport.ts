@@ -1,4 +1,5 @@
 import { browserNetworkAddressSpace } from "@/shared/browser/networkAddressSpace";
+import { BrowserToolConnectionError } from "./browserToolConnectionError";
 
 export type BrowserTransport = "direct" | "hoppscotch";
 
@@ -22,18 +23,21 @@ type HoppscotchHook = {
 
 type HoppscotchWindow = Window & {
   __POSTWOMAN_EXTENSION_HOOK__?: HoppscotchHook;
-  __POSTWOMAN_EXTENSION_STATUS_PROXY__?: { status?: string };
+  __HOPP_EXTENSION_STATUS_PROXY__?: { status?: string };
 };
 
 export function hoppscotchStatus(): "missing" | "origin" | "ready" {
   const page = window as HoppscotchWindow;
   if (page.__POSTWOMAN_EXTENSION_HOOK__?.sendRequest) return "ready";
-  return page.__POSTWOMAN_EXTENSION_STATUS_PROXY__ ? "origin" : "missing";
+  return page.__HOPP_EXTENSION_STATUS_PROXY__?.status === "unknown-origin" ? "origin" : "missing";
 }
 
 function hoppscotchHook(): HoppscotchHook {
   const hook = (window as HoppscotchWindow).__POSTWOMAN_EXTENSION_HOOK__;
-  if (!hook?.sendRequest) throw new Error("请安装 Hoppscotch，并在扩展的来源列表添加当前站点后刷新网页。");
+  if (!hook?.sendRequest) {
+    if (hoppscotchStatus() === "origin") throw new Error("Hoppscotch 已安装。请在扩展的来源列表添加当前网站，然后刷新重试。");
+    throw new Error("未检测到 Hoppscotch。请安装官方扩展、允许当前网站，再刷新重试。");
+  }
   const version = hook.getVersion();
   if (version.major === 0 && version.minor < 35) throw new Error("Hoppscotch 版本过旧，请通过官方商店更新。");
   return hook;
@@ -54,11 +58,19 @@ let previous: Promise<unknown> = Promise.resolve();
 let unfinished = false;
 
 export function browserToolEndpoint(value: string) {
+  const address = value.trim();
+  const looksLikeCommand = /^(?:stdio\b|npx\s|uvx\s|pnpm\s|node\s|python[\d.]*\s|bunx\s|docker\s|ssh\s)|["']command["']\s*:|["'](?:transport|type)["']\s*:\s*["']stdio["']/i;
+  if (looksLikeCommand.test(address)) {
+    throw new BrowserToolConnectionError("protocol", "此服务需要本机运行组件，当前网页无法连接。若服务提供兼容的 HTTPS 接口，请填写该地址。");
+  }
   let url: URL;
-  try { url = new URL(value); } catch { throw new Error("请输入完整的工具地址。"); }
+  try { url = new URL(address); } catch { throw new Error("请输入完整的工具地址。"); }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new BrowserToolConnectionError("protocol", "当前网页不支持此协议。stdio 和原生协议需要本机组件。若服务提供兼容的 HTTPS 接口，请填写该地址。");
+  }
   const addressSpace = browserNetworkAddressSpace(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && addressSpace)) {
-    throw new Error("公网工具须使用 HTTPS，本机和局域网工具可使用 HTTP。");
+  if (url.protocol === "http:" && !addressSpace) {
+    throw new BrowserToolConnectionError("https", "公网接口需要使用 HTTPS。请填写服务商提供的 HTTPS 地址。");
   }
   if (url.username || url.password || url.hash) throw new Error("请将工具凭据设置在专用字段中。");
   return { url, addressSpace };
@@ -72,7 +84,9 @@ export async function browserWorkflowFetch(transport: BrowserTransport, input: R
     if (addressSpace) options.targetAddressSpace = addressSpace;
     return fetch(request, options).catch((error: unknown) => {
       request.signal.throwIfAborted();
-      if (error instanceof TypeError) throw new Error("浏览器未能连接工具，请检查地址、网络、以及服务是否允许当前网站跨域访问。");
+      if (error instanceof TypeError) {
+        throw new BrowserToolConnectionError("network", "浏览器未能连接服务。请检查地址和网络，以及服务是否允许当前网页跨域访问。");
+      }
       throw error;
     });
   }

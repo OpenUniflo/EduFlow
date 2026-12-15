@@ -362,39 +362,77 @@
   }
 }
 
-.ef-set-model-form {
-  max-width: 600px;
+/* The model card uses the same header, rows and editor as account settings. */
+.ef-set-model-card [hidden] {
+  display: none;
 }
 
-.ef-set-model-storage label {
+.ef-set-model-summary {
+  border-bottom: 0;
+}
+
+.ef-set-model-announcement {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ef-set-model-summary .ef-set-row-copy b,
+.ef-set-model-source .ef-set-row-copy span {
+  overflow-wrap: anywhere;
+}
+
+.ef-set-model-source {
+  flex-wrap: wrap;
+}
+
+.ef-set-model-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-8);
-  min-height: var(--ctl-32);
-  color: var(--ink);
-  font-size: var(--fs-13);
-  cursor: pointer;
 }
 
-.ef-set-model-storage input {
-  margin: 0;
-  accent-color: var(--brand);
+.ef-set-model-tools {
+  display: grid;
+  gap: var(--sp-8);
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-12);
 }
 
-.ef-set-model-storage p {
+.ef-set-model-tools p {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-12);
   line-height: var(--lh-12);
 }
 
-@media (max-width: 600px) {
-  .ef-set-model-form .ef-set-form-actions {
-    flex-wrap: wrap;
-  }
+.ef-set-model-form .ef-set-form-actions {
+  flex-wrap: wrap;
+}
 
-  .ef-set-model-storage label,
-  .ef-set-model-form .ef-set-form-actions button {
+.ef-set-model-remember {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  min-height: var(--ctl-32);
+}
+
+.ef-set-model-remember input {
+  accent-color: var(--brand);
+}
+
+.ef-set-model-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-13);
+}
+
+@media (max-width: 600px) {
+  .ef-set-model-card button {
     min-height: calc(var(--ctl-32) + var(--sp-12));
   }
 }

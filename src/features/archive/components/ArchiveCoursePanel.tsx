@@ -22,13 +22,13 @@ function CourseRow({ course, focused, onFocus, onOpen, onOpenChapters }: { cours
         {course.state === "draft" ? <span className="ef-archive-course-icon"><FileText size={15} aria-hidden /></span> : <ProgressRing value={course.progress} />}
         <span className="ef-archive-course-copy">
           <b>{course.title}</b>
-          <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个知识` : course.nextLabel}</small>
+          <small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision}` : course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个知识` : course.nextLabel}</small>
         </span>
       </button>
       <button type="button" className="ef-archive-course-open" onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())} aria-label={`进入 ${course.title}`}><ArrowRight size={14} aria-hidden /></button>
       {focused ? (
         <div className="ef-archive-course-detail">
-          <div className="ef-archive-course-detail-progress"><span>动手任务进度 <b>{course.progress}%</b></span><i aria-hidden><b style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></i></div>
+          <div className="ef-archive-course-detail-progress"><span>{course.classroom ? "知识点学习进度" : "动手任务进度"} <b>{course.progress}%</b></span><i aria-hidden><b style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></i></div>
           <small>{course.nextLabel}</small>
           <div className="ef-archive-course-detail-actions">
             <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}>进入课程</button>

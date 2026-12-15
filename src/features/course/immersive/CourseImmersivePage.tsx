@@ -67,7 +67,9 @@ import {
   readCourseEnterSnapshot,
   type CourseEnterSnapshot
 } from "./courseTransition";
-import { learnerCategory, learnerStageStatus, summarizeLearnerState, type LearnerNodeState } from "./learnerStateProjection";
+import { learnerCategory, learnerStageStatus, summarizeLearnerState, summarizeLearnerStatusMap, type LearnerNodeState } from "./learnerStateProjection";
+import { ClassroomTaskHistory } from "../classroom/ClassroomCourseDetail";
+import type { ClassroomCourseSource } from "../classroom/courseCatalog";
 import "./immersive.css";
 
 // Stage 4: the first release ships with no Action resources for route editing;
@@ -109,19 +111,39 @@ function assignmentStatusTone(status: UserAssignmentStatus | "mixed"): "acquired
   return "quiet";
 }
 
-export default function CourseImmersivePage({ session, microLearningProvider, onBack }: { session: MockSession | null; onLogout: () => void; microLearningProvider?: MicroLearningProvider; onBack(): void }) {
-  const { courseId = "" } = useParams();
+export default function CourseImmersivePage({ session, microLearningProvider, onBack, onLocate, classroom = null }: {
+  onLocate?(node:string,step?:string):void;
+  session: MockSession | null;
+  onLogout?: () => void;
+  microLearningProvider?: MicroLearningProvider;
+  onBack(): void;
+  classroom?: ClassroomCourseSource | null;
+}) {
+  const { courseId: routeCourseId = "" } = useParams();
+  const courseId = classroom?.courseId ?? routeCourseId;
   const navigate = useNavigate();
   const location = useLocation();
   const reducedMotion = Boolean(useReducedMotion());
   const authenticated = Boolean(session);
-  const storedRuntime = applicationServices.courseRepository.getCourse(courseId);
-  const runtime = storedRuntime && isCourseVisibleToViewer(storedRuntime.course, session?.userId, canDesignCourse(session)) ? storedRuntime : null;
+  const storedRuntime = classroom?.runtime ?? applicationServices.courseRepository.getCourse(courseId);
+  const runtime = classroom
+    ? storedRuntime
+    : storedRuntime && isCourseVisibleToViewer(storedRuntime.course, session?.userId, canDesignCourse(session)) ? storedRuntime : null;
   const [knowledgeRevision, setKnowledgeRevision] = useState(0);
   useEffect(() => applicationServices.userKnowledgeRepository.subscribe(() => setKnowledgeRevision((value) => value + 1)), []);
-  const learnerKnowledge = useMemo(() => session ? applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId) : [], [session, knowledgeRevision]);
-  const userCourseState = useOptionalUserCourseState(session?.userId, courseId);
-  const baseKnowledgeGraph = useMemo(() => applicationServices.knowledgeRepository.getVisibleGraph(session ? userKnowledgeAccess(session.userId) : globalKnowledgeAccess), [session, knowledgeRevision]);
+  const learnerKnowledge = useMemo(() => {
+    if (!session) return [];
+    const records = applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId);
+    if (!classroom) return records;
+    const issuedIds = new Set(classroom.graph.nodes.map(node => node.id));
+    return records.filter(record => issuedIds.has(record.nodeId));
+  }, [classroom, session, knowledgeRevision]);
+  const storedUserCourseState = useOptionalUserCourseState(classroom ? undefined : session?.userId, courseId);
+  const userCourseState = classroom?.courseState ?? storedUserCourseState;
+  const baseKnowledgeGraph = useMemo(
+    () => classroom ? classroom.graph : applicationServices.knowledgeRepository.getVisibleGraph(session ? userKnowledgeAccess(session.userId) : globalKnowledgeAccess),
+    [classroom, session, knowledgeRevision]
+  );
   const graphData = useMemo(() => {
     if (!runtime) return null;
     try { return buildCourseGraphData(runtime, userCourseState, baseKnowledgeGraph, learnerKnowledge); } catch { return null; }
@@ -143,14 +165,34 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   }, [graphData]);
   const courseLayout: ImmersiveCourseLayout | null = useMemo(() => graphData && plane ? buildPlaneCourseLayout(graphData, plane) : null, [graphData, plane]);
 
-  const knowledgeKey = `${session?.userId ?? "anonymous"}:` + JSON.stringify(learnerKnowledge.map((record) => [record.nodeId, record.status, record.updatedAt]).sort());
-  const routeControl = useRoutePlanning(courseId, authenticated, knowledgeKey);
+  const knowledgeKey = classroom
+    ? `${session?.userId ?? "anonymous"}:classroom:${classroom.revision}:` + [...classroom.statuses].map(([nodeId, status]) => `${nodeId}:${status}`).sort().join(",")
+    : `${session?.userId ?? "anonymous"}:` + JSON.stringify(learnerKnowledge.map((record) => [record.nodeId, record.status, record.updatedAt]).sort());
+  // Published class snapshots and browser-backed courses have their own
+  // navigation sources. Only server-backed catalog courses use route plans.
+  const browserCourse = browserFirstRelease && !classroom;
+  const routeControl = useRoutePlanning(courseId, authenticated && !classroom && !browserFirstRelease, knowledgeKey);
+  const browserCourseId = browserCourse && authenticated ? runtime?.course.id : undefined;
+  const [browserStep, setBrowserStep] = useState<{ courseId: string; key: string; nodeId?: string } | null>(null);
+  useEffect(() => {
+    if (!browserCourseId) return;
+    let live = true;
+    void applicationServices.learnerStateService.getNavigation(browserCourseId)
+      .then(({ nextAction }) => {
+        if (live) setBrowserStep({ courseId: browserCourseId, key: knowledgeKey, nodeId: nextAction.nodeId });
+      })
+      .catch(() => { if (live) setBrowserStep(null); });
+    return () => { live = false; };
+  }, [browserCourseId, knowledgeKey]);
   const capabilityModel = useMemo(() => {
-    if (!runtime) return null;
+    if (!runtime || classroom) return null;
     try { return buildProjectCapabilityModel(baseKnowledgeGraph, runtime, learnerKnowledge); } catch { return null; }
-  }, [baseKnowledgeGraph, learnerKnowledge, runtime]);
+  }, [baseKnowledgeGraph, classroom, learnerKnowledge, runtime]);
   const capabilityLayout = useMemo(() => courseLayout && capabilityModel ? buildCapabilitySceneLayout(courseLayout, capabilityModel) : null, [capabilityModel, courseLayout]);
-  const acquiredNodeIds = useMemo(() => learnerKnowledge.filter((record) => learnerCategory(record.status) === "acquired").map((record) => record.nodeId), [learnerKnowledge]);
+  const acquiredNodeIds = useMemo(
+    () => classroom ? [...classroom.learnedNodeIds] : learnerKnowledge.filter((record) => learnerCategory(record.status) === "acquired").map((record) => record.nodeId),
+    [classroom, learnerKnowledge]
+  );
   // Capabilities live outside the Course Knowledge set, so `learnerById` (a
   // Course-only projection) cannot answer their state. The Capability Model's
   // formal entry set is the authority; union the durable UKS as a fallback for
@@ -176,6 +218,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   const [, setZoom] = useState<SemanticZoom>("mid");
   const [zoomPercent, setZoomPercent] = useState(100);
   const [selection, setSelection] = useState<CourseSelection | null>(null);
+  const [classMaterialsNode, setClassMaterialsNode] = useState<string | null>(null);
   const [flat, setFlat] = useState(false);
   const [capRailVisible, setCapRailVisible] = useState(false);
   const [capListOpen, setCapListOpen] = useState(false);
@@ -192,7 +235,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   const stageRef = useRef<CourseImmersiveStageHandle>(null);
   const pageRef = useRef<HTMLElement>(null);
   const autoSelectedRef = useRef(false);
-  const enterSnapshot = useRef<CourseEnterSnapshot | null>(readCourseEnterSnapshot(courseId)).current;
+  const enterSnapshot = useRef<CourseEnterSnapshot | null>(classroom ? null : readCourseEnterSnapshot(courseId)).current;
   const [enterPhase, setEnterPhase] = useState<EnterPhase>(enterSnapshot?.cards.length && !reducedMotion ? "start" : "done");
   const [enterTargets, setEnterTargets] = useState<Record<string, { left: number; top: number; width: number; height: number }>>({});
   const [enterFrame, setEnterFrame] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
@@ -202,7 +245,13 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
 
   const courseChapters = graphData?.chapters ?? [];
   const courseNodes = graphData?.knowledgeNodes ?? [];
-  const learnerState = useMemo(() => summarizeLearnerState(learnerKnowledge, courseNodes.map((node) => node.id)), [courseNodes, learnerKnowledge]);
+  const classroomStatuses = classroom?.statuses;
+  const learnerState = useMemo(
+    () => classroomStatuses
+      ? summarizeLearnerStatusMap(classroomStatuses, courseNodes.map((node) => node.id))
+      : summarizeLearnerState(learnerKnowledge, courseNodes.map((node) => node.id)),
+    [classroomStatuses, courseNodes, learnerKnowledge]
+  );
   const learnerById = useMemo(() => new Map(learnerState.nodes.map((node) => [node.nodeId, node])), [learnerState.nodes]);
   const learnerFor = useCallback((id: string): LearnerNodeState => learnerById.get(id) ?? { nodeId: id, status: null, category: "pending", label: "未开始", current: false }, [learnerById]);
   const recordById = useMemo(() => new Map(learnerKnowledge.map((record) => [record.nodeId, record])), [learnerKnowledge]);
@@ -241,15 +290,16 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   // canonical curriculum order with an explicit explanation.
   const activeRoute = routeControl.view?.activeVersion ?? null;
   const recommendedRoute = isRecommendedRoute(activeRoute);
-  const routeReady = !authenticated || routeControl.view !== null;
+  const routeReady = browserCourse || Boolean(classroom) || !authenticated || routeControl.view !== null;
   const usingActiveRoute = Boolean(activeRoute?.snapshot.valid && activeRoute.snapshot.orderedNodeIds.length);
   const courseOrder = useMemo(() => orderCourseNodes(courseNodes).map((node) => node.id), [courseNodes]);
   const routeOrder = useMemo(() => usingActiveRoute ? activeRoute!.snapshot.orderedNodeIds : courseOrder, [activeRoute, courseOrder, usingActiveRoute]);
   const routeIndexById = useMemo(() => new Map(routeOrder.map((id, index) => [id, index])), [routeOrder]);
   const routeCurrentId = useMemo(() => {
     if (!authenticated) return null;
+    if (browserCourse) return browserStep?.courseId === courseId && browserStep.key === knowledgeKey ? browserStep.nodeId ?? null : null;
     return routeOrder.find((id) => learnerFor(id).category !== "acquired") ?? learnerState.counts.currentId ?? null;
-  }, [authenticated, learnerFor, learnerState.counts.currentId, routeOrder]);
+  }, [authenticated, browserCourse, browserStep, courseId, knowledgeKey, learnerFor, learnerState.counts.currentId, routeOrder]);
   const assignmentKnowledgeIds = useCallback((selectionValue: CourseSelection | null) => {
     if (!selectionValue) return [] as string[];
     if (selectionValue.kind === "knowledge") return [selectionValue.id];
@@ -280,19 +330,22 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
 
   const openLogin = useCallback(() => navigate("/login", { state: authGateState(location) }), [location, navigate]);
   const launchMicro = useCallback(async (node: CourseSkillTreeNode) => {
+    if (classroom) return;
     if (!session) { openLogin(); return; }
     if (!runtime || node.status === "locked") return;
     const micro = microLearningProvider?.getLesson(node.id, { courseId: runtime.course.id }) ?? microLearningProvider?.getLesson(node.id);
     if (!micro) return;
     const target = createMicroLearningNavigation(node.id, { courseId: runtime.course.id, returnTo: `${location.pathname}${location.search}` });
     navigate(target.to, { state: target.state });
-  }, [courseId, location.pathname, location.search, microLearningProvider, navigate, openLogin, runtime, session]);
+  }, [classroom, courseId, location.pathname, location.search, microLearningProvider, navigate, openLogin, runtime, session]);
   const launchAssignment = useCallback(async (assignment: CourseAssignment) => {
+    if (classroom) { classroom.openTask(assignment.id); return; }
     if (!session) { openLogin(); return; }
     if (!runtime) return;
     navigate(`/courses/${runtime.course.id}/assignments/${assignment.id}`, { state: { returnTo: `${location.pathname}${location.search}` } });
-  }, [navigate, openLogin, runtime, session]);
+  }, [classroom, navigate, openLogin, runtime, session]);
   const launchMaterial = useCallback(async (materialId: string, node: CourseSkillTreeNode) => {
+    if (classroom) return;
     if (!session) { openLogin(); return; }
     if (!runtime) return;
     const segmentId = node.materialContexts.find((context) => context.materialId === materialId)?.primarySegmentId ?? userCourseState?.materialStates[materialId]?.recentSegmentId;
@@ -301,20 +354,21 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
       if (!browserFirstRelease) await refreshLearnerState(session.userId);
     }
     navigate(buildMaterialDeepLink({ courseId: runtime.course.id, materialId, segmentId }));
-  }, [navigate, openLogin, runtime, session, userCourseState]);
+  }, [classroom, navigate, openLogin, runtime, session, userCourseState]);
 
   const startKnowledge = useCallback((node: CourseSkillTreeNode) => {
     if (!session) { openLogin(); return; }
-    const micro = microLearningProvider?.getLesson(node.id, { courseId }) ?? microLearningProvider?.getLesson(node.id);
+    const micro = classroom ? null : microLearningProvider?.getLesson(node.id, { courseId }) ?? microLearningProvider?.getLesson(node.id);
     if (micro) { void launchMicro(node); return; }
-    const assignment = runtime?.assignments.find((item) => node.assignmentIds.includes(item.id));
+    const assignment = runtime?.assignments.find((item) => node.assignmentIds.includes(item.id) && (!classroom || classroom.currentDelivery(item.id)));
     if (assignment) void launchAssignment(assignment);
-  }, [courseId, launchAssignment, launchMicro, microLearningProvider, openLogin, runtime, session]);
+  }, [classroom, courseId, launchAssignment, launchMicro, microLearningProvider, openLogin, runtime, session]);
 
   const microFor = useCallback((knowledgeId: string): MicroLesson | null => {
+    if (classroom) return null;
     const node = displayNodes.find((item) => item.id === knowledgeId);
     return microLearningProvider?.getLesson(knowledgeId, { courseId: node?.chapterId ? courseId : undefined }) ?? microLearningProvider?.getLesson(knowledgeId) ?? null;
-  }, [courseId, displayNodes, microLearningProvider]);
+  }, [classroom, courseId, displayNodes, microLearningProvider]);
 
   // Focus from Archive click / deep link / chapter route.
   useEffect(() => {
@@ -587,6 +641,22 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   const currentGroup = effectiveSelection?.kind === "group" ? practiceByKnowledge.get(effectiveSelection.id) ?? null : null;
   const currentCapability = effectiveSelection?.kind === "capability" ? capabilityLayout?.nodes.find((node) => node.id === effectiveSelection.id) ?? null : null;
   const selectedKnowledgeId = currentKnowledge?.id ?? (currentPractice ? primaryKnowledge.get(currentPractice.id) : currentGroup?.knowledgeId) ?? null;
+  const anchorId = new URLSearchParams(location.search).get("anchor");
+  const revealed = useRef<string | null>(null);
+  useEffect(()=>{
+    if(selectedKnowledgeId) {
+      onLocate?.(selectedKnowledgeId,currentPractice?"assignment:"+currentPractice.id:undefined);
+      revealed.current=anchorId;
+      return;
+    }
+    if(!anchorId || revealed.current===anchorId || !courseLayout || !displayNodes.some(n=>n.id===anchorId))return;
+    const timer=window.setTimeout(()=>{
+      if(!stageRef.current)return;
+      stageRef.current.reveal(anchorId);
+      revealed.current=anchorId;
+    },100);
+    return ()=>clearTimeout(timer);
+  },[selectedKnowledgeId,currentPractice,onLocate,anchorId,courseLayout,displayNodes]);
   const selectedLearner = selectedKnowledgeId ? learnerById.get(selectedKnowledgeId) : undefined;
   // A detail panel reduces the canvas width; pan only when the selected node
   // would fall outside the remaining area. This is viewport-only, never a
@@ -616,15 +686,16 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
 
   /** One card-sized primary action; the detail panel still lists every asset. */
   const primaryActionFor = useCallback((node: CourseSkillTreeNode): { key: string; text: string } | null => {
-    const micro = microLearningProvider?.getLesson(node.id, { courseId }) ?? microLearningProvider?.getLesson(node.id);
+    const micro = classroom ? null : microLearningProvider?.getLesson(node.id, { courseId }) ?? microLearningProvider?.getLesson(node.id);
     if (micro) return { key: "micro", text: `小练习 · ${micro.estimatedMinutes ?? 8} 分钟` };
-    const assignment = runtime?.assignments.find((item) => node.assignmentIds.includes(item.id));
+    const assignment = runtime?.assignments.find((item) => node.assignmentIds.includes(item.id) && (!classroom || classroom.currentDelivery(item.id)));
     if (assignment) return { key: "practice", text: `动手任务 ${String(assignment.order + 1).padStart(2, "0")}${assignment.estimatedMinutes ? ` · ${assignment.estimatedMinutes} 分钟` : ""}` };
     const materialContext = node.materialContexts[0];
     const material = materialContext && runtime ? runtime.materials.find((item) => item.id === materialContext.materialId) : null;
     const segment = material && materialContext ? material.segments.find((item) => item.id === materialContext.primarySegmentId) : null;
+    if (classroom && material) return { key: "material", text: "节点材料" };
     return segment?.page ? { key: "material", text: `资料 p.${String(segment.page).padStart(2, "0")}` } : null;
-  }, [courseId, microLearningProvider, runtime]);
+  }, [classroom, courseId, microLearningProvider, runtime]);
 
   const actionRow = useCallback((node: CourseSkillTreeNode): ReactNode => {
     const primary = primaryActionFor(node);
@@ -967,7 +1038,8 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   const capabilityIdsForKnowledge = selectedKnowledgeId ? [...capabilitySupports.entries()].filter(([, supports]) => supports.includes(selectedKnowledgeId)).map(([id]) => id) : [];
   const routeIndex = selectedKnowledgeId ? routeStepNumber(routeOrder, selectedKnowledgeId) : null;
   const selectedMaterials = knowledgeForDetail && runtime ? knowledgeForDetail.materialContexts.flatMap((context) => runtime.materials.find((material) => material.id === context.materialId) ?? []) : [];
-  const primaryAssignment = detailAssignments[0];
+  const primaryAssignment = classroom ? detailAssignments.find(a => classroom.currentDelivery(a.id)) : detailAssignments[0];
+  const issuedMaterials = classroom && knowledgeForDetail ? classroom.materialsForNode(knowledgeForDetail.id) : [];
   const capabilityTitle = currentCapability ? (knowledgeTitleById.get(currentCapability.id) ?? currentCapability.title) : null;
   const detailTitle = currentGroup ? currentGroup.title : currentPractice?.title ?? capabilityTitle ?? currentKnowledge?.title ?? "课程节点";
   const detailKicker = currentCapability ? "前置能力 · 课程外" : currentPractice || currentGroup ? "动手任务" : "知识点";
@@ -1087,17 +1159,17 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
           {session && !currentPractice && !currentGroup && selectedStageKnowledge ? (
             selectedStageKnowledge && selectedMicro ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => startKnowledge(selectedStageKnowledge)}><Sparkles size={13} />开始小练习{selectedMicro.estimatedMinutes ? ` · ${selectedMicro.estimatedMinutes} 分钟` : ""}</button>
               : primaryAssignment ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => startKnowledge(selectedStageKnowledge)}><FileText size={13} />{detailAssignments.length > 1 ? "开始动手任务组" : "开始动手任务"}</button>
-                : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" disabled>暂无学习资源</button>
+                : issuedMaterials.length ? null
+                  : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" disabled>暂无学习资源</button>
           ) : null}
           {session && !currentPractice && !currentGroup && selectedMicro && primaryAssignment && knowledgeForDetail ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void launchAssignment(primaryAssignment)}><FileText size={13} />{detailAssignments.length > 1 ? "动手任务组" : "动手任务"}</button> : null}
-          {session && selectedMaterials[0] && knowledgeForDetail ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void launchMaterial(selectedMaterials[0].id, knowledgeForDetail)}><BookOpen size={13} />资料</button> : null}
+          {session && selectedMaterials[0] && knowledgeForDetail ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" aria-expanded={classroom ? classMaterialsNode === knowledgeForDetail.id : undefined} onClick={() => classroom ? setClassMaterialsNode(id => id === knowledgeForDetail.id ? null : knowledgeForDetail.id) : void launchMaterial(selectedMaterials[0].id, knowledgeForDetail)}><BookOpen size={13} />资料</button> : null}
           {session && routeIndex ? <span className="ef-imm-detail-chip">路线第 {routeIndex} 步</span> : null}
           <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32 ef-imm-locate" onClick={() => { if (selectedStageId) stageRef.current?.locate(selectedStageId); }}><LocateFixed size={13} />定位</button>
         </>
       }
     >
       <div className="ef-imm-detail-chips">
-        {authenticated && selectedLearner ? <span className="ef-imm-detail-chip is-accent">{selectedLearner.label}</span> : null}
         {currentPractice ? <span className="ef-imm-detail-chip">{assignmentStatusLabel(userCourseState?.assignmentStates[currentPractice.id]?.status ?? "not_started")}</span> : null}
         {currentGroup ? <span className="ef-imm-detail-chip">{groupAssignments.filter((assignment) => ["accepted", "completed"].includes(userCourseState?.assignmentStates[assignment.id]?.status ?? "")).length} / {groupAssignments.length} 已完成</span> : null}
         {currentPractice?.estimatedMinutes ? <span className="ef-imm-detail-chip">约 {currentPractice.estimatedMinutes} 分钟</span> : null}
@@ -1106,7 +1178,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
         {selectedRecord?.mastery !== undefined ? <span className="ef-imm-detail-chip">掌握度 {Math.round(selectedRecord.mastery)}%</span> : null}
       </div>
 
-      {currentPractice || currentGroup ? (
+      {!classroom && (currentPractice || currentGroup) ? (
         <section className="ef-imm-detail-section">
           <h3>要做什么</h3>
           <p>{currentPractice?.description || groupAssignments.map((assignment) => assignment.description).filter(Boolean).join("；") || "完成这组动手任务并提交结果。"}</p>
@@ -1116,6 +1188,16 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
         <section className="ef-imm-detail-section">
           <h3>这一节学什么</h3>
           <p>{knowledgeForDetail.description || `理解「${knowledgeForDetail.title}」的作用与常见做法，并在一个小任务里用起来。`}</p>
+        </section>
+      ) : null}
+
+      {classroom && knowledgeForDetail && classMaterialsNode === knowledgeForDetail.id && issuedMaterials.length > 0 ? (
+        <section className="ef-imm-detail-section">
+          <h3>资料</h3>
+          {issuedMaterials.map(material => <details key={material.id} className="ef-imm-classroom-material" open={issuedMaterials.length === 1 || undefined}>
+            <summary>{material.title}{material.version ? ` · v${material.version}` : ""}</summary>
+            <p>{material.content}</p>
+          </details>)}
         </section>
       ) : null}
 
@@ -1149,6 +1231,10 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
               <i />动手任务 {String(assignment.order + 1).padStart(2, "0")} · {assignment.title}
             </button>
           )) : <p>暂无对应动手任务。</p>}
+          {classroom && (currentPractice || currentGroup) ? <ClassroomTaskHistory
+            deliveries={detailAssignments.flatMap(task => classroom.deliveriesForTask(task.id).filter(d => d.id !== classroom.currentDelivery(task.id)?.id))}
+            onOpen={d => classroom.openTask(d.taskId, d.id)}
+          /> : null}
         </section>
       ) : null}
 
@@ -1162,7 +1248,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
         </section>
       ) : null}
 
-      {currentPractice || currentGroup ? (
+      {!classroom && (currentPractice || currentGroup) ? (
         <section className="ef-imm-detail-section">
           <h3>提交给</h3>
           <p>{evaluatorOptions.map((option) => option.label).join(" 或 ")}</p>
@@ -1256,6 +1342,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
           />
         ) : (
           <TiltedCourseStage
+            keepTitleOnSelectedCard
             ref={stageRef}
             className="ef-imm-stage-main"
             nodes={stageNodes}
@@ -1266,7 +1353,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
             pose={currentPose === "rotated" ? "rotated" : "front"}
             selectedId={selectedStageId}
             externalHoverId={capsHoverId}
-            rightInset={effectiveSelection ? (capListOpen ? 688 : 388) : capRailVisible ? 480 : 0}
+            rightInset={effectiveSelection ? (capListOpen ? 688 : 0) : capRailVisible ? 480 : 0}
             reducedMotion={reducedMotion}
             onCapabilityReveal={(visible) => setCapRailVisible(visible)}
             detailOpen={Boolean(effectiveSelection)}
@@ -1344,8 +1431,16 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
             <button type="button" role="tab" aria-selected={swapped} className={swapped ? "is-on" : ""} onClick={() => switchLayer(true)}>动手任务</button>
           </div>
           {authenticated ? <button type="button" aria-pressed={routeOn} onClick={() => setRouteOn((value) => !value)}><span className="ef-imm-switch" aria-hidden="true" />显示学习路线</button> : null}
+          <label className="ef-course-locate">定位节点
+            <select value={selectedKnowledgeId ?? ""} onChange={event=>{
+              if(event.target.value)openKnowledge(event.target.value);
+            }}>
+              <option value="">选择知识点</option>
+              {displayNodes.map(node=><option value={node.id} key={node.id}>{node.title}</option>)}
+            </select>
+          </label>
           {authenticated && ROUTE_ADJUSTMENT_ENABLED ? <button type="button" onClick={enterFlatten} disabled={!capabilityLayout || !activeRoute}><Edit3 size={14} />调整路线</button> : null}
-          {authenticated && routeReady && !usingActiveRoute ? <span className="ef-imm-toolbar-note">个人路线未启用 · 按课程顺序</span> : null}
+          {!classroom && authenticated && routeReady && !usingActiveRoute ? <span className="ef-imm-toolbar-note">{browserCourse ? "按课程顺序" : "个人路线未启用 · 按课程顺序"}</span> : null}
           {authenticated && routeReady && usingActiveRoute ? <span className="ef-imm-toolbar-note">{recommendedRoute ? "推荐路线" : "个人路线 · 已采用"}</span> : null}
         </div> : null}
         {flat ? <div className="ef-imm-flatbar"><span><i />当前路线</span><span><i className="is-preview" />预览路线</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={leaveFlatten}>完成</button></div> : null}
@@ -1361,7 +1456,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
 
       {perfEnabled && perf ? <div className="ef-imm-perf" role="status">FPS {perf.fps} · 场景 {perf.nodes} · DOM {perf.dom}</div> : null}
 
-      {session ? <EduFlowAssistant className="ef-imm-assistant" context={{ ...coursePresentationContext({ courseId: runtime.course.id, presentation: flat ? "capability" : "graph", design: false, routeVersionId: activeRoute?.id, graph: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, path: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, capability: currentCapability ? { knowledgeId: currentCapability.id } : {} }), userRole: session.role, capabilities: session.capabilities }} contextLabel={runtime.course.title} drawerOpen={false} /> : null}
+      {session && !classroom ? <EduFlowAssistant className="ef-imm-assistant" context={{ ...coursePresentationContext({ courseId: runtime.course.id, presentation: flat ? "capability" : "graph", design: false, routeVersionId: activeRoute?.id, graph: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, path: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, capability: currentCapability ? { knowledgeId: currentCapability.id } : {} }), userRole: session.role, capabilities: session.capabilities }} contextLabel={runtime.course.title} drawerOpen={false} /> : null}
     </main>
   );
 }

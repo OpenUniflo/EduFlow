@@ -83,7 +83,7 @@ export function ArchiveSearchPanel({ belowStrip, catalog, guest, query, results,
               {catalog ? <ArchiveCourseRows courses={results.courses.items.map(hit => hit.course)} onFocusCourse={onFocusCourse} onOpenCourse={onOpenCourse} /> : results.courses.items.slice(0, 3).map(({ course, matchedKnowledgeIds }) => (
                 <button type="button" key={course.id} className="ef-archive-result-row" onClick={() => onFocusCourse(course.id)}>
                   <span className="ef-archive-result-course"><BookOpen size={14} aria-hidden /></span>
-                  <span><b title={course.title}>{course.title}</b><small>命中 {matchedKnowledgeIds.length} 个知识点 · {course.knowledgeCount} 个知识点 · {course.chapterCount} 章</small></span>
+                  <span><b title={course.title}>{course.title}</b><small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision} · ${course.assignmentCount} 项任务` : `命中 ${matchedKnowledgeIds.length} 个知识点 · ${course.knowledgeCount} 个知识点 · ${course.chapterCount} 章`}</small></span>
                   <em>{course.state === "active" ? `在学 ${course.progress}%` : course.state === "draft" ? "草稿" : "未加入"}</em>
                 </button>
               ))}

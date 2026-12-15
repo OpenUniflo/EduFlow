@@ -1,5 +1,5 @@
 import { browserFirstRelease } from "@/shared/browser/release";
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { createBrowserRouter, Link, RouterProvider, useRouteError } from "react-router-dom";
 import { Button } from "@/shared/ui/Button";
@@ -27,12 +27,40 @@ function ApplicationErrorPage() {
   </main>;
 }
 
+function ReleaseNotice() {
+  const [available, setAvailable] = useState(false);
+  useEffect(()=>{
+    const selector='script[type="module"][src]';
+    const current=document.querySelector(selector)?.getAttribute("src");
+    if (!current?.startsWith("/assets/student-")) return;
+    const controller=new AbortController();
+    let checking=false;
+    async function check() {
+      if(checking || document.hidden || !navigator.onLine)return;
+      checking=true;
+      try {
+        const response=await fetch("/",{cache:"no-store",signal:controller.signal});
+        if(!response.ok)return;
+        const latest=new DOMParser().parseFromString(await response.text(),"text/html").querySelector(selector)?.getAttribute("src");
+        if(latest?.startsWith("/assets/student-") && latest!==current)setAvailable(true);
+      } catch { /* Offline tabs can keep using their current release. */ }
+      finally {checking=false;}
+    }
+    const timer=window.setInterval(check,120000);
+    window.addEventListener("focus",check);
+    document.addEventListener("visibilitychange",check);
+    return ()=>{clearInterval(timer);controller.abort();window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
+  },[]);
+  return available ? <aside className="ef-release-notice" role="status">新版本已就绪，保存手头的编辑后可刷新。 <button onClick={()=>location.reload()}>刷新页面</button> <button onClick={()=>setAvailable(false)}>稍后</button></aside> : null;
+}
+
 const browserToolCallback = browserFirstRelease && finishBrowserToolAuthorization();
 if (!browserToolCallback) {
   const router = createBrowserRouter([{ path: "*", element: <App />, errorElement: <ApplicationErrorPage /> }]);
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <GlassDefs />
+      {browserFirstRelease && <ReleaseNotice/>}
       <RouterProvider router={router} />
     </React.StrictMode>
   );

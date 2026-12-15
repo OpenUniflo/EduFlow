@@ -8,7 +8,10 @@ if [[ "$EUID" != 0 || "$#" != 2 ]]; then
 fi
 ip=$1
 private_ip=$2
-nginx_config=/etc/nginx/sites-available/eduflow-student
+nginx_config=${EDUFLOW_NGINX_CONFIG:?Set the Nginx site configuration path}
+acme_root=${EDUFLOW_ACME_ROOT:?Set the ACME webroot}
+cert_name=${EDUFLOW_CERT_NAME:?Set the certificate name}
+certbot=${EDUFLOW_CERTBOT_BIN:-certbot}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 python3 - "$ip" "$private_ip" "$nginx_config" "$work/nginx.conf" <<'PY'
@@ -36,9 +39,9 @@ updated = config.replace(f"https://{old_ip}", f"https://{new_ip}")
 Path(sys.argv[4]).write_text(updated)
 PY
 
-/opt/eduflow-certbot/bin/certbot certonly --non-interactive --agree-tos \
-  --preferred-profile shortlived --webroot -w /var/www/eduflow-acme \
-  --ip-address "$ip" --cert-name eduflow-student-ip
+"$certbot" certonly --non-interactive --agree-tos \
+  --preferred-profile shortlived --webroot -w "$acme_root" \
+  --ip-address "$ip" --cert-name "$cert_name"
 
 cp -p "$nginx_config" "$work/previous.conf"
 install -m 644 "$work/nginx.conf" "$nginx_config"

@@ -63,21 +63,16 @@ export function learnerStageStatus(category: LearnerStateCategory): "completed" 
  * in-progress Knowledge, then the earliest learned/practicing Knowledge. It is
  * one item or none, never one per route node.
  */
-export function summarizeLearnerState(records: readonly UserKnowledgeRecord[], courseNodeIds: readonly string[]): LearnerStateProjection {
+export function summarizeLearnerStatusMap(statusByNodeId: ReadonlyMap<string, UserKnowledgeStatus>, courseNodeIds: readonly string[]): LearnerStateProjection {
   const ids = [...new Set(courseNodeIds)];
-  const courseIds = new Set(ids);
-  const byNode = new Map<string, UserKnowledgeRecord>();
-  records.forEach((record) => {
-    if (courseIds.has(record.nodeId) && !byNode.has(record.nodeId)) byNode.set(record.nodeId, record);
-  });
-  const currentId = ids.find((id) => byNode.get(id)?.status === "learning")
+  const currentId = ids.find((id) => statusByNodeId.get(id) === "learning")
     ?? ids.find((id) => {
-      const status = byNode.get(id)?.status;
+      const status = statusByNodeId.get(id);
       return status === "learned" || status === "practicing";
     })
     ?? null;
   const nodes = ids.map((nodeId): LearnerNodeState => {
-    const status = byNode.get(nodeId)?.status ?? null;
+    const status = statusByNodeId.get(nodeId) ?? null;
     const category = learnerCategory(status);
     return { nodeId, status, category, label: learnerLabel(category), current: nodeId === currentId };
   });
@@ -97,4 +92,13 @@ export function summarizeLearnerState(records: readonly UserKnowledgeRecord[], c
     mastered: 0, learned: 0, practicing: 0, explore: 0
   });
   return { counts, nodes };
+}
+
+/** Read-only adapter for a verified projection that is not a UserKnowledgeRecord set. */
+export function summarizeLearnerState(records: readonly UserKnowledgeRecord[], courseNodeIds: readonly string[]): LearnerStateProjection {
+  const statusByNodeId = new Map<string, UserKnowledgeStatus>();
+  records.forEach((record) => {
+    if (!statusByNodeId.has(record.nodeId)) statusByNodeId.set(record.nodeId, record.status);
+  });
+  return summarizeLearnerStatusMap(statusByNodeId, courseNodeIds);
 }

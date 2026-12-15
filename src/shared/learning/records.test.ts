@@ -4,6 +4,7 @@ import {
   buildHeatmapWindow,
   chapterNumbersByAssignment,
   chapterNumbersByKnowledge,
+  classSubmissionRecordStatus,
   compareRecordEventsDesc,
   countEventsByType,
   dateKeyInTimeZone,
@@ -242,5 +243,18 @@ describe("records row mapping", () => {
         { label: "正确性", value: "18 / 20" }
       ]
     });
+  });
+});
+
+
+describe("class submission record status", () => {
+  it("maps real receipt statuses and lets withdrawal win without moving time", () => {
+    expect(classSubmissionRecordStatus("submitted")).toBe("pending");
+    expect(classSubmissionRecordStatus("accepted")).toBe("passed");
+    expect(classSubmissionRecordStatus("needs_revision")).toBe("needs_revision");
+    expect(classSubmissionRecordStatus("needs_changes")).toBe("needs_revision");
+    expect(classSubmissionRecordStatus("accepted", true)).toBe("withdrawn");
+    expect(classSubmissionRecordStatus("withdrawn")).toBe("withdrawn");
+    expect(classSubmissionRecordStatus("unknown")).toBe("pending");
   });
 });

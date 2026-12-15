@@ -488,7 +488,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       const row = result(await templateQuery.maybeSingle()) as WorkflowRow | null;
       if (!row) throw new ApiError(404, "NOT_FOUND", "Workflow template not found");
       const packaged = await loadTemplatePackage(client, row);
-      json(response, 200, { workflowId: row.id, name: row.name, description: row.description, purpose: row.purpose, definition: row.definition,
+      json(response, 200, { workflowId: row.id, name: row.name, description: row.description, purpose: row.purpose, definition: row.definition, editor:row.editor_document, components:packaged?.children.map(c=>({definition:{...c.definition,workflowId:c.id,revision:c.revision},editor:c.editor})),
         ...(packaged ? { package: { componentCount: packaged.children.length, requirements: packageRequirements(packaged), variables: packageVariables(packaged) } } : {}) }); return true;
     }
     let templatesQuery = client.from("workflow_templates").select("id,name,description,definition,purpose").eq("definition->>schemaVersion", "2.0");

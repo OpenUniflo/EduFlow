@@ -13,10 +13,11 @@ function emptyConfig(workflowId: string): WorkflowEvaluationConfig {
   return { workflowId, version: 0, enabled: true, goal: "", criteria: [], providerRef: null, modelRef: null, environmentRef: null, updatedAt: null };
 }
 
-export function WorkflowEvaluationSettings({ workflowId, environments, readOnly, onOpenProviders }: {
+export function WorkflowEvaluationSettings({ workflowId, environments, readOnly, local = false, onOpenProviders }: {
   workflowId: string;
   environments: WorkflowEnvironment[];
   readOnly?: boolean;
+  local?: boolean;
   onOpenProviders?: () => void;
 }) {
   const [config, setConfig] = useState<WorkflowEvaluationConfig>(() => emptyConfig(workflowId));
@@ -93,13 +94,13 @@ export function WorkflowEvaluationSettings({ workflowId, environments, readOnly,
   return <section className="wf-eval-settings" aria-label="完成评价设置">
     <header className="wf-eval-settings-heading">
       <span className="wf-eval-eyebrow"><ClipboardCheck size={14} aria-hidden="true" /> 完成评价</span>
-      <h3>运行结束后，自动说明完成得怎么样</h3>
-      <p>基础检查始终执行：运行状态、最终输出与 Schema、实际步骤和错误、工具执行记录。只有填写目标、评分标准并选择模型后，才会增加目标完成和输出质量评价。</p>
+      <h3>{local ? "配置本机完成评价" : "运行结束后，自动说明完成得怎么样"}</h3>
+      <p>{local ? "基础检查在浏览器自动完成。保存目标、评分标准和模型后，可在新运行的报告中手动发起语义评价。" : "基础检查始终执行：运行状态、最终输出与 Schema、实际步骤和错误、工具执行记录。只有填写目标、评分标准并选择模型后，才会增加目标完成和输出质量评价。"}</p>
     </header>
     <div className="wf-eval-settings-version"><span>标准版本 <strong>{config.version || "未设置"}</strong></span><span>{config.updatedAt ? `上次保存 ${new Date(config.updatedAt).toLocaleString("zh-CN")}` : "尚未设置"}</span></div>
     <label className="wf-eval-switch">
       <input type="checkbox" checked={enabled} disabled={readOnly} onChange={event => { setEnabled(event.target.checked); setNotice(""); }} />
-      <span><strong>自动进行语义评价</strong><small>关闭后仍会完成基础检查，并在报告中说明语义评价未执行。</small></span>
+      <span><strong>{local ? "允许手动发起语义评价" : "自动进行语义评价"}</strong><small>关闭后仍会完成基础检查，并在报告中说明语义评价未执行。</small></span>
     </label>
     <label>这次工作流要完成什么
       <textarea value={goal} maxLength={4000} disabled={readOnly} placeholder="例如：根据用户问题查询订单，并给出订单状态和下一步建议。只写目标，不要写密钥。" onChange={event => { setGoal(event.target.value); setNotice(""); }} />
@@ -113,7 +114,7 @@ export function WorkflowEvaluationSettings({ workflowId, environments, readOnly,
         <option value="">{models.length ? "仅做基础检查（不调用模型）" : "暂无可用模型连接"}</option>
         {models.map(model => <option key={model.value} value={model.value}>{model.label}</option>)}
       </select>
-      <small>使用现有模型连接和凭据；不会新建第三方评测账号，也不会把运行记录上传到评测平台。评价模型不能执行工具或修改学习进度。</small>
+      <small>{local ? "手动评价会将安全复用的输入、最终输出和评分标准直发所选模型供应商，结果仅保存在此浏览器。" : "使用现有模型连接和凭据；不会新建第三方评测账号，也不会把运行记录上传到评测平台。评价模型不能执行工具或修改学习进度。"}</small>
     </label>
     {storedUnavailable ? <p className="wf-eval-settings-warning" role="status"><AlertTriangle size={14} aria-hidden="true" />当前保存的评估模型连接不可用。可以重新选择模型，或继续保留设置；新运行会显示「语义评价未执行」。</p> : null}
     {!models.length ? <div className="wf-eval-settings-action"><span>还没有可用的模型连接。基础检查不需要模型；要做目标评价，请先连接模型。</span>{onOpenProviders ? <button type="button" onClick={onOpenProviders}>去连接模型</button> : null}</div> : null}

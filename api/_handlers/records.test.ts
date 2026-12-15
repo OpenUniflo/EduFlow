@@ -2,17 +2,23 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "../_lib/http.js";
 import { parseRecordsQuery, readRecords } from "./records";
+import { mapClassSubmissionEvents } from "./recordsClassReceipts";
+import { buildRecordsCsv } from "../../src/features/records/recordsFormat";
 
 type Row = Record<string, unknown>;
+
+function readPath(row: Row, path: string): unknown {
+  return path.split(".").reduce<unknown>((value, key) => value && typeof value === "object" ? (value as Row)[key] : undefined, row);
+}
 
 function fakeClient(tables: Record<string, Row[]>): SupabaseClient {
   function from(table: string) {
     let rows = [...(tables[table] ?? [])];
     const builder = {
       select: () => builder,
-      eq: (column: string, value: unknown) => { rows = rows.filter((row) => row[column] === value); return builder; },
-      is: (column: string, value: unknown) => { rows = rows.filter((row) => value === null ? row[column] == null : row[column] === value); return builder; },
-      in: (column: string, values: unknown[]) => { rows = rows.filter((row) => values.includes(row[column])); return builder; },
+      eq: (column: string, value: unknown) => { rows = rows.filter((row) => readPath(row, column) === value); return builder; },
+      is: (column: string, value: unknown) => { rows = rows.filter((row) => value === null ? readPath(row, column) == null : readPath(row, column) === value); return builder; },
+      in: (column: string, values: unknown[]) => { rows = rows.filter((row) => values.includes(readPath(row, column))); return builder; },
       order: () => builder,
       range: (fromIndex: number, toIndex: number) => Promise.resolve({ data: rows.slice(fromIndex, toIndex + 1), error: null }),
       then: (resolve: (value: { data: Row[]; error: null }) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve)
@@ -23,6 +29,64 @@ function fakeClient(tables: Record<string, Row[]>): SupabaseClient {
 }
 
 const NOW = "2026-11-02T12:00:00.000Z";
+
+function classClient(rows: Row[]): SupabaseClient {
+  return fakeClient({ class_task_submissions: rows });
+}
+
+function classReceipt(
+  id: string,
+  studentId: string,
+  overrides: Record<string, unknown> = {}
+): Row {
+  return {
+    id,
+    created_at: "2026-11-01T05:00:00.000Z",
+    status: "submitted",
+    withdrawn_at: null,
+    withdrawal_source: null,
+    w0id: "w1",
+    w0name: "Frozen Work",
+    w0revision: "3",
+    w0run: "run-" + id,
+    w0case: "case-1",
+    delivery: {
+      id: "delivery-mine",
+      student_id: studentId,
+      release: {
+        class_id: "class-1",
+        course_id: "c3",
+        task_id: "a3",
+        draft_revision: 3,
+        title: "Same Class Task",
+        course: "Class Course",
+        teaching_classes: { name: "Class A" }
+      }
+    },
+    ...overrides
+  };
+}
+
+function legacyClassClient(rows: Row[]): SupabaseClient {
+  return {
+    from() {
+      let selection = "";
+      let filtered = [...rows];
+      const builder = {
+        select: (value: string) => { selection = value; return builder; },
+        eq: (column: string, value: unknown) => { filtered = filtered.filter((row) => readPath(row, column) === value); return builder; },
+        order: () => builder,
+        range: (fromIndex: number, toIndex: number) => {
+          if (selection.includes("withdrawn_at")) {
+            return Promise.resolve({ data: null, error: { code: "42703", message: "column does not exist" } });
+          }
+          return Promise.resolve({ data: filtered.slice(fromIndex, toIndex + 1), error: null });
+        }
+      };
+      return builder;
+    }
+  } as unknown as SupabaseClient;
+}
 
 function fixture() {
   return {
@@ -106,5 +170,147 @@ describe("records API ownership and validation", () => {
     expect(() => parseRecordsQuery({ limit: 0 })).toThrow(ApiError);
     expect(() => parseRecordsQuery({ tz: "Mars/Olympus" })).toThrow(ApiError);
     expect(() => parseRecordsQuery({ cursor: "bad" })).toThrow(ApiError);
+  });
+});
+
+describe("records class submission projection", () => {
+  it("joins only the learner's own receipts into the same ordered event stream", async () => {
+    const classRows = classClient([
+      classReceipt("receipt-1", "student", { created_at: "2026-11-01T05:00:00.000Z", status: "accepted" }),
+      classReceipt("receipt-2", "student", { created_at: "2026-11-01T06:00:00.000Z", status: "submitted" }),
+      classReceipt("receipt-other", "other", { created_at: "2026-11-01T07:00:00.000Z", status: "accepted" })
+    ]);
+    const result = await readRecords(fakeClient(fixture()), "student", {
+      types: [], courseId: null, range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW
+    }, undefined, classRows);
+
+    const classEvents = result.events.filter((event) => event.id.startsWith("classwork:"));
+    expect(classEvents.map((event) => event.id).sort()).toEqual(["classwork:receipt-1", "classwork:receipt-2"]);
+    expect(classEvents.every((event) => event.type === "practice")).toBe(true);
+    expect(classEvents.map((event) => event.status)).toEqual(["pending", "passed"]);
+    expect(classEvents[0]).toMatchObject({
+      title: "Same Class Task",
+      courseTitle: "Class Course",
+      courseId: "c3",
+      meta: { className: "Class A", taskRevision: 3, attemptNumber: 2 }
+    });
+    expect(classEvents.find((event) => event.id === "classwork:receipt-1")?.links[0]).toEqual({
+      kind: "workflow",
+      label: "查看冻结提交",
+      to: "/works/w1?submission=receipt-1&run=run-receipt-1",
+      state: { receiptOrigin: "records" }
+    });
+    expect(result.events.some((event) => event.id.includes("other"))).toBe(false);
+    expect(result.resultTotal).toBe(6);
+    expect(result.counts.byType).toEqual({ micro: 1, practice: 3, evaluation: 1, route: 1 });
+    expect(result.summary.totalActivities).toBe(6);
+    expect(result.summary.days).toHaveLength(53 * 7);
+    expect(result.summary.days.find((day) => day.date === "2026-11-01")?.count).toBe(5);
+    expect(result.courses.find((course) => course.id === "c3")?.count).toBe(2);
+
+    const csv = buildRecordsCsv(result.events, "Asia/Shanghai", new Date(NOW));
+    expect(csv.rowCount).toBe(6);
+    expect(csv.columnCount).toBe(11);
+    expect(csv.content).toContain("Same Class Task");
+    expect(csv.content).toContain("Class Course · Class A");
+    expect(csv.content).toContain("查看冻结提交 /works/w1?submission=receipt-1&run=run-receipt-1");
+  });
+
+  it("filters, counts and paginates merged class events without a parallel implementation", async () => {
+    const classRows = classClient([
+      classReceipt("receipt-1", "student", { created_at: "2026-11-01T05:00:00.000Z" }),
+      classReceipt("receipt-2", "student", { created_at: "2026-11-01T06:00:00.000Z" })
+    ]);
+    const base = { courseId: null, range: "all" as const, timeZone: "Asia/Shanghai", now: NOW };
+    const first = await readRecords(fakeClient(fixture()), "student", { ...base, types: ["practice"], limit: 1, cursor: null }, undefined, classRows);
+    expect(first.counts.total).toBe(6);
+    expect(first.counts.byType.practice).toBe(3);
+    expect(first.resultTotal).toBe(3);
+    expect(first.events).toHaveLength(1);
+    expect(first.hasMore).toBe(true);
+    expect(first.summary.days).toHaveLength(371);
+
+    const seen = [first.events[0].id];
+    let cursor = first.nextCursor;
+    while (cursor) {
+      const page = await readRecords(fakeClient(fixture()), "student", { ...base, types: ["practice"], limit: 1, cursor }, undefined, classRows);
+      expect(page.events).toHaveLength(1);
+      expect(seen).not.toContain(page.events[0].id);
+      seen.push(page.events[0].id);
+      cursor = page.nextCursor;
+    }
+    expect(seen.sort()).toEqual(["classwork:receipt-1", "classwork:receipt-2", "practice:student-attempt"].sort());
+
+    const byCourse = await readRecords(fakeClient(fixture()), "student", { ...base, courseId: "c3", types: [], limit: 20, cursor: null }, undefined, classRows);
+    expect(byCourse.resultTotal).toBe(2);
+    expect(byCourse.counts.total).toBe(2);
+    expect(byCourse.events.every((event) => event.courseId === "c3")).toBe(true);
+
+    const byDate = await readRecords(fakeClient(fixture()), "student", { ...base, courseId: "c3", types: [], range: "last30", limit: 20, cursor: null }, undefined, classRows);
+    expect(byDate.resultTotal).toBe(2);
+    const today = await readRecords(fakeClient(fixture()), "student", { ...base, courseId: "c3", types: [], range: "today", limit: 20, cursor: null }, undefined, classRows);
+    expect(today.resultTotal).toBe(0);
+  });
+
+  it("keeps every same-title attempt, preserves submission time and marks withdrawal", async () => {
+    const classRows = classClient([
+      classReceipt("receipt-1", "student", { created_at: "2026-11-01T05:00:00.000Z", status: "accepted" }),
+      classReceipt("receipt-2", "student", { created_at: "2026-11-01T06:00:00.000Z", status: "needs_revision", withdrawn_at: "2026-11-01T07:00:00.000Z" }),
+      classReceipt("receipt-3", "student", { created_at: "2026-11-01T08:00:00.000Z", status: "submitted" })
+    ]);
+    const result = await readRecords(fakeClient(fixture()), "student", {
+      types: ["practice"], courseId: "c3", range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW
+    }, undefined, classRows);
+    const events = result.events.filter((event) => event.id.startsWith("classwork:"));
+    expect(events).toHaveLength(3);
+    expect(events.map((event) => event.title)).toEqual(["Same Class Task", "Same Class Task", "Same Class Task"]);
+    expect(events.map((event) => event.meta.attemptNumber)).toEqual([3, 2, 1]);
+    expect(events.map((event) => event.status)).toEqual(["pending", "withdrawn", "passed"]);
+    expect(events.map((event) => event.occurredAt)).toEqual([
+      "2026-11-01T08:00:00.000Z",
+      "2026-11-01T06:00:00.000Z",
+      "2026-11-01T05:00:00.000Z"
+    ]);
+    expect(events.find((event) => event.id === "classwork:receipt-2")?.meta.withdrawnAt).toBe("2026-11-01T07:00:00.000Z");
+  });
+
+  it("falls back to the class receipt page when no frozen workflow is available", () => {
+    const event = mapClassSubmissionEvents([{
+      id: "receipt", delivery: "delivery", classId: "class-1", courseId: "c3", taskId: "a3",
+      course: "Class Course", title: "Class Task", className: "Class A", revision: 2,
+      attempt: 1, status: "submitted", time: "2026-11-01T05:00:00.000Z", workflows: []
+    }])[0];
+    expect(event.links[0]).toEqual({
+      kind: "classwork",
+      label: "查看班级提交",
+      to: "/classwork/delivery/course?task=delivery&receipt=receipt",
+      state: { receiptOrigin: "records" }
+    });
+  });
+
+  it("keeps ordinary records available when class tables are absent", async () => {
+    const unavailable = { from: () => { throw new ApiError(500, "PGRST205", "Class table missing"); } } as unknown as SupabaseClient;
+    const result = await readRecords(fakeClient(fixture()), "student", {
+      types: [], courseId: null, range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW
+    }, undefined, unavailable);
+    expect(result.resultTotal).toBe(4);
+    expect(result.events.some((event) => event.id.startsWith("classwork:"))).toBe(false);
+  });
+
+  it("reports a failed class source rather than showing an incomplete history", async () => {
+    const error = new ApiError(500, "57014", "Receipt query timed out");
+    const unavailable = { from: () => { throw error; } } as unknown as SupabaseClient;
+    await expect(readRecords(fakeClient(fixture()), "student", {
+      types: [], courseId: null, range: "all", limit: 20, cursor: null, timeZone: "UTC", now: NOW
+    }, undefined, unavailable)).rejects.toThrow(error);
+  });
+
+  it("reads old submission tables without withdrawal columns", async () => {
+    const result = await readRecords(fakeClient(fixture()), "student", {
+      types: ["practice"], courseId: "c3", range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW
+    }, undefined, legacyClassClient([classReceipt("receipt-old", "student", { status: "accepted" })]));
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]).toMatchObject({ id: "classwork:receipt-old", status: "passed", occurredAt: "2026-11-01T05:00:00.000Z" });
+    expect(result.events[0].meta.withdrawnAt).toBeUndefined();
   });
 });

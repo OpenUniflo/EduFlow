@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ArrowLeft, Network, Route } from "lucide-react";
 import type { CourseHeaderModel } from "./courseHeaderModel";
 import type { CourseView } from "./courseEntry";
@@ -6,6 +7,8 @@ export type CoursePageHeaderProps = {
   courseTitle: string;
   model: CourseHeaderModel;
   authenticated: boolean;
+  designStatus?: string;
+  actions?: ReactNode;
   view: CourseView;
   backLabel: string;
   onBack(): void;
@@ -19,7 +22,7 @@ export type CoursePageHeaderProps = {
 export function CoursePageHeader({
   courseTitle,
   model,
-  authenticated,
+  authenticated, designStatus, actions,
   view,
   backLabel,
   onBack,
@@ -37,7 +40,7 @@ export function CoursePageHeader({
       <span>课程</span>
       <h1 title={courseTitle}>{courseTitle}</h1>
       <div className="ef-course-page-summary">
-        {authenticated ? <span
+        {authenticated && !designStatus ? <span
           className="ef-course-page-progress"
           role="progressbar"
           aria-label={`课程进度 ${progressLabel}`}
@@ -45,7 +48,7 @@ export function CoursePageHeader({
           aria-valuemax={model.total}
           aria-valuenow={model.learned}
         ><i style={{ width: `${model.progress}%` }} /></span> : null}
-        <span>{progressLabel}</span>
+        <span>{designStatus || progressLabel}</span>
         {authenticated && model.currentChapter ? <span className="ef-course-page-current" title="依据课程中正在学习或已有学习记录的知识点">学习记录 · {model.currentChapter}</span> : null}
       </div>
     </div>
@@ -65,5 +68,6 @@ export function CoursePageHeader({
         onClick={() => onViewChange("tree")}
       ><Network size={14} aria-hidden="true" />课程树</button>
     </nav>
+    {actions}
   </header>;
 }

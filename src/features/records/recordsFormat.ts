@@ -24,14 +24,16 @@ const STATUS_LABELS: Record<Exclude<RecordStatus, "version">, string> = {
   learned: "已学",
   pending: "审核中",
   needs_revision: "需修改",
-  passed: "已通过"
+  passed: "已通过",
+  withdrawn: "已撤回"
 };
 
 const STATUS_TONES: Record<Exclude<RecordStatus, "version">, PillTone> = {
   learned: "ok",
   pending: "brand",
   needs_revision: "warn",
-  passed: "ok"
+  passed: "ok",
+  withdrawn: "quiet"
 };
 
 export function recordStatusLabel(event: RecordEvent): string {
@@ -80,8 +82,10 @@ export function recordScoreText(meta: RecordEventMeta): string {
 export function recordMetaParts(event: RecordEvent): string[] {
   const parts: string[] = [];
   if (event.courseTitle) parts.push(event.courseTitle);
+  if (event.meta.className) parts.push(event.meta.className);
   if (event.meta.chapterNumber) parts.push(`第 ${event.meta.chapterNumber} 章`);
   if (event.meta.attemptNumber) parts.push(`第 ${event.meta.attemptNumber} 次`);
+  if (event.meta.taskRevision !== undefined) parts.push(`题面 v${event.meta.taskRevision}`);
   const score = recordScoreText(event.meta);
   if (score) parts.push(`得分 ${score}`);
   if (event.meta.estimatedMinutes !== undefined) parts.push(`约 ${event.meta.estimatedMinutes} 分钟`);
@@ -120,12 +124,12 @@ export function buildRecordsCsv(events: readonly RecordEvent[], timeZone: string
       formatRecordTimestamp(event.occurredAt, timeZone),
       RECORD_TYPE_LABELS[event.type],
       event.title,
-      event.courseTitle ?? "",
+      [event.courseTitle ?? "", event.meta.className ?? ""].filter(Boolean).join(" · "),
       recordStatusLabel(event),
       event.meta.chapterNumber ? `第 ${event.meta.chapterNumber} 章` : "",
       event.meta.attemptNumber ? `第 ${event.meta.attemptNumber} 次` : "",
       recordScoreText(event.meta),
-      event.versionNumber ? `v${event.versionNumber}` : "",
+      event.versionNumber ? `v${event.versionNumber}` : event.meta.taskRevision !== undefined ? `题面 v${event.meta.taskRevision}` : "",
       feedback,
       event.links.map((link) => `${link.label} ${link.to}`).join(" | ")
     ];

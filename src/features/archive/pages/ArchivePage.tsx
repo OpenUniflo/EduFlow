@@ -13,6 +13,8 @@ import type { MockSession } from "@/features/auth/types";
 import { buildCourseGraphData, type CourseGraphData } from "@/features/course/runtime/courseRuntime";
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 import { courseEntryState } from "@/features/course/pages/courseEntry";
+import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
+import { classroomArchiveCourses } from "../model/classroomCourses";
 import { rememberCourseEnterSnapshot, rememberCourseOrigin, readArchiveCourseView, rememberArchiveCourseView } from "@/features/course/immersive/courseTransition";
 import { summarizeLearnerState } from "@/features/course/immersive/learnerStateProjection";
 import { useDomainGovernance } from "@/features/knowledge/domain/domainStore";
@@ -26,7 +28,7 @@ import { ArchiveCourseFocusBar, ArchiveDraftFocusBar, ArchiveLevelChip, ArchiveN
 import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
 import { ArchiveSearchPanel } from "../components/ArchiveSearchPanel";
 import type { ArchiveAtlasSceneHandle } from "../components/ArchiveAtlasScene";
-import { archiveCourseKnowledgeIds, searchArchive, type ArchiveModel } from "../model/atlasModel";
+import { archiveCourseKnowledgeIds, searchArchive, type ArchiveCourse, type ArchiveModel } from "../model/atlasModel";
 import { useArchiveModelData } from "../model/useArchiveModel";
 import { communityByNodeId, detectAtlasCommunities } from "../model/atlasCommunities";
 import { readAtlas3DLayoutCache, type Atlas3DLayout } from "../model/atlas3dLayout";
@@ -170,7 +172,16 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [searchParams, setSearchParams] = useSearchParams();
   const urlState = useMemo(() => parseArchiveSearch(location.search), [location.search]);
   const [refreshToken, setRefreshToken] = useState(0);
-  const { model, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
+  const { model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
+  const classCatalog = useStudentCourseCatalog(session, Boolean(session && session.role === "student"));
+  const classroomCourses = useMemo<ArchiveCourse[]>(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts), [classCatalog.counts, classCatalog.groups]);
+  const model = useMemo<ArchiveModel | null>(() => baseModel
+    ? { ...baseModel, courses: [...classroomCourses, ...baseModel.courses] }
+    : null, [baseModel, classroomCourses]);
+  const classroomCourseById = useMemo(
+    () => new Map(classroomCourses.flatMap((course) => course.classroom ? [[course.id, course] as const] : [])),
+    [classroomCourses]
+  );
   const sceneRef = useRef<ArchiveAtlasSceneHandle>(null);
   const [percent, setPercent] = useState(100);
   const [level, setLevel] = useState(0);
@@ -504,8 +515,19 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     setPanelParam(null);
   }, [setPanelParam]);
 
+  const openClassroomCourse = useCallback((course: ArchiveCourse) => {
+    if (!course.classroom || leavingForCourse) return;
+    const returnTo = archiveHref({ panel: "courses" });
+    setLeavingForCourse(true);
+    navigate(`/classwork/${encodeURIComponent(course.classroom.deliveryId)}/course`, {
+      state: courseEntryState("archive", returnTo)
+    });
+  }, [leavingForCourse, navigate]);
+
   const openCourse = useCallback((courseId: string, origin?: DOMRect, focusKnowledgeId?: string) => {
     if (!courseId || leavingForCourse) return;
+    const classroom = classroomCourseById.get(courseId);
+    if (classroom) { openClassroomCourse(classroom); return; }
     // Capture the exact course-plane cards and camera before the Archive panels
     // fade. The entry overlay replays those rectangles, and returning restores
     // the same camera instead of refitting a clipped plane.
@@ -521,10 +543,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       const returnTo = archiveHref({ focus: `course:${courseId}` });
       window.setTimeout(() => navigate(`/courses/${encodeURIComponent(courseId)}${query}`, { state: courseEntryState("archive", returnTo) }), 120);
     });
-  }, [leavingForCourse, navigate]);
+  }, [classroomCourseById, leavingForCourse, navigate, openClassroomCourse]);
 
   const focusCourse = useCallback((courseId: string) => {
     if (!courseId) return;
+    const classroom = classroomCourseById.get(courseId);
+    if (classroom) { openClassroomCourse(classroom); return; }
     courseFramedRef.current = false;
     void preloadCourseImmersive().catch(() => undefined);
     setSelectedId(null);
@@ -537,7 +561,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     next.delete("panel");
     next.delete("search");
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [classroomCourseById, openClassroomCourse, searchParams, setSearchParams]);
 
   const clearCourseFocus = useCallback(() => {
     courseFramedRef.current = false;

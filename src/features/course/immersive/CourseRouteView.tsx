@@ -9,6 +9,10 @@ type ContinueStep = { title: string; minutes?: number; meta?: string; onStart():
 export type CourseRouteMode = "side" | "page";
 
 type Props = {
+  trail?:{scroll?:number};
+  selectedStepId?: string;
+  onClear?(): void;
+  sidebar?: boolean;
   layout: WindingRouteLayout;
   steps: readonly WindingStepInput[];
   usingActiveRoute: boolean;
@@ -16,6 +20,8 @@ type Props = {
   routeVersionNumber?: number;
   reducedMotion: boolean;
   continueStep?: ContinueStep;
+  renderStepTools?(step: WindingStep): ReactNode;
+  renderChapterTools?(chapterId: string): ReactNode;
   showHeader?: boolean;
   showAdjust?: boolean;
   labelWidth?: number;
@@ -55,6 +61,8 @@ function stepActionLabel(step: WindingStep) {
 }
 
 type RouteStepRowProps = {
+  trail?:boolean;
+  inlineCard: boolean;
   step: WindingStep;
   isCurrent: boolean;
   isSelected: boolean;
@@ -66,12 +74,11 @@ type RouteStepRowProps = {
 };
 
 /** Memoised so a sticky-header update never re-renders the other 116 steps. */
-const RouteStepRow = memo(function RouteStepRow({ step, isCurrent, isSelected, labelWidth, width, onChoose, registerStep, registerLabel }: RouteStepRowProps) {
+const RouteStepRow = memo(function RouteStepRow({ trail,inlineCard,step, isCurrent, isSelected, labelWidth, width, onChoose, registerStep, registerLabel }: RouteStepRowProps) {
   const leftRoom = step.x - 56 - CANVAS_EDGE;
   const rightRoom = width - CANVAS_EDGE - (step.x + 56);
-  // Put the label on the smaller side and leave the larger side for the one
-  // action card. This keeps both inside the lane on narrow side panels.
-  const side = leftRoom > rightRoom ? "right" : "left";
+  // Reserve the wider side for an inline action only in compact panels.
+  const side = (rightRoom >= leftRoom) !== inlineCard ? "right" : "left";
   return <div>
     <button
       ref={(element) => registerStep(step.index, element)}
@@ -79,12 +86,13 @@ const RouteStepRow = memo(function RouteStepRow({ step, isCurrent, isSelected, l
       className={`ef-imm-route-step is-${step.status}${step.kind === "practice" ? " is-practice" : ""}${isSelected ? " is-selected" : ""}`}
       style={{ left: `${step.x}px`, top: `${step.y - 48}px` }}
       data-route-interactive
-      aria-label={`${step.title} · ${isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel}`}
+      aria-label={`${step.title} · ${trail ? step.stateLabel : isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel}`}
+      aria-disabled={trail&&step.status==="locked"?true:undefined}
       aria-current={isCurrent ? "step" : undefined}
       onClick={() => onChoose(step)}
     >
       <span className="ef-imm-route-disc" aria-hidden="true" />
-      <span className="ef-imm-route-icon" aria-hidden="true">{step.status === "done" ? "✓" : step.kind === "practice" ? <Wrench size={14} /> : step.status === "current" ? "▶" : ""}</span>
+      <span className="ef-imm-route-icon" aria-hidden="true">{step.status === "done" ? "✓" : step.kind==="practice"?<Wrench size={16}/>:step.kind==="none"?<Flag size={16}/>:<BookOpen size={16}/>}</span>
     </button>
     <button
       ref={(element) => registerLabel(step.index, element)}
@@ -96,7 +104,7 @@ const RouteStepRow = memo(function RouteStepRow({ step, isCurrent, isSelected, l
       onClick={() => onChoose(step)}
     >
       <b>{step.title}</b>
-      <small>{isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel}{step.minutes ? ` · ${step.minutes} 分钟` : ""}{step.meta ? ` · ${step.meta}` : ""}</small>
+      <small>{trail ? step.stateLabel : isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel}{step.minutes ? ` · ${step.minutes} 分钟` : ""}{step.meta ? ` · ${step.meta}` : ""}</small>
     </button>
   </div>;
 });
@@ -110,9 +118,9 @@ const RouteStepRow = memo(function RouteStepRow({ step, isCurrent, isSelected, l
 export function CourseRouteView({
   layout, steps, usingActiveRoute, routeRecommended = false, routeVersionNumber, reducedMotion,
   continueStep, showHeader = true, showAdjust = true, labelWidth = 180, focusStepId, mode = "side", measureEpoch = 0,
-  cardWidth = 200,
+  cardWidth = 200, trail, selectedStepId, onClear, sidebar=false,
   courseTitle,
-  onSelect, onStart, onAdjust, renderDetails, microActionLabel
+  onSelect, onStart, onAdjust, renderDetails, microActionLabel, renderStepTools, renderChapterTools
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -131,12 +139,13 @@ export function CourseRouteView({
   const [activeHeaderId, setActiveHeaderId] = useState<string | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [measureVersion, setMeasureVersion] = useState(0);
-  const reduceMotion = reducedMotion || Boolean(useReducedMotion());
-  const resolvedLabelWidth = Math.min(labelWidth, layout.width < 480 ? 110 : layout.width < 540 ? 130 : 140);
+  const prefersReduced=useReducedMotion();
+  const reduceMotion = reducedMotion || Boolean(prefersReduced);
+  const resolvedLabelWidth = trail || sidebar ? Math.min(205,layout.width<480?layout.width-132:layout.width/2-66): Math.min(labelWidth, layout.width < 480 ? 110 : layout.width < 540 ? 130 : 140);
   const current = layout.currentIndex >= 0 ? layout.steps[layout.currentIndex] : null;
   const done = layout.steps.filter((step) => step.learned ?? step.status === "done").length;
   const routeLabel = routeRecommended ? "推荐路线" : "我的路线";
-  const selected = selectedIndex == null ? current : layout.steps[selectedIndex];
+  const selected = trail?null:selectedIndex == null ? current : layout.steps[selectedIndex];
   const detail = renderDetails && selectedIndex != null ? selected : null;
   const detailId = detail?.id;
   useLayoutEffect(() => {
@@ -174,6 +183,11 @@ export function CourseRouteView({
     const scroller = scrollRef.current;
     const target = focusStepId && focusIndex >= 0 ? layout.steps[focusIndex] : layout.currentIndex >= 0 ? layout.steps[layout.currentIndex] : null;
     if (!scroller) return;
+    if (trail) {
+      if(trail.scroll==null)trail.scroll=target&&target.y>scroller.clientHeight-80?Math.max(0,target.y-scroller.clientHeight/2):0;
+      if(!positionedLayout.current)scroller.scrollTop=trail.scroll;
+      positionedLayout.current=layout;setReady(true);return;
+    }
     if (!target) {
       setActiveHeaderId(layout.headers[0]?.id ?? null);
       setReady(true);
@@ -182,7 +196,11 @@ export function CourseRouteView({
     const apply = () => {
       const height = scroller.clientHeight;
       if (!height) return false;
-      const top = Math.max(0, target.y - height * 0.5);
+      const centered = target.y - height * 0.5;
+      // Near chapter boundaries include the whole heading below the sticky bar.
+      const header = headerForStep(layout, target);
+      const start = header ? header.y - header.height / 2 : 0;
+      const top = Math.max(0, sidebar && Math.abs(centered - start) < 68 ? start - 12 : centered);
       suppressScrollEnd.current = true;
       scroller.scrollTop = top;
       window.setTimeout(() => { suppressScrollEnd.current = false; }, 160);
@@ -196,12 +214,12 @@ export function CourseRouteView({
     const observer = new ResizeObserver(() => { if (apply()) observer.disconnect(); });
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [focusIndex, focusStepId, layout]);
+  }, [focusIndex, focusStepId, layout, sidebar, trail]);
 
   // A later structural revision gets the same one-shot positioning, but only
   // after the panel was already positioned once.
   useLayoutEffect(() => {
-    if (!ready || positionedLayout.current === layout) return;
+    if (trail || !ready || positionedLayout.current === layout) return;
     const scroller = scrollRef.current;
     const target = focusStepId && focusIndex >= 0 ? layout.steps[focusIndex] : layout.currentIndex >= 0 ? layout.steps[layout.currentIndex] : null;
     if (!scroller || !target) return;
@@ -210,7 +228,7 @@ export function CourseRouteView({
     window.setTimeout(() => { suppressScrollEnd.current = false; }, 160);
     positionedLayout.current = layout;
     setActiveHeaderId(headerForStep(layout, target)?.id ?? null);
-  }, [focusIndex, focusStepId, layout, ready]);
+  }, [focusIndex, focusStepId, layout, ready, trail]);
 
   // The portal host restores scrollTop after moving between forms; ignore the
   // resulting scrollend so it cannot move the sticky bar back a chapter.
@@ -389,9 +407,10 @@ export function CourseRouteView({
   const currentChapterHeader = headerForStep(layout, current);
 
   const chooseStep = useCallback((step: WindingStep) => {
-    setSelectedIndex(step.index);
+    if(trail && step.status==="locked")return;
+    if(!trail)setSelectedIndex(step.index);
     onSelect?.(step);
-  }, [onSelect]);
+  }, [onSelect,trail]);
 
   const registerStep = useCallback((index: number, element: HTMLButtonElement | null) => {
     if (element) stepRefs.current.set(index, element);
@@ -404,17 +423,18 @@ export function CourseRouteView({
   }, []);
 
   function clearSelection(event: React.MouseEvent<HTMLDivElement>) {
-    if (selectedIndex == null) return;
     if ((event.target as Element).closest("[data-route-interactive]")) return;
+    if(onClear){onClear();return}
+    if (selectedIndex == null) return;
     closeDetail();
   }
 
   return <div className={`ef-course-route-shell is-${mode}${ready ? " is-ready" : ""}`} data-route-mode={mode}>
-    <div className="ef-imm-route-view" ref={scrollRef} aria-label={routeLabel} onClick={clearSelection}>
+    <div className="ef-imm-route-view" onScroll={e=>{if(trail)trail.scroll=e.currentTarget.scrollTop}} ref={scrollRef} aria-label={routeLabel} onClick={clearSelection}>
       <div className="ef-imm-route-sticky" role="status" style={{ width: `${layout.width}px` }}>
         <BookOpen size={14} aria-hidden="true" />
         <b>{activeHeader?.title ?? currentChapterHeader?.title ?? courseTitle ?? "课程路线"}</b>
-        <span>已学 {activeDone} / {knowledgeSteps.length}</span>
+        <span>{trail?activeSteps.length+" 站":"已学 "+activeDone+" / "+knowledgeSteps.length}</span>
       </div>
       <div className="ef-imm-route-wrap" style={{ width: `${layout.width}px`, maxWidth: "100%" }}>
         {showHeader ? <header className="ef-imm-route-head">
@@ -424,7 +444,7 @@ export function CourseRouteView({
           </div>
           {showAdjust && onAdjust ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={onAdjust}><Edit3 size={13} />调整路线</button> : null}
         </header> : null}
-        {!usingActiveRoute ? <p className="ef-imm-route-note">当前没有已采用的个人路线版本，因此按课程顺序展示；建立路线后可在这里按执行顺序闯关。</p> : null}
+        {!trail && !usingActiveRoute ? <p className="ef-imm-route-note">当前没有已采用的个人路线版本，因此按课程顺序展示；建立路线后可在这里按执行顺序闯关。</p> : null}
         {continueStep && layout.currentIndex < 0 ? (
           <div className="ef-imm-route-continue">
             <b>继续学习 · {continueStep.title}</b>
@@ -461,20 +481,22 @@ export function CourseRouteView({
               style={{ left: `${header.x}px`, top: `${header.y - header.height / 2}px` }}
             >
               <div><small>{header.title.includes("·") ? header.title.split("·")[0].trim() : "章节"}</small><b>{header.title.includes("·") ? header.title.split("·").slice(1).join("·").trim() : header.title}</b></div>
+              {renderChapterTools?.(header.chapterId)}
             </div>
           ))}
+          {renderStepTools && layout.steps.map(step => <div key={step.id}>{renderStepTools(step)}</div>)}
           {layout.steps.map((step) => <RouteStepRow
             key={step.id}
             step={step}
-            isCurrent={layout.currentIndex === step.index}
-            isSelected={step.index === selected?.index}
+            trail={!!trail} inlineCard={!trail && !sidebar} isCurrent={layout.currentIndex === step.index}
+            isSelected={trail ? step.id === selectedStepId : step.index === selected?.index}
             labelWidth={resolvedLabelWidth}
             width={layout.width}
             onChoose={chooseStep}
             registerStep={registerStep}
             registerLabel={registerLabel}
           />)}
-          {selected && !detail ? <div
+          {!trail && !sidebar && selected && !detail ? <div
             ref={cardRef}
             className={`ef-imm-route-action${cardWidth <= 170 ? " is-stacked" : ""}`}
             data-route-interactive
@@ -493,7 +515,7 @@ export function CourseRouteView({
             </div>
             {selected.status === "locked" ? <span className="ef-imm-route-action-locked" title="完成前置知识点后解锁">完成前置知识点后解锁</span> : selected.kind === "none" ? <span className="ef-imm-route-action-locked">无任务</span> : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(selected)}><Play size={14} />{(selected.kind === "micro" && microActionLabel?.(selected)) || stepActionLabel(selected)}</button>}
           </div> : null}
-          {!current && layout.steps.length > 0 && layout.steps.every((item) => item.status === "done") ? <div className="ef-imm-route-complete" style={{ top: `${layout.steps[layout.steps.length - 1].y + 74}px` }}>
+          {!trail && !current && layout.steps.length > 0 && layout.steps.every((item) => item.status === "done") ? <div className="ef-imm-route-complete" style={{ top: `${layout.steps[layout.steps.length - 1].y + 74}px` }}>
             <b><Flag size={16} />路线内活动已完成</b>
             <small>你可以选择已学知识点复习。</small>
           </div> : null}

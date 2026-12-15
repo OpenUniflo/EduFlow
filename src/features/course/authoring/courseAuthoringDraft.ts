@@ -23,6 +23,10 @@ export type CourseAuthoringDraftState = {
   addedKnowledgeCandidates: DraftKnowledgeCandidate[];
   removedKnowledgeNodeIds: string[];
   knowledgeChapterOverrides: Record<string, string>;
+  courseInfo?: {title:string;targetOutcome:string};
+  knowledgeOrder?: string[];
+  materialVersions?:Record<string,number>;
+  learningNotes?: Record<string,string>;
   addedDependencies: KnowledgeEdge[];
   removedDependencyIds: string[];
   manualNodePositions: Record<string, ManualNodePosition>;
@@ -166,7 +170,7 @@ export function applyCourseAuthoringDraft(runtime: CourseRuntimeData, state: Cou
   const materialAdditions: MaterialKnowledgeCoverage[] = state.addedLinks.flatMap((link) => { if (removedNodes.has(link.nodeId) || removedMaterialLink(link.nodeId, link.materialId) || materialKnowledgeCoverages.some((coverage) => coverage.nodeId === link.nodeId && coverage.materialId === link.materialId)) return []; const segment = materials.find((item) => item.id === link.materialId)?.segments[0]; return segment ? [{ id: `authoring-material-coverage:${link.materialId}:${link.nodeId}`, materialId: link.materialId, segmentId: segment.id, nodeId: link.nodeId, role: "explain" as const }] : []; });
   const chapterOutcomes = runtime.chapterOutcomes.filter((outcome) => activeChapterIds.has(outcome.chapterId));
   const outcomeIds = new Set(chapterOutcomes.map((outcome) => outcome.id));
-  return { ...runtime, chapters, lessons, curriculumCoverages, curriculumSequences:runtime.curriculumSequences.filter((sequence)=>activeLessonIds.has(sequence.sourceLessonId)&&activeLessonIds.has(sequence.targetLessonId)), assignments: state.assignments ?? runtime.assignments, assignmentCoverages: (state.assignmentCoverages ?? runtime.assignmentCoverages).filter((coverage) => !removedNodes.has(coverage.nodeId)), chapterOutcomes, assignmentOutcomeCompositions:runtime.assignmentOutcomeCompositions.filter((composition)=>outcomeIds.has(composition.outcomeId)), finalProjectOutcomeCompositions:runtime.finalProjectOutcomeCompositions.filter((composition)=>outcomeIds.has(composition.outcomeId)), materials, materialKnowledgeCoverages: [...materialKnowledgeCoverages, ...materialAdditions], revision: `${runtime.revision}:authoring:${structuralRevision(state)}` };
+  return { ...runtime, course: state.courseInfo ? {...runtime.course,...state.courseInfo} : runtime.course, chapters, lessons, curriculumCoverages, curriculumSequences:runtime.curriculumSequences.filter((sequence)=>activeLessonIds.has(sequence.sourceLessonId)&&activeLessonIds.has(sequence.targetLessonId)), assignments: state.assignments ?? runtime.assignments, assignmentCoverages: (state.assignmentCoverages ?? runtime.assignmentCoverages).filter((coverage) => !removedNodes.has(coverage.nodeId)), chapterOutcomes, assignmentOutcomeCompositions:runtime.assignmentOutcomeCompositions.filter((composition)=>outcomeIds.has(composition.outcomeId)), finalProjectOutcomeCompositions:runtime.finalProjectOutcomeCompositions.filter((composition)=>outcomeIds.has(composition.outcomeId)), materials, materialKnowledgeCoverages: [...materialKnowledgeCoverages, ...materialAdditions], revision: `${runtime.revision}:authoring:${structuralRevision(state)}` };
 }
 
 export function upsertDraftMicroPath(state: CourseAuthoringDraftState, path: MicroLearningPath) { return { ...state, microPaths: [...(state.microPaths ?? []).filter((item) => item.id !== path.id), path], microPathsEdited: true }; }

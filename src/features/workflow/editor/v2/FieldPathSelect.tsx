@@ -8,6 +8,9 @@ export function objectSchema(value: JsonValue | undefined): JsonSchema {
 export function fieldPaths(root: JsonSchema, schema = root, parent = "", trail = "", depth = 0): { pointer: string; label: string; schema: JsonSchema }[] {
   if (depth >= 8) return [];
   const properties = objectSchema(resolveFormSchema(schema, root).properties);
+  if(schema["x-file"] && schema.type==="object"){
+    return Object.entries({name:"文件名称",extension:"扩展名",mime:"文件类型",size:"大小（字节）"}).map(([key,title])=>({pointer:parent+"/"+key,label:trail+" › "+title,schema:{type:key==="size"?"integer":"string",title}}));
+  }
   return Object.entries(properties).flatMap(([key, value]) => {
     const child = resolveFormSchema(objectSchema(value), root);
     const pointer = parent + "/" + escapePointer(key);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { canDesignCourse } from "@/features/auth/capabilities";
@@ -90,9 +90,21 @@ export function CourseGraphPage(props: CourseGraphPageProps) {
     return buildCourseHeaderModel(runtime, records);
   }, [headerRevision, props.session, runtime]);
 
+  const anchor = useRef<{courseId:string; node:string; step:string} | null>(null);
+  function locate(node:string, step=node) {
+    anchor.current={courseId,node,step};
+  }
   const changeView = (next: CourseView) => {
     if (next === view) return;
-    setSearchParams(courseViewSearch(location.search, next), { state: location.state });
+    const query=courseViewSearch(location.search, next);
+    const target=anchor.current;
+    if(target?.courseId===courseId){
+      query.set("anchor",target.node);
+      if(target.step!==target.node)query.set("station",target.step);
+      else query.delete("station");
+    }
+    query.delete("focus");
+    setSearchParams(query, {state:location.state});
   };
 
   if (design) {
@@ -125,6 +137,7 @@ export function CourseGraphPage(props: CourseGraphPageProps) {
         {view === "tree" ? (
           <Suspense fallback={<CourseRouteLoading courseId={courseId} />}>
             <LearnerCourseImmersivePage
+              onLocate={locate}
               key={`learn:${courseId}:${props.session?.userId ?? "anonymous"}`}
               session={props.session}
               onLogout={props.onLogout}
@@ -133,7 +146,7 @@ export function CourseGraphPage(props: CourseGraphPageProps) {
             />
           </Suspense>
         ) : (
-          <CourseLearnerRoutePage courseId={courseId} focusChapterId={chapterId} session={props.session} />
+          <CourseLearnerRoutePage onLocate={locate} courseId={courseId} focusChapterId={chapterId} session={props.session} />
         )}
       </div>
     </div>

@@ -62,3 +62,30 @@ dist/
 /supabase/course-materials/shared/python-engineering/lesson-02.pdf
 /supabase/course-materials/shared/python-engineering/lesson-04.pdf
 /supabase/course-materials/shared/python-engineering/lesson-07.pdf
+
+# Server releases and linked dependencies must never enter a source commit.
+/.eduflow-release/
+node_modules
+/.cache/
+/coverage/
+/supabase/.temp/
+/supabase/.branches/
+*.log
+*.tgz
+*.tar.gz
+*.dump
+*.sqlite*
+*.key
+*.pem
+*.p12
+*.pfx
+*.credentials.json
+/credentials/
+/backups/
+/exports/
+/public/published/
+/public/materials/**/*.pdf
+/supabase/course-materials/
+# Supplied as verified build inputs, never checked in.
+/public/mcp-market.json
+/public/mcp-market.pack

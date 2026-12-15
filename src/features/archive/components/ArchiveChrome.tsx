@@ -28,9 +28,9 @@ export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
   return <>
       {courses.map((course) => (
         <div key={course.id} className="ef-archive-course-mini-row">
-          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)} title={`在星图中查看 ${course.title}`}>
+          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)} title={course.classroom ? `进入 ${course.title} · ${course.classroom.className}` : `在星图中查看 ${course.title}`}>
             <b>{course.title}</b>
-            <small>{COURSE_STATE_LABEL[course.state]} · {course.nextLabel}</small>
+            <small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision}` : `${COURSE_STATE_LABEL[course.state]} · ${course.nextLabel}`}</small>
           </button>
           <em>{course.progress}%</em>
           <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter" onClick={() => onOpenCourse(course.id)} aria-label={`进入课程 ${course.title}`}>进入<ArrowRight size={12} aria-hidden /></button>

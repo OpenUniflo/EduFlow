@@ -46,3 +46,26 @@ describe("workflow final result presentation", () => {
     expect(presentRunResult({ ...base, value: {} }).text).toBe("已完成");
   });
 });
+
+it("renders 120 top-level records with a compact preview and a complete copy",()=>{
+  const value=Array.from({length:120},(_,i)=>({id:i+1, text:"测试"}));
+  const result=presentRunResult({value,status:"success",statusText:"完成"});
+  expect(result.text).toContain("id：120");
+  expect(result.preview).toContain("120 条");
+  const html=renderToStaticMarkup(<FinalRunResult result={result}/>);
+  expect(html).toContain("数据表 · 120 条");
+  expect(html.match(/<tr>/g)).toHaveLength(21);
+  expect(html).toContain("跳转页码");
+  expect(html).toContain("全部 CSV");
+});
+
+it("keeps identical headers and copied text after snapshot storage reorders keys", () => {
+  const rows = [{ name: "First", rank: 2, details: "Longer descriptive text" }, { name: "Second", rank: 1, details: "Short" }];
+  const render = (items: typeof rows) => {
+    const result = presentRunResult({value:{ items },status:"success",statusText:"完成",presentation:{mode:"table",field:"items"}});
+    return [result.text, renderToStaticMarkup(<FinalRunResult result={result}/>)];
+  };
+  const before = render(rows);
+  expect(render(rows.map(({ rank, details, name }) => ({ details, rank, name })))).toEqual(before);
+  expect(before[0]).toContain("name：First\nrank：2\ndetails：");
+});

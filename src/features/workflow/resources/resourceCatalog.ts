@@ -51,6 +51,17 @@ export function resolveWorkflowResources(input: {
   return workflowResourceReferences(input.definition).map((reference): WorkflowResourceDisplay => {
     const usage = { usage: usageLabel(reference), usages: reference.usages };
     if (reference.kind === "provider") {
+      if (input.environment?.environmentRef === "browser") {
+        const provider = input.environment.providers.find(item => item.ref === reference.ref);
+        const bound = [...new Set(reference.usages.map(item => item.modelRef ?? ""))];
+        const available = bound.filter(model => provider?.modelRefs.includes(model));
+        const missing = bound.filter(model => !available.includes(model));
+        return {
+          key: reference.key, kind: "provider", title: provider?.name ?? "模型连接待配置", badge: "模型供应商",
+          meta: [available.length ? "已连接 · " + available.join("、") : "", missing.length ? "待配置 · " + missing.map(model => model || "未选择模型").join("、") : ""].filter(Boolean).join(" / "),
+          ...usage, section: "providers", technicalId: reference.ref,
+        };
+      }
       const connection = connections.find(item => item.connectionKey === reference.ref && !item.disabled);
       if (connection) {
         return {
@@ -93,7 +104,7 @@ export function resolveWorkflowResources(input: {
       }
       const tool = tools.find(item => item.ref === reference.ref);
       if (tool) {
-        const mcp = tool.adapter === "mcp" || Boolean(tool.connectorRef);
+        const mcp = tool.adapter === "mcp" || (!tool.adapter && Boolean(tool.connectorRef));
         const connection = mcp
           ? connections.find(item => item.connectionKey === tool.connectorRef)
             ?? connections.find(item => item.ref === tool.connectionRef)
@@ -117,7 +128,7 @@ export function resolveWorkflowResources(input: {
           kind: "api",
           title: tool.name || "未命名 API 工具",
           badge: "API",
-          meta: (tool.origin ?? "environment") === "user" ? "我创建的 API 工具" : "平台提供 · 只读或计算",
+          meta: tool.ref.startsWith("browser:") ? "API 连接 · 版本 " + tool.version : (tool.origin ?? "environment") === "user" ? "我创建的 API 工具" : "平台提供 · 只读或计算",
           mono: true,
           ...usage,
           section: "apis",
@@ -126,15 +137,17 @@ export function resolveWorkflowResources(input: {
           ...(tool.apiCopy ? { edit: { kind: "api", mode: "create", platformTool: tool } as const } : {}),
         };
       }
+      const pending=reference.ref.startsWith("eflow:pending:tool:");
+      const mcp=pending&&reference.ref.split(":").includes("mcp");
       return {
         key: reference.key,
-        kind: "api",
-        title: "未找到的 API 工具",
-        badge: "API",
-        meta: "资源引用暂不可用",
+        kind: mcp?"mcp":"api",
+        title: pending?(mcp?"MCP 工具待连接":"外部工具待连接"):"未找到的 API 工具",
+        badge: mcp?"MCP":pending?"工具":"API",
+        meta: pending?"在「配置我的资源」中连接":"资源引用暂不可用",
         mono: true,
         ...usage,
-        section: "apis",
+        section: mcp?"mcp":"apis",
         technicalId: reference.ref,
       };
     }

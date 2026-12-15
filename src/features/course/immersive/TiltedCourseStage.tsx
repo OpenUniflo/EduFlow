@@ -52,6 +52,9 @@ import type {
 } from "./CourseImmersiveStage";
 
 type Props = {
+  keepTitleOnSelectedCard?: boolean;
+  /** Optional editing controls in the same world coordinates as the course cards. */
+  editingPlane?: HTMLElement;
   nodes: StageNode[];
   chapters?: StageChapter[];
   edges: StageEdge[];
@@ -309,7 +312,7 @@ function makeIconTexture() {
 }
 
 export function TiltedCourseStage({
-  nodes, chapters = [], edges, beams = [], layer, pose, selectedId = null, hoverId = null,
+  keepTitleOnSelectedCard = false, editingPlane, nodes, chapters = [], edges, beams = [], layer, pose, selectedId = null, hoverId = null,
   reducedMotion = false, detailOpen = false, fitKey = "", instantFit = false, externalHoverId = null, rightInset = 0,
   onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady,
   className = "", ref, "aria-label": ariaLabel
@@ -435,8 +438,8 @@ export function TiltedCourseStage({
     emitZoom(force?: boolean): void;
   }>(null);
 
-  const propsRef = useRef({ nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady });
-  propsRef.current = { nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady };
+  const propsRef = useRef({ nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady });
+  propsRef.current = { nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady };
   const cancelDetailReveal = useCallback(() => {
     const engine = runtimeRef.current;
     if (engine) engine.detailReveal = cancelDetailCameraRestore(engine.detailReveal);
@@ -449,6 +452,7 @@ export function TiltedCourseStage({
     const exLayer = exRef.current;
     if (!host || !canvas || !labelsLayer || !exLayer) return;
     const hostEl: HTMLDivElement = host;
+    const inCoursePage = Boolean(hostEl.closest(".ef-course-page"));
     const labelsEl: HTMLDivElement = labelsLayer;
     const exEl: HTMLDivElement = exLayer;
     // Short leaders live under the labels: a moved name still points at its
@@ -718,7 +722,7 @@ export function TiltedCourseStage({
       if (engine.fitted && engine.userInteracted) return;
       const currentNodes = engine.currentNodes;
       const currentChapters = engine.currentChapters;
-      if (!currentNodes.length) return;
+      if (!currentNodes.length && (!propsRef.current.editingPlane || !currentChapters.length)) return;
       const xs: number[] = [];
       const ys: number[] = [];
       currentNodes.forEach((node) => {
@@ -737,17 +741,20 @@ export function TiltedCourseStage({
       const contentWidth = Math.max(1, maxX - minX);
       const contentHeight = Math.max(1, maxY - minY);
       const usableWidth = Math.max(280, engine.width - 80);
-      // Two-row header at <=1180: the chapter titles must start below the tabs.
-      const safeTop = engine.width <= 1180 ? 152 : 112;
+      // Course headers live outside the canvas. Other hosts can still overlay it.
+      // Chapter titles are centred on the top edge of the frame. Allow for
+      // half of a two-line title plus breathing room even at the 1.12 fit cap.
+      const safeTop = inCoursePage ? (currentChapters.length ? 72 : 24) : engine.width <= 1180 ? 152 : 112;
       // Reserve the bottom toolbar and status strip, including their 20px
       // inset, so a visible chapter frame is never cut by the HUD.
-      const safeBottom = engine.width <= 1180 ? 164 : 140;
+      const safeBottom = inCoursePage && propsRef.current.editingPlane
+        ? (engine.width <= 780 ? 144 : 84) : engine.width <= 1180 ? 164 : 140;
       const usableHeight = Math.max(240, engine.height - safeTop - safeBottom);
       // Knowledge labels must stay readable. If the seven chapter columns do
       // not fit at the floor, the view starts at the left edge and the user
       // pans; zooming out to ~6px text was the P4R2 problem this guard fixes.
       const fullScale = Math.min(usableWidth / contentWidth, usableHeight / contentHeight);
-      const current = !fullGraph && fullScale < 0.5
+      const current = !fullGraph && fullScale < (inCoursePage && engine.width <= 600 ? 0.76 : 0.5)
         ? currentNodes.find(node => node.current && !node.ghost) ?? currentNodes.find(node => node.kind === "knowledge" && !node.ghost)
         : undefined;
       const scale = Math.min(1.12, current ? Math.max(0.76, fullScale) : fullScale);
@@ -773,11 +780,21 @@ export function TiltedCourseStage({
       const visibleWidth = usableWidth / scale;
       const visibleHeight = usableHeight / scale;
       const nextTarget = center.clone();
+      const offsetY = (safeTop - safeBottom) / (2 * scale);
+      if (inCoursePage) nextTarget.y += offsetY;
       if (contentWidth > visibleWidth) nextTarget.x = minX + visibleWidth / 2;
       if (contentHeight > visibleHeight) nextTarget.y = maxY - (engine.height / 2 - safeTop) / scale;
-      if (current) {
+      if (current && !inCoursePage) {
         nextTarget.x = current.x;
         nextTarget.y = -current.y + (safeTop - safeBottom) / (2 * scale);
+      } else if (current && currentNodes.some(node => node.kind === "knowledge" && (node.status === "learning" || node.status === "completed"))) {
+        // Fresh courses open at their chapter headings. For returning learners
+        // keep the current step in the useful area without leaving half the
+        // screen empty at the edges of a long course.
+        nextTarget.x = contentWidth > visibleWidth
+          ? THREE.MathUtils.clamp(current.x, minX + visibleWidth / 2, maxX - visibleWidth / 2) : center.x;
+        nextTarget.y = (contentHeight > visibleHeight
+          ? THREE.MathUtils.clamp(-current.y, minY + visibleHeight / 2, maxY - visibleHeight / 2) : center.y) + offsetY;
       }
       // Top align tall content under the header, otherwise centre it.
       const nextPosition = nextTarget.clone().add(new THREE.Vector3(0, 0, distance));
@@ -980,6 +997,7 @@ export function TiltedCourseStage({
       const hostRect = hostEl.getBoundingClientRect();
       const selectors = [
         ".ef-imm-detail",
+        ".cw-map-panel",
         ".ef-imm-toolbar",
         ".ef-imm-status-legend",
         ".ef-imm-controls",
@@ -1253,6 +1271,8 @@ export function TiltedCourseStage({
       const leaderLines: string[] = [];
       const used = new Set<string>();
       for (const choice of engine.labelChoices) {
+        const card = engine.cards.get(choice.id);
+        if (propsRef.current.keepTitleOnSelectedCard && choice.id === engine.selected && card && !card.hideOwnName) continue;
         const node = nodeById(choice.id);
         if (!node) continue;
         const distance = camera.position.distanceTo(nodeWorld(node));
@@ -1684,7 +1704,9 @@ export function TiltedCourseStage({
       const direction = camera.position.clone().sub(controls.target).normalize();
       const angle = tiltAngleDegrees(direction);
       const sample = engine.currentNodes.find((node) => node.kind === "knowledge");
-      const sampleWorld = sample ? nodeWorld(sample) : controls.target.clone();
+      // A long course can put its first card far off screen. Measure the
+      // projected scale at the orbit centre so panning cannot change detail.
+      const sampleWorld = inCoursePage || !sample ? controls.target : nodeWorld(sample);
       const sampleDistance = Math.max(1, camera.position.distanceTo(sampleWorld));
       const samplePx = engine.height / (2 * sampleDistance * FOV_T);
       const state = simplificationForView({
@@ -1719,7 +1741,7 @@ export function TiltedCourseStage({
         card.pointMix = pointMix;
         card.layerOpacity = knowledge ? offsets.knowledgeOpacity : assignment ? offsets.practiceOpacity : 1;
         let opacity = card.layerOpacity;
-        if (node.dim) opacity *= 0.24;
+        if (node.dim) opacity *= propsRef.current.keepTitleOnSelectedCard ? 0.48 : 0.24;
         opacity *= 1 - state.back;
         if (node.id === selected && angle > 35) opacity *= 1 - smooth(35, 38, angle);
         // A reflection is text-only clutter once the plane turns; its copy is
@@ -1763,7 +1785,10 @@ export function TiltedCourseStage({
         // complete title (even when the card is a capsule) and, crucially, it
         // moves with the node when the detail panel pans the camera. Keeping
         // the card title too would show two names for one node.
-        card.hideOwnName = node.id === selected;
+        const showTitleOnCard = propsRef.current.keepTitleOnSelectedCard && !ghost && state.cardName > 0.35;
+        const hideOwnName = node.id === selected && !showTitleOnCard;
+        if (propsRef.current.keepTitleOnSelectedCard && card.hideOwnName !== hideOwnName) engine.labelsDirty = true;
+        card.hideOwnName = hideOwnName;
         const cardNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(card.object.quaternion);
         const related = Boolean(selected) && !node.dim;
         const blocked = xrayBlocked(cardRect, world, cardNormal, xray, related, angle);
@@ -1814,7 +1839,8 @@ export function TiltedCourseStage({
         // practice card. Its translucent sheet let the route band shine
         // through the ghost title; make that sheet opaque and fade only its
         // content, so the band is truly occluded by the card stack.
-        const occludeBeam = ghost && engine.layer === "practice" && angle < 35 && state.dot < 0.5;
+        if (ghost && propsRef.current.editingPlane && angle<18) opacity*=smooth(4,18,angle);
+        const occludeBeam = !propsRef.current.editingPlane && ghost && engine.layer === "practice" && angle < 35 && state.dot < 0.5;
         element.classList.toggle("is-beam-occluder", occludeBeam);
         if (occludeBeam) {
           element.style.setProperty("--ghost-content-op", Math.max(0, Math.min(1, opacity)).toFixed(3));
@@ -1826,12 +1852,16 @@ export function TiltedCourseStage({
         // Unrelated cards keep their body at 20% but show no name. A
         // reflection is the other face of the same node: it may share the
         // brightness but never owns a second name or secondary rows.
-        element.style.setProperty("--name-op", (ghost || card.hideOwnName ? 0 : cardNameOpacity(state.cardName, !node.dim)).toFixed(3));
+        element.style.setProperty("--name-op", (ghost || card.hideOwnName ? 0 : cardNameOpacity(state.cardName, !node.dim || Boolean(propsRef.current.keepTitleOnSelectedCard))).toFixed(3));
         element.style.setProperty("--extra-op", (ghost || node.dim ? 0 : state.extra).toFixed(3));
         element.style.setProperty("--dotc", `var(--dotc, ${nodeColor(node)})`);
         element.classList.toggle("is-pill", state.pill > 0.02);
         element.classList.toggle("is-dot", state.dot > 0.6);
         element.classList.toggle("is-ghost", ghost);
+        // The rear reflection is decorative. Only the active, visible face can take focus.
+        const inactiveFace = ghost || (knowledge && engine.layer === "practice") || (assignment && engine.layer === "skill")
+          || opacity < 0.05 || screen.z >= 1;
+        if (element.inert !== inactiveFace) element.inert = inactiveFace;
         element.classList.toggle("is-dim", Boolean(node.dim));
         element.classList.toggle("is-sel", node.id === selected);
         element.classList.toggle("is-hover", node.id === (engine.hover ?? engine.externalHover));
@@ -2041,7 +2071,7 @@ export function TiltedCourseStage({
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               const current = engine.cards.get(node.id);
-              if (current) activate(current.node);
+              if (current && !element.inert) activate(current.node);
             }
           });
           engine.cards.set(node.id, card);
@@ -2291,9 +2321,14 @@ export function TiltedCourseStage({
       const hostRect = hostEl.getBoundingClientRect();
       routeTextRects.length = 0;
       engine.cards.forEach((card) => {
-        if (card.opacity < 0.12 || card.angle.dot > 0.6) return;
+        if (card.opacity < 0.12 || card.angle.dot > 0.6 || !card.object.visible) return;
         const box = card.element.getBoundingClientRect();
         if (box.width < 4 || box.height < 4) return;
+        if (!card.ghost && card.angle.dot < 0.1) {
+          // Keep front-facing cards legible over both canvas layers.
+          routeTextRects.push({x:box.left-hostRect.left,y:box.top-hostRect.top,width:box.width,height:box.height});
+          return;
+        }
         card.element.querySelectorAll<HTMLElement>("strong, small, .ef-imm-node-actions span, .ef-imm-badge, .ef-imm-step, .ef-imm-node-index, .ef-imm-node-count").forEach((text) => {
           const textContent = text.textContent?.trim();
           if (!textContent) return;
@@ -2540,8 +2575,14 @@ export function TiltedCourseStage({
         strokeRoutePolyline(routeCometCtx, points);
         routeCometCtx.restore();
       }
-      // Punch the glyph boxes out of the comet layer only: the track stays
-      // continuous, the card title / meta keeps its original contrast.
+      if (inCoursePage || propsRef.current.editingPlane) {
+        routeTrackCtx.save();
+        routeTrackCtx.globalCompositeOperation = "destination-out";
+        routeTrackCtx.fillStyle = colors.routeTrack;
+        for (const rect of routeTextRects) routeTrackCtx.fillRect(rect.x, rect.y, rect.width, rect.height);
+        routeTrackCtx.restore();
+      }
+      // Mask the glow separately so it never washes out card labels.
       routeCometCtx.save();
       routeCometCtx.globalCompositeOperation = "destination-out";
       // Remove most, not all, of the comet over a glyph box: text keeps a
@@ -2705,7 +2746,7 @@ export function TiltedCourseStage({
       if (event.button !== 0 && event.button !== 2) return;
       engine.userInteracted = true;
       const target = event.target as HTMLElement;
-      if (target.closest(".ef-imm-tilt-ex-item")) return;
+      if (target.closest(".ef-imm-tilt-ex-item, [data-course-edit-plane]")) return;
       stopCameraTween();
       engine.down = { x: event.clientX, y: event.clientY, button: event.button, shift: event.shiftKey, onLabel: Boolean(target.closest(".ef-imm-tilt-label")) };
       engine.dragging = true;
@@ -3184,11 +3225,29 @@ export function TiltedCourseStage({
     };
   }, []);
 
+  useEffect(() => {
+    const engine = runtimeRef.current;
+    if (!engine || !editingPlane) return;
+    const plane = new CSS3DObject(editingPlane);
+    plane.position.z = 5;
+    editingPlane.style.pointerEvents = "none";
+    engine.cssScene.add(plane);
+    // Controls own their gestures. OrbitControls continues to own the blank canvas.
+    const stop = (event: Event) => event.stopPropagation();
+    editingPlane.addEventListener("pointerdown", stop);
+    editingPlane.addEventListener("dblclick", stop);
+    return () => {
+      editingPlane.removeEventListener("pointerdown", stop);
+      editingPlane.removeEventListener("dblclick", stop);
+      engine.cssScene.remove(plane);
+    };
+  }, [editingPlane]);
+
   // Keep the imperative engine in sync with React data without rebuilding it.
   useEffect(() => {
     const engine = runtimeRef.current;
     if (!engine) return;
-    const wasEmpty = engine.currentNodes.length === 0;
+    const wasEmpty = !engine.currentNodes.length && (!editingPlane || !engine.currentChapters.length);
     engine.currentNodes = nodes;
     engine.currentChapters = chapters;
     engine.currentEdges = edges;
@@ -3202,8 +3261,12 @@ export function TiltedCourseStage({
     api.markLabelsDirty();
     // The course layout can resolve after the stage mounted. Fit once when the
     // first real node set arrives so the camera never stays at its boot pose.
-    if (wasEmpty && nodes.length) api.fit(false);
-  }, [beams, chapters, edges, instantFit, nodes]);
+    if (editingPlane) engine.panBounds = panBoundsFor(chapters.flatMap(ch => [
+      { x: ch.x - ch.width / 2, y: -ch.y - ch.height / 2, z: 0 },
+      { x: ch.x + ch.width / 2, y: -ch.y + ch.height / 2, z: 0 }
+    ]), 300);
+    if (wasEmpty && (nodes.length || (editingPlane && chapters.length))) api.fit(false);
+  }, [beams, chapters, edges, instantFit, nodes, editingPlane]);
 
   useEffect(() => {
     const engine = runtimeRef.current;
@@ -3242,9 +3305,9 @@ export function TiltedCourseStage({
 
   useEffect(() => {
     const engine = runtimeRef.current;
-    if (!engine || !engine.currentNodes.length) return;
+    if (!engine || (!engine.currentNodes.length && (!editingPlane || !engine.currentChapters.length))) return;
     apiRef.current?.fit(engine.fitted && !reducedMotion && !instantFit);
-  }, [fitKey, instantFit, reducedMotion]);
+  }, [fitKey, instantFit, reducedMotion, editingPlane]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => {
@@ -3354,7 +3417,7 @@ export function TiltedCourseStage({
       const distance = THREE.MathUtils.clamp(now * 0.55, 260, 1500);
       const direction = engine.camera.position.clone().sub(engine.controls.target).normalize();
       const right = new THREE.Vector3().setFromMatrixColumn(engine.camera.matrixWorld, 0).normalize();
-      const side = detailOpen ? 186 : 0;
+      const side = detailOpen && engine.width > 820 ? 186 : 0;
       const target = nodeWorldFor(node, layerOffsetsAt(engine.layerMix)).add(right.multiplyScalar(side / Math.max(0.0001, engine.height / (2 * distance * FOV_T))));
       api.animateCamera(target.clone().add(direction.multiplyScalar(distance)), target, 600);
     },

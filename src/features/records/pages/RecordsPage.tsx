@@ -398,7 +398,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
       {isEvaluation
         ? <button type="button" className="ef-rec-view" aria-expanded={expanded} aria-controls={expandId} onClick={onToggle}>查看</button>
         : primary
-          ? <Link className="ef-rec-view" to={primary.to}>查看</Link>
+          ? <Link className="ef-rec-view" to={primary.to} state={primary.state}>查看</Link>
           : <span className="ef-rec-view ef-rec-view--disabled" aria-disabled="true">查看</span>}
     </div>
     {isEvaluation && expanded ? <div className="ef-rec-expand" id={expandId}>
@@ -409,7 +409,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
       </ul> : null}
       {!event.feedback?.summary && !event.feedback?.comment && !event.feedback?.items.length ? <p>本次评价没有附带文字依据，可打开动手任务查看完整结果。</p> : null}
       {event.links.length ? <div className="ef-rec-expand-actions">
-        {event.links.map((link) => <Link key={`${link.kind}:${link.to}`} to={link.to}>
+        {event.links.map((link) => <Link key={`${link.kind}:${link.to}`} to={link.to} state={link.state}>
           {isEvaluation && link.kind === "practice" ? "查看评价" : link.label}
           <ChevronRight size={12} aria-hidden="true" />
         </Link>)}

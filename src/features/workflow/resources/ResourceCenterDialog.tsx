@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { Braces, MoreHorizontal, Pencil, Plus, Search, Server, Sparkles, Wrench, X } from "lucide-react";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
 import { workflowErrorMessage } from "../repository/v2/WorkflowApiV2";
@@ -10,6 +9,7 @@ import { resolveWorkflowResources } from "./resourceCatalog";
 import { ResourceTestPanel } from "./ResourceTestPanel";
 import { ResourceReferences } from "./ResourceReferences";
 import { McpResource } from "./McpResource";
+import { BrowserModelProviders } from "../browser/BrowserModelProviders";
 import { BrowserToolResources } from "../browser/BrowserToolResources";
 import { browserFirstRelease } from "@/shared/browser/release";
 import { apiDisplayUrl } from "./apiResourceModel";
@@ -56,9 +56,13 @@ function functionName(entry: FunctionVersion): string {
   return String(entry.name ?? entry.ref);
 }
 
-export function ResourceCenterDialog({ open, definition, environment, environmentRef, environmentLoading, environmentError, onRetryEnvironment, initialSection, initialMcpTab, focusMcpRef, notice, intent, onSectionChange, onConfigurationSaved, onClose, onOpenReference, onResourcesChanged }: ResourceCenterProps) {
+function resolveSection(next?: ResourceSection) {
+  return !next || (browserFirstRelease && next==="functions") ? "providers" : next;
+}
+
+export function ResourceCenterDialog({ open, definition, environment, environmentRef, environmentLoading, environmentError, onRetryEnvironment, initialSection, initialMcpTab, focusMcpRef, notice, intent, onSectionChange, onConfigurationSaved, onClose, focusTool, onReplaceTools, onOpenReference, onResourcesChanged }: ResourceCenterProps) {
   const { data, error: extensionsError, refresh: refreshExtensions } = useExtensions(open && environmentRef ? environmentRef : undefined);
-  const [section, setSection] = useState<ResourceSection>(() => intent?.section ?? initialSection ?? "providers");
+  const [section, setSection] = useState<ResourceSection>(() => resolveSection(intent?.section ?? initialSection));
   const [configuration, setConfiguration] = useState<WorkflowConfiguration | null>(null);
   const [configurationLoading, setConfigurationLoading] = useState(false);
   const [configurationError, setConfigurationError] = useState("");
@@ -68,7 +72,7 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
   const [search, setSearch] = useState("");
   const [usedOnly, setUsedOnly] = useState(false);
   const browserToolsSection = browserFirstRelease && (section === "apis" || section === "mcp");
-  const browserReadmeSection = browserFirstRelease && (section === "providers" || section === "functions");
+  const browserSummarySection = browserFirstRelease && (section === "providers" || section === "functions");
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [tests, setTests] = useState<Record<string, ConnectionTestResult>>({});
   const [busyKey, setBusyKey] = useState("");
@@ -81,7 +85,7 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
 
   useEffect(() => {
     if (!open) return;
-    setSection(intent?.section ?? initialSection ?? "providers");
+    setSection(resolveSection(intent?.section ?? initialSection));
     setSearch(""); setFeedback(null); setTests({}); setMenuOpen(null);
   }, [open, intent?.section, initialSection]);
 
@@ -213,8 +217,6 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
     } finally { setBusyKey(""); }
   }
 
-  if (!open) return null;
-
   const mcpDiscovery = useMemo(() => {
     const values: Record<string, string[]> = {};
     for (const connector of data?.environment?.connectors ?? []) {
@@ -223,6 +225,9 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
     }
     return values;
   }, [data?.environment?.connectors]);
+
+  if (!open) return null;
+
   const meta = resourceSectionMeta(section);
   const resourcesReady = Boolean(environmentRef) && Boolean(data) && !extensionsError;
   const newDisabledReason = !environmentRef ? "正在准备资源环境…" : !data ? "正在读取资源目录…" : extensionsError ? "资源目录加载失败，请先重试。" : "";
@@ -257,15 +262,13 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
 
   function sectionBody(): ReactNode {
     if (browserToolsSection) return <BrowserToolResources
-      key={section}
+      key={section} definition={definition} focusTool={section===initialSection?focusTool:undefined} onReplaceTools={onReplaceTools}
       kind={section === "apis" ? "http" : "mcp"}
       create={intent?.section === section}
       onCreated={intent?.section === section ? intent.onCreated : undefined}
       onChanged={handleResourcesChanged}
     />;
-    if (browserReadmeSection) return section === "providers"
-      ? <div><p>模型节点、助手与本机评价使用当前账号配置的模型。</p><Link to="/settings" onClick={onClose}>打开模型设置</Link></div>
-      : <p>从工作流步骤库添加函数节点，在节点内编写浏览器执行的 JavaScript。</p>;
+    if (browserSummarySection && section === "providers") return <BrowserModelProviders onChanged={handleResourcesChanged} onClose={onClose} onAdded={intent?.section==="providers"?(ref,modelRefs)=>intent.onCreated?.(ref,1,{modelRefs}):undefined}/>;
     // Keep an already mounted resource body during a catalog refresh. Replacing
     // it with the loading row unmounts McpResource and loses tab/search/feedback.
     if (environmentLoading && (!environmentRef || !data)) return <p className="wf-resource-loading" role="status" data-resource-state="loading">正在连接工作流服务…</p>;
@@ -392,25 +395,25 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
     <div className="wf-resource-backdrop" aria-hidden="true" onMouseDown={handleBackdrop} />
     <section className="wf-resource-dialog" role="dialog" aria-modal="true" aria-labelledby="wf-resource-title" aria-describedby="wf-resource-description" tabIndex={-1} ref={panel} onKeyDown={handleKeyDown}>
       <header className="wf-resource-header">
-        <div className="wf-resource-center-heading"><div className="wf-resource-center-logo" aria-hidden="true"><Braces size={17}/></div><div><h2 id="wf-resource-title">资源中心</h2><p id="wf-resource-description">模型、API、MCP、函数和变量在这里统一管理，节点里直接选择</p></div></div>
+        <div className="wf-resource-center-heading"><div className="wf-resource-center-logo" aria-hidden="true"><Braces size={17}/></div><div><h2 id="wf-resource-title">资源中心</h2><p id="wf-resource-description">{browserFirstRelease ? "管理模型、API、MCP 服务和变量。" : "模型、API、MCP、函数和变量在这里统一管理，节点里直接选择"}</p></div></div>
         <button type="button" className="wf-editor-iconbtn" aria-label="关闭资源中心" title="关闭" onClick={onClose}><X size={17}/></button>
       </header>
       <div className="wf-resource-body">
         <nav className="wf-resource-nav" aria-label="资源分类">
-          {RESOURCE_SECTIONS.map((item, index) => {
+          {RESOURCE_SECTIONS.filter(item=>!browserFirstRelease || item.id!=="functions").map((item, index) => {
             const count = countFor(item.id);
             return <button key={item.id} type="button" data-resource-section={item.id} data-resource-count={count} data-resource-autofocus={index === 0 ? true : undefined} aria-pressed={section === item.id} onClick={() => { setSection(item.id); onSectionChange?.(item.id); setMenuOpen(null); }}><span>{item.label}</span>{count !== undefined ? <small aria-hidden="true">{count}</small> : null}</button>;
           })}
         </nav>
         <div className="wf-resource-content">
-          {!browserToolsSection && !browserReadmeSection ? <div className="wf-resource-center-toolbar">
+          {!browserToolsSection && !browserSummarySection ? <div className="wf-resource-center-toolbar">
             <div><h3>{meta.label}</h3><p>{meta.hint}</p></div>
             {usedOnly || (section !== "mcp" && section !== "variables") ? <label className="wf-resource-center-search"><Search size={13}/><input aria-label="搜索资源" placeholder={usedOnly ? "搜索名称或引用节点…" : "搜索名称或地址…"} value={search} onChange={event => setSearch(event.target.value)}/></label> : null}
             {showNew && section !== "providers" && !(browserFirstRelease && section === "apis") ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor(editorForSection(section)!)}><Plus size={12}/>{section === "apis" ? "新建 API" : "新建"}</button> : null}
             {showNew && section === "providers" ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor({ kind: "provider", mode: "create" })}><Plus size={12}/>新建模型供应商</button> : null}
             {section === "functions" ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor({ kind: "function", mode: "create" })}><Plus size={12}/>新建函数</button> : null}
           </div> : null}
-          {definition && !intent && !browserToolsSection && !browserReadmeSection ? <label className="wf-resource-used-filter"><input type="checkbox" checked={usedOnly} onChange={event => setUsedOnly(event.target.checked)}/>仅看本流程使用</label> : null}
+          {definition && !intent && !browserToolsSection && !browserSummarySection ? <label className="wf-resource-used-filter"><input type="checkbox" checked={usedOnly} onChange={event => setUsedOnly(event.target.checked)}/>仅看本流程使用</label> : null}
           {intent?.section === section ? <p className="wf-resource-intent">正在为节点新建资源，保存后可在原节点使用。</p> : null}
           {intent && notice && section !== "mcp" ? <p className="wf-resource-feedback is-error" role="alert">{notice}</p> : null}
           {feedback ? <p className={feedback.ok ? "wf-resource-feedback" : "wf-resource-feedback is-error"} role={feedback.ok ? "status" : "alert"}>{feedback.text}</p> : null}

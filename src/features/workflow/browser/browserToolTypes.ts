@@ -14,13 +14,15 @@ export type BrowserToolConnection = {
   scopes?: string[];
   version: number;
   tools: WorkflowTool[];
+  synced?: true;
+  requiresLocalUrl?: boolean;
 };
 
-export type BrowserToolDraft = Omit<BrowserToolConnection, "id" | "version" | "tools"> & { id?: string };
+export type BrowserToolDraft = Omit<BrowserToolConnection, "id" | "version" | "tools" | "synced" | "requiresLocalUrl"> & { id?: string };
 
 export type BrowserRuntimeTool = {
   ref: string;
   schema: WorkflowTool;
 };
 
-export type BrowserToolRequest = { ref: string; digest: string; input: Record<string, JsonValue> };
+export type BrowserToolRequest = { keepEmptyQuery?: boolean; dynamic?:boolean; fileModes?: Record<string,JsonValue>; contextFiles?: import("../domain/v2/files").FileRef[]; ref: string; digest: string; input: Record<string, JsonValue> };

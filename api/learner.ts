@@ -1,6 +1,8 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import edgeActions from "./_handlers/edge-actions.js";
 import evidence from "./_handlers/evidence.js";
+import workflowFiles from "./_handlers/workflowFiles.js";
+import classwork from "./_handlers/classwork.js";
 import learning from "./_handlers/learning.js";
 import micro from "./_handlers/micro.js";
 import progress from "./_handlers/progress.js";
@@ -12,6 +14,8 @@ import browserModelSettings from "./_handlers/browser-model-settings.js";
 import { methodNotAllowed } from "./_lib/http.js";
 
 export default async function learner(request: VercelRequest, response: VercelResponse) {
+  if (request.query.resource === "workflow-files") return workflowFiles(request,response);
+  if (request.query.resource === "classwork") return classwork(request,response);
   if (request.query.resource === "browser-model-settings") return browserModelSettings(request, response);
   if (request.query.resource === "edge-actions") return edgeActions(request, response);
   if (request.query.resource === "evidence") return evidence(request, response);

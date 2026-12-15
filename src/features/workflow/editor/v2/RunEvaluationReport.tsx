@@ -79,7 +79,7 @@ function SemanticNotice({ semantic }: { semantic: WorkflowEvaluationSemantic }) 
   </div>;
 }
 
-export function RunEvaluationReport({ evaluations, loading, error, runStatus, onRefresh, onRetry, busy }: {
+export function RunEvaluationReport({ evaluations, loading, error, runStatus, onRefresh, onRetry, busy, local = false }: {
   evaluations: WorkflowEvaluation[];
   loading: boolean;
   error: string;
@@ -87,25 +87,27 @@ export function RunEvaluationReport({ evaluations, loading, error, runStatus, on
   onRefresh: () => void;
   onRetry: () => void;
   busy?: boolean;
+  local?: boolean;
 }) {
   const [selectedId, setSelectedId] = useEvaluationSelection(evaluations);
   const selected = evaluations.find(item => item.evaluationId === selectedId) ?? evaluations[0] as WorkflowEvaluation | undefined;
   const terminalRun = ["success", "failed", "cancelled"].includes(runStatus);
   const report = selected?.report;
   const tone = evaluationTone(selected);
+  const canEvaluate = !local || evaluations.some(item => item.mode === "rules" && item.outcome === "rules_passed" && item.providerRef && item.modelRef);
   return <section className="wf-eval-report" aria-label="完成情况评价">
     <header className="wf-eval-report-header">
       <div className="wf-eval-title"><span className="wf-eval-eyebrow"><ClipboardCheck size={14} aria-hidden="true" /> 完成评价</span><h3>这次运行完成得怎么样</h3></div>
       <span className={`wf-eval-badge ${tone}`} role="status">{loading && !selected ? "正在读取评价" : evaluationLabel(selected)}</span>
     </header>
-    <p className="wf-field-note">运行状态与评价状态分开记录。评价只读取真实运行记录，不会改写原运行结果、学习进度或掌握度。</p>
-    {error ? <div className="wf-eval-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>{error}</span><button type="button" onClick={onRefresh} disabled={loading}>刷新评价</button>{terminalRun ? <button type="button" onClick={onRetry} disabled={busy}>重新触发评价</button> : null}</div> : null}
+    <p className="wf-field-note">{local ? "本机完成评价随这次运行保存在当前浏览器。结果与学习进度独立记录。" : "运行状态与评价状态分开记录。评价只读取真实运行记录，不会改写原运行结果、学习进度或掌握度。"}</p>
+    {error ? <div className="wf-eval-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>{error}</span><button type="button" onClick={onRefresh} disabled={loading}>刷新评价</button>{terminalRun && canEvaluate ? <button type="button" onClick={onRetry} disabled={busy}>重新触发评价</button> : null}</div> : null}
     {!selected && !error ? <div className="wf-eval-empty" role="status">
       <span>{terminalRun ? (loading ? <><Loader2 size={15} className="spin" aria-hidden="true" /> 正在读取这次运行的完成评价…</> : "评价任务尚未出现。基础检查会在运行结束后自动开始；可稍后刷新。") : "运行结束后会自动开始基础检查。"}</span>
       {terminalRun ? <span className="wf-eval-empty-actions">
         <button type="button" onClick={onRefresh} disabled={loading}><RefreshCw size={14} aria-hidden="true" />刷新评价</button>
-        <button type="button" onClick={onRetry} disabled={busy}><RotateCcw size={14} aria-hidden="true" />重新触发评价</button>
-        <small>重新触发只生成基础评价，不会重新运行工作流。</small>
+        {canEvaluate ? <button type="button" onClick={onRetry} disabled={busy}><RotateCcw size={14} aria-hidden="true" />重新触发评价</button> : null}
+        {local ? null : <small>重新触发只生成基础评价，不会重新运行工作流。</small>}
       </span> : null}
     </div> : null}
     {selected ? <>
@@ -130,8 +132,8 @@ export function RunEvaluationReport({ evaluations, loading, error, runStatus, on
       </> : null}
       <footer className="wf-eval-actions">
         <button type="button" onClick={onRefresh} disabled={loading}><RefreshCw size={14} aria-hidden="true" />刷新评价</button>
-        <button type="button" onClick={onRetry} disabled={busy}><RotateCcw size={14} aria-hidden="true" />重新评价</button>
-        <span>重评会创建新记录，原报告保留；不会重新运行工作流。</span>
+        {canEvaluate ? <><button type="button" onClick={onRetry} disabled={busy}><RotateCcw size={14} aria-hidden="true" />{local ? (busy ? "正在进行语义评价…" : "使用模型评价") : "重新评价"}</button>
+        <span>{local ? "手动评价会使用所选模型的额度。基础报告会保留。" : "重评会创建新记录，原报告保留；不会重新运行工作流。"}</span></> : null}
       </footer>
     </> : null}
   </section>;

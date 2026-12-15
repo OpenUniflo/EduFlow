@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetBrowserModelKey, readBrowserModelConfiguration, readBrowserModelSettings, saveBrowserModelSettings } from "./modelClient";
+import { forgetBrowserModelKey, readBrowserModelConfiguration, readBrowserModelSettings, saveBrowserModelSettings, selectBrowserModelSource, BrowserModelCloudUnavailable } from "./modelClient";
 
 const records = vi.hoisted(() => new Map<string, unknown>());
+const runtime = vi.hoisted(() => ({ browserFirst: false, request: vi.fn() }));
+vi.mock("./release", () => ({ get browserFirstRelease() { return runtime.browserFirst; } }));
+vi.mock("../api/apiClient", async (original) => ({
+  ...await original<typeof import("../api/apiClient")>(),
+  apiRequest: runtime.request,
+}));
 
 vi.mock("./accountStore", () => ({
   readAccountData: async (accountId: string, category: string) => records.get(JSON.stringify([accountId, category])),
@@ -17,6 +23,8 @@ const settings = { endpoint: "https://models.example.test/v1", model: "example-m
 
 beforeEach(() => {
   records.clear();
+  runtime.browserFirst = false;
+  runtime.request.mockReset();
   forgetBrowserModelKey();
 });
 
@@ -55,5 +63,43 @@ describe("browser model credentials", () => {
 
     await saveBrowserModelSettings("learner", { ...next, key: "", rememberKey: true });
     expect(await readBrowserModelConfiguration("learner")).toEqual({ ...next, key: "", rememberKey: false });
+  });
+});
+
+describe("model source preference", () => {
+  const cloud = { ...settings, model: "cloud-model", key: "cloud-test-key" };
+
+  beforeEach(() => { runtime.browserFirst = true; });
+
+  it("uses the cloud copy on a clean browser and ahead of a local copy by default", async () => {
+    runtime.request.mockResolvedValue({ configuration: cloud });
+    expect(await readBrowserModelConfiguration("learner")).toEqual({ ...cloud, cloudSync: true });
+    await saveBrowserModelSettings("learner", { ...settings, key: "local-test-key", rememberKey: true });
+    expect(await readBrowserModelConfiguration("learner")).toEqual({ ...cloud, cloudSync: true });
+  });
+
+  it("uses the local copy when cloud is absent or the user explicitly switches", async () => {
+    await saveBrowserModelSettings("learner", { ...settings, key: "local-test-key", rememberKey: true });
+    runtime.request.mockResolvedValue({ configuration: null });
+    expect(await readBrowserModelConfiguration("learner")).toMatchObject({ model: settings.model });
+
+    forgetBrowserModelKey();
+    runtime.request.mockClear();
+    runtime.request.mockResolvedValue({ configuration: cloud });
+    await selectBrowserModelSource("learner", "local");
+    expect(await readBrowserModelConfiguration("learner")).toMatchObject({ model: settings.model });
+    expect(runtime.request).not.toHaveBeenCalled();
+    await selectBrowserModelSource("learner", "cloud");
+    expect(await readBrowserModelConfiguration("learner")).toEqual({ ...cloud, cloudSync: true });
+  });
+
+  it("distinguishes a missing configuration from an unavailable cloud connection", async () => {
+    runtime.request.mockResolvedValue({ configuration: null });
+    expect(await readBrowserModelConfiguration("learner")).toBeUndefined();
+
+    forgetBrowserModelKey();
+    runtime.request.mockRejectedValue(new Error("network error"));
+    await saveBrowserModelSettings("learner", { ...settings, key: "local-test-key", rememberKey: true });
+    await expect(readBrowserModelConfiguration("learner")).rejects.toBeInstanceOf(BrowserModelCloudUnavailable);
   });
 });

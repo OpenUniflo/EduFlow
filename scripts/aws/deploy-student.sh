@@ -13,15 +13,21 @@ if [[ "$EUID" == 0 ]]; then
   exit 2
 fi
 
-root=/home/eduflow/workspace/EduFlow
-webroot=/var/www/eduflow-student
+root=${EDUFLOW_SOURCE_ROOT:?Set an absolute source directory}
+webroot=${EDUFLOW_WEB_ROOT:?Set the target static directory}
+builder=${EDUFLOW_BUILD_USER:?Set the unprivileged build user}
+node_bin=${EDUFLOW_NODE_BIN:?Set the Node bin directory}
+[[ "$root" == /* && "$webroot" == /* && "$webroot" != / && "$node_bin" == /* ]]
+[[ "$builder" =~ ^[a-z_][a-z0-9_-]*$ && "$(id -u "$builder")" != 0 ]]
 release="student-$(date -u +%Y%m%d%H%M%S)-$(openssl rand -hex 4)"
 work=$(mktemp -d)
 trap 'sudo rm -rf -- "$work"' EXIT
 chmod 755 "$work"
-sudo chown eduflow "$work"
+sudo chown "$builder" "$work"
 build_as_eduflow() {
-  sudo -u eduflow env PATH="/opt/eduflow-raminga-trial/node/bin:$PATH" bash -c 'cd "$1"; shift; exec "$@"' bash "$root" "$@"
+  sudo -u "$builder" env PATH="$node_bin:$PATH" \
+    MCP_MARKET_DIR="${MCP_MARKET_DIR:-}" MCP_MARKET_JSON_SHA256="${MCP_MARKET_JSON_SHA256:-}" \
+    MCP_MARKET_PACK_SHA256="${MCP_MARKET_PACK_SHA256:-}" bash -c 'cd "$1"; shift; exec "$@"' bash "$root" "$@"
 }
 build_as_eduflow node_modules/.bin/tsc --noEmit
 if [[ -n "$catalog" ]]; then

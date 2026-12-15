@@ -59,3 +59,30 @@ export async function updateAccountData<T>(accountId: string, category: string, 
     transaction.onabort = () => reject(updateError ?? transaction.error ?? new Error("本机数据写入已取消。"));
   });
 }
+
+/** A connection and its referencing drafts must be checked under the same write lock. */
+export async function updateAccountPair<A, B>(
+  account: string, first: string, second: string,
+  change: (a: A | undefined, b: B | undefined) => [A, B | undefined],
+) {
+  const db = await database();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, "readwrite");
+    const store = tx.objectStore(storeName);
+    const left = accountKey(account, first), right = accountKey(account, second);
+    const a = store.get(left), b = store.get(right);
+    let failure: unknown;
+    b.onsuccess = () => {
+      try {
+        const [next, other] = change(a.result, b.result);
+        store.put(next, left);
+        if (other !== undefined && other !== b.result) store.put(other, right);
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("本机数据写入已取消。"));
+  });
+}

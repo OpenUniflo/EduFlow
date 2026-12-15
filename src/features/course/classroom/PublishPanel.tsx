@@ -1,0 +1,288 @@
+import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
+import {refs,isValueSlot,isSlot,obj} from "@/features/workflow/domain/v2/files";
+import {FileList} from "@/features/workflow/editor/v2/FileInput";
+import { draftPracticeNotice, publicationGroups } from "./practicePresentation";
+import {ruleText} from "./assessment";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { classRequest, useClassData } from "./client";
+import "./taskRound.css";
+import type { PracticeGroup, PracticeClass, PracticeTask, TaskExclusion } from "./model";
+export function CaseInput({input,schema,example}:{example?:unknown;input:PracticeTask["cases"][number]["input"];schema?:PracticeTask["inputSchema"]}) {
+  if (!input || Array.isArray(input) || typeof input!=="object") return <pre>{JSON.stringify(input,null,2)}</pre>;
+  const properties=schema?.properties;
+  return <dl className="cw-case-input">{Object.entries(input).map(([key,value])=>{
+    const field=properties && typeof properties==="object" && !Array.isArray(properties) ? properties[key] : null;
+    const title=field && typeof field==="object" && !Array.isArray(field) && typeof field.title==="string" ? field.title : key;
+    const demo=obj(example)[key];
+    const source=example===undefined ? "" : isSlot(demo)||isValueSlot(demo)?"学生提供":"教师指定";
+    return <div key={key} className={refs(value).length?"cw-case-attachment":undefined}><dt>{title}{source && <small> · {source}</small>}</dt><dd>{isValueSlot(value)?"学生填写":isSlot(value)?("学生上传 · "+String(obj(field)["x-extensions"]||"不限格式")+" · 每份 ≤ "+String(obj(field)["x-size"]||20)+" MB"):refs(value).length?<FileList value={value}/>:typeof value==="boolean" ? (value?"是":"否") : typeof value==="object" ? JSON.stringify(value) : String(value)}</dd></div>;
+  })}</dl>;
+}
+export function TaskBrief({
+  task, showDescription = true,
+}: {
+  showDescription?: boolean;
+  task: Pick<
+    PracticeTask,
+    | "description"
+    | "requirements"
+    | "materials"
+    | "expectedOutput"
+    | "acceptanceCriteria"
+    | "cases"
+    | "inputSchema" | "starter"
+    | "minimumRuns" | "rubric" | "resource"
+  >;
+}) {
+  return (
+    <>
+      {showDescription && <p>{task.description}</p>}
+      {task.requirements.length > 0 && (
+        <>
+          <h3>作业要求</h3>
+          <ul>
+            {task.requirements.map((v, i) => (
+              <li key={i}>{v}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {task.resource&&<><h3>参考资料</h3><p>{task.resource}</p></>}{task.rubric&&<><h3>通过条件</h3><p>{ruleText(task.rubric,task.cases.length)}</p></>}<h3>预期产出</h3>
+      <p>{task.expectedOutput}</p>
+      <h3>评价标准</h3>
+      <ul>
+        {task.acceptanceCriteria.map((v, i) => (
+          <li key={i}>{v}</li>
+        ))}
+      </ul>
+      <h3>测试案例</h3>
+      <p>
+        完成全部 {task.cases.length} 个案例，至少提交 {task.minimumRuns}{" "}
+        次运行。
+      </p>
+      {task.cases.map((c) => (
+        <details key={c.id}>
+          <summary>{c.name}</summary>
+          {c.description && <p>{c.description}</p>}
+          <CaseInput input={c.input} schema={task.inputSchema ?? task.starter?.root.definition.inputSchema}/>
+        </details>
+      ))}
+      {task.materials.map((m, i) => (
+        <details key={i}>
+          <summary>{m.title}{m.version ? " · v"+m.version : ""}</summary>
+          <p>{m.content}</p>
+        </details>
+      ))}
+    </>
+  );
+}
+export function PublishPanel({
+  courseId,
+  close, onPublished, editTask, taskId, pendingDraft=false, generalIds,
+}: {
+  courseId: string; generalIds?: readonly string[]; pendingDraft?:boolean; taskId?: string; editTask?(item:TaskExclusion):void;
+  close(): void; onPublished?():void;
+}) {
+  const preview = useClassData<{
+    tasks: PracticeTask[];
+    excluded: TaskExclusion[];
+    revision: number;
+  }>("preview", { course: courseId });
+  const classes = useClassData<{ classes: PracticeClass[] }>("classes", {});
+  const groups = useClassData<{groups:PracticeGroup[]}>("groups",{});
+  const [snapshot, confirm] = useState<PracticeGroup[]>();
+  const [selection, selectTasks] = useState<string[]|null>(null);
+  const review = !!snapshot;
+  function groupFor(classId:string, id:string){
+    return (snapshot ?? groups.data?.groups ?? []).filter(g => g.courseId===courseId && g.taskId===id && g.classId===classId)
+      .sort((a,b)=>(b.roundNumber??0)-(a.roundNumber??0))[0];
+  }
+  const [choices, setChoices] = useState<string[]>([]),
+    [completed, markCompleted] = useState<string[]>([]),
+    [mode, setMode] = useState("update"),
+    [requestId] = useState(() => crypto.randomUUID());
+  const [error, setError] = useState(""),
+    [sent, setSent] = useState(false),
+    [busy, setBusy] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({preventScroll: true});
+    };
+  }, []);
+  const available = preview.data?.tasks.filter(t => !taskId || t.id === taskId) ?? [];
+  const tasks = available.filter(t => !selection || selection.includes(t.id));
+  const excluded = preview.data?.excluded.filter(t => !taskId || t.id === taskId) ?? [];
+  const {draftOnly, incomplete} = publicationGroups(excluded, generalIds);
+  const title = taskId ? "布置任务给班级" : "发布课程到班级";
+  const targets = classes.data?.classes.filter(c=>choices.includes(c.id)) ?? [];
+  async function publish() {
+    if (!review || !tasks.length || pendingDraft || !targets.length || !preview.data || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      for (const target of targets.filter(c=>!completed.includes(c.id))) {
+      await classRequest(
+        "publish",
+        {},
+        {
+          course: courseId, taskId,
+          taskIds: tasks.map(t=>t.id),
+          expectedRounds: Object.fromEntries(tasks.map(t=>[t.id, groupFor(target.id,t.id)?.roundId??null])),
+          revision: preview.data.revision,
+          classId: target.id,
+          students: target.students.map((s) => s.id),
+          mode,
+          requestId,
+        },
+      );
+      markCompleted(ids=>[...ids,target.id]);
+      }
+      setSent(true);onPublished?.();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <dialog ref={dialogRef} className="cw-card cw-dialog cw-publish-dialog" aria-label={title}
+      onKeyDown={event => {
+        if (event.key !== "Tab") return;
+        const controls = [...event.currentTarget.querySelectorAll<HTMLElement>(
+          'button:enabled, input:enabled, select:enabled, summary, a[href]'
+        )].filter(control => control.getClientRects().length > 0);
+        const first = controls[0], last = controls[controls.length - 1];
+        const next = event.shiftKey && document.activeElement === first ? last
+          : !event.shiftKey && document.activeElement === last ? first : undefined;
+        if (next) { event.preventDefault(); next.focus(); }
+      }}
+      onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+        <header>
+          <h2>{sent ? (taskId ? "任务已布置" : "课程已发布") : title}</h2>
+          <button disabled={busy} onClick={close}>
+            关闭
+          </button>
+        </header>
+        {sent ? (
+          <>
+            <p>{targets.map(c=>c.name).join("、")} 的学生可以在课程的任务节点查看并提交。</p>
+            <Link
+              to={
+                "/teaching/submissions?" + new URLSearchParams({course:courseId,...(tasks.length===1 ? {task:tasks[0].id} : {})})
+              }
+            >
+              查看班级提交
+            </Link>
+          </>
+        ) : (
+          <>
+            {(preview.error || classes.error) && (
+              <p role="alert">{preview.error || classes.error}</p>
+            )}
+            {pendingDraft&&<p role="alert">请先保存本页修改，再发布课程。</p>}
+            {preview.data && (
+              <>
+                <section className="ct-confirm cw-release-overview">
+                  <strong>{review ? "请确认投递范围" : "本次投递"} · 草稿 v{preview.data.revision}</strong>
+                  {targets.length ? <>
+                    <span>{targets.map(c => c.name).join("、")}</span>
+                    <span>{targets.length} 个班级 · {targets.reduce((n,c)=>n+c.students.length,0)} 人次 · {mode==="update"?"发布或更新任务":mode==="reissue"?"更新并补发给后来入班的学生":"全班开始新一轮"}</span>
+                  </> : <span>请选择下方的接收班级</span>}
+                </section>
+                {!review && <>            <label>
+              投递方式
+              <select
+                aria-label="投递方式"
+                disabled={busy || completed.length>0}
+                value={mode}
+                onChange={(e) => {
+                  setMode(e.target.value);
+                  selectTasks(e.target.value==="new-round" && !taskId ? [] : null);
+                }}
+              >
+                <option value="update">发布或更新任务</option>
+                <option value="reissue">更新并补发给后来入班的学生</option>
+                <option value="new-round">全班开始新一轮</option>
+              </select>
+            </label></>}
+                {!review && groups.error && <p role="alert">{groups.error}</p>}
+                <h3>学生将收到 · {tasks.length} 项工作流实训</h3>
+                {mode==="new-round" && <p>仅勾选的任务开启新一轮。保留历史成绩，原有补交和修改权限不变。</p>}
+                {!review && !taskId && available.length>1 && <button type="button" onClick={()=>selectTasks(tasks.length===available.length?[]:null)}>{tasks.length===available.length?"取消全选":"全选任务"}</button>}
+                {(review?tasks:available).map((t) => (
+                  <div key={t.id} className="cw-issue-choice">
+                    {!review && !taskId && <label>
+                      <input type="checkbox" checked={tasks.includes(t)} onChange={e=>selectTasks(e.target.checked?[...tasks.map(x=>x.id),t.id]:tasks.filter(x=>x!==t).map(x=>x.id))}/>
+                      {t.title}
+                    </label>}
+                    {(review || taskId) && <strong>{t.title}</strong>}
+                    {tasks.includes(t) && (snapshot||groups.data) && targets.map(target=>{
+                      const group=groupFor(target.id,t.id);
+                      return <small key={target.id}>{target.name} · {group ?
+                        <>第 {group.roundNumber} 轮{mode==="new-round"?" → 第 "+((group.roundNumber??0)+1)+" 轮":" · 沿用本轮"} · 已提交 {group.submitted} 人 · 已通过 {group.accepted} 人</>:
+                        "首次发放 · 第 1 轮"}</small>;
+                    })}
+                    {t.starter&&<p>{t.starter.root.definition.name} · v{t.starter.root.definition.revision}　{resourceList(t.starter).length?"学生需绑定　"+resourceList(t.starter).join("、"):"无需绑定外部资源"}</p>}
+                    <details>
+                    <summary>预览学生题面</summary>
+                    <TaskBrief task={t} />
+                  </details></div>
+                ))}
+                {available.length>tasks.length && <p>不变更 · {available.filter(t=>!tasks.includes(t)).map(t=>t.title).join("、")}</p>}
+                {available.length>0 && !tasks.length && <p role="status">请选择要发放的任务。</p>}
+                {!available.length && <p role="status">{taskId ? "这项任务暂时无法布置给班级。" : "至少需要一项符合条件的工作流实训才能发布。"}</p>}
+                {draftOnly.length > 0 && <section className="cw-release-group">
+                  <h3>仅保存在课程草稿中 · {draftOnly.length} 项</h3>
+                  <p>{draftPracticeNotice}</p>
+                  <ul>{draftOnly.map(item => <li key={item.id}>
+                    <strong>{item.title}</strong>
+                    {!review && editTask && <button onClick={() => editTask({...item, field:"type"})}>编辑任务</button>}
+                  </li>)}</ul>
+                </section>}
+                {incomplete.length > 0 && <section className="cw-release-group">
+                  <h3>尚未满足发布条件 · {incomplete.length} 项</h3>
+                  <p>以下任务本次不会发给学生。完善后可再发布。</p>
+                  <ul>{incomplete.map(item => <li key={item.id}>
+                    <div><strong>{item.title}</strong><small>{item.reason}</small></div>
+                    {!review && editTask && <button onClick={()=>editTask(item)}>{item.field==="knowledge"?"关联知识点":"去完善"}</button>}
+                  </li>)}</ul>
+                </section>}
+              </>
+            )}
+            {!review&&<><fieldset><legend>接收班级</legend>{classes.data?.classes.map(c=><label key={c.id} className="cw-class-choice">
+              <input type="checkbox" disabled={busy || completed.length>0 || !c.students.length} checked={choices.includes(c.id)}
+                onChange={e=>setChoices(ids=>e.target.checked ? [...ids,c.id] : ids.filter(id=>id!==c.id))}/>
+              {c.name} · {c.students.length} 人 {completed.includes(c.id) ? " · 已发布" : ""}
+            </label>)}</fieldset>
+            {classes.data && !classes.data.classes.length && (
+              <Link to="/teaching/classes">先创建班级</Link>
+            )}
+</>}
+            <p>
+              {mode === "new-round"
+                ? "每位班内学生都会收到所选任务的新待办。"
+                : "已开始的学生继续原题面，已交记录保留原版本。"}
+            </p>
+            {error && <p role="alert">{error}</p>}
+            <footer>
+              {review&&!completed.length&&<button disabled={busy} onClick={()=>confirm(undefined)}>返回修改</button>}
+              <button
+                disabled={(!review && !groups.data) || pendingDraft || !tasks.length || !targets.length || busy}
+                className="cw-primary"
+                onClick={()=>{if(review) void publish(); else {confirm(groups.data?.groups); dialogRef.current?.scrollTo({top:0}); dialogRef.current?.focus({preventScroll:true});}}}
+              >
+                {!review?"核对投递信息":busy ? "正在发布…" : completed.length ? "继续发布剩余班级" : taskId ? "确认布置" : "确认发布"}
+              </button>
+            </footer>
+          </>
+        )}
+    </dialog>
+  );
+}

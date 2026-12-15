@@ -1,3 +1,4 @@
+import { TeachingCatalog } from "./TeachingCatalog";
 import { BrowserEvaluation } from "@/features/learning/BrowserEvaluation";
 import { browserFirstRelease } from "@/shared/browser/release";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
@@ -108,7 +109,11 @@ function ReviewSubmissionDetails({ submission, load, accountId }: {
   </details>;
 }
 
-export function CourseManagementPage({ session, onLogout }: { session: MockSession; onLogout(): void }) {
+export function CourseManagementPage({ session }: { session: MockSession; onLogout(): void }) {
+  return <TeachingTools key={session.userId} session={session} />;
+}
+
+function TeachingTools({ session }: { session: MockSession }) {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"all" | CourseLifecycle>("all");
   const [revision, setRevision] = useState(0);
@@ -119,7 +124,7 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
   const [submissions, setSubmissions] = useState<AssignmentSubmissionReview[]>([]);
   const [reviewError, setReviewError] = useState("");
   const [accepting, setAccepting] = useState("");
-  const courses = useMemo(() => applicationServices.courseRepository.listCourseRuntimes().map((runtime) => ({
+  const courses = useMemo(() => browserFirstRelease ? [] : applicationServices.courseRepository.listCourseRuntimes().map((runtime) => ({
     runtime,
     lifecycle: runtime.course.lifecycle ?? "published",
   })), [revision]);
@@ -128,7 +133,10 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
   async function loadSubmissions() {
     try {
       setReviewError("");
-      setSubmissions((await applicationServices.learnerStateService.listAssignmentSubmissions()).submissions);
+      const queue = browserFirstRelease
+        ? await apiRequest<{ submissions: AssignmentSubmissionReview[] }>("/api/learning?scope=invited")
+        : await applicationServices.learnerStateService.listAssignmentSubmissions();
+      setSubmissions(queue.submissions);
     } catch (error) {
       console.error("Assignment review queue failed", error);
       setReviewError("验收队列加载失败，请重试。");
@@ -178,17 +186,35 @@ export function CourseManagementPage({ session, onLogout }: { session: MockSessi
   const visible = courses.filter((item) => filter === "all" || item.lifecycle === filter);
   const runtimeById = new Map(courses.map(({ runtime }) => [runtime.course.id, runtime]));
 
+  if (browserFirstRelease) {
+    return <TeachingCatalog session={session}>
+      {reviewError && <div role="alert" className="ef-teach-alert">
+        评审邀请读取失败。<button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void loadSubmissions()}>重试</button>
+      </div>}
+      {submissions.map(submission => (
+        <details className="ef-teach-card" key={submission.attemptId}>
+          <summary>{submission.learnerName} 邀请你评审《{submission.assignmentTitle}》</summary>
+          <ReviewSubmissionDetails accountId={session.userId} submission={submission} load={async attemptId => (await applicationServices.learnerStateService.getAssignmentSubmissionReview(attemptId)).submission} />
+          <PersonalGoalReview submission={submission} onSaved={loadSubmissions} />
+        </details>
+      ))}
+    </TeachingCatalog>;
+  }
+
   return <main className="ef-teach-page">
     <div className="ef-teach-wrap">
       <header className="ef-teach-head">
         <div>
           <p className="ef-eyebrow">教学空间</p>
           <h1>教学管理</h1>
-          <p>创建、检查和维护可学习的课程；同一门课程可从这里进入设计模式。</p>
         </div>
-        <button type="button" className="ef-ui-btn ef-ui-btn--primary" onClick={() => navigate("/teaching/create")}><Plus size={17} aria-hidden="true" />创建课程</button>
+        <div className="ef-teach-filters">
+            <button className="ef-ui-btn ef-ui-btn--secondary" onClick={()=>navigate("/teaching/classes")}>班级管理</button>
+            <button className="ef-ui-btn ef-ui-btn--secondary" onClick={()=>navigate("/teaching/submissions")}>班级提交</button>
+            <button className="ef-ui-btn ef-ui-btn--secondary" onClick={()=>navigate("/teaching/create")}>辅助建课</button>
+            <button className="ef-ui-btn ef-ui-btn--primary" onClick={()=>navigate("/teaching/create/blank")}><Plus size={17}/>创建课程</button>
+        </div>
       </header>
-
       <nav className="ef-teach-filters" aria-label="按课程状态筛选">
         {(["all", "draft", "published", "archived"] as const).map((value) => <button
           key={value}

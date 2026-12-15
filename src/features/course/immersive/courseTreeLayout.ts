@@ -797,7 +797,8 @@ function curvePath(points: ReadonlyArray<{ x: number; y: number }>) {
  * A chapter boundary therefore only inserts a banner anchor on the same curve;
  * it never restarts the wave and never produces a crease at the join.
  */
-export function buildWindingRoute(stepInputs: readonly WindingStepInput[], width = 560): WindingRouteLayout {
+type RouteChapter = Pick<WindingStepInput, "chapterId" | "chapterTitle" | "chapterNumber">;
+export function buildWindingRoute(stepInputs: readonly WindingStepInput[], width = 560, courseChapters?: readonly RouteChapter[], trail=false): WindingRouteLayout {
   const unique: WindingStepInput[] = [];
   const seen = new Set<string>();
   stepInputs.forEach((step) => {
@@ -805,6 +806,7 @@ export function buildWindingRoute(stepInputs: readonly WindingStepInput[], width
     seen.add(step.id);
     unique.push(step);
   });
+  const compact=trail&&width<480;
   const center = Math.max(200, width) / 2;
   // Keep the wave inside the room a side card and its labels need. The default
   // is deliberately narrower than the old 120px at typical panel widths.
@@ -814,24 +816,33 @@ export function buildWindingRoute(stepInputs: readonly WindingStepInput[], width
   const points: RoutePathPoint[] = [];
   let y = 0;
 
-  unique.forEach((step, index) => {
-    if (index === 0 || unique[index - 1].chapterId !== step.chapterId) {
-      const top = index === 0 ? 16 : y + ROUTE_CHAPTER_GAP;
-      const headerY = top + ROUTE_CHAPTER_HEIGHT / 2;
-      headers.push({
-        id: `route-chapter:${step.chapterId}:${index}`,
-        chapterId: step.chapterId,
-        title: step.chapterNumber > 0 ? `第 ${step.chapterNumber} 章 · ${step.chapterTitle}` : step.chapterTitle,
-        x: center,
-        y: headerY,
-        width: Math.min(320, Math.max(220, width - 40)),
-        height: ROUTE_CHAPTER_HEIGHT,
-        stepCount: unique.filter((item) => item.chapterId === step.chapterId).length
-      });
-      points.push({ x: center, y: headerY });
-      y = top + ROUTE_CHAPTER_HEIGHT + ROUTE_CHAPTER_GAP;
+  // Empty draft chapters have a real header but do not contribute learning steps.
+  const emptyBefore = new Map<number, RouteChapter[]>();
+  if (courseChapters) {
+    let next = unique.length;
+    for (const chapter of [...courseChapters].reverse()) {
+      const first = unique.findIndex(step => step.chapterId === chapter.chapterId);
+      if (first >= 0) next = first;
+      else emptyBefore.set(next, [chapter, ...(emptyBefore.get(next) ?? [])]);
     }
-    const x = center + Math.sin(index * 0.95) * amplitude;
+  }
+  function addHeader(chapter: RouteChapter, index: number, stepCount: number) {
+    const top = headers.length ? y + (trail?94:ROUTE_CHAPTER_GAP) : 16;
+    const headerY = top + ROUTE_CHAPTER_HEIGHT / 2;
+    headers.push({
+      id: `route-chapter:${chapter.chapterId}:${index}`, chapterId: chapter.chapterId,
+      title: chapter.chapterNumber > 0 ? `第 ${chapter.chapterNumber} 章 · ${chapter.chapterTitle}` : chapter.chapterTitle,
+      x: center, y: headerY, width: Math.min(320, Math.max(220, width - 40)), height: ROUTE_CHAPTER_HEIGHT, stepCount
+    });
+    points.push({ x: center, y: headerY });
+    y = top + ROUTE_CHAPTER_HEIGHT + (trail?88:ROUTE_CHAPTER_GAP);
+  }
+  unique.forEach((step, index) => {
+    for (const chapter of emptyBefore.get(index) ?? []) addHeader(chapter, index, 0);
+    if (index === 0 || unique[index - 1].chapterId !== step.chapterId) {
+      addHeader(step, index, unique.filter(item => item.chapterId === step.chapterId).length);
+    }
+    const x = compact ? 57 + Math.sin(index * 1.5) * 12 : center + Math.sin(index * 0.95) * amplitude;
     steps.push({ ...step, index, x, y, side: x <= center + 4 ? "right" : "left" });
     points.push({ x, y, stepIndex: index });
     const next = unique[index + 1];
@@ -839,12 +850,15 @@ export function buildWindingRoute(stepInputs: readonly WindingStepInput[], width
     // step's action space on top of it, or the two chapters drift apart.
     if (next && next.chapterId === step.chapterId) {
       y += ROUTE_STEP_GAP;
-      if (step.status === "current") y += ROUTE_ACTION_SPACE;
+      if (!trail && step.status === "current") y += ROUTE_ACTION_SPACE;
     }
   });
 
+  for (const chapter of emptyBefore.get(unique.length) ?? []) addHeader(chapter, unique.length, 0);
   const currentIndex = steps.findIndex((step) => step.status === "current");
-  const doneEnd = currentIndex >= 0
+  // A task with no delivery before the current one is not a completed step.
+  const completedPrefix=steps.findIndex(step=>step.status!=="done");
+  const doneEnd = trail ? points.findIndex(point=>point.stepIndex===(completedPrefix<0?steps.length:completedPrefix)-1 && point.stepIndex!>=0) : currentIndex >= 0
     ? points.findIndex((point) => point.stepIndex === currentIndex)
     : -1;
   return {
@@ -854,7 +868,7 @@ export function buildWindingRoute(stepInputs: readonly WindingStepInput[], width
     donePath: doneEnd >= 0 ? curvePath(points.slice(0, doneEnd + 1)) : "",
     currentIndex,
     width: Math.max(200, width),
-    height: Math.max(240, (steps[steps.length - 1]?.y ?? 0) + 180)
+    height: Math.max(240, (points[points.length - 1]?.y ?? 0) + 180)
   };
 }
 

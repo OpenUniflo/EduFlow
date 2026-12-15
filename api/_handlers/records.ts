@@ -7,6 +7,7 @@ import {
   RECORD_EVENT_TYPES,
   RECORD_RANGES,
   DEFAULT_RECORD_TIME_ZONE,
+  compareRecordEventsDesc,
   decodeRecordCursor,
   filterRecordEvents,
   countEventsByType,
@@ -21,6 +22,7 @@ import {
   type RecordRange,
   type RecordsResponse
 } from "../../src/shared/learning/records.js";
+import { readClassSubmissionEvents } from "./recordsClassReceipts.js";
 
 type Row = Record<string, unknown>;
 
@@ -141,15 +143,20 @@ function responseRunId(row: Row): string {
  * not add learner-facing content beyond them. `workflowClient` may be the
  * server client because V2 run metadata is not exposed through the authenticated
  * Data API; that lookup is still scoped to the token-derived owner id.
+ * `classClient` may also be the server client because class tables are not
+ * granted to the authenticated Data API; the shared class receipt projection
+ * filters those rows by the same token-derived student id, and an unavailable
+ * class source simply contributes no events.
  */
 export async function readRecords(
   client: SupabaseClient,
   userId: string,
   options: RecordsQuery,
-  workflowClient: SupabaseClient = client
+  workflowClient: SupabaseClient = client,
+  classClient: SupabaseClient = workflowClient
 ): Promise<RecordsResponse> {
   const now = options.now ?? new Date().toISOString();
-  const [microEvidence, attempts, results, routeVersions] = await Promise.all([
+  const [microEvidence, attempts, results, routeVersions, classEvents] = await Promise.all([
     allRows(client.from("knowledge_evidence")
       .select("id,node_id,event_type,source_entity_id,context,occurred_at")
       .eq("user_id", userId)
@@ -167,14 +174,16 @@ export async function readRecords(
     allRows(client.from("personal_course_route_versions")
       .select("id,course_id,version_number,source,include_node_ids,exclude_node_ids,created_at")
       .eq("user_id", userId)
-      .order("created_at", { ascending: false }), "Learning records route versions")
-  ]) as Row[][];
+      .order("created_at", { ascending: false }), "Learning records route versions"),
+    readClassSubmissionEvents(classClient, userId)
+  ]) as [Row[], Row[], Row[], Row[], Awaited<ReturnType<typeof readClassSubmissionEvents>>];
 
   const courseIds = [...new Set([
     ...attempts.map((row) => text(row, "course_id")),
     ...results.map((row) => text(row, "course_id")),
     ...routeVersions.map((row) => text(row, "course_id")),
-    ...microEvidence.map((row) => evidenceContext(row, "courseId"))
+    ...microEvidence.map((row) => evidenceContext(row, "courseId")),
+    ...classEvents.map((event) => event.courseId ?? "")
   ].filter(Boolean))];
   const nodeIds = [...new Set(microEvidence.map((row) => text(row, "node_id")).filter(Boolean))];
   const pathIds = [...new Set(microEvidence.map((row) => evidenceContext(row, "pathId") || text(row, "source_entity_id")).filter(Boolean))];
@@ -223,21 +232,24 @@ export async function readRecords(
     }
   }
 
-  const events = mapRecordEvents({
-    microEvidence,
-    attempts,
-    results,
-    routeVersions,
-    courses,
-    knowledge,
-    assignments,
-    microPaths: [...new Map([...microPaths, ...evidencePaths].map((path) => [text(path, "id"), path])).values()],
-    curriculumCoverages,
-    assignmentCoverages: assignmentCoverages.filter((row) => assignmentIds.has(text(row, "assignment_id"))),
-    lessons,
-    chapters,
-    liveWorkflows
-  });
+  const events = [
+    ...mapRecordEvents({
+      microEvidence,
+      attempts,
+      results,
+      routeVersions,
+      courses,
+      knowledge,
+      assignments,
+      microPaths: [...new Map([...microPaths, ...evidencePaths].map((path) => [text(path, "id"), path])).values()],
+      curriculumCoverages,
+      assignmentCoverages: assignmentCoverages.filter((row) => assignmentIds.has(text(row, "assignment_id"))),
+      lessons,
+      chapters,
+      liveWorkflows
+    }),
+    ...classEvents
+  ].sort(compareRecordEventsDesc);
 
   const scoped = filterRecordEvents(events, { types: [], courseId: options.courseId, range: options.range }, now, options.timeZone);
   const counts = countEventsByType(scoped);

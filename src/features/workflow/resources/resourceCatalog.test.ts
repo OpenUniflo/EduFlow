@@ -45,6 +45,19 @@ describe("resolved workflow resources", () => {
     });
   });
 
+  it("uses the selected browser provider and checks the exact referenced models", () => {
+    const resources = resolveWorkflowResources({
+      definition: definition([
+        node("one", "整理", "core.llm", { providerRef: "browser-provider", modelRef: "enabled" }),
+        node("two", "追问", "core.llm", { providerRef: "browser-provider", modelRef: "removed" }),
+      ]),
+      environment: { environmentRef: "browser", environmentRevision: "1", name: "浏览器", capabilities: [],
+        providers: [{ ref: "browser-provider", name: "本机供应商", modelRefs: ["enabled"] }], connectors: [] },
+    });
+    expect(resources).toHaveLength(1);
+    expect(resources[0]).toMatchObject({ title: "本机供应商", meta: "已连接 · enabled / 待配置 · removed" });
+  });
+
   it("lists APIs, inline functions and variables from the same reference scan", () => {
     const input = node("input", "读取主题", "core.llm", { providerRef: "deepseek" });
     input.inputs = { topic: { source: "environment", pointer: "/TOPIC", onMissing: { mode: "error" } } };

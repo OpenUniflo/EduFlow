@@ -18,6 +18,8 @@ export type Course = {
   generationStatus?: "draft" | "parsed" | "curriculum-generated" | "ready";
   lifecycle?: CourseLifecycle;
   courseType?: CourseType;
+  classScoped?: boolean;
+  authorUserId?: string;
   ownerUserId?: string;
   sourceCourseId?: string;
   /** Stable recovery link for an owner-private Personal Course Draft. */
@@ -131,6 +133,7 @@ export type CourseAssignment = {
   expectedOutput: string;
   acceptanceCriteria: string[];
   mode: AssignmentMode;
+  classPractice?: import("./classroom/model").PracticeSettings;
   workflowTemplateId?: string;
   /** Caller-provided Workflow startup input. The canvas displays it read-only once launched from this Assignment. */
   workflowInput?: CourseJsonValue;

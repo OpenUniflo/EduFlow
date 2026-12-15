@@ -50,6 +50,7 @@ export const PRESERVED_USER_TABLES = [
   "courses",
   "course_mapping_runs",
   "knowledge_generation_runs",
+  "teaching_workflow_versions",
   "user_workflow_definitions",
   "user_workflow_state",
   "workflow_editor_documents",

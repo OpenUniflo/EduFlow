@@ -1,0 +1,92 @@
+.wf-resource-guide,
+.wf-change label,
+.wf-test-source {
+  display: grid;
+  gap: var(--sp-8);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wf-v2-workspace .wf-resource-guide,
+.wf-test-source {
+  padding: var(--sp-12);
+  background: var(--brand-soft);
+  border-radius: var(--r-12);
+  font-size: var(--fs-13);
+}
+.wf-resource-guide .primary {
+  color: var(--surface);
+  background: var(--brand-ink);
+}
+dialog.wf-transfer .wf-change :is(input, select),
+.wf-test-source select {
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-8);
+  background-color: var(--surface);
+  font: inherit;
+  color: inherit;
+}
+dialog.wf-transfer .wf-tool-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding-block: var(--sp-8);
+  border-top: 1px solid var(--line);
+}
+dialog.wf-transfer .ef-browser-tool-choice strong {
+  color: var(--brand-ink);
+}
+dialog.wf-transfer .wf-change button {
+  min-height: 36px;
+}
+dialog.wf-transfer .wf-change label button {
+  justify-self: start;
+}
+.wf-compare div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-16);
+  overflow-wrap: anywhere;
+}
+.wf-compare section {
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-12);
+}
+.wf-compare strong,
+.wf-compare label {
+  display: block;
+  margin-bottom: var(--sp-8);
+  min-width: 0;
+}
+.wf-compare label select {
+  display: block;
+  width: 100%;
+  margin-top: var(--sp-8);
+  padding: var(--sp-8);
+}
+.wf-compare small,
+.wf-history-dock .wf-compare-open {
+  color: var(--brand-ink);
+  white-space: nowrap;
+  background: var(--brand-soft);
+  border-radius: var(--r-8);
+  padding: var(--sp-4) var(--sp-8);
+  margin-left: var(--sp-8);
+}
+dialog.wf-v2-migration.wf-transfer.wf-compare-dialog[open] {
+  width: min(800px, 95vw);
+}
+.wf-compare > div:first-child {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  padding-block: var(--sp-8);
+  z-index: 1;
+}
+.wf-compare section div > span:last-child {
+  border-left: 1px solid var(--line);
+  padding-left: var(--sp-12);
+}

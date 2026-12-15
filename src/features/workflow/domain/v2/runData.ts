@@ -75,7 +75,7 @@ export function readOutputPointer(output: JsonValue | undefined, pointer: string
  * repeatedly. Writes are inferred from the step output plus `node.writes`; the runtime does not
  * persist a State snapshot (plan fact F5), so this shows the written value only.
  */
-export function nodeRunData(definition: WorkflowDefinitionV2, steps: readonly RunStepInput[], nodeId: string, graphPath: readonly string[] = []): NodeRunData | null {
+export function nodeRunData(definition: WorkflowDefinitionV2, steps: readonly RunStepInput[], nodeId: string, graphPath: readonly string[] = [], selectedStepId?: string | null): NodeRunData | null {
   if (!definition || typeof definition !== "object" || !Array.isArray(definition.nodes)) return null;
   if (!Array.isArray(steps) || !nodeId) return null;
   const targetPath = Array.isArray(graphPath) ? graphPath : [];
@@ -91,8 +91,10 @@ export function nodeRunData(definition: WorkflowDefinitionV2, steps: readonly Ru
     if (!step || typeof step !== "object" || step.nodeId !== nodeId) continue;
     if (pathKey(step.graphPath) !== targetKey) continue;
     invocationCount++;
-    selected = step;
-    stepIndex = index;
+    if (!selectedStepId || step.stepId === selectedStepId) {
+      selected = step;
+      stepIndex = index;
+    }
   }
   if (!selected) return null;
 

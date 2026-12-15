@@ -1,3 +1,5 @@
+import {fileSchema} from "../../domain/v2/files";
+import {FileOptions} from "./FileInput";
 import { useState } from "react";
 import { replaceInterfaceSchema } from "../../domain/v2/graphInterfaceAuthoring";
 import type { Binding, JsonSchema, WorkflowDefinitionV2 } from "../../domain/v2/types";
@@ -11,12 +13,15 @@ const fieldKinds: Record<string, string> = { string: "文本", number: "数字",
 export function FieldSchema({ schema, onChange, depth = 0 }: {
   schema: JsonSchema; onChange: (value: JsonSchema) => void; depth?: number;
 }) {
+  const file=schema["x-file"]===true;
   const kinds = Array.isArray(schema.type) ? schema.type : [schema.type];
   const type = String(kinds.find(kind => kind !== "null") ?? (kinds.includes("null") ? "null" : schema.properties ? "object" : ""));
   const nullable = kinds.includes("null");
   const hasOtherTypes = kinds.filter(kind => kind && kind !== "null").length > 1;
 
   function changeType(next: string) {
+    if(next==="file"||next==="files"){onChange({...fileSchema(next==="files"),title:String(schema.title??"")});return;}
+    if(file){onChange({...next?{type:next}:{},title:String(schema.title??"")});return;}
     const { type: _type, items: _items, properties: _properties, required: _required, additionalProperties: _additional, ...rest } = schema;
     onChange({
       ...rest,
@@ -27,17 +32,18 @@ export function FieldSchema({ schema, onChange, depth = 0 }: {
   }
 
   return <div className="wf-config-section">
-    <label>类型<select value={hasOtherTypes ? "$existing" : type} onChange={event => changeType(event.target.value)}>
-      <option value="">任意类型</option>
+    <label>类型<select value={file?(type==="array"?"files":"file"):hasOtherTypes ? "$existing" : type} onChange={event => changeType(event.target.value)}>
+      <option value="">任意类型</option><option value="file">文件</option><option value="files">文件列表</option>
       {hasOtherTypes ? <option value="$existing">多种类型（已保存）</option> : null}
       {Object.entries(fieldKinds).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
     </select></label>
-    {type && type !== "null" && !hasOtherTypes ? <label className="wf-v2-checkbox">
+    {file?<FileOptions schema={schema} change={onChange}/>:null}
+    {!file && type && type !== "null" && !hasOtherTypes ? <label className="wf-v2-checkbox">
       <input type="checkbox" checked={nullable} onChange={event => onChange({ ...schema, type: event.target.checked ? [type, "null"] : type })}/>允许 null</label> : null}
-    {!hasOtherTypes && depth < 8 && type === "array" ? <fieldset className="wf-connection-card"><legend>列表元素</legend>
+    {!file && !hasOtherTypes && depth < 8 && type === "array" ? <fieldset className="wf-connection-card"><legend>列表元素</legend>
       <FieldSchema schema={objectSchema(schema.items)} depth={depth + 1} onChange={items => onChange({ ...schema, items })}/>
     </fieldset> : null}
-    {!hasOtherTypes && depth < 8 && type === "object" ? <>
+    {!file && !hasOtherTypes && depth < 8 && type === "object" ? <>
       <InterfaceSchema label="对象字段" schema={schema} depth={depth + 1} onChange={onChange}/>
       <label className="wf-v2-checkbox"><input type="checkbox" checked={schema.additionalProperties !== false}
         onChange={event => onChange({ ...schema, additionalProperties: event.target.checked })}/>允许其他字段</label>

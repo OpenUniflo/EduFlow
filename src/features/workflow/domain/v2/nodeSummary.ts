@@ -87,6 +87,7 @@ export function nodeCardSummary(node: WorkflowNodeV2, context: NodeCardSummaryCo
     case "core.tool_dispatch": {
       const tool = context.toolName?.trim() ?? "";
       const configured = String(node.config.toolRef ?? "").trim();
+      if (configured.startsWith("eflow:pending:")) return {text:"待连接工具",mono:false};
       if (tool) return { text: tool, mono: false };
       if (node.type === "core.tool_dispatch") return { text: "执行模型的工具请求", mono: false };
       // A saved tool ref must never look unconfigured while the registry loads.

@@ -1,16 +1,32 @@
+import {rowCheck} from "./rowCheck";
+import {composeJson} from "./jsonSlots";
+import {recovery,safeRead} from "./browserRecovery";
+import {isRef,attachmentIssue, refs, fileLimit, fileFields, fileIssue, obj} from "../domain/v2/files";
+import type { WorkflowNodeTestResult } from "../repository/v2/WorkflowApiV2";
+import { browserNodeTestBlockReason } from "./browserNodeTest";
 import { Annotation, END, START, StateGraph, messagesStateReducer } from "@langchain/langgraph/web";
 import { HumanMessage, RemoveMessage } from "@langchain/core/messages";
 import type { ModelMessage } from "ai";
 import Ajv from "ajv";
-import type { Binding, JsonSchema, JsonValue, Predicate, WorkflowDefinitionV2, WorkflowNodeV2, WorkflowTool } from "../domain/v2/types";
-import { streamBrowserModel, type BrowserModelConfiguration } from "@/shared/browser/modelClient";
+import type { StepRecovery, Binding, JsonSchema, JsonValue, Predicate, WorkflowDefinitionV2, WorkflowNodeV2, WorkflowTool } from "../domain/v2/types";
+import type { BrowserModelConfiguration } from "@/shared/browser/modelClient";
+import { streamBrowserModel } from "@/shared/browser/streamBrowserModel";
+import { browserModelBindingKey } from "@/shared/browser/modelProviderStore";
 import { interactionResponseIssue, nodeAuthoring, nodeOutlets } from "../domain/v2/authoring";
 import { workflowReferenceInNode } from "../domain/v2/workflowReferences";
 import type { BrowserToolRequest } from "./browserToolTypes";
 
 type RecordValue = Record<string, JsonValue>;
 type Context = { input: JsonValue; state: RecordValue; environment: RecordValue };
-export type BrowserWorkflowVisit = { nodeId: string; input: RecordValue; output: RecordValue; tokens?: number; graphPath?: string[] };
+export type BrowserStepStart = { stepId: string; nodeId: string; graphPath: string[] };
+export type BrowserWorkflowVisit = { recovery?:StepRecovery; stepId: string; modelUsage?: {model?:string;inputTokens?:number;outputTokens?:number;totalTokens?:number}; nodeId: string; input: RecordValue; output: RecordValue; tokens?: number; graphPath?: string[] };
+
+export class BrowserWorkflowNodeFailure extends Error {
+  constructor(readonly nodeId: string, readonly graphPath: string[], readonly cause: unknown, readonly input?: RecordValue, readonly stepId?: string) {
+    super(cause instanceof Error ? cause.message : "");
+  }
+}
+
 export const browserWorkflowCapabilities = [
   "core.start", "core.end", "core.transform", "core.router", "core.llm", "core.tool", "core.tool_dispatch",
   "core.confirm", "core.progress", "core.memory", "core.function", "core.subgraph", "control.fork", "control.join", "control.send",
@@ -29,6 +45,7 @@ function pointer(value: JsonValue, path: string): JsonValue | undefined {
   let current: JsonValue | undefined = value;
   for (const encoded of path.slice(1).split("/")) {
     const key = encoded.replace(/~1/g, "/").replace(/~0/g, "~");
+    if(key==="extension"&&isRef(current))return current.name.includes(".")?current.name.split(".").pop()!.toLowerCase():"";
     if (!current || typeof current !== "object" || !Object.prototype.hasOwnProperty.call(current, key)) return undefined;
     current = Array.isArray(current) ? current[Number(key)] : current[key];
   }
@@ -182,7 +199,7 @@ export type BrowserMemoryRequest = {
 
 type BrowserTask = { nodeId: string; from?: string; item?: RecordValue; groups: string[] };
 type BrowserFrame = { workflow: string; input: JsonValue; state: RecordValue; tasks: BrowserTask[]; joins: Record<string, string[]>;
-  graphPath: string[]; parent?: { task: BrowserTask; inputs: RecordValue }; ended: boolean };
+  graphPath: string[]; parent?: { task: BrowserTask; inputs: RecordValue; stepId?: string }; ended: boolean };
 export type BrowserInterrupt = {
   id: string; nodeId: string; title: string; schema: JsonSchema; graphPath: string[];
 };
@@ -191,8 +208,10 @@ export type BrowserCheckpoint = {
   waiting?: BrowserInterrupt; output?: JsonValue;
 };
 export type BrowserExecutionOptions = {
-  tools?: WorkflowTool[]; definitions?: Record<string, WorkflowDefinitionV2>;
-  checkpoint?: BrowserCheckpoint; answer?: JsonValue;
+  file?:(request:RecordValue,signal:AbortSignal)=>Promise<RecordValue>;
+  tools?: WorkflowTool[]; definitions?: Record<string, WorkflowDefinitionV2>; models?: Record<string, BrowserModelConfiguration>;
+  checkpoint?: BrowserCheckpoint; answer?: JsonValue; stopBefore?:string;
+  onStepStart?: (step: BrowserStepStart) => void;
   onWaiting?: (checkpoint: BrowserCheckpoint) => void;
   executeTool?: (request: BrowserToolRequest, signal: AbortSignal) => Promise<RecordValue>;
   memory?: (request: BrowserMemoryRequest) => Promise<RecordValue>;
@@ -206,6 +225,11 @@ function targetGraph(node: WorkflowNodeV2, definitions: NonNullable<BrowserExecu
 
 function toolRefs(node: WorkflowNodeV2): string[] {
   return Array.isArray(node.config.allowedToolRefs) ? node.config.allowedToolRefs.filter((ref): ref is string => typeof ref === "string") : [];
+}
+
+function modelForNode(node: WorkflowNodeV2, fallback: BrowserModelConfiguration | undefined, options: BrowserExecutionOptions) {
+  if (!options.models) return fallback;
+  return options.models[browserModelBindingKey(String(node.config.providerRef ?? ""), String(node.config.modelRef ?? ""))];
 }
 
 export function checkBrowserWorkflow(definition: WorkflowDefinitionV2, configuration?: BrowserModelConfiguration, options: BrowserExecutionOptions = {}) {
@@ -223,23 +247,17 @@ export function checkBrowserWorkflow(definition: WorkflowDefinitionV2, configura
     for (const node of graph.nodes) {
       if (!supported.has(node.type)) throw new Error(`「${node.label}」尚未支持本机运行。`);
       const settings = nodeAuthoring(node);
+      if(settings.failureOutlet && (settings.collectStatus || !["core.llm","core.tool","core.tool_dispatch","core.transform","core.function"].includes(node.type) || !graph.transitions.some(e=>e.from===node.id&&e.outlet==="failure")))throw Error("请检查「"+node.label+"」的失败出口并连接处理步骤。");
+      if(settings.collectStatus && node.type!=="core.tool") throw Error("仅只读工具可收集调用状态。");
       if ((settings.interrupt && node.type !== "core.confirm") || settings.command?.enabled || settings.errorHandler) {
         throw new Error(`「${node.label}」包含旧执行规则，请改用独立的确认或分支节点。`);
       }
       if (node.type === "core.confirm" && !settings.interrupt) throw new Error(`请先配置「${node.label}」的表单。`);
-      if (node.type === "core.llm") {
-        if (!configuration) throw new Error("请先在「设置」中配置本机 AI 模型。");
-        if (node.config.agent) throw new Error(`请把「${node.label}」中的 Agent 拆分为模型和工具节点。`);
-      }
-      if (node.type === "core.transform" && !operations.has(String(node.config.operationRef))) throw new Error(`「${node.label}」的转换操作尚未支持本机运行。`);
-      if (node.type === "core.function" && (node.config.language !== "javascript" || node.config.implementation !== "code" || typeof node.config.code !== "string")) {
-        throw new Error(`「${node.label}」需要浏览器 JavaScript 脚本，请将系统命令或原生 Python 改为用户的 HTTP 工具。`);
-      }
-      if (node.type === "core.tool") {
-        const tool = tools.get(String(node.config.toolRef));
-        if (!tool || tool.contractDigest !== node.config.contractDigest) throw new Error(`请在「${node.label}」重新选择当前浏览器的工具连接。`);
-      }
-      if (toolRefs(node).some(ref => !tools.has(ref))) throw new Error(`「${node.label}」包含当前浏览器未配置的工具。`);
+      composeJson(node);
+      checkNodeResources(node, configuration, options);
+      // A pinned child may never be reached. Check its connections at the
+      // executed node, while still validating structure across the closure.
+      if (!ancestors.size) checkNodeToolBindings(node, tools);
       if (node.type === "control.send") {
         const concurrency = node.config.concurrency ?? 1;
         if (!ids.has(String(node.config.target))) throw new Error(`请设置「${node.label}」的分发目标。`);
@@ -259,13 +277,18 @@ export function checkBrowserWorkflow(definition: WorkflowDefinitionV2, configura
 }
 
 function makeFrame(graph: WorkflowDefinitionV2, input: JsonValue, environment: RecordValue, graphPath: string[] = []): BrowserFrame {
+  if(fileLimit(input))throw Error(fileLimit(input));
+  for(const f of fileFields(graph.inputSchema)){
+    const value=obj(input)[f.key];
+    if(value!==undefined && fileIssue(f.schema,value))throw Error(fileIssue(f.schema,value));
+  }
   if (size(input) > graph.policy.maxInputBytes || !ajv.validate(graph.inputSchema, input)) throw new Error(`「${graph.name}」的输入不符合工作流定义。`);
   const state = { ...graph.state.initial, ...bindings(graph.state.inputBindings, { input, state: graph.state.initial, environment }) };
   return { workflow: workflowRevision(graph.workflowId, graph.revision), input, state, tasks:[{ nodeId: graph.entryNodeId, groups:[] }], joins:{}, graphPath, ended:false };
 }
 
 function applyWrites(graph: WorkflowDefinitionV2, node: WorkflowNodeV2, state: RecordValue, output: RecordValue) {
-  const updates = Object.entries(node.writes).map(([field, path]) => {
+  const updates = Object.entries(node.writes).filter(([,path])=>!(nodeAuthoring(node).collectStatus && output.status==="unavailable" && path.startsWith("/result/"))).map(([field, path]) => {
     const value = pointer(output, path);
     if (value === undefined) throw new Error(`「${node.label}」没有声明的输出 ${path}。`);
     const reducer = nodeAuthoring(node).overwrite?.includes(field) ? "replace" : graph.state.reducers[field]?.name ?? "replace";
@@ -308,6 +331,241 @@ function providerToolName(tool: WorkflowTool) {
   return `edu_${tool.contractDigest.slice(0,12)}_${name}`.slice(0,64);
 }
 
+type NodeRuntime = {
+  deadline: AbortSignal;
+  options: BrowserExecutionOptions;
+  configuration?: BrowserModelConfiguration;
+  tools: Map<string, WorkflowTool>;
+  invoke(tool: WorkflowTool, fields: RecordValue, signal: AbortSignal, fileModes?:JsonSchema, contextFiles?:BrowserToolRequest["contextFiles"],keepEmptyQuery?:boolean): Promise<RecordValue>;
+};
+
+function checkNodeResources(node: WorkflowNodeV2, configuration: BrowserModelConfiguration | undefined,
+  options: BrowserExecutionOptions) {
+  if (node.type === "core.llm") {
+    if (!modelForNode(node, configuration, options)) {
+      if (!node.config.providerRef && !node.config.modelRef) throw new Error("请先配置本机 AI 模型，并为该节点选择供应商和模型。");
+      throw new Error(`「${node.label}」的模型不可用，请重新选择供应商和模型。`);
+    }
+    if (node.config.agent) throw new Error(`请把「${node.label}」中的 Agent 拆分为模型和工具节点。`);
+  }
+  if (node.type === "core.transform" && !operations.has(String(node.config.operationRef))) throw new Error(`「${node.label}」的转换操作尚未支持本机运行。`);
+  if (node.type === "core.function" && (node.config.language !== "javascript" || node.config.implementation !== "code" || typeof node.config.code !== "string")) {
+    throw new Error(`「${node.label}」需要浏览器 JavaScript 脚本，请将系统命令或原生 Python 改为用户的 HTTP 工具。`);
+  }
+}
+
+function checkNodeToolBindings(node: WorkflowNodeV2, tools: Map<string, WorkflowTool>) {
+  if (node.type === "core.tool") {
+    const tool = tools.get(String(node.config.toolRef));
+    if (!tool || tool.contractDigest !== node.config.contractDigest) throw new Error(`请在「${node.label}」重新选择当前浏览器的工具连接。`);
+  }
+  if (nodeAuthoring(node).collectStatus && !safeRead(tools.get(String(node.config.toolRef)))) throw Error("仅只读工具可收集调用状态。");
+  if (toolRefs(node).some(ref => !tools.has(ref))) throw new Error(`「${node.label}」包含当前浏览器未配置的工具。`);
+}
+
+function recoveredState(state:RecordValue,node:WorkflowNodeV2,issue:StepRecovery){
+  const field=nodeAuthoring(node).failureCodeField;
+  return field?{...state,[field]:issue.code}:state;
+}
+
+async function processNode(...args:Parameters<typeof computeNode>) {
+  const [,node,,,,runtime]=args;
+  try{return {...await computeNode(...args), recovery:undefined}}
+  catch(cause){
+    const issue=recovery(node,runtime.tools,cause,runtime.deadline);
+    if(!issue)throw cause;
+    const unavailable=issue.mode==="unavailable";
+    const output:RecordValue=unavailable?{result:{},status:"unavailable"}:{};
+    return {output,outlets:[unavailable?"next":"failure"],tokens:undefined,modelUsage:undefined,recovery:issue};
+  }
+}
+
+async function computeNode(graph: WorkflowDefinitionV2, node: WorkflowNodeV2, resolved: RecordValue, state: RecordValue, context: Context, runtime: NodeRuntime) {
+  const { deadline, options, configuration, tools, invoke } = runtime;
+  checkNodeToolBindings(node, tools);
+  const timeout = Math.min(graph.policy.nodeTimeoutMs, nodeAuthoring(node).timeoutMs ?? graph.policy.nodeTimeoutMs);
+  const nodeSignal = AbortSignal.any([deadline, AbortSignal.timeout(timeout)]);
+  nodeSignal.throwIfAborted();
+  let output: RecordValue = {};
+  let outlets = ["next"];
+  let tokens: number | undefined;
+  let modelUsage: BrowserWorkflowVisit["modelUsage"];
+  if (node.type === "core.router") {
+    const cases = Array.isArray(node.config.cases) ? [...node.config.cases].map(record) : [];
+    const matching = cases.sort((a,b) => Number(a.priority ?? 0) - Number(b.priority ?? 0)).filter(entry => match(entry.predicate as Predicate, context)).map(entry => String(entry.id));
+    if (node.config.mode === "all") {
+      outlets = matching.length ? matching : [String(node.config.defaultOutlet ?? "default")];
+      output = { outlet: outlets };
+    } else {
+      outlets = [matching[0] ?? String(node.config.defaultOutlet ?? "default")];
+      output = { outlet: outlets[0] };
+    }
+  } else if (node.type === "core.transform") {
+    try {output=transform(node.config.operationRef,resolved)}
+    catch(cause){if(cause instanceof SyntaxError)throw Object.assign(cause,{kind:"code"});throw cause}
+  }
+  else if (node.type === "core.function") {
+    const { runBrowserScript } = await import("./browserScript");
+    const fields:JsonSchema={};
+    for(const [key,mode] of Object.entries(obj(node.config.fileModes))){
+      const file=resolved[key];
+      if(!isRef(file)||!["text","binary"].includes(String(mode)))throw Error("请为函数参数 "+key+" 选择单个文件及有效读取方式。");
+      if(!refs(context.input).some(ref=>ref.id===file.id&&ref.sha256===file.sha256))throw Error("函数仅能读取本次启动时提供的文件。");
+      fields[key]={file,mode};
+    }
+    if(Object.keys(fields).length&&!options.file)throw Error("当前环境不支持读取文件。");
+    const args=Object.keys(fields).length?await options.file!({readFields:fields},nodeSignal):{};
+    output = await runBrowserScript(String(node.config.code), resolved, { state, environment: context.environment }, nodeSignal,args as unknown as Record<string,string|ArrayBuffer>).catch(cause=>{if(cause instanceof Error && cause.name!=="AbortError")throw Object.assign(cause,{kind:"code"});throw cause});
+  } else if (node.type === "core.progress") output = { message: String(node.config.message ?? ""), percent: Number(node.config.percent ?? 0) };
+  else if (node.type === "core.memory") {
+    if (!options.memory) throw new Error("本机工作流记忆尚未连接。");
+    const operation = node.config.operation;
+    if (operation !== "get" && operation !== "put" && operation !== "delete") throw new Error("记忆操作配置无效。");
+    const key = String(resolved.key ?? node.config.key ?? "");
+    if (!key) throw new Error("请填写长期记忆键名。");
+    output = await options.memory({ workflowId: graph.workflowId, operation, scope: node.config.scope === "shared" ? "shared" : "workflow",
+      collection: String(node.config.collection ?? "default"), key, ttlMinutes: Number(node.config.ttlMinutes ?? 1440), value: resolved.value });
+  } else if (node.type === "core.tool") {
+    output = await invoke(tools.get(String(node.config.toolRef))!, composeJson(node,resolved), nodeSignal,obj(node.config.fileModes),refs(context.input),node.config.keepEmptyQuery === true);
+    if (typeof node.config.expectedField === "string" && node.config.expectedField.trim()) {
+      const path = node.config.expectedField.trim();
+      let value: JsonValue | undefined = output.result;
+      for (const name of path.split(".")) {
+        value = value && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, name)
+          ? (value as Record<string, JsonValue>)[name] : undefined;
+      }
+      if (value == null || value === "" || (Array.isArray(value) && !value.length)) {
+        throw new Error("工具已响应，但「" + path + "」没有结果。请核对输入参数或返回字段。");
+      }
+    }
+  } else if (node.type === "core.tool_dispatch") {
+    const calls = resolved.toolCalls;
+    if (!Array.isArray(calls)) throw new Error("工具调用批次需要模型发出的调用列表。");
+    const allowed = availableTools(node, tools);
+    const messages: JsonValue[] = [];
+    for (const value of calls) {
+      const call = record(value);
+      const tool = allowed.find(item => providerToolName(item) === call.name || item.ref === call.name || item.name === call.name);
+      if (!tool || typeof call.id !== "string") throw new Error("模型请求了未授权的工具。");
+      const result = await invoke(tool, record(call.arguments ?? call.input), nodeSignal,undefined,refs(context.input));
+      messages.push({ id:crypto.randomUUID(),role:"tool",toolCallId:call.id,name:String(call.name),content:[{ type:"text",text:JSON.stringify(result.result) }] });
+    }
+    output = { toolMessages:messages };
+  } else if (node.type === "core.llm") {
+    const selectedModel = modelForNode(node, configuration, options);
+    if (!selectedModel) throw new Error(`「${node.label}」的模型不可用，请重新选择供应商和模型。`);
+    const prompt = record(node.config.prompt);
+    const messages: ModelMessage[] = [
+      ...modelHistory(resolved.history),
+      ...(Array.isArray(prompt.messages) ? prompt.messages : []).map(record).map(message => ({
+        role: message.role === "assistant" ? "assistant" as const : "user" as const,
+        content: render(message.content, resolved),
+      })),
+    ];
+    const attachments=refs(resolved.attachments);
+    const issue=attachmentIssue(selectedModel.model,attachments,node.config.attachmentCapability);
+    if(issue)throw Error(issue);
+    const files=Array.from(new Map([...refs(context.input),...refs(resolved)].map(f=>[f.id,f])).values());
+    if(files.length){
+      if(!options.file)throw Error("当前环境无法确认文件发送。");
+      const permission=await options.file({files,attachments,model:new URL(selectedModel.endpoint).host+" / "+selectedModel.model},nodeSignal);
+      const raw=permission.attachments as unknown as Array<{name:string;mime:string;buffer:ArrayBuffer}>;
+      if(raw.length)messages.push({role:"user",content:raw.map(f=>f.mime.startsWith("image/")?{type:"image" as const,image:new Uint8Array(f.buffer),mediaType:f.mime}:{type:"file" as const,filename:f.name,mediaType:f.mime,data:new Uint8Array(f.buffer)})});
+    }
+    const maxOutputTokens = record(node.config.modelParameters).maxOutputTokens;
+    const fields = record(node.config.structuredOutput).fields;
+    const namedFields = Array.isArray(fields) ? fields.map(record).filter(field => typeof field.name === "string" && typeof field.type === "string") : [];
+    const schema = { type: "object", properties: Object.fromEntries(namedFields.map(field => [String(field.name), { type: field.type }])),
+      required: namedFields.map(field => String(field.name)), additionalProperties: false };
+    const system = [render(prompt.system, resolved), namedFields.length ? "仅返回符合这个 JSON Schema 的对象：" + JSON.stringify(schema) : ""].filter(Boolean).join("\n");
+    const declared = availableTools(node, tools).map(tool => ({ name:providerToolName(tool),description:tool.description??tool.name,schema:tool.inputSchema }));
+    const check=rowCheck(record(node.config.modelParameters).rowCheck,resolved,namedFields.filter(f=>f.type==="array").map(f=>String(f.name)));
+    if(check&&declared.length)throw Error("逐行核对不支持同时调用工具。");
+    let inputTokens=0,outputTokens=0,totalTokens=0;
+    for(let attempt=0;attempt<(check?2:1);attempt++){
+      const guidance=check?"\n"+check.instruction+(attempt?"\n上次结果未通过校验，请依照标识清单重新生成完整列表。":""):"";
+      const result = await streamBrowserModel({ configuration:selectedModel, messages, system:system+guidance, tools:declared,
+        disableThinking:record(record(node.config.modelParameters).thinking).type==="disabled",jsonObject:namedFields.length>0,
+        maxOutputTokens:typeof maxOutputTokens==="number"?maxOutputTokens:undefined, signal:nodeSignal });
+      inputTokens+=result.inputTokens??0;outputTokens+=result.outputTokens??0;totalTokens+=result.totalTokens??0;
+      let text=result.text;
+      let fields:RecordValue={};
+      if(namedFields.length&&!result.toolCalls.length){
+        const plain=text.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
+        let parsed:JsonValue;
+        try{parsed=JSON.parse(plain)}catch{
+          if(check&&!attempt)continue;
+          throw Error("模型回复不符合节点的 JSON 输出定义。");
+        }
+        if(!ajv.validate(schema,parsed)){
+          if(check&&!attempt)continue;
+          throw Error("模型回复缺少节点声明的结构化字段。");
+        }
+        fields=record(parsed);
+        if(check){
+          const aligned=check.align(fields);
+          if(!aligned){
+            if(!attempt)continue;
+            throw Error("重试后仍有缺项、重复或标识不一致，本批未汇入结果。");
+          }
+          fields=aligned;
+          text=JSON.stringify(fields);
+        }
+      }else if(check)throw Error("逐行核对需要模型直接返回列表。");
+      output={text,toolCalls:result.toolCalls,messages:[{
+        id:crypto.randomUUID(),role:"assistant",content:[{type:"text",text}],toolCalls:result.toolCalls,
+      }],...fields};
+      tokens=totalTokens;
+      modelUsage={model:selectedModel.model,inputTokens,outputTokens,totalTokens};
+      break;
+    }
+  }
+  nodeSignal.throwIfAborted();
+  if(nodeAuthoring(node).collectStatus)output.status="ok";
+  return { output, outlets, tokens, modelUsage };
+}
+
+export async function executeBrowserNodeTest(definition: WorkflowDefinitionV2, nodeId: string, input: JsonValue,
+  state: JsonValue, environment: RecordValue, confirmExternalEffect: boolean, signal: AbortSignal,
+  options: BrowserExecutionOptions = {}): Promise<WorkflowNodeTestResult> {
+  const node = definition.nodes.find(item => item.id === nodeId);
+  if (!node) throw new Error("找不到当前要测试的节点。");
+  if(options.stopBefore===nodeId){
+    const result=await executeBrowserWorkflow(definition,input,undefined,signal,undefined,environment,options);
+    if(!result.output || typeof result.output!=="object" || !("reached" in result.output) || result.output.reached!==true)throw Error("当前输入未经过该节点，请换一份输入或选择历史记录。");
+    return {mode:"live",input,output:{},writes:{},stateBefore:definition.state.initial,stateAfter:result.state};
+  }
+  const reason = browserNodeTestBlockReason(node);
+  if (reason) throw new Error(reason);
+  if (size(input) > definition.policy.maxInputBytes || !ajv.validate(definition.inputSchema, input)) {
+    throw new Error("测试输入不符合工作流定义。");
+  }
+  if (size(state) > definition.policy.maxStateBytes || !ajv.validate(definition.state.schema, state)) {
+    throw new Error("流程数据测试值不符合工作流定义。");
+  }
+  const stateBefore = structuredClone(record(state));
+  const context = { input, state: stateBefore, environment };
+  const tools = new Map(options.tools?.map(tool => [tool.ref, tool]));
+  checkNodeResources(node, undefined, options);
+  checkNodeToolBindings(node, tools);
+  const result = await processNode(definition, node, bindings(node.inputs, context), stateBefore, context, {
+    deadline: signal, options, tools,
+    async invoke(tool, fields, nodeSignal,fileModes,contextFiles,keepEmptyQuery) {
+      if ((tool.declaredReadOnly !== true || tool.declaredDestructive === true) && !confirmExternalEffect) {
+        throw new Error("此工具可能修改外部数据，请先勾选允许本次工具测试。");
+      }
+      if (!options.executeTool) throw new Error("缺少浏览器工具连接。");
+      return options.executeTool({ ref: tool.ref, digest: tool.contractDigest, input: fields,...(keepEmptyQuery?{keepEmptyQuery}:{}),...(fileModes===undefined?{dynamic:true}:{}),...(fileModes&&Object.keys(fileModes).length?{fileModes}:{}),...(contextFiles?.length?{contextFiles}:{}) }, nodeSignal);
+    },
+  });
+  const stateAfter = result.recovery?.mode==="failure"?recoveredState(stateBefore,node,result.recovery):applyWrites(definition, node, stateBefore, result.output);
+  if (size(stateAfter) > definition.policy.maxStateBytes || !ajv.validate(definition.state.schema, stateAfter)) {
+    throw new Error("节点输出使测试数据超出工作流状态定义。");
+  }
+  const writes = Object.fromEntries((result.recovery?.mode==="failure"?Object.keys(stateAfter).filter(k=>k===nodeAuthoring(node).failureCodeField):Object.keys(node.writes)).map(field => [field, stateAfter[field]]));
+  return { mode: "live", ...(result.recovery?{recovery:result.recovery}:{}), input, output: result.output, writes, stateBefore, stateAfter, usageTokens: result.tokens };
+}
+
 export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, input: JsonValue,
   configuration: BrowserModelConfiguration | undefined, signal: AbortSignal, onVisit?: (visit: BrowserWorkflowVisit) => void,
   environment: RecordValue = {}, options: BrowserExecutionOptions = {}) {
@@ -325,88 +583,19 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
   const run = previous ?? { frames:[makeFrame(definition, input, environment)], visits:0, toolCalls:0, computeMs:0 };
   const started = performance.now();
 
-  async function invoke(tool: WorkflowTool, fields: RecordValue, nodeSignal: AbortSignal) {
-    if (++run.toolCalls > policy.maxToolCalls) throw new Error("工作流已达到工具调用上限。");
-    if (!options.executeTool) throw new Error("缺少浏览器工具连接。");
-    return options.executeTool({ ref: tool.ref, digest: tool.contractDigest, input: fields }, nodeSignal);
+  function startStep(nodeId: string, graphPath: string[]) {
+    const stepId = crypto.randomUUID();
+    options.onStepStart?.({ stepId, nodeId, graphPath });
+    return stepId;
   }
 
-  async function processNode(graph: WorkflowDefinitionV2, node: WorkflowNodeV2, resolved: RecordValue, state: RecordValue, context: Context) {
-    const timeout = Math.min(graph.policy.nodeTimeoutMs, nodeAuthoring(node).timeoutMs ?? graph.policy.nodeTimeoutMs);
-    const nodeSignal = AbortSignal.any([deadline, AbortSignal.timeout(timeout)]);
-    let output: RecordValue = {};
-    let outlets = ["next"];
-    let tokens: number | undefined;
-    if (node.type === "core.router") {
-      const cases = Array.isArray(node.config.cases) ? [...node.config.cases].map(record) : [];
-      const matching = cases.sort((a,b) => Number(a.priority ?? 0) - Number(b.priority ?? 0)).filter(entry => match(entry.predicate as Predicate, context)).map(entry => String(entry.id));
-      if (node.config.mode === "all") {
-        outlets = matching.length ? matching : [String(node.config.defaultOutlet ?? "default")];
-        output = { outlet: outlets };
-      } else {
-        outlets = [matching[0] ?? String(node.config.defaultOutlet ?? "default")];
-        output = { outlet: outlets[0] };
-      }
-    } else if (node.type === "core.transform") output = transform(node.config.operationRef, resolved);
-    else if (node.type === "core.function") {
-      const { runBrowserScript } = await import("./browserScript");
-      output = await runBrowserScript(String(node.config.code), resolved, { state, environment }, nodeSignal);
-    } else if (node.type === "core.progress") output = { message: String(node.config.message ?? ""), percent: Number(node.config.percent ?? 0) };
-    else if (node.type === "core.memory") {
-      if (!options.memory) throw new Error("本机工作流记忆尚未连接。");
-      const operation = node.config.operation;
-      if (operation !== "get" && operation !== "put" && operation !== "delete") throw new Error("记忆操作配置无效。");
-      const key = String(resolved.key ?? node.config.key ?? "");
-      if (!key) throw new Error("请填写长期记忆键名。");
-      output = await options.memory({ workflowId: graph.workflowId, operation, scope: node.config.scope === "shared" ? "shared" : "workflow",
-        collection: String(node.config.collection ?? "default"), key, ttlMinutes: Number(node.config.ttlMinutes ?? 1440), value: resolved.value });
-    } else if (node.type === "core.tool") {
-      output = await invoke(tools.get(String(node.config.toolRef))!, resolved, nodeSignal);
-    } else if (node.type === "core.tool_dispatch") {
-      const calls = resolved.toolCalls;
-      if (!Array.isArray(calls)) throw new Error("工具调用批次需要模型发出的调用列表。");
-      const allowed = availableTools(node, tools);
-      const messages: JsonValue[] = [];
-      for (const value of calls) {
-        const call = record(value);
-        const tool = allowed.find(item => providerToolName(item) === call.name || item.ref === call.name || item.name === call.name);
-        if (!tool || typeof call.id !== "string") throw new Error("模型请求了未授权的工具。");
-        const result = await invoke(tool, record(call.arguments ?? call.input), nodeSignal);
-        messages.push({ id:crypto.randomUUID(),role:"tool",toolCallId:call.id,name:String(call.name),content:[{ type:"text",text:JSON.stringify(result.result) }] });
-      }
-      output = { toolMessages:messages };
-    } else if (node.type === "core.llm" && configuration) {
-      const prompt = record(node.config.prompt);
-      const messages: ModelMessage[] = [
-        ...modelHistory(resolved.history),
-        ...(Array.isArray(prompt.messages) ? prompt.messages : []).map(record).map(message => ({
-          role: message.role === "assistant" ? "assistant" as const : "user" as const,
-          content: render(message.content, resolved),
-        })),
-      ];
-      const maxOutputTokens = record(node.config.modelParameters).maxOutputTokens;
-      const fields = record(node.config.structuredOutput).fields;
-      const namedFields = Array.isArray(fields) ? fields.map(record).filter(field => typeof field.name === "string" && typeof field.type === "string") : [];
-      const schema = { type: "object", properties: Object.fromEntries(namedFields.map(field => [String(field.name), { type: field.type }])),
-        required: namedFields.map(field => String(field.name)), additionalProperties: false };
-      const system = [render(prompt.system, resolved), namedFields.length ? "仅返回符合这个 JSON Schema 的对象：" + JSON.stringify(schema) : ""].filter(Boolean).join("\n");
-      const declared = availableTools(node, tools).map(tool => ({ name:providerToolName(tool),description:tool.description??tool.name,schema:tool.inputSchema }));
-      const result = await streamBrowserModel({ configuration, messages, system, tools:declared,
-        maxOutputTokens: typeof maxOutputTokens==="number" ? maxOutputTokens : undefined, signal:nodeSignal });
-      output = { text:result.text, toolCalls:result.toolCalls, messages:[{
-        id:crypto.randomUUID(),role:"assistant",content:[{type:"text",text:result.text}],toolCalls:result.toolCalls,
-      }] };
-      if (namedFields.length && !result.toolCalls.length) {
-        const plain = result.text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-        let structured: JsonValue;
-        try { structured = JSON.parse(plain) as JsonValue; } catch { throw new Error("模型回复不符合节点的 JSON 输出定义。"); }
-        if (!ajv.validate(schema, structured)) throw new Error("模型回复缺少节点声明的结构化字段。");
-        output = { ...output, ...record(structured) };
-      }
-      tokens = result.totalTokens;
-    }
-    return { output,outlets,tokens };
+  async function invoke(tool: WorkflowTool, fields: RecordValue, nodeSignal: AbortSignal,fileModes?:JsonSchema,contextFiles?:BrowserToolRequest["contextFiles"],keepEmptyQuery?:boolean) {
+    if (++run.toolCalls > policy.maxToolCalls) throw new Error("工作流已达到工具调用上限。");
+    if (!options.executeTool) throw new Error("缺少浏览器工具连接。");
+    return options.executeTool({ ref: tool.ref, digest: tool.contractDigest, input: fields,...(keepEmptyQuery?{keepEmptyQuery}:{}),...(fileModes===undefined?{dynamic:true}:{}),...(fileModes&&Object.keys(fileModes).length?{fileModes}:{}),...(contextFiles?.length?{contextFiles}:{}) }, nodeSignal);
   }
+
+
 
   if (previous?.waiting) {
     const frame = run.frames[run.frames.length-1]!;
@@ -414,10 +603,15 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
     const task = frame.tasks.shift()!;
     const node = graph.nodes.find(item => item.id === task.nodeId)!;
     if (options.answer === undefined) throw new Error("请提交确认表单后继续。");
-    frame.state = applyAnswer(node, frame.state, options.answer);
-    if (size(frame.state)>graph.policy.maxStateBytes || !ajv.validate(graph.state.schema,frame.state)) throw new Error("确认写入的数据不符合流程状态定义。");
+    const stepId = startStep(node.id, frame.graphPath);
+    try {
+      frame.state = applyAnswer(node, frame.state, options.answer);
+      if (size(frame.state)>graph.policy.maxStateBytes || !ajv.validate(graph.state.schema,frame.state)) throw new Error("确认写入的数据不符合流程状态定义。");
+    } catch (cause) {
+      throw new BrowserWorkflowNodeFailure(node.id, frame.graphPath, cause, record(options.answer), stepId);
+    }
     frame.tasks.unshift(...route(graph,node,task,["next"]));
-    onVisit?.({nodeId:node.id,input:record(options.answer),output:{},graphPath:frame.graphPath});
+    onVisit?.({stepId,nodeId:node.id,input:record(options.answer),output:{},graphPath:frame.graphPath});
     run.waiting = undefined;
   }
 
@@ -437,10 +631,15 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
       const next = run.frames[run.frames.length-1]!;
       const parentGraph = known.get(next.workflow)!;
       const parent = parentGraph.nodes.find(node=>node.id===frame.parent!.task.nodeId)!;
-      next.state = applyWrites(parentGraph,parent,next.state,output);
-      if (size(next.state)>parentGraph.policy.maxStateBytes || !ajv.validate(parentGraph.state.schema,next.state)) throw new Error("子流程输出不符合父流程状态定义。");
+      const stepId = frame.parent.stepId ?? startStep(parent.id, next.graphPath);
+      try {
+        next.state = applyWrites(parentGraph,parent,next.state,output);
+        if (size(next.state)>parentGraph.policy.maxStateBytes || !ajv.validate(parentGraph.state.schema,next.state)) throw new Error("子流程输出不符合父流程状态定义。");
+      } catch (cause) {
+        throw new BrowserWorkflowNodeFailure(parent.id, next.graphPath, cause, frame.parent.inputs, stepId);
+      }
       next.tasks.unshift(...route(parentGraph,parent,frame.parent.task,["next"]));
-      onVisit?.({nodeId:parent.id,input:frame.parent.inputs,output,graphPath:next.graphPath});
+      onVisit?.({stepId,nodeId:parent.id,input:frame.parent.inputs,output,graphPath:next.graphPath});
       return {};
     }
     // Control nodes change the ready queue. A batch of processing nodes reads
@@ -448,6 +647,12 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
     const control = new Set(["core.subgraph","core.confirm","control.fork","control.join","control.send","core.end"]);
     const first = frame.tasks[0];
     const firstNode = byId.get(first.nodeId)!;
+    if(options.stopBefore){
+      if(frame.tasks.length!==1 || firstNode.type.startsWith("control.") || ["core.memory","core.confirm","core.subgraph","core.tool_dispatch"].includes(firstNode.type))throw Error("此路径包含并发、等待或跨流程操作，请选取历史数据。");
+      if(firstNode.id===options.stopBefore){run.output={reached:true};return {}}
+      if(firstNode.type==="core.end")throw Error("当前分支未经过该节点，请更换输入。");
+      if(firstNode.type==="core.tool"&&!safeRead(tools.get(String(firstNode.config.toolRef))))throw Error("上游含可能写入的工具，请先完整运行，再选择历史数据。");
+    }
     const controlStep = control.has(firstNode.type);
     const nextControl = controlStep ? 1 : frame.tasks.findIndex(task => control.has(byId.get(task.nodeId)!.type));
     const count = Math.min(nextControl<0 ? frame.tasks.length : nextControl, parallelLimit);
@@ -462,15 +667,25 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
     const results = await Promise.all(ready.map(async task => {
       const node = byId.get(task.nodeId)!;
       const context = {input:frame.input,state:{ ...state, ...task.item },environment};
-      const resolved = bindings(node.inputs,context);
-      const outcome = control.has(node.type) ? {output:{},outlets:["next"],tokens:undefined} : await processNode(graph,node,resolved,state,context);
-      return {task,node,context,resolved,...outcome};
+      // A join only executes when its arrival policy releases it.
+      let stepId = node.type === "control.join" ? undefined : startStep(node.id, frame.graphPath);
+      let resolved: RecordValue | undefined;
+      try {
+        resolved = bindings(node.inputs,context);
+        const outcome = control.has(node.type) ? {output:{},outlets:["next"],tokens:undefined,modelUsage:undefined,recovery:undefined} : await processNode(graph, node, resolved, state, context, { deadline, options, configuration, tools, invoke });
+        return {task,node,context,resolved,stepId,...outcome};
+      } catch (cause) {
+        stepId ??= startStep(node.id, frame.graphPath);
+        throw new BrowserWorkflowNodeFailure(node.id, frame.graphPath, cause, resolved, stepId);
+      }
     }));
     const following: BrowserTask[] = [];
-    for (const {task,node,context,resolved,output,outlets,tokens} of results) {
+    for (const result of results) {
+      const {task,node,context,resolved,output,outlets,tokens,modelUsage} = result;
+      let { stepId } = result;
       if (node.type === "core.subgraph") {
         const target = targetGraph(node,options.definitions!)!;
-        run.frames.push({ ...makeFrame(target,resolved,environment,[...frame.graphPath,node.id]), parent:{task,inputs:resolved} });
+        run.frames.push({ ...makeFrame(target,resolved,environment,[...frame.graphPath,node.id]), parent:{task,inputs:resolved,stepId} });
         break;
       }
       if (node.type === "core.end") frame.ended=true;
@@ -484,6 +699,7 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
         if (arrivals.includes("*")) continue;
         if (task.from && !arrivals.includes(task.from)) arrivals.push(task.from);
         if (node.config.strategy === "any" || waitFor.every(source=>arrivals.includes(String(source)))) {
+          stepId = startStep(node.id, frame.graphPath);
           frame.joins[id]=["*"];
           following.push(...route(graph,node,{...task,groups:task.groups.slice(0,-1)},outlets));
         } else {
@@ -492,18 +708,25 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
         }
       } else if (node.type === "control.send") {
         const values = pointer(context.state,String(node.config.items ?? "/items"));
-        if (!Array.isArray(values)) throw new Error("动态分发的数据必须是列表。");
-        if (values.length > policy.maxNodeExecutions - run.visits) throw new Error("动态分发数量超过可运行步数。");
+        if (!Array.isArray(values)) throw new BrowserWorkflowNodeFailure(node.id, frame.graphPath, new Error("动态分发的数据必须是列表。"), resolved, stepId);
+        if (values.length > policy.maxNodeExecutions - run.visits) throw new BrowserWorkflowNodeFailure(node.id, frame.graphPath, new Error("动态分发数量超过可运行步数。"), resolved, stepId);
+        Object.assign(output,{batchCount:values.length});
         const itemKey = String(node.config.itemKey ?? "item");
         const target = String(node.config.target);
         following.push(...values.map(value=>({nodeId:target,from:node.id,item:{...task.item,[itemKey]:value},groups:task.groups})));
         following.push(...route(graph,node,task,outlets));
       } else {
-        frame.state = applyWrites(graph,node,frame.state,output);
+        try {
+          frame.state = result.recovery?.mode==="failure"?recoveredState(frame.state,node,result.recovery):applyWrites(graph,node,frame.state,output);
+        } catch (cause) {
+          throw new BrowserWorkflowNodeFailure(node.id, frame.graphPath, cause, resolved, stepId);
+        }
         following.push(...route(graph,node,task,outlets,outlets.length>1?crypto.randomUUID():undefined));
       }
-      if (size(frame.state)>graph.policy.maxStateBytes || !ajv.validate(graph.state.schema,frame.state)) throw new Error("节点输出使工作流状态超出定义的范围。");
-      onVisit?.({nodeId:node.id,input:resolved,output,tokens,graphPath:frame.graphPath});
+      if (size(frame.state)>graph.policy.maxStateBytes || !ajv.validate(graph.state.schema,frame.state)) {
+        throw new BrowserWorkflowNodeFailure(node.id, frame.graphPath, new Error("节点输出使工作流状态超出定义的范围。"), resolved, stepId);
+      }
+      onVisit?.({stepId:stepId!,nodeId:node.id,input:resolved,output,tokens,...(result.recovery?{recovery:result.recovery}:{}),...(modelUsage?{modelUsage}:{}),graphPath:frame.graphPath});
     }
     frame.tasks.push(...following);
     return {};

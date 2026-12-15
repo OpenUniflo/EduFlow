@@ -35,6 +35,8 @@ export type ResourceCenterProps = {
   onSectionChange?: (section: ResourceSection) => void;
   onConfigurationSaved?: (configuration: WorkflowConfiguration) => void;
   onClose: () => void;
+  focusTool?: string;
+  onReplaceTools?: (changes: import("../domain/v2/connectionReferences").ConnectionUpdate[]) => void;
   onOpenReference?: (row: ResourceReferenceRow) => void;
   onResourcesChanged?: () => void;
 };

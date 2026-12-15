@@ -1,3 +1,8 @@
+import { tableColumns } from "./resultRows";
+import {asAsset} from "./ResultAssets";
+import {PresentedValue} from "./PresentedValue";
+import {isRef} from "../../domain/v2/files";
+import {FileList} from "./FileInput";
 import type { ResultPresentation } from "@/shared/workflow/resultPresentation";
 import type { AssignmentWorkflowSnapshot } from "@/shared/learning/assignmentAttempt";
 import type { JsonSchema, JsonValue, WorkflowEventV2, WorkflowRunV2, WorkflowStepV2 } from "../../domain/v2/types";
@@ -8,6 +13,7 @@ function record(value: JsonValue | undefined) { return value && typeof value ===
 
 /** Tool data remains text/data; HTML and scripts are never interpreted as markup. */
 export function StructuredValue({ value, depth = 0 }: { value: JsonValue; depth?: number }) {
+  if(isRef(value))return <FileList value={value}/>;
   if (value === null) return <span>空值</span>;
   if (typeof value !== "object") return <span className="wf-data-text">{typeof value === "boolean" ? value ? "是" : "否" : String(value)}</span>;
   // Deep payloads collapse to one readable JSON block instead of narrowing the
@@ -32,12 +38,20 @@ export function ReadableRunOutput({ value, text }: { value: JsonValue | undefine
   return answer!==undefined?<div className="wf-answer-text">{answer}</div>:value!==null&&typeof value==="object"?<StructuredValue value={value}/>:<>{text}</>;
 }
 
-type ResultField = { name: string; label: string; value: JsonValue };
-export type PresentedResult = { text: string; preview: string; fields?: ResultField[] };
+type ResultField = { mode?:string; name: string; label: string; value: JsonValue };
+export type PresentedResult = { text: string; preview: string; plain?:boolean; direct?:JsonValue; rows?: JsonValue[]; fields?: ResultField[] };
 
 function fieldText(value: JsonValue): string {
   if (value === null) return "空值";
   if (typeof value === "boolean") return value ? "是" : "否";
+  if (Array.isArray(value) && value.length && value.every((v): v is Record<string, JsonValue> => !!record(v))) {
+    const columns = tableColumns(value);
+    return value.map((row, i) => {
+      const parts = columns.filter(k => Object.prototype.hasOwnProperty.call(row, k))
+        .map(k => `${k}：${fieldText(row[k])}`);
+      return `${i + 1}. ${parts.join("\n") || "无字段"}`;
+    }).join("\n");
+  }
   if (Array.isArray(value)) return value.length ? value.map((item, index) => `${index + 1}. ${fieldText(item)}`).join("\n") : "空列表（[]）";
   if (typeof value === "object") return Object.entries(value).map(([key, item]) => `${key}：${fieldText(item)}`).join("\n") || "无字段";
   return String(value);
@@ -56,33 +70,41 @@ export function presentRunResult({ value, status, statusText, presentation, sche
   const object = record(value);
   if (presentation?.mode === "text") {
     const text = object && Object.prototype.hasOwnProperty.call(object, presentation.field) ? object[presentation.field] : undefined;
-    return message(typeof text === "string" && text.trim() ? text : "本次运行没有返回所选结论。");
+    return {...message(typeof text === "string" && text.trim() ? text : "本次运行没有返回所选结论。"),plain:true};
   }
   if (!presentation) {
+    if (object && (isRef(value) || asAsset(value,"auto") || typeof object.title==="string" && (object.content||object.description||object.url))) {
+      return {text:fieldText(object),preview:String(object.title??object.name??"附件"),direct:object};
+    }
     const answer = readableAnswer(value);
     if (answer?.trim()) return message(answer);
     if (typeof value === "string" && value.trim()) return message(value);
+    if (Array.isArray(value)) return {text:fieldText(value), preview:"列表 · "+value.length+" 条", rows:value};
     if ((!object || !Object.keys(object).length) && legacyStepAnswer) return message(legacyStepAnswer);
   }
-  const keys = presentation?.mode === "fields" ? presentation.fields : Object.keys(object ?? {});
+  const keys = presentation?.mode === "fields" ? presentation.fields : presentation?[presentation.field]:Object.keys(object ?? {}).sort();
   const properties = record(schema?.properties);
   const fields = keys.flatMap(name => object && Object.prototype.hasOwnProperty.call(object, name)
-    ? [{ name, label: String(record(properties?.[name])?.title || name), value: object[name] }]
+    ? [{ ...(presentation&&presentation.mode!=="fields"?{mode:presentation.mode}:{}),name, label: String(record(properties?.[name])?.title || name), value: object[name] }]
     : []);
   if (fields.length) return {
     text: fields.map(field => `${field.label}：${fieldText(field.value)}`).join("\n"),
-    preview: fields.map(field => `${field.label}：${fieldText(field.value).replace(/\s+/g, " ")}`).join(" · "),
+    preview: fields.map(field => `${field.label}：${Array.isArray(field.value) ? field.value.length+" 条" : fieldText(field.value).replace(/\s+/g, " ")}`).join(" · "),
     fields,
   };
   if (presentation?.mode === "fields") return message("本次运行没有返回所选字段。");
+  if (presentation) return message("本次运行没有返回所选展示字段。");
   if (value === null || value === undefined || object) return message(statusText);
   return message(fieldText(value));
 }
 
 export function FinalRunResult({ result }: { result: PresentedResult }) {
+  if(result.plain)return <div className="wf-answer-text">{result.text}</div>;
+  if(result.direct!==undefined)return <PresentedValue value={result.direct} fallback={<StructuredValue value={result.direct}/>}/>;
+  if (result.rows) return <PresentedValue value={result.rows} fallback={<StructuredValue value={result.rows}/>}/>;
   return result.fields
-    ? <dl className="wf-data-fields">{result.fields.map(field => <div key={field.name}><dt>{field.label}</dt><dd><StructuredValue value={field.value}/></dd></div>)}</dl>
-    : <div className="wf-answer-text">{result.text}</div>;
+    ? <dl className="wf-data-fields">{result.fields.map(field => <div key={field.name}><dt>{field.label}</dt><dd><PresentedValue value={field.value} mode={field.mode} fallback={<StructuredValue value={field.value}/>}/></dd></div>)}</dl>
+    : <div className="wf-answer-text"><PresentedValue value={result.text} fallback={result.text}/></div>;
 }
 
 export function FrozenRunResult({ snapshot }: { snapshot: AssignmentWorkflowSnapshot }) {

@@ -41,7 +41,7 @@ export function CourseRoutePanel({
   mode = "side",
   measureEpoch = 0,
   detailHost, microButtonLabel,
-  focusNodeId,
+  focusNodeId, onLocate,
   onStart
 }: {
   projection: HomeCourseProjection;
@@ -54,6 +54,7 @@ export function CourseRoutePanel({
   measureEpoch?: number;
   /** Open the route at this Knowledge step (chapter/card deep link). */
   focusNodeId?: string;
+  onLocate?(node:string,step:string):void;
   detailHost?: HTMLElement | null;
   microButtonLabel?(pathId: string): string;
   onStart(action: CourseRouteStepAction): void;
@@ -134,7 +135,7 @@ export function CourseRoutePanel({
   const cardWidth = effectiveWidth < 400 ? 120 : effectiveWidth < 480 ? 140 : effectiveWidth < 540 ? 160 : 200;
   const maxLabelWidth = effectiveWidth < 400 ? 90 : effectiveWidth < 480 ? 110 : effectiveWidth < 540 ? 130 : 140;
   const resolvedLabelWidth = Math.min(labelWidth ?? maxLabelWidth, maxLabelWidth);
-  const layout = useMemo(() => buildWindingRoute(steps, effectiveWidth), [effectiveWidth, steps]);
+  const layout = useMemo(() => buildWindingRoute(steps, effectiveWidth, undefined, !!detailHost), [effectiveWidth, steps, detailHost]);
   function actionFor(step: WindingStep): CourseRouteStepAction {
     const task = assignmentByStepId.get(step.id);
     if (task) return { step, nodeId: task.nodeId, kind: "practice", assignmentId: task.assignmentId };
@@ -180,7 +181,7 @@ export function CourseRoutePanel({
     return detailHost ? createPortal(<RouteNodeInspector anchor={anchor} title={step.title} onClose={close}>{shell}</RouteNodeInspector>, detailHost) : shell;
   }
 
-  return <div className="ef-course-route-host" ref={hostRef}>
+  return <div className={detailHost?"ef-course-route-host ct-road":"ef-course-route-host"} ref={hostRef}>
     <CourseRouteView
       layout={layout}
       steps={steps}
@@ -192,6 +193,7 @@ export function CourseRoutePanel({
       usingActiveRoute
       routeRecommended
       reducedMotion={false}
+      sidebar={!!detailHost}
       showHeader={showHeader}
       showAdjust={false}
       labelWidth={resolvedLabelWidth}
@@ -200,6 +202,10 @@ export function CourseRoutePanel({
         return micro ? microButtonLabel(micro.pathId) : undefined;
       } : undefined}
       renderDetails={detailsFor}
+      onSelect={step=>{
+        const node=actionFor(step).nodeId;
+        if(node)onLocate?.(node,step.id);
+      }}
       onStart={(step) => onStart(actionFor(step))}
     />
   </div>;

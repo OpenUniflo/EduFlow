@@ -83,6 +83,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const courseId = typeof request.query.courseId === "string" ? request.query.courseId : undefined;
   if (!courseId) throw new ApiError(400, "course_id_required", "courseId is required");
   const { user, server } = await requireTeacher(request);
+  const owned = await server.from("courses").select("author_user_id,lifecycle,class_scoped").eq("id",courseId).maybeSingle();
+  const author = dataOrThrow(owned.data as Row | null,owned.error,"Course author lookup");
+  if (!author || (author.class_scoped && author.author_user_id!==user.id)) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
+
 
   if (request.method === "POST" && ["bound-rubric","reword-rubric"].includes(request.body?.action)) {
     const {assignmentId,action,id,version,previous,next}=request.body;
@@ -149,6 +153,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
 
   if (request.method === "POST") {
+    if(author.class_scoped)throw new ApiError(422,"class_publication_only","请在课程画布中发布到班级。");
     const expectedRevision = Number((request.body as { expectedRevision?: unknown }).expectedRevision);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 1) throw new ApiError(400, "invalid_authoring_revision", "A saved draft revision is required");
     const payload=await readAuthoringDraftPayload(server,courseId);

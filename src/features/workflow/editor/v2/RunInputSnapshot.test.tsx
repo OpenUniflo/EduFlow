@@ -42,3 +42,9 @@ it("explains that caller-provided input is read-only and is not reused from a re
   expect(html).toContain("调用方输入");
   expect(html).toContain("不会复用脱敏字段");
 });
+
+it("labels historical inputs as read-only without suggesting a case rerun", () => {
+  const html = renderToStaticMarkup(createElement(RunInputSnapshot, { run: base, currentRevision: 3, historical: true }));
+  expect(html).toContain("仅供查看");
+  expect(html).not.toContain("当前案例");
+});

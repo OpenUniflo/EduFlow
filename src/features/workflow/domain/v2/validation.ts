@@ -1,7 +1,7 @@
-import Ajv2020 from "ajv/dist/2020";
+import Ajv2020 from "ajv/dist/2020.js";
 import canonicalize from "canonicalize";
-import { jsonValueSchema, llmConfigV2Schema } from "./schema";
-import { isRetiredNode } from "./nodeVersions";
+import { jsonValueSchema, llmConfigV2Schema } from "./schema.js";
+import { isRetiredNode } from "./nodeVersions.js";
 import type { JsonSchema, LlmConfigV2, WorkflowDefinitionV2, WorkflowDiagnostic } from "./types";
 
 const ajv = new Ajv2020({ allErrors: true, strict: false, coerceTypes: false, useDefaults: false, validateFormats: false });

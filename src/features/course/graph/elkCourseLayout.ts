@@ -189,6 +189,7 @@ const planeLayeredOptions = {
  * into columns by the caller.
  */
 export async function buildPlaneChapterLayout(input: {
+  preserveTeachingOrder?: boolean;
   chapterId: string;
   nodes: readonly { id: string; lesson: number }[];
   edges: readonly { id: string; source: string; target: string; relation: string }[];
@@ -211,6 +212,14 @@ export async function buildPlaneChapterLayout(input: {
   // must stay close enough for the camera to keep card names readable. Every
   // reserved slot is still exactly one card footprint, so cards cannot overlap.
   const ordered = (result.children ?? []).slice().sort((left, right) => (left.y ?? 0) - (right.y ?? 0) || (left.x ?? 0) - (right.x ?? 0) || left.id.localeCompare(right.id));
+  // ELK may permute independent siblings for crossing minimisation. Keep
+  // explicit classroom ordering when the model already respects all edges.
+  if(input.preserveTeachingOrder){
+    const order=new Map(nodes.map((node,i)=>[node.id,i]));
+    if(edges.every(e=>order.get(e.source)! < order.get(e.target)!)){
+      ordered.sort((a,b)=>order.get(a.id.slice(10))!-order.get(b.id.slice(10))!);
+    }
+  }
   const planeNodes = ordered.map((node, index) => ({
     nodeId: node.id.replace(/^knowledge:/, ""),
     x: PLANE_CHAPTER_PADDING_X,

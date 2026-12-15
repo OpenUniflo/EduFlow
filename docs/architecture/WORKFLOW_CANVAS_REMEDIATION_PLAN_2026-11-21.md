@@ -4,7 +4,7 @@
 
 **桌面端可以开始改造。** 首批在现有 V2 编辑器上交付一条连接真实执行链路的商机流程，覆盖建流、配置、试运行、审批补件和历史诊断。扩大到默认编辑器之前，须通过旧流程打开再保存、真实运行恢复、现有能力回归和首次使用者独立操作四项验收。
 
-交互以 11 月 21 日最新的 `opportunity-studio.html` 和对话末轮审查为准，视觉使用 EduFlow 设计令牌和现有组件。桌面原型已走通连续插步、动态资源切换及引用修复、审批草稿恢复、固定版本子流程的失败重试与历史追踪。原型用本地模拟，真实环境权限、检查点恢复、复杂状态、课程关联和新手独立操作仍待业务验收。资源入口采用后续确定的五类资源中心弹窗。原型桌面审批回路线较密，390 像素宽时适应全图曾将节点缩至约 58 × 25 像素，两处均列入整改。[原型（本机）](</Users/fanyuhang/.codex/visualizations/2026/11/18/01a1ee99-f2e0-7a23-b930-0e1540ca1acf/opportunity-studio.html>) · [设计与审查对话](thread://01a1ee99-f2e0-7a23-b930-0e1540ca1acf?hostId=local) · [桌面设计迁移方案 §0](../design/new-ui/DESKTOP_MIGRATION_PLAN.md)
+交互以 11 月 21 日最新的 `opportunity-studio.html` 和对话末轮审查为准，视觉使用 EduFlow 设计令牌和现有组件。桌面原型已走通连续插步、动态资源切换及引用修复、审批草稿恢复、固定版本子流程的失败重试与历史追踪。原型用本地模拟，真实环境权限、检查点恢复、复杂状态、课程关联和新手独立操作仍待业务验收。资源入口采用后续确定的五类资源中心弹窗。原型桌面审批回路线较密，390 像素宽时适应全图曾将节点缩至约 58 × 25 像素，两处均列入整改。原型（本机） · [设计与审查对话](thread://01a1ee99-f2e0-7a23-b930-0e1540ca1acf?hostId=local) · [桌面设计迁移方案 §0](../design/new-ui/DESKTOP_MIGRATION_PLAN.md)
 
 ## 1. 实施边界
 
@@ -123,8 +123,8 @@
 |---|---|
 | 本地学生提交与教师评价 | 在隔离课程先通过真实小练习，再从作业 A 创建模板作品并运行。Run 输出 `answer: 42`，运行后保存草稿 v4。正式提交仍冻结 v3 的定义、哈希和输出，并进入「待教师评价」。独立教师账号针对本次尝试验收，学生重新打开作业后看到「已通过教师验收」与同一份 v3 快照。 |
 | 同模板的两项作业与私有 Run | 作业 B 仅列出自身的 Run。将作业 A 的 Run 提交给作业 B 返回 HTTP 404。作业 B 在 390 像素宽完成独立 v4 提交，作业 A 已通过，作业 B 待评价。教师可看学生提交的快照摘要，通过私有 Run API 读取原运行返回 HTTP 404。 |
-| 现有 Hosted Preview | `edu-flow` 最新 Preview `dpl_8B5epzxuvsgDBEnKcGgmbXSsHq24`（`602949fc`）。普通测试账号从浏览器新建空白流程，实际队列执行成功，保存两条步骤记录。另一已登录测试账号访问该私有 Run 返回 HTTP 404。该预览仍使用旧构建，实际 Run 响应缺少此次新增的冻结快照。 |
-| Hosted 平台与生产基线 | Supabase `uyljtdbvlivxniililay` 为 `ACTIVE_HEALTHY`，151 项迁移版本与仓库一致。现有 Preview 及 Production 的认证 `/ready` 都返回 `ready`，模式为 `queue`，数据库与 Sandbox 检查均通过。未登录访问工作流 API 返回 HTTP 401。 |
+| 现有 Hosted Preview | `edu-flow` 最新 Preview `<deployment-id>`（`602949fc`）。普通测试账号从浏览器新建空白流程，实际队列执行成功，保存两条步骤记录。另一已登录测试账号访问该私有 Run 返回 HTTP 404。该预览仍使用旧构建，实际 Run 响应缺少此次新增的冻结快照。 |
+| Hosted 平台与生产基线 | Supabase `<supabase-project-ref>` 为 `ACTIVE_HEALTHY`，151 项迁移版本与仓库一致。现有 Preview 及 Production 的认证 `/ready` 都返回 `ready`，模式为 `queue`，数据库与 Sandbox 检查均通过。未登录访问工作流 API 返回 HTTP 401。 |
 
 课程提交复用现有 Attempt 和 PerformanceResult 事务。冻结定义及输出在提交时经服务端校验并脱敏，运行保留期限或后续编辑不会改写已保存的提交。本轮课程修复没有增加数据库迁移或 Vercel Function。Hosted 部署身份与本地代码仍有差异，新版本云端复验需要部署验收 Preview。
 

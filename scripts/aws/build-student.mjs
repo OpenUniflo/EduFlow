@@ -9,6 +9,7 @@ if (!outDirArg || !/^student-[a-z0-9-]+$/.test(release ?? "")) {
 }
 const outDir = resolve(outDirArg);
 if (existsSync(outDir)) throw new Error("The build directory must not already exist.");
+if (catalogDirectory && !process.env.MCP_MARKET_DIR) throw new Error("Browser-first builds require MCP_MARKET_DIR");
 const base = `/assets/${release}/`;
 
 await build({
@@ -56,6 +57,11 @@ function verifyFile(file) {
   if (!path || path === ".." || path.startsWith(`..${sep}`) || !statSync(target).isFile()) {
     throw new Error(`Invalid build output: ${file}`);
   }
+}
+
+if (catalogDirectory) {
+  verifyFile("mcp-market.json");
+  verifyFile("mcp-market.pack");
 }
 
 for (const asset of Object.values(manifest)) {

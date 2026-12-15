@@ -95,7 +95,9 @@ describe("Course Creator persistence and authority boundaries", () => {
     expect(app).toContain('entryMode="learner"');
     expect(app).toContain('path="/teaching/create"');
     expect(app).toContain('entryMode="teacher"');
-    expect(app).not.toContain("<ManualCourseCreationPage");
+    const routes=app.split("\n").filter(line=>line.includes("<RouterRoute"));
+    for(const path of ["/courses/create","/teaching/create"]) expect(routes.find(line=>line.includes('path="'+path+'"'))).toContain("<CourseCreationWorkspacePage");
+    expect(routes.find(line=>line.includes('path="/teaching/create/blank"'))).toContain("<ManualCourseCreationPage");
     expect(workspace).toContain('profile:{courseType:"standard",authoringRole:"teacher"');
     expect(workspace).toContain("courseAuthoringDraftRepository.saveDraft");
     expect(workspace).toContain("courseAuthoringDraftRepository.publish");

@@ -1,5 +1,5 @@
-import { nodeAuthoring, scopeKey } from "./authoring";
-import { PARAM_NAME_PATTERN, RESERVED_PARAM_NAME } from "./schema";
+import { nodeAuthoring, scopeKey } from "./authoring.js";
+import { PARAM_NAME_PATTERN, RESERVED_PARAM_NAME } from "./schema.js";
 import type { Binding, WorkflowDefinitionV2, WorkflowNodeV2 } from "./types";
 
 /**

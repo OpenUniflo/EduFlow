@@ -130,7 +130,7 @@ function writeMismatchMessage(error: WorkflowExecutionError): string | undefined
   return `${error.field} 字段是${error.expectedLabel ?? "其他类型"}，但${error.valueSource ?? "节点"}返回的是${error.actualLabel}`;
 }
 
-export function presentExecutionError(error: WorkflowExecutionError | undefined, options: { savedAt?: string } = {}): PresentedExecutionError | undefined {
+export function presentExecutionError(error: WorkflowExecutionError | undefined, options: { savedAt?: string; canLocateNode?: boolean } = {}): PresentedExecutionError | undefined {
   if (!error) return undefined;
   const base = baseTitle(error);
   const modelFailure = ["MODEL_REQUEST_FAILED", "MODEL_ADAPTER_FAILED", "MODEL_FORBIDDEN", "MODEL_TIMEOUT", "MODEL_STREAM_INTERRUPTED", "MODEL_OUTPUT_TRUNCATED"].includes(error.code);
@@ -150,7 +150,7 @@ export function presentExecutionError(error: WorkflowExecutionError | undefined,
     message,
     code: error.code,
     technical: [error.code, error.httpStatus ?? error.externalStatus, error.elapsedMs === undefined ? undefined : `elapsedMs=${error.elapsedMs}`, error.message].filter(value => value !== undefined && value !== "").join(" · "),
-    actions: base.actions,
+    actions: options.canLocateNode === false ? base.actions.filter(action => action.hint !== "node") : base.actions,
     retryable: Boolean(error.retryable),
     ...(time ? { savedAtLabel: `本次运行使用的是 ${time} 保存的版本` } : {}),
   };

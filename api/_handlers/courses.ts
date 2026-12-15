@@ -1,3 +1,4 @@
+import {copyClassDraft} from "../_lib/copyClassDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { proposeNodeResources } from "../_lib/courseResourceDraft.js";
 import { creatorCheckpoint } from "../_lib/creatorCheckpoint.js";
@@ -98,7 +99,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
   if (request.method === "POST") {
     const { client, user } = await createUserSupabase(request);
-    const payload = request.body as { title?: string; description?: string; targetOutcome?: string; accentColor?: string; browserBriefId?: string; creationBriefMessageId?: string; requirements?: { goal?: string; learnerFoundation?: string; timeConstraint?: string; preferences?: string[]; referenceCourseId?: string }; scope?: { targetKnowledgeIds?: string[]; prerequisiteKnowledgeIds?: string[]; optionalKnowledgeIds?: string[] }; curriculum?: { chapters?: Array<{ id?: string; title?: string; knowledgeIds?: string[] }> }; creatorMetadata?: { desiredMaterialKnowledgeIds?: string[]; desiredMicroKnowledgeIds?: string[]; desiredAssignmentKnowledgeIds?: string[] } };
+    const payload = request.body as { copyFrom?:string; classScoped?:boolean; title?: string; description?: string; targetOutcome?: string; accentColor?: string; browserBriefId?: string; creationBriefMessageId?: string; requirements?: { goal?: string; learnerFoundation?: string; timeConstraint?: string; preferences?: string[]; referenceCourseId?: string }; scope?: { targetKnowledgeIds?: string[]; prerequisiteKnowledgeIds?: string[]; optionalKnowledgeIds?: string[] }; curriculum?: { chapters?: Array<{ id?: string; title?: string; knowledgeIds?: string[] }> }; creatorMetadata?: { desiredMaterialKnowledgeIds?: string[]; desiredMicroKnowledgeIds?: string[]; desiredAssignmentKnowledgeIds?: string[] } };
     if (payload?.browserBriefId !== undefined && (process.env.EDUFLOW_BROWSER_RUNTIME !== "1" || payload.creationBriefMessageId)) {
       throw new ApiError(400, "invalid_browser_course_draft", "当前入口不支持此课程草稿请求。");
     }
@@ -197,10 +198,28 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const profileRow = dataOrThrow(profile.data as Row | null, profile.error, "Course creation role lookup");
     if (!profileRow || !["teacher", "admin"].includes(text(profileRow, "role"))) throw new ApiError(403, "course_creation_forbidden", "Only teachers may create courses");
     const id = `course-${crypto.randomUUID()}`; const chapterId = `${id}:chapter:1`; const lessonId = `${id}:lesson:1`; const server = createServerSupabase();
+    let cloned: ReturnType<typeof copyClassDraft> | undefined;
+    if (body.copyFrom && body.classScoped===true) {
+      const source=await server.from("courses").select("id").eq("id",body.copyFrom).eq("author_user_id",user.id).eq("class_scoped",true).maybeSingle();
+      if (!source.data || source.error) throw new ApiError(404,"not_found","找不到可复制的课程");
+      const draft=await server.from("course_authoring_drafts").select("payload").eq("course_id",body.copyFrom).eq("author_user_id",user.id).maybeSingle();
+      dataOrThrow(draft.data,draft.error,"Copy course draft");
+      if (draft.data) cloned=copyClassDraft(draft.data.payload as unknown as Parameters<typeof copyClassDraft>[0],id,title);
+    }
     const createdAt = new Date().toISOString();
-    const courseWrite = await server.from("courses").insert({ id, title, description: body.description?.trim() || title, target_outcome: targetOutcome || null, accent_color: body.accentColor?.trim() || "#7d6ee7", generation_status: "draft", lifecycle: "draft", author_user_id: user.id, revision: "draft-1", created_at: createdAt, updated_at: createdAt }).select("id").maybeSingle();
+    const courseWrite = await server.from("courses").insert({ id, title, class_scoped:body.classScoped===true, description: body.description?.trim() || title, target_outcome: targetOutcome || null, accent_color: body.accentColor?.trim() || "#7d6ee7", generation_status: "draft", lifecycle: "draft", author_user_id: user.id, revision: "draft-1", created_at: createdAt, updated_at: createdAt }).select("id").maybeSingle();
     dataOrThrow(courseWrite.data as Row | null, courseWrite.error, "Course creation write");
     const curriculumWrite = await server.from("course_curricula").insert({ course_id: id, id: `${id}:curriculum`, generation_mode: "manual" }); dataOrThrow(curriculumWrite.data, curriculumWrite.error, "Curriculum creation write");
+    if (body.classScoped === true) {
+      if (cloned) {
+        const copy=await server.from("course_authoring_drafts").insert({course_id:id,author_user_id:user.id,schema_version:2,payload:cloned,revision:1});
+        if(copy.error){
+          await server.from("courses").delete().eq("id",id).eq("author_user_id",user.id).eq("lifecycle","draft");
+          throw new ApiError(409,"copy_failed","无法复制课程草稿，请刷新后重试。");
+        }
+      }
+      json(response, 201, { courseId: id }); return;
+    }
     const chapterWrite = await server.from("curriculum_chapters").insert({ course_id: id, id: chapterId, title: "开始设计", description: "先添加本篇章的原子 Knowledge、课件和实训。", display_order: 0, color: body.accentColor?.trim() || "#7d6ee7", outcome: targetOutcome || "" }); dataOrThrow(chapterWrite.data, chapterWrite.error, "Chapter creation write");
     const lessonWrite = await server.from("curriculum_lessons").insert({ course_id: id, id: lessonId, chapter_id: chapterId, title: "课程起点", display_order: 0 }); dataOrThrow(lessonWrite.data, lessonWrite.error, "Lesson creation write");
     json(response, 201, { courseId: id }); return;
@@ -211,11 +230,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (!body.courseId || !["draft", "published", "archived"].includes(String(body.lifecycle))) throw new ApiError(400, "invalid_course_lifecycle", "courseId and a valid lifecycle are required");
     const [profile, courseResult] = await Promise.all([
       client.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-      client.from("courses").select("id,lifecycle,course_type,owner_user_id").eq("id", body.courseId).maybeSingle()
+      client.from("courses").select("id,lifecycle,course_type,owner_user_id,class_scoped,author_user_id").eq("id", body.courseId).maybeSingle()
     ]);
     const profileRow = dataOrThrow(profile.data as Row | null, profile.error, "Course lifecycle role lookup");
     const courseRow = dataOrThrow(courseResult.data as Row | null, courseResult.error, "Course lifecycle ownership lookup");
     if (!courseRow) throw new ApiError(404, "course_not_found", "Course not found");
+    if(courseRow.class_scoped && (courseRow.author_user_id!==user.id || body.lifecycle==="published"))throw new ApiError(403,"class_publication_only","请在课程画布中向班级发布课程。");
     const manager = Boolean(profileRow && ["teacher", "admin"].includes(text(profileRow, "role")));
     const courseType = optionalText(courseRow, "course_type") ?? "standard";
     const personalOwner = courseType === "personal" && optionalText(courseRow, "owner_user_id") === user.id;
@@ -308,7 +328,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       };
     });
     return {
-      course: { id, title: text(courseRow, "title"), subtitle: optionalText(courseRow, "subtitle"), description: text(courseRow, "description"), targetOutcome: optionalText(courseRow, "target_outcome"), accentColor: optionalText(courseRow, "accent_color"), generationStatus: text(courseRow, "generation_status"), lifecycle: text(courseRow, "lifecycle"), courseType: (optionalText(courseRow, "course_type") ?? "standard"), ownerUserId: optionalText(courseRow, "owner_user_id"), sourceCourseId: optionalText(courseRow, "source_course_id"), creationBriefMessageId: optionalText(courseRow, "creation_brief_message_id"), creatorMetadata: courseRow.creator_metadata ?? undefined, createdAt: optionalText(courseRow, "created_at"), updatedAt: optionalText(courseRow, "updated_at") },
+      course: { id, classScoped: courseRow.class_scoped === true, authorUserId: optionalText(courseRow,"author_user_id"), title: text(courseRow, "title"), subtitle: optionalText(courseRow, "subtitle"), description: text(courseRow, "description"), targetOutcome: optionalText(courseRow, "target_outcome"), accentColor: optionalText(courseRow, "accent_color"), generationStatus: text(courseRow, "generation_status"), lifecycle: text(courseRow, "lifecycle"), courseType: (optionalText(courseRow, "course_type") ?? "standard"), ownerUserId: optionalText(courseRow, "owner_user_id"), sourceCourseId: optionalText(courseRow, "source_course_id"), creationBriefMessageId: optionalText(courseRow, "creation_brief_message_id"), creatorMetadata: courseRow.creator_metadata ?? undefined, createdAt: optionalText(courseRow, "created_at"), updatedAt: optionalText(courseRow, "updated_at") },
       curriculum: { id: text(curriculumRow, "id"), courseId: id, generationMode: text(curriculumRow, "generation_mode"), requestedChapterCount: curriculumRow.requested_chapter_count == null ? undefined : number(curriculumRow, "requested_chapter_count"), sourceStructureId: optionalText(curriculumRow, "source_structure_id") },
       chapters: chapterRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, title: text(row, "title"), description: text(row, "description"), order: number(row, "display_order"), color: text(row, "color"), outcome: text(row, "outcome") })),
       lessons: lessonRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, chapterId: text(row, "chapter_id"), title: text(row, "title"), order: number(row, "display_order") })),

@@ -1,4 +1,9 @@
+import {useClassData} from "@/features/course/classroom/client";
+import {groupStudentDeliveries} from "@/features/course/classroom/courseCatalog";
+import type {StudentDelivery} from "@/features/course/classroom/model";
+import {courseEntryState} from "@/features/course/pages/courseEntry";
 import { ArrowLeft, BookOpen, ChevronRight, Clock, ListChecks, Lock, UserRound, X } from "lucide-react";
+import {Link} from "react-router-dom";
 import { knowledgeStateLabelFor } from "@/shared/learning/knowledgePresentation";
 import { assignmentStatusPresentation } from "@/shared/learning/assignmentPresentation";
 import { Button } from "@/shared/ui/Button";
@@ -35,6 +40,9 @@ const statusLabels = new Proxy({} as Record<string, string>, {
  */
 export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returnCourseId, onOpenCourse, onOpenPractice, onOpenRecent, extraAssignmentKeys = [] }: PanelProps) {
   const { courses, tasks, recent, titles } = useMyPanelModel(session);
+  const deliveries=useClassData<{deliveries:StudentDelivery[]}>("mine",{},0,open&&session.role==="student",session.userId).data?.deliveries??[];
+  const classCourses=groupStudentDeliveries(deliveries);
+  const ordinaryCourses=courses.filter(c=>!classCourses.some(group=>group.courseId===c.id));
   // Kept for the Home caller's contract; My reads durable task state directly.
   void extraAssignmentKeys;
 
@@ -52,8 +60,9 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
 
     <div className="ef-my-panel-body">
       <section className="ef-my-section" aria-labelledby="my-courses">
-        <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{courses.length} 门</small></div>
-        {courses.length ? courses.map((course) => <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
+        <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{ordinaryCourses.length+classCourses.length} 门</small></div>
+        {classCourses.map(group=><Link key={group.key} to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row"><span><strong>{group.courseTitle}</strong><small>班级课程 · {group.className} · v{group.revision}</small></span><ChevronRight size={14}/></Link>)}
+        {ordinaryCourses.length ? ordinaryCourses.map((course) => <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
           <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
             <strong>{course.title}</strong>
             {course.nextStep ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}
@@ -61,7 +70,7 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
           </span></span>
           <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${course.total ? Math.round(course.learned / course.total * 100) : 0}%` }} /></span>
           <ChevronRight size={14} aria-hidden="true" />
-        </button>) : <p className="ef-my-muted">还没有正在学的课程。</p>}
+        </button>) : !classCourses.length&&<p className="ef-my-muted">还没有正在学的课程。</p>}
       </section>
 
       <section className="ef-my-section" aria-labelledby="my-tasks">
@@ -74,7 +83,7 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
       </section>
 
       <section className="ef-my-section" aria-labelledby="my-recent">
-        <div className="ef-my-section-head"><h3 id="my-recent"><Clock size={14} aria-hidden="true" />最近学习</h3><small>{recent.length} 条</small></div>
+        <div className="ef-my-section-head"><h3 id="my-recent"><Clock size={14} aria-hidden="true" />{deliveries.length?"最近知识学习":"最近学习"}</h3><small>{recent.length} 条</small></div>
         {recent.length ? recent.map((record) => <button key={record.nodeId} type="button" className="ef-my-row" onClick={() => onOpenRecent(record.nodeId)}>
           <span><strong>{titles.get(record.nodeId) ?? record.nodeId}</strong><small>{statusLabels[record.status] ?? record.status}{record.updatedAt ? ` · ${formatRelative(record.updatedAt)}` : ""}</small></span>
           <ChevronRight size={14} aria-hidden="true" />

@@ -39,6 +39,7 @@ function serverFor(draftRow: Row | null, rpc = vi.fn()) {
         update: () => builder,
         insert: (value: Row) => { inserted = value; return builder; },
         maybeSingle: async () => {
+          if (table === "courses") return { data: {author_user_id:"teacher",class_scoped:false,lifecycle:"draft"}, error:null };
           if (table === "profiles") return { data: { role: "admin" }, error: null };
           if (table === "course_authoring_drafts") {
             if (inserted) return { data: { revision: 1, updated_at: "2026-08-25T00:00:00.000Z" }, error: null };

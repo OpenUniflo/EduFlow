@@ -17,6 +17,7 @@ describe("nodeCardSummary", () => {
 
   it("uses the tool display name and hides unresolved connection identity", () => {
     expect(nodeCardSummary(node("core.tool", { toolRef: "hn_search" }), { toolName: "Hacker News 搜索" }).text).toBe("Hacker News 搜索");
+    expect(nodeCardSummary(node("core.tool", {toolRef:"eflow:pending:tool:1:mcp"})).text).toBe("待连接工具");
     expect(nodeCardSummary(node("core.tool", { toolRef: "p4:owner:conn:2" })).text).toBe("工具已配置");
     expect(nodeCardSummary(node("core.tool")).text).toBe("选择工具");
   });

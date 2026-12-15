@@ -1,6 +1,7 @@
+import "../classroom/trail.css";
 import { PersonalCourseWork } from "../path/PersonalCourseWork";
 import { PersonalGoalRoute } from "@/features/course/path/PersonalGoalRoute";
-import { Flag, Home, Target } from "lucide-react";
+import { Flag, Home, Target, ListTree } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
@@ -17,12 +18,14 @@ import { CourseRoutePanel, type CourseRouteStepAction } from "../path/CourseRout
  * same navigation decision as Home and never mounts the three.js scene. The
  * shared CoursePageHeader owns the view switch and the back target.
  */
-export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
+export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLocate }: {
+  onLocate?(node:string,step:string):void;
   courseId: string;
   focusChapterId?: string;
   session: MockSession | null;
 }) {
   const navigate = useNavigate();
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const evidencePanel = useRef<HTMLDetailsElement>(null);
   const [searchParams] = useSearchParams();
@@ -51,16 +54,19 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
     ? applicationServices.learningProgressRepository.getCourseState(session.userId, courseId)
     : { userId: "", courseId, isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: "" };
 
+  const lane=useRef<HTMLDivElement>(null);
   const focus = searchParams.get("focus");
+  const anchor = searchParams.get("station") ?? searchParams.get("anchor");
   const focusNodeId = useMemo(() => {
     if (focus?.startsWith("knowledge:")) {
       const id = focus.slice("knowledge:".length);
       if (runtime?.curriculumCoverages.some((coverage) => coverage.nodeId === id)) return id;
     }
+    if (anchor) return anchor;
     if (!focusChapterId || !runtime) return undefined;
     const lessonIds = new Set(runtime.lessons.filter((lesson) => lesson.chapterId === focusChapterId).map((lesson) => lesson.id));
     return runtime.curriculumCoverages.find((coverage) => lessonIds.has(coverage.lessonId))?.nodeId;
-  }, [focus, focusChapterId, runtime]);
+  }, [focus, focusChapterId, runtime, anchor]);
 
   const projection = useMemo(() => {
     if (!runtime) return null;
@@ -124,10 +130,17 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
     <PersonalGoalRoute decision={decision} courseTitle={courseTitle} onGoalSaved={setDecision} />
     {showWork && <PersonalCourseWork courseId={courseId} />}
   </>;
-  return <section className="ef-course-route-content" aria-label={`${courseTitle}路线`}>
+  return <section className="ef-course-route-content" aria-label={`${courseTitle}路线`}
+    onKeyDown={event => { if (overviewOpen && event.key === "Escape") setOverviewOpen(false); }}>
     {decisionError && <p className="ef-course-route-error" role="alert">下一步暂时无法读取；路线仍可按课程顺序查看。<button type="button" onClick={() => setRevision(value => value + 1)}>重试</button></p>}
-    <div className="route-lane">
-      <h2 className="route-lane-title">学习路线</h2>
+    <div className="route-lane" ref={lane} onClickCapture={event => {
+      if (overviewOpen && !(event.target as Element).closest(".route-index")) setOverviewOpen(false);
+    }}>
+      <div className="route-lane-heading">
+        <h2 className="route-lane-title">学习路线</h2>
+        <button type="button" className="route-index" aria-label="路线概览" aria-expanded={overviewOpen}
+          onClick={() => setOverviewOpen(open => !open)}><ListTree size={16} /></button>
+      </div>
       {projection ? <CourseRoutePanel
       projection={projection}
       decision={decision}
@@ -136,6 +149,8 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
       mode="page"
       detailHost={detailHost}
       microButtonLabel={microButtonLabel}
+      width={740}
+      onLocate={onLocate}
       focusNodeId={focusNodeId}
       onStart={openAction}
     /> : <section className="ef-course-route-empty" role="status">
@@ -145,7 +160,7 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
     </div>
     <aside className="route-sidebar" aria-label="课程学习信息">
       <div className="route-detail-anchor" ref={setDetailHost} />
-      <div className="route-overview">
+      <div className="route-overview" data-expanded={overviewOpen}>
       <section className="route-summary">
         <h2><Target size={17} aria-hidden="true" />{goal || showWork ? "课程目标" : "课程概览"}</h2>
         {goalText && <p className="route-goal-text">{goalText}</p>}
@@ -185,6 +200,17 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session }: {
             { state: {returnTo} }
           )}>查看实践任务</button>
         </>}
+      </section>}
+      {projection && projection.chapters.length > 1 && <section className="route-chapter-nav">
+        <h2><ListTree size={16} aria-hidden/>章节导航</h2>
+        {projection.chapters.map(chapter=><button key={chapter.id} type="button" onClick={()=>{
+          const marker=lane.current?.querySelector<HTMLElement>('[data-route-chapter-id="'+CSS.escape(chapter.id)+'"]');
+          const scroller=marker?.closest(".ef-imm-route-view");
+          if(!marker || !scroller)return;
+          setOverviewOpen(false);
+          scroller.scrollTo({top:scroller.scrollTop+marker.getBoundingClientRect().top-scroller.getBoundingClientRect().top-64,
+            behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+        }}><b>{String(chapter.displayNumber).padStart(2,"0")}</b>{chapter.title}</button>)}
       </section>}
       </div>
     </aside>

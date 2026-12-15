@@ -1,5 +1,5 @@
 import type { JsonValue, WorkflowDefinitionV2 } from "./types";
-import { definitionScopes, variableReferences } from "./dataFlow";
+import { definitionScopes, variableReferences } from "./dataFlow.js";
 
 export type WorkflowResourceKind = "provider" | "api" | "function" | "variable";
 

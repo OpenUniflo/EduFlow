@@ -61,11 +61,10 @@ export function ProcessingFields({ node, environment, tools, operations, onChang
           }}>
             <option value="">选择供应商和模型</option>
             {config.providerRef && !selectedProvider ? <option value={String(config.providerRef)} disabled>原连接不可用，请重新选择</option> : null}
-            {(() => { const seen = new Set<string>(); return visibleProviders.map(provider => {
-              const models = provider.modelRefs.filter((model, index) => provider.modelRefs.indexOf(model) === index && (!seen.has(model) || provider.ref === config.providerRef && model === config.modelRef));
-              models.forEach(model => seen.add(model));
-              return models.length ? <optgroup key={provider.ref} label={provider.name}>{models.map(model => <option key={`${provider.ref}\u0000${model}`} value={`${provider.ref}\u0000${model}`}>{model}</option>)}</optgroup> : null;
-            }); })()}
+            {visibleProviders.filter(provider => provider.modelRefs.length > 0).map(provider =>
+              <optgroup key={provider.ref} label={provider.name}>{[...new Set(provider.modelRefs)].map(model =>
+                <option key={model} value={`${provider.ref}\u0000${model}`}>{model}</option>)}</optgroup>
+            )}
           </select>
           {onAddModel ? <button type="button" className="wf-model-add" onClick={onAddModel}>＋ 添加模型</button> : null}
         </div>
@@ -98,7 +97,7 @@ export function ProcessingFields({ node, environment, tools, operations, onChang
         </div>
         : null}
       {toolRefresh && toolRefresh.nodeId === node.id && toolRefresh.digest === String(config.contractDigest ?? "") ? <p className="wf-field-note" role="status">{toolRefresh.text}</p> : null}
-      <label data-config-field="config/toolRef">工具{!config.toolRef ? <span className="wf-required">＊必填</span> : null}<select aria-label="执行工具" aria-required="true" aria-invalid={!config.toolRef} value={String(config.toolRef ?? "")} onChange={e => { const tool = tools.find(t => t.ref === e.target.value); if (node.typeVersion >= 2) { const previousSchema = selectedTool?.inputSchema ?? { type: "object", properties: {} }; const nextSchema = tool?.inputSchema ?? { type: "object", properties: {} }; const reconciled = reconcileToolInputs(previousSchema, nextSchema, node.inputs); onChange({ config: { ...node.config, toolRef: tool?.ref ?? "", contractDigest: tool?.contractDigest ?? "" }, inputs: reconciled.inputs }); return; } onChange({ config: { ...node.config, toolRef: tool?.ref ?? "", contractDigest: tool?.contractDigest ?? "" }, inputs: { arguments: { source: "literal", value: {} } } }); }}><option value="">选择已注册工具</option>{tools.map(tool => <option key={tool.ref} value={tool.ref} disabled={tool.available === false}>{tool.name}{tool.origin === "user" ? ` · ${tool.group ?? tool.connectionRef ?? "我的连接"}` : ""}{tool.available === false ? "（不可用）" : ""}</option>)}</select></label>{toolRef.startsWith("p4:") && !selectedTool ? <p role="alert">原工具连接不可用，请重新选择工具。</p> : null}<p>{selectedTool?.description ?? "选择当前环境授权的工具。HTTP 与 MCP 服务通过注册连接调用。"}</p>
+      <label data-config-field="config/toolRef">工具{!config.toolRef ? <span className="wf-required">＊必填</span> : null}<select aria-label="执行工具" aria-required="true" aria-invalid={!config.toolRef} value={String(config.toolRef ?? "")} onChange={e => { const tool = tools.find(t => t.ref === e.target.value); if (node.typeVersion >= 2) { const previousSchema = selectedTool?.inputSchema ?? { type: "object", properties: {} }; const nextSchema = tool?.inputSchema ?? { type: "object", properties: {} }; const reconciled = reconcileToolInputs(previousSchema, nextSchema, node.inputs); onChange({ config: { ...node.config, toolRef: tool?.ref ?? "", contractDigest: tool?.contractDigest ?? "" }, inputs: reconciled.inputs }); return; } onChange({ config: { ...node.config, toolRef: tool?.ref ?? "", contractDigest: tool?.contractDigest ?? "" }, inputs: { arguments: { source: "literal", value: {} } } }); }}><option value="">选择已注册工具</option>{tools.map(tool => <option key={tool.ref} value={tool.ref} disabled={tool.available === false}>{tool.name}{tool.origin === "user" && tool.group!==tool.name ? ` · ${tool.group ?? tool.connectionRef ?? "我的连接"}` : ""}{tool.available === false ? "（不可用）" : ""}</option>)}</select></label>{toolRef.startsWith("p4:") && !selectedTool ? <p role="alert">原工具连接不可用，请重新选择工具。</p> : null}<div>{selectedTool?.description ? <details><summary>查看工具说明</summary>{selectedTool.description}</details> : "选择已连接的工具，或添加新的服务。"}</div>
     </> : null}
     {showResource && node.type === "core.transform" ? <label data-config-field="config/operationRef">处理函数{!operationRef ? <span className="wf-required">＊必填</span> : null}
       <select aria-label="转换操作" aria-required="true" aria-invalid={!operationRef} value={operationRef} disabled={!operations} onChange={event => {

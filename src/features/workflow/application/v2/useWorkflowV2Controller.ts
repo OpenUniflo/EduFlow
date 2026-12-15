@@ -11,7 +11,7 @@ export const workflowApiV2: WorkflowApiV2 = browserFirstRelease ? new BrowserWor
 export type WorkflowRunOrigin = "current" | "history" | null;
 const terminal = new Set(["success", "failed", "cancelled", "continued"]);
 export const runSubmittedNotice = browserFirstRelease ? "正在此浏览器运行。" : "运行已提交。编辑只影响下次运行。";
-export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchContext?: WorkflowLaunchContext, recovery?: WorkflowControllerRecovery, onRecoverySubmissionRejected?: (key: string) => void, initialEnvironmentRef?: string) {
+export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchContext?: WorkflowLaunchContext, recovery?: WorkflowControllerRecovery, onRecoverySubmissionRejected?: (key: string) => void, initialEnvironmentRef?: string, detached = false) {
   const [definition, setDefinition] = useState(recovery?.timeline.present.definition ?? initial.definition);
   const [editor, setEditor] = useState(recovery?.timeline.present.editor ?? initial.editor);
   const edits = useRef(0);
@@ -150,6 +150,7 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
   const courseId = launchContext?.courseId;
   const assignmentId = launchContext?.assignmentId;
   useEffect(() => {
+    if (detached) return;
     let alive = true;
     const generation = observationGeneration.current;
     setInitialLoadStatus("loading");
@@ -166,16 +167,18 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
       setEnvironmentError(workflowErrorMessage(reason));
       setError(workflowErrorMessage(reason));
     });
-    const courseRun = courseId && assignmentId ? workflowApiV2.activeAssignmentRun(activeWorkflowId, courseId, assignmentId) : undefined;
+    const delivery = launchContext?.deliveryId;
+    const courseRun = !delivery && courseId && assignmentId ? workflowApiV2.activeAssignmentRun(activeWorkflowId, courseId, assignmentId) : undefined;
     void Promise.all([workflowApiV2.history(activeWorkflowId), workflowApiV2.threads(activeWorkflowId), courseRun]).then(([runData, threadData, scopedRuns]) => {
       if (!alive) return;
       setHistory(runData.items);setThreads(threadData.items);
-      const active = scopedRuns ? scopedRuns.items[0] : runData.items.find(item => !terminal.has(item.status));
+      const active = delivery ? runData.items.find(item=>!terminal.has(item.status) && item.launchContext?.deliveryId===delivery && item.launchContext.releaseId===launchContext?.releaseId)
+        : scopedRuns ? scopedRuns.items[0] : runData.items.find(item => !terminal.has(item.status)&&!item.launchContext?.deliveryId);
       if (active && !recovery?.observedRunId && !pendingRunRequest.current && generation === observationGeneration.current) { clearRunObservation("current"); setRun(active); setObservedRunId(active.runId); observationThread.current=active.threadId??null; }
-      else if(!scopedRuns&&!recovery?.observedRunId&&!pendingRunRequest.current&&generation===observationGeneration.current){const waiting=threadData.items.find(item=>item.status==='waiting');if(waiting)selectThread(waiting);}
+      else if(!delivery&&!scopedRuns&&!recovery?.observedRunId&&!pendingRunRequest.current&&generation===observationGeneration.current){const waiting=threadData.items.find(item=>item.status==='waiting');if(waiting)selectThread(waiting);}
     }).catch(reason => { if (alive) setError(workflowErrorMessage(reason)); });
     return () => { alive = false; };
-  }, [activeWorkflowId, courseId, assignmentId]);
+  }, [activeWorkflowId, courseId, assignmentId, detached, launchContext?.deliveryId, launchContext?.releaseId]);
   useEffect(() => {
     // Never probe a catalog for an environment the account cannot see. Doing
     // so turns a clear "unavailable" state into repeated 403 console errors
@@ -190,6 +193,7 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
     return () => { toolsRequest.current += 1; };
   }, [environmentRef, environments, loadTools]);
   useEffect(()=>{
+    if (detached) return;
     let alive=true;let timer:ReturnType<typeof setTimeout>;
     async function read(){
       const selected=observationThread.current;const generation=observationGeneration.current;
@@ -201,7 +205,7 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
       finally{if(alive)timer=setTimeout(()=>void read(),2500);}
     }
     void read();return()=>{alive=false;clearTimeout(timer);};
-  },[activeWorkflowId,observedRunId,observationEpoch]);
+  },[activeWorkflowId,observedRunId,observationEpoch,detached]);
   const observationRevision=run?.revision??(historyExpired?threadView?.revision:undefined);
   useEffect(() => {
     setRunSnapshotError("");
@@ -322,9 +326,16 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
   function endEditGroup() { timeline.current.group = undefined; }
   function undo() { timeline.current = travelHistory(timeline.current, "undo"); publish(rebaseSnapshot(timeline.current.present, base.current.revision, base.current.editorRevision)); timeline.current.present = rebaseSnapshot(timeline.current.present, base.current.revision, base.current.editorRevision); }
   function redo() { timeline.current = travelHistory(timeline.current, "redo"); publish(rebaseSnapshot(timeline.current.present, base.current.revision, base.current.editorRevision)); timeline.current.present = rebaseSnapshot(timeline.current.present, base.current.revision, base.current.editorRevision); }
+  function acceptResourceRevision(doc:WorkflowDocumentV2){
+    if(doc.definition.workflowId!==activeWorkflowId)throw Error("当前工作流已切换。");
+    base.current={revision:doc.definition.revision,editorRevision:doc.editor.editorRevision};
+    savedDocument.current={definition:doc.definition,editor:doc.editor};
+    timeline.current=recordEdit(timeline.current,savedDocument.current);
+    publish(savedDocument.current);
+  }
   function discard() { timeline.current = { past: [], present: savedDocument.current, future: [] }; publish(savedDocument.current); }
   function changeInput(value: JsonValue) { setInput(value); inputRef.current = value; setInputDirty(true); setInputInvalid(""); edits.current += 1; setDiagnostics(current => current.filter(item => item.scope !== "input")); setNotice(""); if (!submitUnknown) setError(""); }
-  function replaceInput(value: JsonValue) { changeInput(value); setInputResetVersion(current => current + 1); }
+  function replaceInput(value: JsonValue, fromTask = false) { changeInput(value); if (fromTask) setInputDirty(false); setInputResetVersion(current => current + 1); }
   function clearInvocationInput() { replaceInput({}); setInputDirty(false); }
   async function operation<T>(action: () => Promise<T>): Promise<T | undefined> {
     if (operationRunning.current) return undefined;
@@ -378,7 +389,7 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
     if (inputInvalid) setError(inputInvalid);
     setNotice(result.valid && !inputInvalid ? "图与当前输入校验通过；实际执行仍可能遇到网络或工具错误。" : "校验未通过，请点击问题定位并修正。"); return result;
   }); }
-  function startRun(saveChanges = false) { return operation(async () => {
+  function startRun(saveChanges = false, consent?:string) { return operation(async () => {
     if (submitUnknown || pendingRunRequest.current) { setError("上次提交状态尚未确认，请先确认原请求再提交新的输入。"); return; }
     if (toolsError) { rejectRunPreparation("工具目录加载失败，请重试加载后再运行。"); return; }
     if (initialLoadStatus !== "ready" || toolsLoading || !toolsLoaded) { rejectRunPreparation("正在加载资源与工具目录，完成后即可运行。"); return; }
@@ -405,7 +416,7 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
     changePreparationStage("submit");
     const attempt = pendingRunRequest.current;
     try {
-      const created = await workflowApiV2.createRun(activeWorkflowId, saved.revision, runInput, runEnvironment, pendingRunRequest.current.key, launchContext, variableEnvironmentRef.current ?? undefined);
+      const created: Awaited<ReturnType<WorkflowApiV2["createRun"]>> = workflowApiV2 instanceof BrowserWorkflowApi ? await workflowApiV2.createRun(activeWorkflowId, saved.revision, runInput, runEnvironment, pendingRunRequest.current.key, launchContext, variableEnvironmentRef.current ?? undefined,consent) : await workflowApiV2.createRun(activeWorkflowId, saved.revision, runInput, runEnvironment, pendingRunRequest.current.key, launchContext, variableEnvironmentRef.current ?? undefined);
       pendingRunRequest.current = null; setSubmitUnknown(false);
       if (JSON.stringify(inputRef.current) === JSON.stringify(runInput)) setInputDirty(false);
       clearRunObservation("current"); setObservedRunId(created.historyExpired ? null : created.runId);
@@ -494,5 +505,5 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
     await reloadEnvironments();
     await loadTools(environmentChoice.current);
   });
-  return { definition, editor, observedRunId, observedThreadId: observationThread.current, threads, threadsError, historyExpired, currentThread:threadView?.currentRunId===observedRunId?threadView:null, threadView, evaluations, evaluationError, evaluationLoading, refreshEvaluations, retryEvaluation, selectThread, exitObservation:()=>clearRunObservation(), captureSessionRecovery, editDefinition, editEditor, editDocument, endEditGroup, undo, redo, discard, canUndo: historyVersion >= 0 && timeline.current.past.length > 0, canRedo: timeline.current.future.length > 0, definitionDirty, inputDirty, inputInvalid, setInputInvalid: changeInputInvalid, submitUnknown, confirmSubmission, runPreparationFailure, runPreparationStage, awaitingRunRecord: Boolean(observedRunId) && !run && !historyExpired, dirty, busy, runSnapshotError, retryRunSnapshot: () => setSnapshotRequestVersion(current => current + 1), cancelPending: cancelPendingRunId !== null && cancelPendingRunId === run?.runId, error, saveConflict: failure.code === "REVISION_CONFLICT", notice:runNotice?.runId===observedRunId&&!terminal.has(run?.status??"")?runNotice.text:notice, setError, diagnostics, environments, initialLoadStatus, environmentError, environmentRef, setEnvironmentRef: changeEnvironment, tools, toolsLoading, toolsLoaded, toolsError, input, setInput: changeInput, replaceInput, clearInvocationInput, inputResetVersion, run, runOrigin, runSnapshot, events, steps, observationComplete, history, refreshEnvironments, setVariableEnvironment, refreshTools, refreshEnvironmentResources, saveDocument, restoreDocument, rejectRunPreparation, validate, startRun, selectRun, resumeThread, cancel, discover, operation };
+  return { definition, editor, observedRunId, observedThreadId: observationThread.current, threads, threadsError, historyExpired, currentThread:threadView?.currentRunId===observedRunId?threadView:null, threadView, evaluations, evaluationError, evaluationLoading, refreshEvaluations, retryEvaluation, selectThread, exitObservation:()=>clearRunObservation(), captureSessionRecovery, editDefinition, editEditor, editDocument, endEditGroup, undo, redo, discard, acceptResourceRevision, canUndo: historyVersion >= 0 && timeline.current.past.length > 0, canRedo: timeline.current.future.length > 0, definitionDirty, inputDirty, inputInvalid, setInputInvalid: changeInputInvalid, submitUnknown, confirmSubmission, runPreparationFailure, runPreparationStage, awaitingRunRecord: Boolean(observedRunId) && !run && !historyExpired, dirty, busy, runSnapshotError, retryRunSnapshot: () => setSnapshotRequestVersion(current => current + 1), cancelPending: cancelPendingRunId !== null && cancelPendingRunId === run?.runId, error, saveConflict: failure.code === "REVISION_CONFLICT", notice:runNotice?.runId===observedRunId&&!terminal.has(run?.status??"")?runNotice.text:notice, setError, diagnostics, environments, initialLoadStatus, environmentError, environmentRef, setEnvironmentRef: changeEnvironment, tools, toolsLoading, toolsLoaded, toolsError, input, setInput: changeInput, replaceInput, clearInvocationInput, inputResetVersion, run, runOrigin, runSnapshot, events, steps, observationComplete, history, refreshEnvironments, setVariableEnvironment, refreshTools, refreshEnvironmentResources, saveDocument, restoreDocument, rejectRunPreparation, validate, startRun, selectRun, resumeThread, cancel, discover, operation };
 }

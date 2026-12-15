@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { useState } from "react";
-import type { ResultPresentation } from "@/shared/workflow/resultPresentation";
+import { richModes, type ResultPresentation } from "@/shared/workflow/resultPresentation";
 import type { JsonSchema, WorkflowDefinitionV2 } from "../../domain/v2/types";
 
 type Props = {
@@ -33,6 +33,8 @@ export function ResultPresentationFields({ definition, presentation, onChange, o
   return <fieldset className="wf-node-form" disabled={readOnly}>
     <p className="wf-field-note">设置完成后用户先看到的内容。多个结束节点共用这项设置。</p>
     <label>展示方式<select aria-label="展示方式" value={presentation?.mode ?? "auto"} onChange={event => {
+      const mode=richModes.find(m=>m===event.target.value);
+      if(mode){onChange({mode,field:mapped[0]});return}
       switch (event.target.value) {
         case "text": onChange({ mode: "text", field: textOutputs[0] }); break;
         case "fields": onChange({ mode: "fields", fields: [mapped[0]] }); break;
@@ -40,11 +42,13 @@ export function ResultPresentationFields({ definition, presentation, onChange, o
         default: onChange();
       }
     }}>
-      <option value="auto">自动（兼容已有工作流）</option>
+      <option value="auto">自动（按内容展示）</option>
       <option value="text" disabled={!textOutputs.length}>文本结论</option>
       <option value="fields" disabled={!mapped.length}>重点字段</option>
+      {richModes.map((m,i)=><option key={m} value={m} disabled={!mapped.length}>{["Markdown 正文","文档卡片","表格","图片","文件","结构化数据","音频或视频"][i]}</option>)}
       <option value="status">仅显示运行状态</option>
     </select></label>
+    {presentation&&"field" in presentation&&presentation.mode!=="text"&&<label>展示字段<select value={presentation.field} onChange={event=>onChange({...presentation,field:event.target.value})}>{mapped.map(k=><option key={k} value={k}>{label(k)}</option>)}</select></label>}
     {presentation?.mode === "text" ? <label>结论字段<select aria-label="结论字段" value={presentation.field} onChange={event => onChange({ mode: "text", field: event.target.value })}>
       {!textOutputs.includes(presentation.field) ? <option value={presentation.field}>映射已失效 · {presentation.field}</option> : null}
       {textOutputs.map(key => <option key={key} value={key}>{label(key)}</option>)}

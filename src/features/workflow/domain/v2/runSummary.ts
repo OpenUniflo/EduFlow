@@ -192,10 +192,11 @@ function countSummary(value: JsonValue | undefined): string {
  */
 export function summarizeNodeRun(
   node: WorkflowNodeV2 | undefined,
-  step: Pick<WorkflowStepV2, "status" | "output" | "error"> | undefined,
+  step: Pick<WorkflowStepV2, "status" | "output" | "error" | "recovery"> | undefined,
   options: { errorMessage?: string } = {},
 ): RunBubbleSummary {
   if (!step) return { tone: "ok", text: "尚无运行结果" };
+  if (step.recovery) return { tone:"waiting",text:step.recovery.message + (step.recovery.mode==="failure"?" · 已转失败分支":" · 已记录不可用") };
   if (step.status === "failed" || step.status === "interrupted") {
     return { tone: "failed", text: options.errorMessage?.trim() || "运行失败，请查看详情" };
   }
@@ -206,8 +207,10 @@ export function summarizeNodeRun(
   const output = step.output;
   if (node?.type === "core.llm" && !node.config.agent) {
     const text = textOf(output);
-    if (!text || !text.trim()) return { tone: "ok", text: "模型没有返回文本" };
-    return { tone: "ok", text: `回答 ${textLength(text)} 字` };
+    if (text?.trim()) return { tone: "ok", text: `回答 ${textLength(text)} 字` };
+    const toolCalls = output && typeof output === "object" && !Array.isArray(output) ? output.toolCalls : undefined;
+    if (Array.isArray(toolCalls) && toolCalls.length) return { tone: "ok", text: `已发出 ${toolCalls.length} 条工具调用` };
+    return { tone: "ok", text: "模型没有返回文本" };
   }
   if (node?.type === "core.router") {
     const label = routerLabel(node, output);

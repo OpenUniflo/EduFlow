@@ -122,6 +122,29 @@ function normalizeConfiguration(value: WorkflowConfiguration): WorkflowConfigura
   };
 }
 const jsonRequest = <T>(resource: string, method: string, body: unknown, query?: Record<string, string | number | undefined>) => apiRequest<T>(endpoint(resource, query), { method, body: JSON.stringify(body) });
+export type WorkflowNodeTestInput = {
+  upstream?:boolean;
+  workflowId: string;
+  baseRevision: number;
+  definition: WorkflowDefinitionV2;
+  nodeId: string;
+  input: JsonValue;
+  state: JsonValue;
+  environmentRef: string;
+  confirmExternalEffect: boolean;
+};
+
+export type WorkflowNodeTestResult = {
+  recovery?:import("../../domain/v2/types").StepRecovery;
+  mode: string;
+  input: JsonValue;
+  output: JsonValue;
+  writes: JsonValue;
+  stateBefore: JsonValue;
+  stateAfter: JsonValue;
+  usageTokens?: number;
+};
+
 export class WorkflowApiV2 {
   p5<T>(body:Record<string,unknown>) { return jsonRequest<T>("p5","POST",body); }
   async list() {
@@ -146,8 +169,10 @@ export class WorkflowApiV2 {
   saveEditor(editor: EditorDocumentV2, baseEditorRevision: number) { return jsonRequest<{ editorRevision: number }>("editor", "PUT", { editor, baseEditorRevision }, { id: editor.workflowId }); }
   copy(workflowId: string, revision: number, name?: string, creationId?: string) { return jsonRequest<{ workflowId: string; revision: number }>("definitions", "POST", { sourceWorkflowId: workflowId, sourceRevision: revision, ...(name ? {name} : {}), ...(creationId ? {creationId} : {}) }, { op: "copy" }); }
   archive(workflowId: string, baseRevision: number) { return jsonRequest<{ ok: boolean }>("definitions", "DELETE", { baseRevision }, { id: workflowId }); }
-  testNode(body: {workflowId:string;baseRevision:number;definition:WorkflowDefinitionV2;nodeId:string;input:JsonValue;state:JsonValue;environmentRef:string;confirmExternalEffect:boolean}) { return jsonRequest<{mode:string;input:JsonValue;output:JsonValue;writes:JsonValue;stateBefore:JsonValue;stateAfter:JsonValue}>("node-tests","POST",body); }
-  mcpMarket(query:{q?:string;category?:string;page?:number;limit?:number} = {}) { return apiRequest<McpMarketPage>(endpoint("mcp-market",{view:"catalog",...query})); }
+  testNode(body: WorkflowNodeTestInput, signal?: AbortSignal, _variableEnvironmentId?: string) {
+    return apiRequest<WorkflowNodeTestResult>(endpoint("node-tests"), { method: "POST", body: JSON.stringify(body), signal });
+  }
+  mcpMarket(query:{auth?:string;q?:string;category?:string;page?:number;limit?:number} = {}) { return apiRequest<McpMarketPage>(endpoint("mcp-market",{view:"catalog",...query})); }
   syncMcpMarket(maxPages?:number) { return jsonRequest<McpMarketSync>("mcp-market","POST",{action:"sync",...(maxPages?{maxPages}:{})}); }
   supplementMcpMarket(input:Record<string,unknown>) { return jsonRequest<unknown>("mcp-market","POST",{action:"supplement",...input}); }
   removeMcpMarketServer(id:string) { return jsonRequest<{ok:boolean}>("mcp-market","POST",{action:"remove",id}); }

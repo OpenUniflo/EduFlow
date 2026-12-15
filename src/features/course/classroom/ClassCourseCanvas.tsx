@@ -1,0 +1,364 @@
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import { CoursePageHeader } from "../pages/CoursePageHeader";
+import "../pages/coursePage.css";
+import "./classCourseScene.css";
+import {
+  lazy,
+  Suspense,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import { ClassTrail } from "./ClassTrail";
+import { changeSurface, courseViewState, type EditorView } from "./editorView";
+import { ChevronDown, Settings2, X, Files, Library, Plus } from "lucide-react";
+import "./studioCanvas.css";
+import "./unified.css";
+const ClassCourseTree = lazy(() =>
+  import("./ClassCourseTree").then((m) => ({ default: m.ClassCourseTree })),
+);
+const emptyIds: ReadonlySet<string> = new Set();
+import type { ClassCourseMap } from "./courseMap";
+
+export type MapEdit = {
+  saving: boolean;
+  nameValue: string;
+  changeName(value: string): void;
+  naming: string | null;
+  draggedTask: string;
+  editName(id: string | null): void;
+  renameChapter(id: string, title: string): void;
+  addChapter(after?: string): void;
+  reorderChapter(id: string, before: string): void;
+  linkDraft(task: string, node: string): void;
+  addNode(chapter: string, before?: string): void;
+  addConnection(from: string, to: string): void;
+  move(node: string, chapter: string, before?: string): void;
+  options: ReactNode;
+  draftCount: number;
+  resources(): void;
+  drafts(): void;
+};
+export function ClassCourseCanvas({
+  map,
+  courseId,
+  designStatus,
+  memory,
+  back,
+  cancelConnection,
+  backTo,
+  backLabel,
+  edit,
+  tools,
+  inspect,
+  close,
+  selected,
+  selectedTask,
+  learner = false,
+  pending,
+  nodeDetail,
+  initialTaskLayer = false,
+  learning = emptyIds,
+  learned = emptyIds,
+  taskStates,
+}: {
+  map: ClassCourseMap;
+  courseId: string;
+  designStatus?: string;
+  memory: EditorView;
+  back?(): void;
+  cancelConnection?: () => void;
+  backTo: string;
+  backLabel: string;
+  edit?: MapEdit;
+  tools: ReactNode;
+  inspect(id: string, task?: string, taskLayer?: boolean): void;
+  learning?: ReadonlySet<string>;
+  learned?: ReadonlySet<string>;
+  taskStates?: ReadonlyMap<string, string>;
+  close(): void;
+  selected: string;
+  selectedTask?: string;
+  pending?: ReactNode;
+  learner?: boolean;
+  nodeDetail?: ReactNode;
+  initialTaskLayer?: boolean;
+}) {
+  const navigate = useNavigate();
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const opened = Boolean(nodeDetail);
+  const origin = useRef<HTMLElement | null>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
+  const [collapsed, fold] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const view = courseViewState(
+    params,
+    learner && !params.has("focus")
+      ? "route"
+      : params.has("resume")
+        ? (memory.view ?? "tree")
+        : "tree",
+  );
+  const practice = params.has("layer")
+    ? params.get("layer") === "practice"
+    : params.has("resume")
+      ? (memory.practice ?? initialTaskLayer)
+      : initialTaskLayer;
+  const anchor = selected || params.get("anchor") || "";
+  const taskAnchor = selectedTask || params.get("station");
+  const focus = taskAnchor ? "assignment:" + taskAnchor : anchor;
+  useLayoutEffect(() => {
+    memory.view = view;
+    memory.practice = practice;
+    memory.focus = focus;
+  }, [view, practice, memory, focus]);
+  useLayoutEffect(() => {
+    fold(false);
+  }, [view, selected, selectedTask, opened, memory]);
+  function show(next: "tree" | "route") {
+    if (next === view) return;
+    cancelConnection?.();
+    if (menu.current) menu.current.open = false;
+    const nextParams = changeSurface(
+      params,
+      next,
+      practice,
+      anchor,
+      taskAnchor || undefined,
+    );
+    if (
+      anchor &&
+      next === "route" &&
+      (opened || memory.focus !== memory.routeAnchor)
+    )
+      memory.scroll = undefined;
+    if (view === "route") memory.routeAnchor = focus;
+    setParams(nextParams, { state: location.state });
+  }
+  function swap(next: boolean) {
+    if (next === practice) return;
+    memory.practice = next;
+    if (selected && opened) choose(selected, next);
+    else {
+      const changed = new URLSearchParams(params);
+      changed.set("layer", next ? "practice" : "knowledge");
+      setParams(changed, { replace: true, state: location.state });
+    }
+  }
+  useEffect(() => {
+    if (!opened) return;
+    origin.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    return () => {
+      if (origin.current?.isConnected)
+        origin.current.focus({ preventScroll: true });
+    };
+  }, [opened]);
+  useEffect(() => {
+    const outside = (e: PointerEvent) => {
+      if (menu.current && !menu.current.contains(e.target as Node))
+        menu.current.open = false;
+    };
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.key !== "Escape" ||
+        e.defaultPrevented ||
+        document.querySelector('dialog[open],[aria-modal="true"]')
+      )
+        return;
+      if (menu.current?.open) {
+        menu.current.open = false;
+        menu.current.querySelector("summary")?.focus();
+      } else if (cancelConnection) cancelConnection();
+      else if (opened) closeRef.current();
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", key);
+    };
+  }, [opened, cancelConnection]);
+  const nodes = map.chapters.flatMap((ch) => ch.nodes);
+  const learnedCount = nodes.filter((node) => learned.has(node.id)).length;
+  const choose = (id: string, practice: boolean) => {
+    const node = nodes.find((n) => n.id === id);
+    if (node)
+      inspect(
+        id,
+        practice && node.tasks.length === 1 ? node.tasks[0].id : undefined,
+        practice,
+      );
+  };
+  const actions = edit && {
+    ...edit,
+    create: edit.addChapter,
+    editName: edit.editName,
+    rename: edit.renameChapter,
+    reorder: edit.reorderChapter,
+    insert: edit.addNode,
+    insertAt: (chapter: string) => edit.addNode(chapter),
+    linkTask: (n: string, t: string) => edit.linkDraft(t, n),
+  };
+  return (
+    <div
+      className="cw-map ef-course-page ef-imm-page"
+      data-view={view}
+      data-role={learner ? "learner" : edit ? "design" : "preview"}
+    >
+      <div className="ef-course-page-header-region">
+        <CoursePageHeader
+          courseTitle={map.title}
+          model={{
+            chapterCount: map.chapters.length,
+            total: nodes.length,
+            learned: learnedCount,
+            progress: nodes.length
+              ? Math.round((100 * learnedCount) / nodes.length)
+              : 0,
+            currentChapter: null,
+          }}
+          authenticated
+          designStatus={designStatus}
+          actions={
+            <div className="cw-header-actions">
+              {edit && (
+                <div className="cw-dock-group">
+                  <details className="cw-tool-menu" ref={menu}>
+                    <summary>
+                      <Settings2 size={16} />
+                      课程工具
+                      <ChevronDown size={14} />
+                    </summary>
+                    <div
+                      onClick={(e) => {
+                        if ((e.target as HTMLElement).closest("button,a"))
+                          e.currentTarget
+                            .closest("details")
+                            ?.removeAttribute("open");
+                      }}
+                    >
+                      <button onClick={edit.drafts}>
+                        <Files size={16} />
+                        草稿任务 · {edit.draftCount}
+                      </button>
+                      <button onClick={edit.resources}>
+                        <Library size={16} />
+                        课程材料
+                      </button>
+                      <button onClick={() => edit.addChapter()}>
+                        <Plus size={16} />
+                        新建章节
+                      </button>
+                      {edit.options}
+                    </div>
+                  </details>
+                </div>
+              )}
+              <div className="cw-dock-group">{tools}</div>
+            </div>
+          }
+          view={view}
+          backLabel={backLabel}
+          onBack={back ?? (() => navigate(backTo))}
+          onViewChange={show}
+        />
+      </div>
+      <div
+        className="cw-map-stage"
+        data-detail={view === "tree" && opened && !collapsed}
+      >
+        {pending ||
+          (!map.chapters.length ? (
+            <div className="cw-course-empty">
+              {edit ? (
+                <button
+                  className="cw-primary"
+                  disabled={edit.saving}
+                  onClick={() => edit.addChapter()}
+                >
+                  ＋ 添加第一章
+                </button>
+              ) : (
+                <p>尚无章节</p>
+              )}
+            </div>
+          ) : view === "tree" ? (
+            <Suspense
+              fallback={
+                <p className="course-layout-status" role="status">
+                  正在打开课程树…
+                </p>
+              }
+            >
+              <ClassCourseTree
+                courseId={courseId}
+                map={map}
+                taskStates={taskStates}
+                learning={learning}
+                learned={learned}
+                anchor={anchor}
+                practice={practice}
+                memory={memory}
+                detailOpen={opened && !collapsed}
+                swap={swap}
+                choose={choose}
+                close={close}
+                chapterActions={actions}
+                addTask={
+                  edit ? (id) => inspect(id, undefined, true) : undefined
+                }
+              />
+            </Suspense>
+          ) : (
+            <ClassTrail
+              map={map}
+              actions={actions}
+              learning={learning}
+              learned={learned}
+              memory={memory}
+              selected={selected}
+              selectedTask={selectedTask}
+              taskStates={taskStates}
+              inspect={inspect}
+              preview={!edit && !learner}
+              close={close}
+              detail={nodeDetail}
+              focus={focus}
+            />
+          ))}
+        {view === "tree" && opened && collapsed && (
+          <button className="ct-reopen" onClick={() => fold(false)}>
+            展开详情
+          </button>
+        )}
+        {view === "tree" && nodeDetail && !collapsed && (
+          <aside aria-label="课程详情" className="cw-map-panel cw-card">
+            <header>
+              <span>
+                {selectedTask ? "动手任务" : selected ? "知识点" : "课程工具"}
+              </span>
+              <button onClick={() => fold(true)} aria-label="收起详情">
+                <ChevronDown size={17} />
+              </button>
+              <button onClick={close} aria-label="关闭面板">
+                <X size={17} />
+              </button>
+            </header>
+            <div key={selectedTask || selected} className="cw-panel-content">
+              {nodeDetail}
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -42,13 +42,21 @@ export type ArchiveCourse = {
   state: ArchiveCourseState;
   progress: number;
   chapterCount: number;
-  lessonCount: number;
+  lessonCount?: number;
   knowledgeCount: number;
   assignmentCount: number;
   coveredKnowledgeIds: string[];
   nextLabel: string;
   accentColor?: string;
   updatedAt?: string;
+  /** Set only for a class-issued Course card; ordinary Courses never carry it. */
+  classroom?: {
+    deliveryId: string;
+    classId: string;
+    className: string;
+    courseId: string;
+    revision: number;
+  };
 };
 
 export type ArchiveStats = {

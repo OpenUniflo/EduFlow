@@ -374,3 +374,13 @@
     align-content: center;
   }
 }
+
+.ef-course-create { position:fixed; inset:0; margin:auto; width:min(440px,94vw); border:1px solid var(--line); border-radius:var(--r-16); padding:24px; color:var(--ink); background:var(--surface); }
+.ef-course-create::backdrop { background:color-mix(in srgb,var(--ink) 40%,transparent); }
+.ef-course-create form,.ef-course-create label { display:grid; gap:10px; }
+.ef-course-create form { gap:18px; }
+.ef-course-create :is(input,textarea) { font:inherit; border:1px solid var(--line-strong); border-radius:var(--r-8); padding:9px 12px; }
+.ef-course-create footer { display:flex; align-items:center; justify-content:flex-end; gap:8px; }
+.ef-course-create footer a { margin-right:auto; }
+.ef-teach-card h2 a, .ef-teach-card h2 a:visited { color:var(--ink); text-decoration:none; }
+.ef-teach-card h2 a:hover { color:var(--brand-ink); text-decoration:underline; }

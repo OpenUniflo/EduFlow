@@ -36,12 +36,15 @@ describe("records formatting", () => {
     expect(recordStatusLabel(event({ type: "micro", status: "learned" }))).toBe("已学");
     expect(recordStatusLabel(event({ type: "route", status: "version", versionNumber: 4 }))).toBe("v4");
     expect(recordStatusTone(event({ type: "route", status: "version" }))).toBe("brand");
+    expect(recordStatusLabel(event({ type: "practice", status: "withdrawn" }))).toBe("已撤回");
+    expect(recordStatusTone(event({ type: "practice", status: "withdrawn" }))).toBe("quiet");
   });
 
   it("builds only real metadata fields and a compact date span", () => {
     expect(recordMetaParts(event())).toEqual(["AI Agent 开发基础", "第 2 章", "第 3 次", "得分 94 / 100", "2 条依据"]);
     expect(recordMetaParts(event({ type: "route", status: "version", meta: { source: "adjustment", addedSteps: 2, removedSteps: 1 } }))).toEqual(["AI Agent 开发基础", "调整路线", "+2 步 / −1 步"]);
     expect(recordMetaParts(event({ type: "micro", status: "learned", meta: { estimatedMinutes: 6 } }))).toEqual(["AI Agent 开发基础", "约 6 分钟", "已学"]);
+    expect(recordMetaParts(event({ type: "practice", status: "withdrawn", meta: { className: "Class A", attemptNumber: 2, taskRevision: 3 } }))).toEqual(["AI Agent 开发基础", "Class A", "第 2 次", "题面 v3"]);
     expect(formatRecordDateRange("2026-09-01", "2026-11-02")).toBe("2026-09 – 2026-11");
     expect(formatRecordDateRange(null, null)).toBe("—");
   });
@@ -60,5 +63,22 @@ describe("records formatting", () => {
     expect(lines[1]).toContain("\"2026-11-02 09:05\"");
     expect(lines[1]).toContain("需修改，请根据评语调整后重新提交；错误处理路径不完整；功能 20 / 40");
     expect(lines[1]).not.toContain("needs_revision");
+  });
+
+  it("exports class submissions with their class, task revision, withdrawal and frozen link", () => {
+    const csv = buildRecordsCsv([
+      event({
+        type: "practice",
+        status: "withdrawn",
+        title: "Same Class Task",
+        courseTitle: "Class Course",
+        meta: { className: "Class A", attemptNumber: 2, taskRevision: 3, withdrawnAt: "2026-11-02T02:00:00.000Z" },
+        links: [{ kind: "workflow", label: "查看冻结提交", to: "/works/w1?submission=r1&run=run1" }]
+      })
+    ], "Asia/Shanghai", new Date("2026-11-02T12:00:00.000Z"));
+    expect(csv.content).toContain("\"Class Course · Class A\"");
+    expect(csv.content).toContain("\"题面 v3\"");
+    expect(csv.content).toContain("\"已撤回\"");
+    expect(csv.content).toContain("\"查看冻结提交 /works/w1?submission=r1&run=run1\"");
   });
 });
