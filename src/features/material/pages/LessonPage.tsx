@@ -1,3 +1,4 @@
+import { canPersistReading, scheduleReadingSave } from "./readingPersistence";
 import { resolveMicroLearningReturnTarget } from "@/features/learning/micro/microLearning";
 import { ArrowLeft, ArrowRight, Check, Send, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -53,7 +54,6 @@ function MaterialReaderShell({ runtime, material, userState, savedState, session
   const [assistantInput, setAssistantInput] = useState("");
   const [assistantPreview, setAssistantPreview] = useState<LessonAssistantResult | null>(null);
   const renderedMaterial = useMemo(() => ({ ...material, segments: draftSegments }), [draftSegments, material]);
-  const persistTimerRef = useRef<number | null>(null);
   const [visiblePdfSegment, setVisiblePdfSegment] = useState<string>();
   const viewedSegmentIdsRef = useRef(new Set(savedState?.viewedSegmentIds ?? savedState?.completedSegmentIds ?? []));
 
@@ -96,11 +96,11 @@ function MaterialReaderShell({ runtime, material, userState, savedState, session
   }, [currentPagePrimaryKnowledgeId, reader.activeSegmentId]);
 
   useEffect(() => {
-    if (!session || !reader.activeSegmentId || material.id.startsWith("draft-material-")) return;
+    if (!session || !reader.activeSegmentId ||
+        !canPersistReading(runtime.course.lifecycle, experience, Boolean(draftState), material.id)) return;
     if (material.type === "pdf" && visiblePdfSegment !== reader.activeSegmentId) return;
     viewedSegmentIdsRef.current.add(reader.activeSegmentId);
-    if (persistTimerRef.current) window.clearTimeout(persistTimerRef.current);
-    persistTimerRef.current = window.setTimeout(() => {
+    return scheduleReadingSave(() => {
       const viewedSegmentIds = orderedSegments.map((segment) => segment.id).filter((id) => viewedSegmentIdsRef.current.has(id));
       updateMaterialReadingState(session.userId, runtime.course.id, lesson?.id, material.id, {
         recentSegmentId: reader.activeSegmentId,
@@ -108,8 +108,7 @@ function MaterialReaderShell({ runtime, material, userState, savedState, session
         progress: Math.round((viewedSegmentIds.length / Math.max(1, material.segments.length)) * 100)
       });
     }, PERSIST_DELAY_MS);
-    return () => { if (persistTimerRef.current) window.clearTimeout(persistTimerRef.current); };
-  }, [lesson, material, orderedSegments, reader.activeSegmentId, runtime.course.id, session, visiblePdfSegment]);
+  }, [draftState, experience, lesson, material, orderedSegments, reader.activeSegmentId, runtime.course.id, runtime.course.lifecycle, session, visiblePdfSegment]);
 
   useEffect(() => {
     if (activeAssignmentId && !knowledgeAssignmentContexts.some((context) => context.assignmentId === activeAssignmentId)) setActiveAssignmentId(null);
