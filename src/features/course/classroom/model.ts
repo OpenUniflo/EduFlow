@@ -55,7 +55,7 @@ export type PracticeStudent = { id: string; name: string; number: string };
 export type PracticeSubmissionStatus = "submitted" | "accepted" | "needs_revision";
 export type PracticeWithdrawalSource = "panel" | "assistant";
 export type PracticeReceipt = {
-  work?: { workflowId: string; runId: string };
+  work?: { workflowId: string; runId?: string; revision?:number };
   id: string;
   created_at: string;
   status: PracticeSubmissionStatus;
@@ -66,6 +66,7 @@ export type PracticeReceipt = {
 };
 /** One immutable submission row. Withdrawal marks it; it never removes history. */
 export type PracticeSubmission = Pick<PracticeReceipt, "id" | "created_at" | "status" | "metrics" | "withdrawn_at" | "withdrawal_source"> & {
+  source?: string | null;
   workflowId?: string | null;
 };
 /** The learner's selected work and runs for one delivery, stored per user/task. */

@@ -1,7 +1,7 @@
 import type { PracticeReceipt } from "./model";
 import type { WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
 
-export type ClassReceiptWorkflow = { workflowId: string; name: string; revision: number; runId: string; caseId: string };
+export type ClassReceiptWorkflow = { workflowId: string; name: string; revision: number; runId?: string; caseId?: string };
 
 export type ClassReceiptSummary = {
   roundId?:string; roundNumber?:number; roundOpenedAt?:string;
@@ -39,7 +39,7 @@ export function submittedWorkUrl(workflowId: string, submissionId: string, runId
   return "/works/" + encodeURIComponent(workflowId) + "?" + query;
 }
 
-export function teacherSubmissionUrl(submissionId: string, work: {workflowId:string;runId:string} | undefined, filters: URLSearchParams) {
+export function teacherSubmissionUrl(submissionId: string, work: {workflowId:string;runId?:string} | undefined, filters: URLSearchParams) {
   const query = new URLSearchParams(filters);
   query.set("review", "1");
   return work ? submittedWorkUrl(work.workflowId, submissionId, work.runId, query)

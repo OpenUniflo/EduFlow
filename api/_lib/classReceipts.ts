@@ -25,7 +25,7 @@ type ReceiptDbRow = Record<string, unknown> & {
   };
 };
 
-const receiptSelect = "id,created_at,status,delivery:class_task_deliveries!inner(id,student_id,round_id,release:class_task_releases!inner(class_id,course_id,task_id,draft_revision,title:requirements->>title,course:requirements->>courseTitle,teaching_classes(name)))";
+const receiptSelect = "source:artifact->>workflowId,workName:artifact->pack->root->definition->>name,workVersion:artifact->>revision,id,created_at,status,delivery:class_task_deliveries!inner(id,student_id,round_id,release:class_task_releases!inner(class_id,course_id,task_id,draft_revision,title:requirements->>title,course:requirements->>courseTitle,teaching_classes(name)))";
 // Select just the scalars needed by history, including every run available in one submission.
 const receiptRunFields = Array.from({ length: maxClassSubmissionRuns }, (_, index) => {
   const definition = `runs->${index}->document->definition`;
@@ -38,6 +38,8 @@ const receiptRunFields = Array.from({ length: maxClassSubmissionRuns }, (_, inde
   ];
 });
 function receiptWorkflows(row: ReceiptDbRow): ClassReceiptWorkflow[] {
+  if(typeof row.source==="string"&&row.source)
+    return [{workflowId:row.source,name:String(row.workName),revision:Number(row.workVersion)}];
   const workflows: ClassReceiptWorkflow[] = [];
   for (let index = 0; index < maxClassSubmissionRuns; index += 1) {
     const workflowId = row[`w${index}id`];

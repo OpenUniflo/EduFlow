@@ -1,13 +1,13 @@
 import { deploymentFeatures } from "../_lib/runtime.js";
-import { requireSafeSubmission } from "../_lib/submissionPrivacy.js";
+import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
 import {classRounds} from "../_lib/classRounds.js";
 import {allRows} from "../_lib/query.js";
 import {createHash} from 'node:crypto';
 import {teachingPack,type TeachingPack} from '../../src/features/workflow/domain/v2/teachingPack.js';
 import {workflowSecretProjection} from '../_lib/workflowV2Protocol.js';
 import {checkFiles} from "./workflowFiles.js";
-import {caseSchema,uploadKeys,localFileUsed,isSlot,obj,fileFields,refs} from "../../src/features/workflow/domain/v2/files.js";
-import {publicTask,ruleMarks} from "../../src/features/course/classroom/assessment.js";
+import {caseSchema,refs} from "../../src/features/workflow/domain/v2/files.js";
+import {publicTask} from "../../src/features/course/classroom/assessment.js";
 import { listOwnClassReceipts } from "../_lib/classReceipts.js";
 import { loadTemplatePackage } from "../_lib/workflowTemplatePackage.js";
 import { createEditorV2 } from "../../src/features/workflow/domain/v2/factory.js";
@@ -23,7 +23,7 @@ import { handleApi, ApiError, json, methodNotAllowed } from "../_lib/http.js";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import {
   buildClassTasks,
-  validateClassRuns,
+
   type SavedCourseDraft,
 } from "../_lib/classPractice.js";
 import type {
@@ -72,7 +72,7 @@ const uuid = z.uuid(),
   ids = z.array(uuid).max(1000),
   text = z.string().trim().min(1).max(180);
 const receiptFields = "id,delivery_id,created_at,status,metrics,feedback,withdrawn_at,withdrawal_source";
-const firstRunFields = "runId:runs->0->>runId,workflowId:runs->0->document->definition->>workflowId";
+const firstRunFields = "source:artifact->>workflowId,artifactVersion:artifact->>revision,runId:runs->0->>runId,workflowId:runs->0->document->definition->>workflowId";
 type ReceiptRow = Record<string, unknown>;
 function selectedRun(runs: PracticeRun[], workflowId: string) {
   const matching = runs.filter(
@@ -98,11 +98,12 @@ async function latestReceipts(db: DB, deliveries: string[], withWorkflow = false
       const batch = rows.slice(start, start + 80);
       const refs = data(await db.from("class_task_submissions")
         .select("id," + firstRunFields).in("id", batch.map(row => row.id))) as unknown as
-        {id:string;workflowId:string|null;runId:string|null}[];
+        {id:string;workflowId:string|null;runId:string|null;source?:string;artifactVersion?:string}[];
       const byId = new Map(refs.map(ref => [ref.id, ref]));
       for (const row of batch) {
         const ref = byId.get(row.id);
-        if (ref?.workflowId && ref.runId) row.work = {workflowId:ref.workflowId,runId:ref.runId};
+        if (ref?.source) row.work = {workflowId:ref.source, revision:Number(ref.artifactVersion)};
+        else if (ref?.workflowId && ref.runId) row.work = {workflowId:ref.workflowId,runId:ref.runId};
       }
     }
   }
@@ -286,7 +287,7 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
         await db
           .from("class_task_submissions")
           .select(
-            "id,created_at,status,withdrawn_at,withdrawal_source,metrics,workflowId:runs->0->document->definition->>workflowId",
+            "id,created_at,status,withdrawn_at,withdrawal_source,metrics,source:artifact->>workflowId,workflowId:runs->0->document->definition->>workflowId",
           )
           .eq("delivery_id", id)
           .order("created_at", { ascending: false })
@@ -627,6 +628,18 @@ export default handleApi(async (req, res) => {
   }
   if (op === "own-workflow") {
     const workflowId = parse(text, req.query.id);
+    const frozen = data(await db.from("class_task_submissions")
+      .select("created_at,artifact,delivery:class_task_deliveries!inner(student_id)")
+      .eq("delivery.student_id",actor).eq("artifact->>workflowId",workflowId)
+      .order("created_at",{ascending:false}).limit(1).maybeSingle());
+    if(frozen?.artifact){
+      const {pack,revision} = frozen.artifact as WorkArtifact;
+      const document=pack.root;
+      document.definition.workflowId=document.editor.workflowId=workflowId;
+      document.definition.revision=document.editor.definitionRevision=revision;
+      json(res,200,{ownerId:actor,document,references:pack.children.map(d=>d.definition),updatedAt:frozen.created_at});
+      return;
+    }
     const rows = (data(
       await db
         .from("class_task_submissions")
@@ -832,41 +845,17 @@ export default handleApi(async (req, res) => {
       json(res, 200, { started: true });
       return;
     }
-    if(op==="check-case"){
-      const input=parse(z.object({caseId:text,output:z.json()}),b)
-      requireSafeSubmission(input.output);
-      const ex=d.task.cases.find(c=>c.id===input.caseId)
-      if(!d.started||!ex||!d.task.rubric)throw missing()
-      json(res,200,{marks:ruleMarks(d.task.rubric,ex,input.output)})
-      return
+    if(op==="check-case") throw new ApiError(410,"local_only","运行结果仅保留在本机，请刷新页面。");
+    const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown()}).strict(),b);
+    let artifact: WorkArtifact;
+    try {
+      artifact = readWorkArtifact(body.artifact,d.task);
+    } catch {
+      throw new ApiError(422,"invalid_artifact","请检查作品结构、资源需求、隐私信息和任务输入输出格式。");
     }
-    const { runs, metrics } = validateClassRuns(d.task, b.runs,d.releaseId);
-    for(const run of runs){
-      const sample = d.task.cases.find(c=>c.id===run.caseId)!;
-      const keys = uploadKeys(sample.input);
-      const schema = d.task.inputSchema;
-      if (keys.length) {
-        if (!schema) throw new ApiError(422,"invalid_files","缺少案例输入定义。");
-        const properties = {...obj(schema.properties)};
-        for (const field of fileFields(schema)) {
-          if (isSlot(obj(sample.input)[field.key])) properties[field.key] = {const:localFileUsed};
-        }
-        if (!validateSchemaValue({...schema,properties},run.input).valid)
-          throw new ApiError(422,"invalid_files","请重新运行并检查文件使用标记及案例字段。");
-      }
-      if (d.task.outputSchema && !validateSchemaValue(d.task.outputSchema,run.output).valid)
-        throw new ApiError(422,"invalid_output","运行结果不符合题面格式。");
-    }
-    const id = data(
-      await db.rpc("submit_class_work", {
-        p_actor: actor,
-        p_delivery: d.id,
-        p_release: d.releaseId,
-        p_request: parse(uuid, b.requestId),
-        p_runs: runs,
-        p_metrics: metrics,
-      }),
-    );
+    const id = data(await db.rpc("submit_class_artifact",{
+      p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_request:body.requestId,p_artifact:artifact
+    }));
     json(res, 200, { id });
     return;
   }
@@ -1079,11 +1068,11 @@ export default handleApi(async (req, res) => {
       submission: data(
         await db
           .from("class_task_submissions")
-          .select(receiptFields + ",runs")
+          .select(receiptFields + ",runs,artifact,artifact_digest")
           .eq("id", id)
           .single(),
       ),
-      task: brief(r.requirements),
+      task: op==="submission" ? {...brief(r.requirements),cases:r.requirements.cases} : brief(r.requirements),
       revision: r.draft_revision,
       ...(await classRounds(db,[r.round_id]))(r.round_id),
       studentId: d.student_id,
