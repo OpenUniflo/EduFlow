@@ -24,7 +24,7 @@ export function SubmissionTrial({source,onTrace}: {source: PracticeRun; onTrace(
   return <Trial source={{...source,input:{...obj(source.input),...obj(files)}}} onTrace={onTrace}/>;
 }
 
-function Trial({ source: submitted, onTrace }: { source: PracticeRun; onTrace(trace: PracticeRun): void }) {
+export function Trial({ source: submitted, onTrace }: { source: PracticeRun; onTrace(trace: PracticeRun): void }) {
   const [source] = useState(submitted);
   const [attempt, restart] = useState(0);
   const [record, setRecord] = useState<PracticeRun>();

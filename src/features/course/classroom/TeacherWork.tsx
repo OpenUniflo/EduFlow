@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { teacherSubmissionUrl } from "./receiptLinks";
 import { ChevronLeft } from "lucide-react";
-import { durationText, statusText, useClassData } from "./client";
+import { statusText, useClassData } from "./client";
 import { type ClassSubmission as Submission } from "./SubmittedWorkflow";
 import { RunSummary } from "./FrozenRunViewer";
 import {
@@ -151,9 +151,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
                 "对比",
                 "学生",
                 "状态",
-                "案例 / 运行",
-                "总 Token",
-                "耗时中位数",
+                "提交作品",
                 "任务版本",
               ].map((k) => (
                 <th key={k}>{k}</th>
@@ -196,22 +194,10 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
                       ) : (
                         r.student
                       )}
-                    {s && <small className="cw-mobile-usage">{s.metrics.runs} 次运行 · {s.metrics.tokens ?? "未提供"} Token · 中位 {durationText(s.metrics.medianMs)}</small>}
+                    {s && <small className="cw-mobile-usage">{s.work?.revision?"作品 v"+s.work.revision:"历史提交"}</small>}
                     </th>
                     <td><span className="ct-stage" data-state={s?.status}>{statusText(s?.status, r.started)}</span></td>
-                    <td>
-                      {s ? s.metrics.cases + " / " + s.metrics.runs : "—"}
-                    </td>
-                    <td>
-                      {s
-                        ? (s.metrics.tokens ?? "未提供") +
-                          (s.metrics.missingReceipts &&
-                          s.metrics.tokens !== null
-                            ? "（部分）"
-                            : "")
-                        : "—"}
-                    </td>
-                    <td>{s ? durationText(s.metrics.medianMs) : "—"}</td>
+                    <td>{s ? s.work?.revision?"作品 v"+s.work.revision:"历史提交" : "—"}</td>
                     <td>v{r.version}</td>
                   </tr>
                 );
@@ -261,6 +247,14 @@ export function ComparePage() {
       <h1>对比学生提交</h1>
       {!a || !b ? (
         <Notice error={left.error || right.error} />
+      ) : a && b && a.roundId===b.roundId && a.studentId!==b.studentId && (a.submission.artifact||b.submission.artifact) ? (
+        <section className="cw-card"><h2>作品对比</h2>{[a,b].map(item=>{
+          const doc=item.submission.artifact?.pack.root ?? item.submission.runs[0]?.document;
+          return doc&&<article key={item.submission.id}><h3>{item.student} · {doc.definition.name}</h3>
+            <p>{doc.definition.nodes.map(n=>n.label).join(" → ")}</p>
+            <Link to={teacherSubmissionUrl(item.submission.id,undefined,query)}>查看提交作品</Link>
+          </article>
+        })}</section>
       ) : sample ? (
         <>
           <label className="cw-select">

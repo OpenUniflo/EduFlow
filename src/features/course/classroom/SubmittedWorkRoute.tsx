@@ -51,7 +51,8 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const submittedRuns = entry?.submission.runs;
   const requestedRun = query.get("run");
   const run = submittedRuns?.find(item => item.runId === requestedRun) ?? submittedRuns?.[0];
-  if (!entry || !run || (expectedDelivery && entry.submission.delivery_id !== expectedDelivery)) {
+  const artifact=entry?.submission.artifact;
+  if (!entry || (!run && !artifact) || (expectedDelivery && entry.submission.delivery_id !== expectedDelivery)) {
     const error = result.error ?? (entry ? "此提交不属于当前任务或没有运行记录。" : "");
     return <main className="wf-v2-loading"><section className="wf-loading-error">
       <p role={error ? "alert" : "status"}>{error || "正在打开工作流…"}</p>
@@ -64,8 +65,8 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   function target(workflowId:string, receiptId:string, runId?:string) {
     return submittedWorkUrl(workflowId, receiptId, runId, linkContext);
   }
-  const workflowId = run.document.definition.workflowId;
-  const canonical = target(workflowId, submissionId, run.runId);
+  const workflowId = artifact?.workflowId ?? run!.document.definition.workflowId;
+  const canonical = target(workflowId, submissionId, run?.runId);
   // Old bookmarks, alternate cases, and prior attempts may point to a different
   // work identity. The authorized receipt supplies the definitive work and run IDs.
   if (location.pathname + location.search !== canonical) return <Navigate replace to={canonical} state={location.state}/>;

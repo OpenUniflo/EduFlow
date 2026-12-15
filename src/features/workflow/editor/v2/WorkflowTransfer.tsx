@@ -56,8 +56,9 @@ function trail(doc:WorkflowDocumentV2){
 export function WorkflowTransfer({api,request,close}:{api:BrowserWorkflowApi;request:TransferRequest;close:()=>void}){
   const owner=useAuth().session?.userId??"";
   const exporting=request.mode==="export", configuring=request.mode==="configure";
+  const trial=!!(configuring && request.trial);
   const key=storageKey(owner,request.mode==="configure"?(request.trial?"trial:":"")+request.pack.root.definition.workflowId+"@"+request.pack.root.definition.revision:request.mode);
-  const [draft]=useState(()=>exporting?{} as Draft:restore(key));
+  const [draft]=useState(()=>exporting||trial?{} as Draft:restore(key));
   const [pack,setPack]=useState(request.mode==="import"?draft.pack:request.pack);
   const [step,setStep]=useState(configuring?2:draft.pack?draft.step??1:1);
   const [review,setReview]=useState(!!draft.review);
@@ -92,10 +93,10 @@ export function WorkflowTransfer({api,request,close}:{api:BrowserWorkflowApi;req
   const body=useRef<HTMLDivElement>(null);
   function dismiss(){lock.current=true;try{sessionStorage.removeItem(key)}catch{/* unavailable */}close()}
   useEffect(()=>{
-    if(exporting||!pack||!owner||lock.current)return;
+    if(exporting||trial||!pack||!owner||lock.current)return;
     try{sessionStorage.setItem(key,JSON.stringify({at:Date.now(),pack:configuring?undefined:pack,step,editing,review,choices}))}
     catch{setError("浏览器无法暂存这份工作流。刷新前请先导入为作品。")}
-  },[pack,owner,key,step,editing,review,choices,configuring,exporting]);
+  },[pack,owner,key,step,editing,review,choices,configuring,exporting,trial]);
   useEffect(()=>{body.current?.scrollTo(0,0)},[step,editing,pack]);
   async function refresh(added?:string){
     if(!pack||exporting)return;
@@ -118,7 +119,12 @@ export function WorkflowTransfer({api,request,close}:{api:BrowserWorkflowApi;req
           if(created)next[need.key]=created;
           else if(prior)next[need.key]=options.find(o=>matches(o,prior));
           else if(!(need.key in old)){
-            if(need.kind==="model")next[need.key]=attachmentModel(need)?undefined:options.find(o=>o.ref===model?.providerRef&&o.model===model.modelRef)??(options.length===1?options[0]:undefined);
+            if(trial) {
+              const one=options.length===1?options[0]:undefined;
+              if(need.kind==="model") next[need.key]=attachmentModel(need)?undefined:one;
+              else if(one && need.uses.every(u=>u.hint?.url && !u.hint.destructive &&
+                u.hint.auth===cat.tools.find(t=>t.ref===one.ref)?.portable?.auth))next[need.key]=one;
+            } else if(need.kind==="model")next[need.key]=attachmentModel(need)?undefined:options.find(o=>o.ref===model?.providerRef&&o.model===model.modelRef)??(options.length===1?options[0]:undefined);
             else if(options.length===1&&need.uses.every(u=>u.hint?.readOnly&&u.hint.url&&!u.hint.destructive))next[need.key]=options[0];
           }
         }
@@ -245,7 +251,7 @@ export function WorkflowTransfer({api,request,close}:{api:BrowserWorkflowApi;req
         <button className="primary" type="button" disabled={busy||(step===1&&mustCheck&&!review)||(step===2&&loading)||(configuring&&!!request.complete&&pending>0)||(configuring&&!valid.length&&!Object.values(values).some(v=>v.trim()))||(step===2&&!configuring&&pending>0)} onClick={()=>{
           if(exporting||configuring||step===3)void apply(step===3);
           else setStep(step===1&&count?2:3)
-        }}>{exporting?<Download size={16}/>:<ArrowRight size={16}/>}{busy?"处理中…":exporting?"导出工作流包":configuring?"保存配置":step===3?"准备运行":"下一步"}</button>
+        }}>{exporting?<Download size={16}/>:<ArrowRight size={16}/>}{busy?"处理中…":exporting?"导出工作流包":trial?"使用所选资源":configuring?"保存配置":step===3?"准备运行":"下一步"}</button>
       </>}
     </footer>
   </WorkflowDialog>;

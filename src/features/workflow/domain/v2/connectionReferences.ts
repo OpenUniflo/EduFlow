@@ -1,5 +1,5 @@
 import type { JsonValue, WorkflowDefinitionV2, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
-import { workflowResourceReferences } from "./resourceReferences";
+import { workflowResourceReferences } from "./resourceReferences.js";
 
 export type ConnectionCatalogEntry = {
   connectionKey: string;
