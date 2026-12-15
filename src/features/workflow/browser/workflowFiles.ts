@@ -1,5 +1,5 @@
 import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
-import { supabaseClient, supabaseUrl } from "@/shared/api/supabaseClient";
+import { supabaseClient } from "@/shared/api/supabaseClient";
 import { type FileRef, refs, isRef, fileLimit, obj } from "../domain/v2/files";
 import type { JsonSchema } from "../domain/v2/types";
 
@@ -57,10 +57,7 @@ export async function uploadFile(file: File, stage: (msg: string) => void) {
 }
 export async function fileUrl(f: FileRef, signal?: AbortSignal) {
   const { url } = await call<{ url: string }>("read", { id: f.id }, signal);
-  const storage = new URL(url, supabaseUrl);
-  if (storage.origin !== new URL(supabaseUrl).origin || !storage.pathname.startsWith("/storage/v1/object/sign/workflow-files/"))
-    throw Error("文件下载地址无效，请重新选择。");
-  return storage.href;
+  return url;
 }
 export async function pinFiles(input: unknown, signal?: AbortSignal) {
   const issue = fileLimit(input);

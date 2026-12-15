@@ -1,4 +1,3 @@
-import { usesBrowserAI } from "../_lib/runtime.js";
 import { invitedWorkflowReviews, reviewerOptions } from "../_lib/privateWorkflowReviews.js";
 import { proposePersonalWork } from "../_lib/personalCourseWork.js";
 import { previewStandardBindings } from "../_lib/standardBindings.js";
@@ -384,7 +383,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const row = rows[0];
     json(response, 200, { withdrawn: true, attemptId: body.attemptId, alreadyWithdrawn: Boolean(row?.already_withdrawn), restoredStatus: row?.restored_status ?? null }); return;
   }
-  if (usesBrowserAI() &&
+  if (process.env.EDUFLOW_BROWSER_RUNTIME === "1" &&
       (body.action === "evaluate-assignment" || body.action === "handoff-assignment-evaluation" || body.evaluator === "ai")) {
     throw new ApiError(410, "CLOUD_EVALUATION_DISABLED", "请使用自己配置的模型生成个人反馈，或提交给老师审查。");
   }

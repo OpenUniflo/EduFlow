@@ -1,6 +1,6 @@
 import { TeachingCatalog } from "./TeachingCatalog";
 import { BrowserEvaluation } from "@/features/learning/BrowserEvaluation";
-import { browserAI, browserFirstRelease } from "@/shared/browser/release";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { CourseActivitySuggestions } from "./CourseActivitySuggestions";
 import { CourseStandardBindings } from "./CourseStandardBindings";
@@ -103,7 +103,7 @@ function ReviewSubmissionDetails({ submission, load, accountId }: {
         </> : null}
       </> : null}
     </> : response?.kind === "answer" ? <p className="ef-teach-answer">{response.text}</p> : response ? <pre>{JSON.stringify(response, null, 2)}</pre> : null}
-    {browserAI && response ? <BrowserEvaluation accountId={accountId} contextId={`review:${submission.attemptId}`}
+    {browserFirstRelease && response ? <BrowserEvaluation accountId={accountId} contextId={`review:${submission.attemptId}`}
       title="提交内容反馈" criteria={submission.criteria?.map(item => item.rubric)}
       submission={JSON.stringify({ response, attachments: detail?.attachments?.map(file => file.lines.map(line => line.text).join("\n")) })} /> : null}
   </details>;

@@ -1,6 +1,6 @@
 import { readAccountData, updateAccountData } from "./accountStore";
 import { modelEndpoint } from "./modelEndpoint";
-import { browserFirstRelease, browserModels } from "./release";
+import { browserFirstRelease } from "./release";
 import { browserModelBindingKey, forgetModelProviderKeys, legacyBrowserModelRef, providerKey, readModelProviderLibrary, type BrowserModelBinding } from "./modelProviderStore";
 
 export { modelEndpoint } from "./modelEndpoint";
@@ -98,7 +98,7 @@ export async function readBrowserModelCopies(accountId: string, refresh = false)
   const [local, preference, cloud] = await Promise.all([
     readLocalBrowserModelConfiguration(accountId),
     readBrowserModelSource(accountId),
-    browserFirstRelease ? readCloudBrowserModelConfiguration(accountId, refresh).catch(() => undefined) : null,
+    readCloudBrowserModelConfiguration(accountId, refresh).catch(() => undefined),
   ]);
   const source = preference === "local" && local
     ? "local" : cloud ? "cloud" : cloud === null && local ? "local" : undefined;
@@ -125,7 +125,7 @@ export async function readLegacyBrowserModelConfiguration(accountId: string): Pr
 }
 
 export async function readBrowserModelConfiguration(accountId: string): Promise<BrowserModelConfiguration | undefined> {
-  if (!browserModels) return readLegacyBrowserModelConfiguration(accountId);
+  if (!browserFirstRelease) return readLegacyBrowserModelConfiguration(accountId);
   const library = await readModelProviderLibrary(accountId);
   if (!library.defaultBinding) return readLegacyBrowserModelConfiguration(accountId);
   const binding = library.defaultBinding;

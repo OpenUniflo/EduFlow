@@ -4,7 +4,7 @@ import { CloudVersionChoice } from "../browser/BrowserWorkflowSync";
 import type { SyncConflict } from "../browser/browserDraftSync";
 import { WorkflowTransfer, resumeImport } from "../editor/v2/WorkflowTransfer";
 import {TemplateGallery} from "@/features/course/classroom/TeachingSources";
-import { browserWorkflow } from "@/shared/browser/release";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { BrowserWorkflowApi } from "../browser/BrowserWorkflowApi";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, Clock3, FileText, FolderOpen, GitBranch, History, Link2, MoreHorizontal, Paperclip, Plus, Search, X } from "lucide-react";
@@ -229,7 +229,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   const [readRequest, setReadRequest] = useState(0);
   useEffect(() => {
     const api = workflowApiV2;
-    if (!browserWorkflow || !(api instanceof BrowserWorkflowApi)) return;
+    if (!browserFirstRelease || !(api instanceof BrowserWorkflowApi)) return;
     let active = true;
     setSyncing(true);
     setConflicts([]);
@@ -269,11 +269,11 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       try {
         const api = workflowApiV2;
         let failed = false;
-        const receipts = browserWorkflow ? classRequest<{receipts:ClassReceiptSummary[]}>("my-receipts")
+        const receipts = browserFirstRelease ? classRequest<{receipts:ClassReceiptSummary[]}>("my-receipts")
           .then(result=>result.receipts).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
-        const rows = browserWorkflow ? classRequest<{deliveries:StudentDelivery[]}>("mine")
+        const rows = browserFirstRelease ? classRequest<{deliveries:StudentDelivery[]}>("mine")
           .then(result=>result.deliveries).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
-        const works = browserWorkflow && api instanceof BrowserWorkflowApi
+        const works = browserFirstRelease && api instanceof BrowserWorkflowApi
           ? receipts.then(items => api.portfolioWorkflows(receiptWorkflowSummaries(items))) : loadAllWorkflows();
         const [workflowItems, submissions, deliveries, history] = await Promise.all([works, learnerStateService.listMyPracticeSubmissions(), rows, receipts]);
         if (!latest()) return;
@@ -288,7 +288,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       }
     }
     void loadPortfolio();
-    const stop = browserWorkflow ? observeClasswork(() => void loadPortfolio()) : undefined;
+    const stop = browserFirstRelease ? observeClasswork(() => void loadPortfolio()) : undefined;
     return () => { active = false; stop?.(); };
   }, [retry, learnerStateService, userId]);
 
@@ -375,9 +375,9 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       </div>
       <div className="ef-works-actions">
         <TextField className="ef-works-search" icon={<Search size={16} aria-hidden="true" />} aria-label="搜索作品" placeholder={gallery?"搜索模板名称或说明":"搜索作品、课程、状态或日期"} maxLength={200} value={search} onChange={event => change("q", event.target.value)} />
-        {browserWorkflow && workflowApiV2 instanceof BrowserWorkflowApi &&
+        {browserFirstRelease && workflowApiV2 instanceof BrowserWorkflowApi &&
           <Button variant="secondary" disabled={syncing} onClick={() => setReadRequest(value => value + 1)}>读取云端工作流</Button>}
-        {browserWorkflow&&workflowApiV2 instanceof BrowserWorkflowApi&&<Button variant="secondary" onClick={()=>setImporting(true)}>导入工作流</Button>}
+        {browserFirstRelease&&workflowApiV2 instanceof BrowserWorkflowApi&&<Button variant="secondary" onClick={()=>setImporting(true)}>导入工作流</Button>}
         <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCreating(true)}>新建作品</Button>
       </div>
     </header>
@@ -385,7 +385,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
     <div className="ef-works-toolbar">
       <div className="ef-works-tabs" role="group" aria-label="作品类型">
         {tabItems.map(item => <button key={item.id} type="button" className="ef-works-tab" aria-pressed={!gallery&&tab === item.id} onClick={() => chooseTab(item.id)}>{item.label} <b>{workflows === null || practice === null ? "…" : counts[item.id]}</b></button>)}
-        {browserWorkflow&&<button className="ef-works-tab" aria-pressed={gallery} onClick={()=>change("type","templates")}>模板库</button>}
+        {browserFirstRelease&&<button className="ef-works-tab" aria-pressed={gallery} onClick={()=>change("type","templates")}>模板库</button>}
       </div>
       <div className="ef-works-tools" style={gallery?{display:"none"}:undefined}>
         {tab === "workflow" ? <label className="ef-works-select"><span>来源</span><select aria-label="工作流来源" value={scope} onChange={event => change("scope", event.target.value)}><option value="all">全部来源</option><option value="personal">独立作品</option><option value="course">来自课程</option></select></label> : null}

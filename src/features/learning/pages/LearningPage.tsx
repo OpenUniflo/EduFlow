@@ -1,6 +1,6 @@
 import { readAccountData } from "@/shared/browser/accountStore";
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
-import { browserAI, browserFirstRelease } from "@/shared/browser/release";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { PanelRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -523,8 +523,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     setFreshAttachments((current) => [...current, ...accepted.map(({ file, key }) => ({ id: key, name: file.name, uploading: true }))]);
     for (const { file, key } of accepted) {
       try {
-        const sourceId = browserAI ? key : await uploadEvidence(file, {});
-        const localText = browserAI ? (await file.text()).slice(0, 7000) : undefined;
+        const sourceId = browserFirstRelease ? key : await uploadEvidence(file, {});
+        const localText = browserFirstRelease ? (await file.text()).slice(0, 7000) : undefined;
         setFreshAttachments((current) => current.map((attachment) => attachment.id === key ? { id: sourceId, name: file.name, ...(localText === undefined ? {} : { localText }) } : attachment));
       } catch (uploadFailure) {
         setFreshAttachments((current) => current.filter((attachment) => attachment.id !== key));
@@ -860,7 +860,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   }
 
   const composer = <HomeComposer
-    loadMentions={browserAI ? searchBrowserAssistantMentions : undefined}
+    loadMentions={browserFirstRelease ? searchBrowserAssistantMentions : undefined}
     insertText={starter} insertKey={starter}
     contexts={contexts}
     onRemoveContext={removeContext}

@@ -1,4 +1,3 @@
-import { previewValidationOnly, validatePreviewUpload } from "../_lib/previewWorkflowFile.js";
 import { createHash, randomUUID } from "node:crypto";
 import { request } from "node:http";
 import { z } from "zod";
@@ -91,7 +90,6 @@ const schema = z.object({
     .optional(),
 });
 function scanUpload(data: Buffer, name: string) {
-  if (previewValidationOnly()) return validatePreviewUpload(data, name);
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const fail = () => reject(new ApiError(503, "scan_unavailable", "文件服务暂时不可用，请重试。"));
     const req = request(

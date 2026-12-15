@@ -11,7 +11,7 @@ import { ResourceReferences } from "./ResourceReferences";
 import { McpResource } from "./McpResource";
 import { BrowserModelProviders } from "../browser/BrowserModelProviders";
 import { BrowserToolResources } from "../browser/BrowserToolResources";
-import { browserWorkflow } from "@/shared/browser/release";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { apiDisplayUrl } from "./apiResourceModel";
 import { providerModelSummary } from "./providerModel";
 import { ResourceEditor, type ResourceEditorTarget } from "./ResourceEditor";
@@ -57,7 +57,7 @@ function functionName(entry: FunctionVersion): string {
 }
 
 function resolveSection(next?: ResourceSection) {
-  return !next || (browserWorkflow && next==="functions") ? "providers" : next;
+  return !next || (browserFirstRelease && next==="functions") ? "providers" : next;
 }
 
 export function ResourceCenterDialog({ open, definition, environment, environmentRef, environmentLoading, environmentError, onRetryEnvironment, initialSection, initialMcpTab, focusMcpRef, notice, intent, onSectionChange, onConfigurationSaved, onClose, focusTool, onReplaceTools, onOpenReference, onResourcesChanged }: ResourceCenterProps) {
@@ -71,8 +71,8 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
   const [editorKey, setEditorKey] = useState(0);
   const [search, setSearch] = useState("");
   const [usedOnly, setUsedOnly] = useState(false);
-  const browserToolsSection = browserWorkflow && (section === "apis" || section === "mcp");
-  const browserSummarySection = browserWorkflow && (section === "providers" || section === "functions");
+  const browserToolsSection = browserFirstRelease && (section === "apis" || section === "mcp");
+  const browserSummarySection = browserFirstRelease && (section === "providers" || section === "functions");
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [tests, setTests] = useState<Record<string, ConnectionTestResult>>({});
   const [busyKey, setBusyKey] = useState("");
@@ -118,7 +118,7 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
 
   useEffect(() => {
     if (!open || !intent || intent.kind !== "create" || !environmentRef || !data ||
-        browserWorkflow && intent.section !== "variables") return;
+        browserFirstRelease && intent.section !== "variables") return;
     const key = `${intent.section}:${environmentRef}`;
     if (intentOpenedRef.current === key) return;
     intentOpenedRef.current = key;
@@ -233,7 +233,7 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
   const newDisabledReason = !environmentRef ? "正在准备资源环境…" : !data ? "正在读取资源目录…" : extensionsError ? "资源目录加载失败，请先重试。" : "";
   const counts = resourceCounts({ connections: data?.connections, functions: data?.functions, variables: configuration?.variables, tools });
   const countFor = (id: ResourceSection): number | undefined => {
-    if (browserWorkflow && id !== "variables") return undefined;
+    if (browserFirstRelease && id !== "variables") return undefined;
     return id === "variables" ? counts.variables : data ? counts[id] : undefined;
   };
   const query = search.trim().toLowerCase();
@@ -395,12 +395,12 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
     <div className="wf-resource-backdrop" aria-hidden="true" onMouseDown={handleBackdrop} />
     <section className="wf-resource-dialog" role="dialog" aria-modal="true" aria-labelledby="wf-resource-title" aria-describedby="wf-resource-description" tabIndex={-1} ref={panel} onKeyDown={handleKeyDown}>
       <header className="wf-resource-header">
-        <div className="wf-resource-center-heading"><div className="wf-resource-center-logo" aria-hidden="true"><Braces size={17}/></div><div><h2 id="wf-resource-title">资源中心</h2><p id="wf-resource-description">{browserWorkflow ? "管理模型、API、MCP 服务和变量。" : "模型、API、MCP、函数和变量在这里统一管理，节点里直接选择"}</p></div></div>
+        <div className="wf-resource-center-heading"><div className="wf-resource-center-logo" aria-hidden="true"><Braces size={17}/></div><div><h2 id="wf-resource-title">资源中心</h2><p id="wf-resource-description">{browserFirstRelease ? "管理模型、API、MCP 服务和变量。" : "模型、API、MCP、函数和变量在这里统一管理，节点里直接选择"}</p></div></div>
         <button type="button" className="wf-editor-iconbtn" aria-label="关闭资源中心" title="关闭" onClick={onClose}><X size={17}/></button>
       </header>
       <div className="wf-resource-body">
         <nav className="wf-resource-nav" aria-label="资源分类">
-          {RESOURCE_SECTIONS.filter(item=>!browserWorkflow || item.id!=="functions").map((item, index) => {
+          {RESOURCE_SECTIONS.filter(item=>!browserFirstRelease || item.id!=="functions").map((item, index) => {
             const count = countFor(item.id);
             return <button key={item.id} type="button" data-resource-section={item.id} data-resource-count={count} data-resource-autofocus={index === 0 ? true : undefined} aria-pressed={section === item.id} onClick={() => { setSection(item.id); onSectionChange?.(item.id); setMenuOpen(null); }}><span>{item.label}</span>{count !== undefined ? <small aria-hidden="true">{count}</small> : null}</button>;
           })}
@@ -409,7 +409,7 @@ export function ResourceCenterDialog({ open, definition, environment, environmen
           {!browserToolsSection && !browserSummarySection ? <div className="wf-resource-center-toolbar">
             <div><h3>{meta.label}</h3><p>{meta.hint}</p></div>
             {usedOnly || (section !== "mcp" && section !== "variables") ? <label className="wf-resource-center-search"><Search size={13}/><input aria-label="搜索资源" placeholder={usedOnly ? "搜索名称或引用节点…" : "搜索名称或地址…"} value={search} onChange={event => setSearch(event.target.value)}/></label> : null}
-            {showNew && section !== "providers" && !(browserWorkflow && section === "apis") ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor(editorForSection(section)!)}><Plus size={12}/>{section === "apis" ? "新建 API" : "新建"}</button> : null}
+            {showNew && section !== "providers" && !(browserFirstRelease && section === "apis") ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor(editorForSection(section)!)}><Plus size={12}/>{section === "apis" ? "新建 API" : "新建"}</button> : null}
             {showNew && section === "providers" ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor({ kind: "provider", mode: "create" })}><Plus size={12}/>新建模型供应商</button> : null}
             {section === "functions" ? <button type="button" className="primary wf-resource-center-new" disabled={!resourcesReady || environmentLoading} title={newDisabledReason || (environmentLoading ? "正在准备资源环境…" : undefined)} onClick={() => openEditor({ kind: "function", mode: "create" })}><Plus size={12}/>新建函数</button> : null}
           </div> : null}

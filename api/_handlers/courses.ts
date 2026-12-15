@@ -1,4 +1,3 @@
-import { usesBrowserAI } from "../_lib/runtime.js";
 import {copyClassDraft} from "../_lib/copyClassDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { proposeNodeResources } from "../_lib/courseResourceDraft.js";
@@ -101,7 +100,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (request.method === "POST") {
     const { client, user } = await createUserSupabase(request);
     const payload = request.body as { copyFrom?:string; classScoped?:boolean; title?: string; description?: string; targetOutcome?: string; accentColor?: string; browserBriefId?: string; creationBriefMessageId?: string; requirements?: { goal?: string; learnerFoundation?: string; timeConstraint?: string; preferences?: string[]; referenceCourseId?: string }; scope?: { targetKnowledgeIds?: string[]; prerequisiteKnowledgeIds?: string[]; optionalKnowledgeIds?: string[] }; curriculum?: { chapters?: Array<{ id?: string; title?: string; knowledgeIds?: string[] }> }; creatorMetadata?: { desiredMaterialKnowledgeIds?: string[]; desiredMicroKnowledgeIds?: string[]; desiredAssignmentKnowledgeIds?: string[] } };
-    if (payload?.browserBriefId !== undefined && (!usesBrowserAI() || payload.creationBriefMessageId)) {
+    if (payload?.browserBriefId !== undefined && (process.env.EDUFLOW_BROWSER_RUNTIME !== "1" || payload.creationBriefMessageId)) {
       throw new ApiError(400, "invalid_browser_course_draft", "当前入口不支持此课程草稿请求。");
     }
     const body: typeof payload = payload?.browserBriefId !== undefined ? parseBrowserCourseDraft(payload) : payload ?? {};

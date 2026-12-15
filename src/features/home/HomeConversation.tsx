@@ -1,5 +1,5 @@
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
-import { browserAI } from "@/shared/browser/release";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { AlertTriangle, ArrowRight, PanelLeft, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ASSISTANT_NO_REPLY, ASSISTANT_REPLY_FAILURE, type AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
@@ -187,8 +187,8 @@ export function HomeConversation({ messages, session, cardActions, loading, send
     setAttachments((current) => [...current, ...accepted.map(({ file, key }) => ({ id: key, name: file.name, uploading: true }))]);
     for (const { file, key } of accepted) {
       try {
-        const sourceId = browserAI ? key : await uploadEvidence(file, {});
-        const localText = browserAI ? (await file.text()).slice(0, 7000) : undefined;
+        const sourceId = browserFirstRelease ? key : await uploadEvidence(file, {});
+        const localText = browserFirstRelease ? (await file.text()).slice(0, 7000) : undefined;
         setAttachments((current) => current.map((attachment) => attachment.id === key ? { id: sourceId, name: file.name, ...(localText === undefined ? {} : { localText }) } : attachment));
       } catch (uploadFailure) {
         setAttachments((current) => current.filter((attachment) => attachment.id !== key));
@@ -271,7 +271,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
           </div>
           {planningControl}
           <HomeComposer
-            loadMentions={browserAI ? searchBrowserAssistantMentions : undefined}
+            loadMentions={browserFirstRelease ? searchBrowserAssistantMentions : undefined}
             contexts={contexts}
             onRemoveContext={onRemoveContext}
             onSubmit={send}

@@ -2,7 +2,7 @@ import { FileText, X } from "lucide-react";
 import type { AssistantMessage, CourseCreationBrief } from "@/features/assistant/assistantContract";
 import { PanelActions } from "./PanelActions";
 import { useEffect, useState } from "react";
-import { browserAI } from "@/shared/browser/release";
+import { browserFirstRelease } from "@/shared/browser/release";
 import { readBrowserCourseBrief } from "@/features/assistant/browserAssistant";
 
 function briefOf(messages: readonly AssistantMessage[], messageId: string): CourseCreationBrief | null {
@@ -20,7 +20,7 @@ export function CourseBriefPanel({ accountId, messageId, messages, onClose }: {
 }) {
   const [saved, setSaved] = useState<CourseCreationBrief>();
   useEffect(() => {
-    if (!browserAI) return;
+    if (!browserFirstRelease) return;
     let live = true;
     void readBrowserCourseBrief(accountId, messageId).then(brief => { if (live) setSaved(brief); }).catch(() => undefined);
     return () => { live = false; };

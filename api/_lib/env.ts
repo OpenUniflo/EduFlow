@@ -1,5 +1,3 @@
-import { ApiError } from "./http.js";
-
 export type ServerEnvironment = {
   supabaseUrl: string;
   supabaseSecretKey: string;
@@ -73,9 +71,6 @@ export function readServerEnvironment(env: NodeJS.ProcessEnv = process.env): Ser
 }
 
 export function readEmbeddingEnvironment(env: NodeJS.ProcessEnv = process.env): EmbeddingEnvironment {
-  if (env.EDUFLOW_EMBEDDING_ENABLED === "false" || (!env.EMBEDDING_PROVIDER && !env.EMBEDDING_API_KEY)) {
-    throw new ApiError(503, "embedding_disabled", "向量检索暂未开放，暂时无法自动生成课程知识或分析能力。");
-  }
   const provider = required("EMBEDDING_PROVIDER", env.EMBEDDING_PROVIDER);
   if (provider !== "dmxapi" && provider !== "aliyun") throw new Error("EMBEDDING_PROVIDER must be dmxapi or aliyun");
   return {
@@ -88,9 +83,6 @@ export function readEmbeddingEnvironment(env: NodeJS.ProcessEnv = process.env): 
 }
 
 export function readLlmEnvironment(env: NodeJS.ProcessEnv = process.env): LlmEnvironment {
-  if (!env.LLM_PROVIDER && !env.LLM_API_KEY) {
-    throw new ApiError(503, "platform_model_disabled", "平台 AI 暂未开放。你仍可查看现有内容。");
-  }
   return {
     llmProvider: required("LLM_PROVIDER", env.LLM_PROVIDER).trim(),
     llmBaseUrl: serverBaseUrl("LLM_BASE_URL", env.LLM_BASE_URL),

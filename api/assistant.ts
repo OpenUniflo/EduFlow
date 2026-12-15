@@ -1,4 +1,3 @@
-import { usesBrowserAI } from "./_lib/runtime.js";
 import { courseCreatorProposal } from "../src/features/course/creation/courseCreatorProposal.js";
 import type { CourseCreatorStage } from "../src/features/course/creation/courseCreator.js";
 import { dispatchIsolated, isAssistantExecution } from "./_lib/isolatedAssistant.js";
@@ -307,7 +306,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const auth = await createUserSupabase(request);
   const trace: AssistantTurnTrace = { ownerId: auth.user.id, turnId: crypto.randomUUID() };
   const execution = isAssistantExecution(request);
-  if (execution && usesBrowserAI()) {
+  if (execution && process.env.EDUFLOW_BROWSER_RUNTIME === "1") {
     throw new ApiError(410, "CLOUD_ASSISTANT_DISABLED", "请使用浏览器中配置的模型继续。");
   }
   if (execution && await dispatchIsolated(request,response,auth.user.id)) return;

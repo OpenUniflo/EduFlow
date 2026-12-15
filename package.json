@@ -91,7 +91,6 @@
     "katex": "0.18.5",
     "lucide-react": "^0.468.0",
     "motion": "13.2.0",
-    "pdf-lib": "1.17.1",
     "pdfjs-dist": "^6.2.108",
     "quickjs-emscripten": "0.32.0",
     "react": "^19.2.1",
@@ -100,11 +99,9 @@
     "react-markdown": "10.1.0",
     "react-router-dom": "^7.16.0",
     "remark-gfm": "4.0.1",
-    "sharp": "0.35.6",
     "three": "^0.185.1",
     "typescript": "^5.9.3",
     "vite": "^7.2.4",
-    "yauzl": "3.4.0",
     "zod": "4.4.3"
   },
   "devDependencies": {
@@ -112,7 +109,6 @@
     "@types/react": "^19.2.15",
     "@types/react-dom": "^19.2.3",
     "@types/three": "^0.185.4",
-    "@types/yauzl": "3.4.0",
     "@vercel/node": "5.9.9",
     "eslint": "^10.8.0",
     "fflate": "0.8.2",
