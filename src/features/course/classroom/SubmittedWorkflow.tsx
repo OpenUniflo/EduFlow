@@ -1,5 +1,5 @@
 import { ArtifactTrial } from "./ArtifactTrial";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ClipboardList, Play, X } from "lucide-react";
 import { BrowserWorkflowApi } from "@/features/workflow/browser/BrowserWorkflowApi";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
@@ -44,7 +44,17 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
   const actionLabel = teacher ? "评阅" : "任务记录";
   const caseName = (record: PracticeRun) => entry.task.cases.find(c => c.id === record.caseId)?.name ?? "案例";
   const artifact=entry.submission.artifact;
-  const document=artifact?.pack.root ?? run!.document;
+  // Export IDs and revisions are relative to the package. The receipt
+  // carries the revision the learner actually selected for submission.
+  const reviewPack = useMemo(() => {
+    if (!artifact) return undefined;
+    const {pack, revision} = artifact;
+    const root = {...pack.root,
+      definition:{...pack.root.definition,revision},
+      editor:{...pack.root.editor,definitionRevision:revision}};
+    return {...pack,root};
+  }, [artifact]);
+  const document=reviewPack?.root ?? run!.document;
   const displayed = trial && panel === "trial" && trialTrace ? trialTrace : run;
   function closePanel() {
     setPanel(null);
@@ -103,12 +113,12 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
     {panel === "grade" && (entry.submission.withdrawn_at ? <div className="cw-grade-form"><strong>已撤回 · 撤回前{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div> : grade ?? <div className="cw-grade-form"><strong>{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div>)}
-    {trial && artifact && <div hidden={panel!=="trial"}>
-      <ArtifactTrial task={entry.task} pack={artifact.pack} onTrace={setTrialTrace}/></div>}
+    {trial && reviewPack && <div hidden={panel!=="trial"}>
+      <ArtifactTrial task={entry.task} pack={reviewPack} onTrace={setTrialTrace}/></div>}
     {trial && run && <div hidden={panel !== "trial"}><h3>{caseName(run)} · 试运行</h3>
       <SubmissionTrial key={run.runId} source={run} onTrace={setTrialTrace}/></div>}
   </aside>;
-  return <LiveWorkflowEditor key={entry.submission.id} forceReadOnly initial={document} ownerId={entry.studentId} snapshotRun={displayed}
+  return <LiveWorkflowEditor key={entry.submission.id} forceReadOnly initial={displayed?.document ?? document} ownerId={entry.studentId} snapshotRun={displayed}
     snapshotControls={{ backLabel, actions, panel: contextPanel, playback, showTrace: !!displayed && (playback || panel === "result" || panel === "trial"), panelOpen, onHistory:openHistory, onInspect:() => setPanel(null) }}
     navigation={null} onBack={onBack} onOpen={() => undefined}/>;
 }
