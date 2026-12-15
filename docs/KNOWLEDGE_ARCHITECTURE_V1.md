@@ -122,11 +122,13 @@ The User Graph is the owner-specific `scope=user, ownerId=userId` subgraph. A Us
 
 ## 18. Course-local discovery semantics
 
-Course creation is strictly:
+The structural Course route is:
 
-`Upload → Parse → Atomic Knowledge Extraction → Relation Extraction → User Knowledge Graph → Curriculum Generation → Chapter / Lesson → Assignment Generation → Assignment Coverage Validation → Course Ready`.
+`Existing visible Knowledge → Curriculum Generation/Import → Chapter / Lesson → CurriculumCoverage → Course Ready`.
 
-It must not automatically retrieve Global/Tenant nodes or perform replacement, merge, mapping, or promotion. Course Ready requires Assignment coverage for every course KnowledgeNode. Course deletion removes curriculum/material/Assignment associations, not discovered User nodes, provenance, mastery, or evidence. **Course deletion != Knowledge deletion. Course != Knowledge Ontology.**
+Material parsing, Knowledge generation, Assignment generation, and Assignment coverage validation are optional upstream/enrichment pipelines. When they run, their outputs remain subject to their own structural rules; they are not prerequisites for Course Ready.
+
+It must not automatically retrieve Global/Tenant nodes or perform replacement, merge, mapping, or promotion. A Course Knowledge route may be ready without Assignment coverage; missing coverage is an asset-audit gap. Course deletion removes curriculum/material/Assignment associations, not discovered User nodes, provenance, mastery, or evidence. **Course deletion != Knowledge deletion. Course != Knowledge Ontology.**
 
 ## 19. Curriculum
 
@@ -160,7 +162,7 @@ Assignment mode is `instruction` or `workflow`. Both modes have complete task de
 
 `UserAssignmentState(assignmentId, status, progress?)` is separate from Assignment definition and UserKnowledgeState. Assignment completion does not automatically set mastery, though it may produce KnowledgeEvidence in a future evidence pipeline.
 
-Every active course KnowledgeNode must have at least one AssignmentCoverage before Course Ready. Missing coverage is an invariant failure and cannot be replaced by generated UI fallback text. Assignment outputs may be composed into Chapter outcomes and the Course Integrated Project through `expectedOutput` and `projectContribution`; outputs and projects do not become KnowledgeNodes.
+Missing AssignmentCoverage is a non-blocking asset gap and cannot be replaced by generated UI fallback text. Existing AssignmentCoverage records must still resolve valid CourseAssignment and course Knowledge identities. Assignment outputs may be composed into Chapter outcomes and the Course Integrated Project through `expectedOutput` and `projectContribution`; outputs and projects do not become KnowledgeNodes.
 
 ## 24. Similarity Analysis
 
@@ -231,8 +233,8 @@ Structural adjacency may treat all relation types as undirected for layout/commu
 11. Personal visible nodes equal active Core plus all direct one-hop Explore nodes.
 12. Curriculum and Assignment projections preserve all N:M coverage records.
 13. Chapter dependency pairs are unique and derived only from primary membership.
-14. Every active course KnowledgeNode has at least one valid AssignmentCoverage.
-15. Workflow Assignments have a workflowTemplateId; instruction Assignments do not require one.
+14. Missing AssignmentCoverage is an explicit non-blocking Course asset gap; every AssignmentCoverage that exists is structurally valid.
+15. Workflow Assignments that exist have a workflowTemplateId; instruction Assignments do not require one.
 16. KnowledgeEdge IDs are stable semantic identities and never depend on seed-array order or position.
 17. Concrete Domain seed data belongs to demo fixtures, never the core knowledge/domain package.
 18. Material Knowledge contexts sort by coverage-role priority, authoritative Segment order, and stable identity only as a final tie, independent of source record order.
@@ -336,3 +338,20 @@ Pure projections consume explicit `KnowledgeGraph`, `CourseRuntimeData`, `Domain
 Course ingestion may embed source sections and generated User Knowledge candidates inside one generation run to retrieve suspicious duplicate pairs, coverage-review neighbors, candidate-admission neighbors, and plausible relation pairs. Those vectors are ephemeral retrieval aids: cosine similarity is neither Knowledge identity authority nor KnowledgeRelation authority. Duplicate merge requires scoped equivalence judgment; a bounded local admission gate decides whether recovered candidates warrant independent Knowledge identity without regenerating the ontology; relation creation requires bounded precision-first pair classification; and the graph validator remains final authority.
 
 This mechanism does not search, map, merge, promote, replace, or align against Global or Tenant Knowledge, does not persist candidate vectors, and does not alter Knowledge Architecture scope or ownership rules. Gold data and Gold embeddings exist only in evaluation and never enter production retrieval.
+
+
+## 48. Project Capability Model and Personal Course Route V2
+
+The Course page exposes Course Route, Course Graph and Project Capability Model. The project candidate model consumes the authenticated user's visible shared Knowledge Graph, current capabilities from `satisfiesTeachingPrerequisite` and all active CurriculumCoverage Knowledge identities as project targets. `course_target_knowledge` does not replace this target definition. No projection creates Knowledge, edges or curriculum coverage.
+
+The pure shared core separates `buildCapabilityModel` from `planCourseRoute`. Candidate space uses an acquired-anchored fixed point and reverse relevance over factual hard/soft prerequisites plus enables, preserving hard AND. Unsupported intermediate branches are absent while every target remains visible, even without current anchored support. No simple paths are enumerated. The selected route is retained targets plus recursive hard prerequisites, stopping at satisfied boundaries, and candidate-only Include closure. Exclude forbids even acquired support. Conflicts identify the affected target/include and unavailable/excluded hard prerequisite. Every supplied active prerequisite cycle fails explicitly.
+
+Only hard prerequisites gate learning. Selected soft edges may explain deterministic order but never block Navigation or Micro. The planner outputs a selected subgraph before deterministic topological order. All targets excluded is a valid empty commitment; no curriculum fallback restores excluded nodes. Course Graph remains curriculum-only. Shared core accepts explicit inputs and imports neither feature contracts nor React/Supabase.
+
+Personal route constraints and immutable snapshots are user-owned persistence, separate from Knowledge and Course definitions. Current execution replans active constraints against today's graph/course/state. History shows its saved snapshot; restore uses old constraints to create a new version in the current world. Neither action rolls back learning. Server-loaded data and service-only atomic RPCs own membership/concurrency; browser projections never authorize Micro.
+
+Project Atlas reuses KnowledgeAtlasScene with blue acquired, green pending target, gray pending intermediate, no role rings, and Domain metadata in details. Structure-only force keys exclude state, colors, drafts, Preview and version identity. Candidate node/edge set changes may recompute layout; presentation changes on identical structure may not. See [current Project model](PROJECT_CAPABILITY_MODEL_V3.md).
+
+## Project support projection
+
+Project targets are all active CurriculumCoverage Knowledge identities. Project Capability Model projects hard/soft prerequisite and enables; related is excluded. Acquired-anchored support preserves hard AND, stops historical reverse traversal at acquired boundaries, admits no invented no-blue roots, and tolerates genuine enables cycles. Personal Course Route, Navigation and Micro retain hard-prerequisite-only gates. Isolated targets require semantic/source or curriculum review, never visual connectivity repair; multiple factual components remain valid. Project selection and laser packets are presentation-only over frozen graph positions.

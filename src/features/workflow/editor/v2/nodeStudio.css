@@ -1,0 +1,108 @@
+/* Shared by the inspector and the expanded node workbench. */
+.wf-unified .wf-v2-inspector .wf-nodepanel{--wf-panel-pad:var(--sp-20);background:var(--surface)}
+.wf-unified .wf-nodepanel .wf-nodepanel-header{border:0;gap:var(--sp-8);padding:var(--sp-16) var(--sp-12) var(--sp-12) var(--wf-panel-pad)}
+.wf-unified .wf-nodepanel-header .wf-nodepanel-icon{width:34px;height:34px;flex-basis:34px;color:var(--brand-ink);border:none;border-radius:var(--r-12)}
+.wf-unified .wf-nodepanel .wf-nodepanel-tabs{background:var(--surface);padding-inline:var(--wf-panel-pad)}
+.wf-unified .wf-nodepanel .wf-nodepanel-tabs button{font-size:var(--fs-14);border-radius:0;padding-inline:0}
+.wf-unified .wf-nodepanel .wf-nodepanel-tabs button.active{background:transparent;color:var(--brand-ink)}
+.wf-unified .wf-nodepanel [hidden], .wf-unified .wf-flow-options[hidden],.wf-unified .wf-nodepanel-config [hidden]{display:none}
+.wf-unified .wf-nodepanel .wf-nodepanel-body{padding-bottom:var(--sp-24);scroll-padding-block:var(--sp-16);overscroll-behavior:contain}
+.wf-unified .wf-nodepanel-config .wf-nodepanel-section{padding-top:var(--sp-16);margin:0;border:0;min-width:0}
+.wf-unified .wf-nodepanel-config .wf-nodepanel-section-heading{gap:var(--sp-8);align-items:center;margin-bottom:var(--sp-8)}
+.wf-unified .wf-nodepanel-config .wf-nodepanel-section-title{color:var(--ink);font-size:var(--fs-14);font-weight:var(--fw-600);line-height:var(--lh-14)}
+.wf-unified .wf-nodepanel-config .wf-nodepanel-section-description{margin:0;line-height:var(--lh-12)}
+.wf-unified .wf-nodepanel-config .wf-nodepanel-section-copy:has(.wf-nodepanel-section-description){display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-8)}
+.wf-unified .wf-nodepanel-config .wf-nodepanel-section.wf-nodepanel-advanced{border-top:1px solid var(--line);padding-block:var(--sp-8);margin-top:var(--sp-8)}
+.wf-unified .wf-nodepanel-config button.wf-nodepanel-advanced-toggle{color:var(--ink-2);padding:var(--sp-8) 0;min-height:36px;background:transparent;font-size:var(--fs-13)}
+.wf-unified .wf-nodepanel-config .wf-nodepanel-advanced-toggle small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:55%;margin-left:auto}
+.wf-unified .wf-nodepanel-config .wf-nodepanel-advanced-toggle strong{font-weight:var(--fw-500);color:var(--ink-2)}
+.wf-unified .wf-nodepanel-config .wf-node-form{padding:0;min-width:0;margin:0;gap:var(--sp-12)}
+.wf-unified .wf-nodepanel-config .wf-node-form:empty{display:none}
+.wf-unified .wf-nodepanel-config :is(.wf-node-form,.wf-nodepanel-outlets,.wf-files) label{font-size:var(--fs-13);color:var(--ink-2);gap:var(--sp-8);min-width:0}
+.wf-unified .wf-nodepanel-config :is(.wf-node-form,.wf-files,.wf-nodepanel-outlets) :is(select,input:not([type=checkbox],[type=radio],[type=file],[type=range]),textarea),
+.wf-unified .wf-flow-options :is(select,input:not([type=checkbox],[type=radio]),textarea){
+  box-sizing:border-box;max-width:100%;min-width:0;min-height:40px;background-color:var(--surface);color:var(--ink);
+  border:1px solid var(--line-strong);border-radius:var(--r-8);padding:var(--sp-8) var(--sp-12);font-size:var(--fs-14);line-height:var(--lh-14)
+}
+.wf-unified .wf-nodepanel-config :is(.wf-node-form,.wf-files,.wf-nodepanel-outlets) select,.wf-unified .wf-flow-options select{
+  appearance:none;padding-right:32px;white-space:nowrap;text-overflow:ellipsis;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px;background-repeat:no-repeat;cursor:pointer
+}
+.wf-unified .wf-nodepanel-config :is(input,textarea,select):focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.wf-unified .wf-nodepanel-config :is(input,textarea,select)[aria-invalid=true]{border-color:var(--danger)}
+.wf-unified .wf-nodepanel-config .wf-files{gap:var(--sp-12);margin-block:0}
+.wf-unified .wf-nodepanel-config .wf-files>label{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-8);margin:0;font-weight:var(--fw-500)}
+.wf-unified .wf-nodepanel-config .wf-files select{width:100%;font-weight:var(--fw-400)}
+.wf-unified .wf-nodepanel-config .wf-files>small{margin-top:calc(-1 * var(--sp-4))}
+.wf-unified .wf-nodepanel-config .wf-files>details>summary{color:var(--ink-2);font-weight:var(--fw-500);padding-block:var(--sp-4)}
+.wf-unified .wf-studio-test{padding:var(--sp-16) 0;display:grid;gap:var(--sp-12)}
+.wf-unified .wf-studio-warning{font-size:var(--fs-13);line-height:var(--lh-13);background:var(--warn-soft);color:var(--warn);padding:var(--sp-12);border-radius:var(--r-8);margin-block:var(--sp-12) 0}
+.wf-destinations{display:grid;gap:var(--sp-4);margin-block:var(--sp-4) var(--sp-8)}
+.wf-destinations>div{display:flex;align-items:center;padding:var(--sp-8) var(--sp-12);background:var(--page);gap:var(--sp-8);border-radius:var(--r-8);color:var(--muted);min-height:42px}
+.wf-destinations>div>span{display:flex;align-items:center;gap:var(--sp-4);color:var(--brand-ink);font-size:var(--fs-13);font-weight:var(--fw-500);max-width:45%;overflow-wrap:anywhere}
+.wf-destinations svg{flex-shrink:0}
+.wf-destinations>div>div{display:flex;flex-wrap:wrap;min-width:0;gap:var(--sp-4)}
+.wf-unified .wf-destinations button{font-size:var(--fs-13);font-weight:var(--fw-500);color:var(--ink-2);padding:0;min-height:26px;border:0;background:transparent;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.wf-unified .wf-destinations button:hover{color:var(--brand-ink);text-decoration:underline}
+.wf-unified .wf-package-actions{display:flex;gap:var(--sp-4);align-items:center}
+.wf-unified .wf-package-actions button{display:flex;gap:var(--sp-4);font-size:var(--fs-13);white-space:nowrap}
+.wf-unified .wf-tool-popover .wf-package-actions{align-items:stretch;flex-direction:column}
+.wf-unified .wf-flow-shortcuts{display:grid;gap:var(--sp-8);margin-bottom:var(--sp-16)}
+.wf-unified .wf-flow-shortcuts button{display:flex;justify-content:flex-start;gap:var(--sp-8);min-height:44px;padding:var(--sp-12);text-align:left;white-space:normal}
+.wf-unified .wf-flow-shortcuts button svg:first-child{color:var(--brand-ink)}
+.wf-unified .wf-flow-shortcuts button svg:last-child{margin-left:auto;transform:rotate(180deg);color:var(--muted)}
+.wf-unified .wf-quick-start{position:absolute;top:22%;left:50%;transform:translateX(-50%);z-index:4;display:flex;gap:var(--sp-8);align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%;width:max-content;background:var(--surface);border:1px solid var(--line);padding:var(--sp-12);border-radius:var(--r-16);box-shadow:var(--sh-1);font-size:var(--fs-13)}
+.wf-quick-start strong{margin-inline:var(--sp-8)}
+body .eduflow-assistant.wf-assistant-clear:not(.open){display:none!important}
+.wf-unified .wf-nodepanel .wf-nodepanel-config h3.wf-nodepanel-section-title{margin:0}
+.wf-unified .wf-nodepanel .wf-optional-inputs summary{cursor:pointer;font-size:var(--fs-13);margin-bottom:var(--sp-8);color:var(--ink-2)}
+.wf-unified .wf-nodepanel .wf-optional-inputs .wf-files{margin-bottom:var(--sp-12)}
+.wf-unified .wf-nodepanel .wf-nodepanel-config [hidden]{display:none}
+@media(max-width:600px){
+ .wf-unified .wf-v2-inspector .wf-nodepanel{--wf-panel-pad:var(--sp-12)}
+ .wf-unified .wf-nodepanel .wf-nodepanel-header{padding:var(--sp-8)}
+ .wf-unified .wf-quick-start{top:30%}
+ .wf-unified .wf-nodepanel .wf-outputs-row{grid-template-columns:minmax(0,1fr) 50px minmax(0,1.45fr) 26px;gap:var(--sp-4)}
+}
+.wf-unified .wf-start-choices{display:flex;gap:var(--sp-8);flex-wrap:wrap}
+.wf-unified .wf-nodepanel .wf-start-input>.wf-config-section>h3{margin-block:var(--sp-4)}
+.wf-unified .wf-run-dialog [role=alert]{white-space:pre-line;overflow-wrap:anywhere}
+
+/* Native menu buttons ignore min-height in WebKit. Keep native selection semantics. */
+:is(.wf-unified,.wf-resource-dialog,.wf-transfer,.wf-v2-migration,.wf-change) select:not([multiple],[size]){
+  appearance:none;-webkit-appearance:none;
+  box-sizing:border-box;max-width:100%;text-overflow:ellipsis;
+  padding-right:30px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px;background-repeat:no-repeat;
+}
+:is(.wf-unified,.wf-v2-migration,.wf-transfer) :is(.wf-change,.wt-choice,.wf-template-environment,.wf-reference-picker-fields,.wf-outputs-new-field-body,.wf-flow-options,.wf-node-form,.wf-files) :is(select,input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[type=hidden])){
+  min-width:0;box-sizing:border-box;min-height:40px;border-radius:var(--r-8);padding-block:0
+}
+.wf-unified .wf-variable-environment select{min-height:32px}
+@media(pointer:coarse){
+  :is(.wf-resource-dialog,.wf-transfer,.wf-unified,.wf-v2-migration) :is(select,input:not([type=checkbox],[type=radio],[type=file],[type=hidden],[type=range])){min-height:44px}
+}
+
+/* Keep node tabs outside the one bounded scroller, including in a teaching canvas. */
+.wf-unified .wf-v2-inspector-scroll.wf-node-scroll { overflow: hidden; display:flex; flex-direction:column }
+.wf-node-scroll > div:not([hidden]):has(> .wf-nodepanel) { flex:1; min-height:0 }
+.wf-unified .wf-nodepanel .wf-nodepanel-body { overflow-y:auto; overscroll-behavior-y:auto }
+.wf-unified .wf-nodepanel-body textarea { overscroll-behavior:auto }
+.wf-outbound { padding:var(--sp-16); border-radius:var(--r-12); background:var(--page); font-size:var(--fs-13); display:grid; gap:var(--sp-8); overflow-wrap:anywhere }
+.wf-outbound small { color:var(--muted); font-size:var(--fs-12) }
+.wf-outbound summary { color:var(--brand-ink); cursor:pointer }
+.wf-http-badge { display:inline-flex; align-items:center; border-radius:var(--r-8); padding:var(--sp-4) var(--sp-8); font-weight:var(--fw-600); font-size:var(--fs-12); color:var(--brand-ink); background:var(--page) }
+.wf-http-badge[data-state="待配置"],.wf-http-badge[data-state="不可用"],.wf-http-trial [role=alert] { color:var(--danger) }
+.wf-http-badge[data-state="可用"] { color:var(--target) }
+.wf-http-trial,.wf-outbound label,.wf-http-trial label { display:grid; gap:var(--sp-8); min-width:0; border:none; font-size:var(--fs-13) }
+.wf-http-trial textarea,.wf-http-trial pre,.wf-outbound input { width:100%; min-width:0; padding:var(--sp-12); border:1px solid var(--line); border-radius:var(--r-8); background:var(--surface); color:var(--ink); box-sizing:border-box }
+.wf-http-trial pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto }
+.wf-http-trial textarea { resize:vertical }
+@media (prefers-reduced-motion:no-preference) {
+  .wf-outbound,.wf-http-trial { animation:wf-reveal-data var(--dur-fast) var(--ease-out) }
+}
+@keyframes wf-reveal-data { from{opacity:0} to{opacity:1} }
+.wf-unified .wf-nodepanel .wf-http-trial label:has(> input[type=checkbox]) { display:flex; flex-direction:row; align-items:center; gap:var(--sp-8) }
+.wf-unified .wf-nodepanel .wf-http-trial label > input[type=checkbox] { width:var(--sp-16); height:var(--sp-16); min-height:0; flex:none; accent-color:var(--brand) }

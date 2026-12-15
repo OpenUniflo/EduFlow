@@ -1,0 +1,516 @@
+import { cameraForViewport, type EditorView } from "./editorView";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
+import { createPortal } from "react-dom";
+import { BookOpen, Layers } from "lucide-react";
+import { TiltedCourseStage } from "../immersive/TiltedCourseStage";
+import type {
+  CourseImmersiveStageHandle,
+  StageChapter,
+  StageNode,
+} from "../immersive/CourseImmersiveStage";
+import { classPlane, classStructure } from "./classPlane";
+import { ChapterCanvasTools, type ChapterActions } from "./ClassChapterTools";
+import type { ClassCourseMap } from "./courseMap";
+import "../immersive/immersive.css";
+let graphics: boolean | undefined;
+function hasGraphics() {
+  if (graphics === undefined) {
+    try {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      graphics = !!gl;
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      graphics = false;
+    }
+  }
+  return graphics;
+}
+export function ClassCourseTree(props: TreeProps) {
+  const structure = classStructure(props.map);
+  const [result, setResult] =
+    useState<Awaited<ReturnType<typeof classPlane>>>();
+  const [error, fail] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fail(false);
+    classPlane(props.courseId, structure).then(
+      (next) => {
+        if (live) setResult(next);
+      },
+      () => {
+        if (live) fail(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [structure, props.courseId]);
+  if (error) return <p role="alert">课程布局读取失败，请刷新重试。</p>;
+  if (!result)
+    return (
+      <p className="course-layout-status" role="status">
+        正在排列章节…
+      </p>
+    );
+  return <TreeScene {...props} layout={result} />;
+}
+type TreeProps = {
+  courseId: string;
+  memory: EditorView;
+  detailOpen: boolean;
+  map: ClassCourseMap;
+  taskStates?: ReadonlyMap<string, string>;
+  practice: boolean;
+  swap: (v: boolean) => void;
+  anchor: string;
+  choose: (id: string, practice: boolean, locateOnly?: boolean) => void;
+  close: () => void;
+  learning: ReadonlySet<string>;
+  learned: ReadonlySet<string>;
+  addTask?: (id: string) => void;
+  chapterActions?: ChapterActions;
+};
+function TreeScene({
+  memory,
+  detailOpen,
+  map,
+  practice,
+  swap,
+  anchor,
+  choose,
+  close,
+  learning,
+  learned,
+  taskStates,
+  addTask,
+  chapterActions,
+  layout,
+}: TreeProps & { layout: Awaited<ReturnType<typeof classPlane>> }) {
+  const knowledge = useMemo(
+    () =>
+      map.chapters.flatMap((ch) =>
+        ch.nodes.map((n) => ({ ...n, chapterId: ch.id })),
+      ),
+    [map],
+  );
+  const path = [...new Map(knowledge.map((n) => [n.id, n] as const)).values()];
+  const kIds = new Set(path.map((n) => n.id));
+  const frames: StageChapter[] = layout.frames.map((frame, i) => {
+    const chapter = map.chapters.find((c) => c.id === frame.id);
+    const rows = chapter?.nodes ?? [];
+    return {
+      ...frame,
+      tone: 1,
+      displayNumber: i + 1,
+      title: chapter?.title ?? "",
+      meta: chapterActions
+        ? rows.length + " 个知识点"
+        : rows.filter((n) => learned.has(n.id)).length + "/" + rows.length,
+    };
+  });
+  const geometry = { frames, points: layout.points };
+  const [reducedMotion, reduce] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const changed = () => reduce(media.matches);
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
+  }, []);
+  const [route, R] = useState(memory.route ?? true),
+    [pose, Pose] = useState<"front" | "rotated">("front"),
+    [zoom, Z] = useState(100);
+  const stage = useRef<CourseImmersiveStageHandle>(null),
+    flat = useRef<HTMLDivElement>(null);
+  const [inset, adjust] = useState(0);
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel =
+      host.current?.parentElement?.querySelector<HTMLElement>(".cw-map-panel");
+    if (!detailOpen || !panel) {
+      adjust(0);
+      return;
+    }
+    const sync = () =>
+      adjust(
+        panel.offsetWidth < (host.current?.offsetWidth ?? 0) * 0.8
+          ? panel.offsetWidth
+          : 0,
+      );
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [detailOpen]);
+  useLayoutEffect(() => {
+    R(memory.route ?? true);
+    const api = stage.current;
+    const canvas = host.current;
+    if (!api || !canvas) return;
+    const frame = requestAnimationFrame(() => {
+      const camera = cameraForViewport(
+        memory.camera,
+        canvas.clientWidth,
+        canvas.clientHeight,
+      );
+      if (camera) api.setViewState(camera);
+      if (anchor && !detailOpen)
+        api.reveal((practice ? "mirror-" : "") + anchor);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      memory.camera = {
+        ...api.getViewState(),
+        viewport: { width: canvas.clientWidth, height: canvas.clientHeight },
+      };
+    };
+  }, [memory]);
+  const [plane] = useState(() => {
+    const element = document.createElement("div");
+    element.dataset.courseEditPlane = "";
+    return element;
+  });
+  const naming = chapterActions?.naming;
+  const chapterFocus = layout.frames.find((frame) => frame.id === naming);
+  useEffect(() => {
+    if (!chapterFocus) return;
+    const raf = requestAnimationFrame(() => {
+      const target = (flat.current ?? plane).querySelector<HTMLElement>(
+        '[data-course-chapter="' + CSS.escape(chapterFocus.id) + '"]',
+      );
+      const viewport = target?.closest(".st-tree")?.getBoundingClientRect();
+      const frame = target?.getBoundingClientRect();
+      if (
+        viewport &&
+        frame &&
+        frame.left >= viewport.left + 12 &&
+        frame.right <= viewport.right - 12 &&
+        frame.top >= viewport.top + 40 &&
+        frame.top + 80 < viewport.bottom - 60
+      )
+        return;
+      const view = stage.current?.getViewState();
+      if (view)
+        stage.current?.setViewState({
+          ...view,
+          panX: chapterFocus.x,
+          panY: chapterFocus.y,
+        });
+      else target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [chapterFocus, plane]);
+  const tools = chapterActions && addTask && (
+    <ChapterCanvasTools
+      frames={geometry.frames}
+      points={geometry.points}
+      knowledge={path}
+      actions={chapterActions}
+      addTask={addTask}
+      practice={practice}
+    />
+  );
+  const current = chapterActions
+    ? undefined
+    : path.find((n) => !learned.has(n.id));
+  const active = detailOpen && anchor ? anchor : "";
+  const adjacent = new Set([active]);
+  const indexById = new Map(path.map((n, i) => [n.id, i]));
+  const position = indexById.get(active);
+  if (position !== undefined) {
+    for (const neighbor of [path[position - 1], path[position + 1]])
+      if (neighbor) adjacent.add(neighbor.id);
+    for (const edge of map.relations ?? []) {
+      if (edge.source === active) adjacent.add(edge.target);
+      if (edge.target === active) adjacent.add(edge.source);
+    }
+  }
+  const nodes: StageNode[] = geometry.points.flatMap((p) => {
+    const index = indexById.get(p.id) ?? 0;
+    const n = knowledge.find((n) => n.id === p.id);
+    if (!n) return [];
+    const tasks = n.tasks;
+    const stateLabel = chapterActions
+      ? "知识点"
+      : learned.has(n.id)
+        ? "已学"
+        : learning.has(n.id)
+          ? "学习中"
+          : "未开始";
+    const base = {
+      x: p.x,
+      y: p.y,
+      z: 0,
+      width: 184,
+      height: 64,
+      chapterId: n.chapterId,
+      dim: !!active && !adjacent.has(n.id),
+      highlight: !!active && adjacent.has(n.id),
+      status: "available",
+      tone: 1 as const,
+    };
+    return [
+      {
+        ...base,
+        id: n.id,
+        kind: "knowledge",
+        title: n.title,
+        index: index + 1,
+        step: route ? index + 1 : undefined,
+        current: n.id === current?.id,
+        status: learned.has(n.id) ? "learned" : "available",
+        meta: stateLabel,
+        statusLine: stateLabel,
+        actions: tasks.length ? ["动手任务 · " + tasks.length + " 项"] : [],
+        selected: !practice && active === n.id,
+      },
+      {
+        ...base,
+        id: "mirror-" + n.id,
+        kind: "assignment",
+        chapterId: n.id,
+        title:
+          tasks.length > 1
+            ? "动手任务组 · " + tasks.length + " 项"
+            : (tasks[0]?.title ?? "暂无对应动手任务"),
+        empty: !tasks.length,
+        count: tasks.length,
+        code: String(path.findIndex((k) => k.id === n.id) + 1).padStart(2, "0"),
+        statusLine:
+          tasks.length === 1 && taskStates
+            ? (taskStates.get(tasks[0].id) ?? "尚未布置")
+            : tasks.length
+              ? "动手任务"
+              : taskStates
+                ? "无任务"
+                : "待关联",
+        selected: practice && active === n.id,
+      },
+    ];
+  });
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const edges = layout.dependencies.map((edge) => ({
+    ...edge,
+    highlighted: !!active && (edge.source === active || edge.target === active),
+  }));
+  const beam = path
+    .filter((n) => byId.has(n.id))
+    .map((n) => byId.get((practice ? "mirror-" : "") + n.id)!);
+  const label = practice ? "动手任务" : "知识点";
+  function pick(k: string) {
+    const isMirror = k.startsWith("mirror-");
+    choose(isMirror ? k.slice(7) : k, isMirror || practice);
+  }
+  return (
+    <div ref={host} className="st-tree ef-imm-page" data-view="tree">
+      {hasGraphics() ? (
+        <>
+          {createPortal(tools, plane)}
+          <TiltedCourseStage
+            ref={stage}
+            rightInset={inset}
+            detailOpen={detailOpen}
+            keepTitleOnSelectedCard
+            reducedMotion={reducedMotion}
+            instantFit
+            className="st-tree-stage"
+            nodes={nodes}
+            chapters={geometry.frames}
+            edges={edges}
+            beams={
+              route && beam.length > 1
+                ? [
+                    {
+                      id: "route",
+                      kind: "current",
+                      points: beam,
+                      nodeIds: beam.map((n) => n.id),
+                    },
+                  ]
+                : []
+            }
+            layer={practice ? "practice" : "skill"}
+            pose={pose}
+            onPoseChange={Pose}
+            editingPlane={plane}
+            selectedId={active ? (practice ? "mirror-" : "") + active : null}
+            onBackground={close}
+            onSelect={pick}
+            onSemanticZoom={(_, p) => Z(p)}
+            aria-label="课程树映影画布"
+          />
+        </>
+      ) : (
+        <div className="st-flat" ref={flat}>
+          <div
+            className="st-flat-inner"
+            style={{
+              zoom: zoom / 100,
+              width: Math.max(
+                240,
+                ...geometry.frames.map((f) => f.x + f.width / 2 + 16),
+              ),
+              height: Math.max(
+                150,
+                ...geometry.frames.map((f) => f.y + f.height / 2 + 26),
+              ),
+            }}
+          >
+            {tools}
+            {geometry.frames.map((f) => (
+              <div
+                key={f.id}
+                className="st-flat-chapter"
+                style={{
+                  left: f.x - f.width / 2,
+                  top: f.y - f.height / 2,
+                  width: f.width,
+                  height: f.height,
+                }}
+              >
+                <small>第 {f.displayNumber} 章</small>
+                <b>{f.title}</b>
+              </div>
+            ))}
+            <svg
+              className="st-flat-lines"
+              width="100%"
+              height="100%"
+              aria-hidden="true"
+            >
+              {edges.map((e) => (
+                <polyline
+                  key={e.id}
+                  fill="none"
+                  points={e.points.map((p) => p.x + "," + p.y).join(" ")}
+                  stroke="#a9afbf"
+                  strokeWidth="2"
+                />
+              ))}
+              {route && beam.length > 1 && (
+                <polyline
+                  points={beam.map((n) => n.x + "," + n.y).join(" ")}
+                  fill="none"
+                  stroke="#9289d3"
+                  strokeWidth="2"
+                  strokeDasharray="5 4"
+                />
+              )}
+            </svg>
+            {geometry.points.map((p) => {
+              const n = knowledge.find((n) => n.id === p.id);
+              if (!n) return null;
+              const tasks = n.tasks;
+              const title =
+                tasks.length > 1
+                  ? "动手任务组 · " + tasks.length + " 项"
+                  : (tasks[0]?.title ?? "暂无对应动手任务");
+              return (
+                <button
+                  key={n.id}
+                  data-anchor={n.id}
+                  aria-pressed={n.id === anchor}
+                  className={"st-pair " + (practice ? "practice" : "")}
+                  style={{ left: p.x, top: p.y }}
+                  onClick={() => choose(n.id, practice)}
+                >
+                  <span>
+                    {practice && tasks.length === 1 && taskStates
+                      ? (taskStates.get(tasks[0].id) ?? "尚未布置")
+                      : practice
+                        ? n.title
+                        : title}
+                  </span>
+                  <b>
+                    {practice ? <Layers size={15} /> : <BookOpen size={15} />}{" "}
+                    {practice ? title : n.title}
+                  </b>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <div className="st-canvas-footer">
+        <div
+          className="st-tree-controls ef-imm-toolbar"
+          role="toolbar"
+          aria-label="课程树工具"
+        >
+          <div
+            className="ef-imm-segmented is-inline"
+            aria-label="课程树显示内容"
+          >
+            {["知识点", "动手任务"].map((v, i) => (
+              <button
+                key={v}
+                className={label === v ? "is-on" : ""}
+                aria-pressed={label === v}
+                onClick={() => swap(!!i)}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            aria-pressed={route}
+            onClick={() => {
+              memory.route = !route;
+              R(!route);
+            }}
+          >
+            <span className="ef-imm-switch" aria-hidden="true" />
+            显示学习路线
+          </button>
+          <label className="st-locate">
+            定位节点{" "}
+            <select
+              value={kIds.has(anchor) ? anchor : ""}
+              onChange={(e) => {
+                if (e.target.value) {
+                  choose(e.target.value, practice, true);
+                  stage.current?.reveal(
+                    (practice ? "mirror-" : "") + e.target.value,
+                  );
+                  flat.current
+                    ?.querySelector<HTMLElement>(
+                      '[data-anchor="' + CSS.escape(e.target.value) + '"]',
+                    )
+                    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+                }
+              }}
+            >
+              <option value="">选择节点</option>
+              {knowledge.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {!!geometry.frames.length && (
+          <SceneZoomToolbar
+            className="st-zoom ef-imm-controls"
+            percent={zoom}
+            onZoomOut={() =>
+              stage.current
+                ? stage.current.zoomOut()
+                : Z(Math.max(40, zoom - 15))
+            }
+            onZoomIn={() =>
+              stage.current
+                ? stage.current.zoomIn()
+                : Z(Math.min(200, zoom + 15))
+            }
+            onFit={() => (stage.current ? stage.current.fit() : Z(100))}
+            onFront={() => stage.current?.front()}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

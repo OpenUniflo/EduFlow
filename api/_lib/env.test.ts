@@ -30,15 +30,26 @@ describe("server environment", () => {
     });
   });
 
+  it("accepts the configured Aliyun embedding contract without weakening dimension validation", () => {
+    const config = { EMBEDDING_PROVIDER: "aliyun", EMBEDDING_BASE_URL: "https://example.aliyuncs.com/compatible-mode/v1/", EMBEDDING_API_KEY: "server-only", EMBEDDING_MODEL: "qwen3.7-text-embedding", EMBEDDING_DIMENSIONS: "1024" };
+    expect(readEmbeddingEnvironment(config)).toMatchObject({ embeddingProvider: "aliyun", embeddingModel: "qwen3.7-text-embedding", embeddingDimensions: 1024 });
+    expect(() => readEmbeddingEnvironment({ ...config, EMBEDDING_DIMENSIONS: "768" })).toThrow(/EMBEDDING_DIMENSIONS/);
+    expect(() => readEmbeddingEnvironment({ ...config, EMBEDDING_MODEL: "text-embedding-3-small" })).toThrow(/EMBEDDING_MODEL/);
+  });
+
   it("does not accept an absent server secret", () => {
     expect(() => readServerEnvironment({ SUPABASE_URL: "url", VITE_SUPABASE_PUBLISHABLE_KEY: "public" })).toThrow(/SUPABASE_SECRET_KEY/);
   });
 
-  it("validates the existing server-only DeepSeek variable contract", () => {
+  it("accepts any non-empty OpenAI-compatible LLM provider label", () => {
     expect(readLlmEnvironment({
       LLM_PROVIDER: "deepseek", LLM_BASE_URL: "https://api.deepseek.com/", LLM_API_KEY: "server-only", LLM_MODEL: "deepseek-v4-flash"
     })).toEqual({ llmProvider: "deepseek", llmBaseUrl: "https://api.deepseek.com", llmApiKey: "server-only", llmModel: "deepseek-v4-flash" });
-    expect(() => readLlmEnvironment({ LLM_PROVIDER: "other", LLM_BASE_URL: "https://api.deepseek.com", LLM_API_KEY: "x", LLM_MODEL: "model" })).toThrow(/LLM_PROVIDER/);
+    expect(readLlmEnvironment({
+      LLM_PROVIDER: "opencode", LLM_BASE_URL: "https://opencode.ai/inference/go/openai/v1", LLM_API_KEY: "server-only", LLM_MODEL: "deepseek-v4.1-flash"
+    })).toEqual({ llmProvider: "opencode", llmBaseUrl: "https://opencode.ai/inference/go/openai/v1", llmApiKey: "server-only", llmModel: "deepseek-v4.1-flash" });
+    expect(() => readLlmEnvironment({ LLM_PROVIDER: "", LLM_BASE_URL: "https://api.deepseek.com", LLM_API_KEY: "x", LLM_MODEL: "model" })).toThrow(/LLM_PROVIDER/);
+    expect(() => readLlmEnvironment({ LLM_PROVIDER: "   ", LLM_BASE_URL: "https://api.deepseek.com", LLM_API_KEY: "x", LLM_MODEL: "model" })).toThrow(/LLM_PROVIDER/);
     expect(() => readLlmEnvironment({ LLM_PROVIDER: "deepseek", LLM_BASE_URL: "not-a-url", LLM_API_KEY: "x", LLM_MODEL: "model" })).toThrow(/LLM_BASE_URL/);
   });
 

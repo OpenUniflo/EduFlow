@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { createUserSupabase, ensureProfile } from "./_lib/supabase.js";
+import { createOptionalUserSupabase, ensureProfile } from "./_lib/supabase.js";
 import { handleApi, json, methodNotAllowed } from "./_lib/http.js";
 import { dataOrThrow } from "./_lib/query.js";
 
@@ -10,7 +10,7 @@ type KnowledgeNodeRow = {
   created_at: string; updated_at: string; tags: string[] | null; metadata: Record<string, unknown> | null;
 };
 type RevisionRow = { id: string; node_id: string; version: number; title: string; description: string; node_type: string; mastery_criteria: string[]; created_by: string | null; created_at: string; previous_revision_id: string | null; change_reason: string | null };
-type EdgeRow = { id: string; source_node_id: string; target_node_id: string; relation: string; reason: string; prerequisite_strength: string | null; associative_strength: number | null; provenance: unknown[] };
+type EdgeRow = { id: string; source_node_id: string; target_node_id: string; relation: string; reason: string; prerequisite_strength: string | null; associative_strength: number | null; teaching_excluded_course_ids?: string[]; provenance: unknown[] };
 type DomainRow = { id: string; name: string; description: string | null; canonical_color: string; status: string; created_by: string; created_at: string; updated_by: string; updated_at: string };
 type AssignmentRow = { node_id: string; domain_id: string; source: string; confidence: number | null; pinned: boolean; assigned_by: string | null; assigned_at: string };
 type CandidateRow = { node_id: string; domain_id: string; score: number; semantic_score: number; structural_score: number; algorithm_version: string; generated_at: string };
@@ -18,18 +18,24 @@ type ProposalRow = { id: string; suggested_name: string; suggested_description: 
 
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
   if (request.method !== "GET") return methodNotAllowed(response, ["GET"]);
-  const { client, user } = await createUserSupabase(request);
-  await ensureProfile(user);
+  const { client, user } = await createOptionalUserSupabase(request);
+  if (user) await ensureProfile(user);
+  if (request.query.view === "profile") {
+    if (!user) return json(response, 401, { error: { code: "unauthorized", message: "Sign-in is required." } });
+    const result = await client.from("profiles").select("display_name, role, capabilities").eq("id", user.id).single();
+    const profile = dataOrThrow(result.data, result.error, "Profile query");
+    return json(response, 200, { displayName: profile.display_name, role: profile.role, capabilities: profile.capabilities });
+  }
   const [nodesResult, revisionsResult, edgesResult, domainsResult, assignmentsResult, candidatesResult, proposalsResult, metadataResult, profileResult] = await Promise.all([
-    client.from("knowledge_nodes").select("*").order("id"),
+    user ? client.from("knowledge_nodes").select("*").order("id") : client.from("knowledge_nodes").select("*").eq("scope", "global").eq("status", "active").order("id"),
     client.from("knowledge_node_revisions").select("*").order("node_id").order("version"),
     client.from("knowledge_edges").select("*").eq("lifecycle_status", "active").order("id"),
-    client.from("knowledge_domains").select("*").order("id"),
+    user ? client.from("knowledge_domains").select("*").order("id") : client.from("knowledge_domains").select("*").eq("status", "active").order("id"),
     client.from("domain_assignments").select("*").order("node_id"),
-    client.from("domain_assignment_candidates").select("*").order("node_id"),
-    client.from("domain_proposals").select("*").order("id"),
-    client.from("domain_governance_metadata").select("revision").eq("singleton", true).maybeSingle(),
-    client.from("profiles").select("display_name, role, capabilities").eq("id", user.id).single()
+    user ? client.from("domain_assignment_candidates").select("*").order("node_id") : Promise.resolve({ data: [], error: null }),
+    user ? client.from("domain_proposals").select("*").order("id") : Promise.resolve({ data: [], error: null }),
+    user ? client.from("domain_governance_metadata").select("revision").eq("singleton", true).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    user ? client.from("profiles").select("display_name, role, capabilities").eq("id", user.id).single() : Promise.resolve({ data: null, error: null })
   ]);
   const nodes = dataOrThrow(nodesResult.data as KnowledgeNodeRow[] | null, nodesResult.error, "KnowledgeNode query").map((row) => ({
     id: row.id, title: row.title, description: row.description, type: row.node_type, masteryCriteria: row.mastery_criteria,
@@ -46,7 +52,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const edges = dataOrThrow(edgesResult.data as EdgeRow[] | null, edgesResult.error, "KnowledgeEdge query").map((row) => ({
     id: row.id, source: row.source_node_id, target: row.target_node_id, relation: row.relation, reason: row.reason,
     strength: row.relation === "prerequisite" ? row.prerequisite_strength : row.associative_strength,
-    provenance: row.provenance
+    provenance: row.provenance,
+    teachingExcludedCourseIds: row.teaching_excluded_course_ids?.length ? row.teaching_excluded_course_ids : undefined
   }));
   const domains = dataOrThrow(domainsResult.data as DomainRow[] | null, domainsResult.error, "KnowledgeDomain query").map((row) => ({
     id: row.id, name: row.name, description: row.description ?? undefined, canonicalColor: row.canonical_color, status: row.status,
@@ -60,5 +67,5 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const proposals = dataOrThrow(proposalsResult.data as ProposalRow[] | null, proposalsResult.error, "Domain proposal query").map((row) => ({ id: row.id, suggestedName: row.suggested_name, suggestedDescription: row.suggested_description ?? undefined, suggestedColor: row.suggested_color, suggestedNodeIds: row.suggested_node_ids, confidence: row.confidence, status: row.status, algorithmVersion: row.algorithm_version, generatedAt: row.generated_at }));
   const metadata = dataOrThrow(metadataResult.data as { revision: number } | null, metadataResult.error, "Domain governance metadata query");
   const profile = dataOrThrow(profileResult.data as { display_name: string; role: string; capabilities: string[] } | null, profileResult.error, "Profile query");
-  json(response, 200, { graph: { nodes, revisions, edges }, governance: { domains, assignments, candidates, proposals, revision: metadata?.revision ?? 0 }, profile: { displayName: profile.display_name, role: profile.role, capabilities: profile.capabilities } });
+  json(response, 200, { graph: { nodes, revisions, edges }, governance: { domains, assignments, candidates, proposals, revision: metadata?.revision ?? 0 }, profile: profile ? { displayName: profile.display_name, role: profile.role, capabilities: profile.capabilities } : null });
 });

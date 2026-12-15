@@ -1,0 +1,95 @@
+import type { CourseRuntimeData } from "../runtime/courseRuntime";
+export type CourseMapNode = {
+  id: string;
+  title: string;
+  content: string;
+  tasks: { id: string; title: string }[];
+  materials: { id: string; title: string; content: string; version?:number }[];
+};
+export type CourseMapRelation = {
+  id: string;
+  source: string;
+  target: string;
+  strength?: "hard" | "soft";
+  reason?: string;
+};
+export type ClassCourseMap = {
+  goal?:string;
+  title: string;
+  relations?: CourseMapRelation[];
+  chapters: { id: string; title: string; nodes: CourseMapNode[] }[];
+};
+export function courseMap(
+  runtime: CourseRuntimeData,
+  knowledge: Map<string, { title: string; description: string }>,
+  notes: Record<string, string> = {},
+  order: string[] = [],
+  edges: readonly CourseMapRelation[] = [], versions:Record<string,number>={},
+): ClassCourseMap {
+  const rank = new Map(order.map((id, i) => [id, i]));
+  return {
+    title: runtime.course.title, goal:runtime.course.targetOutcome,
+    relations:edges.filter(e=>runtime.curriculumCoverages.some(k=>k.nodeId===e.source)&&runtime.curriculumCoverages.some(k=>k.nodeId===e.target)).map(({id,source,target,strength,reason})=>({id,source,target,strength,reason})),
+    chapters: [...runtime.chapters]
+      .sort((a, b) => a.order - b.order)
+      .map((ch) => {
+        const lessons = runtime.lessons
+          .filter((l) => l.chapterId === ch.id)
+          .sort((a, b) => a.order - b.order);
+        const ids = [
+          ...new Set(
+            lessons.flatMap((l) =>
+              runtime.curriculumCoverages
+                .filter((c) => c.lessonId === l.id)
+                .sort((a, b) => a.order - b.order)
+                .map((c) => c.nodeId),
+            ),
+          ),
+        ].sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
+        return {
+          id: ch.id,
+          title: ch.title,
+          nodes: ids.flatMap((id) => {
+            const n = knowledge.get(id);
+            if (!n) return [];
+            const tasks = runtime.assignments
+              .filter((t) =>
+                runtime.assignmentCoverages.some(
+                  (c) => c.nodeId === id && c.assignmentId === t.id,
+                ),
+              )
+              .map(({ id, title }) => ({ id, title }));
+            const materials = runtime.materials
+              .filter((m) =>
+                runtime.materialKnowledgeCoverages.some(
+                  (c) => c.nodeId === id && c.materialId === m.id,
+                ),
+              )
+              .map((m) => ({
+                id: m.id,
+                title: m.title, version:versions[m.id]??1,
+                content: m.segments
+                  .flatMap((s) => [
+                    s.title,
+                    s.content?.lead,
+                    ...(s.content?.paragraphs ?? []),
+                    ...(s.content?.bullets ?? []),
+                    s.content?.code,
+                  ])
+                  .filter(Boolean)
+                  .join("\n"),
+              }));
+            return [
+              {
+                id,
+                title: n.title,
+                content: notes[id] ?? n.description,
+                tasks,
+                materials,
+              },
+            ];
+          }),
+        };
+      }),
+  };
+}

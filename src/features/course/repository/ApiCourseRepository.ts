@@ -1,6 +1,7 @@
+import type { CourseLifecycle } from "../types";
 import type { CourseRepository } from "./CourseRepository";
-import { validateCourseRuntime, type CourseRuntimeData } from "../runtime/courseRuntime";
-import { userKnowledgeAccess, type KnowledgeRepository } from "@/features/knowledge/repository/KnowledgeRepository";
+import { validateCourseIntegrity, validateCourseRuntime, type CourseRuntimeData } from "../runtime/courseRuntime";
+import { globalKnowledgeAccess, userKnowledgeAccess, type KnowledgeRepository } from "@/features/knowledge/repository/KnowledgeRepository";
 import { apiRequest } from "@/shared/api/apiClient";
 
 export class ApiCourseRepository implements CourseRepository {
@@ -8,9 +9,12 @@ export class ApiCourseRepository implements CourseRepository {
 
   constructor(private readonly knowledgeRepository: KnowledgeRepository) {}
 
-  async hydrate(userId: string) {
-    const result = await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses");
-    result.courses.forEach((runtime) => validateCourseRuntime(runtime, this.knowledgeRepository, userKnowledgeAccess(userId)));
+  async hydrate(userId?: string, snapshot?: { courses: CourseRuntimeData[] }) {
+    const result = snapshot ?? await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses");
+    const access = userId ? userKnowledgeAccess(userId) : globalKnowledgeAccess;
+    result.courses.forEach((runtime) => (runtime.course.lifecycle === "draft" || runtime.course.classScoped && runtime.course.lifecycle === "archived")
+      ? validateCourseIntegrity(runtime, this.knowledgeRepository, access)
+      : validateCourseRuntime(runtime, this.knowledgeRepository, access));
     this.runtimes = result.courses;
   }
 
@@ -20,5 +24,14 @@ export class ApiCourseRepository implements CourseRepository {
 
   getCourse(courseId: string) {
     return this.runtimes.find((runtime) => runtime.course.id === courseId) ?? null;
+  }
+
+  updateLifecycle(courseId: string, lifecycle: CourseLifecycle) {
+    const current = this.runtimes.find((runtime) => runtime.course.id === courseId);
+    if (!current) return false;
+    this.runtimes = this.runtimes.map((runtime) => runtime.course.id === courseId
+      ? { ...runtime, course: { ...runtime.course, lifecycle } }
+      : runtime);
+    return true;
   }
 }

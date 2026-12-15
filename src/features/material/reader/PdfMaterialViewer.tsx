@@ -1,13 +1,17 @@
+import { readPublishedPdf } from "@/shared/browser/publishedCatalog";
 import { AlertTriangle, LoaderCircle, RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { MaterialSegment } from "@/features/course/types";
+import { getMaterialSourceUrl } from "@/features/material/ApiMaterialStorageService";
 import { selectPageAtReadingAnchor, type MaterialNavigationRequest, type VisiblePageCandidate } from "./materialReaderState";
+import { createPdfPageRecoveryGuard, loadPdfWithFreshSource, resolvePdfSourceUrl } from "./pdfSourceLifecycle";
+import { windowedRange } from "./virtualWindow";
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, initialAspectRatio }: {
+function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, initialAspectRatio, render, onViewedSegment, onFatalError }: {
   document: PDFDocumentProxy;
   page: number;
   segment: MaterialSegment;
@@ -15,6 +19,9 @@ function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, 
   zoom: number;
   active: boolean;
   initialAspectRatio: number;
+  render: boolean;
+  onViewedSegment?(segmentId: string): void;
+  onFatalError(reason: unknown): void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [aspectRatio, setAspectRatio] = useState(initialAspectRatio);
@@ -23,7 +30,7 @@ function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, 
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || availableWidth <= 0) return;
+    if (!canvas || availableWidth <= 0 || !render) return;
     let cancelled = false;
     let renderTask: RenderTask | null = null;
     setRendered(false);
@@ -44,38 +51,78 @@ function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, 
       renderTask = pdfPage.render({ canvas, viewport: renderViewport });
       return renderTask.promise;
     }).then(() => { if (!cancelled) setRendered(true); }).catch((error: unknown) => {
-      if (!cancelled && !(error instanceof Error && error.name === "RenderingCancelledException")) setRenderError(true);
+      if (!cancelled && !(error instanceof Error && error.name === "RenderingCancelledException")) {
+        setRenderError(true);
+        onFatalError(error);
+      }
     });
     return () => {
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [availableWidth, document, page, zoom]);
+  }, [availableWidth, document, onFatalError, page, render, zoom]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!rendered || !active || !canvas || !onViewedSegment) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting && entry.intersectionRatio > 0)) {
+        onViewedSegment(segment.id);
+        observer.disconnect();
+      }
+    });
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [active, onViewedSegment, rendered, segment.id]);
 
   return <article className={`atlas-pdf-page ${active ? "current" : ""}`} data-segment-id={segment.id} data-page-number={page} style={{ width: availableWidth > 0 ? `${Math.round(availableWidth * zoom)}px` : "min(100%, 820px)", aspectRatio: `1 / ${aspectRatio}` }}>
-    <canvas ref={canvasRef} aria-label={`PDF 第 ${page} 页`} />
-    {!rendered ? <div className="atlas-pdf-page-loading">{renderError ? <><AlertTriangle size={20} /><span>第 {page} 页渲染失败</span></> : <><LoaderCircle size={20} className="atlas-spin" /><span>正在渲染第 {page} 页</span></>}</div> : null}
+    {render || rendered ? <canvas ref={canvasRef} aria-label={`PDF 第 ${page} 页`} /> : null}
+    {render && !rendered ? <div className="atlas-pdf-page-loading">{renderError ? <><AlertTriangle size={20} /><span>第 {page} 页渲染失败</span></> : <><LoaderCircle size={20} className="atlas-spin" /><span>正在渲染第 {page} 页</span></>}</div> : null}
   </article>;
 }
 
-export function PdfMaterialViewer({ sourceUrl, sourcePageCount, segments, activePage, zoom, navigationRequest, onVisiblePageChange, onNavigationSettled, onFatalError }: {
-  sourceUrl: string;
+export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourcePageCount, segments, activePage, zoom, navigationRequest, onVisiblePageChange, onNavigationSettled, onViewedSegment, onFatalError }: {
+  courseId: string;
+  materialId: string;
+  staticSourceUrl?: string;
   sourcePageCount: number;
   segments: MaterialSegment[];
   activePage: number;
   zoom: number;
   navigationRequest: MaterialNavigationRequest | null;
   onVisiblePageChange(page: number): void;
+  onViewedSegment?(segmentId: string): void;
   onNavigationSettled(token: number): void;
   onFatalError?(message: string): void;
 }) {
   const rootRef = useRef<HTMLElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
-  const [pageAspectRatios, setPageAspectRatios] = useState<Map<number, number>>(new Map());
+  const [defaultAspectRatio, setDefaultAspectRatio] = useState(1.414);
   const [availableWidth, setAvailableWidth] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const activePageRef = useRef(activePage);
+  activePageRef.current = activePage;
+  const pendingRecoveryPageRef = useRef<number | null>(null);
+  const pageRecoveryGuardRef = useRef<ReturnType<typeof createPdfPageRecoveryGuard> | null>(null);
+  if (!pageRecoveryGuardRef.current) {
+    pageRecoveryGuardRef.current = createPdfPageRecoveryGuard(() => setReloadKey((value) => value + 1));
+  }
   const pageBySegmentId = useMemo(() => new Map(segments.map((segment) => [segment.id, segment.page ?? segment.order])), [segments]);
+  const visible = windowedRange(activePage - 1, segments.length, 2);
+  const recoverDocumentAfterPageFailure = useCallback((reason: unknown) => {
+    if (pageRecoveryGuardRef.current!.recover(reason)) pendingRecoveryPageRef.current = activePageRef.current;
+  }, []);
+  const reloadManually = () => {
+    pendingRecoveryPageRef.current = null;
+    pageRecoveryGuardRef.current!.reset();
+    setReloadKey((value) => value + 1);
+  };
+
+  useEffect(() => {
+    pageRecoveryGuardRef.current!.reset();
+    pendingRecoveryPageRef.current = null;
+  }, [courseId, materialId]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -87,22 +134,34 @@ export function PdfMaterialViewer({ sourceUrl, sourcePageCount, segments, active
 
   useEffect(() => {
     let disposed = false;
+    let loadingTask: ReturnType<typeof getDocument> | null = null;
     setDocument(null);
-    setPageAspectRatios(new Map());
     setError(null);
-    const loadingTask = getDocument({ url: sourceUrl });
-    loadingTask.promise.then(async (loaded) => {
-      if (disposed) return loadingTask.destroy();
-      if (loaded.numPages !== sourcePageCount) {
-        return loadingTask.destroy().then(() => { throw new Error(`PDF page count ${loaded.numPages} does not match Material source ${sourcePageCount}`); });
+    loadPdfWithFreshSource({
+      resolveSourceUrl: () => resolvePdfSourceUrl(staticSourceUrl, () => getMaterialSourceUrl(courseId, materialId)),
+      shouldRefresh: (reason) => !staticSourceUrl && !(reason instanceof Error && reason.name === "PasswordException"),
+      load: async (freshSourceUrl) => {
+        const local = await readPublishedPdf(freshSourceUrl);
+        if (disposed) throw new DOMException("PDF reader closed.", "AbortError");
+        loadingTask = getDocument(local ? { data: local } : { url: freshSourceUrl });
+        try {
+          const loaded = await loadingTask.promise;
+          if (loaded.numPages !== sourcePageCount) throw new Error(`PDF page count ${loaded.numPages} does not match Material source ${sourcePageCount}`);
+          // Read one real page ratio for stable placeholders. Each visible page
+          // measures itself when its canvas is actually mounted; the reader never
+          // opens all 307 PDF pages up front.
+          const firstPage = await loaded.getPage(1);
+          const viewport = firstPage.getViewport({ scale: 1 });
+          return { loaded, aspectRatio: viewport.height / viewport.width };
+        } catch (reason) {
+          await loadingTask.destroy();
+          loadingTask = null;
+          throw reason;
+        }
       }
-      const ratios = await Promise.all(Array.from({ length: loaded.numPages }, async (_, index) => {
-        const page = index + 1;
-        const viewport = (await loaded.getPage(page)).getViewport({ scale: 1 });
-        return [page, viewport.height / viewport.width] as const;
-      }));
-      if (disposed) return loadingTask.destroy();
-      setPageAspectRatios(new Map(ratios));
+    }).then(async ({ loaded, aspectRatio }) => {
+      if (disposed) return loadingTask?.destroy();
+      setDefaultAspectRatio(aspectRatio);
       setDocument(loaded);
     }).catch((reason: unknown) => {
       if (disposed) return;
@@ -112,9 +171,16 @@ export function PdfMaterialViewer({ sourceUrl, sourcePageCount, segments, active
     });
     return () => {
       disposed = true;
-      loadingTask.destroy();
+      void loadingTask?.destroy();
     };
-  }, [onFatalError, reloadKey, sourcePageCount, sourceUrl]);
+  }, [courseId, materialId, onFatalError, reloadKey, sourcePageCount, staticSourceUrl]);
+
+  useEffect(() => {
+    const page = pendingRecoveryPageRef.current;
+    if (!document || page === null) return;
+    pendingRecoveryPageRef.current = null;
+    window.requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>(`[data-page-number="${page}"]`)?.scrollIntoView({ block: "center" }));
+  }, [document]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -152,10 +218,10 @@ export function PdfMaterialViewer({ sourceUrl, sourcePageCount, segments, active
   }, [document, navigationRequest, onNavigationSettled, onVisiblePageChange, pageBySegmentId]);
 
   return <section className="atlas-lesson-scroll atlas-pdf-scroll" ref={rootRef}>
-    {error ? <div className="atlas-pdf-state atlas-pdf-error"><AlertTriangle size={28} /><h2>课件 PDF 加载失败</h2><p>{error}</p><button className="atlas-primary" onClick={() => setReloadKey((value) => value + 1)}><RotateCcw size={15} />重新加载</button></div> : !document ? <div className="atlas-pdf-state"><LoaderCircle size={30} className="atlas-spin" /><h2>正在加载原始 PDF</h2><p>首次打开可能需要几秒钟。</p></div> : <div className="atlas-pdf-pages" style={{ "--pdf-zoom": zoom } as React.CSSProperties}>
-      {segments.map((segment) => {
+    {error ? <div className="atlas-pdf-state atlas-pdf-error"><AlertTriangle size={28} /><h2>课件 PDF 加载失败</h2><p>{error}</p><button className="atlas-primary" onClick={reloadManually}><RotateCcw size={15} />重新加载</button></div> : !document ? <div className="atlas-pdf-state"><LoaderCircle size={30} className="atlas-spin" /><h2>正在加载原始 PDF</h2><p>首次打开可能需要几秒钟。</p></div> : <div className="atlas-pdf-pages" style={{ "--pdf-zoom": zoom } as React.CSSProperties}>
+      {segments.map((segment, index) => {
         const page = segment.page ?? segment.order;
-        return <PdfPageCanvas key={segment.id} document={document} page={page} segment={segment} availableWidth={availableWidth} zoom={zoom} active={page === activePage} initialAspectRatio={pageAspectRatios.get(page) ?? 1.414} />;
+        return <PdfPageCanvas key={segment.id} document={document} page={page} segment={segment} availableWidth={availableWidth} zoom={zoom} active={page === activePage} initialAspectRatio={defaultAspectRatio} render={index >= visible.start && index < visible.end} onViewedSegment={onViewedSegment} onFatalError={recoverDocumentAfterPageFailure} />;
       })}
     </div>}
   </section>;

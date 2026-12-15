@@ -5,13 +5,14 @@ import { resolveKnowledgeMaterialEntries, resolveKnowledgeMaterialEntry } from "
 import type { UserKnowledgeRecord } from "../../profile/types";
 import type {
   AssignmentCoverage, AssignmentDependency, AssignmentOutcomeComposition, ChapterOutcome, Course, CourseAssignment, CourseAssignmentSummary, CourseChapterEdge, CourseChapterProjection,
-  CourseCurriculum, CourseSkillTreeEdge, CourseSkillTreeNode, CourseSummary, CurriculumChapter, CurriculumCoverage,
+  CourseCurriculum, CourseSkillTreeEdge, CourseSkillTreeNode, CourseSummary, CourseTargetKnowledge, CurriculumChapter, CurriculumCoverage,
   CurriculumLesson, CurriculumSequence, FinalProject, FinalProjectOutcomeComposition, Material, MaterialKnowledgeCoverage, UserAssignmentState, UserCourseState
 } from "@/features/course/types";
 import { defaultCourseUnlockPolicy, type CourseUnlockPolicy } from "./courseUnlockPolicy";
 import { compareCourseCurriculumContexts, compareCourseKnowledgeOrder, selectPrimaryCurriculumCoverage } from "../curriculum/curriculumOrdering";
 import { sortAssignments } from "../../material/materialOrdering";
 import { MATERIAL_COVERAGE_ROLE_PRIORITY } from "../../material/materialCoverageOrdering";
+import { chapterDisplayNumbers } from "@/shared/learning/chapterNumbering";
 
 export type CourseRuntimeData = {
   course: Course;
@@ -29,6 +30,8 @@ export type CourseRuntimeData = {
   finalProjectOutcomeCompositions: FinalProjectOutcomeComposition[];
   materials: Material[];
   materialKnowledgeCoverages: MaterialKnowledgeCoverage[];
+  /** Present when the Course has an explicit structured destination. */
+  targetKnowledge?: CourseTargetKnowledge[];
   revision: string;
 };
 
@@ -56,12 +59,22 @@ function validateUniqueOrders<T>(errors: string[], items: readonly T[], order: (
   if (new Set(items.map(order)).size !== items.length) errors.push(`${label} orders must be unique`);
 }
 
-export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepository: KnowledgeRepository, access: KnowledgeAccessContext) {
+/** Validates owned data and references without requiring a learner-usable route. */
+export function validateCourseIntegrity(runtime: CourseRuntimeData, knowledgeRepository: KnowledgeRepository, access: KnowledgeAccessContext) {
   const errors: string[] = [];
-  const nodeIds = new Set(knowledgeRepository.getVisibleGraph(access).nodes.map((node) => node.id));
+  const visibleGraph = knowledgeRepository.getVisibleGraph(access);
+  const nodeIds = new Set(visibleGraph.nodes.filter((node) => node.status === "active").map((node) => node.id));
   const chapterIds = new Set(runtime.chapters.map((chapter) => chapter.id));
   const lessonIds = new Set(runtime.lessons.map((lesson) => lesson.id));
   const courseNodeIds = new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId));
+  // Course-owned Assignments may support Bridge Knowledge through real incoming
+  // prerequisite/enables facts without adding that Knowledge to the curriculum.
+  const assignmentNodeIds = new Set(courseNodeIds);
+  const supportQueue = [...courseNodeIds];
+  const incomingSupport = groupBy(visibleGraph.edges.filter(edge => edge.relation !== "related" && nodeIds.has(edge.source) && nodeIds.has(edge.target)), edge => edge.target);
+  for (let index = 0; index < supportQueue.length; index++) for (const edge of incomingSupport.get(supportQueue[index]) ?? []) {
+    if (!assignmentNodeIds.has(edge.source)) { assignmentNodeIds.add(edge.source); supportQueue.push(edge.source); }
+  }
   const assignmentIds = new Set(runtime.assignments.map((assignment) => assignment.id));
   const outcomeIds = new Set(runtime.chapterOutcomes.map((outcome) => outcome.id));
   const finalProjectIds = new Set(runtime.finalProjects.map((project) => project.id));
@@ -70,10 +83,22 @@ export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepos
   const curriculumSequenceIds = new Set(runtime.curriculumSequences.map((sequence) => sequence.id));
   const assignmentCoverageIds = new Set(runtime.assignmentCoverages.map((coverage) => coverage.id));
   const materialKnowledgeCoverageIds = new Set(runtime.materialKnowledgeCoverages.map((coverage) => coverage.id));
+  const targetKnowledgeNodeIds = new Set((runtime.targetKnowledge ?? []).map((target) => target.nodeId));
   const segmentIds = new Set(runtime.materials.flatMap((material) => material.segments.map((segment) => `${material.id}:${segment.id}`)));
+
+  const courseType = runtime.course.courseType ?? "standard";
+  if (courseType === "standard" && runtime.course.ownerUserId) errors.push("Standard Course cannot have a learner owner");
+  if (courseType === "personal" && !runtime.course.ownerUserId) errors.push("Personal Course requires an owner");
+  if (courseType === "personal" && !(runtime.targetKnowledge ?? []).some((target) => target.required)) errors.push("Personal Course requires target Knowledge");
+  if (runtime.course.sourceCourseId === runtime.course.id) errors.push("Course cannot source itself");
 
   if (!runtime.curriculum.id.trim()) errors.push("Curriculum id must be a non-empty string");
   if (runtime.curriculum.courseId !== runtime.course.id) errors.push(`Curriculum ${runtime.curriculum.id} belongs to another Course`);
+  const emptyClassDraft = runtime.course.classScoped && courseType === "standard" &&
+    (runtime.course.lifecycle === "draft" || runtime.course.lifecycle === "archived") &&
+    !runtime.chapters.length && !runtime.lessons.length;
+  if (!emptyClassDraft && !runtime.chapters.length) errors.push("Course must contain at least one Chapter");
+  if (!emptyClassDraft && !runtime.lessons.length) errors.push("Course must contain at least one Lesson");
   if (chapterIds.size !== runtime.chapters.length) errors.push("Chapter ids must be unique");
   if (lessonIds.size !== runtime.lessons.length) errors.push("Lesson ids must be unique");
   if (assignmentIds.size !== runtime.assignments.length) errors.push("Assignment ids must be unique");
@@ -82,6 +107,12 @@ export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepos
   if (curriculumSequenceIds.size !== runtime.curriculumSequences.length) errors.push("CurriculumSequence ids must be unique");
   if (assignmentCoverageIds.size !== runtime.assignmentCoverages.length) errors.push("AssignmentCoverage ids must be unique");
   if (materialKnowledgeCoverageIds.size !== runtime.materialKnowledgeCoverages.length) errors.push("MaterialKnowledgeCoverage ids must be unique");
+  if (targetKnowledgeNodeIds.size !== (runtime.targetKnowledge ?? []).length) errors.push("CourseTargetKnowledge node ids must be unique");
+  (runtime.targetKnowledge ?? []).forEach((target) => {
+    if (target.courseId !== runtime.course.id) errors.push(`CourseTargetKnowledge ${target.nodeId} belongs to another Course`);
+    if (!nodeIds.has(target.nodeId)) errors.push(`CourseTargetKnowledge references unknown or invisible KnowledgeNode ${target.nodeId}`);
+    if (!courseNodeIds.has(target.nodeId)) errors.push(`CourseTargetKnowledge ${target.nodeId} is outside the Course curriculum`);
+  });
 
   runtime.chapters.forEach((chapter) => {
     if (chapter.courseId !== runtime.course.id) errors.push(`Chapter ${chapter.id} belongs to another Course`);
@@ -151,19 +182,14 @@ export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepos
   const assignmentRelations = new Set<string>();
   runtime.assignmentCoverages.forEach((coverage) => {
     if (!assignmentIds.has(coverage.assignmentId)) errors.push(`AssignmentCoverage ${coverage.id} references unknown Assignment`);
-    if (!courseNodeIds.has(coverage.nodeId)) errors.push(`AssignmentCoverage ${coverage.id} references a node outside the Course`);
+    if (!assignmentNodeIds.has(coverage.nodeId)) errors.push(`AssignmentCoverage ${coverage.id} references a node outside the Course`);
     if (!nodeIds.has(coverage.nodeId)) errors.push(`AssignmentCoverage ${coverage.id} references invisible KnowledgeNode ${coverage.nodeId}`);
     const relation = `${coverage.assignmentId}:${coverage.nodeId}`;
     if (assignmentRelations.has(relation)) errors.push(`Duplicate AssignmentCoverage relation ${relation}`);
     assignmentRelations.add(relation);
   });
-  const covered = new Set(runtime.assignmentCoverages.map((coverage) => coverage.nodeId));
-  if (runtime.course.generationStatus !== "curriculum-generated") {
-    courseNodeIds.forEach((nodeId) => { if (!covered.has(nodeId)) errors.push(`KnowledgeNode ${nodeId} has no AssignmentCoverage`); });
-  }
   runtime.materials.forEach((material) => {
     if (material.courseId !== runtime.course.id) errors.push(`Material ${material.id} belongs to another Course`);
-    if (!lessonIds.has(material.lessonId)) errors.push(`Material ${material.id} references unknown Lesson`);
     validateNonNegativeIntegerOrder(errors, "Material", material.id, material.order);
     if (new Set(material.segments.map((segment) => segment.id)).size !== material.segments.length) errors.push(`Material ${material.id} Segment ids must be unique`);
     material.segments.forEach((segment) => validateNonNegativeIntegerOrder(errors, "MaterialSegment", segment.id, segment.order));
@@ -171,7 +197,7 @@ export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepos
     if (material.type === "pdf") {
       if (!material.source || material.source.kind !== "pdf") errors.push(`PDF Material ${material.id} requires a PDF source`);
       else {
-        if (!material.source.url.trim()) errors.push(`PDF Material ${material.id} source URL is empty`);
+        if (material.source.url !== undefined && !material.source.url.trim()) errors.push(`PDF Material ${material.id} source URL is empty`);
         if (!Number.isInteger(material.source.pageCount) || material.source.pageCount <= 0) errors.push(`PDF Material ${material.id} has invalid pageCount`);
         if (material.segments.length !== material.source.pageCount) errors.push(`PDF Material ${material.id} pageCount does not match Segments`);
         const pages = material.segments.map((segment) => segment.page);
@@ -183,7 +209,7 @@ export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepos
       }
     }
   });
-  groupBy(runtime.materials, (material) => material.lessonId).forEach((materials, lessonId) => validateUniqueOrders(errors, materials, (material) => material.order, `Material in Lesson ${lessonId}`));
+  validateUniqueOrders(errors, runtime.materials, (material) => material.order, `Material in Course ${runtime.course.id}`);
   const materialRelations = new Set<string>();
   runtime.materialKnowledgeCoverages.forEach((coverage) => {
     if (!materialIds.has(coverage.materialId)) errors.push(`MaterialKnowledgeCoverage ${coverage.id} references unknown Material`);
@@ -198,25 +224,35 @@ export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepos
   return true;
 }
 
+/** Validates a learner-usable Course, including its minimum Knowledge route. */
+export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepository: KnowledgeRepository, access: KnowledgeAccessContext) {
+  validateCourseIntegrity(runtime, knowledgeRepository, access);
+  if (!runtime.curriculumCoverages.length) throw new Error(`Invalid CourseRuntimeData ${runtime.course.id}: Course must contain at least one CurriculumCoverage Knowledge route`);
+  return true;
+}
+
 function summarizeAssignmentIds(assignmentIds: string[], assignmentStateById: Map<string, UserAssignmentState>, assignmentOrderById: ReadonlyMap<string, number>) {
   const uniqueIds = Array.from(new Set(assignmentIds)).sort((left, right) => (assignmentOrderById.get(left) ?? Number.MAX_SAFE_INTEGER) - (assignmentOrderById.get(right) ?? Number.MAX_SAFE_INTEGER) || left.localeCompare(right));
   const states = uniqueIds.map((id) => assignmentStateById.get(id));
-  const completedCount = states.filter((state) => state?.status === "completed").length;
-  const inProgressCount = states.filter((state) => state?.status === "in-progress").length;
-  const progress = uniqueIds.length ? Math.round(states.reduce((sum, state) => sum + (state?.progress ?? (state?.status === "completed" ? 100 : 0)), 0) / uniqueIds.length) : 0;
+  const completedCount = states.filter((state) => state?.status === "accepted" || state?.status === "completed").length;
+  const inProgressCount = states.filter((state) => state?.status === "started" || state?.status === "submitted" || state?.status === "needs_revision" || state?.status === "in-progress").length;
+  const progress = uniqueIds.length ? Math.round(states.reduce((sum, state) => sum + (state?.progress ?? ((state?.status === "accepted" || state?.status === "completed") ? 100 : 0)), 0) / uniqueIds.length) : 0;
   return { assignmentIds: uniqueIds, assignmentCount: uniqueIds.length, completedCount, inProgressCount, notStartedCount: uniqueIds.length - completedCount - inProgressCount, progress };
 }
 
-export function buildCourseGraphData(runtime: CourseRuntimeData, userState: UserCourseState, graph: KnowledgeGraph, userKnowledge: UserKnowledgeRecord[] = [], unlockPolicy: CourseUnlockPolicy = defaultCourseUnlockPolicy): CourseGraphData {
+export function buildCourseGraphData(runtime: CourseRuntimeData, userState: UserCourseState | undefined, graph: KnowledgeGraph, userKnowledge: UserKnowledgeRecord[] = [], unlockPolicy: CourseUnlockPolicy = defaultCourseUnlockPolicy): CourseGraphData {
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
   runtime.curriculumCoverages.forEach((coverage) => {
     if (!nodeById.has(coverage.nodeId)) throw new Error(`Course ${runtime.course.id} cannot resolve visible KnowledgeNode ${coverage.nodeId}`);
   });
   const lessonById = new Map(runtime.lessons.map((lesson) => [lesson.id, lesson]));
+  const lessonDisplayNumberById = new Map([...runtime.lessons]
+    .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
+    .map((lesson, index) => [lesson.id, index + 1]));
   const chapterById = new Map(runtime.chapters.map((chapter) => [chapter.id, chapter]));
   const assignmentById = new Map(runtime.assignments.map((assignment) => [assignment.id, assignment]));
   const assignmentOrderById = new Map(runtime.assignments.map((assignment) => [assignment.id, assignment.order]));
-  const assignmentStateById = new Map(Object.values(userState.assignmentStates).map((state) => [state.assignmentId, state]));
+  const assignmentStateById = new Map(Object.values(userState?.assignmentStates ?? {}).map((state) => [state.assignmentId, state]));
   const userKnowledgeById = new Map(userKnowledge.map((record) => [record.nodeId, record]));
   const curriculumByNode = groupBy(runtime.curriculumCoverages, (coverage) => coverage.nodeId);
   const assignmentByNode = groupBy(runtime.assignmentCoverages, (coverage) => coverage.nodeId);
@@ -253,7 +289,7 @@ export function buildCourseGraphData(runtime: CourseRuntimeData, userState: User
       const material = materialById.get(materialId);
       const entry = resolveKnowledgeMaterialEntry(runtime, nodeId, materialId);
       return material && entry ? [{
-        materialId, materialTitle: material.title, lessonId: material.lessonId,
+        materialId, materialTitle: material.title, lessonId: entry.lessonId,
         segmentIds: Array.from(new Set(coverages.map((coverage) => coverage.segmentId))).sort((left, right) => {
           const leftSegment = material.segments.find((segment) => segment.id === left);
           const rightSegment = material.segments.find((segment) => segment.id === right);
@@ -269,11 +305,17 @@ export function buildCourseGraphData(runtime: CourseRuntimeData, userState: User
       id: knowledge.id, knowledge, title: knowledge.title, description: knowledge.description, scope: knowledge.scope,
       primaryCoverage: { ...primaryCoverage, lessonOrder: lesson.order, chapterId: chapter.id }, curriculumContexts,
       assignmentContexts, assignmentCount: assignmentStateSummary.assignmentCount, assignmentStateSummary,
-      lessonId: lesson.id, lesson: lesson.order, chapterId: chapter.id,
+      lessonId: lesson.id, lesson: lessonDisplayNumberById.get(lesson.id) ?? 1, chapterId: chapter.id,
       coverageRoles: Array.from(new Set(curriculumContexts.map((coverage) => coverage.role))),
       materialIds: materialContexts.map((context) => context.materialId), materialContexts,
       assignmentIds: assignmentStateSummary.assignmentIds,
-      status: unlockPolicy({ knowledge, lesson, lessons: runtime.lessons, sequences: runtime.curriculumSequences, userCourseState: userState, userKnowledge: knowledgeState }),
+      status: unlockPolicy({
+        knowledge, lesson, lessons: runtime.lessons, sequences: runtime.curriculumSequences, userCourseState: userState, userKnowledge: knowledgeState,
+        prerequisiteKnowledge: knowledgeEdges.filter((edge) => edge.relation === "prerequisite" && edge.strength === "hard" && edge.target === nodeId).flatMap((edge) => {
+          const record = userKnowledgeById.get(edge.source);
+          return record ? [record] : [{ nodeId: edge.source, status: "explore" as const, mastery: 0 } as UserKnowledgeRecord];
+        })
+      }),
       knowledgeProgress: knowledgeState?.mastery ?? 0, hasKnowledgeEvidence: Boolean(knowledgeState), color: chapter.color
     };
   }).sort(compareCourseKnowledgeOrder);
@@ -290,22 +332,26 @@ export function buildCourseGraphData(runtime: CourseRuntimeData, userState: User
     current.primaryRelation = current.prerequisiteCount ? "prerequisite" : "enables";
     chapterEdgeByPair.set(key, current);
   });
-  const incidentChapterIds = new Set(Array.from(chapterEdgeByPair.values()).flatMap((edge) => [edge.source, edge.target]));
+  const chapterOrderById = new Map(runtime.chapters.map((chapter) => [chapter.id, chapter.order]));
+  // Chapter Overview is an ordered curriculum projection; backward facts remain visible in the atomic graph.
+  const projectedChapterEdgeByPair = new Map(Array.from(chapterEdgeByPair).filter(([,edge]) => (chapterOrderById.get(edge.source) ?? Number.MAX_SAFE_INTEGER) < (chapterOrderById.get(edge.target) ?? Number.MIN_SAFE_INTEGER)));
+  const incidentChapterIds = new Set(Array.from(projectedChapterEdgeByPair.values()).flatMap((edge) => [edge.source, edge.target]));
   runtime.chapters.filter((chapter) => chapter.order > 1 && !incidentChapterIds.has(chapter.id)).forEach((chapter) => {
     const sequence = [...runtime.curriculumSequences].reverse().find((item) => lessonById.get(item.targetLessonId)?.chapterId === chapter.id && lessonById.get(item.sourceLessonId)?.chapterId !== chapter.id);
     const source = sequence ? lessonById.get(sequence.sourceLessonId)?.chapterId : undefined;
-    if (source) chapterEdgeByPair.set(`${source}:${chapter.id}`, { id: `chapter-sequence-${runtime.course.id}-${source}-${chapter.id}`, source, target: chapter.id, primaryRelation: "sequence", sourceKind: "curriculum-sequence", prerequisiteCount: 0, enablesCount: 0, supportCount: 0 });
+    if (source && (chapterOrderById.get(source) ?? Number.MAX_SAFE_INTEGER) < chapter.order) projectedChapterEdgeByPair.set(`${source}:${chapter.id}`, { id: `chapter-sequence-${runtime.course.id}-${source}-${chapter.id}`, source, target: chapter.id, primaryRelation: "sequence", sourceKind: "curriculum-sequence", prerequisiteCount: 0, enablesCount: 0, supportCount: 0 });
   });
-  const aggregatedChapterEdges = Array.from(chapterEdgeByPair.values()).sort((left, right) => left.source.localeCompare(right.source) || left.target.localeCompare(right.target));
+  const aggregatedChapterEdges = Array.from(projectedChapterEdgeByPair.values()).sort((left, right) => left.source.localeCompare(right.source) || left.target.localeCompare(right.target));
   assertDirectedAcyclic(runtime.chapters.map((chapter) => chapter.id), aggregatedChapterEdges);
   const chapterEdges = transitiveReduction(runtime.chapters.map((chapter) => chapter.id), aggregatedChapterEdges);
-  const chapters: CourseChapterProjection[] = [...runtime.chapters].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id)).map((chapter) => {
+  const chapterDisplayNumberById = chapterDisplayNumbers(runtime.chapters);
+  const chapters: CourseChapterProjection[] = [...runtime.chapters].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id)).map((chapter, chapterIndex) => {
     const chapterLessonIds = new Set(runtime.lessons.filter((lesson) => lesson.chapterId === chapter.id).map((lesson) => lesson.id));
     const chapterNodeIds = new Set(runtime.curriculumCoverages.filter((coverage) => chapterLessonIds.has(coverage.lessonId)).map((coverage) => coverage.nodeId));
     const summary = summarizeAssignmentIds(runtime.assignmentCoverages.filter((coverage) => chapterNodeIds.has(coverage.nodeId)).map((coverage) => coverage.assignmentId), assignmentStateById, assignmentOrderById);
     const knowledgeEvidenceCount = Array.from(chapterNodeIds).filter((nodeId) => userKnowledgeById.has(nodeId)).length;
     const knowledgeProgress = chapterNodeIds.size ? Math.round(Array.from(chapterNodeIds).reduce((sum, nodeId) => sum + (userKnowledgeById.get(nodeId)?.mastery ?? 0), 0) / chapterNodeIds.size) : 0;
-    return { ...chapter, lessonCount: chapterLessonIds.size, knowledgeProgress, knowledgeEvidenceCount, assignmentSummary: { chapterId: chapter.id, ...summary, outcome: chapter.outcome } };
+    return { ...chapter, displayNumber: chapterDisplayNumberById.get(chapter.id) ?? chapterIndex + 1, lessonCount: chapterLessonIds.size, knowledgeProgress, knowledgeEvidenceCount, assignmentSummary: { chapterId: chapter.id, ...summary, outcome: chapter.outcome } };
   });
   const aggregate = summarizeAssignmentIds(sortAssignments(runtime.assignments).map((assignment) => assignment.id), assignmentStateById, assignmentOrderById);
   return { courseId: runtime.course.id, revision: runtime.revision, chapters, knowledgeNodes, knowledgeEdges, chapterEdges, assignmentSummary: { courseId: runtime.course.id, ...aggregate } };

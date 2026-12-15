@@ -1,0 +1,134 @@
+.micro-token-lab {
+  display: grid;
+  gap: var(--sp-12);
+  min-width: 0;
+  margin-block-start: var(--sp-16);
+  padding: var(--sp-16);
+  border: 1px solid var(--line);
+  border-radius: var(--r-16);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+}
+
+.micro-token-lab-input {
+  display: grid;
+  gap: var(--sp-4);
+}
+
+.micro-token-lab-input input,
+.micro-token-lab-buttons button {
+  min-height: 2.75rem;
+  padding: var(--sp-4) var(--sp-12);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-8);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.micro-token-lab-buttons,
+.micro-token-lab-counts,
+.micro-token-lab-pieces,
+.micro-token-lab-vocab {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.micro-token-lab-buttons button[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.micro-token-lab-counts {
+  gap: var(--sp-12);
+  color: var(--ink-2);
+}
+
+.micro-token-lab-pieces,
+.micro-token-lab-vocab {
+  list-style: none;
+}
+
+.micro-token-lab-pieces li {
+  display: grid;
+  padding: var(--sp-4) var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-8);
+  max-width: 100%;
+  background: var(--page);
+  overflow-wrap: anywhere;
+}
+
+.micro-token-lab-pieces li[data-unknown="true"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.micro-token-lab-pieces span,
+.micro-token-lab-vocab,
+.micro-sampling-table small {
+  font-size: var(--fs-12);
+  line-height: var(--lh-12);
+}
+
+.micro-token-lab-vocab {
+  margin-block-start: var(--sp-8);
+}
+
+.micro-sampling-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--sp-12);
+}
+
+.micro-sampling-controls label {
+  display: grid;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.micro-sampling-controls label span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.micro-sampling-controls input {
+  width: 100%;
+  margin: 0;
+  min-height: 2rem;
+  accent-color: var(--brand);
+}
+
+.micro-sampling-table table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.micro-sampling-table th,
+.micro-sampling-table td {
+  padding: var(--sp-8) var(--sp-4);
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.micro-sampling-table small,
+.micro-sampling-table meter {
+  display: block;
+}
+
+.micro-sampling-table meter {
+  width: 100%;
+  height: 0.65rem;
+  accent-color: var(--brand);
+}
+
+.micro-sampling-table tr[data-retained="false"] td:last-child {
+  color: var(--muted);
+}

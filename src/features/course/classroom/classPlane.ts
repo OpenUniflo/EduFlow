@@ -1,0 +1,105 @@
+import {
+  buildPlaneChapterLayout,
+  PLANE_CARD_HEIGHT,
+  PLANE_CARD_GAP,
+  PLANE_CHAPTER_HEADER,
+} from "../graph/elkCourseLayout";
+import { composeCoursePlane } from "@/features/archive/model/coursePlaneLayout";
+import { buildPlaneDependencyRoutes } from "@/features/archive/model/coursePlaneDependencies";
+import type { ClassCourseMap } from "./courseMap";
+
+type Structure = {
+  chapters: { id: string; ids: string[] }[];
+  edges: { id: string; source: string; target: string; relation: string }[];
+};
+export function classStructure(map: ClassCourseMap) {
+  const seen = new Set<string>();
+  const chapters = map.chapters.map((ch) => ({
+    id: ch.id,
+    ids: ch.nodes.flatMap((n) => {
+      if (seen.has(n.id)) return [];
+      seen.add(n.id);
+      return [n.id];
+    }),
+  }));
+  return JSON.stringify({
+    chapters,
+    edges: (map.relations ?? []).map(({ id, source, target }) => ({
+      id,
+      source,
+      target,
+      relation: "prerequisite",
+    })),
+  });
+}
+
+// Stretch the same ELK plane to accommodate editing handles and the action
+// row on all three classroom surfaces. Model order resolves unconstrained rows.
+async function layout({ chapters, edges }: Structure) {
+  const locals = await Promise.all(
+    chapters.map((chapter) =>
+      buildPlaneChapterLayout({
+        chapterId: chapter.id,
+        nodes: chapter.ids.map((id, lesson) => ({ id, lesson })),
+        edges,
+        preserveTeachingOrder: true,
+      }),
+    ),
+  );
+  const plane = composeCoursePlane(
+    new Map(locals.map((local) => [local.chapterId, local])),
+    chapters.map(({ id }, order) => ({ id, order, title: "" })),
+    "elk-course",
+  );
+  const pitch = PLANE_CARD_HEIGHT + PLANE_CARD_GAP;
+  const frames = plane.chapters.map((ch, i) => {
+    const height = Math.max(144, 122 + locals[i].nodes.length * 98);
+    return {
+      id: ch.id,
+      x: 144 + ((ch.x - plane.chapters[0].x) * 320) / ch.width,
+      y: 42 + height / 2,
+      width: 248,
+      height,
+    };
+  });
+  const points = locals.flatMap((local, i) =>
+    local.nodes.map((n) => ({
+      id: n.nodeId,
+      x: frames[i].x,
+      y: 142 + ((n.y - PLANE_CHAPTER_HEADER) * 98) / pitch,
+    })),
+  );
+  const dependencies = buildPlaneDependencyRoutes({
+    positions: Object.fromEntries(
+      points.map((p) => [p.id, { x: p.x, y: -p.y, z: 0 }]),
+    ),
+    chapters: frames.map((ch) => ({
+      ...ch,
+      x: ch.x - ch.width / 2,
+      y: ch.height / 2 - ch.y,
+    })),
+    cardWidth: 184,
+    cardHeight: 64,
+    edges,
+  }).map((edge) => ({
+    ...edge,
+    kind: "knowledge" as const,
+    points: edge.points.map((p) => ({ ...p, y: -p.y })),
+  }));
+  return { frames, points, dependencies };
+}
+
+const planes = new Map<string, ReturnType<typeof layout>>();
+export function classPlane(courseId: string, structure: string) {
+  const key = courseId + ":" + structure;
+  let pending = planes.get(key);
+  if (!pending) {
+    pending = layout(JSON.parse(structure) as Structure);
+    if (planes.size >= 24) planes.delete(planes.keys().next().value!);
+    planes.set(key, pending);
+    pending.catch(() => {
+      if (planes.get(key) === pending) planes.delete(key);
+    });
+  }
+  return pending;
+}

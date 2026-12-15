@@ -1,0 +1,359 @@
+import {TeacherTaskPreview} from "./TeacherTaskPreview";
+import { CaseInput, TaskBrief } from "./PublishPanel";
+import { useState, useEffect } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { teacherSubmissionUrl } from "./receiptLinks";
+import { ChevronLeft } from "lucide-react";
+import { durationText, statusText, useClassData } from "./client";
+import { type ClassSubmission as Submission } from "./SubmittedWorkflow";
+import { RunSummary } from "./FrozenRunViewer";
+import {
+  sameInput,
+  type PracticeGroup,
+  type PracticeRow,
+  type PracticeRun,
+  type PracticeTask,
+} from "./model";
+import "./classroom.css";
+
+function Notice({ error }: { error?: string }) {
+  return <p role={error ? "alert" : "status"}>{error ?? "正在读取…"}</p>;
+}
+export function SubmissionsPage() {
+  const [query, setQuery] = useSearchParams();
+  const [preview, setPreview] = useState<{ task: PracticeTask; version: number; classId: string }>();
+  const { data, error } = useClassData<{ groups: PracticeGroup[] }>(
+    "groups",
+    {},
+  );
+  const groups = data?.groups.filter(
+    (g) =>
+      (!query.get("course") || g.courseId === query.get("course")) &&
+      (!query.get("task") || g.taskId === query.get("task")),
+  );
+  const group = groups?.find((g) => g.id === query.get("group") || g.roundId === query.get("group")) ?? (query.has("pending")?groups?.find(g=>g.pending):undefined) ?? groups?.[0];
+  function chooseGroup(id:string){
+    const next=new URLSearchParams(query);next.set("group",id);next.delete("version");next.delete("pick");setQuery(next);
+  }
+  const inCourse=groups?.filter(g=>g.courseId===group?.courseId)??[];
+  const inClass=inCourse.filter(g=>g.classId===group?.classId);
+
+  if (preview) return <TeacherTaskPreview draft={preview.task} initialClassId={preview.classId} initialRelease={preview.version} close={()=>setPreview(undefined)} />;
+  return (
+    <main className="cw-page cw-roster">
+      <Link className="cw-back" to={query.get("course") ? "/teaching/courses/"+query.get("course")+"?"+new URLSearchParams({task:query.get("task") ?? "",node:query.get("node") ?? ""}) : "/teaching"}>
+        <ChevronLeft size={16} />
+        {query.get("course") ? "返回课程" : "教学管理"}
+      </Link>
+      <header className="cw-roster-head"><div>{group && <small>{group.courseTitle} / 班级提交</small>}<h1>{group ? group.taskTitle + " · 作业汇总" : "班级提交"}</h1></div>
+       {group && <label>班级与发布轮次<select aria-label="发布轮次" value={group.id} onChange={e=>chooseGroup(e.target.value)}>{inCourse.filter(g=>g.taskId===group.taskId).map(g=><option key={g.id} value={g.id}>{g.className} · 第 {g.roundNumber} 轮 · v{g.revision}</option>)}</select></label>}
+      </header>
+      {!groups ? (
+        <Notice error={error} />
+      ) : !group ? (
+        <section className="cw-card">
+          <h2>还没有已发布的任务</h2>
+          <p>向班级发布课程后，这里会显示每位学生的提交情况。</p>
+        </section>
+      ) : (
+        <>
+          {groups.length > 1 && !query.has("task") && <details className="cw-other-filters"><summary>切换课程或任务</summary><div className="cw-roster-filters">
+            {([["课程",groups,g=>g.courseId,g=>g.courseTitle],["班级",inCourse,g=>g.classId,g=>g.className],["任务",inClass,g=>g.taskId,g=>g.taskTitle]] as [string,PracticeGroup[],(g:PracticeGroup)=>string,(g:PracticeGroup)=>string][]).map(([name,options,id,label])=>
+              <label key={name}>{name}<select aria-label={name} value={id(group)} onChange={e=>chooseGroup(options.find(g=>id(g)===e.target.value)!.id)}>{[...new Map(options.map(g=>[id(g),label(g)])).entries()].map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>)}
+            </div></details>}
+          <Roster key={group.id} group={group} onPreview={(task, version) => setPreview({ task, version, classId: group.classId })} />
+        </>
+      )}
+    </main>
+  );
+}
+function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: PracticeTask, version: number): void }) {
+  const [query, setQuery] = useSearchParams();
+  const { data, error } = useClassData<{
+    requirements: Record<string, PracticeTask>;
+    rows: PracticeRow[];
+    task: PracticeTask;
+  }>("roster", {
+    id: group.id,
+  });
+  const pickParam = query.get("pick") ?? "";
+  const [picks,setPicks] = useState(()=>pickParam.split(",").filter(Boolean));
+  useEffect(()=>setPicks(pickParam.split(",").filter(Boolean)),[pickParam]);
+  function select(ids:string[]) {
+    const next = new URLSearchParams(query);
+    setPicks(ids);
+    if (ids.length) next.set("pick", ids.join(",")); else next.delete("pick");
+    setQuery(next, {replace:true});
+  }
+  const version = query.get("version") ?? "";
+  if (!data) return <Notice error={error} />;
+  const versions = [...new Set(data.rows.map((r) => r.version))].sort(
+    (a, b) => b - a,
+  );
+  const status=query.has("pending")?"submitted":query.get("status")??"";
+  const visible = data.rows.filter(r => (!status||(r.latest?.status??"none")===status)&&(!version || String(r.version)===version));
+  const selected = picks.filter(id=>visible.some(row=>row.latest?.id===id)).slice(0,2);
+  const url =
+    "/teaching/compare?" +
+    new URLSearchParams({
+      ...Object.fromEntries(query),
+      left: selected[0] ?? "",
+      right: selected[1] ?? "",
+      group: group.id,
+    });
+  return (
+    <><dl className="cw-metrics cw-roster-counts">
+      <div><dt>应交人数</dt><dd>{data.rows.length}</dd></div>
+      <div><dt>已交人数</dt><dd>{data.rows.filter(r=>r.latest).length}</dd></div>
+      <div><dt>待评价</dt><dd>{data.rows.filter(r=>r.latest?.status==="submitted").length}</dd></div>
+    </dl><section className="cw-card">
+      <header><h2>学生提交</h2>
+        {selected.length === 2 ? (
+          <Link className="cw-primary" to={url}>
+            对比两份提交
+          </Link>
+        ) : (
+          <button disabled title="选择两位已提交的学生">对比所选提交（{selected.length}/2）</button>
+        )}
+      </header>
+
+      <label className="ct-status-filter">提交状态<select value={status} onChange={e=>{const next=new URLSearchParams(query);next.delete("pending");next.delete("pick");next.set("group",group.id);next.set("status",e.target.value);setQuery(next,{replace:true})}}>
+       <option value="">全部状态</option><option value="submitted">待评价</option><option value="accepted">已通过</option><option value="needs_revision">已退回</option><option value="none">未提交</option>
+       </select></label>{!visible.length&&<p role="status">当前筛选下没有提交。</p>}
+      {versions.length > 1 && (
+        <label>
+          筛选任务版本
+          <select
+            aria-label="筛选任务版本"
+            value={version}
+            onChange={(e) => {
+              const next=new URLSearchParams(query); next.set("version",e.target.value); next.delete("pick"); setPicks([]); setQuery(next,{replace:true});
+            }}
+          >
+            <option value="">全部版本</option>
+            {versions.map((v) => (
+              <option key={v} value={v}>
+                v{v}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {(version ? [Number(version)] : versions.length ? versions : [group.revision]).map(v => <details key={v}>
+        <summary>查看任务要求 · v{v}</summary>
+        {data.requirements[v] ? <><TaskBrief task={data.requirements[v]} /><button onClick={()=>onPreview(data.requirements[v], v)}>预览该版学生任务</button></> : <p>未找到这一版题面。</p>}
+      </details>)}
+      <div className="cw-table ct-submissions">
+        <table>
+          <thead>
+            <tr>
+              {[
+                "对比",
+                "学生",
+                "状态",
+                "案例 / 运行",
+                "总 Token",
+                "耗时中位数",
+                "任务版本",
+              ].map((k) => (
+                <th key={k}>{k}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visible
+              .map((r) => {
+                const s = r.latest;
+                return (
+                  <tr key={r.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={"选择" + r.student}
+                        disabled={
+                          !s ||
+                          (selected.length === 2 && !selected.includes(s.id))
+                        }
+                        checked={!!s && selected.includes(s.id)}
+                        onChange={() =>
+                          s &&
+                          select(
+                            selected.includes(s.id)
+                              ? selected.filter((id) => id !== s.id)
+                              : [...selected, s.id],
+                          )
+                        }
+                      />
+                    </td>
+                    <th scope="row">
+                      {s ? (
+                        <Link
+                          to={teacherSubmissionUrl(s.id, s.work, new URLSearchParams({...Object.fromEntries(query), group:group.id}))}
+                          state={{fromClassSubmission:true}}
+                        >
+                          {r.student} ›
+                        </Link>
+                      ) : (
+                        r.student
+                      )}
+                    {s && <small className="cw-mobile-usage">{s.metrics.runs} 次运行 · {s.metrics.tokens ?? "未提供"} Token · 中位 {durationText(s.metrics.medianMs)}</small>}
+                    </th>
+                    <td><span className="ct-stage" data-state={s?.status}>{statusText(s?.status, r.started)}</span></td>
+                    <td>
+                      {s ? s.metrics.cases + " / " + s.metrics.runs : "—"}
+                    </td>
+                    <td>
+                      {s
+                        ? (s.metrics.tokens ?? "未提供") +
+                          (s.metrics.missingReceipts &&
+                          s.metrics.tokens !== null
+                            ? "（部分）"
+                            : "")
+                        : "—"}
+                    </td>
+                    <td>{s ? durationText(s.metrics.medianMs) : "—"}</td>
+                    <td>v{r.version}</td>
+                  </tr>
+                );
+              })}
+          </tbody>
+        </table>
+      </div>
+    </section></>
+  );
+}
+export function ComparePage() {
+  const [query, setQuery] = useSearchParams(),
+    group = query.get("group") ?? "";
+  const left = useClassData<Submission>("submission", {
+      id: query.get("left") ?? "",
+    }),
+    right = useClassData<Submission>("submission", {
+      id: query.get("right") ?? "",
+    });
+  const caseId = query.get("case");
+  const a = left.data,
+    b = right.data;
+  const samples =
+    a &&
+    b &&
+    a.roundId === b.roundId &&
+    a.studentId !== b.studentId &&
+    a.task.id === b.task.id &&
+    a.task.courseId === b.task.courseId
+      ? a.task.cases.filter((c) =>
+          b.task.cases.some(other=>other.id===c.id && sameInput(other.input,c.input)) && [a, b].every((s) =>
+            s.submission.runs.some(
+              (r) => r.caseId === c.id && sameInput(r.input, c.input),
+            ),
+          ),
+        )
+      : [];
+  const sample = samples.find((c) => c.id === caseId) ?? samples[0];
+  const rosterQuery = new URLSearchParams(query);
+  for(const key of ["left","right","case","run"]) rosterQuery.delete(key);
+  return (
+    <main className="cw-page">
+      <Link className="cw-back" to={"/teaching/submissions?" + rosterQuery}>
+        <ChevronLeft size={16} />
+        班级提交
+      </Link>
+      <h1>对比学生提交</h1>
+      {!a || !b ? (
+        <Notice error={left.error || right.error} />
+      ) : sample ? (
+        <>
+          <label className="cw-select">
+            统一测试输入
+            <select
+              aria-label="统一测试输入"
+              value={sample.id}
+              onChange={(e) => {
+                const next = new URLSearchParams(query);
+                next.set("case", e.target.value);
+                setQuery(next, { replace: true });
+              }}
+            >
+              {samples.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <details className="cw-card">
+            <summary>查看共同输入</summary>
+            <CaseInput input={sample.input} schema={a.task.inputSchema ?? a.task.starter?.root.definition.inputSchema}/>
+          </details>
+          {a.revision !== b.revision && (
+            <p>
+              两份提交的任务版本不同（v{a.revision} / v{b.revision}
+              ），请分别核对评价要求。
+            </p>
+          )}
+          <div className="cw-grid">
+            {[a, b].map((s) => (
+              <CompareColumn
+                key={s.submission.id + sample.id}
+                entry={s}
+                runs={s.submission.runs.filter(
+                  (r) =>
+                    r.caseId === sample.id && sameInput(r.input, sample.input),
+                )}
+                comparison={query.toString()}
+              />
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="cw-card">两份提交没有使用相同的测试输入。</p>
+      )}
+    </main>
+  );
+}
+function CompareColumn({
+  entry,
+  runs,
+  comparison,
+}: {
+  entry: Submission;
+  runs: PracticeRun[];
+  comparison: string;
+}) {
+  const [index, choose] = useState(0);
+  const detailQuery = new URLSearchParams(comparison);
+  return (
+    <article className="cw-card">
+      <header>
+        <h2>{entry.student}</h2>
+        <Link
+          to={teacherSubmissionUrl(entry.submission.id, {workflowId:runs[index].document.definition.workflowId,runId:runs[index].runId}, detailQuery)}
+          state={{fromClassSubmission:true}}
+        >
+          打开工作流 ›
+        </Link>
+      </header>
+      {runs.length > 1 && (
+        <label>
+          对比的运行
+          <select
+            value={index}
+            onChange={(e) => choose(Number(e.target.value))}
+          >
+            {runs.map((r, i) => (
+              <option key={r.runId} value={i}>
+                运行 {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <RunSummary run={runs[index]} source="提交快照" review={<>
+      <h3>作业评价</h3>
+      <p>
+        {entry.submission.withdrawn_at ? "已撤回" : statusText(entry.submission.status)} {entry.submission.feedback}
+      </p>
+      </>}/>
+    </article>
+  );
+}

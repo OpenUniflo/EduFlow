@@ -1,0 +1,55 @@
+.cw-work-actions, .cw-work-panel > header, .cw-work-panel nav, .cw-grade-form footer, .wf-snapshot-playback {
+  display:flex; align-items:center; gap:var(--sp-8);
+}
+.wf-v2-topbar-actions .cw-work-actions button {
+  display:inline-flex; align-items:center; gap:var(--sp-4); min-height:36px;
+  padding:0 var(--sp-12); border:1px solid var(--line); border-radius:var(--r-12);
+  background:var(--surface); color:var(--ink-2); font-size:var(--fs-13); font-weight:600;
+}
+.wf-v2-topbar-actions .cw-work-actions button[aria-expanded=true] {color:var(--brand);background:var(--brand-soft);}
+.wf-v2-topbar-actions .cw-work-actions .primary {background:var(--brand);border-color:var(--brand);color:var(--surface);}
+.cw-work-panel {
+  position:absolute; z-index:12; inset:var(--sp-16) var(--sp-16) auto auto;
+  width:min(390px,calc(100% - 2 * var(--sp-16))); max-height:calc(100% - 2 * var(--sp-16)); box-sizing:border-box;
+  overflow:auto; overscroll-behavior:contain; padding:var(--sp-16); border:1px solid var(--line);
+  border-radius:var(--r-16); background:var(--surface); box-shadow:var(--sh-2); font-size:var(--fs-13); color:var(--ink);
+}
+@media (min-width:901px) {
+  .cw-work-panel {max-width:clamp(314px,calc(100% - 636px),390px)}
+}
+.cw-work-panel[hidden], .cw-work-panel [hidden] { display:none; }
+.cw-work-panel > header {justify-content:space-between;margin-bottom:var(--sp-16);}
+.cw-work-panel > header small,.cw-work-panel dt {color:var(--muted);}
+.cw-work-panel h2 {font-size:var(--fs-16);margin:2px 0 0;}
+.cw-work-panel h3 {font-size:var(--fs-14);}
+.cw-work-fields {display:grid;gap:var(--sp-8);}
+.cw-work-fields label {display:grid;grid-template-columns:5em 1fr;align-items:center;}
+.cw-work-panel select,.cw-work-panel input,.cw-work-panel textarea {width:100%;min-width:0;box-sizing:border-box;}
+.cw-work-panel :is(select,input,textarea,button):not(:where(.rd-title *, .wf-feedback-tabs *, .wf-output-actions *, .rt *)),.wf-snapshot-playback button {
+  padding:6px 9px;border:1px solid var(--line);border-radius:var(--r-8);background:var(--surface);color:var(--ink-2);font:inherit;
+}
+.cw-work-panel :is(button,select,summary),.wf-snapshot-playback button:not(:disabled) {cursor:pointer;}
+.cw-work-panel button:not(:disabled):hover,.wf-snapshot-playback button:not(:disabled):hover {background:var(--brand-soft);color:var(--brand);}
+.cw-work-panel nav {margin-block:var(--sp-16) var(--sp-8);border-bottom:1px solid var(--line);gap:0;}
+.cw-work-panel nav button {border:0;border-radius:0;border-bottom:2px solid transparent;}
+.cw-work-panel nav button[aria-pressed=true] {border-bottom-color:var(--brand);color:var(--brand);}
+.cw-work-panel .cw-run-result {display:flex;flex-direction:column-reverse;margin:0;padding:0;border:0;}
+.cw-work-panel .cw-report-output dd,.cw-work-panel .cw-metrics dd {margin:0;}
+.cw-work-panel .cw-usage {margin-block:var(--sp-8);}
+.cw-work-panel .cw-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-8);}
+.cw-work-panel .cw-metrics > div {min-width:0;}
+.cw-grade-form ul {list-style:none;margin:0;padding:0;}
+.cw-grade-form li {display:grid;gap:var(--sp-8);padding:var(--sp-8) 0;border-bottom:1px solid var(--line);}
+.cw-grade-form .cw-criterion {display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:var(--sp-8);}
+.cw-grade-form .cw-criterion :is(select,input) {height:36px;}
+.cw-grade-form .cw-criterion label {min-width:0;}
+.cw-grade-form label {display:grid;gap:var(--sp-4);font-size:var(--fs-13);}
+.cw-grade-form footer {margin-top:var(--sp-8);}
+.cw-work-panel .cw-primary {background:var(--brand);color:var(--surface);}
+.cw-feedback-text {white-space:pre-wrap;}
+.wf-unified.read-only .wf-floating-left.wf-show-playback {display:flex;}
+.wf-snapshot-playback {padding:3px;border:1px solid var(--line);border-radius:var(--r-12);background:var(--surface);box-shadow:var(--sh-1);font-size:var(--fs-12);}
+.wf-snapshot-playback button {display:inline-flex;align-items:center;gap:var(--sp-4);border:0;}
+@media (max-width:600px) {
+  .cw-work-panel {inset:var(--sp-8) var(--sp-8) auto auto;width:calc(100% - 2 * var(--sp-8));max-height:calc(100% - 2 * var(--sp-8));}
+}

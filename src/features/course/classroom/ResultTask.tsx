@@ -1,0 +1,235 @@
+import { TaskRound } from "./TaskRound";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowLeft, CheckCircle2, Clock } from "lucide-react";
+import { classRequest, statusText, useClassData } from "./client";
+import { AssessedBody } from "./AssessedBody";
+import { createEditorV2 } from "@/features/workflow/domain/v2/factory";
+import { submittedWorkUrl, receiptUrl } from "./receiptLinks";
+import { browserApi } from "./taskReview";
+import type { ClassSubmission } from "./SubmittedWorkflow";
+import type { PracticeDelivery } from "./model";
+import { CaseInput, TaskBrief } from "./PublishPanel";
+import { valueSummary, Modal } from "./RatingStudio";
+
+export function ResultTask({
+  owner,
+  d,
+  close,
+  refresh,
+}: {
+  owner: string;
+  d: PracticeDelivery;
+  close(): void;
+  refresh(): void;
+}) {
+  const nav = useNavigate(),
+    latest = d.latest!,
+    passed = latest.status === "accepted";
+  const [confirm, setConfirm] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const receipt = useClassData<ClassSubmission>(
+    "own-submission",
+    { id: latest.id },
+    0,
+    true,
+    owner,
+  );
+  const runs = receipt.data?.submission.runs;
+  const task = receipt.data?.task ?? d.task;
+  const inspect = (id?: string) => {
+    const run = id ? runs?.find((r) => r.runId === id) : runs?.[0];
+    if (run)
+      nav(
+        submittedWorkUrl(
+          run.document.definition.workflowId,
+          latest.id,
+          run.runId,
+        ),
+        {
+          state: {
+            showResult: !!id,
+            receiptOrigin: "task",
+            fromReceiptButton: true,
+          },
+        },
+      );
+  };
+  const view = (id: string) =>
+    nav(receiptUrl(d.id, id), {
+      state: { receiptOrigin: "task", fromReceiptButton: true },
+    });
+  async function act() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (passed) {
+        const doc = runs?.[0]?.document;
+        if (!doc) throw Error("未能读取提交版本，请刷新重试。");
+        const copy = await browserApi().openClassStarter(
+          crypto.randomUUID(),
+          {
+            ...doc,
+            definition: {
+              ...doc.definition,
+              name: doc.definition.name.slice(0, 110) + " · 再次练习",
+            },
+          },
+          (runs?.[0]?.references ?? []).map((definition) => ({
+            definition,
+            editor: createEditorV2(definition),
+          })),
+        );
+        nav("/works/" + copy.workflowId);
+      } else {
+        await classRequest("withdraw", {}, { id: latest.id, source: "panel" });
+        refresh();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setConfirm(false);
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="rf rf-task">
+      <header className="rf-line">
+        <div className="rf-row">
+          <button aria-label="返回课程" onClick={close}>
+            <ArrowLeft />
+          </button>
+          <div>
+            <small>
+              {d.task.courseTitle} / 动手任务
+            </small>
+            <h2>{d.task.title}</h2>
+            <TaskRound delivery={d}/>
+          </div>
+        </div>
+        <button disabled={!runs?.length} onClick={() => view(latest.id)}>
+          提交快照 · {runs?.length ?? "…"}
+        </button>
+      </header>
+      <div className="rf-scroll">
+        <div className="rf-content">
+          {(receipt.error || error) && (
+            <p role="alert">{error || receipt.error}</p>
+          )}
+          {!runs && !receipt.error && <p role="status">正在读取提交版本…</p>}
+          {task.rubric ? (
+            runs?.length ? (
+              <AssessedBody
+                task={task}
+                recent={runs}
+                frozen={{ runs, view: inspect }}
+                blocked
+                hasWork
+                preset={false}
+                workName={
+                  runs[0].document.definition.name +
+                  " v" +
+                  runs[0].document.definition.revision
+                }
+                onChoose={inspect}
+                edit={inspect}
+                all={null}
+                switchAuto={
+                  <small>教师评阅 · {statusText(latest.status, true)}</small>
+                }
+                run={() => inspect()}
+                report={inspect}
+                retry={inspect}
+              />
+            ) : null
+          ) : (
+            <>
+              {" "}
+              <section className="rf-card">
+                <h3>已提交的成果</h3>
+                {!runs && !receipt.error && (
+                  <p role="status">正在读取已提交版本…</p>
+                )}
+                {runs?.map((run) => (
+                  <details className="wf-receipt" key={run.runId}>
+                    <summary>
+                      {d.task.cases.find((x) => x.id === run.caseId)?.name} ·{" "}
+                      {run.document.definition.name} v
+                      {run.document.definition.revision}
+                    </summary>
+                    <CaseInput
+                      example={
+                        d.task.cases.find((c) => c.id === run.caseId)?.input
+                      }
+                      input={run.input}
+                      schema={d.task.inputSchema}
+                    />
+                    <h4>工作流输出</h4>
+                    <p>{valueSummary(run.output, d.task.outputSchema)}</p>
+                  </details>
+                ))}
+              </section>
+              <details className="rf-card">
+                <summary>任务说明与参考资料</summary>
+                <TaskBrief task={d.task} />
+              </details>
+            </>
+          )}
+          <section className="rf-call">
+            <h3 className="rf-row">
+              {passed ? <CheckCircle2 /> : <Clock />}
+              {statusText(latest.status, true)}
+            </h3>
+            {latest.feedback && <p>{latest.feedback}</p>}
+            <small>
+              {new Date(latest.created_at).toLocaleString()} · 已提交{" "}
+              {latest.metrics.cases} 个案例
+            </small>
+          </section>
+          <section className="rf-card">
+            <h3>提交记录</h3>
+            {d.history.map((h, i) => (
+              <div key={h.id} className="rf-line">
+                <span>
+                  第 {d.history.length - i} 次 ·{" "}
+                  {h.withdrawn_at ? "已撤回" : statusText(h.status, true)}
+                </span>
+                {h.id === latest.id ? (
+                  <small>当前版本</small>
+                ) : (
+                  <button onClick={() => view(h.id)}>查看提交</button>
+                )}
+              </div>
+            ))}
+          </section>
+        </div>
+      </div>
+      <footer className="rf-line">
+        <button
+          disabled={busy || (passed && !runs?.length)}
+          onClick={() => (passed ? void act() : setConfirm(true))}
+        >
+          {passed ? "再次练习" : "撤回"}
+        </button>
+        <button className="rf-primary" onClick={() => view(latest.id)}>
+          {passed ? "查看成果" : "查看提交"}
+        </button>
+      </footer>
+      {confirm && (
+        <Modal
+          title="撤回本次提交"
+          close={() => setConfirm(false)}
+          footer={
+            <button disabled={busy} onClick={() => void act()}>
+              确认撤回
+            </button>
+          }
+        >
+          保留历史报告，撤回后可修改并重新提交。
+        </Modal>
+      )}
+    </main>
+  );
+}

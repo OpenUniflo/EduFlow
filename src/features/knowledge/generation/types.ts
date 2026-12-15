@@ -48,7 +48,7 @@ export type GeneratedCurriculum = {
   chapters: GeneratedCurriculumChapter[];
 };
 
-export type GenerationStage = "course-intent" | "extraction" | "deduplication" | "coverage" | "admission" | "relations" | "curriculum" | "implementation-steps" | "assignments" | "assignment-dependencies";
+export type GenerationStage = "course-intent" | "goal-resolution" | "course-creator-proposal" | "extraction" | "deduplication" | "coverage" | "admission" | "relations" | "curriculum" | "implementation-steps" | "assignments" | "assignment-dependencies";
 
 export type CandidateAdmissionDecision = {
   candidateId: string;
@@ -74,6 +74,7 @@ export type CandidatePair = {
 };
 
 export type GenerationDiagnostics = {
+  projectStructureAudit?: ReturnType<typeof import('@/shared/learning/projectStructureAudit').auditProjectStructure>;
   embeddingRequestCount: number;
   extractedCandidateCount: number;
   afterExactDedupCount: number;
@@ -110,6 +111,8 @@ export type ModelExecutionMetadata = {
   maxTokens?: number;
   promptTokens?: number;
   completionTokens?: number;
+  thinking?: boolean;
+  requestedReasoningEffort?: 'low' | 'high' | 'max';
   validationWarnings?: string[];
 };
 
@@ -121,6 +124,8 @@ export type StructuredGenerationRequest = {
   user: string;
   maxTokens: number;
   temperature: number;
+  thinking?: boolean;
+  reasoningEffort?: 'low' | 'high' | 'max';
 };
 
 export type StructuredGenerationResult = {

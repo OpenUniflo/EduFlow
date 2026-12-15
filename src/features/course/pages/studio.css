@@ -1,0 +1,461 @@
+body:has(.ts-page) { min-width: 0; }
+.ef-teach-page.ts-page {
+  padding: clamp(20px, 4vw, 56px) clamp(14px, 4vw, 64px) 96px;
+  background: linear-gradient(
+    135deg,
+    var(--brand-soft),
+    var(--page) 48%,
+    var(--acquired-soft)
+  );
+  min-height: 100dvh;
+}
+.ts {
+  color: var(--ink);
+  font-size: var(--fs-14);
+}
+.ts :is(h1, h2, p) {
+  margin: 0;
+}
+.ts h1 {
+  font-size: var(--fs-28);
+  line-height: 1.3;
+}
+.ts h2 {
+  font-size: var(--fs-20);
+}
+.ts
+  :is(
+    header,
+    footer,
+    .ts-row,
+    .ts-actions,
+    nav,
+    .ts-meta,
+    small,
+    .ts-view,
+    label
+  ) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.ts :is(header, .ts-row, .ts-actions) {
+  flex-wrap: wrap;
+}
+.ts :is(header, footer) {
+  justify-content: space-between;
+}
+.ts svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ts :is(button, a, input, select, label) {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
+}
+.ts :is(button, .ts-actions a, footer a, select, label) {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 0 13px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: var(--r-12);
+  font-weight: 600;
+  color: var(--ink-2);
+  transition:
+    background var(--dur-fast),
+    transform var(--dur-fast);
+}
+.ts :is(button, .ts-actions a, footer a):hover {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+.ts :is(button, a):active {
+  transform: translateY(1px);
+}
+.ts .ts-main,
+.ts .ts-main:hover {
+  background: var(--brand-ink);
+  color: var(--surface);
+  border-color: transparent;
+  box-shadow: var(--sh-1);
+}
+.ts b,
+.ts-meta span {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  padding: 3px 7px;
+  border-radius: var(--r-8);
+  font-size: var(--fs-12);
+  vertical-align: middle;
+}
+.ts-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 30px 36px;
+  border-radius: var(--r-24);
+  margin: 24px 0 30px;
+  color: var(--surface);
+  background:
+    radial-gradient(
+      ellipse 48% 170% at 85% 105%,
+      color-mix(in srgb, var(--acquired) 56%, transparent),
+      transparent
+    ),
+    linear-gradient(
+      115deg,
+      var(--brand-ink),
+      var(--brand) 64%,
+      color-mix(in srgb, var(--brand) 68%, var(--surface))
+    );
+  box-shadow: var(--sh-1);
+}
+.ts-hero > div:last-child {
+  max-width: 64%;
+}
+.ts-hero h2 {
+  font-size: var(--fs-28);
+  margin: 10px 0 5px;
+  overflow-wrap: anywhere;
+}
+.ts-hero p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 24px;
+  opacity: 0.92;
+}
+.ts-hero .ts-actions a {
+  color: var(--brand-ink);
+}
+.ts-hero .ts-actions a + a {
+  color: var(--surface);
+  background: color-mix(in srgb, var(--surface) 12%, transparent);
+  border-color: color-mix(in srgb, var(--surface) 42%, transparent);
+}
+.ts-stack {
+  position: absolute;
+  right: 20%;
+  top: 45%;
+  transform: scaleY(0.56) rotate(45deg);
+  width: 182px;
+  height: 182px;
+  margin: -91px;
+  z-index: -1;
+}
+.ts-stack::before {
+  content: "";
+  position: absolute;
+  inset: -220%;
+  background:
+    linear-gradient(var(--surface) 1px, transparent 1px),
+    linear-gradient(90deg, var(--surface) 1px, transparent 1px);
+  background-size: 56px 56px;
+  opacity: 0.1;
+}
+.ts-stack i {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--surface);
+  background: linear-gradient(
+    125deg,
+    var(--brand-soft),
+    color-mix(in srgb, var(--acquired-soft) 50%, transparent)
+  );
+  border-radius: var(--r-24);
+  filter: drop-shadow(
+      9px 9px 0 color-mix(in srgb, var(--surface) 35%, transparent)
+    )
+    drop-shadow(13px 13px 12px var(--brand-ink));
+  translate: 48px 48px;
+}
+.ts-stack i:nth-child(2) {
+  translate: 24px 24px;
+}
+.ts-stack i:last-child {
+  translate: 0 0;
+  background: linear-gradient(125deg, var(--surface), var(--acquired-soft));
+}
+.ts-stack i:last-child:before {
+  content: "";
+  position: absolute;
+  inset: 41px;
+  border: dashed var(--brand);
+  border-width: 5px 0 0 5px;
+}
+.ts-stack svg {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  background: var(--brand);
+  border: 2px solid;
+  padding: 12px;
+  border-radius: var(--r-16);
+  left: 12px;
+  top: 12px;
+  filter: drop-shadow(6px 6px 0 var(--brand-ink));
+}
+.ts-stack svg:first-child {
+  left: auto;
+  right: 12px;
+  background: var(--acquired);
+}
+.ts-stack svg:last-child {
+  top: auto;
+  bottom: 12px;
+  background: var(--p-cyan);
+}
+.ts-row h2 {
+  margin-right: auto;
+}
+.ts-row label {
+  width: 220px;
+  color: var(--muted);
+}
+.ts-row input {
+  cursor: text;
+  border: 0;
+  background: transparent;
+  flex: 1;
+  font-weight: 400;
+}
+.ts .ts-view {
+  background: var(--line);
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--r-12);
+}
+.ts .ts-view button,
+.ts-menu > button,
+.ts nav button {
+  border: 0;
+  background: transparent;
+  padding: 0 8px;
+  height: 32px;
+}
+.ts .ts-view [aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: var(--sh-1);
+  color: var(--brand-ink);
+}
+.ts nav {
+  border-bottom: 1px solid var(--line);
+  gap: 24px;
+  margin: 5px 0 18px;
+}
+.ts nav button {
+  height: 42px;
+  color: var(--muted);
+  border-radius: 0;
+  padding: 0;
+  border-bottom: 3px solid transparent;
+}
+.ts nav button[aria-pressed="true"] {
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+.ts-collection {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 18px;
+}
+.ts article {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-16);
+  box-shadow: var(--sh-1);
+  padding: 20px 20px 0;
+  min-width: 0;
+  transition:
+    transform var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+.ts article:hover {
+  box-shadow: var(--sh-2);
+  transform: translateY(-2px);
+}
+.ts article:has(.ts-pop) {
+  position: relative;
+  z-index: 3;
+}
+.ts-meta > svg {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r-12);
+  padding: 10px;
+  margin-right: auto;
+}
+.ts article:nth-child(3n + 2) .ts-meta > svg {
+  color: var(--acquired);
+  background: var(--acquired-soft);
+}
+.ts article:nth-child(3n) .ts-meta > svg {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.ts-meta span[data-status="published"] {
+  background: var(--target-soft);
+  color: color-mix(in srgb, var(--target) 46%, var(--ink));
+}
+.ts-meta span[data-status="draft"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.ts-title {
+  margin: 16px 0;
+  min-width: 0;
+}
+.ts-title > a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-16);
+  font-weight: 700;
+}
+.ts-title p,
+.ts article small {
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+  margin-top: 10px;
+}
+.ts article small {
+  color: var(--muted);
+  gap: 5px;
+}
+.ts article small span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ts footer {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+}
+.ts footer a {
+  background: transparent;
+  border: none;
+  font-size: var(--fs-13);
+  height: 34px;
+  padding: 0 9px;
+}
+.ts footer a:first-child {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.ts-menu {
+  position: relative;
+}
+.ts-pop {
+  position: absolute;
+  right: 0;
+  z-index: 4;
+  top: 100%;
+  min-width: 150px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-12);
+  box-shadow: var(--sh-3);
+  padding: 6px;
+}
+.ts .ts-pop :is(a, button) {
+  display: flex;
+  width: 100%;
+  border: none;
+  justify-content: flex-start;
+  align-items: center;
+  padding: 10px;
+  font-weight: 500;
+  border-radius: var(--r-8);
+}
+.ts-pop a:hover {
+  background: var(--brand-soft);
+}
+.ts-list {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 990px) {
+  .ts-list article {
+    display: grid;
+    grid-template-columns: 170px 1fr minmax(145px, 21%) auto;
+    padding: 12px 18px;
+    gap: 20px;
+    align-items: center;
+  }
+  .ts-list :is(.ts-title, footer, small) {
+    margin: 0;
+    border: 0;
+  }
+}
+@media (max-width: 900px) {
+  .ts-hero {
+    padding: 24px;
+  }
+  .ts-stack {
+    scale: 0.75;
+  }
+  .ts-row h2 {
+    width: 100%;
+  }
+}
+@media (max-width: 620px) {
+  .ts-stack {
+    scale: 0.42;
+    top: 30%;
+    right: 16%;
+  }
+  .ts-hero {
+    padding: 19px;
+  }
+  .ts-hero h2 {
+    font-size: var(--fs-20);
+    width: 70%;
+  }
+  .ts-hero > div:last-child {
+    max-width: none;
+  }
+  .ts-hero p {
+    width: 70%;
+  }
+  .ts .ts-actions {
+    gap: 6px;
+  }
+  .ts .ts-actions :is(a, button) {
+    padding: 0 8px;
+    font-size: var(--fs-13);
+    gap: 4px;
+  }
+  .ts-row label {
+    width: 100%;
+  }
+  .ts-row select {
+    margin-right: auto;
+  }
+  .ts nav {
+    gap: 15px;
+  }
+  .ts article {
+    padding: 14px 14px 0;
+  }
+  .ts-hero {
+    margin-top: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ts :is(article, a, button) {
+    transition: none;
+    transform: none;
+  }
+}

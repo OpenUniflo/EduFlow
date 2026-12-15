@@ -1,0 +1,111 @@
+import type { UserKnowledgeStatus } from "../../src/features/profile/types.js";
+import type { ClassCourseMap, CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
+import type { KnowledgeEdge, KnowledgeGraph, KnowledgeNode } from "../../src/features/knowledge/types.js";
+import type { createServerSupabase } from "./supabase.js";
+import { dataOrThrow } from "./query.js";
+
+type ClassDB = ReturnType<typeof createServerSupabase>;
+
+export async function readClassKnowledgeStatuses(db: ClassDB, actor: string, ids: readonly string[]) {
+  const rows: { nodeId: string; status: UserKnowledgeStatus }[] = [];
+  for (let start = 0; start < ids.length; start += 60) {
+    const result = await db.from("user_knowledge_states").select("node_id,status").eq("user_id", actor)
+      .in("node_id", ids.slice(start, start + 60));
+    for (const row of dataOrThrow(result.data, result.error, "Class course learning state") ?? [])
+      rows.push({nodeId: row.node_id, status: row.status});
+  }
+  return rows;
+}
+
+export function acquiredClassKnowledge(rows: readonly {nodeId: string; status: UserKnowledgeStatus}[]) {
+  return rows.filter(row => ["learned", "practicing", "mastered"].includes(row.status)).map(row => row.nodeId);
+}
+
+// Inputs come only from an authorized class_course_edition. Course text is frozen
+// in the edition. Read the shared graph just for the identities on that edition.
+export async function readClassCourseGraph(db: ClassDB, courseId: string, map: ClassCourseMap): Promise<KnowledgeGraph> {
+  const issued = new Map(map.chapters.flatMap(ch => ch.nodes.map(node => [node.id, node] as const)));
+  const ids = [...issued.keys()];
+  const nodes: KnowledgeNode[] = [];
+  for (let start = 0; start < ids.length; start += 60) {
+    const result = await db.from("knowledge_nodes")
+      .select("id,node_type,scope,owner_id,current_revision_id,status,provenance")
+      .in("id", ids.slice(start, start + 60));
+    for (const row of dataOrThrow(result.data, result.error, "Class course knowledge") ?? []) {
+      const text = issued.get(row.id);
+      const ownedByCourse = Array.isArray(row.provenance)
+        && row.provenance.some((p: {source?: string; courseId?: string} | null) => p?.source === "class-course" && p.courseId === courseId);
+      if (!text || !(row.scope === "global" || (row.scope === "user" && ownedByCourse))) continue;
+      nodes.push({
+        id: row.id, type: row.node_type, scope: row.scope, ownerId: row.owner_id ?? undefined,
+        currentRevisionId: row.current_revision_id, status: row.status,
+        title: text.title, description: text.content, masteryCriteria: [], provenance: [],
+      });
+    }
+  }
+
+  const present = new Set(nodes.map(n => n.id));
+  const relations = (map.relations ?? []).filter(edge => present.has(edge.source) && present.has(edge.target));
+  const legacy = new Map(relations.filter(edge => !edge.strength).map(edge => [edge.id, edge]));
+  const resolved = new Map<string, CourseMapRelation>();
+  const unresolvedIds = [...legacy.keys()];
+  // Earlier editions kept the endpoints of prerequisites, but not their strength.
+  // Never infer hard/soft prerequisites from the order in which nodes are taught.
+  for (let start = 0; start < unresolvedIds.length; start += 60) {
+    const result = await db.from("knowledge_edges")
+      .select("id,source_node_id,target_node_id,prerequisite_strength")
+      .eq("relation", "prerequisite").in("id", unresolvedIds.slice(start, start + 60));
+    for (const row of dataOrThrow(result.data, result.error, "Class course relations") ?? []) {
+      const edge = legacy.get(row.id);
+      if (edge && edge.source === row.source_node_id && edge.target === row.target_node_id)
+        resolved.set(row.id, {...edge, strength: row.prerequisite_strength});
+    }
+  }
+  const edges: KnowledgeEdge[] = relations.flatMap(issue => {
+    const edge = issue.strength ? issue : resolved.get(issue.id);
+    return edge?.strength === "hard" || edge?.strength === "soft"
+      ? [{id: edge.id, source: edge.source, target: edge.target, relation: "prerequisite", strength: edge.strength, reason: edge.reason ?? ""}]
+      : [];
+  });
+  return { nodes, edges, revisions: [] };
+}
+
+type IssuedCourse = { id: string; classId: string; courseId: string; revision: number; publishedAt: string };
+
+// The caller has already selected only the learner's own deliveries in current
+// memberships. Read one edition per class/course, and return only aggregate counts.
+export async function readClassCourseCounts(db: ClassDB, actor: string, deliveries: IssuedCourse[]) {
+  const latest = new Map<string, IssuedCourse>();
+  for (const row of deliveries) {
+    const key = JSON.stringify([row.classId, row.courseId]);
+    const prev = latest.get(key);
+    if (!prev || Date.parse(row.publishedAt) > Date.parse(prev.publishedAt)
+      || (Date.parse(row.publishedAt) === Date.parse(prev.publishedAt) && row.revision > prev.revision)) latest.set(key, row);
+  }
+  const versions = new Map<string, Set<number>>();
+  for (const row of latest.values()) {
+    const revisions = versions.get(row.courseId) ?? new Set<number>();
+    revisions.add(row.revision);
+    versions.set(row.courseId, revisions);
+  }
+  const editions = new Map<string, {chapters: number; knowledge: Set<string>}>();
+  for (const [courseId, revisions] of versions) {
+    const result = await db.from("class_course_editions").select("revision,course_map").eq("course_id", courseId).in("revision", [...revisions]);
+    for (const row of dataOrThrow(result.data, result.error, "Issued course counts") ?? []) {
+      const chapters = (row.course_map as ClassCourseMap).chapters;
+      editions.set(JSON.stringify([courseId, row.revision]), {
+        chapters: chapters.length,
+        knowledge: new Set(chapters.flatMap(ch => ch.nodes.map(n => n.id))),
+      });
+    }
+  }
+  const ids = [...new Set([...editions.values()].flatMap(v => [...v.knowledge]))];
+  const acquired = new Set(acquiredClassKnowledge(await readClassKnowledgeStatuses(db, actor, ids)));
+  return [...latest.values()].flatMap(row => {
+    const edition = editions.get(JSON.stringify([row.courseId, row.revision]));
+    return edition ? [{
+      classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters,
+      knowledgeCount: edition.knowledge.size, learnedCount: [...edition.knowledge].filter(id => acquired.has(id)).length,
+    }] : [];
+  });
+}

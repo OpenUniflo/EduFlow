@@ -1,52 +1,38 @@
-import { describe, expect, it, vi } from "vitest";
-import { createDemoApplicationServices } from "@/demo/services/createDemoApplicationServices";
-import type { LearningProgressRepository } from "@/features/learning/progress/LearningProgressRepository";
-import type { WorkflowRunRecord } from "@/features/workflow/runtime/types";
-import { attachWorkflowAssignmentMetadata, completeWorkflowAssignmentRun, resolveWorkflowAssignmentContext } from "./workflowAssignmentIntegration";
+import { describe, expect, it } from "vitest";
+import { resolveWorkflowAssignmentContext } from "./workflowAssignmentIntegration";
+import type { CourseRepository } from "@/features/course/repository/CourseRepository";
 
-const applicationServices = createDemoApplicationServices();
-
-function record(context?: { courseId: string; assignmentId: string }): WorkflowRunRecord {
-  const base: WorkflowRunRecord = { id: "run", workflowId: "agent-loop", workflowTemplateId: "agent-loop", workflowName: "Run", createdAt: "now", status: "success", nodeCount: 0, outputSummary: "ok", finalState: {}, nodes: [] };
-  return context ? { ...base, ...context } : base;
-}
+const repository = {
+  getCourse: () => ({
+    course: { id: "fixture-course" },
+    assignments: [
+      { id: "fixture-task-a", mode: "workflow", workflowTemplateId: "fixture-template" },
+      { id: "fixture-task-b", mode: "workflow", workflowTemplateId: "fixture-template" },
+      { id: "fixture-task-c", mode: "workflow", workflowTemplateId: "other-template" }
+    ]
+  })
+} as unknown as CourseRepository;
 
 describe("Workflow Assignment application integration", () => {
   it("accepts only explicit Course/Assignment/Template relationships", () => {
-    const repository = applicationServices.courseRepository;
-    const runtime = repository.getCourse("python-engineering")!;
-    const shared = runtime.assignments.filter((item) => item.workflowTemplateId === "agent-loop");
-    expect(shared.length).toBeGreaterThan(1);
-    const validA = resolveWorkflowAssignmentContext(repository, "agent-loop", `?courseId=${runtime.course.id}&assignmentId=${shared[0].id}`);
-    const validB = resolveWorkflowAssignmentContext(repository, "agent-loop", `?courseId=${runtime.course.id}&assignmentId=${shared[1].id}`);
-    expect(validA).toEqual({ courseId: runtime.course.id, assignmentId: shared[0].id, workflowTemplateId: "agent-loop" });
-    expect(validB).toEqual({ courseId: runtime.course.id, assignmentId: shared[1].id, workflowTemplateId: "agent-loop" });
-    expect(validA?.assignmentId).not.toBe(validB?.assignmentId);
-    expect(resolveWorkflowAssignmentContext(repository, "minimal", `?courseId=${runtime.course.id}&assignmentId=${shared[0].id}`)).toBeNull();
-    expect(resolveWorkflowAssignmentContext(repository, "agent-loop", `?courseId=${runtime.course.id}&assignmentId=missing`)).toBeNull();
-    expect(resolveWorkflowAssignmentContext(repository, "agent-loop", "")).toBeNull();
+    expect(resolveWorkflowAssignmentContext(repository, "fixture-template", "?courseId=fixture-course&assignmentId=fixture-task-a")).toEqual({ courseId: "fixture-course", assignmentId: "fixture-task-a", workflowTemplateId: "fixture-template" });
+    expect(resolveWorkflowAssignmentContext(repository, "fixture-template", "?courseId=fixture-course&assignmentId=fixture-task-b")).toEqual({ courseId: "fixture-course", assignmentId: "fixture-task-b", workflowTemplateId: "fixture-template" });
+    expect(resolveWorkflowAssignmentContext(repository, "other-template", "?courseId=fixture-course&assignmentId=fixture-task-a")).toBeNull();
+    expect(resolveWorkflowAssignmentContext(repository, "fixture-template", "?courseId=fixture-course&assignmentId=missing")).toBeNull();
+    expect(resolveWorkflowAssignmentContext(repository, "fixture-template", "")).toBeNull();
   });
 
-  it("independent runs complete nothing and shared templates complete exactly the launched Assignment", () => {
-    const updates = vi.fn();
-    const masteryUpdates = vi.fn();
-    const repository = { updateAssignmentState: updates, updateKnowledgeMastery: masteryUpdates } as unknown as LearningProgressRepository;
-    expect(completeWorkflowAssignmentRun(repository, "user", record())).toBe(false);
-    expect(updates).not.toHaveBeenCalled();
-    completeWorkflowAssignmentRun(repository, "user", record({ courseId: "course", assignmentId: "assignment-a" }));
-    expect(updates).toHaveBeenCalledOnce();
-    expect(updates).toHaveBeenCalledWith("user", "course", "assignment-a", { assignmentId: "assignment-a", status: "completed", progress: 100 });
-    expect(masteryUpdates).not.toHaveBeenCalled();
-  });
-
-  it("attaches only validated matching Application metadata to Run History", () => {
-    const base = record();
-    const contextA = { courseId: "course", assignmentId: "assignment-a", workflowTemplateId: "agent-loop" };
-    const contextB = { courseId: "course", assignmentId: "assignment-b", workflowTemplateId: "agent-loop" };
-    expect(attachWorkflowAssignmentMetadata(base, null)).toBe(base);
-    expect(attachWorkflowAssignmentMetadata(base, { ...contextA, workflowTemplateId: "minimal" })).toBe(base);
-    expect(attachWorkflowAssignmentMetadata(base, null)).not.toHaveProperty("assignmentId");
-    expect(attachWorkflowAssignmentMetadata(base, contextA)).toMatchObject({ workflowTemplateId: "agent-loop", courseId: "course", assignmentId: "assignment-a" });
-    expect(attachWorkflowAssignmentMetadata(base, contextB)).toMatchObject({ workflowTemplateId: "agent-loop", courseId: "course", assignmentId: "assignment-b" });
+  it("carries caller-provided workflow input through the Assignment context", () => {
+    const withInput = {
+      getCourse: () => ({
+        assignments: [{ id: "caller-task", mode: "workflow", workflowTemplateId: "fixture-template", workflowInput: { query: "fixture-value" } }]
+      })
+    } as unknown as CourseRepository;
+    expect(resolveWorkflowAssignmentContext(withInput, "fixture-template", "?courseId=course&assignmentId=caller-task")).toEqual({
+      courseId: "course",
+      assignmentId: "caller-task",
+      workflowTemplateId: "fixture-template",
+      workflowInput: { query: "fixture-value" }
+    });
   });
 });

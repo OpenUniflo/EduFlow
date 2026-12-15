@@ -1,6 +1,10 @@
 import type { KnowledgeEdge, KnowledgeNode, KnowledgeScope } from "@/features/knowledge/types";
 
+export type CourseJsonValue = null | boolean | number | string | CourseJsonValue[] | { [key: string]: CourseJsonValue };
+
 export type LearningStatus = "completed" | "learning" | "available" | "locked";
+export type CourseLifecycle = "draft" | "published" | "archived";
+export type CourseType = "standard" | "personal";
 export type CurriculumGenerationMode = "auto" | "auto-fixed-count" | "follow-source" | "manual";
 
 export type Course = {
@@ -12,6 +16,36 @@ export type Course = {
   targetOutcome?: string;
   accentColor?: string;
   generationStatus?: "draft" | "parsed" | "curriculum-generated" | "ready";
+  lifecycle?: CourseLifecycle;
+  courseType?: CourseType;
+  classScoped?: boolean;
+  authorUserId?: string;
+  ownerUserId?: string;
+  sourceCourseId?: string;
+  /** Stable recovery link for an owner-private Personal Course Draft. */
+  creationBriefMessageId?: string;
+  /** Small persisted design snapshot needed to resume Course Creator after refresh. */
+  creatorMetadata?: CourseCreatorMetadata;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type CourseCreatorMetadata = {
+  schemaVersion: 1;
+  learnerFoundation: string;
+  timeConstraint: string;
+  preferences: string[];
+  requestedAdjustments?: string;
+  desiredMaterialKnowledgeIds: string[];
+  desiredMicroKnowledgeIds: string[];
+  desiredAssignmentKnowledgeIds: string[];
+};
+
+/** Structured Course destination; it does not replace human-readable targetOutcome. */
+export type CourseTargetKnowledge = {
+  courseId: string;
+  nodeId: string;
+  required: boolean;
 };
 
 export type CourseSummary = {
@@ -69,12 +103,23 @@ export type CurriculumCoverage = {
 };
 
 export type AssignmentMode = "instruction" | "workflow";
+export type AssignmentExperienceType = "answer" | "code" | "trace" | "workflow";
+export type AssignmentExperience = {
+  type: AssignmentExperienceType;
+  prompt?: string;
+  starterCode?: string;
+  acceptedFileTypes?: string[];
+  traceSteps?: Array<{ id: string; label: string; status?: "ok" | "warning" | "error" }>;
+  faultyStepId?: string;
+};
 export type AssignmentCoverageRole = "practice" | "apply" | "assess";
 export type AssignmentCoverage = {
   id: string;
   assignmentId: string;
   nodeId: string;
   role: AssignmentCoverageRole;
+  /** Explicit mastery/publish requirement; it is not implied by presentation role. */
+  required?: boolean;
 };
 
 export type CourseAssignment = {
@@ -88,9 +133,17 @@ export type CourseAssignment = {
   expectedOutput: string;
   acceptanceCriteria: string[];
   mode: AssignmentMode;
+  classPractice?: import("./classroom/model").PracticeSettings;
   workflowTemplateId?: string;
+  /** Caller-provided Workflow startup input. The canvas displays it read-only once launched from this Assignment. */
+  workflowInput?: CourseJsonValue;
   estimatedMinutes?: number;
   projectContribution?: string;
+  routePresentation?: { gradeWeightPercent?: number; materialId?: string; segmentId?: string };
+  /** Generic execution/presentation metadata; concrete teaching content is supplied by Course fixtures. */
+  experience?: AssignmentExperience;
+  inheritedOutputs?: string[];
+  dependencyRationale?: string;
 };
 
 /** Direct teaching/execution prerequisite between course-owned Assignments. */
@@ -129,11 +182,14 @@ export type FinalProjectOutcomeComposition = {
   outcomeId: string;
 };
 
-export type UserAssignmentStatus = "not-started" | "in-progress" | "completed";
+/** Legacy values are read-only compatibility for pre-foundation local fixtures. */
+export type UserAssignmentStatus = "not_started" | "started" | "submitted" | "accepted" | "needs_revision" | "not-started" | "in-progress" | "completed";
 export type UserAssignmentState = {
   assignmentId: string;
   status: UserAssignmentStatus;
   progress?: number;
+  /** Durable row timestamp used to order actionable tasks without inventing recency. */
+  updatedAt?: string;
 };
 
 export type CurriculumSequence = {
@@ -163,6 +219,7 @@ export type AssignmentStateSummary = {
 export type MaterialContext = {
   materialId: string;
   materialTitle: string;
+  /** Presentation context derived from MaterialKnowledgeCoverage -> CurriculumCoverage. */
   lessonId: string;
   segmentIds: string[];
   roles: MaterialKnowledgeCoverageRole[];
@@ -219,6 +276,8 @@ export type CourseAssignmentSummary = {
 };
 
 export type CourseChapterProjection = CurriculumChapter & {
+  /** One-based ordinal for presentation only; `order` remains the persisted curriculum order. */
+  displayNumber: number;
   lessonCount: number;
   knowledgeProgress: number;
   knowledgeEvidenceCount: number;
@@ -256,15 +315,15 @@ export type MaterialSegment = {
 
 export type MaterialSource = {
   kind: "pdf";
-  url: string;
+  /** Stable repository-owned URL. Managed PDFs resolve a temporary URL just in time. */
+  url?: string;
   pageCount: number;
 };
 
 export type Material = {
   id: string;
   courseId: string;
-  lessonId: string;
-  /** Stable instructional/display order inside the owning Lesson. */
+  /** Stable instructional/display order inside the owning Course. */
   order: number;
   title: string;
   description?: string;
@@ -295,6 +354,8 @@ export type UserMaterialState = {
 export type UserCourseState = {
   userId: string;
   courseId: string;
+  /** Durable learner membership. Placeholder projection states are always inactive. */
+  isActive: boolean;
   assignmentStates: Record<string, UserAssignmentState>;
   materialStates: Record<string, UserMaterialState>;
   recentLessonId?: string;

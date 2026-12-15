@@ -38,7 +38,15 @@ Preview uses the existing Vercel `edu-flow` project and Hosted Supabase `Knowled
 Vercel Preview -> Vercel Functions -> Hosted Supabase
 ```
 
-`vercel.json` pins Functions to Vercel `sin1`, matching the Hosted Supabase `ap-southeast-1` region so API/database traffic does not cross continents.
+`vercel.json` pins all Functions to Vercel `sin1`, matching the Hosted Supabase `ap-southeast-1` region. Assistant acceptance must verify both database access and the configured model-provider route from that region. A former `hkg1` Assistant exception was removed after repeated Hosted network failures while a same-deployment `sin1` provider probe remained reachable. Region selection does not add a Function, move data authority, or change the model adapter contract.
+
+### Vercel Function budget
+
+The current `edu-flow` project deploys on Vercel Hobby and is limited to 12 Serverless Functions per deployment. A top-level deployable file under `api/` is a quota-consuming HTTP entrypoint; a rewrite changes its public route but does not consolidate its Function. Tests must live outside Vercel's entrypoint discovery, while reusable libraries and routed handlers remain under non-entrypoint directories such as `api/_lib` and `api/_handlers`.
+
+The 12 production entrypoints are `assistant`, `course-intent`, `course-mapping`, `course`, `domains`, `health`, `knowledge-generation`, `knowledge`, `learner`, `material-parsing-jobs`, `materials`, and `workflows`. The reserved #19 slot is now occupied by the Global Assistant boundary. Before adding or consolidating a Function, run a Vercel build or Preview and inspect the generated Functions; do not infer the count from rewrites or source-file totals alone.
+
+Prefer the existing `course` and `learner` multiplexers when a new route belongs clearly to those domains. Do not add repeated thin wrappers, and do not combine unrelated domains merely to save quota. Function budget is a deployment architecture constraint, not permission to weaken API ownership, authentication, or public-route compatibility.
 
 Hosted schema changes use the same committed files under `supabase/migrations`. Reviewed migrations may be applied to Hosted only after `pnpm db:reset` and local verification succeed. Hosted Supabase must never be reset as part of ordinary development.
 
@@ -70,10 +78,10 @@ The server-only embedding boundary additionally requires:
 
 The server-only Phase 4.2 generation boundary additionally requires:
 
-- `LLM_PROVIDER=deepseek`
-- `LLM_BASE_URL=https://api.deepseek.com`
+- `LLM_PROVIDER` — any non-empty OpenAI-compatible provider label; there is no provider whitelist and no provider-name branching
+- `LLM_BASE_URL` — the provider's OpenAI-compatible base URL (for example `https://opencode.ai/inference/go/openai/v1` for opencode-go)
 - `LLM_API_KEY`
-- `LLM_MODEL`
+- `LLM_MODEL` (for example `deepseek-v4.1-flash` for opencode-go)
 
 The browser never receives these values. `/api/knowledge-generation` authorizes an authenticated Global Admin, consumes a completed private `CourseMaterial` artifact, runs bounded structured generation and domain validation, and commits Knowledge, relation provenance, Curriculum, and run status in one database transaction. Completed Phase 4.2 courses use the intermediate `curriculum-generated` status; Assignment generation remains a later phase.
 
@@ -99,8 +107,9 @@ No permanent Knowledge embedding table is introduced by this preflight. The exis
 - `POST /api/knowledge-generation`: generates and atomically persists User Knowledge and Curriculum from a completed Phase 4.1 parsing job.
 - `POST /api/course-intent`: analyzes the existing course-creation conversation for an explicit learner target outcome or returns one contextual clarification question with 3–5 options.
 - `POST /api/course-mapping`: consumes an owning completed Phase 4.2 Course plus its persisted target outcome, resolves provenance coverage, plans goal-constrained Knowledge groups, generates one stable-ID-bound Assignment per Step and direct dependencies, and atomically persists Phase 4.3 composition data.
+- `GET|POST /api/assistant`: lists/loads the authenticated user's Assistant sessions, streams one context-aware response through the bounded Global Assistant tool runtime, and handles confirmed Goal planning/Course selection actions without adding another physical Function.
 
-The API is intentionally a small mapping layer rather than a second Domain model or a backend framework.
+The API is intentionally a small mapping layer rather than a second Domain model or a backend framework. The Assistant is the twelfth physical Vercel Function; its session operations, message execution, and tools remain behind that one entrypoint.
 
 Progress and Workflow API adapters serialize browser writes. A rejected request is retained for the next `flush()` call while the internal queue recovers, so later writes still execute in order. Workflow Run History is bounded to the newest 20 rows per user and Workflow; `PUT /api/workflows` enforces the same cap as the application layer and deletes older persisted rows.
 
@@ -113,10 +122,12 @@ The database normalizes:
 - profiles and capabilities;
 - Knowledge nodes, revisions, factual edges, Domains, assignments, candidates, and proposals;
 - Courses, curricula, Chapters, Lessons, Coverage, and Sequence;
+- Standard/Personal Course ownership and provenance plus `CourseTargetKnowledge` destinations;
 - Assignments and AssignmentCoverage;
 - direct Assignment dependencies, ChapterOutcomes, FinalProjects, and their explicit composition relations;
 - Materials, Segments, and MaterialKnowledgeCoverage;
 - user Knowledge, Course, Assignment, and Material state;
+- user-owned Assistant sessions and messages with per-message context identity snapshots;
 - Workflow templates, user Workflow definitions/state, and Workflow Runs.
 
 Course runtimes are reconstructed by `/api/courses`; they are not stored as a JSONB blob. JSONB is limited to document-shaped values such as node provenance/metadata, Workflow graph definitions, editor maps, Run snapshots, Material content blocks, and list-valued criteria.
@@ -127,11 +138,12 @@ Knowledge relations remain only `prerequisite`, `enables`, and `related`. Curric
 
 All public business tables have RLS enabled.
 
-- Shared Knowledge, Domain, curriculum, Assignment, Material metadata, and Workflow templates use authenticated read. Anonymous access is denied. This keeps the current application private without inventing public catalog semantics.
-- User-owned rows require `auth.uid() = user_id` or `owner_user_id` for every operation.
-- Private `course-materials` objects under `shared/` are readable by authenticated users through short-lived signed URLs.
+- Anonymous read is limited by RLS to active Global Knowledge and factual edges, active public Domain classification, published Standard Courses and their curriculum/Assignment/Material definitions, published public Micro content, and referenced shared Material objects. Personal Courses and their child rows are owner-only; they are hidden from anonymous users, other learners, teachers, and administrators. Tenant/user Knowledge, drafts, governance work queues, profiles, learner state, Assistant data, and Workflow ownership remain private.
+- User-owned rows require `auth.uid() = user_id` or `owner_user_id` for every operation. Personal Course Drafts and all owned child rows are readable only by their learner owner; Course Creator writes them transactionally through the service-role-only `create_personal_course_draft_for_brief` RPC after the API revalidates Brief ownership, Knowledge visibility, factual prerequisite closure, reference visibility, placement uniqueness, target coverage, and bounded creator recovery metadata. The Brief message identity serializes retries and preserves one Course identity. Publish remains a separate explicit API action.
+- `assistant_messages.message_kind` separates semantic utterances, verifiable Goal clarifications, and deterministic UI action audit rows. Action prose remains visible in the timeline but is excluded from Goal clarification and model semantic history. `courses.creator_metadata` is a bounded recovery snapshot, not Course, Knowledge, or curriculum authority.
+- Published `course-materials` objects under `shared/` are readable through short-lived signed URLs when referenced by a published Course; other Material objects remain private.
 - Shared Material upload and Domain mutation require the existing `global-domain-admin` capability. The server verifies capability and the target Course/Lesson/Material before issuing a course-scoped signed upload URL or writing metadata.
-- Server secret operations are trusted application operations, but they do not replace RLS for browser access.
+- Server secret operations are trusted application operations, but they do not replace RLS for browser access or provide a service-role public-read bypass.
 
 Tenant Knowledge rows are not exposed in the current runtime because no tenant membership model exists. This is a minimal safe visibility choice, not a partial Tenant Domain implementation.
 
@@ -160,3 +172,21 @@ No automatic migration of old LocalStorage sessions, progress, or Workflow paylo
 ## Deliberate non-goals
 
 This backend does not run Docling inside Vercel Functions, automatically schedule parser workers, create a Course with AI, run LangGraph/tools, evaluate evidence, infer mastery, stream execution, or provide tenant governance. CourseIntent analysis now supports the existing conversation surface, but the production `CourseCreationService` still reports that full AI Course creation is unavailable rather than manufacturing Demo data. Future authoring pause/review/resume orchestration is distinct from learner Workflow execution.
+
+## Learning Data / Recommendation persistence decisions
+
+The foundation extends the existing API Micro and Navigation handlers; there are no new deployable Function entrypoints or dependencies.
+
+| Decision | Reuse option / limitation | Selected design / cost |
+| --- | --- | --- |
+| Criterion identity | Existing Knowledge/revision `mastery_criteria` JSON arrays preserve authored prose but have no independently versioned IDs or mappings. | `mastery_criteria` normalizes operational criteria with Knowledge/revision provenance. Existing prose and Knowledge authoring remain intact. |
+| Micro attempt | `learning_attempts` and `learning_events` require Course + Assignment; progress rows overwrite current status and cannot preserve failed attempts. | One `micro_step_attempts` fact table; it is also Evidence. No duplicate performance/event authority. |
+| Evidence structure | Response shapes differ by native adapter; generic JSON-only events weaken identity/query constraints. | Typed identity/outcome/sequence columns and JSON response + frozen N criterion references. |
+| Learner state | A materialized state table accelerates reads but introduces mutable authority and update races. | Deterministic TypeScript projection from paginated immutable facts; persist only bounded state summaries in decisions. Revisit materialization when measured load warrants it. |
+| Decision authority | A second recommendation table would duplicate navigation attribution. | Add policy/candidate/selection/state fields to `navigation_decisions`; old rows remain explicitly unavailable (`NULL`) for new fields. |
+| Course policy | Embedding configuration in Course authoring data can be reset by Publish. | One small Course-keyed server-only policy table; admin API mutation, no flag framework. |
+| Snapshots | Entire entities or historical response copies would duplicate canonical data. | Stable identities, necessary state, versions, hashes and bounded evidence references; replay full facts by cutoff. |
+
+New definitions/mappings use visible Knowledge and Micro RLS. Attempts expose owner SELECT only; client roles have no write grants. Policy config has no client grant or policy; API verifies administrator role before a service write. New RPCs revoke PUBLIC/anon/authenticated execution. Content-to-Criterion and Criterion-to-Knowledge-revision ownership are validated; definition versions are immutable. User deletion still removes that user's private facts, while content republishing preserves historical source identity. No migration manufactures historical Evidence or requires a database reset.
+
+The authority migration also closes existing browser writes to progression, Micro progress and completion Evidence; otherwise forged coarse state could bypass Candidate prerequisites. Existing authenticated handlers now perform their already-validated writes using the server client. Accepted Assignment evaluation is protected while non-evaluative progress remains separate. Shared Hosted rollout must coordinate compatible server writers before applying this privilege restriction; the old deployed user-JWT writer must not be left running against the restricted schema. Apply the additive schema/fixture migrations incrementally, deploy compatible API writers, then apply the authority restriction and smoke both auth roles. No Preview build runs migrations automatically.
