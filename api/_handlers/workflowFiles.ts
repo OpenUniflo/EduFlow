@@ -5,8 +5,6 @@ import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import {
   type FileRef,
-  workflowFileUploadsEnabled,
-  uploadDisabledMessage,
   fileLimit,
   fileFields,
   fileIssue,
@@ -128,15 +126,12 @@ function scanUpload(data: Buffer, name: string) {
 export default handleApi(async (req, res) => {
   if (req.method !== "POST") return methodNotAllowed(res, ["POST"]);
   res.setHeader("Cache-Control", "private, no-store");
-  const { user } = await createUserSupabase(req);
+  const { user } = await createUserSupabase(req),
+    db = createServerSupabase(),
+    storage = db.storage.from(bucket);
   const body = schema.safeParse(req.body);
   if (!body.success) invalid("请检查文件信息，单文件最多 20 MB。");
   const { op, name, size } = body.data;
-  if (!workflowFileUploadsEnabled && (op === "start" || op === "finish")) {
-    throw new ApiError(403, "workflow_upload_disabled", uploadDisabledMessage);
-  }
-  const db = createServerSupabase();
-  const storage = db.storage.from(bucket);
   if (op === "start") {
     if (!name || !size || /[\/\\\x00-\x1f\u202e]/u.test(name)) invalid("文件名称或大小无效。");
     // Unfinished signed uploads can be abandoned when the picker is closed.

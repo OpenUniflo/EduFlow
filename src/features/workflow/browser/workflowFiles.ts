@@ -1,6 +1,6 @@
 import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
 import { supabaseClient } from "@/shared/api/supabaseClient";
-import { type FileRef, workflowFileUploadsEnabled, uploadDisabledMessage, refs, isRef, fileLimit, obj } from "../domain/v2/files";
+import { type FileRef, refs, isRef, fileLimit, obj } from "../domain/v2/files";
 import type { JsonSchema } from "../domain/v2/types";
 
 function call<T>(op: string, args: object, signal?: AbortSignal) {
@@ -42,7 +42,6 @@ export async function finishUpload(id: string, stage: (msg: string) => void) {
   }
 }
 export async function uploadFile(file: File, stage: (msg: string) => void) {
-  if (!workflowFileUploadsEnabled) throw Error(uploadDisabledMessage);
   stage("准备上传");
   const { id, token, path } = await call<{ id: string; token: string; path: string }>("start", {
     name: file.name,

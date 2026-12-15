@@ -1,9 +1,5 @@
 import type { JsonSchema,JsonValue } from "./types";
 
-// Pause new storage uploads without invalidating existing file references.
-export const workflowFileUploadsEnabled = false;
-export const uploadDisabledMessage = "工作流文件上传暂未开放。";
-
 export type FileRef = {
   kind: "workflow-file";
   id: string;
