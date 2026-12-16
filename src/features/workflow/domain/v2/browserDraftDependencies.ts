@@ -18,7 +18,7 @@ export type BrowserDraftDependencies = LegacyBrowserDraftDependencies | {
   connections: SyncedBrowserConnection[];
 };
 export type BrowserSyncedDocument = WorkflowDocumentV2 & { dependencies?: BrowserDraftDependencies };
-export type BrowserCloudDraft = { workflow_id: string; version: number; document: BrowserSyncedDocument };
+export type BrowserCloudDraft = { updated_at?: string; workflow_id: string; version: number; document: BrowserSyncedDocument };
 export const browserDraftEndpoint = "/api/workflows?resource=browser-drafts";
 
 export function draftIdentity(workflowId: string, revision: number) {

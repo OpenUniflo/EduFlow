@@ -128,7 +128,7 @@ function TreeScene({
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const panel =
-      host.current?.parentElement?.querySelector<HTMLElement>(".cw-map-panel");
+      host.current?.closest(".cw-map")?.querySelector<HTMLElement>(".cw-map-panel");
     if (!detailOpen || !panel) {
       adjust(0);
       return;
@@ -136,7 +136,7 @@ function TreeScene({
     const sync = () =>
       adjust(
         panel.offsetWidth < (host.current?.offsetWidth ?? 0) * 0.8
-          ? panel.offsetWidth
+          ? Math.ceil((host.current?.getBoundingClientRect().right ?? panel.getBoundingClientRect().right) - panel.getBoundingClientRect().left) + 16
           : 0,
       );
     sync();
@@ -216,6 +216,14 @@ function TreeScene({
     ? undefined
     : path.find((n) => !learned.has(n.id));
   const active = detailOpen && anchor ? anchor : "";
+  // The panel mounts after a selection. Reveal against its measured bounds.
+  useLayoutEffect(() => {
+    if (!active || !inset) return;
+    const frame = requestAnimationFrame(() => {
+      stage.current?.reveal((practice ? "mirror-" : "") + active);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, practice, inset]);
   const adjacent = new Set([active]);
   const indexById = new Map(path.map((n, i) => [n.id, i]));
   const position = indexById.get(active);
@@ -311,6 +319,7 @@ function TreeScene({
           <TiltedCourseStage
             ref={stage}
             rightInset={inset}
+            chapterActionWidth={chapterActions ? 72 : 0}
             detailOpen={detailOpen}
             keepTitleOnSelectedCard
             reducedMotion={reducedMotion}

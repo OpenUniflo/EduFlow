@@ -1,3 +1,4 @@
+import { readAccountData } from "@/shared/browser/accountStore";
 import { runStatusLabels } from "../editor/v2/executionObservation";
 import "../editor/v2/runDetails.css";
 import { CloudVersionChoice } from "../browser/BrowserWorkflowSync";
@@ -143,6 +144,21 @@ function timestamp(value?: string) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+type TaskLinks = Record<string, { id: string; title: string; preset?: boolean }>;
+
+export function withTaskSources(items: WorkflowSummaryV2[], deliveries: StudentDelivery[], links: TaskLinks) {
+  const courses = new Map(deliveries.map(d => [d.id, d]));
+  const sources = new Map<string, string[]>();
+  for (const [id, link] of Object.entries(links)) {
+    const delivery = courses.get(id);
+    const source = [link.preset ? "教师预设任务副本" : "关联任务", delivery?.courseTitle, delivery?.title ?? link.title];
+    sources.set(link.id, [...(sources.get(link.id) ?? []), source.filter(Boolean).join(" · ")]);
+  }
+  return items.map(item => sources.has(item.workflowId)
+    ? { ...item, sourceName: sources.get(item.workflowId)!.join("、") }
+    : item);
+}
+
 function workflowSource(item: WorkflowSummaryV2) {
   if (item.sourceTemplateId) return `课程模板${item.sourceName ? `：${item.sourceName}` : ""}`;
   return item.sourceName ?? "独立作品";
@@ -275,11 +291,14 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
           .then(result=>result.deliveries).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
         const works = browserWorkflow && api instanceof BrowserWorkflowApi
           ? receipts.then(items => api.portfolioWorkflows(receiptWorkflowSummaries(items))) : loadAllWorkflows();
-        const [workflowItems, submissions, deliveries, history] = await Promise.all([works, learnerStateService.listMyPracticeSubmissions(), rows, receipts]);
+        const links = browserWorkflow ? readAccountData<TaskLinks>(userId, "practice-links") : undefined;
+        const [workflowItems, submissions, deliveries, history, bindings] = await Promise.all([
+          works, learnerStateService.listMyPracticeSubmissions(), rows, receipts, links
+        ]);
         if (!latest()) return;
         setClassroomError(failed);
         setError("");
-        setWorkflows(workflowItems);
+        setWorkflows(withTaskSources(workflowItems, deliveries, bindings ?? {}));
         setPractice([...submissions.items, ...classDeliveryItems(deliveries,history)]);
       } catch (reason) {
         if (latest()) setError(workflowErrorMessage(reason));
@@ -513,7 +532,9 @@ function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelat
     <button type="button" className="ef-works-card-main" onClick={onOpen}>
       <span className="ef-works-title" role="heading" aria-level={2} title={item.name}>{item.name}</span>
       <span className="ef-works-meta" title={workflowSource(item)}><span className="ef-works-meta-copy">{workflowSource(item)}{item.nodeCount !== undefined || item.nodes ? ` · ${item.nodeCount ?? nodes.length} 个节点` : ""}</span></span>
-      <span className="ef-works-foot"><Pill tone={status.tone} dot>{status.label}</Pill><time dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time></span>
+      <span className="ef-works-foot"><Pill tone={status.tone} dot>{status.label}</Pill>{item.storage && <small title={item.syncedAt ? "上次同步 " + formatTime(item.syncedAt) : undefined}>
+        {{local:"仅本机", synced:"已同步云端", modified:"本机有修改"}[item.storage]}
+      </small>}<time title="最近修改时间" dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time></span>
     </button>
     <button type="button" className="ef-works-relations" onClick={onRelations} aria-label={`查看 ${item.name} 的引用关系`}>
       <GitBranch size={13} aria-hidden="true" />

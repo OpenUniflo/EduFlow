@@ -77,8 +77,9 @@ export function ArchiveCourseMini({ model, anchor, onClose, onFocusCourse, onOpe
   );
 }
 
-export function ArchiveCourseFocusBar({ course, learned, leftInset = 0, onOpen }: {
+export function ArchiveCourseFocusBar({ course, chapters, learned, leftInset = 0, onOpen }: {
   course: ArchiveCourse;
+  chapters: readonly { title: string }[];
   learned: number;
   leftInset?: number;
   onOpen: (origin?: DOMRect) => void;
@@ -91,7 +92,16 @@ export function ArchiveCourseFocusBar({ course, learned, leftInset = 0, onOpen }
       style={{ left: `calc(50% + ${Math.round(leftInset / 2)}px)`, maxWidth: `calc(100% - ${leftInset + 32}px)` }}
     >
       <div className="ef-atlas-coursebar-title">
-        <span className="ef-atlas-coursebar-mark" aria-hidden>{course.title.slice(0, 1)}</span>
+        <details className="ef-atlas-chapter-list" onKeyDown={event => {
+          if (event.key === "Escape" && event.currentTarget.open) {
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }
+        }}>
+          <summary>章节</summary>
+          <ol>{chapters.map((chapter, index) => <li key={index}>{chapter.title}</li>)}</ol>
+        </details>
         <span><b>{course.title}</b><small>点空白处返回星图 · 右键平移 · 适配全图看全部</small></span>
       </div>
       <div className="ef-atlas-coursebar-progress">
@@ -147,7 +157,8 @@ export function ArchiveNodePanel({ node, model, edges, topicName, learners, onCl
     })
     .sort((left, right) => left.relation.localeCompare(right.relation) || left.node.title.localeCompare(right.node.title))
     .slice(0, 8);
-  const status = node.isMine ? knowledgeStateLabelFor(node.status) : knowledgeScopeLabelFor(node.scope);
+  const issued = focusedCourseId && model.courses.some(course => course.id === focusedCourseId && course.classroom);
+  const scope = issued ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
   return (
     <aside className="ef-atlas-detail ef-ui-glass ef-ui-glass--regular" data-floating-panel aria-label={`${node.title} 知识详情`}>
       <header>
@@ -158,8 +169,8 @@ export function ArchiveNodePanel({ node, model, edges, topicName, learners, onCl
         <button type="button" className="ef-atlas-icon-btn" onClick={onClose} aria-label="关闭知识详情"><X size={15} aria-hidden /></button>
       </header>
       <div className="ef-atlas-detail-badges">
-        <span className={`ef-atlas-status status-${node.status}`}>{node.isMine ? `我的知识 · ${status}` : knowledgeScopeLabelFor(node.scope)}</span>
-        {node.isMine ? <span>{knowledgeScopeLabelFor(node.scope)}</span> : null}
+        <span className={`ef-atlas-status status-${node.status}`}>{scope}</span>
+        {node.isMine || issued ? <span>我的学习状态 · {knowledgeStateLabelFor(node.status)}</span> : null}
       </div>
       <p className="ef-atlas-detail-description">{node.description}</p>
       {learners.length ? (

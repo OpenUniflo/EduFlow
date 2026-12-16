@@ -70,6 +70,7 @@ type Props = {
   externalHoverId?: string | null;
   /** HUD width on the right that labels must avoid (e.g. the capability rail). */
   rightInset?: number;
+  chapterActionWidth?: number;
   onSelect?(id: string, kind: StageNode["kind"], context: { angle: number }): void;
   onBackground?(): void;
   onPoseChange?(pose: "front" | "rotated"): void;
@@ -313,7 +314,7 @@ function makeIconTexture() {
 
 export function TiltedCourseStage({
   keepTitleOnSelectedCard = false, editingPlane, nodes, chapters = [], edges, beams = [], layer, pose, selectedId = null, hoverId = null,
-  reducedMotion = false, detailOpen = false, fitKey = "", instantFit = false, externalHoverId = null, rightInset = 0,
+  reducedMotion = false, detailOpen = false, fitKey = "", instantFit = false, externalHoverId = null, rightInset = 0, chapterActionWidth = 0,
   onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady,
   className = "", ref, "aria-label": ariaLabel
 }: Props) {
@@ -438,8 +439,8 @@ export function TiltedCourseStage({
     emitZoom(force?: boolean): void;
   }>(null);
 
-  const propsRef = useRef({ nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady });
-  propsRef.current = { nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady };
+  const propsRef = useRef({ nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, chapterActionWidth, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady });
+  propsRef.current = { nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, chapterActionWidth, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady };
   const cancelDetailReveal = useCallback(() => {
     const engine = runtimeRef.current;
     if (engine) engine.detailReveal = cancelDetailCameraRestore(engine.detailReveal);
@@ -731,7 +732,7 @@ export function TiltedCourseStage({
         ys.push(-node.y - node.height / 2, -node.y + node.height / 2);
       });
       currentChapters.forEach((chapter) => {
-        xs.push(chapter.x - chapter.width / 2, chapter.x + chapter.width / 2);
+        xs.push(chapter.x - chapter.width / 2, chapter.x + chapter.width / 2 + propsRef.current.chapterActionWidth);
         ys.push(-chapter.y - chapter.height / 2, -chapter.y + chapter.height / 2);
       });
       if (!xs.length) { xs.push(-500, 500); ys.push(-320, 320); }
@@ -846,7 +847,7 @@ export function TiltedCourseStage({
         else freeBottom = Math.min(freeBottom, top);
       }
       // Reserve the label around the anchor, not a guessed panel width.
-      const labelWidth = Math.max(120, Math.min(420, sideTextWidth(node.title)));
+      const labelWidth = Math.max(120, node.width * engine.pxPerWorld + 24, Math.min(420, sideTextWidth(node.title)));
       const minX = Math.min(engine.width / 2, freeLeft + labelWidth / 2);
       const maxX = Math.max(minX, freeRight - labelWidth / 2);
       const minY = Math.min(engine.height / 2, freeTop + SIDE_H);

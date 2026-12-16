@@ -73,7 +73,7 @@ describe("archive course plane readable default", () => {
     const scene = read("src/features/archive/components/ArchiveAtlasScene.tsx");
     const chrome = read("src/features/archive/components/ArchiveChrome.tsx");
     expect(page).toContain("selectCurrentChapterId");
-    expect(page).toContain('mode: "all"');
+    expect(page).toContain('fitCourseInView("all")');
     expect(page).toContain("anchorChapterId: currentChapterId");
     expect(scene).toContain("coursePlaneScale");
     expect(scene).toContain('cssVarValue("--fs-12"');

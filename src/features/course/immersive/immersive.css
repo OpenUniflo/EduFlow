@@ -3638,3 +3638,10 @@ body:has(.ef-imm-page) {
     padding: 0 8px;
   }
 }
+
+@media (max-width: 760px) {
+  /* The public course header already states the access level on small screens. */
+  .ef-course-page-body .ef-imm-page .ef-imm-status-legend.is-public {
+    display: none;
+  }
+}

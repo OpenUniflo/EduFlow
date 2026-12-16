@@ -188,7 +188,7 @@ export function ResultTask({
             {latest.feedback && <p>{latest.feedback}</p>}
             <small>
               {new Date(latest.created_at).toLocaleString()} · 已提交{" "}
-              {artifact?"工作流作品":latest.metrics.cases+" 个案例"}
+              {artifact ? "工作流作品" : typeof latest.metrics.cases === "number" ? latest.metrics.cases + " 个案例" : ""}
             </small>
           </section>
           <section className="rf-card">

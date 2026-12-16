@@ -30,7 +30,7 @@ export function CoursePageHeader({
 }: CoursePageHeaderProps) {
   const progressLabel = authenticated
     ? `已学 ${model.learned} / ${model.total}`
-    : `公开课程 · ${model.chapterCount} 章 · ${model.total} 个知识点`;
+    : `公开课程 · 只读 · ${model.chapterCount} 章 · ${model.total} 个知识点`;
   return <header className="ef-course-page-header">
     <button type="button" className="ef-course-page-back" onClick={onBack} aria-label={`返回${backLabel}`}>
       <ArrowLeft size={16} aria-hidden="true" />

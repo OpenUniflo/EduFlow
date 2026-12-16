@@ -9,7 +9,7 @@ export type LocalDocument = {
   createdAt: string;
   previous?: WorkflowDocumentV2[];
   // Server CAS versions are independent of both local revision counters.
-  cloud?: { version: number; revision?: number; editorRevision?: number };
+  cloud?: { modifiedAt?: string; syncedAt?: string; version: number; revision?: number; editorRevision?: number };
   backup?: WorkflowDocumentV2;
 };
 export type SyncConflict = {
@@ -20,6 +20,17 @@ export type SyncConflict = {
 };
 export type SyncResult = { count: number; updated: number; conflicts: SyncConflict[] };
 export type SyncMode = "auto" | "import" | "inspect";
+
+export function draftMetadata(entry: LocalDocument) {
+  const { cloud, document } = entry;
+  const clean = cloud && cloud.revision === document.definition.revision &&
+    cloud.editorRevision === document.editor.editorRevision;
+  return {
+    updatedAt: clean && cloud.modifiedAt ? cloud.modifiedAt : entry.updatedAt,
+    syncedAt: cloud?.syncedAt,
+    storage: !cloud ? "local" as const : clean ? "synced" as const : "modified" as const
+  };
+}
 
 export function baseline(version: number, doc: WorkflowDocumentV2) {
   return { version, revision: doc.definition.revision, editorRevision: doc.editor.editorRevision };

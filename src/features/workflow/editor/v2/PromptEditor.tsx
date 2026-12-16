@@ -296,12 +296,12 @@ export function PromptEditor({ prompt: savedPrompt, inputs, onChange, fields = [
       {segmentsView(prompt.system, { target: "system" })}
     </div>
     <div className="wf-prompt-block">
-      {roles && <small>用户消息提出要求，助手消息示范模型之前的回答。</small>}
+      {roles && <small>一般选「用户」，填写任务要求或输入数据。「助手」用于示范模型的回答，例如给出期望的输出格式。</small>}
       {prompt.messages.map((message, index) => <article className="wf-prompt-message" key={index}>
         <div className="wf-prompt-message-head"><span>{!roles ? "用户消息" : `消息 ${index + 1}`}</span>{roles && <select aria-label={`消息 ${index + 1} 角色`} disabled={readOnly} value={message.role} onChange={event => updateMessage(index, message.content, event.target.value as "user" | "assistant")}><option value="user">用户</option><option value="assistant">助手</option></select>}<button type="button" className="wf-text-button" disabled={readOnly || !canInsert} data-insert="" aria-expanded={menu?.target==="message" && menu.message===index} onClick={ev=>toggle({target:"message",message:index},ev.currentTarget)}>插入字段</button>{prompt.messages.length > 1 ? <button type="button" className="wf-text-button" disabled={readOnly} onClick={() => removeMessage(index)}>删除</button> : null}</div>
         {segmentsView(message.content, { target: "message", message: index })}
       </article>)}
-      {prompt.messages.length===1 && prompt.messages[0].role==="user" && <button type="button" className="wf-text-button" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}>消息角色</button>}
+      {prompt.messages.length===1 && prompt.messages[0].role==="user" && <button type="button" className="wf-text-button" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}>{advanced ? "收起消息角色" : "消息角色"}</button>}
       <button type="button" className="wf-text-button" disabled={readOnly} onClick={addMessage}>＋ 添加消息</button>
     </div>
     {preview.system || preview.messages.some(message => message.content) ? <details className="wf-tool-input-preview">

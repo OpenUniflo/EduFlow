@@ -968,20 +968,28 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
   const [setupOpen,openSetup]=useState(false);
   const connected=useWorkflowSetup(ownerId,!!localApi&&!detached,controller.tools);
   const requiredConnections=neededConnections(ownerId,connected,[currentDefinition,...childDocs.map(d=>d.definition)]);
-  const blocked=requiredConnections.filter(c=>c.state==="不可用"||c.state==="待配置");
+  // Imported placeholders are configured together through the package dialog.
+  const pendingModels = new Set(packageNeeds(activePack).filter(need => need.kind==="model").map(need => need.key));
+  const missingModels = definition.nodes.filter(node => node.type === "core.llm" &&
+    !pendingModels.has(String(node.config.providerRef)) &&
+    !activeEnvironment?.providers.some(provider => provider.ref === node.config.providerRef &&
+      provider.modelRefs.includes(String(node.config.modelRef ?? ""))));
+  const blockedCount = missingModels.length + requiredConnections.filter(c=>c.state==="不可用"||c.state==="待配置").length;
   const runNotice=useMemo(()=>localApi?outgoingNotice([currentDefinition,...childDocs.map(d=>d.definition)],activeEnvironment,controller.tools):"",[localApi,currentDefinition,childDocs,activeEnvironment,controller.tools]);
   const selectedTool = selectedNode?.type === "core.tool" ? controller.tools.find(tool => tool.ref === selectedNode.config.toolRef) : undefined;
   const highlightedEdgeTarget = displayedDefinition.transitions.find(edge => edge.id === (hoveredEdgeId ?? edgeSelection))?.to;
   const showExecution = snapshotControls ? snapshotControls.showTrace || bubblesOpen : executionView;
   const showRun = showExecution || (run?.revision === definition.revision && !controller.definitionDirty);
   const nodes = useMemo<CanvasNode[]>(() => displayedDefinition.nodes.map((node,index) => {
-    const provider = node.type === "core.llm" ? activeEnvironment?.providers.find(item => item.ref === node.config.providerRef) : undefined;
-    const missingModel = node.type === "core.llm" && (!node.config.providerRef || !node.config.modelRef || !provider || !provider.modelRefs.includes(String(node.config.modelRef)));
+    const missingModel = missingModels.some(item => item.id === node.id);
     const tool = node.type === "core.tool" || node.type === "core.tool_dispatch" ? controller.tools.find(item => item.ref === node.config.toolRef) : undefined;
     const reference = workflowReferenceInNode(node);
     const summary = nodeCardSummary(node, { operationLabel: operations?.[String(node.config.operationRef ?? "")]?.label, toolName: tool?.name, modelName: String(node.config.modelRef ?? ""), outputCount: node.type==="core.function" ? Object.keys(node.writes).length : nodeOutputKeys(node).length, ...(reference ? { referenceName: referenceNameFor(node), referenceRevision: reference.revision } : {}) });
     const step = executionByNode.get(node.id);
-    const connection=requiredConnections.find(c=>c.item.tools.some(t=>t.ref===node.config.toolRef));
+    const refs = new Set([node.config.toolRef, ...Array.isArray(node.config.allowedToolRefs) ? node.config.allowedToolRefs : []]);
+    const related = requiredConnections.filter(c => c.tools.some(t => refs.has(t.ref)));
+    const connection = related.find(c => c.state === "不可用" || c.state === "待配置")
+      ?? related.find(c => c.state === "待验证");
     const batch= node.type==="control.send"?node:displayedDefinition.nodes.find(n=>n.type==="control.send"&&n.config.target===node.id);
     const total=batch&&showRun?Number((executionByNode.get(batch.id)?.output as {batchCount?:number}|undefined)?.batchCount):0;
     const jobs=total&&batch?visibleSteps.filter(s=>s.nodeId===batch.config.target):[];
@@ -1022,7 +1030,7 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
           .map((edge, index, list) => ({ id: edge.id, placement: displayedEditor.edges[edge.id]?.routing?.target ?? { side: "left", offset: (index + 1) / (list.length + 1) } })),
       },
     };
-  }), [detached, requiredConnections, visibleSteps, displayedDefinition, displayedTransitions, displayedEditor, selection, spotlightNodeId, highlightedEdgeTarget, activeNodeIds, showRun, failureTarget?.nodeId, controller.definitionDirty, controller.tools, run?.revision, definition.revision, measurements, executionByNode, readOnly, showExecution, reportPortsReady, pendingInterrupt?.nodeId, pendingInterrupt?.graphPath, nestedWaiting, activeEnvironment, nodePreflightIssues, referenceDocuments, referenceSummaries, operations]);
+  }), [detached, requiredConnections, missingModels, visibleSteps, displayedDefinition, displayedTransitions, displayedEditor, selection, spotlightNodeId, highlightedEdgeTarget, activeNodeIds, showRun, failureTarget?.nodeId, controller.definitionDirty, controller.tools, run?.revision, definition.revision, measurements, executionByNode, readOnly, showExecution, reportPortsReady, pendingInterrupt?.nodeId, pendingInterrupt?.graphPath, nestedWaiting, activeEnvironment, nodePreflightIssues, referenceDocuments, referenceSummaries, operations]);
   const hints=useMemo(()=>edgeHints(displayedDefinition),[displayedDefinition]);
   const edges = useMemo<Edge[]>(() => displayedTransitions.map(edge => ({ id: edge.id, reconnectable: readOnly ? false : edge.id===sendTargetEdgeId(edge.from)?"target":true, source: edge.from, target: edge.to, sourceHandle: edge.outlet, targetHandle: `target-${edge.id}`, label: transitionLabel(displayedDefinition.nodes.find(node => node.id === edge.from), edge.outlet)||hints.get(edge.id), type: "editable", markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 }, style: edge.id===sendTargetEdgeId(edge.from)?{strokeDasharray:"6 5"}:undefined, selected: edge.id === edgeSelection, animated: showRun && activeNodeIds.has(edge.from), data: { routing: displayedEditor.edges[edge.id]?.routing, zoom: viewZoom, hovered: hoveredEdgeId === edge.id, insertable: edge.id !== sendTargetEdgeId(edge.from), sourceBounds: nodeBounds(displayedDefinition, displayedEditor, edge.from, measurements), targetBounds: nodeBounds(displayedDefinition, displayedEditor, edge.to, measurements) }, className: edge.id === edgeSelection ? "wf-v2-diagnostic-edge" : undefined })), [displayedDefinition, displayedTransitions, displayedEditor, measurements, readOnly, activeNodeIds, showRun, edgeSelection, viewZoom, hoveredEdgeId, controller.definitionDirty, run?.revision]);
   // Root canvases open in overview. An embedded graph can author a readable
@@ -1861,7 +1869,7 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
   }
   /** `reuse` is set by the error card and history rerun actions to prefill this Run's input. */
   function requestRun(reuse?: WorkflowRunV2) {
-    if(localApi&&blocked.length&&!readOnly){openSetup(true);return}
+    if(localApi&&blockedCount&&!readOnly){openSetup(true);return}
     if(localApi&&pendingCount&&!readOnly){void prepareTransfer("configure");return}
     setViewingRun(false);
     if (blockReferenceMutation("run")) return;
@@ -2705,8 +2713,12 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
       close={()=>setChanging(undefined)} create={section=>{setChanging(undefined);createNodeResource(section,changing.node)}}
       apply={next=>{controller.editDefinition(()=>next);setChanging(undefined);setNodeTab("config")}}/>}
     {localApi&&transfer&&<WorkflowTransfer api={localApi} request={transfer} close={()=>setTransfer(null)}/>}
-    {localApi&&!readOnly&&!detached&&!executionView&&blocked.length>0&&<div className="wf-v2-notice warning" role="status"><span>还有 {blocked.length} 项连接需要配置或验证</span><button onClick={()=>openSetup(true)}>立即配置</button></div>}
-    {setupOpen&&<WorkflowSetup rows={requiredConnections} account={ownerId} close={()=>openSetup(false)} edit={item=>{openSetup(false);editToolResource(item.tools[0])}}/>}
+    {localApi&&!readOnly&&!detached&&!executionView&&blockedCount>0&&<div className="wf-v2-notice warning" role="status"><span>还有 {blockedCount} 项连接需要配置或验证</span><button onClick={()=>openSetup(true)}>立即配置</button></div>}
+    {setupOpen&&<WorkflowSetup models={missingModels} selectModel={id => {
+      openSetup(false);
+      setSelection(id); setEdgeSelection(null); setNodeTab("config"); showTab("node");
+      requestAnimationFrame(() => document.querySelector<HTMLSelectElement>('.wf-model-select select')?.focus());
+    }} rows={requiredConnections} account={ownerId} close={()=>openSetup(false)} edit={item=>{openSetup(false);editToolResource(item.tools[0])}}/>}
     {localApi&&!detached&&!readOnly&&pendingCount>0&&<div className="wf-v2-notice" role="status"><span>还有 {pendingCount} 项资源需要配置</span><button type="button" onClick={()=>void prepareTransfer("configure")}>配置我的资源</button></div>}
     {!detached && !historyOpen && !executionView && unresolved.length ? <div className="wf-v2-notice" role="status"><span>该流程有 {unresolved.length} 项执行能力未绑定。</span><button type="button" onClick={()=>showTab("environment")}>去绑定</button></div> : null}
     {visibleDiagnostics.length ? <section className="wf-problems" aria-label="问题摘要"><strong data-config-field="问题摘要" tabIndex={-1}>{visibleDiagnostics.length} 个问题</strong>{visibleDiagnostics.map((item,index) => { const text = diagnosticText(item,definition); return <button key={`${item.code}-${index}`} onClick={() => locateDiagnostic(item)}>{text.location}：{text.title}</button>; })}</section> : null}

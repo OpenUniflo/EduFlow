@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classDeliveryItems, classPortfolioItems, portfolioSearchText, portfolioStatus } from "./WorkflowLibraryPage";
+import { withTaskSources, classDeliveryItems, classPortfolioItems, portfolioSearchText, portfolioStatus } from "./WorkflowLibraryPage";
 
 type ReceiptStatus = "submitted" | "accepted" | "needs_revision";
 const base = {
@@ -82,4 +82,14 @@ describe("issued classroom tasks",()=>{
     const items=classDeliveryItems([{...row,started:true},{...row,id:"other",classId:"other"},{...row,id:"third",courseId:"other"}],[]);
     expect(items.map(x=>portfolioStatus(x).label)).toEqual(["进行中","待完成","待完成"]);
   });
+});
+
+it("identifies a preset by its task binding even when works have the same title", () => {
+  const items = ["copy", "personal"].map(workflowId => ({
+    workflowId, name: "练习", revision: 1, description: "", updatedAt: base.time
+  }));
+  const result = withTaskSources(items, [], { task: { id: "copy", title: "题目", preset: true } });
+  expect(result[0].sourceName).toBe("教师预设任务副本 · 题目");
+  expect(result[1]).toEqual(items[1]);
+  expect(withTaskSources(items, [], {})).toEqual(items);
 });

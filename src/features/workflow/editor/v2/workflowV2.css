@@ -1789,5 +1789,14 @@ main.atlas-page-shell.wf-library-page{padding:0}
 .wf-tool-choices .wf-v2-checkbox input[type=checkbox]{flex:0 0 16px;width:16px;min-width:16px;height:16px;min-height:16px;padding:0}
 .wf-tool-choices .wf-v2-checkbox{padding:var(--sp-8) 0}
 .wf-prompt-message-head{flex-wrap:wrap}
-.wf-prompt-message-head select[aria-label]{min-width:6em}
+.wf-unified .wf-nodepanel-config .wf-prompt-block .wf-prompt-message-head > select[aria-label] {
+  flex: 0 0 auto;
+  min-width: 7em;
+  width: auto;
+  min-height: 32px;
+  padding: var(--sp-4) 2.25em var(--sp-4) var(--sp-12);
+  border-radius: var(--r-8);
+  color: var(--ink);
+}
+.wf-tool-choices [role="alert"] { overflow-wrap: anywhere; }
 .wf-call-arguments{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}

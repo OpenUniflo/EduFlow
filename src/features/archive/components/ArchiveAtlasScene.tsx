@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
+import { useLayoutEffect, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
@@ -682,7 +682,7 @@ export default function ArchiveAtlasScene({
     // the panel, course bar, controls and detail column are already excluded.
     const EDGE_PADDING = 24;
     const availableWidth = Math.max(180, width - left - right - EDGE_PADDING * 2);
-    const availableHeight = Math.max(180, height - top - bottom - EDGE_PADDING * 2);
+    const availableHeight = Math.max(64, height - top - bottom - EDGE_PADDING * 2);
     const values = Object.values(planePositions);
     const chapters = propsRef.current.planeChapters;
     if (!values.length && !chapters.length) return;
@@ -873,7 +873,15 @@ export default function ArchiveAtlasScene({
     getLevel() { return levelRef.current; }
   }));
 
-  useEffect(() => {
+  // Buffer indexes change only with structure, not on a fresh copy of the
+  // same response. Live presentation data continues to flow via propsRef.
+  const structure = useMemo(() => JSON.stringify([
+    nodes.map(node => [node.id, node.domainId, node.domainTitle, node.color, basePositions[node.id]]),
+    edges.map(edge => [edge.source, edge.target, edge.relation]),
+    communityGroups
+  ]), [nodes, edges, basePositions, communityGroups]);
+
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const width = Math.max(1, container.clientWidth);
@@ -921,7 +929,8 @@ export default function ArchiveAtlasScene({
     const current = new Float32Array(count * 3);
     const target = new Float32Array(count * 3);
     nodes.forEach((node, index) => {
-      const position = basePositions[node.id] ?? { x: 0, y: 0, z: 0 };
+      const position = planePositions?.[node.id] ?? basePositions[node.id]
+        ?? { x: (index - count / 2) * 24, y: 0, z: -PLANE_BACK };
       current[index * 3] = position.x; current[index * 3 + 1] = position.y; current[index * 3 + 2] = position.z;
     });
     target.set(current);
@@ -1367,7 +1376,7 @@ export default function ArchiveAtlasScene({
         }))
       };
     }
-    window.requestAnimationFrame(() => onReady?.());
+    const readyFrame = window.requestAnimationFrame(() => propsRef.current.onReady?.());
     const cardPool = new Map<string, HTMLDivElement>();
     const cardRects = new Map<number, { x: number; y: number; width: number; height: number }>();
     let visibleCardIndices = new Set<number>();
@@ -2290,6 +2299,8 @@ export default function ArchiveAtlasScene({
         runtime.panel.style.height = `${chapter.height}px`;
         runtime.panel.dataset.chapterId = id;
         runtime.title.innerHTML = `<b>${String(chapterIndex + 1).padStart(2, "0")}</b><span>${escapeHtml(chapter.title)}</span>`;
+        runtime.title.title = chapter.title;
+        runtime.title.setAttribute("aria-label", chapter.title);
         runtime.title.style.maxWidth = `${Math.min(220, Math.max(110, chapter.width * 0.94))}px`;
       });
       planeChapterObjects.forEach((runtime, id) => {
@@ -3319,13 +3330,18 @@ export default function ArchiveAtlasScene({
       engine.dispose();
       renderer.domElement.remove();
       planeLabelsApiRef.current = null;
+      cancelAnimationFrame(readyFrame);
+      animationRef.current.active = false;
+      presentationRef.current.active = false;
+      cameraTweenRef.current.active = false;
+      detailShiftRef.current = 0;
       engineRef.current = null;
     };
     // The scene is intentionally bound to the structural dataset; presentation
     // props are read through propsRef and never rebuild the renderer.
-  }, [nodes, edges, basePositions, domainGroups, communityGroups]);
+  }, [structure]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     modePositionsRef.current = modePositions ?? null;
     planePositionsRef.current = planePositions ?? null;
     if (!engineRef.current) return;
@@ -3338,7 +3354,7 @@ export default function ArchiveAtlasScene({
     } else if (currentMode === "default") {
       fitBoundsOf(Array.from({ length: nodes.length }, (_, index) => index), { padding: 1.08, useTarget: true });
     }
-  }, [mode, modePositions]);
+  }, [mode, modePositions, planePositions, structure]);
 
   useEffect(() => {
     if (!engineRef.current) return;
@@ -3349,10 +3365,7 @@ export default function ArchiveAtlasScene({
     startPresentationAnimation(320);
   }, [selectedId, searchIds, assistantIds, draftIds, people, reducedMotion, mode]);
 
-  useEffect(() => {
-    if (!engineRef.current) return;
-    startNodeAnimation();
-  }, [planePositions]);
+
 
   return (
     <div className="ef-atlas-scene" ref={containerRef} data-mode={mode}>

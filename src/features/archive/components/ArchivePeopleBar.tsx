@@ -34,7 +34,7 @@ export function ArchivePeopleBar({ sessionName, people, selectedIds, searchExpan
       {people.filter((person) => person.sample).slice(0, 4).map((person) => {
         const active = selectedIds.includes(person.id);
         return (
-          <button type="button" key={person.id} className={`ef-atlas-person-pill ${active ? "is-on" : ""}`} aria-pressed={active} onClick={(event) => onTogglePerson(person, event.shiftKey)} title={`${shortName(person)} 的地图（按住 Shift 可多选对比）`} data-preview="sample">
+          <button type="button" key={person.id} aria-label={shortName(person)} className={`ef-atlas-person-pill ${active ? "is-on" : ""}`} aria-pressed={active} onClick={(event) => onTogglePerson(person, event.shiftKey)} title={`${shortName(person)} 的地图（按住 Shift 可多选对比）`} data-preview="sample">
             <Avatar name={shortName(person)} size={24} personColor={person.accent as "me" | "orange" | "cyan" | "rose"} decorative />
             <span>{shortName(person)}</span>
           </button>

@@ -10,8 +10,8 @@ import { classRequest } from "./client";
 import { inspectWork, category, type Progress } from "./taskReview";
 import { currentTasks, roundLabel, studentTaskStatus } from "./studentCourseTasks";
 import type { StudentDelivery, PracticeDelivery } from "./model";
-type LinkMap = Record<string, { id: string; title: string }>;
-export async function linkWork(owner: string, d: PracticeDelivery, id?: string) {
+type LinkMap = Record<string, { id: string; title: string; preset?: boolean }>;
+export async function linkWork(owner: string, d: PracticeDelivery, id?: string, preset = false) {
   await updateAccountData<Progress>(owner, category(d), (old) => ({
     ...old,
     history: old?.history ?? [],
@@ -20,7 +20,7 @@ export async function linkWork(owner: string, d: PracticeDelivery, id?: string) 
   }));
   await updateAccountData<LinkMap>(owner, "practice-links", (old) => {
     const links = { ...old };
-    if (id) links[d.id] = { id, title: d.task.title };
+    if (id) links[d.id] = { id, title: d.task.title, preset: preset || (old?.[d.id]?.id === id && old[d.id].preset) };
     else delete links[d.id];
     return links;
   });

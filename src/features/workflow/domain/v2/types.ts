@@ -30,7 +30,7 @@ export type WorkflowRelationSummary = {
   referencedByWorkflows: number;
   referencedByCallSites: number;
 };
-export type WorkflowSummaryV2 = { workflowId: string; revision: number; name: string; description: string; archived?: boolean; nodeCount?: number; updatedAt?: string; group?: "test" | "general"; sourceTemplateId?: string; sourceName?: string; nodes?: WorkflowNodeOutline[]; relations?: WorkflowRelationSummary };
+export type WorkflowSummaryV2 = { workflowId: string; revision: number; name: string; description: string; archived?: boolean; nodeCount?: number; updatedAt?: string; group?: "test" | "general"; sourceTemplateId?: string; sourceName?: string; storage?: "local" | "synced" | "modified"; syncedAt?: string; nodes?: WorkflowNodeOutline[]; relations?: WorkflowRelationSummary };
 export type WorkflowLibraryQuery = { search: string; scope: "all" | "personal" | "course"; sort: "updated" | "name"; page: number; pageSize: number };
 export type WorkflowLibraryPage = { items: WorkflowSummaryV2[]; total: number; page: number; pageSize: number };
 export type WorkflowTemplateSummary = { workflowId: string; name: string; description: string; purpose?: "starter" | "course"; definition?: WorkflowDefinitionV2 };

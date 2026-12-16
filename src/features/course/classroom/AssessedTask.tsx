@@ -120,7 +120,7 @@ export function AssessedTask({
       } else if (!data && !d.blocked && r.source === "preset" && task.starter) {
         const opened = await browserApi().openClassStarter(d.id, task.starter.root, task.starter.children);
         if (!alive) return;
-        await linkWork(owner, d, opened.workflowId);
+        await linkWork(owner, d, opened.workflowId, true);
         data = await readAccountData<Progress>(owner, key);
       }
       if (!alive) return;

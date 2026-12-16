@@ -112,7 +112,7 @@ export function ProcessingFields({ node, environment, tools, operations, onChang
         {Object.entries(operations ?? {}).map(([ref, operation]) => <option key={ref} value={ref}>{operation.label ?? ref}</option>)}
       </select>
     </label> : null}
-    {showRules && ["core.llm", "core.tool_dispatch"].includes(node.type) ? <fieldset className="wf-connection-card" data-config-field="工具授权"><legend>{node.type === "core.llm" && !agent ? "可建议的工具" : "允许执行的工具"} · {refs.length}</legend><small>{node.type === "core.tool_dispatch" ? "收到非空调用列表时，至少授权其中会执行的工具。" : agent ? "Agent 只能执行步骤中已获得授权的工具。" : "这里仅提供候选工具。请在提示词中说明何时选用，实际执行需连接「工具调用批次」并单独授权。"}</small><ToolChoices tools={tools} selected={refs} locked={!!agent} executing={node.type==="core.tool_dispatch"} change={allowedToolRefs=>update({allowedToolRefs})}/>{refs.filter(ref => !tools.some(tool => tool.ref === ref && tool.available !== false)).map(ref => <p role="alert" key={ref}>工具 {ref} 当前不可用，请重新授权。</p>)}</fieldset> : null}
+    {showRules && ["core.llm", "core.tool_dispatch"].includes(node.type) ? <fieldset className="wf-connection-card" data-config-field="工具授权"><legend>{node.type === "core.llm" && !agent ? "可建议的工具" : "允许执行的工具"} · {refs.length}</legend><small>{node.type === "core.tool_dispatch" ? "收到非空调用列表时，至少授权其中会执行的工具。" : agent ? "Agent 只能执行步骤中已获得授权的工具。" : "这里仅提供候选工具。请在提示词中说明何时选用，实际执行需连接「工具调用批次」并单独授权。"}</small><ToolChoices tools={tools} selected={refs} locked={!!agent} executing={node.type==="core.tool_dispatch"} change={allowedToolRefs=>update({allowedToolRefs})}/></fieldset> : null}
   </section>;
 }
 
@@ -168,12 +168,24 @@ function ToolChoices({tools,selected,locked,executing,change}:{
   for(const t of new Map(tools.map(t=>[t.ref,t])).values()){
     if(locked && !selected.includes(t.ref))continue;
     const kind=t.portable?.kind?.toUpperCase() ?? t.adapter ?? "工具";
-    const source=t.group ?? t.connectorRef ?? t.connectionRef ?? kind;
+    const source=t.group && !t.group.startsWith("browser:") ? t.group : "工具连接";
     const group=[kind,source,t.version ? "v"+t.version:""].filter(Boolean).join(" · ");
     if(![group,t.name,t.description,t.ref].join(" ").toLowerCase().includes(query.toLowerCase().trim()))continue;
     groups.set(group,[...groups.get(group)??[],t]);
   }
+  const unavailable = new Map<string, string[]>();
+  for (const ref of new Set(selected)) {
+    const tool = tools.find(t => t.ref === ref);
+    if (tool && tool.available !== false) continue;
+    const group = tool?.group && !tool.group.startsWith("browser:") ? tool.group : "缺少工具连接";
+    unavailable.set(group, [...unavailable.get(group) ?? [], ref]);
+  }
   return <div className="wf-tool-choices">
+    {[...unavailable].map(([name, refs]) => <div role="alert" key={name}>
+      <strong>{name}</strong> · {refs.map(ref => tools.find(t => t.ref === ref)?.name ?? "未匹配的工具").join("、")}
+      <p>当前浏览器无法使用，请在工作流顶部选择「立即配置」或到资源中心重新连接。</p>
+      <details><summary>诊断信息</summary>{refs.map(ref => <div key={ref}>{ref}</div>)}</details>
+    </div>)}
     <input type="search" aria-label="搜索工具" placeholder="搜索工具或连接" value={query} onChange={e=>setQuery(e.target.value)}/>
     {Array.from(groups,([name,items])=><details key={name} open={!!query || groups.size<=4 || items.some(t=>selected.includes(t.ref))}>
       <summary>{name} · {items.filter(t=>selected.includes(t.ref)).length}/{items.length}</summary>
@@ -184,7 +196,7 @@ function ToolChoices({tools,selected,locked,executing,change}:{
           <input type="checkbox" aria-label={t.name} checked={checked} disabled={locked || (!!disabled && !checked)}
             onChange={e=>change(e.target.checked?[...selected,t.ref]:selected.filter(r=>r!==t.ref))}/>
           <span title={t.ref}>{t.name}
-            <small>{t.available===false?"不可用 · ":""}{t.declaredDestructive?"禁止动态执行":t.declaredReadOnly?"只读":"调用前确认"} · {t.ref}</small>
+            <small>{t.available===false?"不可用 · ":""}{t.declaredDestructive?"禁止动态执行":t.declaredReadOnly?"只读":"调用前确认"}</small>
             {t.description && <small>{t.description}</small>}
           </span>
         </label>;

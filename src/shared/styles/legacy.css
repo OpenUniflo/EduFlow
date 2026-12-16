@@ -3396,3 +3396,7 @@
     flex-direction: column;
     gap: 5px;
   }}
+body:has(.ef-works-page, .ef-rec-page),
+.app-shell:has(.ef-works-page, .ef-rec-page) {
+  min-width: 0;
+}

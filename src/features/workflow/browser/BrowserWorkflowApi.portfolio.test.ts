@@ -1,3 +1,4 @@
+import type { LocalDocument } from "./browserDraftSync";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserWorkflowApi } from "./BrowserWorkflowApi";
 import { createEditorV2, createNodeV2, createWorkflowV2 } from "../domain/v2/factory";
@@ -134,6 +135,24 @@ describe("browser cloud draft updates", () => {
     expect((await api.get("work")).definition.revision).toBe(6);
     expect((await api.checkCloudDocuments("auto")).updated).toBe(0);
     expect(mocks.request.mock.calls.every(call=>!call[1]?.method)).toBe(true);
+  });
+
+  it("keeps server modification time across read-only pulls and protects local edits", async () => {
+    const modified = "2025-01-01T10:00:00.000Z";
+    serve();
+    await api.checkCloudDocuments("auto");
+    mocks.request.mockResolvedValue({ items: [{
+      workflow_id: "work", version: 2, document: remote, updated_at: modified
+    }] });
+    await api.checkCloudDocuments("auto");
+    const first = (await api.list()).items[0];
+    expect(first).toMatchObject({ storage: "synced", updatedAt: modified });
+    expect((await api.checkCloudDocuments("auto")).updated).toBe(0);
+    expect((await api.list()).items[0]).toEqual(first);
+    const entry = (mocks.records.get("learner:workflows") as { documents: Record<string, LocalDocument> }).documents.work;
+    entry.document.editor.editorRevision++;
+    entry.updatedAt = "2025-02-01T10:00:00.000Z";
+    expect((await api.list()).items[0]).toMatchObject({ storage: "modified", updatedAt: entry.updatedAt });
   });
 
   function legacy() {

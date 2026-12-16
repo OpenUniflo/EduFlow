@@ -4187,3 +4187,13 @@ body:has(.micro-learning-page){ min-width: 0; overflow: auto; }@keyframes micro-
   gap: var(--sp-8);
   margin-top: 0;
 }
+
+.ef-material-assignments.atlas-assignment-switcher button {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  min-width: 0;
+}
+.ef-material-assignments.atlas-assignment-switcher strong {
+  font-size: var(--fs-12);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

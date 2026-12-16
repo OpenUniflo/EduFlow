@@ -40,7 +40,7 @@ import { publicHttpConnectionSchema, publicHttpTool } from "../domain/v2/publicH
 import { publicMcpConnectionSchema, publicMcpTools } from "../domain/v2/publicMcpConnections";
 import { syncedBrowserConnectionSchema, syncedBrowserTools, syncableBrowserUrl, type SyncedBrowserConnection } from "../domain/v2/syncedBrowserConnections";
 
-import { baseline, replaceHead, sameHead, syncAction, type LocalDocument, type SyncConflict, type SyncMode, type SyncPreference, type SyncResult } from "./browserDraftSync";
+import { draftMetadata, baseline, replaceHead, sameHead, syncAction, type LocalDocument, type SyncConflict, type SyncMode, type SyncPreference, type SyncResult } from "./browserDraftSync";
 type LocalRun = { run: WorkflowRunV2; snapshot: WorkflowDocumentV2; steps: BrowserStep[]; input: JsonValue; key: string;
   inputReuse?: WorkflowRunV2["inputReuse"]; evaluationConfig?: WorkflowEvaluationConfig; evaluations?: WorkflowEvaluation[];
   definitions?: Record<string, WorkflowDefinitionV2>; environment?: Record<string, JsonValue>; checkpoint?: BrowserCheckpoint; waitExpiresAt?: string };
@@ -83,7 +83,7 @@ const operations: TransformOperations = {
 function summarize(entry: LocalDocument): WorkflowSummaryV2 {
   const { definition, archived } = entry.document;
   return { workflowId: definition.workflowId, name: definition.name, description: definition.description, revision: definition.revision,
-    archived, nodeCount: definition.nodes.length, updatedAt: entry.updatedAt, nodes: definition.nodes.map(({ id, label, type }) => ({ id, label, type })) };
+    archived, nodeCount: definition.nodes.length, ...draftMetadata(entry), nodes: definition.nodes.map(({ id, label, type }) => ({ id, label, type })) };
 }
 
 type SubmittedWork = { ownerId: string; document: WorkflowDocumentV2; references: WorkflowDefinitionV2[]; updatedAt: string };
@@ -636,14 +636,25 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
           }
           action = "replace";
         }
-        if (action === "skip" || (mode === "auto" && data.removedWorkflows?.includes(id))) continue;
+        if (mode === "auto" && data.removedWorkflows?.includes(id)) continue;
+        const modifiedAt = entry.updated_at && Number.isFinite(Date.parse(entry.updated_at))
+          ? new Date(entry.updated_at).toISOString() : undefined;
+        if (action === "skip") {
+          // Backfill old imports only when the stored baseline still matches.
+          if (local?.cloud?.version === entry.version && modifiedAt &&
+              local.cloud.modifiedAt !== modifiedAt && draftMetadata(local).storage === "synced") {
+            documents[id] = { ...local, cloud: { ...local.cloud, modifiedAt, syncedAt: now } };
+            result.updated++;
+          }
+          continue;
+        }
         if (action === "ask") {
           result.conflicts.push({ account, local: local.document, remote: entry, version });
           continue;
         }
         const next = action === "match" ? local : replaceHead(local, syncedDraftDocument(entry.document), now);
-        if (action === "replace") result.updated++;
-        documents[id] = { ...next, cloud: baseline(entry.version, next.document) };
+        if (action === "replace" || local?.cloud?.modifiedAt !== modifiedAt) result.updated++;
+        documents[id] = { ...next, cloud: { ...baseline(entry.version, next.document), modifiedAt, syncedAt: now } };
         accepted.push(entry);
       }
       const imported = accepted.flatMap(entry => connections.get(entry.workflow_id) ?? []);
@@ -713,7 +724,10 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
       if (mode !== "auto") return true;
       const local = data.documents[item.workflow_id];
       if (data.removedWorkflows?.includes(item.workflow_id) || item.document.archived) return false;
-      return !local || (localIds.includes(item.workflow_id) && (local.cloud?.version ?? 0) < item.version);
+      if (!local) return true;
+      const backfill = local.cloud?.version === item.version && !local.cloud.modifiedAt &&
+        Boolean(item.updated_at) && draftMetadata(local).storage === "synced";
+      return localIds.includes(item.workflow_id) && ((local.cloud?.version ?? 0) < item.version || backfill);
     });
     if (!selected.length) return emptyResult;
     return this.mergeCloudDrafts(account, selected, mode);
@@ -749,12 +763,12 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     if (!entry || entry.document.archived || !sameHead(document, entry.document) || (entry.cloud && entry.cloud.version !== version)) {
       throw new Error("工作流已变化，请重新打开后再上传。");
     }
-    const saved = await sharedApiRequest<{ version: number }>(browserDraftEndpoint, { method: "PUT", body: JSON.stringify({ document: portableFiles(document), version }) });
+    const saved = await sharedApiRequest<{ version: number; updated_at?: string }>(browserDraftEndpoint, { method: "PUT", body: JSON.stringify({ document: portableFiles(document), version }) });
     await update(account, data => {
       const local = data.documents[id];
       if (!local || (local.cloud?.version ?? 0) >= saved.version) return data;
       // A save during PUT is a new local edit, so baseline the sent snapshot only.
-      return { ...data, documents: { ...data.documents, [id]: { ...local, cloud: baseline(saved.version, document) } } };
+      return { ...data, documents: { ...data.documents, [id]: { ...local, cloud: { ...baseline(saved.version, document), modifiedAt: saved.updated_at, syncedAt: timestamp() } } } };
     });
   }
 

@@ -180,7 +180,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const { governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
   const classCatalog = useStudentCourseCatalog(session, Boolean(session && session.role === "student"));
   const classroomCourses = useMemo<ArchiveCourse[]>(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts), [classCatalog.counts, classCatalog.groups]);
-  const [focusedCourseId, setFocusedCourseId] = useState<string | null>(urlState.focus.type === "course" ? urlState.focus.id : null);
+  // The URL owns the focus. A node deep link may keep its parent course.
+  const focusedCourseId = urlState.focus.type === "course" ? urlState.focus.id
+    : urlState.focus.type === "knowledge" ? searchParams.get("course") : null;
   const issued = classroomCourses.find(course=>course.id===focusedCourseId)?.classroom;
   const edition = useClassData<{map:ClassCourseMap; graph:KnowledgeGraph; revision:number; statuses:UserKnowledgeRecord[]}>(
     "course-map",{id:issued?.deliveryId??""},refreshToken,!!issued && !!session,session?.userId??""
@@ -232,7 +234,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [personLayout, setPersonLayout] = useState<PersonLayout | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const courseFramedRef = useRef(false);
-  const [coursePlane, setCoursePlane] = useState<CoursePlaneLayout | null>(null);
+  const [resolvedPlane, setResolvedPlane] = useState<{ key: string; plane: CoursePlaneLayout } | null>(null);
   const [draftPlane, setDraftPlane] = useState<CoursePlaneLayout | null>(null);
   const [online, setOnline] = useState(() => typeof navigator === "undefined" ? true : navigator.onLine);
   const [retrying, setRetrying] = useState(false);
@@ -241,7 +243,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const previousPeopleKey = useRef("");
   const personFocusIdsRef = useRef<string[]>([]);
   const initialisedRef = useRef(false);
-  const coursePlaneKeyRef = useRef("");
+
 
   const error = !online || Boolean(dataError);
   const hasHistory = Boolean(model?.hasLearningHistory);
@@ -286,6 +288,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     });
   }, [model, people, selectedPeopleIds]);
   const personMembers = useMemo(() => new Set(selectedPeople.flatMap((person) => Array.from(person.nodeIds))), [selectedPeople]);
+  const planeKey = focusedGraphData && JSON.stringify([focusedCourseId, issued?.revision, focusedGraphData.courseId, focusedGraphData.revision]);
+  const coursePlane = resolvedPlane && resolvedPlane.key === planeKey ? resolvedPlane.plane : null;
   const sceneMode: SceneMode = focusedCourse && coursePlane ? "course" : draftActive && draftPlane ? "draft" : selectedPeopleIds.length ? "person" : "default";
   const scenePositions = sceneMode === "person" ? personLayout?.positions ?? null : null;
   const scenePlanePositions = focusedCourse ? coursePlane?.positions ?? null : draftActive ? draftPlane?.positions ?? null : null;
@@ -306,7 +310,16 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const searchYieldsPanel = searchOpen && (personPanelOpen || (Boolean(session) && socialOpen));
   const personPanelCollapsedForOverlay = personPanelOpen && (personPanelCollapsed || searchOpen || assistantOpen);
   // When search takes the slot, frame the scene to the wider search panel.
-  const leftInset = personPanelOpen ? (searchOpen ? 386 : personPanelCollapsed || assistantOpen ? 156 : 360) : 0;
+  const [compactMap, setCompactMap] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(max-width: 760px)").matches === true);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setCompactMap(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const mapRoot = useRef<HTMLElement>(null);
+  const leftInset = !compactMap && personPanelOpen ? (searchOpen ? 386 : personPanelCollapsed || assistantOpen ? 156 : 360) : 0;
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -335,7 +348,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     if (!model || initialisedRef.current) return;
     initialisedRef.current = true;
     if (urlState.focus.type === "course") {
-      setFocusedCourseId(urlState.focus.id);
+
       setPersonPanelCollapsed(false);
     } else if (urlState.focus.type === "knowledge" && model.nodeById.has(urlState.focus.id)) {
       setSelectedId(urlState.focus.id);
@@ -348,21 +361,13 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     if (urlState.comparePersonIds.length) setSelectedPeopleIds(urlState.comparePersonIds);
   }, [model, urlState]);
 
-  // The app-owned ⌘K surface can deep-link the already-mounted Archive to a
-  // knowledge result; follow URL changes without resetting the camera.
+  // React to navigation, not background updates to the atlas.
   useEffect(() => {
-    if (!model || !initialisedRef.current) return;
-    if ((urlState.panel === "search" || urlState.panel === "courses")) {
-      setSearchOpen(true);
-      setQuery(urlState.search);
-    }
-    if (urlState.focus.type === "knowledge" && model.nodeById.has(urlState.focus.id)) {
-      setSelectedId(urlState.focus.id);
-      sceneRef.current?.shiftForDetail(true);
-    } else if (urlState.focus.type === "course") {
-      setFocusedCourseId(urlState.focus.id);
-    }
-  }, [location.search, model, urlState]);
+    const search = urlState.panel === "search" || urlState.panel === "courses";
+    setSearchOpen(search);
+    if (search && urlState.search) setQuery(urlState.search);
+    setSelectedId(urlState.focus.type === "knowledge" ? urlState.focus.id : null);
+  }, [urlState]);
 
   // Person-centred layout: deterministic and cached; large graphs move to a worker.
   useEffect(() => {
@@ -394,20 +399,17 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   // Course plane uses the existing ELK course projection.
   useEffect(() => {
-    if (!focusedGraphData) { setCoursePlane(null); coursePlaneKeyRef.current = ""; return; }
-    const key = JSON.stringify([focusedCourseId,issued?.revision,focusedGraphData.courseId,focusedGraphData.revision]);
-    if (coursePlaneKeyRef.current === key && coursePlane) return;
-    coursePlaneKeyRef.current = key;
+    courseFramedRef.current = false;
+    if (!planeKey || !focusedGraphData) { setResolvedPlane(null); return; }
     let live = true;
-    setCoursePlane(null);
     void buildCoursePlane(focusedGraphData).then((plane) => {
-      if (!live) return;
-      setCoursePlane(plane);
+      if (live) setResolvedPlane({ key: planeKey, plane });
     }).catch((planeError) => {
       if (live) console.error("Course plane layout failed", planeError);
     });
     return () => { live = false; };
-  }, [focusedGraphData,focusedCourseId,issued?.revision]);
+    // A status-only refresh must not restart ELK or move the camera.
+  }, [planeKey]);
 
   // N08 brief: the draft Knowledge set is laid out by the same ELK projection.
   useEffect(() => {
@@ -426,16 +428,42 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const fitCourseInView = useCallback((mode: "readable" | "all" = "readable") => {
     if (!focusedCourse && !draftActive) return;
     if (!sceneReady) return;
+    const root = mapRoot.current;
+    if (!root) return;
+    const bounds = root.getBoundingClientRect();
+    const rect = (selector: string) => root.querySelector(selector)?.getBoundingClientRect();
+    const side = rect(".ef-atlas-panel, .ef-atlas-strip");
+    const detail = rect(".ef-atlas-detail");
+    const bar = rect(".ef-atlas-coursebar");
+    const login = rect(".ef-archive-assistant.is-locked");
+    // On short landscape screens the floating assistant shares the card row.
+    const trigger = root.ownerDocument.querySelector(".course-design-assistant-trigger")?.getBoundingClientRect();
+    const rightClearance = trigger?.width && trigger.top < bounds.top + bounds.height / 2 + 72
+      ? Math.max(12, bounds.right - trigger.left + 8) : 12;
+    const bottom = compactMap ? Math.max(96, ...[side, detail, login].map(r => r ? bounds.bottom - r.top + 8 : 0)) : 96;
     sceneRef.current?.fitCourse({
-      left: leftInset + 12,
-      right: selectedNodeRef.current ? 392 : 12,
-      top: 188,
-      bottom: 96
+      left: compactMap ? 8 : Math.max(leftInset, (login?.right ?? bounds.left) - bounds.left) + 12,
+      right: !compactMap && detail ? Math.max(rightClearance, bounds.right - detail.left + 12) : rightClearance,
+      top: bar ? bar.bottom - bounds.top + 8 : 120,
+      bottom
     }, {
       mode,
       ...(mode === "readable" && currentChapterId ? { anchorChapterId: currentChapterId } : {})
     });
-  }, [currentChapterId, draftActive, focusedCourse, leftInset, sceneReady]);
+  }, [compactMap, currentChapterId, draftActive, focusedCourse, leftInset, sceneReady]);
+
+  const fitRef = useRef(fitCourseInView);
+  fitRef.current = fitCourseInView;
+  const planeVisible = Boolean(scenePlanePositions);
+  useEffect(() => {
+    const panel = mapRoot.current?.querySelector(".ef-atlas-panel, .ef-atlas-strip");
+    if (!panel || !planeVisible || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (courseFramedRef.current && !selectedNodeRef.current) fitRef.current();
+    });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [planeVisible, personPanelCollapsedForOverlay, personPanelOpen, compactMap]);
 
   const fitPersonFocus = useCallback(() => {
     if (!sceneReady || !personFocusIdsRef.current.length) return;
@@ -464,12 +492,13 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   useEffect(() => {
     if (!sceneReady || !focusedCourse || !scenePlanePositions || courseFramedRef.current) return;
-    courseFramedRef.current = true;
+
     // Returning from the course restores the exact pre-entry course-plane
     // camera; a cold deep link gets a fresh fit instead. Selection later must
     // only pan for the detail panel, never reframe or shrink the plane.
     const saved = readArchiveCourseView(focusedCourse.id);
     const timer = window.setTimeout(() => {
+      courseFramedRef.current = true;
       if (saved) sceneRef.current?.applyCourseView(saved, !reducedMotion);
       else fitCourseInView();
     }, 120);
@@ -581,10 +610,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     void preloadCourseImmersive().catch(() => undefined);
     setSelectedId(null);
     sceneRef.current?.shiftForDetail(false);
-    setFocusedCourseId(courseId);
+
     setSearchOpen(false);
     setSocialOpen(false);
     const next = new URLSearchParams(searchParams);
+    next.delete("course");
     next.set("focus", `course:${courseId}`);
     next.delete("panel");
     next.delete("search");
@@ -593,12 +623,14 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   const clearCourseFocus = useCallback(() => {
     courseFramedRef.current = false;
-    setFocusedCourseId(null);
-    setCoursePlane(null);
+
+    setResolvedPlane(null);
     const next = new URLSearchParams(searchParams);
     next.delete("focus");
+    next.delete("course");
     setSearchParams(next, { replace: true });
     window.setTimeout(() => {
+      if (new URLSearchParams(window.location.search).has("focus")) return;
       if (selectedPeopleIds.length && personFocusIdsRef.current.length) {
         sceneRef.current?.fitIds(personFocusIdsRef.current, {
           padding: 1.32,
@@ -619,10 +651,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         next.delete("panel");
         next.delete("search");
       }
+      if (focusedCourse) next.set("course", focusedCourse.id);
       next.set("focus", `knowledge:${id}`);
       setSearchParams(next, { replace: true });
     } else {
       const next = new URLSearchParams(searchParams);
+      next.delete("course");
       if (focusedCourse) next.set("focus", `course:${focusedCourse.id}`);
       else if (next.get("focus")?.startsWith("knowledge:")) next.delete("focus");
       setSearchParams(next, { replace: true });
@@ -775,7 +809,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const assistantDraft = draftActive && draftPlane;
 
   return (
-    <main className={`ef-archive ${leavingForCourse ? "is-leaving-course" : ""}`} data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
+    <main ref={mapRoot} className={`ef-archive ${leavingForCourse ? "is-leaving-course" : ""}`} data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
       <Suspense fallback={<div className="ef-atlas-loading">正在生成星图…</div>}>
         <ArchiveAtlasScene
           ref={sceneRef}
@@ -885,7 +919,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         <button type="button" onClick={clearCourseFocus}>返回星图</button>
         {focusedCourse && <button type="button" onClick={()=>openCourse(focusedCourse.id)}>进入课程</button>}
       </div>}
-      {focusedCourse && coursePlane ? <ArchiveCourseFocusBar course={focusedCourse} learned={focusedLearned} leftInset={leftInset} onOpen={(origin) => openCourse(focusedCourse.id, origin)} /> : null}
+      {focusedCourse && coursePlane ? <ArchiveCourseFocusBar chapters={scenePlaneChapters} course={focusedCourse} learned={focusedLearned} leftInset={leftInset} onOpen={(origin) => openCourse(focusedCourse.id, origin)} /> : null}
       {assistantDraft && visibleAssistant.brief ? <ArchiveDraftFocusBar title={visibleAssistant.brief.goal} knowledgeCount={visibleAssistant.draftIds.length} weeks={plannedWeeks(visibleAssistant.brief.requestedAdjustments, visibleAssistant.draftIds.length)} leftInset={leftInset} /> : null}
 
       {selectedNode && !assistantDraft ? (
@@ -911,7 +945,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         onZoomIn={() => sceneRef.current?.zoomBy(0.82)}
         onZoomOut={() => sceneRef.current?.zoomBy(1.22)}
         onFit={() => {
-          if (focusedCourse || assistantDraft) sceneRef.current?.fitCourse({ left: leftInset + 12, right: 12, top: 188, bottom: 96 }, { mode: "all" });
+          if (focusedCourse || assistantDraft) fitCourseInView("all");
           else sceneRef.current?.resetView();
         }}
         onFront={() => sceneRef.current?.frontView()}

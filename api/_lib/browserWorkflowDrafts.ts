@@ -69,5 +69,5 @@ export async function handleBrowserWorkflowDrafts(request: VercelRequest, respon
   }
   if (result.error) throw new Error(`Browser workflow draft write failed: ${result.error.code}`);
   if (!result.data) throw new Error("Browser workflow draft write returned no version.");
-  return json(response, 200, { version: result.data.version });
+  return json(response, 200, { version: result.data.version, updated_at: row.updated_at });
 }
