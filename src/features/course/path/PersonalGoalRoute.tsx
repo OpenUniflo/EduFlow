@@ -83,7 +83,7 @@ export function PersonalGoalRoute({ decision:initial, courseTitle, onGoalSaved }
         </Pill>
         {!step.proof && step.criterionId !== current?.criterionId && step.recommended && <small>建议活动 · {step.recommended.title}</small>}
         {!step.proof && assessmentWork(step.resourceCoverage).length > 0 && <details>
-          <summary>作品评分依据</summary>
+          <summary>作品要求</summary>
           {assessmentWork(step.resourceCoverage).map(work => <p key={work.assignmentId}>
             {work.rubric}{" · "}<Link to={`/courses/${course}/assignments/${encodeURIComponent(work.assignmentId)}`} state={{returnTo}}>
               查看任务 · {work.title}</Link></p>)}

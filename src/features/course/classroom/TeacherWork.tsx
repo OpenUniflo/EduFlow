@@ -105,7 +105,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
     <><dl className="cw-metrics cw-roster-counts">
       <div><dt>应交人数</dt><dd>{data.rows.length}</dd></div>
       <div><dt>已交人数</dt><dd>{data.rows.filter(r=>r.latest).length}</dd></div>
-      <div><dt>待评价</dt><dd>{data.rows.filter(r=>r.latest?.status==="submitted").length}</dd></div>
+      <div><dt>待批阅</dt><dd>{data.rows.filter(r=>r.latest?.status==="submitted").length}</dd></div>
     </dl><section className="cw-card">
       <header><h2>学生提交</h2>
         {selected.length === 2 ? (
@@ -118,7 +118,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
       </header>
 
       <label className="ct-status-filter">提交状态<select value={status} onChange={e=>{const next=new URLSearchParams(query);next.delete("pending");next.delete("pick");next.set("group",group.id);next.set("status",e.target.value);setQuery(next,{replace:true})}}>
-       <option value="">全部状态</option><option value="submitted">待评价</option><option value="accepted">已通过</option><option value="needs_revision">已退回</option><option value="none">未提交</option>
+       <option value="">全部状态</option><option value="submitted">待批阅</option><option value="accepted">已通过</option><option value="needs_revision">已退回</option><option value="none">未提交</option>
        </select></label>{!visible.length&&<p role="status">当前筛选下没有提交。</p>}
       {versions.length > 1 && (
         <label>
@@ -282,7 +282,7 @@ export function ComparePage() {
           {a.revision !== b.revision && (
             <p>
               两份提交的任务版本不同（v{a.revision} / v{b.revision}
-              ），请分别核对评价要求。
+              ），请分别核对任务要求。
             </p>
           )}
           <div className="cw-grid">
@@ -343,7 +343,7 @@ function CompareColumn({
         </label>
       )}
       <RunSummary run={runs[index]} source="提交快照" review={<>
-      <h3>作业评价</h3>
+      <h3>教师反馈</h3>
       <p>
         {entry.submission.withdrawn_at ? "已撤回" : statusText(entry.submission.status)} {entry.submission.feedback}
       </p>

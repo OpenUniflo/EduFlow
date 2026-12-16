@@ -122,7 +122,7 @@ export function ResultTask({
           {!artifact && !runs && !receipt.error && <p role="status">正在读取提交版本…</p>}
           {artifact ? <><PublicTaskContent task={task}/><section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
             <p>{artifact.pack.root.definition.nodes.length} 个节点 · 已冻结作品，未提交个人输入和运行结果。</p>
-            <button onClick={()=>view(latest.id)}>查看画布</button></section></> : task.rubric ? (
+            <button onClick={()=>view(latest.id)}>查看画布</button></section></> : (task.guidance??task.rubric) ? (
             runs?.length ? (
               <AssessedBody
                 task={task}
@@ -139,12 +139,8 @@ export function ResultTask({
                 onChoose={inspect}
                 edit={inspect}
                 all={null}
-                switchAuto={
-                  <small>教师评阅 · {statusText(latest.status, true)}</small>
-                }
                 run={() => inspect()}
                 report={inspect}
-                retry={inspect}
               />
             ) : null
           ) : (

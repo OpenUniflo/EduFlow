@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import {AdvicePanel} from "@/features/workflow/editor/v2/AdvicePanel";
+import {TrialContext} from "./trialContext";
+import { useContext, useEffect, useState } from "react";
 import { classRequest, statusText } from "./client";
 import type { ClassSubmission } from "./SubmittedWorkflow";
 
@@ -8,6 +10,9 @@ type Props = { entry: ClassSubmission; actor: string; onSaved(entry: ClassSubmis
 
 export function SubmissionGrade({entry, actor, onSaved}: Props) {
   const {submission, task} = entry;
+  const trace=useContext(TrialContext);
+  const trial=trace?.finishedAt && trace.runId !== "trial-pending" ? trace : undefined;
+  const definition=submission.artifact?.pack.root.definition??submission.runs[0]?.document?.definition;
   const draftKey = "eduflow-review:" + actor + ":" + submission.id;
   const [draft, setDraft] = useState<GradeDraft>(() => {
     try {
@@ -71,7 +76,13 @@ export function SubmissionGrade({entry, actor, onSaved}: Props) {
       </li>
     )}</ul>
     {submission.status === "submitted" ? <>
-      <label>评价意见<textarea value={feedback} onChange={e => setDraft({...draft, feedback:e.target.value})} rows={3}/></label>
+      {definition && !submission.withdrawn_at && <AdvicePanel
+        identity={"teacher:"+submission.id+":"+(trial?.runId??"design")}
+        definition={definition} steps={trial?.steps??[]} status={trial?"success":"submitted"}
+        output={trial?.output} requirements={[task.description,task.expectedOutput,...task.requirements,...task.acceptanceCriteria]}
+        adopt={text=>setDraft(p=>({...p,feedback:[p.feedback,text].filter(Boolean).join("\n")}))}/>}
+
+      <label>教师评语<textarea value={feedback} onChange={e => setDraft({...draft, feedback:e.target.value})} rows={3}/></label>
       <footer>
         <button disabled={busy || !feedback.trim()} onClick={() => void review("needs_revision")}>退回修改</button>
         <button className="cw-primary" disabled={busy || !feedback.trim()} onClick={() => void review("accepted")}>通过作业</button>

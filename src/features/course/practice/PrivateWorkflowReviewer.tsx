@@ -30,7 +30,7 @@ export function PrivateWorkflowReviewer({ attemptId }: { attemptId: string }) {
     finally { setBusy(false); }
   }
   return <ObjectShellSection icon={<UserCheck size={15} />} title="本次作品评审">
-    <p>你可以邀请一位教师查看本次提交内容和评分标准。邀请只对这次提交生效。</p>
+    <p>你可以邀请一位教师查看本次提交内容和任务要求。邀请只对这次提交生效。</p>
     {options && <><label>本次作品评审者 <select value={choice} disabled={busy} onChange={e => setChoice(e.target.value)}>
       <option value="">请选择评审者</option>{options.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select></label>

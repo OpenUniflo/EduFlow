@@ -1,7 +1,7 @@
 import { requireSafeSubmission } from "./submissionPrivacy.js";
 import { submissionRun } from "../../src/features/course/classroom/submission.js";
 import {sameCaseInput} from "../../src/features/workflow/domain/v2/files.js";
-import { checkMarks, calculate, rubricError, executionShape, ruleMarks, reportSchema, rubricSchema } from "../../src/features/course/classroom/assessment.js";
+import { checkMarks, calculate, withoutScores, executionShape, ruleMarks, reportSchema, rubricSchema } from "../../src/features/course/classroom/assessment.js";
 import { z } from "zod";
 import { ApiError } from "./http.js";
 import { workflowSecretProjection } from "./workflowV2Protocol.js";
@@ -17,7 +17,11 @@ import type { CourseRuntimeData } from "../../src/features/course/runtime/course
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 
 export const settingsSchema = z.object({
-  rubric:rubricSchema.optional(),resource:z.string().max(12000).optional(),
+  guidance:z.object({
+    source:z.enum(["preset","choose"]),
+    criteria:z.array(z.object({id:z.string().min(1).max(150),name:z.string().trim().min(1).max(150),description:z.string().trim().max(1500)})).min(1).max(100)
+      .refine(list=>new Set(list.map(x=>x.id)).size===list.length)
+  }).optional(),rubric:rubricSchema.optional(),resource:z.string().max(12000).optional(),
   inputSchema:z.record(z.string(),z.json()).optional(),outputSchema:z.record(z.string(),z.json()).optional(),
   minimumRuns: z.number().int().min(1).max(12),
   cases: z
@@ -49,16 +53,16 @@ export function buildClassTasks(
     if (a.mode !== "workflow") { exclude("type", "一般实践保存在课程中，本轮班级作业仅接收工作流实训"); continue; }
     if (!a.description.trim()) { exclude("description", "缺少任务说明"); continue; }
     if (!a.expectedOutput.trim()) { exclude("output", "缺少预期产出"); continue; }
-    if (!a.acceptanceCriteria.some(c => c.trim())) { exclude("criteria", "缺少评价标准"); continue; }
-    if (!a.workflowTemplateId && a.classPractice?.rubric?.source!=="choose") { exclude("template", "尚未选择起步工作流"); continue; }
+    if (!a.acceptanceCriteria.some(c => c.trim())) { exclude("criteria", "缺少任务要求"); continue; }
+    if (!a.workflowTemplateId && (a.classPractice?.guidance??a.classPractice?.rubric)?.source!=="choose") { exclude("template", "尚未选择起步工作流"); continue; }
     const settings = settingsSchema.safeParse(a.classPractice);
     if (!settings.success || new Set(settings.data.cases.map(c => c.id)).size !== settings.data.cases.length) {
       exclude("cases", "请补全案例名称，并设置 1 至 12 次运行"); continue;
     }
-    if(settings.data.rubric){
-      const issue=rubricError(settings.data.rubric,settings.data.cases)
-      if(issue){exclude("criteria",issue);continue}
-      settings.data.minimumRuns=settings.data.cases.length
+    if(settings.data.guidance || settings.data.rubric) {
+      const options=withoutScores(settings.data);
+      if(!options.guidance?.criteria.length){exclude("criteria","请填写任务要求");continue}
+      settings.data={...options,minimumRuns:options.cases.length}
     }
     const linked = runtime.materialKnowledgeCoverages
       .filter((c) => ids.includes(c.nodeId))

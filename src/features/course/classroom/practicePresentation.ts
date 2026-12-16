@@ -19,7 +19,8 @@ export function publicationGroups(excluded: TaskExclusion[], generalIds: readonl
 export function latestCaseAttempts<T extends {
   caseId: string; runId: string; digest: string;
   document: { definition: { workflowId: string } };
-  selfReview: { releaseId: string; caseId: string; runId: string };
+  releaseId?:string;
+  selfReview?: { releaseId: string; caseId: string; runId: string };
 }>(
   history: readonly T[], cases: readonly { id: string }[], releaseId: string,
   work?: { definition: { workflowId: string }; digest: string },
@@ -28,7 +29,7 @@ export function latestCaseAttempts<T extends {
   return cases.flatMap<T>(({ id }) => history.find(row =>
     row.caseId === id && row.digest === work.digest &&
     row.document.definition.workflowId === work.definition.workflowId &&
-    row.selfReview.releaseId === releaseId && row.selfReview.caseId === id &&
-    row.selfReview.runId === row.runId
+    (row.releaseId ? row.releaseId === releaseId :
+      row.selfReview?.releaseId === releaseId && row.selfReview.caseId === id && row.selfReview.runId === row.runId)
   ) ?? []);
 }

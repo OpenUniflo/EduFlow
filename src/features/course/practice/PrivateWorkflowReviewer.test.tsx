@@ -6,7 +6,7 @@ vi.mock("@/shared/api/apiClient", () => ({ apiRequest: vi.fn() }));
 
 it("describes this submission without promising file access", () => {
   const html = renderToStaticMarkup(<PrivateWorkflowReviewer attemptId="sample" />);
-  expect(html).toContain("你可以邀请一位教师查看本次提交内容和评分标准。邀请只对这次提交生效。");
+  expect(html).toContain("你可以邀请一位教师查看本次提交内容和任务要求。邀请只对这次提交生效。");
   expect(html).not.toContain("附件");
 });
 it("keeps attachment rows only on historical snapshots with files", () => {

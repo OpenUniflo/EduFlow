@@ -114,9 +114,9 @@ async function ownedClasses(db: DB, actor: string): Promise<PracticeClass[]> {
   return data(await db.rpc("classwork_teacher_classes", { p_actor: actor }));
 }
 function templateIssue(task: PracticeTask, definition?: {schemaVersion:string;inputSchema:NonNullable<PracticeTask["inputSchema"]>}) {
-  if(task.rubric?.source==="choose" && task.inputSchema)definition={schemaVersion:"2.0",inputSchema:task.inputSchema}
+  if((task.guidance??task.rubric)?.source==="choose" && task.inputSchema)definition={schemaVersion:"2.0",inputSchema:task.inputSchema}
   if (definition?.schemaVersion !== "2.0") return {field:"template" as const,reason:"所选工作流不可用，请重新选择"};
-  if(task.rubric && (schemaDiagnostics(definition.inputSchema).length||task.outputSchema&&schemaDiagnostics(task.outputSchema).length))return {field:"template" as const,reason:"请检查任务输入及输出结构"}
+  if((task.guidance??task.rubric) && (schemaDiagnostics(definition.inputSchema).length||task.outputSchema&&schemaDiagnostics(task.outputSchema).length))return {field:"template" as const,reason:"请检查任务输入及输出结构"}
   const invalid = task.cases.find(c => !validateSchemaValue(caseSchema(definition.inputSchema,c.input),c.input).valid);
   return invalid ? {field:"cases" as const,reason:"请补全「"+invalid.name+"」的案例输入"} : undefined;
 }
@@ -184,7 +184,7 @@ async function draft(db: DB, actor: string, courseId: string) {
   const candidatesForRelease = source.tasks;
   source.tasks = [];
   for (const task of candidatesForRelease) {
-    if(task.rubric?.source==="choose"){
+    if((task.guidance??task.rubric)?.source==="choose"){
       const issue=templateIssue(task)
       if(issue)source.excluded.push({id:task.id,title:task.title,node:task.knowledge[0].id,...issue})
       else source.tasks.push(task)
@@ -208,7 +208,7 @@ async function draft(db: DB, actor: string, courseId: string) {
     }
     if (!tpl) continue;
     task.inputSchema = tpl.definition.inputSchema;
-    if(task.rubric)task.outputSchema=tpl.definition.outputSchema;
+    if((task.guidance??task.rubric))task.outputSchema=tpl.definition.outputSchema;
     source.tasks.push(task);
     const pack = await loadTemplatePackage(db, tpl);
     function doc(
@@ -687,7 +687,7 @@ export default handleApi(async (req, res) => {
     const ds = await allRows(db
           .from("class_task_deliveries")
           .select(
-            "id,round_id,started_at,class_task_releases!inner(class_id,course_id,task_id,draft_revision,published_at,title:requirements->>title,courseTitle:requirements->>courseTitle,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
+            "id,round_id,started_at,class_task_releases!inner(class_id,course_id,task_id,draft_revision,published_at,title:requirements->>title,courseTitle:requirements->>courseTitle,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
           )
           .eq("student_id", actor)
           .in(
@@ -709,7 +709,7 @@ export default handleApi(async (req, res) => {
             title: string;
             courseTitle: string;
             published_at: string;
-            reviewVersion?:string;
+            reviewVersion?:string; guidanceSource?:string;
             draft_revision: number;
             teaching_classes: { name: string };
           };
@@ -724,7 +724,7 @@ export default handleApi(async (req, res) => {
             className: r.teaching_classes.name,
             publishedAt: r.published_at,
             revision: r.draft_revision,
-            assessed:r.reviewVersion==="1",
+            assessed:!!r.guidanceSource || r.reviewVersion==="1",
             started: !!d.started_at,
             latest: receipts.get(d.id) ?? null,
           };
@@ -1021,7 +1021,7 @@ export default handleApi(async (req, res) => {
       );
       const criteria=(r.requirements as PracticeTask).acceptanceCriteria;
       const lines=(p.criteria??[]).map(j=>{
-        if(!criteria[j.index])throw new ApiError(422,"invalid_criterion","请选择本次题面的评价标准。");
+        if(!criteria[j.index])throw new ApiError(422,"invalid_criterion","请选择本次题面的任务要求。");
         return criteria[j.index]+" · "+j.result+(j.note?" · "+j.note:"");
       });
       const reviewed = await db.rpc("review_class_submission", {

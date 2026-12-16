@@ -1,7 +1,6 @@
 import {resumeWorkflowId} from "./studentWorkDraft";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
 import type {WorkArtifact} from "./workArtifact";
-import { BrowserModelProviders } from "@/features/workflow/browser/BrowserModelProviders";
 import { WorkflowTransfer } from "@/features/workflow/editor/v2/WorkflowTransfer";
 import { type WorkflowPackage, packageNeeds } from "@/features/workflow/domain/v2/workflowPackage";
 import { TaskRound } from "./TaskRound";
@@ -19,14 +18,13 @@ import { receiptUrl } from "./receiptLinks";
 import { loadStudentWorks, studentWorkMeta } from "./studentWorks";
 import { Modal } from "./RatingStudio";
 import { TaskLink, linkWork } from "./TaskLink";
-import { Evidence, Grade, ReviewReport } from "./ReviewReport";
+import {RunSummary} from "./FrozenRunViewer";
 import {AssessedBody} from "./AssessedBody";
 import {
   browserApi,
   category,
   digest,
-  evaluate,
-  personalModel,
+  upgradePractice,
   inspectWork,
   type Attempt,
   type Progress,
@@ -48,7 +46,7 @@ export function AssessedTask({
 }) {
   const [artifact,setArtifact]=useState<WorkArtifact>();
   const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,d),
-    r = task.rubric!,
+    r = (task.guidance??task.rubric)!,
     key = category(d);
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
@@ -59,14 +57,8 @@ export function AssessedTask({
   const [selection, choose] = useState(task.cases[0].id);
   const [queue, enqueue] = useState<PracticeCase[]>([]);
   const [request, signal] = useState<string>();
-  const [modelSetup, setModelSetup] = useState<Attempt>();
   const [error, fail] = useState("");
   const [loading, lock] = useState("");
-  const [consent, ask] = useState<{
-    model: Awaited<ReturnType<typeof personalModel>>;
-    cases?: PracticeCase[];
-    run?: Attempt;
-  }>();
   const [works, pick] = useState<WorkflowSummaryV2[]>();
   const stopAfterCase = useRef(false);
   const [detail, report] = useState<string>();
@@ -78,8 +70,6 @@ export function AssessedTask({
   const active = useRef(false);
   const call = useRef(false);
   const canvas = params.get("canvas") === "1";
-  const auto = progress?.auto ?? r.auto;
-  const ai = r.criteria.some((c) => c.method === "ai");
   const pending = loading !== "" || queue.length > 0;
   const blocked = uploading||pending || !progress || !!d.blocked;
   const historyRows = progress?.history ?? [];
@@ -91,7 +81,6 @@ export function AssessedTask({
   const ctx = {
     deliveryId: d.id,
     releaseId: d.releaseId,
-    rubricVersion: 1,
     courseId: task.courseId,
     assignmentId: task.id,
     workflowTemplateId: task.workflowTemplateId,
@@ -111,6 +100,9 @@ export function AssessedTask({
     let alive = true;
     void (async () => {
       let data = await readAccountData<Progress>(owner, key);
+      if(data && ("auto" in data || "consent" in data || data.history.some(h=>h.selfReview))){
+        data=await updateAccountData<Progress>(owner,key,p=>upgradePractice(p??{history:[]}));
+      }
       const resumed = resumeWorkflowId(d);
       if (!data && !d.blocked && resumed) {
         await browserApi().get(resumed);
@@ -193,24 +185,14 @@ export function AssessedTask({
   async function remember(row: Attempt) {
     return save((p) => ({
       ...p,
+      lastFailure:p.lastFailure?.caseId===row.caseId?undefined:p.lastFailure,
       requestId: undefined,
       history: [row, ...p.history.filter((a) => a.runId !== row.runId)].sort((a, b) =>
         b.finishedAt.localeCompare(a.finishedAt)
       ),
     }));
   }
-  async function grade(run: Attempt, permission?: string) {
-    lock("正在评价");
-    const result = await evaluate(owner, d, run, permission);
-    await remember(result);
-  }
-  async function prepare(
-    cases?: PracticeCase[],
-    run?: Attempt,
-    permission = progress?.consent,
-    manual = false,
-    confirmedFiles = false
-  ) {
+  async function prepare(cases:PracticeCase[],confirmedFiles=false) {
     if (pending || uploading) return;
     if(cases&&wid&&!canvas&&work?.pending){
       await busy("检查资源",async()=>{
@@ -229,27 +211,6 @@ export function AssessedTask({
     await busy("准备运行", async () => {
       cases?.forEach(c=>checkCase(c.input));
       if (cases) await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
-      if (ai && (run || auto) && !manual) {
-        try {
-          const model = await personalModel(owner);
-          setModelSetup(undefined);
-          if (permission !== model.key) {
-            ask({ model, run, cases });
-            return;
-          }
-        } catch {
-          if (run) {
-            if (modelSetup) fail("无法使用默认模型。请检查模型配置并选择「设为默认」。");
-            setModelSetup(run);
-            return;
-          }
-          fail("自评需要默认模型。可以先运行，再到「评价」设置。");
-        }
-      }
-      if (run) {
-        await grade(run, permission);
-        return;
-      }
       if (!cases?.length || !wid) return;
       if (!canvas) setWork(await inspectWork(task, wid));
       stopAfterCase.current = false;
@@ -270,6 +231,7 @@ export function AssessedTask({
     call.current = true;
     signal(undefined);
     if (status !== "success") {
+      if(wid && work)await save(p=>({...p,lastFailure:{workflowId:wid,digest:work.digest,caseId:sample.id,status}})).catch(()=>fail("保存运行状态失败"));
       stop(status === "failed" ? "运行失败，请检查节点后重试。" : "运行已取消。");
       call.current = false;
       return;
@@ -280,24 +242,10 @@ export function AssessedTask({
       const row: Attempt = {
         ...raw,
         digest: await digest(raw.document.definition, raw.references),
-        selfReview: {
-          status: "pending",
-          version: 1,
-          caseId: sample.id,
-          marks: [],
-          releaseId: d.releaseId,
-          runId: id,
-        },
+        releaseId:d.releaseId,
       };
-      const stored = await remember(row);
+      await remember(row);
       setWork({ pending:false, definition: raw.document.definition, digest: row.digest });
-      if (stored.auto ?? r.auto) {
-        try {
-          await grade(row, stored.consent);
-        } catch (e) {
-          fail((e as Error).message);
-        }
-      }
       const rest = stopAfterCase.current ? [] : queue.slice(1);
       if (rest.length) {
         enqueue(rest);
@@ -332,24 +280,13 @@ export function AssessedTask({
       refresh();
     });
   }
-  const switchAuto = (
-    <label className="rf-check">
-      <input
-        type="checkbox"
-        checked={auto}
-        disabled={pending}
-        onChange={() => void save((p) => ({ ...p, auto: !auto }))}
-      />
-      自动评价
-    </label>
-  );
   const all = (
     <button className="rf-primary" disabled={blocked || !wid} onClick={() => void prepare(task.cases)}>
       <Play />
       {work?.pending?"配置我的资源":"运行全部案例"}
     </button>
   );
-  const message = !modelSetup && error && (
+  const message = error && (
     <div className="rf-warn rf-line" role="alert">
       {error}
       <button aria-label="关闭提示" onClick={() => fail("")}>
@@ -359,20 +296,6 @@ export function AssessedTask({
   );
   const dialogs = (
     <>
-      {modelSetup && (
-        <WorkflowDialog title="设置评价模型" className="wf-transfer rf-model-setup"
-          error={error} onClose={() => { fail(""); setModelSetup(undefined); }}>
-          <div className="wt-content">
-            <p>自评使用本机默认模型。如未选择，请点击「设为默认」。重试评价会沿用本次结果，无需重新运行。</p>
-            <BrowserModelProviders onChanged={() => fail("")} onClose={() => setModelSetup(undefined)} />
-          </div>
-          <footer>
-            <button type="button" className="primary" disabled={pending} onClick={() => {
-              void prepare(undefined, modelSetup);
-            }}>重试评价</button>
-          </footer>
-        </WorkflowDialog>
-      )}
       {setup&&wid&&<WorkflowTransfer api={browserApi()} close={()=>configure(undefined)} request={{
         mode:"configure",pack:setup,complete:true,save:()=>{void busy("更新工作流",async()=>setWork(await inspectWork(task,wid)))}
       }}/>}
@@ -387,13 +310,13 @@ export function AssessedTask({
           <button type="button" className="primary" disabled={uploading||task.cases.some(c=>filePrompt.includes(c.id)&&!ready(c.id))}
             onClick={()=>{
               promptFiles(undefined);
-              void prepare(task.cases.filter(c=>filePrompt.includes(c.id)),undefined,progress?.consent,false,true);
+              void prepare(task.cases.filter(c=>filePrompt.includes(c.id)),true);
             }}>运行</button>
         </div>
       </WorkflowDialog>}
       {works && (
         <Modal title="选择我的工作流" close={() => pick(undefined)}>
-          <small>更换后按所选作品的执行版本汇总。历史报告将保留。</small>
+          <small>更换后按所选作品的执行版本汇总。历史结果将保留。</small>
           {task.starter && (
             <button
               className="rf-soft"
@@ -423,62 +346,10 @@ export function AssessedTask({
           {message}
         </Modal>
       )}
-      {consent && (
-        <Modal
-          title="使用个人模型评价"
-          close={() => ask(undefined)}
-          footer={
-            <>
-              {consent.cases && (
-                <button
-                  onClick={async () => {
-                    await save((p) => ({ ...p, auto: false }));
-                    ask(undefined);
-                    void prepare(consent.cases, undefined, undefined, true, true);
-                  }}
-                >
-                  仅运行
-                </button>
-              )}
-              <button
-                className="rf-primary"
-                onClick={async () => {
-                  await save((p) => ({ ...p, consent: consent.model.key }));
-                  ask(undefined);
-                  void prepare(consent.cases, consent.run, consent.model.key,false,true);
-                }}
-              >
-                确认并评价
-              </button>
-            </>
-          }
-        >
-          <h3>
-            {consent.model.name} · {consent.model.provider}
-          </h3>
-          <p>
-            「{task.title}」预计调用 {consent.cases?.length ?? 1} 次，费用按个人模型服务计收。
-          </p>
-          <p>
-            将向该模型发送公开题目、评分说明、案例输入及评分所需的输出。请确认其中没有个人隐私。私有答案不会发送。
-          </p>
-          <small>确认对当前任务版本和模型生效。可在任务中关闭自动评价。</small>
-        </Modal>
-      )}
-      {selected && (
-        <ReviewReport
-          task={d.task}
-          run={selected}
-          history={historyRows}
-          close={() => report(undefined)}
-          edit={wid && !d.blocked ? edit : undefined}
-          busy={pending}
-          retry={() => {
-            report(undefined);
-            void prepare(undefined, selected);
-          }}
-        />
-      )}
+      {selected && <Modal title="运行详情" close={()=>report(undefined)}>
+        <RunSummary run={selected} source={task.cases.find(c=>c.id===selected.caseId)?.name}
+          locate={wid===selected.document.definition.workflowId && work?.digest===selected.digest && !d.blocked ? edit : undefined}/>
+      </Modal>}
       {history && (
         <Modal title="本机运行历史" close={() => inspect(false)}>
           {historyRows.map((a) => (
@@ -493,10 +364,10 @@ export function AssessedTask({
               {task.cases.find((c) => c.id === a.caseId)?.name} · {a.document.definition.name} v
               {a.document.definition.revision}
               <small>{new Date(a.finishedAt).toLocaleString()}</small>
-              <Grade run={a} />
+              <span>{a.digest===work?.digest&&a.document.definition.workflowId===wid?"运行成功":"旧版本结果"}</span>
             </button>
           ))}
-          {!historyRows.length && <p>运行案例后可查看评分与历次对比。</p>}
+          {!historyRows.length && <p>运行案例后可查看本机记录。</p>}
         </Modal>
       )}
       {confirm && (
@@ -527,21 +398,6 @@ export function AssessedTask({
     const assessment = saved && {
       runId: saved.runId,
       snapshot: saved,
-      content: <div className="rf wf-task-report">
-        <h3>{sample?.name ?? task.title} · 本例自评</h3>
-        <Evidence run={saved} task={d.task} edit={edit}/>
-        {switchAuto}
-        <div className="rf-row">
-          {saved.selfReview.status === "pending" && (
-            <button className="rf-primary" disabled={pending} onClick={() => void prepare(undefined, saved)}>重试评价</button>
-          )}
-          {ai && saved.selfReview.status === "pending" && (
-            <button disabled={pending} onClick={() => { fail(""); setModelSetup(saved); }}>设置评价模型</button>
-          )}
-          <button className="rf-soft" onClick={() => report(saved.runId)}>完整报告与对比</button>
-          <button onClick={exit} disabled={pending}>查看任务</button>
-        </div>
-      </div>
     };
     return (
       <div className="cw-run-workspace rf-work">
@@ -622,8 +478,8 @@ export function AssessedTask({
          <AssessedBody setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id} hasWork={!!wid}
            workName={work?work.definition.name+" v"+work.definition.revision:progress?"请选择兼容的工作流":"读取作品中…"}
            onChoose={()=>void busy("读取作品", async () => pick((await loadStudentWorks(browserApi())).items))}
-           edit={edit} all={all} switchAuto={switchAuto} run={c=>void prepare([c])} report={report}
-           retry={id=>{const a=recent.find(x=>x.runId===id); if(a)void prepare(undefined,a)}}/>
+            edit={edit} all={all} run={c=>void prepare([c])} report={report}
+            stateFor={c=>pending&&sample?.id===c.id?"运行中":progress?.lastFailure?.workflowId===wid&&progress?.lastFailure?.digest===work?.digest&&progress?.lastFailure?.caseId===c.id?(progress.lastFailure.status==="cancelled"?"已取消":"运行失败"):!recent.some(a=>a.caseId===c.id)&&historyRows.some(a=>a.caseId===c.id&&a.document.definition.workflowId===wid)?"旧版本结果":undefined}/>
           {d.latest && (
             <div className="rf-call">
               <h3>教师反馈 · {statusText(d.latest.status, true)}</h3>
@@ -652,10 +508,8 @@ export function AssessedTask({
       </div>
       <footer className="rf-line">
         <div>
-          <b>{loading || "本版已运行 " + recent.length + " / " + task.cases.length + " 个案例"}</b>
-          <p>
-            只提交已保存的作品，练习和自评可选。
-          </p>
+          <b>{loading || (work ? "当前作品 · "+work.definition.name+" v"+work.definition.revision : "请选择工作流")}</b>
+          <p>仅提交已保存的工作流版本。</p>
         </div>
         {d.latest && d.latest.status !== "needs_revision" ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id))}>查看提交</button>

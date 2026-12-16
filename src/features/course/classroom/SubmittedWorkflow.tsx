@@ -5,7 +5,7 @@ import { BrowserWorkflowApi } from "@/features/workflow/browser/BrowserWorkflowA
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import { LiveWorkflowEditor } from "@/features/workflow/editor/v2/LiveWorkflowEditor";
 import type { ClassReceiptSummary } from "./receiptLinks";
-import {Evidence} from "./ReviewReport";
+import {TrialContext} from "./trialContext";
 import { RunSummary } from "./FrozenRunViewer";
 import { PublicTaskContent } from "./AssessedBody";
 import { CaseInput,TaskBrief } from "./PublishPanel";
@@ -92,7 +92,7 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
     <nav aria-label="任务记录内容">
       <button aria-pressed={panel === "result"} onClick={() => setPanel("result")}>提交详情</button>
       <button aria-pressed={panel === "materials"} onClick={() => setPanel("materials")}>参考材料</button>
-      <button aria-pressed={panel === "grade"} onClick={() => setPanel("grade")}>作业评价</button>
+      <button aria-pressed={panel === "grade"} onClick={() => setPanel("grade")}>教师反馈</button>
     </nav>
     {panel==="result" && artifact && <div className="cw-grade-form">
       <h3>{document.definition.name} · v{artifact.revision}</h3>
@@ -100,19 +100,19 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
       <p>学生提交的工作流作品，仅含定义和资源需求。个人输入及运行结果未提交。</p>
       <details><summary>查看作品定义</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(artifact.pack,null,2)}</pre></details>
       {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
-      {teacher&&!entry.submission.withdrawn_at&&<button onClick={()=>setPanel("grade")}>填写作业评价</button>}
+      {teacher&&!entry.submission.withdrawn_at&&<button onClick={()=>setPanel("grade")}>填写教师反馈</button>}
     </div>}
     {panel === "result" && run && <RunSummary run={run}
       source="提交快照" playback={()=>{setPlayback(true);closePanel()}}
       input={<CaseInput input={run.input} schema={entry.task.inputSchema} example={entry.task.cases.find(c=>c.id===run.caseId)?.input}/>}
-      review={<><Evidence task={entry.task} run={run}/>
-        <h3>教师评价</h3><p>{entry.submission.withdrawn_at?"已撤回":statusText(entry.submission.status)}</p>
+      review={<>
+        <h3>教师反馈</h3><p>{entry.submission.withdrawn_at?"已撤回":statusText(entry.submission.status)}</p>
         {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
-        {teacher&& !entry.submission.withdrawn_at&&<button type="button" onClick={()=>setPanel("grade")}>填写作业评价</button>}
+        {teacher&& !entry.submission.withdrawn_at&&<button type="button" onClick={()=>setPanel("grade")}>填写教师反馈</button>}
       </>}/>}
     {panel === "materials" && (artifact ? <PublicTaskContent task={entry.task}/> : <TaskBrief task={entry.task}/>)}
     {panel === "grade" && (entry.submission.withdrawn_at ? <div className="cw-grade-form"><strong>已撤回 · 撤回前{statusText(entry.submission.status)}</strong>
-      {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div> : grade ?? <div className="cw-grade-form"><strong>{statusText(entry.submission.status)}</strong>
+      {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div> : grade ? <TrialContext.Provider value={trialTrace}>{grade}</TrialContext.Provider> : <div className="cw-grade-form"><strong>{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div>)}
     {trial && reviewPack && <div hidden={panel!=="trial"}>
       <ArtifactTrial task={entry.task} pack={reviewPack} onTrace={setTrialTrace}/></div>}

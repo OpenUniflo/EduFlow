@@ -35,7 +35,7 @@ export function WorkPreview({task,id,onReady}:{task:PracticeTask;id:string;onRea
     <h3>{pack.root.definition.name} · v{value.revision}</h3>
     <p>{pack.root.definition.nodes.length} 个节点 · {pack.children.length} 个子流程</p>
     <p>教师可以查看流程、脚本、提示词和固定参数，并使用自己的资源试运行。请检查固定内容中是否包含私人信息。</p>
-    <p>个人连接、输入文件、调试记录、运行结果和自评均不提交。</p>
+    <p>个人连接、输入文件、调试记录、运行结果和改进建议均不提交。</p>
     {packageNeeds(pack).map(n=><p key={n.key}>{n.kind==="model"?"模型":"工具"} · {n.uses.map(u=>u.node.label).join("、")} {n.uses[0]?.hint?.url}</p>)}
     <details><summary>查看提交的作品定义</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(pack,null,2)}</pre></details>
   </section>;

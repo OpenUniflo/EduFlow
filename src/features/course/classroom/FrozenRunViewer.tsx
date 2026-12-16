@@ -1,3 +1,4 @@
+import {AdvicePanel} from "@/features/workflow/editor/v2/AdvicePanel";
 import { isLocalFileUsed } from "@/features/workflow/domain/v2/files";
 
 function displayInput(value: JsonValue): JsonValue {
@@ -28,13 +29,13 @@ import { RunFeedback, FeedbackSteps, savedResultView } from "@/features/workflow
 import type { ResultPage } from "@/features/workflow/editor/v2/WorkflowWorkspace";
 const types = { workflowV2: WorkflowNode };
 type SummaryProps = {
-  run:PracticeRun; review?:ReactNode; input?:ReactNode;
+  run:PracticeRun; locate?:(id:string)=>void; review?:ReactNode; input?:ReactNode;
   playback?:()=>void; source?:string;
 };
 export function RunSummary(props:SummaryProps) {
   return <SnapshotResult key={props.run.runId} {...props}/>;
 }
-function SnapshotResult({run, review, input, playback, source="案例运行"}:SummaryProps) {
+function SnapshotResult({run, review, locate, input, playback, source="案例运行"}:SummaryProps) {
   const [page,select]=useState<ResultPage>("output");
   const [copy,notice]=useState("");
   useEffect(()=>{
@@ -62,7 +63,8 @@ function SnapshotResult({run, review, input, playback, source="案例运行"}:Su
       </div>
       {page==="steps"&&<div>{playback&&run.steps.length>0&&<button type="button" onClick={playback}>查看执行步骤</button>}
         <FeedbackSteps definition={run.document.definition} steps={run.steps}/></div>}
-      {page==="review"&&(review??<p>暂无评价。</p>)}
+      {page==="review"&&<>{review}<AdvicePanel identity={run.runId} definition={run.document.definition}
+        steps={run.steps} status="success" output={run.output} locate={locate}/></>}
     </RunDetailsPanel>
   </div>;
 }

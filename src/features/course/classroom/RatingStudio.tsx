@@ -2,12 +2,12 @@ import {TeachingSource} from "./TeachingSources";
 import {caseSchema,isValueSlot,isSlot,isLocalFileUsed,refs} from "@/features/workflow/domain/v2/files";
 import {FieldEditor} from "./FieldEditor";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Plus, Copy, Pencil, Trash2, Target, BookOpen, ChevronDown, X, Flag } from "lucide-react";
+import { Plus, Copy, Pencil, Trash2, BookOpen, ChevronDown, X } from "lucide-react";
 import { workflowApiV2 as api } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import { SchemaForm } from "@/features/workflow/editor/v2/SchemaForm";
 import { validateSchemaValue } from "@/features/workflow/domain/v2/validation";
 import type { JsonSchema, JsonValue, WorkflowTemplateSummary } from "@/features/workflow/domain/v2/types";
-import { asText, ruleText, type Rubric, type Criterion } from "./assessment";
+import { asText } from "./assessment";
 import type { PracticeSettings, PracticeCase } from "./model";
 import "./rating.css";
 
@@ -76,7 +76,6 @@ export function valueSummary(v: JsonValue | undefined, schema?: JsonSchema) {
       .join(" · ") || "—"
   );
 }
-const methods = { ai: "AI 语义评分", exact: "精确匹配", keyword: "包含关键词" };
 const ruleOptions = { all: "所有案例均通过", average: "平均分达到及格线", ratio: "达到指定通过比例" };
 export function RatingStudio({
   settings: s,
@@ -93,9 +92,9 @@ export function RatingStudio({
   basics: ReactNode;
   body: ReactNode;
 }) {
-  const r = s.rubric!;
+  const r = s.guidance!;
   const patch = (d: Partial<PracticeSettings>) => change({ ...s, ...d });
-  const rule = (d: Partial<Rubric>) => patch({ rubric: { ...r, ...d } });
+  const rule = (d: Partial<typeof r>) => patch({ guidance: { ...r, ...d } });
   const [templates, options] = useState<WorkflowTemplateSummary[]>([]);
   const [editing, edit] = useState<PracticeCase>();
   const [problem, fail] = useState("");
@@ -103,7 +102,6 @@ export function RatingStudio({
   const [issue, error] = useState("");
   const [busy, loading] = useState(false);
   const [removing, remove] = useState<PracticeCase>();
-  const [dimension, select] = useState<Criterion>();
   const root = useRef<HTMLDivElement>(null);
   const current = useRef(s);
   current.current = s;
@@ -213,26 +211,11 @@ export function RatingStudio({
     } while (s.cases.some((c) => c.name === title));
     start({ ...structuredClone(ex), id: crypto.randomUUID(), name: title });
   };
-  const setDim = (id: string, d: Partial<Criterion>) =>
-    rule({ criteria: r.criteria.map((c) => (c.id === id ? { ...c, ...d } : c)) });
-  const total = r.criteria.reduce((n, c) => n + c.max, 0);
-  const num = (label: string, v: number, set: (v: number) => void, min = 0, max = 100) => (
-    <input
-      type="number"
-      aria-label={label}
-      min={min}
-      max={max}
-      value={v || ""}
-      placeholder={min ? "必填" : "0"}
-      onChange={(e) => set(Number(e.target.value))}
-    />
-  );
   const choose = r.source === "choose";
-  const outFields = Object.keys(s.outputSchema?.properties ?? {});
   return (
     <div className="rf rf-studio" ref={root}>
       <nav>
-        {["题目设置", "测试案例", "评分设置"].map((label, i) => (
+        {["题目设置", "测试案例", "任务要求"].map((label, i) => (
           <button
             key={i}
             aria-current={i === active ? "location" : undefined}
@@ -367,119 +350,21 @@ export function RatingStudio({
           {!s.cases.length && <p>添加第一组输入，学生就能用它测试工作流。</p>}
         </div>
       </section>
-      <section data-part="3" className="rf-grid">
-        <div className="rf-card">
-          <div className="rf-line">
-            <h3>
-              <i>03</i>评分设置
-            </h3>
-            <button
-              className="rf-soft"
-              disabled={r.criteria.length >= 20}
-              data-field="criteria"
-              onClick={() => {
-                error("");
-                select({
-                  id: crypto.randomUUID(),
-                  field: "",
-                  name: "",
-                  description: "",
-                  max: 10,
-                  min: 0,
-                  method: "ai",
-                });
-              }}
-            >
-              <Plus />
-              添加维度
-            </button>
-          </div>
-          <small>按最终输出逐项评分。最低分留空表示不限。</small>
-          <div className="rf-table">
-            <div className="rf-dim cap">
-              <span>评分维度与说明</span>
-              <span>满分</span>
-              <span>最低分</span>
-            </div>
-            {r.criteria.map((c) => (
-              <div key={c.id} className="rf-dim">
-                <div>
-                  <b>{c.name}</b> <small>{methods[c.method]}</small>
-                  <p>{c.description}</p>
-                </div>
-                <div className="rf-points">
-                  <small>满分</small>
-                  {num(c.name + "满分", c.max, (max) => setDim(c.id, { max }), 1)}
-                </div>
-                <div className="rf-points">
-                  <small>最低分</small>
-                  {num(c.name + "最低分", c.min, (min) => setDim(c.id, { min }), 0, c.max)}
-                </div>
-                <button
-                  aria-label={"编辑维度" + c.name}
-                  onClick={() => {
-                    error("");
-                    select(c);
-                  }}
-                >
-                  <Pencil />
-                </button>
-              </div>
-            ))}
-          </div>
-          <div className="rf-line">
-            <b>总分</b>
-            <b>
-              {total} 分 {total !== 100 && "· 折算为百分制"}
-            </b>
-          </div>
-          <div className="rf-distribution">
-            {r.criteria.map((c) => (
-              <span key={c.id} title={c.name} style={{ flex: c.max }} />
-            ))}
-          </div>
+      <section data-part="3" className="rf-card">
+        <div className="rf-line">
+          <h3><i>03</i>任务要求</h3>
+          <button type="button" className="rf-soft" disabled={r.criteria.length>=20}
+            onClick={()=>rule({criteria:[...r.criteria,{id:crypto.randomUUID(),name:"",description:""}]})}><Plus/>添加要求</button>
         </div>
-        <section className="rf-card rf-conditions">
-          <h3>
-            <Target />
-            通过条件
-          </h3>
-          <div className="rf-line">
-            单案例及格线{num("单案例及格线", r.cutoff, (cutoff) => rule({ cutoff }))}
+        <p>告诉学生要完成什么，以及如何检查成果。批阅时可以逐项反馈。</p>
+        {r.criteria.map((c,i)=>{
+          const changeItem=(d:Partial<typeof c>)=>rule({criteria:r.criteria.map(x=>x.id===c.id?{...x,...d}:x)});
+          return <div key={c.id} className="rf-requirement">
+            <label>要求 {i+1}<input data-field="criteria" value={c.name} maxLength={150} placeholder="填写要求名称" onChange={e=>changeItem({name:e.target.value})}/></label>
+            <label>说明（可选）<textarea rows={2} maxLength={1500} value={c.description} onChange={e=>changeItem({description:e.target.value})}/></label>
+            <button type="button" aria-label={"删除要求 "+(i+1)} disabled={r.criteria.length===1} onClick={()=>rule({criteria:r.criteria.filter(x=>x.id!==c.id)})}><Trash2/>删除</button>
           </div>
-          <label>
-            任务通过规则
-            <select
-              aria-label="任务通过规则"
-              value={r.mode}
-              onChange={(e) => rule({ mode: e.target.value as Rubric["mode"] })}
-            >
-              {Object.entries(ruleOptions).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          {r.mode === "ratio" && (
-            <div className="rf-line">
-              通过比例 (%) {num("通过比例", r.ratio, (ratio) => rule({ ratio }), 1)}
-            </div>
-          )}
-          <label className="rf-check">
-            <input type="checkbox" checked={r.auto} onChange={(e) => rule({ auto: e.target.checked })} />
-            运行后自动评价
-          </label>
-          <small>使用个人模型时，由学生首次确认。</small>
-          <div className="rf-call">
-            <h4>
-              <Flag />
-              规则摘要
-            </h4>
-            <p aria-live="polite">{ruleText(r, s.cases.length)}</p>
-            {r.auto ? "运行后自动生成评价。" : "学生手动生成评价。"}
-          </div>
-        </section>
+        })}
       </section>
       {editing && (
         <Modal
@@ -515,110 +400,7 @@ export function RatingStudio({
             showValidation={false}
             onChange={(expected) => edit({ ...editing, expected })}
           />
-          <small>仅教师可见。固定案例精确匹配填写完整值。含学生输入的案例只检查该项是否有输出，内容由教师定评。关键词检查填写需包含的文字。AI 评分无需填写预期值。</small>
-          {issue && <p role="alert">{issue}</p>}
-        </Modal>
-      )}
-      {dimension && (
-        <Modal
-          title="评分维度"
-          close={() => select(undefined)}
-          footer={
-            <>
-              {r.criteria.length > 1 && r.criteria.some((c) => c.id === dimension.id) && (
-                <button
-                  onClick={() => {
-                    rule({ criteria: r.criteria.filter((c) => c.id !== dimension.id) });
-                    select(undefined);
-                  }}
-                >
-                  删除维度
-                </button>
-              )}
-              <button
-                className="rf-primary"
-                onClick={() => {
-                  if (
-                    !dimension.name.trim() ||
-                    !dimension.description.trim() ||
-                    dimension.min < 0 ||
-                    dimension.max <= 0 ||
-                    dimension.min > dimension.max ||
-                    dimension.max > 100 ||
-                    r.criteria.some((x) => x.id !== dimension.id && x.name === dimension.name)
-                  )
-                    return error("请核对名称、说明及分值，名称不可重复。");
-                  if (r.criteria.some((x) => x.id === dimension.id)) setDim(dimension.id, dimension);
-                  else rule({ criteria: [...r.criteria, dimension] });
-                  select(undefined);
-                }}
-              >
-                保存维度
-              </button>
-            </>
-          }
-        >
-          <label>
-            维度名称
-            <input
-              aria-label="维度名称"
-              value={dimension.name}
-              maxLength={120}
-              onChange={(e) => select({ ...dimension, name: e.target.value })}
-            />
-          </label>
-          <label>
-            评分说明
-            <textarea
-              aria-label="评分说明"
-              rows={3}
-              maxLength={1500}
-              value={dimension.description}
-              onChange={(e) => select({ ...dimension, description: e.target.value })}
-            />
-          </label>
-          <label>
-            评价方式
-            <select
-              aria-label="评价方式"
-              value={dimension.method}
-              onChange={(e) => select({ ...dimension, method: e.target.value as Criterion["method"] })}
-            >
-              {Object.entries(methods).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            输出字段
-            <input
-              list="rf-output"
-              placeholder="全部输出"
-              value={dimension.field}
-              onChange={(e) => select({ ...dimension, field: e.target.value })}
-            />
-            <datalist id="rf-output">
-              {outFields.map((k) => (
-                <option value={k} key={k} />
-              ))}
-            </datalist>
-          </label>
-          <div className="rf-row">
-            {outFields.map((k) => (
-              <button key={k} className="rf-soft" onClick={() => select({ ...dimension, field: k })}>
-                {k}
-              </button>
-            ))}
-          </div>
-          <div className="rf-pair">
-            <label>满分{num("维度满分", dimension.max, (max) => select({ ...dimension, max }), 1)}</label>
-            <label>
-              最低分
-              {num("维度最低分", dimension.min, (min) => select({ ...dimension, min }), 0, dimension.max)}
-            </label>
-          </div>
+          <small>仅教师可见，可留空。用于复跑时对照结果。</small>
           {issue && <p role="alert">{issue}</p>}
         </Modal>
       )}

@@ -5,7 +5,6 @@ import { packageNeeds, packageVariables, type WorkflowPackage } from "@/features
 import { fileLimit, obj, uploadKeys } from "@/features/workflow/domain/v2/files";
 import { validateSchemaValue } from "@/features/workflow/domain/v2/validation";
 import type { JsonValue } from "@/features/workflow/domain/v2/types";
-import { ruleMarks } from "./assessment";
 import { browserApi } from "./taskReview";
 import { Trial } from "./SubmissionTrial";
 import type { PracticeCase, PracticeRun, PracticeTask } from "./model";
@@ -54,7 +53,6 @@ export function ArtifactTrial({task,pack,onTrace}:{
     start({caseId:sample.id, document:ready.root, references:ready.children.map(c=>c.definition),
       input:structuredClone(input),steps:[],output:null,startedAt:"",finishedAt:"",runId:""});
   }
-  const result=results[sample.id];
   return <section className="cw-grade-form">
     <p>使用自己的连接和文件。运行结果只保留在当前浏览器，不会写入学生作品。</p>
     <label>测试案例<select aria-label="测试案例" value={index} onChange={e=>{
@@ -72,8 +70,6 @@ export function ArtifactTrial({task,pack,onTrace}:{
     </> : <>
       <button type="button" onClick={reset}>返回测试设置</button>
       <Trial source={source} onTrace={capture}/>
-      {result && task.rubric && ruleMarks(task.rubric,sample,result.output).map(m=>
-        <p key={m.id}>{task.rubric?.criteria.find(c=>c.id===m.id)?.name} · {m.reason}</p>)}
     </>}
   </section>;
 }

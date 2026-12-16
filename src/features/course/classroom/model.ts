@@ -9,7 +9,11 @@ import type {
 
 export type PracticeCase = { id: string; name: string; description?:string; expected?:JsonValue; input: JsonValue };
 export type TaskExclusion = {id:string; title:string; node:string; field:"knowledge"|"type"|"description"|"output"|"criteria"|"template"|"cases"; reason:string};
-export type PracticeSettings = { cases: PracticeCase[]; minimumRuns: number; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
+export type TaskGuidance = {
+  source: "preset" | "choose";
+  criteria: { id:string; name:string; description:string }[];
+};
+export type PracticeSettings = { cases: PracticeCase[]; minimumRuns: number; guidance?:TaskGuidance; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
 export type PracticeTask = PracticeSettings & {
   id: string;
   courseId: string;

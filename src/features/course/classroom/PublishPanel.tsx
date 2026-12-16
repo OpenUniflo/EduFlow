@@ -2,7 +2,6 @@ import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
 import {FileList} from "@/features/workflow/editor/v2/FileInput";
 import { draftPracticeNotice, publicationGroups } from "./practicePresentation";
-import {ruleText} from "./assessment";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { classRequest, useClassData } from "./client";
@@ -48,9 +47,9 @@ export function TaskBrief({
           </ul>
         </>
       )}
-      {task.resource&&<><h3>参考资料</h3><p>{task.resource}</p></>}{task.rubric&&<><h3>通过条件</h3><p>{ruleText(task.rubric,task.cases.length)}</p></>}<h3>预期产出</h3>
+      {task.resource&&<><h3>参考资料</h3><p>{task.resource}</p></>}<h3>预期产出</h3>
       <p>{task.expectedOutput}</p>
-      <h3>评价标准</h3>
+      <h3>任务要求</h3>
       <ul>
         {task.acceptanceCriteria.map((v, i) => (
           <li key={i}>{v}</li>
@@ -213,7 +212,7 @@ export function PublishPanel({
             </label></>}
                 {!review && groups.error && <p role="alert">{groups.error}</p>}
                 <h3>学生将收到 · {tasks.length} 项工作流实训</h3>
-                {mode==="new-round" && <p>仅勾选的任务开启新一轮。保留历史成绩，原有补交和修改权限不变。</p>}
+                {mode==="new-round" && <p>仅勾选的任务开启新一轮。保留历史提交，原有补交和修改权限不变。</p>}
                 {!review && !taskId && available.length>1 && <button type="button" onClick={()=>selectTasks(tasks.length===available.length?[]:null)}>{tasks.length===available.length?"取消全选":"全选任务"}</button>}
                 {(review?tasks:available).map((t) => (
                   <div key={t.id} className="cw-issue-choice">

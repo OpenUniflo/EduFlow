@@ -15,9 +15,9 @@ describe("common run feedback", () => {
       const html = renderToStaticMarkup(<RunDock status="运行成功" success preview="摘要" collapsed={collapsed}
         toggle={()=>{}} inspect={()=>{}} action={null}>内容</RunDock>);
       expect(html).toContain("查看详情");
-      expect(html).toContain(">评价<");
+      expect(html).toContain(">改进建议<");
     }
-    expect(renderToStaticMarkup(<RunTabs value="review" select={()=>{}}/>)).toMatch(/运行结果.*执行过程.*>评价</);
+    expect(renderToStaticMarkup(<RunTabs value="review" select={()=>{}}/>)).toMatch(/运行结果.*执行过程.*>改进建议</);
   });
   it("keeps the same order without exposing retained inputs", () => {
     for (const inputLocked of [true,false]) {
@@ -50,6 +50,6 @@ it("keeps the shared run title, controls and table in the read-only snapshot", a
       loading={false} detail steps={[]} references={[]} inputLocked currentRevision={5}
       onCopy={()=>{}} environment={null} actions={null}/>
   </RunDetailsPanel>);
-  expect(html).toMatch(/运行详情.*放大运行详情.*运行结果.*执行过程.*评价.*提交快照.*工作流 v3.*数据表 · 120 条.*跳转页码.*下载 JSON/s);
+  expect(html).toMatch(/运行详情.*放大运行详情.*运行结果.*执行过程.*改进建议.*提交快照.*工作流 v3.*数据表 · 120 条.*跳转页码.*下载 JSON/s);
   expect(html).not.toMatch(/<button[^>]*>[^<]*重新运行/);
 });

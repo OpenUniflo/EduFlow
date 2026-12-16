@@ -74,7 +74,7 @@ export function TaskLink({
         nav("/classwork/"+d.id+"/course?task="+d.id);
         return;
       }
-      if (!d.task.rubric) throw Error("该任务使用原有提交流程，请从动手任务进入。");
+      if (!(d.task.guidance??d.task.rubric)) throw Error("该任务使用原有提交流程，请从动手任务进入。");
       if (!unlink) {
         if (d.blocked) throw Error(d.blocked);
         await inspectWork(d.task, id);
@@ -118,7 +118,7 @@ export function TaskLink({
       </button>
       {list && (
         <Modal title="关联任务" close={() => show(undefined)}>
-          <small>同一作品可用于多项任务，各自保留运行记录和自评。自定义调试不会计入成绩。</small>
+          <small>同一作品可用于多项任务，各自保留运行记录。自定义调试不计入任务。</small>
           {list.map((item) => (
             <div className="rf-line" key={item.id}>
               <div>
@@ -143,7 +143,7 @@ export function TaskLink({
               </div>
             </div>
           ))}
-          {!list.length && !error && <p>暂无支持分项评分的班级任务</p>}
+          {!list.length && !error && <p>暂无可关联的班级任务</p>}
           {error && <p role="alert">{error}</p>}
         </Modal>
       )}

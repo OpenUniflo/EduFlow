@@ -16,7 +16,6 @@ export type WorkspaceContext = {
   assessment?: {
     runId: string;
     snapshot: SavedRunOutput;
-    content: ReactNode;
   };
 };
 export const WorkflowWorkspace = createContext<WorkspaceContext>({});
@@ -76,7 +75,7 @@ export function RunTabs({ value, select }: {
   return <div className="wf-feedback-tabs" role="group" aria-label="运行详情">
     {(["output", "steps", "review"] as const).map((page, index) =>
       <button type="button" key={page} aria-pressed={page === value} onClick={() => select(page)}>
-        {["运行结果","执行过程","评价"][index]}
+        {["运行结果","执行过程","改进建议"][index]}
       </button>
     )}
   </div>;
@@ -95,7 +94,7 @@ export function RunDock({ status, success, preview, caption, collapsed, toggle, 
         {collapsed && preview && (caption ? " · " + preview : preview)}
       </span>
       <button type="button" className="wf-feedback-detail" onClick={() => inspect("output")}>查看详情</button>
-      <button type="button" className="wf-feedback-grade" onClick={() => inspect("review")}>评价</button>
+      <button type="button" className="wf-feedback-grade" onClick={() => inspect("review")}>改进建议</button>
       <button type="button" className="wf-run-result-toggle" aria-expanded={!collapsed}
         aria-label={collapsed ? "展开运行结果" : "收起运行结果"} onClick={toggle}>
         {collapsed ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}

@@ -650,7 +650,7 @@ function Editor({
   if (panel === "task" && activeTask && !past) detail=<>
     <small>动手任务{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
     <p>{activeTask.description}</p><h3>预期产出</h3><p>{activeTask.expectedOutput}</p>
-    <h3>评价标准</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
+    <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
     <p>关联知识点 · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
     {!preview&&<button className="cw-primary" onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>}
     {activeTask.mode !== "workflow" ? <p className="cw-practice-notice">{draftPracticeNotice}</p> :
@@ -752,7 +752,7 @@ function Editor({
       <label>章节名称<input autoFocus required maxLength={120} value={newName.title} onChange={e=>setNewName({...newName,title:e.target.value})}/></label>
       <button className="rf-primary" disabled={busy||!newName.title.trim()}>创建章节</button>{error&&<p role="alert">{error}</p>}</form></Modal>}
       {chooseKind&&<Modal title="新建任务" close={()=>askKind(false)}><p>{selected?.title} · 选择任务类型</p>
-      <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"workflow"})}}><Workflow/><strong>工作流实训</strong>配置测试案例和分项评分，可布置给班级。</button>
+      <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"workflow"})}}><Workflow/><strong>工作流实训</strong>配置测试案例和任务要求，可布置给班级。</button>
       <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"instruction"})}}><FilePenLine/><strong>一般实践</strong>仅供教师备课，发布后班级学生看不到这项任务。</button></Modal>}
       {taskForm && <AssignmentAuthoringEditor key={taskForm.id ?? "new-task"} focus={runtime.assignments.find(a=>a.id===taskForm.id)}
         courseId={base.course.id} knowledgeId={node} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}

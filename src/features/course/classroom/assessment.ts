@@ -1,7 +1,7 @@
 import { uploadKeys } from "../../workflow/domain/v2/files.js";
 import { z } from "zod";
 import type { JsonValue, WorkflowDefinitionV2 } from "../../workflow/domain/v2/types";
-import { sameInput, type PracticeCase, type PracticeTask } from "./model.js";
+import { sameInput, type PracticeSettings, type PracticeCase, type PracticeTask } from "./model.js";
 
 const id = z.string().trim().min(1).max(120);
 const dimension = z.object({
@@ -84,9 +84,18 @@ export function rubricError(r: Rubric, cases: PracticeCase[]) {
       }
   return "";
 }
+// Preserve placement and textual requirements when reading a pre-feedback task.
+export function withoutScores<T extends PracticeSettings>(value:T):T {
+  if (!value.rubric) return value;
+  const {rubric, ...rest}=value;
+  return {...rest, guidance: value.guidance ?? {
+    source:rubric.source,
+    criteria:rubric.criteria.map(({id,name,description})=>({id,name,description})),
+  }} as T;
+}
 export function publicTask(t: PracticeTask): PracticeTask {
   return {
-    ...t,
+    ...withoutScores(t),
     cases: t.cases.map(({ id, name, description, input }) => ({ id, name, description, input })),
   };
 }

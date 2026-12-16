@@ -50,6 +50,7 @@ export function copyClassDraft(
         "expected",
         "outputSchema",
         "inputSchema",
+        "guidance",
         "rubric",
         "experience",
       ].includes(key)

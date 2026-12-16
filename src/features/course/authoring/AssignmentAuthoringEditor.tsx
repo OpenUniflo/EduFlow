@@ -1,6 +1,6 @@
 import { draftPracticeNotice } from "../classroom/practicePresentation";
 import { Modal, RatingStudio, valueSummary } from '../classroom/RatingStudio'
-import { defaultRubric,ruleText,rubricError } from '../classroom/assessment'
+import {withoutScores} from "../classroom/assessment"
 import { PracticeSettingsEditor } from "../classroom/PracticeSettingsEditor";
 import type { PracticeSettings } from "../classroom/model";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -25,9 +25,14 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   const [role, setRole] = useState<AssignmentCoverageRole>(coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.role ?? "assess");
   const [workflow,setWorkflow]=useState((focus?.mode??dialog?.kind)==="workflow"),[template,setTemplate]=useState(focus?.workflowTemplateId??""),[editId,setEditId]=useState(focus?.id??"");
   const fresh=():PracticeSettings=>({minimumRuns:1,cases:[{id:crypto.randomUUID(),name:"",input:{}}]});
-  const [settings,setSettings]=useState<PracticeSettings>(()=>focus?.classPractice ?? (dialog&&!focus?{minimumRuns:1,cases:[],rubric:defaultRubric()}:fresh()));
+  function taskSettings(value?:PracticeSettings,lines:string[]=[]):PracticeSettings {
+    if(value?.rubric||value?.guidance)return withoutScores(value);
+    if(!dialog)return value??fresh();
+    return {...(value??{minimumRuns:1,cases:[]}),guidance:{source:"preset",criteria:(lines.length?lines:[""]).map(name=>({id:crypto.randomUUID(),name,description:""}))}};
+  }
+  const [settings,setSettings]=useState<PracticeSettings>(()=>taskSettings(focus?.classPractice,focus?.acceptanceCriteria));
   const [preview,showPreview]=useState(false)
-  const studio=!!dialog&&workflow&&!!settings.rubric
+  const studio=!!dialog&&workflow&&!!settings.guidance
   const [error,setError]=useState("");
   const unlinked=assignments.filter(a=>!linked.some(l=>l.id===a.id));
   const modal = useRef<HTMLDialogElement>(null);
@@ -46,10 +51,9 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
     if(saving)return;
     if (!title.trim()) {setError("请填写任务名称。");askClose(false);modal.current?.querySelector<HTMLInputElement>('[data-field="title"]')?.focus();return;}
     if (!dialog && (!description.trim() || !expectedOutput.trim())){setError("请填写任务说明和预期产出。");return;}
-    if (!dialog && workflow && (!criteria.trim()||!template||settings.minimumRuns<1||settings.minimumRuns>12||settings.cases.some(c=>!c.name.trim()))){setError("请补全工作流、案例、运行次数和评价标准。");return;}
-    if (studio && settings.rubric && settings.cases.length) {
-      const issue=rubricError(settings.rubric,settings.cases)
-      if(issue){setError(issue);return}
+    if (!dialog && workflow && (!criteria.trim()||!template||settings.minimumRuns<1||settings.minimumRuns>12||settings.cases.some(c=>!c.name.trim()))){setError("请补全工作流、案例、运行次数和任务要求。");return;}
+    if(studio && settings.guidance?.criteria.some(c=>!c.name.trim())){
+      setError("请填写每一项任务要求的名称。");return;
     }
     setError("");
     const assignmentId = editId || `assignment-${crypto.randomUUID()}`;
@@ -61,7 +65,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       description: description.trim(),
       requirements: splitLines(requirements),
       expectedOutput: expectedOutput.trim(),
-      acceptanceCriteria: studio?settings.rubric!.criteria.map(c=>c.name+" · "+c.description):splitLines(criteria),
+      acceptanceCriteria: studio?settings.guidance!.criteria.map(c=>[c.name.trim(),c.description.trim()].filter(Boolean).join(" · ")):splitLines(criteria),
       mode: workflow?"workflow":"instruction",
       ...(workflow?{workflowTemplateId:template,classPractice:settings}:{}),
       estimatedMinutes: Math.max(1, Number(minutes) || 1)
@@ -80,14 +84,14 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   const edit = (assignment: CourseAssignment) => {
     setEditId(assignment.id);setTitle(assignment.title);setDescription(assignment.description);setExpectedOutput(assignment.expectedOutput);
     setCriteria(assignment.acceptanceCriteria.join("\n"));setRequirements(assignment.requirements.join("\n"));setMinutes(String(assignment.estimatedMinutes??20));
-    setWorkflow(assignment.mode==="workflow");setTemplate(assignment.workflowTemplateId??"");setSettings(assignment.classPractice??fresh());
+    setWorkflow(assignment.mode==="workflow");setTemplate(assignment.workflowTemplateId??"");setSettings(taskSettings(assignment.classPractice,assignment.acceptanceCriteria));
     const coverage=coverages.find(c=>c.assignmentId===assignment.id&&c.nodeId===knowledgeId);setRequired(coverage?.required??true);setRole(coverage?.role??"assess");
   };
   const remove = (assignmentId:string)=>onChange(assignments,coverages.filter(c=>!(c.assignmentId===assignmentId&&c.nodeId===knowledgeId)));
   const move = (assignment: CourseAssignment, delta: number) => { const index = assignments.findIndex((item) => item.id === assignment.id); const target = index + delta; if (target < 0 || target >= assignments.length) return; const next = [...assignments]; [next[index], next[target]] = [next[target], next[index]]; onChange(next.map((item, order) => ({ ...item, order })), coverages); };
   const content = studio ? <div onChangeCapture={()=>{markDirty(true);setError("")}}>
   <RatingStudio settings={settings} template={template} setTemplate={setTemplate}
-    change={v=>{markDirty(true);setError("");setSettings({...v,minimumRuns:Math.max(1,v.cases.length),...(v.rubric?.source==="choose"&&!template?{inputSchema:v.inputSchema??{type:"object"},outputSchema:v.outputSchema??{type:"object"}}:{})})}}
+    change={v=>{markDirty(true);setError("");setSettings({...v,minimumRuns:Math.max(1,v.cases.length),...(v.guidance?.source==="choose"&&!template?{inputSchema:v.inputSchema??{type:"object"},outputSchema:v.outputSchema??{type:"object"}}:{})})}}
     basics={      <label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>} body={<>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
     <label>输出要求<textarea data-field="output" value={expectedOutput} onChange={e=>setExpectedOutput(e.target.value)} placeholder="列出学生应输出的内容和格式" /></label>
@@ -114,13 +118,12 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
       <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
       <label>预期产出<input data-field="output" value={expectedOutput} onChange={(event) => setExpectedOutput(event.target.value)} placeholder="预期输出" /></label>
-      <label>评价标准<textarea data-field="criteria" value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="验收标准：每行一项" /></label>
+      <label>{workflow?"任务要求":"评价标准"}<textarea data-field="criteria" value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="验收标准：每行一项" /></label>
       <div className="course-authoring-inline-actions">
         <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>
         <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
         <label className="cw-required"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />必修</label>
       </div>
-      {dialog&&workflow&&!settings.rubric&&<button onClick={()=>{markDirty(true);setSettings({...settings,rubric:defaultRubric()})}}>启用分项评分</button>}
       {workflow&&<PracticeSettingsEditor template={template} setTemplate={setTemplate} settings={settings} change={value=>{markDirty(true);setSettings(value);setError("");}}/>}
       {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={create}>{editId?"保存任务修改":"添加任务"}</button>}
       {!dialog&&!focus&&unlinked.length>0&&<label>关联已有任务<select value="" onChange={e=>{if(e.target.value)onChange(assignments,[...coverages,{id:crypto.randomUUID(),assignmentId:e.target.value,nodeId:knowledgeId,role:"assess",required:true}]);}}><option value="">选择任务</option>{unlinked.map(a=><option value={a.id} key={a.id}>{a.title}{coverages.some(c=>c.assignmentId===a.id)?"":" · 草稿"}</option>)}</select></label>}
@@ -152,14 +155,14 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       <h3>任务说明</h3><p>{description || "暂未填写"}</p>
       <h3>提交要求</h3><p>{requirements || "暂未填写"}</p>
       <h3>预期产出</h3><p>{expectedOutput || "暂未填写"}</p>
-      <h3>评价标准</h3><p>{criteria || "暂未填写"}</p>
+      <h3>{workflow?"任务要求":"评价标准"}</h3><p>{criteria || "暂未填写"}</p>
     </Modal>}
-    {preview&&studio&&settings.rubric&&<Modal title={title||"未命名任务"} close={()=>showPreview(false)}>
+    {preview&&studio&&settings.guidance&&<Modal title={title||"未命名任务"} close={()=>showPreview(false)}>
       <h3>任务说明</h3><p>{description}</p><h3>输出要求</h3><p>{expectedOutput}</p><p>{requirements}</p>
       {settings.resource&&<><h3>参考资料</h3><p>{settings.resource}</p></>}
       <h3>测试案例</h3>{settings.cases.map(c=><p key={c.id}><b>{c.name}</b>　{valueSummary(c.input,settings.inputSchema)}</p>)}
-      <h3>评分标准</h3><p>{ruleText(settings.rubric,settings.cases.length)}</p>
-      {settings.rubric.criteria.map(c=><p key={c.id}><b>{c.name} · {c.max} 分</b>　{c.description}</p>)}</Modal>}
+      <h3>任务要求</h3>
+      {settings.guidance.criteria.map(c=><p key={c.id}><b>{c.name}</b>　{c.description}</p>)}</Modal>}
     <footer>{studio&&error&&<p role="alert">{error}</p>}{dialog.error && <p role="alert">{dialog.error}</p>}
       {confirmClose ? <><strong>保留这次修改？</strong><button onClick={()=>askClose(false)}>继续编辑</button><button disabled={saving} onClick={dialog.close}>放弃修改</button></>
         : <button disabled={saving} onClick={requestClose}>取消</button>}

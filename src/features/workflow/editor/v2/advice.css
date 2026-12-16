@@ -1,0 +1,27 @@
+.wf-advice {
+  display: grid;
+  gap: 14px;
+  padding: 16px 0;
+  font-size: var(--fs-14);
+  color: var(--ink-2);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  grid-template-columns: minmax(0,1fr);
+}
+.wf-advice :is(h3,h4,p,ul) { margin: 0; }
+.wf-advice h3,.wf-advice button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.wf-advice h3 { color: var(--ink); font-size: var(--fs-16); }
+.wf-advice ul {padding-left: 20px;}
+.wf-advice article {border-top: 1px solid var(--line); padding-top: 12px;}
+.wf-advice article p {padding: 10px 12px; margin: 8px 0; background: var(--brand-soft); border-radius: var(--r-12);}
+.wf-advice button {justify-self: start; color:var(--brand); max-width:100%; white-space: normal;}
+.wf-advice button.primary {background:var(--brand);color:var(--surface);padding:8px 16px;border-radius: var(--r-12);}
+.wf-advice small,.wf-advice details {font-size:var(--fs-13);color:var(--ink-2);}
+.rf-requirement {display:grid; gap:12px; padding-block:16px;border-top:1px solid var(--line);}
+.rf-requirement button {justify-self:end;}
+.wf-advice pre {max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-13);}

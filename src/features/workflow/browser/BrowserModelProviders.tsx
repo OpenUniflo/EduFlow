@@ -97,7 +97,7 @@ export function BrowserModelProviders({ onChanged, onClose, guided,onAdded }: { 
 
   return <section className="ef-browser-tools" aria-label="当前 AI 模型">
     {!guided&&<div className="wf-resource-center-toolbar">
-      <div><h3>模型供应商</h3><p>节点可以分别选择供应商和模型。助手与个人评价使用默认模型。</p></div>
+      <div><h3>模型供应商</h3><p>节点可以分别选择供应商和模型。助手与改进建议使用默认模型。</p></div>
       <button className="primary wf-browser-resource-action" type="button" disabled={busy} onClick={() => edit(empty)}><Plus size={15} aria-hidden="true"/>添加供应商</button>
     </div>}
     {error ? <p className="wf-resource-feedback is-error" role="alert">{error}</p> : null}

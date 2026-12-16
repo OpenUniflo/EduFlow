@@ -2,14 +2,12 @@ import { resourceList } from "@/features/workflow/domain/v2/teachingPack";
 import type { ReactNode } from "react";
 import { BookOpen, ChevronDown, Pencil, Workflow } from "lucide-react";
 import { valueSummary } from "./RatingStudio";
-import { Grade, verdict } from "./ReviewReport";
-import { ruleText, aggregate } from "./assessment";
 import { CaseInput } from "./PublishPanel";
 import type { PracticeTask, PracticeCase, PracticeRun } from "./model";
 
 export type ResultRow = Pick<
   PracticeRun,
-  "caseId" | "output" | "runId" | "selfReview"
+  "caseId" | "output" | "runId" | "startedAt" | "finishedAt"
 >;
 export function AssessedBody({
   task,
@@ -22,10 +20,9 @@ export function AssessedBody({
   onChoose,
   edit,
   all,
-  switchAuto,
+  stateFor,
   run,
   report,
-  retry,
   frozen,
 }: {
   frozen?: { view(id?: string): void; runs: PracticeRun[] };
@@ -39,19 +36,11 @@ export function AssessedBody({
   onChoose(): void;
   edit(): void;
   all: ReactNode;
-  switchAuto: ReactNode;
+  stateFor?:(c:PracticeCase)=>string|undefined;
   run(c: PracticeCase): void;
   report(id: string): void;
-  retry(id: string): void;
 }) {
   const resources = preset && task.starter ? resourceList(task.starter) : [];
-  const r = task.rubric!;
-  const grades = aggregate(
-    r,
-    recent.flatMap((a) => (a.selfReview ? [a.selfReview] : [])),
-    task.cases.length,
-  );
-  const full = recent.length === task.cases.length;
   return (
     <>
       <TaskInstructions task={task}/>
@@ -85,12 +74,12 @@ export function AssessedBody({
             </button>
           )}
         </div>
-        {!frozen && resources.length > 0 && (
-          <p>{setup?"运行前请配置自己的资源":"工作流使用"}　{resources.join("、")}</p>
+        {!frozen && setup && resources.length > 0 && (
+          <p>运行前请配置自己的资源　{resources.join("、")}</p>
         )}
         {!frozen && (
           <div className="rf-line">
-            <small>所有案例共用一份作品。调试和自评仅供自己参考，不影响提交。</small>
+            <small>本版已运行 {recent.length} / {task.cases.length} 个案例</small>
             <div className="rf-row">
               <button
                 disabled={blocked || !hasWork}
@@ -103,37 +92,24 @@ export function AssessedBody({
             </div>
           </div>
         )}
-        <div className="rf-stats">
-          {[
-            ["本版已运行", recent.length + " / " + task.cases.length],
-            ["已评平均分", grades.average ?? "—"],
-            ["通过案例", grades.passedCount + " / " + task.cases.length],
-            ["任务自评", full ? verdict(grades.passed) : "可选"],
-          ].map(([n, v]) => (
-            <div key={n}>
-              <small>{n}</small>
-              <strong>{v}</strong>
-            </div>
-          ))}
-        </div>
       </article>
       <section className="rf-card">
         <div className="rf-line">
           <h3>
             测试案例 <small>共 {task.cases.length} 组输入</small>
           </h3>
-          {switchAuto}
         </div>
         <div className="rf-table">
           <div className="rf-student cap">
             <span>案例输入</span>
-            <span>输出摘要</span>
-            <span>最近自评</span>
+            <span>运行状态</span><span>运行耗时</span>
             <span>操作</span>
           </div>
           {task.cases.map((c) => {
             const a = recent.find((x) => x.caseId === c.id);
             const record = frozen?.runs.find((x) => x.caseId === c.id);
+            const state=stateFor?.(c);
+            const duration=a ? Date.parse(a.finishedAt)-Date.parse(a.startedAt) : NaN;
             return (
               <div className="rf-student" key={c.id}>
                 <div>
@@ -148,14 +124,8 @@ export function AssessedBody({
                     <p>{valueSummary(c.input, task.inputSchema)}</p>
                   )}
                 </div>
-                <span className="rf-summary">
-                  {a
-                    ? valueSummary(a.output, task.outputSchema)
-                    : frozen
-                      ? "未随本次提交"
-                      : "待运行"}
-                </span>
-                <div>{a ? <Grade run={a} /> : "—"}</div>
+                <span>{state??(a?"运行成功":frozen?"未随本次提交":"未运行")}</span>
+                <span>{!state&&duration>=0?(duration/1000).toFixed(2)+" 秒":"—"}</span>
                 <div className="rf-row">
                   {frozen ? (
                     <button
@@ -171,15 +141,7 @@ export function AssessedBody({
                           className="rf-link"
                           onClick={() => report(a.runId)}
                         >
-                          查看报告
-                        </button>
-                      )}
-                      {a?.selfReview?.status === "pending" && (
-                        <button
-                          disabled={blocked}
-                          onClick={() => retry(a.runId)}
-                        >
-                          重试评价
+                          {state?"上次结果":"查看结果"}
                         </button>
                       )}
                       <button
@@ -231,26 +193,10 @@ function TaskInstructions({task}:{task:PracticeTask}) {
   );
 }
 function TaskCriteria({task}:{task:PracticeTask}) {
-  const r=task.rubric;
-  if(!r)return task.acceptanceCriteria?.length ? <section className="rf-card">
-    <h3>验收标准</h3>
-    {task.acceptanceCriteria.map((criterion,i)=><p key={i}>{criterion}</p>)}
+  return task.acceptanceCriteria?.length ? <section className="rf-card">
+    <h3>任务要求</h3>
+    <ul>{task.acceptanceCriteria.map((criterion,i)=><li key={i}>{criterion}</li>)}</ul>
   </section> : null;
-  return (
-      <section className="rf-card">
-        <h3>评分标准</h3>
-        <p>{ruleText(r, task.cases.length)}</p>
-        {r.criteria.map((c) => (
-          <details key={c.id}>
-            <summary>
-              {c.name} · {c.max} 分 {c.min > 0 && " · 至少 " + c.min + " 分"}
-              <ChevronDown />
-            </summary>
-            <p>{c.description}</p>
-          </details>
-        ))}
-      </section>
-  );
 }
 
 export function PublicTaskContent({task}:{task:PracticeTask}) {
