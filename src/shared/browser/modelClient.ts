@@ -1,6 +1,7 @@
 import { readAccountData, updateAccountData } from "./accountStore";
 import { modelEndpoint } from "./modelEndpoint";
-import { browserFirstRelease, browserModels } from "./release";
+import { deployment } from "./deploymentFeatures";
+import { browserModels } from "./release";
 import { browserModelBindingKey, forgetModelProviderKeys, legacyBrowserModelRef, providerKey, readModelProviderLibrary, type BrowserModelBinding } from "./modelProviderStore";
 
 export { modelEndpoint } from "./modelEndpoint";
@@ -98,7 +99,7 @@ export async function readBrowserModelCopies(accountId: string, refresh = false)
   const [local, preference, cloud] = await Promise.all([
     readLocalBrowserModelConfiguration(accountId),
     readBrowserModelSource(accountId),
-    browserFirstRelease ? readCloudBrowserModelConfiguration(accountId, refresh).catch(() => undefined) : null,
+    deployment.browserModelSyncEnabled ? readCloudBrowserModelConfiguration(accountId, refresh).catch(() => undefined) : null,
   ]);
   const source = preference === "local" && local
     ? "local" : cloud ? "cloud" : cloud === null && local ? "local" : undefined;
@@ -115,7 +116,7 @@ export async function readLegacyBrowserModelConfiguration(accountId: string): Pr
   const [local, preference] = await Promise.all([
     readLocalBrowserModelConfiguration(accountId), readBrowserModelSource(accountId),
   ]);
-  if (!browserFirstRelease || (preference === "local" && local)) return local;
+  if (!deployment.browserModelSyncEnabled || (preference === "local" && local)) return local;
   try {
     const cloud = await readCloudBrowserModelConfiguration(accountId);
     return cloud ? { ...cloud, cloudSync: true } : local;
@@ -159,6 +160,7 @@ export async function resolveBrowserWorkflowModels(account: string, bindings: Br
 
 export async function saveCloudBrowserModelConfiguration(accountId: string, value: ModelCredentials) {
   const configuration = { endpoint: modelEndpoint(value.endpoint), model: value.model.trim(), key: value.key.trim() };
+  if (!deployment.browserModelSyncEnabled) throw new BrowserModelCloudUnavailable();
   const generation = cloudSessionGeneration;
   const { apiRequest } = await import("../api/apiClient");
   await apiRequest(cloudSettingsPath, {
@@ -170,6 +172,7 @@ export async function saveCloudBrowserModelConfiguration(accountId: string, valu
 }
 
 export async function removeCloudBrowserModelConfiguration(accountId: string) {
+  if (!deployment.browserModelSyncEnabled) throw new BrowserModelCloudUnavailable();
   const generation = cloudSessionGeneration;
   const { apiRequest } = await import("../api/apiClient");
   await apiRequest(cloudSettingsPath, { method: "DELETE", headers: accountHeaders(accountId) });

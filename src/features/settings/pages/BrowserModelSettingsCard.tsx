@@ -1,4 +1,4 @@
-import { browserFirstRelease } from "@/shared/browser/release";
+import { deployment } from "@/shared/browser/deploymentFeatures";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Card, Pill, TextField } from "@/shared/ui";
@@ -128,7 +128,7 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
         setStatus(source === "cloud" ? "已保存到此浏览器，当前仍使用云端配置。" : "已保存到此浏览器。");
       } else {
         await saveCloudBrowserModelConfiguration(accountId, configuration);
-        setCopies({ ...copies, cloud: configuration, cloudUnavailable: false, source: copies.source ?? "cloud" });
+        setCopies(await readBrowserModelCopies(accountId));
         setStatus("云端配置已更新。");
       }
       closePanel();
@@ -203,7 +203,7 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
         </div> : null}
         {panel === "manage" && copies && <>
           <div className="ef-set-rows">
-            {sources.filter(source => browserFirstRelease || source === "local").map((source) => {
+            {sources.filter(source => deployment.browserModelSyncEnabled || source === "local").map((source) => {
               const configured = copies[source];
               const unavailable = source === "cloud" && copies.cloudUnavailable;
               return <div className="ef-set-row ef-set-model-source" key={source}>
@@ -225,9 +225,9 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
             })}
           </div>
           <div className="ef-set-model-tools">
-            {browserFirstRelease ? <p>保存云端副本后，换浏览器登录即可使用。EduFlow 会加密保存，并在取回时解密。</p> : <p>模型配置仅保存在此浏览器。取消记住密钥后，密钥仅在当前会话中有效。</p>}
+            {deployment.browserModelSyncEnabled ? <p>保存云端副本后，换浏览器登录即可使用。EduFlow 会加密保存，并在取回时解密。</p> : <p>模型配置仅保存在此浏览器。取消记住密钥后，密钥仅在当前会话中有效。</p>}
             <div className="ef-set-model-actions">
-              {browserFirstRelease && copies.local && !copies.cloudUnavailable && <Button variant="secondary" size="32" disabled={working} onClick={syncLocal}>
+              {deployment.browserModelSyncEnabled && copies.local && !copies.cloudUnavailable && <Button variant="secondary" size="32" disabled={working} onClick={syncLocal}>
                 {copies.cloud ? "用此浏览器的配置更新云端" : "保存到云端"}
               </Button>}
               {copies.cloud && <Button variant="ghost" size="32" disabled={working} onClick={() => setConfirmRemoval("cloud")}>删除云端副本</Button>}

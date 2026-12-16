@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetBrowserModelKey, readBrowserModelCopies, readBrowserModelConfiguration, readBrowserModelSettings, saveBrowserModelSettings, selectBrowserModelSource, BrowserModelCloudUnavailable } from "./modelClient";
+import { deployment, hydrateFeatures } from "./deploymentFeatures";
+import { forgetBrowserModelKey, readBrowserModelCopies, readBrowserModelConfiguration, readBrowserModelSettings, saveBrowserModelSettings, saveCloudBrowserModelConfiguration, removeCloudBrowserModelConfiguration, selectBrowserModelSource, BrowserModelCloudUnavailable } from "./modelClient";
 
 const records = vi.hoisted(() => new Map<string, unknown>());
 const runtime = vi.hoisted(() => ({ browserFirst: false, hosted: false, request: vi.fn() }));
-vi.mock("./release", () => ({ get browserModels() { return runtime.browserFirst || runtime.hosted; }, get browserFirstRelease() { return runtime.browserFirst; } }));
+vi.mock("./release", () => ({ get browserRuntime() { return runtime.browserFirst || runtime.hosted; }, get browserModels() { return runtime.browserFirst || runtime.hosted; }, get browserFirstRelease() { return runtime.browserFirst; } }));
 vi.mock("../api/apiClient", async (original) => ({
   ...await original<typeof import("../api/apiClient")>(),
   apiRequest: runtime.request,
@@ -22,6 +23,7 @@ vi.mock("./accountStore", () => ({
 const settings = { endpoint: "https://models.example.test/v1", model: "example-model" };
 
 beforeEach(() => {
+  hydrateFeatures();
   records.clear();
   runtime.browserFirst = false;
   runtime.hosted = false;
@@ -70,7 +72,7 @@ describe("browser model credentials", () => {
 describe("model source preference", () => {
   const cloud = { ...settings, model: "cloud-model", key: "cloud-test-key" };
 
-  beforeEach(() => { runtime.browserFirst = true; });
+  beforeEach(() => { runtime.browserFirst = true; deployment.browserModelSyncEnabled = true; });
 
   it("uses the cloud copy on a clean browser and ahead of a local copy by default", async () => {
     runtime.request.mockResolvedValue({ configuration: cloud });
@@ -114,4 +116,45 @@ it("keeps hosted personal model keys out of the business API and other accounts"
   forgetBrowserModelKey();
   expect(await readBrowserModelConfiguration("owner")).toMatchObject({ key: "" });
   expect(runtime.request).not.toHaveBeenCalled();
+});
+
+describe("hosted model sync", () => {
+  const cloud = { ...settings, key: "qa-only" };
+  beforeEach(() => {
+    runtime.hosted = true;
+    hydrateFeatures({ embeddingEnabled: false, workflowFileMode: "local", browserModelSyncEnabled: true });
+  });
+
+  it("reads an account-bound copy on a fresh device without offline content or a local write", async () => {
+    runtime.request.mockResolvedValueOnce({ configuration: cloud }).mockResolvedValueOnce({ configuration: null });
+    expect(await readBrowserModelConfiguration("student")).toMatchObject({ ...cloud, cloudSync: true });
+    expect(await readBrowserModelConfiguration("other")).toBeUndefined();
+    expect(runtime.request.mock.calls[0][1].headers["X-EduFlow-Account"]).toBe("student");
+    expect(records.size).toBe(0);
+    expect(deployment.workflowFileMode).toBe("local");
+    expect(runtime.browserFirst).toBe(false);
+  });
+
+  it("respects local preference, updates and deletes the cloud copy, and clears it on logout", async () => {
+    await saveBrowserModelSettings("student", { ...settings, key: "device" });
+    await selectBrowserModelSource("student", "local");
+    await saveCloudBrowserModelConfiguration("student", cloud);
+    expect(await readBrowserModelConfiguration("student")).toMatchObject({ key: "device" });
+    await selectBrowserModelSource("student", "cloud");
+    expect(await readBrowserModelConfiguration("student")).toMatchObject({ key: cloud.key });
+    forgetBrowserModelKey("student");
+    runtime.request.mockResolvedValueOnce({ configuration: { ...cloud, key: "rotated" } });
+    expect(await readBrowserModelConfiguration("student")).toMatchObject({ key: "rotated" });
+    await removeCloudBrowserModelConfiguration("student");
+    expect((await readBrowserModelCopies("student")).cloud).toBeUndefined();
+    expect(runtime.request.mock.calls.map(c => c[1].method ?? "GET")).toEqual(["PUT", "GET", "DELETE"]);
+  });
+
+  it("does not contact the cloud when the capability is missing or disabled", async () => {
+    hydrateFeatures({ embeddingEnabled: false, workflowFileMode: "local" });
+    await expect(saveCloudBrowserModelConfiguration("student", cloud)).rejects.toThrow(BrowserModelCloudUnavailable);
+    await expect(removeCloudBrowserModelConfiguration("student")).rejects.toThrow(BrowserModelCloudUnavailable);
+    expect(await readBrowserModelConfiguration("student")).toBeUndefined();
+    expect(runtime.request).not.toHaveBeenCalled();
+  });
 });

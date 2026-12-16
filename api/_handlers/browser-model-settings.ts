@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { allowsBrowserModelSync } from "../_lib/runtime.js";
 import { modelEndpoint } from "../../src/shared/browser/modelEndpoint.js";
 import { decryptBrowserModelSettings, encryptBrowserModelSettings } from "../_lib/browserModelEncryption.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
@@ -14,10 +15,9 @@ export default handleApi(async (request, response) => {
   response.setHeader("Cache-Control", "private, no-store");
   response.setHeader("Vary", "Authorization");
   const secret = process.env.EDUFLOW_BROWSER_MODEL_STORAGE_KEY;
-  if (process.env.EDUFLOW_BROWSER_RUNTIME !== "1" || !secret) {
+  if (!allowsBrowserModelSync() || !secret) {
     throw new ApiError(404, "MODEL_SYNC_DISABLED", "此环境尚未开启模型配置同步。");
   }
-  if (!/^[a-f0-9]{64}$/i.test(secret)) throw new Error("Invalid browser model settings storage key");
   if (request.method !== "GET" && request.method !== "PUT" && request.method !== "DELETE") {
     return methodNotAllowed(response, ["GET", "PUT", "DELETE"]);
   }
