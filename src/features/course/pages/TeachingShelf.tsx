@@ -61,6 +61,8 @@ function preview(c: CatalogCourse) {
 }
 export function TeachingShelf({
   owner,
+  filter,
+  setFilter: set,
   courses,
   create,
   archive,
@@ -68,6 +70,8 @@ export function TeachingShelf({
   busy,
 }: {
   owner: string;
+  filter: string;
+  setFilter(value: string): void;
   courses?: CatalogCourse[];
   create(): void;
   archive(c: CatalogCourse): void;
@@ -81,8 +85,7 @@ export function TeachingShelf({
     true,
     owner,
   );
-  const [filter, set] = useState("全部"),
-    [query, search] = useState(""),
+  const [query, search] = useState(""),
     [sort, order] = useState("最近编辑"),
     [list, toggle] = useState(false);
   const [menu, show] = useState("");

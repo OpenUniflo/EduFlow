@@ -5,6 +5,7 @@ import { globalKnowledgeAccess, userKnowledgeAccess, type KnowledgeRepository } 
 import { apiRequest } from "@/shared/api/apiClient";
 
 export class ApiCourseRepository implements CourseRepository {
+  catalogSource?: "api" | "snapshot";
   private runtimes: CourseRuntimeData[] = [];
 
   constructor(private readonly knowledgeRepository: KnowledgeRepository) {}
@@ -16,6 +17,7 @@ export class ApiCourseRepository implements CourseRepository {
       ? validateCourseIntegrity(runtime, this.knowledgeRepository, access)
       : validateCourseRuntime(runtime, this.knowledgeRepository, access));
     this.runtimes = result.courses;
+    this.catalogSource = snapshot ? "snapshot" : "api";
   }
 
   listCourseRuntimes() {

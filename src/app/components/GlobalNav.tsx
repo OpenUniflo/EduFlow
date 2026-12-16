@@ -1,5 +1,4 @@
 import { useClassData } from "@/features/course/classroom/client";
-import { browserFirstRelease } from "@/shared/browser/release";
 import { Bell, Blocks, Eye, GraduationCap, History, Home, LayoutGrid, LogIn, Network, Settings2, ShieldCheck, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -70,7 +69,7 @@ export function GlobalNav({ session, onLogout, onOpenResources }: { session?: Mo
     }
   }, [lastPath, location.pathname]);
 
-  const assigned = useClassData<{assigned:number;todo:number;pending:number}>("counts",{},0,browserFirstRelease && !!session && canManageCourses(session),session?.userId);
+  const assigned = useClassData<{assigned:number;todo:number;pending:number}>("counts",{},0,!!session && canManageCourses(session),session?.userId);
   const accountLabel = session ? shortDisplayName(session.name) : "";
   const accountMenu: ReactNode = accountOpen && session && typeof document !== "undefined"
     ? createPortal(

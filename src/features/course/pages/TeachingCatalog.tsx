@@ -11,15 +11,19 @@ import "./courseManagement.css";
 export function TeachingCatalog({
   session,
   children,
+  revision,
+  onLifecycle,
 }: {
   session: MockSession;
   children: ReactNode;
+  revision: number;
+  onLifecycle(id: string, lifecycle: CatalogCourse["lifecycle"]): void;
 }) {
-  const [generation, refresh] = useState(0);
+  const [filter, setFilter] = useState("全部");
   const result = useClassData<{ courses: CatalogCourse[] }>(
     "owned-courses",
     {},
-    generation,
+    revision,
     true,
     session.userId,
   );
@@ -69,7 +73,7 @@ export function TeachingCatalog({
         confirmDialog.current?.close();
         navigate("/teaching/courses/" + response.courseId);
       } else {
-        await apiRequest("/api/courses", {
+        const result = await apiRequest<Pick<CatalogCourse, "lifecycle">>("/api/courses", {
           method: "PATCH",
           body: JSON.stringify({
             courseId: course.id,
@@ -77,7 +81,7 @@ export function TeachingCatalog({
           }),
         });
         confirmDialog.current?.close();
-        refresh((n) => n + 1);
+        onLifecycle(course.id, result.lifecycle);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -115,6 +119,8 @@ export function TeachingCatalog({
       <div className="ef-teach-wrap">
         <TeachingShelf
           owner={session.userId}
+          filter={filter}
+          setFilter={setFilter}
           courses={result.data?.courses}
           create={create}
           copy={(c) => ask(c, "copy")}
@@ -207,7 +213,13 @@ export function TeachingCatalog({
           capabilities: session.capabilities,
         }}
         contextLabel="我的课程"
-      />
+      >
+        <div className="course-design-assistant-actions">
+          <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={create}>创建课程</button>
+          <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => setFilter("草稿")}>查看草稿</button>
+          <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => setFilter("已发布")}>查看已发布</button>
+        </div>
+      </EduFlowAssistant>
     </main>
   );
 }

@@ -1,11 +1,11 @@
 import { TeachingCatalog } from "./TeachingCatalog";
 import { BrowserEvaluation } from "@/features/learning/BrowserEvaluation";
-import { browserAI, browserFirstRelease } from "@/shared/browser/release";
+import { browserAI } from "@/shared/browser/release";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { CourseActivitySuggestions } from "./CourseActivitySuggestions";
 import { CourseStandardBindings } from "./CourseStandardBindings";
 import { PersonalGoalReview } from "./PersonalGoalReview";
-import { Archive, BookOpen, Check, Plus, Rocket } from "lucide-react";
+import { Archive, BookOpen, Check, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState, type SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
@@ -13,7 +13,6 @@ import type { MockSession } from "@/features/auth/types";
 import type { CourseLifecycle } from "@/features/course/types";
 import type { AssignmentSubmissionDetail, AssignmentSubmissionReview } from "@/features/learning/state/ApiLearnerStateService";
 import { apiRequest } from "@/shared/api/apiClient";
-import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import { assignmentStatusPresentation } from "@/shared/learning/assignmentPresentation";
 import { FrozenRunResult } from "@/features/workflow/editor/v2/RunOutput";
 import { Pill } from "@/shared/ui/Pill";
@@ -115,6 +114,7 @@ export function CourseManagementPage({ session }: { session: MockSession; onLogo
 
 function TeachingTools({ session }: { session: MockSession }) {
   const navigate = useNavigate();
+  const [standardOpen, setStandardOpen] = useState(false);
   const [filter, setFilter] = useState<"all" | CourseLifecycle>("all");
   const [revision, setRevision] = useState(0);
   const [reviewCourse,setReviewCourse]=useState("");
@@ -124,16 +124,19 @@ function TeachingTools({ session }: { session: MockSession }) {
   const [submissions, setSubmissions] = useState<AssignmentSubmissionReview[]>([]);
   const [reviewError, setReviewError] = useState("");
   const [accepting, setAccepting] = useState("");
-  const courses = useMemo(() => browserFirstRelease ? [] : applicationServices.courseRepository.listCourseRuntimes().map((runtime) => ({
-    runtime,
-    lifecycle: runtime.course.lifecycle ?? "published",
-  })), [revision]);
+  const repository = applicationServices.courseRepository;
+  const snapshot = repository.catalogSource === "snapshot";
+  // Class drafts and editions are owned by the teaching catalog, not the learner projection.
+  const courses = useMemo(() => snapshot ? [] : repository.listCourseRuntimes()
+    .filter(({ course }) => !course.classScoped && course.courseType !== "personal")
+    .map((runtime) => ({ runtime, lifecycle: runtime.course.lifecycle ?? "published" })),
+    [repository, revision, snapshot]);
   const labels: Record<CourseLifecycle, string> = { draft: "草稿", published: "已发布", archived: "已归档" };
 
   async function loadSubmissions() {
     try {
       setReviewError("");
-      const queue = browserFirstRelease
+      const queue = snapshot
         ? await apiRequest<{ submissions: AssignmentSubmissionReview[] }>("/api/learning?scope=invited")
         : await applicationServices.learnerStateService.listAssignmentSubmissions();
       setSubmissions(queue.submissions);
@@ -144,6 +147,11 @@ function TeachingTools({ session }: { session: MockSession }) {
   }
 
   useEffect(() => { void loadSubmissions(); }, []);
+
+  function reflectLifecycle(courseId: string, lifecycle: CourseLifecycle) {
+    repository.updateLifecycle(courseId, lifecycle);
+    setRevision(value => value + 1);
+  }
 
   async function setLifecycle(courseId: string, lifecycle: CourseLifecycle) {
     if (lifecycleBusy) return;
@@ -156,8 +164,7 @@ function TeachingTools({ session }: { session: MockSession }) {
       });
       // The repository is hydrated for the page lifetime; apply the server
       // result to its shared projection so navigating away and back is stable.
-      applicationServices.courseRepository.updateLifecycle(courseId, result.lifecycle ?? lifecycle);
-      setRevision((value) => value + 1);
+      reflectLifecycle(courseId, result.lifecycle ?? lifecycle);
     } catch (error) {
       setLifecycleError({
         courseId,
@@ -186,35 +193,10 @@ function TeachingTools({ session }: { session: MockSession }) {
   const visible = courses.filter((item) => filter === "all" || item.lifecycle === filter);
   const runtimeById = new Map(courses.map(({ runtime }) => [runtime.course.id, runtime]));
 
-  if (browserFirstRelease) {
-    return <TeachingCatalog session={session}>
-      {reviewError && <div role="alert" className="ef-teach-alert">
-        评审邀请读取失败。<button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void loadSubmissions()}>重试</button>
-      </div>}
-      {submissions.map(submission => (
-        <details className="ef-teach-card" key={submission.attemptId}>
-          <summary>{submission.learnerName} 邀请你评审《{submission.assignmentTitle}》</summary>
-          <ReviewSubmissionDetails accountId={session.userId} submission={submission} load={async attemptId => (await applicationServices.learnerStateService.getAssignmentSubmissionReview(attemptId)).submission} />
-          <PersonalGoalReview submission={submission} onSaved={loadSubmissions} />
-        </details>
-      ))}
-    </TeachingCatalog>;
-  }
-
-  return <main className="ef-teach-page">
-    <div className="ef-teach-wrap">
-      <header className="ef-teach-head">
-        <div>
-          <p className="ef-eyebrow">教学空间</p>
-          <h1>教学管理</h1>
-        </div>
-        <div className="ef-teach-filters">
-            <button className="ef-ui-btn ef-ui-btn--secondary" onClick={()=>navigate("/teaching/classes")}>班级管理</button>
-            <button className="ef-ui-btn ef-ui-btn--secondary" onClick={()=>navigate("/teaching/submissions")}>班级提交</button>
-            <button className="ef-ui-btn ef-ui-btn--secondary" onClick={()=>navigate("/teaching/create")}>辅助建课</button>
-            <button className="ef-ui-btn ef-ui-btn--primary" onClick={()=>navigate("/teaching/create/blank")}><Plus size={17}/>创建课程</button>
-        </div>
-      </header>
+  return <TeachingCatalog session={session} revision={revision} onLifecycle={reflectLifecycle}>
+    {courses.length > 0 && <details className="ef-teach-review" onToggle={event => setStandardOpen(event.currentTarget.open)}>
+      <summary>标准课程管理（{courses.length}）</summary>
+      {standardOpen && <>
       <nav className="ef-teach-filters" aria-label="按课程状态筛选">
         {(["all", "draft", "published", "archived"] as const).map((value) => <button
           key={value}
@@ -258,15 +240,20 @@ function TeachingTools({ session }: { session: MockSession }) {
         </div> : null}
       </section>
 
+      </>}
+    </details>}
+    {reviewError && <div className="ef-teach-alert" role="alert">{reviewError}<button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void loadSubmissions()}>重试</button></div>}
+    {snapshot ? submissions.map(submission => (
+      <details className="ef-teach-card" key={submission.attemptId}>
+        <summary>{submission.learnerName} 邀请你评审《{submission.assignmentTitle}》</summary>
+        <ReviewSubmissionDetails accountId={session.userId} submission={submission} load={async attemptId => (await applicationServices.learnerStateService.getAssignmentSubmissionReview(attemptId)).submission} />
+        <PersonalGoalReview submission={submission} onSaved={loadSubmissions} />
+      </details>
+    )) : submissions.length > 0 && (
       <section className="ef-teach-review ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-24" aria-labelledby="ef-teach-review-title">
         <header>
-          <div>
-            <p className="ef-eyebrow">手动验收</p>
-            <h2 id="ef-teach-review-title">动手任务验收</h2>
-            <p>只允许教师验收学员已提交的动手任务；提交不会自动变成通过或掌握。</p>
-          </div>
+          <h2 id="ef-teach-review-title">动手任务验收与评审邀请</h2>
         </header>
-        {reviewError ? <div className="ef-teach-alert" role="alert">{reviewError}<button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void loadSubmissions()}>重试</button></div> : null}
         <div className="ef-teach-review-list">
           {submissions.map((submission) => {
             const runtime = runtimeById.get(submission.courseId);
@@ -287,21 +274,8 @@ function TeachingTools({ session }: { session: MockSession }) {
                 : <span className="ef-teach-accepted"><Check size={15} aria-hidden="true" />已验收</span>}
             </article>;
           })}
-          {!submissions.length && !reviewError ? <div className="ef-teach-empty" role="status">
-            <Check size={22} aria-hidden="true" />
-            <strong>当前没有待验收的提交</strong>
-            <p>学员提交动手任务后，会在这里等待验收。</p>
-          </div> : null}
         </div>
       </section>
-    </div>
-    <EduFlowAssistant context={{ workspace: "teaching", experienceMode: "design", userRole: session.role, capabilities: session.capabilities }} contextLabel="课程资产">
-      <div className="course-design-assistant-actions">
-        <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => navigate("/teaching/create")}>创建课程</button>
-        <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => setFilter("draft")}>查看草稿</button>
-        <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => setFilter("published")}>查看已发布</button>
-      </div>
-      <p className="assistant-plain-response">课程生命周期由数据库保存；预览不会改变已发布的学习内容。</p>
-    </EduFlowAssistant>
-  </main>;
+    )}
+  </TeachingCatalog>;
 }
