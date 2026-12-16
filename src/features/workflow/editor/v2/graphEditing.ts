@@ -1,5 +1,6 @@
 import { sendTargetEdgeId } from "../../domain/v2/sendProjection";
 import type { EditorSnapshot } from "../../application/v2/editorHistory";
+import { connectDispatch } from "../../domain/v2/dispatchBinding";
 import { insertAuthoringNode } from "../../domain/v2/messageAuthoring";
 import type { WorkflowDefinitionV2, WorkflowNodeV2 } from "../../domain/v2/types";
 
@@ -61,7 +62,7 @@ export function insertOnEdge(current: EditorSnapshot, node: WorkflowNodeV2, edge
   const transitions = inserted.definition.transitions.map(item => item.id === edgeId ? { ...item, to: node.id } : item);
   const previousRouting = editor.edges[edgeId]?.routing;
   return {
-    definition: syncJoinPredecessors(inserted.definition, [...transitions, { id: downstreamId, from: node.id, outlet, to: edge.to }]),
+    definition: connectDispatch(syncJoinPredecessors(inserted.definition, [...transitions, { id: downstreamId, from: node.id, outlet, to: edge.to }]), node.id,true),
     editor: { ...inserted.editor, edges: {
       ...editor.edges,
       [edgeId]: { routing: { version: 1, mode: "auto", ...(previousRouting?.source ? { source: previousRouting.source } : {}) } },

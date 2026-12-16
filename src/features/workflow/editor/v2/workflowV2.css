@@ -1781,3 +1781,13 @@ main.atlas-page-shell.wf-library-page{padding:0}
   .wf-outcome .wf-data-fields>div {grid-template-columns:minmax(0,38%) minmax(0,1fr)}
   .wf-unified .wf-feedback-tabs>button {padding-inline:var(--sp-4);font-size:var(--fs-12)}
 }
+
+.wf-prompt-menu.wf-fields,.wf-tool-choices{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-8);max-height:min(42vh,360px);overflow:auto;overflow-wrap:anywhere}
+.wf-fields summary,.wf-tool-choices summary{cursor:pointer;padding:var(--sp-8) 0;font-size:var(--fs-13)}
+.wf-fields button{display:block;width:100%;text-align:left;white-space:normal;margin-bottom:var(--sp-4)}
+.wf-fields small{display:block;color:var(--muted)}
+.wf-tool-choices .wf-v2-checkbox input[type=checkbox]{flex:0 0 16px;width:16px;min-width:16px;height:16px;min-height:16px;padding:0}
+.wf-tool-choices .wf-v2-checkbox{padding:var(--sp-8) 0}
+.wf-prompt-message-head{flex-wrap:wrap}
+.wf-prompt-message-head select[aria-label]{min-width:6em}
+.wf-call-arguments{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}

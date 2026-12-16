@@ -88,13 +88,14 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     revisions.add(row.revision);
     versions.set(row.courseId, revisions);
   }
-  const editions = new Map<string, {chapters: number; knowledge: Set<string>}>();
+  const editions = new Map<string, {chapters: number; knowledge: Set<string>; tasks:{id:string;required?:boolean}[]}>();
   for (const [courseId, revisions] of versions) {
     const result = await db.from("class_course_editions").select("revision,course_map").eq("course_id", courseId).in("revision", [...revisions]);
     for (const row of dataOrThrow(result.data, result.error, "Issued course counts") ?? []) {
       const chapters = (row.course_map as ClassCourseMap).chapters;
       editions.set(JSON.stringify([courseId, row.revision]), {
         chapters: chapters.length,
+        tasks: Array.from(new Map(chapters.flatMap(ch=>ch.nodes.flatMap(n=>(n.tasks??[]).map(t=>[t.id,{id:t.id,required:t.required}] as const)))).values()),
         knowledge: new Set(chapters.flatMap(ch => ch.nodes.map(n => n.id))),
       });
     }
@@ -104,7 +105,7 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
   return [...latest.values()].flatMap(row => {
     const edition = editions.get(JSON.stringify([row.courseId, row.revision]));
     return edition ? [{
-      classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters,
+      classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(edition.tasks.length?{tasks:edition.tasks}:{}),
       knowledgeCount: edition.knowledge.size, learnedCount: [...edition.knowledge].filter(id => acquired.has(id)).length,
     }] : [];
   });

@@ -105,6 +105,7 @@ import { ResourceCenterDialog } from "../../resources/ResourceCenterDialog";
 import { ResourcePanel } from "../../resources/ResourcePanel";
 import { ResourceEditor, type ResourceEditorTarget } from "../../resources/ResourceEditor";
 import type { ResourceSection } from "../../resources/resourceTypes";
+import { connectDispatch } from "../../domain/v2/dispatchBinding";
 import { LlmAdvancedSettings, LlmHistoryInput, ProcessingFields } from "./ProcessingFields";
 import { ExecutionDetails } from "./ExecutionDetails";
 import { ExecutionBubbles, WaitingResponseBubble } from "./ExecutionBubbles";
@@ -2126,7 +2127,7 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
     if (node.type === "core.subgraph") { const reference = workflowReferenceInNode(node); if (reference) { const state = referenceDocumentFor(node); return state?.status === "ready" ? referenceOutputFields(state.document.definition.outputSchema).map(field => field.name) : []; } return ["result"]; }
     return [];
   }
-  function promptFields(node: WorkflowNodeV2): { label: string; binding: Binding }[] {
+  function promptFields(node: WorkflowNodeV2) {
     if (node.type !== "core.llm") return [];
     const predecessors = new Map<string, string[]>();
     for (const edge of [...definition.transitions, ...sendTargetRelations(definition)]) {
@@ -2155,7 +2156,8 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
       const origin = owners.length ? owners.map(id => flowNodeLabels[id] ?? id).join("、") : inputInitializedFields.has(name) ? "启动输入" : "";
       if (!origin) return [];
       return [{
-        label: `${origin} › ${String(schema?.title ?? name)}`,
+        label: `${origin} › ${String(schema?.title ?? name)}`, raw:name,
+        type:typeof schema.type==="string"?schema.type:undefined, description:typeof schema.description==="string"?schema.description:undefined,
         binding: { source: "state" as const, pointer: "/"+name.replace(/~/g, "~0").split("/").join("~1"), onMissing: { mode: "error" as const } },
       }];
     });
@@ -2181,6 +2183,8 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
       <button type="button" onClick={()=>setChanging({node})}>更换工具</button>
     </div>;
     return <>
+      {part === "rules" && !readOnly && node.type === "core.tool_dispatch" && connectDispatch(definition,node.id) !== definition &&
+        <button type="button" onClick={() => controller.editDocument(doc => ({...doc,definition:connectDispatch(doc.definition,node.id)}))}>连接上游模型的工具建议</button>}
       <ProcessingFields node={node} operations={operations} environment={activeEnvironment} tools={controller.tools}
         onChange={changes=>{
           if(node.type==="core.tool" && node.config.toolRef && changes.config?.toolRef && changes.config.toolRef!==node.config.toolRef){

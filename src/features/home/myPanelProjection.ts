@@ -37,7 +37,7 @@ export type MyCourseTaskInput = {
   nextAssignmentId?: string | null;
 };
 
-const TASK_URGENCY: Record<MyTaskKind, number> = {
+export const TASK_URGENCY: Record<MyTaskKind, number> = {
   needs_revision: 0,
   in_progress: 1,
   next: 2,

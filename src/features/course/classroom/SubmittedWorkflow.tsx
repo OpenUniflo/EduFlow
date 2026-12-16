@@ -7,6 +7,7 @@ import { LiveWorkflowEditor } from "@/features/workflow/editor/v2/LiveWorkflowEd
 import type { ClassReceiptSummary } from "./receiptLinks";
 import {Evidence} from "./ReviewReport";
 import { RunSummary } from "./FrozenRunViewer";
+import { PublicTaskContent } from "./AssessedBody";
 import { CaseInput,TaskBrief } from "./PublishPanel";
 import { SubmissionTrial } from "./SubmissionTrial";
 import { statusText } from "./client";
@@ -109,7 +110,7 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
         {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
         {teacher&& !entry.submission.withdrawn_at&&<button type="button" onClick={()=>setPanel("grade")}>填写作业评价</button>}
       </>}/>}
-    {panel === "materials" && <TaskBrief task={entry.task}/>}
+    {panel === "materials" && (artifact ? <PublicTaskContent task={entry.task}/> : <TaskBrief task={entry.task}/>)}
     {panel === "grade" && (entry.submission.withdrawn_at ? <div className="cw-grade-form"><strong>已撤回 · 撤回前{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div> : grade ?? <div className="cw-grade-form"><strong>{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div>)}

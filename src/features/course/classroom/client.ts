@@ -43,7 +43,7 @@ export function useClassData<T>(
   const query = new URLSearchParams(params).toString();
   const [changes, refresh] = useState(0);
   useEffect(() => {
-    if (!enabled || !["counts","mine","delivery","groups"].includes(action)) return;
+    if (!enabled || !["counts","mine","delivery","groups","course-map"].includes(action)) return;
     return observeClasswork(() => refresh(n => n + 1));
   }, [enabled, action]);
   const key =

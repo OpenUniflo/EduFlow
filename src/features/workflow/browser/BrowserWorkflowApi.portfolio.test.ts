@@ -128,6 +128,14 @@ describe("browser cloud draft updates", () => {
   function serve(doc = remote, version = 2) {
     mocks.request.mockResolvedValue({ items: [{ workflow_id: "work", version, document: doc }] });
   }
+  it("reads a missing cloud workflow automatically without an upload or a duplicate", async () => {
+    serve();
+    expect((await api.checkCloudDocuments("auto","work")).updated).toBe(1);
+    expect((await api.get("work")).definition.revision).toBe(6);
+    expect((await api.checkCloudDocuments("auto")).updated).toBe(0);
+    expect(mocks.request.mock.calls.every(call=>!call[1]?.method)).toBe(true);
+  });
+
   function legacy() {
     mocks.records.set("learner:workflows", { documents: { work: { document: structuredClone(old), createdAt: "a", updatedAt: "a" } }, runs: {} });
     mocks.records.set("learner:workflow-sync:work", { enabled: false, version: 1 });

@@ -1,5 +1,7 @@
 import {rowCheck} from "./rowCheck";
 import {composeJson} from "./jsonSlots";
+import { dispatchSource } from "../domain/v2/dispatchBinding";
+import { validateBrowserToolInput } from "./browserToolInput";
 import {recovery,safeRead} from "./browserRecovery";
 import {isRef,attachmentIssue, refs, fileLimit, fileFields, fileIssue, obj} from "../domain/v2/files";
 import type { WorkflowNodeTestResult } from "../repository/v2/WorkflowApiV2";
@@ -254,6 +256,7 @@ export function checkBrowserWorkflow(definition: WorkflowDefinitionV2, configura
         throw new Error(`「${node.label}」包含旧执行规则，请改用独立的确认或分支节点。`);
       }
       if (node.type === "core.confirm" && !settings.interrupt) throw new Error(`请先配置「${node.label}」的表单。`);
+      if (node.type === "core.tool_dispatch") dispatchOptions(graph,node,tools);
       composeJson(node);
       checkNodeResources(node, configuration, options);
       // A pinned child may never be reached. Check its connections at the
@@ -325,6 +328,15 @@ function applyAnswer(node: WorkflowNodeV2, state: RecordValue, answer: JsonValue
 
 function availableTools(node: WorkflowNodeV2, tools: Map<string, WorkflowTool>) {
   return toolRefs(node).map(ref => tools.get(ref)!);
+}
+
+function dispatchOptions(graph: WorkflowDefinitionV2, batch: WorkflowNodeV2, tools: Map<string,WorkflowTool>) {
+  const model = dispatchSource(graph,batch);
+  if (!model) throw Error("请连接上游模型的工具建议，将 /toolCalls 写入批次读取的独立字段。");
+  const selected = toolRefs(model);
+  const intersection = toolRefs(batch).filter(ref => selected.includes(ref));
+  if (!intersection.length) throw Error("请在模型和工具调用批次中选择至少一个相同的工具。");
+  return intersection.flatMap(ref => tools.get(ref) ?? []);
 }
 
 function providerToolName(tool: WorkflowTool) {
@@ -442,16 +454,26 @@ async function computeNode(graph: WorkflowDefinitionV2, node: WorkflowNodeV2, re
   } else if (node.type === "core.tool_dispatch") {
     const calls = resolved.toolCalls;
     if (!Array.isArray(calls)) throw new Error("工具调用批次需要模型发出的调用列表。");
-    const allowed = availableTools(node, tools);
-    const messages: JsonValue[] = [];
-    for (const value of calls) {
+    const allowed = dispatchOptions(graph,node,tools);
+    const ids = new Set<string>();
+    const checked = calls.map(value => {
       const call = record(value);
-      const tool = allowed.find(item => providerToolName(item) === call.name || item.ref === call.name || item.name === call.name);
-      if (!tool || typeof call.id !== "string") throw new Error("模型请求了未授权的工具。");
-      const result = await invoke(tool, record(call.arguments ?? call.input), nodeSignal,undefined,refs(context.input));
+      const matches = allowed.filter(item => providerToolName(item) === call.name);
+      const tool = matches[0];
+      if (matches.length !== 1 || tool.declaredDestructive || typeof call.id !== "string" || !call.id || ids.has(call.id))
+        throw Error("工具建议重复、无法唯一匹配、未授权或具有破坏性，已阻止调用。");
+      ids.add(call.id);
+      const args = call.arguments ?? call.input;
+      if (!args || typeof args !== "object" || Array.isArray(args) || refs(args).length || !validateBrowserToolInput(tool.inputSchema,args))
+        throw Error("工具参数不符合契约，动态调用不能发送文件原件。");
+      return {call,tool,args};
+    });
+    const messages: JsonValue[] = [];
+    for (const {call,tool,args} of checked) {
+      const result = await invoke(tool,args,nodeSignal,undefined,refs(context.input));
       messages.push({ id:crypto.randomUUID(),role:"tool",toolCallId:call.id,name:String(call.name),content:[{ type:"text",text:JSON.stringify(result.result) }] });
     }
-    output = { toolMessages:messages };
+    output = { toolMessages:messages, callCount:messages.length, status:messages.length ? "executed" : "no_requests" };
   } else if (node.type === "core.llm") {
     const selectedModel = modelForNode(node, configuration, options);
     if (!selectedModel) throw new Error(`「${node.label}」的模型不可用，请重新选择供应商和模型。`);
@@ -480,6 +502,7 @@ async function computeNode(graph: WorkflowDefinitionV2, node: WorkflowNodeV2, re
       required: namedFields.map(field => String(field.name)), additionalProperties: false };
     const system = [render(prompt.system, resolved), namedFields.length ? "仅返回符合这个 JSON Schema 的对象：" + JSON.stringify(schema) : ""].filter(Boolean).join("\n");
     const declared = availableTools(node, tools).map(tool => ({ name:providerToolName(tool),description:tool.description??tool.name,schema:tool.inputSchema }));
+    if (new Set(declared.map(t => t.name)).size !== declared.length) throw Error("候选工具名称冲突，请只保留一个同名版本。");
     const check=rowCheck(record(node.config.modelParameters).rowCheck,resolved,namedFields.filter(f=>f.type==="array").map(f=>String(f.name)));
     if(check&&declared.length)throw Error("逐行核对不支持同时调用工具。");
     let inputTokens=0,outputTokens=0,totalTokens=0;
@@ -552,7 +575,7 @@ export async function executeBrowserNodeTest(definition: WorkflowDefinitionV2, n
   const result = await processNode(definition, node, bindings(node.inputs, context), stateBefore, context, {
     deadline: signal, options, tools,
     async invoke(tool, fields, nodeSignal,fileModes,contextFiles,keepEmptyQuery) {
-      if ((tool.declaredReadOnly !== true || tool.declaredDestructive === true) && !confirmExternalEffect) {
+      if (fileModes !== undefined && (tool.declaredReadOnly !== true || tool.declaredDestructive === true) && !confirmExternalEffect) {
         throw new Error("此工具可能修改外部数据，请先勾选允许本次工具测试。");
       }
       if (!options.executeTool) throw new Error("缺少浏览器工具连接。");

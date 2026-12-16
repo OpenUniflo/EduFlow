@@ -383,14 +383,26 @@ export function applyGetQuery(url: URL, input: Record<string,JsonValue>, schema:
   }
 }
 
-export async function runBrowserTool(account: string, request: BrowserToolRequest, signal: AbortSignal, approval?:import('./runConsent').RunApproval,run?:McpRun) {
+export async function runBrowserTool(account: string, request: BrowserToolRequest, signal: AbortSignal, approval?:import('./runConsent').RunApproval,run?:McpRun,currentAccount?:()=>Promise<string>) {
   const stored = (await browserToolConnections(account)).find(connection => connection.tools.some(tool => tool.ref === request.ref));
   const matched = stored?.tools.find(tool => tool.ref === request.ref);
   if (!stored || !matched || request.digest !== matched.contractDigest) throw new Error("连接版本已变更，请重新在工具节点中选择。");
   if(stored.kind==="mcp"&&!matched.available)throw Error("请先在资源中心验证或重新认证此 MCP 连接。");
   const entry = connectionForRequest(account, stored);
   const covered=approval && (await import("./runConsent")).coveredTool(approval,entry,request);
-  if (approval && (!covered || approval.account !== account)) {
+  if(request.dynamic){
+    const {ApprovalMismatch,dynamicPolicy,confirmDynamic}=await import("./runConsent");
+    if(!approval || !currentAccount || await currentAccount()!==account)throw new ApprovalMismatch();
+    const action=dynamicPolicy(approval,account,entry,request);
+    if(!validateBrowserToolInput(matched.inputSchema,request.input))throw Error("工具参数不符合当前连接契约。");
+    const epoch=approvalEpoch;
+    const before=JSON.stringify(request);
+    if(action==="confirm")await confirmDynamic(entry,request,signal);
+    const fresh=(await browserToolConnections(account)).find(c=>c.id===stored.id && c.version===stored.version);
+    if(!fresh || await currentAccount()!==account || approvalEpoch!==epoch || before!==JSON.stringify(request) ||
+      dynamicPolicy(approval,account,connectionForRequest(account,fresh),request)!==action)throw new ApprovalMismatch();
+    signal.throwIfAborted();
+  } else if (approval && (!covered || approval.account !== account)) {
     const { ApprovalMismatch } = await import("./runConsent");
     throw new ApprovalMismatch();
   }

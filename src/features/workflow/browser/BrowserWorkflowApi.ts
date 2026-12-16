@@ -705,14 +705,15 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     const data = await read(account);
     const emptyResult = { count: 0, updated: 0, conflicts: [] };
     const localIds = Object.keys(data.documents).filter(key => (!id || key === id) && !data.documents[key].document.archived);
-    if (mode === "auto" && !localIds.length) return emptyResult;
+
     const { items } = await sharedApiRequest<{ items: BrowserCloudDraft[] }>(browserDraftEndpoint,
       mode === "auto" ? { signal: AbortSignal.timeout(8000) } : undefined);
     const selected = items.filter(item => {
       if (id && id !== item.workflow_id) return false;
       if (mode !== "auto") return true;
       const local = data.documents[item.workflow_id];
-      return localIds.includes(item.workflow_id) && (local.cloud?.version ?? 0) < item.version;
+      if (data.removedWorkflows?.includes(item.workflow_id) || item.document.archived) return false;
+      return !local || (localIds.includes(item.workflow_id) && (local.cloud?.version ?? 0) < item.version);
     });
     if (!selected.length) return emptyResult;
     return this.mergeCloudDrafts(account, selected, mode);
@@ -1005,7 +1006,7 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
         if (data.type === "tool" || data.type==="file") {
           const request = new AbortController();
           requests.set(data.id, request);
-          void (data.type==="file"?operateFile(data.request,request.signal,approval):runBrowserTool(account, data.request as BrowserToolRequest, request.signal,approval,mcp))
+          void (data.type==="file"?operateFile(data.request,request.signal,approval):runBrowserTool(account, data.request as BrowserToolRequest, request.signal,approval,mcp,owner))
             .then(value => { if (!finished) worker.postMessage({ type: "operation-result", id: data.id, value }); })
             .catch(error => { if (error instanceof ApprovalMismatch) return finish(undefined, error); if (!finished) worker.postMessage({ type: "operation-result", id: data.id,
               ...operationError(error) }); })
@@ -1122,7 +1123,7 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
       if(data.type==="tool" || data.type==="memory" || data.type==="file") {
         const request=new AbortController();
         requests.set(data.id,request);
-        const operation=data.type==="file"?operateFile(data.request,request.signal,launch?.approval):data.type==="tool" ? runBrowserTool(account,data.request as BrowserToolRequest,request.signal,launch?.approval,mcp) : operateMemory(account,data.request as BrowserMemoryRequest);
+        const operation=data.type==="file"?operateFile(data.request,request.signal,launch?.approval):data.type==="tool" ? runBrowserTool(account,data.request as BrowserToolRequest,request.signal,launch?.approval,mcp,owner) : operateMemory(account,data.request as BrowserMemoryRequest);
         void operation.then(value=>{if(!complete)worker.postMessage({type:"operation-result",id:data.id,value});})
           .catch(cause => {
             if (complete) return;

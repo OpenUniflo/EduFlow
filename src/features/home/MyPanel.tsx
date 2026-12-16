@@ -1,6 +1,5 @@
-import {useClassData} from "@/features/course/classroom/client";
-import {groupStudentDeliveries} from "@/features/course/classroom/courseCatalog";
-import type {StudentDelivery} from "@/features/course/classroom/model";
+import {useStudentCourseCatalog} from "@/features/course/classroom/useStudentCourseCatalog";
+import {panelTasks} from "./classTasks";
 import {courseEntryState} from "@/features/course/pages/courseEntry";
 import { ArrowLeft, BookOpen, ChevronRight, Clock, ListChecks, Lock, UserRound, X } from "lucide-react";
 import {Link} from "react-router-dom";
@@ -39,9 +38,9 @@ const statusLabels = new Proxy({} as Record<string, string>, {
  * object. It holds no conversation list and no "new conversation" action.
  */
 export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returnCourseId, onOpenCourse, onOpenPractice, onOpenRecent, extraAssignmentKeys = [] }: PanelProps) {
-  const { courses, tasks, recent, titles } = useMyPanelModel(session);
-  const deliveries=useClassData<{deliveries:StudentDelivery[]}>("mine",{},0,open&&session.role==="student",session.userId).data?.deliveries??[];
-  const classCourses=groupStudentDeliveries(deliveries);
+  const { courses, tasks:ordinaryTasks, recent, titles } = useMyPanelModel(session);
+  const {groups:classCourses,counts,error}=useStudentCourseCatalog(session,open&&session.role==="student");
+  const tasks=panelTasks(ordinaryTasks,classCourses,counts);
   const ordinaryCourses=courses.filter(c=>!classCourses.some(group=>group.courseId===c.id));
   // Kept for the Home caller's contract; My reads durable task state directly.
   void extraAssignmentKeys;
@@ -61,6 +60,7 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
     <div className="ef-my-panel-body">
       <section className="ef-my-section" aria-labelledby="my-courses">
         <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{ordinaryCourses.length+classCourses.length} 门</small></div>
+        {error && <small role="alert">班级课程暂时无法读取，请稍后重试。</small>}
         {classCourses.map(group=><Link key={group.key} to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row"><span><strong>{group.courseTitle}</strong><small>班级课程 · {group.className} · v{group.revision}</small></span><ChevronRight size={14}/></Link>)}
         {ordinaryCourses.length ? ordinaryCourses.map((course) => <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
           <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
@@ -75,7 +75,12 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
 
       <section className="ef-my-section" aria-labelledby="my-tasks">
         <div className="ef-my-section-head"><h3 id="my-tasks"><ListChecks size={14} aria-hidden="true" />任务状态</h3><small>{tasks.length} 项</small></div>
-        {tasks.length ? tasks.map((task) => <button key={task.id} type="button" className="ef-my-row" onClick={(event) => onOpenPractice(task.courseId, task.assignmentId, task.title, event.currentTarget.getBoundingClientRect())}>
+        {tasks.length ? tasks.map((task) => task.deliveryId ? <Link key={task.id} className="ef-my-row"
+          to={"/classwork/"+encodeURIComponent(task.deliveryId)+"/course?task="+encodeURIComponent(task.deliveryId)}
+          state={courseEntryState("my","/?panel=1")}>
+          <span><strong>{task.title}</strong><small>{task.courseTitle}</small></span>
+          <span className={`ef-my-status ${taskTone(task)}`}>{taskLabel(task)}</span>
+        </Link> : <button key={task.id} type="button" className="ef-my-row" onClick={(event) => onOpenPractice(task.courseId, task.assignmentId, task.title, event.currentTarget.getBoundingClientRect())}>
           <span><strong>{task.title}</strong><small>{task.courseTitle}</small></span>
           <span className={`ef-my-status ${taskTone(task)}`}>{taskLabel(task)}</span>
           <ChevronRight size={14} aria-hidden="true" />
@@ -83,7 +88,7 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
       </section>
 
       <section className="ef-my-section" aria-labelledby="my-recent">
-        <div className="ef-my-section-head"><h3 id="my-recent"><Clock size={14} aria-hidden="true" />{deliveries.length?"最近知识学习":"最近学习"}</h3><small>{recent.length} 条</small></div>
+        <div className="ef-my-section-head"><h3 id="my-recent"><Clock size={14} aria-hidden="true" />{classCourses.length?"最近知识学习":"最近学习"}</h3><small>{recent.length} 条</small></div>
         {recent.length ? recent.map((record) => <button key={record.nodeId} type="button" className="ef-my-row" onClick={() => onOpenRecent(record.nodeId)}>
           <span><strong>{titles.get(record.nodeId) ?? record.nodeId}</strong><small>{statusLabels[record.status] ?? record.status}{record.updatedAt ? ` · ${formatRelative(record.updatedAt)}` : ""}</small></span>
           <ChevronRight size={14} aria-hidden="true" />

@@ -3,7 +3,7 @@ export type CourseMapNode = {
   id: string;
   title: string;
   content: string;
-  tasks: { id: string; title: string }[];
+  tasks: { id: string; title: string; required?:boolean }[];
   materials: { id: string; title: string; content: string; version?:number }[];
 };
 export type CourseMapRelation = {
@@ -58,7 +58,7 @@ export function courseMap(
                   (c) => c.nodeId === id && c.assignmentId === t.id,
                 ),
               )
-              .map(({ id, title }) => ({ id, title }));
+              .map(({ id, title }) => ({ id, title, required:runtime.assignmentCoverages.some(item=>item.assignmentId===id && item.required) }));
             const materials = runtime.materials
               .filter((m) =>
                 runtime.materialKnowledgeCoverages.some(

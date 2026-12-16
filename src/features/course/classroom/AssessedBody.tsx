@@ -54,31 +54,7 @@ export function AssessedBody({
   const full = recent.length === task.cases.length;
   return (
     <>
-      <section className="rf-card">
-        <h3>任务说明</h3>
-        <p>{task.description}</p>
-        <h4>输出要求</h4>
-        <p>{task.expectedOutput}</p>
-        {task.requirements.map((x) => (
-          <p key={x}>{x}</p>
-        ))}
-        {(task.resource || task.materials.length > 0) && (
-          <details>
-            <summary>
-              <BookOpen />
-              参考资料
-              <ChevronDown />
-            </summary>
-            <p>{task.resource}</p>
-            {task.materials.map((m, i) => (
-              <div key={i}>
-                <h4>{m.title}</h4>
-                <p>{m.content}</p>
-              </div>
-            ))}
-          </details>
-        )}
-      </section>
+      <TaskInstructions task={task}/>
       <article className="rf-card rf-feature">
         <div className="rf-line">
           <div>
@@ -220,6 +196,47 @@ export function AssessedBody({
           })}
         </div>
       </section>
+      <TaskCriteria task={task}/>
+    </>
+  );
+}
+
+function TaskInstructions({task}:{task:PracticeTask}) {
+  return (
+      <section className="rf-card">
+        <h3>任务说明</h3>
+        <p>{task.description}</p>
+        <h4>输出要求</h4>
+        <p>{task.expectedOutput}</p>
+        {task.requirements.map((x) => (
+          <p key={x}>{x}</p>
+        ))}
+        {(task.resource || task.materials.length > 0) && (
+          <details>
+            <summary>
+              <BookOpen />
+              参考资料
+              <ChevronDown />
+            </summary>
+            <p>{task.resource}</p>
+            {task.materials.map((m, i) => (
+              <div key={i}>
+                <h4>{m.title}</h4>
+                <p>{m.content}</p>
+              </div>
+            ))}
+          </details>
+        )}
+      </section>
+  );
+}
+function TaskCriteria({task}:{task:PracticeTask}) {
+  const r=task.rubric;
+  if(!r)return task.acceptanceCriteria?.length ? <section className="rf-card">
+    <h3>验收标准</h3>
+    {task.acceptanceCriteria.map((criterion,i)=><p key={i}>{criterion}</p>)}
+  </section> : null;
+  return (
       <section className="rf-card">
         <h3>评分标准</h3>
         <p>{ruleText(r, task.cases.length)}</p>
@@ -233,6 +250,21 @@ export function AssessedBody({
           </details>
         ))}
       </section>
-    </>
   );
+}
+
+export function PublicTaskContent({task}:{task:PracticeTask}) {
+  return <>
+    <TaskInstructions task={task}/>
+    <section className="rf-card">
+      <h3>测试案例 · {task.cases.length} 组</h3>
+      <small>教师提供的案例与要求，仅供回顾。</small>
+      {task.cases.map(item=><details key={item.id}>
+        <summary>{item.name}<ChevronDown/></summary>
+        {item.description && <p>{item.description}</p>}
+        <p>{valueSummary(item.input,task.inputSchema)}</p>
+      </details>)}
+    </section>
+    <TaskCriteria task={task}/>
+  </>;
 }

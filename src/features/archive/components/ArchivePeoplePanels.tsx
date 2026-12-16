@@ -35,7 +35,7 @@ function domainCoverage(model: ArchiveModel, people: readonly PanelPerson[]) {
 
 function personCourses(model: ArchiveModel, people: readonly PanelPerson[]) {
   const ids = new Set(people.flatMap((person) => Array.from(person.nodeIds)));
-  return model.courses.filter((course) => course.coveredKnowledgeIds.some((id) => ids.has(id)));
+  return model.courses.filter((course) => !course.classroom && course.coveredKnowledgeIds.some((id) => ids.has(id)));
 }
 
 function CourseRow({ course, onFocus }: { course: ArchiveCourse; onFocus: (id: string) => void }) {
@@ -69,7 +69,7 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
   // One active-Course projection feeds both the count and the list. The old
   // "正在学习" list used every related Course while the count used only active
   // ones, so the same panel disagreed with itself.
-  const activeCourses = useMemo(() => courses.filter((course) => course.state === "active"), [courses]);
+  const activeCourses = useMemo(() => model.courses.filter((course) => course.state === "active"), [model.courses]);
   const listedCourses = view === "me" ? activeCourses : courses;
   const mine = model.nodes.filter((node) => node.isMine);
   const learning = mine.filter((node) => node.status === "learning" || node.status === "practicing");

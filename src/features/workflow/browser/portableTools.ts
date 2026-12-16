@@ -10,7 +10,7 @@ export async function describeTools(connections:BrowserToolConnection[]):Promise
     const bytes=new TextEncoder().encode(canonicalize([t.inputSchema,t.outputSchema??{}]));
     const signature=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
     const url=c.requiresLocalUrl?undefined:publicServiceUrl(c.url);
-    return {...t,portable:{kind:c.kind,name:c.kind==="http"?"HTTP 接口":t.name,operation,
+    return {...t,group:c.title,version:c.version,portable:{kind:c.kind,name:c.kind==="http"?"HTTP 接口":t.name,operation,
       method:c.method,auth:c.auth,...url?{url}:{},readOnly:t.declaredReadOnly===true,
       destructive:t.declaredDestructive===true,signature}};
   })));

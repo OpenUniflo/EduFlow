@@ -1,7 +1,7 @@
 import { nodeAuthoring } from "../domain/v2/authoring";
 import type { WorkflowNodeV2 } from "../domain/v2/types";
 
-const supportedTypes = new Set(["core.function", "core.transform", "core.llm", "core.tool"]);
+const supportedTypes = new Set(["core.function", "core.transform", "core.llm", "core.tool", "core.tool_dispatch"]);
 
 export function browserNodeTestBlockReason(node: WorkflowNodeV2) {
   if (!supportedTypes.has(node.type) || nodeAuthoring(node).interrupt) {

@@ -112,7 +112,7 @@ export function ProcessingFields({ node, environment, tools, operations, onChang
         {Object.entries(operations ?? {}).map(([ref, operation]) => <option key={ref} value={ref}>{operation.label ?? ref}</option>)}
       </select>
     </label> : null}
-    {showRules && ["core.llm", "core.tool_dispatch"].includes(node.type) ? <fieldset className="wf-connection-card" data-config-field="工具授权"><legend>{node.type === "core.llm" && !agent ? "可建议的工具" : "允许执行的工具"} · {refs.length}</legend><small>{node.type === "core.tool_dispatch" ? "收到非空调用列表时，至少授权其中会执行的工具。" : agent ? "Agent 只能执行步骤中已获得授权的工具。" : "模型生成工具建议，实际调用由独立的工具节点执行。"}</small>{tools.filter(tool => !agent || refs.includes(tool.ref)).map(tool => <label className="wf-v2-checkbox" key={tool.ref}><input type="checkbox" checked={refs.includes(tool.ref)} disabled={Boolean(agent) || tool.available === false} onChange={e => update({ allowedToolRefs: e.target.checked ? [...refs, tool.ref] : refs.filter(ref => ref !== tool.ref) })}/><span>{tool.name}<small>{tool.description}</small></span></label>)}{refs.filter(ref => !tools.some(tool => tool.ref === ref && tool.available !== false)).map(ref => <p role="alert" key={ref}>工具 {ref} 当前不可用，请重新授权。</p>)}</fieldset> : null}
+    {showRules && ["core.llm", "core.tool_dispatch"].includes(node.type) ? <fieldset className="wf-connection-card" data-config-field="工具授权"><legend>{node.type === "core.llm" && !agent ? "可建议的工具" : "允许执行的工具"} · {refs.length}</legend><small>{node.type === "core.tool_dispatch" ? "收到非空调用列表时，至少授权其中会执行的工具。" : agent ? "Agent 只能执行步骤中已获得授权的工具。" : "这里仅提供候选工具。请在提示词中说明何时选用，实际执行需连接「工具调用批次」并单独授权。"}</small><ToolChoices tools={tools} selected={refs} locked={!!agent} executing={node.type==="core.tool_dispatch"} change={allowedToolRefs=>update({allowedToolRefs})}/>{refs.filter(ref => !tools.some(tool => tool.ref === ref && tool.available !== false)).map(ref => <p role="alert" key={ref}>工具 {ref} 当前不可用，请重新授权。</p>)}</fieldset> : null}
   </section>;
 }
 
@@ -158,4 +158,38 @@ export function LlmHistoryInput({ node, stateSchema, onChange }: { node: Workflo
       else delete inputs.history;
       onChange({ inputs });
     }}/></div>;
+}
+
+function ToolChoices({tools,selected,locked,executing,change}:{
+  tools:WorkflowTool[]; selected:string[]; locked:boolean; executing:boolean; change:(refs:string[])=>void;
+}){
+  const [query,setQuery]=useState("");
+  const groups=new Map<string,WorkflowTool[]>();
+  for(const t of new Map(tools.map(t=>[t.ref,t])).values()){
+    if(locked && !selected.includes(t.ref))continue;
+    const kind=t.portable?.kind?.toUpperCase() ?? t.adapter ?? "工具";
+    const source=t.group ?? t.connectorRef ?? t.connectionRef ?? kind;
+    const group=[kind,source,t.version ? "v"+t.version:""].filter(Boolean).join(" · ");
+    if(![group,t.name,t.description,t.ref].join(" ").toLowerCase().includes(query.toLowerCase().trim()))continue;
+    groups.set(group,[...groups.get(group)??[],t]);
+  }
+  return <div className="wf-tool-choices">
+    <input type="search" aria-label="搜索工具" placeholder="搜索工具或连接" value={query} onChange={e=>setQuery(e.target.value)}/>
+    {Array.from(groups,([name,items])=><details key={name} open={!!query || groups.size<=4 || items.some(t=>selected.includes(t.ref))}>
+      <summary>{name} · {items.filter(t=>selected.includes(t.ref)).length}/{items.length}</summary>
+      {items.map(t=>{
+        const disabled=t.available===false || (executing && t.declaredDestructive);
+        const checked=selected.includes(t.ref);
+        return <label className="wf-v2-checkbox" key={t.ref}>
+          <input type="checkbox" aria-label={t.name} checked={checked} disabled={locked || (!!disabled && !checked)}
+            onChange={e=>change(e.target.checked?[...selected,t.ref]:selected.filter(r=>r!==t.ref))}/>
+          <span title={t.ref}>{t.name}
+            <small>{t.available===false?"不可用 · ":""}{t.declaredDestructive?"禁止动态执行":t.declaredReadOnly?"只读":"调用前确认"} · {t.ref}</small>
+            {t.description && <small>{t.description}</small>}
+          </span>
+        </label>;
+      })}
+    </details>)}
+    {!groups.size && <small>没有匹配的工具</small>}
+  </div>;
 }

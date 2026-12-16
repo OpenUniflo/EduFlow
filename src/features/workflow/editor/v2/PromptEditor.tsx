@@ -6,7 +6,7 @@ import { renderPromptPreview } from "../../domain/v2/promptAuthoring";
 type Prompt = LlmConfigV2["prompt"];
 type Target = { target: "system" } | { target: "message"; message: number };
 type ChipMenu = Target & { index: number };
-type PromptField = { label: string; binding: Binding };
+type PromptField = { label: string; raw?:string; type?:string; description?:string; binding: Binding };
 type CaretSegments = { before: PromptSegment[]; after: PromptSegment[]; previous: string };
 
 export type PromptEditorProps = {
@@ -159,6 +159,39 @@ export function PromptEditor({ prompt: savedPrompt, inputs, onChange, fields = [
   const prompt: Prompt = { ...savedPrompt, system: savedPrompt.system ?? [] };
   const [menu, setMenu] = useState<Target | null>(null);
   const [chipMenu, setChipMenu] = useState<ChipMenu | null>(null);
+  const host = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement|null>(null);
+  const [search,setSearch]=useState("");
+  const [advanced,setAdvanced]=useState(false);
+  const roles=advanced || prompt.messages.length>1 || prompt.messages[0]?.role==="assistant";
+  function toggle(target: Target, button: HTMLButtonElement){
+    trigger.current=button;
+    setChipMenu(null);
+    setSearch("");
+    setMenu(old=>old && targetKey(old)===targetKey(target)?null:target);
+  }
+  useLayoutEffect(()=>{
+    if(!menu && !chipMenu)return;
+    function close(){setMenu(null);setChipMenu(null)}
+    function outside(ev:Event){
+      if(ev.target instanceof Element && host.current?.contains(ev.target) &&
+        ev.target.closest(".wf-prompt-menu,.wf-prompt-chip-menu,[data-insert],[data-prompt-param]"))return;
+      close();
+    }
+    function key(ev:KeyboardEvent){
+      if(ev.key!=="Escape" || ev.isComposing)return;
+      ev.preventDefault();ev.stopPropagation();close();
+      if(menu)trigger.current?.focus();
+    }
+    window.addEventListener("keydown",key,true);
+    document.addEventListener("pointerdown",outside,true);
+    document.addEventListener("focusin",outside,true);
+    return ()=>{
+      window.removeEventListener("keydown",key,true);
+      document.removeEventListener("pointerdown",outside,true);
+      document.removeEventListener("focusin",outside,true);
+    };
+  },[menu,chipMenu]);
   const carets = useRef(new Map<string, CaretSegments>());
   const parameterNames = Object.keys(inputs).filter(name => name !== "history");
   const canInsert = parameterNames.length > 0 || Boolean(onInsertField && fields.length);
@@ -179,6 +212,17 @@ export function PromptEditor({ prompt: savedPrompt, inputs, onChange, fields = [
     };
     if (binding && onInsertField) onInsertField(next, { ...inputs, [name]: binding });
     else onChange(next);
+    const position=segments.indexOf(segment);
+    requestAnimationFrame(()=>{
+      const flow=host.current?.querySelectorAll<HTMLElement>(".wf-prompt-flow")[target.target==="system"?0:target.message+1];
+      const chip=flow?.querySelector('[data-prompt-param="'+position+'"]');
+      if(!chip || !flow)return;
+      flow.focus();
+      const range=document.createRange();
+      range.setStartAfter(chip); range.collapse(true);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+    });
     carets.current.delete(targetKey(target));
     setMenu(null);
   }
@@ -206,6 +250,17 @@ export function PromptEditor({ prompt: savedPrompt, inputs, onChange, fields = [
     const setSegments = target.target === "system" ? updateSystem : (next: PromptSegment[]) => updateMessage(target.message, next);
     const signature = targetKey(target);
     const openChip = chipMenu && `${chipMenu.target === "system" ? "system" : `message-${chipMenu.message}`}:${chipMenu.index}` === `${signature}:${chipMenu.index}` ? chipMenu : null;
+    const match=(name:string)=>fields.find(f=>JSON.stringify(inputs[name])===JSON.stringify(f.binding));
+    const note=(f?:PromptField)=>[f?.raw,f?.type,f?.description].filter(Boolean).join(" · ");
+    const choices=[
+      { title:"当前节点输入",rows:parameterNames.map(name=>{
+        const f=match(name);
+        return {label:name,info:f?[f.label,note(f)].filter(Boolean).join(" · "):inputs[name].source==="literal"?"固定值":"来源见输入设置",action:()=>insertParameter(target,name)};
+      }) },
+      { title:"启动输入与上游输出", rows:onInsertField ? fields.filter(f=>!parameterNames.some(n=>match(n)===f)).map(f=>({
+        label:f.label,info:note(f),action:()=>insertField(target,f)
+      })):[] }
+    ].map(g=>({...g,rows:g.rows.filter(r=>(r.label+" "+r.info).toLowerCase().includes(search.trim().toLowerCase()))})).filter(g=>g.rows.length);
     const chipSegment = openChip ? segments[openChip.index] : undefined;
     return <>
       <PromptFlow
@@ -213,7 +268,7 @@ export function PromptEditor({ prompt: savedPrompt, inputs, onChange, fields = [
         readOnly={readOnly}
         ariaLabel={target.target === "system" ? "系统提示词" : `消息 ${target.message + 1} 提示词`}
         onChange={next => { setChipMenu(null); setSegments(next); }}
-        onChip={index => setChipMenu({ ...target, index })}
+        onChip={index => {setMenu(null);setChipMenu({ ...target, index });}}
         onCaret={caret => carets.current.set(signature, caret)}
       />
       {openChip && chipSegment?.type === "param" ? <span className="wf-prompt-chip-menu" role="menu" aria-label={`参数 ${chipSegment.name} 设置`}>
@@ -222,27 +277,31 @@ export function PromptEditor({ prompt: savedPrompt, inputs, onChange, fields = [
         <button type="button" role="menuitemradio" aria-checked={chipSegment.format === "json"} className={chipSegment.format === "json" ? "active" : ""} onClick={() => setChipFormat(openChip, openChip.index, "json")}>按 JSON</button>
         <button type="button" role="menuitem" className="danger" onClick={() => removeChip(openChip, openChip.index)}>移除</button>
       </span> : null}
-      {menu && targetKey(menu) === signature ? <div className="wf-prompt-menu" role="menu" onKeyDown={event => {
-        if (event.key === "Escape") { event.stopPropagation(); setMenu(null); }
-      }}>
-        {onInsertField ? fields.map(field => <button type="button" role="menuitem" key={field.label} onClick={() => insertField(target, field)}>{field.label}</button>) : null}
-        {parameterNames.map(name => <button type="button" role="menuitem" key={name} onClick={() => insertParameter(target, name)}>{name}</button>)}
-      </div> : null}
+      {menu && targetKey(menu) === signature && <div className="wf-prompt-menu wf-fields" role="group" aria-label="选择要引用的字段">
+        <small>选择后插入到光标处，运行时会替换为该字段的值。</small>
+        <input type="search" aria-label="搜索字段" placeholder="搜索名称、来源或说明" value={search} onChange={ev=>setSearch(ev.target.value)}/>
+        {choices.map(group=><details key={group.title} open={!!search || group.title==="当前节点输入" || !parameterNames.length}>
+          <summary>{group.title} · {group.rows.length}</summary>
+          {group.rows.map(({label,info,action},i)=><button type="button" key={i} aria-label={label} onClick={action}>{label}<small>{info}</small></button>)}
+        </details>)}
+        {!choices.length && <small>没有匹配字段</small>}
+      </div>}
     </>;
   }
 
-  return <section className="wf-prompt-editor" aria-label="提示词" data-config-field="提示词">
+  return <section ref={host} className="wf-prompt-editor" aria-label="提示词" data-config-field="提示词">
     <div className="wf-prompt-hint">在提示词中点击要引用的位置，再选择「插入字段」。</div>
     <div className="wf-prompt-block">
-      <div className="wf-prompt-block-head"><span>系统提示词</span><span className="wf-prompt-block-spacer" /><button type="button" className="wf-text-button" disabled={readOnly || !canInsert} onClick={() => setMenu({ target: "system" })}>插入字段</button></div>
+      <div className="wf-prompt-block-head"><span>系统提示词</span><span className="wf-prompt-block-spacer" /><button type="button" className="wf-text-button" disabled={readOnly || !canInsert} data-insert="" aria-expanded={menu?.target==="system"} onClick={ev=>toggle({target:"system"},ev.currentTarget)}>插入字段</button></div>
       {segmentsView(prompt.system, { target: "system" })}
     </div>
     <div className="wf-prompt-block">
-      <div className="wf-prompt-block-head"><span>用户消息</span></div>
+      {roles && <small>用户消息提出要求，助手消息示范模型之前的回答。</small>}
       {prompt.messages.map((message, index) => <article className="wf-prompt-message" key={index}>
-        <div className="wf-prompt-message-head"><span>{index === 0 ? "用户消息" : `消息 ${index + 1}`}</span><select aria-label={`消息 ${index + 1} 角色`} disabled={readOnly} value={message.role} onChange={event => updateMessage(index, message.content, event.target.value as "user" | "assistant")}><option value="user">用户</option><option value="assistant">助手</option></select><button type="button" className="wf-text-button" disabled={readOnly || !canInsert} onClick={() => setMenu({ target: "message", message: index })}>插入字段</button>{prompt.messages.length > 1 ? <button type="button" className="wf-text-button" disabled={readOnly} onClick={() => removeMessage(index)}>删除</button> : null}</div>
+        <div className="wf-prompt-message-head"><span>{!roles ? "用户消息" : `消息 ${index + 1}`}</span>{roles && <select aria-label={`消息 ${index + 1} 角色`} disabled={readOnly} value={message.role} onChange={event => updateMessage(index, message.content, event.target.value as "user" | "assistant")}><option value="user">用户</option><option value="assistant">助手</option></select>}<button type="button" className="wf-text-button" disabled={readOnly || !canInsert} data-insert="" aria-expanded={menu?.target==="message" && menu.message===index} onClick={ev=>toggle({target:"message",message:index},ev.currentTarget)}>插入字段</button>{prompt.messages.length > 1 ? <button type="button" className="wf-text-button" disabled={readOnly} onClick={() => removeMessage(index)}>删除</button> : null}</div>
         {segmentsView(message.content, { target: "message", message: index })}
       </article>)}
+      {prompt.messages.length===1 && prompt.messages[0].role==="user" && <button type="button" className="wf-text-button" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}>消息角色</button>}
       <button type="button" className="wf-text-button" disabled={readOnly} onClick={addMessage}>＋ 添加消息</button>
     </div>
     {preview.system || preview.messages.some(message => message.content) ? <details className="wf-tool-input-preview">

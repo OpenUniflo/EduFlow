@@ -25,7 +25,12 @@ export function classroomArchiveCourses(
       && item.courseId === group.courseId
       && item.revision === group.revision
     );
-    if (!count) return [];
+    if (!count) return [{
+      id:classroomArchiveCourseId(group.classId,group.courseId), title:group.courseTitle,description:group.className,
+      state:"active",progress:0,chapterCount:0,knowledgeCount:0,assignmentCount:group.taskCount,coveredKnowledgeIds:[],
+      nextLabel:"班级课程 · "+group.className+" · 进度暂不可用",updatedAt:group.deliveredAt,
+      classroom:{classId:group.classId,courseId:group.courseId,deliveryId:group.deliveryId,className:group.className,revision:group.revision}
+    }];
     const progress = count.knowledgeCount
       ? Math.round(100 * count.learnedCount / count.knowledgeCount)
       : 0;

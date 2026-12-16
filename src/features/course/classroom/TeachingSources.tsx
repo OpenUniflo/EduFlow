@@ -312,7 +312,10 @@ export function TeachingSource({
     }
   }
   async function browse(cloud = false) {
-    if (cloud) await browserApi().importCloudDocuments();
+    const sync=await browserApi().checkCloudDocuments(cloud?"import":"auto").catch((reason:Error)=>{
+      fail("读取云端失败，暂时只显示本机作品。"+reason.message);
+    });
+    if(sync?.conflicts.length) fail("部分作品存在版本冲突，已保留本机版本。请在作品页选择要使用的版本。");
     list((await browserApi().list()).items);
   }
   async function pin(p: TeachingPack) {

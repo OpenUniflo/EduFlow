@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Clock } from "lucide-react";
 import { classRequest, statusText, useClassData } from "./client";
-import { AssessedBody } from "./AssessedBody";
+import { AssessedBody, PublicTaskContent } from "./AssessedBody";
 import { createEditorV2 } from "@/features/workflow/domain/v2/factory";
 import { submittedWorkUrl, receiptUrl } from "./receiptLinks";
 import { browserApi } from "./taskReview";
@@ -119,10 +119,10 @@ export function ResultTask({
           {(receipt.error || error) && (
             <p role="alert">{error || receipt.error}</p>
           )}
-          {!runs && !receipt.error && <p role="status">正在读取提交版本…</p>}
-          {artifact ? <section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
+          {!artifact && !runs && !receipt.error && <p role="status">正在读取提交版本…</p>}
+          {artifact ? <><PublicTaskContent task={task}/><section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
             <p>{artifact.pack.root.definition.nodes.length} 个节点 · 已冻结作品，未提交个人输入和运行结果。</p>
-            <button onClick={()=>view(latest.id)}>查看画布</button></section> : task.rubric ? (
+            <button onClick={()=>view(latest.id)}>查看画布</button></section></> : task.rubric ? (
             runs?.length ? (
               <AssessedBody
                 task={task}
@@ -158,25 +158,25 @@ export function ResultTask({
                 {runs?.map((run) => (
                   <details className="wf-receipt" key={run.runId}>
                     <summary>
-                      {d.task.cases.find((x) => x.id === run.caseId)?.name} ·{" "}
+                      {task.cases.find((x) => x.id === run.caseId)?.name} ·{" "}
                       {run.document.definition.name} v
                       {run.document.definition.revision}
                     </summary>
                     <CaseInput
                       example={
-                        d.task.cases.find((c) => c.id === run.caseId)?.input
+                        task.cases.find((c) => c.id === run.caseId)?.input
                       }
                       input={run.input}
-                      schema={d.task.inputSchema}
+                      schema={task.inputSchema}
                     />
                     <h4>工作流输出</h4>
-                    <p>{valueSummary(run.output, d.task.outputSchema)}</p>
+                    <p>{valueSummary(run.output, task.outputSchema)}</p>
                   </details>
                 ))}
               </section>
               <details className="rf-card">
                 <summary>任务说明与参考资料</summary>
-                <TaskBrief task={d.task} />
+                <TaskBrief task={task} />
               </details>
             </>
           )}

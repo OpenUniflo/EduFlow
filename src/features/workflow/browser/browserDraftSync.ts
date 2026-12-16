@@ -30,11 +30,11 @@ export function sameHead(a: WorkflowDocumentV2, b: WorkflowDocumentV2) {
 }
 
 export function syncAction(local: LocalDocument | undefined, remote: BrowserCloudDraft, preference: SyncPreference | undefined, mode: SyncMode) {
-  if (local?.document.archived || (mode === "auto" && preference?.paused)) return "skip";
-  if (!local) return mode === "import" ? "replace" : "skip";
+  if (remote.document.archived || local?.document.archived || (mode === "auto" && preference?.paused)) return "skip";
+  if (!local) return mode === "inspect" ? "skip" : "replace";
   const base = local.cloud;
   const version = base?.version ?? preference?.version ?? 0;
-  if (remote.version < version || (mode === "auto" && (!version || remote.version === base?.version))) return "skip";
+  if (remote.version < version || (mode === "auto" && remote.version === base?.version)) return "skip";
   if (sameHead(local.document, remote.document)) return "match";
   if (base?.version === remote.version && base.revision === local.document.definition.revision
     && base.editorRevision === local.document.editor.editorRevision) return "skip";

@@ -653,6 +653,10 @@ export function NodeOutputsTable(props: NodeOutputsTableProps) {
       </div>;
     })}
     {!rows.length ? <p className="wf-outputs-empty">这个节点还没有写入流程数据的输出。点击右上角「＋ 添加输出」。</p> : null}
+    {addOpen && !readOnly && node.type === "core.llm" && onAddOutputs &&
+      <details><summary>使用内置输出 · 工具建议或对话消息</summary>
+        <OutputStructurePicker node={node} tool={tool} operation={props.operation} writes={writes} stateSchema={stateSchema} lastOutput={lastOutput} onAdd={addRows} onClose={() => onCloseAdd?.()} />
+      </details>}
     {addOpen && !readOnly && canAdd ? (node.type === "core.llm"
       ? <NewStructuredFieldForm node={node} existing={existingStructured} answerReaderIds={answerReaderIds} nodeLabels={nodeLabels} onAdd={field => onAddStructuredField?.(field)} onClose={() => onCloseAdd?.()} />
       : <OutputStructurePicker node={node} tool={tool} operation={props.operation} writes={writes} stateSchema={stateSchema} lastOutput={lastOutput} onAdd={addRows} onClose={() => onCloseAdd?.()} />) : null}

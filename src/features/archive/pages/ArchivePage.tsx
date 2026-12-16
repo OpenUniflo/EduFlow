@@ -1,3 +1,8 @@
+import { useClassData } from "@/features/course/classroom/client";
+import { classroomCourseRuntime, classroomCourseState } from "@/features/course/classroom/courseCatalog";
+import type { ClassCourseMap } from "@/features/course/classroom/courseMap";
+import type { KnowledgeGraph } from "@/features/knowledge/types";
+import type { UserKnowledgeRecord } from "@/features/profile/types";
 import { Lock, Network, RefreshCcw } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +33,7 @@ import { ArchiveCourseFocusBar, ArchiveDraftFocusBar, ArchiveLevelChip, ArchiveN
 import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
 import { ArchiveSearchPanel } from "../components/ArchiveSearchPanel";
 import type { ArchiveAtlasSceneHandle } from "../components/ArchiveAtlasScene";
-import { archiveCourseKnowledgeIds, searchArchive, type ArchiveCourse, type ArchiveModel } from "../model/atlasModel";
+import { buildArchiveModel, archiveCourseKnowledgeIds, searchArchive, type ArchiveCourse, type ArchiveModel } from "../model/atlasModel";
 import { useArchiveModelData } from "../model/useArchiveModel";
 import { communityByNodeId, detectAtlasCommunities } from "../model/atlasCommunities";
 import { readAtlas3DLayoutCache, type Atlas3DLayout } from "../model/atlas3dLayout";
@@ -172,12 +177,36 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [searchParams, setSearchParams] = useSearchParams();
   const urlState = useMemo(() => parseArchiveSearch(location.search), [location.search]);
   const [refreshToken, setRefreshToken] = useState(0);
-  const { model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
+  const { governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
   const classCatalog = useStudentCourseCatalog(session, Boolean(session && session.role === "student"));
   const classroomCourses = useMemo<ArchiveCourse[]>(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts), [classCatalog.counts, classCatalog.groups]);
-  const model = useMemo<ArchiveModel | null>(() => baseModel
-    ? { ...baseModel, courses: [...classroomCourses, ...baseModel.courses] }
-    : null, [baseModel, classroomCourses]);
+  const [focusedCourseId, setFocusedCourseId] = useState<string | null>(urlState.focus.type === "course" ? urlState.focus.id : null);
+  const issued = classroomCourses.find(course=>course.id===focusedCourseId)?.classroom;
+  const edition = useClassData<{map:ClassCourseMap; graph:KnowledgeGraph; revision:number; statuses:UserKnowledgeRecord[]}>(
+    "course-map",{id:issued?.deliveryId??""},refreshToken,!!issued && !!session,session?.userId??""
+  );
+  const projection = useMemo(()=>{
+    const data=edition.data;
+    if(!session || !issued || !data || data.revision!==issued.revision)return;
+    const rows=classCatalog.deliveries.filter(row=>row.courseId===issued.courseId && row.classId===issued.classId);
+    const runtime=classroomCourseRuntime(data.map,issued.classId,issued.courseId,issued.revision);
+    const state=classroomCourseState(data.map,rows,session.userId,issued.revision);
+    const knowledge=Array.from(new Map([...records,...data.statuses].map(row=>[row.nodeId,row])).values());
+    const merged={
+      ...graph,
+      nodes:Array.from(new Map([...graph.nodes,...data.graph.nodes].map(n=>[n.id,n])).values()),
+      edges:Array.from(new Map([...graph.edges,...data.graph.edges].map(e=>[e.id,e])).values())
+    };
+    const model=buildArchiveModel({graph:merged,governance:atlasGovernance,runtimes,records:knowledge,courseStates});
+    return {model,runtime,state,records:data.statuses,graph:data.graph};
+  },[session,issued,edition.data,classCatalog.deliveries,graph,records,atlasGovernance,runtimes,courseStates]);
+  const model = useMemo<ArchiveModel | null>(() => {
+    const base=projection?.model??baseModel;
+    if(!base)return null;
+    const classes=classroomCourses.map(course=>projection && course.id===focusedCourseId ?
+      {...course,coveredKnowledgeIds:Array.from(new Set(projection.runtime.curriculumCoverages.map(c=>c.nodeId)))}:course);
+    return {...base,courses:[...classes,...base.courses]};
+  },[projection,baseModel,classroomCourses,focusedCourseId]);
   const classroomCourseById = useMemo(
     () => new Map(classroomCourses.flatMap((course) => course.classroom ? [[course.id, course] as const] : [])),
     [classroomCourses]
@@ -189,7 +218,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [searchOpen, setSearchOpen] = useState((urlState.panel === "search" || urlState.panel === "courses"));
 
   const [query, setQuery] = useState(urlState.search);
-  const [focusedCourseId, setFocusedCourseId] = useState<string | null>(urlState.focus.type === "course" ? urlState.focus.id : null);
+
   const [selectedPeopleIds, setSelectedPeopleIds] = useState<string[]>(urlState.comparePersonIds);
   const [people, setPeople] = useState<readonly FollowedPerson[]>([]);
   const [peopleError, setPeopleError] = useState("");
@@ -219,15 +248,16 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const communities = useMemo(() => model ? detectAtlasCommunities(model.nodes, model.edges) : [], [model]);
   const communityByNode = useMemo(() => communityByNodeId(communities), [communities]);
   const focusedCourse = useMemo(() => model?.courses.find((course) => course.id === focusedCourseId) ?? null, [focusedCourseId, model]);
-  const focusedRuntime = useMemo(() => runtimes.find((runtime) => runtime.course.id === focusedCourseId) ?? null, [focusedCourseId, runtimes]);
+  const focusedRuntime = useMemo(() => projection?.runtime ?? runtimes.find((runtime) => runtime.course.id === focusedCourseId) ?? null, [focusedCourseId, runtimes, projection]);
   const focusedGraphData = useMemo<CourseGraphData | null>(() => {
     if (!focusedRuntime) return null;
     try {
+      if(projection)return buildCourseGraphData(projection.runtime,projection.state,projection.graph,projection.records);
       return buildCourseGraphData(focusedRuntime, session ? courseStates.get(focusedRuntime.course.id) : undefined, graph, records);
     } catch {
       return null;
     }
-  }, [courseStates, focusedRuntime, graph, records, session]);
+  }, [courseStates, focusedRuntime, graph, records, session, projection]);
   // The course plane opens on the chapter the learner is actually on. This is
   // a projection of real course state; it only chooses a camera anchor.
   const currentChapterId = useMemo(() => focusedGraphData
@@ -236,8 +266,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   // Both the Archive course bar and the course page read the same projection:
   // learned/practicing/mastered all count as 已学.
   const focusedLearned = useMemo(() => focusedGraphData
-    ? summarizeLearnerState(records, focusedGraphData.knowledgeNodes.map((node) => node.id)).counts.acquired
-    : 0, [focusedGraphData, records]);
+    ? summarizeLearnerState(projection?.records??records, focusedGraphData.knowledgeNodes.map((node) => node.id)).counts.acquired
+    : 0, [focusedGraphData, records, projection]);
   // Collapsing the panel hides every trace of its result on the map; the
   // presentation itself stays available so reopening can restore valid hits.
   const visibleAssistant = assistantOpen ? assistant : EMPTY_PRESENTATION;
@@ -365,7 +395,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   // Course plane uses the existing ELK course projection.
   useEffect(() => {
     if (!focusedGraphData) { setCoursePlane(null); coursePlaneKeyRef.current = ""; return; }
-    const key = `${focusedGraphData.courseId}:${focusedGraphData.revision}`;
+    const key = JSON.stringify([focusedCourseId,issued?.revision,focusedGraphData.courseId,focusedGraphData.revision]);
     if (coursePlaneKeyRef.current === key && coursePlane) return;
     coursePlaneKeyRef.current = key;
     let live = true;
@@ -377,7 +407,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       if (live) console.error("Course plane layout failed", planeError);
     });
     return () => { live = false; };
-  }, [focusedGraphData]);
+  }, [focusedGraphData,focusedCourseId,issued?.revision]);
 
   // N08 brief: the draft Knowledge set is laid out by the same ELK projection.
   useEffect(() => {
@@ -515,11 +545,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     setPanelParam(null);
   }, [setPanelParam]);
 
-  const openClassroomCourse = useCallback((course: ArchiveCourse) => {
+  const openClassroomCourse = useCallback((course: ArchiveCourse, knowledge?:string) => {
     if (!course.classroom || leavingForCourse) return;
-    const returnTo = archiveHref({ panel: "courses" });
+    const returnTo = archiveHref({ focus: `course:${course.id}` });
     setLeavingForCourse(true);
-    navigate(`/classwork/${encodeURIComponent(course.classroom.deliveryId)}/course`, {
+    navigate(`/classwork/${encodeURIComponent(course.classroom.deliveryId)}/course`+(knowledge?"?focus="+encodeURIComponent(knowledge):""), {
       state: courseEntryState("archive", returnTo)
     });
   }, [leavingForCourse, navigate]);
@@ -527,7 +557,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const openCourse = useCallback((courseId: string, origin?: DOMRect, focusKnowledgeId?: string) => {
     if (!courseId || leavingForCourse) return;
     const classroom = classroomCourseById.get(courseId);
-    if (classroom) { openClassroomCourse(classroom); return; }
+    if (classroom) { openClassroomCourse(classroom,focusKnowledgeId); return; }
     // Capture the exact course-plane cards and camera before the Archive panels
     // fade. The entry overlay replays those rectangles, and returning restores
     // the same camera instead of refitting a clipped plane.
@@ -547,8 +577,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
   const focusCourse = useCallback((courseId: string) => {
     if (!courseId) return;
-    const classroom = classroomCourseById.get(courseId);
-    if (classroom) { openClassroomCourse(classroom); return; }
     courseFramedRef.current = false;
     void preloadCourseImmersive().catch(() => undefined);
     setSelectedId(null);
@@ -561,7 +589,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     next.delete("panel");
     next.delete("search");
     setSearchParams(next, { replace: true });
-  }, [classroomCourseById, openClassroomCourse, searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams]);
 
   const clearCourseFocus = useCallback(() => {
     courseFramedRef.current = false;
@@ -852,6 +880,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         />
       ) : null}
 
+      {issued && !coursePlane && <div className="ef-archive-error-card" role="status">
+        {edition.error || (edition.data && !focusedGraphData ? "当前班级版本无法生成课程图" : "正在载入班级课程…")}
+        <button type="button" onClick={clearCourseFocus}>返回星图</button>
+        {focusedCourse && <button type="button" onClick={()=>openCourse(focusedCourse.id)}>进入课程</button>}
+      </div>}
       {focusedCourse && coursePlane ? <ArchiveCourseFocusBar course={focusedCourse} learned={focusedLearned} leftInset={leftInset} onOpen={(origin) => openCourse(focusedCourse.id, origin)} /> : null}
       {assistantDraft && visibleAssistant.brief ? <ArchiveDraftFocusBar title={visibleAssistant.brief.goal} knowledgeCount={visibleAssistant.draftIds.length} weeks={plannedWeeks(visibleAssistant.brief.requestedAdjustments, visibleAssistant.draftIds.length)} leftInset={leftInset} /> : null}
 
