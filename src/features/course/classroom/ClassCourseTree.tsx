@@ -1,3 +1,4 @@
+import type { StudentPractice } from "./studentPractice";
 import { cameraForViewport, type EditorView } from "./editorView";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
@@ -27,7 +28,14 @@ function hasGraphics() {
   return graphics;
 }
 export function ClassCourseTree(props: TreeProps) {
-  const structure = classStructure(props.map);
+  const structure = props.practicePlan
+    ? JSON.stringify({
+        chapters: props.practicePlan.chapters.map(ch => ({
+          id: ch.id, ids: ch.items.map(step => step.taskId),
+        })),
+        edges: [],
+      })
+    : classStructure(props.map);
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof classPlane>>>();
   const [error, fail] = useState(false);
@@ -56,6 +64,7 @@ export function ClassCourseTree(props: TreeProps) {
   return <TreeScene {...props} layout={result} />;
 }
 type TreeProps = {
+  practicePlan?: StudentPractice;
   courseId: string;
   memory: EditorView;
   detailOpen: boolean;
@@ -72,6 +81,7 @@ type TreeProps = {
   chapterActions?: ChapterActions;
 };
 function TreeScene({
+  practicePlan,
   memory,
   detailOpen,
   map,
@@ -88,15 +98,21 @@ function TreeScene({
   layout,
 }: TreeProps & { layout: Awaited<ReturnType<typeof classPlane>> }) {
   const knowledge = useMemo(
-    () =>
+    () => practicePlan ? [] :
       map.chapters.flatMap((ch) =>
         ch.nodes.map((n) => ({ ...n, chapterId: ch.id })),
       ),
-    [map],
+    [map, practicePlan],
   );
-  const path = [...new Map(knowledge.map((n) => [n.id, n] as const)).values()];
+  const editorPath = [...new Map(knowledge.map(n => [n.id, n] as const)).values()];
+  const path = practicePlan?.steps.map(step => ({ id: step.taskId, title: step.title })) ?? editorPath;
   const kIds = new Set(path.map((n) => n.id));
   const frames: StageChapter[] = layout.frames.map((frame, i) => {
+    const section = practicePlan?.chapters.find(c => c.id === frame.id);
+    if (section) return {
+      ...frame, tone: 1, displayNumber: i + 1, title: section.title,
+      meta: section.completed + "/" + section.items.length,
+    };
     const chapter = map.chapters.find((c) => c.id === frame.id);
     const rows = chapter?.nodes ?? [];
     return {
@@ -206,7 +222,7 @@ function TreeScene({
     <ChapterCanvasTools
       frames={geometry.frames}
       points={geometry.points}
-      knowledge={path}
+      knowledge={editorPath}
       actions={chapterActions}
       addTask={addTask}
       practice={practice}
@@ -235,8 +251,17 @@ function TreeScene({
       if (edge.target === active) adjacent.add(edge.source);
     }
   }
-  const nodes: StageNode[] = geometry.points.flatMap((p) => {
+  const nodes: StageNode[] = geometry.points.flatMap<StageNode>((p) => {
     const index = indexById.get(p.id) ?? 0;
+    const step = practicePlan?.byId.get(p.id);
+    if (step) return [{
+      id: "mirror-" + step.taskId, kind: "assignment", chapterId: step.taskId,
+      title: step.title, code: String(index + 1).padStart(2, "0"),
+      x: p.x, y: p.y, z: 0, width: 184, height: 64, tone: 1 as const,
+      status: step.status,
+      statusLine: step.stateLabel, current: step.status === "current",
+      count: 1,
+    }];
     const n = knowledge.find((n) => n.id === p.id);
     if (!n) return [];
     const tasks = n.tasks;
@@ -304,7 +329,7 @@ function TreeScene({
     highlighted: !!active && (edge.source === active || edge.target === active),
   }));
   const beam = path
-    .filter((n) => byId.has(n.id))
+    .filter((n) => byId.has((practice ? "mirror-" : "") + n.id))
     .map((n) => byId.get((practice ? "mirror-" : "") + n.id)!);
   const label = practice ? "动手任务" : "知识点";
   function pick(k: string) {
@@ -381,6 +406,7 @@ function TreeScene({
               >
                 <small>第 {f.displayNumber} 章</small>
                 <b>{f.title}</b>
+                {practicePlan && <small>{f.meta}</small>}
               </div>
             ))}
             <svg
@@ -409,6 +435,14 @@ function TreeScene({
               )}
             </svg>
             {geometry.points.map((p) => {
+              const step = practicePlan?.byId.get(p.id);
+              if (step) return (
+                <button key={p.id} data-anchor={p.id} className="st-pair practice"
+                  style={{ left: p.x, top: p.y }} onClick={() => choose(p.id, true)}>
+                  <span>{step.stateLabel}</span>
+                  <b><Layers size={15} /> {step.title}</b>
+                </button>
+              );
               const n = knowledge.find((n) => n.id === p.id);
               if (!n) return null;
               const tasks = n.tasks;
@@ -448,7 +482,7 @@ function TreeScene({
           role="toolbar"
           aria-label="课程树工具"
         >
-          <div
+          {!practicePlan && <div
             className="ef-imm-segmented is-inline"
             aria-label="课程树显示内容"
           >
@@ -462,7 +496,7 @@ function TreeScene({
                 {v}
               </button>
             ))}
-          </div>
+          </div>}
           <button
             type="button"
             aria-pressed={route}
@@ -475,12 +509,12 @@ function TreeScene({
             显示学习路线
           </button>
           <label className="st-locate">
-            定位节点{" "}
+            {"定位" + (practicePlan ? "任务" : "节点")}{" "}
             <select
               value={kIds.has(anchor) ? anchor : ""}
               onChange={(e) => {
                 if (e.target.value) {
-                  choose(e.target.value, practice, true);
+                  if (!practicePlan) choose(e.target.value, practice, true);
                   stage.current?.reveal(
                     (practice ? "mirror-" : "") + e.target.value,
                   );
@@ -492,8 +526,8 @@ function TreeScene({
                 }
               }}
             >
-              <option value="">选择节点</option>
-              {knowledge.map((n) => (
+              <option value="">选择{practicePlan ? "任务" : "节点"}</option>
+              {path.map((n) => (
                 <option key={n.id} value={n.id}>
                   {n.title}
                 </option>

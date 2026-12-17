@@ -1,7 +1,7 @@
 import type { StudentDelivery } from "./model";
 
 export function studentTaskStatus(delivery: StudentDelivery) {
-  switch (delivery.latest?.status) {
+  switch (delivery.latest?.withdrawn_at ? undefined : delivery.latest?.status) {
     case "accepted":
       return "已通过";
     case "needs_revision":

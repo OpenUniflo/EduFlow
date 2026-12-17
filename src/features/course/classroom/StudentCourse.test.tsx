@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { expect, it, vi } from "vitest";
+import type { MockSession } from "@/features/auth/types";
+import { StudentCourse } from "./StudentCourse";
+
+const { reload, mine } = vi.hoisted(() => ({
+  reload: vi.fn(),
+  mine: { deliveries: [
+    { classId: "a", courseId: "c", id: "issued", taskId: "t", title: "检查输入", revision: 1,
+      publishedAt: "2026-01-01", latest: { status: "submitted" } },
+    { classId: "b", courseId: "c", id: "other", taskId: "hidden", title: "其他班", revision: 1,
+      publishedAt: "2026-01-01", latest: null },
+  ] },
+}));
+vi.mock("./client", () => ({
+  useClassData: (action: string) => ({ reload, data: action === "mine" ? mine : {
+    revision: 1, map: { title: "课堂练习", chapters: [{ id: "ch", title: "输入输出", nodes: [{
+      id: "secret", title: "隐藏的知识", content: "隐藏的内容", materials: [],
+      tasks: [{ id: "t", title: "检查输入" }, { id: "hidden", title: "其他班" }],
+    }] }] },
+  } }),
+}));
+vi.mock("./StudentWork", () => ({
+  StudentTask: ({ deliveryId, close }: { deliveryId: string; close(): void }) =>
+    <button onClick={close}>返回任务列表 {deliveryId}</button>,
+}));
+
+it("keeps old knowledge links closed, refreshes reviews and only opens assigned tasks", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const session: MockSession = {
+    userId: "student", role: "student", name: "Sample", email: "student@example.test",
+    capabilities: [], createdAt: "2026-01-01",
+  };
+  const base = "/classwork/issued/course?view=route&node=secret&layer=knowledge";
+  const router = createMemoryRouter([
+    { path: "/classwork/:deliveryId/course", element: <StudentCourse session={session} /> },
+  ], { initialEntries: [base] });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<RouterProvider router={router} />));
+    expect(host.textContent).toContain("已完成 1 / 1");
+    expect(host.textContent).not.toMatch(/知识|隐藏的内容|其他班|学习证据|已学/);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    await act(async () => { vi.advanceTimersByTime(30000); });
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await act(async () => { vi.advanceTimersByTime(30000); });
+    expect(reload).toHaveBeenCalledTimes(1);
+    await act(async () => { await router.navigate(base + "&item=t"); });
+    expect(host.textContent).toContain("返回任务列表 issued");
+    await act(async () => host.querySelector("button")!.click());
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("已完成 1 / 1");
+    await act(async () => { await router.navigate(base + "&task=other"); });
+    expect(host.textContent).toContain("此任务不属于当前班级课程");
+  } finally {
+    await act(async () => root.unmount());
+    router.dispose();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

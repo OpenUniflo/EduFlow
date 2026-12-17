@@ -155,6 +155,7 @@ export function CourseRouteView({
     ?? layout.headers.find((header) => header.id === headerForStep(layout, current)?.id)
     ?? layout.headers[0];
   const activeSteps = activeHeader ? steps.filter((step) => step.chapterId === activeHeader.chapterId) : [];
+  const practiceOnly = trail && steps.length > 0 && steps.every(step => step.kind === "practice");
   const knowledgeSteps = activeSteps.filter((step) => step.kind !== "practice" || step.learned != null);
   const activeDone = knowledgeSteps.filter((step) => step.learned ?? step.status === "done").length;
 
@@ -434,7 +435,9 @@ export function CourseRouteView({
       <div className="ef-imm-route-sticky" role="status" style={{ width: `${layout.width}px` }}>
         <BookOpen size={14} aria-hidden="true" />
         <b>{activeHeader?.title ?? currentChapterHeader?.title ?? courseTitle ?? "课程路线"}</b>
-        <span>{trail?activeSteps.length+" 站":"已学 "+activeDone+" / "+knowledgeSteps.length}</span>
+        <span>{practiceOnly
+          ? "已完成 " + activeSteps.filter(step => step.status === "done").length + " / " + activeSteps.length
+          : trail ? activeSteps.length + " 站" : "已学 " + activeDone + " / " + knowledgeSteps.length}</span>
       </div>
       <div className="ef-imm-route-wrap" style={{ width: `${layout.width}px`, maxWidth: "100%" }}>
         {showHeader ? <header className="ef-imm-route-head">

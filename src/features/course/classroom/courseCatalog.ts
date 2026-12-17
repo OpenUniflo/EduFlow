@@ -258,7 +258,7 @@ export function classroomCourseRuntime(
 }
 
 // A delivery in the route identifies the map. Only an explicit task link selects a past round.
-function deliveryAt(rows: StudentDelivery[], revision: number, latestRevision: number) {
+export function deliveryAt(rows: StudentDelivery[], revision: number, latestRevision: number) {
   return rows.filter(d => d.revision === revision || (revision === latestRevision && d.revision < revision)).sort(roundOrder)[0];
 }
 

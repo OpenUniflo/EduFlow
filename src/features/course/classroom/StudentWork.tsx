@@ -528,7 +528,7 @@ function TaskWorkspace({
             <>
               {d.blocked && (
                 <p role="status">
-                  {d.blocked} {task.knowledge.map((n) => n.title).join("、")}
+                  {d.blocked}
                 </p>
               )}
               {promptId&&<WorkflowDialog title="启动输入" className="wf-run-dialog" onClose={()=>{if(!uploading)ask("")}}>

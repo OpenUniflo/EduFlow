@@ -1,3 +1,4 @@
+import type { StudentPractice } from "./studentPractice";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { CoursePageHeader } from "../pages/CoursePageHeader";
 import "../pages/coursePage.css";
@@ -56,7 +57,7 @@ export function ClassCourseCanvas({
   close,
   selected,
   selectedTask,
-  learner = false,
+  practicePlan,
   pending,
   nodeDetail,
   initialTaskLayer = false,
@@ -82,11 +83,12 @@ export function ClassCourseCanvas({
   selected: string;
   selectedTask?: string;
   pending?: ReactNode;
-  learner?: boolean;
+  practicePlan?: StudentPractice;
   nodeDetail?: ReactNode;
   initialTaskLayer?: boolean;
 }) {
   const navigate = useNavigate();
+  const learner = !!practicePlan;
   const closeRef = useRef(close);
   closeRef.current = close;
   const opened = Boolean(nodeDetail);
@@ -99,12 +101,12 @@ export function ClassCourseCanvas({
     params,
     !learner && params.has("resume") ? (memory.view ?? "tree") : "tree",
   );
-  const practice = params.has("layer")
+  const practice = learner || (params.has("layer")
     ? params.get("layer") === "practice"
     : params.has("resume")
       ? (memory.practice ?? initialTaskLayer)
-      : initialTaskLayer;
-  const anchor = selected || params.get("anchor") || "";
+      : initialTaskLayer);
+  const anchor = learner ? params.get("station") ?? "" : selected || params.get("anchor") || "";
   const taskAnchor = selectedTask || params.get("station");
   const focus = taskAnchor ? "assignment:" + taskAnchor : anchor;
   useLayoutEffect(() => {
@@ -184,8 +186,14 @@ export function ClassCourseCanvas({
     };
   }, [opened, cancelConnection]);
   const nodes = map.chapters.flatMap((ch) => ch.nodes);
-  const learnedCount = nodes.filter((node) => learned.has(node.id)).length;
+  const total = practicePlan?.steps.length ?? nodes.length;
+  const completed = practicePlan?.completed ?? nodes.filter(node => learned.has(node.id)).length;
   const choose = (id: string, practice: boolean) => {
+    if (practicePlan) {
+      const step = practicePlan.byId.get(id);
+      if (step) inspect(step.nodeId, step.taskId);
+      return;
+    }
     const node = nodes.find((n) => n.id === id);
     if (node)
       inspect(
@@ -214,15 +222,14 @@ export function ClassCourseCanvas({
         <CoursePageHeader
           courseTitle={map.title}
           model={{
-            chapterCount: map.chapters.length,
-            total: nodes.length,
-            learned: learnedCount,
-            progress: nodes.length
-              ? Math.round((100 * learnedCount) / nodes.length)
-              : 0,
+            chapterCount: practicePlan?.chapters.length ?? map.chapters.length,
+            total,
+            learned: completed,
+            progress: total ? Math.round(100 * completed / total) : 0,
             currentChapter: null,
           }}
           authenticated
+          taskProgress={learner}
           designStatus={designStatus}
           actions={
             <div className="cw-header-actions">
@@ -273,7 +280,9 @@ export function ClassCourseCanvas({
         data-detail={view === "tree" && opened && !collapsed}
       >
         {pending ||
-          (!map.chapters.length ? (
+          (practicePlan && !total ? (
+            <p className="cw-course-empty">暂无实训任务</p>
+          ) : !map.chapters.length ? (
             <div className="cw-course-empty">
               {edit ? (
                 <button
@@ -297,6 +306,7 @@ export function ClassCourseCanvas({
             >
               <ClassCourseTree
                 courseId={courseId}
+                practicePlan={practicePlan}
                 map={map}
                 taskStates={taskStates}
                 learning={learning}
@@ -316,6 +326,7 @@ export function ClassCourseCanvas({
             </Suspense>
           ) : (
             <ClassTrail
+              practicePlan={practicePlan}
               map={map}
               actions={actions}
               learning={learning}

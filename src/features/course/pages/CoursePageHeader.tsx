@@ -7,6 +7,7 @@ export type CoursePageHeaderProps = {
   courseTitle: string;
   model: CourseHeaderModel;
   authenticated: boolean;
+  taskProgress?: boolean;
   designStatus?: string;
   actions?: ReactNode;
   view: CourseView;
@@ -22,14 +23,14 @@ export type CoursePageHeaderProps = {
 export function CoursePageHeader({
   courseTitle,
   model,
-  authenticated, designStatus, actions,
+  authenticated, taskProgress, designStatus, actions,
   view,
   backLabel,
   onBack,
   onViewChange
 }: CoursePageHeaderProps) {
   const progressLabel = authenticated
-    ? `已学 ${model.learned} / ${model.total}`
+    ? `${taskProgress ? "已完成" : "已学"} ${model.learned} / ${model.total}`
     : `公开课程 · 只读 · ${model.chapterCount} 章 · ${model.total} 个知识点`;
   return <header className="ef-course-page-header">
     <button type="button" className="ef-course-page-back" onClick={onBack} aria-label={`返回${backLabel}`}>

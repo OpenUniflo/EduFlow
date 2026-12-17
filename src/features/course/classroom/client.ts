@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 export async function classRequest<T>(
   action: string,
@@ -39,13 +39,14 @@ export function useClassData<T>(
   generation = 0,
   enabled = true,
   identity = "",
-): { data?: T; error?: string } {
+): { data?: T; error?: string; reload(): void } {
   const query = new URLSearchParams(params).toString();
   const [changes, refresh] = useState(0);
+  const reload = useCallback(() => refresh(n => n + 1), []);
   useEffect(() => {
     if (!enabled || !["counts","mine","delivery","groups","course-map"].includes(action)) return;
-    return observeClasswork(() => refresh(n => n + 1));
-  }, [enabled, action]);
+    return observeClasswork(reload);
+  }, [enabled, action, reload]);
   const key =
     identity + ":" + action + "?" + query + "#" + generation;
   const [result, setResult] = useState<{
@@ -74,7 +75,7 @@ export function useClassData<T>(
       live = false;
     };
   }, [action, key, query, enabled, changes]);
-  return enabled && result?.key === key ? result : {};
+  return enabled && result?.key === key ? { ...result, reload } : { reload };
 }
 export const statusText = (status?: string, started = false) =>
   status === "accepted"

@@ -1,3 +1,4 @@
+import type { StudentPractice } from "./studentPractice";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -18,6 +19,7 @@ import type { EditorView } from "./editorView";
 import "./trail.css";
 
 export function ClassTrail({
+  practicePlan,
   map,
   learning,
   learned,
@@ -32,6 +34,7 @@ export function ClassTrail({
   close,
   focus,
 }: {
+  practicePlan?: StudentPractice;
   map: ClassCourseMap;
   learning: ReadonlySet<string>;
   learned: ReadonlySet<string>;
@@ -60,13 +63,14 @@ export function ClassTrail({
     observer.observe(host);
     return () => observer.disconnect();
   }, []);
-  const chapters = map.chapters.map((c, i) => ({
+  const sections = practicePlan?.chapters ?? map.chapters;
+  const chapters = sections.map((c, i) => ({
     chapterId: c.id,
     chapterTitle: c.title,
     chapterNumber: i + 1,
   }));
   const nodes = map.chapters.flatMap((c) => c.nodes);
-  const { steps, current } = courseStops(
+  const { steps, current } = practicePlan ?? courseStops(
     map,
     learned,
     actions ? "design" : preview ? "preview" : "learner",
@@ -262,7 +266,9 @@ export function ClassTrail({
               <strong>{map.title}</strong>
               <p>{map.goal}</p>
               <small>
-                {actions
+                {practicePlan
+                  ? "已完成 " + practicePlan.completed + " / " + steps.length
+                  : actions
                   ? map.chapters.length +
                     " 章节 · " +
                     nodes.length +
@@ -303,7 +309,7 @@ export function ClassTrail({
                 <ListTree />
                 章节导航
               </h3>
-              {map.chapters.map((c, i) => (
+              {sections.map((c, i) => (
                 <button
                   key={c.id}
                   onClick={() => {
@@ -323,6 +329,7 @@ export function ClassTrail({
                 >
                   <b>{String(i + 1).padStart(2, "0")}</b>
                   {c.title}
+                  {"items" in c && <span>{c.completed}/{c.items.length}</span>}
                 </button>
               ))}
             </section>

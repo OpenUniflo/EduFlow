@@ -3,15 +3,7 @@ import type { ClassCourseMap } from "./courseMap";
 
 export type CourseStop = WindingStepInput & { nodeId: string; taskId?: string };
 
-// Presentation only. Eligibility, knowledge acquisition and submissions remain
-// owned by the corresponding services. A shared task appears at its last coverage.
-export function courseStops(
-  map: ClassCourseMap,
-  learned: ReadonlySet<string>,
-  role: "design" | "preview" | "learner",
-  taskStates?: ReadonlyMap<string, string>,
-  learning?: ReadonlySet<string>,
-) {
+export function orderedCoverage(map: ClassCourseMap) {
   const seen = new Set<string>();
   const sequence = map.chapters.flatMap((chapter, index) =>
     chapter.nodes.flatMap((node) => {
@@ -32,6 +24,19 @@ export function courseStops(
       node.tasks.map((t) => [t.id, node.id] as const),
     ),
   );
+  return { sequence, last };
+}
+
+// Presentation only. Eligibility, knowledge acquisition and submissions remain
+// owned by the corresponding services. A shared task appears at its last coverage.
+export function courseStops(
+  map: ClassCourseMap,
+  learned: ReadonlySet<string>,
+  role: "design" | "preview" | "learner",
+  taskStates?: ReadonlyMap<string, string>,
+  learning?: ReadonlySet<string>,
+) {
+  const { sequence, last } = orderedCoverage(map);
   const steps: CourseStop[] = [];
   for (const { node, ...chapter } of sequence) {
     const done = learned.has(node.id);

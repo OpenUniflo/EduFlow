@@ -4,7 +4,7 @@ import {
   useCallback,
   useMemo,
   useEffect,
-  useState,
+  useRef,
 } from "react";
 import {
   useLocation,
@@ -12,25 +12,18 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import type { KnowledgeGraph } from "@/features/knowledge/types";
-import type { UserKnowledgeStatus } from "@/features/profile/types";
 import type { MockSession } from "@/features/auth/types";
 import { ClassCourseCanvas } from "./ClassCourseCanvas";
-import { CourseNodeReading, CourseTaskStop } from "./CourseNodeReading";
-import { ClassroomTaskHistory } from "./ClassroomCourseDetail";
 import { courseViewState, panelParams, type EditorView } from "./editorView";
-import { applicationServices } from "@/app/services/applicationServices";
+import { studentPractice } from "./studentPractice";
 import { resolveCourseEntry } from "../pages/courseEntry";
 
 import { useClassData } from "./client";
-import {
-  buildClassroomCourseSource,
-  studentCourseVersions,
-} from "./courseCatalog";
+import { studentCourseVersions } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
 import { RoundContext } from "./TaskRound";
-import { courseTaskDeliveries, roundLabel, studentTaskStatus } from "./studentCourseTasks";
+import { roundLabel, studentTaskStatus } from "./studentCourseTasks";
 import "../pages/coursePage.css";
 import "./classroom.css";
 import "./classCourseExperience.css";
@@ -58,22 +51,11 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const memory = useMemo<EditorView>(() => ({}), [deliveryId]);
-  const [, updateEvidence] = useState(0);
-  useEffect(
-    () =>
-      applicationServices.userKnowledgeRepository.subscribe(() =>
-        updateEvidence((v) => v + 1),
-      ),
-    [],
-  );
   const activeId = params.get("task");
   const view = courseViewState(params, "tree");
   const mapQuery = useClassData<{
     map: ClassCourseMap;
     revision: number;
-    learned?: string[];
-    graph: KnowledgeGraph;
-    statuses: { nodeId: string; status: UserKnowledgeStatus }[];
   }>("course-map", { id: deliveryId }, 0, true, owner);
   const mine = useClassData<{ deliveries: StudentDelivery[] }>(
     "mine",
@@ -89,9 +71,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
     (id: string) => {
       setParams(
         (previous) => {
-          const next = new URLSearchParams(previous);
-          next.delete("canvas");
-          next.delete("receipt");
+          const next = panelParams(previous);
+          next.delete("anchor");
+          next.delete("layer");
           next.set("task", id);
           return next;
         },
@@ -100,64 +82,30 @@ export function StudentCourse({ session }: { session: MockSession }) {
     },
     [location.state, setParams],
   );
-  const source = useMemo(() => {
-    if (
-      !here ||
-      !mapQuery.data?.map ||
-      !mapQuery.data.graph ||
-      !mapQuery.data.statuses
-    )
-      return null;
-    return buildClassroomCourseSource({
-      map: mapQuery.data.map,
-      classId: here.classId,
-      courseId: here.courseId,
-      className: here.className,
-      revision: mapQuery.data.revision,
-      deliveryId: here.id,
-      owner,
-      graph: mapQuery.data.graph,
-      statuses: mapQuery.data.statuses,
-      deliveries: rows,
-      openDelivery,
-    });
-  }, [here, mapQuery.data, openDelivery, owner, rows]);
-  const classRows = useMemo(
-    () =>
-      here
-        ? rows.filter(
-            (delivery) =>
-              delivery.classId === here.classId &&
-              delivery.courseId === here.courseId,
-          )
-        : [],
-    [here, rows],
+  const data = mapQuery.data;
+  const practice = useMemo(
+    () => here && data?.map ? studentPractice(data.map, here, rows, data.revision) : null,
+    [here, rows, data],
   );
-  const byTask = useMemo(
-    () =>
-      here
-        ? courseTaskDeliveries(rows, here)
-        : new Map<string, StudentDelivery[]>(),
-    [here, rows],
-  );
-  const active = activeId
-    ? rows.find(
-        (delivery) =>
-          delivery.id === activeId &&
-          delivery.classId === here?.classId &&
-          delivery.courseId === here?.courseId,
-      )
-    : undefined;
 
-  const versions = useMemo(() => studentCourseVersions(classRows), [classRows]);
+  const requested = activeId || practice?.byId.get(params.get("item") ?? "")?.deliveryId;
+  const wasInTask = useRef(false);
+  const reload = mine.reload;
+  useEffect(() => {
+    if (wasInTask.current && !requested) reload();
+    wasInTask.current = !!requested;
+  }, [requested, reload]);
+  // Teachers can return work from another device, outside the classwork event channel.
+  useEffect(() => {
+    if (requested || !practice?.awaitingReview) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") reload();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [requested, practice?.awaitingReview, reload]);
 
-  if (!here || !mapQuery.data?.map || !source) {
-    const error =
-      mapQuery.error ||
-      mine.error ||
-      (mapQuery.data && (!mapQuery.data.graph || !mapQuery.data.statuses)
-        ? "未能读取这个课程版本的知识点，请刷新重试。"
-        : "") ||
+  if (!here || !data?.map || !practice) {
+    const error = mapQuery.error || mine.error ||
       (mine.data && !here ? "这门班级课程已不可访问。" : "");
     return (
       <main className="cw-page">
@@ -169,17 +117,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
     );
   }
 
-  const map = mapQuery.data.map;
-  const learned = source.learnedNodeIds;
-  const learning = new Set(
-    mapQuery.data.statuses
-      .filter((row) => row.status === "learning")
-      .map((row) => row.nodeId),
-  );
-  const nodes = map.chapters.flatMap((chapter) => chapter.nodes);
-  const onMap = new Set(
-    nodes.flatMap((node) => node.tasks.map((task) => task.id)),
-  );
+  const { byTask, scoped, onMap, byId } = practice;
+  const versions = studentCourseVersions(scoped);
+  const active = scoped.find(row => row.id === requested);
   const earlier = [...byTask.values()]
     .filter((group) => !onMap.has(group[0].taskId))
     .flatMap((group) =>
@@ -189,97 +129,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
           delivery.latest?.status === "needs_revision",
       ),
     );
-  const taskStates = new Map<string, string>();
-  for (const taskId of onMap) {
-    const delivery = source.currentDelivery(taskId);
-    if (delivery) taskStates.set(taskId, studentTaskStatus(delivery));
+  function openTask(taskId: string) {
+    const step = byId.get(taskId);
+    if (step) openDelivery(step.deliveryId);
   }
-  const focus = params.get("focus")?.replace(/^knowledge:/, "");
-  const node = nodes.find((n) => n.id === (params.get("node") || focus));
-  const taskId = params.get("item") ?? "";
-  function inspect(id: string, task?: string, practice = false) {
-    const next = panelParams(params);
-    next.set("node", id);
-    next.set("anchor", id);
-    next.set("view", view === "route" ? "route" : "course");
-    if (view === "tree") next.set("layer", practice ? "practice" : "knowledge");
-    if (task) next.set("item", task);
-    if (practice && !task) next.set("tasks", "1");
-    setParams(next, { state: location.state });
-  }
-  function close() {
-    const next = panelParams(params);
-    if (node) next.set("anchor", node.id);
-    if (!next.has("view") && view === "tree") next.set("view", "course");
-    if (next.toString() !== params.toString())
-      setParams(next, { replace: true, state: location.state });
-  }
-  const history = node && (
-    <ClassroomTaskHistory
-      deliveries={node.tasks
-        .filter((t) => !taskId || t.id === taskId)
-        .flatMap((t) =>
-          source
-            .deliveriesForTask(t.id)
-            .filter((d) => d.id !== source.currentDelivery(t.id)?.id),
-        )}
-      onOpen={(d) => source.openTask(d.taskId, d.id)}
-    />
-  );
-  const evidence =
-    node &&
-    applicationServices.userKnowledgeRepository
-      .getUserKnowledge(owner)
-      .find((record) => record.nodeId === node.id)?.evidence;
-  const detail =
-    node &&
-    (taskId ? (
-      <CourseTaskStop
-        node={node}
-        map={map}
-        taskId={taskId}
-        openNode={(id) => inspect(id)}
-        openTask={() => source.openTask(taskId)}
-        preview={false}
-        taskStates={taskStates}
-        previousTasks={history}
-      />
-    ) : (
-      <>
-        <CourseNodeReading
-          node={node}
-          map={map}
-          taskStates={taskStates}
-          previousTasks={history}
-          tasksOnly={params.has("tasks")}
-          openNode={(id) => inspect(id)}
-          openTask={(id) => source.openTask(id)}
-          progress={
-            learned.has(node.id)
-              ? "已学"
-              : learning.has(node.id)
-                ? "学习中"
-                : "未开始"
-          }
-        />
-        <section>
-          <h3>我的学习证据</h3>
-          {evidence?.length ? (
-            <ul>
-              {evidence.map((e) => (
-                <li key={e.id}>
-                  {e.label}
-                  {e.createdAt &&
-                    " · " + new Date(e.createdAt).toLocaleDateString("zh-CN")}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>还没有学习记录。</p>
-          )}
-        </section>
-      </>
-    ));
   function changeVersion(revision: number) {
     const target = versions.find((version) => version.revision === revision);
     if (!target || target.revision === here!.revision) return;
@@ -289,42 +142,28 @@ export function StudentCourse({ session }: { session: MockSession }) {
     );
   }
   function closeTask() {
-    if (versions[0] && versions[0].deliveryId !== deliveryId) {
-      const next = new URLSearchParams(params);
-      for (const key of ["task", "canvas", "receipt"]) next.delete(key);
-      navigate({pathname:"/classwork/"+versions[0].deliveryId+"/course", search:next.toString()}, {replace:true,state:location.state});
-      return;
-    }
-    setParams(
-      (previous) => {
-        const value = new URLSearchParams(previous);
-        value.delete("task");
-        value.delete("canvas");
-        value.delete("receipt");
-        return value;
-      },
-      { replace: true, state: location.state },
-    );
+    const next = panelParams(params);
+    next.delete("layer");
+    next.delete("anchor");
+    if (active && byId.has(active.taskId)) next.set("station", active.taskId);
+    const target = versions[0]?.deliveryId ?? deliveryId;
+    navigate({ pathname: "/classwork/" + target + "/course", search: next.toString() },
+      { replace: true, state: location.state });
   }
 
   return (
     <>
-      {!activeId && (
+      {!requested && (
         <main className="cw-page cw-course cw-class-course">
           <ClassCourseCanvas
             courseId={here.courseId}
             key={here.id}
-            learner
+            practicePlan={practice}
             memory={memory}
-            map={map}
-            learned={learned}
-            learning={learning}
-            taskStates={taskStates}
-            selected={node?.id ?? ""}
-            selectedTask={taskId}
-            inspect={inspect}
-            close={close}
-            nodeDetail={detail}
+            map={data.map}
+            selected=""
+            inspect={(_, task) => { if (task) openTask(task); }}
+            close={() => {}}
             backLabel={entry.label}
             backTo={entry.returnTo}
             back={() => navigate(entry.returnTo)}
@@ -371,7 +210,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
           />
         </main>
       )}
-      {activeId &&
+      {requested &&
         (active ? (
           <Suspense fallback={<p role="status">正在打开课程任务…</p>}>
             <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery}}>
