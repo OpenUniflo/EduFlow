@@ -1,3 +1,4 @@
+import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { Plus, Search, Users } from "lucide-react";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
 import { Avatar } from "@/shared/ui/Avatar";
@@ -23,14 +24,15 @@ export function ArchivePeopleBar({ sessionName, people, selectedIds, searchExpan
         <button type="button" className="ef-atlas-people-courses atlas-discover-trigger" aria-expanded={searchExpanded} aria-controls="atlas-discover" onClick={onOpenSearch}>
           <Search size={15} aria-hidden />课程与搜索
         </button>
-      <button type="button" className="ef-atlas-people-social" onClick={onOpenPeople} aria-label="人与分享" title="人与分享">
+      {showSocialPreview() && <button type="button" className="ef-atlas-people-social" onClick={onOpenPeople} aria-label="人与分享" title="人与分享">
         <Users size={18} aria-hidden />
-      </button>
+      </button>}
       <span className="ef-atlas-people-sep" aria-hidden />
-      <button type="button" className={`ef-atlas-person-pill ${meActive ? "is-on" : ""}`} aria-label="我的地图" aria-pressed={meActive} onClick={(event) => onToggleMe(event.shiftKey)} title="我的地图（按住 Shift 可多选对比）">
+      <button type="button" className={`ef-atlas-person-pill ${meActive ? "is-on" : ""}`} aria-label="我的地图" aria-pressed={meActive} onClick={(event) => onToggleMe(event.shiftKey)} title={showSocialPreview()?"我的地图（按住 Shift 可多选对比）":"我的地图"}>
         <Avatar name={sessionName} size={24} personColor="me" decorative />
         <span>我</span>
       </button>
+      {showSocialPreview() && <>
       {people.filter((person) => person.sample).slice(0, 4).map((person) => {
         const active = selectedIds.includes(person.id);
         return (
@@ -42,6 +44,7 @@ export function ArchivePeopleBar({ sessionName, people, selectedIds, searchExpan
       })}
       <button type="button" className="ef-atlas-people-add" onClick={onOpenPeople} aria-label="添加关注的人" title="添加关注的人"><Plus size={15} aria-hidden /></button>
       <PreviewBadge className="ef-atlas-people-preview" />
+      </>}
     </nav>
   );
 }

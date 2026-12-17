@@ -1,3 +1,4 @@
+import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { useClassData } from "@/features/course/classroom/client";
 import { classroomCourseRuntime, classroomCourseState } from "@/features/course/classroom/courseCatalog";
 import type { ClassCourseMap } from "@/features/course/classroom/courseMap";
@@ -175,7 +176,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const location = useLocation();
   const reducedMotion = Boolean(useReducedMotion());
   const [searchParams, setSearchParams] = useSearchParams();
-  const urlState = useMemo(() => parseArchiveSearch(location.search), [location.search]);
+  const urlState = useMemo(() => {
+    const parsed = parseArchiveSearch(location.search);
+    if (showSocialPreview()) return parsed;
+    return { ...parsed, comparePersonIds: parsed.comparePersonIds.filter(id=>id==="me"),
+      panel: ["people","share","notifications"].includes(parsed.panel ?? "") ? undefined : parsed.panel };
+  }, [location.search]);
   const [refreshToken, setRefreshToken] = useState(0);
   const { governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
   const classCatalog = useStudentCourseCatalog(session, Boolean(session && session.role === "student"));
@@ -336,7 +342,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   }, [error, model]);
 
   useEffect(() => {
-    if (!session) { setPeople([]); return; }
+    if (!session || !showSocialPreview()) { setPeople([]); return; }
     let live = true;
     const repository = applicationServices.preview?.peopleRepository;
     if (!repository) { setPeopleError("关注关系尚未接入。"); return; }
@@ -771,7 +777,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   }, [onRetry, retrying]);
 
   const learners = useMemo(() => {
-    if (!selectedNode) return [];
+    if (!selectedNode || !showSocialPreview()) return [];
     return [
       { name: "我", color: "var(--p-me)", has: selectedNode.isMine },
       ...people.map((person) => ({ name: shortName(person), color: `var(--p-${person.accent})`, has: Boolean(person.sharedKnowledgeIds?.includes(selectedNode.id)) }))

@@ -1,3 +1,4 @@
+import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
 import { browserAI } from "@/shared/browser/release";
 import { AlertTriangle, ArrowRight, PanelLeft, RefreshCw } from "lucide-react";
@@ -244,7 +245,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
             <h2>{emptyTitle ?? "想聊点什么？"}</h2>
             <p>{emptyDescription ?? "可以问问题、说说想学什么，或者只是随便看看。"}</p>
           </div> : null}
-          {previewPerson ? <PreviewPersonCard person={previewPerson} /> : null}
+          {showSocialPreview() && previewPerson ? <PreviewPersonCard person={previewPerson} /> : null}
           {!messages.length && (emptyExamples?.length || suggestions.length) ? <div className="ef-home-suggestions is-empty" aria-label="示例">
             {emptyExamples?.length
               ? emptyExamples.map((example) => <button key={example.id} type="button" className="ef-ui-chip" onClick={example.onSelect}>{example.label}</button>)

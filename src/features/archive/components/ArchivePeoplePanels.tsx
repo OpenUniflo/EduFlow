@@ -1,3 +1,4 @@
+import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { ArrowRight, BookOpen, ChevronRight, Eye, Link2, Lock, Minus, Users, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ArchiveCourse, ArchiveModel, ArchiveNode } from "../model/atlasModel";
@@ -167,13 +168,13 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
 
       <footer className="ef-atlas-panel-foot">
         {view === "me" ? (
-          <><button type="button" className="ef-atlas-panel-cta" onClick={onOpenPeople}><Users size={13} aria-hidden />人与分享</button><button type="button" className="ef-atlas-panel-cta" onClick={() => onOpenCourse(model.courses.find((course) => course.state === "active")?.id ?? "")} disabled={!model.courses.some((course) => course.state === "active")}><BookOpen size={13} aria-hidden />进入课程</button></>
+          <>{showSocialPreview() && <button type="button" className="ef-atlas-panel-cta" onClick={onOpenPeople}><Users size={13} aria-hidden />人与分享</button>}<button type="button" className="ef-atlas-panel-cta" onClick={() => onOpenCourse(model.courses.find((course) => course.state === "active")?.id ?? "")} disabled={!model.courses.some((course) => course.state === "active")}><BookOpen size={13} aria-hidden />进入课程</button></>
         ) : view === "person" && single ? (
           <><button type="button" className="ef-atlas-panel-cta" onClick={() => onCompare(single.id)}>与我对比</button><button type="button" className="ef-atlas-panel-cta" onClick={onOpenPeople}><Users size={13} aria-hidden />人与分享</button></>
         ) : (
           <button type="button" className="ef-atlas-panel-cta" onClick={onOpenPeople}><Users size={13} aria-hidden />人与分享</button>
         )}
-        <span className="ef-atlas-panel-note"><Lock size={11} aria-hidden />只读 · 预览不写入学习状态</span>
+        <span className="ef-atlas-panel-note"><Lock size={11} aria-hidden />只读 · 查看地图不会改变学习状态</span>
       </footer>
     </aside>
   );

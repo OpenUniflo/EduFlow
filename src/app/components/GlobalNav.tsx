@@ -1,3 +1,4 @@
+import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { useClassData } from "@/features/course/classroom/client";
 import { Bell, Blocks, Eye, GraduationCap, History, Home, LayoutGrid, LogIn, Network, Settings2, ShieldCheck, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
@@ -84,10 +85,12 @@ export function GlobalNav({ session, onLogout, onOpenResources }: { session?: Mo
         onOpenPanel={() => navigate("/?panel=1")}
         items={[
           ...(onOpenResources ? [{ id: "resources", label: "资源中心", icon: <Blocks size={18} aria-hidden />, kbd: "MCP", onSelect: onOpenResources }] : []),
+          ...(showSocialPreview() ? [
           { id: "visibility", label: "地图可见性与分享", icon: <Eye size={18} aria-hidden />, kbd: "预览", onSelect: () => navigate("/archive?panel=share") },
           { id: "people", label: "关注的人", icon: <Users size={18} aria-hidden />, kbd: "预览", onSelect: () => navigate("/archive?panel=people") },
+          ] : []),
           { id: "settings", label: "设置", icon: <Settings2 size={18} aria-hidden />, onSelect: () => navigate("/settings") },
-          { id: "notifications", label: "通知", icon: <Bell size={18} aria-hidden />, kbd: "预览", onSelect: () => navigate("/archive?panel=notifications") }
+          ...(showSocialPreview() ? [{ id: "notifications", label: "通知", icon: <Bell size={18} aria-hidden />, kbd: "预览", onSelect: () => navigate("/archive?panel=notifications") }] : [])
         ]}
         onLogout={onLogout ? () => onLogout() : undefined}
       />,

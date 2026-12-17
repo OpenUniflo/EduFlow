@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PreviewReadOnlyError } from "@/features/profile/people/PeopleRepository";
 import { PreviewPeopleRepository } from "@/demo/preview/people/PreviewPeopleRepository";
 import { ArchivePeopleBar } from "@/features/archive/components/ArchivePeopleBar";
@@ -34,7 +34,16 @@ describe("Archive social preview boundary", () => {
     expect(repository.kind).toBe("preview");
   });
 
+  afterEach(()=>vi.unstubAllEnvs());
+  it("leaves the personal atlas and discovery available without sample identities",()=>{
+    vi.stubEnv("VITE_EDUFLOW_SOCIAL_PREVIEW","false");
+    const bar = renderToStaticMarkup(<ArchivePeopleBar sessionName="P3" people={[]} selectedIds={[]} onToggleMe={()=>{}} onTogglePerson={()=>{}} onOpenPeople={()=>{}} onOpenSearch={()=>{}}/>);
+    expect(bar).toContain("我的地图");
+    expect(bar).toContain("课程与搜索");
+    expect(bar).not.toMatch(/人与分享|示例数据|添加关注|多选对比/);
+  });
   it("marks every social region as preview and uses obviously sample identities", async () => {
+    vi.stubEnv("VITE_EDUFLOW_SOCIAL_PREVIEW","true");
     const repository = new PreviewPeopleRepository();
     repository.bindKnowledgeNodeIds(Array.from({ length: 40 }, (_, index) => `K${index}`));
     const people = await repository.listFollowed("owner");

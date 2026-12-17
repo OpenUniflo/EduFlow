@@ -1,3 +1,4 @@
+import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { deployment } from "@/shared/browser/deploymentFeatures";
 import { manageFiles } from "@/features/workflow/browser/localFiles";
 import type { FileRef } from "@/features/workflow/domain/v2/files";
@@ -171,7 +172,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
 
       <div className="ef-set-grid">
         <nav className="ef-set-rail" aria-label="设置分类">
-          {CATEGORIES.map((category) => {
+          {CATEGORIES.filter(category=>category.id!=="notifications"||showSocialPreview()).map((category) => {
             const Icon = category.icon;
             return (
               <button key={category.id} type="button" className={active === category.id ? "is-on" : ""} aria-current={active === category.id ? "true" : undefined} onClick={() => jumpTo(category.id)}>
@@ -247,6 +248,7 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
             ) : null}
           </Card>
 
+          {showSocialPreview() && <>
           <Card className="ef-set-card" id="settings-devices" aria-labelledby="settings-devices-title" data-preview="sample">
             <div className="ef-set-card-head">
               <h2 id="settings-devices-title">登录设备</h2>
@@ -279,9 +281,9 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
             <p className="ef-set-preview-note"><Lock size={12} aria-hidden />预览开关只改变本页显示，不会保存，也不会发出请求。</p>
           </Card>
 
-          <Card ref={privacyRef} className="ef-set-card" id="settings-privacy" aria-labelledby="settings-privacy-title" data-preview="sample">
+          <Card className="ef-set-card" aria-labelledby="settings-preview-privacy" data-preview="sample">
             <div className="ef-set-card-head">
-              <h2 id="settings-privacy-title">隐私</h2>
+              <h2 id="settings-preview-privacy">档案分享</h2>
               <PreviewBadge />
             </div>
             <div className="ef-set-row">
@@ -306,7 +308,11 @@ export function SettingsPage({ session, preview, onDisplayNameChange }: Settings
               <Lock size={14} aria-hidden />
               <span><b>永不展示：</b>分数、失败尝试、对话内容、AI 评价细节、未完成提交。分享链接可以随时撤销。</span>
             </div>
-          <LearningDataConsent />
+          </Card>
+          </>}
+          <Card ref={privacyRef} className="ef-set-card" id="settings-privacy" aria-labelledby="settings-privacy-title">
+            <div className="ef-set-card-head"><h2 id="settings-privacy-title">隐私</h2></div>
+            <LearningDataConsent />
           </Card>
         </div>
       </div>
