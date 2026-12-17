@@ -57,7 +57,7 @@ export function adviceEvidence(e:Evidence,secrets:string[]) {
     inputFields:Object.keys(e.definition.inputSchema.properties??{}),output:shape(e.output),
     error:e.error?safe(e.error):undefined,requirements:e.requirements?.map(safe)};
   const content=JSON.stringify(data);
-  if(containsBrowserRunSecret(data as JsonValue,secrets))
+  if(containsBrowserRunSecret(JSON.parse(content) as JsonValue,secrets))
     throw Error("摘要包含敏感字段，请检查后重试。");
   return content;
 }
