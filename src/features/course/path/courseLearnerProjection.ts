@@ -2,7 +2,8 @@ import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime"
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
 import type { NavigationDecision } from "@/shared/learning/navigation";
-import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegment, type LearnerEvidenceStatus } from "@/shared/learning/firstSegment";
+import { hasStartedAssignment } from "@/shared/learning/assignmentPresentation";
+import { buildFirstSegment, isPassedAssignment, type AssignmentProgressStatus, type FirstSegment, type LearnerEvidenceStatus } from "@/shared/learning/firstSegment";
 import { firstPracticeByNode, projectRouteAssignments } from "@/shared/learning/routeAssignments";
 import type { CourseAssignment } from "../types";
 import type { KnowledgeGraph, KnowledgeNode } from "@/features/knowledge/types";
@@ -25,6 +26,7 @@ export type CourseChapterGroup = {
 export type HomeCourseProjection = {
   orderedNodeIds: string[];
   segment: FirstSegment;
+  routeStatus: "not_started" | "in_progress" | "completed";
   chapters: CourseChapterGroup[];
   microByNode: ReadonlyMap<string, HomeMicroAsset>;
   courseId: string;
@@ -97,6 +99,15 @@ export function buildHomeCourseProjection(input: {
     knowledgeStatusByNode: statusByNode,
     assignmentStatusByAssignment: assignmentStatus
   });
+  // The first segment ends at the first assignment. The route spans the entire Course.
+  const started = orderedNodeIds.some((id) => {
+    const status = statusByNode.get(id);
+    return status !== undefined && status !== "explore";
+  }) || assignments.some(({ status }) => hasStartedAssignment(status));
+  const complete = started
+    && orderedNodeIds.every((id) => satisfiesTeachingPrerequisite(statusByNode.get(id)))
+    && assignments.every(({ assignmentId }) => isPassedAssignment(assignmentStatus.get(assignmentId)));
+
   const routeResources = new Map<string, { materialId: string; segmentId?: string }>();
   for (const { assignment } of assignments) {
     const resource = assignment.routePresentation;
@@ -131,6 +142,7 @@ export function buildHomeCourseProjection(input: {
   return {
     orderedNodeIds,
     segment,
+    routeStatus: complete ? "completed" : started ? "in_progress" : "not_started",
     chapters,
     microByNode,
     courseId: input.runtime.course.id,

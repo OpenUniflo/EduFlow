@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildHomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserAssignmentState, UserAssignmentStatus, UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
@@ -53,6 +54,35 @@ function state(courseId: string, assignmentStates: UserAssignmentState[], update
 }
 
 const learned = (nodeId: string, updatedAt = "2026-01-01T00:00:00Z"): UserKnowledgeRecord => ({ nodeId, status: "learned", updatedAt });
+
+describe("whole course route status", () => {
+  function project(records: UserKnowledgeRecord[], status: UserAssignmentStatus = "not_started") {
+    return buildHomeCourseProjection({
+      runtime: runtime("course", "Course", ["first", "later"], [{ id: "task", title: "Task", order: 0 }]),
+      records,
+      courseState: state("course", [assignmentState("task", status)], "2026-01-01"),
+      microFor: (id) => ({ pathId: id, title: id })
+    });
+  }
+
+  it("counts progress beyond an untouched first segment, excluding other courses", () => {
+    const route = project([learned("later")]);
+    expect(route.segment.started).toBe(false);
+    expect(route.routeStatus).toBe("in_progress");
+    expect(project([learned("outside"), { nodeId: "first", status: "explore" }], "not-started").routeStatus).toBe("not_started");
+    expect(project([{ nodeId: "later", status: "learning" }]).routeStatus).toBe("in_progress");
+    expect(project([], "started").routeStatus).toBe("in_progress");
+  });
+
+  it("requires all course knowledge and assignments for completion", () => {
+    const firstDone = project([learned("first")], "accepted");
+    expect(firstDone.segment.complete).toBe(true);
+    expect(firstDone.routeStatus).toBe("in_progress");
+    const allLearned = [learned("first"), learned("later")];
+    expect(project(allLearned, "submitted").routeStatus).toBe("in_progress");
+    expect(project(allLearned, "accepted").routeStatus).toBe("completed");
+  });
+});
 
 describe("My current Courses", () => {
   it("lists every active unfinished Course, newest activity first, and excludes a completed Course", () => {

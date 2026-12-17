@@ -44,7 +44,6 @@ describe("batch 2: one label source", () => {
       "src/features/archive/components/ArchiveCoursePanel.tsx",
       "src/features/archive/components/ArchivePeoplePanels.tsx",
       "src/features/profile/pages/ProfileKnowledgePage.tsx",
-      "src/features/home/MyPanel.tsx",
       "src/features/home/panelModel.ts"
     ]) {
       expect(read(file)).toContain("knowledgeState");
@@ -99,7 +98,7 @@ describe("batch 2: no hard-coded tool or count rules", () => {
     expect(read("src/shared/ui/HomeComposer.tsx")).toContain("加载更多");
   });
 
-  it("does not slice the route, Micro steps, recent learning or course matches", () => {
+  it("does not slice the route, Micro steps, current courses or course matches", () => {
     expect(read("api/_lib/assistantDisplayTool.ts")).not.toContain("slice(start, start + 4)");
     expect(read("api/_lib/assistantDisplayTool.ts")).not.toContain("steps: stepRows.slice(0, 12)");
     expect(read("src/features/assistant/cards/AssistantCardView.tsx")).not.toContain(".slice(0, 12)");

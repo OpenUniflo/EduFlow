@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { PanelActions } from "@/features/home/PanelActions";
-import { rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
+import { courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
 import type { RightPanel } from "@/features/home/rightPanel";
 import { coursePlaneTarget } from "@/features/archive/model/courseFit";
 
@@ -130,6 +130,24 @@ describe("panel URL state", () => {
       else expect(parsed).toEqual(panel);
     });
   }
+
+  it("returns from a course directly to My while retaining the conversation", () => {
+    const location = {
+      pathname: "/",
+      search: "?session=s1&object=route&objectCourseId=course&objectChapterId=ch&objectNodeId=n&from=my",
+      hash: "#latest"
+    };
+    const entry = courseRouteEntry(location, { kind: "my" });
+    expect(entry).toEqual({ entrySource: "my", entryReturnTo: "/?session=s1&panel=1#latest" });
+    const target = new URL(entry.entryReturnTo, "https://example.test");
+    expect(rightPanelFromParams(target.searchParams)).toEqual({ kind: "my" });
+  });
+
+  it("preserves a route entered from a conversation", () => {
+    const search = "?object=route&objectCourseId=course&fromMessage=msg";
+    expect(courseRouteEntry({ pathname: "/", search, hash: "" }, { kind: "none" }))
+      .toEqual({ entrySource: "home", entryReturnTo: "/" + search });
+  });
 
   it("removes stale object parameters when the panel closes", () => {
     const params = rightPanelParams(new URLSearchParams("session=s1&object=records&objectNodeId=old"), { kind: "none" });

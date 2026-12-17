@@ -1,0 +1,56 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { expect, it, vi } from "vitest";
+import type { MockSession } from "@/features/auth/types";
+import { groupStudentDeliveries } from "@/features/course/classroom/courseCatalog";
+import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
+import { MyPanel } from "./MyPanel";
+import { useMyPanelModel } from "./useMyPanelModel";
+
+vi.mock("./useMyPanelModel", () => ({ useMyPanelModel: vi.fn() }));
+vi.mock("@/features/course/classroom/useStudentCourseCatalog", () => ({ useStudentCourseCatalog: vi.fn() }));
+
+const session: MockSession = {
+  userId: "student", name: "Student", role: "student", email: "student@example.test",
+  capabilities: [], createdAt: "2026-01-01"
+};
+
+function renderPanel() {
+  return renderToStaticMarkup(
+    <MemoryRouter>
+      <MyPanel session={session} open onClose={vi.fn()} onOpenCourse={vi.fn()} />
+    </MemoryRouter>
+  );
+}
+
+it("shows only current courses, keeping the class link and ordinary course next step and progress", () => {
+  const deliveries = [{
+    id: "delivery", taskId: "task", roundNumber: 1, classId: "class", className: "Sample",
+    courseId: "shared", courseTitle: "Class course", revision: 2, publishedAt: "2026-01-01",
+    started: true, title: "Active task", latest: null
+  }];
+  vi.mocked(useStudentCourseCatalog).mockReturnValue({ groups: groupStudentDeliveries(deliveries), deliveries, counts: [] });
+  const course = { id: "personal", title: "Personal course", learned: 1, total: 4, updatedAt: "2026-01-01" };
+  vi.mocked(useMyPanelModel).mockReturnValue({ courses: [
+    { ...course, id: "shared", title: "Duplicate" },
+    { ...course, nextStep: { kind: "assignment", title: "Next assignment" } }
+  ] });
+
+  const html = renderPanel();
+  expect(html.match(/<section\b/g)).toHaveLength(1);
+  expect(html).toContain("当前课程");
+  expect(html).toContain("2 门");
+  expect(html).toContain('href="/classwork/delivery/course"');
+  expect(html).toContain("班级课程 · Sample · v2");
+  expect(html).toContain("下一步 · 动手任务：Next assignment");
+  expect(html).toContain("已学 1 / 4 个知识点");
+  expect(html).not.toMatch(/Duplicate|Active task|任务状态|最近(知识)?学习/);
+});
+
+it("shows just the course empty state when there are no courses", () => {
+  vi.mocked(useStudentCourseCatalog).mockReturnValue({ groups: [], deliveries: [], counts: [] });
+  vi.mocked(useMyPanelModel).mockReturnValue({ courses: [] });
+  const html = renderPanel();
+  expect(html).toContain("还没有正在学的课程。");
+  expect(html).not.toMatch(/任务状态|最近(知识)?学习|没有需要处理的任务|没有学习记录/);
+});

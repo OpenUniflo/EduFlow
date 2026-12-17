@@ -9,7 +9,9 @@ const OBJECT_KEYS = [
   "objectSegmentId",
   "objectAssignmentId",
   "objectAttemptId",
-  "objectMessageId"
+  "objectMessageId",
+  "from",
+  "fromMessage"
 ] as const;
 
 /**
@@ -86,4 +88,14 @@ export function rightPanelParams(params: URLSearchParams, panel: RightPanel): UR
     case "none": break;
   }
   return next;
+}
+
+/** Entering a Course from My returns to its list, not the intermediate route. */
+export function courseRouteEntry(location: { pathname: string; search: string; hash: string }, previous: RightPanel) {
+  const { pathname, search, hash } = location;
+  if (previous.kind !== "my") {
+    return { entrySource: "home", entryReturnTo: pathname + search + hash } as const;
+  }
+  const params = rightPanelParams(new URLSearchParams(search), previous);
+  return { entrySource: "my", entryReturnTo: pathname + "?" + params.toString() + hash } as const;
 }

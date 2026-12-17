@@ -21,7 +21,7 @@ import type { CourseRouteStepAction } from "@/features/course/path/CourseRoutePa
 import { buildHomeAssistantContext } from "@/features/home/homeAssistantContext";
 import { openPanelParams, openWorkspaceParams, removeWorkspaceParam } from "@/features/home/learningWorkspace";
 import { panelKey, panelBackLabel, previousRightPanel, reduceRightPanel, initialRightPanelState, type RightPanel } from "@/features/home/rightPanel";
-import { rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
+import { courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
 import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
 import { panelForTarget } from "@/features/home/panelForTarget";
 import { ActiveAssistantObjectContext, activeObjectKey, type ActiveAssistantObject } from "@/features/assistant/activeObject";
@@ -214,8 +214,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       return;
     }
     const next = rightPanelParams(searchParams, rightPanel);
-    next.delete("from");
-    next.delete("fromMessage");
     if (rightPanel.kind === "route") {
       if (previousPanel.kind === "my") next.set("from", "my");
       else if (messageOrigin.current) next.set("fromMessage", messageOrigin.current);
@@ -356,13 +354,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const activeObjectIdentity = activeObjectKey(activeObject);
   const objectContextVisible = Boolean(activeObject) && activeObjectIdentity !== dismissedObjectKey;
   const contexts = objectContextVisible && activeObject ? [{ id: "active-object", label: activeObject.title }] : [];
-
-  const cardAssignmentKeys = useMemo(() => assistant.chatMessages.flatMap((message) => (message.parts ?? []).flatMap((part) => {
-    if (part.type !== "tool-displayCard") return [];
-    const card = (part as { output?: { card?: { cardType?: string; courseId?: string; assignmentId?: string } } }).output?.card;
-    if ((card?.cardType === "practice" || card?.cardType === "evaluation") && card.courseId && card.assignmentId) return [`${card.courseId}:${card.assignmentId}`];
-    return [];
-  })), [assistant.chatMessages]);
 
   const hasLearningRecord = records.some((record) => record.status !== "explore");
   const hasConversation = assistant.chatMessages.length > 0 || Boolean(assistant.activeSessionId) || assistant.sessions.length > 0;
@@ -642,8 +633,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     // Commit the address first. The address effect opens this panel after the browser has saved its predecessor.
     setDismissedObjectKey(null);
     const params = rightPanelParams(searchParams, {kind:"route",courseId,nodeId,chapterId});
-    params.delete("from");
-    params.delete("fromMessage");
     if (rightPanel.kind === "my") params.set("from", "my");
     else if (messageOrigin.current) params.set("fromMessage", messageOrigin.current);
     setSearchParams(params, {state:location.state});
@@ -655,8 +644,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       setReturnCourseId(rightPanel.courseId);
       setDismissedObjectKey(null);
       const params = rightPanelParams(searchParams, previousPanel);
-      params.delete("from");
-      params.delete("fromMessage");
       setSearchParams(params, { replace: true, state: location.state });
       return;
     }
@@ -820,28 +807,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     showRoutePanel(courseId, origin);
   }
 
-  function openMyPractice(courseId: string, assignmentId: string, title: string, origin?: DOMRect) {
-    void openPractice(courseId, assignmentId, title, origin);
-  }
-
-  function openMyRecent(nodeId: string) {
-    setPanel(false);
-    // Recent learning is not limited to the active Course: resolve the path
-    // inside the Course that actually owns it before falling back to Global.
-    const owned = runtimes.flatMap((runtime) => {
-      const path = applicationServices.microLearningRepository.getPath(nodeId, { courseId: runtime.course.id, mode: "learn" });
-      return path ? [{ runtime, path }] : [];
-    })[0];
-    const path = owned?.path ?? applicationServices.microLearningRepository.getPath(nodeId, { mode: "learn" });
-    if (path) {
-      microHost.open({ pathId: path.id, knowledgeId: nodeId, ...(owned ? { courseId: owned.runtime.course.id } : {}) });
-      return;
-    }
-    if (owned) { showRoutePanel(owned.runtime.course.id); return; }
-    if (focusCourseId) navigate(`/courses/${encodeURIComponent(focusCourseId)}`, { state: courseEntryState("home", `${location.pathname}${location.search}`) });
-    else navigate("/records");
-  }
-
   function removeContext(id: string) {
     if (id !== "active-object" || !activeObjectIdentity) return;
     setDismissedObjectKey(activeObjectIdentity);
@@ -972,9 +937,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       backLabel={panelBackLabel(previousPanel)}
       returnCourseId={returnCourseId}
       onOpenCourse={openMyCourse}
-      onOpenPractice={openMyPractice}
-      onOpenRecent={openMyRecent}
-      extraAssignmentKeys={cardAssignmentKeys}
     /> : null}
 
     <ObjectPanelSwitch
@@ -986,8 +948,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       onSelectNode={(nodeId) => dispatchRightPanel({ type: "open-knowledge", nodeId })}
       route={routePanelOpen && routeProjection && routeRuntime && routeCourseId && rightPanel.kind === "route" ? {
         panel: rightPanel,
-        entrySource: previousPanel.kind === "my" ? "my" : "home",
-        entryReturnTo: location.pathname + location.search,
+        ...courseRouteEntry(location, previousPanel),
         runtime: routeRuntime,
         projection: routeProjection,
         decision: routeDecision,

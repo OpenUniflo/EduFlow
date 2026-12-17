@@ -14,6 +14,12 @@ import { CourseRoutePanel, type CourseRouteMode, type CourseRouteStepAction } fr
 import type { HomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
 import "./home.css";
 
+const ROUTE_STATUS = {
+  not_started: { tone: "quiet", label: "未开始" },
+  in_progress: { tone: "brand", label: "进行中" },
+  completed: { tone: "ok", label: "已完成" }
+} as const;
+
 const MORPH_MS = 400;
 const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
 
@@ -44,6 +50,7 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
   onModeChange?(mode: CourseRouteMode): void;
 }) {
   const navigate = useNavigate();
+  const status = ROUTE_STATUS[projection.routeStatus];
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [mode, setMode] = useState<CourseRouteMode>("side");
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 900px)").matches);
@@ -243,7 +250,7 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
           <span className="ef-home-route-panel-subtitle" title={`你的学习路线 · 共 ${projection.chapters.length} 章`}>你的学习路线 · 共 {projection.chapters.length} 章</span>
           <h2>{courseTitle}</h2>
         </div>
-        <Pill tone={projection.segment.complete ? "ok" : projection.segment.started ? "brand" : "quiet"} dot>{projection.segment.complete ? "已完成" : projection.segment.started ? "进行中" : "未开始"}</Pill>
+        <Pill tone={status.tone} dot>{status.label}</Pill>
         <div className="ef-home-route-panel-tools">
           {mode === "page" ? <Button variant="ghost" size="32" icon={<ArrowRight size={14} aria-hidden="true" />} onClick={enterCourse}>进入课程</Button> : null}
           <button type="button" className="ef-home-icon" onClick={() => void closeWithMorph()} aria-label="关闭路线面板"><X size={16} /></button>
