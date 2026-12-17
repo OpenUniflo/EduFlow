@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { useEffect, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Network } from "lucide-react";
@@ -44,7 +45,7 @@ export function AdminPage({ session, previewUsers }: { session: MockSession; pre
           <h1>{tab === "users" ? "用户与角色" : "知识领域"}</h1>
           {tab === "domains" ? <p>领域负责语义分类与颜色治理，不参与知识图布局。</p> : null}
         </div>
-        {tab === "domains" ? (
+        {atlasEnabled && tab === "domains" ? (
           <Button variant="secondary" icon={<Network size={16} aria-hidden />} onClick={() => navigate("/archive")}>在全局图中查看</Button>
         ) : null}
       </header>

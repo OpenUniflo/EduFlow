@@ -97,11 +97,7 @@ export function ClassCourseCanvas({
   const location = useLocation();
   const view = courseViewState(
     params,
-    learner && !params.has("focus")
-      ? "route"
-      : params.has("resume")
-        ? (memory.view ?? "tree")
-        : "tree",
+    !learner && params.has("resume") ? (memory.view ?? "tree") : "tree",
   );
   const practice = params.has("layer")
     ? params.get("layer") === "practice"

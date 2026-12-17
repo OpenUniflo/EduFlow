@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { useEffect } from "react";
 import { BookOpen, Home, Search } from "lucide-react";
 import { Button, openCommandPalette } from "@/shared/ui";
@@ -17,7 +18,7 @@ export function NotFoundPage({ onHome, onArchive }: { onHome: () => void; onArch
       <p>链接可能已经失效，或者这门课程还没有对你公开。</p>
       <div className="ef-nf-actions">
         <Button variant="primary" icon={<Home size={16} aria-hidden />} onClick={onHome}>回到首页</Button>
-        <Button variant="secondary" icon={<BookOpen size={16} aria-hidden />} onClick={onArchive}>打开档案</Button>
+        {atlasEnabled && <Button variant="secondary" icon={<BookOpen size={16} aria-hidden />} onClick={onArchive}>打开档案</Button>}
       </div>
       <button
         type="button"

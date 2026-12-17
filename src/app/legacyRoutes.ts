@@ -1,9 +1,14 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 /**
  * Transitional route table from P1. Old public links keep working by
  * redirecting to the new information architecture. The Course Center list
  * now lives in the Archive course overlay; /courses/:courseId stays intact.
  */
 export function resolveLegacyRoute(pathname: string, search: string) {
+  if (!atlasEnabled) {
+    if (pathname === "/explore") return "/";
+    if (pathname === "/courses" || pathname === "/courses/") return "/?panel=1";
+  }
   const params = new URLSearchParams(search);
   let target = "/";
 

@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { browserFirstRelease } from "@/shared/browser/release";
 import {
   ArrowRight, BookOpen, Check, ChevronRight, Clock3, Edit3, FileText, Layers3,
@@ -1009,10 +1010,10 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
         </main>
       );
     }
-    return <main className="ef-imm-page ef-imm-empty"><PlanningMessage title="课程不存在" copy={`没有找到课程 “${courseId}”，或该课程没有公开的学习结构。`} onBack={() => navigate("/archive")} /></main>;
+    return <main className="ef-imm-page ef-imm-empty"><PlanningMessage title="课程不存在" copy={`没有找到课程 “${courseId}”，或该课程没有公开的学习结构。`} onBack={() => navigate(atlasEnabled ? "/archive" : "/")} /></main>;
   }
   if (layoutError) {
-    return <main className="ef-imm-page ef-imm-empty"><PlanningMessage title="课程结构加载失败" copy={layoutError} onBack={() => navigate("/archive")} /></main>;
+    return <main className="ef-imm-page ef-imm-empty"><PlanningMessage title="课程结构加载失败" copy={layoutError} onBack={() => navigate(atlasEnabled ? "/archive" : "/")} /></main>;
   }
 
   const currentPose: Pose = flat ? "flat" : pose;

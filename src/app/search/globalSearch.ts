@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import type { MockSession } from "@/features/auth/types";
 import { canManageCourses, canManageKnowledgeDomains } from "@/features/auth/capabilities";
 import { knowledgeScopeLabelFor, knowledgeStateLabelFor } from "@/shared/learning/knowledgePresentation";
@@ -36,6 +37,7 @@ export type KnowledgeSearchItem = {
   meta: string;
   keywords: string[];
   status: UserKnowledgeStatus | "explore";
+  courseId?: string;
   updatedAt?: string;
 };
 
@@ -88,6 +90,7 @@ const PAGE_DEFINITIONS: Array<PageSearchItem & { requiresSession?: boolean; requ
 
 export function buildPageSearchItems(session: Pick<MockSession, "role" | "capabilities"> | null) {
   return PAGE_DEFINITIONS.filter((page) => {
+    if (!atlasEnabled && page.id === "archive") return false;
     if (page.requiresSession && !session) return false;
     if (page.requiresTeaching && !canManageCourses(session)) return false;
     if (page.requiresAdmin && !canManageKnowledgeDomains(session)) return false;
@@ -131,14 +134,12 @@ export function knowledgeCourseMeta(courseTitle: string, chapter: number, status
   return `${title} · 第 ${chapter} 章 · ${status}`;
 }
 
-function knowledgeMeta(node: ArchiveNode, runtimes: readonly CourseRuntimeData[]) {
-  const location = nodeCourseLocation(node, runtimes);
+function knowledgeMeta(node: ArchiveNode, location: ReturnType<typeof nodeCourseLocation>) {
   const status = knowledgeSearchStatus(node);
   return location ? knowledgeCourseMeta(location.course.title, location.chapter, status) : `${node.domainTitle} · ${status}`;
 }
 
-function knowledgeKeywords(node: ArchiveNode, runtimes: readonly CourseRuntimeData[]) {
-  const location = nodeCourseLocation(node, runtimes);
+function knowledgeKeywords(node: ArchiveNode, location: ReturnType<typeof nodeCourseLocation>) {
   return [
     node.domainTitle,
     node.description,
@@ -154,14 +155,18 @@ function buildKnowledgeItems(model: ReturnType<typeof buildArchiveModel>, runtim
     .sort((left, right) => statusRank[left.status] - statusRank[right.status]
       || right.visualImportance - left.visualImportance
       || left.title.localeCompare(right.title, "zh-CN"))
-    .map((node) => ({
-      id: node.id,
-      title: node.title,
-      meta: knowledgeMeta(node, runtimes),
-      keywords: knowledgeKeywords(node, runtimes),
-      status: node.status,
-      ...(node.updatedAt ? { updatedAt: node.updatedAt } : {})
-    }));
+    .map((node) => {
+      const location = nodeCourseLocation(node, runtimes);
+      return {
+        id: node.id,
+        title: node.title,
+        courseId: location?.course.id,
+        meta: knowledgeMeta(node, location),
+        keywords: knowledgeKeywords(node, location),
+        status: node.status,
+        ...(node.updatedAt ? { updatedAt: node.updatedAt } : {})
+      };
+    });
 }
 
 function buildCourseItems(model: ReturnType<typeof buildArchiveModel>, nodeById: Map<string, ArchiveNode>): CourseSearchItem[] {
@@ -225,7 +230,7 @@ export function buildGlobalSearchData(input: {
   return {
     pages: buildPageSearchItems(input.session),
     courses: model ? buildCourseItems(model, nodeById) : [],
-    knowledge: model ? buildKnowledgeItems(model, input.runtimes) : [],
+    knowledge: model ? buildKnowledgeItems(model, input.runtimes).filter((item) => atlasEnabled || input.session || item.courseId) : [],
     actions: input.session ? buildActionItems(activeCourse?.id) : [],
     currentCourseId: activeCourse?.id
   };

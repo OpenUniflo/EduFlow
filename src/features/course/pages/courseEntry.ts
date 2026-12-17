@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { archiveHref } from "@/features/archive/model/atlasParams";
 
 /**
@@ -58,6 +59,7 @@ export function courseEntrySourceForPath(path: string): CourseEntrySource | null
 }
 
 export function fallbackCourseReturn(courseId: string) {
+  if (!atlasEnabled) return "/";
   return archiveHref({ focus: `course:${courseId}` });
 }
 
@@ -69,19 +71,21 @@ export function courseEntryState(source: CourseEntrySource, returnTo: string): C
 /**
  * Resolve the one visible back label and target. An explicit source wins;
  * otherwise the return path identifies the surface. A missing or foreign
- * return target falls back to the Course plane in the Archive.
+ * return target falls back to Home when the map is closed.
  */
 export function resolveCourseEntry(state: unknown, courseId: string): CourseEntry {
-  const fallback = fallbackCourseReturn(courseId);
+  const fallback: CourseEntry = atlasEnabled
+    ? { source: "archive", label: COURSE_ENTRY_LABELS.archive, returnTo: fallbackCourseReturn(courseId) }
+    : { source: "home", label: COURSE_ENTRY_LABELS.home, returnTo: "/" };
   const record = state && typeof state === "object" ? state as Record<string, unknown> : null;
   const nested = record?.courseEntry && typeof record.courseEntry === "object"
     ? record.courseEntry as Record<string, unknown>
     : null;
   const candidate = safeInternalPath(nested?.returnTo) ?? safeInternalPath(record?.returnTo);
-  if (!candidate) return { source: "archive", label: COURSE_ENTRY_LABELS.archive, returnTo: fallback };
+  if (!candidate) return fallback;
   const inferred = courseEntrySourceForPath(candidate);
   const source = isSource(nested?.source) ? nested.source : inferred;
-  if (!source) return { source: "archive", label: COURSE_ENTRY_LABELS.archive, returnTo: fallback };
+  if (!source || (!atlasEnabled && (source === "archive" || inferred === "archive"))) return fallback;
   return {
     source,
     label: COURSE_ENTRY_LABELS[source],
@@ -90,13 +94,13 @@ export function resolveCourseEntry(state: unknown, courseId: string): CourseEntr
 }
 
 export function courseViewFromSearch(search: string): CourseView {
-  return new URLSearchParams(search).get("view") === "course" ? "tree" : "route";
+  return new URLSearchParams(search).get("view") === "route" ? "route" : "tree";
 }
 
 /** `view=course` is the sole URL representation of the Course tree. */
 export function courseViewSearch(search: string, view: CourseView): URLSearchParams {
   const next = new URLSearchParams(search);
   if (view === "tree") next.set("view", "course");
-  else next.delete("view");
+  else next.set("view", "route");
   return next;
 }

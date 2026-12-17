@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { ArrowRight, BookOpen, Compass, Lock, Network, Sparkles, Target, Wrench } from "lucide-react";
 import { inviteOnly, pilotAdmissionHint } from "@/features/auth/pilotAdmission";
 import { authGateState } from "@/features/auth/authRedirect";
@@ -15,7 +16,7 @@ export function PublicHomePage() {
   const navigate = useNavigate();
   const courses = applicationServices.courseRepository.listCourseRuntimes().filter((runtime) => runtime.course.lifecycle === "published" && isCourseVisibleToViewer(runtime.course));
   const graph = applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess);
-  const previewCourses = courses.slice(0, 3);
+  const previewCourses = atlasEnabled ? courses.slice(0, 3) : courses;
 
   return (
     <main className="ef-pub">
@@ -36,7 +37,7 @@ export function PublicHomePage() {
       </section>
 
       <section className="ef-pub-sec" aria-labelledby="ef-pub-courses">
-        <h2 id="ef-pub-courses">公开课程<button type="button" onClick={() => navigate("/archive?panel=courses")}>查看全部<ArrowRight size={14} aria-hidden /></button></h2>
+        <h2 id="ef-pub-courses">公开课程{atlasEnabled && <button type="button" onClick={() => navigate("/archive?panel=courses")}>查看全部<ArrowRight size={14} aria-hidden /></button>}</h2>
         <div className="ef-pub-grid">
           {previewCourses.map((runtime) => (
             <article className="ef-pub-card" key={runtime.course.id}>
@@ -48,12 +49,12 @@ export function PublicHomePage() {
             </article>
           ))}
           {!previewCourses.length ? <article className="ef-pub-card ef-pub-card-empty"><h3>公开课程正在准备中</h3><p>课程发布后会出现在这里。</p></article> : null}
-          <button type="button" className="ef-pub-map" onClick={() => navigate("/archive")} aria-label={`打开我的地图，浏览 ${graph.nodes.length} 个公开可见知识点`}>
+          {atlasEnabled && <button type="button" className="ef-pub-map" onClick={() => navigate("/archive")} aria-label={`打开我的地图，浏览 ${graph.nodes.length} 个公开可见知识点`}>
             <Network size={40} aria-hidden />
             <span>知识星图</span>
             <small>{graph.nodes.length} 个公开可见知识点 · 在我的地图中浏览</small>
             <ArrowRight size={16} aria-hidden />
-          </button>
+          </button>}
         </div>
       </section>
 
@@ -61,7 +62,7 @@ export function PublicHomePage() {
         <h2 id="ef-pub-how">EduFlow 怎么陪你学</h2>
         <div className="ef-pub-how">
           <div><i><Target size={18} aria-hidden /></i><p><b>说出目标</b><span>助手帮你找到现成课程，或者为你生成一条个人课程。</span></p></div>
-          <div><i><Compass size={18} aria-hidden /></i><p><b>看清全貌</b><span>我的地图把学过的、在学的和下一步放在同一张图上。</span></p></div>
+          <div><i><Compass size={18} aria-hidden /></i><p><b>看清全貌</b><span>课程树展示各章的学习内容和进度。</span></p></div>
           <div><i><Wrench size={18} aria-hidden /></i><p><b>动手实践</b><span>做出作品并提交评估，学会的知识会被点亮。</span></p></div>
         </div>
       </section>

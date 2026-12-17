@@ -1,3 +1,4 @@
+import { atlasEnabled, knowledgePanelHref } from "../atlasVisibility.js";
 import { practiceHref } from "./practiceLink.js";
 /**
  * Learning records projection.
@@ -531,7 +532,7 @@ function practicePath(courseId: string, assignmentId: string): string {
 function knowledgePath(courseId: string | undefined, nodeId: string): string {
   return courseId
     ? `${coursePath(courseId)}?focus=knowledge:${encodeURIComponent(nodeId)}`
-    : `/archive?focus=knowledge:${encodeURIComponent(nodeId)}`;
+    : atlasEnabled ? `/archive?focus=knowledge:${encodeURIComponent(nodeId)}` : knowledgePanelHref(nodeId);
 }
 
 function microPath(knowledgeId: string, courseId: string | undefined, pathId: string): string {

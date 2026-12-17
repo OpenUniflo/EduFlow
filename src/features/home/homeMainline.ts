@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import type { FirstSegment } from "@/shared/learning/firstSegment";
@@ -23,7 +24,7 @@ export type HomeNavId = "home" | "archive" | "works" | "records" | "teaching" | 
 
 /**
  * Authenticated navigation is stable: every logged-in learner always gets
- * 首页 / 作品 / 记录 / 地图 in that order, independent of learning state.
+ * 首页 / 作品 / 记录 / optional 地图 in that order, independent of learning state.
  * Teachers and admins keep their role entries after the learner set. Guests
  * only receive 首页; other destinations stay reachable by URL, ⌘K and the
  * Assistant.
@@ -36,7 +37,7 @@ export function deriveHomeNavigation(input: {
     "home",
     "works",
     "records",
-    "archive",
+    ...(atlasEnabled ? ["archive" as const] : []),
     ...(input.isTeacher || input.isAdmin ? ["teaching" as const] : []),
     ...(input.isAdmin ? ["admin" as const] : [])
   ];

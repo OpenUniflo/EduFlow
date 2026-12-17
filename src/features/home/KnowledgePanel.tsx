@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { useEffect, useMemo, useState } from "react";
 import type { MockSession } from "@/features/auth/types";
 import { ArchiveNodePanel } from "@/features/archive/components/ArchiveChrome";
@@ -37,6 +38,6 @@ export function KnowledgePanel({ session, nodeId, archiveHref, onClose, onOpenCo
       onSelectNode={(id) => { setSelectedId(id); onSelectNode(id); }}
       onOpenCourse={onOpenCourse}
     />
-    <div className="ef-home-knowledge-actions"><PanelActions expand={{ kind: "page", href: archiveHref }} /></div>
+    {atlasEnabled && <div className="ef-home-knowledge-actions"><PanelActions expand={{ kind: "page", href: archiveHref }} /></div>}
   </aside>;
 }

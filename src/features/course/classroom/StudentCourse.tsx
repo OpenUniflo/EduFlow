@@ -67,7 +67,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     [],
   );
   const activeId = params.get("task");
-  const view = courseViewState(params, params.has("focus") ? "tree" : "route");
+  const view = courseViewState(params, "tree");
   const mapQuery = useClassData<{
     map: ClassCourseMap;
     revision: number;

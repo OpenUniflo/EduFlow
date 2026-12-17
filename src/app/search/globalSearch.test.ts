@@ -20,8 +20,8 @@ const data: GlobalSearchData = {
 
 describe("global search model", () => {
   it("keeps page results permission-aware", () => {
-    expect(buildPageSearchItems(null).map((page) => page.id)).toEqual(["home", "archive"]);
-    expect(buildPageSearchItems({ role: "student", capabilities: [] }).map((page) => page.id)).toEqual(["home", "archive", "works", "records", "settings"]);
+    expect(buildPageSearchItems(null).map((page) => page.id)).toEqual(["home"]);
+    expect(buildPageSearchItems({ role: "student", capabilities: [] }).map((page) => page.id)).toEqual(["home", "works", "records", "settings"]);
     expect(buildPageSearchItems({ role: "teacher", capabilities: [] }).map((page) => page.id)).toContain("teaching");
     expect(buildPageSearchItems({ role: "admin", capabilities: [] }).map((page) => page.id)).toContain("admin");
   });
@@ -102,7 +102,7 @@ describe("global search model", () => {
 
   it("caps default results while keeping page and action groups complete", () => {
     const result = filterGlobalSearch(data, "");
-    expect(result.pages.items).toHaveLength(7);
+    expect(result.pages.items.map(page => page.id)).toEqual(["home", "works", "records", "settings", "teaching", "admin"]);
     expect(result.actions.items).toHaveLength(2);
     expect(result.courses.items).toHaveLength(2);
     expect(result.knowledge.items).toHaveLength(2);

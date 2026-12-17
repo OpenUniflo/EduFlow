@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route as RouterRoute, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
 import { Network } from "lucide-react";
@@ -399,7 +400,7 @@ export default function App() {
               <RouterRoute path="/forgot-password" element={session ? <Navigate to="/" replace /> : <ForgotPasswordPage enabled={passwordResetEnabled} />} />
               <RouterRoute path="/reset-password" element={<ResetPasswordPage enabled={passwordResetEnabled} />} />
               <RouterRoute path="/" element={session ? <LearningPage session={session} onLogout={logout} /> : <PublicHomePage />} />
-              <RouterRoute path="/archive" element={<KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><ArchivePage session={session} onRetry={reloadArchiveData} /></KnowledgeCompatibilityRoute>} />
+              <RouterRoute path="/archive" element={!atlasEnabled ? <Navigate to="/" replace /> : <KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><ArchivePage session={session} onRetry={reloadArchiveData} /></KnowledgeCompatibilityRoute>} />
               <RouterRoute path="/learn/micro/:knowledgeId" element={<KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><MicroLearningExperience session={session} onLogout={logout} repository={applicationServices.microLearningRepository} /></KnowledgeCompatibilityRoute>} />
               <RouterRoute path="/works" element={protectedElement(session ? <WorkflowLibraryPage key={session.userId} userId={session.userId} learnerStateService={applicationServices.learnerStateService} onOpenWorkflow={(id, returnTo, focus) => navigate(`/works/${id}`, { state: { workflowLibraryReturn: returnTo, ...(focus ? { workflowFocus: focus } : {}) } })} versionPreviews={applicationServices.preview?.workflowVersions ?? []} /> : null)} />
               <RouterRoute path="/works/:workflowId" element={protectedElement(session && submissionId

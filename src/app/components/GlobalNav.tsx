@@ -33,7 +33,7 @@ const learnerNavigationItems: Record<HomeNavId, GlobalNavItem> = {
 };
 
 /**
- * Logged-in learners always receive the same four workspaces in the same
+ * Logged-in learners always receive the same enabled workspaces in the same
  * order; learning state never hides one. Role workspaces append without
  * changing learner IA. Guests only receive Home, while every route stays
  * reachable by URL, ⌘K and the Assistant.

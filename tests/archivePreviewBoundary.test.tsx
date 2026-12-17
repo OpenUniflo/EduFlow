@@ -8,6 +8,12 @@ import { PreviewPeopleRepository } from "@/demo/preview/people/PreviewPeopleRepo
 import { ArchivePeopleBar } from "@/features/archive/components/ArchivePeopleBar";
 import { GuestAssistantCard } from "@/features/archive/components/ArchiveAssistantPanel";
 
+// Exercise the opt-in social preview with the standalone map re-enabled.
+vi.mock("@/shared/atlasVisibility", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/shared/atlasVisibility")>(),
+  atlasEnabled: true
+}));
+
 const source = (file: string) => readFileSync(join(process.cwd(), file), "utf8");
 
 function firstSharedStatus(people: readonly { sharedKnowledgeStatuses?: Record<string, string> }[]) {

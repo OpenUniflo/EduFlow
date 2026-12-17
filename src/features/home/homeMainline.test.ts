@@ -35,11 +35,11 @@ describe("home two states", () => {
 
 describe("fixed navigation", () => {
   it("always shows the learner set in a fixed order, independent of learning state", () => {
-    expect(deriveHomeNavigation({ isTeacher: false, isAdmin: false })).toEqual(["home", "works", "records", "archive"]);
+    expect(deriveHomeNavigation({ isTeacher: false, isAdmin: false })).toEqual(["home", "works", "records"]);
   });
   it("keeps the learner set and appends role workspaces for teachers and admins", () => {
-    expect(deriveHomeNavigation({ isTeacher: true, isAdmin: false })).toEqual(["home", "works", "records", "archive", "teaching"]);
-    expect(deriveHomeNavigation({ isTeacher: false, isAdmin: true })).toEqual(["home", "works", "records", "archive", "teaching", "admin"]);
+    expect(deriveHomeNavigation({ isTeacher: true, isAdmin: false })).toEqual(["home", "works", "records", "teaching"]);
+    expect(deriveHomeNavigation({ isTeacher: false, isAdmin: true })).toEqual(["home", "works", "records", "teaching", "admin"]);
   });
 });
 

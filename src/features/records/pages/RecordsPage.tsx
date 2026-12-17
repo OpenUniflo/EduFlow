@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -350,7 +351,7 @@ function TimelineCard({ data, groups, today, expandedId, onToggle, loadingMore, 
             {filtering
               ? <Button variant="secondary" onClick={onReset}>清除筛选</Button>
               : <>
-                  <Link className="ef-ui-btn ef-ui-btn--secondary" to="/archive">去我的地图看看</Link>
+                  {atlasEnabled && <Link className="ef-ui-btn ef-ui-btn--secondary" to="/archive">去我的地图看看</Link>}
                   <Link className="ef-ui-btn ef-ui-btn--primary" to={returnTo ?? "/"}>{returnTo ? "返回对话" : "回首页开始学习"}</Link>
                 </>}
           </div>

@@ -5,7 +5,7 @@
 ## Product Chrome
 
 - The primary chrome is a left vertical navigation rail with the account avatar at the bottom. It is the single primary chrome. A page title, contextual control, or workspace tool MUST NOT introduce a second full-width fixed header.
-- The learner rail is fixed for every logged-in learner: 首页, 作品, 记录, 地图 in that order, independent of learning state. It is not a level or unlock record. Teachers and admins keep their role entries (教学 / 管理) after the learner set; guests receive 首页 only. URL, ⌘K and the Assistant still reach every destination the viewer may access.
+- The learner rail is fixed for every logged-in learner: 首页, 作品, 记录 in that order, independent of learning state. 地图 follows 记录 only when `atlasEnabled` is on. While off, hide standalone map links and sharing controls and return old map URLs to Home. Keep the course tree and workflow minimap available. It is not a level or unlock record. Teachers and admins keep their role entries (教学 / 管理) after the learner set; guests receive 首页 only. URL, ⌘K and the Assistant still reach every destination the viewer may access.
 - Content and management pages use headings in normal document flow; graph, canvas, and reader pages use only lightweight contextual overlays so their primary workspace remains dominant.
 - Micro Learning is interaction-first. Assistant help may be contextual, but product chrome and Assistant actions MUST NOT visually or behaviorally dominate the assessment.
 

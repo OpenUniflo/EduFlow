@@ -1,3 +1,4 @@
+import { atlasEnabled, knowledgePanelHref } from "@/shared/atlasVisibility";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -205,7 +206,11 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
       title: item.title,
       meta: item.meta,
       icon: CircleDot,
-      onSelect: () => navigate(archiveHref({ panel: "search", search: item.title, focus: `knowledge:${item.id}` }))
+      onSelect: () => navigate(atlasEnabled
+        ? archiveHref({ panel: "search", search: item.title, focus: `knowledge:${item.id}` })
+        : item.courseId
+          ? `/courses/${encodeURIComponent(item.courseId)}?focus=knowledge:${encodeURIComponent(item.id)}`
+          : knowledgePanelHref(item.id))
     }));
     const actions: Entry[] = results.actions.items.map((item: ActionSearchItem) => ({
       key: `action:${item.id}`,

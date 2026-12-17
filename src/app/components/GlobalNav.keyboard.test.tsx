@@ -43,10 +43,10 @@ function LocationProbe() {
 
 describe("GlobalNav shell", () => {
   it("marks the current page and renders learner items in one rail", () => {
-    const container = mount(<MemoryRouter initialEntries={["/archive"]}><GlobalNav session={student} onLogout={vi.fn()} /></MemoryRouter>);
+    const container = mount(<MemoryRouter initialEntries={["/records"]}><GlobalNav session={student} onLogout={vi.fn()} /></MemoryRouter>);
     const links = Array.from(container.querySelectorAll<HTMLAnchorElement>("a.ef-nav-item"));
-    expect(links.map((link) => link.textContent)).toEqual(["首页", "作品", "记录", "地图"]);
-    expect(container.querySelector('a.ef-nav-item[aria-current="page"]')?.textContent).toBe("地图");
+    expect(links.map((link) => link.textContent)).toEqual(["首页", "作品", "记录"]);
+    expect(container.querySelector('a.ef-nav-item[aria-current="page"]')?.textContent).toBe("记录");
     expect(container.querySelector("nav")?.getAttribute("aria-label")).toBe("主导航");
   });
 

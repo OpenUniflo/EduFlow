@@ -5,6 +5,12 @@ import { AuthProvider } from "@/features/auth/AuthContext";
 import { SettingsPage } from "./SettingsPage";
 import type { SettingsPreview } from "../model/settingsPreview";
 
+// Exercise the opt-in social preview with the standalone map re-enabled.
+vi.mock("@/shared/atlasVisibility", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/shared/atlasVisibility")>(),
+  atlasEnabled: true
+}));
+
 const session: MockSession = {
   userId: "test-user",
   name: "测试同学",
