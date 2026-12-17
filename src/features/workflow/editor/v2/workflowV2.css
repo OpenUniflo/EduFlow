@@ -60,7 +60,7 @@ body:has(.wf-library-page){min-width:0}
 @media(max-height:600px){body.workflow-live-active{overflow:auto}.wf-unified{height:auto;min-height:100dvh}.wf-v2-body{min-height:420px;flex:none}}
 
 .wf-course-templates{margin-top:var(--sp-24)}.wf-course-templates h2{font-size:var(--fs-16);margin:0 0 var(--sp-8)}.wf-course-templates p{font-size:var(--fs-13);color:var(--muted)}.wf-template-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--sp-8)}.wf-template-links button{text-align:left;justify-content:space-between;font-size:var(--fs-12)}
-.wf-unified .wf-overview{position:absolute;left:16px;top:12px;margin:0;z-index:4;max-width:min(360px,calc(100% - 32px));background:var(--surface);border:1px solid var(--wf-line);border-radius:var(--r-12);box-shadow:var(--sh-1)}.wf-overview summary{padding:var(--sp-8) var(--sp-12);color:var(--muted)}.wf-overview>div{padding:var(--sp-8) 14px 14px;font-size:var(--fs-12);max-height:260px;overflow:auto}.wf-overview small{display:block;margin-top:10px}.wf-overview a{color:var(--brand)}.wf-v2-canvas:has(.wf-history-banner) .wf-overview{top:70px}
+.wf-unified .wf-overview{position:absolute;left:16px;top:12px;margin:0;z-index:4;max-width:min(360px,calc(100% - 32px));background:var(--surface);border:1px solid var(--wf-line);border-radius:var(--r-12);box-shadow:var(--sh-1)}.wf-overview summary{padding:var(--sp-8) var(--sp-12);color:var(--muted)}.wf-overview>div{padding:var(--sp-8) 14px 14px;font-size:var(--fs-12);max-height:260px;overflow:auto}.wf-v2-canvas:has(.wf-history-banner) .wf-overview{top:70px}
 
 /* Workspace overlays keep React Flow's bounds and camera independent of panels. */
 .wf-v2-body{display:block;isolation:isolate}.wf-v2-canvas{position:absolute;inset:0}
