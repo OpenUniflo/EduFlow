@@ -1,3 +1,4 @@
+import { matchReplies, toolValue, ToolReplies } from "./ToolReplies";
 import { tableColumns } from "./resultRows";
 import {asAsset} from "./ResultAssets";
 import {PresentedValue} from "./PresentedValue";
@@ -98,12 +99,16 @@ export function presentRunResult({ value, status, statusText, presentation, sche
   return message(fieldText(value));
 }
 
-export function FinalRunResult({ result }: { result: PresentedResult }) {
+export function FinalRunResult({ result, steps=[] }: { result: PresentedResult; steps?:WorkflowStepV2[] }) {
+  const present=(value:JsonValue,mode?:string)=>{
+    const replies=(!mode||mode==="auto") && matchReplies(value,steps);
+    return replies?<ToolReplies replies={replies}/>:<PresentedValue value={value} mode={mode} fallback={<StructuredValue value={value}/>}/>;
+  };
   if(result.plain)return <div className="wf-answer-text">{result.text}</div>;
   if(result.direct!==undefined)return <PresentedValue value={result.direct} fallback={<StructuredValue value={result.direct}/>}/>;
-  if (result.rows) return <PresentedValue value={result.rows} fallback={<StructuredValue value={result.rows}/>}/>;
+  if (result.rows) return present(result.rows);
   return result.fields
-    ? <dl className="wf-data-fields">{result.fields.map(field => <div key={field.name}><dt>{field.label}</dt><dd><PresentedValue value={field.value} mode={field.mode} fallback={<StructuredValue value={field.value}/>}/></dd></div>)}</dl>
+    ? <dl className="wf-data-fields">{result.fields.map(field => <div key={field.name}><dt>{field.label}</dt><dd>{present(field.value,field.mode)}</dd></div>)}</dl>
     : <div className="wf-answer-text"><PresentedValue value={result.text} fallback={result.text}/></div>;
 }
 
@@ -127,7 +132,7 @@ export function ToolStepOutput({ step }: { step: WorkflowStepV2 }) {
     return <article key={typeof item?.id === "string" ? item.id : index}><h4>{typeof call?.name === "string" ? call.name : "工具"} · 第 {step.invocation} 次调用 · 实际返回</h4>{step.input !== undefined ? <small className="wf-record-summary">输入摘要：{summaryFields(step.input)}</small> : null}{blocks.map((block, blockIndex) => {
       const text = record(block)?.text;
       if (typeof text !== "string") return <p key={blockIndex}>此返回不是文本，请查看步骤技术详情。</p>;
-      let value: JsonValue = text; try { value = JSON.parse(text); } catch { /* Ordinary tool text is readable as supplied. */ }
+      const value = toolValue(text);
       return <StructuredValue key={blockIndex} value={value}/>;
     })}</article>;
   })}</section>;

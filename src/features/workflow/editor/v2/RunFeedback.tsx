@@ -74,7 +74,7 @@ export function RunFeedback({ record, source, status, result, loading, detail, s
     {(success || record.output !== undefined) && <section>
       <h3>{success ? "最终输出" : "停止时流程数据"}</h3>
       <div className="wf-readable-output">{loading ? <p role="status">正在读取运行结果…</p> :
-        result && <FinalRunResult result={result}/>}</div>
+        result && <FinalRunResult result={result} steps={success ? steps.filter(step=>step.runId===record.runId) : []}/>}</div>
       <div className="wf-output-actions">
         <button type="button" disabled={loading || !result} onClick={onCopy}>复制结果</button>
         {record.output!==undefined && <button type="button" onClick={()=>downloadResult("运行结果-v"+record.revision+".json",JSON.stringify(record.output,null,2),"application/json")}>下载 JSON</button>}

@@ -69,3 +69,26 @@ it("keeps identical headers and copied text after snapshot storage reorders keys
   expect(render(rows.map(({ rank, details, name }) => ({ details, rank, name })))).toEqual(before);
   expect(before[0]).toContain("name：First\nrank：2\ndetails：");
 });
+
+describe("final dispatch results",()=>{
+  const reply=(id:string,text:string)=>({id:"msg-"+id,role:"tool",name:"convert",toolCallId:id,content:[{type:"text",text:JSON.stringify(text)}]});
+  const messages=[reply("b","second <script>"),reply("a","费用,金额\n交通费,36\n办公费,58")];
+  const step={stepId:"s",nodeId:"tool",runId:"r",status:"success",invocation:1,attempt:1,
+    input:{toolCalls:[{id:"a",name:"convert"},{id:"b",name:"convert"}]},output:{toolMessages:messages}};
+  const render=(values=messages,steps=[step])=>renderToStaticMarkup(<FinalRunResult steps={steps} result={presentRunResult({
+    status:"success",statusText:"完成",value:{results:values}
+  })}/>);
+  it("matches selected replies by identity, preserves order and escapes text",()=>{
+    const html=render();
+    expect(html).toContain("交通费");
+    expect(html).toContain("second &lt;script&gt;");
+    expect(html.indexOf("交通费")).toBeLessThan(html.indexOf("second"));
+    expect(html).not.toContain("<script>");
+  });
+  it("never substitutes intermediate results or infers tool provenance from a generic array",()=>{
+    expect(render(messages,[])).not.toContain("实际返回");
+    expect(render([reply("a","changed")])).not.toContain("交通费");
+    expect(render([reply("b","second <script>")])).not.toContain("交通费");
+    expect(render([reply("","missing")])).not.toContain("实际返回");
+  });
+});
