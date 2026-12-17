@@ -101,7 +101,7 @@ export function presentRunResult({ value, status, statusText, presentation, sche
 
 export function FinalRunResult({ result, steps=[] }: { result: PresentedResult; steps?:WorkflowStepV2[] }) {
   const present=(value:JsonValue,mode?:string)=>{
-    const replies=(!mode||mode==="auto") && matchReplies(value,steps);
+    const replies=(!mode||mode==="auto"||mode==="structured") && matchReplies(value,steps);
     return replies?<ToolReplies replies={replies}/>:<PresentedValue value={value} mode={mode} fallback={<StructuredValue value={value}/>}/>;
   };
   if(result.plain)return <div className="wf-answer-text">{result.text}</div>;

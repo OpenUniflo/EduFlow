@@ -78,6 +78,18 @@ describe("final dispatch results",()=>{
   const render=(values=messages,steps=[step])=>renderToStaticMarkup(<FinalRunResult steps={steps} result={presentRunResult({
     status:"success",statusText:"完成",value:{results:values}
   })}/>);
+  it("projects a CSV envelope from an explicitly structured output",()=>{
+    const csv="项目,金额\r\n交通费,36\r\n办公费,58";
+    const item=reply("a","");
+    item.content[0].text=JSON.stringify({columns:["项目","金额"],rows:2,csv});
+    const dispatch={...step,input:{toolCalls:step.input.toolCalls.slice(0,1)},output:{toolMessages:[item]}};
+    const result=presentRunResult({status:"success",statusText:"完成",value:{chosen:[item]},
+      presentation:{mode:"structured",field:"chosen"}});
+    const html=renderToStaticMarkup(<FinalRunResult steps={[dispatch]} result={result}/>);
+    expect(html).toContain("实际返回");
+    expect(html).toContain("办公费,58");
+    expect(html).not.toContain("toolCallId");
+  });
   it("matches selected replies by identity, preserves order and escapes text",()=>{
     const html=render();
     expect(html).toContain("交通费");
