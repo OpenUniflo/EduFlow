@@ -35,6 +35,15 @@ describe("workflow feedback",()=>{
     expect(data.nodes[0].instructions).toEqual([{role:"system",content:system},...messages]);
     expect(data.output.diff).toEqual({type:"array"});
   });
+  it("validates the entire response before selecting three highlights",()=>{
+    const strengths=["甲","乙","丙","丁"];
+    const data={overview:"概述",strengths,suggestions:strengths.map(action=>({action}))};
+    const read=()=>parseAdvice(JSON.stringify(data),definition,["private-value"]);
+    expect(read().strengths).toEqual(strengths.slice(0,3));
+    expect(read().suggestions).toEqual(data.suggestions.slice(0,3));
+    data.strengths[3]="private-value";
+    expect(read).toThrow();
+  });
   it("allows no recommendations or a non-localised action",()=>{
     for(const suggestions of [[],[{action:"试着比较两次结果"}]]){
       const answer={overview:"完成",strengths:[],suggestions};

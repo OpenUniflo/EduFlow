@@ -17,8 +17,8 @@ export type Evidence = {
 const line=z.string().trim().min(1).max(800);
 const adviceSchema=z.object({
   overview:line,
-  strengths:z.array(line).max(3),
-  suggestions:z.array(z.object({nodeId:z.string().optional(), issue:line.optional(), action:line})).max(3)
+  strengths:z.array(line),
+  suggestions:z.array(z.object({nodeId:z.string().optional(), issue:line.optional(), action:line}))
 });
 export type Advice=z.infer<typeof adviceSchema> & {model:string; tokens?:number};
 
@@ -69,8 +69,8 @@ export function parseAdvice(text:string,definition:WorkflowDefinitionV2,secrets:
   const qualitative=(line:string)=>!/[0-9０-９%％]/.test(line);
   return {
     overview:qualitative(result.overview)?result.overview:"本次分析仅供改进流程设计。具体数据请查看运行结果。",
-    strengths:result.strengths.filter(qualitative),
-    suggestions:result.suggestions.filter(s=>qualitative(s.action)&&qualitative(s.issue??"")),
+    strengths:result.strengths.filter(qualitative).slice(0,3),
+    suggestions:result.suggestions.filter(s=>qualitative(s.action)&&qualitative(s.issue??"")).slice(0,3),
   };
 }
 export function adviceFailure(error:unknown){
