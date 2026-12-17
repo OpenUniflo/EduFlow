@@ -17,7 +17,15 @@ describe("workflow feedback",()=>{
     expect(summary).toContain("Describe the output");
     expect(JSON.parse(summary).nodes[0].variables).toEqual(["items"]);
     expect(summary).not.toMatch(/source data|row contents|private-key-value/);
-    expect(JSON.parse(summary).output.table.count).toBe(1);
+    expect(JSON.parse(summary).output.table).toEqual({type:"array"});
+    expect(summary).not.toContain("textLength");
+  });
+  it("keeps generated figures out of qualitative advice",()=>{
+    const data={overview:"对照差异为 10",strengths:["覆盖 ６０ 项","规则清晰"],suggestions:[{action:"命中 97%"},{action:"尝试对照实验"}]};
+    const result=parseAdvice(JSON.stringify(data),definition,[]);
+    expect(result.overview).not.toContain("10");
+    expect(result.strengths).toEqual(["规则清晰"]);
+    expect(result.suggestions).toEqual([{action:"尝试对照实验"}]);
   });
   it("preserves complete safe templates, order, roles and placeholders beyond old limits",()=>{
     const system=[519,520,521,1081,31000].map(n=>({type:"text",text:"规".repeat(n)+"第八条"}));
@@ -25,7 +33,7 @@ describe("workflow feedback",()=>{
     const doc={...definition,nodes:[{...definition.nodes[0],config:{prompt:{system,messages}}}]} as unknown as Evidence["definition"];
     const data=JSON.parse(adviceEvidence({definition:doc,steps:[],status:"success",output:{diff:[]}},[]));
     expect(data.nodes[0].instructions).toEqual([{role:"system",content:system},...messages]);
-    expect(data.output.diff).toEqual({count:0});
+    expect(data.output.diff).toEqual({type:"array"});
   });
   it("allows no recommendations or a non-localised action",()=>{
     for(const suggestions of [[],[{action:"试着比较两次结果"}]]){
