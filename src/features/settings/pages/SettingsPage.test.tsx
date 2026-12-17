@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MockSession } from "@/features/auth/types";
 import { AuthProvider } from "@/features/auth/AuthContext";
 import { SettingsPage } from "./SettingsPage";
@@ -30,14 +30,20 @@ function render() {
 }
 
 describe("settings page (N26a)", () => {
-  it("shows only the three decided categories and no retired surfaces", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("keeps research consent and hides simulated settings by default", () => {
+    vi.stubEnv("VITE_EDUFLOW_SOCIAL_PREVIEW", undefined);
     const html = render();
-    for (const category of ["账户", "通知", "隐私"]) expect(html).toContain(category);
-    for (const removed of ["外观", "工作区", "导出数据", "更换头像"]) expect(html).not.toContain(removed);
+    for (const category of ["账户", "隐私", "学习数据研究授权", "已验证"]) expect(html).toContain(category);
+    for (const removed of ["通知", "示例 · 设备", "预览 · 示例数据", "外观", "工作区", "导出数据", "更换头像"]) expect(html).not.toContain(removed);
   });
 
   it("marks every preview region and shows the verified email as read-only", () => {
+    vi.stubEnv("VITE_EDUFLOW_SOCIAL_PREVIEW", "true");
     const html = render();
+    expect(html).toContain("通知");
+    expect(html).toContain("学习数据研究授权");
     expect(html.match(/预览 · 示例数据/g)).toHaveLength(3);
     expect(html).toContain("已验证");
     expect(html).not.toContain('type="email"');
