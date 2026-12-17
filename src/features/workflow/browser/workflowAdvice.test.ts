@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adviceEvidence, parseAdvice, type Evidence } from "./workflowAdvice";
+import { adviceFailure, adviceEvidence, parseAdvice, type Evidence } from "./workflowAdvice";
 import { publicTask } from "@/features/course/classroom/assessment";
 import type { PracticeTask } from "@/features/course/classroom/model";
 
@@ -18,6 +18,25 @@ describe("workflow feedback",()=>{
     expect(JSON.parse(summary).nodes[0].variables).toEqual(["items"]);
     expect(summary).not.toMatch(/source data|row contents|private-key-value/);
     expect(JSON.parse(summary).output.table.count).toBe(1);
+  });
+  it("preserves complete safe templates, order, roles and placeholders beyond old limits",()=>{
+    const system=[519,520,521,1081,31000].map(n=>({type:"text",text:"规".repeat(n)+"第八条"}));
+    const messages=[{role:"assistant",content:[{type:"param",name:"batch",format:"json"},{type:"text",text:"请核对"}]}];
+    const doc={...definition,nodes:[{...definition.nodes[0],config:{prompt:{system,messages}}}]} as unknown as Evidence["definition"];
+    const data=JSON.parse(adviceEvidence({definition:doc,steps:[],status:"success",output:{diff:[]}},[]));
+    expect(data.nodes[0].instructions).toEqual([{role:"system",content:system},...messages]);
+    expect(data.output.diff).toEqual({count:0});
+  });
+  it("allows no recommendations or a non-localised action",()=>{
+    for(const suggestions of [[],[{action:"试着比较两次结果"}]]){
+      const answer={overview:"完成",strengths:[],suggestions};
+      expect(parseAdvice(JSON.stringify(answer),definition,[])).toEqual(answer);
+    }
+  });
+  it("explains capacity failures without echoing the provider payload",()=>{
+    expect(adviceFailure(new Error("context_length_exceeded: sensitive"))).toContain("上下文");
+    expect(adviceFailure({statusCode:413})).toContain("容量");
+    expect(adviceFailure(new Error("sensitive"))).not.toContain("sensitive");
   });
   it("rejects unknown targets and sensitive feedback and strips score fields",()=>{
     const data={overview:"ok",strengths:[],score:91,suggestions:[{nodeId:"n",issue:"missing",action:"check"}]};
