@@ -140,6 +140,13 @@ describe("panel URL state", () => {
 });
 
 describe("course plane default target", () => {
+  it("centres readable courses inside asymmetric insets until they exceed available width", () => {
+    const base = { mode:"readable" as const, anchor:{x:-200,y:400,width:200,height:100},
+      centerX:0,centerY:0,viewportWidth:1000,viewportHeight:800,insets:{left:300,right:100,top:0,bottom:0},
+      pxPerWorld:1,edgePadding:20,availableHeight:760 };
+    for(const planeWidth of [280,560]) expect(coursePlaneTarget({...base,planeWidth}).x).toBe(-100);
+    expect(coursePlaneTarget({...base,planeWidth:561}).x).toBe(-20);
+  });
   it("places the current chapter at the left edge with normal padding", () => {
     const target = coursePlaneTarget({
       mode: "readable",

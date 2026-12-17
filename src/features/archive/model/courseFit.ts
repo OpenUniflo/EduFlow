@@ -20,7 +20,7 @@ export function coursePlaneScale(input: {
 export type CoursePlaneRect = { x: number; y: number; width: number; height: number };
 
 /**
- * Camera target for the course plane. In readable mode the current chapter is
+ * Camera target for the course plane. Only overflowing courses need the current chapter
  * pinned to the left edge (normal padding), so later chapters use the rest of
  * the width. A chapter that fits vertically is centred; a taller chapter is
  * top-aligned so its first nodes are complete. "all" keeps the plane centred.
@@ -30,6 +30,7 @@ export function coursePlaneTarget(input: {
   anchor?: CoursePlaneRect | null;
   centerX: number;
   centerY: number;
+  planeWidth?: number;
   viewportWidth: number;
   viewportHeight: number;
   insets: { left: number; right: number; top: number; bottom: number };
@@ -45,7 +46,9 @@ export function coursePlaneTarget(input: {
     return { x: input.centerX - planeShiftX, y: input.centerY + planeShiftY };
   }
   const anchor = input.anchor;
-  const x = anchor.x + (input.viewportWidth / 2 - left - input.edgePadding) / px;
+  const availableWidth = input.viewportWidth - left - right - input.edgePadding * 2;
+  const fits = input.planeWidth !== undefined && input.planeWidth * px <= availableWidth;
+  const x = fits ? input.centerX - planeShiftX : anchor.x + (input.viewportWidth / 2 - left - input.edgePadding) / px;
   const chapterPixelHeight = anchor.height * px;
   const y = chapterPixelHeight <= input.availableHeight
     ? anchor.y - anchor.height / 2 + (top - bottom) / 2 / px

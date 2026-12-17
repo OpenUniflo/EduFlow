@@ -718,6 +718,7 @@ export default function ArchiveAtlasScene({
       ? chapters.find((chapter) => chapter.id === fitOptions.anchorChapterId)
       : undefined;
     const targetPoint = coursePlaneTarget({
+      planeWidth,
       mode: fitOptions.mode ?? "readable",
       ...(anchor ? { anchor } : {}),
       centerX,
