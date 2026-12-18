@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CompositionEvent as ReactCompositionEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CompositionEvent as ReactCompositionEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Trash2 } from "lucide-react";
 import type { JsonSchema, JsonValue, StructuredOutputField, StructuredOutputFieldType, TransformOperation, WorkflowNodeV2, WorkflowTool } from "../../domain/v2/types";
 import { readOutputPointer } from "../../domain/v2/runData";
@@ -216,10 +216,15 @@ function useOutsideClose(open: boolean, close: () => void) {
     function pointerDown(event: PointerEvent) {
       if (ref.current && !ref.current.contains(event.target as Node)) close();
     }
-    function keyDown(event: KeyboardEvent) { if (event.key === "Escape") close(); }
+    function keyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
     document.addEventListener("pointerdown", pointerDown);
-    document.addEventListener("keydown", keyDown);
-    return () => { document.removeEventListener("pointerdown", pointerDown); document.removeEventListener("keydown", keyDown); };
+    document.addEventListener("keydown", keyDown, true);
+    return () => { document.removeEventListener("pointerdown", pointerDown); document.removeEventListener("keydown", keyDown, true); };
   }, [open, close]);
   return ref;
 }
@@ -353,7 +358,8 @@ function OutputStructurePicker({ node, tool, operation, writes, stateSchema, las
 }
 
 
-function NewStructuredFieldForm({ node, existing, answerReaderIds, nodeLabels, onAdd, onClose }: {
+function NewStructuredFieldForm({ node, existing, answerReaderIds, nodeLabels, onAdd, onClose, builtInPicker }: {
+  builtInPicker?: ReactNode;
   node: WorkflowNodeV2;
   existing: ReadonlySet<string>;
   answerReaderIds: readonly string[];
@@ -375,7 +381,11 @@ function NewStructuredFieldForm({ node, existing, answerReaderIds, nodeLabels, o
   const skipStructuredBlur = useRef<string | null>(null);
   const skipWriteBlur = useRef<string | null>(null);
   const pointerSubmitted = useRef(false);
-  const ref = useOutsideClose(true, onClose);
+  const [showBuiltIns, setShowBuiltIns] = useState(false);
+  const pickingBuiltIn = showBuiltIns && Boolean(builtInPicker);
+  const ref = useOutsideClose(!pickingBuiltIn, onClose);
+  if (pickingBuiltIn) return builtInPicker;
+
   function submit() {
     // Read the live inputs: after IME composition the controlled value can lag
     // one render behind the committed text, and the first click must still work.
@@ -407,6 +417,7 @@ function NewStructuredFieldForm({ node, existing, answerReaderIds, nodeLabels, o
   return <div className="wf-outputs-popover wf-outputs-new-field" role="dialog" aria-label="新建输出字段" ref={ref}>
     <div className="wf-outputs-popover-head"><div className="wf-outputs-popover-title"><strong>新建输出字段</strong><p>字段会加入输出表，模型按它返回</p></div><button type="button" className="wf-outputs-popover-close" aria-label="关闭新建输出字段" onClick={onClose}>×</button></div>
     <div className="wf-outputs-new-field-body">
+      {builtInPicker && <button type="button" className="wf-nodepanel-section-action" onClick={() => setShowBuiltIns(true)}>使用内置输出 · 工具建议或对话消息</button>}
       <label>字段名<input ref={nameInput} aria-label="字段名" value={name} onChange={event => { setName(event.target.value); setError(""); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={onCompositionEnd} onKeyDown={onEnter} placeholder="例如 category" /></label>
       <label>类型<select aria-label="字段类型" value={type} onChange={event => setType(event.target.value as StructuredOutputFieldType)}>{(Object.keys(OUTPUT_TYPE_LABELS) as OutputType[]).filter(value => value !== "any").map(value => <option key={value} value={value}>{typeLabel(value)}</option>)}</select></label>
       <label>说明<input ref={descriptionInput} aria-label="字段说明" value={description} onChange={event => { setDescription(event.target.value); setError(""); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={onCompositionEnd} onKeyDown={onEnter} placeholder="告诉模型这个字段要填什么" /></label>
@@ -549,6 +560,10 @@ export function NodeOutputsTable(props: NodeOutputsTableProps) {
   }
 
   const canAdd = !readOnly && (node.type === "core.llm" ? Boolean(onAddStructuredField) : Boolean(onAddOutputs));
+  const outputPicker = addOpen && !readOnly && onAddOutputs
+    ? <OutputStructurePicker node={node} tool={tool} operation={props.operation} writes={writes}
+        stateSchema={stateSchema} lastOutput={lastOutput} onAdd={addRows} onClose={() => onCloseAdd?.()} />
+    : null;
   const existingStructured = new Set([...structured, "text", "messages", "toolCalls"]);
 
   return <div className="wf-outputs-table" data-readonly={readOnly ? "true" : undefined}>
@@ -653,13 +668,11 @@ export function NodeOutputsTable(props: NodeOutputsTableProps) {
       </div>;
     })}
     {!rows.length ? <p className="wf-outputs-empty">这个节点还没有写入流程数据的输出。点击右上角「＋ 添加输出」。</p> : null}
-    {addOpen && !readOnly && node.type === "core.llm" && onAddOutputs &&
-      <details><summary>使用内置输出 · 工具建议或对话消息</summary>
-        <OutputStructurePicker node={node} tool={tool} operation={props.operation} writes={writes} stateSchema={stateSchema} lastOutput={lastOutput} onAdd={addRows} onClose={() => onCloseAdd?.()} />
-      </details>}
-    {addOpen && !readOnly && canAdd ? (node.type === "core.llm"
-      ? <NewStructuredFieldForm node={node} existing={existingStructured} answerReaderIds={answerReaderIds} nodeLabels={nodeLabels} onAdd={field => onAddStructuredField?.(field)} onClose={() => onCloseAdd?.()} />
-      : <OutputStructurePicker node={node} tool={tool} operation={props.operation} writes={writes} stateSchema={stateSchema} lastOutput={lastOutput} onAdd={addRows} onClose={() => onCloseAdd?.()} />) : null}
+    {addOpen && canAdd && (node.type === "core.llm"
+      ? <NewStructuredFieldForm node={node} existing={existingStructured} answerReaderIds={answerReaderIds}
+          nodeLabels={nodeLabels} onAdd={field => onAddStructuredField?.(field)} onClose={() => onCloseAdd?.()}
+          builtInPicker={outputPicker} />
+      : outputPicker)}
     {!readOnly && rows.length ? <p className="wf-outputs-hint">每一行就是一条写入；删除这一行会删除对应的写入。字段名可点击改名；只有一个写入者时才能直接改名。</p> : null}
     <footer className="wf-outputs-consumers">
       {writtenFields.length

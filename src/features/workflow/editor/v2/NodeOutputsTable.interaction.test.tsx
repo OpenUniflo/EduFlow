@@ -120,3 +120,56 @@ it("renames the structured key after the write destination was separated", () =>
   expect(writeCalls).toEqual([]);
   act(() => { root.unmount(); });
 });
+
+function openModelOutputs() {
+  const node = createNodeV2("core.llm", "model");
+  const container = host();
+  const root = createRoot(container);
+  const onCloseAdd = vi.fn();
+  const onAddStructuredField = vi.fn();
+  act(() => {
+    root.render(<NodeOutputsTable node={node} writes={node.writes} onChangeWrites={vi.fn()}
+      stateSchema={createWorkflowV2().state.schema} addOpen onCloseAdd={onCloseAdd}
+      onAddOutputs={vi.fn()} onAddStructuredField={onAddStructuredField} />);
+  });
+  const pointerDown = (target: Element) => act(() => {
+    target.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+  });
+  return { container, onCloseAdd, onAddStructuredField, pointerDown, unmount: () => act(() => root.unmount()) };
+}
+
+it("keeps the model form open on pointer down inside each control and adds exactly once", () => {
+  const { container, onCloseAdd, onAddStructuredField, pointerDown, unmount } = openModelOutputs();
+  try {
+    const name = container.querySelector<HTMLInputElement>('[aria-label="字段名"]')!;
+    const description = container.querySelector<HTMLInputElement>('[aria-label="字段说明"]')!;
+    pointerDown(name);
+    setInputValue(name, "category");
+    pointerDown(container.querySelector("select[aria-label='字段类型']")!);
+    pointerDown(description);
+    setInputValue(description, "问题分类");
+    expect(onCloseAdd).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    const add = container.querySelector<HTMLButtonElement>(".wf-outputs-new-field-actions .primary")!;
+    pointerDown(add);
+    act(() => add.click());
+    expect(onAddStructuredField).toHaveBeenCalledExactlyOnceWith({ name: "category", type: "string", description: "问题分类" });
+    expect(onCloseAdd).toHaveBeenCalledTimes(1);
+  } finally { unmount(); }
+});
+
+it("switches to the built-in picker without overlapping outside-click handlers", () => {
+  const { container, onCloseAdd, onAddStructuredField, pointerDown, unmount } = openModelOutputs();
+  try {
+    const toggle = [...container.querySelectorAll("button")].find(button => button.textContent?.includes("使用内置输出"))!;
+    pointerDown(toggle);
+    act(() => toggle.click());
+    const picker = container.querySelector('[role="dialog"][aria-label="添加输出"]')!;
+    expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    pointerDown(picker);
+    expect(onCloseAdd).not.toHaveBeenCalled();
+    pointerDown(document.body);
+    expect(onCloseAdd).toHaveBeenCalledTimes(1);
+    expect(onAddStructuredField).not.toHaveBeenCalled();
+  } finally { unmount(); }
+});
