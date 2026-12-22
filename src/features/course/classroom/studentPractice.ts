@@ -1,3 +1,4 @@
+import { satisfiesReceipt } from "@/features/learning/state/pointProgress";
 import { deliveryAt, groupStudentDeliveries } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
 import { orderedCoverage, type CourseStop } from "./courseStops";
@@ -34,8 +35,7 @@ export function studentPractice(
       if (!receipt?.withdrawn_at && (receipt?.status === "submitted" || receipt?.status === "needs_revision")) {
         awaitingReview = true;
       }
-      const done = !receipt?.withdrawn_at &&
-        (receipt?.status === "submitted" || receipt?.status === "accepted");
+      const done = satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, "submitted");
       let chapter = chapters[chapters.length - 1];
       if (chapter?.id !== chapterId) {
         chapter = { id: chapterId, title: chapterTitle, items: [], completed: 0 };
