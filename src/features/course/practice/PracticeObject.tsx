@@ -1,3 +1,4 @@
+import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
 import { earlierPracticeDrafts, parsePracticeDraft, practiceDraftAddress } from "./practiceDraftStorage";
 import {PlatformCases} from "./PlatformCases";
 import {openOutputWorkflow} from "../classroom/taskReview";
@@ -120,6 +121,8 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const evaluatorGroupId = useId();
   const compatibility = practiceCompatibility(assignment);
   const workflowTemplateId = compatibility === "workflow" ? assignment?.workflowTemplateId : undefined;
+  const versionedRuns = coursePreviewEnabled && browserWorkflow && !browserFirstRelease;
+  const courseRevision = versionedRuns ? runtime?.revision : undefined;
   const isInstruction = assignment?.mode === "instruction";
   const aiAvailable = !browserAI && aiEvaluationAvailable(compatibility, assignment?.acceptanceCriteria);
   const [revision, setRevision] = useState(0);
@@ -185,7 +188,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   useEffect(() => applicationServices.userKnowledgeRepository.subscribe(() => setRevision((value) => value + 1)), []);
   useEffect(() => { if (!aiAvailable) setEvaluator("teacher"); }, [aiAvailable]);
   useEffect(() => {
-    if (!workflowTemplateId) return;
+    if (!workflowTemplateId || (versionedRuns && !courseRevision)) return;
     let live = true;
     setWorkflowRunList("loading");
     setWorkflowRuns([]);
@@ -193,13 +196,14 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     void workflowApiV2.history(workflowTemplateId).then(({ items }) => {
       if (!live) return;
       const available = items.filter(run => run.status === "success" && run.mode === "live" && run.workflowId === workflowTemplateId
-        && run.launchContext?.courseId === courseId && run.launchContext.assignmentId === assignmentId && run.launchContext.workflowTemplateId === workflowTemplateId);
+        && sameWorkflowLaunch(run.launchContext, { courseId, assignmentId, workflowTemplateId, courseRevision,
+          actionRunId: versionedRuns ? actionRunId : undefined }));
       setWorkflowRuns(available);
       if (!requestedWorkflowRunId) setSelectedWorkflowRunId(available[0]?.runId ?? "");
       setWorkflowRunList("ready");
     }).catch(() => { if (live) setWorkflowRunList("failed"); });
     return () => { live = false; };
-  }, [workflowTemplateId, courseId, assignmentId, requestedWorkflowRunId, workflowRunRefresh]);
+  }, [workflowTemplateId, courseId, assignmentId, requestedWorkflowRunId, workflowRunRefresh, courseRevision, versionedRuns, actionRunId]);
   useEffect(() => {
     let live = true;
     setResultLoaded(false); setResultError(""); setResult(null); setAttemptHistory([]); setLatestAttemptNumber(undefined);
@@ -601,8 +605,11 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
         const snapshot = await workflowApiV2.runSnapshot(payload.runId);
         const templateId = workflowRun.launchContext?.workflowTemplateId;
         if (!templateId || workflowRun.status !== "success") throw new Error("请先完成一次本机工作流运行。");
+        if (versionedRuns && (!courseRevision || workflowRun.launchContext?.courseRevision !== courseRevision ||
+            workflowRun.launchContext.actionRunId !== actionRunId)) throw new Error("请从当前课程版本重新运行。");
         const definition = snapshot.definition;
         payload = { ...payload, browserArtifact: { workflowId: definition.workflowId, templateId, name: definition.name,
+          ...(versionedRuns ? {courseRevision, ...(actionRunId ? {actionRunId} : {})} : {}),
           revision: definition.revision, definition, output: workflowRun.output ?? null } };
       }
       assertSubmissionSafe(payload);
@@ -860,7 +867,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       }}/> :
       <Button disabled={opening || !eligibility?.canStart} onClick={()=>void loadOutputs()}>加载课程成果</Button>}
     {scopedCases && activeWork && linked.effective && <PlatformCases key={linked.effective.releaseId+activeWork}
-      owner={session.userId} d={linked.effective} workflowId={activeWork} inputs={linked.inputs}
+      owner={session.userId} d={linked.effective} courseRevision={courseRevision} workflowId={activeWork} inputs={linked.inputs}
       selected={matchingRun?.row} clear={()=>chooseRun(undefined)}
       disabled={!!missingInputs || busy} verify={linked.verify} select={(run,row)=>chooseRun({key:scopeKey,run,row})}/>}
     {missingInputs && <p>提交前请选择必需的上游成果。</p>}
@@ -987,7 +994,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
           {workflowRuns.map(candidate => <option key={candidate.runId} value={candidate.runId}>v{candidate.revision} · {formatTime(candidate.finishedAt ?? candidate.createdAt)} · {workflowRunSummary(candidate, 80)}</option>)}
         </select>
       </label> : null}
-      {!scopedCases && workflowRunList === "ready" && requestedWorkflowRunId && !workflowRuns.some(candidate => candidate.runId === requestedWorkflowRunId) ? <p role="status">带回的运行不可用于本作业，请选择本作业已完成的运行。</p> : null}
+      {!scopedCases && workflowRunList === "ready" && requestedWorkflowRunId && !workflowRuns.some(candidate => candidate.runId === requestedWorkflowRunId) ? <p role="status">带回的运行与当前任务或课程版本不匹配。历史记录保留，请重新运行或选择当前版本的记录。</p> : null}
     </section> : null}
     {workflowRun ? <section aria-label="实验报告与逐题记录">
       <h3>实验报告与逐题记录</h3>

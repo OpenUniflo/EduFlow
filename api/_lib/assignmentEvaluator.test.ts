@@ -33,3 +33,17 @@ it.each(['answer','code'])('accepts real text, file-only and mixed %s work witho
   expect(parseAssignmentResponse({kind,...text,attachmentSourceIds:['not-a-source']})).toBeNull();
   expect(evaluateAssignmentResponse({experience:{type:kind}},parseAssignmentResponse({kind,attachmentSourceIds:[file]})!).outcome).toBe('pending');
 });
+
+it("preserves browser run scope for idempotent retries and still reads legacy receipts", () => {
+  const artifact = {workflowId:"work",templateId:"template",name:"Work",revision:2,
+    definition:{workflowId:"work",revision:2},output:null};
+  const core = {kind:"workflow",runId:"run"};
+  for (const scope of [{}, {courseRevision:"r2"}, {courseRevision:"r2",actionRunId:"action"}]) {
+    const browserArtifact = {...artifact,...scope};
+    expect(parseAssignmentResponse({...core,workflowSnapshot:{...browserArtifact,origin:"browser"}}))
+      .toEqual({...core,browserArtifact});
+  }
+  for (const scope of [{courseRevision:""}, {actionRunId:[]}, {courseRevision:1}]) {
+    expect(parseAssignmentResponse({...core,browserArtifact:{...artifact,...scope}})).toBeNull();
+  }
+});

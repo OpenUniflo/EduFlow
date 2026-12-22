@@ -1,3 +1,4 @@
+import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
 import { BrowserWorkflowApi } from "../../browser/BrowserWorkflowApi";
 import { browserWorkflow } from "@/shared/browser/release";
 import { pruneGraphLayouts } from "../../domain/v2/authoring";
@@ -168,17 +169,20 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
       setError(workflowErrorMessage(reason));
     });
     const delivery = launchContext?.deliveryId;
-    const courseRun = !delivery && courseId && assignmentId ? workflowApiV2.activeAssignmentRun(activeWorkflowId, courseId, assignmentId) : undefined;
+    const courseRun = !browserWorkflow && !delivery && courseId && assignmentId ? workflowApiV2.activeAssignmentRun(activeWorkflowId, courseId, assignmentId) : undefined;
     void Promise.all([workflowApiV2.history(activeWorkflowId), workflowApiV2.threads(activeWorkflowId), courseRun]).then(([runData, threadData, scopedRuns]) => {
       if (!alive) return;
       setHistory(runData.items);setThreads(threadData.items);
-      const active = delivery ? runData.items.find(item=>!terminal.has(item.status) && item.launchContext?.deliveryId===delivery && item.launchContext.releaseId===launchContext?.releaseId)
+      const browserAssignment = browserWorkflow && launchContext;
+      const active = browserAssignment ? runData.items.find(item =>
+        sameWorkflowLaunch(item.launchContext, browserAssignment) && (!delivery || !terminal.has(item.status)))
+        : delivery ? runData.items.find(item=>!terminal.has(item.status) && item.launchContext?.deliveryId===delivery && item.launchContext.releaseId===launchContext?.releaseId)
         : scopedRuns ? scopedRuns.items[0] : runData.items.find(item => !terminal.has(item.status)&&!item.launchContext?.deliveryId);
       if (active && !recovery?.observedRunId && !pendingRunRequest.current && generation === observationGeneration.current) { clearRunObservation("current"); setRun(active); setObservedRunId(active.runId); observationThread.current=active.threadId??null; }
-      else if(!delivery&&!scopedRuns&&!recovery?.observedRunId&&!pendingRunRequest.current&&generation===observationGeneration.current){const waiting=threadData.items.find(item=>item.status==='waiting');if(waiting)selectThread(waiting);}
+      else if(!browserAssignment&&!delivery&&!scopedRuns&&!recovery?.observedRunId&&!pendingRunRequest.current&&generation===observationGeneration.current){const waiting=threadData.items.find(item=>item.status==='waiting');if(waiting)selectThread(waiting);}
     }).catch(reason => { if (alive) setError(workflowErrorMessage(reason)); });
     return () => { alive = false; };
-  }, [activeWorkflowId, courseId, assignmentId, detached, launchContext?.deliveryId, launchContext?.releaseId]);
+  }, [activeWorkflowId, courseId, assignmentId, detached, launchContext?.deliveryId, launchContext?.releaseId, launchContext?.caseId, launchContext?.courseRevision, launchContext?.actionRunId, launchContext?.workflowTemplateId, launchContext?.rubricVersion, JSON.stringify(launchContext?.outputInputs)]);
   useEffect(() => {
     // Never probe a catalog for an environment the account cannot see. Doing
     // so turns a clear "unavailable" state into repeated 403 console errors

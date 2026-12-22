@@ -9,20 +9,20 @@ import {sameInput,type PracticeRun} from "../classroom/model";
 import type {OutputContext} from "../classroom/usePracticeInputs";
 
 type Props={
-  d:OutputContext; owner:string; workflowId:string; inputs:Record<string,string>;
+  d:OutputContext; courseRevision?:string; owner:string; workflowId:string; inputs:Record<string,string>;
   verify:(id:string)=>Promise<void>; disabled:boolean;
   selected?:PracticeRun; clear:()=>void;
   select:(run:WorkflowRunV2,row:PracticeRun)=>void;
 };
 
-export function PlatformCases({d,owner,workflowId,inputs,verify,disabled,select,selected,clear}:Props) {
+export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,disabled,select,selected,clear}:Props) {
   const {task,ready,ui,uploading}=useCaseFiles(owner,d);
   const [sample,choose]=useState(task.cases[0]?.id);
   const [canvas,show]=useState(false);
   const [error,fail]=useState("");
   const [busy,setBusy]=useState(false);
   const current=task.cases.find(c=>c.id===sample);
-  const context={courseId:task.courseId,assignmentId:task.id,workflowTemplateId:task.workflowTemplateId,
+  const context={courseRevision,courseId:task.courseId,assignmentId:task.id,workflowTemplateId:task.workflowTemplateId,
     releaseId:d.releaseId,caseId:sample,outputInputs:inputs};
   const [history,setHistory]=useState<{key:string;items:WorkflowRunV2[];error?:boolean}>();
   const [reload,refresh]=useState(0);

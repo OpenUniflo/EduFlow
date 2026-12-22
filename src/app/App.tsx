@@ -1,5 +1,5 @@
 import { MicroSyncNotice } from "./integrations/MicroSyncNotice";
-import { browserFirstRelease } from "@/shared/browser/release";
+import { browserFirstRelease, browserWorkflow } from "@/shared/browser/release";
 import { coursePreviewEnabled, atlasEnabled } from "@/shared/atlasVisibility";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route as RouterRoute, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
@@ -233,7 +233,7 @@ export default function App() {
   }, [ready]);
 
   const assignmentContext = useMemo(
-    () => routeWorkflowId && !oauthWindowResult ? resolveWorkflowAssignmentContext(applicationServices.courseRepository, routeWorkflowId, location.search) : null,
+    () => routeWorkflowId && !oauthWindowResult ? resolveWorkflowAssignmentContext(applicationServices.courseRepository, routeWorkflowId, location.search, coursePreviewEnabled && browserWorkflow && !browserFirstRelease) : null,
     [location.search, routeWorkflowId, ready, oauthWindowResult]
   );
   useEffect(() => {
@@ -381,7 +381,7 @@ export default function App() {
     : typeof location.state?.workflowLibraryReturn === "string" && /^\/works(?:\?|$)/.test(location.state.workflowLibraryReturn) ? location.state.workflowLibraryReturn : "/works";
   const workEditor = routeWorkflowId && session
     ? <WorkflowV2Route
-      key={JSON.stringify([session.userId, routeWorkflowId, assignmentContext?.courseId, assignmentContext?.assignmentId])}
+      key={JSON.stringify([session.userId, routeWorkflowId, assignmentContext?.courseId, assignmentContext?.assignmentId, assignmentContext?.courseRevision, assignmentContext?.actionRunId])}
       ownerId={session.userId} workflowId={routeWorkflowId} navigation={null} focus={workflowFocus}
       onBack={() => navigate(assignmentContext ? workflowAssignmentUrl(assignmentContext, launchActionRun) : libraryReturn)}
       onOpen={(id) => navigate(`/works/${id}`, { state: { workflowLibraryReturn: libraryReturn } })}

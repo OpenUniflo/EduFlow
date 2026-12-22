@@ -1,3 +1,4 @@
+import {sameWorkflowLaunch} from "@/shared/learning/workflowLaunch";
 import { portableFiles } from "../domain/v2/files";
 import { ApprovalMismatch } from "./runConsent";
 import { checkMcpBindings } from "./mcpVerification";
@@ -1175,10 +1176,10 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     if(!document||document.archived)throw Error("本机未找到该工作流，请重新选择作品。")
     return {document,references:Object.values(freezeReferences(data,document.definition))}
   }
-  async classRun(runId:string,caseId:string,context:{deliveryId?:string;releaseId?:string;courseId:string;assignmentId:string;workflowTemplateId:string}) {
+  async classRun(runId:string,caseId:string,context:WorkflowLaunchContext) {
     const {run,snapshot,input,steps,definitions}=await this.localRun(runId);
-    const launch=run.launchContext;
-    if(run.status!=="success" || !run.finishedAt || !launch || (context.deliveryId && (launch.deliveryId!==context.deliveryId||launch.caseId!==caseId||launch.releaseId!==context.releaseId)) || launch.courseId!==context.courseId || launch.assignmentId!==context.assignmentId || launch.workflowTemplateId!==context.workflowTemplateId)
+    if(run.status!=="success" || run.mode!=="live" || !run.finishedAt ||
+      !sameWorkflowLaunch(run.launchContext,{...context,caseId}))
       throw requestError(409,"CLASS_RUN_CONTEXT","请从本项作业打开工作流并完成运行。");
     return {caseId,runId,startedAt:run.startedAt??run.createdAt,finishedAt:run.finishedAt,input,output:run.output??null,document:snapshot,steps,references:Object.values(definitions??{})};
   }

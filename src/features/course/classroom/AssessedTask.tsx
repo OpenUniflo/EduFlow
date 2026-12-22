@@ -84,6 +84,7 @@ export function AssessedTask({
   const selected = historyRows.find((a) => a.runId === detail);
   const wid = work?.definition.workflowId;
   const ctx = {
+    outputInputs: launchInputs.current,
     deliveryId: d.id,
     releaseId: d.releaseId,
     courseId: task.courseId,

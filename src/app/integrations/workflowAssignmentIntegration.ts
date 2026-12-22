@@ -1,17 +1,13 @@
 import type { CourseRepository } from "@/features/course/repository/CourseRepository";
 import type { JsonValue } from "@/features/workflow/domain/v2/types";
 
-export type WorkflowAssignmentContext = {
-  courseId: string;
-  assignmentId: string;
-  workflowTemplateId: string;
-  workflowInput?: JsonValue;
-};
+export type WorkflowAssignmentContext = import("@/features/workflow/domain/v2/types").WorkflowLaunchContext;
 
 export function resolveWorkflowAssignmentContext(
   courseRepository: CourseRepository,
   workflowTemplateId: string,
-  search: string
+  search: string,
+  versioned = false,
 ): WorkflowAssignmentContext | null {
   const query = new URLSearchParams(search);
   const courseId = query.get("courseId");
@@ -20,6 +16,11 @@ export function resolveWorkflowAssignmentContext(
   const runtime = courseRepository.getCourse(courseId);
   const assignment = runtime?.assignments.find((item) => item.id === assignmentId);
   if (!assignment || assignment.mode !== "workflow" || assignment.workflowTemplateId !== workflowTemplateId) return null;
-  const context = { courseId, assignmentId, workflowTemplateId };
+  if (versioned && !runtime?.revision) return null;
+  const actionRunId = query.get("actionRunId");
+  const context = {
+    courseId, assignmentId, workflowTemplateId,
+    ...(versioned ? { courseRevision: runtime?.revision, ...(actionRunId ? { actionRunId } : {}) } : {}),
+  };
   return assignment.workflowInput === undefined ? context : { ...context, workflowInput: assignment.workflowInput as JsonValue };
 }

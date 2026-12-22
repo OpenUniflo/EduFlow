@@ -447,7 +447,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const assignmentResult = await client.from("course_assignments").select("*").eq("course_id", body.courseId).eq("id", body.assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assignment lookup");
   if (!assignment) throw new ApiError(404, "assignment_not_found", "Assignment is unavailable");
-  await requirePublishedCourse(client, body.courseId);
+  const publishedCourse = await requirePublishedCourse(client, body.courseId);
   const selected=inputSelection.safeParse(planCPreview() ? request.body?.practiceInputs??{} : {});
   if(!selected.success || Object.keys(selected.data).length>32)throw new ApiError(400,"invalid_practice_inputs","请选择有效的成果版本。");
   const practiceInputs=selected.data;
@@ -536,6 +536,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const { browserArtifact, ...response } = submission;
     const templateId = text(assignment, "workflow_template_id");
     if (browserArtifact) {
+      if (planCPreview() && (!browserArtifact.courseRevision || browserArtifact.courseRevision !== publishedCourse.revision ||
+          browserArtifact.actionRunId !== (body.actionRunId || undefined))) {
+        throw new ApiError(409, "workflow_launch_changed", "课程版本或行动记录已变化，请刷新任务并重新运行。");
+      }
       const serialized = JSON.stringify(browserArtifact);
       if (!REVIEW_ATTEMPT_ID.test(response.runId) || browserArtifact.templateId !== templateId ||
           browserArtifact.definition.schemaVersion !== "2.0" || Buffer.byteLength(serialized) > 512 * 1024 ||

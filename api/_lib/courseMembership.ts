@@ -7,7 +7,7 @@ import { dataOrThrow } from "./query.js";
 type Row = Record<string, unknown>;
 
 export async function requirePublishedCourse(client: SupabaseClient, courseId: string) {
-  const result = await client.from("courses").select("id,lifecycle").eq("id", courseId).maybeSingle();
+  const result = await client.from("courses").select("id,lifecycle,revision").eq("id", courseId).maybeSingle();
   const course = dataOrThrow(result.data as Row | null, result.error, "Published Course lookup");
   if (!course || course.lifecycle !== "published") throw new ApiError(404, "published_course_not_found", "Published Course is unavailable");
   return course;

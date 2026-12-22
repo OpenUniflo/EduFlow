@@ -11,6 +11,8 @@ export type AssignmentWorkflowReference = {
 };
 
 export type BrowserSubmissionArtifact = {
+  courseRevision?: string;
+  actionRunId?: string;
   workflowId: string;
   name: string;
   revision: number;

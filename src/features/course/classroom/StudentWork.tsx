@@ -1,3 +1,4 @@
+import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
 import { practiceLabel } from "./labels";
 import {inspectWork,openOutputWorkflow} from "./taskReview";
 import {usePracticeInputs} from "./usePracticeInputs";
@@ -338,16 +339,21 @@ function TaskWorkspace({
       setBusy(false);
     }
   }
+  const launch: WorkflowLaunchContext = {
+    courseId: task.courseId,
+    assignmentId: task.id,
+    workflowTemplateId: task.workflowTemplateId,
+    deliveryId: d.id,
+    releaseId: d.releaseId,
+    caseId: active?.caseId,
+    outputInputs: active?.outputInputs,
+  };
   async function choose(id: string) {
     if (!active?.caseId) return;
     try {
       if (!(workflowApiV2 instanceof BrowserWorkflowApi))
         throw new Error("请在浏览器执行版完成本次实训。");
-      const record = await workflowApiV2.classRun(id, active.caseId, {
-        courseId: task.courseId,
-        assignmentId: task.id,
-        workflowTemplateId: task.workflowTemplateId,
-      });
+      const record = await workflowApiV2.classRun(id, active.caseId, launch);
       const expected = task.cases.find((c) => c.id === active.caseId);
       if (!expected || !sameInput(expected.input, record.input))
         throw new Error("这次运行使用了其他输入，请运行当前指定案例后再选择。");
@@ -461,14 +467,9 @@ function TaskWorkspace({
           navigation={null}
           onBack={leaveWorkflow}
           onOpen={(workflowId) => setActive({ ...active, workflowId })}
-          launchContext={{
-            courseId: task.courseId,
-            assignmentId: task.id,
-            workflowTemplateId: task.workflowTemplateId,
-            workflowInput: sample?.input,
-          }}
+          launchContext={{ ...launch, workflowInput: sample?.input }}
           assignmentResources={sample ? (id) => (
-            <LiveUsage runId={id} caseId={sample.id} task={task} />
+            <LiveUsage runId={id} caseId={sample.id} launch={launch} />
           ) : undefined}
           assignmentRunLabel={sample ? (
             "保存本机练习 · 已保存 " + runs.length + " 次"
@@ -759,22 +760,18 @@ function TaskWorkspace({
 function LiveUsage({
   runId,
   caseId,
-  task,
+  launch,
 }: {
   runId: string;
   caseId: string;
-  task: PracticeDelivery["task"];
+  launch: WorkflowLaunchContext;
 }) {
   const [record, setRecord] = useState<PracticeRun>();
   useEffect(() => {
     let active = true;
     if (workflowApiV2 instanceof BrowserWorkflowApi)
       void workflowApiV2
-        .classRun(runId, caseId, {
-          courseId: task.courseId,
-          assignmentId: task.id,
-          workflowTemplateId: task.workflowTemplateId,
-        })
+        .classRun(runId, caseId, launch)
         .then((r) => {
           if (active) setRecord(r);
         })
@@ -782,6 +779,6 @@ function LiveUsage({
     return () => {
       active = false;
     };
-  }, [runId, caseId, task]);
+  }, [runId, caseId, launch]);
   return record ? <ResourceUsage run={record} /> : null;
 }

@@ -1,4 +1,4 @@
-import {sameInput} from "../classroom/model";
+import {sameWorkflowLaunch} from "@/shared/learning/workflowLaunch";
 import type {WorkflowLaunchContext,WorkflowRunV2} from "../../workflow/domain/v2/types";
 
 type Candidate=Pick<WorkflowRunV2,"workflowId"|"launchContext"|"mode"|"status">;
@@ -9,7 +9,5 @@ export function matchesPlatformCase(run:Candidate,workflowId:string,expected:Wor
   const actual=run.launchContext;
   return run.status==="success" && run.mode==="live" && run.workflowId===workflowId &&
     !!actual && !actual.deliveryId && !!expected.releaseId && !!expected.caseId &&
-    actual.courseId===expected.courseId && actual.assignmentId===expected.assignmentId &&
-    actual.workflowTemplateId===expected.workflowTemplateId && actual.releaseId===expected.releaseId &&
-    actual.caseId===expected.caseId && sameInput(actual.outputInputs,expected.outputInputs);
+    sameWorkflowLaunch(actual,expected);
 }

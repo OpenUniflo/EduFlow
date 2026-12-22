@@ -367,8 +367,4 @@ export type UserCourseState = {
   updatedAt: string;
 };
 
-export type WorkflowLaunchContext = {
-  courseId: string;
-  assignmentId: string;
-  workflowTemplateId: string;
-};
+export type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";

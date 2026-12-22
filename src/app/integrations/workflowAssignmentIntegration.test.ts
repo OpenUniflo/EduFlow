@@ -36,3 +36,12 @@ describe("Workflow Assignment application integration", () => {
     });
   });
 });
+
+it("uses the loaded revision for browser runs and ignores a revision in the link", () => {
+  const search = "?courseId=fixture-course&assignmentId=fixture-task-a&courseRevision=old&actionRunId=action";
+  const resolve = (source: CourseRepository) => resolveWorkflowAssignmentContext(source, "fixture-template", search, true);
+  expect(resolve(repository)).toBeNull();
+  expect(resolve({ ...repository, getCourse: () => ({ ...repository.getCourse("fixture-course")!, revision: "current" }) })).toMatchObject({
+    courseRevision: "current", actionRunId: "action"
+  });
+});

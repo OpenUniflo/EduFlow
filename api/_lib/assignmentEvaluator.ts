@@ -25,7 +25,12 @@ function parseCoreResponse(value: unknown): AssignmentResponse | null {
         typeof artifact.name !== "string" || artifact.name.length > 120 || typeof artifact.revision !== "number" ||
         !Number.isInteger(artifact.revision) || artifact.revision < 1 || !("output" in artifact) ||
         definition.workflowId !== artifact.workflowId || definition.revision !== artifact.revision) return null;
-      return { kind: "workflow", runId: response.runId, browserArtifact: { workflowId: artifact.workflowId, templateId: artifact.templateId,
+      const {courseRevision, actionRunId} = artifact;
+      if ([courseRevision, actionRunId].some(id => id !== undefined && (typeof id !== "string" || !id.trim() || id.length > 256))) return null;
+      return { kind: "workflow", runId: response.runId, browserArtifact: {
+        ...(typeof courseRevision === "string" ? {courseRevision} : {}),
+        ...(typeof actionRunId === "string" ? {actionRunId} : {}),
+        workflowId: artifact.workflowId, templateId: artifact.templateId,
         name: artifact.name, revision: artifact.revision, definition, output: artifact.output } };
     }
     if (response.browserArtifact !== undefined) return null;

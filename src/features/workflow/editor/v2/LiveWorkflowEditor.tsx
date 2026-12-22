@@ -1,3 +1,4 @@
+import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
 import { RunDetailsPanel } from "./RunDetailsPanel";
 import {RowCheckFields} from "../../browser/RowCheckFields";
 import {WorkflowSetup,useWorkflowSetup,neededConnections} from "../../browser/WorkflowSetup";
@@ -329,8 +330,7 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
   try { graphAtPath(projectionRoot.definition, safePath); } catch { safePath = []; }
   const controller = scopedWorkflow(projectionRoot, safePath); const { definition, editor, run } = controller;
   const assignmentRunReady = run?.status === "success" && run.mode === "live" && launchContext && onAssignmentRun
-    && run.launchContext?.courseId === launchContext.courseId && run.launchContext.assignmentId === launchContext.assignmentId
-    && run.launchContext.workflowTemplateId === launchContext.workflowTemplateId;
+    && sameWorkflowLaunch(run.launchContext, launchContext);
   const assignmentRunAction = assignmentRunReady ? <button type="button" className="wf-assignment-run-return" onClick={() => onAssignmentRun(run.runId)}>{assignmentRunLabel??"返回作业提交"}</button> : null;
   // Run details (including a live Run before any history selection) read the
   // exact saved revision, never the current editing draft or a target head.
@@ -472,8 +472,7 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
     void workflowApiV2.run(savedRunId).then(record => {
       const context = record.launchContext;
       if (!cancelled && record.runId === savedRunId && record.workflowId === initial.definition.workflowId &&
-          context?.caseId === caseKey && context.deliveryId === launchContext?.deliveryId &&
-          context.releaseId === launchContext?.releaseId && record.status === "success") {
+          context?.caseId === caseKey && sameWorkflowLaunch(context, launchContext) && record.status === "success") {
         rootController.selectRun(record);
       }
     }).catch(() => { /* A retained case snapshot remains readable after local history cleanup. */ });
@@ -1828,8 +1827,7 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
   useEffect(()=>{
     const item=rootController.run
     if (!practice || rootController.runOrigin !== "current" || !item || finishedCase.current === item.runId ||
-        !caseKey || item.launchContext?.caseId !== caseKey || item.launchContext.deliveryId !== launchContext?.deliveryId ||
-        item.launchContext.releaseId !== launchContext?.releaseId) return
+        !caseKey || item.launchContext?.caseId !== caseKey || !sameWorkflowLaunch(item.launchContext, launchContext)) return
     if(["success","failed","cancelled"].includes(item.status)){
       finishedCase.current=item.runId
       practice.onFinish(item.runId,item.status)
@@ -2685,7 +2683,7 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
     }} /> : null}{!detached && <VariableEnvironmentSelect environments={variableEnvironments} value={variableEnvironmentId} disabled={readOnly} resourceUpdates={resourceUpdates.length} resourcesOpen={resourcePanelOpen} onToggleResources={toggleResourcePanel} onChange={id=>{setVariableEnvironmentId(id);controller.setVariableEnvironment(id);try{window.localStorage.setItem(`eduflow.workflow.variableEnvironment.${rootController.definition.workflowId}`,id);}catch{/* presentation preference only */}}}/> }
         </ToolMenu>}
         {(!readOnly && (!running || tools.pending)) && tools.actions}
-        {snapshotControls?.actions}{!detached && !running && !launchContext?.deliveryId && <button className="primary" disabled={controller.busy || !environment || readOnly || !resourcesReady} title={!resourcesReady ? resourcesBlockedMessage : undefined} onClick={() => requestRun()}><Play size={17}/>运行</button>}{run && !["success","failed","cancelled","continued"].includes(run.status) ? <button disabled={controller.busy || controller.cancelPending} className="wf-workspace-cancel" aria-label={controller.cancelPending ? "正在提交取消" : "取消运行"} aria-busy={controller.cancelPending} onClick={() => void controller.cancel()}><Square size={16}/><span>{controller.cancelPending ? "正在提交取消…" : "取消"}</span></button> : null}
+        {snapshotControls?.actions}{!detached && !running && !(practice && launchContext?.deliveryId) && <button className="primary" disabled={controller.busy || !environment || readOnly || !resourcesReady} title={!resourcesReady ? resourcesBlockedMessage : undefined} onClick={() => requestRun()}><Play size={17}/>运行</button>}{run && !["success","failed","cancelled","continued"].includes(run.status) ? <button disabled={controller.busy || controller.cancelPending} className="wf-workspace-cancel" aria-label={controller.cancelPending ? "正在提交取消" : "取消运行"} aria-busy={controller.cancelPending} onClick={() => void controller.cancel()}><Square size={16}/><span>{controller.cancelPending ? "正在提交取消…" : "取消"}</span></button> : null}
       </div>
     </header>
     {!(feedback && viewOpen) && tools.notice}
