@@ -26,10 +26,22 @@ export async function classRequest<T>(
 export function observeClasswork(update: () => void) {
   const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("eduflow-classwork");
   channel?.addEventListener("message", update);
+  const visible = () => {
+    if (document.visibilityState === "visible") update();
+  };
+  const restored = (event: PageTransitionEvent) => {
+    if (event.persisted) update();
+  };
+  document.addEventListener("visibilitychange", visible);
+  window.addEventListener("pageshow", restored);
+  window.addEventListener("online", update);
   window.addEventListener("focus", update);
   window.addEventListener("classwork-change", update);
   return () => {
     channel?.close();
+    document.removeEventListener("visibilitychange", visible);
+    window.removeEventListener("pageshow", restored);
+    window.removeEventListener("online", update);
     window.removeEventListener("focus", update);
     window.removeEventListener("classwork-change", update);
   };

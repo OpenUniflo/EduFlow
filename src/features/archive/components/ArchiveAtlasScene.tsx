@@ -3328,6 +3328,17 @@ export default function ArchiveAtlasScene({
       cardPool.forEach((element) => element.remove());
       cardPool.clear();
       labelPoolRef.current.clear();
+      // A new graph can represent a different viewer or revoked access.
+      // Never replay the previous graph's frozen labels into the new DOM.
+      archiveLabelsRef.current.labels = [];
+      archiveLabelsRef.current.info.clear();
+      archiveLabelsRef.current.frozen = false;
+      archiveLabelsRef.current.lastMoveAt = 0;
+      lastLabelFrameRef.current = 0;
+      planeSidePool.forEach((element) => element.remove());
+      planeSidePool.clear();
+      exLabelsRef.current?.replaceChildren();
+      labelLinesRef.current?.replaceChildren();
       engine.dispose();
       renderer.domElement.remove();
       planeLabelsApiRef.current = null;

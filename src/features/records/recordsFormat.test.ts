@@ -96,3 +96,16 @@ it("keeps a reading acknowledgement distinct from Micro completion and a grade",
   expect(csv).toContain("课程 v3");
   expect(csv).not.toContain("小练习完成");
 });
+
+it("exports user-provided spreadsheet formulas as literal text only in the CSV", () => {
+  const item = event({
+    title: '=T("a",1)',
+    courseTitle: "  +1",
+    feedback: { summary: "\t@abc", items: [] },
+  });
+  const { content } = buildRecordsCsv([item], "UTC");
+  expect(content).toContain(`"'=T(""a"",1)"`);
+  expect(content).toContain(`"'  +1"`);
+  expect(content).toContain(`"'\t@abc"`);
+  expect(item.title).toBe('=T("a",1)');
+});

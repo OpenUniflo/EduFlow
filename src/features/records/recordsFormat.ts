@@ -151,7 +151,10 @@ export function buildRecordsCsv(events: readonly RecordEvent[], timeZone: string
 }
 
 function csvCell(value: string): string {
-  return `"${String(value).replace(/"/g, '""')}"`;
+  // Spreadsheet readers can evaluate formulas even in quoted CSV fields.
+  const text = String(value);
+  const literal = /^[\s\u200B]*[=+@＝＋－＠-]/u.test(text) ? "'" + text : text;
+  return `"${literal.replace(/"/g, '""')}"`;
 }
 
 export function downloadCsvFile(fileName: string, content: string): void {
