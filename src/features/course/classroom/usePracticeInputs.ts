@@ -1,3 +1,4 @@
+import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {workflowCopyId,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
 import {validateSchemaValue} from "../../workflow/domain/v2/validation";
@@ -28,7 +29,8 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
     if(signature==="[]" || d?.blocked) return;
     const current=()=>version===generation.current;
     void (async()=>{
-      const saved=JSON.parse(sessionStorage.getItem(key) ?? "{}");
+      const persisted=await readAccountData<Record<string,string>>(owner,key).catch(()=>undefined);
+      const saved=persisted??JSON.parse(sessionStorage.getItem(key) ?? "{}");
       const restored:SelectedOutputs={};
       for(const link of JSON.parse(signature) as NonNullable<typeof links>) {
         if(!current())return;
@@ -44,13 +46,18 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
       if(current())set({key,selected:restored});
     })().catch(()=>{if(current())fail("无法恢复引用，请重新选择。");});
     return ()=>{generation.current++;};
-  },[key,scope,signature,d?.blocked]);
+  },[owner,key,scope,signature,d?.blocked]);
 
   function store(next:SelectedOutputs) {
     generation.current++;
     set({key,selected:next});fail("");
-    try {sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(Object.entries(next).map(([k,v])=>[k,v.version.id]))));}
-    catch {fail("已选成果仅保留到刷新前。");}
+    // Retain identifiers only. Restore each body through current server permissions.
+    const ids=Object.fromEntries(Object.entries(next).map(([k,v])=>[k,v.version.id]));
+    const version=generation.current;
+    try {sessionStorage.setItem(key,JSON.stringify(ids));} catch { /* IndexedDB is primary. */ }
+    void updateAccountData(owner,key,()=>ids).catch(()=>{
+      if(version===generation.current)fail("本机未能持久保存引用，下次请重新核对。");
+    });
   }
   function select(input:string,version:OutputVersion,body:OutputSnapshot) {
     const link=links?.find(l=>l.input===input && l.taskId===version.task_id && l.outputId===version.output_id);

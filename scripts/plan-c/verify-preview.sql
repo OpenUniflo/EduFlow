@@ -68,7 +68,7 @@ begin
   end loop;
   foreach name in array array['class_external_blocks','class_micro_progress','micro_progress_gaps','practice_review_terms','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading',
-    'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability',
+    'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability','platform_output_connections',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
     'revoke_practice_output','save_linked_practice_output','save_practice_output','start_class_delivery',
     'submit_class_artifact','submit_with_practice_outputs','submitted_practice_outputs','withdraw_class_submission']

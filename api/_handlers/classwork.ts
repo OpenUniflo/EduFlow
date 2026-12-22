@@ -1,3 +1,4 @@
+import {requirePublishedCourse} from "../_lib/courseMembership.js";
 import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { classMentions, classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
@@ -351,7 +352,7 @@ export default handleApi(async (req, res) => {
   if (
     ![
       "counts",
-      "mine","class-mentions","assistant-context","platform-context",
+      "mine","platform-connections","class-mentions","assistant-context","platform-context",
       "my-receipts",
       "own-workflow",
       "course-map",
@@ -607,6 +608,16 @@ export default handleApi(async (req, res) => {
   }
   if(op==="class-mentions"){
     json(res,200,{items:await classMentions(db,actor)});
+    return;
+  }
+  if(op==="platform-connections"){
+    if(!preview)throw missing();
+    const course=parse(text,req.query.course);
+    const revision=parse(text,req.query.revision);
+    await requirePublishedCourse(client,course);
+    const uses=await allRows(db.rpc("platform_output_connections",{p_actor:actor,p_course:course,p_revision:revision})
+      .order("source_task").order("target_task").order("basis"),"Read platform output connections");
+    json(res,200,{uses});
     return;
   }
   if(op==="platform-context"){

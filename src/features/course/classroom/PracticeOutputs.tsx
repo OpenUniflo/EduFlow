@@ -1,3 +1,4 @@
+import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
 import {useRef,useState} from "react";
 import type {OutputDeclaration} from "../learningPoints/outputContract";
 import {workflowCopyId,readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
@@ -22,6 +23,7 @@ export function PracticeOutputs(props:Props) {
 function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) {
   const {task,releaseId}=d;
   const contract=task.outputContract!;
+  const retry=usePendingOutputs(owner,d.id,releaseId);
   const scope=outputParams(d.id,releaseId,d.platform);
   const versions=useClassData<{outputs:OutputVersion[]}>("outputs",scope,0,true,owner);
   const [runId,chooseRun]=useState("");
@@ -65,11 +67,20 @@ function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) 
     }
     show({output,body,sources,requestId:crypto.randomUUID()});
   }
+  function resume(item:PendingOutput) {
+    const output=contract.outputs.find(o=>o.id===item.outputId);
+    if(!output)throw Error("此输出已不再可用，请核对任务版本。");
+    const body=readOutputSnapshot(task,output.id,item.body);
+    show({output,body,requestId:item.requestId,sources:item.sources});
+  }
   async function save() {
-    if(!preview?.output) return;
+    if(!preview?.output || !preview.requestId) return;
+    await retry.change(preview.requestId,{requestId:preview.requestId,outputId:preview.output.id,
+      body:preview.body,sources:preview.sources??{}});
     if(!d.started) await classRequest("start",{id:d.id},{releaseId});
     await classRequest("save-output",scope,{releaseId,requestId:preview.requestId,
       outputId:preview.output.id,body:preview.body,sources:preview.sources,confirmed:true});
+    await retry.change(preview.requestId);
     versions.reload();show(undefined);report("成果已保存到本课程，未提交给教师。");
   }
   async function read(version:OutputVersion) {
@@ -97,6 +108,20 @@ function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) 
   }
   const list=versions.data?.outputs ?? [];
   return <section className="cw-card">
+    {retry.warning && <p role="alert">{retry.warning}</p>}
+    {retry.items.length>0 && <section aria-label="待确认同步结果">
+      <h3>待确认同步结果</h3>
+      <p>可按原请求重试，已保存的版本不会重复创建。</p>
+      {retry.items.map(item=><div key={item.requestId}>
+        <span>{contract.outputs.find(o=>o.id===item.outputId)?.name} · {new Date(item.body.generatedAt).toLocaleString()}</span>
+        <button type="button" disabled={pending} onClick={()=>void perform(async()=>resume(item))}>核对并重试</button>
+        <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
+          if(!window.confirm("移除此设备上的重试记录？尚未同步的内容可能丢失，云端已保存的版本会保留。"))return;
+          await retry.change(item.requestId);
+          if(preview?.requestId===item.requestId)show(undefined);
+        })}>移除本机记录</button>
+      </div>)}
+    </section>}
     {contract.references.map(link=>{
       const items=list.filter(o=>o.task_id===link.taskId && o.output_id===link.outputId);
       return <div key={link.input}><h3>引用成果 · {link.input} · {link.required?"必需":"可选"}</h3>

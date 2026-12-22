@@ -907,6 +907,14 @@ async function run() {
       response:{kind:"answer",text:"Combined Sample output"}};
     await call(student,"learning",null,submissionWithInput,409);
     const selection={answer:originalVersion.id};
+    const revision=query(`select revision from public.courses where id='${platform}'`).trim();
+    const connections=(account,version=revision)=>call(account,"platform-connections",{revision:version},undefined,200,platform);
+    assert.deepEqual((await connections(student)).uses,[]);
+    await call(student,"save-output",toQuery,{...keep,releaseId:to.releaseId,requestId:crypto.randomUUID(),
+      body:{...keep.body,value:"Combined Sample output"},sources:selection});
+    assert.deepEqual((await connections(student)).uses,[{source_task:sourceTask,target_task:targetTask,basis:"text"}]);
+    assert.deepEqual((await connections(student,"other-revision")).uses,[]);
+    assert.deepEqual((await connections(stranger)).uses,[]);
     const withInput={...submissionWithInput,practiceInputs:selection};
     const linkedAttempt=await call(student,"learning",null,withInput);
     assert.equal((await call(student,"learning",null,withInput)).attemptId,linkedAttempt.attemptId);
@@ -914,6 +922,7 @@ async function run() {
     await call(student,"revoke-output",fromQuery,{releaseId:from.releaseId,snapshot:originalVersion.id});
     await call(student,"outputs",pick,undefined,404);
     assert.equal((await contextFor(student)).inputs[0].available,false);
+    assert.deepEqual((await connections(student)).uses,[]);
     const detail=await call(teacher,"learning",{reviewAttemptId:linkedAttempt.attemptId},undefined,200,platform);
     assert.equal(detail.submission.inputs[0].body.value,"Sample output");
     console.log("PASS platform opt-in outputs, private scope, required version, immutable submitted reference");

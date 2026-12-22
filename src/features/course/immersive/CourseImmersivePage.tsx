@@ -1,4 +1,7 @@
-import { atlasEnabled } from "@/shared/atlasVisibility";
+import {useClassData} from "../classroom/client";
+import {connectionEdges,platformConnections,type PlatformUse} from "../learningPoints/outputConnections";
+import {routeClassEdges} from "../classroom/classPlane";
+import { atlasEnabled, coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { browserFirstRelease } from "@/shared/browser/release";
 import {
   ArrowRight, BookOpen, Check, ChevronRight, Clock3, Edit3, FileText, Layers3,
@@ -221,6 +224,18 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   const [selection, setSelection] = useState<CourseSelection | null>(null);
   const [classMaterialsNode, setClassMaterialsNode] = useState<string | null>(null);
   const [flat, setFlat] = useState(false);
+  const [outputView,viewOutputs]=useState("");
+  const outputKey=JSON.stringify([session?.userId,courseId,runtime?.revision]);
+  const canShowOutputs=coursePreviewEnabled && authenticated && !classroom &&
+    runtime?.course.lifecycle==="published" && runtime.assignments.some(a=>a.outputContract?.references.length);
+  const showingOutputs=!!canShowOutputs && !flat && !swapped && outputView===outputKey;
+  const connections=useClassData<{uses:PlatformUse[]}>("platform-connections",
+    {course:courseId,revision:runtime?.revision??""},0,showingOutputs,session?.userId);
+  const savedLinks=useMemo(()=>platformConnections(graphData?.knowledgeNodes??[],connections.data?.uses??[]),
+    [graphData,connections.data]);
+  const outputEdges=useMemo(()=>courseLayout && showingOutputs ? routeClassEdges({
+    points:courseLayout.nodes.filter(node=>node.kind==="knowledge"),frames:courseLayout.chapters
+  },connectionEdges(savedLinks)) : [],[courseLayout,showingOutputs,savedLinks]);
   const [capRailVisible, setCapRailVisible] = useState(false);
   const [capListOpen, setCapListOpen] = useState(false);
   const [capsHoverId, setCapsHoverId] = useState<string | null>(null);
@@ -545,6 +560,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   }, [routeControl]);
 
   const switchLayer = useCallback((next: boolean) => {
+    viewOutputs("");
     setSwapped(next);
     setSelectionPinned(false);
     // The open facet follows the mirror instead of closing. Keeping the
@@ -886,6 +902,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
         highlighted: highlightEdge(edge.id)
       }));
     }
+    if(showingOutputs)return outputEdges.map(edge=>({...edge,highlighted:highlight(edge.source,edge.target)}));
     const edges: StageEdge[] = (courseLayout?.edges ?? []).map((edge) => ({
       id: edge.id,
       source: edge.source,
@@ -958,7 +975,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
       });
     }
     return edges;
-  }, [capabilityLayout, courseLayout, effectiveSelection, flat, flattenedLayout, practiceByKnowledge, routeTrack, selectionRelations, swapped]);
+  }, [capabilityLayout, courseLayout, effectiveSelection, flat, flattenedLayout, practiceByKnowledge, routeTrack, selectionRelations, swapped,showingOutputs,outputEdges]);
 
   if (import.meta.env.DEV) {
     const modelNodes = capabilityModel?.orderedNodeIds ?? [];
@@ -1224,6 +1241,16 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
         </>
       ) : null}
 
+      {showingOutputs && selectedKnowledgeId && <section className="ef-imm-detail-section">
+        <h3>已保存的成果引用</h3>
+        {savedLinks.filter(link=>link.source===selectedKnowledgeId || link.target===selectedKnowledgeId).map(link=>
+          <button type="button" key={JSON.stringify(link)} className="ef-imm-detail-link" onClick={()=>openPractice(link.targetTask)}>
+            {assignmentById.get(link.sourceTask)?.title} → {assignmentById.get(link.targetTask)?.title}
+            {link.source===link.target?"（点内）":""}
+          </button>)}
+        {!savedLinks.some(link=>link.source===selectedKnowledgeId || link.target===selectedKnowledgeId) &&
+          <p>{connections.error || (connections.data?"该点暂无已保存的引用。":"正在读取…")}</p>}
+      </section>}
       {!currentCapability && (knowledgeForDetail || detailAssignments.length) ? (
         <section className="ef-imm-detail-section">
           <h3>关联动手任务 · {detailAssignments.length}{detailAssignments.length > 1 ? " · 动手任务组" : ""}</h3>
@@ -1349,7 +1376,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
             nodes={stageNodes}
             chapters={baseStageChapters}
             edges={stageEdges}
-            beams={courseBeam}
+            beams={showingOutputs?[]:courseBeam}
             layer={swapped ? "practice" : "skill"}
             pose={currentPose === "rotated" ? "rotated" : "front"}
             selectedId={selectedStageId}
@@ -1431,7 +1458,13 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
             <button type="button" role="tab" aria-selected={!swapped} className={!swapped ? "is-on" : ""} onClick={() => switchLayer(false)}>知识点</button>
             <button type="button" role="tab" aria-selected={swapped} className={swapped ? "is-on" : ""} onClick={() => switchLayer(true)}>动手任务</button>
           </div>
-          {authenticated ? <button type="button" aria-pressed={routeOn} onClick={() => setRouteOn((value) => !value)}><span className="ef-imm-switch" aria-hidden="true" />显示学习路线</button> : null}
+          {canShowOutputs && <button type="button" aria-pressed={showingOutputs} onClick={()=>{
+            if(swapped)switchLayer(false);
+            viewOutputs(showingOutputs?"":outputKey);
+          }}>成果引用</button>}
+          {showingOutputs && (connections.error ? <button type="button" onClick={connections.reload}>读取失败，重试</button>
+            : <span role="status">{connections.data ? savedLinks.length+" 项已保存的引用" : "正在读取成果引用…"}</span>)}
+          {authenticated && !showingOutputs ? <button type="button" aria-pressed={routeOn} onClick={() => setRouteOn((value) => !value)}><span className="ef-imm-switch" aria-hidden="true" />显示学习路线</button> : null}
           <label className="ef-course-locate">定位节点
             <select value={selectedKnowledgeId ?? ""} onChange={event=>{
               if(event.target.value)openKnowledge(event.target.value);

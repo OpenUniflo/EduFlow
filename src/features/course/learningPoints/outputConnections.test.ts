@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {connectionEdges,outputConnections} from "./outputConnections";
+import {connectionEdges,outputConnections,platformConnections} from "./outputConnections";
 import {classStructure,routeClassEdges} from "../classroom/classPlane";
 
 const map={title:"Sample",chapters:[{id:"chapter",title:"Stage",nodes:["a","b"].map(id=>({
@@ -24,4 +24,12 @@ it("routes connections against fixed card coordinates without changing the cours
   expect(lines[0]).toMatchObject({source:"a",target:"b",relation:"output"});
   expect(layout).toEqual(original);
   expect(classStructure(map)).toBe(structure);
+});
+
+it("keeps actual same-point uses in details and deduplicates cross-point links",()=>{
+  const points=[{id:"p",assignmentIds:["a","b","ambiguous"]},{id:"q",assignmentIds:["c","ambiguous"]}];
+  const uses=["a","b","ambiguous","missing"].map(source_task=>({source_task,target_task:"c",basis:"text" as const}));
+  const links=platformConnections(points,[...uses,...uses,{...uses[0],target_task:"b"}]);
+  expect(links).toHaveLength(3);
+  expect(connectionEdges(links)).toEqual([expect.objectContaining({source:"p",target:"q"})]);
 });

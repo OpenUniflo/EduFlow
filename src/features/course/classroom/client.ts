@@ -45,7 +45,7 @@ export function useClassData<T>(
   const [changes, refresh] = useState(0);
   const reload = useCallback(() => refresh(n => n + 1), []);
   useEffect(() => {
-    if (!enabled || !["counts","mine","delivery","groups","course-map","map-points"].includes(action)) return;
+    if (!enabled || !["counts","mine","delivery","groups","course-map","map-points","platform-connections"].includes(action)) return;
     return observeClasswork(reload);
   }, [enabled, action, reload]);
   const key =

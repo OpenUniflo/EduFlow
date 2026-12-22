@@ -1,4 +1,5 @@
-import {useState} from "react";
+import {matchesPlatformCase} from "./platformCaseRun";
+import {useEffect,useState} from "react";
 import {createPortal} from "react-dom";
 import {WorkflowV2Route} from "../../workflow/pages/WorkflowV2Entry";
 import type {WorkflowRunV2} from "../../workflow/domain/v2/types";
@@ -10,10 +11,11 @@ import type {OutputContext} from "../classroom/usePracticeInputs";
 type Props={
   d:OutputContext; owner:string; workflowId:string; inputs:Record<string,string>;
   verify:(id:string)=>Promise<void>; disabled:boolean;
+  selected?:PracticeRun; clear:()=>void;
   select:(run:WorkflowRunV2,row:PracticeRun)=>void;
 };
 
-export function PlatformCases({d,owner,workflowId,inputs,verify,disabled,select}:Props) {
+export function PlatformCases({d,owner,workflowId,inputs,verify,disabled,select,selected,clear}:Props) {
   const {task,ready,ui,uploading}=useCaseFiles(owner,d);
   const [sample,choose]=useState(task.cases[0]?.id);
   const [canvas,show]=useState(false);
@@ -22,6 +24,21 @@ export function PlatformCases({d,owner,workflowId,inputs,verify,disabled,select}
   const current=task.cases.find(c=>c.id===sample);
   const context={courseId:task.courseId,assignmentId:task.id,workflowTemplateId:task.workflowTemplateId,
     releaseId:d.releaseId,caseId:sample,outputInputs:inputs};
+  const [history,setHistory]=useState<{key:string;items:WorkflowRunV2[];error?:boolean}>();
+  const [reload,refresh]=useState(0);
+  const key=JSON.stringify([owner,d.releaseId,workflowId]);
+  useEffect(()=>{
+    if(canvas)return;
+    let current=true;
+    void browserApi().history(workflowId).then(result=>{
+      if(current)setHistory({key,items:result.items});
+    }).catch(()=>{if(current)setHistory({key,items:[],error:true});});
+    return ()=>{current=false;};
+  },[canvas,key,workflowId,reload]);
+  const previous=history?.key===key ? history.items.filter(run=>matchesPlatformCase(run,workflowId,context)) : [];
+  useEffect(()=>{
+    if(selected && (selected.caseId!==sample || !sameInput(selected.input,current?.input)))clear();
+  },[selected,sample,current,clear]);
   async function open(){
     if(!current)return;
     setBusy(true);fail("");
@@ -37,9 +54,7 @@ export function PlatformCases({d,owner,workflowId,inputs,verify,disabled,select}
       const api=browserApi();
       const run=(await api.history(workflowId)).items.find(r=>r.runId===id);
       const row=await api.classRun(id,sample,context);
-      if(!run || run.mode!=="live" || run.workflowId!==workflowId || run.launchContext?.deliveryId ||
-        run.launchContext?.releaseId!==d.releaseId || run.launchContext.caseId!==sample ||
-        !sameInput(run.launchContext.outputInputs,inputs) || !sameInput(row.input,current.input))
+      if(!run || !matchesPlatformCase(run,workflowId,context) || !sameInput(row.input,current.input))
         throw Error("这次运行与当前案例或引用版本不一致，请使用指定输入重新运行。");
       select(run,{...row,outputInputs:inputs});
     } catch(e){fail((e as Error).message);}
@@ -52,6 +67,15 @@ export function PlatformCases({d,owner,workflowId,inputs,verify,disabled,select}
     </select></label>
     <button type="button" disabled={busy || disabled || uploading || !current || !ready(sample)}
       onClick={()=>void open()}>带入案例和引用成果运行</button>
+    {history?.key===key && history.error && <p role="alert">无法读取本机运行记录。
+      <button type="button" onClick={()=>refresh(n=>n+1)}>重试</button></p>}
+    {!!previous.length && <label>恢复本机运行
+      <select disabled={busy || disabled || uploading || !ready(sample)} value={selected?.runId??""}
+        onChange={e=>e.target.value?void accept(e.target.value):clear()}>
+        <option value="">选择符合当前案例和引用版本的运行</option>
+        {previous.map(run=><option key={run.runId} value={run.runId}>v{run.revision} · {new Date(run.finishedAt??run.createdAt).toLocaleString()}</option>)}
+      </select>
+    </label>}
     {error && <p role="alert">{error}</p>}
     {canvas && current && createPortal(<div className="cw-run-workspace rf-work ef-platform-canvas" role="dialog" aria-modal="true" aria-label="运行课程案例">
       <WorkflowV2Route ownerId={owner} workflowId={workflowId} navigation={null}

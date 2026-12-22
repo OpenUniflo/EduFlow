@@ -835,6 +835,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       <Button disabled={opening || !eligibility?.canStart} onClick={()=>void loadOutputs()}>加载课程成果</Button>}
     {scopedCases && activeWork && linked.effective && <PlatformCases key={linked.effective.releaseId+activeWork}
       owner={session.userId} d={linked.effective} workflowId={activeWork} inputs={linked.inputs}
+      selected={matchingRun?.row} clear={()=>chooseRun(undefined)}
       disabled={!!missingInputs || busy} verify={linked.verify} select={(run,row)=>chooseRun({key:scopeKey,run,row})}/>}
     {missingInputs && <p>提交前请选择必需的上游成果。</p>}
   </section> : null;
