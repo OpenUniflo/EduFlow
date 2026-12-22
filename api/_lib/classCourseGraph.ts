@@ -1,3 +1,4 @@
+import { deliveriesForEdition, newestFirst } from "../../src/shared/learning/deliveryVersion.js";
 import type { UserKnowledgeStatus } from "../../src/features/profile/types.js";
 import type { ClassCourseMap, CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
 import type { KnowledgeEdge, KnowledgeGraph, KnowledgeNode } from "../../src/features/knowledge/types.js";
@@ -70,17 +71,37 @@ export async function readClassCourseGraph(db: ClassDB, courseId: string, map: C
   return { nodes, edges, revisions: [] };
 }
 
-type IssuedCourse = { id: string; classId: string; courseId: string; revision: number; publishedAt: string };
+type IssuedTask = { id: string; taskId: string; title: string; revision: number; publishedAt: string; roundNumber?: number };
+function taskProjection(selected: Map<string, IssuedTask>, revision: number, task: { id: string; required?: boolean }) {
+  const issued = selected.get(task.id);
+  if (!issued) return [];
+  // An earlier delivery must not expose a later unissued title or rule.
+  return [{ id: task.id, title: issued.title, ...(issued.revision === revision ? { required: task.required } : {}) }];
+}
+
+export function issuedCourseMap(snapshot: ClassCourseMap, rows: IssuedTask[], revision: number): ClassCourseMap {
+  const selected = deliveriesForEdition(rows, revision);
+  return { ...snapshot, chapters: snapshot.chapters.map(chapter => ({
+    ...chapter, nodes: chapter.nodes.map(node => ({
+      ...node, tasks: (node.tasks ?? []).flatMap(task => taskProjection(selected, revision, task)),
+    })),
+  })) };
+}
+
+type IssuedCourse = IssuedTask & { classId: string; courseId: string };
 
 // The caller has already selected only the learner's own deliveries in current
 // memberships. Read one edition per class/course, and return only aggregate counts.
 export async function readClassCourseCounts(db: ClassDB, actor: string, deliveries: IssuedCourse[]) {
   const latest = new Map<string, IssuedCourse>();
+  const scoped = new Map<string, IssuedCourse[]>();
   for (const row of deliveries) {
     const key = JSON.stringify([row.classId, row.courseId]);
+    const group = scoped.get(key) ?? [];
+    group.push(row);
+    scoped.set(key, group);
     const prev = latest.get(key);
-    if (!prev || Date.parse(row.publishedAt) > Date.parse(prev.publishedAt)
-      || (Date.parse(row.publishedAt) === Date.parse(prev.publishedAt) && row.revision > prev.revision)) latest.set(key, row);
+    if (!prev || newestFirst(row, prev) < 0) latest.set(key, row);
   }
   const versions = new Map<string, Set<number>>();
   for (const row of latest.values()) {
@@ -102,10 +123,13 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
   }
   const ids = [...new Set([...editions.values()].flatMap(v => [...v.knowledge]))];
   const acquired = new Set(acquiredClassKnowledge(await readClassKnowledgeStatuses(db, actor, ids)));
-  return [...latest.values()].flatMap(row => {
+  return [...latest].flatMap(([key, row]) => {
     const edition = editions.get(JSON.stringify([row.courseId, row.revision]));
+    const selected = deliveriesForEdition(scoped.get(key) ?? [], row.revision);
+    const tasks = edition?.tasks.flatMap(task => taskProjection(selected, row.revision, task))
+      .map(({ id, required }) => ({ id, required })) ?? [];
     return edition ? [{
-      classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(edition.tasks.length?{tasks:edition.tasks}:{}),
+      classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
       knowledgeCount: edition.knowledge.size, learnedCount: [...edition.knowledge].filter(id => acquired.has(id)).length,
     }] : [];
   });

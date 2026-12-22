@@ -34,8 +34,8 @@ export function deliveryAt<T extends DeliveryVersion>(rows: readonly T[], revisi
 }
 
 /** A missing receipt in the selected round cannot fall back to a previous pass. */
-export function prerequisiteDeliveries<T extends DeliveryVersion & { taskId: string }>(
-  rows: readonly T[], revision: number, prerequisites: readonly string[],
+export function deliveriesForEdition<T extends DeliveryVersion & { taskId: string }>(
+  rows: readonly T[], revision: number,
 ) {
   const latest = [...rows].sort(newestFirst)[0]?.revision;
   const grouped = new Map<string, T[]>();
@@ -44,5 +44,17 @@ export function prerequisiteDeliveries<T extends DeliveryVersion & { taskId: str
     deliveries.push(row);
     grouped.set(row.taskId, deliveries);
   }
-  return prerequisites.map(taskId => deliveryAt(grouped.get(taskId) ?? [], revision, latest)?.id);
+  const result = new Map<string, T>();
+  for (const [taskId, deliveries] of grouped) {
+    const selected = deliveryAt(deliveries, revision, latest);
+    if (selected) result.set(taskId, selected);
+  }
+  return result;
+}
+
+export function prerequisiteDeliveries<T extends DeliveryVersion & { taskId: string }>(
+  rows: readonly T[], revision: number, prerequisites: readonly string[],
+) {
+  const selected = deliveriesForEdition(rows, revision);
+  return prerequisites.map(taskId => selected.get(taskId)?.id);
 }

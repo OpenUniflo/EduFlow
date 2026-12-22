@@ -18,7 +18,7 @@ import type {
   WorkflowDefinitionV2,
   WorkflowDocumentV2,
 } from "../../src/features/workflow/domain/v2/types.js";
-import { issuedReviewOnly, acquiredClassKnowledge, readClassCourseCounts, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
+import { issuedCourseMap, issuedReviewOnly, acquiredClassKnowledge, readClassCourseCounts, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
 import { courseMap } from "../../src/features/course/classroom/courseMap.js";
 import { z } from "zod";
 import { handleApi, ApiError, json, methodNotAllowed } from "../_lib/http.js";
@@ -262,7 +262,30 @@ async function releaseFor(db: DB, id: string) {
   if (!r) throw missing();
   return r;
 }
-async function deliveryFor(db: DB, actor: string, id: string, withHistory = false) {
+async function issuedTasks(db: DB, actor: string, r: { class_id: string; course_id: string }) {
+  // All issued tasks determine the current course edition, even when a
+  // prerequisite was retained from an earlier edition for this student.
+  const issued = await allRows(db.from("class_task_deliveries")
+    .select("id,round_id,class_task_releases!inner(task_id,draft_revision,published_at,title:requirements->>title)")
+    .eq("student_id", actor)
+    .eq("class_task_releases.class_id", r.class_id)
+    .eq("class_task_releases.course_id", r.course_id)
+    .order("id"), "Read prerequisite editions") as {
+      id: string; round_id: string;
+      class_task_releases: { task_id: string; draft_revision: number; published_at: string; title: string };
+    }[];
+  const round = await classRounds(db, issued.map(row => row.round_id));
+  return issued.map(row => ({
+    id: row.id,
+    title: row.class_task_releases.title,
+    taskId: row.class_task_releases.task_id,
+    revision: row.class_task_releases.draft_revision,
+    publishedAt: row.class_task_releases.published_at,
+    ...round(row.round_id),
+  }));
+}
+
+async function authorizedDelivery(db: DB, actor: string, id: string) {
   const d = data(
     await db
       .from("class_task_deliveries")
@@ -282,6 +305,11 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
       .maybeSingle(),
   );
   if (!member) throw missing();
+  return { d, r };
+}
+
+async function deliveryFor(db: DB, actor: string, id: string, withHistory = false) {
+  const { d, r } = await authorizedDelivery(db, actor, id);
   const task = r.requirements as PracticeTask;
   const previous = await latestReceipts(db, [id], true);
   const history = withHistory
@@ -316,25 +344,7 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
     ) ?? [];
   let dependencies: string[] = [];
   if (task.prerequisites.length) {
-    // All issued tasks determine the current course edition, even when a
-    // prerequisite was retained from an earlier edition for this student.
-    const issued = await allRows(db.from("class_task_deliveries")
-      .select("id,round_id,class_task_releases!inner(task_id,draft_revision,published_at)")
-      .eq("student_id", actor)
-      .eq("class_task_releases.class_id", r.class_id)
-      .eq("class_task_releases.course_id", r.course_id)
-      .order("id"), "Read prerequisite editions") as {
-        id: string; round_id: string;
-        class_task_releases: { task_id: string; draft_revision: number; published_at: string };
-      }[];
-    const round = await classRounds(db, issued.map(row => row.round_id));
-    const selected = prerequisiteDeliveries(issued.map(row => ({
-      id: row.id,
-      taskId: row.class_task_releases.task_id,
-      revision: row.class_task_releases.draft_revision,
-      publishedAt: row.class_task_releases.published_at,
-      ...round(row.round_id),
-    })), r.draft_revision, task.prerequisites);
+    const selected = prerequisiteDeliveries(await issuedTasks(db, actor, r), r.draft_revision, task.prerequisites);
     const receipts = await latestReceipts(db, selected.filter((key): key is string => key !== undefined));
     dependencies = selected.map(key => key && receipts.get(key)?.status === "accepted" ? "accepted" : "not_started");
   }
@@ -724,23 +734,24 @@ export default handleApi(async (req, res) => {
     return;
   }
   if (op === "course-map") {
-    const d = await deliveryFor(db, actor, parse(uuid, req.query.id));
+    const { r } = await authorizedDelivery(db, actor, parse(uuid, req.query.id));
     const edition = data(
       await db
         .from("class_course_editions")
         .select("course_map")
-        .eq("course_id", d.task.courseId)
-        .eq("revision", d.revision)
+        .eq("course_id", r.course_id)
+        .eq("revision", r.draft_revision)
         .single(),
     );
-    const map=edition?.course_map as ReturnType<typeof courseMap>|undefined;
-    if (!map) throw missing();
+    const snapshot=edition?.course_map as ReturnType<typeof courseMap>|undefined;
+    if (!snapshot) throw missing();
+    const map = issuedCourseMap(snapshot, await issuedTasks(db, actor, r), r.draft_revision);
     const nodeIds = [...new Set(map.chapters.flatMap(ch => ch.nodes.map(n => n.id)))];
     const [graph, statuses] = await Promise.all([
-      readClassCourseGraph(db, d.task.courseId, map),
+      readClassCourseGraph(db, r.course_id, map),
       readClassKnowledgeStatuses(db, actor, nodeIds),
     ]);
-    json(res, 200, {map, revision: d.revision, learned: acquiredClassKnowledge(statuses), statuses, graph});
+    json(res, 200, {map, revision: r.draft_revision, learned: acquiredClassKnowledge(statuses), statuses, graph});
     return;
   }
   if (op === "owned-courses") {
