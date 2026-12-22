@@ -54,3 +54,9 @@ export function readOutputSnapshot(task:PracticeTask,outputId:string,raw:unknown
   }
   return snapshot;
 }
+
+/** Both keys are server-issued UUIDs. Keep the local document and its child
+ * references distinct per consuming delivery and immutable source version. */
+export function workflowCopyId(deliveryId:string,versionId:string) {
+  return "linked-"+deliveryId+"-"+versionId;
+}

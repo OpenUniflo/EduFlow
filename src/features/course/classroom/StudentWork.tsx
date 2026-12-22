@@ -1,5 +1,5 @@
 import { practiceLabel } from "./labels";
-import {inspectWork} from "./taskReview";
+import {inspectWork,openOutputWorkflow} from "./taskReview";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
@@ -542,10 +542,8 @@ function TaskWorkspace({
             <>
               <PracticeOutputs owner={owner} d={d} runs={runs} workflowId={draft?.workflowId} linked={linked} onSelect={async(input,item,body)=>{
                 if(body.type==="workflow"){
-                  if(!(workflowApiV2 instanceof BrowserWorkflowApi)) throw Error("请在浏览器执行版选用工作流。");
-                  const {pack}=body.value as unknown as WorkArtifact;
-                  const opened=await workflowApiV2.openClassStarter(item.id,pack.root,pack.children);
                   if(!draft || busy) throw Error("请等待任务草稿读取完成。");
+                  const opened=await openOutputWorkflow(d,item.id,body);
                   await inspectWork(task,opened.workflowId);
                   await save(current=>switchPracticeWorkflow(current,opened.workflowId));
                 }

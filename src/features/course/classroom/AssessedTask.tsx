@@ -28,7 +28,7 @@ import {
   category,
   digest,
   upgradePractice,
-  inspectWork,
+  inspectWork, openOutputWorkflow,
   type Attempt,
   type Progress,
 } from "./taskReview";
@@ -488,8 +488,7 @@ export function AssessedTask({
           {d.blocked && <p className="rf-warn">{d.blocked}</p>}
           <PracticeOutputs owner={owner} d={d} runs={recent} workflowId={wid} linked={linked} onSelect={async(input,item,body)=>{
             if(body.type==="workflow"){
-              const {pack}=body.value as unknown as WorkArtifact;
-              const opened=await browserApi().openClassStarter(item.id,pack.root,pack.children);
+              const opened=await openOutputWorkflow(d,item.id,body);
               await bindWork(opened.workflowId);
             }
             linked.select(input,item,body);

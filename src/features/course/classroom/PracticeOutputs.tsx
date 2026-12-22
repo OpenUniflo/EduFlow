@@ -1,6 +1,6 @@
 import {useRef,useState} from "react";
 import type {OutputDeclaration} from "../learningPoints/outputContract";
-import {readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
+import {workflowCopyId,readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
 import type {PracticeDelivery,PracticeRun} from "./model";
 import {classRequest,useClassData} from "./client";
 import type {SelectedOutputs,usePracticeInputs} from "./usePracticeInputs";
@@ -59,7 +59,7 @@ function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) 
     for(const [input,selection] of Object.entries(linked?.selected??{})) {
       const id=selection.version.id;
       if(task.mode==="instruction" && typeof body.value==="string" && body.value.includes(String(selection.body.value))) sources[input]=id;
-      if(output.type==="workflow" && workflowId===id) sources[input]=id;
+      if(output.type==="workflow" && workflowId===workflowCopyId(d.id,id)) sources[input]=id;
       if(body.runId && run?.outputInputs?.[input]===id && run.input && typeof run.input==="object"
         && !Array.isArray(run.input) && JSON.stringify(run.input[input])===JSON.stringify(selection.body.value)) sources[input]=id;
     }

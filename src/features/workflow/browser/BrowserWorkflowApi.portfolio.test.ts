@@ -239,3 +239,25 @@ describe("browser cloud draft updates", () => {
     await expect(api.get("work")).rejects.toMatchObject({ status: 404 });
   });
 });
+
+it("isolates mutable roots and version-pinned children when one saved output feeds two tasks",async()=>{
+  const {workflowCopyId}=await import("@/features/course/learningPoints/outputSnapshot");
+  const snapshot=crypto.randomUUID(), delivery=crypto.randomUUID();
+  const first=workflowCopyId(delivery,snapshot);
+  const other=workflowCopyId(crypto.randomUUID(),snapshot);
+  const updated=workflowCopyId(delivery,crypto.randomUUID());
+  const child=document("child",3);
+  for(const id of [first,other,updated]) {
+    await api.openClassStarter(id,source,[child]);
+    const opened=await api.get(id);
+    expect(opened.definition.nodes.find(n=>n.id==="call")?.config.workflowRef)
+      .toEqual({workflowId:id+"-sub-1",revision:1});
+    expect((await api.get(id+"-sub-1",1)).definition.workflowId).toBe(id+"-sub-1");
+    if(id===first) await api.rename(id,1,"编辑甲");
+    else expect(opened.definition.name).toBe("流程");
+  }
+  await api.openClassStarter(first,source,[child]);
+  expect((await api.get(first)).definition.name).toBe("编辑甲");
+  expect(source.definition.name).toBe("流程");
+  expect(child.definition.workflowId).toBe("child");
+});

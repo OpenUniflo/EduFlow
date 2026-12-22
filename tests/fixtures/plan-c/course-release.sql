@@ -227,6 +227,55 @@ begin
   insert into public.teaching_classes(id,teacher_id,name) values(second_room,teacher,'Second class');
   insert into public.teaching_class_members(class_id,student_id) values(second_room,student);
   perform public.publish_class_course(teacher,second_room,course,1,snapshot,'[]','update',array[student],gen_random_uuid(),'{}');
+  -- Two consumers of the same frozen workflow require separate editable roots.
+  declare
+    source public.class_task_deliveries;
+    consumer public.class_task_deliveries;
+    frozen uuid;
+    result uuid;
+    selected jsonb;
+    first_copy text;
+    artifact jsonb:='{"version":1,"workflowId":"sample","revision":1,"pack":{"format":"eduflow.workflow","version":2,
+      "root":{"definition":{"nodes":[]}},"children":[]}}';
+    contract jsonb:='[
+      {"id":"practice","title":"Source","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}]}},
+      {"id":"left","title":"Left","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}],
+        "references":[{"taskId":"practice","outputId":"work","required":true,"input":"workflow"}]}},
+      {"id":"right","title":"Right","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}],
+        "references":[{"taskId":"practice","outputId":"work","required":true,"input":"workflow"}]}}
+    ]';
+  begin
+    perform public.publish_class_course(teacher,room,course,1,snapshot,contract,'update',array[student],gen_random_uuid(),
+      '{"practice":null,"left":null,"right":null}');
+    select d.* into strict source from public.visible_class_deliveries d join public.class_task_releases r on r.id=d.release_id
+      where d.student_id=student and r.class_id=room and r.task_id='practice';
+    perform public.start_class_delivery(student,source.id,source.release_id);
+    frozen:=public.save_practice_output(student,source.id,source.release_id,'work',gen_random_uuid(),
+      jsonb_build_object('type','workflow','value',artifact));
+    selected:=jsonb_build_object('workflow',frozen);
+    for consumer in select * from public.visible_class_deliveries where student_id=student and id<>source.id loop
+      perform public.start_class_delivery(student,consumer.id,consumer.release_id);
+      begin
+        perform public.submit_with_practice_outputs(student,consumer.id,consumer.release_id,gen_random_uuid(),artifact,selected);
+        raise exception 'Unrelated workflow submitted as this copy';
+      exception when serialization_failure then null; end;
+      begin
+        perform public.save_linked_practice_output(student,consumer.id,consumer.release_id,'work',gen_random_uuid(),
+          jsonb_build_object('type','workflow','value',artifact),selected);
+        raise exception 'Wrong downstream fork accepted';
+      exception when invalid_parameter_value then null; end;
+      artifact:=jsonb_set(artifact,'{workflowId}',to_jsonb('linked-'||consumer.id::text||'-'||frozen::text));
+      if first_copy=artifact->>'workflowId' then raise exception 'Shared mutable root'; end if;
+      first_copy:=artifact->>'workflowId';
+      result:=public.save_linked_practice_output(student,consumer.id,consumer.release_id,'work',gen_random_uuid(),
+        jsonb_build_object('type','workflow','value',artifact),selected);
+      perform public.submit_with_practice_outputs(student,consumer.id,consumer.release_id,gen_random_uuid(),artifact,selected);
+    end loop;
+    if (select count(*) from private.practice_output_links where source_id=frozen and basis='workflow_copy')<>2
+      then raise exception 'Lost fork provenance'; end if;
+    raise sqlstate 'ZX003';
+  exception when sqlstate 'ZX003' then null;
+  end;
   declare
     origin record;
     target record;

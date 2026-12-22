@@ -1,3 +1,5 @@
+import { workflowCopyId, type OutputSnapshot } from "../learningPoints/outputSnapshot";
+import type { WorkArtifact } from "./workArtifact";
 import {pendingNode} from "@/features/workflow/domain/v2/workflowPackage";
 import {caseSchema} from "@/features/workflow/domain/v2/files";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
@@ -61,4 +63,15 @@ export function upgradePractice(previous:Progress):Progress {
     if(!selfReview||selfReview.runId!==row.runId||selfReview.caseId!==row.caseId)return [];
     return [{...attempt,releaseId:selfReview.releaseId}];
   })};
+}
+
+/** Resume only this consuming delivery's fork. A second consumer must start
+ * from the frozen upstream document, never from the first consumer's edits. */
+export async function openOutputWorkflow(delivery:PracticeDelivery,version:string,body:OutputSnapshot) {
+  if(body.type!=="workflow") throw Error("请选择工作流成果。");
+  const {pack}=body.value as unknown as WorkArtifact;
+  if(!compatible(delivery.task,pack.root.definition))
+    throw Error("上游工作流与当前实践的输入或输出不匹配。");
+  const id=workflowCopyId(delivery.id,version);
+  return browserApi().openClassStarter(id,pack.root,pack.children);
 }

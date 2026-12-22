@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from "react";
-import type {OutputSnapshot,OutputVersion} from "../learningPoints/outputSnapshot";
+import {workflowCopyId,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
 import {validateSchemaValue} from "../../workflow/domain/v2/validation";
 import {fieldSchema} from "../learningPoints/outputContract";
 import type {PracticeDelivery} from "./model";
@@ -64,7 +64,7 @@ export function usePracticeInputs(owner:string,d:PracticeDelivery) {
   async function verify(workflowId?:string) {
     if(missing.length) throw Error("请先选择必需的上游成果。");
     for(const item of Object.values(selected)) {
-      if(item.body.type==="workflow" && item.version.id!==workflowId)
+      if(item.body.type==="workflow" && workflowCopyId(d.id,item.version.id)!==workflowId)
         throw Error("当前作品与选中的工作流成果不一致，请重新选用或取消引用。");
       const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:item.version.id});
       if(!result.outputs.some(o=>o.id===item.version.id && o.digest===item.version.digest))
