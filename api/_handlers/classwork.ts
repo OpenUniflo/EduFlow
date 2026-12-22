@@ -274,10 +274,14 @@ async function releaseFor(db: DB, id: string) {
   if (!r) throw missing();
   return r;
 }
+function currentDeliveries() {
+  return planCPreview() ? "visible_class_deliveries" : "class_task_deliveries";
+}
+
 async function issuedTasks(db: DB, actor: string, r: { class_id: string; course_id: string }) {
   // All issued tasks determine the current course edition, even when a
   // prerequisite was retained from an earlier edition for this student.
-  const issued = await allRows(db.from("class_task_deliveries")
+  const issued = await allRows(db.from(currentDeliveries())
     .select("id,round_id,class_task_releases!inner(task_id,draft_revision,published_at,title:requirements->>title)")
     .eq("student_id", actor)
     .eq("class_task_releases.class_id", r.class_id)
@@ -300,7 +304,7 @@ async function issuedTasks(db: DB, actor: string, r: { class_id: string; course_
 async function authorizedDelivery(db: DB, actor: string, id: string) {
   const d = data(
     await db
-      .from("class_task_deliveries")
+      .from(currentDeliveries())
       .select("*")
       .eq("id", id)
       .eq("student_id", actor)
@@ -412,7 +416,7 @@ async function ownedClassSubmission(db: DB, actor: string, id: string) {
   if (!submission) throw missing();
   const delivery = data(
     await db
-      .from("class_task_deliveries")
+      .from(currentDeliveries())
       .select("student_id,release_id")
       .eq("id", submission.delivery_id)
       .maybeSingle(),
@@ -614,7 +618,7 @@ export default handleApi(async (req, res) => {
     const tasks = selected ? source.tasks.filter(task => selected.includes(task.id)) : source.tasks;
     if (selected && (tasks.length !== selected.length || (p.taskId && (selected.length !== 1 || selected[0] !== p.taskId))))
       throw new ApiError(409,"selection_changed","任务范围已变更，请重新核对。");
-    if(p.taskIds && !p.expectedRounds)throw new ApiError(409,"missing_preview","请重新核对任务轮次。");
+    if((p.taskIds || preview) && !p.expectedRounds)throw new ApiError(409,"missing_preview","请重新核对任务轮次。");
     if (preview && releaseIssues(source.map,source.tasks).length)
       throw new ApiError(422,"invalid_learning_route","请检查空章节、未安排的任务和无法满足的前置条件。");
     for (const task of tasks) for(const sample of task.cases) {
@@ -707,7 +711,7 @@ export default handleApi(async (req, res) => {
       return;
     }
     const ds = await allRows(db
-          .from("class_task_deliveries")
+          .from(currentDeliveries())
           .select(
             "id,round_id,started_at,class_task_releases!inner(class_id,course_id,task_id,draft_revision,published_at,title:requirements->>title,courseTitle:requirements->>courseTitle,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
           )

@@ -83,8 +83,16 @@ begin
     or (select count(*) from public.class_course_access where student_id=student) <> 2 then
     raise exception 'Issuing a task crossed classes or duplicated deliveries';
   end if;
+  if (select count(*) from public.visible_class_deliveries where student_id=student) <> 1 then
+    raise exception 'Current grant has no delivery';
+  end if;
   delete from public.teaching_class_members where class_id=room and student_id=student;
   if exists(select from public.class_course_access where class_id=room) then raise exception 'Access survived withdrawal'; end if;
   if not exists(select from public.class_course_access where class_id=second_room) then raise exception 'Unrelated grant revoked'; end if;
+  insert into public.teaching_class_members(class_id,student_id) values(room,student);
+  if exists(select from public.visible_class_deliveries where student_id=student)
+    or not exists(select from public.class_task_deliveries where student_id=student) then
+    raise exception 'Rejoining revived an expired grant or erased history';
+  end if;
 end $$;
 rollback;

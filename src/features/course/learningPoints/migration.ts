@@ -82,10 +82,12 @@ export function planPointMigration(source: Source, proofs: readonly SourceProof[
   const assignments = sortAssignments(runtime.assignments).map(task => {
     const key = identity("assignment", task.id);
     const links = runtime.assignmentCoverages.filter(row => row.assignmentId === task.id);
-    const candidates = links.flatMap(row => byNode.get(row.nodeId) ?? []);
+    const placement = task.pointPlacement;
+    const candidates = placement ? byNode.get(placement.nodeId) ?? []
+      : links.flatMap(row => byNode.get(row.nodeId) ?? []);
     const reason = released && !released.has(task.id) ? "not-issued"
-      : task.courseId !== courseId || links.some(row => !byNode.has(row.nodeId))
-      ? "invalid-coverage" : !links.length ? "unplaced" : candidates.length > 1 ? "ambiguous" : null;
+      : task.courseId !== courseId || (placement && (links.length || !candidates.length)) || links.some(row => !byNode.has(row.nodeId))
+      ? "invalid-coverage" : !links.length && !placement ? "unplaced" : candidates.length > 1 ? "ambiguous" : null;
     return { key, taskId: task.id, candidates, reason };
   });
   const tasks = new Set(assignments.map(row => row.taskId));

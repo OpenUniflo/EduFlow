@@ -77,3 +77,11 @@ describe("migration ledger reconciliation", () => {
       .toMatchObject({ ready: false, missing: [key] });
   });
 });
+
+it("keeps explicitly placed practices without introducing assessment coverage",()=>{
+  const task={id:"practice",title:"Practice",required:true,practiceOnly:true};
+  const point={id:"p",title:"Point",content:"",materials:[],tasks:[task]};
+  const plan=planPointMigration({kind:"class",classId:"room",courseId:"course",revision:1,releasedTaskIds:["practice"],
+    map:{title:"Sample",chapters:[{id:"ch",title:"Chapter",nodes:[point]}]}});
+  expect(plan.assignments[0]).toMatchObject({reason:null,candidates:[plan.positions[0].key]});
+});
