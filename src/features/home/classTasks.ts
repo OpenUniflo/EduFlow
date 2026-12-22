@@ -1,3 +1,4 @@
+import { satisfiesReceipt } from "@/features/learning/state/pointProgress";
 import { currentTasks } from "@/features/course/classroom/studentCourseTasks";
 import type { StudentCourseGroup } from "@/features/course/classroom/courseCatalog";
 import type { ClassCourseCount } from "@/features/course/classroom/useStudentCourseCatalog";
@@ -8,8 +9,8 @@ export function panelTasks(tasks:MyTaskOverview[], groups:StudentCourseGroup[],c
   for(const group of groups){
     const plan=counts.find(c=>c.classId===group.classId && c.courseId===group.courseId && c.revision===group.revision)?.tasks??[];
     const current=currentTasks(group.deliveries);
-    const next=plan.find(t=>t.required!==false && current.some(d=>d.taskId===t.id && (d.latest?.withdrawn_at || (d.latest?.status!=="accepted" &&
-      !(d.latest?.status==="submitted" && t.completionCriterion!=="accepted")))));
+    const next=plan.find(t=>t.required!==false && current.some(d=>d.taskId===t.id && !satisfiesReceipt(
+      d.latest?.status,!!d.latest?.withdrawn_at,t.completionCriterion??"submitted")));
     for(const d of current){
       const status=(d.latest?.withdrawn_at ? undefined : d.latest?.status)??(d.started?"started":"not_started");
       if(status==="accepted" || (status==="not_started" && d.taskId!==next?.id))continue;

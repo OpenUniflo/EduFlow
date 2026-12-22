@@ -35,7 +35,7 @@ export function studentPractice(
       if (!receipt?.withdrawn_at && (receipt?.status === "submitted" || receipt?.status === "needs_revision")) {
         awaitingReview = true;
       }
-      const done = satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, "submitted");
+      const done = satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, task.completionCriterion??"submitted");
       let chapter = chapters[chapters.length - 1];
       if (chapter?.id !== chapterId) {
         chapter = { id: chapterId, title: chapterTitle, items: [], completed: 0 };
@@ -46,7 +46,7 @@ export function studentPractice(
         id: "assignment:" + task.id, taskId: task.id, deliveryId: row.id,
         nodeId: node.id, title: row.title || task.title,
         chapterId, chapterTitle, chapterNumber: chapters.length,
-        kind: "practice", meta: "实训任务", status: done ? "done" : "ready",
+        kind: "practice", meta: task.mode==="instruction" ? "一般实践" : "实训任务", status: done ? "done" : "ready",
         stateLabel: studentTaskStatus(row),
       };
       chapter.items.push(step);

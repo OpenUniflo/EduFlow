@@ -15,6 +15,15 @@ export async function courseAccessForStudent(db: SupabaseClient, actor: string):
     .select("class_id,course_id,revision,node_id,completed_at")
     .eq("student_id",actor).order("class_id").order("course_id").order("revision").order("node_id"),
     "Read class reading acknowledgements");
+  const blocked=await allRows(db.rpc("class_external_blocks",{p_student:actor})
+    .order("access_id").order("node_id"),"Read external prerequisites");
+  const external=new Map<string,string[]>();
+  for(const row of blocked) {
+    const id=String(row.access_id);
+    const group=external.get(id)??[];
+    group.push(String(row.node_id));
+    external.set(id,group);
+  }
   const paths=await allRows(db.rpc("class_micro_progress",{p_student:actor})
     .order("access_id").order("node_id").order("path_id"),"Read issued Micro progress");
   const byGrant=new Map<string,IssuedMicro[]>();
@@ -34,6 +43,7 @@ export async function courseAccessForStudent(db: SupabaseClient, actor: string):
     completed.set(scope,group);
   }
   return rows.map(row => ({
+    externalBlocks:external.get(String(row.id))??[],
     micro:byGrant.get(String(row.id))??[],
     readings:Object.fromEntries(completed.get(JSON.stringify([row.class_id,row.course_id,row.revision]))??[]),
     id: prefix + String(row.id), classId: String(row.class_id), courseId: String(row.course_id),

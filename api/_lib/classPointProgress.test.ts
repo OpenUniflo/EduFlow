@@ -92,3 +92,20 @@ it("uses pinned Learn proofs for the original and scopes optional work to this r
   expect(progress({...path,available:false},[row]).learned).toEqual([]);
   expect(progress({...path,required:false},[row]).learned).toEqual(["point"]);
 });
+
+it("propagates a missing external prerequisite without clearing the student's global facts",()=>{
+  const ids=["a","b","c","d"];
+  const acquired=new Set(ids);
+  const snapshot={title:"Sample",chapters:[{id:"one",title:"One",nodes:ids.map(id=>({
+    id,title:id,revisionId:id+"-v1",tasks:[],materials:[],content:"",
+  }))}],relations:[
+    {id:"second",source:"b",target:"c",strength:"hard" as const},
+    {id:"first",source:"a",target:"b",strength:"hard" as const},
+    {id:"optional",source:"b",target:"d",strength:"soft" as const},
+  ]};
+  const progress=classPointProgress("s",{...grant,externalBlocks:["a"]},snapshot,[],1,acquired);
+  expect(progress.blocked).toEqual(["a","b","c"]);
+  expect(progress.learned).toEqual(["d"]);
+  expect([...acquired]).toEqual(ids);
+  expect(classPointProgress("s",grant,snapshot,[],1,acquired).learned).toEqual(ids);
+});

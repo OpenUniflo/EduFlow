@@ -86,5 +86,20 @@ export function classPointProgress(
     if(result.state==="learning") learning.add(pointId);
     if(result.state==="optional") optional.add(pointId);
   }
-  return {references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
+  // Course requirements may still be pending after independent map study.
+  // Propagate missing mandatory inputs to learning only along prerequisite edges.
+  const blocked=new Set(grant.externalBlocks??[]);
+  const successors=new Map<string,string[]>();
+  for(const edge of snapshot.relations??[]) {
+    if(edge.strength==="soft")continue;
+    const list=successors.get(edge.source)??[];
+    list.push(edge.target);
+    successors.set(edge.source,list);
+    if(edge.strength!=="hard" || !learned.has(edge.source))blocked.add(edge.target);
+  }
+  for(const id of blocked){
+    learned.delete(id);
+    for(const next of successors.get(id)??[])blocked.add(next);
+  }
+  return {...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }

@@ -64,3 +64,13 @@ it("selects the latest round, preserves carried tasks, isolates earlier editions
   expect(studentPractice(map, old, rows, 1).completed).toBe(2);
   expect(studentPractice(map, current, [], 2).chapters).toEqual([]);
 });
+
+it("does not mark a submitted instruction complete before required approval",()=>{
+  const issued=structuredClone(map);
+  Object.assign(issued.chapters[1].nodes[0].tasks[0],{completionCriterion:"accepted",mode:"instruction"});
+  const d=row("a",{latest:receipt("submitted")});
+  const plan=studentPractice(issued,d,[d],2);
+  expect(plan.completed).toBe(0);
+  expect(plan.current).toMatchObject({taskId:"a",meta:"一般实践",stateLabel:"待评价"});
+  expect(studentPractice(issued,d,[{...d,latest:receipt("accepted")}],2).completed).toBe(1);
+});

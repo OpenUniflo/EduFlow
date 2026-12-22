@@ -86,6 +86,30 @@ begin
   shared_item := jsonb_build_object('id',shared_point,'title','Sample shared','content',E'Original\n\nAddition',
     'revisionId',shared_point||':r1','tasks','[]'::jsonb,'materials','[]'::jsonb);
   snapshot := jsonb_insert(snapshot,'{chapters,0,nodes,1}',shared_item);
+  declare
+    parent text:='outside-'||course;
+  begin
+    insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
+      values(parent,'Earlier','','conceptual','[]','global','[]',parent||':r1','active');
+    insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+      values(parent||':r1',parent,1,'Earlier','','conceptual','[]',teacher::text,'Sample');
+    insert into public.knowledge_edges(id,source_node_id,target_node_id,relation,prerequisite_strength,reason)
+      values('edge-'||course,parent,shared_point,'prerequisite','hard','Sample');
+    perform public.publish_class_course(teacher,room,course,1,snapshot,'[]','update',array[student],gen_random_uuid(),'{}');
+    if not exists(select from public.class_external_blocks(student) where node_id=shared_point)
+      or exists(select from public.class_external_blocks(outsider))
+      or has_function_privilege('authenticated','public.class_external_blocks(uuid)','execute') then
+      raise exception 'External prerequisite lost or exposed';
+    end if;
+    delete from public.knowledge_edges where id='edge-'||course;
+    if not exists(select from public.class_external_blocks(student) where node_id=shared_point) then
+      raise exception 'Pinned prerequisite changed';
+    end if;
+    perform public.raise_user_knowledge_state(student,parent,'learned');
+    if exists(select from public.class_external_blocks(student)) then raise exception 'Verified source ignored'; end if;
+    raise sqlstate 'ZX001';
+  exception when sqlstate 'ZX001' then null;
+  end;
   begin
     perform public.publish_class_course(teacher,room,course,1,jsonb_set(snapshot,'{chapters,0,nodes,1,content}','"Shortened"'),
       '[]','update',array[student],request,'{}');

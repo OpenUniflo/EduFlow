@@ -10,7 +10,7 @@ export type IssuedMicro = {
 
 /** A course grant has no assignment ID, work or receipt. */
 export type CourseAccess = Pick<StudentDelivery,
-  "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { readings?:Record<string,number>; micro?:IssuedMicro[] };
+  "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { externalBlocks?:string[]; readings?:Record<string,number>; micro?:IssuedMicro[] };
 
 export function hasReading(map: ClassCourseMap) {
   return map.chapters.some(chapter => chapter.nodes.some(point =>
@@ -88,6 +88,7 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly (Pick<PracticeTa
 }
 
 export type ClassPointSummary = {
+  blocked?:string[];
   references?:string[];
   learned:string[];
   learning:string[];

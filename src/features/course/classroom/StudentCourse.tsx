@@ -67,6 +67,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     learned?: string[];
     learning?: string[];
     pending?: string[];
+    blocked?:string[];
     awaitingReview?: string[];
     optional?: string[];
     revision: number;
@@ -146,6 +147,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const outputView=showPoints && params.get("connections")==="output" && view==="tree";
   const taskNames=new Map(data.map.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>[t.id,t.title] as const))));
   const point = showPoints ? data.map.chapters.flatMap(ch => ch.nodes).find(n => n.id === (params.get("point")??params.get("focus"))) : undefined;
+  const prerequisiteBlocked=!!point && data.blocked?.includes(point.id);
   function inspectPoint(id?: string) {
     setParams(previous => {
       const next = new URLSearchParams(previous);
@@ -206,6 +208,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {outputView && data.connections?.filter(link=>link.source===point.id || link.target===point.id).map(link=>
                 <p key={JSON.stringify(link)}>{taskNames.get(link.sourceTask)} → {taskNames.get(link.targetTask)} · {
                   link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</p>)}
+              {prerequisiteBlocked && <p>{grant?.externalBlocks?.includes(point.id)
+                ? "请先在地图中完成本课程以外的必修前置学习。"
+                : "请先完成课程中要求的前置学习点。"}</p>}
               {data.pending?.includes(point.id) && <p>本学习点还有必修任务待发放。</p>}
               {data.awaitingReview?.includes(point.id) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
@@ -213,7 +218,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {grant?.micro?.filter(path=>path.pointId===point.id).map(path=>{
                 const action=path.completedAt!==undefined ? "已完成" : path.started ? "继续学习" : "开始学习";
                 return <div key={path.id}>
-                  <button disabled={!path.available} onClick={()=>{
+                  <button disabled={prerequisiteBlocked || !path.available} onClick={()=>{
                     const entry=createMicroLearningNavigation(point.id,{pathId:path.id,standalone:true,revision:path.revision,returnTo:location.pathname+location.search});
                     navigate(entry.to,{state:{...entry.state,reviewPathId:path.completedAt!==undefined ? path.id : undefined}});
                   }}>{path.title} · {path.required?"必修":"选学"} · {action}</button>
@@ -221,7 +226,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
                 </div>;
               })}
               {point.readingRequired && grant && <>
-                <button disabled={saving || grant.readings?.[point.id]!==undefined} onClick={async()=>{
+                <button disabled={prerequisiteBlocked || saving || grant.readings?.[point.id]!==undefined} onClick={async()=>{
                   setSaving(true);
                   setReadingError(undefined);
                   try {

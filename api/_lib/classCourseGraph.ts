@@ -203,7 +203,9 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
   if (context) {
     const {grant, rows, currentRevision} = context;
     if (grant.courseId!==courseId || grant.revision!==revision) return false;
-    const completed = new Set(classPointProgress(actor,grant,map,rows,currentRevision,acquired).learned);
+    const progress=classPointProgress(actor,grant,map,rows,currentRevision,acquired);
+    if(ids.some(id=>progress.blocked?.includes(id)))return false;
+    const completed = new Set(progress.learned);
     const baseline=new Set(acquired);
     for(const id of ids) {
       const paths=grant.micro?.filter(path=>path.pointId===id)??[];
