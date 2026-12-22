@@ -820,7 +820,7 @@ export default handleApi(async (req, res) => {
     const map = issuedCourseMap(snapshot, issued, r.draft_revision, grantedRevision);
     const nodeIds = [...new Set(map.chapters.flatMap(ch => ch.nodes.map(n => n.id)))];
     const [graph, statuses] = await Promise.all([
-      readClassCourseGraph(db, r.course_id, map),
+      readClassCourseGraph(db, r.course_id, map, preview ? r.draft_revision : undefined),
       readClassKnowledgeStatuses(db, actor, nodeIds),
     ]);
     const grant=grants.find(g=>g.classId===r.class_id && g.courseId===r.course_id && g.revision===r.draft_revision);
@@ -1017,6 +1017,12 @@ export default handleApi(async (req, res) => {
         .select("class_id,draft_revision,teaching_classes!inner(name,teacher_id)")
         .eq("course_id", course).eq("teaching_classes.teacher_id", actor)
         .order("published_at", {ascending:false})) ?? [];
+      if (preview) {
+        const published = data(await db.from("class_course_publications")
+          .select("class_id,draft_revision:revision,teaching_classes!inner(name,teacher_id)")
+          .eq("course_id",course).eq("teaching_classes.teacher_id",actor).order("revision",{ascending:false})) ?? [];
+        rows.push(...published);
+      }
       const classes = [...new Map(rows.filter(row => row.draft_revision === revision)
         .map(row => [row.class_id, {id:row.class_id, name:(row.teaching_classes as unknown as {name:string}).name}])).values()];
       const classId = req.query.classId ? parse(uuid, req.query.classId) : classes[0]?.id;
@@ -1027,8 +1033,11 @@ export default handleApi(async (req, res) => {
         .eq("teaching_classes.teacher_id",actor).order("published_at",{ascending:false})) ?? [];
       const latest = new Map<string, typeof releases[number]>();
       for (const release of releases) if (!latest.has(release.task_id)) latest.set(release.task_id,release);
-      const map = edition.course_map as ReturnType<typeof courseMap>;
-      const graph = await readClassCourseGraph(db, course, map);
+      const snapshot = edition.course_map as ReturnType<typeof courseMap>;
+      const map = preview ? issuedCourseMap(snapshot, [...latest.values()].map(row=>({
+        id:row.id,taskId:row.task_id,title:row.requirements.title,revision,publishedAt:""
+      })),revision) : snapshot;
+      const graph = await readClassCourseGraph(db, course, map, preview ? revision : undefined);
       json(res,200,{map, graph, classes, classId, revision,
         versions:[...new Set(rows.map(row=>row.draft_revision))].sort((a,b)=>b-a),
         tasks:[...latest.values()].map(row=>({...brief(row.requirements),releaseId:row.id}))});

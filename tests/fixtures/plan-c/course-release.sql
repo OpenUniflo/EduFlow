@@ -107,6 +107,23 @@ begin
   if (select count(*) from public.visible_class_deliveries where student_id=student) <> 1 then
     raise exception 'Current grant has no delivery';
   end if;
+  begin
+    update public.course_authoring_drafts set revision=2 where course_id=course;
+    for i in 1..2 loop
+      perform public.publish_class_course(teacher,room,course,2,
+        jsonb_set(snapshot,'{chapters,0,nodes,0,content}','"Second reading"'),'[]','update',array[student],request,'{}');
+    end loop;
+    if (select count(*) from public.knowledge_node_revisions where node_id=point)<>2
+      or not exists(select from public.class_course_point_positions p join public.knowledge_node_revisions v
+        on v.id=p.node_revision_id where p.course_id=course and p.revision=1 and v.description='Sample reading')
+      or not exists(select from public.class_course_point_positions p join public.knowledge_node_revisions v
+        on v.id=p.node_revision_id where p.course_id=course and p.revision=2 and v.description='Second reading')
+      or exists(select from public.class_point_readings where student_id=student and revision=2) then
+      raise exception 'Private revision mutated history, duplicated identity or inherited reading';
+    end if;
+    raise sqlstate 'P8001';
+  exception when sqlstate 'P8001' then null;
+  end;
   delete from public.teaching_class_members where class_id=room and student_id=student;
   if exists(select from public.class_course_access where class_id=room) then raise exception 'Access survived withdrawal'; end if;
   if not exists(select from public.class_course_access where class_id=second_room) then raise exception 'Unrelated grant revoked'; end if;

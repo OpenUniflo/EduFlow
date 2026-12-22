@@ -5,7 +5,7 @@ import type { UserKnowledgeStatus } from "../../src/features/profile/types.js";
 import type { ClassCourseMap, CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
 import type { KnowledgeEdge, KnowledgeGraph, KnowledgeNode } from "../../src/features/knowledge/types.js";
 import type { createServerSupabase } from "./supabase.js";
-import { dataOrThrow } from "./query.js";
+import { allRows, dataOrThrow } from "./query.js";
 
 type ClassDB = ReturnType<typeof createServerSupabase>;
 
@@ -26,7 +26,18 @@ export function acquiredClassKnowledge(rows: readonly {nodeId: string; status: U
 
 // Inputs come only from an authorized class_course_edition. Course text is frozen
 // in the edition. Read the shared graph just for the identities on that edition.
-export async function readClassCourseGraph(db: ClassDB, courseId: string, map: ClassCourseMap): Promise<KnowledgeGraph> {
+export async function readClassCourseGraph(db: ClassDB, courseId: string, map: ClassCourseMap, edition?:number): Promise<KnowledgeGraph> {
+  const pinned=new Map<string,string>();
+  if(edition!==undefined) {
+    const positions=await allRows(db.from("class_course_point_positions")
+      .select("node_revision_id,knowledge_node_revisions!inner(node_id)")
+      .eq("course_id",courseId).eq("revision",edition).order("chapter_id").order("position"),
+      "Read pinned learning point revisions");
+    for(const position of positions) {
+      const revision=position.knowledge_node_revisions as {node_id:string};
+      pinned.set(revision.node_id,String(position.node_revision_id));
+    }
+  }
   const issued = new Map(map.chapters.flatMap(ch => ch.nodes.map(node => [node.id, node] as const)));
   const ids = [...issued.keys()];
   const nodes: KnowledgeNode[] = [];
@@ -41,7 +52,7 @@ export async function readClassCourseGraph(db: ClassDB, courseId: string, map: C
       if (!text || !(row.scope === "global" || (row.scope === "user" && ownedByCourse))) continue;
       nodes.push({
         id: row.id, type: row.node_type, scope: row.scope, ownerId: row.owner_id ?? undefined,
-        currentRevisionId: text.revisionId ?? row.current_revision_id, status: row.status,
+        currentRevisionId: pinned.get(row.id) ?? text.revisionId ?? row.current_revision_id, status: row.status,
         title: text.title, description: text.content, masteryCriteria: [], provenance: [],
       });
     }
@@ -165,7 +176,7 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
   const result = await db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle();
   const map = dataOrThrow(result.data,result.error,"Class edition")?.course_map as ClassCourseMap | undefined;
   if (!map || map.relations?.some(edge => !edge.strength && ids.includes(edge.target))) return false;
-  const graph = await readClassCourseGraph(db,courseId,map);
+  const graph = await readClassCourseGraph(db,courseId,map,context?.grant.revision);
   const statuses = await readClassKnowledgeStatuses(db,actor,graph.nodes.map(n=>n.id));
   const paths = await db.from("micro_learning_paths").select("knowledge_id,course_id")
     .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published");
