@@ -31,8 +31,8 @@ export function platformTasks(runtime:unknown) {
     if(task.mode==="instruction" && task.classPractice)throw invalid();
     if(task.mode==="workflow" && !task.workflowTemplateId)
       throw new ApiError(422,"public_template_required","公开工作流实训需要选择起步模板。");
-    if(task.mode==="workflow" && task.outputContract &&
-      (task.outputContract.outputs.length || task.outputContract.references.length)){
+    if(task.mode==="workflow" && (task.classPractice || task.outputContract &&
+      (task.outputContract.outputs.length || task.outputContract.references.length))){
       const cases=task.classPractice?.cases;
       if(!cases?.length || new Set(cases.map(c=>c.id)).size!==cases.length)throw invalid();
     }

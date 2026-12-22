@@ -1,5 +1,6 @@
 import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
 import { earlierPracticeDrafts, parsePracticeDraft, practiceDraftAddress } from "./practiceDraftStorage";
+import {localPlatformCases} from "./platformCaseRun";
 import {PlatformCases} from "./PlatformCases";
 import {openOutputWorkflow} from "../classroom/taskReview";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
@@ -491,9 +492,13 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const linked=usePracticeInputs(session.userId,outputScope);
   const source=Object.values(linked.selected).find(s=>s.body.type==="workflow");
   const activeWork=outputScope && source ? workflowCopyId(outputScope.id,source.version.id) : workflowTemplateId;
-  const scopedCases=browserWorkflow && compatibility==="workflow" && !!(contract?.outputs.length || contract?.references.length) && !!assignment?.classPractice?.cases.length;
-  const matchingRun=outputScope && chosenRun?.key===scopeKey && chosenRun.run.workflowId===activeWork &&
-    chosenRun.run.launchContext?.releaseId===outputScope.releaseId && sameInput(chosenRun.row.outputInputs,linked.inputs) ? chosenRun : undefined;
+  const hasOutputs=!!(contract?.outputs.length || contract?.references.length);
+  const scopedCases=versionedRuns && !actionRunId && !blocked && compatibility==="workflow" && !!workflowTemplateId && !!assignment?.classPractice?.cases.length;
+  const localCases=useMemo(()=>scopedCases && !hasOutputs && assignment && courseRevision
+    ? localPlatformCases(assignment,courseRevision) : undefined,[scopedCases,hasOutputs,assignment,courseRevision]);
+  const caseScope=hasOutputs ? linked.effective : localCases;
+  const matchingRun=caseScope && chosenRun?.key===scopeKey && chosenRun.run.workflowId===activeWork &&
+    chosenRun.run.launchContext?.releaseId===caseScope.releaseId && sameInput(chosenRun.row.outputInputs,linked.inputs) ? chosenRun : undefined;
   const workflowRun = scopedCases ? matchingRun?.run : workflowRuns.find(run => run.runId === selectedWorkflowRunId);
   const response: AssignmentResponse | null = compatibility === "workflow"
     ? workflowRun ? { kind: "workflow", runId: workflowRun.runId } : null
@@ -852,8 +857,8 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     } catch(e){setError(e instanceof Error?e.message:"读取课程成果失败，请重试。");}
     finally {setOpening(false);}
   }
-  const outputPanel=contract && (contract.outputs.length || contract.references.length) ? <section aria-label="课程成果">
-    {outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} linked={linked}
+  const outputPanel=hasOutputs || scopedCases ? <section aria-label={hasOutputs?"课程成果":"运行案例"}>
+    {!hasOutputs ? null : outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} linked={linked}
       answer={response?.kind==="answer"?response.text:undefined} workflowId={activeWork} runs={matchingRun?[matchingRun.row]:[]}
       onSelect={async(input,version,body)=>{
         if(compatibility==="workflow" && scopedCases){
@@ -866,10 +871,11 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
         if(!draft.note.includes(body.value))updateNote([draft.note,body.value].filter(Boolean).join("\n"));
       }}/> :
       <Button disabled={opening || !eligibility?.canStart} onClick={()=>void loadOutputs()}>加载课程成果</Button>}
-    {scopedCases && activeWork && linked.effective && <PlatformCases key={linked.effective.releaseId+activeWork}
-      owner={session.userId} d={linked.effective} courseRevision={courseRevision} workflowId={activeWork} inputs={linked.inputs}
+    {scopedCases && !courseRevision && <p role="alert">未读取到课程版本，请刷新页面后重试。</p>}
+    {scopedCases && courseRevision && activeWork && caseScope && <PlatformCases key={JSON.stringify([session.userId,caseScope.id,caseScope.releaseId,activeWork])}
+      owner={session.userId} d={caseScope} courseRevision={courseRevision} workflowId={activeWork} inputs={linked.inputs}
       selected={matchingRun?.row} clear={()=>chooseRun(undefined)}
-      disabled={!!missingInputs || busy} verify={linked.verify} select={(run,row)=>chooseRun({key:scopeKey,run,row})}/>}
+      disabled={!eligibility?.canStart || !!missingInputs || busy} verify={hasOutputs ? linked.verify : ensurePracticeStarted} select={(run,row)=>chooseRun({key:scopeKey,run,row})}/>}
     {missingInputs && <p>提交前请选择必需的上游成果。</p>}
   </section> : null;
 

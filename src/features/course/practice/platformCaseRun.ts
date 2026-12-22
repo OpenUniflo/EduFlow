@@ -1,3 +1,5 @@
+import type { CourseAssignment } from "../types";
+import type { PracticeTask } from "../classroom/model";
 import {sameWorkflowLaunch} from "@/shared/learning/workflowLaunch";
 import type {WorkflowLaunchContext,WorkflowRunV2} from "../../workflow/domain/v2/types";
 
@@ -10,4 +12,17 @@ export function matchesPlatformCase(run:Candidate,workflowId:string,expected:Wor
   return run.status==="success" && run.mode==="live" && run.workflowId===workflowId &&
     !!actual && !actual.deliveryId && !!expected.releaseId && !!expected.caseId &&
     sameWorkflowLaunch(actual,expected);
+}
+
+// A local case key partitions file choices and run history only. Never pass
+// it to the output APIs as a server-issued delivery or release.
+export function localPlatformCases(assignment: CourseAssignment, revision: string) {
+  const {classPractice, workflowTemplateId, courseId, id, title, description, expectedOutput, requirements, acceptanceCriteria} = assignment;
+  if (!revision || assignment.mode !== "workflow" || !workflowTemplateId || !classPractice?.cases.length ||
+      assignment.outputContract?.outputs.length || assignment.outputContract?.references.length) return;
+  const task: PracticeTask = {
+    ...classPractice, id, courseId, title, description, expectedOutput, requirements, acceptanceCriteria,
+    mode: "workflow", workflowTemplateId, courseTitle: "", knowledge: [], materials: [], prerequisites: [],
+  };
+  return {id: JSON.stringify([courseId,id]), releaseId: revision, task};
 }

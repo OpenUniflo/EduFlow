@@ -9,7 +9,7 @@ import {sameInput,type PracticeRun} from "../classroom/model";
 import type {OutputContext} from "../classroom/usePracticeInputs";
 
 type Props={
-  d:OutputContext; courseRevision?:string; owner:string; workflowId:string; inputs:Record<string,string>;
+  d:Pick<OutputContext,"id"|"releaseId"|"task">; courseRevision?:string; owner:string; workflowId:string; inputs:Record<string,string>;
   verify:(id:string)=>Promise<void>; disabled:boolean;
   selected?:PracticeRun; clear:()=>void;
   select:(run:WorkflowRunV2,row:PracticeRun)=>void;
@@ -66,7 +66,7 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
       {task.cases.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
     </select></label>
     <button type="button" disabled={busy || disabled || uploading || !current || !ready(sample)}
-      onClick={()=>void open()}>带入案例和引用成果运行</button>
+      onClick={()=>void open()}>{task.outputContract?.references.length ? "带入案例和引用成果运行" : "带入案例运行"}</button>
     {history?.key===key && history.error && <p role="alert">无法读取本机运行记录。
       <button type="button" onClick={()=>refresh(n=>n+1)}>重试</button></p>}
     {!!previous.length && <label>恢复本机运行

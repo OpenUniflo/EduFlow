@@ -32,3 +32,10 @@ it("requires identifiable cases for platform workflow outputs",()=>{
   expect(()=>publish([sample,sample])).toThrow();
   expect(publish([sample])).toHaveLength(1);
 });
+
+it("rejects ambiguous case IDs even without retained outputs",()=>{
+  const sample={id:"case",name:"Sample",input:{}};
+  const task={id:"a",mode:"workflow",workflowTemplateId:"template",
+    classPractice:{minimumRuns:1,cases:[sample,sample]}};
+  expect(()=>platformTasks({...base,assignments:[task]})).toThrow();
+});
