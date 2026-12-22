@@ -21,3 +21,17 @@ export function parseH5PCompletion(value:unknown):H5PCompletion|null {
 export function h5pCompletionPasses(completion:H5PCompletion,policy:"completed"|"passed") {
   return completion.result.completed&&(policy==="completed"||completion.result.success===true);
 }
+
+export function h5pRevision(content:Record<string,unknown>) {
+  const {revision,package_sha256,completion_policy}=content;
+  if(typeof revision!=="number" || !Number.isSafeInteger(revision) || revision<1 ||
+     typeof package_sha256!=="string" || !/^[a-f0-9]{64}$/.test(package_sha256) ||
+     (completion_policy!=="passed" && completion_policy!=="completed"))return;
+  return {contentRevision:revision,packageHash:package_sha256,completionPolicy:completion_policy};
+}
+
+export function matchesH5pRevision(value:unknown,content:Record<string,unknown>) {
+  const source=record(value),current=h5pRevision(content);
+  return !!source && !!current && source.contentRevision===current.contentRevision &&
+    source.packageHash===current.packageHash && source.completionPolicy===current.completionPolicy;
+}

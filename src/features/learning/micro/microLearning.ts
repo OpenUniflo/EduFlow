@@ -6,9 +6,10 @@ export type MicroInteraction = NativeMicroInteraction
 
 export type MicroLearningAnswer = NativeMicroAnswer;
 export type H5PResult = { completed:boolean; success?:boolean; score?:number; maxScore?:number };
-export type H5PCompletionSubmission = { kind:"h5p-result"; contentRef:string; eventId:string; result:H5PResult };
+type H5PVersion = { contentRevision?:number; packageHash?:string; completionPolicy?:"completed"|"passed" };
+export type H5PCompletionSubmission = H5PVersion & { kind:"h5p-result"; contentRef:string; eventId:string; result:H5PResult };
 export type MicroLearningSubmission = MicroLearningAnswer|H5PCompletionSubmission;
-export type H5PContentDescriptor = { id:string; title:string; contentType:string; libraryName:string; libraryVersion:string; contentUrl:string; completionPolicy:"completed"|"passed" };
+export type H5PContentDescriptor = H5PVersion & { id:string; title:string; contentType:string; libraryName:string; libraryVersion:string; contentUrl:string; completionPolicy:"completed"|"passed" };
 
 export function validateMicroInteraction(interaction:MicroInteraction):string[] {
   return interaction.type === "h5p"

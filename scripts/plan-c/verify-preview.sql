@@ -44,7 +44,7 @@ begin
     'private.class_point_copy_sources'::regclass,'private.class_reading_ticks'::regclass,
     'private.class_reading_windows'::regclass,'private.class_review_log'::regclass,
     'private.learning_point_migration_ledger'::regclass,'private.micro_progress_review'::regclass,
-    'private.micro_revision_proofs'::regclass,'private.micro_step_versions'::regclass,
+    'private.micro_revision_proofs'::regclass,'private.micro_step_versions'::regclass,'private.native_micro_step_versions'::regclass,
     'private.practice_output_bodies'::regclass,'private.practice_output_links'::regclass,
     'private.practice_outputs'::regclass,'private.submission_output_references'::regclass
   ] loop

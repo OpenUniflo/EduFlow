@@ -1,3 +1,4 @@
+import { planCPreview } from "../_lib/planCPreview.js";
 import { z } from "zod";
 import { learningDataHash, readLearningData } from "../_lib/learningData.js";
 import { requireActionMicroEligibility } from '../_lib/edgeActionRuns.js';
@@ -8,7 +9,7 @@ import { createOptionalUserSupabase, createServerSupabase } from "../_lib/supaba
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { dataOrThrow } from "../_lib/query.js";
 import { requireCourseKnowledge, requireMicroTeachingEligibility } from "../_lib/courseMembership.js";
-import { h5pCompletionPasses, nativeInteractionCorrect, parseH5PCompletion, type NativeAnswer } from "../_lib/microInteraction.js";
+import { h5pRevision, matchesH5pRevision, h5pCompletionPasses, nativeInteractionCorrect, parseH5PCompletion, type NativeAnswer } from "../_lib/microInteraction.js";
 
 type Row = Record<string, unknown>;
 const value = (row: Row, field: string) => row[field];
@@ -134,7 +135,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (!content) throw new ApiError(404, "h5p_content_unavailable", "H5P content is unavailable");
     const storagePath = text(content, "storage_path");
     const { data: publicAsset } = client.storage.from("micro-h5p").getPublicUrl(storagePath);
-    json(response, 200, { id: text(content,"id"), title: text(content,"title"), contentType: text(content,"content_type"), libraryName: text(content,"library_name"), libraryVersion: `${text(content,"library_major")}.${text(content,"library_minor")}`, contentUrl: publicAsset.publicUrl, completionPolicy: text(content,"completion_policy") });
+    json(response, 200, { id: text(content,"id"), title: text(content,"title"), contentType: text(content,"content_type"), libraryName: text(content,"library_name"), libraryVersion: `${text(content,"library_major")}.${text(content,"library_minor")}`, contentUrl: publicAsset.publicUrl, completionPolicy: text(content,"completion_policy"), ...(planCPreview() ? h5pRevision(content) : {}) });
     return;
   }
   async function requireReference(context: string) {
@@ -205,9 +206,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const completion = parseH5PCompletion(body.submission);
     if (!completion) throw new ApiError(400, "invalid_h5p_completion", "H5P completion payload is invalid");
     if (completion.contentRef !== interaction.contentRef) throw new ApiError(400, "h5p_content_mismatch", "H5P completion does not match this Micro step");
-    const contentResult = await client.from("h5p_contents").select("id,completion_policy").eq("id", completion.contentRef).eq("status", "published").maybeSingle();
+    const contentResult = await client.from("h5p_contents").select("id,completion_policy,revision,package_sha256").eq("id", completion.contentRef).eq("status", "published").maybeSingle();
     const content = dataOrThrow(contentResult.data as Row | null, contentResult.error, "H5P completion content lookup");
     if (!content) throw new ApiError(404, "h5p_content_unavailable", "H5P content is unavailable");
+    if(user && planCPreview() && !matchesH5pRevision(body.submission,content))
+      throw new ApiError(409,"h5p_version_changed","互动内容版本已变化或缺少版本信息，请刷新后重试。");
     const policy = (interaction.completionPolicy ?? value(content,"completion_policy")) as "completed"|"passed";
     if (interaction.completionPolicy && interaction.completionPolicy !== value(content,"completion_policy")) throw new ApiError(409, "h5p_policy_mismatch", "H5P completion policy does not match published content");
     correct = h5pCompletionPasses(completion,policy);

@@ -83,6 +83,36 @@ begin
     values(path,shared_point,'global','Sample Micro','learn',true,1,'published',1);
   insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values(unit,path,'Unit',1,true,1);
   insert into public.micro_steps(id,unit_id,position,kind,title,content) values(step,unit,1,'explanation','Step','First');
+  -- Replace a native step inside a rolled-back subtransaction only.
+  begin
+    insert into public.h5p_contents(id,content_type,title,storage_path,library_name,library_major,library_minor,
+      status,revision,completion_policy,license,package_sha256)
+    values(step,'question-set','Sample',step||'/1','H5P.QuestionSet',1,1,'published',1,'passed','CC0',repeat('b',64));
+    update public.micro_steps set kind='interaction',
+      interaction=jsonb_build_object('type','h5p','contentRef',step,'completionPolicy','passed') where id=step;
+    insert into public.micro_step_attempts(user_id,knowledge_id,path_id,unit_id,step_id,path_revision,step_hash,
+      criterion_refs,interaction_type,attempt_number,idempotency_key,response,outcome,completion_accepted)
+      values(student,shared_point,path,unit,step,1,repeat('a',64),'[]','h5p',1,gen_random_uuid()::text,
+        jsonb_build_object('contentRef',step,'contentRevision',1,'completionPolicy','passed','packageHash',repeat('b',64)),
+        'reported_completion',true);
+    if not exists(select from private.micro_progress_review where path_id=path and decision='exact')
+      then raise exception 'No verified H5P proof'; end if;
+    update public.micro_learning_paths set revision=2 where id=path;
+    if not exists(select from private.micro_progress_review where path_id=path and decision='compatible')
+      then raise exception 'Unchanged H5P content lost credit'; end if;
+    update public.h5p_contents set revision=2,storage_path=step||'/2',package_sha256=repeat('c',64) where id=step;
+    if not exists(select from private.micro_progress_review where path_id=path and decision='changed')
+      then raise exception 'Reused proof after H5P package replacement'; end if;
+    begin
+      insert into public.micro_step_attempts(user_id,knowledge_id,path_id,unit_id,step_id,path_revision,step_hash,
+        criterion_refs,interaction_type,attempt_number,idempotency_key,response,outcome,completion_accepted)
+      values(student,shared_point,path,unit,step,2,repeat('a',64),'[]','h5p',2,gen_random_uuid()::text,
+        jsonb_build_object('contentRef',step,'contentRevision',1,'completionPolicy','passed','packageHash',repeat('b',64)),
+        'reported_completion',true);
+      raise exception 'Stale H5P package accepted';
+    exception when sqlstate 'PT409' then null;end;
+    raise exception 'End temporary H5P proof test' using errcode='PT299';
+  exception when sqlstate 'PT299' then null;end;
   shared_item := jsonb_build_object('id',shared_point,'title','Sample shared','content',E'Original\n\nAddition',
     'revisionId',shared_point||':r1','tasks','[]'::jsonb,'materials','[]'::jsonb);
   snapshot := jsonb_insert(snapshot,'{chapters,0,nodes,1}',shared_item);

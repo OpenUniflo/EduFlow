@@ -27,3 +27,15 @@ describe("H5P completion contract",()=>{
     expect(h5pCompletionPasses(completion,"passed")).toBe(false);
   });
 });
+
+it("checks the loaded H5P package, revision and pass rule as a unit",async()=>{
+  const {h5pRevision,matchesH5pRevision}=await import("./microInteraction");
+  const content={revision:1,package_sha256:"a".repeat(64),completion_policy:"passed"};
+  const loaded=h5pRevision(content);
+  expect(matchesH5pRevision(loaded,content)).toBe(true);
+  expect(matchesH5pRevision(undefined,content)).toBe(false);
+  expect(matchesH5pRevision(loaded,{...content,revision:2})).toBe(false);
+  expect(matchesH5pRevision(loaded,{...content,package_sha256:"b".repeat(64)})).toBe(false);
+  expect(matchesH5pRevision(loaded,{...content,completion_policy:"completed"})).toBe(false);
+  expect(h5pRevision({...content,package_sha256:null})).toBeUndefined();
+});

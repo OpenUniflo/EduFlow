@@ -43,7 +43,8 @@ async function call(
   course = process.env.course,
 ) {
   let status, result;
-  const endpoint=action==="learning" ? (await import("../../../api/_handlers/learning")).default
+  const endpoint=action==="micro" ? (await import("../../../api/_handlers/micro")).default
+    : action==="learning" ? (await import("../../../api/_handlers/learning")).default
     : action === "save" ? save : handler;
   await endpoint(
     {
@@ -840,6 +841,28 @@ async function run() {
     query(`update public.course_assignments set point_placement=null where course_id='${platform}' and id='${exercise}'`);
     assert.equal((await check()).eligibility.canStart,false);
     console.log("PASS practice placement without assessment, missing location rejected");
+    const pathId=crypto.randomUUID(),unitId=crypto.randomUUID(),stepId=crypto.randomUUID();
+    query(`begin;
+      insert into public.h5p_contents(id,content_type,title,storage_path,library_name,library_major,library_minor,status,revision,completion_policy,license,package_sha256)
+        values('${stepId}','question-set','Sample','${stepId}/1','H5P.QuestionSet',1,1,'published',1,'passed','CC0',repeat('b',64));
+      insert into public.micro_learning_paths(id,knowledge_id,scope,title,mode,required,estimated_minutes,status,revision)
+        values('${pathId}','${source}','global','Sample Micro','learn',true,1,'published',1);
+      insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values('${unitId}','${pathId}','Unit',1,true,1);
+      insert into public.micro_steps(id,unit_id,position,kind,title,content,interaction)
+        values('${stepId}','${unitId}',1,'interaction','Step','Sample','{"type":"h5p","contentRef":"${stepId}","completionPolicy":"passed"}');
+      commit;`);
+    const loc={pathId,unitId,stepId,expectedRevision:1,expectedUserId:student};
+    const desc=await call(student,"micro",null,{...loc,action:"resolve-h5p",contentRef:stepId});
+    assert.equal(desc.contentRevision,1);
+    const submission={kind:"h5p-result",contentRef:stepId,eventId:"sample",result:{completed:true,success:true},
+      contentRevision:desc.contentRevision,completionPolicy:desc.completionPolicy,packageHash:desc.packageHash};
+    const answer={...loc,action:"complete-step",submission,idempotencyKey:crypto.randomUUID()};
+    await call(student,"micro",null,{...answer,submission:{...submission,contentRevision:2}},409);
+    const credited=await call(student,"micro",null,answer);
+    assert.equal(credited.correct,true);
+    assert.equal((await call(student,"micro",null,answer)).attemptId,credited.attemptId);
+    assert.equal(query(`select decision from private.micro_progress_review where path_id='${pathId}'`),"exact");
+    console.log("PASS authenticated H5P descriptor, stale package rejection and single verified attempt");
   }
   console.log(
     "PASS real chapter scope at preview, publish, student catalog, map, details and direct access",
