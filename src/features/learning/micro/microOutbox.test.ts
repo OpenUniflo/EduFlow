@@ -1,3 +1,5 @@
+import {ApiMicroLearningRepository} from "./ApiMicroLearningRepository";
+vi.mock("@/shared/atlasVisibility",()=>({coursePreviewEnabled:true}));
 import {beforeEach,expect,it,vi} from "vitest";
 import {ApiRequestError} from "@/shared/api/apiClient";
 import {onMicroResolution,replayMicro,sendVersionedMicro,microSyncStatus,acknowledgeMicroHistory,MicroPendingError} from "./microOutbox";
@@ -69,4 +71,39 @@ it("resolves a suspended tab conservatively after the receipt has expired",async
   const stop=onMicroResolution(body.idempotencyKey,listener,"a");
   await vi.waitFor(()=>expect(listener).toHaveBeenCalledWith("conflict"));
   stop();
+});
+
+it("reuses an unresolved answer across reloads but gives a new attempt after a replayed wrong answer",async()=>{
+  const payload={paths:[{id:"p",revision:1}],pathProgress:[],unitProgress:[],viewer:"a"};
+  const repository=new ApiMicroLearningRepository();
+  api.mockResolvedValueOnce(payload);
+  await repository.hydrate("a");
+  const submit=(repo:ApiMicroLearningRepository)=>repo.completeStep("p","u","s","wrong");
+  await expect(submit(repository)).rejects.toBeInstanceOf(MicroPendingError);
+  const original=store.get("a").pending[0].idempotencyKey;
+  const reopened=new ApiMicroLearningRepository();
+  api.mockResolvedValueOnce(payload);
+  await reopened.hydrate("a");
+  await expect(submit(reopened)).rejects.toMatchObject({key:original});
+  expect(store.get("a").pending).toHaveLength(1);
+  api.mockResolvedValueOnce({correct:false,completed:false});
+  expect(await replayMicro("a",()=>true)).toBe(1);
+  expect(JSON.parse(api.mock.calls[api.mock.calls.length-1][1].body).idempotencyKey).toBe(original);
+  await expect(submit(repository)).rejects.toBeInstanceOf(MicroPendingError);
+  expect(store.get("a").pending).toHaveLength(1);
+  expect(store.get("a").pending[0].idempotencyKey).not.toBe(original);
+});
+
+it("retains the original timing for queued duplicates and separates course, answer and version changes",async()=>{
+  const pending={...body,clientDurationMs:300,contextCourseId:"course"};
+  await expect(sendVersionedMicro(pending)).rejects.toBeInstanceOf(MicroPendingError);
+  await expect(sendVersionedMicro({...pending,idempotencyKey:crypto.randomUUID(),clientDurationMs:800}))
+    .rejects.toMatchObject({key:body.idempotencyKey});
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(store.get("a").pending).toEqual([pending]);
+  for(const change of [{contextCourseId:"another"},{expectedRevision:2},{submission:"other"}]){
+    const idempotencyKey=crypto.randomUUID();
+    await expect(sendVersionedMicro({...pending,...change,idempotencyKey})).rejects.toMatchObject({key:idempotencyKey});
+  }
+  expect(store.get("a").pending).toHaveLength(4);
 });

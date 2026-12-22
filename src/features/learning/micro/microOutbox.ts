@@ -85,18 +85,36 @@ function edit(owner:string,change:(box:Box)=>void) {
     return box;
   });
 }
+// Match the learning attempt, ignoring elapsed time and other telemetry.
+// The original queued payload and key stay paired even after a reload.
+function sameAttempt(a:Attempt,b:Attempt) {
+  return a.expectedUserId===b.expectedUserId && a.pathId===b.pathId &&
+    a.expectedRevision===b.expectedRevision && a.unitId===b.unitId && a.stepId===b.stepId &&
+    a.contextCourseId===b.contextCourseId && a.decisionId===b.decisionId &&
+    a.choiceId===b.choiceId && a.visitId===b.visitId &&
+    JSON.stringify(a.submission)===JSON.stringify(b.submission);
+}
 export async function sendVersionedMicro(body:unknown) {
+  const parsed=event.safeParse(body);
+  if(parsed.success){
+    const item=parsed.data;
+    const box=await readAccountData<Box>(item.expectedUserId,key).catch(()=>undefined);
+    const pending=box?.pending.find(other=>sameAttempt(other,item));
+    if(pending)throw new MicroPendingError(pending.idempotencyKey);
+  }
   try { return await send(body); }
   catch(error) {
     if(!transient(error))throw error;
-    const parsed=event.safeParse(body);
     if(!parsed.success || JSON.stringify(parsed.data).length>70000)throw error;
     const item=parsed.data;
+    let queued=item.idempotencyKey;
     await edit(item.expectedUserId,box=>{
-      if(!box.pending.some(p=>p.idempotencyKey===item.idempotencyKey))box.pending.push(item);
+      const existing=box.pending.find(p=>p.idempotencyKey===item.idempotencyKey || sameAttempt(p,item));
+      if(existing)queued=existing.idempotencyKey;
+      else box.pending.push(item);
     });
     window.dispatchEvent(new Event(microOutboxChanged));
-    throw new MicroPendingError(item.idempotencyKey);
+    throw new MicroPendingError(queued);
   }
 }
 

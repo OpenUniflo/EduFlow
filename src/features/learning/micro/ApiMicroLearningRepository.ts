@@ -1,5 +1,5 @@
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
-import {sendVersionedMicro} from "./microOutbox";
+import {MicroPendingError,sendVersionedMicro} from "./microOutbox";
 import { apiRequest } from "@/shared/api/apiClient";
 import { advanceKnowledgeState, stateForLearningEvent } from "@/features/learning/state/learningState";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
@@ -159,7 +159,13 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     const body={action:"complete-step",pathId,unitId,stepId,submission,contextCourseId,idempotencyKey,...metadata,expectedRevision,expectedUserId:owner??null};
     const result = browserFirstRelease
       ? { correct: Boolean(activeStep && isMicroReviewSubmissionCorrect(activeStep.interaction, submission)), completed: false, pathProgress: undefined, actionStepIds: undefined }
-      : coursePreviewEnabled && owner && !metadata?.actionRunId ? await sendVersionedMicro(body)
+      : coursePreviewEnabled && owner && !metadata?.actionRunId ? await sendVersionedMicro(body).catch(error=>{
+        // Once persisted, only the queue owns retries. A later manual answer
+        // after a resolved rejection is a new attempt even if the text matches.
+        if(error instanceof MicroPendingError && this.pendingAttempts.get(identity)===idempotencyKey)
+          this.pendingAttempts.delete(identity);
+        throw error;
+      })
       : await apiRequest<{ correct: boolean; completed: boolean; pathProgress?: MicroPathProgress; actionStepIds?: string[] }>("/api/micro", { method: "POST", body: JSON.stringify(body) });
     if(session!==this.sessionGeneration) return {correct:false,completed:false};
     // An answered retry is new work; a network failure retains this exact identity.
