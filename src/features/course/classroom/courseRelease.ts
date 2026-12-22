@@ -8,7 +8,22 @@ export type CourseAccess = Pick<StudentDelivery,
 
 export function hasReading(map: ClassCourseMap) {
   return map.chapters.some(chapter => chapter.nodes.some(point =>
-    point.content.trim().length > 0 || point.materials.some(material => material.content.trim().length > 0)));
+    point.content.trim().length > 0));
+}
+
+export type ClassPointAudience = {
+  points: {id:string;title:string}[];
+  counts: {classId:string;pointId:string;visible:number}[];
+};
+
+/** Report new access within each class. A student enrolled in two classes
+ * receives two separate grants. Multiple placements do not add recipients. */
+export function newPointAudience(audience:ClassPointAudience,classId:string,size:number){
+  const seen=new Map(audience.counts.filter(row=>row.classId===classId).map(row=>[row.pointId,row.visible]));
+  return [...new Map(audience.points.map(point=>[point.id,point])).values()].flatMap(point=>{
+    const count=size-(seen.get(point.id)??0);
+    return count>0 ? [{...point,count}] : [];
+  });
 }
 
 /** Compile factual hard gates only. A point's own work can run before the point

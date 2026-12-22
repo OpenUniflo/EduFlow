@@ -1,6 +1,8 @@
 /** Release switch for the standalone knowledge map. Course trees use the same
  * knowledge data independently and must stay available when this is off. */
-export const atlasEnabled: boolean = false;
+declare const __EDUFLOW_PLAN_C_ATLAS__: boolean;
+export const atlasEnabled: boolean = typeof __EDUFLOW_PLAN_C_ATLAS__ !== "undefined"
+  && __EDUFLOW_PLAN_C_ATLAS__ === true;
 
 export function knowledgePanelHref(nodeId: string) {
   return "/?" + new URLSearchParams({ object: "knowledge", objectNodeId: nodeId });

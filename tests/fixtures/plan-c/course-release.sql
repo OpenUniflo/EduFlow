@@ -172,6 +172,9 @@ begin
     raise exception 'Expired access still grants reading';
   exception when insufficient_privilege then null;
   end;
+  if exists(select from public.class_point_audience where class_id=room)
+    or not exists(select from public.class_point_audience where class_id=second_room and teacher_id=teacher
+      and node_id=point and visible_count=1) then raise exception 'Incorrect map audience after exit'; end if;
   if exists(select from public.class_map_points where viewer_id=student and class_id=room)
      or not exists(select from public.class_map_points where viewer_id=student and class_id=second_room) then
     raise exception 'Withdrawal mixed map scopes';

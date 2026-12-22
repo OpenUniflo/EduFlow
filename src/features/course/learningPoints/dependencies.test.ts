@@ -61,3 +61,13 @@ it("rejects a required prerequisite with only optional exercises or untracked te
   expect(check({...source,readingRequired:true})).toEqual([]);
   expect(check({...source,revisionId:"original"})).toEqual([]);
 });
+
+it("counts new access per class and rejects bare attachments as standalone learning",async()=>{
+  const {newPointAudience,hasReading}=await import("../classroom/courseRelease");
+  const node={id:"n",title:"Point",content:" ",tasks:[],materials:[{id:"m",title:"File",content:"Attachment"}]};
+  const input={points:[node,node],counts:[{classId:"one",pointId:"n",visible:1}]};
+  expect(newPointAudience(input,"one",1)).toEqual([]);
+  expect(newPointAudience(input,"one",3)).toMatchObject([{count:2}]);
+  expect(newPointAudience(input,"two",3)).toMatchObject([{count:3}]);
+  expect(hasReading({title:"Course",chapters:[{id:"ch",title:"Chapter",nodes:[node]}]})).toBe(false);
+});

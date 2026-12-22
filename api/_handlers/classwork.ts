@@ -633,8 +633,17 @@ export default handleApi(async (req, res) => {
     return;
   }
   if (op === "preview") {
-    const source = await draft(db, actor, parse(text, req.query.course));
-    json(res, 200, { ...source, canPublishReading: preview && hasReading(source.map) });
+    const courseId=parse(text,req.query.course);
+    const source = await draft(db, actor, courseId);
+    const points=preview ? source.map.chapters.flatMap(ch=>ch.nodes.filter(n=>!n.revisionId)
+      .map(({id,title})=>({id,title}))) : [];
+    const counts=points.length ? await allRows(db.from("class_point_audience")
+      .select("class_id,node_id,visible_count").eq("teacher_id",actor).eq("course_id",courseId)
+      .order("class_id").order("node_id"),"Read current point audience") : [];
+    json(res, 200, { ...source, canPublishReading: preview && hasReading(source.map),
+      ...(preview ? {audience:{points,counts:counts.map(row=>({
+        classId:row.class_id,pointId:row.node_id,visible:Number(row.visible_count),
+      }))}} : {}) });
     return;
   }
   if (op === "publish") {

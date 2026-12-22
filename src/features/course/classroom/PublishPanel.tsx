@@ -1,3 +1,4 @@
+import {newPointAudience,type ClassPointAudience} from "./courseRelease";
 import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
 import {FileList} from "@/features/workflow/editor/v2/FileInput";
@@ -84,6 +85,7 @@ export function PublishPanel({
 }) {
   const preview = useClassData<{
     canPublishReading?: boolean;
+    audience?: ClassPointAudience;
     tasks: PracticeTask[];
     excluded: TaskExclusion[];
     revision: number;
@@ -122,6 +124,7 @@ export function PublishPanel({
   const excluded = preview.data?.excluded.filter(t => !taskId || t.id === taskId) ?? [];
   const {draftOnly, incomplete} = publicationGroups(excluded, generalIds);
   const title = taskId ? "布置任务给班级" : "发布课程到班级";
+  const audience = preview.data?.audience;
   const targets = classes.data?.classes.filter(c=>choices.includes(c.id)) ?? [];
   async function publish() {
     if (!review || !ready || pendingDraft || !targets.length || !preview.data || busy) return;
@@ -197,6 +200,14 @@ export function PublishPanel({
                     <span>{targets.length} 个班级 · {targets.reduce((n,c)=>n+c.students.length,0)} 人次 · {reading && !tasks.length?"仅发布课程内容":mode==="update"?"发布或更新任务":mode==="reissue"?"更新并补发给后来入班的学生":"全班开始新一轮"}</span>
                   </> : <span>请选择下方的接收班级</span>}
                 </section>
+                {audience && targets.map(target=>{
+                  const added=newPointAudience(audience,target.id,target.students.length);
+                  if(!added.length) return null;
+                  return <details key={target.id} open={review}>
+                    <summary>{target.name} · 新增可见学习点 {added.length} 个</summary>
+                    <ul>{added.map(point=><li key={point.id}>{point.title} · 新增 {point.count} 人可见</li>)}</ul>
+                  </details>;
+                })}
                 {!review && <>            <label>
               投递方式
               <select
