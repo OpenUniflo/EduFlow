@@ -1,3 +1,4 @@
+import {saveCourseDraft} from "../authoring/draftWriter";
 import { chapterScope } from "./chapterScope";
 import { pointLabel, practiceLabel } from "./labels";
 import {planPointRemoval} from "../authoring/pointRemoval";
@@ -239,12 +240,7 @@ function Editor({
     setBusy(true);
     fail("");
     try {
-      const saved = await repo.saveDraft(base.course.id, {
-        state: next,
-        previewRuntime: applyCourseAuthoringDraft(base, next),
-        expectedRevision: revision,
-        revision,
-      });
+      const saved = await saveCourseDraft(repo,base,next,revision);
       remember(stack => undoing ? stack.slice(0,-1) : [...stack.slice(-19), draft]);
       setRevision(saved.revision);
       setDraft(next);
