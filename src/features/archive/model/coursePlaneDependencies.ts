@@ -156,7 +156,7 @@ export function buildPlaneDependencyRoutes(input: {
   }
 
   return edges.flatMap((edge) => {
-    if (edge.relation !== "prerequisite" && edge.relation !== "enables") return [];
+    if (edge.relation !== "prerequisite" && edge.relation !== "enables" && edge.relation !== "output") return [];
     if (edge.source === edge.target) return [];
     const source = cards.get(edge.source);
     const target = cards.get(edge.target);

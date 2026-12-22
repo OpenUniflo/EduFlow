@@ -10,7 +10,8 @@ import type {
   StageChapter,
   StageNode,
 } from "../immersive/CourseImmersiveStage";
-import { classPlane, classStructure } from "./classPlane";
+import {connectionEdges,type OutputConnection} from "../learningPoints/outputConnections";
+import { classPlane, classStructure, routeClassEdges } from "./classPlane";
 import { ChapterCanvasTools, type ChapterActions } from "./ClassChapterTools";
 import type { ClassCourseMap } from "./courseMap";
 import "../immersive/immersive.css";
@@ -64,6 +65,7 @@ export function ClassCourseTree(props: TreeProps) {
   return <TreeScene {...props} layout={result} />;
 }
 type TreeProps = {
+  connections?:OutputConnection[];
   practicePlan?: StudentPractice;
   pointsOnly?: boolean;
   optional?: ReadonlySet<string>;
@@ -83,6 +85,7 @@ type TreeProps = {
   chapterActions?: ChapterActions;
 };
 function TreeScene({
+  connections,
   optional,
   pointsOnly,
   practicePlan,
@@ -101,6 +104,8 @@ function TreeScene({
   chapterActions,
   layout,
 }: TreeProps & { layout: Awaited<ReturnType<typeof classPlane>> }) {
+  const relations=useMemo(()=>connections ? connectionEdges(connections) : undefined,[connections]);
+  const routed=useMemo(()=>relations ? routeClassEdges(layout,relations) : layout.dependencies,[layout,relations]);
   const knowledge = useMemo(
     () => practicePlan ? [] :
       map.chapters.flatMap((ch) =>
@@ -250,7 +255,7 @@ function TreeScene({
   if (position !== undefined) {
     for (const neighbor of [path[position - 1], path[position + 1]])
       if (neighbor) adjacent.add(neighbor.id);
-    for (const edge of map.relations ?? []) {
+    for (const edge of relations ?? map.relations ?? []) {
       if (edge.source === active) adjacent.add(edge.target);
       if (edge.target === active) adjacent.add(edge.source);
     }
@@ -295,7 +300,7 @@ function TreeScene({
         kind: "knowledge",
         title: n.title,
         index: index + 1,
-        step: route ? index + 1 : undefined,
+        step: route && !connections ? index + 1 : undefined,
         current: n.id === current?.id,
         status: learned.has(n.id) ? "learned" : "available",
         meta: stateLabel,
@@ -328,11 +333,11 @@ function TreeScene({
     ];
   });
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const edges = layout.dependencies.map((edge) => ({
+  const edges = routed.map((edge) => ({
     ...edge,
     highlighted: !!active && (edge.source === active || edge.target === active),
   }));
-  const beam = path
+  const beam = connections ? [] : path
     .filter((n) => byId.has((practice ? "mirror-" : "") + n.id))
     .map((n) => byId.get((practice ? "mirror-" : "") + n.id)!);
   const label = practice ? "动手任务" : "知识点";

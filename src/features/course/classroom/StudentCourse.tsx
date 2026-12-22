@@ -62,6 +62,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const activeId = params.get("task");
   const view = courseViewState(params, "tree");
   const mapQuery = useClassData<{
+    connections?:import("../learningPoints/outputConnections").OutputConnection[];
     map: ClassCourseMap;
     learned?: string[];
     learning?: string[];
@@ -142,6 +143,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
+  const outputView=showPoints && params.get("connections")==="output" && view==="tree";
+  const taskNames=new Map(data.map.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>[t.id,t.title] as const))));
   const point = showPoints ? data.map.chapters.flatMap(ch => ch.nodes).find(n => n.id === (params.get("point")??params.get("focus"))) : undefined;
   function inspectPoint(id?: string) {
     setParams(previous => {
@@ -192,6 +195,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             courseId={here.courseId}
             key={here.id}
             studentView={showPoints}
+            connections={outputView ? data.connections ?? [] : undefined}
             learning={showPoints ? new Set(data.learning) : undefined}
             optional={showPoints ? new Set(data.optional) : undefined}
             learned={showPoints ? new Set(data.learned) : undefined}
@@ -199,6 +203,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
             taskStates={showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined}
             nodeDetail={point && <>
               <h2>{point.title}</h2>
+              {outputView && data.connections?.filter(link=>link.source===point.id || link.target===point.id).map(link=>
+                <p key={JSON.stringify(link)}>{taskNames.get(link.sourceTask)} → {taskNames.get(link.targetTask)} · {
+                  link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</p>)}
               {data.pending?.includes(point.id) && <p>本学习点还有必修任务待发放。</p>}
               {data.awaitingReview?.includes(point.id) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
@@ -240,6 +247,12 @@ export function StudentCourse({ session }: { session: MockSession }) {
             back={() => navigate(entry.returnTo)}
             tools={
               <div className="cw-header-actions cw-class-actions">
+                {showPoints && view==="tree" && <button type="button" aria-pressed={outputView} onClick={()=>{
+                  const next=new URLSearchParams(params);
+                  if(outputView) next.delete("connections"); else next.set("connections","output");
+                  setParams(next,{replace:true,state:location.state});
+                }}>{outputView ? "返回学习关系" : "查看成果关系"}</button>}
+                {outputView && <small role="status">{data.connections?.length ? data.connections.length+" 项成果引用" : "暂无已保存的成果引用"}</small>}
                 <label className="cw-class-version">
                   课程版本{" "}
                   <select

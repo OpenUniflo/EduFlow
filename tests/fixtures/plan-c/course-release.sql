@@ -211,7 +211,10 @@ begin
     perform public.start_class_delivery(student,target.id,target.release_id);
     combined:=public.save_linked_practice_output(student,target.id,target.release_id,'answer',gen_random_uuid(),
       jsonb_set(payload,'{value}','"Combined Sample result"'),jsonb_build_object('answer',first_version));
-    if (select count(*) from public.practice_output_trace(student,target.id,target.release_id,combined))<>2
+    if not exists(select from public.class_output_connections(student,access_id)
+        where source_delivery=origin.id and target_delivery=target.id and basis='text')
+      or exists(select from public.class_output_connections(teacher,access_id))
+      or (select count(*) from public.practice_output_trace(student,target.id,target.release_id,combined))<>2
       or exists(select from public.practice_output_trace(teacher,target.id,target.release_id,combined))
       or exists(select from public.practice_output_trace(student,other.id,other.release_id,combined)) then
       raise exception 'Output trace is incomplete or outside authorized scope';
@@ -229,7 +232,8 @@ begin
     submission_key:=public.submit_with_practice_outputs(student,target.id,target.release_id,request,
       jsonb_set(answer,'{response,text}','"Combined Sample result"'),jsonb_build_object('answer',first_version));
     perform public.revoke_practice_output(student,origin.id,origin.release_id,first_version);
-    if not exists(select from public.submitted_practice_outputs(teacher,submission_key) where body=payload)
+    if exists(select from public.class_output_connections(student,access_id))
+       or not exists(select from public.submitted_practice_outputs(teacher,submission_key) where body=payload)
        or exists(select from public.submitted_practice_outputs(outsider,submission_key))
        or public.submit_with_practice_outputs(student,target.id,target.release_id,request,
          jsonb_set(answer,'{response,text}','"Combined Sample result"'),jsonb_build_object('answer',first_version))<>submission_key then

@@ -43,6 +43,7 @@ export type MapEdit = {
   drafts(): void;
 };
 export function ClassCourseCanvas({
+  connections,
   map,
   courseId,
   designStatus,
@@ -67,6 +68,7 @@ export function ClassCourseCanvas({
   optional = emptyIds,
   taskStates,
 }: {
+  connections?:import("../learningPoints/outputConnections").OutputConnection[];
   map: ClassCourseMap;
   courseId: string;
   designStatus?: string;
@@ -310,6 +312,7 @@ export function ClassCourseCanvas({
               }
             >
               <ClassCourseTree
+                connections={connections}
                 courseId={courseId}
                 practicePlan={practicePlan}
                 optional={optional}

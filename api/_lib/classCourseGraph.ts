@@ -3,7 +3,7 @@ import { classPointProgress, type PointDelivery } from "./classPointProgress.js"
 import type { CourseAccess } from "../../src/features/course/classroom/courseRelease.js";
 import { deliveriesForEdition, newestFirst } from "../../src/shared/learning/deliveryVersion.js";
 import type { UserKnowledgeStatus } from "../../src/features/profile/types.js";
-import type { ClassCourseMap, CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
+import {filterTeachingOrder,type ClassCourseMap,type CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
 import type { KnowledgeEdge, KnowledgeGraph, KnowledgeNode } from "../../src/features/knowledge/types.js";
 import type { createServerSupabase } from "./supabase.js";
 import { allRows, dataOrThrow } from "./query.js";
@@ -95,7 +95,8 @@ function taskProjection(selected: Map<string, IssuedTask>, revision: number, tas
 
 export function issuedCourseMap(snapshot: ClassCourseMap, rows: IssuedTask[], revision: number, grantedRevision = 0): ClassCourseMap {
   const selected = deliveriesForEdition(rows, revision, grantedRevision);
-  return { ...snapshot, chapters: snapshot.chapters.map(chapter => ({
+  const current=new Set([...selected].filter(([,row])=>row.revision===revision).map(([id])=>id));
+  return { ...snapshot, ...(snapshot.teaching ? {teaching:filterTeachingOrder(snapshot.teaching,current)} : {}), chapters: snapshot.chapters.map(chapter => ({
     ...chapter, nodes: chapter.nodes.map(node => ({
       ...node, tasks: (node.tasks ?? []).flatMap(task => taskProjection(selected, revision, task)),
     })),

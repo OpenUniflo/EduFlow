@@ -144,7 +144,12 @@ export function classroomCourseRuntime(
     color: "var(--brand)",
     outcome: ""
   }));
-  const lessons = map.chapters.map((chapter, index) => ({
+  const chapterIds=new Map(map.chapters.map((ch,i)=>[ch.id,chapters[i].id]));
+  const order=map.teaching;
+  const lessonId=(id:string)=>scope+":lesson:"+id;
+  const lessons = order ? order.lessons.filter(l=>chapterIds.has(l.chapterId)).map(l=>({
+    ...l,courseId,id:lessonId(l.id),chapterId:chapterIds.get(l.chapterId)!,
+  })) : map.chapters.map((chapter, index) => ({
     id: `${scope}:lesson:${chapter.id}`,
     courseId,
     chapterId: chapters[index].id,
@@ -152,6 +157,19 @@ export function classroomCourseRuntime(
     order: index
   }));
   const curriculumCoverages: CourseRuntimeData["curriculumCoverages"] = [];
+  if(order){
+    const lessonChapters=new Map(order.lessons.map(l=>[l.id,l.chapterId]));
+    const visible=new Map(map.chapters.map(ch=>[ch.id,new Set(ch.nodes.map(n=>n.id))]));
+    for(const c of order.curriculumCoverages) {
+      const chapter=lessonChapters.get(c.lessonId);
+      if(chapter && visible.get(chapter)?.has(c.nodeId)) curriculumCoverages.push({
+        ...c,courseId,id:scope+":coverage:"+c.id,lessonId:lessonId(c.lessonId),
+      });
+    }
+  }
+  const lessonIds=new Set(lessons.map(l=>l.id));
+  const assignmentOrder=new Map(order?.assignments.map(a=>[a.id,a]));
+  const roles=new Map(order?.assignmentCoverages.map(c=>[JSON.stringify([c.assignmentId,c.nodeId]),c.role]));
   const assignments = new Map<string, CourseAssignment>();
   const assignmentCoverages: CourseRuntimeData["assignmentCoverages"] = [];
   const materials = new Map<string, CourseRuntimeData["materials"][number]>();
@@ -165,7 +183,7 @@ export function classroomCourseRuntime(
     chapter.nodes.forEach((node) => {
       if (seenInChapter.has(node.id)) return;
       seenInChapter.add(node.id);
-      curriculumCoverages.push({
+      if(!order) curriculumCoverages.push({
         id: `${scope}:coverage:${chapter.id}:${node.id}`,
         courseId,
         lessonId: lesson.id,
@@ -178,7 +196,8 @@ export function classroomCourseRuntime(
           assignments.set(task.id, {
             id: task.id,
             courseId,
-            order: assignments.size,
+            order: assignmentOrder.get(task.id)?.order ?? assignments.size,
+            estimatedMinutes:assignmentOrder.get(task.id)?.estimatedMinutes,
             title: task.title,
             description: "",
             requirements: [],
@@ -197,7 +216,7 @@ export function classroomCourseRuntime(
             id: `${scope}:assignment-coverage:${task.id}:${node.id}`,
             assignmentId: task.id,
             nodeId: node.id,
-            role: "practice",
+            role: roles.get(JSON.stringify([task.id,node.id])) ?? "practice",
             required: task.required ?? false
           });
         }
@@ -250,10 +269,12 @@ export function classroomCourseRuntime(
     chapters,
     lessons,
     curriculumCoverages,
-    curriculumSequences: [],
-    assignments: [...assignments.values()],
+    curriculumSequences: order?.curriculumSequences.filter(e=>lessonIds.has(lessonId(e.sourceLessonId)) && lessonIds.has(lessonId(e.targetLessonId)))
+      .map(e=>({...e,id:scope+":sequence:"+e.id,courseId,sourceLessonId:lessonId(e.sourceLessonId),targetLessonId:lessonId(e.targetLessonId)})) ?? [],
+    assignments: [...assignments.values()].sort((a,b)=>a.order-b.order),
     assignmentCoverages,
-    assignmentDependencies: [],
+    assignmentDependencies:order?.assignmentDependencies.filter(d=>assignments.has(d.sourceAssignmentId) && assignments.has(d.targetAssignmentId))
+      .map(d=>({...d,courseId,id:scope+":dependency:"+d.id})) ?? [],
     chapterOutcomes: [],
     assignmentOutcomeCompositions: [],
     finalProjects: [],

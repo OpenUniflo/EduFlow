@@ -15,7 +15,33 @@ export type CourseMapRelation = {
   strength?: "hard" | "soft";
   reason?: string;
 };
+export type TeachingOrder = Pick<CourseRuntimeData,"lessons"|"curriculumCoverages"|"curriculumSequences"|"assignmentDependencies"> & {
+  assignments:Pick<CourseRuntimeData["assignments"][number],"id"|"order"|"estimatedMinutes">[];
+  assignmentCoverages:Pick<CourseRuntimeData["assignmentCoverages"][number],"assignmentId"|"nodeId"|"role">[];
+};
+
+/** Preserve repeated lesson placements without duplicating a learning point
+ * on the canvas. Publication must still filter assignments to the recipient. */
+export function teachingOrder(runtime:CourseRuntimeData):TeachingOrder {
+  return {
+    lessons:runtime.lessons.map(({id,courseId,chapterId,title,order})=>({id,courseId,chapterId,title,order})),
+    curriculumCoverages:runtime.curriculumCoverages.map(({id,courseId,lessonId,nodeId,role,order})=>({id,courseId,lessonId,nodeId,role,order})),
+    curriculumSequences:runtime.curriculumSequences.map(({id,courseId,sourceLessonId,targetLessonId})=>({id,courseId,sourceLessonId,targetLessonId})),
+    assignments:runtime.assignments.map(({id,order,estimatedMinutes})=>({id,order,estimatedMinutes})),
+    assignmentCoverages:runtime.assignmentCoverages.map(({assignmentId,nodeId,role})=>({assignmentId,nodeId,role})),
+    assignmentDependencies:runtime.assignmentDependencies.map(({id,courseId,sourceAssignmentId,targetAssignmentId,strength})=>
+      ({id,courseId,sourceAssignmentId,targetAssignmentId,strength})),
+  };
+}
+export function filterTeachingOrder(order:TeachingOrder,assigned:ReadonlySet<string>):TeachingOrder {
+  return {...order,
+    assignments:order.assignments.filter(a=>assigned.has(a.id)),
+    assignmentCoverages:order.assignmentCoverages.filter(c=>assigned.has(c.assignmentId)),
+    assignmentDependencies:order.assignmentDependencies.filter(d=>assigned.has(d.sourceAssignmentId) && assigned.has(d.targetAssignmentId)),
+  };
+}
 export type ClassCourseMap = {
+  teaching?:TeachingOrder;
   goal?:string;
   title: string;
   relations?: CourseMapRelation[];

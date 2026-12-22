@@ -40,3 +40,28 @@ it("retains prior issued work in the latest reading-only edition without leaking
   expect(issuedCourseMap(map,[old],2,2).chapters[0].nodes[0].tasks).toStrictEqual([{id:"a",title:"issued"}]);
   expect(issuedCourseMap(map,[old],2,3).chapters[0].nodes[0].tasks).toEqual([]);
 });
+
+it("restores repeated lesson placements and strips private assignment metadata before delivery",async()=>{
+  const {classroomCourseRuntime}=await import("../../src/features/course/classroom/courseCatalog");
+  const {teachingOrder}=await import("../../src/features/course/classroom/courseMap");
+  const runtime=classroomCourseRuntime(map,"room","c",1);
+  const first={...runtime.lessons[0],id:"one",chapterId:"chapter",title:"Basics"};
+  const second={...first,id:"two",title:"Review",order:1};
+  runtime.lessons=[first,second];
+  runtime.curriculumCoverages=[{...runtime.curriculumCoverages[0],lessonId:first.id},
+    {...runtime.curriculumCoverages[0],id:"later",lessonId:second.id,role:"reinforce"}];
+  runtime.curriculumSequences=[{id:"seq",sourceLessonId:first.id,targetLessonId:second.id,courseId:"c"}];
+  runtime.assignmentDependencies=[{id:"before",courseId:"c",sourceAssignmentId:"a",targetAssignmentId:"b",strength:"hard"}];
+  runtime.assignments[0].estimatedMinutes=35;
+  const snapshot={...map,teaching:teachingOrder(runtime)};
+  const issued=issuedCourseMap(snapshot,[old],1);
+  expect(issued.teaching?.assignments).toEqual([{id:"a",order:0,estimatedMinutes:35}]);
+  expect(issued.teaching?.assignmentDependencies).toEqual([]);
+  const both=issuedCourseMap(snapshot,[old,{...next,revision:1}],1);
+  const restored=classroomCourseRuntime(both,"room","c",1);
+  expect(restored.lessons.map(l=>l.title)).toEqual(["Basics","Review"]);
+  expect(restored.curriculumCoverages.map(c=>c.role)).toEqual(["introduce","reinforce"]);
+  expect(restored.curriculumSequences[0].targetLessonId).toBe(restored.lessons[1].id);
+  expect(restored.assignmentDependencies[0]).toMatchObject({sourceAssignmentId:"a",targetAssignmentId:"b",strength:"hard"});
+  expect(restored.assignments[0].estimatedMinutes).toBe(35);
+});

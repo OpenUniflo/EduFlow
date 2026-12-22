@@ -1,3 +1,4 @@
+import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
 import { readOutputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
 import { readClassMapPoints } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
@@ -26,7 +27,7 @@ import type {
   WorkflowDocumentV2,
 } from "../../src/features/workflow/domain/v2/types.js";
 import { issuedCourseMap, issuedReviewOnly, acquiredClassKnowledge, readClassCourseCounts, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
-import { courseMap } from "../../src/features/course/classroom/courseMap.js";
+import { courseMap, teachingOrder, filterTeachingOrder } from "../../src/features/course/classroom/courseMap.js";
 import { z } from "zod";
 import { handleApi, ApiError, json, methodNotAllowed } from "../_lib/http.js";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
@@ -263,6 +264,7 @@ async function draft(db: DB, actor: string, courseId: string) {
     [...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...state.addedDependencies.filter(e=>e.relation==="prerequisite")].filter(e=>!state.removedDependencyIds.includes(e.id)),state.materialVersions,
   );
   const included = new Set(source.tasks.map((t) => t.id));
+  if(preview) map.teaching=filterTeachingOrder(teachingOrder(runtime),included);
   for (const ch of map.chapters)
     for (const n of ch.nodes) {
       n.tasks = n.tasks.filter((t) => included.has(t.id));
@@ -859,7 +861,10 @@ export default handleApi(async (req, res) => {
     const receipts=grant ? await latestReceipts(db,issued.map(row=>row.id)) : undefined;
     const progress=grant ? classPointProgress(actor,grant,snapshot,issued.map(row=>({...row,latest:receipts?.get(row.id)})),
       grantedRevision,new Set(acquired)) : {learned:acquired};
-    json(res, 200, {map, revision: r.draft_revision, ...progress, statuses, graph});
+    const uses=grant ? await allRows(db.rpc("class_output_connections",{p_actor:actor,p_access:grant.id.slice(7)})
+      .order("source_delivery").order("target_delivery").order("basis"),"Read course output connections") as OutputUse[] : [];
+    json(res, 200, {map, revision: r.draft_revision, ...progress, statuses, graph,
+      ...(grant ? {connections:outputConnections(map,r.draft_revision,issued,uses)} : {})});
     return;
   }
   if (op === "owned-courses") {

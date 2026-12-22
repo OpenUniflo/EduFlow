@@ -69,7 +69,15 @@ async function layout({ chapters, edges }: Structure) {
       y: 142 + ((n.y - PLANE_CHAPTER_HEADER) * 98) / pitch,
     })),
   );
-  const dependencies = buildPlaneDependencyRoutes({
+  const dependencies = routeClassEdges({points,frames},edges);
+  return { frames, points, dependencies };
+}
+
+export function routeClassEdges({points,frames}:{
+  points:{id:string;x:number;y:number}[];
+  frames:{x:number;y:number;width:number;height:number}[];
+},edges:Structure["edges"]) {
+  return buildPlaneDependencyRoutes({
     positions: Object.fromEntries(
       points.map((p) => [p.id, { x: p.x, y: -p.y, z: 0 }]),
     ),
@@ -83,10 +91,9 @@ async function layout({ chapters, edges }: Structure) {
     edges,
   }).map((edge) => ({
     ...edge,
-    kind: "knowledge" as const,
+    kind: edge.relation==="output" ? "practice" as const : "knowledge" as const,
     points: edge.points.map((p) => ({ ...p, y: -p.y })),
   }));
-  return { frames, points, dependencies };
 }
 
 const planes = new Map<string, ReturnType<typeof layout>>();
