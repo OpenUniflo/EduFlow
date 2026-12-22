@@ -936,16 +936,21 @@ async function run() {
         values('${platform}','${task}',3,'Sample','','[]','','["Test"]','workflow','{"nodeId":"${source}","required":true}','${template}','${JSON.stringify(settings)}')`);
       await call(student,"learning",null,{...start,assignmentId:task});
       const results=cases.map(c=>({caseId:c.id,name:c.name,runId:crypto.randomUUID(),revision:1,output:{answer:c.id}}));
-      const artifact={templateId:template,workflowId:template,revision:1,name:"Sample",courseRevision:revision,
-        definition:{workflowId:template,revision:1,schemaVersion:"2.0"},output:results[1].output,caseResults:results};
+      const child={name:"Child",workflowId:crypto.randomUUID(),revision:2};
+      const references=[{...child,environmentRef:"browser",definition:{...child,schemaVersion:"2.0",nodes:[],transitions:[]}}];
+      const nodes=[{type:"core.subgraph",id:"call",config:{workflowRef:{workflowId:child.workflowId,revision:2},environmentRef:"browser"}}];
+      const artifact={templateId:template,workflowId:template,revision:1,name:"Sample",courseRevision:revision,references,
+        definition:{workflowId:template,revision:1,schemaVersion:"2.0",nodes,transitions:[]},output:results[1].output,caseResults:results};
       const request=(browserArtifact)=>({...submit,assignmentId:task,response:{kind:"workflow",runId:results[1].runId,browserArtifact}});
       await call(student,"learning",null,request({...artifact,caseResults:results.slice(1)}),422);
       await call(student,"learning",null,request({...artifact,courseRevision:"old"}),409);
+      await call(student,"learning",null,request({...artifact,references:undefined}),409);
       const receipt=await call(student,"learning",null,request(artifact));
       assert.equal((await call(student,"learning",null,request(artifact))).attemptId,receipt.attemptId);
       await call(student,"learning",null,request({...artifact,caseResults:results.slice(1)}),409);
       const review=await call(teacher,"learning",{reviewAttemptId:receipt.attemptId},undefined,200,platform);
       assert.deepEqual(review.submission.response.workflowSnapshot.caseResults,results);
+      assert.deepEqual(review.submission.response.workflowSnapshot.references[0].definition,references[0].definition);
       console.log("PASS platform case coverage, revision, authenticated replay and teacher review");
     }
     const pathId=crypto.randomUUID(),unitId=crypto.randomUUID(),stepId=crypto.randomUUID();

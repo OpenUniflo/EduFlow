@@ -1,6 +1,7 @@
+import {parseAssignmentResponse} from "./assignmentEvaluator";
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { freezeAssignmentWorkflow } from "./assignmentWorkflowSnapshot";
+import { freezeAssignmentWorkflow, freezeBrowserReferences } from "./assignmentWorkflowSnapshot";
 import { workflowDigest } from "./workflowV2Protocol";
 
 type Row = Record<string, unknown>;
@@ -167,4 +168,21 @@ describe("Assignment Workflow frozen references", () => {
     await expect(freezeAssignmentWorkflow(mismatchedClient.client, "learner", "course", "task", "root", "11111111-1111-4111-8111-111111111111"))
       .rejects.toMatchObject({ status: 409, code: "assignment_workflow_snapshot_invalid" });
   });
+});
+
+it("verifies every browser child at the submitted revision and rejects unrelated definitions", async()=>{
+  const child=definition("child",3,"Child");
+  const root=definition("root",1,"Root",{nodes:[referenceNode("call","child",3,"browser")]});
+  const artifact={workflowId:"root",revision:1,name:"Root",definition:root,templateId:"root",output:null};
+  const target={workflowId:"child",revision:3,name:"Child",environmentRef:"browser",definition:child};
+  await expect(freezeBrowserReferences(artifact)).rejects.toThrow();
+  for(const references of [[target,target],[{...target,revision:4}],[{...target,environmentRef:"other"}],
+    [{...target,definition:{...child,nodes:[referenceNode("loop","root",1,"browser")]}}]]) {
+    await expect(freezeBrowserReferences({...artifact,references})).rejects.toThrow();
+  }
+  const frozen=await freezeBrowserReferences({...artifact,references:[target]});
+  expect(frozen).toEqual([{...target,definitionHash:await workflowDigest(child)}]);
+  const retry=parseAssignmentResponse({kind:"workflow",runId,browserArtifact:{...artifact,references:[target]}});
+  expect(retry).not.toBeNull();
+  expect(parseAssignmentResponse({kind:"workflow",runId,workflowSnapshot:{...artifact,origin:"browser",references:frozen}})).toEqual(retry);
 });

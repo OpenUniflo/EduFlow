@@ -1,3 +1,4 @@
+import { definitionHasFixedReferences } from "../../workflow/domain/v2/runReferences";
 import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
 import { earlierPracticeDrafts, parsePracticeDraft, practiceDraftAddress } from "./practiceDraftStorage";
 import {addCaseSelection,localPlatformCases,type CaseSelection} from "./platformCaseRun";
@@ -621,7 +622,13 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
         if (versionedRuns && (!courseRevision || workflowRun.launchContext?.courseRevision !== courseRevision ||
             workflowRun.launchContext.actionRunId !== actionRunId)) throw new Error("请从当前课程版本重新运行。");
         const definition = snapshot.definition;
+        const references = versionedRuns && definitionHasFixedReferences(definition)
+          ? await workflowApiV2.runReferences(payload.runId) : undefined;
+        if (references && (!references.available || !references.targets.length ||
+          references.root?.workflowId !== definition.workflowId || references.root.revision !== definition.revision))
+          throw Error("该次运行缺少固定版本子流程，请重新运行后再提交。");
         payload = { ...payload, browserArtifact: { workflowId: definition.workflowId, templateId, name: definition.name,
+          ...(references ? {references: references.targets} : {}),
           ...(caseResults ? {caseResults} : {}),
           ...(versionedRuns ? {courseRevision, ...(actionRunId ? {actionRunId} : {})} : {}),
           revision: definition.revision, definition, output: workflowRun.output ?? null } };
@@ -1138,7 +1145,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
         </dl>
         {workflowSnapshot?.caseResults?.map(item=><details key={item.runId}><summary>{item.name} · v{item.revision}</summary><pre>{JSON.stringify(item.output,null,2)}</pre></details>)}
         {workflowSnapshot?.resultPresentation ? <FrozenRunResult snapshot={workflowSnapshot}/> : null}
-        {workflowSnapshot ? <details className="ef-practice-workflow-snapshot"><summary>查看冻结定义和运行输出</summary><pre>{JSON.stringify({ output: workflowSnapshot.output, definition: workflowSnapshot.definition }, null, 2)}</pre></details> : null}
+        {workflowSnapshot ? <details className="ef-practice-workflow-snapshot"><summary>查看冻结定义和运行输出</summary><pre>{JSON.stringify({ output: workflowSnapshot.output, definition: workflowSnapshot.definition, references: workflowSnapshot.references }, null, 2)}</pre></details> : null}
         {submittedOpen ? <p className="ef-practice-note">这次提交的内容已保存为只读记录；再次提交会生成新的尝试。</p> : null}
       </ObjectShellSection>
     </div>

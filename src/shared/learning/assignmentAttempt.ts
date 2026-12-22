@@ -20,6 +20,7 @@ export type AssignmentCaseResult = {
 };
 
 export type BrowserSubmissionArtifact = {
+  references?: Omit<AssignmentWorkflowReference,"definitionHash">[];
   caseResults?: AssignmentCaseResult[];
   courseRevision?: string;
   actionRunId?: string;

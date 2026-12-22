@@ -17,7 +17,7 @@ import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { allRows, dataOrThrow } from "../_lib/query.js";
 import { activateCourse, requireCourseKnowledge, requirePublishedCourse } from "../_lib/courseMembership.js";
 import { evaluateAssignmentResponse, parseAssignmentResponse } from "../_lib/assignmentEvaluator.js";
-import { freezeAssignmentWorkflow, projectAssignmentWorkflowReferences } from "../_lib/assignmentWorkflowSnapshot.js";
+import { freezeAssignmentWorkflow, freezeBrowserReferences, projectAssignmentWorkflowReferences } from "../_lib/assignmentWorkflowSnapshot.js";
 import { evaluateAssignmentAttempt, handoffAssignmentEvaluation, readAssignmentEvaluationStatus } from "../_lib/assignmentAiEvaluation.js";
 import { workflowDigest, workflowProjection, workflowSecretProjection } from "../_lib/workflowV2Protocol.js";
 
@@ -553,7 +553,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
           serialized !== JSON.stringify(workflowSecretProjection(browserArtifact))) {
         throw new ApiError(400, "invalid_browser_artifact", "本机工作流提交与作业不匹配，或包含不可提交的数据。");
       }
-      persistedSubmission = { ...response, workflowSnapshot: { ...browserArtifact, origin: "browser", definitionHash: await workflowDigest(browserArtifact.definition) } };
+      const references = planCPreview() ? await freezeBrowserReferences(browserArtifact) : undefined;
+      persistedSubmission = { ...response, workflowSnapshot: { ...browserArtifact, references, origin: "browser", definitionHash: await workflowDigest(browserArtifact.definition) } };
     } else {
       persistedSubmission = { ...response, workflowSnapshot: await freezeAssignmentWorkflow(server, user.id, body.courseId, body.assignmentId, templateId, response.runId) };
     }
