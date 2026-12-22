@@ -1,3 +1,4 @@
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { createPortal } from 'react-dom';
 import { fallbackAssistantContext } from './presentationContext';
 import { createContext, useCallback, useContext, useMemo, useState, useLayoutEffect, type ReactNode } from 'react';
@@ -21,11 +22,11 @@ export function GlobalAssistantSurface({session,children,onUpdateCapabilities,fo
   const location=useLocation();const [registration,setRegistration]=useState<Registration|null>(null);
   const register=useCallback((next:Registration|null,id:string)=>setRegistration(current=>next??(current?.id===id?null:current)),[]);
   const fallback=useMemo<AssistantSurfaceProps>(()=>{
-    return {contextLabel:'当前页面',context:{...fallbackAssistantContext(location.pathname),userRole:session.role,capabilities:session.capabilities}};
-  },[location.pathname,session]);
+    return {contextLabel:'当前页面',context:{...fallbackAssistantContext(location.pathname,coursePreviewEnabled?location.search:undefined),userRole:session.role,capabilities:session.capabilities}};
+  },[location.pathname,location.search,session]);
   const props=foreground ?? (registration?.route===location.pathname?registration.props:fallback);
   // Non-Home surfaces keep their own conversation source; Home keeps the mainline.
-  const scope=foreground?'page:evidence':assistantSessionScopeForPath(location.pathname);
+  const scope=foreground?'page:evidence':assistantSessionScopeForPath(location.pathname+(coursePreviewEnabled?location.search:""));
   // Home is the full-chat surface; every other page keeps the contextual
   // trigger. Micro reserves room for it in the bottom action bar.
   const hideFloating=!foreground&&(location.pathname==="/"||location.pathname==="/settings");

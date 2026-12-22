@@ -41,3 +41,10 @@ describe("assistant conversation scopes", () => {
     expect(assistantSessionSourceLabel("page:other")).toBe("页面对话");
   });
 });
+
+it("separates class deliveries and specific feedback without copying arbitrary search text",()=>{
+  const scope=(delivery:string,receipt:string)=>assistantSessionScopeForPath("/classwork/access-id/course?task="+delivery+"&receipt="+receipt+"&draft=private");
+  expect(scope("a","r")).not.toBe(scope("b","r"));
+  expect(scope("a","r")).not.toBe(scope("a","s"));
+  expect(normalizeAssistantSessionSource(scope("a","r"))).toBe("page:classwork:access-id:a:r");
+});

@@ -25,6 +25,10 @@ export type AssistantContextSnapshot = {
   workflowNodeId?: string;
   runId?: string;
   actionId?: string;
+  classEntryId?:string;
+  classDeliveryId?:string;
+  classPointId?:string;
+  classReceiptId?:string;
   taskId?: string;
   microPathId?: string;
   microUnitId?: string;
@@ -157,7 +161,7 @@ export function parseAssistantStructuredContent(value: unknown): AssistantStruct
   throw new Error("Assistant structured content type is unsupported");
 }
 
-const optionalIdentityKeys = ["repeatAttemptId", "presentation", "edgeId", "routeVersionId", "actionRunId", "evidenceSourceId", "diagnosisRunId", "courseId", "chapterId", "lessonId", "knowledgeId", "materialId", "segmentId", "assignmentId", "workflowId", "workflowNodeId", "runId", "actionId", "taskId", "microPathId", "microUnitId", "microStepId", "selectedObject"] as const;
+const optionalIdentityKeys = ["classEntryId","classDeliveryId","classPointId","classReceiptId","repeatAttemptId", "presentation", "edgeId", "routeVersionId", "actionRunId", "evidenceSourceId", "diagnosisRunId", "courseId", "chapterId", "lessonId", "knowledgeId", "materialId", "segmentId", "assignmentId", "workflowId", "workflowNodeId", "runId", "actionId", "taskId", "microPathId", "microUnitId", "microStepId", "selectedObject"] as const;
 
 export function parseAssistantContext(value: unknown): AssistantContextSnapshot {
   if (!value || typeof value !== "object") throw new Error("Assistant context is required");

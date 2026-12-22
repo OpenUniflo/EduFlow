@@ -25,6 +25,12 @@ function pathPart(value: string): string {
  */
 export function assistantSessionScopeForPath(pathname: string): string {
   const path = pathname.split("?")[0].split("#")[0] || "/";
+  const issued = /^\/classwork\/([^/]+)\/course$/.exec(path);
+  if (issued) {
+    const params = new URLSearchParams(pathname.split("?")[1]);
+    const parts = [issued[1], params.get("task"), params.get("receipt")];
+    return "page:classwork:" + parts.filter((p):p is string=>!!p).map(pathPart).join(":").slice(0,144);
+  }
   if (path === "/") return ASSISTANT_HOME_SOURCE;
   if (path.startsWith("/archive")) return "page:archive";
   if (path === "/works") return "page:works";

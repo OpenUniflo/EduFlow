@@ -24,7 +24,16 @@ export function learningPresentationContext(view: 'today' | 'knowledge' | 'histo
   return { workspace: 'learning', experienceMode: 'learn', presentation: view, ...(view === 'today' ? today : view === 'evidence' ? {evidenceSourceId:evidence?.sourceId,diagnosisRunId:evidence?.runId} : {}) };
 }
 
-export function fallbackAssistantContext(pathname: string): AssistantContextSnapshot {
+export function fallbackAssistantContext(pathname: string, search?:string): AssistantContextSnapshot {
+  const entry=/^\/classwork\/((?:access-)?[a-f0-9-]{36})\/course$/i.exec(pathname)?.[1];
+  if(entry && search!==undefined){
+    const params=new URLSearchParams(search);
+    const valid=(v:string|null)=>v && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,239}$/.test(v)?v:undefined;
+    const delivery=valid(params.get("task"));
+    return {workspace:"courses",experienceMode:"learn",classEntryId:entry,
+      ...(delivery?{classDeliveryId:delivery,classReceiptId:valid(params.get("receipt"))}
+        :{classPointId:valid(params.get("point")??params.get("focus"))})};
+  }
   const matched = /^\/courses\/([^/]+)/.exec(pathname)?.[1];
   const courseId = matched && matched !== 'create' ? decodeURIComponent(matched) : undefined;
   const workspace = pathname.startsWith('/archive') ? 'explore' : pathname.startsWith('/courses') ? 'courses' : pathname.startsWith('/teaching') ? 'teaching' : pathname.startsWith('/works') ? 'canvas' : 'learning';

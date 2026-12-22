@@ -42,3 +42,15 @@ describe('foreground Assistant presentation identity',()=>{
   expect(()=>parseAssistantContext({...context,diagnosisRunId:'x,or(id.eq.y)'})).toThrow(/diagnosisRunId/);
  });
 });
+
+it("retains only issued identities and does not silently include a previous selection",()=>{
+  const id="67bc16bb-06db-40aa-ad45-5b555cc2f340";
+  const path="/classwork/access-"+id+"/course";
+  const task=fallbackAssistantContext(path,"?task="+id+"&point=p&receipt="+id);
+  expect(parseAssistantContext(task)).toEqual({workspace:"courses",experienceMode:"learn",
+    classEntryId:"access-"+id,classDeliveryId:id,classReceiptId:id});
+  expect(fallbackAssistantContext(path,"?point=p&receipt="+id)).toEqual({
+    workspace:"courses",experienceMode:"learn",classEntryId:"access-"+id,classPointId:"p",
+  });
+  expect(fallbackAssistantContext(path).classEntryId).toBeUndefined();
+});
