@@ -1,3 +1,5 @@
+import { validateReleasePlan, type Operation, type Prerequisite } from "../learningPoints/dependencies.js";
+import type { PracticeTask } from "./model";
 import type { ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
 
@@ -8,4 +10,51 @@ export type CourseAccess = Pick<StudentDelivery,
 export function hasReading(map: ClassCourseMap) {
   return map.chapters.some(chapter => chapter.nodes.some(point =>
     point.content.trim().length > 0 || point.materials.some(material => material.content.trim().length > 0)));
+}
+
+/** Compile factual hard gates only. A point's own work can run before the point
+ * is complete. No chapter order or recommended route becomes a prerequisite. */
+export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTask,"id"|"prerequisites">[]) {
+  const operations:Operation[]=[];
+  const prerequisites:Prerequisite[]=[];
+  const positions=new Map<string,Set<string>>();
+  const requirements=new Map<string,Set<string>>();
+  const issues=new Set<string>();
+  const chapters=new Set<string>();
+  if(!map.chapters.length) issues.add("empty-course");
+  for(const chapter of map.chapters){
+    if(!chapter.nodes.length || !chapter.id || chapters.has(chapter.id)) issues.add("chapter:"+chapter.id);
+    chapters.add(chapter.id);
+    for(const point of chapter.nodes){
+      if(!point.id || !point.title.trim()) issues.add("point:"+point.id);
+      const required=requirements.get(point.id)??new Set<string>();
+      for(const task of point.tasks){
+        const linked=positions.get(task.id)??new Set<string>();
+        linked.add(point.id);
+        positions.set(task.id,linked);
+        if(task.required) required.add("submit:"+task.id);
+      }
+      requirements.set(point.id,required);
+    }
+  }
+  for(const [pointId,required] of requirements){
+    const start="start:"+pointId;
+    operations.push({id:start,pointId,kind:"start",required:true,after:[]},
+      {id:"complete:"+pointId,pointId,kind:"complete",required:true,after:[start,...required]});
+  }
+  for(const task of tasks){
+    const linked=[...(positions.get(task.id)??[])];
+    if(!linked.length) issues.add("unplaced:"+task.id);
+    const pointId=linked[0];
+    const run="run:"+task.id, submit="submit:"+task.id;
+    operations.push({id:run,pointId,kind:"run",required:true,after:linked.map(id=>"start:"+id)},
+      {id:submit,pointId,kind:"submit",required:true,after:[run]},
+      {id:"pass:"+task.id,pointId,kind:"pass",required:true,after:[submit]});
+    for(const source of task.prerequisites) prerequisites.push({source:"pass:"+source,target:run,hard:true});
+  }
+  for(const edge of map.relations??[]) if(edge.strength==="hard") {
+    prerequisites.push({source:"complete:"+edge.source,target:"start:"+edge.target,hard:true});
+  }
+  for(const issue of validateReleasePlan({operations,prerequisites,inputs:[],outputs:[],bindings:[]})) issues.add(issue);
+  return [...issues];
 }

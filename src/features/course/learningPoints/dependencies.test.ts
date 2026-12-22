@@ -1,0 +1,50 @@
+import {expect,it} from "vitest";
+import {operationGaps,validateReleasePlan,type Operation,type ReleasePlan} from "./dependencies";
+
+function op(id:string,kind:Operation["kind"],after:string[]=[]):Operation {
+  return {id,pointId:id[0],kind,after,required:true};
+}
+const port={field:"value",type:"text" as const,schemaVersion:"1"};
+const plan:ReleasePlan={
+  operations:[op("a/start","start"),op("a/out","produce",["a/start"]),op("a/submit","submit",["a/out"]),
+    op("a/pass","pass",["a/submit"]),op("b/start","start"),op("b/run","run",["b/start"]),op("b/pass","pass",["b/run"])],
+  prerequisites:[{source:"b/pass",target:"a/submit",hard:true}],
+  outputs:[{...port,id:"out",operation:"a/out"}],
+  inputs:[{...port,id:"in",operation:"b/run"}],
+  bindings:[{output:"out",input:"in",required:true}],
+};
+it("allows producing before approval, including two practices at one point",()=>{
+  expect(validateReleasePlan(plan)).toEqual([]);
+  expect(validateReleasePlan({...plan,operations:plan.operations.map(op=>({...op,pointId:"same"}))})).toEqual([]);
+  expect(validateReleasePlan({...plan,outputs:[{...plan.outputs[0],operation:"a/submit"}]})).toContain("unreachable:a/submit");
+  expect(validateReleasePlan({...plan,outputs:[{...plan.outputs[0],operation:"b/run"}]})).toContain("unreachable:b/run");
+});
+it.each([[false,false],[false,true],[true,false],[true,true]])("separates prerequisite %s and binding %s",(before,binding)=>{
+  const data={...plan,prerequisites:before?[{source:"a/pass",target:"b/run",hard:true}]:[],bindings:binding?plan.bindings:[]};
+  expect(validateReleasePlan(data)).toEqual([]);
+  const state=operationGaps(data,"b/run",new Set(["b/start"]),new Set());
+  expect(state.prerequisites.length).toBe(Number(before));
+  expect(state.missing.length).toBe(Number(binding));
+  expect(state.allowed).toBe(!before&&!binding);
+  expect(operationGaps(data,"b/start",new Set(),new Set()).allowed).toBe(true);
+});
+it("rejects stale ports, incompatible types and mandatory consumption of optional outputs",()=>{
+  expect(validateReleasePlan({...plan,outputs:[]})).toContain("binding:in");
+  expect(validateReleasePlan({...plan,inputs:[{...plan.inputs[0],type:"json"}]})).toContain("type:in");
+  const optional={...plan,operations:plan.operations.map(op=>op.id==="a/out"?{...op,required:false}:op)};
+  expect(validateReleasePlan(optional)).toContain("optional:out");
+  expect(validateReleasePlan({...optional,bindings:[{...plan.bindings[0],authorizedAlternative:true}]})).toEqual([]);
+  expect(operationGaps({...plan,bindings:[{...plan.bindings[0],required:false}]},"b/run",new Set(["b/start"]),new Set()).allowed).toBe(true);
+});
+
+it("rejects a class course whose required submission depends on passing a later locked task",async()=>{
+  const {releaseIssues}=await import("../classroom/courseRelease");
+  const nodes=["a","b"].map(id=>({id,title:id,content:"",tasks:[{id,title:id,required:true}],materials:[]}));
+  const course={title:"Course",chapters:[{id:"ch",title:"Chapter",nodes}]};
+  const tasks=[{id:"a",prerequisites:["b"]},{id:"b",prerequisites:[]}];
+  expect(releaseIssues(course,tasks)).toEqual([]);
+  const relation={id:"edge",source:"a",target:"b"};
+  expect(releaseIssues({...course,relations:[{...relation,strength:"soft"}]},tasks)).toEqual([]);
+  expect(releaseIssues({...course,relations:[{...relation,strength:"hard"}]},tasks)).toContain("unreachable:start:b");
+  expect(releaseIssues({...course,chapters:[{id:"ch",title:"Chapter",nodes:[]}]},[])).toContain("chapter:ch");
+});
