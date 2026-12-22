@@ -71,7 +71,7 @@ export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuth
   const keys=Object.keys(refs);
   const existing=new Set(previous?.addedKnowledgeNodeIds.map(item=>item.nodeId));
   for(const {nodeId} of state.addedKnowledgeNodeIds) {
-    if(!existing.has(nodeId) && !Object.hasOwn(refs,nodeId)) throw invalid();
+    if(!existing.has(nodeId) && !Object.prototype.hasOwnProperty.call(refs,nodeId)) throw invalid();
   }
   await checkSharedEdges(db,state);
   for(const id of Object.keys(before)) {
