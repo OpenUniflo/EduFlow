@@ -46,3 +46,14 @@ SQL
   echo "Upgrade pass $run reconciled in ${SECONDS}s cumulative"
 done
 sql <tests/fixtures/plan-c/legacy-archive.sql
+
+# Local upgrade fixture only. Replay the same batch twice and roll it back.
+{
+  echo "begin; set local plan_c.source='local';"
+  cat scripts/plan-c/{legacy-class-review,stage-mappings,replay-ledger}.sql
+  echo 'create temporary table first_review on commit drop as select * from private.learning_point_migration_ledger;'
+  echo 'drop table pg_temp.audited_positions,pg_temp.batch;'
+  cat scripts/plan-c/{legacy-class-review,stage-mappings,replay-ledger}.sql
+  cat scripts/plan-c/check-legacy-review.sql
+} | sql
+[[ $(fingerprint) == "$before" ]]
