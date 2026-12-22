@@ -88,7 +88,14 @@ it("uses pinned Learn proofs for the original and scopes optional work to this r
     {...grant,micro:[micro]},snapshot,rows,1,new Set(["point"]));
   expect(progress(path,[row])).toMatchObject({learned:[],learning:["point"]});
   expect(progress({...path,completedAt:10},[]).learned).toEqual([]);
-  expect(progress({...path,completedAt:10},[row]).learned).toEqual(["point"]);
+  expect(progress({...path,completedAt:10},[]).times).toEqual({point:{baseCompletedAt:10}});
+  const completed=progress({...path,completedAt:10},[row]);
+  expect(completed.learned).toEqual(["point"]);
+  expect(completed.times?.point).toEqual({baseCompletedAt:10,completedAt:Date.parse("2026-01-02"),recognizedAt:Date.parse("2026-01-02")});
+  const early=classPointProgress("s",{...grant,micro:[{...path,completedAt:10}]},
+    {...map,chapters:[{...map.chapters[0],nodes:[{...shared,tasks:[]}]}]},[],1,new Set());
+  expect(early.times?.point).toEqual({baseCompletedAt:10,completedAt:10,recognizedAt:Date.parse(grant.publishedAt)});
+  expect(progress({...path,completedAt:10},[{...row,latest:null}]).times).toEqual({point:{baseCompletedAt:10}});
   expect(progress({...path,available:false},[row]).learned).toEqual([]);
   expect(progress({...path,required:false},[row]).learned).toEqual(["point"]);
 });

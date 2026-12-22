@@ -94,7 +94,21 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly (Pick<PracticeTa
   return [...issues];
 }
 
+export type PointTimes = {baseCompletedAt?:number; completedAt?:number; recognizedAt?:number};
+
+export function pointTimeLabel(times?:PointTimes) {
+  if(!times) return "";
+  const format=(value:number)=>new Date(value).toLocaleString("zh-CN",{hour12:false});
+  const {baseCompletedAt,completedAt,recognizedAt}=times;
+  return [
+    baseCompletedAt!==undefined && baseCompletedAt!==completedAt ? "基础学习完成于 "+format(baseCompletedAt) : "",
+    completedAt!==undefined ? "完成于 "+format(completedAt) : "",
+    recognizedAt!==undefined && recognizedAt!==completedAt ? "本课认定于 "+format(recognizedAt) : "",
+  ].filter(Boolean).join(" · ");
+}
+
 export type ClassPointSummary = {
+  times?:Record<string,PointTimes>;
   blocked?:string[];
   references?:string[];
   learned:string[];

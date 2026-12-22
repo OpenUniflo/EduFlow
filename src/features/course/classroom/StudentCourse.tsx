@@ -1,5 +1,5 @@
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
-import type { CourseAccess } from "./courseRelease";
+import { pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
 import {
   lazy,
   Suspense,
@@ -59,15 +59,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const memory = useMemo<EditorView>(() => ({}), [deliveryId]);
   const activeId = params.get("task");
   const view = courseViewState(params, "tree");
-  const mapQuery = useClassData<{
+  const mapQuery = useClassData<Partial<ClassPointSummary> & {
     connections?:import("../learningPoints/outputConnections").OutputConnection[];
     map: ClassCourseMap;
-    learned?: string[];
-    learning?: string[];
-    pending?: string[];
-    blocked?:string[];
-    awaitingReview?: string[];
-    optional?: string[];
     revision: number;
   }>("course-map", { id: deliveryId }, 0, true, owner);
   const mine = useClassData<{ deliveries: StudentDelivery[]; access?: CourseAccess[] }>(
@@ -203,6 +197,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             taskStates={showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined}
             nodeDetail={point && <>
               <h2>{point.title}</h2>
+              {data.times?.[point.id] && <p>{pointTimeLabel(data.times[point.id])}</p>}
               {outputView && data.connections?.filter(link=>link.source===point.id || link.target===point.id).map(link=>
                 <p key={JSON.stringify(link)}>{taskNames.get(link.sourceTask)} → {taskNames.get(link.targetTask)} · {
                   link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</p>)}

@@ -1,7 +1,7 @@
 import { pointProgress, type Requirement, type VerifiedFact } from "../../src/features/learning/state/pointProgress.js";
 import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap.js";
 import type { PracticeReceipt } from "../../src/features/course/classroom/model.js";
-import type { CourseAccess } from "../../src/features/course/classroom/courseRelease.js";
+import type { CourseAccess, PointTimes } from "../../src/features/course/classroom/courseRelease.js";
 import { deliveriesForEdition } from "../../src/shared/learning/deliveryVersion.js";
 
 export type PointDelivery = {
@@ -23,6 +23,7 @@ export function classPointProgress(
   const pending=new Set<string>();
   const awaitingReview=new Set<string>();
   const references:string[]=[];
+  const times=new Map<string,PointTimes>();
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
     const group=points.get(node.id)??[];
@@ -77,10 +78,17 @@ export function classPointProgress(
         submittedAt:Date.parse(row.latest.created_at),withdrawn:!!row.latest.withdrawn_at,
       }});
     }
-    const result=pointProgress({pointId,userId:actor,original,facts,
-      course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}}).course!;
+    const progress=pointProgress({pointId,userId:actor,original,facts,
+      course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}});
+    const result=progress.course!;
     const legacyBase=shared && !paths.length;
-    if(result.state==="completed" && (!legacyBase || acquired.has(pointId))) learned.add(pointId);
+    const baseCompletedAt=progress.base.completedAt;
+    if(baseCompletedAt!==undefined) times.set(pointId,{baseCompletedAt});
+    if(result.state==="completed" && (!legacyBase || acquired.has(pointId))) {
+      learned.add(pointId);
+      // Legacy status has no reliable completion date. Do not substitute a later task date.
+      if(!legacyBase) times.set(pointId,{baseCompletedAt,completedAt:result.completedAt,recognizedAt:result.recognizedAt});
+    }
     else if(legacyBase && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
     if(result.pending.some(step=>step.reason==="review")) awaitingReview.add(pointId);
     if(result.state==="learning") learning.add(pointId);
@@ -99,7 +107,10 @@ export function classPointProgress(
   }
   for(const id of blocked){
     learned.delete(id);
+    const baseCompletedAt=times.get(id)?.baseCompletedAt;
+    if(baseCompletedAt===undefined) times.delete(id);
+    else times.set(id,{baseCompletedAt});
     for(const next of successors.get(id)??[])blocked.add(next);
   }
-  return {...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
+  return {...(times.size?{times:Object.fromEntries(times)}:{}),...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }
