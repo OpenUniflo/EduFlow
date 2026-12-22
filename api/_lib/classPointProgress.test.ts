@@ -130,3 +130,17 @@ it("shows preserved mastery alongside course-only gaps without giving mastery to
   expect(label(row,map)).toBe("已完成");
   expect(label({...row,latest:null},map)).toBe("未开始");
 });
+
+it("separates an issued course supplement from the shared baseline",()=>{
+  const shared={...point,revisionId:"original",tasks:[]};
+  const snapshot={...map,chapters:[{...map.chapters[0],nodes:[shared]}]};
+  const base={pointId:"point",id:"base",revision:1,title:"Learn",started:true,required:true,available:true};
+  const extra={...base,id:"additional",sourceCourseId:grant.courseId};
+  const projectBoth=(first?:number,second?:number)=>classPointProgress("s",
+    {...grant,micro:[{...base,completedAt:first},{...extra,completedAt:second}]},snapshot,[],1,new Set(["point"]));
+  expect(projectBoth(10)).toMatchObject({learned:[],microDue:["point"],times:{point:{baseCompletedAt:10}}});
+  expect(projectBoth(10).practiceDue).toBeUndefined();
+  expect(projectBoth(undefined,20)).toMatchObject({learned:[]});
+  expect(projectBoth(undefined,20).times).toBeUndefined();
+  expect(projectBoth(10,20)).toMatchObject({learned:["point"],times:{point:{baseCompletedAt:10,completedAt:20}}});
+});

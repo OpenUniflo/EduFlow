@@ -18,6 +18,7 @@ begin
   end if;
   if exists(
     select from (values
+      ('public.class_course_point_positions'::regclass,'pin_class_micro_steps','private.pin_class_micro_steps()'::regprocedure),
       ('public.learning_attempts'::regclass,'capture_practice_terms','private.capture_practice_terms()'::regprocedure),
       ('public.learning_attempts'::regclass,'pin_platform_inputs','private.pin_platform_inputs()'::regprocedure),
       ('public.performance_results'::regclass,'guard_practice_terms','private.guard_practice_terms()'::regprocedure),
@@ -44,6 +45,7 @@ begin
     'public.visible_class_readings'::regclass,'public.class_map_points'::regclass,
     'public.class_draft_map_points'::regclass,'public.class_point_audience'::regclass,
     'public.class_task_rounds'::regclass,'private.class_external_prerequisites'::regclass,
+    'private.legacy_course_micro'::regclass,'private.course_micro_signatures'::regclass,
     'private.class_maintenance_log'::regclass,'private.class_micro_steps'::regclass,
     'private.class_point_copy_sources'::regclass,'private.class_reading_ticks'::regclass,
     'private.class_reading_windows'::regclass,'private.class_review_log'::regclass,
@@ -66,7 +68,7 @@ begin
       end if;
     end loop;
   end loop;
-  foreach name in array array['class_external_blocks','class_micro_progress','micro_progress_gaps','practice_review_terms','class_output_connections',
+  foreach name in array array['class_external_blocks','class_micro_progress','class_issued_micro_progress','micro_progress_gaps','practice_review_terms','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading',
     'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability','platform_output_connections',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
@@ -79,6 +81,14 @@ begin
       raise exception 'Incorrect API permissions for %',fn;
     end if;
   end loop;
+  if exists(select from unnest(array['anon','authenticated','service_role']) role_name
+    where has_function_privilege(role_name,'private.shared_micro_ready(uuid,text,text)','EXECUTE'))
+    or position('private.shared_micro_ready' in pg_get_functiondef(
+      'public.record_micro_step_completion_v2(uuid,text,text,text,text,text[],uuid)'::regprocedure))=0
+    or position('private.shared_micro_ready' in pg_get_functiondef(
+      'public.recompute_knowledge_mastery(uuid,text,text)'::regprocedure))=0 then
+    raise exception 'Missing shared Micro guard or unexpected role access';
+  end if;
   if exists(select from private.class_review_log l
     join public.class_task_submissions s on s.id=l.submission_id
     join public.class_task_deliveries d on d.id=s.delivery_id

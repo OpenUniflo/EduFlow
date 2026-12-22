@@ -42,6 +42,7 @@ export function filterTeachingOrder(order:TeachingOrder,assigned:ReadonlySet<str
   };
 }
 export type ClassCourseMap = {
+  courseMicro?: {id:string;pointId:string;revision:number}[];
   teaching?:TeachingOrder;
   goal?:string;
   title: string;

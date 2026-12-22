@@ -25,4 +25,19 @@ select count(*) filter(where course_id is null) as independent_paths,
        count(*) filter(where status='published' and mode='learn' and required) as required_learn,
        count(*) filter(where not exists(select from public.knowledge_nodes n where n.id=p.knowledge_id)) as orphaned
 from public.micro_learning_paths p;
+-- Re-evaluate orphaned positions rather than granting access or rewriting IDs.
+select decision,count(*) as paths from (
+  select case
+    when not exists(select from public.curriculum_coverages c
+      where c.course_id=p.course_id and c.node_id=p.knowledge_id) then 'review-location'
+    when not p.required then 'optional'
+    when b.path_id is null then 'course-only'
+    when s.signature=b.signature and s.revision=b.revision and s.current_revision_id=b.current_revision_id
+      then 'verified-course-baseline'
+    else 'review-version' end decision
+  from public.micro_learning_paths p
+  left join private.legacy_course_micro b on b.course_id=p.course_id and b.knowledge_id=p.knowledge_id and b.path_id=p.id
+  left join private.course_micro_signatures s on s.path_id=p.id
+  where p.status='published' and p.scope='course' and p.mode='learn'
+) items group by decision order by decision;
 rollback;

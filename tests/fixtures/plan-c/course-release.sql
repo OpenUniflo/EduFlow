@@ -131,6 +131,39 @@ begin
     raise sqlstate 'ZX005';
   exception when sqlstate 'ZX005' then null;
   end;
+  -- The course supplement and global path coexist without sharing credit.
+  declare
+    scoped jsonb:=jsonb_set(snapshot #- '{chapters,0,nodes,0}','{courseMicro}',
+      jsonb_build_array(jsonb_build_object('pointId',shared_point,'id',path||'-extra','revision',1)));
+  begin
+    update public.courses set lifecycle='published',class_scoped=false where id=course;
+    insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision)
+      values(path||'-extra',shared_point,course,'course','Supplement','learn',true,1,'published',1);
+    insert into public.micro_units(id,path_id,title,position,required,estimated_minutes)
+      values(unit||'-extra',path||'-extra','Unit',1,true,1);
+    insert into public.micro_steps(id,unit_id,position,kind,title,content)
+      values(step||'-extra',unit||'-extra',1,'explanation','Step','First');
+    begin
+      perform public.publish_class_course(teacher,room,course,1,jsonb_set(scoped,'{courseMicro,0,revision}','2'),
+        '[]','update',array[student],request,'{}');
+      raise exception 'Stale Micro revision published';
+    exception when serialization_failure then null; end;
+    perform public.publish_class_course(teacher,room,course,1,scoped,'[]','update',array[student],request,'{}');
+    if (select count(*) from public.class_issued_micro_progress(student) where available)<>2
+      or (select count(*) from public.class_micro_progress(student))<>1
+      or exists(select from public.class_issued_micro_progress(outsider))
+      then raise exception 'Incorrect platform Micro scope'; end if;
+    insert into public.micro_step_attempts(user_id,knowledge_id,path_id,unit_id,step_id,path_revision,
+      step_hash,criterion_refs,interaction_type,attempt_number,idempotency_key,outcome,completion_accepted)
+      values(student,shared_point,path||'-extra',unit||'-extra',step||'-extra',1,repeat('a',64),'[]','read',1,gen_random_uuid()::text,'observed',true);
+    update public.micro_steps set content='Changed' where id=step||'-extra';
+    if not exists(select from public.class_issued_micro_progress(student)
+        where source_course_id=course and completed_at is not null and not available)
+      or exists(select from public.class_micro_progress(student) where completed_at is not null)
+      then raise exception 'Supplement credit lost or applied to global path'; end if;
+    raise sqlstate 'ZX006';
+  exception when sqlstate 'ZX006' then null;
+  end;
   declare
     only_micro jsonb:=jsonb_set(snapshot #- '{chapters,0,nodes,0}','{chapters,0,nodes,0,content}','""');
   begin

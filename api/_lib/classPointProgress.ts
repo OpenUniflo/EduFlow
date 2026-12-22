@@ -23,7 +23,7 @@ export function classPointProgress(
   const pending=new Set<string>();
   const awaitingReview=new Set<string>();
   const references:string[]=[];
-  const baseMastered:string[]=[],practiceDue:string[]=[],returned:string[]=[];
+  const baseMastered:string[]=[],microDue:string[]=[],practiceDue:string[]=[],returned:string[]=[];
   const times=new Map<string,PointTimes>();
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
@@ -49,13 +49,14 @@ export function classPointProgress(
     learned.delete(pointId);
     const additions:Requirement[]=[];
     const facts:VerifiedFact[]=[];
-    const original:Requirement[]=paths.map(path=>{
-      const step:Requirement={pointId,stepId:"micro:"+path.id,release:null,revision:String(path.revision),
+    const original:Requirement[]=[];
+    for(const path of paths){
+      const step:Requirement={pointId,stepId:"micro:"+path.id,release:path.sourceCourseId ? grant.id : null,revision:String(path.revision),
         contentVersion:String(path.revision),ruleVersion:"issued-learn",criterion:"step",
         required:path.required,availability:path.available || path.completedAt!==undefined ? "open" : "closed"};
       if(path.started || path.completedAt!==undefined) facts.push({...step,userId:actor,completedAt:path.completedAt});
-      return step;
-    });
+      (path.sourceCourseId ? additions : original).push(step);
+    }
     if(reading) {
       const step:Requirement={pointId,stepId:"reading",release:grant.id,revision:String(grant.revision),
         contentVersion:String(grant.revision),ruleVersion:"reading-v1",criterion:"step",required:true,availability:"open"};
@@ -83,7 +84,7 @@ export function classPointProgress(
     const progress=pointProgress({pointId,userId:actor,original,facts,
       course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}});
     const result=progress.course!;
-    const legacyBase=shared && !paths.length;
+    const legacyBase=shared && !original.length && !paths.some(path=>path.sourceCourseId && path.required);
     const baseCompletedAt=progress.base.completedAt;
     if(baseCompletedAt!==undefined) times.set(pointId,{baseCompletedAt});
     if(result.state==="completed" && (!legacyBase || acquired.has(pointId))) {
@@ -93,8 +94,11 @@ export function classPointProgress(
     }
     else if(legacyBase && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
     if(result.pending.some(step=>step.reason==="returned")) returned.push(pointId);
-    if(shared && (legacyBase ? acquired.has(pointId) : baseCompletedAt!==undefined)
-      && result.pending.some(step=>step.release===grant.id && step.reason==="missing")) practiceDue.push(pointId);
+    if(shared && (legacyBase ? acquired.has(pointId) : baseCompletedAt!==undefined)) {
+      const missing=result.pending.filter(step=>step.release===grant.id && step.reason==="missing");
+      if(missing.some(step=>step.stepId.startsWith("micro:"))) microDue.push(pointId);
+      if(missing.some(step=>step.stepId.startsWith("task:"))) practiceDue.push(pointId);
+    }
     if(result.pending.some(step=>step.reason==="review")) awaitingReview.add(pointId);
     if(result.state==="learning") learning.add(pointId);
     if(result.state==="optional") optional.add(pointId);
@@ -117,6 +121,6 @@ export function classPointProgress(
     else times.set(id,{baseCompletedAt});
     for(const next of successors.get(id)??[])blocked.add(next);
   }
-  return {...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
+  return {...(microDue.length?{microDue}:{}),...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
     ...(returned.length?{returned}:{}),...(times.size?{times:Object.fromEntries(times)}:{}),...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }

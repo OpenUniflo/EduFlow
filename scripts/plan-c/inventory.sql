@@ -72,4 +72,9 @@ begin
     end loop;
   end loop;
 end $$;
+-- A course-scoped path without a placement cannot be issued or made public.
+select p.required,exists(select from public.curriculum_coverages cc
+  where cc.course_id=p.course_id and cc.node_id=p.knowledge_id) as placed,count(*) as course_paths
+from public.micro_learning_paths p where p.status='published' and p.mode='learn' and p.scope='course'
+group by 1,2 order by 1,2;
 rollback;

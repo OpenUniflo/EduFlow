@@ -38,7 +38,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const navigate=useNavigate(),location=useLocation(),{knowledgeId=""}=useParams(),[searchParams]=useSearchParams();
   const courseId=searchParams.get("courseId")??undefined;
   const standalone=!courseId && searchParams.get("standalone")==="1";
-  const pinnedRevision=standalone ? searchParams.get("revision") : null;
+  const pinnedRevision=standalone || courseId ? searchParams.get("revision") : null;
   const actionRunId = searchParams.get("actionRunId") || undefined;
   const requestedPathId = searchParams.get("pathId") || (typeof location.state?.microPathId === "string" ? location.state.microPathId : undefined);
   const requestedUnitId = searchParams.get("unitId") || undefined;
@@ -64,7 +64,13 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
       const item=pathCandidates.find(p=>p.id===requestedPathId && !p.courseId && p.scope==="global" && p.status==="published");
       return item && (pinnedRevision===null || String(item.revision)===pinnedRevision) ? item : null;
     }
-    if(requestedPathId)return repository.getPath(knowledgeId,{courseId,mode:"learn",pathId:requestedPathId});
+    if(requestedPathId) {
+      const item=repository.getPath(knowledgeId,{courseId,mode:"learn",pathId:requestedPathId});
+      if(pinnedRevision===null)return item;
+      return item && item.courseId===courseId && item.scope==="course" && item.status==="published"
+        && String(item.revision)===pinnedRevision ? item : null;
+    }
+    if(pinnedRevision!==null)return null;
     if(courseId)return repository.getPath(knowledgeId,{courseId,mode:"learn"});
     // A direct link without Course context must resolve uniquely; otherwise
     // the page asks which real 小练习 the learner means.
@@ -118,7 +124,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     finally { setBusy(false); }
   },[courseId,path,repository,session,recommendationDecisionId,actionRunId,choice?.eventId]);
   if(actionRunId&&!actionProgress)return <MicroShellFallback title={actionError?'无法继续本次行动':'正在读取本次行动…'} body={actionError||'正在核对执行资源和起点能力。'} onBack={()=>navigate(returnTarget)}/>;
-  if(!path&&standalone)return <MicroShellFallback title="小练习版本不可用" body="请返回学习点，核对当前可学习的版本。" onBack={()=>navigate(returnTarget)}/>;
+  if(!path&&(standalone || pinnedRevision!==null))return <MicroShellFallback title="小练习版本不可用" body="请返回学习点，核对当前可学习的版本。" onBack={()=>navigate(returnTarget)}/>;
   if(!path&&pathCandidates.length>1)return <MicroShellFallback title="选择一个小练习" body={`这个知识点有 ${pathCandidates.length} 份已发布的小练习，请选择一份继续。`} note="请选择一份小练习；选择前不会记录进度。" onBack={()=>navigate(returnTarget)}>
     <div className="micro-unsupported-choices">{pathCandidates.map(candidate=><button key={candidate.id} type="button" className="atlas-secondary" onClick={()=>navigate(`/learn/micro/${encodeURIComponent(knowledgeId)}?pathId=${encodeURIComponent(candidate.id)}${candidate.courseId?`&courseId=${encodeURIComponent(candidate.courseId)}`:""}`)}><span>{candidate.title}<small>{candidate.courseId?applicationServices.courseRepository.getCourse(candidate.courseId)?.course.title??"课程小练习":"小练习"} · 约 {candidate.estimatedMinutes} 分钟</small></span><ArrowRight size={15}/></button>)}</div>
   </MicroShellFallback>;

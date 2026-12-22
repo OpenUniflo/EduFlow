@@ -4,6 +4,7 @@ import type { ClassCourseMap } from "./courseMap";
 import type { PracticeTask, StudentDelivery } from "./model";
 
 export type IssuedMicro = {
+  sourceCourseId?:string;
   pointId:string; id:string; revision:number; title:string;
   required:boolean; available:boolean; started:boolean; completedAt?:number;
 };
@@ -109,6 +110,7 @@ export function pointTimeLabel(times?:PointTimes) {
 
 export type ClassPointSummary = {
   baseMastered?:string[];
+  microDue?:string[];
   practiceDue?:string[];
   returned?:string[];
   times?:Record<string,PointTimes>;
@@ -132,6 +134,7 @@ export function classPointLabel(progress:Partial<ClassPointSummary>|undefined,id
     : progress.returned?.includes(id) ? "需修改"
     : progress.pending?.includes(id) ? "待发放"
     : progress.awaitingReview?.includes(id) ? "待评价"
+    : progress.microDue?.includes(id) ? "本课待补微学习"
     : progress.practiceDue?.includes(id) ? "本课待补实践"
     : progress.learning?.includes(id) ? "学习中" : "未开始";
   return mastered ? "基础已掌握 · "+state : state;

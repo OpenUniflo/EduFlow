@@ -1,4 +1,5 @@
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
+import { issuedPlatformMicro } from "../_lib/issuedPlatformMicro.js";
 import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { classMentions, classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
@@ -107,7 +108,7 @@ async function draft(db: DB, actor: string, courseId: string) {
   const course = data(
     await db
       .from("courses")
-      .select("author_user_id,lifecycle")
+      .select("id,author_user_id,lifecycle,class_scoped,course_type")
       .eq("id", courseId)
       .maybeSingle(),
   );
@@ -245,6 +246,8 @@ async function draft(db: DB, actor: string, courseId: string) {
       const shared = nodes.find(row=>row.id===n.id);
       if (preview && shared) n.revisionId = state.pointReferences?.[n.id]?.revisionId ?? shared.current_revision_id;
     }
+  const courseMicro = preview ? await issuedPlatformMicro(db,course,map,state) : [];
+  if(courseMicro.length) map.courseMicro=courseMicro;
   const blankReferences = preview ? map.chapters.flatMap(ch => ch.nodes
     .filter(n => n.revisionId && !n.content.trim()).map(n => n.id)) : [];
   const paths = blankReferences.length ? await allRows(db.from("micro_learning_paths")
@@ -252,7 +255,7 @@ async function draft(db: DB, actor: string, courseId: string) {
     .eq("scope","global").is("course_id",null).eq("mode","learn").eq("status","published")
     .eq("micro_units.required",true).in("knowledge_id",blankReferences).order("id"),
     "Check published learning steps") : [];
-  const content = preview ? releaseContent(map,new Set(paths.map(path=>String(path.knowledge_id))))
+  const content = preview ? releaseContent(map,new Set([...paths.map(path=>String(path.knowledge_id)),...courseMicro.map(path=>path.pointId)]))
     : {canPublishReading:false,emptyPoints:[]};
   return { ...source, ...content, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
 }

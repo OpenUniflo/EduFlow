@@ -18,7 +18,7 @@ export async function courseAccessForStudent(db: SupabaseClient, actor: string):
     "Read class reading acknowledgements"),
     allRows(db.rpc("class_external_blocks",{p_student:actor})
     .order("access_id").order("node_id"),"Read external prerequisites"),
-    allRows(db.rpc("class_micro_progress",{p_student:actor})
+    allRows(db.rpc("class_issued_micro_progress",{p_student:actor})
     .order("access_id").order("node_id").order("path_id"),"Read issued Micro progress"),
   ]);
   const external=new Map<string,string[]>();
@@ -32,7 +32,8 @@ export async function courseAccessForStudent(db: SupabaseClient, actor: string):
   for(const row of paths) {
     const key=String(row.access_id);
     const group=byGrant.get(key)??[];
-    group.push({id:String(row.path_id),pointId:String(row.node_id),revision:Number(row.path_revision),
+    group.push({...(row.source_course_id ? {sourceCourseId:String(row.source_course_id)} : {}),
+      id:String(row.path_id),pointId:String(row.node_id),revision:Number(row.path_revision),
       title:String(row.title),required:row.required===true,available:row.available===true,started:row.started===true,
       ...(row.completed_at ? {completedAt:Date.parse(String(row.completed_at))} : {})});
     byGrant.set(key,group);

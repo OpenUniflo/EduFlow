@@ -988,6 +988,66 @@ async function run() {
     console.log("PASS current assessment plus valid Micro reaches mastery, changed Micro cannot confer it");
     console.log("PASS compatible progress, changed package reopens without writing, resubmit preserves history");
     console.log("PASS authenticated H5P descriptor, stale package rejection and single verified attempt");
+    const extra=crypto.randomUUID();
+    query(`begin;
+      insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision)
+        values('${extra}','${source}','${platform}','course','Supplement','learn',true,1,'published',1);
+      insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values('${extra}','${extra}','Extra',1,true,1);
+      insert into public.micro_steps(id,unit_id,position,kind,title,content)
+        values('${extra}','${extra}',1,'explanation','Read','Sample');
+      commit;`);
+    ref.revisionId=source+":r2";ref.description="New version";
+    await call(teacher,"save",null,{...baseDraft,expectedRevision:3},200,platform);
+    const microPreview=await call(teacher,"preview",null,undefined,200,platform);
+    assert.deepEqual(microPreview.map.courseMicro,[{id:extra,revision:1,pointId:source}]);
+    const {readCourseMicroPaths,issuedPlatformMicro}=await import("../../../api/_lib/issuedPlatformMicro");
+    const microPaths=JSON.parse(JSON.stringify(await readCourseMicroPaths(client,platform)));
+    assert.equal(microPaths.length,1);
+    const scopedPaths=async paths=>issuedPlatformMicro(client,{id:platform,lifecycle:"published",class_scoped:false,course_type:"standard"},
+      microPreview.map,{...baseDraft.state,microPathsEdited:true,microPaths:paths});
+    assert.deepEqual(await scopedPaths([...microPaths,{...microPaths[0],knowledgeId:"closed",status:"draft"}]),microPreview.map.courseMicro);
+    await assert.rejects(scopedPaths([]),{code:"micro_publication_required"});
+    microPaths[0].units[0].steps[0].body="Modified";
+    await assert.rejects(scopedPaths(microPaths),{code:"micro_publication_required"});
+    await call(teacher,"publish",null,{...publication,course:platform,revision:4,taskIds:[],expectedRounds:{},requestId:crypto.randomUUID()},200,platform);
+    const issued=async()=> (await call(student,"mine")).access.filter(a=>a.courseId===platform);
+    const supplement=async()=> (await issued()).find(a=>a.revision===4).micro.find(p=>p.id===extra);
+    assert.ok((await issued()).filter(a=>a.revision<4).every(a=>!a.micro.some(p=>p.id===extra)));
+    assert.equal((await supplement()).sourceCourseId,platform);
+    assert.ok(!(await supplement()).completedAt);
+    const entry={pathId:extra,contextCourseId:platform,expectedRevision:1,expectedUserId:student};
+    const freshState=()=>query(`select status from public.user_knowledge_states where user_id='${stranger}' and node_id='${source}'`);
+    assert.equal(freshState(),"");
+    const freshEntry={...entry,expectedUserId:stranger};
+    await call(stranger,"micro",null,{...freshEntry,action:"start"});
+    await call(stranger,"micro",null,{...freshEntry,action:"complete-step",unitId:extra,stepId:extra,idempotencyKey:crypto.randomUUID()});
+    assert.equal(freshState(),"learning");
+    const freshDesc=await call(stranger,"micro",null,{...loc,expectedRevision:2,expectedUserId:stranger,action:"resolve-h5p",contentRef:stepId});
+    await call(stranger,"micro",null,{...answer,expectedRevision:2,expectedUserId:stranger,idempotencyKey:crypto.randomUUID(),
+      submission:{...submission,contentRevision:freshDesc.contentRevision,packageHash:freshDesc.packageHash}});
+    assert.equal(freshState(),"learned");
+    console.log("PASS A43 course credit cannot replace global work, independent learning updates the shared point");
+    query(`begin;
+      update public.micro_learning_paths set status='draft' where id='${pathId}';
+      do $$ begin
+        if private.shared_micro_ready('${stranger}','${source}','${platform}')
+          then raise exception 'New course-only requirement granted global credit'; end if;
+        insert into private.legacy_course_micro select * from private.course_micro_signatures where path_id='${extra}';
+        if not private.shared_micro_ready('${stranger}','${source}','${platform}')
+          or private.shared_micro_ready('${stranger}','${source}',null)
+          then raise exception 'Original legacy course scope lost'; end if;
+        update public.micro_steps set content='Changed' where id='${extra}';
+        if private.shared_micro_ready('${stranger}','${source}','${platform}')
+          then raise exception 'Changed step kept legacy identity'; end if;
+      end $$;
+      rollback;`);
+    await call(student,"micro",null,{...entry,action:"start"});
+    await call(student,"micro",null,{...entry,action:"complete-step",unitId:extra,stepId:extra,idempotencyKey:crypto.randomUUID()});
+    assert.ok((await supplement()).completedAt);
+    query(`update public.micro_learning_paths set revision=2 where id='${extra}'`);
+    assert.equal((await supplement()).available,false);
+    await call(student,"micro",null,{...entry,action:"start"},409);
+    console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }
   console.log(
     "PASS real chapter scope at preview, publish, student catalog, map, details and direct access",
