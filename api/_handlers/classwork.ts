@@ -1,5 +1,5 @@
-import {platformOutputTask} from "../_lib/platformOutputs.js";
-import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
+import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
+import { classMentions, classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
 import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
 import { readOutputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
@@ -351,7 +351,7 @@ export default handleApi(async (req, res) => {
   if (
     ![
       "counts",
-      "mine","assistant-context",
+      "mine","class-mentions","assistant-context","platform-context",
       "my-receipts",
       "own-workflow",
       "course-map",
@@ -604,6 +604,15 @@ export default handleApi(async (req, res) => {
   if(op==="preview-starter"){
     const release=parse(uuid,req.query.id);
     const r=await ownedRelease(db,actor,release);json(res,200,{starter:r.requirements.starter});return;
+  }
+  if(op==="class-mentions"){
+    json(res,200,{items:await classMentions(db,actor)});
+    return;
+  }
+  if(op==="platform-context"){
+    if(!preview)throw missing();
+    json(res,200,await readPlatformPractice(client,db,actor,parse(text,req.query.course),parse(text,req.query.task)));
+    return;
   }
   if (op === "assistant-context") {
     if (!preview) throw missing();

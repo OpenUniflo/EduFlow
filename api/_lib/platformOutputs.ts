@@ -1,3 +1,4 @@
+import {planCPreview} from "./planCPreview.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
@@ -42,4 +43,31 @@ export async function platformOutputTask(client:SupabaseClient,server:SupabaseCl
   const opened=dataOrThrow(result.data as {id:string;release_id:string}|null,result.error,"Open practice outputs");
   if(!opened)throw missing();
   return {id:opened.id,releaseId:opened.release_id,task,blocked:null};
+}
+
+/** Platform practice context is a read projection. Never open an output scope,
+ * read a student's answer, or pass through a browser-supplied description. */
+export async function readPlatformPractice(client:SupabaseClient,server:SupabaseClient,actor:string,
+  courseId:string,taskId:string) {
+  if(!planCPreview())throw missing();
+  const course=await client.from("courses").select("title,revision")
+    .eq("id",courseId).eq("lifecycle","published").eq("course_type","standard").eq("class_scoped",false).maybeSingle();
+  const visible=dataOrThrow(course.data,course.error,"Practice course");
+  if(!visible)throw missing();
+  const task=await client.from("course_assignments").select("title,description,acceptance_criteria,output_contract")
+    .eq("course_id",courseId).eq("id",taskId).maybeSingle();
+  const row=dataOrThrow(task.data,task.error,"Practice assignment");
+  if(!row)throw missing();
+  const {eligibility}=await readAssignmentEligibility(client,actor,courseId,taskId);
+  const links=row.output_contract?outputContractSchema.parse(row.output_contract).references:[];
+  let inputs:{input:string;required:boolean;available:boolean|null}[]=links.map(({input,required})=>({input,required,available:null}));
+  if(links.length && !eligibility.reason){
+    const availability=await server.rpc("platform_input_availability",{p_actor:actor,p_course:courseId,p_task:taskId});
+    const values=dataOrThrow(availability.data as {input:string;available:boolean}[]|null,availability.error,"Available practice inputs");
+    inputs=inputs.map(link=>({...link,available:values?.find(r=>r.input===link.input)?.available??null}));
+  }
+  const criteria=z.array(z.string()).safeParse(row.acceptance_criteria);
+  return {course:visible.title,revision:visible.revision,task:row.title,description:row.description?.slice(0,3000),
+    criteria:criteria.success?criteria.data.slice(0,20).map(text=>text.slice(0,500)):[],
+    prerequisiteBlock:eligibility.reason??null,inputs};
 }

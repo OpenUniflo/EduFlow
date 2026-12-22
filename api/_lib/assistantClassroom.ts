@@ -20,6 +20,18 @@ export function inputAvailability(links:OutputReference[], rows:OutputVersion[]|
   }));
 }
 
+export async function classMentions(db:DB,actor:string) {
+  if(!planCPreview())throw missing();
+  const {access,deliveries}=await studentCatalog(db,actor,false);
+  return [...access??[],...deliveries].map(entry=>{
+    const task="taskId" in entry ? entry : undefined;
+    const value="classwork:"+entry.id;
+    return {id:value,value,kind:task?"task" as const:"course" as const,label:task?.title??entry.courseTitle,
+      meta:[entry.className,task?entry.courseTitle:"班级课程","版本 "+entry.revision,
+        task?"第 "+task.roundNumber+" 轮":null].filter(Boolean).join(" · ")};
+  });
+}
+
 export async function findClasswork(db:DB,actor:string,query:string) {
   if(!planCPreview()) throw missing();
   const {access,deliveries}=await studentCatalog(db,actor,false);
