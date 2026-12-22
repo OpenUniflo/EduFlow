@@ -25,6 +25,8 @@ export type PracticeTask = PracticeSettings & {
   requirements: string[];
   workflowTemplateId: string;
   knowledge: { id: string; title: string }[];
+  /** Frozen by the publishing service for a class-authored, practice-only position. */
+  practicePointId?: string;
   inputSchema?: JsonSchema;
   starter?: { root: WorkflowDocumentV2; children: WorkflowDocumentV2[] };
   materials: { title: string; content: string; version?:number }[];

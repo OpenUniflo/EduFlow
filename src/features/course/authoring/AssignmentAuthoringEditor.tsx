@@ -13,7 +13,7 @@ const splitLines = (value: string) => value.split("\n").map((line) => line.trim(
  * submission). Retired answer/code/trace editors are not offered any more;
  * historical records remain readable through the runtime compatibility layer.
  */
-export function AssignmentAuthoringEditor({ assignments, coverages, courseId, knowledgeId, focus, onChange, dialog }: { assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
+export function AssignmentAuthoringEditor({ assignments, coverages, courseId, knowledgeId, focus, onChange, dialog }: { assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {allowPracticeOnly?:boolean; kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
   const linked = useMemo(() => assignments.filter((assignment) => coverages.some((coverage) => coverage.assignmentId === assignment.id && coverage.nodeId === knowledgeId)), [assignments, coverages, knowledgeId]);
   const [title, setTitle] = useState(focus?.title ?? "");
   const [description, setDescription] = useState(focus?.description ?? "");
@@ -21,7 +21,8 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   const [expectedOutput, setExpectedOutput] = useState(focus?.expectedOutput ?? "");
   const [criteria, setCriteria] = useState(focus?.acceptanceCriteria.join("\n") ?? "");
   const [minutes, setMinutes] = useState(String(focus?.estimatedMinutes ?? 20));
-  const [required, setRequired] = useState(coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.required ?? true);
+  const [practiceOnly, setPracticeOnly] = useState(!!focus?.pointPlacement);
+  const [required, setRequired] = useState(focus?.pointPlacement?.required ?? coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.required ?? true);
   const [role, setRole] = useState<AssignmentCoverageRole>(coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.role ?? "assess");
   const [workflow,setWorkflow]=useState((focus?.mode??dialog?.kind)==="workflow"),[template,setTemplate]=useState(focus?.workflowTemplateId??""),[editId,setEditId]=useState(focus?.id??"");
   const fresh=():PracticeSettings=>({minimumRuns:1,cases:[{id:crypto.randomUUID(),name:"",input:{}}]});
@@ -66,6 +67,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       requirements: splitLines(requirements),
       expectedOutput: expectedOutput.trim(),
       acceptanceCriteria: studio?settings.guidance!.criteria.map(c=>[c.name.trim(),c.description.trim()].filter(Boolean).join(" · ")):splitLines(criteria),
+      ...(practiceOnly ? {pointPlacement:{nodeId:knowledgeId, required}} : {}),
       mode: workflow?"workflow":"instruction",
       ...(workflow?{workflowTemplateId:template,classPractice:settings}:{}),
       estimatedMinutes: Math.max(1, Number(minutes) || 1)
@@ -73,7 +75,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
     const coverage: AssignmentCoverage = { id: `${assignmentId}:coverage:${knowledgeId}`, assignmentId, nodeId: knowledgeId, role, required };
     setSaving(true);
     try {
-    const saved=await onChange(editId?assignments.map(a=>a.id===editId?{...a,...assignment,classPractice:workflow?settings:undefined,workflowTemplateId:workflow?template:undefined}:a):[...assignments, assignment], focus ? coverages.map(c=>c.assignmentId===focus.id && c.nodeId===knowledgeId ? {...c,role,required}:c) : [...coverages.filter(c=>!(c.nodeId===knowledgeId&&c.assignmentId===assignmentId)),coverage]);
+    const saved=await onChange(editId?assignments.map(a=>a.id===editId?{...a,...assignment,pointPlacement:assignment.pointPlacement,classPractice:workflow?settings:undefined,workflowTemplateId:workflow?template:undefined}:a):[...assignments, assignment], practiceOnly ? coverages.filter(c=>c.assignmentId!==assignmentId) : focus && !focus.pointPlacement ? coverages.map(c=>c.assignmentId===focus.id && c.nodeId===knowledgeId ? {...c,role,required}:c) : [...coverages.filter(c=>!(c.nodeId===knowledgeId&&c.assignmentId===assignmentId)),coverage]);
     if (saved===false || (dialog && !saved)) {setError("草稿未保存，请核对后再试。");askClose(false);return;}
     if(dialog){dialog.close();return;}
     } catch (e) {setError((e as Error).message);askClose(false);return;} finally {setSaving(false);}
@@ -95,10 +97,12 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
     basics={      <label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>} body={<>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
     <label>输出要求<textarea data-field="output" value={expectedOutput} onChange={e=>setExpectedOutput(e.target.value)} placeholder="列出学生应输出的内容和格式" /></label>
-    <details><summary>提交要求与知识点设置</summary>
+    {dialog.allowPracticeOnly && <label><input type="checkbox" checked={practiceOnly}
+      onChange={event=>setPracticeOnly(event.target.checked)}/>只安排实践，不考核知识掌握</label>}
+    <details><summary>提交要求与学习点设置</summary>
       <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
       <div className="course-authoring-inline-actions">
-        <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>
+        {!practiceOnly && <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}
         <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
         <label className="cw-required"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />必修</label>
       </div>

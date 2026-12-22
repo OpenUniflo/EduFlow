@@ -133,6 +133,8 @@ export type CourseAssignment = {
   expectedOutput: string;
   acceptanceCriteria: string[];
   mode: AssignmentMode;
+  /** Course position for a practice that does not assess a knowledge target. */
+  pointPlacement?: { nodeId: string; required: boolean };
   classPractice?: import("./classroom/model").PracticeSettings;
   workflowTemplateId?: string;
   /** Caller-provided Workflow startup input. The canvas displays it read-only once launched from this Assignment. */

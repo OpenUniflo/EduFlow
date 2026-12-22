@@ -40,13 +40,20 @@ export function buildClassTasks(
   runtime: CourseRuntimeData,
   titles: Map<string, string>,
   materialVersions:Record<string,number>={},
+  privatePoints: ReadonlySet<string> = new Set(),
 ) {
   const tasks: PracticeTask[] = [];
   const excluded: TaskExclusion[] = [];
   for (const a of runtime.assignments) {
     const ids = [...new Set(runtime.assignmentCoverages.filter(c => c.assignmentId === a.id).map(c => c.nodeId))];
-    const exclude = (field: TaskExclusion["field"], reason: string) => excluded.push({id:a.id, title:a.title, node:ids[0] || "", field, reason});
-    if (!ids.length) { exclude("knowledge", "尚未关联知识点"); continue; }
+    const position = a.pointPlacement;
+    const point = position?.nodeId;
+    const exclude = (field: TaskExclusion["field"], reason: string) => excluded.push({id:a.id, title:a.title, node:ids[0] || point || "", field, reason});
+    if (position && (ids.length || !point || !privatePoints.has(point) || !titles.has(point)
+      || typeof position.required !== "boolean" || !runtime.curriculumCoverages.some(c => c.nodeId === point))) {
+      exclude("knowledge", "请核对实践所在的课程学习点"); continue;
+    }
+    if (!ids.length && !point) { exclude("knowledge", "尚未安排到学习点"); continue; }
     if (!ids.every(id => titles.has(id) && runtime.curriculumCoverages.some(c => c.nodeId === id))) {
       exclude("knowledge", "关联知识点尚未进入课程"); continue;
     }
@@ -65,7 +72,7 @@ export function buildClassTasks(
       settings.data={...options,minimumRuns:options.cases.length}
     }
     const linked = runtime.materialKnowledgeCoverages
-      .filter((c) => ids.includes(c.nodeId))
+      .filter((c) => ids.includes(c.nodeId) || c.nodeId === point)
       .map((c) => c.materialId);
     tasks.push({
       ...settings.data,
@@ -78,6 +85,7 @@ export function buildClassTasks(
       acceptanceCriteria: a.acceptanceCriteria,
       expectedOutput: a.expectedOutput,
       workflowTemplateId: a.workflowTemplateId || "contract-"+a.id,
+      ...(point ? {practicePointId:point} : {}),
       knowledge: ids.map((id) => ({ id, title: titles.get(id)! })),
       materials: runtime.materials
         .filter((m) => linked.includes(m.id))

@@ -22,3 +22,11 @@ describe('shared Assignment eligibility', () => {
     expect([undefined,'started','needs_revision','submitted','accepted'].map(status => assignmentEligibility({...ready,status}).cta)).toEqual(['开始动手任务','继续动手任务','继续修改','查看提交','查看结果']);
   });
 });
+
+it("allows a verified practice-only placement without weakening existing gates", () => {
+  const practice = {...ready, knowledgeStatuses:[], verifiedPracticePoint:true};
+  expect(assignmentEligibility(practice).canStart).toBe(true);
+  expect(assignmentEligibility({...practice,hardDependencyStatuses:["submitted"]}).canStart).toBe(false);
+  expect(assignmentEligibility({...practice,knowledgeStatuses:["learning"]}).canStart).toBe(false);
+  expect(assignmentEligibility({...practice,coverageValid:false}).canStart).toBe(false);
+});

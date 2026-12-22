@@ -126,7 +126,7 @@ function Editor({
   const [beforePoint,placeBefore]=useState("");
   const [connecting,connect]=useState("");
   const [edition,setEdition]=useState<number>();
-  const owned=useClassData<{courses:{id:string;edition?:number}[]}>("owned-courses",{});
+  const owned=useClassData<{learningPoints?:boolean;courses:{id:string;edition?:number}[]}>("owned-courses",{});
   const published=edition??owned.data?.courses.find(c=>c.id===base.course.id)?.edition;
   const [materialId, setMaterialId] = useState("");
   const [query, type] = useState(""),
@@ -279,14 +279,14 @@ function Editor({
     });
   }
   const orphan = runtime.assignments.filter(
-    (a) => !runtime.assignmentCoverages.some((v) => v.assignmentId === a.id),
+    (a) => !a.pointPlacement && !runtime.assignmentCoverages.some((v) => v.assignmentId === a.id),
   );
   const activeTask = runtime.assignments.find(a=>a.id===taskId);
   const covered = nodes.filter(n=>n.tasks.some(t=>t.id===taskId));
   const a = activeTask;
   const practice: PracticeTask | undefined = preview&&past ? history.data?.tasks.find(t=>t.id===taskId) : a?.classPractice ? {
     ...a, ...a.classPractice, courseTitle:runtime.course.title, workflowTemplateId:a.workflowTemplateId ?? "",
-    knowledge:covered.map(n=>({id:n.id,title:n.title})), prerequisites:[], materials:[...new Map(covered.flatMap(n=>n.materials.map(m=>[m.id,m] as const))).values()]
+    knowledge:a.pointPlacement ? [] : covered.map(n=>({id:n.id,title:n.title})), prerequisites:[], materials:[...new Map(covered.flatMap(n=>n.materials.map(m=>[m.id,m] as const))).values()]
   } : undefined;
   function linkDraft(id:string, target:string) {
     if (!orphan.some(a=>a.id===id) || !nodes.some(n=>n.id===target)) return;
@@ -350,11 +350,11 @@ function Editor({
   const taskActions = selected && <div className="cw-task-actions">
     <button onClick={()=>setLinkPicker(!linkPicker)} aria-expanded={linkPicker}>关联已有任务</button>
     <button onClick={()=>askKind(true)}>新建任务</button>
-    {linkPicker && <ul className="cw-list">{runtime.assignments.filter(a=>!selected.tasks.some(t=>t.id===a.id)).map(a=><li key={a.id}>
+    {linkPicker && <ul className="cw-list">{runtime.assignments.filter(a=>!a.pointPlacement && !selected.tasks.some(t=>t.id===a.id)).map(a=><li key={a.id}>
       <button disabled={busy} onClick={async()=>{
         if(await commit({...draft,assignmentCoverages:[...runtime.assignmentCoverages,{id:crypto.randomUUID(),assignmentId:a.id,nodeId:selected.id,role:"assess",required:true}]}))setLinkPicker(false);
       }}>{a.title}{orphan.some(t=>t.id===a.id)?" · 草稿":""}</button></li>)}
-      {runtime.assignments.every(a=>selected.tasks.some(t=>t.id===a.id)) && <li>暂无可关联的任务</li>}</ul>}
+      {runtime.assignments.every(a=>a.pointPlacement || selected.tasks.some(t=>t.id===a.id)) && <li>暂无可关联的任务</li>}</ul>}
   </div>;
   let detail;
   if (panel === "info") detail=<form onSubmit={async e=>{e.preventDefault(); if(await commit({...draft,courseInfo:infoValue})){changeInfo(undefined);setParams(panelParams(params));open("")}}}>
@@ -651,7 +651,7 @@ function Editor({
     <small>动手任务{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
     <p>{activeTask.description}</p><h3>预期产出</h3><p>{activeTask.expectedOutput}</p>
     <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
-    <p>关联知识点 · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
+    <p>{activeTask.pointPlacement ? "所在学习点" : "关联知识点"} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
     {!preview&&<button className="cw-primary" onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>}
     {activeTask.mode !== "workflow" ? <p className="cw-practice-notice">{draftPracticeNotice}</p> :
       !practice && <p>请先补全工作流实训设置，再布置给班级。</p>}
@@ -664,7 +664,7 @@ function Editor({
 
       {covered.some(n=>n.id===node) && <button disabled={busy} onClick={async()=>{
         if(!window.confirm("仅解除当前知识点的关联，不删除任务或历史提交。确认解除？"))return;
-        if(await commit({...draft,assignmentCoverages:runtime.assignmentCoverages.filter(c=>c.nodeId!==node || c.assignmentId!==taskId)}))inspect(node);
+        if(await commit({...draft,assignments:runtime.assignments.map(t=>t.id===taskId ? {...t,pointPlacement:undefined}:t),assignmentCoverages:runtime.assignmentCoverages.filter(c=>c.nodeId!==node || c.assignmentId!==taskId)}))inspect(node);
       }}>解除与本知识点的关联</button>}
       {!covered.length && <label>关联知识点<select value="" onChange={e=>linkDraft(taskId,e.target.value)}><option value="">选择知识点</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}
     </>}
@@ -756,7 +756,8 @@ function Editor({
       <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"instruction"})}}><FilePenLine/><strong>一般实践</strong>仅供教师备课，发布后班级学生看不到这项任务。</button></Modal>}
       {taskForm && <AssignmentAuthoringEditor key={taskForm.id ?? "new-task"} focus={runtime.assignments.find(a=>a.id===taskForm.id)}
         courseId={base.course.id} knowledgeId={node} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}
-        dialog={{kind:taskForm.kind,close:()=>setTaskForm(undefined),field:taskForm.field,nodeTitle:selected?.title,error}}
+        dialog={{allowPracticeOnly:!!owned.data?.learningPoints && draft.addedKnowledgeCandidates.some(c=>c.id===node)
+          && !runtime.assignmentCoverages.some(c=>c.assignmentId===taskForm.id && c.nodeId!==node),kind:taskForm.kind,close:()=>setTaskForm(undefined),field:taskForm.field,nodeTitle:selected?.title,error}}
         onChange={(assignments,assignmentCoverages)=>commit({...draft,assignments,assignmentCoverages})}/>}
       {publish && (
         <PublishPanel pendingDraft={unsaved} generalIds={runtime.assignments.filter(a => a.mode !== "workflow").map(a => a.id)}

@@ -184,9 +184,11 @@ export function classroomCourseRuntime(
             requirements: [],
             expectedOutput: "",
             acceptanceCriteria: [],
+            ...(task.practiceOnly ? {pointPlacement:{nodeId:node.id,required:!!task.required}} : {}),
             mode: "workflow"
           });
         }
+        if (task.practiceOnly) return;
         const pair = `${task.id}:${node.id}`;
         if (!coveredAssignmentPairs.has(pair)) {
           coveredAssignmentPairs.add(pair);
@@ -195,7 +197,7 @@ export function classroomCourseRuntime(
             assignmentId: task.id,
             nodeId: node.id,
             role: "practice",
-            required: false
+            required: task.required ?? false
           });
         }
       });
@@ -277,7 +279,7 @@ export function classroomCourseState(
     if (!current) continue;
     assignmentStates[task.id] = {
       assignmentId: task.id,
-      status: classroomStatus(current.latest?.status, current.started),
+      status: classroomStatus(current.latest?.withdrawn_at ? undefined : current.latest?.status, current.started),
       updatedAt: current.latest?.created_at ?? current.publishedAt
     };
   }

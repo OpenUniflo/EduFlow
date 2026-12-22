@@ -184,13 +184,14 @@ async function draft(db: DB, actor: string, courseId: string) {
   const source = buildClassTasks(
     runtime,
     new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
+    planCPreview() ? new Set(candidates.map(n => n.id)) : undefined,
   );
   const candidatesForRelease = source.tasks;
   source.tasks = [];
   for (const task of candidatesForRelease) {
     if((task.guidance??task.rubric)?.source==="choose"){
       const issue=templateIssue(task)
-      if(issue)source.excluded.push({id:task.id,title:task.title,node:task.knowledge[0].id,...issue})
+      if(issue)source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...issue})
       else source.tasks.push(task)
       continue
     }
@@ -199,7 +200,7 @@ async function draft(db: DB, actor: string, courseId: string) {
       const def=starter.root.definition;
       const issue=templateIssue({...task,outputSchema:def.outputSchema},def);
       const mismatch=task.cases.find(c=>c.expected!==undefined&&!validateSchemaValue({...def.outputSchema,required:[]},c.expected).valid);
-      if(issue||mismatch)source.excluded.push({id:task.id,title:task.title,node:task.knowledge[0].id,...(issue??{field:"cases" as const,reason:"请核对「"+mismatch?.name+"」的预期输出"})});
+      if(issue||mismatch)source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...(issue??{field:"cases" as const,reason:"请核对「"+mismatch?.name+"」的预期输出"})});
       else source.tasks.push({...task,starter,inputSchema:def.inputSchema,outputSchema:def.outputSchema});
       continue;
     }
@@ -207,7 +208,7 @@ async function draft(db: DB, actor: string, courseId: string) {
       .select("id,definition,editor_document,dependency_manifest").eq("id",task.workflowTemplateId).maybeSingle());
     const issue = templateIssue(task,tpl?.definition);
     if (issue) {
-      source.excluded.push({id:task.id,title:task.title,node:task.knowledge[0].id,...issue});
+      source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...issue});
       continue;
     }
     if (!tpl) continue;
@@ -334,7 +335,7 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
       .eq("id", r.class_id)
       .single(),
   );
-  const knowledge =
+  const knowledge = !task.knowledge.length ? [] :
     data(
       await db
         .from("user_knowledge_states")
@@ -354,6 +355,8 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
   const reason = assignmentEligibility({
     published: true,
     coverageValid: true,
+    verifiedPracticePoint: !!task.practicePointId && planCPreview() &&
+      await issuedReviewOnly(db, actor, r.course_id, r.draft_revision, [task.practicePointId]),
     knowledgeStatuses: task.knowledge.map(
       (n) => knowledge.find((k) => k.node_id === n.id)?.status,
     ),
@@ -801,11 +804,11 @@ export default handleApi(async (req, res) => {
     if(pinned.length) for(const row of data(await db.from("teaching_workflow_versions").select("id,definition:document->root->definition").eq("owner_user_id",actor).in("id",pinned))??[])definitions.set("teach:"+row.id,row.definition);
     const published = new Map<string,number>();
     for (const e of data(editions) ?? []) published.set(e.course_id, Math.max(e.revision, published.get(e.course_id) ?? 0));
-    json(res, 200, { courses: courses.map(c => {
+    json(res, 200, { learningPoints:preview, courses: courses.map(c => {
       const d = byCourse.get(c.id);
       const rt = d?.runtime as SavedCourseDraft["previewRuntime"] | undefined;
       const edition = published.get(c.id);
-      const ready = c.class_scoped && rt ? buildClassTasks(rt,new Map(rt.curriculumCoverages.map(c=>[c.nodeId,c.nodeId]))).tasks.filter(t=>!templateIssue(t,definitions.get(t.workflowTemplateId))).length : undefined;
+      const ready = c.class_scoped && rt ? buildClassTasks(rt,new Map(rt.curriculumCoverages.map(c=>[c.nodeId,c.nodeId])),{},preview ? new Set(rt.curriculumCoverages.map(c=>c.nodeId).filter(id=>id.startsWith("draft-"))) : undefined).tasks.filter(t=>!templateIssue(t,definitions.get(t.workflowTemplateId))).length : undefined;
       return { ...c, title: rt?.course.title ?? c.title, goal: rt?.course.targetOutcome ?? c.target_outcome,
         lifecycle: c.lifecycle === "archived" ? "archived" : edition ? "published" : c.lifecycle,
         chapters: rt?.chapters.length ?? chapters.filter(row=>row.course_id===c.id).length,
