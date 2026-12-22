@@ -57,6 +57,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const mapQuery = useClassData<{
     map: ClassCourseMap;
     learned?: string[];
+    learning?: string[];
+    pending?: string[];
+    optional?: string[];
     revision: number;
   }>("course-map", { id: deliveryId }, 0, true, owner);
   const mine = useClassData<{ deliveries: StudentDelivery[]; access?: CourseAccess[] }>(
@@ -175,11 +178,15 @@ export function StudentCourse({ session }: { session: MockSession }) {
             courseId={here.courseId}
             key={here.id}
             studentView={showPoints}
+            learning={showPoints ? new Set(data.learning) : undefined}
+            optional={showPoints ? new Set(data.optional) : undefined}
             learned={showPoints ? new Set(data.learned) : undefined}
             practicePlan={showPoints ? undefined : practice}
             taskStates={showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined}
             nodeDetail={point && <>
               <h2>{point.title}</h2>
+              {data.pending?.includes(point.id) && <p>本学习点还有必修任务待发放。</p>}
+              {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
               {point.content && <p className="ct-read">{point.content}</p>}
               {point.materials.map(material => <details key={material.id}>
                 <summary>{material.title}</summary><p className="ct-read">{material.content}</p>

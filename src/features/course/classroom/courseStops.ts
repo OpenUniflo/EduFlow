@@ -36,6 +36,7 @@ export function courseStops(
   taskStates?: ReadonlyMap<string, string>,
   learning?: ReadonlySet<string>,
   pointsOnly = false,
+  optional?: ReadonlySet<string>,
 ) {
   const { sequence, last } = orderedCoverage(map);
   const steps: CourseStop[] = [];
@@ -52,7 +53,7 @@ export function courseStops(
       stateLabel:
         role === "design"
           ? "知识点"
-          : done
+          : optional?.has(node.id) ? "选学" : done
             ? "已学"
             : learning?.has(node.id)
               ? "学习中"
@@ -85,7 +86,7 @@ export function courseStops(
   const current =
     role === "design"
       ? undefined
-      : steps.find((s) => s.status === "ready" && s.stateLabel !== "待评价");
+      : steps.find((s) => s.status === "ready" && !optional?.has(s.nodeId) && s.stateLabel !== "待评价");
   if (current) current.status = "current";
   return { steps, current };
 }

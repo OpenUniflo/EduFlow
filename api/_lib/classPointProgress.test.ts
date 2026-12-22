@@ -1,0 +1,41 @@
+import {expect,it} from "vitest";
+import {classPointProgress,type PointDelivery} from "./classPointProgress";
+
+const grant={id:"grant",courseId:"c",classId:"a",courseTitle:"Course",className:"Room",revision:1,publishedAt:"2026-01-01"};
+const task={id:"task",title:"Practice",required:true,practiceOnly:true};
+const point={id:"point",title:"Topic",content:"",materials:[],tasks:[task]};
+const map={title:"Test",chapters:[{id:"chapter",title:"Chapter",nodes:[point]}]};
+const row:PointDelivery={id:"delivery",taskId:"task",publishedAt:"2026-01-01",revision:1,
+  latest:{status:"submitted",created_at:"2026-01-02"}};
+const project=(rows:PointDelivery[],snapshot=map)=>classPointProgress("s",grant,snapshot,rows,1,new Set(["point"]));
+it("keeps an undelivered requirement opaque and never grants completion from an unrelated knowledge record",()=>{
+  const progress=project([]);
+  expect(progress.learned).toEqual([]);
+  expect(progress.pending).toEqual(["point"]);
+  expect(JSON.stringify(progress)).not.toContain("task");
+});
+it("counts only effective submissions in the applicable round",()=>{
+  expect(project([row]).learned).toEqual(["point"]);
+  expect(project([row,{...row,id:"new",roundNumber:2,latest:null}]).learned).toEqual([]);
+  expect(project([{...row,latest:{...row.latest!,withdrawn_at:"2026-01-03"}}]).learned).toEqual([]);
+  expect(project([{...row,latest:{...row.latest!,status:"needs_revision"}}]).learning).toEqual(["point"]);
+});
+it("leaves optional practice out of the denominator and does not touch original identities",()=>{
+  const sample=structuredClone(map);
+  sample.chapters[0].nodes[0].tasks[0].required=false;
+  expect(project([row],sample)).toMatchObject({learned:[],optional:["point"]});
+  sample.chapters[0].nodes[0].tasks[0].practiceOnly=false;
+  expect(project([],sample)).toMatchObject({learned:["point"],optional:[]});
+});
+
+it("uses the same denominator for granted class catalog entries",async()=>{
+  const {readClassCourseCounts}=await import("./classCourseGraph");
+  const db={from(table:string){
+    return {select(){return this;},eq(){return this;},in(){
+      return {data:table==="class_course_editions"?[{revision:1,course_map:map}]:[],error:null};
+    }};
+  }};
+  const counts=await readClassCourseCounts(db as unknown as Parameters<typeof readClassCourseCounts>[0],"s",
+    [{...row,title:"Task",classId:"a",courseId:"c"}],[grant]);
+  expect(counts[0]).toMatchObject({knowledgeCount:1,learnedCount:1});
+});

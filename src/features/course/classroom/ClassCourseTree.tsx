@@ -66,6 +66,7 @@ export function ClassCourseTree(props: TreeProps) {
 type TreeProps = {
   practicePlan?: StudentPractice;
   pointsOnly?: boolean;
+  optional?: ReadonlySet<string>;
   courseId: string;
   memory: EditorView;
   detailOpen: boolean;
@@ -82,6 +83,7 @@ type TreeProps = {
   chapterActions?: ChapterActions;
 };
 function TreeScene({
+  optional,
   pointsOnly,
   practicePlan,
   memory,
@@ -116,7 +118,7 @@ function TreeScene({
       meta: section.completed + "/" + section.items.length,
     };
     const chapter = map.chapters.find((c) => c.id === frame.id);
-    const rows = chapter?.nodes ?? [];
+    const rows = chapter?.nodes.filter(n=>!optional?.has(n.id)) ?? [];
     return {
       ...frame,
       tone: 1,
@@ -232,7 +234,7 @@ function TreeScene({
   );
   const current = chapterActions
     ? undefined
-    : path.find((n) => !learned.has(n.id));
+    : path.find((n) => !learned.has(n.id) && !optional?.has(n.id));
   const active = detailOpen && anchor ? anchor : "";
   // The panel mounts after a selection. Reveal against its measured bounds.
   useLayoutEffect(() => {
@@ -269,7 +271,7 @@ function TreeScene({
     const tasks = n.tasks;
     const stateLabel = chapterActions
       ? "知识点"
-      : learned.has(n.id)
+      : optional?.has(n.id) ? "选学" : learned.has(n.id)
         ? "已学"
         : learning.has(n.id)
           ? "学习中"

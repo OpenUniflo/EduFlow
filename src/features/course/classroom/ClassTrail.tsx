@@ -19,6 +19,7 @@ import type { EditorView } from "./editorView";
 import "./trail.css";
 
 export function ClassTrail({
+  optional,
   pointsOnly,
   practicePlan,
   map,
@@ -37,6 +38,7 @@ export function ClassTrail({
 }: {
   practicePlan?: StudentPractice;
   pointsOnly?: boolean;
+  optional?: ReadonlySet<string>;
   map: ClassCourseMap;
   learning: ReadonlySet<string>;
   learned: ReadonlySet<string>;
@@ -71,7 +73,8 @@ export function ClassTrail({
     chapterTitle: c.title,
     chapterNumber: i + 1,
   }));
-  const nodes = map.chapters.flatMap((c) => c.nodes);
+  const positions = map.chapters.flatMap((c) => c.nodes);
+  const nodes = pointsOnly ? [...new Map(positions.filter(n=>!optional?.has(n.id)).map(n=>[n.id,n])).values()] : positions;
   const { steps, current } = practicePlan ?? courseStops(
     map,
     learned,
@@ -79,6 +82,7 @@ export function ClassTrail({
     taskStates,
     learning,
     pointsOnly,
+    optional,
   );
   const layout = buildWindingRoute(steps, width, chapters, true);
   const selectedId = selectedTask ? "assignment:" + selectedTask : selected;

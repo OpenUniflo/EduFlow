@@ -1,3 +1,4 @@
+import { classPointProgress } from "../_lib/classPointProgress.js";
 import { resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
@@ -324,6 +325,20 @@ async function authorizedDelivery(db: DB, actor: string, id: string) {
   return { d, r };
 }
 
+async function canStartPracticePoint(db: DB, actor:string,
+  release:{class_id:string;course_id:string;draft_revision:number}, pointId:string) {
+  const grants=(await courseAccessForStudent(db,actor)).filter(g=>
+    g.classId===release.class_id && g.courseId===release.course_id);
+  const grant=grants.find(g=>g.revision===release.draft_revision);
+  if(!grant) return false;
+  const issued=await issuedTasks(db,actor,release);
+  const receipts=await latestReceipts(db,issued.map(row=>row.id));
+  return issuedReviewOnly(db,actor,grant.courseId,grant.revision,[pointId],{
+    grant,rows:issued.map(row=>({...row,latest:receipts.get(row.id)})),
+    currentRevision:Math.max(...grants.map(g=>g.revision)),
+  });
+}
+
 async function deliveryFor(db: DB, actor: string, id: string, withHistory = false) {
   const { d, r } = await authorizedDelivery(db, actor, id);
   const task = r.requirements as PracticeTask;
@@ -362,13 +377,13 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
   if (task.prerequisites.length) {
     const selected = prerequisiteDeliveries(await issuedTasks(db, actor, r), r.draft_revision, task.prerequisites);
     const receipts = await latestReceipts(db, selected.filter((key): key is string => key !== undefined));
-    dependencies = selected.map(key => key && receipts.get(key)?.status === "accepted" ? "accepted" : "not_started");
+    dependencies = selected.map(key => key && !receipts.get(key)?.withdrawn_at && receipts.get(key)?.status === "accepted" ? "accepted" : "not_started");
   }
   const reason = assignmentEligibility({
     published: true,
     coverageValid: true,
     verifiedPracticePoint: !!task.practicePointId && planCPreview() &&
-      await issuedReviewOnly(db, actor, r.course_id, r.draft_revision, [task.practicePointId]),
+      await canStartPracticePoint(db,actor,r,task.practicePointId),
     knowledgeStatuses: task.knowledge.map(
       (n) => knowledge.find((k) => k.node_id === n.id)?.status,
     ),
@@ -781,13 +796,19 @@ export default handleApi(async (req, res) => {
     const grantedRevision = grants.reduce((latest, grant) =>
       grant.courseId === r.course_id && grant.classId === r.class_id
         ? Math.max(latest, grant.revision) : latest, 0);
-    const map = issuedCourseMap(snapshot, await issuedTasks(db, actor, r), r.draft_revision, grantedRevision);
+    const issued = await issuedTasks(db, actor, r);
+    const map = issuedCourseMap(snapshot, issued, r.draft_revision, grantedRevision);
     const nodeIds = [...new Set(map.chapters.flatMap(ch => ch.nodes.map(n => n.id)))];
     const [graph, statuses] = await Promise.all([
       readClassCourseGraph(db, r.course_id, map),
       readClassKnowledgeStatuses(db, actor, nodeIds),
     ]);
-    json(res, 200, {map, revision: r.draft_revision, learned: acquiredClassKnowledge(statuses), statuses, graph});
+    const grant=grants.find(g=>g.classId===r.class_id && g.courseId===r.course_id && g.revision===r.draft_revision);
+    const acquired=acquiredClassKnowledge(statuses);
+    const receipts=grant ? await latestReceipts(db,issued.map(row=>row.id)) : undefined;
+    const progress=grant ? classPointProgress(actor,grant,snapshot,issued.map(row=>({...row,latest:receipts?.get(row.id)})),
+      grantedRevision,new Set(acquired)) : {learned:acquired};
+    json(res, 200, {map, revision: r.draft_revision, ...progress, statuses, graph});
     return;
   }
   if (op === "owned-courses") {

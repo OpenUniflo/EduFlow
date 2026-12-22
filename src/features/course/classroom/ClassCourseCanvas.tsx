@@ -64,6 +64,7 @@ export function ClassCourseCanvas({
   initialTaskLayer = false,
   learning = emptyIds,
   learned = emptyIds,
+  optional = emptyIds,
   taskStates,
 }: {
   map: ClassCourseMap;
@@ -79,6 +80,7 @@ export function ClassCourseCanvas({
   inspect(id: string, task?: string, taskLayer?: boolean): void;
   learning?: ReadonlySet<string>;
   learned?: ReadonlySet<string>;
+  optional?: ReadonlySet<string>;
   taskStates?: ReadonlyMap<string, string>;
   close(): void;
   selected: string;
@@ -188,8 +190,9 @@ export function ClassCourseCanvas({
     };
   }, [opened, cancelConnection]);
   const nodes = map.chapters.flatMap((ch) => ch.nodes);
-  const total = practicePlan?.steps.length ?? nodes.length;
-  const completed = practicePlan?.completed ?? nodes.filter(node => learned.has(node.id)).length;
+  const counted = studentView ? [...new Map(nodes.filter(node=>!optional.has(node.id)).map(node=>[node.id,node])).values()] : nodes;
+  const total = practicePlan?.steps.length ?? counted.length;
+  const completed = practicePlan?.completed ?? counted.filter(node => learned.has(node.id)).length;
   const choose = (id: string, practice: boolean) => {
     if (practicePlan) {
       const step = practicePlan.byId.get(id);
@@ -309,6 +312,7 @@ export function ClassCourseCanvas({
               <ClassCourseTree
                 courseId={courseId}
                 practicePlan={practicePlan}
+                optional={optional}
                 pointsOnly={studentView}
                 map={map}
                 taskStates={taskStates}
@@ -330,7 +334,8 @@ export function ClassCourseCanvas({
           ) : (
             <ClassTrail
               practicePlan={practicePlan}
-                pointsOnly={studentView}
+              optional={optional}
+              pointsOnly={studentView}
               map={map}
               actions={actions}
               learning={learning}

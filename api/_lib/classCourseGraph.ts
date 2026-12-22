@@ -1,3 +1,4 @@
+import { classPointProgress, type PointDelivery } from "./classPointProgress.js";
 import type { CourseAccess } from "../../src/features/course/classroom/courseRelease.js";
 import { deliveriesForEdition, newestFirst } from "../../src/shared/learning/deliveryVersion.js";
 import type { UserKnowledgeStatus } from "../../src/features/profile/types.js";
@@ -89,7 +90,7 @@ export function issuedCourseMap(snapshot: ClassCourseMap, rows: IssuedTask[], re
   })) };
 }
 
-type IssuedCourse = IssuedTask & { classId: string; courseId: string };
+type IssuedCourse = IssuedTask & PointDelivery & { classId: string; courseId: string };
 
 // The caller has already selected only the learner's own deliveries in current
 // memberships. Read one edition per class/course, and return only aggregate counts.
@@ -115,13 +116,13 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     revisions.add(row.revision);
     versions.set(row.courseId, revisions);
   }
-  const editions = new Map<string, {chapters: number; knowledge: Set<string>; tasks:{id:string;required?:boolean}[]}>();
+  const editions = new Map<string, {snapshot:ClassCourseMap; chapters: number; knowledge: Set<string>; tasks:{id:string;required?:boolean}[]}>();
   for (const [courseId, revisions] of versions) {
     const result = await db.from("class_course_editions").select("revision,course_map").eq("course_id", courseId).in("revision", [...revisions]);
     for (const row of dataOrThrow(result.data, result.error, "Issued course counts") ?? []) {
       const chapters = (row.course_map as ClassCourseMap).chapters;
       editions.set(JSON.stringify([courseId, row.revision]), {
-        chapters: chapters.length,
+        snapshot:row.course_map as ClassCourseMap, chapters: chapters.length,
         tasks: Array.from(new Map(chapters.flatMap(ch=>ch.nodes.flatMap(n=>(n.tasks??[]).map(t=>[t.id,{id:t.id,required:t.required}] as const)))).values()),
         knowledge: new Set(chapters.flatMap(ch => ch.nodes.map(n => n.id))),
       });
@@ -134,9 +135,13 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     const selected = deliveriesForEdition(scoped.get(key) ?? [], row.revision, row.revision);
     const tasks = edition?.tasks.flatMap(task => taskProjection(selected, row.revision, task))
       .map(({ id, required }) => ({ id, required })) ?? [];
+    const grant=access.find(g=>g.classId===row.classId && g.courseId===row.courseId && g.revision===row.revision);
+    const learned=new Set([...edition?.knowledge??[]].filter(id=>acquired.has(id)));
+    const progress=grant && edition ? classPointProgress(actor,grant,edition.snapshot,
+      scoped.get(key)??[],row.revision,learned) : undefined;
     return edition ? [{
       classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
-      knowledgeCount: edition.knowledge.size, learnedCount: [...edition.knowledge].filter(id => acquired.has(id)).length,
+      knowledgeCount: edition.knowledge.size - (progress?.optional.length ?? 0), learnedCount: progress?.learned.length ?? learned.size,
     }] : [];
   });
 }
@@ -153,7 +158,8 @@ export function reviewOnlyTargets(ids: string[], graph: KnowledgeGraph, acquired
   });
 }
 
-export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[]) {
+export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
+  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number }) {
   const course = await db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle();
   if (!dataOrThrow(course.data,course.error,"Class course scope")?.class_scoped) return false;
   const result = await db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle();
@@ -165,5 +171,13 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
     .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published");
   const required = (dataOrThrow(paths.data,paths.error,"Class learning requirements") ?? [])
     .filter(row => !row.course_id || row.course_id === courseId).map(row=>row.knowledge_id);
-  return reviewOnlyTargets(ids, graph, new Set(acquiredClassKnowledge(statuses)), new Set(required));
+  let acquired = new Set(acquiredClassKnowledge(statuses));
+  if (context) {
+    const {grant, rows, currentRevision} = context;
+    if (grant.courseId!==courseId || grant.revision!==revision) return false;
+    acquired = new Set(classPointProgress(actor,grant,map,rows,currentRevision,acquired).learned);
+    // Recheck hard prerequisites even when resuming a previously started practice.
+    for (const point of ids) acquired.delete(point);
+  }
+  return reviewOnlyTargets(ids, graph, acquired, new Set(required));
 }

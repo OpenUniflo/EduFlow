@@ -1,7 +1,6 @@
 import { validateReleasePlan, type Operation, type Prerequisite } from "../learningPoints/dependencies.js";
-import type { PracticeTask } from "./model";
 import type { ClassCourseMap } from "./courseMap";
-import type { StudentDelivery } from "./model";
+import type { PracticeTask, StudentDelivery } from "./model";
 
 /** A course grant has no assignment ID, work or receipt. */
 export type CourseAccess = Pick<StudentDelivery,
