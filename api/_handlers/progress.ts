@@ -8,6 +8,8 @@ type Row = Record<string, unknown>;
 
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
   const { client, user } = await createUserSupabase(request);
+  const expected=request.method==="PUT" ? request.body?.userId : request.body?.expectedUserId;
+  if(expected!==undefined && expected!==user.id) throw new ApiError(403,"progress_owner_changed","学习账号已切换。");
   if (request.method === "GET" && request.query.view === "reviews") {
     const result = await client.from("user_assignment_states").select("course_id,assignment_id,status,progress,updated_at").eq("user_id", user.id);
     const reviews: Record<string, Record<string, { assignmentId: string; status: string; progress?: number; updatedAt?: string }>> = Object.create(null);

@@ -25,3 +25,33 @@ describe("anonymous Micro Learning", () => {
     expect(apiRequest).toHaveBeenLastCalledWith("/api/micro", expect.objectContaining({ method: "POST" }));
   });
 });
+
+describe("learning session isolation",()=>{
+  it("discards late starts even after logging back into the same account",async()=>{
+    const repository=new ApiMicroLearningRepository();
+    apiRequest.mockReset().mockResolvedValue(payload);
+    await repository.hydrate("a");
+    let resolve!:(value:unknown)=>void;
+    apiRequest.mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+    const start=repository.start("path");
+    repository.resetAuthenticatedState();
+    await repository.hydrate("a");
+    resolve({progress:{pathId:"path",status:"in_progress"}});
+    await start;
+    expect(repository.getPathProgress("path")).toBeUndefined();
+  });
+  it("binds an attempt to the original account and revision and ignores its late response",async()=>{
+    const repository=new ApiMicroLearningRepository();
+    apiRequest.mockReset().mockResolvedValue({...payload,paths:[{...payload.paths[0],revision:3}]});
+    await repository.hydrate("a");
+    let resolve!:(value:unknown)=>void;
+    apiRequest.mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+    const done=repository.completeStep("path","unit","step","A");
+    expect(JSON.parse(apiRequest.mock.calls[1][1].body)).toMatchObject({expectedUserId:"a",expectedRevision:3});
+    await repository.hydrate("b");
+    resolve({correct:true,completed:true,pathProgress:{pathId:"path",status:"completed"}});
+    expect(await done).toEqual({correct:false,completed:false});
+    expect(repository.getPathProgress("path")).toBeUndefined();
+    expect(apiRequest).toHaveBeenCalledTimes(3);
+  });
+});

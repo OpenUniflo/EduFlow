@@ -21,7 +21,7 @@ describe("ApiLearningProgressRepository write queue", () => {
     apiRequestMock.mockResolvedValueOnce({ state: { userId: "user-1", courseId: "course-1", isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: "after" } });
     await repository.deactivateCourse("course-1");
     expect(repository.getCourseState("user-1", "course-1")).toMatchObject({ isActive: false, assignmentStates: { assignment: { status: "accepted" } } });
-    expect(JSON.parse(apiRequestMock.mock.calls[0][1].body)).toEqual({ action: "deactivate-course", courseId: "course-1" });
+    expect(JSON.parse(apiRequestMock.mock.calls[0][1].body)).toEqual({ action: "deactivate-course", courseId: "course-1", expectedUserId:"user-1" });
   });
 
   it("keeps successful writes in enqueue order", async () => {
@@ -68,4 +68,21 @@ describe("ApiLearningProgressRepository write queue", () => {
     await expect(repository.flush()).resolves.toBeUndefined();
     expect(apiRequestMock).toHaveBeenCalledTimes(4);
   });
+});
+
+it("keeps late membership responses and stale material updates out of another account",async()=>{
+  const repository=new ApiLearningProgressRepository();
+  const one={userId:"one",courseId:"c",isActive:true,assignmentStates:{},materialStates:{},updatedAt:"before"};
+  repository.hydrate("one",["c"],[one]);
+  let resolve!:(value:unknown)=>void;
+  apiRequestMock.mockReset().mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+  const response=repository.activateCourse("c");
+  repository.hydrate("two",["c"],[one]);
+  expect(repository.getCourseState("two","c")).toMatchObject({isActive:false,userId:"two"});
+  resolve({state:one});
+  await expect(response).rejects.toThrow("账号已切换");
+  repository.updateMaterialState("one","c","late",{progress:100});
+  await repository.flush();
+  expect(apiRequestMock).toHaveBeenCalledTimes(1);
+  expect(repository.getCourseState("two","c").materialStates).toEqual({});
 });

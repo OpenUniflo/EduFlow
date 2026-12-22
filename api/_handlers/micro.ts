@@ -102,8 +102,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
   if (request.method !== "POST") return methodNotAllowed(response, ["GET", "POST"]);
-  const body = request.body as { action?: string; pathId?: string; unitId?: string; stepId?: string; submission?: unknown; answer?: NativeAnswer; contentRef?: string; contextCourseId?: string; idempotencyKey?: string; decisionId?: string; clientDurationMs?: number; actionRunId?: string };
+  const body = request.body as { expectedUserId?:string|null; expectedRevision?:number; action?: string; pathId?: string; unitId?: string; stepId?: string; submission?: unknown; answer?: NativeAnswer; contentRef?: string; contextCourseId?: string; idempotencyKey?: string; decisionId?: string; clientDurationMs?: number; actionRunId?: string };
   if (!body.action) throw new ApiError(400, "invalid_micro_action", "action is required");
+  if(body.expectedUserId!==undefined && body.expectedUserId!==(user?.id??null))
+    throw new ApiError(403,"learning_owner_changed","学习账号已切换，请重新打开小练习。");
   if(body.action==="resolve-h5p-content") {
     if(!body.contentRef)throw new ApiError(400,"invalid_h5p_request","contentRef is required");
     const contentResult=await client.from("h5p_contents").select("*").eq("id",body.contentRef).eq("status","published").maybeSingle();const content=dataOrThrow(contentResult.data as Row|null,contentResult.error,"H5P authoring content lookup");
@@ -114,6 +116,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const pathResult = await client.from("micro_learning_paths").select("*").eq("id", body.pathId).eq("status", "published").maybeSingle();
   const path = dataOrThrow(pathResult.data as Row | null, pathResult.error, "Micro path lookup");
   if (!path) throw new ApiError(404, "micro_path_not_found", "Micro Learning path is unavailable");
+  if(body.expectedRevision!==undefined && body.expectedRevision!==Number(path.revision))
+    throw new ApiError(409,"micro_content_changed","小练习版本已变更，请重新打开学习点。");
   const now = new Date().toISOString();
   if (body.action === "resolve-h5p") {
     if (!body.unitId || !body.stepId || !body.contentRef) throw new ApiError(400, "invalid_h5p_request", "H5P step identity and contentRef are required");

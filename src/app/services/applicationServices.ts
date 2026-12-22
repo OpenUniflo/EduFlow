@@ -55,6 +55,7 @@ const userKnowledgeRepository = new ApiUserKnowledgeRepository();
 const learningProgressRepository = new ApiLearningProgressRepository();
 const microLearningRepository = new ApiMicroLearningRepository();
 let browserAccount: string | undefined;
+let learnerSession:{userId:string}|undefined;
 if (browserFirstRelease) microLearningRepository.subscribe(() => {
   if (browserAccount) userKnowledgeRepository.hydrate(microLearningRepository.browserKnowledgeProjection());
 });
@@ -126,14 +127,17 @@ export function browserPrivateCoursesUnavailable(userId: string) {
 }
 
 async function loadBrowserPrivateCourses(userId: string) {
+  const session=learnerSession;
   const last = privateCourseRead?.userId === userId ? privateCourseRead : undefined;
   if (!navigator.onLine) return last?.courses ?? [];
   for (let attempt = 0; ; attempt++) {
     try {
       const { courses } = await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses?view=private");
+      if(session!==learnerSession) return [];
       privateCourseRead = { userId, courses, unavailable: false, knowledge: last?.knowledge };
       return courses;
     } catch (error) {
+      if(session!==learnerSession) return [];
       if (error instanceof ApiRequestError && error.status === 401) throw error;
       const transient = !(error instanceof ApiRequestError) || error.status >= 500;
       if (attempt === 0 && transient) continue;
@@ -148,7 +152,9 @@ async function loadBrowserPrivateCourses(userId: string) {
 type KnowledgeHydration = { features?: DeploymentFeatures; graph: KnowledgeGraph; governance: DomainGovernanceState; profile: { displayName: string; role: UserRole; capabilities: UserCapability[] } | null };
 
 async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<typeof loadPublishedCatalog>>) {
+  const session=learnerSession;
   const snapshot = browserFirstRelease ? publication ?? await loadPublishedCatalog() : undefined;
+  if(session!==learnerSession) return null;
   const publishedCourses = snapshot?.courses as { courses: CourseRuntimeData[] } | undefined;
   const privateCourses = snapshot && userId ? await loadBrowserPrivateCourses(userId) : [];
   const privateState = userId && privateCourseRead?.userId === userId ? privateCourseRead : undefined;
@@ -164,6 +170,7 @@ async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<
   } else {
     knowledge = await apiRequest<KnowledgeHydration>("/api/knowledge");
   }
+  if(session!==learnerSession) return null;
   if (!snapshot) hydrateFeatures(knowledge.features);
   knowledgeRepository.hydrate(knowledge.graph);
   previewApplicationServices.bindKnowledgeCatalog(knowledge.graph.nodes.filter((node) => node.status === "active").map((node) => node.id));
@@ -173,6 +180,7 @@ async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<
     courseRepository.hydrate(userId, publishedCourses && { courses: [...publishedCourses.courses, ...privateCourses] }),
     microLearningRepository.hydrate(userId, snapshot?.micro as { paths: MicroLearningPath[] } | undefined),
   ]);
+  if(session!==learnerSession) return null;
   if (snapshot) publishedVersion = snapshot.manifest.version;
   return knowledge.profile;
 }
@@ -183,27 +191,39 @@ export async function hydratePublicApplicationServices() {
 }
 
 export async function hydrateApplicationServices(userId: string) {
+  if(learnerSession && learnerSession.userId!==userId) resetAuthenticatedApplicationServices();
+  const session={userId};
+  learnerSession=session;
+  function assertSession(){
+    if(session!==learnerSession) throw new Error("学习账号已切换。");
+  }
   const catalogProfile = await hydrateCatalog(userId);
+  assertSession();
   if (browserFirstRelease) {
     browserAccount = userId;
     userKnowledgeRepository.hydrate(microLearningRepository.browserKnowledgeProjection());
     await learningProgressRepository.hydrateBrowserAccount(userId, courseRepository.listCourseRuntimes().map((runtime) => runtime.course.id));
+    assertSession();
     type Profile = NonNullable<KnowledgeHydration["profile"]>;
     if (!navigator.onLine) {
       const cachedProfile = await readAccountData<Profile>(userId, "browser-profile");
       if (!cachedProfile) throw new Error("Reconnect once to load the account profile.");
+      assertSession();
       return cachedProfile;
     }
     const identity = await apiRequest<(Profile | Pick<KnowledgeHydration, "profile">) & { features?: DeploymentFeatures }>("/api/knowledge?view=profile");
+    assertSession();
     hydrateFeatures(identity.features);
     const profile = "profile" in identity ? identity.profile : identity;
     if (!profile) throw new Error("Authenticated profile hydration returned no profile");
     await updateAccountData<Profile>(userId, "browser-profile", () => profile).catch(() => undefined);
+    assertSession();
     return profile;
   }
   const profile = catalogProfile;
   if (!profile) throw new Error("Authenticated profile hydration returned no profile");
   const progress = await apiRequest<{ userKnowledge: UserKnowledgeRecord[]; courseStates: UserCourseState[] }>("/api/progress");
+  assertSession();
   userKnowledgeRepository.hydrate(progress.userKnowledge);
   learningProgressRepository.hydrate(userId, courseRepository.listCourseRuntimes().map((runtime) => runtime.course.id), progress.courseStates);
   return profile;
@@ -224,21 +244,30 @@ export async function retryBrowserPrivateCourses(userId: string) {
 
 /** Refreshes durable learner projections after a state-machine action. */
 export async function refreshLearnerState(userId: string) {
+  const session=learnerSession;
+  if(session?.userId!==userId) return;
   if (browserFirstRelease) {
     const { reviews } = await apiRequest<{ reviews?: Record<string, Record<string, UserAssignmentState>> }>("/api/progress?view=reviews");
-    if (reviews) learningProgressRepository.mergeBrowserReviews(userId, reviews);
+    if (session===learnerSession && reviews) learningProgressRepository.mergeBrowserReviews(userId, reviews);
     return;
   }
   const progress = await apiRequest<{ userKnowledge: UserKnowledgeRecord[]; courseStates: UserCourseState[] }>("/api/progress");
+  if(session!==learnerSession) return;
   userKnowledgeRepository.hydrate(progress.userKnowledge);
   learningProgressRepository.hydrate(userId, courseRepository.listCourseRuntimes().map((runtime) => runtime.course.id), progress.courseStates);
 }
 
 /** Synchronously drops every user-scoped projection before another identity can hydrate. */
 export function resetAuthenticatedApplicationServices() {
+  learnerSession=undefined;
   browserAccount = undefined;
   privateCourseRead = undefined;
   forgetBrowserModelKey();
+  courseRepository.resetAuthenticatedState();
+  knowledgeRepository.hydrate({nodes:[],edges:[],revisions:[]});
+  previewApplicationServices.bindKnowledgeCatalog([]);
+  domainGovernanceRepository.hydrate({domains:[],assignments:[],candidates:[],proposals:[],revision:0});
+  domainGovernanceService.reloadFromRepository();
   userKnowledgeRepository.hydrate([]);
   learningProgressRepository.resetAuthenticatedState();
   microLearningRepository.resetAuthenticatedState();

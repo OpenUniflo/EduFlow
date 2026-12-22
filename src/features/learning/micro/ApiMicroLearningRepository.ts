@@ -13,14 +13,24 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
   private pathProgress = new Map<string, MicroPathProgress>();
   private unitProgress = new Map<string, MicroUnitProgress>();
   private userId: string | undefined;
+  private sessionGeneration=0;
+  private loadGeneration=0;
   private listeners = new Set<() => void>();
   private pendingAttempts = new Map<string, string>();
 
   async hydrate(userId?: string, snapshot?: Pick<Payload, "paths">) {
+    if(this.userId!==userId) {
+      this.sessionGeneration++;
+      this.pendingAttempts.clear();
+      this.pathProgress.clear();
+      this.unitProgress.clear();
+      this.paths=[];
+    }
+    const load=++this.loadGeneration;
     this.userId = userId;
     const local = snapshot && userId ? await readAccountData<Pick<Payload, "pathProgress" | "unitProgress">>(userId, "micro-progress") : undefined;
     const result = snapshot ? { paths: snapshot.paths, pathProgress: local?.pathProgress ?? [], unitProgress: local?.unitProgress ?? [] } : await apiRequest<Payload>("/api/micro");
-    if (this.userId !== userId) return;
+    if (load!==this.loadGeneration || this.userId !== userId) return;
     this.paths = result.paths;
     this.pathProgress = new Map(result.pathProgress.map((progress) => [progress.pathId, progress]));
     this.unitProgress = new Map(result.unitProgress.map((progress) => [progress.unitId, progress]));
@@ -71,7 +81,10 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
   getUnitProgress(unitId: string) { return this.unitProgress.get(unitId); }
 
   resetAuthenticatedState() {
+    this.sessionGeneration++;
+    this.loadGeneration++;
     this.userId = undefined;
+    this.paths=[];
     this.pathProgress.clear();
     this.unitProgress.clear();
     this.pendingAttempts.clear();
@@ -89,7 +102,10 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       this.emit();
       return;
     }
-    const result = await apiRequest<{ progress: MicroPathProgress }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "start", pathId, contextCourseId }) });
+    const session=this.sessionGeneration;
+    const expectedRevision=this.paths.find(path=>path.id===pathId)?.revision;
+    const result = await apiRequest<{ progress: MicroPathProgress }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "start", pathId, contextCourseId, expectedRevision, expectedUserId:this.userId }) });
+    if(session!==this.sessionGeneration) return;
     this.pathProgress.set(pathId, result.progress);
     this.emit();
   }
@@ -115,14 +131,17 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
   }
 
   async completeStep(pathId: string, unitId: string, stepId: string, submission?: MicroLearningSubmission,contextCourseId?:string,metadata?:{visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}) {
-    const identity = JSON.stringify([this.userId,pathId,unitId,stepId,submission,contextCourseId,metadata?.decisionId,metadata?.choiceId,metadata?.visitId,metadata?.actionRunId]);
+    const session=this.sessionGeneration;
+    const expectedRevision=this.paths.find(path=>path.id===pathId)?.revision;
+    const identity = JSON.stringify([this.userId,pathId,expectedRevision,unitId,stepId,submission,contextCourseId,metadata?.decisionId,metadata?.choiceId,metadata?.visitId,metadata?.actionRunId]);
     const idempotencyKey = this.pendingAttempts.get(identity) ?? crypto.randomUUID();
     this.pendingAttempts.set(identity,idempotencyKey);
     const owner = this.userId;
     const activeStep = browserFirstRelease ? this.paths.find((path) => path.id === pathId)?.units.find((unit) => unit.id === unitId)?.steps.find((step) => step.id === stepId) : undefined;
     const result = browserFirstRelease
       ? { correct: Boolean(activeStep && isMicroReviewSubmissionCorrect(activeStep.interaction, submission)), completed: false, pathProgress: undefined, actionStepIds: undefined }
-      : await apiRequest<{ correct: boolean; completed: boolean; pathProgress?: MicroPathProgress; actionStepIds?: string[] }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "complete-step", pathId, unitId, stepId, submission,contextCourseId,idempotencyKey,...metadata }) });
+      : await apiRequest<{ correct: boolean; completed: boolean; pathProgress?: MicroPathProgress; actionStepIds?: string[] }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "complete-step", pathId, unitId, stepId, submission,contextCourseId,idempotencyKey,...metadata,expectedRevision,expectedUserId:owner??null }) });
+    if(session!==this.sessionGeneration) return {correct:false,completed:false};
     // An answered retry is new work; a network failure retains this exact identity.
     this.pendingAttempts.delete(identity);
     if (!owner || browserFirstRelease) {
@@ -144,7 +163,8 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       return { correct: true, completed: pathCompleted };
     }
     if (result.pathProgress) this.pathProgress.set(pathId, result.pathProgress);
-    await this.hydrate(this.userId);
+    await this.hydrate(owner);
+    if(session!==this.sessionGeneration) return {correct:false,completed:false};
     return { correct: result.correct, completed: result.completed, actionStepIds: result.actionStepIds };
   }
 
