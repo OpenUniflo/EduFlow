@@ -9,6 +9,8 @@ fixture=tests/fixtures/plan-c/course-release.sql
   echo "-- end synthetic fixture"
   cat tests/fixtures/plan-c/post-backup.sql
   echo "-- end backup changes"
+  cat tests/fixtures/plan-c/audited-positions.sql scripts/plan-c/stage-mappings.sql
+  echo "-- end staging"
   cat scripts/plan-c/replay-ledger.sql
 } | docker exec -i supabase_db_eduflow-plan-c-bootstrap bash -c "$(cat <<'INNER'
 set -euo pipefail
@@ -26,14 +28,15 @@ dir=$(mktemp -d)
 created=()
 cleanup(){
   for db in "${created[@]}";do dropdb "$db";done
-  rm -f "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
+  rm -f "$dir/stage" "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
   rmdir "$dir"
 }
 trap cleanup EXIT
 cat >"$dir/input"
 sed '/^-- end synthetic fixture$/,$d' "$dir/input" >"$dir/fixture"
 sed '1,/^-- end synthetic fixture$/d; /^-- end backup changes$/,$d' "$dir/input" >"$dir/changes"
-sed '1,/^-- end backup changes$/d' "$dir/input" >"$dir/replay"
+sed '1,/^-- end backup changes$/d; /^-- end staging$/,$d' "$dir/input" >"$dir/stage"
+sed '1,/^-- end staging$/d' "$dir/input" >"$dir/replay"
 [[ -s "$dir/replay" ]]
 restore(){
   local db=$1 image=$2
@@ -147,20 +150,25 @@ done
 echo "synthetic course and receipts restored in ${SECONDS}s cumulative"
 # A post-backup mapping decision. Exercise partial failure and idempotent replay
 # separately from the full receipt restore. No automatic merging of submissions.
-sql "$name" -c "insert into private.learning_point_migration_ledger
-(source_environment,position_key,source_node_id,source_digest,rule_version,batch_id,decision,reason)
-values ('local','rehearsal','unresolved',repeat('a',64),'1.6',gen_random_uuid(),'review','unverified')"
-sql "$name" <<'SQL'
-insert into private.learning_point_migration_ledger
-(source_environment,position_key,source_node_id,source_revision_id,source_digest,rule_version,batch_id,decision,target_revision_id)
-select 'local',kind||':'||n.id,r.node_id,r.id,encode(sha256(convert_to(to_jsonb(r)::text,'UTF8')),'hex'),
-       '1.6',gen_random_uuid(),kind,case when kind='copy' then n.current_revision_id else r.id end
-from private.class_point_copy_sources c
-join public.knowledge_node_revisions r on r.id=c.revision_id
-join public.knowledge_nodes n on n.id=c.node_id
-cross join (values('reference'),('copy')) kinds(kind);
+stage(){
+  sql "$name" <<SQL
+begin;
+\i $dir/stage
+$1
+\i $dir/replay
+commit;
 SQL
-[[ $(sql "$name" -c "select count(distinct decision) from private.learning_point_migration_ledger") == 3 ]]
+}
+stage ""
+[[ $(sql "$name" -c "select count(*) from private.learning_point_migration_ledger where
+ (decision='reference' and position_key like 'added:%') or (decision='copy' and position_key like 'edited:%')
+ or (decision='review' and reason='unverified-source' and position_key like 'unknown:%')
+ or (decision='review' and reason='unverified-source' and position_key like 'forged:%')
+ or (decision='review' and reason='unverified-copy' and position_key like 'lowered:%')") == 5 ]]
+staged=$(fingerprint "$name")
+stage ""
+[[ $staged == "$(fingerprint "$name")" ]]
+echo "A46 verified added, edited, unknown, forged and lowered requirements; repeat unchanged"
 sql "$name" -c "copy private.learning_point_migration_ledger to stdout" >"$dir/delta"
 replay(){
   sql "${name}_recovered" <<SQL
