@@ -1,3 +1,7 @@
+import {
+  platformReferences,
+  acceptPlatformReferences,
+} from "../../../src/features/course/learningPoints/platformReferences";
 import { studentPractice } from "../../../src/features/course/classroom/studentPractice";
 import { execFileSync } from "node:child_process";
 import handler from "../../../api/_handlers/classwork";
@@ -492,8 +496,45 @@ async function run() {
         .response,
       response,
     );
+    // An in-place update should only move unstarted deliveries within round two.
+    await call(student, "start", freshTask.id, {
+      releaseId: newView.releaseId,
+    });
+    const third = structuredClone(revised);
+    for (const task of third.assignments!) task.description = "Latest task";
+    await call(teacher, "save", null, {
+      state: third,
+      previewRuntime: applyCourseAuthoringDraft(data, third),
+      expectedRevision: 2,
+    });
+    await call(teacher, "publish", null, {
+      ...publication,
+      revision: 3,
+      requestId: crypto.randomUUID(),
+      expectedRounds: Object.fromEntries(
+        fresh.map((entry) => [entry.taskId, entry.roundId]),
+      ),
+    });
+    const changed = (await call(student, "mine")).deliveries.filter(
+      (entry) => entry.classId === room && entry.courseId === course,
+    );
+    assert.equal(changed.length, 6);
+    for (const entry of changed) {
+      const expected =
+        entry.roundNumber === 1 ? 1 : entry.id === freshTask.id ? 2 : 3;
+      assert.equal(entry.revision, expected);
+      const detail = await call(student, "delivery", entry.id);
+      assert.equal(
+        detail.task.description,
+        ["", "Answer", "Revised task", "Latest task"][expected],
+      );
+    }
+    assert.equal(
+      (await call(student, "delivery", freshTask.id)).releaseId,
+      newView.releaseId,
+    );
     console.log(
-      "PASS A05 new round isolates previous requirements, returned work and resubmission",
+      "PASS A05 unstarted version updates, started work freezes, new round isolates returned work and resubmission",
     );
     query(
       "delete from public.teaching_class_members where class_id='" +
@@ -629,6 +670,125 @@ async function run() {
     assert.equal(received[0].revisionId, ref.revisionId);
     console.log(
       "PASS platform base position, ownership, tamper rejection, confirmed class edition",
+    );
+    const forkId = "draft-" + crypto.randomUUID();
+    const legacy = {
+      ...emptyCourseAuthoringDraft(platform),
+      learningNotes: { [source]: "Short version" },
+    };
+    const review = platformReferences(
+      legacy,
+      [source],
+      {
+        nodes: [
+          {
+            id: source,
+            scope: "global",
+            status: "active",
+            currentRevisionId: ref.revisionId,
+            title: ref.title,
+            description: ref.description,
+            type: "conceptual",
+            masteryCriteria: [],
+            provenance: [],
+          },
+        ],
+        edges: [],
+        revisions: [],
+      },
+      platformRuntime,
+    );
+    const fork = acceptPlatformReferences(
+      review,
+      platformRuntime,
+      () => forkId,
+    );
+    const nextRuntime = applyCourseAuthoringDraft(platformRuntime, fork);
+    await call(
+      teacher,
+      "save",
+      null,
+      { state: fork, previewRuntime: nextRuntime, expectedRevision: 2 },
+      200,
+      platform,
+    );
+    for (const viewer of [teacher, student, other, stranger]) {
+      const points = (await call(viewer, "map-points")).points;
+      assert.equal(
+        points.some((p) => p.id === forkId),
+        viewer === teacher,
+      );
+    }
+    assert.equal(
+      query(
+        `select description from public.knowledge_nodes where id='${source}'`,
+      ),
+      "Body",
+    );
+    query(`begin;
+      insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+        values('${source}:r2','${source}',2,'Original','New version','conceptual','[]','${teacher}','Change after save');
+      update public.knowledge_nodes set current_revision_id='${source}:r2',description='New version' where id='${source}';
+      do $$ begin
+        begin
+          insert into public.curriculum_coverages(course_id,id,lesson_id,node_id,role,display_order)
+          values('${platform}','test-position','test-lesson','${forkId}','introduce',0);
+          raise exception 'private point became public';
+        exception when insufficient_privilege then null;
+        end;
+      end $$;
+      commit;`);
+    const forkPreview = await call(
+      teacher,
+      "preview",
+      null,
+      undefined,
+      200,
+      platform,
+    );
+    assert.equal(forkPreview.map.chapters[0].nodes[0].id, forkId);
+    await call(
+      teacher,
+      "publish",
+      null,
+      {
+        ...publication,
+        course: platform,
+        revision: 3,
+        taskIds: [],
+        expectedRounds: {},
+        requestId: crypto.randomUUID(),
+      },
+      200,
+      platform,
+    );
+    const copyAccess = (await call(student, "mine")).access.find(
+      (a) => a.courseId === platform && a.revision === 3,
+    );
+    const forkNodes = (await call(student, "course-map", copyAccess.id)).map
+      .chapters[0].nodes;
+    assert.equal(forkNodes.length, 1);
+    assert.equal(forkNodes[0].id, forkId);
+    assert.equal(forkNodes[0].content, "Short version");
+    assert.equal(
+      query(
+        `select revision_id from private.class_point_copy_sources where node_id='${forkId}'`,
+      ),
+      ref.revisionId,
+    );
+    assert.equal(
+      query(`select scope from public.knowledge_nodes where id='${forkId}'`),
+      "user",
+    );
+    assert.equal(
+      query(
+        `select description from public.knowledge_nodes where id='${source}'`,
+      ),
+      "New version",
+    );
+    await call(stranger, "course-map", copyAccess.id, undefined, 404);
+    console.log(
+      "PASS platform modified text forks privately, keeping original content and provenance",
     );
   }
   console.log(

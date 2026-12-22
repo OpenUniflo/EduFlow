@@ -16,6 +16,23 @@ begin
     or has_table_privilege('authenticated','public.course_authoring_drafts','insert,update,delete') then
     raise exception 'Course draft ownership guard missing';
   end if;
+  if exists(
+    select from (values
+      ('public.class_course_editions'::regclass,'record_platform_class_copies','private.record_platform_class_copies()'::regprocedure),
+      ('public.curriculum_coverages'::regclass,'guard_public_class_point','private.guard_public_class_point()'::regprocedure),
+      ('public.course_authoring_drafts'::regclass,'save_class_draft_points','private.save_class_draft_points()'::regprocedure),
+      ('public.course_authoring_drafts'::regclass,'verify_class_point_copy_sources','private.verify_class_point_copy_sources()'::regprocedure)
+    ) expected(rel,guard,proc) where not exists (
+      select from pg_trigger t where t.tgrelid=expected.rel and t.tgname=expected.guard
+        and t.tgfoid=expected.proc and t.tgenabled in ('O','A'))
+  ) then raise exception 'Missing active copy or publication guard'; end if;
+  if exists(select from public.curriculum_coverages p join public.courses c on c.id=p.course_id
+    join public.knowledge_nodes n on n.id=p.node_id where c.course_type='standard' and not c.class_scoped
+      and n.scope='user' and n.provenance @> '[{"source":"class-course"}]'::jsonb)
+    then raise exception 'Private class identity in public curriculum'; end if;
+  if exists(select from private.class_point_copy_sources s
+    join public.knowledge_node_revisions r on r.id=s.revision_id
+    where s.node_id=r.node_id) then raise exception 'Copy reuses original identity'; end if;
   foreach obj in array array[
     'public.class_course_access'::regclass,'public.class_course_publications'::regclass,
     'public.class_course_point_positions'::regclass,'public.class_point_readings'::regclass,

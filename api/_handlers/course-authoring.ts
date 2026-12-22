@@ -179,6 +179,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const expectedRevision = Number((request.body as { expectedRevision?: unknown }).expectedRevision);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 1) throw new ApiError(400, "invalid_authoring_revision", "A saved draft revision is required");
     const payload=await readAuthoringDraftPayload(server,courseId);
+    if((payload.state as CourseAuthoringDraftState)?.addedKnowledgeCandidates?.some(c=>c.replacedCoverageIds?.length))
+      throw new ApiError(409,"private_class_copy","本课包含班级专用副本，请在发布到班级时使用。公开发布前请移除副本或重新引用公开学习点。");
     assertPublishablePreview(payload);
     await assertPublishedH5PReferences(server,payload);
     requireReviewedReadiness(await courseReadiness(server,courseId,true),request.body.readinessDigest);

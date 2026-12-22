@@ -1,6 +1,7 @@
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import type { CourseAuthoringDraftState } from "../authoring/courseAuthoringDraft";
-import type { PointReference } from "./reference";
+import type { CourseRuntimeData } from "../runtime/courseRuntime";
+import { copyReferencedPoint, type PointReference } from "./reference";
 
 // Review existing placements without adding positions or changing their order.
 // This proposes a new binding for future class editions only.
@@ -8,6 +9,7 @@ export function platformReferences(
   state: CourseAuthoringDraftState,
   covered: readonly string[],
   graph: KnowledgeGraph,
+  runtime?: CourseRuntimeData,
 ) {
   const originals = new Map(
     graph.nodes
@@ -20,6 +22,7 @@ export function platformReferences(
   const pointReferences: Record<string, PointReference> = {};
   const learningNotes = { ...state.learningNotes };
   const pending: string[] = [];
+  const copies: Record<string, string> = {};
   for (const id of new Set(covered)) {
     const node = originals.get(id);
     if (!node && id.startsWith("draft-") && local.has(id)) continue;
@@ -31,10 +34,12 @@ export function platformReferences(
       continue;
     }
     const text = learningNotes[id];
-    if (text !== undefined && text !== node.description)
-      throw Error(
-        "「" + node.title + "」的旧正文与原文不同，请先核对并转为独立副本。",
-      );
+    if (text !== undefined && text !== node.description) {
+      if (!runtime) throw Error("旧正文有改动，需要独立副本。");
+      if (state.microPaths?.some((path) => path.knowledgeId === id))
+        throw Error("「" + node.title + "」有课程微学习，请先核对步骤和版本。");
+      copies[id] = text;
+    }
     delete learningNotes[id];
     pending.push(id);
     pointReferences[id] = {
@@ -44,7 +49,11 @@ export function platformReferences(
       supplement: "",
     };
   }
-  return { pending, next: { ...state, pointReferences, learningNotes } };
+  return {
+    pending,
+    copies,
+    next: { ...state, pointReferences, learningNotes },
+  };
 }
 
 export function prunePlatformReferences(
@@ -59,4 +68,46 @@ export function prunePlatformReferences(
       Object.entries(state.pointReferences).filter(([id]) => ids.has(id)),
     ),
   };
+}
+
+export function acceptPlatformReferences(
+  proposal: ReturnType<typeof platformReferences>,
+  runtime: CourseRuntimeData,
+  createId = () => "draft-knowledge-" + crypto.randomUUID(),
+) {
+  let result: CourseAuthoringDraftState = proposal.next;
+  for (const [source, body] of Object.entries(proposal.copies)) {
+    const positions = runtime.curriculumCoverages.filter(
+      (item) => item.nodeId === source,
+    );
+    const chapterId = runtime.lessons.find(
+      (lesson) => lesson.id === positions[0]?.lessonId,
+    )?.chapterId;
+    if (!chapterId || result.courseId !== runtime.course.id)
+      throw Error("学习点位置已改变，请重新核对。");
+    const id = createId();
+    const prepared = {
+      ...result,
+      assignments: result.assignments ?? runtime.assignments,
+      assignmentCoverages:
+        result.assignmentCoverages ?? runtime.assignmentCoverages,
+      addedKnowledgeNodeIds: [
+        ...result.addedKnowledgeNodeIds.filter((n) => n.nodeId !== source),
+        { nodeId: source, chapterId },
+      ],
+    };
+    result = copyReferencedPoint(prepared, source, id, body);
+    result = {
+      ...result,
+      removedKnowledgeNodeIds: [
+        ...new Set([...result.removedKnowledgeNodeIds, source]),
+      ],
+      addedKnowledgeCandidates: result.addedKnowledgeCandidates.map((c) =>
+        c.id === id
+          ? { ...c, replacedCoverageIds: positions.map((p) => p.id) }
+          : c,
+      ),
+    };
+  }
+  return result;
 }

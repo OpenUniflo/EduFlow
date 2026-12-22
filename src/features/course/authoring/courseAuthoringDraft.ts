@@ -8,7 +8,7 @@ import type { KnowledgeAccessContext, KnowledgeRepository } from "@/features/kno
 export const COURSE_AUTHORING_SCHEMA_VERSION = 2;
 export const UNASSIGNED_CHAPTER_ID = "authoring-unassigned";
 export type MaterialLink = { nodeId: string; materialId: string };
-export type DraftKnowledgeCandidate = { copiedFrom?: {nodeId:string; revisionId:string}; id: string; title: string; description: string; chapterId: string; splitFrom?: string; mergedFrom?: string[] };
+export type DraftKnowledgeCandidate = { replacedCoverageIds?:string[]; copiedFrom?: {nodeId:string; revisionId:string}; id: string; title: string; description: string; chapterId: string; splitFrom?: string; mergedFrom?: string[] };
 export type ManualNodePosition = { x: number; y: number };
 export type CourseAuthoringDraftState = {
   schemaVersion: 2;
@@ -148,6 +148,20 @@ function structuralRevision(state: CourseAuthoringDraftState) {
 }
 
 export function applyCourseAuthoringDraft(runtime: CourseRuntimeData, state: CourseAuthoringDraftState): CourseRuntimeData {
+  // Preserve lesson IDs, position order and material segments on an explicit
+  // platform fork. Replaying an already projected draft is a no-op.
+  const forks=state.addedKnowledgeCandidates.filter(c=>c.copiedFrom && c.replacedCoverageIds?.length);
+  if(forks.length){
+    const byCoverage=new Map(forks.flatMap(c=>c.replacedCoverageIds!.map(id=>[id,c] as const)));
+    const materialTargets=new Map(forks.map(c=>[c.copiedFrom!.nodeId,c.id]));
+    runtime={...runtime,curriculumCoverages:runtime.curriculumCoverages.map(position=>{
+      const fork=byCoverage.get(position.id);
+      return fork?.copiedFrom?.nodeId===position.nodeId ? {...position,nodeId:fork.id} : position;
+    }),materialKnowledgeCoverages:runtime.materialKnowledgeCoverages.map(link=>{
+      const nodeId=materialTargets.get(link.nodeId);
+      return nodeId ? {...link,nodeId} : link;
+    })};
+  }
   const removedChapterIds = new Set(state.removedChapterIds);
   let chapters = [...runtime.chapters.filter((chapter) => !removedChapterIds.has(chapter.id)), ...state.addedChapters.filter((chapter) => !removedChapterIds.has(chapter.id) && !runtime.chapters.some((base) => base.id === chapter.id))].map((chapter) => ({ ...chapter, ...state.chapterUpdates[chapter.id] }));
   const needsUnassigned = [...Object.values(state.knowledgeChapterOverrides), ...state.addedKnowledgeNodeIds.map((item) => item.chapterId), ...state.addedKnowledgeCandidates.map((item) => item.chapterId)].includes(UNASSIGNED_CHAPTER_ID);

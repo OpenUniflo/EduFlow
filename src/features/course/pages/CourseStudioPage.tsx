@@ -1,5 +1,5 @@
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
-import { platformReferences, prunePlatformReferences } from "../learningPoints/platformReferences";
+import { acceptPlatformReferences, platformReferences, prunePlatformReferences } from "../learningPoints/platformReferences";
 import { PlatformReferenceReview } from "../authoring/PlatformReferenceReview";
 import {createDraftWriter} from "../authoring/draftWriter";
 import { PublishPanel } from "../classroom/PublishPanel";
@@ -146,7 +146,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   function prepareClassPublish(){
     if(coursePreviewEnabled && runtime && draftState){
       try{
-        const proposal=platformReferences(draftState,runtime.curriculumCoverages.map(c=>c.nodeId),baseKnowledgeGraph);
+        const proposal=platformReferences(draftState,runtime.curriculumCoverages.map(c=>c.nodeId),baseKnowledgeGraph,runtime);
         if(proposal.pending.length){setReferenceReview(proposal);return;}
         if(!draftRevision || Object.keys(proposal.next.pointReferences).length!==Object.keys(draftState.pointReferences??{}).length){
           draftRef.current=proposal.next;
@@ -639,7 +639,11 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
 
       {referenceReview && referenceReview.next.courseId===courseId && <PlatformReferenceReview proposal={referenceReview}
         close={()=>setReferenceReview(undefined)}
-        accept={()=>{updateAuthoringDraft(()=>referenceReview.next);setReferenceReview(undefined);}}/>}
+        accept={()=>{
+          try{const next=acceptPlatformReferences(referenceReview,runtime);updateAuthoringDraft(()=>next);}
+          catch(error){setDesignActionNotice((error as Error).message);}
+          setReferenceReview(undefined);
+        }}/>}
       {classPublish && <PublishPanel pendingDraft={pendingSave} courseId={courseId} close={()=>setClassPublish(false)}/>}
       {designEnabled && presentation === "graph" ? <div className={`course-authoring-toolbar glass-v2 ${drawerOpen ? "drawer-open" : ""}`}>{saveStatus==="failed" && <button onClick={()=>draftRef.current && void persistDraft(draftRef.current)}>重试保存</button>}<button disabled={draftLoading || pendingSave} onClick={prepareClassPublish}>发布到班级</button><button disabled={draftLoading} onClick={createChapter} title="新建篇章" aria-label="新建篇章"><Plus size={14}/>新建篇章</button><button ref={knowledgeTriggerRef} disabled={draftLoading} onClick={()=>setKnowledgePickerOpen(true)} title="添加知识点" aria-label="添加知识点"><Plus size={14}/>添加知识点</button><button disabled={draftLoading} onClick={createCandidate} title="草稿知识点"><Sparkles size={14}/>草稿知识点</button><span/><button disabled={!historyStatus.canUndo || draftLoading} onClick={undoDraft} title="Undo · Cmd/Ctrl + Z"><Undo2 size={14}/>Undo</button><button disabled={!historyStatus.canRedo || draftLoading} onClick={redoDraft} title="Redo · Cmd/Ctrl + Shift + Z"><Redo2 size={14}/>Redo</button><button disabled={draftLoading} onClick={()=>{if(Object.keys(draftState?.manualNodePositions??{}).length&&!window.confirm("自动整理会覆盖手动布局，继续吗？"))return;updateAuthoringDraft(clearManualNodePositions);window.setTimeout(()=>graphRef.current?.fit(),80);}} title="自动整理"><WandSparkles size={14}/>自动整理</button><button className="publish" disabled={draftLoading || pendingSave || !draftRevision} onClick={()=>setPublishCheckOpen(true)}>{draftLoading ? "读取草稿…" : saveStatus==="saving" ? "保存中…" : "发布检查"}</button></div>:null}
       <div className={`atlas-graph-stage ${drawerOpen ? "drawer-open" : ""}`}><CourseGraph ref={graphRef} graphData={graphData} view={view} focusedChapterId={focusedChapterId} mode={mode} selectedId={selectedFlowId} searchMatchId={searchMatch} designEnabled={designEnabled} manualPositions={draftState?.manualNodePositions} onKnowledgeDrop={(nodeId,chapterId,position)=>updateAuthoringDraft((state)=>setManualNodePosition(moveCourseKnowledge(state,nodeId,chapterId),nodeId,position))} onDependencyCreate={createDependency} onDependencySelect={setSelectedDependencyId} onChapterClick={selectChapter} onChapterDoubleClick={focusChapter} onKnowledgeClick={selectKnowledge} onAssignmentClick={selectKnowledge} /></div>
