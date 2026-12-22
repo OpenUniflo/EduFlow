@@ -7,6 +7,8 @@ fixture=tests/fixtures/plan-c/course-release.sql
 # Commit only in the scratch database. The database and archive never leave Docker.
 { sed '$s/^rollback;$/commit;/' "$fixture"
   echo "-- end synthetic fixture"
+  cat tests/fixtures/plan-c/post-backup.sql
+  echo "-- end backup changes"
   cat scripts/plan-c/replay-ledger.sql
 } | docker exec -i supabase_db_eduflow-plan-c-bootstrap bash -c "$(cat <<'INNER'
 set -euo pipefail
@@ -24,13 +26,14 @@ dir=$(mktemp -d)
 created=()
 cleanup(){
   for db in "${created[@]}";do dropdb "$db";done
-  rm -f "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
+  rm -f "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
   rmdir "$dir"
 }
 trap cleanup EXIT
 cat >"$dir/input"
 sed '/^-- end synthetic fixture$/,$d' "$dir/input" >"$dir/fixture"
-sed '1,/^-- end synthetic fixture$/d' "$dir/input" >"$dir/replay"
+sed '1,/^-- end synthetic fixture$/d; /^-- end backup changes$/,$d' "$dir/input" >"$dir/changes"
+sed '1,/^-- end backup changes$/d' "$dir/input" >"$dir/replay"
 [[ -s "$dir/replay" ]]
 restore(){
   local db=$1 image=$2
@@ -60,9 +63,28 @@ restore "$name" "$dir/base"
 echo "bootstrap restored in ${SECONDS}s"
 sql "$name" -c "set role postgres;set eduflow.rehearse_copy=on" -f "$dir/fixture"
 [[ $(sql "$name" -c 'select count(*) from public.class_task_submissions') -gt 0 ]]
+# Restore the old cut and keep it separate. If submissions arrived, only
+# the later consistent dump can be used. Never overwrite or merge attempts.
+dump "$name" "$dir/before"
+baseline=$(fingerprint "$name")
+sql "$name" -c "set role postgres" -f "$dir/changes"
+restore "${name}_before" "$dir/before"
+[[ $(fingerprint "${name}_before") == "$baseline" ]]
+[[ $(fingerprint "$name") != "$baseline" ]]
 dump "$name" "$dir/current"
 restore "${name}_recovered" "$dir/current"
 [[ $(fingerprint "$name") == "$(fingerprint "${name}_recovered")" ]]
+for db in "$name" "${name}_recovered"; do
+  [[ $(sql "$db" <<'SQL'
+select count(*),
+ count(*) filter(where artifact#>>'{response,text}'='First' and status='needs_revision' and feedback='Please revise' and reviewed_at is not null),
+ count(*) filter(where artifact#>>'{response,text}'='Second' and withdrawn_at is not null and withdrawal_source='panel'),
+ count(*) filter(where artifact#>>'{response,text}'='Third' and status='accepted' and feedback='Reviewed' and reviewed_at is not null),
+ count(*) filter(where artifact->>'version'='1' and status='accepted' and feedback='Sample review')
+from public.class_task_submissions;
+SQL
+  ) == '4|1|1|1|1' ]]
+done
 echo "synthetic course and receipts restored in ${SECONDS}s cumulative"
 # A post-backup mapping decision. Exercise partial failure and idempotent replay
 # separately from the full receipt restore. No automatic merging of submissions.

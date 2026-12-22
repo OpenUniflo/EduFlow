@@ -20,6 +20,7 @@ import { courseViewState, panelParams, type EditorView } from "./editorView";
 import { studentPractice } from "./studentPractice";
 import { resolveCourseEntry } from "../pages/courseEntry";
 
+import { CourseNodeReading } from "./CourseNodeReading";
 import { ReadingConfirmation } from "./ReadingConfirmation";
 import { useClassData } from "./client";
 import { studentCourseVersions } from "./courseCatalog";
@@ -136,6 +137,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
+  const taskStates=showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined;
   const outputView=showPoints && params.get("connections")==="output" && view==="tree";
   const taskNames=new Map(data.map.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>[t.id,t.title] as const))));
   const point = showPoints ? data.map.chapters.flatMap(ch => ch.nodes).find(n => n.id === (params.get("point")??params.get("focus"))) : undefined;
@@ -194,10 +196,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
             optional={showPoints ? new Set(data.optional) : undefined}
             learned={showPoints ? new Set(data.learned) : undefined}
             practicePlan={showPoints ? undefined : practice}
-            taskStates={showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined}
-            nodeDetail={point && <>
-              <h2>{point.title}</h2>
-              {data.times?.[point.id] && <p>{pointTimeLabel(data.times[point.id])}</p>}
+            taskStates={taskStates}
+            nodeDetail={point && <CourseNodeReading map={data.map} node={point} openNode={inspectPoint}
+              taskStates={taskStates} openTask={openTask} progress={pointTimeLabel(data.times?.[point.id])}
+              notices={<>
               {outputView && data.connections?.filter(link=>link.source===point.id || link.target===point.id).map(link=>
                 <p key={JSON.stringify(link)}>{taskNames.get(link.sourceTask)} → {taskNames.get(link.targetTask)} · {
                   link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</p>)}
@@ -207,7 +209,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {data.pending?.includes(point.id) && <p>本学习点还有必修任务待发放。</p>}
               {data.awaitingReview?.includes(point.id) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
-              {point.content && <p className="ct-read">{point.content}</p>}
+              </>}
+              activities={<>
               {grant?.micro?.filter(path=>path.pointId===point.id).map(path=>{
                 const action=path.completedAt!==undefined ? "已完成" : path.started ? "继续学习" : "开始学习";
                 return <div key={path.id}>
@@ -221,11 +224,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {point.readingRequired && grant && <ReadingConfirmation key={JSON.stringify([grant.id,point.id])}
                 accessId={grant.id} pointId={point.id} minimum={point.minimumReadingSeconds??0}
                 locked={!!prerequisiteBlocked} done={grant.readings?.[point.id]!==undefined}/>}
-              {point.materials.map(material => <details key={material.id}>
-                <summary>{material.title}</summary><p className="ct-read">{material.content}</p>
-              </details>)}
-              {point.tasks.map(task => <button key={task.id} onClick={() => openTask(task.id)}>{task.title}{task.required && task.completionCriterion==="accepted" ? " · 需评价通过" : ""} · {byId.get(task.id)?.stateLabel ?? "待完成"}</button>)}
-            </>}
+              </>}/> }
             memory={memory}
             map={data.map}
             selected={point?.id ?? ""}

@@ -151,13 +151,21 @@ function Editor({
     [draft],
   );
   const liveMap = useMemo(
-    () =>
-      courseMap(
+    () => {
+      const projection=courseMap(
         runtime,
         new Map(knowledge.nodes.map((n) => [n.id, draft.pointReferences?.[n.id] ?? n])),
         {...draft.learningNotes,...Object.fromEntries(Object.entries(draft.pointReferences??{}).map(([id,ref])=>[id,referenceBody(ref)]))},
         draft.knowledgeOrder, knowledge.edges.filter(e=>e.relation==="prerequisite"), draft.materialVersions,
-      ),
+      );
+      const required=new Set(draft.requiredReadings);
+      for(const chapter of projection.chapters) for(const point of chapter.nodes) {
+        if(!required.has(point.id)) continue;
+        point.readingRequired=true;
+        point.minimumReadingSeconds=draft.readingSeconds?.[point.id];
+      }
+      return projection;
+    },
     [runtime, knowledge, draft],
   );
   const map:ClassCourseMap=past?issued?.map??{title:base.course.title,chapters:[]}:liveMap

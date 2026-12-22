@@ -19,11 +19,15 @@ export function CourseNodeReading({
   previousTasks,
   tasksOnly,
   progress,
+  notices,
+  activities,
 }: DetailProps & {
   openTask(id: string): void;
   openNode(id: string): void;
   tasksOnly?: boolean;
   progress?: string;
+  notices?:ReactNode;
+  activities?:ReactNode;
 }) {
   const chapter = map.chapters.findIndex((c) =>
     c.nodes.some((n) => n.id === node.id),
@@ -35,7 +39,7 @@ export function CourseNodeReading({
   );
   const related = map.chapters
     .flatMap((c) => c.nodes)
-    .filter((n) => prior.has(n.id));
+    .filter((n) => prior.delete(n.id));
   return (
     <article className="course-reading">
       <div className="cr-eyebrow">
@@ -44,11 +48,13 @@ export function CourseNodeReading({
       </div>
       <h2>{node.title}</h2>
       {progress && <small>{progress}</small>}
+      {notices}
       {!tasksOnly && (
         <>
           <section>
             <h3>学习内容</h3>
-            <p>{node.content || "尚无学习内容。"}</p>
+            {node.content ? <p className="ct-read">{node.content}</p> : !node.tasks.length && !activities && <p>尚无学习内容。</p>}
+            {activities ?? (node.readingRequired && <p>需确认读完正文{node.minimumReadingSeconds ? "，最低阅读 "+node.minimumReadingSeconds+" 秒" : ""}。</p>)}
           </section>
           <section>
             <h3>关联材料</h3>
@@ -87,7 +93,7 @@ export function CourseNodeReading({
       </section>
       {!tasksOnly && (
         <section>
-          <h3>先修知识</h3>
+          <h3>前置{pointLabel}</h3>
           {related.length ? (
             related.map((n) => (
               <button
@@ -95,7 +101,7 @@ export function CourseNodeReading({
                 key={n.id}
                 onClick={() => openNode(n.id)}
               >
-                {n.title}
+                {n.title} · {map.relations?.some(edge=>edge.target===node.id && edge.source===n.id && edge.strength!=="soft")?"必修":"建议"}
                 <ChevronRight size={14} />
               </button>
             ))
