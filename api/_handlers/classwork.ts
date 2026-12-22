@@ -1,3 +1,4 @@
+import { resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
 import { hasReading } from "../../src/features/course/classroom/courseRelease.js";
@@ -167,7 +168,7 @@ async function draft(db: DB, actor: string, courseId: string) {
     data(
       await db
         .from("knowledge_nodes")
-        .select("id,title,description")
+        .select("id,title,description,current_revision_id")
         .eq("status", "active")
         .eq("scope", "global")
         .in("id", covered),
@@ -175,6 +176,10 @@ async function draft(db: DB, actor: string, courseId: string) {
   const candidates = state.addedKnowledgeCandidates.filter(
     (n) => covered.includes(n.id) && n.id.startsWith("draft-"),
   );
+  const preview = planCPreview();
+  const notes = preview ? await resolveReferences(db,state,nodes) : state.learningNotes;
+  if (preview && covered.some(id=>!nodes.some(n=>n.id===id) && !candidates.some(n=>n.id===id)))
+    throw new ApiError(409,"point_unavailable","课程包含已不可用的学习点，请先核对。");
   const facts = new Map(
     [...candidates, ...nodes].map((n) => [
       n.id,
@@ -244,14 +249,17 @@ async function draft(db: DB, actor: string, courseId: string) {
   const map = courseMap(
     runtime,
     facts,
-    state.learningNotes,
+    notes,
     state.knowledgeOrder,
     [...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...state.addedDependencies.filter(e=>e.relation==="prerequisite")].filter(e=>!state.removedDependencyIds.includes(e.id)),state.materialVersions,
   );
   const included = new Set(source.tasks.map((t) => t.id));
   for (const ch of map.chapters)
-    for (const n of ch.nodes)
+    for (const n of ch.nodes) {
       n.tasks = n.tasks.filter((t) => included.has(t.id));
+      const shared = nodes.find(row=>row.id===n.id);
+      if (preview && shared) n.revisionId = state.pointReferences?.[n.id]?.revisionId ?? shared.current_revision_id;
+    }
   return { ...source, drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
 }
 function brief(requirements: PracticeTask) {
@@ -507,9 +515,11 @@ export default handleApi(async (req, res) => {
   }
   if (op === "reusable-knowledge") {
     const id=parse(z.string().min(1).max(256),req.query.id);
-    const node=data(await db.from("knowledge_nodes").select("id,title").eq("id",id)
+    const node=data(await db.from("knowledge_nodes").select("id,title,description,current_revision_id").eq("id",id)
       .eq("status","active").eq("scope","global").maybeSingle());
-    json(res,200,{title:node?.title??null});
+    json(res,200,{title:node?.title??null,...(preview && node ? {reference:{
+      revisionId:node.current_revision_id,title:node.title,description:node.description,supplement:"",
+    }} : {})});
     return;
   }
   if (op === "classes") {

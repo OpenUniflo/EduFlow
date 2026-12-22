@@ -1,3 +1,4 @@
+import { copyReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
 import {Eye,Send,ArrowLeft,Workflow,FilePenLine,Info,Undo2,ClipboardCheck} from "lucide-react"
 import {Modal} from "./RatingStudio"
@@ -151,8 +152,8 @@ function Editor({
     () =>
       courseMap(
         runtime,
-        new Map(knowledge.nodes.map((n) => [n.id, n])),
-        draft.learningNotes,
+        new Map(knowledge.nodes.map((n) => [n.id, draft.pointReferences?.[n.id] ?? n])),
+        {...draft.learningNotes,...Object.fromEntries(Object.entries(draft.pointReferences??{}).map(([id,ref])=>[id,referenceBody(ref)]))},
         draft.knowledgeOrder, knowledge.edges.filter(e=>e.relation==="prerequisite"), draft.materialVersions,
       ),
     [runtime, knowledge, draft],
@@ -160,7 +161,26 @@ function Editor({
   const map:ClassCourseMap=past?issued?.map??{title:base.course.title,chapters:[]}:liveMap
   const nodes = map.chapters.flatMap((c) => c.nodes),
     selected = nodes.find((n) => n.id === node);
-  const notes=buffers[node]??selected?.content??""
+  const reference=draft.pointReferences?.[node];
+  const savedNotes=reference?.supplement??selected?.content??"";
+  const notes=buffers[node]??savedNotes;
+  function withNotes(changes:Record<string,string>){
+    const learningNotes={...draft.learningNotes};
+    const pointReferences={...draft.pointReferences};
+    for (const [id,value] of Object.entries(changes)){
+      if (pointReferences[id]) pointReferences[id]={...pointReferences[id],supplement:value};
+      else learningNotes[id]=value;
+    }
+    return {...draft,learningNotes,pointReferences};
+  }
+  async function forkPoint(){
+    if (!reference || !window.confirm("将创建独立副本，学习进度不与原点互认。继续编辑副本？")) return;
+    const id="draft-knowledge-"+crypto.randomUUID();
+    try {
+      const next=copyReferencedPoint(draft,node,id,referenceBody({...reference,supplement:notes}));
+      if(await commit(next)){dropBuffer(node);inspect(id);}
+    } catch(e){fail((e as Error).message);}
+  }
   const dropBuffer=(id:string)=>buffer(prev=>{const copy={...prev};delete copy[id];return copy})
   const infoValue=info??{title:runtime.course.title,targetOutcome:runtime.course.targetOutcome??""}
   useEffect(()=>{
@@ -386,10 +406,14 @@ function Editor({
               <button
                 disabled={busy}
                 onClick={async () => {
+                  let next=addExistingKnowledge(draft,n.id,chapter);
                   if(!draft.addedKnowledgeCandidates.some(c=>c.id===n.id)){
                     setBusy(true);
                     try{
-                      const result=await classRequest<{title:string|null}>("reusable-knowledge",{id:n.id});
+                      const result=await classRequest<{title:string|null;reference?:PointReference}>("reusable-knowledge",{id:n.id});
+                      if(result.reference){
+                        next={...next,pointReferences:{...next.pointReferences,[n.id]:result.reference}};
+                      }
                       if(result.title!==n.title){
                         fail("当前课程库无法复用「"+n.title+"」。请选择其他知识点，或在本章创建知识点。");
                         return;
@@ -397,7 +421,7 @@ function Editor({
                     }catch(e){fail((e as Error).message);return}
                     finally{setBusy(false)}
                   }
-                  await insertPoint(addExistingKnowledge(draft, n.id, chapter),n.id);
+                  await insertPoint(next,n.id);
                 }}
               >
                 复用
@@ -546,9 +570,12 @@ function Editor({
     detail = (
       <>
         <h2>{selected.title}</h2>
-        <h3>学习内容</h3><p className="ct-read">{selected.content || "尚无学习内容。"}</p>
-        <details key={selected.id+"-content"} open={buffers[node]!==undefined||undefined}><summary>编辑学习内容</summary><label>学习内容<textarea value={notes} onChange={e=>{const value=e.target.value;if(value===selected.content)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
-        <button disabled={busy || notes===selected.content} onClick={e=>{const form=e.currentTarget.closest("details");void commit({...draft,learningNotes:{...draft.learningNotes,[node]:notes}}).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>
+        <h3>{reference?"原有内容":"学习内容"}</h3>
+        <p className="ct-read">{(reference?.description??selected.content) || "尚无学习内容。"}</p>
+        {reference && <><button disabled={busy} onClick={forkPoint}>创建副本并修改原文</button>
+          {reference.supplement && <p className="ct-read">{reference.supplement}</p>}</>}
+        <details key={selected.id+"-content"} open={buffers[node]!==undefined||undefined}><summary>{reference?"编辑本课补充":"编辑学习内容"}</summary><label>{reference?"本课补充":"学习内容"}<textarea value={notes} onChange={e=>{const value=e.target.value;if(value===savedNotes)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
+        <button disabled={busy || notes===savedNotes} onClick={e=>{const form=e.currentTarget.closest("details");void commit(withNotes({[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>
         <h3>关联材料</h3>
         {!selected.materials.length&&<p>暂无关联材料</p>}
         {selected.materials.map((m) => (
@@ -746,7 +773,7 @@ function Editor({
        <button onClick={()=>leaving(false)}>继续编辑</button>
        <button onClick={exit} disabled={busy}>放弃修改</button>
        <button className="rf-primary" disabled={busy||!infoValue.title.trim()} onClick={async()=>{
-        if(await commit({...draft,learningNotes:{...draft.learningNotes,...buffers},...(info?{courseInfo:info}:{})}))exit()
+        if(await commit({...withNotes(buffers),...(info?{courseInfo:info}:{})}))exit()
        }}>保存草稿并离开</button></>}><p>课程信息和学习内容暂存在本页，保存后才能用于发布。</p>{error&&<p role="alert">{error}</p>}</Modal>}
       {newName&&<Modal title="新建章节" close={()=>setNewName(undefined)}><form onSubmit={e=>{e.preventDefault();if(newName.title.trim())void saveChapter(newName.after,newName.title.trim())}}>
       <label>章节名称<input autoFocus required maxLength={120} value={newName.title} onChange={e=>setNewName({...newName,title:e.target.value})}/></label>

@@ -1,0 +1,71 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
+import { referenceBody } from "../../src/features/course/learningPoints/reference.js";
+import { ApiError } from "./http.js";
+import { dataOrThrow } from "./query.js";
+
+function invalid() {
+  return new ApiError(409,"reference_changed","原学习点的修订或正文无法核对，请重新引用或创建独立副本。");
+}
+
+export function verifyReference(
+  ref: NonNullable<CourseAuthoringDraftState["pointReferences"]>[string],
+  original: {id:string; node_id:string; title:string; description:string} | undefined,
+  id:string,
+) {
+  if (!original || original.node_id !== id || original.id !== ref.revisionId ||
+      ref.title !== original.title || ref.description !== original.description ||
+      typeof ref.supplement !== "string") throw invalid();
+  return referenceBody(ref);
+}
+
+/** Only active global points selected by the server may be shared. Never use
+ * the draft's cached body, candidate list or provenance as a permission. */
+export async function resolveReferences(db:SupabaseClient, state:CourseAuthoringDraftState,
+  nodes: {id:string;title:string;description:string;current_revision_id:string}[]) {
+  const notes = {...state.learningNotes};
+  const references = state.pointReferences ?? {};
+  const global = new Map(nodes.map(node=>[node.id,node]));
+  const ids = Object.keys(references);
+  for (let start=0; start<ids.length; start+=50) {
+    const batch = ids.slice(start,start+50);
+    if (batch.some(id=>!global.has(id) || !references[id]?.revisionId || notes[id]!==undefined)) throw invalid();
+    const result = await db.from("knowledge_node_revisions").select("id,node_id,title,description")
+      .in("id",batch.map(id=>references[id].revisionId));
+    const rows = dataOrThrow(result.data,result.error,"Read pinned point revisions") ?? [];
+    for (const id of batch) {
+      const ref = references[id];
+      notes[id]=verifyReference(ref,rows.find(row=>row.id===ref.revisionId),id);
+      global.get(id)!.title=ref.title;
+    }
+  }
+  for (const node of nodes) {
+    if (!Object.prototype.hasOwnProperty.call(references,node.id) && notes[node.id]!==undefined && notes[node.id]!==node.description)
+      throw invalid();
+  }
+  return notes;
+}
+
+export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuthoringDraftState,
+  previous:CourseAuthoringDraftState | undefined) {
+  const refs=state.pointReferences ?? {};
+  const before=previous?.pointReferences ?? {};
+  const keys=Object.keys(refs);
+  for(const id of Object.keys(before)) {
+    if(!Object.prototype.hasOwnProperty.call(refs,id) && state.addedKnowledgeNodeIds?.some(item=>item.nodeId===id)) throw invalid();
+  }
+  if (!keys.length) return;
+  const nodes = [];
+  for(let i=0;i<keys.length;i+=50) {
+    const batch=keys.slice(i,i+50);
+    const result=await db.from("knowledge_nodes").select("id,title,description,current_revision_id")
+      .eq("scope","global").eq("status","active").in("id",batch);
+    for(const node of dataOrThrow(result.data,result.error,"Verify shared point visibility") ?? []) {
+      const ref=refs[node.id];
+      if(!ref || !state.addedKnowledgeNodeIds?.some(p=>p.nodeId===node.id)
+        || (ref.revisionId!==before[node.id]?.revisionId && ref.revisionId!==node.current_revision_id)) throw invalid();
+      nodes.push(node);
+    }
+  }
+  await resolveReferences(db,state,nodes);
+}

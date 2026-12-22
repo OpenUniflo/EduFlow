@@ -1,3 +1,6 @@
+import { planCPreview } from "../_lib/planCPreview.js";
+import { validateReferenceEdits } from "../_lib/courseReferences.js";
+import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
@@ -135,8 +138,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (!Number.isInteger(expectedRevision) || expectedRevision < 0) throw new ApiError(400, "invalid_authoring_revision", "expectedRevision is required");
     assertDraftShape(courseId, body.state, body.previewRuntime);
     const payload = { state: body.state, previewRuntime: body.previewRuntime };
-    const currentResult = await server.from("course_authoring_drafts").select("revision").eq("course_id", courseId).maybeSingle();
+    const checkRefs = author.class_scoped && planCPreview();
+    const currentResult = await server.from("course_authoring_drafts").select(checkRefs ? "revision,payload" : "revision").eq("course_id", courseId).maybeSingle();
     const current = dataOrThrow(currentResult.data as Row | null, currentResult.error, "Authoring draft revision lookup");
+    if (checkRefs) await validateReferenceEdits(server,body.state as CourseAuthoringDraftState,
+      (current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state);
     if (!current) {
       if (expectedRevision !== 0) throw new ApiError(409, "authoring_draft_conflict", "The draft changed in another session. Reload before saving again.");
       const inserted = await server.from("course_authoring_drafts").insert({ course_id: courseId, author_user_id: user.id, schema_version: 2, payload, revision: 1 }).select("revision,updated_at").maybeSingle();

@@ -1,5 +1,6 @@
 import type { CourseRuntimeData } from "../runtime/courseRuntime";
 export type CourseMapNode = {
+  revisionId?: string;
   id: string;
   title: string;
   content: string;

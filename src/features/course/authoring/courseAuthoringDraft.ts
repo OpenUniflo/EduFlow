@@ -1,3 +1,4 @@
+import type { PointReference } from "../learningPoints/reference";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { CurriculumChapter, Material, MaterialKnowledgeCoverage, CourseAssignment, AssignmentCoverage } from "@/features/course/types";
 import type { MicroLearningPath } from "@/features/learning/micro/microLearning";
@@ -7,7 +8,7 @@ import type { KnowledgeAccessContext, KnowledgeRepository } from "@/features/kno
 export const COURSE_AUTHORING_SCHEMA_VERSION = 2;
 export const UNASSIGNED_CHAPTER_ID = "authoring-unassigned";
 export type MaterialLink = { nodeId: string; materialId: string };
-export type DraftKnowledgeCandidate = { id: string; title: string; description: string; chapterId: string; splitFrom?: string; mergedFrom?: string[] };
+export type DraftKnowledgeCandidate = { copiedFrom?: {nodeId:string; revisionId:string}; id: string; title: string; description: string; chapterId: string; splitFrom?: string; mergedFrom?: string[] };
 export type ManualNodePosition = { x: number; y: number };
 export type CourseAuthoringDraftState = {
   schemaVersion: 2;
@@ -26,6 +27,7 @@ export type CourseAuthoringDraftState = {
   courseInfo?: {title:string;targetOutcome:string};
   knowledgeOrder?: string[];
   materialVersions?:Record<string,number>;
+  pointReferences?: Record<string,PointReference>;
   learningNotes?: Record<string,string>;
   addedDependencies: KnowledgeEdge[];
   removedDependencyIds: string[];

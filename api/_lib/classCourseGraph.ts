@@ -40,7 +40,7 @@ export async function readClassCourseGraph(db: ClassDB, courseId: string, map: C
       if (!text || !(row.scope === "global" || (row.scope === "user" && ownedByCourse))) continue;
       nodes.push({
         id: row.id, type: row.node_type, scope: row.scope, ownerId: row.owner_id ?? undefined,
-        currentRevisionId: row.current_revision_id, status: row.status,
+        currentRevisionId: text.revisionId ?? row.current_revision_id, status: row.status,
         title: text.title, description: text.content, masteryCriteria: [], provenance: [],
       });
     }

@@ -10,6 +10,8 @@ declare
   point text := 'draft-' || gen_random_uuid()::text;
   request uuid := gen_random_uuid();
   second_room uuid := gen_random_uuid();
+  shared_point text := 'shared-'||gen_random_uuid()::text;
+  shared_item jsonb;
   snapshot jsonb;
   tasks jsonb := '[{"id":"practice","title":"Sample task"}]';
   item jsonb := jsonb_build_object('id',point,'title','Sample point','description','Sample reading');
@@ -30,6 +32,20 @@ begin
     values(course,teacher,2,jsonb_build_object('state',jsonb_build_object('addedKnowledgeCandidates',jsonb_build_array(item))));
   snapshot := jsonb_build_object('title','Sample course','chapters',jsonb_build_array(jsonb_build_object(
     'id','ch','nodes',jsonb_build_array(item || '{"content":"Sample reading","tasks":[{"id":"practice","title":"Sample task"}],"materials":[]}'::jsonb))));
+  insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
+    values(shared_point,'Sample shared','New','conceptual','[]','global','[]',shared_point||':r2','active');
+  insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+    values(shared_point||':r1',shared_point,1,'Sample shared','Original','conceptual','[]',teacher::text,'Sample'),
+          (shared_point||':r2',shared_point,2,'Sample shared','New','conceptual','[]',teacher::text,'Sample');
+  shared_item := jsonb_build_object('id',shared_point,'title','Sample shared','content',E'Original\n\nAddition',
+    'revisionId',shared_point||':r1','tasks','[]'::jsonb,'materials','[]'::jsonb);
+  snapshot := jsonb_insert(snapshot,'{chapters,0,nodes,1}',shared_item);
+  begin
+    perform public.publish_class_course(teacher,room,course,1,jsonb_set(snapshot,'{chapters,0,nodes,1,content}','"Shortened"'),
+      '[]','update',array[student],request,'{}');
+    raise exception 'Edited source passed as a reference';
+  exception when invalid_parameter_value then null;
+  end;
   begin
     perform public.publish_class_course(student,room,course,1,snapshot,'[]','update',array[student],request,'{}');
     raise exception 'Student could publish';
@@ -49,7 +65,8 @@ begin
     perform public.publish_class_course(teacher,room,course,1,snapshot,'[]','update',array[student],request,'{}');
   end loop;
   if (select count(*) from public.class_course_access where class_id=room and student_id=student) <> 1
-     or (select count(*) from public.class_course_point_positions where course_id=course) <> 1
+     or (select count(*) from public.class_course_point_positions where course_id=course) <> 2
+     or not exists(select from public.class_course_point_positions where course_id=course and node_revision_id=shared_point||':r1')
      or exists(select from public.class_task_releases where class_id=room)
      or exists(select from public.class_task_deliveries where student_id=student) then
     raise exception 'Reading access was not independent and idempotent';
