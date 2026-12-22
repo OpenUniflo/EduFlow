@@ -88,6 +88,7 @@ export function PublishPanel({
 }) {
   const preview = useClassData<{
     canPublishReading?: boolean;
+    emptyPoints?: string[];
     audience?: ClassPointAudience;
     tasks: PracticeTask[];
     excluded: TaskExclusion[];
@@ -123,7 +124,8 @@ export function PublishPanel({
   const available = preview.data?.tasks.filter(t => !taskId || t.id === taskId) ?? [];
   const tasks = available.filter(t => !selection || selection.includes(t.id));
   const reading = !taskId && !!preview.data?.canPublishReading && mode === "update";
-  const ready = tasks.length > 0 || reading;
+  const emptyPoints = preview.data?.emptyPoints ?? [];
+  const ready = !emptyPoints.length && (tasks.length > 0 || reading);
   const excluded = preview.data?.excluded.filter(t => !taskId || t.id === taskId) ?? [];
   const {draftOnly, incomplete} = publicationGroups(excluded, generalIds);
   const title = taskId ? "布置任务给班级" : "发布课程到班级";
@@ -193,6 +195,7 @@ export function PublishPanel({
             {(preview.error || classes.error) && (
               <p role="alert">{preview.error || classes.error}</p>
             )}
+            {!!emptyPoints.length && <p role="alert">以下学习点缺少学习内容，请补充正文或可发布的实践任务后再发布。{emptyPoints.join("、")}</p>}
             {pendingDraft&&<p role="alert">请先保存本页修改，再发布课程。</p>}
             {preview.data && (
               <>

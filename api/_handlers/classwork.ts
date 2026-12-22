@@ -7,7 +7,7 @@ import { classPointProgress } from "../_lib/classPointProgress.js";
 import { assertSharedEdgesIntact, resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
-import { hasReading, releaseIssues } from "../../src/features/course/classroom/courseRelease.js";
+import { releaseContent, releaseIssues } from "../../src/features/course/classroom/courseRelease.js";
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
@@ -230,7 +230,16 @@ async function draft(db: DB, actor: string, courseId: string) {
       const shared = nodes.find(row=>row.id===n.id);
       if (preview && shared) n.revisionId = state.pointReferences?.[n.id]?.revisionId ?? shared.current_revision_id;
     }
-  return { ...source, drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
+  const blankReferences = preview ? map.chapters.flatMap(ch => ch.nodes
+    .filter(n => n.revisionId && !n.content.trim()).map(n => n.id)) : [];
+  const paths = blankReferences.length ? await allRows(db.from("micro_learning_paths")
+    .select("id,knowledge_id,micro_units!inner(id,micro_steps!inner(id))")
+    .eq("scope","global").is("course_id",null).eq("mode","learn").eq("status","published")
+    .eq("micro_units.required",true).in("knowledge_id",blankReferences).order("id"),
+    "Check published learning steps") : [];
+  const content = preview ? releaseContent(map,new Set(paths.map(path=>String(path.knowledge_id))))
+    : {canPublishReading:false,emptyPoints:[]};
+  return { ...source, ...content, drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
 }
 function brief(requirements: PracticeTask) {
   const { starter, ...task } = publicTask(requirements);
@@ -466,7 +475,7 @@ export default handleApi(async (req, res) => {
     const counts=points.length ? await allRows(db.from("class_point_audience")
       .select("class_id,node_id,visible_count").eq("teacher_id",actor).eq("course_id",courseId)
       .order("class_id").order("node_id"),"Read current point audience") : [];
-    json(res, 200, { ...source, canPublishReading: preview && hasReading(source.map),
+    json(res, 200, { ...source,
       ...(preview ? {audience:{points,counts:counts.map(row=>({
         classId:row.class_id,pointId:row.node_id,visible:Number(row.visible_count),
       }))}} : {}) });
@@ -496,6 +505,8 @@ export default handleApi(async (req, res) => {
     if (selected && (tasks.length !== selected.length || (p.taskId && (selected.length !== 1 || selected[0] !== p.taskId))))
       throw new ApiError(409,"selection_changed","任务范围已变更，请重新核对。");
     if((p.taskIds || preview) && !p.expectedRounds)throw new ApiError(409,"missing_preview","请重新核对任务轮次。");
+    if (source.emptyPoints.length)
+      throw new ApiError(422,"empty_learning_point","请为缺少学习内容的学习点补充正文或可发布的实践任务。");
     if (preview && releaseIssues(source.map,source.tasks).length)
       throw new ApiError(422,"invalid_learning_route","请检查空章节、未安排的任务和无法满足的前置条件。");
     for (const task of tasks) for(const sample of task.cases) {
@@ -503,7 +514,7 @@ export default handleApi(async (req, res) => {
         throw new ApiError(422, "local_files_only", "案例文件须由学生在本机选择。");
       await checkFiles(db,actor,sample.input,task.inputSchema,true);
     }
-    if (!tasks.length && preview && (!p.taskIds || p.mode !== "update" || !hasReading(source.map))) {
+    if (!tasks.length && preview && (!p.taskIds || p.mode !== "update" || !source.canPublishReading)) {
       throw new ApiError(422, "empty_course", "请先添加可阅读的学习点或选择可发布的任务。");
     }
     if (!tasks.length && !preview) throw new ApiError(422,"no_workflow_tasks","请先补全一个可发布的工作流实训。");

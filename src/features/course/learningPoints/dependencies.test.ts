@@ -63,11 +63,16 @@ it("rejects a required prerequisite with only optional exercises or untracked te
 });
 
 it("counts new access per class and rejects bare attachments as standalone learning",async()=>{
-  const {newPointAudience,hasReading}=await import("../classroom/courseRelease");
+  const {newPointAudience,releaseContent}=await import("../classroom/courseRelease");
   const node={id:"n",title:"Point",content:" ",tasks:[],materials:[{id:"m",title:"File",content:"Attachment"}]};
   const input={points:[node,node],counts:[{classId:"one",pointId:"n",visible:1}]};
   expect(newPointAudience(input,"one",1)).toEqual([]);
   expect(newPointAudience(input,"one",3)).toMatchObject([{count:2}]);
   expect(newPointAudience(input,"two",3)).toMatchObject([{count:3}]);
-  expect(hasReading({title:"Course",chapters:[{id:"ch",title:"Chapter",nodes:[node]}]})).toBe(false);
+  const check=(nodes:import("../classroom/courseMap").CourseMapNode[])=>releaseContent(
+    {title:"Course",chapters:[{id:"ch",title:"Chapter",nodes}]},new Set(["n"]));
+  expect(check([node])).toEqual({canPublishReading:false,emptyPoints:["Point"]});
+  expect(check([node,{...node,id:"read",content:"Text"}])).toEqual({canPublishReading:true,emptyPoints:["Point"]});
+  expect(check([{...node,revisionId:"pinned"}])).toEqual({canPublishReading:true,emptyPoints:[]});
+  expect(check([{...node,tasks:[{id:"t",title:"Task"}]}])).toEqual({canPublishReading:false,emptyPoints:[]});
 });

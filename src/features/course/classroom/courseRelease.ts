@@ -12,9 +12,16 @@ export type IssuedMicro = {
 export type CourseAccess = Pick<StudentDelivery,
   "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { externalBlocks?:string[]; readings?:Record<string,number>; micro?:IssuedMicro[] };
 
-export function hasReading(map: ClassCourseMap) {
-  return map.chapters.some(chapter => chapter.nodes.some(point =>
-    point.content.trim().length > 0));
+/** Only author-visible, executable shared Micro paths count. A bare attachment
+ * or an excluded draft task cannot make an empty position publishable. */
+export function releaseContent(map: ClassCourseMap, micro: ReadonlySet<string> = new Set()) {
+  const emptyPoints = new Set<string>();
+  let canPublishReading = false;
+  for (const chapter of map.chapters) for (const point of chapter.nodes) {
+    if (point.content.trim() || (point.revisionId && micro.has(point.id))) canPublishReading = true;
+    else if (!point.tasks.length) emptyPoints.add(point.title || chapter.title);
+  }
+  return {canPublishReading, emptyPoints: [...emptyPoints]};
 }
 
 export type ClassPointAudience = {
