@@ -182,8 +182,12 @@ export default function App() {
       const authSession = data.session;
       if (!active) return;
       try {
-        await hydratePublicApplicationServices();
-        if (!authSession) return;
+        // API requests carry the current Supabase session. Load the catalog
+        // once under that identity so private paths never enter a guest cache.
+        if (!authSession) {
+          await hydratePublicApplicationServices();
+          return;
+        }
         const profile = await hydrateApplicationServices(authSession.user.id);
         if (!active) return;
         const name = profile.displayName || authSession.user.email?.split("@")[0] || "学习者";
@@ -330,8 +334,8 @@ export default function App() {
   }
 
   async function reloadArchiveData() {
-    await hydratePublicApplicationServices();
     if (session) await hydrateApplicationServices(session.userId);
+    else await hydratePublicApplicationServices();
   }
 
   async function retryStartup() {
@@ -339,8 +343,11 @@ export default function App() {
     setStartupError("");
     try {
       const { data } = await supabaseClient.auth.getSession();
-      await hydratePublicApplicationServices();
-      if (!data.session) { setSession(null); return; }
+      if (!data.session) {
+        setSession(null);
+        await hydratePublicApplicationServices();
+        return;
+      }
       const profile = await hydrateApplicationServices(data.session.user.id);
       const name = profile.displayName || data.session.user.email?.split("@")[0] || "学习者";
       setSession({ userId: data.session.user.id, name, email: data.session.user.email ?? "", role: profile.role, capabilities: profile.capabilities, createdAt: data.session.user.created_at, emailVerified: Boolean(data.session.user.email_confirmed_at) });

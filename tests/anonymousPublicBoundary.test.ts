@@ -4,12 +4,15 @@ import { describe, expect, it } from "vitest";
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 describe("Anonymous Viewer architecture", () => {
-  it("hydrates public catalog data before requesting user-owned progress", () => {
+  it("hydrates the catalog once using the restored identity before reading progress", () => {
     const services = read("src/app/services/applicationServices.ts");
     const app = read("src/app/App.tsx");
     expect(services).toContain("hydratePublicApplicationServices");
     expect(services).toContain("Public catalog hydration never creates a learner identity");
-    expect(app).toContain("await hydratePublicApplicationServices()");
+    expect(app).toMatch(/if \(!authSession\) \{\s*await hydratePublicApplicationServices\(\);\s*return;\s*\}\s*const profile = await hydrateApplicationServices\(authSession.user.id\)/);
+    expect(app).toMatch(/if \(!data.session\) \{\s*setSession\(null\);\s*await hydratePublicApplicationServices\(\);\s*return;/);
+    expect(app).toContain("else await hydratePublicApplicationServices()");
+    expect(services.indexOf("const catalogProfile = await hydrateCatalog(userId)")).toBeLessThan(services.indexOf('>("/api/progress")'));
     expect(app).toContain('session ? <LearningPage');
     expect(app).toContain('<PublicHomePage />');
   });
