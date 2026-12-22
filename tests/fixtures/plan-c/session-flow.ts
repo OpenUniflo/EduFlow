@@ -371,6 +371,11 @@ async function run() {
     query(`insert into public.teaching_classes(id,teacher_id,name) values('${secondRoom}','${teacher}','Second room');
       insert into public.teaching_class_members(class_id,student_id) values('${secondRoom}','${student}');`);
     const revised = structuredClone(state);
+    revised.microPathsEdited=true;
+    revised.microPaths=[{id:"sample-path",courseId:course!,scope:"course",mode:"learn",status:"draft",
+      knowledgeId:"draft-"+point,title:"Sample private activity",required:true,estimatedMinutes:1,
+      units:[{id:"sample-unit",pathId:"sample-path",title:"Private",position:1,estimatedMinutes:1,required:true,
+        steps:[{id:"step",kind:"explanation",title:"Read",body:"Private sample"}]}]}];
     revised.addedKnowledgeCandidates[0].title = "Revised point";
     for (const task of revised.assignments!) task.description = "Revised task";
     await call(teacher, "save", null, {
@@ -439,9 +444,21 @@ async function run() {
       const view = await call(student, "course-map", entryId);
       assert.equal(view.map.chapters[0].nodes[0].title, title);
     }
+    const privatePath=newer.micro[0].id;
+    const privateUnit=privatePath+"-u0", privateStep=privateUnit+"-s0";
+    const classEntry={pathId:privatePath,contextCourseId:course,expectedRevision:1,action:"start"};
+    const pathAccess=async()=> (await call(student,"mine")).access.filter(g=>g.micro?.some(p=>p.id===privatePath));
+    assert.deepEqual((await pathAccess()).map(g=>g.id),[newer.id]);
+    await call(stranger,"micro",null,classEntry,404);
+    await call(student,"micro",null,classEntry);
+    await call(student,"micro",null,{...classEntry,action:"complete-step",unitId:privateUnit,stepId:privateStep,idempotencyKey:crypto.randomUUID()});
+    assert.ok((await pathAccess())[0].micro.find(p=>p.id===privatePath).completedAt);
     query(
       `delete from public.teaching_class_members where class_id='${secondRoom}' and student_id='${student}'`,
     );
+    assert.deepEqual(await pathAccess(),[]);
+    await call(student,"micro",null,classEntry,404);
+    console.log("PASS class-only Micro is limited to its exact issued edition and denied after withdrawal");
     await call(
       student,
       "assistant-context",
@@ -512,6 +529,8 @@ async function run() {
       releaseId: newView.releaseId,
     });
     const third = structuredClone(revised);
+    third.microPaths![0].units[0].steps[0].body="Different activity";
+    assert.equal(query(`select count(*) from public.micro_learning_paths where course_id='${course}' and class_edition`),"1");
     for (const task of third.assignments!) task.description = "Latest task";
     await call(teacher, "save", null, {
       state: third,
@@ -530,6 +549,16 @@ async function run() {
       (entry) => entry.classId === room && entry.courseId === course,
     );
     assert.equal(changed.length, 6);
+    const activities=(await call(student,"mine")).access.filter(a=>a.courseId===course);
+    const oldPath=activities.find(a=>a.revision===2).micro[0];
+    const newPath=activities.find(a=>a.revision===3).micro[0];
+    assert.ok(oldPath.completedAt);
+    assert.equal(oldPath.id,privatePath);
+    assert.notEqual(newPath.id,privatePath);
+    assert.ok(!newPath.completedAt);
+    assert.equal(query(`select content from public.micro_steps where id='${privateStep}'`),"Private sample");
+    assert.equal(query(`select content from public.micro_steps where id='${newPath.id}-u0-s0'`),"Different activity");
+    console.log("PASS class path shared across rooms, changed content isolated and prior proof retained");
     for (const entry of changed) {
       const expected =
         entry.roundNumber === 1 ? 1 : entry.id === freshTask.id ? 2 : 3;
@@ -572,6 +601,18 @@ async function run() {
     console.log(
       "PASS receipts, teacher audit, zero evidence, revocation and rejoin",
     );
+    const activityOnly=structuredClone(third);
+    activityOnly.assignments=[];
+    activityOnly.addedKnowledgeCandidates[0].description="";
+    await call(teacher,"save",null,{state:activityOnly,previewRuntime:applyCourseAuthoringDraft(data,activityOnly),expectedRevision:3});
+    const only=await call(teacher,"preview");
+    assert.equal(only.canPublishReading,true);
+    assert.equal(only.map.chapters[0].nodes[0].content,"");
+    await call(teacher,"publish",null,{...publication,revision:4,taskIds:[],expectedRounds:{},requestId:crypto.randomUUID()});
+    const onlyGrant=(await call(student,"mine")).access.find(a=>a.courseId===course && a.revision===4);
+    assert.equal(onlyGrant.micro[0].id,newPath.id);
+    assert.equal(query(`select count(*) from public.micro_learning_paths where course_id='${course}' and class_edition`),"2");
+    console.log("PASS class activity-only edition reuses its frozen Micro without an article or assignment");
     const platform = crypto.randomUUID();
     const source = crypto.randomUUID();
     query(`begin;

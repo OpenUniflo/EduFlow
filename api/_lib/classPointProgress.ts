@@ -37,10 +37,11 @@ export function classPointProgress(
     const shared=nodes.some(node=>node.revisionId);
     if(shared) references.push(pointId);
     if(shared && mastered.has(pointId) && acquired.has(pointId)) baseMastered.push(pointId);
-    const paths=shared ? grant.micro?.filter(path=>path.pointId===pointId)??[] : [];
+    const paths=grant.micro?.filter(path=>path.pointId===pointId &&
+      (path.sourceCourseId ? path.sourceCourseId===grant.courseId : shared))??[];
     const hasRequiredTask=tasks.some(task=>task.required);
     const practiceOnly=tasks.length>0 && tasks.every(task=>task.practiceOnly);
-    if (!reading && !shared && !tasks.length) {
+    if (!reading && !shared && !tasks.length && !paths.length) {
       learned.delete(pointId);
       optional.add(pointId);
       continue;

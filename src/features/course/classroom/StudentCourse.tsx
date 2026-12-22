@@ -1,3 +1,4 @@
+import {applicationServices} from "@/app/services/applicationServices";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classPointLabel, pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
 import {
@@ -74,6 +75,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
   );
   const rows = mine.data?.deliveries ?? [];
   const grants = mine.data?.access ?? [];
+  useEffect(()=>{
+    const paths=mine.data?.access?.flatMap(g=>g.micro?.filter(p=>p.available).map(p=>p.id)??[])??[];
+    if(paths.length)void applicationServices.microLearningRepository.refreshIssued?.(owner,paths).catch(()=>{});
+  },[owner,mine.data]);
   const here = rows.find((delivery) => delivery.id === deliveryId) ?? grants.find(grant => grant.id === deliveryId);
   const entry = useMemo(() => classroomEntry(location.state), [location.state]);
   const openDelivery = useCallback(

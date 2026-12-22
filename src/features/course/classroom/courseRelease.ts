@@ -13,13 +13,13 @@ export type IssuedMicro = {
 export type CourseAccess = Pick<StudentDelivery,
   "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { externalBlocks?:string[]; readings?:Record<string,number>; micro?:IssuedMicro[] };
 
-/** Only author-visible, executable shared Micro paths count. A bare attachment
+/** Only author-visible, executable Micro paths count. A bare attachment
  * or an excluded draft task cannot make an empty position publishable. */
 export function releaseContent(map: ClassCourseMap, micro: ReadonlySet<string> = new Set()) {
   const emptyPoints = new Set<string>();
   let canPublishReading = false;
   for (const chapter of map.chapters) for (const point of chapter.nodes) {
-    if (point.content.trim() || (point.revisionId && micro.has(point.id))) canPublishReading = true;
+    if (point.content.trim() || (micro.has(point.id) && (point.revisionId || map.courseMicro?.some(p=>p.pointId===point.id && p.draftId)))) canPublishReading = true;
     else if (!point.tasks.length) emptyPoints.add(point.title || chapter.title);
   }
   return {canPublishReading, emptyPoints: [...emptyPoints]};
@@ -57,7 +57,7 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly (Pick<PracticeTa
     chapters.add(chapter.id);
     for(const point of chapter.nodes){
       if(!point.id || !point.title.trim()) issues.add("point:"+point.id);
-      if(point.revisionId || point.readingRequired) hasBase.add(point.id);
+      if(point.revisionId || point.readingRequired || map.courseMicro?.some(p=>p.pointId===point.id && p.required)) hasBase.add(point.id);
       const required=requirements.get(point.id)??new Set<string>();
       for(const task of point.tasks){
         const linked=positions.get(task.id)??new Set<string>();

@@ -1,3 +1,4 @@
+import {classMicroPublication} from "./classMicroPublication.js";
 import { isDeepStrictEqual } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap.js";
@@ -92,6 +93,10 @@ export async function issuedPlatformMicro(
       "micro_publication_required",
       "本次发放范围内有尚未同步的课程微学习，请先在平台课程中核对并发布微学习，再重新预览发班。",
     );
+  if (course.class_scoped && changed && course.course_type==="standard") {
+    if (state.microPaths?.some(path=>points.has(path.knowledgeId) && path.mode!=="learn" && path.status!=="archived")) throw conflict();
+    return classMicroPublication(course.id,edited);
+  }
   if (
     course.class_scoped ||
     course.course_type !== "standard" ||

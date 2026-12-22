@@ -55,3 +55,23 @@ describe("learning session isolation",()=>{
     expect(apiRequest).toHaveBeenCalledTimes(3);
   });
 });
+
+it("loads exact issued paths, clears private bodies on failure and ignores previous viewers", async()=>{
+  const repo=new ApiMicroLearningRepository();
+  const privatePath={...payload.paths[0],classEdition:true,scope:"course",courseId:"c",id:"private",title:"Private"};
+  const issued={...payload,viewer:"student",paths:[...payload.paths,privatePath]};
+  apiRequest.mockReset().mockResolvedValueOnce(payload).mockResolvedValueOnce(issued)
+    .mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(issued);
+  await repo.hydrate("student");
+  await repo.refreshIssued("student",["private"]);
+  const read=()=>repo.getPath("knowledge",{courseId:"c",pathId:"private"});
+  expect(read()?.title).toBe("Private");
+  expect(repo.getPath("knowledge",{courseId:"c"})?.id).toBe("path");
+  await expect(repo.refreshIssued("student")).rejects.toThrow("offline");
+  expect(read()).toBeNull();
+  expect(repo.listPathsForKnowledge("knowledge")).toEqual(payload.paths);
+  await expect(repo.hydrate("other")).rejects.toThrow("学习账号");
+  await repo.refreshIssued("student",["private"]);
+  expect(read()).toBeNull();
+  expect(apiRequest).toHaveBeenCalledTimes(4);
+});

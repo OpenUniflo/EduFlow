@@ -8,7 +8,7 @@ import { browserFirstRelease } from "@/shared/browser/release";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { isMicroReviewSubmissionCorrect, type H5PContentDescriptor, type MicroLearningPath, type MicroLearningRepository, type MicroLearningSubmission, type MicroPathProgress, type MicroUnitProgress } from "./microLearning";
 
-type Payload = { paths: MicroLearningPath[]; pathProgress: MicroPathProgress[]; unitProgress: MicroUnitProgress[] };
+type Payload = { viewer?:string|null; paths: MicroLearningPath[]; pathProgress: MicroPathProgress[]; unitProgress: MicroUnitProgress[] };
 
 export class ApiMicroLearningRepository implements MicroLearningRepository {
   private paths: MicroLearningPath[] = [];
@@ -31,12 +31,28 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     const load=++this.loadGeneration;
     this.userId = userId;
     const local = snapshot && userId ? await readAccountData<Pick<Payload, "pathProgress" | "unitProgress">>(userId, "micro-progress") : undefined;
-    const result = snapshot ? { paths: snapshot.paths, pathProgress: local?.pathProgress ?? [], unitProgress: local?.unitProgress ?? [] } : await apiRequest<Payload>("/api/micro");
+    const result:Payload = snapshot ? { paths: snapshot.paths, pathProgress: local?.pathProgress ?? [], unitProgress: local?.unitProgress ?? [] } : await apiRequest<Payload>("/api/micro");
     if (load!==this.loadGeneration || this.userId !== userId) return;
+    if(result.viewer!==undefined && result.viewer!==(userId??null))throw Error("学习账号已切换，请重新载入。");
     this.paths = result.paths;
     this.pathProgress = new Map(result.pathProgress.map((progress) => [progress.pathId, progress]));
     this.unitProgress = new Map(result.unitProgress.map((progress) => [progress.unitId, progress]));
     this.emit();
+  }
+
+  async refreshIssued(owner:string,expected?:readonly string[]) {
+    if(this.userId!==owner || browserFirstRelease)return;
+    if(expected ? expected.every(id=>this.paths.some(path=>path.id===id)) :
+      !this.paths.some(path=>path.classEdition))return;
+    const load=this.loadGeneration+1;
+    try {
+      await this.hydrate(owner);
+    } catch(error) {
+      if(this.userId!==owner || this.loadGeneration!==load)return;
+      this.paths=this.paths.filter(path=>!path.classEdition);
+      this.emit();
+      throw error;
+    }
   }
 
   listPathsForKnowledge(knowledgeId: string, context: { mode?: MicroLearningPath["mode"] } = {}) {
@@ -49,7 +65,7 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       if (context.courseId) return compatible.find(path => path.id === context.pathId && (path.courseId === context.courseId || path.referenceCourseIds?.includes(context.courseId!) || (!path.courseId && path.scope === "global"))) ?? null;
       return compatible.find(path => path.id === context.pathId) ?? null;
     }
-    const inCourse = compatible.filter(path => path.courseId === context.courseId);
+    const inCourse = compatible.filter(path => !path.classEdition && path.courseId === context.courseId);
     const referenced = compatible.filter(path => context.courseId && path.referenceCourseIds?.includes(context.courseId));
     const global = compatible.filter(path => !path.courseId && path.scope === "global");
     const ordered = [...inCourse, ...referenced, ...global];

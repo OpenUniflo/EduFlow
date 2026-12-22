@@ -68,7 +68,15 @@ begin
       end if;
     end loop;
   end loop;
-  foreach name in array array['class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','practice_review_terms','class_output_connections',
+  if not exists(select from pg_policies where schemaname='public' and tablename='micro_learning_paths'
+      and policyname='issued_class_micro_read' and cmd='SELECT' and roles=array['authenticated'::name])
+    or exists(select from pg_proc where pronamespace='public'::regnamespace and proname in
+      ('start_micro_for_route_v2','record_micro_step_attempt_v2','record_micro_step_completion_v2')
+      and strpos(prosrc,'public.assert_micro_context(')=0)
+    or exists(select from public.micro_learning_paths p join public.courses c on c.id=p.course_id
+      where p.class_edition and not c.class_scoped)
+    then raise exception 'Class Micro access invariant failed'; end if;
+  foreach name in array array['assert_micro_context','class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','practice_review_terms','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading',
     'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability','platform_output_connections',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',

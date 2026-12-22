@@ -73,6 +73,7 @@ export type MicroUnit = {
 };
 
 export type MicroLearningPath = {
+  classEdition?: boolean;
   revision?: number;
   referenceCourseIds?: string[];
   id:string;
@@ -103,6 +104,7 @@ export interface MicroLearningProvider {
 
 export interface MicroLearningRepository extends MicroLearningProvider {
   hydrate(userId:string):Promise<void>;
+  refreshIssued?(userId:string,expected?:readonly string[]):Promise<void>;
   getPath(knowledgeId:string, context?:{courseId?:string; mode?:MicroLearningPath["mode"];pathId?:string}):MicroLearningPath|null;
   listPathsForKnowledge(knowledgeId:string, context?:{mode?:MicroLearningPath["mode"]}):MicroLearningPath[];
   getPathProgress(pathId:string):MicroPathProgress|undefined;

@@ -11,6 +11,12 @@ export function referenceBody(ref:PointReference) {
   return [ref.description,ref.supplement].filter(Boolean).join("\n\n");
 }
 
+function hasUnverifiedMicro(state:CourseAuthoringDraftState,node:string) {
+  return state.microPaths?.some(path=>path.knowledgeId===node &&
+    !(state.microPathsEdited && path.scope==="course" && path.courseId===state.courseId &&
+      path.mode==="learn" && path.status==="draft" && path.revision===undefined));
+}
+
 /** Only class draft positions may be replaced. Links owned by the course follow
  * the new point. An unverified Micro path must never be rebound by text match. */
 export function copyReferencedPoint(state: CourseAuthoringDraftState, source:string, id:string, body:string): CourseAuthoringDraftState {
@@ -19,7 +25,7 @@ export function copyReferencedPoint(state: CourseAuthoringDraftState, source:str
   if (!ref || positions.length !== 1 || !id.startsWith("draft-") || id === source ||
       state.addedKnowledgeCandidates.some(n=>n.id===id) || state.addedKnowledgeNodeIds.some(n=>n.nodeId===id))
     throw new Error("学习点位置已变化，请重新打开课程。");
-  if (state.microPaths?.some(path=>path.knowledgeId===source))
+  if (hasUnverifiedMicro(state,source))
     throw new Error("请先核对本课微学习的步骤和版本，再创建副本。");
   const replace = (value:string) => value===source ? id : value;
   const rekey = <T,>(record: Record<string,T>) =>
@@ -30,6 +36,9 @@ export function copyReferencedPoint(state: CourseAuthoringDraftState, source:str
   return {
     ...state,
     pointReferences: refs,
+    // A class supplement receives a different published identity when its
+    // knowledgeId changes. Never move a published path or an original.
+    microPaths:state.microPaths?.map(path=>path.knowledgeId===source ? {...path,knowledgeId:id} : path),
     addedKnowledgeNodeIds:state.addedKnowledgeNodeIds.filter(n=>n.nodeId!==source),
     addedKnowledgeCandidates:[...state.addedKnowledgeCandidates,{
       id,chapterId:state.knowledgeChapterOverrides[source] ?? positions[0].chapterId,
@@ -54,7 +63,7 @@ export function updateReferencedPoint(state:CourseAuthoringDraftState,id:string,
   const prior=state.pointReferences?.[id];
   if (!current.revisionId || state.addedKnowledgeNodeIds.filter(item=>item.nodeId===id).length!==1)
     throw new Error("学习点位置或原修订不可用，请重新打开课程。");
-  if(state.microPaths?.some(path=>path.knowledgeId===id))
+  if(hasUnverifiedMicro(state,id))
     throw new Error("请先核对本课微学习的步骤和版本。");
   const learningNotes={...state.learningNotes};
   const previousBody=learningNotes[id];

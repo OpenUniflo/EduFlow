@@ -62,3 +62,14 @@ it("moves a practice-only placement to the copy without converting it into asses
   expect(copy.assignmentCoverages).toEqual([]);
   expect(task.pointPlacement.nodeId).toBe("p");
 });
+
+it("moves only local, unpublished supplements when copying a class point",()=>{
+  const path={id:"activity",knowledgeId:"p",courseId:"c",scope:"course" as const,title:"Sample",
+    estimatedMinutes:1,mode:"learn" as const,required:true,status:"draft" as const,units:[]};
+  const state={...draft,microPathsEdited:true,microPaths:[path]};
+  expect(copyReferencedPoint(state,"p","draft-other","Body").microPaths?.[0].knowledgeId).toBe("draft-other");
+  expect(updateReferencedPoint(state,"p",{...ref,revisionId:"rev2"}).microPaths).toEqual([path]);
+  expect(path.knowledgeId).toBe("p");
+  for(const override of [{revision:1},{courseId:"other"},{status:"published" as const}])
+    expect(()=>copyReferencedPoint({...state,microPaths:[{...path,...override}]},"p","draft-other","Body")).toThrow();
+});

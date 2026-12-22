@@ -144,3 +144,19 @@ it("separates an issued course supplement from the shared baseline",()=>{
   expect(projectBoth(undefined,20).times).toBeUndefined();
   expect(projectBoth(10,20)).toMatchObject({learned:["point"],times:{point:{baseCompletedAt:10,completedAt:20}}});
 });
+
+it("requires the private point's own issued course Micro without granting global credit",()=>{
+  const path={id:"lesson",pointId:point.id,title:"Sample",revision:1,sourceCourseId:grant.courseId,
+    started:false,required:true,available:true};
+  const snapshot={...map,courseMicro:[{id:path.id,pointId:path.pointId,revision:1}],
+    chapters:[{...map.chapters[0],nodes:[{...point,tasks:[]}]}]};
+  const read=(overrides:Partial<typeof path & {completedAt:number}>)=>classPointProgress("s",
+    {...grant,micro:[{...path,...overrides}]},snapshot,[],1,new Set(["point"]));
+  expect(read({})).toMatchObject({learned:[],optional:[]});
+  expect(read({started:true})).toMatchObject({learning:["point"],learned:[]});
+  expect(read({available:false})).toMatchObject({learned:[],optional:[]});
+  expect(read({required:false})).toMatchObject({learned:[],optional:["point"]});
+  expect(read({completedAt:20})).toMatchObject({learned:["point"],times:{point:{completedAt:20}}});
+  expect(read({completedAt:20}).times?.point.baseCompletedAt).toBeUndefined();
+  expect(read({sourceCourseId:"other",completedAt:20}).learned).toEqual([]);
+});

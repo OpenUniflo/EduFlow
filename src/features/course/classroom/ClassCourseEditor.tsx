@@ -1,3 +1,4 @@
+import {MicroAuthoringEditor} from "../authoring/MicroAuthoringEditor";
 import {DraftMicroPreview} from "../authoring/DraftMicroPreview";
 import type {IssuedMicroVersion} from "../authoring/previewMicroChoices";
 import {linkAssignment,planAssignmentUnlink} from "../authoring/assignmentEdit";
@@ -100,7 +101,8 @@ function Editor({
   const saved=useRef({query:"",panel:"",node:"",task:""})
   const [info,changeInfo]=useState<{title:string;targetOutcome:string}>()
   const [buffers,buffer]=useState<Record<string,string>>({})
-  const unsaved=!!info||Object.keys(buffers).length>0
+  const [pendingMicro,setPendingMicro]=useState<CourseAuthoringDraftState["microPaths"]>();
+  const unsaved=!!pendingMicro||!!info||Object.keys(buffers).length>0
   const [leave,leaving]=useState(false)
   const [scopeChoice,chooseScope]=useState<string[]>();
   const [chooseKind,askKind]=useState(false)
@@ -251,6 +253,10 @@ function Editor({
     } finally {
       setBusy(false);
     }
+  }
+  async function saveMicro(paths:NonNullable<CourseAuthoringDraftState["microPaths"]>) {
+    setPendingMicro(paths);
+    if(await commit({...draft,microPaths:paths,microPathsEdited:true}))setPendingMicro(undefined);
   }
   async function removePoint(id:string) {
     try {
@@ -591,6 +597,18 @@ function Editor({
             <button type="submit" disabled={busy}>保存阅读时长</button>
           </form>}</>
         )}
+        {owned.data?.learningPoints && base.course.classScoped && !preview &&
+          <details key={node+"-micro"}>
+            <summary>本课微学习</summary>
+            <fieldset disabled={busy}>
+              <MicroAuthoringEditor issuedOnly courseId={base.course.id} knowledgeId={node}
+                paths={pendingMicro??draft.microPaths??[]} onPathsChange={paths=>void saveMicro(paths)}/>
+              {pendingMicro && !busy && <>
+                <button onClick={()=>void saveMicro(pendingMicro)}>重试保存微学习</button>
+                <button onClick={()=>setPendingMicro(undefined)}>放弃未保存的微学习修改</button>
+              </>}
+            </fieldset>
+          </details>}
         <h3>关联材料</h3>
         {!selected.materials.length&&<p>暂无关联材料</p>}
         {selected.materials.map((m) => (
@@ -651,8 +669,11 @@ function Editor({
     );
   if(panel==="node" && selected){
     if(preview){
-      const paths=owned.data?.learningPoints ? applicationServices.microLearningRepository.listPathsForKnowledge(node,{mode:"learn"})
+      const publishedPaths=owned.data?.learningPoints ? applicationServices.microLearningRepository.listPathsForKnowledge(node,{mode:"learn"})
         .filter(path=>path.status==="published" && (path.scope==="global" || path.courseId===base.course.id)) : [];
+      const paths=base.course.classScoped && !past
+        ? [...publishedPaths.filter(p=>p.scope==="global"),...(draft.microPaths??[]).filter(p=>p.knowledgeId===node && p.mode==="learn" && p.status!=="archived")]
+        : publishedPaths;
       const showMicro=past ? issued?.micro?.some(row=>row.pointId===node) : paths.length>0;
       detail=<CourseNodeReading map={map} node={selected} taskStates={issuedStates}
         openNode={id=>inspect(id)} openTask={id=>inspect(node,id)}

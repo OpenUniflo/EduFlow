@@ -530,7 +530,7 @@ export default handleApi(async (req, res) => {
       throw new ApiError(409,"selection_changed","任务范围已变更，请重新核对。");
     if((p.taskIds || preview) && !p.expectedRounds)throw new ApiError(409,"missing_preview","请重新核对任务轮次。");
     if (source.emptyPoints.length)
-      throw new ApiError(422,"empty_learning_point","请为缺少学习内容的学习点补充正文或可发布的实践任务。");
+      throw new ApiError(422,"empty_learning_point","请为缺少学习内容的学习点补充正文、微学习或可发布的实践任务。");
     if (preview && releaseIssues(source.map,source.tasks).length)
       throw new ApiError(422,"invalid_learning_route","请检查空章节、未安排的任务和无法满足的前置条件。");
     for (const task of tasks) for(const sample of task.cases) {

@@ -1,3 +1,4 @@
+import {observeClasswork} from "@/features/course/classroom/client";
 import {useEffect,useState} from "react";
 import {acknowledgeMicroHistory,microOutboxChanged,microSyncStatus,replayMicro} from "@/features/learning/micro/microOutbox";
 import {applicationServices,refreshLearnerState} from "@/app/services/applicationServices";
@@ -7,6 +8,15 @@ export function MicroSyncNotice({owner}:{owner:string}) {
   const [tick,retry]=useState(0);
   const [busy,setBusy]=useState(false);
   const [refreshFailed,setRefreshFailed]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    const stop=observeClasswork(()=>{
+      void applicationServices.microLearningRepository.refreshIssued?.(owner).catch(()=>{
+        if(active)setRefreshFailed(true);
+      });
+    });
+    return ()=>{active=false; stop();};
+  },[owner]);
   useEffect(()=>{
     let active=true,running=false;
     const inspect=async()=>{

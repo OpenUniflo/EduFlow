@@ -165,6 +165,33 @@ parallel_calls "select * from public.review_class_submission('$teacher','$receip
 [[ $(sql "$race_db" -c "select count(*) from private.class_review_log where submission_id='$receipt'
    and reviewer_id='$teacher' and feedback='Reviewed' and decision='accepted'") == 1 ]]
 echo "concurrent submission replay and both review/withdrawal orders passed"
+# An authenticated request may have passed the HTTP gate just before removal.
+# Hold an actual membership deletion until the Micro writer is waiting.
+IFS='|' read -r access room course point < <(sql "$race_db" -c "
+  select a.id,a.class_id,a.course_id,r.node_id from public.class_course_access a
+  join public.class_course_point_positions cp using(course_id,revision)
+  join public.knowledge_node_revisions r on r.id=cp.node_revision_id
+  join public.knowledge_nodes n on n.id=r.node_id and n.scope='user' limit 1")
+[[ -n "$point" ]]
+sql "$race_db" <<SQL
+set role postgres;
+begin;
+insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision,class_edition)
+  values('race-path','$point','$course','course','Private sample','learn',true,1,'published',1,true);
+insert into public.micro_units(id,path_id,title,position,required,estimated_minutes)
+  values('race-unit','race-path','Unit',1,true,1);
+insert into public.micro_steps(id,unit_id,position,kind,title,content)
+  values('race-step','race-unit',1,'explanation','Read','Sample');
+insert into private.class_micro_steps(course_id,revision,node_id,path_id,path_revision,title,required,unit_id,step_id,content_digest,rule_digest,source_course_id)
+  select '$course',a.revision,'$point',s.path_id,1,'Private sample',true,s.unit_id,s.step_id,s.content_digest,s.rule_digest,'$course'
+  from private.micro_step_versions s cross join public.class_course_access a where s.path_id='race-path' and a.id='$access';
+commit;
+select public.assert_micro_context('$learner','$course','$point','$access',array['$point'],'race-path');
+SQL
+parallel_calls "set role postgres; delete from public.teaching_class_members where student_id='$learner' and class_id='$room'" \
+  "set role postgres; do \$\$ begin perform public.start_micro_for_route_v2('$learner','race-path','$course','$access',array['$point']);
+     raise exception 'Revoked class access accepted'; exception when insufficient_privilege then null; end \$\$" revoke-micro
+[[ $(sql "$race_db" -c "select count(*) from public.user_micro_path_progress where path_id='race-path'") == 0 ]]
 dump "$name" "$dir/current"
 restore "${name}_recovered" "$dir/current"
 [[ $(fingerprint "$name") == "$(fingerprint "${name}_recovered")" ]]
