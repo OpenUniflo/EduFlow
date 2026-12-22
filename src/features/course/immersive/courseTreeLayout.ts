@@ -735,6 +735,8 @@ export type WindingStepInput = {
   chapterNumber: number;
   status: "done" | "current" | "locked" | "ready";
   /** Read-only label from learnerStateProjection: 已学 / 在学 / 未开始. */
+  /** Omitted for legacy routes. Electives stay visible without counting as requirements. */
+  requirement?: "required" | "optional";
   stateLabel: string;
   minutes?: number;
   meta?: string;

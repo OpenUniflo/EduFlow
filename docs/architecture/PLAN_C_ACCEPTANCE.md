@@ -39,7 +39,7 @@
 | A31 | 第 87 批，独立练习及个人工作流 | 课内不直接引用地图练习，基础互认与评价隔离 |
 | A32 | pointRemoval、classCourseDraftHydration，第 74、83 批 | 空课建点、保存失败、重新保存、移出后核对来源 |
 | A33 | platformReferences、courseReferences | 第二位教师引用、建副本、发布前撤权，直链同样拒绝 |
-| A34 | session-flow、myPanelProjection、atlasModel，第 111–112 批，托管双课五次状态变化 | 在已完成基础微学习的托管账号上逐次复核四入口时间 |
+| A34 | session-flow、myPanelProjection、atlasModel，第 111–114 批，托管双课五次状态变化、本地平台页头与三维图例 | 在已完成基础微学习的托管账号上逐次复核四入口时间 |
 | A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化 | 在浏览器组合后台、改版和新增必做步骤 |
 | A36 | outputContract、dependencies | 选做来源设为必需时拒绝，允许改用独立输入时实际完成目标任务 |
 | A37 | outputSnapshot、classPractice，第 68、80、93 批 | 多案例挑选一项后换设备，追溯教师权限及同步拒绝后的草稿 |
@@ -48,8 +48,8 @@
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存 | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |
 | A42 | courseReferences、platformReferences | 分别对四类改删执行取消、重试，核对整点移动不复制 |
-| A43 | pointProgress、classPointProgress | 简单追加题满分不替代原要求，反向核对原要求完成时间 |
+| A43 | pointProgress、classPointProgress、session-flow，第 113 批，助手路线校验新旧修订 | 简单追加题满分不替代原要求，反向核对原要求完成时间 |
 | A44 | pointProgress、courseReferences | 原版与副本两种先后顺序及再次引用，逐笔对比证据 |
 | A45 | courseReferences、outputContract | 升级、转副本后复核绑定、补充项、旧作品和回执 |
 | A46 | migration、legacy-topology.sql，第 75、88 批 | 仅追加、改删、缺来源分别判定，两轮对账身份及证据 |
-| A47 | session-flow，第 111 批，选学原点加必做实践、必学原点延迟发放 | 复查课程跳过整点不授予原点完成 |
+| A47 | session-flow，第 111、113、114 批，平台与班级选学原点加必做实践、必学原点延迟发放 | 复查课程跳过整点不授予原点完成 |

@@ -1493,6 +1493,15 @@ async function run() {
     query(`update public.course_assignments set point_placement='{"nodeId":"${source}","required":true}' where course_id='${platform}' and id='${exercise}'`);
     assert.match((await check()).eligibility.reason,/必学微学习/);
     await platformLocked(/必学微学习/);
+    const {createUserSupabase}=await import("../../../api/_lib/supabase");
+    const {client:learnerClient}=await createUserSupabase({
+      headers:{authorization:"Bearer "+JSON.parse(process.env.sessions!)[student!]}
+    } as any);
+    const {readCourseSegment}=await import("../../../api/_lib/firstSegmentRead");
+    const routeStep=async()=> (await readCourseSegment(learnerClient,student!,platform)).segment.steps
+      .find(step=>step.kind==="micro" && step.nodeId===source);
+    assert.notEqual((await routeStep())?.status,"done");
+    assert.equal((await routeStep())?.pathId,pathId);
     const loc={pathId,unitId,stepId,expectedRevision:1,expectedUserId:student};
     const desc=await call(student,"micro",null,{...loc,action:"resolve-h5p",contentRef:stepId});
     assert.equal(desc.contentRevision,1);
@@ -1514,6 +1523,8 @@ async function run() {
     assert.equal((await readProgress()).path.status,"completed");
     query(`update public.h5p_contents set storage_path=id::text||'/2',revision=2,package_sha256=repeat('c',64) where id='${stepId}'`);
     const changedMicro=await readProgress();
+    assert.notEqual((await routeStep())?.status,"done");
+    assert.equal((await routeStep())?.pathId,pathId);
     await platformLocked(/必学微学习/);
     console.log("PASS A03 platform browser AI retains server gates for review, required Micro and revised content");
     assert.match((await check()).eligibility.reason,/必学微学习/);
@@ -1524,6 +1535,7 @@ async function run() {
     const freshMicro=await call(student,"micro",null,{...answer,expectedRevision:2,idempotencyKey:crypto.randomUUID(),
       submission:{...submission,contentRevision:2,packageHash:"c".repeat(64),eventId:"second"}});
     assert.equal((await check()).eligibility.reason,null);
+    assert.equal((await routeStep())?.status,"done");
     assert.ok(freshMicro.attemptId && freshMicro.attemptId!==credited.attemptId);
     assert.equal((await readProgress()).path.status,"completed");
     assert.equal(query(`select count(*) from private.micro_progress_review where path_id='${pathId}'`),"2");
@@ -1593,6 +1605,13 @@ async function run() {
     ref.revisionId=source+":r2";ref.description="New version";
     await call(teacher,"save",null,{...baseDraft,expectedRevision:3},200,platform);
     const microPreview=await call(teacher,"preview",null,undefined,200,platform);
+    // The global H5P package changed again. It takes priority over the new course step.
+    assert.equal((await routeStep())?.pathId,pathId);
+    const thirdPackage=await call(student,"micro",null,{...loc,expectedRevision:2,action:"resolve-h5p",contentRef:stepId});
+    await call(student,"micro",null,{...answer,expectedRevision:2,idempotencyKey:crypto.randomUUID(),
+      submission:{...submission,eventId:"third",contentRevision:thirdPackage.contentRevision,packageHash:thirdPackage.packageHash}});
+    assert.equal((await routeStep())?.pathId,extra);
+    assert.notEqual((await routeStep())?.status,"done");
     assert.deepEqual(microPreview.map.courseMicro,[{id:extra,revision:1,pointId:source}]);
     const {readCourseMicroPaths,issuedPlatformMicro}=await import("../../../api/_lib/issuedPlatformMicro");
     const microPaths=JSON.parse(JSON.stringify(await readCourseMicroPaths(client,platform)));
@@ -1638,6 +1657,8 @@ async function run() {
     await call(student,"micro",null,{...entry,action:"start"});
     await call(student,"micro",null,{...entry,action:"complete-step",unitId:extra,stepId:extra,idempotencyKey:crypto.randomUUID()});
     assert.ok((await supplement()).completedAt);
+    assert.equal((await routeStep())?.status,"done");
+    console.log("PASS assistant route uses current global and additional course Micro, reopens on revision");
     query(`update public.micro_learning_paths set revision=2 where id='${extra}'`);
     assert.equal((await supplement()).available,false);
     await call(student,"micro",null,{...entry,action:"start"},409);

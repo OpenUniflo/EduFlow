@@ -46,3 +46,13 @@ describe("shared Course header model", () => {
     expect(buildCourseHeaderModel(runtime, [])).toMatchObject({ total: 3, learned: 0, progress: 0, currentChapter: null });
   });
 });
+
+it("uses the same course scope in the tree and route header without crediting electives",()=>{
+  const model=buildCourseHeaderModel(runtime,[{nodeId:"k1",status:"mastered"}],new Map([
+    ["k1",{optional:false,complete:false,inProgress:true}],
+    ["k2",{optional:true,complete:false,inProgress:false}],
+    ["k3",{optional:false,complete:true,inProgress:false}]
+  ]));
+  expect(model).toMatchObject({total:2,learned:1,progress:50});
+  expect(model.currentChapter).toContain("基础");
+});

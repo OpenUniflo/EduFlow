@@ -1,3 +1,4 @@
+import type {HomeCourseProjection} from "../path/courseLearnerProjection";
 import {useClassData} from "../classroom/client";
 import {connectionEdges,platformConnections,type PlatformUse} from "../learningPoints/outputConnections";
 import {routeClassEdges} from "../classroom/classPlane";
@@ -71,7 +72,7 @@ import {
   readCourseEnterSnapshot,
   type CourseEnterSnapshot
 } from "./courseTransition";
-import { learnerCategory, learnerStageStatus, summarizeLearnerState, summarizeLearnerStatusMap, type LearnerNodeState } from "./learnerStateProjection";
+import { withCoursePointProgress, learnerCategory, learnerStageStatus, summarizeLearnerState, summarizeLearnerStatusMap, type LearnerNodeState } from "./learnerStateProjection";
 import { ClassroomTaskHistory } from "../classroom/ClassroomCourseDetail";
 import type { ClassroomCourseSource } from "../classroom/courseCatalog";
 import "./immersive.css";
@@ -115,13 +116,14 @@ function assignmentStatusTone(status: UserAssignmentStatus | "mixed"): "acquired
   return "quiet";
 }
 
-export default function CourseImmersivePage({ session, microLearningProvider, onBack, onLocate, classroom = null }: {
+export default function CourseImmersivePage({ coursePoints, session, microLearningProvider, onBack, onLocate, classroom = null }: {
   onLocate?(node:string,step?:string):void;
   session: MockSession | null;
   onLogout?: () => void;
   microLearningProvider?: MicroLearningProvider;
   onBack(): void;
   classroom?: ClassroomCourseSource | null;
+  coursePoints?:HomeCourseProjection["pointStates"];
 }) {
   const { courseId: routeCourseId = "" } = useParams();
   const courseId = classroom?.courseId ?? routeCourseId;
@@ -262,21 +264,22 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   const courseChapters = graphData?.chapters ?? [];
   const courseNodes = graphData?.knowledgeNodes ?? [];
   const classroomStatuses = classroom?.statuses;
-  const learnerState = useMemo(
-    () => classroomStatuses
-      ? summarizeLearnerStatusMap(classroomStatuses, courseNodes.map((node) => node.id))
-      : summarizeLearnerState(learnerKnowledge, courseNodes.map((node) => node.id)),
-    [classroomStatuses, courseNodes, learnerKnowledge]
-  );
+  const learnerState = useMemo(()=>{
+    const ids=courseNodes.map(node=>node.id);
+    if(classroomStatuses)return summarizeLearnerStatusMap(classroomStatuses,ids);
+    const base=summarizeLearnerState(learnerKnowledge,ids);
+    return coursePoints ? withCoursePointProgress(base,coursePoints) : base;
+  },[classroomStatuses,courseNodes,learnerKnowledge,coursePoints]);
+  const completedLabel=coursePoints ? "已完成" : "已学";
   const learnerById = useMemo(() => new Map(learnerState.nodes.map((node) => [node.nodeId, node])), [learnerState.nodes]);
   const learnerFor = useCallback((id: string): LearnerNodeState => learnerById.get(id) ?? { nodeId: id, status: null, category: "pending", label: "未开始", current: false }, [learnerById]);
   const recordById = useMemo(() => new Map(learnerKnowledge.map((record) => [record.nodeId, record])), [learnerKnowledge]);
   const displayNodes = useMemo(() => courseNodes.map((node) => {
     const learner = learnerFor(node.id);
-    if (authenticated) return { ...node, learner, displayStatus: learnerStageStatus(learner.category), displayLabel: learner.label };
+    if (authenticated) return { ...node, learner, displayStatus: learnerStageStatus(learner.category), displayLabel: coursePoints?.get(node.id)?.label ?? learner.label };
     const reachable = node.status !== "locked";
     return { ...node, learner, displayStatus: reachable ? "available" : "locked", displayLabel: reachable ? "可学" : "未解锁" };
-  }), [authenticated, courseNodes, learnerFor]);
+  }), [authenticated, courseNodes, learnerFor, coursePoints]);
 
   const practiceByKnowledge = useMemo(() => graphData ? buildPracticeCards(graphData) : new Map<string, CoursePracticeCard>(), [graphData]);
   const assignmentKnowledge = useMemo(() => graphData ? assignmentKnowledgeMap(graphData) : new Map<string, string[]>(), [graphData]);
@@ -314,8 +317,8 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   const routeCurrentId = useMemo(() => {
     if (!authenticated) return null;
     if (browserCourse) return browserStep?.courseId === courseId && browserStep.key === knowledgeKey ? browserStep.nodeId ?? null : null;
-    return routeOrder.find((id) => learnerFor(id).category !== "acquired") ?? learnerState.counts.currentId ?? null;
-  }, [authenticated, browserCourse, browserStep, courseId, knowledgeKey, learnerFor, learnerState.counts.currentId, routeOrder]);
+    return routeOrder.find((id) => !coursePoints?.get(id)?.optional && learnerFor(id).category !== "acquired") ?? learnerState.counts.currentId ?? null;
+  }, [authenticated, browserCourse, browserStep, courseId, knowledgeKey, learnerFor, learnerState.counts.currentId, routeOrder, coursePoints]);
   const assignmentKnowledgeIds = useCallback((selectionValue: CourseSelection | null) => {
     if (!selectionValue) return [] as string[];
     if (selectionValue.kind === "knowledge") return [selectionValue.id];
@@ -1064,7 +1067,7 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
   const detailChapter = knowledgeForDetail ? courseChapters.find((chapter) => chapter.id === knowledgeForDetail.chapterId) : undefined;
   const detailContext = knowledgeForDetail ? [chapterNumberLabel(detailChapter?.displayNumber), detailChapter?.title].filter(Boolean).join(" · ") : currentCapability?.bridge ? "位于课程知识点后方" : "";
   const currentCapabilityAcquired = Boolean(currentCapability && capabilityAcquiredIds.has(currentCapability.id));
-  const detailLabel = currentCapability ? (authenticated ? (currentCapabilityAcquired ? "已具备" : "未具备") : "前置能力") : authenticated ? selectedLearner?.label ?? "未开始" : "公开";
+  const detailLabel = currentCapability ? (authenticated ? (currentCapabilityAcquired ? "已具备" : "未具备") : "前置能力") : authenticated ? (selectedKnowledgeId && coursePoints?.get(selectedKnowledgeId)?.label) || selectedLearner?.label || "未开始" : "公开";
   const detailTone = currentCapability ? (currentCapabilityAcquired ? "acquired" : "quiet") : authenticated ? learnerTone(selectedLearner) : "target";
 
   const capabilityCount = capabilityLayout?.bridgeNodes.length ?? 0;
@@ -1429,9 +1432,9 @@ export default function CourseImmersivePage({ session, microLearningProvider, on
           />
         )}
         <div className="ef-imm-bottombar">
-          {authenticated ? <div className="ef-imm-status-legend ef-bottom-legend" role="group" aria-label={`课程学习状态图例：已学 ${learnerState.counts.acquired}，在学 ${learnerState.counts.learning}，未开始 ${learnerState.counts.pending}，合计 ${learnerState.counts.total}`}>
+          {authenticated ? <div className="ef-imm-status-legend ef-bottom-legend" role="group" aria-label={`课程学习状态图例：${completedLabel} ${learnerState.counts.acquired}，在学 ${learnerState.counts.learning}，未开始 ${learnerState.counts.pending}，合计 ${learnerState.counts.total}`}>
             <span className="ef-imm-status-legend-states">
-              <span><i className="is-learned" />已学 {learnerState.counts.acquired}</span>
+              <span><i className="is-learned" />{completedLabel} {learnerState.counts.acquired}</span>
               <span><i className="is-learning" />在学 {learnerState.counts.learning}</span>
               <span><i className="is-pending" />未开始 {learnerState.counts.pending}</span>
               <span className="ef-imm-status-legend-total">合计 <b>{learnerState.counts.total}</b></span>

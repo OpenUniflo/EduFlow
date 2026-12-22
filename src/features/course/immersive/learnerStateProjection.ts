@@ -102,3 +102,25 @@ export function summarizeLearnerState(records: readonly UserKnowledgeRecord[], c
   });
   return summarizeLearnerStatusMap(statusByNodeId, courseNodeIds);
 }
+
+/** Color a course view from scoped requirements. Keep evidence and capability
+ * inputs intact, and leave electives visible outside the progress total. */
+export function withCoursePointProgress(base:LearnerStateProjection,points:ReadonlyMap<string,{
+  complete:boolean;optional:boolean;inProgress:boolean
+}>):LearnerStateProjection {
+  const counts={...base.counts,acquired:0,learning:0,pending:0,total:0,current:0,currentId:null as string|null};
+  const nodes=base.nodes.map(node=>{
+    const point=points.get(node.nodeId);
+    const category:LearnerStateCategory=!point ? node.category
+      : point.complete ? "acquired" : point.inProgress ? "learning" : "pending";
+    const current=!point?.optional && !counts.current && category==="learning";
+    if(current){counts.current=1;counts.currentId=node.nodeId;}
+    if(!point?.optional){
+      counts.total++;
+      counts[category]++;
+    }
+    return {...node,category,current,label:learnerLabel(category)};
+  });
+  counts.target=counts.total-counts.acquired;
+  return {nodes,counts};
+}

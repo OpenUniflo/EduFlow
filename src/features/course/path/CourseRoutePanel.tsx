@@ -1,3 +1,5 @@
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
@@ -62,10 +64,22 @@ export function CourseRoutePanel({
   const assignmentByStepId = useMemo(() => new Map(projection.assignments.map((entry) => [`assignment:${entry.assignmentId}`, entry])), [projection.assignments]);
   const steps = useMemo<WindingStepInput[]>(() => {
     const pathByNode = new Map(decision?.path.map((item) => [item.nodeId, item]));
-    const firstUnfinished = projection.orderedNodeIds.find((id) => !satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(id)));
+    const points=coursePreviewEnabled ? projection.pointStates : undefined;
+    const firstUnfinished = projection.orderedNodeIds.find(id=>{
+      const point=points?.get(id);
+      return point ? !point.optional && !point.complete : !satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(id));
+    });
     const fallback = { nodeId: firstUnfinished, resourceKind: "course", kind: "next", reason: "", reasonCode: firstUnfinished ? "" : "course_route_complete" } as const;
     const next = decision?.nextAction ?? recommendRouteAssignment(projection.assignments, projection.orderedNodeIds, fallback) ?? fallback;
-    const currentId = next.resourceKind === "assignment" ? `assignment:${next.resourceId}` : next.nodeId;
+    // Without a server recommendation, a pending receipt points at the task,
+    // never at the optional reading above it. This only changes the locator.
+    const awaiting = points && !decision && next.resourceKind!=="assignment" && next.nodeId
+      && !projection.microByNode.get(next.nodeId)?.pendingRequired
+      ? projection.assignments.find(task=>task.nodeId===next.nodeId && task.required
+        && task.status==="submitted" && !meetsAssignmentRequirement(task.status,task.assignment.completionCriterion))
+      : undefined;
+    const currentId = next.resourceKind === "assignment" ? `assignment:${next.resourceId}`
+      : awaiting ? `assignment:${awaiting.assignmentId}` : next.nodeId;
     const tasksAtNode = new Map<string, typeof projection.assignments>();
     for (const task of projection.assignments) {
       if (!task.nodeId) continue;
@@ -76,24 +90,28 @@ export function CourseRoutePanel({
     return projection.chapters.flatMap((chapter) => chapter.nodeIds.flatMap((nodeId) => {
       const meta = { chapterId: chapter.id, chapterTitle: chapter.title, chapterNumber: chapter.displayNumber };
       const micro = projection.microByNode.get(nodeId);
-      const learned = satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(nodeId));
+      const point=points?.get(nodeId);
+      const learned = point?.complete ?? satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(nodeId));
       const current = currentId === nodeId;
       const path = pathByNode.get(nodeId);
       const knowledge: WindingStepInput = {
+        requirement:point ? point.optional ? "optional" : "required" : undefined,
         ...meta, id: nodeId, title: projection.titleByNode.get(nodeId) ?? nodeId, learned,
         status: path?.state === "blocked" ? "locked" : current ? "current" : learned ? "done" : path?.state === "eligible" || path?.state === "underway" ? "ready" : "locked",
-        stateLabel: learned ? "已学" : path?.state === "underway" ? "学习中" : "待学习",
+        stateLabel: point?.label ?? (learned ? "已学" : path?.state === "underway" ? "学习中" : "待学习"),
         minutes: micro?.estimatedMinutes,
         kind: micro ? "micro" : "none",
-        meta: micro ? "小练习" : undefined
+        meta: micro ? point && micro.required===false ? "选学小练习" : "小练习" : undefined
       };
       const tasks = (tasksAtNode.get(nodeId) ?? []).map((task): WindingStepInput => {
         const id = `assignment:${task.assignmentId}`;
+        const done=meetsAssignmentRequirement(task.status,coursePreviewEnabled ? task.assignment.completionCriterion : undefined);
         const weight = task.assignment.routePresentation?.gradeWeightPercent;
         return {
           ...meta, id, title: task.title, kind: "practice",
-          status: currentId === id && task.eligibility.canStart ? "current" : task.status === "accepted" || task.status === "completed" ? "done" : task.eligibility.canStart || task.eligibility.viewOnly ? "ready" : "locked",
-          stateLabel: assignmentStatusPresentation(task.status).label,
+          requirement:points ? task.required ? "required" : "optional" : undefined,
+          status: done ? "done" : currentId === id && (task.eligibility.canStart || awaiting===task) ? "current" : task.eligibility.canStart || task.eligibility.viewOnly ? "ready" : "locked",
+          stateLabel: done && task.status==="submitted" ? "已提交 · 已完成" : assignmentStatusPresentation(task.status).label,
           minutes: task.estimatedMinutes,
           meta: weight ? `动手任务 · 占总评 ${weight}%` : "动手任务"
         };
@@ -152,7 +170,7 @@ export function CourseRoutePanel({
     const nextKnowledge = task && !task.required ? layout.steps.slice(step.index + 1).find((item) => item.kind === "micro" && item.status === "ready") : undefined;
     const shell = <ObjectShell size="panel" className="ef-course-route-detail" dataFloatingPanel={!detailHost}
       title={step.title} kicker={task ? "动手任务" : detailHost && action.pathId ? "小练习" : "知识点"} icon={task ? <Wrench size={17} /> : <BookOpen size={17} />}
-      context={detailHost && action.pathId ? [step.minutes && `约 ${step.minutes} 分钟`, `知识点：${step.stateLabel}`].filter(Boolean).join(" · ") : step.meta ?? step.stateLabel}
+      context={detailHost && action.pathId ? [step.minutes && `约 ${step.minutes} 分钟`, `${coursePreviewEnabled?"学习点":"知识点"}：${step.stateLabel}`].filter(Boolean).join(" · ") : step.meta ?? step.stateLabel}
       tools={!detailHost && <button type="button" className="ef-home-icon" aria-label="关闭节点详情" onClick={close}><X size={16} /></button>}
       footer={<div className="ef-course-route-detail-actions">
         {step.status !== "locked" && action.kind !== "none" && <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(action)}>

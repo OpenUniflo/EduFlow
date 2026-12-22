@@ -75,6 +75,8 @@ type RouteStepRowProps = {
 
 /** Memoised so a sticky-header update never re-renders the other 116 steps. */
 const RouteStepRow = memo(function RouteStepRow({ trail,inlineCard,step, isCurrent, isSelected, labelWidth, width, onChoose, registerStep, registerLabel }: RouteStepRowProps) {
+  const label = trail || step.requirement ? step.stateLabel
+    : isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel;
   const leftRoom = step.x - 56 - CANVAS_EDGE;
   const rightRoom = width - CANVAS_EDGE - (step.x + 56);
   // Reserve the wider side for an inline action only in compact panels.
@@ -86,7 +88,7 @@ const RouteStepRow = memo(function RouteStepRow({ trail,inlineCard,step, isCurre
       className={`ef-imm-route-step is-${step.status}${step.kind === "practice" ? " is-practice" : ""}${isSelected ? " is-selected" : ""}`}
       style={{ left: `${step.x}px`, top: `${step.y - 48}px` }}
       data-route-interactive
-      aria-label={`${step.title} · ${trail ? step.stateLabel : isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel}`}
+      aria-label={`${step.title} · ${label}`}
       aria-disabled={trail&&step.status==="locked"?true:undefined}
       aria-current={isCurrent ? "step" : undefined}
       onClick={() => onChoose(step)}
@@ -104,7 +106,7 @@ const RouteStepRow = memo(function RouteStepRow({ trail,inlineCard,step, isCurre
       onClick={() => onChoose(step)}
     >
       <b>{step.title}</b>
-      <small>{trail ? step.stateLabel : isCurrent ? "路线位置" : step.status === "locked" ? "未解锁" : step.stateLabel}{step.minutes ? ` · ${step.minutes} 分钟` : ""}{step.meta ? ` · ${step.meta}` : ""}</small>
+      <small>{label}{step.minutes ? ` · ${step.minutes} 分钟` : ""}{step.meta ? ` · ${step.meta}` : ""}</small>
     </button>
   </div>;
 });
@@ -143,7 +145,9 @@ export function CourseRouteView({
   const reduceMotion = reducedMotion || Boolean(prefersReduced);
   const resolvedLabelWidth = trail || sidebar ? Math.min(205,layout.width<480?layout.width-132:layout.width/2-66): Math.min(labelWidth, layout.width < 480 ? 110 : layout.width < 540 ? 130 : 140);
   const current = layout.currentIndex >= 0 ? layout.steps[layout.currentIndex] : null;
-  const done = layout.steps.filter((step) => step.learned ?? step.status === "done").length;
+  const scoped = steps.some(step=>step.requirement!==undefined);
+  const required = scoped ? layout.steps.filter(step=>step.kind!=="practice" && step.requirement==="required") : layout.steps;
+  const done = required.filter((step) => step.learned ?? step.status === "done").length;
   const routeLabel = routeRecommended ? "推荐路线" : "我的路线";
   const selected = trail?null:selectedIndex == null ? current : layout.steps[selectedIndex];
   const detail = renderDetails && selectedIndex != null ? selected : null;
@@ -156,7 +160,7 @@ export function CourseRouteView({
     ?? layout.headers[0];
   const activeSteps = activeHeader ? steps.filter((step) => step.chapterId === activeHeader.chapterId) : [];
   const practiceOnly = trail && steps.length > 0 && steps.every(step => step.kind === "practice");
-  const knowledgeSteps = activeSteps.filter((step) => step.kind !== "practice" || step.learned != null);
+  const knowledgeSteps = activeSteps.filter(step=>step.requirement!=="optional" && (step.kind !== "practice" || step.learned != null));
   const activeDone = knowledgeSteps.filter((step) => step.learned ?? step.status === "done").length;
 
   /** The chapter a step belongs to when a chapter id repeats in the route. */
@@ -437,13 +441,15 @@ export function CourseRouteView({
         <b>{activeHeader?.title ?? currentChapterHeader?.title ?? courseTitle ?? "课程路线"}</b>
         <span>{practiceOnly
           ? "已完成 " + activeSteps.filter(step => step.status === "done").length + " / " + activeSteps.length
-          : trail ? activeSteps.length + " 站" : "已学 " + activeDone + " / " + knowledgeSteps.length}</span>
+          : trail ? activeSteps.length + " 站" : scoped && !knowledgeSteps.length ? "选学" : (scoped ? "已完成 " : "已学 ") + activeDone + " / " + knowledgeSteps.length}</span>
       </div>
       <div className="ef-imm-route-wrap" style={{ width: `${layout.width}px`, maxWidth: "100%" }}>
         {showHeader ? <header className="ef-imm-route-head">
           <div>
             <h2>{usingActiveRoute ? `${routeLabel}${!routeRecommended && routeVersionNumber ? ` · V${routeVersionNumber}` : ""}` : "课程顺序"}</h2>
-            <p>{usingActiveRoute ? layout.currentIndex >= 0 ? `${steps.length} 步 · 已完成 ${done} 步 · 当前第 ${layout.currentIndex + 1} 步` : continueStep ? `${steps.length} 步 · ${routeLabel}已完成 · 继续学习：${continueStep.title}` : `${steps.length} 步 · 已全部完成` : `尚未建立有效的个人路线 · 按课程顺序显示 ${steps.length} 步`}</p>
+            <p>{scoped && usingActiveRoute
+              ? required.length ? `已完成 ${done} / ${required.length} 个学习点` : "本路线为选学内容"
+              : usingActiveRoute ? layout.currentIndex >= 0 ? `${steps.length} 步 · 已完成 ${done} 步 · 当前第 ${layout.currentIndex + 1} 步` : continueStep ? `${steps.length} 步 · ${routeLabel}已完成 · 继续学习：${continueStep.title}` : `${steps.length} 步 · 已全部完成` : `尚未建立有效的个人路线 · 按课程顺序显示 ${steps.length} 步`}</p>
           </div>
           {showAdjust && onAdjust ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={onAdjust}><Edit3 size={13} />调整路线</button> : null}
         </header> : null}
@@ -518,9 +524,9 @@ export function CourseRouteView({
             </div>
             {selected.status === "locked" ? <span className="ef-imm-route-action-locked" title="完成前置知识点后解锁">完成前置知识点后解锁</span> : selected.kind === "none" ? <span className="ef-imm-route-action-locked">无任务</span> : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(selected)}><Play size={14} />{(selected.kind === "micro" && microActionLabel?.(selected)) || stepActionLabel(selected)}</button>}
           </div> : null}
-          {!trail && !current && layout.steps.length > 0 && layout.steps.every((item) => item.status === "done") ? <div className="ef-imm-route-complete" style={{ top: `${layout.steps[layout.steps.length - 1].y + 74}px` }}>
+          {!trail && !current && required.length > 0 && required.every((item) => scoped ? item.learned : item.status === "done") ? <div className="ef-imm-route-complete" style={{ top: `${layout.steps[layout.steps.length - 1].y + 74}px` }}>
             <b><Flag size={16} />路线内活动已完成</b>
-            <small>你可以选择已学知识点复习。</small>
+            <small>{scoped ? "你可以打开学习点复习。" : "你可以选择已学知识点复习。"}</small>
           </div> : null}
         </div>
       </div>

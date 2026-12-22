@@ -49,9 +49,13 @@ export async function recordNavigationDecision(server: SupabaseClient, row: {
 export async function readNavigationDecision(client: SupabaseClient, userId: string, courseId: string) {
   await requirePublishedCourse(client, courseId);
   const server = createServerSupabase();
+  const enforceRequiredMicro=planCPreview();
+  const paths=client.from("micro_learning_paths").select("id,knowledge_id,required")
+    .eq("course_id", courseId).eq("status", "published").eq("mode", "learn");
+  if(enforceRequiredMicro)paths.eq("class_edition",false);
   const [personal, courseMicro, assignmentRows, assignmentCoverageRows, materialsRows, materialCoverageRows, dependencyRows, assignmentStateRows] = await Promise.all([
     readPersonalCourseRoute(client, userId, courseId),
-    fetchAllNavigationRows(client.from("micro_learning_paths").select("id,knowledge_id,required").eq("course_id", courseId).eq("status", "published").eq("mode", "learn").order("knowledge_id").order("id"), "Course Micro navigation lookup"),
+    fetchAllNavigationRows(paths.order("knowledge_id").order("id"), "Course Micro navigation lookup"),
     fetchAllNavigationRows(client.from("course_assignments").select(assignmentFields("id,display_order")).eq("course_id", courseId).order("display_order").order("id"), "Navigation Assignment lookup"),
     fetchAllNavigationRows(client.from("assignment_coverages").select("id,assignment_id,node_id,required").eq("course_id", courseId).order("assignment_id").order("node_id").order("id"), "Navigation Assignment coverage lookup"),
     fetchAllNavigationRows(client.from("materials").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Navigation Materials order lookup"),
@@ -78,7 +82,6 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   const revisions = await fetchNavigationRowsByChunks(revisionIds, (chunk) => client.from("knowledge_node_revisions").select("id,title").in("id", chunk).order("id"), "Navigation Knowledge title lookup");
   const titleByRevision = new Map(revisions.map((row) => [text(row, "id"), text(row, "title")]));
   const courseMicroNodeIds = new Set(courseMicro.map((row) => text(row, "knowledge_id")));
-  const enforceRequiredMicro=planCPreview();
   const baseIds=new Set(globalMicro.map(row=>row.id));
   const courseIds=new Set(courseMicro.map(row=>row.id));
   const preferredMicroRows = [...courseMicro,...globalMicro.filter(row=>

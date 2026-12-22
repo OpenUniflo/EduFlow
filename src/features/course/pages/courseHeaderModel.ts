@@ -22,7 +22,8 @@ export type CourseHeaderModel = {
  * route and tree. Order comes from primary curriculum coverage, never from
  * repository array order, so both views show one progress summary.
  */
-export function buildCourseHeaderModel(runtime: HeaderRuntime, records: readonly HeaderRecord[]): CourseHeaderModel {
+export function buildCourseHeaderModel(runtime: HeaderRuntime, records: readonly HeaderRecord[],
+  points?:ReadonlyMap<string,{complete:boolean;optional:boolean;inProgress:boolean}>): CourseHeaderModel {
   const lessonById = new Map(runtime.lessons.map((lesson) => [lesson.id, lesson]));
   const chapterById = new Map(runtime.chapters.map((chapter) => [chapter.id, chapter]));
   const chapterNumbers = chapterDisplayNumbers(runtime.chapters);
@@ -31,6 +32,7 @@ export function buildCourseHeaderModel(runtime: HeaderRuntime, records: readonly
     byNode.set(coverage.nodeId, [...(byNode.get(coverage.nodeId) ?? []), coverage]);
   });
   const ordered = [...byNode.entries()].flatMap(([nodeId, coverages]) => {
+    if(points?.get(nodeId)?.optional)return [];
     const primary = selectPrimaryCurriculumCoverage(coverages, runtime.lessons);
     const lesson = primary ? lessonById.get(primary.lessonId) : undefined;
     if (!primary || !lesson) return [];
@@ -41,9 +43,10 @@ export function buildCourseHeaderModel(runtime: HeaderRuntime, records: readonly
     || left.nodeId.localeCompare(right.nodeId)
   ));
   const statusByNode = new Map(records.map((record) => [record.nodeId, record.status]));
-  const learned = ordered.filter(({ nodeId }) => learnerCategory(statusByNode.get(nodeId)) === "acquired").length;
-  const currentId = ordered.find(({ nodeId }) => statusByNode.get(nodeId) === "learning")?.nodeId
-    ?? ordered.find(({ nodeId }) => learnerCategory(statusByNode.get(nodeId)) === "acquired")?.nodeId
+  const complete=(nodeId:string)=>points?.get(nodeId)?.complete ?? (learnerCategory(statusByNode.get(nodeId))==="acquired");
+  const learned = ordered.filter(({nodeId})=>complete(nodeId)).length;
+  const currentId = ordered.find(({ nodeId }) => points?.get(nodeId)?.inProgress ?? (statusByNode.get(nodeId) === "learning"))?.nodeId
+    ?? ordered.find(({ nodeId }) => complete(nodeId))?.nodeId
     ?? null;
   const current = currentId ? ordered.find((item) => item.nodeId === currentId) : undefined;
   const chapter = current ? chapterById.get(current.lesson.chapterId) : undefined;

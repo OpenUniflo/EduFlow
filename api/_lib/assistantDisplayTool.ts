@@ -1,3 +1,5 @@
+import {planCPreview} from "./planCPreview.js";
+import {readCourseSegment} from "./firstSegmentRead.js";
 import {allowedPracticePoints} from "./practicePlacement.js";
 import { firstPracticeByNode, projectRouteAssignments } from "../../src/shared/learning/routeAssignments.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
@@ -71,6 +73,10 @@ function orderedNodeIds(course: NonNullable<Awaited<ReturnType<typeof getCourseC
 async function routeFirstSegment(client: SupabaseClient, user: User, courseId: string): Promise<{ courseTitle: string; segment: ReturnType<typeof buildFirstSegment> } | null> {
   const course = await getCourseContext(client, user, courseId);
   if (!course) return null;
+  if(planCPreview()){
+    const {segment}=await readCourseSegment(client,user.id,courseId);
+    return segment.steps.length ? {courseTitle:course.course.title,segment} : null;
+  }
   const ordered = orderedNodeIds(course);
   if (!ordered.length) return null;
   const assignmentIds = course.assignments.map((assignment) => assignment.id);

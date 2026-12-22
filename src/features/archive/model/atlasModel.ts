@@ -123,11 +123,11 @@ function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<st
     if (lifecycle === "archived" && !states.get(runtime.course.id)?.isActive) return [];
     const state = states.get(runtime.course.id);
     const ids = new Set(runtime.curriculumCoverages.map(coverage=>coverage.nodeId));
-    const {orderedNodeIds:coveredKnowledgeIds,completedIds,complete}=projectCourseProgress({
+    const {orderedNodeIds:coveredKnowledgeIds,requiredNodeIds,completedIds,complete}=projectCourseProgress({
       runtime, courseState:state, records:[...ids].flatMap(id=>recordsById.get(id)??[]),
       microFor:id=>microFor?.(runtime.course.id,id)
     });
-    const nextId=coveredKnowledgeIds.find(id=>!completedIds.has(id));
+    const nextId=requiredNodeIds.find(id=>!completedIds.has(id));
     const draft = runtime.course.courseType === "personal" && lifecycle === "draft";
     const active = !draft && Boolean(state?.isActive);
     const recommended = lifecycle === "published" && !active && !draft;
@@ -138,7 +138,7 @@ function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<st
       subtitle: runtime.course.subtitle,
       description: runtime.course.description,
       state: archiveState,
-      progress: coveredKnowledgeIds.length ? Math.round(completedIds.size / coveredKnowledgeIds.length * 100) : 0,
+      progress: requiredNodeIds.length ? Math.round(completedIds.size / requiredNodeIds.length * 100) : 0,
       chapterCount: runtime.chapters.length,
       lessonCount: runtime.lessons.length,
       knowledgeCount: coveredKnowledgeIds.length,

@@ -1,3 +1,7 @@
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import {useOptionalUserCourseState} from "@/features/learning/progress/progressService";
+import {projectCourseProgress} from "../path/courseLearnerProjection";
+import {courseMicroAsset} from "../requiredMicro";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
@@ -84,11 +88,20 @@ export function CourseGraphPage(props: CourseGraphPageProps) {
   const view = courseViewFromSearch(location.search);
   const entry = useMemo(() => resolveCourseEntry(location.state, courseId), [courseId, location.state]);
   const runtime = applicationServices.courseRepository.getCourse(courseId);
-  const headerModel = useMemo(() => {
-    if (!runtime) return null;
-    const records = props.session ? applicationServices.userKnowledgeRepository.getUserKnowledge(props.session.userId) : [];
-    return buildCourseHeaderModel(runtime, records);
-  }, [headerRevision, props.session, runtime]);
+  const scopeUser=coursePreviewEnabled && !design ? props.session?.userId : undefined;
+  const courseState=useOptionalUserCourseState(scopeUser,courseId);
+  useEffect(()=>{
+    if(scopeUser)return applicationServices.microLearningRepository.subscribe(()=>setHeaderRevision(v=>v+1));
+  },[scopeUser]);
+  const {headerModel,coursePoints}=useMemo(()=>{
+    if(!runtime)return {headerModel:null,coursePoints:undefined};
+    const records=props.session ? applicationServices.userKnowledgeRepository.getUserKnowledge(props.session.userId) : [];
+    const coursePoints=scopeUser ? projectCourseProgress({
+      runtime,records,courseState,
+      microFor:id=>courseMicroAsset(applicationServices.microLearningRepository,courseId,id)
+    }).pointStates : undefined;
+    return {headerModel:buildCourseHeaderModel(runtime,records,coursePoints),coursePoints};
+  },[headerRevision,props.session,runtime,scopeUser,courseState,courseId]);
 
   const anchor = useRef<{courseId:string; node:string; step:string} | null>(null);
   function locate(node:string, step=node) {
@@ -126,6 +139,7 @@ export function CourseGraphPage(props: CourseGraphPageProps) {
         <CoursePageHeader
           courseTitle={runtime.course.courseType === "personal" ? runtime.course.subtitle || runtime.course.title : runtime.course.title}
           model={headerModel}
+          taskProgress={Boolean(coursePoints)}
           authenticated={Boolean(props.session)}
           view={view}
           backLabel={entry.label}
@@ -137,6 +151,7 @@ export function CourseGraphPage(props: CourseGraphPageProps) {
         {view === "tree" ? (
           <Suspense fallback={<CourseRouteLoading courseId={courseId} />}>
             <LearnerCourseImmersivePage
+              coursePoints={coursePoints}
               onLocate={locate}
               key={`learn:${courseId}:${props.session?.userId ?? "anonymous"}`}
               session={props.session}

@@ -82,3 +82,19 @@ describe("course learner-state projection", () => {
     expect(counts.current).toBe(1);
   });
 });
+
+it("renders course-only work and additional requirements without changing mastery or counting electives",async()=>{
+  const {withCoursePointProgress}=await import("./learnerStateProjection");
+  const original=summarizeLearnerState([record("base","mastered","2026-01-01")],["base","practice","elective"]);
+  const scoped=withCoursePointProgress(original,new Map([
+    ["base",{inProgress:true,optional:false,complete:false}],
+    ["practice",{inProgress:false,optional:false,complete:true}],
+    ["elective",{inProgress:false,optional:true,complete:false}],
+  ]));
+  expect(scoped.counts).toMatchObject({total:2,acquired:1,learning:1,pending:0,currentId:"base",mastered:1});
+  expect(scoped.nodes[0]).toMatchObject({category:"learning",status:"mastered"});
+  expect(scoped.nodes[1]).toMatchObject({category:"acquired",status:null});
+  expect(scoped.nodes[2].current).toBe(false);
+  expect(original.counts).toMatchObject({total:3,acquired:1,pending:2});
+  expect(original.nodes[0].category).toBe("acquired");
+});

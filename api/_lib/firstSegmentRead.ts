@@ -1,21 +1,16 @@
+import {planCPreview} from "./planCPreview.js";
+import {readSegmentMicro} from "./segmentMicro.js";
 import {completionCriterion} from "../../src/shared/learning/assignmentCompletion.js";
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
 import {assignmentFields,allowedPracticePoints} from "./practicePlacement.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { dataOrThrow } from "./query.js";
+import {fetchAllNavigationRows as allRows, fetchNavigationRowsByChunks} from "./rowChunks.js";
 import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegment, type LearnerEvidenceStatus } from "../../src/shared/learning/firstSegment.js";
 
 import { firstPracticeByNode, projectRouteAssignments } from "../../src/shared/learning/routeAssignments.js";
 
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
-type Query = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>;
-
-async function allRows(query: Query, label: string): Promise<Row[]> {
-  const result = await query;
-  return dataOrThrow(result.data as Row[] | null, result.error as never, label);
-}
-
 export type CourseSegmentRead = { segment: FirstSegment; orderedNodeIds: string[]; chapterOneNodeIds: string[]; knowledgeStatusByNode: ReadonlyMap<string, LearnerEvidenceStatus> };
 
 /**
@@ -24,16 +19,15 @@ export type CourseSegmentRead = { segment: FirstSegment; orderedNodeIds: string[
  * participate; no Course identity is hard-coded.
  */
 export async function readCourseSegment(client: SupabaseClient, userId: string, courseId: string): Promise<CourseSegmentRead> {
-  const [lessons, coverages, micros, assignments, assignmentCoverages, knowledge, assignmentStates, chapters, dependencies] = await Promise.all([
-    allRows(client.from("curriculum_lessons").select("id,display_order,chapter_id").eq("course_id", courseId).order("display_order"), "Segment Lesson order"),
-    allRows(client.from("curriculum_coverages").select("node_id,lesson_id,display_order").eq("course_id", courseId).order("display_order"), "Segment coverage order"),
-    allRows(client.from("micro_learning_paths").select("id,knowledge_id,title,estimated_minutes").eq("course_id", courseId).eq("status", "published").eq("mode", "learn").order("id"), "Segment Micro paths"),
-    allRows(client.from("course_assignments").select(assignmentFields("id,title,estimated_minutes,display_order")).eq("course_id", courseId).order("display_order"), "Segment Assignments"),
-    allRows(client.from("assignment_coverages").select("assignment_id,node_id").eq("course_id", courseId).order("assignment_id"), "Segment Assignment coverages"),
-    allRows(client.from("user_knowledge_states").select("node_id,status").eq("user_id", userId), "Segment learner Knowledge"),
-    allRows(client.from("user_assignment_states").select("assignment_id,status").eq("user_id", userId).eq("course_id", courseId), "Segment learner Assignments"),
-    allRows(client.from("curriculum_chapters").select("id,display_order").eq("course_id", courseId).order("display_order"), "Segment chapters"),
-    allRows(client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId), "Segment Assignment dependencies")
+  const [lessons, coverages, micros, assignments, assignmentCoverages, assignmentStates, chapters, dependencies] = await Promise.all([
+    allRows(client.from("curriculum_lessons").select("id,display_order,chapter_id").eq("course_id", courseId).order("display_order").order("id"), "Segment Lesson order"),
+    allRows(client.from("curriculum_coverages").select("node_id,lesson_id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Segment coverage order"),
+    planCPreview() ? [] : allRows(client.from("micro_learning_paths").select("id,knowledge_id,title,estimated_minutes").eq("course_id", courseId).eq("status", "published").eq("mode", "learn").order("id"), "Segment Micro paths"),
+    allRows(client.from("course_assignments").select(assignmentFields("id,title,estimated_minutes,display_order")).eq("course_id", courseId).order("display_order").order("id"), "Segment Assignments"),
+    allRows(client.from("assignment_coverages").select("assignment_id,node_id,required").eq("course_id", courseId).order("assignment_id").order("id"), "Segment Assignment coverages"),
+    allRows(client.from("user_assignment_states").select("assignment_id,status").eq("user_id", userId).eq("course_id", courseId).order("assignment_id"), "Segment learner Assignments"),
+    allRows(client.from("curriculum_chapters").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Segment chapters"),
+    allRows(client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId).order("id"), "Segment Assignment dependencies")
   ]);
   const lessonOrder = new Map(lessons.map((lesson) => [text(lesson, "id"), Number(lesson.display_order)]));
   const orderedNodeIds = [...coverages]
@@ -42,22 +36,27 @@ export async function readCourseSegment(client: SupabaseClient, userId: string, 
       || text(left, "node_id").localeCompare(text(right, "node_id")))
     .map((row) => text(row, "node_id"))
     .filter((nodeId, index, values) => values.indexOf(nodeId) === index);
-  const microByNode = new Map(micros.map((row) => [text(row, "knowledge_id"), {
+  const [knowledge,microByNode] = await Promise.all([
+    fetchNavigationRowsByChunks(orderedNodeIds,ids=>client.from("user_knowledge_states")
+      .select("node_id,status").eq("user_id",userId).in("node_id",ids).order("node_id"), "Segment learner Knowledge"),
+    planCPreview() ? readSegmentMicro(client,userId,courseId,orderedNodeIds) : new Map(micros.map((row) => [text(row, "knowledge_id"), {
     pathId: text(row, "id"),
     title: text(row, "title"),
     ...(Number(row.estimated_minutes) > 0 ? { estimatedMinutes: Number(row.estimated_minutes) } : {})
-  }]));
+  }]))
+  ]);
   const statusByNode = new Map(knowledge.map((row) => [text(row, "node_id"), text(row, "status") as LearnerEvidenceStatus]));
   const assignmentStatus = new Map(assignmentStates.map((row) => [text(row, "assignment_id"), text(row, "status") as AssignmentProgressStatus]));
   const routeAssignments = projectRouteAssignments({
     orderedNodeIds,
+    pendingMicroNodes:new Set([...microByNode].filter(([,m])=>"pendingRequired" in m && m.pendingRequired).map(([id])=>id)),
     accessiblePoints:assignments.some(row=>row.point_placement) ? await allowedPracticePoints(client,userId,courseId) : undefined,
     assignments: assignments.map((row) => ({
       pointPlacement:practicePlacement(row.point_placement),completionCriterion:completionCriterion(row.completion_criterion),
       assignmentId: text(row, "id"), title: text(row, "title"), order: Number(row.display_order),
       estimatedMinutes: row.estimated_minutes == null ? undefined : Number(row.estimated_minutes)
     })),
-    coverages: assignmentCoverages.map((row) => ({ assignmentId: text(row, "assignment_id"), nodeId: text(row, "node_id") })),
+    coverages: assignmentCoverages.map((row) => ({ assignmentId: text(row, "assignment_id"), nodeId: text(row, "node_id"),required:row.required===true })),
     dependencies: dependencies.map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
     knowledgeStatuses: statusByNode,
     assignmentStatuses: assignmentStatus,

@@ -39,7 +39,7 @@ export async function hasPendingMicro(client:SupabaseClient,userId:string,course
       .is("course_id",null).eq("scope","global").eq("status","published").eq("mode","learn")
       .eq("required",true).in("knowledge_id",ids).order("id"),"Base Micro requirements"),
     fetchNavigationRowsByChunks(nodeIds,ids=>client.from("micro_learning_paths").select("id")
-      .eq("course_id",courseId).eq("status","published").eq("mode","learn")
+      .eq("course_id",courseId).eq("class_edition",false).eq("status","published").eq("mode","learn")
       .eq("required",true).in("knowledge_id",ids).order("id"),"Course Micro requirements"),
     fetchNavigationRowsByChunks(nodeIds,ids=>client.from("personal_course_micro_references").select("id")
       .eq("owner_user_id",userId).eq("course_id",courseId).eq("required",true)

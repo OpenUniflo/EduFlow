@@ -86,7 +86,7 @@ export function buildMyCourses(input: {
         id: runtime.course.id,
         title: runtime.course.title,
         learned: progress.completedIds.size,
-        total: progress.orderedNodeIds.length,
+        total: progress.requiredNodeIds.length,
         updatedAt: state.updatedAt,
         ...(nextStep ? { nextStep } : {})
       }];
