@@ -158,6 +158,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
     }
     setClassPublish(true);
   }
+  const [taskDialog, setTaskDialog]=useState<{courseId:string;node:string;id?:string;field?:string}>();
   const [classPublish, setClassPublish] = useState(false);
   const [publishCheckOpen, setPublishCheckOpen] = useState(() => new URLSearchParams(window.location.search).has("publish"));
   const [selectedDependencyId, setSelectedDependencyId] = useState<string | null>(null);
@@ -339,11 +340,26 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
       if(writer.current!==current || revision===undefined) return;
       setDraftRevision(revision);
       if(sequence===saveSequence.current) setSaveStatus("saved");
+      return sequence===saveSequence.current;
     } catch {
       if(writer.current!==current || sequence!==saveSequence.current) return;
       setSaveStatus("failed");
       setDesignActionNotice("草稿未保存。可重试保存，若修订冲突请核对其他窗口的修改。");
     }
+  }
+
+  async function saveTask(assignments: CourseRuntimeData["assignments"], assignmentCoverages: CourseRuntimeData["assignmentCoverages"]) {
+    const current=draftRef.current;
+    if(!current || current!==draftState || !effectiveBaseRuntime || saveStatus==="saving") return false;
+    const next={...current,assignments,assignmentCoverages};
+    const issue=validateCourseAuthoring(effectiveBaseRuntime,baseKnowledgeGraph,next).fatal.find(i=>!isDraftCompletenessIssue(i));
+    if(issue) throw Error(issue.message);
+    // Do not add an unsaved task to the list. Retrying a failed create would duplicate it.
+    if(!await persistDraft(next) || draftRef.current!==current) return false;
+    draftRef.current=next;
+    setDraftState(next);
+    setHistory(value=>({past:[...value.past,current].slice(-50),future:[]}));
+    return true;
   }
 
   function createChapter() {
@@ -608,7 +624,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
       <section className="atlas-drawer-section"><h3>MaterialCoverage / AssignmentCoverage</h3><p>{node.materialContexts.length} Material 映射 · {node.assignmentContexts.length} Assignment 映射</p></section>
       <MicroAuthoringEditor paths={draftState?.microPaths ?? []} courseId={runtime!.course.id} knowledgeId={node.id} onPathsChange={(paths) => updateAuthoringDraft((state) => ({ ...state, microPaths: paths, microPathsEdited: true }))} />
       <DraftMicroPreview paths={draftState?.microPaths ?? []} knowledgeId={node.id} />
-      <AssignmentAuthoringEditor assignments={draftState?.assignments ?? runtime!.assignments} coverages={draftState?.assignmentCoverages ?? runtime!.assignmentCoverages} courseId={runtime!.course.id} knowledgeId={node.id} onChange={(assignments, assignmentCoverages) => updateAuthoringDraft((state) => ({ ...state, assignments, assignmentCoverages }))} />
+      <AssignmentAuthoringEditor key={node.id} openTask={coursePreviewEnabled ? id=>setTaskDialog({courseId,node:node.id,id}) : undefined} assignments={draftState?.assignments ?? runtime!.assignments} coverages={draftState?.assignmentCoverages ?? runtime!.assignmentCoverages} courseId={runtime!.course.id} knowledgeId={node.id} onChange={(assignments, assignmentCoverages) => updateAuthoringDraft((state) => ({ ...state, assignments, assignmentCoverages }))} />
       <section className="atlas-drawer-section"><h3>结构与学习资产</h3><div className="atlas-drawer-info-card"><Check size={15} /><span>Course route 结构有效</span></div><p>Material {hasMaterialCoverage ? "已映射" : "待补充"} · Assignment {hasAssignmentCoverage ? "已映射" : "待补充"}</p></section>
       <section className="atlas-drawer-section"><h3>课程覆盖操作</h3><p>移除只影响本课程覆盖，不会删除 Global Knowledge。</p><button className="atlas-secondary danger" onClick={removeSelectedKnowledge}><Trash2 size={14}/>从课程移除</button></section>
     </>;
@@ -644,7 +660,24 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
           catch(error){setDesignActionNotice((error as Error).message);}
           setReferenceReview(undefined);
         }}/>}
-      {classPublish && <PublishPanel pendingDraft={pendingSave} courseId={courseId} close={()=>setClassPublish(false)}/>}
+      {designEnabled && taskDialog && taskDialog.courseId===courseId && draftState && <AssignmentAuthoringEditor
+        key={taskDialog.id ?? "new-task"} courseId={courseId} knowledgeId={taskDialog.node}
+        focus={runtime.assignments.find(a=>a.id===taskDialog.id)}
+        assignments={runtime.assignments} coverages={runtime.assignmentCoverages} onChange={saveTask}
+        dialog={{allowCriterion:true,field:taskDialog.field,close:()=>setTaskDialog(undefined),
+          nodeTitle:courseSkillTreeNodes.find(n=>n.id===taskDialog.node)?.title,
+          allowPracticeOnly:draftState.addedKnowledgeCandidates.some(c=>c.id===taskDialog.node)
+            && !runtime.assignmentCoverages.some(c=>c.assignmentId===taskDialog.id && c.nodeId!==taskDialog.node)}} />}
+      {classPublish && <PublishPanel editTask={coursePreviewEnabled ? item=>{
+        setClassPublish(false);
+        const point=courseSkillTreeNodes.find(n=>n.id===item.node);
+        if(point)selectKnowledge(point);
+        if(!point || item.field==="knowledge") {
+          setDesignActionNotice("请在目标学习点的动手任务中关联已有任务。");
+          return;
+        }
+        setTaskDialog({courseId,node:item.node,id:item.id,field:item.field});
+      } : undefined} pendingDraft={pendingSave} courseId={courseId} close={()=>setClassPublish(false)}/>}
       {designEnabled && presentation === "graph" ? <div className={`course-authoring-toolbar glass-v2 ${drawerOpen ? "drawer-open" : ""}`}>{saveStatus==="failed" && <button onClick={()=>draftRef.current && void persistDraft(draftRef.current)}>重试保存</button>}<button disabled={draftLoading || pendingSave} onClick={prepareClassPublish}>发布到班级</button><button disabled={draftLoading} onClick={createChapter} title="新建篇章" aria-label="新建篇章"><Plus size={14}/>新建篇章</button><button ref={knowledgeTriggerRef} disabled={draftLoading} onClick={()=>setKnowledgePickerOpen(true)} title="添加知识点" aria-label="添加知识点"><Plus size={14}/>添加知识点</button><button disabled={draftLoading} onClick={createCandidate} title="草稿知识点"><Sparkles size={14}/>草稿知识点</button><span/><button disabled={!historyStatus.canUndo || draftLoading} onClick={undoDraft} title="Undo · Cmd/Ctrl + Z"><Undo2 size={14}/>Undo</button><button disabled={!historyStatus.canRedo || draftLoading} onClick={redoDraft} title="Redo · Cmd/Ctrl + Shift + Z"><Redo2 size={14}/>Redo</button><button disabled={draftLoading} onClick={()=>{if(Object.keys(draftState?.manualNodePositions??{}).length&&!window.confirm("自动整理会覆盖手动布局，继续吗？"))return;updateAuthoringDraft(clearManualNodePositions);window.setTimeout(()=>graphRef.current?.fit(),80);}} title="自动整理"><WandSparkles size={14}/>自动整理</button><button className="publish" disabled={draftLoading || pendingSave || !draftRevision} onClick={()=>setPublishCheckOpen(true)}>{draftLoading ? "读取草稿…" : saveStatus==="saving" ? "保存中…" : "发布检查"}</button></div>:null}
       <div className={`atlas-graph-stage ${drawerOpen ? "drawer-open" : ""}`}><CourseGraph ref={graphRef} graphData={graphData} view={view} focusedChapterId={focusedChapterId} mode={mode} selectedId={selectedFlowId} searchMatchId={searchMatch} designEnabled={designEnabled} manualPositions={draftState?.manualNodePositions} onKnowledgeDrop={(nodeId,chapterId,position)=>updateAuthoringDraft((state)=>setManualNodePosition(moveCourseKnowledge(state,nodeId,chapterId),nodeId,position))} onDependencyCreate={createDependency} onDependencySelect={setSelectedDependencyId} onChapterClick={selectChapter} onChapterDoubleClick={focusChapter} onKnowledgeClick={selectKnowledge} onAssignmentClick={selectKnowledge} /></div>
       {presentation === "graph" ? <><div className={`atlas-graph-meta ${drawerOpen ? "drawer-open" : ""}`}><div className={`atlas-graph-search glass-v2 ${searchExpanded ? "expanded" : ""}`}><button onClick={() => { setSearchExpanded((value) => !value); window.setTimeout(() => searchRef.current?.focus(), 0); }} aria-label="搜索课程树"><Search size={20} /></button><input ref={searchRef} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") executeSearch(); }} placeholder="搜索篇章、知识点或动手任务…" /></div></div><div className={`atlas-graph-toolbar glass-v2 ${drawerOpen ? "drawer-open" : ""}`}><button onClick={() => graphRef.current?.zoomIn()} data-tip="放大" aria-label="放大"><Plus size={17} /></button><button onClick={() => graphRef.current?.zoomOut()} data-tip="缩小" aria-label="缩小"><Minus size={17} /></button><button onClick={() => graphRef.current?.fit()} data-tip="适配全图" aria-label="适配全图"><Maximize2 size={17} /></button><span /><button className={mode === "assignment" ? "active" : ""} onClick={switchMode} data-tip="切换知识点 / 动手任务" aria-label="切换知识点与动手任务"><Layers3 size={17} /></button><button onClick={() => setMaterialsOpen(true)} data-tip="查看全部关联课件" aria-label="查看关联课件"><BookOpen size={17} /></button><button disabled={!selectedAnchor} onClick={() => selectedFlowId && graphRef.current?.focus(selectedFlowId)} data-tip="定位当前节点" aria-label="定位当前节点"><Crosshair size={17} /></button><button onClick={() => changeView("overview")} data-tip="返回篇章总览" aria-label="返回篇章总览"><Network size={17} /></button></div><button className={`atlas-graph-legend glass-v2 ${legendCollapsed ? "collapsed" : ""}`} onClick={() => setLegendCollapsed((value) => !value)}><strong>学习状态 <span>{legendCollapsed ? "＋" : "－"}</span></strong><div><span><i className="done" /> 已掌握</span><span><i className="learning" /> 学习中</span><span><i className="available" /> 可学习</span><span><i className="locked" /> 未解锁</span><span><i className="sequence" /> 教学顺序补充</span></div></button><div className="atlas-graph-help glass-v2">拖动画布 · 滚轮缩放 · 单击卡片查看 · 双击篇章原位展开</div></> : null}

@@ -57,3 +57,4 @@ sql <tests/fixtures/plan-c/legacy-archive.sql
   cat scripts/plan-c/check-legacy-review.sql
 } | sql
 [[ $(fingerprint) == "$before" ]]
+sql <tests/fixtures/plan-c/platform-publish.sql

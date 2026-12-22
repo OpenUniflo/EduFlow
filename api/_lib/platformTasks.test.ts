@@ -1,0 +1,24 @@
+import {it,expect} from "vitest";
+import {platformTasks} from "./platformTasks";
+
+const base={curriculumCoverages:[{nodeId:"p"}]};
+const task={id:"a",mode:"instruction",pointPlacement:{nodeId:"p",required:true},completionCriterion:"accepted",
+  outputContract:{outputs:[{type:"text",name:"Answer",id:"x",field:"answer"}],references:[]}};
+it("retains point, evaluation and learner output settings",()=>{
+  expect(platformTasks({...base,assignments:[task]})[0]).toMatchObject({id:"a",pointPlacement:task.pointPlacement,
+    completionCriterion:"accepted",outputContract:task.outputContract});
+});
+it("rejects ambiguous positions, missing inputs and cycles",()=>{
+  expect(()=>platformTasks({...base,assignments:[task],assignmentCoverages:[{assignmentId:"a",nodeId:"p",required:true}]})).toThrow();
+  const link=(id:string,taskId:string)=>({...task,id,outputContract:{...task.outputContract,
+    references:[{input:"answer",outputId:"x",taskId,required:true}]}});
+  expect(()=>platformTasks({...base,assignments:[link("a","b")]})).toThrow();
+  expect(()=>platformTasks({...base,assignments:[link("a","b"),link("b","a")]})).toThrow();
+  expect(platformTasks({...base,assignments:[task,link("b","a")]})).toHaveLength(2);
+});
+it("omits grading-only values and disallows private inputs in the published projection",()=>{
+  const publish=(input:unknown)=>platformTasks({...base,assignments:[{id:"a",mode:"workflow",workflowTemplateId:"template",
+    classPractice:{cases:[{id:"c",name:"case",input,expected:"private"}],minimumRuns:1}}]});
+  expect(publish({example:true})[0].practice?.cases).toEqual([{id:"c",name:"case",input:{example:true}}]);
+  expect(()=>publish({password:"private"})).toThrow();
+});

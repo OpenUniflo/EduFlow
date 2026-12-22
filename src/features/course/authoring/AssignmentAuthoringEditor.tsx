@@ -1,3 +1,4 @@
+import "../classroom/classroom.css";
 import {applyAssignmentEdit} from "./assignmentEdit";
 import {OutputContractEditor} from "./OutputContractEditor";
 import {outputContractSchema,type OutputContract} from "../learningPoints/outputContract";
@@ -16,8 +17,8 @@ const splitLines = (value: string) => value.split("\n").map((line) => line.trim(
  * submission). Retired answer/code/trace editors are not offered any more;
  * historical records remain readable through the runtime compatibility layer.
  */
-export function AssignmentAuthoringEditor({ assignments, coverages, courseId, knowledgeId, focus, onChange, dialog }: { assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {allowCriterion?:boolean;allowPracticeOnly?:boolean; kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
-  const linked = useMemo(() => assignments.filter((assignment) => coverages.some((coverage) => coverage.assignmentId === assignment.id && coverage.nodeId === knowledgeId)), [assignments, coverages, knowledgeId]);
+export function AssignmentAuthoringEditor({ assignments, coverages, courseId, knowledgeId, focus, onChange, dialog, openTask }: { openTask?:(id?:string)=>void; assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {allowCriterion?:boolean;allowPracticeOnly?:boolean; kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
+  const linked = useMemo(() => assignments.filter((assignment) => assignment.pointPlacement?.nodeId===knowledgeId || coverages.some((coverage) => coverage.assignmentId === assignment.id && coverage.nodeId === knowledgeId)), [assignments, coverages, knowledgeId]);
   const [title, setTitle] = useState(focus?.title ?? "");
   const [description, setDescription] = useState(focus?.description ?? "");
   const [requirements, setRequirements] = useState(focus?.requirements.join("\n") ?? "");
@@ -100,7 +101,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
     setWorkflow(assignment.mode==="workflow");setTemplate(assignment.workflowTemplateId??"");setSettings(taskSettings(assignment.classPractice,assignment.acceptanceCriteria));
     const coverage=coverages.find(c=>c.assignmentId===assignment.id&&c.nodeId===knowledgeId);setRequired(coverage?.required??true);setRole(coverage?.role??"assess");
   };
-  const remove = (assignmentId:string)=>onChange(assignments,coverages.filter(c=>!(c.assignmentId===assignmentId&&c.nodeId===knowledgeId)));
+  const remove = (assignmentId:string)=>onChange(assignments.map(task=>task.id===assignmentId && task.pointPlacement?.nodeId===knowledgeId ? {...task,pointPlacement:undefined} : task),coverages.filter(c=>!(c.assignmentId===assignmentId&&c.nodeId===knowledgeId)));
   const move = (assignment: CourseAssignment, delta: number) => { const index = assignments.findIndex((item) => item.id === assignment.id); const target = index + delta; if (target < 0 || target >= assignments.length) return; const next = [...assignments]; [next[index], next[target]] = [next[target], next[index]]; onChange(next.map((item, order) => ({ ...item, order })), coverages); };
   const outputEditor=dialog?.allowCriterion && <OutputContractEditor workflow={workflow} assignments={assignments}
     editing={focus?.id} value={contract} change={next=>{markDirty(true);setContract(next);setError("");}}/>;
@@ -119,7 +120,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   const content = studio ? <div onChangeCapture={()=>{markDirty(true);setError("")}}>
   <RatingStudio settings={settings} template={template} setTemplate={setTemplate}
     change={v=>{markDirty(true);setError("");setSettings({...v,minimumRuns:Math.max(1,v.cases.length),...(v.guidance?.source==="choose"&&!template?{inputSchema:v.inputSchema??{type:"object"},outputSchema:v.outputSchema??{type:"object"}}:{})})}}
-    basics={      <label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>} body={<>
+    basics={<label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>} body={<>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
     <label>输出要求<textarea data-field="output" value={expectedOutput} onChange={e=>setExpectedOutput(e.target.value)} placeholder="列出学生应输出的内容和格式" /></label>
     {placement}
@@ -136,10 +137,10 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   </select>;
   const fields = <section className={dialog ? "cw-practice-fields" : "atlas-drawer-section"}
     onChangeCapture={()=>{markDirty(true);setError("");}}>
-    {!dialog && <><h3>动手任务</h3><label>任务类型{taskType}</label></>}
+    {!dialog && <><h3>动手任务</h3>{openTask ? <button className="atlas-secondary" onClick={()=>openTask()}>新建任务</button> : <label>任务类型{taskType}</label>}</>}
     {dialog && !workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
     <div className="course-authoring-field">
-      <label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>
+      {!openTask && <><label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
       <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
       <label>预期产出<input data-field="output" value={expectedOutput} onChange={(event) => setExpectedOutput(event.target.value)} placeholder="预期输出" /></label>
@@ -148,13 +149,13 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
     {outputEditor}
       {requirementsFields}
       {workflow&&<PracticeSettingsEditor template={template} setTemplate={setTemplate} settings={settings} change={value=>{markDirty(true);setSettings(value);setError("");}}/>}
-      {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={create}>{editId?"保存任务修改":"添加任务"}</button>}
+      {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={create}>{editId?"保存任务修改":"添加任务"}</button>}</>}
       {!dialog&&!focus&&unlinked.length>0&&<label>关联已有任务<select value="" onChange={e=>{if(e.target.value)onChange(assignments,[...coverages,{id:crypto.randomUUID(),assignmentId:e.target.value,nodeId:knowledgeId,role:"assess",required:true}]);}}><option value="">选择任务</option>{unlinked.map(a=><option value={a.id} key={a.id}>{a.title}{coverages.some(c=>c.assignmentId===a.id)?"":" · 草稿"}</option>)}</select></label>}
     </div>
     {!dialog && !focus && (linked.length ? <div className="atlas-assignment-switcher">{linked.map((assignment) => {
-      const coverage = coverages.find((item) => item.assignmentId === assignment.id && item.nodeId === knowledgeId)!;
+      const coverage = coverages.find((item) => item.assignmentId === assignment.id && item.nodeId === knowledgeId);
       const legacy = assignment.experience?.type;
-      return <div className="atlas-assignment-row" key={assignment.id}><span>{assignment.order + 1}</span><strong>{assignment.title}<small>统一实践 · {coverage.role} · {coverage.required ? "必修" : "选修"}{legacy ? " · 含历史记录（只读）" : ""}</small></strong><button onClick={() => edit(assignment)}>编辑</button><button disabled={assignment.order === 0} onClick={() => move(assignment, -1)}>↑</button><button disabled={assignment.order === assignments.length - 1} onClick={() => move(assignment, 1)}>↓</button><button className="danger" onClick={() => remove(assignment.id)}>解除关联</button></div>;
+      return <div className="atlas-assignment-row" key={assignment.id}><span>{assignment.order + 1}</span><strong>{assignment.title}<small>统一实践 · {coverage?.role ?? "仅实践"} · {(coverage?.required ?? assignment.pointPlacement?.required) ? "必修" : "选修"}{legacy ? " · 含历史记录（只读）" : ""}</small></strong><button onClick={() => openTask ? openTask(assignment.id) : edit(assignment)}>编辑</button><button disabled={assignment.order === 0} onClick={() => move(assignment, -1)}>↑</button><button disabled={assignment.order === assignments.length - 1} onClick={() => move(assignment, 1)}>↓</button><button className="danger" onClick={() => remove(assignment.id)}>解除关联</button></div>;
     })}</div> : <p>本知识点尚未关联动手任务。</p>)}
   </section>;
   if(!dialog)return fields;

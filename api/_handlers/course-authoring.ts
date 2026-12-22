@@ -1,3 +1,4 @@
+import { platformTasks } from "../_lib/platformTasks.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { validateReferenceEdits } from "../_lib/courseReferences.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
@@ -184,7 +185,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     assertPublishablePreview(payload);
     await assertPublishedH5PReferences(server,payload);
     requireReviewedReadiness(await courseReadiness(server,courseId,true),request.body.readinessDigest);
-    const result = await server.rpc("publish_course_authoring_draft", { p_course_id: courseId, p_expected_revision: expectedRevision });
+    const args={p_course_id:courseId,p_expected_revision:expectedRevision};
+    const result = planCPreview()
+      ? await server.rpc("publish_platform_tasks",{...args,p_actor:user.id,p_tasks:platformTasks(payload.previewRuntime)})
+      : await server.rpc("publish_course_authoring_draft",args);
     const rows = rpcRows(result, "Course publish");
     if (!rows[0]) throw new ApiError(500, "course_publish_failed", "Course was not published");
     schedulePublishedCatalogRefresh();
