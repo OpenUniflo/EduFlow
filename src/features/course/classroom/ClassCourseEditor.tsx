@@ -1,3 +1,4 @@
+import {planPointRemoval} from "../authoring/pointRemoval";
 import { copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
 import {Eye,Send,ArrowLeft,Workflow,FilePenLine,Info,Undo2,ClipboardCheck} from "lucide-react"
@@ -242,6 +243,17 @@ function Editor({
     } finally {
       setBusy(false);
     }
+  }
+  async function removePoint(id:string) {
+    try {
+      const plan=planPointRemoval(draft,runtime,map,id);
+      if(!window.confirm(plan.details.join("\n"))) return;
+      if(await commit(plan.draft)) {
+        dropBuffer(id);
+        setParams(panelParams(params),{replace:true});
+        open("");select("");selectTask("");
+      }
+    } catch(error) {fail((error as Error).message);}
   }
   function addConnection(from:string, to:string) {
     const check=validateDependencyAddition(nodes.map(n=>n.id),map.relations??[],from,to);
@@ -709,7 +721,11 @@ function Editor({
     else detail=<>{detail}<section className="cw-relations"><h3>知识先修</h3>{map.relations?.filter(r=>r.source===node||r.target===node).map(r=><p key={r.id}>{nodes.find(n=>n.id===r.source)?.title} → {nodes.find(n=>n.id===r.target)?.title} {owned.data?.learningPoints && !draft.addedDependencies.some(edge=>edge.id===r.id)
         ? <small>原有先修关系 · 创建副本后可修改</small>
         : <button disabled={busy} onClick={()=>void commit(removeDraftDependency(draft,r.id))}>解除</button>}</p>)}
-    <button onClick={()=>{connect(node);open("");}}>连接后续知识点</button></section></>;
+    <button onClick={()=>{connect(node);open("");}}>连接后续学习点</button>
+    {owned.data?.learningPoints && (draft.addedKnowledgeNodeIds.some(item=>item.nodeId===node) ||
+      draft.addedKnowledgeCandidates.some(item=>item.id===node)) &&
+      <button disabled={busy || unsaved} onClick={()=>void removePoint(node)}>从课程移除学习点</button>}
+    </section></>;
   }
   if(panel==="tasks"&&selected)detail=<><h2>{selected.title}的动手任务</h2>{selected.tasks.map(t=><button key={t.id} onClick={()=>inspect(node,t.id)}>{t.title} ›</button>)}{!selected.tasks.length&&<p>暂无对应动手任务</p>}{!preview&&taskActions}</>;
   if(preview && panel==="tasks" && selected)detail=<CourseNodeReading map={map} node={selected} tasksOnly taskStates={issuedStates} openNode={id=>inspect(id)} openTask={id=>inspect(node,id,true)}/>;

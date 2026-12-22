@@ -1,0 +1,30 @@
+import {expect,it} from "vitest";
+import {emptyCourseAuthoringDraft} from "./courseAuthoringDraft";
+import {classroomCourseRuntime} from "../classroom/courseCatalog";
+import {planPointRemoval} from "./pointRemoval";
+import type {ClassCourseMap} from "../classroom/courseMap";
+
+const map:ClassCourseMap={title:"Sample",chapters:[{id:"chapter",title:"Chapter",nodes:[
+  {id:"a",title:"A",content:"",materials:[{id:"m",title:"Article",content:"Text"}],tasks:[
+    {id:"task",title:"Practice",practiceOnly:true},{id:"shared",title:"Shared"}]},
+  {id:"b",title:"B",content:"",materials:[],tasks:[{id:"shared",title:"Shared"},{id:"next",title:"Next"}]},
+]}]};
+it("previews affected uses, retains work definitions and unlinks only the selected placement",()=>{
+  const state=emptyCourseAuthoringDraft("course");
+  state.addedKnowledgeCandidates=[{id:"a",chapterId:"chapter",title:"A",description:"A"}];
+  state.addedLinks=[{nodeId:"a",materialId:"m"}];
+  state.knowledgeOrder=["a","b"];
+  state.requiredReadings=["a","b"];
+  const runtime=classroomCourseRuntime(map,"room","course",1);
+  runtime.assignments[2].outputContract={outputs:[],references:[{taskId:"task",outputId:"o",input:"x",required:true}]};
+  const {draft,consumers}=planPointRemoval(state,runtime,map,"a");
+  expect(consumers.map(t=>t.id)).toEqual(["next"]);
+  expect(draft.addedLinks).toEqual([]);
+  expect(draft.requiredReadings).toEqual(["b"]);
+  expect(draft.assignments).toHaveLength(3);
+  expect(draft.assignments?.[0].pointPlacement).toBeUndefined();
+  expect(draft.assignmentCoverages?.filter(c=>c.assignmentId==="shared").map(c=>c.nodeId)).toEqual(["b"]);
+  expect(state.addedKnowledgeCandidates).toHaveLength(1);
+  expect(runtime.assignments[0].pointPlacement?.nodeId).toBe("a");
+  expect(()=>planPointRemoval(draft,runtime,map,"a")).toThrow();
+});
