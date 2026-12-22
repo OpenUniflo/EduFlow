@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { Material } from "@/features/course/types";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
-import { addDraftChapter, addDraftDependency, addExistingKnowledge, addGeneratedMaterial, addKnowledgeCandidate, addMaterialLink, applyCourseAuthoringDraft, createGeneratedArticleDraft, emptyCourseAuthoringDraft, moveCourseKnowledge, readCourseAuthoringDraft, redoCourseAuthoringDraft, removeCourseKnowledge, removeDraftChapter, removeDraftDependency, removeMaterialLink, setManualNodePosition, undoCourseAuthoringDraft, updateDraftChapter, validateDependencyAddition, writeCourseAuthoringDraft, type CourseAuthoringDraftState } from "./courseAuthoringDraft";
+import { saveArticleDraft, addDraftChapter, addDraftDependency, addExistingKnowledge, addGeneratedMaterial, addKnowledgeCandidate, addMaterialLink, applyCourseAuthoringDraft, createGeneratedArticleDraft, emptyCourseAuthoringDraft, moveCourseKnowledge, readCourseAuthoringDraft, redoCourseAuthoringDraft, removeCourseKnowledge, removeDraftChapter, removeDraftDependency, removeMaterialLink, setManualNodePosition, undoCourseAuthoringDraft, updateDraftChapter, validateDependencyAddition, writeCourseAuthoringDraft, type CourseAuthoringDraftState } from "./courseAuthoringDraft";
 import { isDraftCompletenessIssue, validateCourseAuthoring } from "./courseAuthoringValidation";
 import { reduceCourseAuthoringProposal, validateCourseAuthoringProposal, type CourseAuthoringProposal } from "./courseAuthoringProposal";
 
@@ -84,5 +84,27 @@ describe("Course authoring draft overlay", () => {
     const result=validateCourseAuthoring(runtime,graph,state);
     expect(result.fatal.some((issue)=>issue.code==="chapter-dependency-cycle")).toBe(true);
     expect(result.summary.dagValid).toBe(false);
+  });
+});
+
+describe("shared article authoring",()=>{
+  it("creates unlinked resources and preserves all links when replacing an article",()=>{
+    const initial=emptyCourseAuthoringDraft("course");
+    const created=saveArticleDraft(initial,runtime,{title:" Sample ",body:" First "});
+    const id=created.generatedMaterials[0].id;
+    expect(created.addedLinks).toEqual([]);
+    const linked=["a","b"].reduce((s,nodeId)=>addMaterialLink(s,{nodeId,materialId:id}),created);
+    const next=saveArticleDraft(linked,runtime,{materialId:id,title:"Sample",body:"Second"});
+    expect(next.materialVersions?.[id]).toBe(2);
+    expect(next.generatedMaterials[0].segments[0].content?.lead).toBe("Second");
+    expect(created.generatedMaterials[0].segments[0].content?.lead).toBe("First");
+    expect(next.addedLinks).toEqual(linked.addedLinks);
+    expect(saveArticleDraft(next,runtime,{materialId:id,title:"Sample",body:"Second"})).toBe(next);
+  });
+  it("links once on point creation and refuses changes outside the draft",()=>{
+    const created=saveArticleDraft(emptyCourseAuthoringDraft("course"),runtime,{title:"Sample",body:"Text",nodeId:"a"});
+    expect(created.addedLinks).toEqual([{nodeId:"a",materialId:created.generatedMaterials[0].id}]);
+    expect(()=>saveArticleDraft(created,runtime,{title:"Sample",body:"Edit",materialId:"base"})).toThrow();
+    expect(()=>saveArticleDraft(emptyCourseAuthoringDraft("other"),runtime,{title:"Sample",body:"Edit"})).toThrow();
   });
 });

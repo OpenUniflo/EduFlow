@@ -1,3 +1,4 @@
+import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
 import { chapterScope } from "./chapterScope";
 import { pointLabel, practiceLabel } from "./labels";
@@ -16,12 +17,10 @@ import {
   addDraftChapter, addDraftDependency, removeDraftDependency, validateDependencyAddition,
   updateDraftChapter,
   addExistingKnowledge,
-  addGeneratedMaterial,
   addKnowledgeCandidate,
   addMaterialLink,
   applyCourseAuthoringDraft,
   createEditableKnowledgeGraph,
-  createManualArticleDraft,
   emptyCourseAuthoringDraft,
   moveCourseKnowledge,
   removeMaterialLink,
@@ -136,9 +135,7 @@ function Editor({
   const published=edition??owned.data?.courses.find(c=>c.id===base.course.id)?.edition;
   const [materialId, setMaterialId] = useState("");
   const [query, type] = useState(""),
-
-    [title, name] = useState(""),
-    [body, content] = useState("");
+    [title, name] = useState("");
   const runtime = useMemo(
     () => applyCourseAuthoringDraft(base, draft),
     [base, draft],
@@ -295,7 +292,6 @@ function Editor({
     if(taskLayer&&!task&&id){select(id);selectTask("");open("tasks");return;}
     setLinkPicker(false);
     name("");
-    content("");
     select(id);
     selectTask(task);
 
@@ -519,7 +515,7 @@ function Editor({
     detail = (
       <>
         <h2>课程材料</h2>
-        <button disabled={busy} onClick={()=>{name("");content("");setMaterialId("");open("material")}}>添加文章材料</button>
+        <button disabled={busy} onClick={()=>{setMaterialId("");open("material")}}>添加文章材料</button>
         {runtime.materials.length ? (
           runtime.materials.map((m) => (
             <details key={m.id}>
@@ -538,8 +534,6 @@ function Editor({
                   <button
                     onClick={() => {
                       setMaterialId(m.id);
-                      name(m.title);
-                      content(m.segments[0]?.content?.lead ?? "");
                       open("material");
                     }}
                   >
@@ -554,65 +548,13 @@ function Editor({
       </>
     );
   if (panel === "material")
-    detail = (
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!title.trim() || !body.trim()) return;
-          if(!materialId){
-            const material=createManualArticleDraft({runtime,nodeId:node,title:title.trim(),content:body.trim()});
-            if(await commit({...draft,generatedMaterials:[...draft.generatedMaterials,material]}))open("resources");
-            return;
-          }
-          if (
-            await commit({
-              ...draft,
-              materialVersions:{...draft.materialVersions,[materialId]:(draft.materialVersions?.[materialId]??1)+1},
-              generatedMaterials: draft.generatedMaterials.map((m) =>
-                m.id === materialId
-                  ? {
-                      ...m,
-                      title: title.trim(),
-                      segments: m.segments.map((seg, i) =>
-                        i === 0
-                          ? {
-                              ...seg,
-                              title: title.trim(),
-                              content: { ...seg.content, lead: body.trim() },
-                            }
-                          : seg,
-                      ),
-                    }
-                  : m,
-              ),
-            })
-          )
-            open("resources");
-        }}
-      >
-        <h2>{materialId?"替换文章版本":"添加文章材料"}</h2>
-        <label>
-          材料名称
-          <input
-            value={title}
-            required
-            onChange={(e) => name(e.target.value)}
-          />
-        </label>
-        <label>
-          正文
-          <textarea
-            value={body}
-            required
-            rows={7}
-            onChange={(e) => content(e.target.value)}
-          />
-        </label>
-        <button disabled={busy} className="cw-primary">
-          保存文章
-        </button>
-      </form>
-    );
+    detail = <ArticleDraftForm key={materialId || "new"} runtime={runtime} draft={draft}
+      materialId={materialId || undefined} busy={busy} cancel={()=>open("resources")}
+      commit={async next=>{
+        const saved=await commit(next);
+        if(saved)open("resources");
+        return !!saved;
+      }}/>;
   if (panel === "node" && selected)
     detail = (
       <>
@@ -694,41 +636,8 @@ function Editor({
             </label>
             <details>
               <summary>添加文章材料</summary>
-              <label>
-                材料名称
-                <input value={title} onChange={(e) => name(e.target.value)} />
-              </label>
-              <label>
-                正文
-                <textarea
-                  value={body}
-                  onChange={(e) => content(e.target.value)}
-                />
-              </label>
-              <button
-                disabled={busy || !body.trim() || !title.trim()}
-                onClick={async () => {
-                  if (
-                    await commit(
-                      addGeneratedMaterial(
-                        draft,
-                        createManualArticleDraft({
-                          runtime,
-                          nodeId: node,
-                          title,
-                          content: body,
-                        }),
-                        node,
-                      ),
-                    )
-                  ) {
-                    name("");
-                    content("");
-                  }
-                }}
-              >
-                保存材料
-              </button>
+              <ArticleDraftForm key={node} runtime={runtime} draft={draft} nodeId={node} busy={busy}
+                commit={async next=>!!(await commit(next))}/>
             </details>
             </details><h3>{practiceLabel} · {selected.tasks.length}</h3>{taskActions}
           </>
@@ -794,7 +703,7 @@ function Editor({
             : {
                 saving: busy, draftCount:orphan.length,
                 options:<>
-          <button onClick={()=>{name(runtime.course.title);content(runtime.course.targetOutcome ?? "");open("info");}}><Info size={16}/>课程信息</button>
+          <button onClick={()=>{name(runtime.course.title);open("info");}}><Info size={16}/>课程信息</button>
           {owned.data?.learningPoints && <button disabled={busy || unsaved || !liveMap.chapters.length}
             onClick={()=>chooseScope(liveMap.chapters.filter(c=>!draft.openChapterIds || draft.openChapterIds.includes(c.id)).map(c=>c.id))}>开放章节</button>}
           <button disabled={busy || !undo.length} onClick={()=>{ const prev=undo[undo.length-1]; if(prev) void commit(prev,true); }}><Undo2 size={16}/>撤销</button>

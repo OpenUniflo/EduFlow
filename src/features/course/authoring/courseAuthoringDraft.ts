@@ -223,3 +223,25 @@ export function createManualArticleDraft(input: { runtime: CourseRuntimeData; no
   const order = Math.max(-1, ...input.runtime.materials.map((material) => material.order)) + 1;
   return { id, courseId: input.runtime.course.id, order, title: input.title, description: `教师手工创建的 Article Material。`, type: "article", duration: "自定进度", segments: [{ id: `${id}-content`, order: 0, title: input.title, content: { lead: input.content, visual: "overview" } }] };
 }
+
+/** An article belongs to the course. Linking it to a point is optional.
+ * Editing an authored draft keeps its identity and all existing mappings. */
+export function saveArticleDraft(state:CourseAuthoringDraftState,runtime:CourseRuntimeData,
+  input:{title:string;body:string;nodeId?:string;materialId?:string}){
+  const title=input.title.trim(),body=input.body.trim();
+  if(!title || !body || state.courseId!==runtime.course.id)throw Error("请检查课程、材料名称和正文。");
+  if(!input.materialId){
+    const article=createManualArticleDraft({runtime,nodeId:input.nodeId??"",title,content:body});
+    return input.nodeId ? addGeneratedMaterial(state,article,input.nodeId)
+      : {...state,generatedMaterials:[...state.generatedMaterials,article]};
+  }
+  const id=input.materialId;
+  const article=state.generatedMaterials.find(item=>item.id===id);
+  const first=article?.segments[0];
+  if(!article || article.type!=="article" || article.courseId!==state.courseId || !first)
+    throw Error("只能替换本课草稿中的文章。");
+  if(article.title===title && first.content?.lead===body)return state;
+  const edited={...article,title,segments:[{...first,title,content:{...first.content,lead:body}},...article.segments.slice(1)]};
+  return {...state,materialVersions:{...state.materialVersions,[id]:(state.materialVersions?.[id]??1)+1},
+    generatedMaterials:state.generatedMaterials.map(item=>item.id===id?edited:item)};
+}

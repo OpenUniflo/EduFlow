@@ -1,3 +1,4 @@
+import { ArticleDraftForm } from "../authoring/ArticleDraftForm";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { acceptPlatformReferences, platformReferences, prunePlatformReferences } from "../learningPoints/platformReferences";
 import { PlatformReferenceReview } from "../authoring/PlatformReferenceReview";
@@ -15,7 +16,7 @@ import { executionRelations } from '@/shared/learning/routeExecution';
 import type { CapabilityRelation } from '@/shared/learning/routePlanning';
 import { courseAssignmentEligibility } from '../assignmentExperience';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, Clock3, Crosshair, FileText, Layers3, Maximize2, Minus, Network, Plus, Redo2, Search, Settings2, Sparkles, Target, Trash2, Undo2, WandSparkles, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { MockSession } from "@/features/auth/types";
 import { authGateState } from "@/features/auth/authRedirect";
@@ -34,7 +35,7 @@ import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
 import { sortMaterials } from "@/features/material/materialOrdering";
 import { canDesignCourse, canUseCourseDesignFeatures } from "@/features/auth/capabilities";
 import { ExperienceModeToggle } from "@/shared/components/ExperienceModeToggle";
-import { addDraftChapter, addDraftDependency, addExistingKnowledge, addGeneratedMaterial, addKnowledgeCandidate, addMaterialLink, applyCourseAuthoringDraft, clearManualNodePositions, createEditableKnowledgeGraph, createGeneratedArticleDraft, createManualArticleDraft, emptyCourseAuthoringDraft, moveCourseKnowledge, removeCourseKnowledge, removeDraftChapter, removeDraftDependency, removeMaterialLink, reorderDraftChapter, setManualNodePosition, updateDraftChapter, validateDependencyAddition, type CourseAuthoringDraftState } from "@/features/course/authoring/courseAuthoringDraft";
+import { addDraftChapter, addDraftDependency, addExistingKnowledge, addGeneratedMaterial, addKnowledgeCandidate, addMaterialLink, applyCourseAuthoringDraft, clearManualNodePositions, createEditableKnowledgeGraph, createGeneratedArticleDraft, emptyCourseAuthoringDraft, moveCourseKnowledge, removeCourseKnowledge, removeDraftChapter, removeDraftDependency, removeMaterialLink, reorderDraftChapter, setManualNodePosition, updateDraftChapter, validateDependencyAddition, type CourseAuthoringDraftState } from "@/features/course/authoring/courseAuthoringDraft";
 import { isDraftCompletenessIssue, validateCourseAuthoring } from "@/features/course/authoring/courseAuthoringValidation";
 import { validateCourseAuthoringProposal } from "@/features/course/authoring/courseAuthoringProposal";
 import { shouldReserveCourseDrawer } from "@/features/course/graph/courseGraphInteraction";
@@ -138,6 +139,8 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   const [toast, setToast] = useState(() => new URLSearchParams(window.location.search).has("created"));
   const [designActionNotice, setDesignActionNotice] = useState<string | null>(null);
   const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
+  const [articleEdit, editArticle] = useState<{ node: string; id?: string }>();
+  const closeMaterials = () => { editArticle(undefined); setMaterialPickerOpen(false); };
   const [generatingMaterial, setGeneratingMaterial] = useState(false);
   const [knowledgePickerOpen, setKnowledgePickerOpen] = useState(false);
   const [knowledgeQuery, setKnowledgeQuery] = useState("");
@@ -452,24 +455,13 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   function linkMaterialToSelected(materialId: string) {
     if (!selectedNode || !runtime) return;
     updateAuthoringDraft((state) => addMaterialLink(state, { nodeId: selectedNode.id, materialId }));
-    setDesignActionNotice("课件已关联到当前 Knowledge。");
-  }
-
-  function createManualMaterialForSelected() {
-    if (!selectedNode || !runtime) return;
-    const title = window.prompt("Article 标题", `${selectedNode.title} · 学习材料`);
-    if (!title?.trim()) return;
-    const content = window.prompt("Article 内容", `说明 ${selectedNode.title} 的学习目标、边界和可验证证据。`);
-    if (!content?.trim()) return;
-    const material = createManualArticleDraft({ runtime, nodeId: selectedNode.id, title: title.trim(), content: content.trim() });
-    updateAuthoringDraft((state) => addGeneratedMaterial(state, material, selectedNode.id));
-    setDesignActionNotice("已创建并关联手工 Article 草稿；发布前仅教师 Preview 可见。");
+    setDesignActionNotice("材料已关联到当前学习点。");
   }
 
   function unlinkMaterialFromSelected(materialId: string) {
     if (!selectedNode || !runtime) return;
     updateAuthoringDraft((state) => removeMaterialLink(state, { nodeId: selectedNode.id, materialId }));
-    setDesignActionNotice("已移除当前 Knowledge 的课件关联；课件本体未删除。");
+    setDesignActionNotice("已解除当前学习点的关联，材料保留在课程中。");
   }
 
   async function generateMaterialForSelected() {
@@ -690,7 +682,106 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
         {(selectedChapter || designEnabled || detailFacet === "assignment") ? <div className="atlas-drawer-actions"><button className="atlas-secondary" onClick={() => selectedFlowId && graphRef.current?.focus(selectedFlowId)}><Target size={15} />定位节点</button>{selectedNode && detailFacet === "knowledge" && !designEnabled && !personalDraftPreview && selectedMicroLesson ? <button className="atlas-secondary" disabled={selectedNode.status === "locked"} onClick={() => launchMicroLearning(selectedNode.id)}><Sparkles size={14}/>小练习</button> : null}{detailFacet === "knowledge" && drawerTab === "materials" ? designEnabled && selectedNode ? <><button className="atlas-secondary" disabled={generatingMaterial} onClick={() => void generateMaterialForSelected()}><Sparkles size={14}/>{generatingMaterial ? "正在生成课件…" : "AI 生成课件"}</button><button className="atlas-primary" onClick={() => setMaterialPickerOpen(true)}>＋ 选择关联课件</button></> : null : selectedChapter ? <button className="atlas-primary" onClick={() => focusChapter(selectedChapter)}>原位展开篇章</button> : selectedNode && detailFacet === "knowledge" && drawerMaterialItems.length === 1 ? personalDraftPreview ? <span>资料仅供预览</span> : <button className="atlas-primary" onClick={() => void launchMaterialLearning(selectedNode.id,drawerMaterialItems[0].material.id)}><FileText size={15} />查看课件详情</button> : selectedNode && detailFacet === "knowledge" && drawerMaterialItems.length > 1 ? <button className="atlas-primary" onClick={() => setDrawerTab("materials")}><FileText size={15} />{designEnabled ? "管理关联课件" : "查看关联课件"}</button> : selectedNode && detailFacet === "knowledge" && !drawerMaterialItems.length && designEnabled ? <button className="atlas-primary" onClick={() => {setDrawerTab("materials");setMaterialPickerOpen(true);}}>＋ 选择关联课件</button> : assignmentProjection?.kind === "detail" && !personalDraftPreview ? <button title={assignmentEligibility?.reason ?? undefined} disabled={session ? !assignmentEligibility?.canStart && !assignmentEligibility?.viewOnly : selectedNode?.status === "locked"} className="atlas-primary" onClick={() => navigate(`/courses/${runtime.course.id}/assignments/${assignmentProjection.context.assignment.id}`, { state: { returnTo: `${location.pathname}${location.search}` } })}><Settings2 size={15} />{experience === "design" ? "预览动手任务" : assignmentEligibility?.cta ?? "查看动手任务"}</button> : null}</div>: null}
       </aside> : null}
 
-      {materialPickerOpen && selectedNode && designEnabled ? <div className="atlas-material-picker-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setMaterialPickerOpen(false); }}><section className="atlas-material-picker glass-v2" role="dialog" aria-modal="true" aria-label="选择关联课件"><header><div><span className="atlas-kicker">MATERIAL AUTHORING</span><h2>选择关联课件</h2><p>为 {selectedNode.title} 关联当前课程中的课件。</p></div><button onClick={() => setMaterialPickerOpen(false)} aria-label="关闭课件选择器"><X size={17}/></button></header><div className="atlas-material-picker-list">{orderedMaterials.length ? orderedMaterials.map((material) => { const linked = runtime.materialKnowledgeCoverages.some((coverage) => coverage.nodeId === selectedNode.id && coverage.materialId === material.id); return <button key={material.id} disabled={linked} onClick={() => linkMaterialToSelected(material.id)}><FileText size={18}/><span><strong>{material.title}</strong><small>{material.type.toUpperCase()} · 课程级 Material · {material.duration ?? "自定进度"}</small></span><i>{linked ? "已关联" : "关联"}</i></button>; }) : <div className="atlas-related-material-empty"><FileText size={22}/><strong>暂无可用课件</strong><span>可手工创建一份最小 Article 草稿。</span></div>}</div><footer><button className="atlas-secondary" onClick={createManualMaterialForSelected}><FileText size={14}/>手工创建 Article</button><button className="atlas-secondary" disabled={generatingMaterial} onClick={() => void generateMaterialForSelected()}><Sparkles size={14}/>{generatingMaterial ? "Analyzing selected Knowledge…" : "AI 生成课件"}</button><button className="atlas-primary" onClick={() => setMaterialPickerOpen(false)}>完成</button></footer></section></div> : null}
+      {materialPickerOpen && selectedNode && designEnabled ? (
+        <div
+          className="atlas-material-picker-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeMaterials();
+          }}
+        >
+          <section
+            className="atlas-material-picker glass-v2"
+            role="dialog"
+            aria-modal="true"
+            aria-label="选择关联课件"
+          >
+            <header>
+              <div>
+                <span className="atlas-kicker">MATERIAL AUTHORING</span>
+                <h2>选择关联课件</h2>
+                <p>为 {selectedNode.title} 关联当前课程中的课件。</p>
+              </div>
+              <button onClick={() => closeMaterials()} aria-label="关闭课件选择器">
+                <X size={17} />
+              </button>
+            </header>
+            {draftState && articleEdit?.node === selectedNode.id ? (
+              <ArticleDraftForm
+                key={articleEdit.id ?? selectedNode.id}
+                runtime={runtime}
+                draft={draftState}
+                nodeId={selectedNode.id}
+                materialId={articleEdit.id}
+                cancel={() => editArticle(undefined)}
+                commit={(next) => {
+                  const ok = updateAuthoringDraft(() => next);
+                  if (ok) editArticle(undefined);
+                  return ok;
+                }}
+              />
+            ) : (
+              <>
+                <div className="atlas-material-picker-list">
+                  {orderedMaterials.length ? (
+                    orderedMaterials.map((material) => {
+                      const linked = runtime.materialKnowledgeCoverages.some(
+                        (coverage) => coverage.nodeId === selectedNode.id && coverage.materialId === material.id,
+                      );
+                      return (
+                        <Fragment key={material.id}>
+                          <button disabled={linked} onClick={() => linkMaterialToSelected(material.id)}>
+                            <FileText size={18} />
+                            <span>
+                              <strong>{material.title}</strong>
+                              <small>
+                                {material.type.toUpperCase()} · 课程材料 · {material.duration ?? "自定进度"}
+                              </small>
+                            </span>
+                            <i>{linked ? "已关联" : "关联"}</i>
+                          </button>
+                          {material.type === "article" &&
+                            draftState?.generatedMaterials.some((m) => m.id === material.id) &&
+                            !effectiveBaseRuntime?.materials.some((m) => m.id === material.id) && (
+                              <button
+                                type="button"
+                                onClick={() => editArticle({ node: selectedNode.id, id: material.id })}
+                              >
+                                替换版本 · v{draftState.materialVersions?.[material.id] ?? 1}
+                              </button>
+                            )}
+                        </Fragment>
+                      );
+                    })
+                  ) : (
+                    <div className="atlas-related-material-empty">
+                      <FileText size={22} />
+                      <strong>暂无课程材料</strong>
+                      <span>可以新建文章并关联当前学习点。</span>
+                    </div>
+                  )}
+                </div>
+                <footer>
+                  <button className="atlas-secondary" onClick={() => editArticle({ node: selectedNode.id })}>
+                    <FileText size={14} />
+                    添加文章材料
+                  </button>
+                  <button
+                    className="atlas-secondary"
+                    disabled={generatingMaterial}
+                    onClick={() => void generateMaterialForSelected()}
+                  >
+                    <Sparkles size={14} />
+                    {generatingMaterial ? "正在分析学习点…" : "AI 生成课件"}
+                  </button>
+                  <button className="atlas-primary" onClick={() => closeMaterials()}>
+                    完成
+                  </button>
+                </footer>
+              </>
+            )}
+          </section>
+        </div>
+      ) : null}{" "}
 
       {knowledgePickerOpen&&designEnabled?<div className="atlas-material-picker-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)setKnowledgePickerOpen(false);}}><section className="atlas-material-picker glass-v2" role="dialog" aria-modal="true" aria-label="添加已有 Knowledge" onKeyDown={(event)=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setKnowledgePickerOpen(false);}}}><header><div><span className="atlas-kicker">GLOBAL KNOWLEDGE</span><h2>添加已有 Knowledge</h2><p>创建课程覆盖，不修改全局 Knowledge。</p></div><button onClick={()=>setKnowledgePickerOpen(false)} aria-label="关闭 Knowledge 选择器"><X size={17}/></button></header><label className="course-authoring-search"><Search size={15}/><input autoFocus value={knowledgeQuery} onChange={(event)=>setKnowledgeQuery(event.target.value)} placeholder="搜索标题、描述或 ID…"/></label><div className="atlas-material-picker-list">{availableKnowledge.length?availableKnowledge.map((node)=><button key={node.id} onClick={()=>addExistingNode(node.id)}><Plus size={18}/><span><strong>{node.title}</strong><small>{node.id} · {node.scope} · {node.description}</small></span><i>加入课程</i></button>):<div className="atlas-related-material-empty"><Search size={22}/><strong>没有可添加的 Knowledge</strong><span>已覆盖节点不会重复出现。</span></div>}</div><footer><button className="atlas-primary" onClick={createCandidate}><Sparkles size={14}/>新建课程草稿知识点</button></footer></section></div>:null}
 

@@ -1,0 +1,26 @@
+.course-article-form,
+.course-article-form label {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-8);
+}
+.course-article-form {
+  padding: var(--sp-16);
+  overflow: auto;
+}
+.course-article-form input,
+.course-article-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-8);
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-8);
+}
+.course-article-form > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
