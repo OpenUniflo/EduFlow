@@ -1,3 +1,4 @@
+import { prerequisiteDeliveries } from "../../src/shared/learning/deliveryVersion.js";
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
@@ -315,39 +316,27 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
     ) ?? [];
   let dependencies: string[] = [];
   if (task.prerequisites.length) {
-    const scope =
-      data(
-        await db
-          .from("class_task_releases")
-          .select("id,task_id")
-          .eq("class_id", r.class_id)
-          .eq("course_id", r.course_id)
-          .in("task_id", task.prerequisites),
-      ) ?? [];
-    const attempts =
-      data(
-        await db
-          .from("class_task_deliveries")
-          .select("id,release_id")
-          .eq("student_id", actor)
-          .in(
-            "release_id",
-            scope.map((s) => s.id),
-          ),
-      ) ?? [];
-    const receipts = await latestReceipts(
-      db,
-      attempts.map((a) => a.id),
-    );
-    dependencies = task.prerequisites.map((p) =>
-      attempts.some(
-        (a) =>
-          scope.some((s) => s.id === a.release_id && s.task_id === p) &&
-          receipts.get(a.id)?.status === "accepted",
-      )
-        ? "accepted"
-        : "not_started",
-    );
+    // All issued tasks determine the current course edition, even when a
+    // prerequisite was retained from an earlier edition for this student.
+    const issued = await allRows(db.from("class_task_deliveries")
+      .select("id,round_id,class_task_releases!inner(task_id,draft_revision,published_at)")
+      .eq("student_id", actor)
+      .eq("class_task_releases.class_id", r.class_id)
+      .eq("class_task_releases.course_id", r.course_id)
+      .order("id"), "Read prerequisite editions") as {
+        id: string; round_id: string;
+        class_task_releases: { task_id: string; draft_revision: number; published_at: string };
+      }[];
+    const round = await classRounds(db, issued.map(row => row.round_id));
+    const selected = prerequisiteDeliveries(issued.map(row => ({
+      id: row.id,
+      taskId: row.class_task_releases.task_id,
+      revision: row.class_task_releases.draft_revision,
+      publishedAt: row.class_task_releases.published_at,
+      ...round(row.round_id),
+    })), r.draft_revision, task.prerequisites);
+    const receipts = await latestReceipts(db, selected.filter((key): key is string => key !== undefined));
+    dependencies = selected.map(key => key && receipts.get(key)?.status === "accepted" ? "accepted" : "not_started");
   }
   const reason = assignmentEligibility({
     published: true,

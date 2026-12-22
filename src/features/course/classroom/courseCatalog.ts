@@ -8,7 +8,9 @@ import type { UserKnowledgeStatus } from "@/features/profile/types";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { CourseMapNode, ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
-import { roundOrder, studentTaskStatus } from "./studentCourseTasks";
+import { deliveryAt, newestFirst } from "@/shared/learning/deliveryVersion";
+export { deliveryAt } from "@/shared/learning/deliveryVersion";
+import { studentTaskStatus } from "./studentCourseTasks";
 
 /**
  * A class issues one Course to one teaching class. A learner may hold several
@@ -37,17 +39,6 @@ export type StudentCourseVersion = {
   deliveredAt: string;
   taskCount: number;
 };
-
-function deliveryTime(delivery: StudentDelivery) {
-  const time = Date.parse(delivery.publishedAt);
-  return Number.isFinite(time) ? time : 0;
-}
-
-function newestFirst(left: StudentDelivery, right: StudentDelivery) {
-  return deliveryTime(right) - deliveryTime(left)
-    || right.revision - left.revision
-    || right.id.localeCompare(left.id);
-}
 
 export function studentCourseKey(classId: string, courseId: string) {
   return `${classId}\u0000${courseId}`;
@@ -255,11 +246,6 @@ export function classroomCourseRuntime(
     materialKnowledgeCoverages: materialCoverages,
     revision: scope
   };
-}
-
-// A delivery in the route identifies the map. Only an explicit task link selects a past round.
-export function deliveryAt(rows: StudentDelivery[], revision: number, latestRevision: number) {
-  return rows.filter(d => d.revision === revision || (revision === latestRevision && d.revision < revision)).sort(roundOrder)[0];
 }
 
 /** Build the class-scoped learner projection from the server-verified map rows. */

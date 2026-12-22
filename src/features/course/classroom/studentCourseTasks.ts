@@ -1,3 +1,5 @@
+import { roundOrder } from "@/shared/learning/deliveryVersion";
+export { roundOrder } from "@/shared/learning/deliveryVersion";
 import type { StudentDelivery } from "./model";
 
 export function studentTaskStatus(delivery: StudentDelivery) {
@@ -32,15 +34,6 @@ export function courseTaskDeliveries(
 
 export function deliveryKey(d: StudentDelivery) {
   return JSON.stringify([d.classId, d.courseId, d.taskId]);
-}
-export function roundOrder(a: StudentDelivery, b: StudentDelivery) {
-  return (
-    (b.roundNumber ?? 0) - (a.roundNumber ?? 0) ||
-    Date.parse(b.roundOpenedAt ?? b.publishedAt) -
-      Date.parse(a.roundOpenedAt ?? a.publishedAt) ||
-    b.revision - a.revision ||
-    b.id.localeCompare(a.id)
-  );
 }
 export function currentTasks(rows: readonly StudentDelivery[]) {
   const groups = new Map<string, StudentDelivery>();
