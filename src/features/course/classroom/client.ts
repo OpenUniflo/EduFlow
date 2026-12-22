@@ -1,3 +1,4 @@
+import { readMapPages } from "../learningPoints/mapPages";
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 export async function classRequest<T>(
@@ -57,10 +58,9 @@ export function useClassData<T>(
   useEffect(() => {
     let live = true;
     if (!enabled) setResult(undefined);
-    else void classRequest<T>(
-        action,
-        Object.fromEntries(new URLSearchParams(query)),
-      )
+    else void (action==="map-points"
+        ? readMapPages(identity,offset=>classRequest(action,{offset:String(offset)}),()=>live) as Promise<T>
+        : classRequest<T>(action,Object.fromEntries(new URLSearchParams(query))))
         .then((data) => {
           if (live) setResult({ key, data });
         })
@@ -74,7 +74,7 @@ export function useClassData<T>(
     return () => {
       live = false;
     };
-  }, [action, key, query, enabled, changes]);
+  }, [action, key, query, enabled, changes, identity]);
   return enabled && result?.key === key ? { ...result, reload } : { reload };
 }
 export const statusText = (status?: string, started = false) =>

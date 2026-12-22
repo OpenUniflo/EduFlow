@@ -2,7 +2,7 @@ import { classSelection, readAssistantClasswork } from "../_lib/assistantClassro
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
 import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
 import { readOutputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
-import { readClassMapPoints } from "../_lib/classMapPoints.js";
+import { readClassMapPage } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
 import { assertSharedEdgesIntact, resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
@@ -371,7 +371,8 @@ export default handleApi(async (req, res) => {
     if (role !== "teacher" && role !== "admin") throw missing();
   }
   if (op==="map-points") {
-    json(res,200,{learningPoints:preview,points:preview ? await readClassMapPoints(db,actor) : []});
+    const offset=parse(z.coerce.number().int().min(0).max(2147483500),req.query.offset??0);
+    json(res,200,preview ? {learningPoints:true,...await readClassMapPage(db,actor,offset)} : {learningPoints:false,points:[]});
     return;
   }
   if (op==="complete-reading" || op==="reading-tick") {

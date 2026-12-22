@@ -47,5 +47,5 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
       return { model: null, error };
     }
   }, [courseStates, governance, graph, records, runtimes]);
-  return { mapLearning:granted.data?.learningPoints===true, classPoints:granted.data?.points, governance, revision, runtimes, courseStates, graph, records, model: built.model as ArchiveModel | null, error: built.error };
+  return { mapUnavailable:!!granted.error, reloadMap:granted.reload, mapLearning:granted.data?.learningPoints===true, classPoints:granted.data?.points, governance, revision, runtimes, courseStates, graph, records, model: built.model as ArchiveModel | null, error: built.error };
 }

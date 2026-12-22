@@ -187,7 +187,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       panel: ["people","share","notifications"].includes(parsed.panel ?? "") ? undefined : parsed.panel };
   }, [location.search]);
   const [refreshToken, setRefreshToken] = useState(0);
-  const { mapLearning, classPoints, governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
+  const { mapUnavailable, reloadMap, mapLearning, classPoints, governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
   const classCatalog = useStudentCourseCatalog(session, Boolean(session && session.role === "student"));
   const classroomCourses = useMemo<ArchiveCourse[]>(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts), [classCatalog.counts, classCatalog.groups]);
   // The URL owns the focus. A node deep link may keep its parent course.
@@ -940,6 +940,10 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         />
       ) : null}
 
+      {session && mapUnavailable && !issued && <div className="ef-archive-error-card" role="status">
+        班级学习点未完整载入，暂时只显示其他可见内容。
+        <button type="button" onClick={reloadMap}>重新加载班级学习点</button>
+      </div>}
       {issued && !coursePlane && <div className="ef-archive-error-card" role="status">
         {edition.error || (edition.data && !focusedGraphData ? "当前班级版本无法生成课程图" : "正在载入班级课程…")}
         <button type="button" onClick={clearCourseFocus}>返回星图</button>
