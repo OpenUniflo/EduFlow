@@ -1,5 +1,6 @@
+import {executionShape} from "../classroom/assessment";
+import {sameInput, type PracticeTask, type PracticeRun} from "../classroom/model";
 import type { CourseAssignment } from "../types";
-import type { PracticeTask } from "../classroom/model";
 import {sameWorkflowLaunch} from "@/shared/learning/workflowLaunch";
 import type {WorkflowLaunchContext,WorkflowRunV2} from "../../workflow/domain/v2/types";
 
@@ -25,4 +26,17 @@ export function localPlatformCases(assignment: CourseAssignment, revision: strin
     mode: "workflow", workflowTemplateId, courseTitle: "", knowledge: [], materials: [], prerequisites: [],
   };
   return {id: JSON.stringify([courseId,id]), releaseId: revision, task};
+}
+
+export type CaseSelection = {run: WorkflowRunV2; row: PracticeRun; key: string};
+
+export function addCaseSelection(selected: CaseSelection[], next: CaseSelection, additional: boolean) {
+  const shape = (item: CaseSelection) => executionShape(item.row.document.definition, item.row.references);
+  const definition = shape(next);
+  const retained = selected.filter(item =>
+    item.key === next.key && item.row.runId !== next.row.runId &&
+    (additional || item.row.caseId !== next.row.caseId) &&
+    sameInput(item.row.outputInputs, next.row.outputInputs) && sameInput(shape(item), definition)
+  );
+  return [...retained, next];
 }

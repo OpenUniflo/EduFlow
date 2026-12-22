@@ -1,3 +1,4 @@
+import { validatePlatformCases } from "../_lib/platformCaseResults.js";
 import {inputSelection} from "../_lib/platformOutputs.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
@@ -60,6 +61,7 @@ async function reviewAttemptResponse(value: unknown) {
     workflowId: projected.workflowId, name: projected.name, revision: projected.revision, definitionHash: projected.definitionHash,
     ...(projected.definition === undefined ? {} : { definition: projected.definition }),
     ...(references ? { references } : {}),
+    ...(Array.isArray(projected.caseResults) ? {caseResults: projected.caseResults} : {}),
     ...(projected.output === undefined ? {} : { output: projected.output }),
     ...(resultPresentation ? { resultPresentation } : {}),
     ...(snapshot.origin === "browser" ? { origin: "browser" } : {}),
@@ -535,6 +537,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (submission.kind === "workflow") {
     const { browserArtifact, ...response } = submission;
     const templateId = text(assignment, "workflow_template_id");
+    if (planCPreview() && !actionRun) {
+      validatePlatformCases(assignment.practice_settings, response.runId, browserArtifact);
+    } else if (browserArtifact?.caseResults) {
+      throw new ApiError(422, "unexpected_cases", "当前入口不接收课程案例。");
+    }
     if (browserArtifact) {
       if (planCPreview() && (!browserArtifact.courseRevision || browserArtifact.courseRevision !== publishedCourse.revision ||
           browserArtifact.actionRunId !== (body.actionRunId || undefined))) {

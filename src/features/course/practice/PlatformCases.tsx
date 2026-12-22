@@ -11,7 +11,7 @@ import type {OutputContext} from "../classroom/usePracticeInputs";
 type Props={
   d:Pick<OutputContext,"id"|"releaseId"|"task">; courseRevision?:string; owner:string; workflowId:string; inputs:Record<string,string>;
   verify:(id:string)=>Promise<void>; disabled:boolean;
-  selected?:PracticeRun; clear:()=>void;
+  selected?:PracticeRun[]; clear:(id:string)=>void;
   select:(run:WorkflowRunV2,row:PracticeRun)=>void;
 };
 
@@ -36,9 +36,13 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
     return ()=>{current=false;};
   },[canvas,key,workflowId,reload]);
   const previous=history?.key===key ? history.items.filter(run=>matchesPlatformCase(run,workflowId,context)) : [];
+  const chosen=selected?.slice().reverse().find(row=>row.caseId===sample);
   useEffect(()=>{
-    if(selected && (selected.caseId!==sample || !sameInput(selected.input,current?.input)))clear();
-  },[selected,sample,current,clear]);
+    for(const row of selected??[]) {
+      const expected=task.cases.find(c=>c.id===row.caseId);
+      if(!expected || !sameInput(row.input,expected.input))clear(row.runId);
+    }
+  },[selected,task,clear]);
   async function open(){
     if(!current)return;
     setBusy(true);fail("");
@@ -70,12 +74,19 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
     {history?.key===key && history.error && <p role="alert">无法读取本机运行记录。
       <button type="button" onClick={()=>refresh(n=>n+1)}>重试</button></p>}
     {!!previous.length && <label>恢复本机运行
-      <select disabled={busy || disabled || uploading || !ready(sample)} value={selected?.runId??""}
-        onChange={e=>e.target.value?void accept(e.target.value):clear()}>
+      <select disabled={busy || disabled || uploading || !ready(sample)} value={chosen?.runId??""}
+        onChange={e=>e.target.value?void accept(e.target.value):chosen && clear(chosen.runId)}>
         <option value="">选择符合当前案例和引用版本的运行</option>
         {previous.map(run=><option key={run.runId} value={run.runId}>v{run.revision} · {new Date(run.finishedAt??run.createdAt).toLocaleString()}</option>)}
       </select>
     </label>}
+    {selected && <>
+      <p>已选 {selected.length} 次运行，至少需要 {task.minimumRuns} 次。每个案例都要运行，修改工作流逻辑后需重新选择。</p>
+      {task.cases.map(c=><div key={c.id}>{c.name} · {selected.some(r=>r.caseId===c.id)?"已选":"待运行"}
+        {selected.filter(r=>r.caseId===c.id).map(r=><button key={r.runId} type="button" disabled={busy || disabled}
+          onClick={()=>clear(r.runId)}>移除 v{r.document.definition.revision} · {new Date(r.finishedAt).toLocaleTimeString()}</button>)}
+      </div>)}
+    </>}
     {error && <p role="alert">{error}</p>}
     {canvas && current && createPortal(<div className="cw-run-workspace rf-work ef-platform-canvas" role="dialog" aria-modal="true" aria-label="运行课程案例">
       <WorkflowV2Route ownerId={owner} workflowId={workflowId} navigation={null}

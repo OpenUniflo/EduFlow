@@ -926,6 +926,28 @@ async function run() {
     const detail=await call(teacher,"learning",{reviewAttemptId:linkedAttempt.attemptId},undefined,200,platform);
     assert.equal(detail.submission.inputs[0].body.value,"Sample output");
     console.log("PASS platform opt-in outputs, private scope, required version, immutable submitted reference");
+    {
+      const task=crypto.randomUUID(), template=crypto.randomUUID();
+      const cases=["a","b"].map(id=>({id,name:id,input:{}}));
+      const settings={minimumRuns:2,cases};
+      query(`insert into public.workflow_templates(id,name,description,definition,purpose)
+        values('${template}','Sample','','{}','course')`);
+      query(`insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement,workflow_template_id,practice_settings)
+        values('${platform}','${task}',3,'Sample','','[]','','["Test"]','workflow','{"nodeId":"${source}","required":true}','${template}','${JSON.stringify(settings)}')`);
+      await call(student,"learning",null,{...start,assignmentId:task});
+      const results=cases.map(c=>({caseId:c.id,name:c.name,runId:crypto.randomUUID(),revision:1,output:{answer:c.id}}));
+      const artifact={templateId:template,workflowId:template,revision:1,name:"Sample",courseRevision:revision,
+        definition:{workflowId:template,revision:1,schemaVersion:"2.0"},output:results[1].output,caseResults:results};
+      const request=(browserArtifact)=>({...submit,assignmentId:task,response:{kind:"workflow",runId:results[1].runId,browserArtifact}});
+      await call(student,"learning",null,request({...artifact,caseResults:results.slice(1)}),422);
+      await call(student,"learning",null,request({...artifact,courseRevision:"old"}),409);
+      const receipt=await call(student,"learning",null,request(artifact));
+      assert.equal((await call(student,"learning",null,request(artifact))).attemptId,receipt.attemptId);
+      await call(student,"learning",null,request({...artifact,caseResults:results.slice(1)}),409);
+      const review=await call(teacher,"learning",{reviewAttemptId:receipt.attemptId},undefined,200,platform);
+      assert.deepEqual(review.submission.response.workflowSnapshot.caseResults,results);
+      console.log("PASS platform case coverage, revision, authenticated replay and teacher review");
+    }
     const pathId=crypto.randomUUID(),unitId=crypto.randomUUID(),stepId=crypto.randomUUID();
     query(`begin;
       insert into public.h5p_contents(id,content_type,title,storage_path,library_name,library_major,library_minor,status,revision,completion_policy,license,package_sha256)

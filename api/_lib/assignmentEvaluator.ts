@@ -1,4 +1,10 @@
+import { z } from "zod";
 import type { AssignmentResponse, PerformanceOutcome } from "../../src/shared/learning/assignmentAttempt.js";
+
+const caseResults = z.array(z.strictObject({
+  runId: z.uuid(), caseId: z.string().min(1).max(100), name: z.string().min(1).max(120),
+  revision: z.number().int().positive(), output: z.json(),
+})).min(1).max(12).optional();
 
 type Row = Record<string, unknown>;
 export type RuleEvaluation = { outcome: PerformanceOutcome; score?: number; feedback: { code: string; message: string }; evaluatorKind: "rule" | "manual" };
@@ -25,9 +31,12 @@ function parseCoreResponse(value: unknown): AssignmentResponse | null {
         typeof artifact.name !== "string" || artifact.name.length > 120 || typeof artifact.revision !== "number" ||
         !Number.isInteger(artifact.revision) || artifact.revision < 1 || !("output" in artifact) ||
         definition.workflowId !== artifact.workflowId || definition.revision !== artifact.revision) return null;
+      const parsed = caseResults.safeParse(artifact.caseResults);
+      if (!parsed.success) return null;
       const {courseRevision, actionRunId} = artifact;
       if ([courseRevision, actionRunId].some(id => id !== undefined && (typeof id !== "string" || !id.trim() || id.length > 256))) return null;
       return { kind: "workflow", runId: response.runId, browserArtifact: {
+        ...(parsed.data ? {caseResults: parsed.data} : {}),
         ...(typeof courseRevision === "string" ? {courseRevision} : {}),
         ...(typeof actionRunId === "string" ? {actionRunId} : {}),
         workflowId: artifact.workflowId, templateId: artifact.templateId,

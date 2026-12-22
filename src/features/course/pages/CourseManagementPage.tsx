@@ -92,6 +92,7 @@ function ReviewSubmissionDetails({ submission, load, accountId }: {
       <p>工作流 {snapshot.workflowId ?? "未知工作流"} · 定义哈希 {snapshot.definitionHash ?? "未记录"}</p>
       {!lazySnapshot || detail ? <>
         <strong>运行输出</strong>
+        {snapshot.caseResults?.map(item=><details key={item.runId}><summary>{item.name} · v{item.revision}</summary><pre>{formatReviewValue(item.output)}</pre></details>)}
         {snapshot.resultPresentation ? <FrozenRunResult snapshot={snapshot}/> : null}
         {snapshot.output === undefined ? <p>本次提交没有保存运行输出。</p> : snapshot.resultPresentation
           ? <details><summary>原始输出 JSON</summary><pre>{formatReviewValue(snapshot.output)}</pre></details>

@@ -10,7 +10,17 @@ export type AssignmentWorkflowReference = {
   definition: Record<string, unknown>;
 };
 
+/** Learner-provided outputs for teacher inspection. They do not prove execution. */
+export type AssignmentCaseResult = {
+  runId: string;
+  caseId: string;
+  name: string;
+  revision: number;
+  output: unknown;
+};
+
 export type BrowserSubmissionArtifact = {
+  caseResults?: AssignmentCaseResult[];
   courseRevision?: string;
   actionRunId?: string;
   workflowId: string;
@@ -22,6 +32,7 @@ export type BrowserSubmissionArtifact = {
 };
 
 export type AssignmentWorkflowSnapshot = {
+  caseResults?: AssignmentCaseResult[];
   origin?: "browser";
   templateId?: string;
   workflowId: string;
