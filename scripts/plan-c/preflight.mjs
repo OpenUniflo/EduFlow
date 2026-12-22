@@ -25,12 +25,16 @@ const origin = url => {
 };
 const server = origin(process.env.SUPABASE_URL);
 const browser = origin(process.env.VITE_SUPABASE_URL);
+const config = await readFile(new URL("../../supabase/config.toml", import.meta.url), "utf8");
+const previewId = config.match(/\[remotes\.preview\]\s*project_id\s*=\s*"([a-z0-9]+)"/)?.[1];
+const matchesPreview = Boolean(previewId && server && browser === server && server === `https://${previewId}.supabase.co`);
 const branch = git("branch", "--show-current");
 console.log(JSON.stringify({
   branch, commit: git("rev-parse", "HEAD"),
   migrations: { count: files.length, latest: files.at(-1), sha256: digest.digest("hex"), statements },
   apiSourceFiles: (await readdir(new URL("../../api/", import.meta.url))).filter(name => name.endsWith(".ts")).sort(),
   matchingSupabaseOrigins: Boolean(server && browser && server === browser),
+  matchesPreview,
   hostedIsolation: "unverified", hostedWrites: false,
 }, null, 2));
-if (!files.length || branch !== "prototype" || (server || browser) && server !== browser) process.exitCode = 1;
+if (!files.length || branch !== "prototype" || (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL) && !matchesPreview) process.exitCode = 1;
