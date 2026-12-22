@@ -1,3 +1,4 @@
+import { assertPublicPoints } from "../_lib/courseReferences.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
 import {copyClassDraft} from "../_lib/copyClassDraft.js";
@@ -55,9 +56,13 @@ async function validatePersistedCourseForPublish(client: ReturnType<typeof creat
   if (!course || curricula.length !== 1 || !chapters.length || !lessons.length || !coverages.length) throw new ApiError(422, "course_structure_invalid", "课程结构尚不完整，暂时无法完成创建。");
   const chapterIds = new Set(chapters.map((row) => text(row, "id"))); const lessonIds = new Set(lessons.map((row) => text(row, "id"))); const coveredIds = new Set(coverages.map((row) => text(row, "node_id")));
   if (lessons.some((row) => !chapterIds.has(text(row, "chapter_id"))) || coverages.some((row) => !lessonIds.has(text(row, "lesson_id")))) throw new ApiError(422, "course_structure_invalid", "课程结构包含失效关系，暂时无法完成创建。");
-  const knowledgeRows = await fetchAll(client.from("knowledge_nodes").select("id").in("id", [...coveredIds]).eq("status", "active").order("id"), "Course publish Knowledge validation");
-  const activeIds = new Set(knowledgeRows.map((row) => text(row, "id")));
-  if (activeIds.size !== coveredIds.size) throw new ApiError(422, "course_knowledge_invalid", "课程包含不可用的学习内容，暂时无法完成创建。");
+  if (planCPreview() && course.course_type === "standard") {
+    await assertPublicPoints(client, [...coveredIds]);
+  } else {
+    const knowledgeRows = await fetchAll(client.from("knowledge_nodes").select("id").in("id", [...coveredIds]).eq("status", "active").order("id"), "Course publish Knowledge validation");
+    const activeIds = new Set(knowledgeRows.map((row) => text(row, "id")));
+    if (activeIds.size !== coveredIds.size) throw new ApiError(422, "course_knowledge_invalid", "课程包含不可用的学习内容，暂时无法完成创建。");
+  }
   const targets = rows.get("course_target_knowledge")!;
   if (optionalText(course, "course_type") === "personal" && (!targets.length || targets.some((row) => !coveredIds.has(text(row, "knowledge_id"))))) throw new ApiError(422, "course_target_invalid", "个人课程的核心目标无效。");
   const assignmentIds = new Set(rows.get("course_assignments")!.map((row) => text(row, "id"))); const materialIds = new Set(rows.get("materials")!.map((row) => text(row, "id"))); const segmentPairs = new Set(rows.get("material_segments")!.map((row) => `${text(row, "material_id")}:${text(row, "id")}`));

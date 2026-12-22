@@ -1,7 +1,7 @@
 import {expect,it} from "vitest";
 import {emptyCourseAuthoringDraft,addExistingKnowledge} from "../../src/features/course/authoring/courseAuthoringDraft";
 import {copyReferencedPoint,updateReferencedPoint} from "../../src/features/course/learningPoints/reference";
-import {assertSharedEdgesIntact,verifyReference,validateReferenceEdits} from "./courseReferences";
+import {assertPublicPoints,assertSharedEdgesIntact,verifyReference,validateReferenceEdits} from "./courseReferences";
 
 const source={node_id:"p",id:"rev",title:"Point",description:"Original"};
 const ref={revisionId:"rev",title:"Point",description:"Original",supplement:"Addition"};
@@ -72,4 +72,29 @@ it("moves only local, unpublished supplements when copying a class point",()=>{
   expect(path.knowledgeId).toBe("p");
   for(const override of [{revision:1},{courseId:"other"},{status:"published" as const}])
     expect(()=>copyReferencedPoint({...state,microPaths:[{...path,...override}]},"p","draft-other","Body")).toThrow();
+});
+
+it("keeps platform pins until the last position goes away",async()=>{
+  for(const pointReferences of [undefined,{}]) {
+    const next={...draft,pointReferences};
+    await expect(validateReferenceEdits({} as never,next,draft,new Set(["p"])))
+      .rejects.toMatchObject({code:"reference_changed"});
+    await expect(validateReferenceEdits({} as never,next,draft,new Set())).resolves.toBeUndefined();
+  }
+});
+
+it("keeps private and retired identities out of public placements and candidate lists",async()=>{
+  const nodes=[
+    {id:"open",scope:"global",status:"active"},
+    {id:"private",scope:"user",status:"active"},
+    {id:"old",scope:"global",status:"archived"},
+  ];
+  const db={from:()=>({select:()=>({in:(_:string,ids:string[])=>({data:nodes.filter(n=>ids.includes(n.id))})})})} as never;
+  for(const id of ["private","old","missing"]) {
+    await expect(assertPublicPoints(db,[id])).rejects.toMatchObject({code:"course_knowledge_invalid"});
+  }
+  for(const id of ["private","old","open"]) {
+    await expect(assertPublicPoints(db,[id],[id])).rejects.toMatchObject({code:"course_knowledge_invalid"});
+  }
+  await expect(assertPublicPoints(db,["open","open","new"],["new"])).resolves.toBeUndefined();
 });

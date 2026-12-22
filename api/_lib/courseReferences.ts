@@ -1,3 +1,4 @@
+import { readPointBatches } from "./classCourseGraph.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { referenceBody } from "../../src/features/course/learningPoints/reference.js";
@@ -52,9 +53,9 @@ export function assertSharedEdgesIntact(state:CourseAuthoringDraftState, shared:
     throw new ApiError(409,"shared_prerequisite","不能修改引用学习点的原有先修关系。请保留原关系，或先创建独立副本。");
 }
 
-async function checkSharedEdges(db:SupabaseClient,state:CourseAuthoringDraftState) {
+async function checkSharedEdges(db:SupabaseClient,state:CourseAuthoringDraftState,platformCoverage?:ReadonlySet<string>) {
   const ids=[...new Set([...state.removedDependencyIds,...state.addedDependencies.map(edge=>edge.id)])];
-  const positions=new Set(state.addedKnowledgeNodeIds.map(point=>point.nodeId));
+  const positions=platformCoverage ?? new Set(state.addedKnowledgeNodeIds.map(point=>point.nodeId));
   if(positions.size<2) return;
   for(let i=0;i<ids.length;i+=50) {
     const result=await db.from("knowledge_edges").select("id,source_node_id,target_node_id")
@@ -76,9 +77,9 @@ export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuth
   if(!platformCoverage) for(const {nodeId} of state.addedKnowledgeNodeIds) {
     if(!existing.has(nodeId) && !Object.prototype.hasOwnProperty.call(refs,nodeId)) throw invalid();
   }
-  await checkSharedEdges(db,state);
-  if(!platformCoverage) for(const id of Object.keys(before)) {
-    if(!Object.prototype.hasOwnProperty.call(refs,id) && state.addedKnowledgeNodeIds?.some(item=>item.nodeId===id)) throw invalid();
+  await checkSharedEdges(db,state,platformCoverage);
+  for(const id of Object.keys(before)) {
+    if(!Object.prototype.hasOwnProperty.call(refs,id) && positioned(id)) throw invalid();
   }
   if (!keys.length) return;
   const nodes = [];
@@ -94,4 +95,22 @@ export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuth
     }
   }
   await resolveReferences(db,state,nodes);
+}
+
+// A draft candidate can introduce a new identity. It cannot relabel a
+// private or retired identity as public, even for readiness previews.
+export async function assertPublicPoints(db: SupabaseClient, positions: readonly string[], candidates: readonly string[] = []) {
+  const fresh = new Set(candidates);
+  const ids = [...new Set([...positions,...candidates])];
+  const unavailable = () => new ApiError(422,"course_knowledge_invalid","课程含无法公开的学习点，请核对来源或仅向班级发布。");
+  if (ids.some(id => typeof id !== "string" || !id.trim()) || fresh.size !== candidates.length) throw unavailable();
+  const rows = await readPointBatches(ids, async batch => {
+    const result = await db.from("knowledge_nodes").select("id,status,scope").in("id",batch);
+    return dataOrThrow(result.data,result.error,"Public course learning points") ?? [];
+  });
+  const known = new Map(rows.map(row => [row.id,row]));
+  for (const id of ids) {
+    const node = known.get(id);
+    if (fresh.has(id) ? !!node : node?.status !== "active" || node.scope !== "global") throw unavailable();
+  }
 }

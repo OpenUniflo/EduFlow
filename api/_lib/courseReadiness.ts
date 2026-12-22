@@ -1,3 +1,5 @@
+import { assertPublicPoints } from "./courseReferences.js";
+import { planCPreview } from "./planCPreview.js";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AssessmentWork } from "../../src/shared/learning/assessmentResources.js";
@@ -14,15 +16,28 @@ export function microEditConflict(message:string) {
   return new ApiError(409,"micro_edit_conflict",reason);
 }
 
-export async function courseReadiness(client: SupabaseClient, courseId: string, draft: boolean) {
+export async function courseReadiness(client: SupabaseClient, courseId: string, draft: boolean, expectedRevision?: number) {
   let replacementRevision: number | undefined;
   let nodes: string[] | null = null;
   if (draft) {
     const saved = await client.from("course_authoring_drafts").select("revision,payload").eq("course_id", courseId).maybeSingle();
     if (saved.error) throw saved.error;
+    if (expectedRevision !== undefined && saved.data?.revision !== expectedRevision)
+      throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请刷新后重新检查。");
     if (saved.data?.payload?.previewRuntime || saved.data?.payload?.state?.microPathsEdited === true) replacementRevision = saved.data.revision;
     const coverages = saved.data?.payload?.previewRuntime?.curriculumCoverages;
     if (Array.isArray(coverages)) nodes = [...new Set(coverages.map(item => String(item.nodeId)))];
+    if (planCPreview() && nodes) {
+      const course = await client.from("courses").select("course_type,class_scoped").eq("id",courseId).single();
+      const row = dataOrThrow(course.data,course.error,"Course publication scope");
+      if (row?.course_type === "standard" && !row.class_scoped) {
+        const {state,previewRuntime} = saved.data!.payload;
+        const links = [...(previewRuntime.assignmentCoverages ?? []), ...(previewRuntime.materialKnowledgeCoverages ?? [])];
+        const paths = state?.microPathsEdited ? state.microPaths ?? [] : [];
+        await assertPublicPoints(client, [...nodes,...links.map(link=>link.nodeId),...paths.map((path:{knowledgeId:string})=>path.knowledgeId)],
+          (state?.addedKnowledgeCandidates ?? []).map((point:{id:string})=>point.id));
+      }
+    }
   }
   type Item = {node_id:string; id:string|null; version:number|null; title:string; teaching:boolean; independent_check:boolean; work:AssessmentWork[]};
   const rows:Item[] = [];
