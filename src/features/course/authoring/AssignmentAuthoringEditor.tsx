@@ -1,3 +1,4 @@
+import {applyAssignmentEdit} from "./assignmentEdit";
 import {OutputContractEditor} from "./OutputContractEditor";
 import {outputContractSchema,type OutputContract} from "../learningPoints/outputContract";
 import { draftPracticeNotice } from "../classroom/practicePresentation";
@@ -39,7 +40,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   const [preview,showPreview]=useState(false)
   const studio=!!dialog&&workflow&&!!settings.guidance
   const [error,setError]=useState("");
-  const unlinked=assignments.filter(a=>!linked.some(l=>l.id===a.id));
+  const unlinked=assignments.filter(a=>!a.pointPlacement && !linked.some(l=>l.id===a.id));
   const modal = useRef<HTMLDialogElement>(null);
   const [dirty, markDirty] = useState(false), [confirmClose, askClose] = useState(false), [saving, setSaving] = useState(false);
   const modalMode = !!dialog, initialField = dialog?.field;
@@ -69,7 +70,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
         ? (parsed.data.outputs.length || parsed.data.references.length ? parsed.data : undefined) : focus?.outputContract,
       id: assignmentId,
       courseId,
-      order: editId ? assignments.find(a=>a.id===editId)!.order : assignments.length,
+      order: editId ? assignments.find(a=>a.id===editId)?.order ?? assignments.length : assignments.length,
       title: title.trim(),
       description: description.trim(),
       requirements: splitLines(requirements),
@@ -84,7 +85,8 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
     const coverage: AssignmentCoverage = { id: `${assignmentId}:coverage:${knowledgeId}`, assignmentId, nodeId: knowledgeId, role, required };
     setSaving(true);
     try {
-    const saved=await onChange(editId?assignments.map(a=>a.id===editId?{...a,...assignment,pointPlacement:assignment.pointPlacement,classPractice:workflow?settings:undefined,workflowTemplateId:workflow?template:undefined}:a):[...assignments, assignment], practiceOnly ? coverages.filter(c=>c.assignmentId!==assignmentId) : focus && !focus.pointPlacement ? coverages.map(c=>c.assignmentId===focus.id && c.nodeId===knowledgeId ? {...c,role,required}:c) : [...coverages.filter(c=>!(c.nodeId===knowledgeId&&c.assignmentId===assignmentId)),coverage]);
+    const next=applyAssignmentEdit(assignments,coverages,assignment,coverage,!!editId,!!dialog?.allowCriterion);
+    const saved=await onChange(next.assignments,next.coverages);
     if (saved===false || (dialog && !saved)) {setError("草稿未保存，请核对后再试。");askClose(false);return;}
     if(dialog){dialog.close();return;}
     } catch (e) {setError((e as Error).message);askClose(false);return;} finally {setSaving(false);}
