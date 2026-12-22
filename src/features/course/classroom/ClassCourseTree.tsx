@@ -1,3 +1,4 @@
+import { pointLabel, practiceLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { cameraForViewport, type EditorView } from "./editorView";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -130,7 +131,7 @@ function TreeScene({
       displayNumber: i + 1,
       title: chapter?.title ?? "",
       meta: chapterActions
-        ? rows.length + " 个知识点"
+        ? rows.length + ` 个${pointLabel}`
         : rows.filter((n) => learned.has(n.id)).length + "/" + rows.length,
     };
   });
@@ -275,7 +276,7 @@ function TreeScene({
     if (!n) return [];
     const tasks = n.tasks;
     const stateLabel = chapterActions
-      ? "知识点"
+      ? pointLabel
       : optional?.has(n.id) ? "选学" : learned.has(n.id)
         ? "已学"
         : learning.has(n.id)
@@ -305,7 +306,7 @@ function TreeScene({
         status: learned.has(n.id) ? "learned" : "available",
         meta: stateLabel,
         statusLine: stateLabel,
-        actions: tasks.length ? ["动手任务 · " + tasks.length + " 项"] : [],
+        actions: tasks.length ? [`${practiceLabel} · ` + tasks.length + " 项"] : [],
         selected: !practice && active === n.id,
       },
       {
@@ -315,8 +316,8 @@ function TreeScene({
         chapterId: n.id,
         title:
           tasks.length > 1
-            ? "动手任务组 · " + tasks.length + " 项"
-            : (tasks[0]?.title ?? "暂无对应动手任务"),
+            ? `${practiceLabel}组 · ` + tasks.length + " 项"
+            : (tasks[0]?.title ?? `暂无对应${practiceLabel}`),
         empty: !tasks.length,
         count: tasks.length,
         code: String(path.findIndex((k) => k.id === n.id) + 1).padStart(2, "0"),
@@ -324,7 +325,7 @@ function TreeScene({
           tasks.length === 1 && taskStates
             ? (taskStates.get(tasks[0].id) ?? "尚未布置")
             : tasks.length
-              ? "动手任务"
+              ? practiceLabel
               : taskStates
                 ? "无任务"
                 : "待关联",
@@ -340,7 +341,7 @@ function TreeScene({
   const beam = connections ? [] : path
     .filter((n) => byId.has((practice ? "mirror-" : "") + n.id))
     .map((n) => byId.get((practice ? "mirror-" : "") + n.id)!);
-  const label = practice ? "动手任务" : "知识点";
+  const label = practice ? practiceLabel : pointLabel;
   function pick(k: string) {
     const isMirror = k.startsWith("mirror-");
     choose(isMirror ? k.slice(7) : k, isMirror || practice);
@@ -457,8 +458,8 @@ function TreeScene({
               const tasks = n.tasks;
               const title =
                 tasks.length > 1
-                  ? "动手任务组 · " + tasks.length + " 项"
-                  : (tasks[0]?.title ?? "暂无对应动手任务");
+                  ? `${practiceLabel}组 · ` + tasks.length + " 项"
+                  : (tasks[0]?.title ?? `暂无对应${practiceLabel}`);
               return (
                 <button
                   key={n.id}
@@ -495,7 +496,7 @@ function TreeScene({
             className="ef-imm-segmented is-inline"
             aria-label="课程树显示内容"
           >
-            {["知识点", "动手任务"].map((v, i) => (
+            {[pointLabel, practiceLabel].map((v, i) => (
               <button
                 key={v}
                 className={label === v ? "is-on" : ""}

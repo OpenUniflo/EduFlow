@@ -1,3 +1,4 @@
+import { pointLabel, practiceLabel } from "./labels";
 import {
   useEffect,
   useRef,
@@ -166,14 +167,14 @@ export function ChapterCanvasTools({
                   >
                     <button
                       draggable
-                      aria-label={"拖动知识点：" + node.title}
+                      aria-label={`拖动${pointLabel}：` + node.title}
                       title="拖动排序或移入另一章"
                       onDragStart={(e) => start(e, "node", node.id)}
                       onDragEnd={end}
                     >
                       <GripVertical size={13} />
                     </button>
-                    <button className="st-dependency-port" draggable aria-label={"从"+node.title+"拖出先修关系"} title="拖到后续知识点"
+                    <button className="st-dependency-port" draggable aria-label={"从"+node.title+"拖出先修关系"} title={`拖到后续${pointLabel}`}
                       onDragStart={e=>start(e,"relation",node.id)} onDragEnd={end}><GitBranch size={12}/></button>
                     {drag?.kind==="relation" && drag.id!==node.id && <button className="st-relation-drop" aria-label={"连接到"+node.title}
                       onDragOver={e=>over(e,node.id)} onDrop={e=>{e.preventDefault();e.stopPropagation();actions.addConnection(drag.id,node.id);end();}} />}
@@ -232,8 +233,8 @@ export function ChapterCanvasTools({
                         left: p.x - originX + 77,
                         top: p.y - originY - 11,
                       }}
-                      aria-label={"关联动手任务：" + node.title}
-                      title="关联动手任务"
+                      aria-label={`关联${practiceLabel}：` + node.title}
+                      title={`关联${practiceLabel}`}
                       onClick={() => addTask(node.id)}
                     >
                       <Plus size={14} />
@@ -246,7 +247,7 @@ export function ChapterCanvasTools({
                 className={
                   "st-chapter-insert" + (!nodes.length ? " empty" : "")
                 }
-                aria-label={"在" + name + "添加知识点"}
+                aria-label={"在" + name + `添加${pointLabel}`}
                 onClick={(e) => actions.insertAt(frame.id, e.currentTarget)}
               >
                 <Plus size={14} />
@@ -254,7 +255,7 @@ export function ChapterCanvasTools({
                   ? nodes.length
                     ? "移到本章末尾"
                     : "移到本章第一步"
-                  : "添加知识点"}
+                  : `添加${pointLabel}`}
               </button>
             )}
             <button

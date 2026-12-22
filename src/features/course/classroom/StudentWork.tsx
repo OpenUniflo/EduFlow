@@ -1,3 +1,4 @@
+import { practiceLabel } from "./labels";
 import {inspectWork} from "./taskReview";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
@@ -450,7 +451,7 @@ function TaskWorkspace({
     return (
       <div className="cw-run-workspace">
         <WorkflowWorkspace.Provider value={{
-          back: "返回动手任务",
+          back: `返回${practiceLabel}`,
           caseName: sample?.name,
           badge: sample && <span className="wf-context-caption" title={task.title}>{task.title} · {sample.name} · 第 {d.roundNumber??1} 轮 · 题面 v{d.revision}</span>
         }}>

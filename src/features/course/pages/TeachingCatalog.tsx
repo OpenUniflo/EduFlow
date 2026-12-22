@@ -1,3 +1,4 @@
+import { pointLabel } from "../classroom/labels";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TeachingShelf, type CatalogCourse } from "./TeachingShelf";
 import { Link, useNavigate } from "react-router-dom";
@@ -148,7 +149,7 @@ export function TeachingCatalog({
             <strong>{pending?.course.title}</strong>
             <p>
               {pending?.kind === "copy"
-                ? "复制章节、知识点和任务，生成独立草稿。班级关联和学生记录仅保留在原课程中。"
+                ? `复制章节、${pointLabel}和任务，生成独立草稿。班级关联和学生记录仅保留在原课程中。`
                 : pending?.kind === "restore"
                   ? result.data?.learningPoints && pending.course.class_scoped
                     ? "恢复后课程为草稿。需要重新发布到班级，学生才能继续学习。"

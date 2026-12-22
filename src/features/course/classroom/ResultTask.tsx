@@ -1,3 +1,4 @@
+import { practiceLabel } from "./labels";
 import {PracticeOutputs} from "./PracticeOutputs";
 import { TaskRound } from "./TaskRound";
 import { useState } from "react";
@@ -105,7 +106,7 @@ export function ResultTask({
           </button>
           <div>
             <small>
-              {d.task.courseTitle} / 动手任务
+              {d.task.courseTitle} / {practiceLabel}
             </small>
             <h2>{d.task.title}</h2>
             <TaskRound delivery={d}/>

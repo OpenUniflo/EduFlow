@@ -1,3 +1,4 @@
+import { practiceLabel, pointLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { CoursePageHeader } from "../pages/CoursePageHeader";
@@ -363,7 +364,7 @@ export function ClassCourseCanvas({
           <aside aria-label="课程详情" className="cw-map-panel cw-card">
             <header>
               <span>
-                {selectedTask ? "动手任务" : selected ? studentView ? "学习点" : "知识点" : "课程工具"}
+                {selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
               </span>
               <button onClick={() => fold(true)} aria-label="收起详情">
                 <ChevronDown size={17} />

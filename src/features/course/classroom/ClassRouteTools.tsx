@@ -1,3 +1,4 @@
+import { pointLabel } from "./labels";
 import { useState } from "react";
 import { GripVertical, Plus } from "lucide-react";
 import type { WindingStep } from "@/features/course/immersive/courseTreeLayout";
@@ -52,8 +53,8 @@ export function RouteTools({
       </button>
       <button
         type="button"
-        aria-label={"在" + step.title + "之前添加知识点"}
-        title="在此插入知识点"
+        aria-label={"在" + step.title + `之前添加${pointLabel}`}
+        title={`在此插入${pointLabel}`}
         onClick={() => actions.insert(step.chapterId, step.id)}
       >
         <Plus size={15} />
@@ -93,9 +94,9 @@ export function ChapterAdd({
         );
       }}
       onClick={() => actions.insert(chapter)}
-      aria-label={"在" + (label??chapter) + "末尾添加知识点"}
+      aria-label={"在" + (label??chapter) + `末尾添加${pointLabel}`}
     >
-      {over ? "移到本章末尾" : "＋ 知识点"}
+      {over ? "移到本章末尾" : `＋ ${pointLabel}`}
     </button>
   );
 }

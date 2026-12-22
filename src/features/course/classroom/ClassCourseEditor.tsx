@@ -1,3 +1,4 @@
+import { pointLabel, practiceLabel } from "./labels";
 import {planPointRemoval} from "../authoring/pointRemoval";
 import { copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
@@ -257,7 +258,7 @@ function Editor({
   }
   function addConnection(from:string, to:string) {
     const check=validateDependencyAddition(nodes.map(n=>n.id),map.relations??[],from,to);
-    if(!check.valid){fail(check.reason==="cycle"?"这条先修关系会形成循环。":check.reason==="self"?"请选择另一个知识点。":"已有这条先修关系。");return;}
+    if(!check.valid){fail(check.reason==="cycle"?"这条先修关系会形成循环。":check.reason==="self"?`请选择另一个${pointLabel}。`:"已有这条先修关系。");return;}
     void commit(addDraftDependency(draft,{id:"draft-edge-"+crypto.randomUUID(),source:from,target:to,relation:"prerequisite",strength:"hard",reason:"课程先修"})).then(ok=>{if(ok)connect("");});
   }
   const panelRoute = params.toString();
@@ -429,7 +430,7 @@ function Editor({
       .slice(0, 15);
     detail = (
       <>
-        <h2>添加知识点</h2>
+        <h2>添加{pointLabel}</h2>
         <label>
           名称或关键词
           <input
@@ -454,7 +455,7 @@ function Editor({
                         next={...next,pointReferences:{...next.pointReferences,[n.id]:result.reference}};
                       }
                       if(result.title!==n.title){
-                        fail("当前课程库无法复用「"+n.title+"」。请选择其他知识点，或在本章创建知识点。");
+                        fail("当前课程库无法复用「"+n.title+`」。请选择其他${pointLabel}，或在本章创建${pointLabel}。`);
                         return;
                       }
                     }catch(e){fail((e as Error).message);return}
@@ -475,7 +476,7 @@ function Editor({
             await insertPoint(addKnowledgeCandidate(draft,{id,chapterId:chapter,title:query.trim(),description:""}),id);
           }}
         >
-          创建知识点{query.trim() ? "「" + query.trim() + "」" : ""}
+          创建{pointLabel}{query.trim() ? "「" + query.trim() + "」" : ""}
         </button>
       </>
     );
@@ -489,7 +490,7 @@ function Editor({
             {orphan.map((a) => (
               <li key={a.id} draggable={!busy} onDragStart={e=>{e.dataTransfer.setData("application/x-eduflow-draft-task",a.id);dragTask(a.id)}} onDragEnd={()=>dragTask("")}>
                 <button onClick={()=>inspect("",a.id)}>{a.title} ›</button>
-                <label>关联知识点<select value="" onChange={e=>linkDraft(a.id,e.target.value)}
+                <label>关联{pointLabel}<select value="" onChange={e=>linkDraft(a.id,e.target.value)}
                   >
                     <option value="">请选择</option>
                     {nodes.map((n) => (
@@ -541,7 +542,7 @@ function Editor({
             </details>
           ))
         ) : (
-          <p>选择课程中的知识点即可添加学习材料。</p>
+          <p>选择课程中的{pointLabel}即可添加学习材料。</p>
         )}
       </>
     );
@@ -710,7 +711,7 @@ function Editor({
                 保存材料
               </button>
             </details>
-            </details><h3>动手任务 · {selected.tasks.length}</h3>{taskActions}
+            </details><h3>{practiceLabel} · {selected.tasks.length}</h3>{taskActions}
           </>
         )}
         {selected.tasks.map(t => <button key={t.id} onClick={()=>inspect(selected.id,t.id)}>{t.title} ›</button>)}
@@ -727,13 +728,13 @@ function Editor({
       <button disabled={busy || unsaved} onClick={()=>void removePoint(node)}>从课程移除学习点</button>}
     </section></>;
   }
-  if(panel==="tasks"&&selected)detail=<><h2>{selected.title}的动手任务</h2>{selected.tasks.map(t=><button key={t.id} onClick={()=>inspect(node,t.id)}>{t.title} ›</button>)}{!selected.tasks.length&&<p>暂无对应动手任务</p>}{!preview&&taskActions}</>;
+  if(panel==="tasks"&&selected)detail=<><h2>{selected.title}的{practiceLabel}</h2>{selected.tasks.map(t=><button key={t.id} onClick={()=>inspect(node,t.id)}>{t.title} ›</button>)}{!selected.tasks.length&&<p>暂无对应{practiceLabel}</p>}{!preview&&taskActions}</>;
   if(preview && panel==="tasks" && selected)detail=<CourseNodeReading map={map} node={selected} tasksOnly taskStates={issuedStates} openNode={id=>inspect(id)} openTask={id=>inspect(node,id,true)}/>;
   if (panel === "task" && activeTask && !past) detail=<>
-    <small>动手任务{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
+    <small>{practiceLabel}{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
     <p>{activeTask.description}</p><h3>预期产出</h3><p>{activeTask.expectedOutput}</p>
     <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
-    <p>{activeTask.pointPlacement ? "所在学习点" : "关联知识点"} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
+    <p>{activeTask.pointPlacement ? "所在学习点" : `关联${pointLabel}`} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
     {!preview&&<button className="cw-primary" onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>}
     {activeTask.mode !== "workflow" ? !owned.data?.learningPoints && <p className="cw-practice-notice">{draftPracticeNotice}</p> :
       !practice && <p>请先补全工作流实训设置，再布置给班级。</p>}
@@ -745,10 +746,10 @@ function Editor({
       </>}
 
       {covered.some(n=>n.id===node) && <button disabled={busy} onClick={async()=>{
-        if(!window.confirm("仅解除当前知识点的关联，不删除任务或历史提交。确认解除？"))return;
+        if(!window.confirm(`仅解除当前${pointLabel}的关联，不删除任务或历史提交。确认解除？`))return;
         if(await commit({...draft,assignments:runtime.assignments.map(t=>t.id===taskId ? {...t,pointPlacement:undefined}:t),assignmentCoverages:runtime.assignmentCoverages.filter(c=>c.nodeId!==node || c.assignmentId!==taskId)}))inspect(node);
-      }}>解除与本知识点的关联</button>}
-      {!covered.length && <label>关联知识点<select value="" onChange={e=>linkDraft(taskId,e.target.value)}><option value="">选择知识点</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}
+      }}>解除与本{pointLabel}的关联</button>}
+      {!covered.length && <label>关联{pointLabel}<select value="" onChange={e=>linkDraft(taskId,e.target.value)}><option value="">选择{pointLabel}</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}
     </>}
   </>;
   const frozenTask=issued?.tasks.find(t=>t.id===taskId);
@@ -806,7 +807,7 @@ function Editor({
                 drafts: () => open("drafts"),
               }
         }
-        tools={<>{connecting&&<span role="status">选择后续知识点 <button onClick={()=>connect("")}>取消连线</button></span>}{tools}</>}
+        tools={<>{connecting&&<span role="status">选择后续{pointLabel} <button onClick={()=>connect("")}>取消连线</button></span>}{tools}</>}
         selected={node} selectedTask={taskId}
         taskStates={issuedStates}
         pending={!!past && !issued && <div className="cw-course-empty" role={history.error?"alert":"status"}>

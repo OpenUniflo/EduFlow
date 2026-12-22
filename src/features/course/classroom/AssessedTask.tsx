@@ -1,3 +1,4 @@
+import { practiceLabel } from "./labels";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import {resumeWorkflowId} from "./studentWorkDraft";
@@ -412,7 +413,7 @@ export function AssessedTask({
     return (
       <div className="cw-run-workspace rf-work">
         <WorkflowWorkspace.Provider value={{
-          back: "返回动手任务",
+          back: `返回${practiceLabel}`,
           rerunCase: sample && !blocked ? () => void prepare([sample]) : undefined,
           caseName: sample?.name, pending, assessment,
           link: disabled => <TaskLink id={wid} owner={owner} current={d.id} name={task.title} disabled={disabled || pending || dirty}/>,
@@ -470,7 +471,7 @@ export function AssessedTask({
           </button>
           <div>
             <small>
-              {task.courseTitle} / 动手任务
+              {task.courseTitle} / {practiceLabel}
             </small>
             <h2>{task.title}</h2>
             <TaskRound delivery={d}/>

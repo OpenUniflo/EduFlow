@@ -1,3 +1,4 @@
+import { practiceLabel, pointLabel } from "../classroom/labels";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -170,7 +171,7 @@ export function TeachingShelf({
               <Clock3 /> 最近编辑 · {when(recent.updatedAt)}
             </small>
             <h2>{recent.title}</h2>
-            <p>{recent.goal || "继续规划章节和动手任务"}</p>
+            <p>{recent.goal || `继续规划章节和${practiceLabel}`}</p>
             <div className="ts-actions">
               <Link to={href(recent, "?resume=1")}>
                 继续设计 <ArrowRight />
@@ -269,7 +270,7 @@ export function TeachingShelf({
               <div className="ts-title">
                 <Link to={archived ? preview(c) : href(c)}>{c.title}</Link>
                 <p>
-                  {c.chapters} 章节 · {c.knowledge} 知识点 · {c.tasks} 动手任务
+                  {c.chapters} 章节 · {c.knowledge} {pointLabel} · {c.tasks} {practiceLabel}
                 </p>
               </div>
               <small>

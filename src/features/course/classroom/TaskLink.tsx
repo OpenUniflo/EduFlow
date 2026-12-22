@@ -1,3 +1,4 @@
+import { practiceLabel } from "./labels";
 import { WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspace";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
@@ -74,7 +75,7 @@ export function TaskLink({
         nav("/classwork/"+d.id+"/course?task="+d.id);
         return;
       }
-      if (!(d.task.guidance??d.task.rubric)) throw Error("该任务使用原有提交流程，请从动手任务进入。");
+      if (!(d.task.guidance??d.task.rubric)) throw Error(`该任务使用原有提交流程，请从${practiceLabel}进入。`);
       if (!unlink) {
         if (d.blocked) throw Error(d.blocked);
         await inspectWork(d.task, id);

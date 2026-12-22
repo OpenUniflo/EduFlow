@@ -1,3 +1,4 @@
+import { pointLabel, practiceLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -279,10 +280,10 @@ export function ClassTrail({
                   ? map.chapters.length +
                     " 章节 · " +
                     nodes.length +
-                    " 知识点 · " +
+                    ` ${pointLabel} · ` +
                     new Set(nodes.flatMap((n) => n.tasks.map((t) => t.id)))
                       .size +
-                    " 动手任务"
+                    ` ${practiceLabel}`
                   : nodes.filter((n) => learned.has(n.id)).length +
                     " / " +
                     nodes.length +

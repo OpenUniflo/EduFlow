@@ -1,3 +1,4 @@
+import { practiceLabel } from "./labels";
 import type { ReactNode } from "react";
 import { Wrench } from "lucide-react";
 import { ObjectShell, ObjectShellSection } from "@/shared/ui/ObjectShell";
@@ -7,7 +8,7 @@ import type { PracticeTask } from "./model";
 export function TaskScreen({task, context, tools, work, receipt, footer, preview}: {
   task: PracticeTask; context: string; tools: ReactNode; work?: ReactNode; receipt?: ReactNode; footer?: ReactNode; preview?: boolean;
 }) {
-  return <ObjectShell size="immersive" className="cw-task-shell" title={task.title} kicker="动手任务" icon={<Wrench size={18}/>}
+  return <ObjectShell size="immersive" className="cw-task-shell" title={task.title} kicker={practiceLabel} icon={<Wrench size={18}/>}
     context={context} badge={preview ? "教师只读预览" : undefined} tools={tools}
     inspectorTitle="任务与评估" inspector={<TaskBrief task={task} showDescription={false}/>}
     stage={<><ObjectShellSection title="任务说明"><p>{task.description}</p></ObjectShellSection>

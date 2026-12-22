@@ -1,3 +1,4 @@
+import { practiceLabel, pointLabel } from "./labels";
 import type { ReactNode } from "react";
 import { BookOpen, ChevronRight, FileText, Workflow } from "lucide-react";
 import type { ClassCourseMap, CourseMapNode } from "./courseMap";
@@ -64,7 +65,7 @@ export function CourseNodeReading({
         </>
       )}
       <section>
-        <h3>动手任务 · {node.tasks.length}</h3>
+        <h3>{practiceLabel} · {node.tasks.length}</h3>
         {node.tasks.map((t) => (
           <button
             key={t.id}
@@ -82,7 +83,7 @@ export function CourseNodeReading({
           </button>
         ))}
         {previousTasks}
-        {!node.tasks.length && <p>暂无对应动手任务</p>}
+        {!node.tasks.length && <p>暂无对应{practiceLabel}</p>}
       </section>
       {!tasksOnly && (
         <section>
@@ -132,14 +133,14 @@ export function CourseTaskStop({
     <article className="course-reading">
       <div className="cr-eyebrow">
         <Workflow size={16} />
-        动手任务
+        {practiceLabel}
       </div>
       <h2>{task.title}</h2>
       <p>
         {taskStates?.get(taskId) ?? (active ? "只读预览" : "该任务尚未布置。")}
       </p>
       <section>
-        <h3>关联知识点</h3>
+        <h3>关联{pointLabel}</h3>
         {covered.map((n) => (
           <button className="cr-link" key={n.id} onClick={() => openNode(n.id)}>
             {n.title}
@@ -150,7 +151,7 @@ export function CourseTaskStop({
       {previousTasks}
       {active && (
         <button className="cw-primary cr-start" onClick={openTask}>
-          {preview ? "预览学生任务" : "进入动手任务"}
+          {preview ? "预览学生任务" : `进入${practiceLabel}`}
         </button>
       )}
     </article>

@@ -1,3 +1,4 @@
+import { pointLabel } from "./labels";
 import {newPointAudience,type ClassPointAudience} from "./courseRelease";
 import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
@@ -266,7 +267,7 @@ export function PublishPanel({
                   <p>以下任务本次不会发给学生。完善后可再发布。</p>
                   <ul>{incomplete.map(item => <li key={item.id}>
                     <div><strong>{item.title}</strong><small>{item.reason}</small></div>
-                    {!review && editTask && <button onClick={()=>editTask(item)}>{item.field==="knowledge"?"关联知识点":"去完善"}</button>}
+                    {!review && editTask && <button onClick={()=>editTask(item)}>{item.field==="knowledge"?`关联${pointLabel}`:"去完善"}</button>}
                   </li>)}</ul>
                 </section>}
               </>
