@@ -1,3 +1,4 @@
+import { earlierPracticeDrafts, parsePracticeDraft, practiceDraftAddress } from "./practiceDraftStorage";
 import {PlatformCases} from "./PlatformCases";
 import {openOutputWorkflow} from "../classroom/taskReview";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
@@ -168,7 +169,13 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const startPromiseRef = useRef<Promise<void> | null>(null);
   const evaluationToken = useRef(0);
   const evaluationStartedFor = useRef<string | null>(null);
-  const draftKey = `eduflow.practice-draft:${session.userId}:${courseId}:${assignmentId}`;
+  const { key: draftKey, prefix, legacy } = practiceDraftAddress({
+    account: session.userId, course: courseId, task: assignmentId, revision: runtime?.revision,
+    action: actionRunId, versioned: coursePreviewEnabled && !browserFirstRelease,
+  });
+  const [earlier, setEarlier] = useState<ReturnType<typeof earlierPracticeDrafts>>([]);
+  const [storageError, setStorageError] = useState("");
+  const [restoredDraft, setRestoredDraft] = useState<PracticeDraft>(emptyDraft);
   const historySummary = useMemo(() => summarizeAssignmentAttempts(attemptHistory), [attemptHistory]);
 
   useEffect(() => {
@@ -303,33 +310,54 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
 
   useEffect(() => {
     let active = true;
+    setStorageError("");
+    setEarlier([]);
+    setDraft(emptyDraft);
+    setRestoredDraft(emptyDraft);
+    setConfirming(false);
+    submissionKey.current = crypto.randomUUID();
     const restore = async () => {
       try {
-        const raw = sessionStorage.getItem(draftKey);
         const saved = browserFirstRelease ? await readAccountData<PracticeDraft>(session.userId, draftKey) : undefined;
-        const value = saved ?? (raw ? JSON.parse(raw) as Partial<PracticeDraft> : emptyDraft);
-        if (!active || typeof value.note !== "string" || typeof value.link !== "string") return;
-        setDraft({ ...emptyDraft, ...value, attachmentIds: [], attachmentNames: [] });
-      } catch { if (active && browserFirstRelease) setError("本机草稿暂时无法读取。"); }
+        if (!active) return;
+        const raw = saved ?? JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
+        const value = parsePracticeDraft(raw);
+        if (value) {
+          setRestoredDraft(value);
+          setDraft(value);
+        } else if (raw !== null) {
+          setStorageError("当前草稿无法读取，原记录已保留。");
+        }
+        if (prefix) setEarlier(earlierPracticeDrafts(sessionStorage, prefix, draftKey, legacy));
+      } catch { if (active) setStorageError("本机草稿暂时无法读取。"); }
       finally { if (active) setLoadedDraftKey(draftKey); }
     };
     void restore();
     return () => { active = false; };
-  }, [draftKey, session.userId]);
+  }, [draftKey, prefix, legacy, session.userId]);
 
   useEffect(() => {
-    if (!resultLoaded || loadedDraftKey !== draftKey) return;
-    const timer = setTimeout(() => {
-      if (browserFirstRelease) {
-        void updateAccountData<PracticeDraft>(session.userId, draftKey, () => draft)
-          .then(() => setSavedAt(new Date())).catch(() => setError("本机草稿暂时无法保存。"));
-      } else {
-        try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch { /* storage may be unavailable */ }
-        setSavedAt(new Date());
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [draft, draftKey, loadedDraftKey, resultLoaded, session.userId]);
+    if (!resultLoaded || loadedDraftKey !== draftKey || draft === restoredDraft) return;
+    let active = true;
+    function saved() {
+      if (!active) return;
+      setSavedAt(new Date());
+      setStorageError("");
+    }
+    function failed() {
+      if (active) setStorageError("本机未能保存草稿，请在离开前保留内容。");
+    }
+    if (browserFirstRelease) {
+      const timer = setTimeout(() => {
+        void updateAccountData<PracticeDraft>(session.userId, draftKey, () => draft).then(saved).catch(failed);
+      }, 300);
+      return () => { active = false; clearTimeout(timer); };
+    }
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(draft));
+      saved();
+    } catch { failed(); }
+  }, [draft, draftKey, loadedDraftKey, resultLoaded, restoredDraft, session.userId]);
 
   useEffect(() => {
     if (!workPicker || !works.length) return;
@@ -468,7 +496,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     : buildPracticeResponse(compatibility, draft);
   const [opening,setOpening]=useState(false);
   const missingInputs=outputScope ? linked.missing.length>0 : contract?.references.some(link=>link.required);
-  const ready = Boolean(response) && !missingInputs && !opening;
+  const ready = loadedDraftKey === draftKey && Boolean(response) && !missingInputs && !opening;
   const submitting = busy;
 
   if (!runtime || !assignment) {
@@ -559,7 +587,6 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     if (!result) return;
     const next = draftFromPracticeResult(result.response, result.attachments);
     setDraft(next);
-    if (!browserFirstRelease) try { sessionStorage.setItem(draftKey, JSON.stringify(next)); } catch { /* storage may be unavailable */ }
   }
 
   async function submit() {
@@ -661,7 +688,6 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       submissionKey.current = crypto.randomUUID();
       const nextDraft = draftFromPracticeResult(previous.response, previous.attachments);
       setDraft(nextDraft);
-      try { sessionStorage.setItem(draftKey, JSON.stringify(nextDraft)); } catch { /* storage may be unavailable */ }
       setRevisionBase(previous);
       setEditingAttemptNumber((previous.attemptNumber ?? latestAttemptNumber ?? 1) + 1);
       setEvaluator(previousEvaluator);
@@ -855,6 +881,18 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const draftHint = <p className="ef-practice-note"><Lock size={13} aria-hidden="true" />备注、链接或关联作品至少提供一项。草稿会自动保存在当前浏览器；正式提交后才会成为可审查的记录。</p>;
 
   const draftSection = <ObjectShellSection icon={<PenLine size={15} />} title="我的提交草稿" description="只有你可见" actions={<Pill tone="quiet">草稿</Pill>}>
+    {storageError && <p className="ef-practice-error" role="alert">{storageError}</p>}
+    {earlier.length > 0 && loadedDraftKey === draftKey && !draft.note && !draft.link && <details className="ef-practice-work-secondary">
+      <summary>查看本机旧草稿（{earlier.length}）</summary>
+      {earlier.map((item, index) => <div key={index}>
+        <p>{item.revision ? "课程版本 " + item.revision : "版本待核对"} · 仅复制文字和链接，作品与附件需重新选择。</p>
+        <p>{item.note.slice(0, 140) || item.link.slice(0, 140)}</p>
+        <Button variant="secondary" onClick={() => {
+          beginPracticeOnInput();
+          setDraft({ ...emptyDraft, note: item.note, link: item.link });
+        }}>复制到当前草稿</Button>
+      </div>)}
+    </details>}
     {isInstruction ? <>
       {noteField}
       {linkField}
@@ -1089,7 +1127,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     case "workflow": body = resultLoaded ? workflowBody : <PracticeSkeleton />; break;
     case "result": body = resultLoaded ? resultBody : <PracticeSkeleton />; break;
     case "confirm": body = draftBody; break;
-    default: body = !resultLoaded ? <PracticeSkeleton /> : draftBody;
+    default: body = !resultLoaded || loadedDraftKey !== draftKey ? <PracticeSkeleton /> : draftBody;
   }
 
   const panelExpand = size === "panel"
@@ -1103,7 +1141,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       const resultStatus = evaluationRunning ? "正式结果 · 评价中" : evaluationFailed ? "正式结果 · 待重试" : evaluationHandedOff ? "正式结果 · 待老师验收" : "正式结果 · 只读";
       return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => navigate(`/?object=route&objectCourseId=${encodeURIComponent(courseId)}`)}><ArrowLeft size={14} />回首页看下一步</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={practiceAgain} loading={startingRevision} disabled={busy}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
     }
-    return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />自动保存于 {savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => setPreviewOpen(true)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => setConfirming(true)}>提交<ArrowRight size={14} /></Button></div></div>;
+    return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />{storageError ? "本机保存异常" : draft === restoredDraft ? "本机草稿" : "自动保存于 " + savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => setPreviewOpen(true)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => setConfirming(true)}>提交<ArrowRight size={14} /></Button></div></div>;
   })();
 
   const identityStatus = result?.outcome === "passed" ? { label: "已通过", tone: "ok" as const }

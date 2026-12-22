@@ -1,3 +1,5 @@
+import { assistantDraftText, practiceDraftAddress } from "@/features/course/practice/practiceDraftStorage";
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { readAccountData } from "@/shared/browser/accountStore";
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
@@ -533,16 +535,20 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     }
     setStarter("");
     let draft: { note?: string; link?: string } | undefined;
-    if (activeObject?.kind === "practice") {
+    if (objectContextVisible && activeObject?.kind === "practice" && rightPanel.kind === "practice"
+        && !rightPanel.attemptId && !microHost.presence) {
       try {
-        const key = `eduflow.practice-draft:${session.userId}:${activeObject.courseId}:${activeObject.assignmentId}`;
-        const parsed = browserFirstRelease
-          ? await readAccountData<{ note?: unknown; link?: unknown }>(session.userId, key)
-          : JSON.parse(window.sessionStorage.getItem(key) ?? "null") as { note?: unknown; link?: unknown } | null;
-        if (parsed) {
-          const note = typeof parsed.note === "string" ? parsed.note.slice(0, 8_000) : undefined;
-          const link = typeof parsed.link === "string" ? parsed.link.slice(0, 2_000) : undefined;
-          if (note || link) draft = { ...(note ? { note } : {}), ...(link ? { link } : {}) };
+        const runtime = applicationServices.courseRepository.getCourse(activeObject.courseId);
+        if (runtime?.assignments.some(item => item.id === activeObject.assignmentId)) {
+          const { key } = practiceDraftAddress({
+            account: session.userId, course: activeObject.courseId, task: activeObject.assignmentId,
+            revision: runtime.revision, action: searchParams.get("actionRunId") || undefined,
+            versioned: coursePreviewEnabled && !browserFirstRelease,
+          });
+          const parsed = browserFirstRelease
+            ? await readAccountData(session.userId, key)
+            : JSON.parse(window.sessionStorage.getItem(key) ?? "null");
+          draft = assistantDraftText(parsed, objectContextVisible);
         }
       } catch { /* an unsaved draft is optional context, never authority */ }
     }

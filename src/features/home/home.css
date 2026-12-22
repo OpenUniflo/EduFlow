@@ -2928,6 +2928,20 @@
 /* My pushes the start screen instead of hiding the only entry point. */
 .ef-home.has-panel .ef-home-fresh { padding-right: calc(var(--side-w, 380px) + var(--sp-20)); }
 
+/* Deep links can open a side panel before the first conversation.
+   Reserve its actual width while it sits beside the composer. */
+@media (min-width: 1101px) {
+  .ef-home:is(.has-workspace, .has-knowledge, .has-material, .has-brief, .has-records) .ef-home-fresh {
+    padding-right: calc(var(--side-w) + var(--sp-20));
+  }
+}
+
+@media (min-width: 901px) {
+  .ef-home.has-route:not(.is-route-page) .ef-home-fresh {
+    padding-right: calc(var(--side-w) + var(--sp-20));
+  }
+}
+
 @media (max-width: 1180px) {
   .ef-home.has-route { --side-w: 380px; }
 }
