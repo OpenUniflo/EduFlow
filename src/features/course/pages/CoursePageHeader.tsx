@@ -8,6 +8,7 @@ export type CoursePageHeaderProps = {
   model: CourseHeaderModel;
   authenticated: boolean;
   taskProgress?: boolean;
+  receiptCounts?: {submitted:number;accepted:number;total:number};
   designStatus?: string;
   actions?: ReactNode;
   view: CourseView;
@@ -23,7 +24,7 @@ export type CoursePageHeaderProps = {
 export function CoursePageHeader({
   courseTitle,
   model,
-  authenticated, taskProgress, designStatus, actions,
+  authenticated, taskProgress, receiptCounts, designStatus, actions,
   view,
   backLabel,
   onBack,
@@ -41,7 +42,7 @@ export function CoursePageHeader({
       <span>课程</span>
       <h1 title={courseTitle}>{courseTitle}</h1>
       <div className="ef-course-page-summary">
-        {authenticated && !designStatus ? <span
+        {authenticated && model.total>0 && !designStatus ? <span
           className="ef-course-page-progress"
           role="progressbar"
           aria-label={`课程进度 ${progressLabel}`}
@@ -49,7 +50,11 @@ export function CoursePageHeader({
           aria-valuemax={model.total}
           aria-valuenow={model.learned}
         ><i style={{ width: `${model.progress}%` }} /></span> : null}
-        <span>{designStatus || progressLabel}</span>
+        {designStatus || !authenticated || model.total>0 ? <span>{designStatus || progressLabel}</span> : null}
+        {authenticated && !designStatus && receiptCounts && receiptCounts.total>0 && <>
+          <span>已提交 {receiptCounts.submitted} / {receiptCounts.total}</span>
+          <span>已通过 {receiptCounts.accepted} / {receiptCounts.total}</span>
+        </>}
         {authenticated && model.currentChapter ? <span className="ef-course-page-current" title="依据课程中正在学习或已有学习记录的知识点">学习记录 · {model.currentChapter}</span> : null}
       </div>
     </div>

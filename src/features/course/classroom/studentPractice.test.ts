@@ -74,3 +74,14 @@ it("does not mark a submitted instruction complete before required approval",()=
   expect(plan.current).toMatchObject({taskId:"a",meta:"一般实践",stateLabel:"待评价"});
   expect(studentPractice(issued,d,[{...d,latest:receipt("accepted")}],2).completed).toBe(1);
 });
+
+it("counts submitted and accepted separately across returns, retries and repeated positions",()=>{
+  const plan=(latest:PracticeReceipt)=>studentPractice(map,row("a"),[
+    row("a",{latest}),row("b",{latest:receipt("accepted")}),row("shared",{latest:receipt("submitted")}),
+    row("unassigned",{classId:"another",latest:receipt("accepted")}),
+  ],2);
+  expect(plan(receipt("submitted"))).toMatchObject({submitted:3,accepted:1});
+  expect(plan(receipt("needs_revision"))).toMatchObject({submitted:2,accepted:1});
+  expect(plan({...receipt("accepted"),withdrawn_at:"2026-02-03"})).toMatchObject({submitted:2,accepted:1});
+  expect(plan(receipt("accepted"))).toMatchObject({submitted:3,accepted:2});
+});

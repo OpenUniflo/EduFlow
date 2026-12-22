@@ -60,6 +60,7 @@ export function ClassCourseCanvas({
   selected,
   selectedTask,
   practicePlan,
+  receiptCounts,
   studentView = false,
   pending,
   nodeDetail,
@@ -90,6 +91,7 @@ export function ClassCourseCanvas({
   selectedTask?: string;
   pending?: ReactNode;
   practicePlan?: StudentPractice;
+  receiptCounts?: {submitted:number;accepted:number;total:number};
   studentView?: boolean;
   nodeDetail?: ReactNode;
   initialTaskLayer?: boolean;
@@ -238,6 +240,7 @@ export function ClassCourseCanvas({
           }}
           authenticated
           taskProgress={!!practicePlan}
+          receiptCounts={receiptCounts}
           designStatus={designStatus}
           actions={
             <div className="cw-header-actions">

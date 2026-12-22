@@ -47,7 +47,8 @@ export function classroomArchiveCourses(
       knowledgeCount: count.knowledgeCount,
       assignmentCount: group.taskCount,
       coveredKnowledgeIds: [],
-      nextLabel: `班级课程 · ${group.className} · 已学 ${count.learnedCount}/${count.knowledgeCount} · ${group.taskCount} 项任务`,
+      nextLabel: [`班级课程 · ${group.className}`,count.knowledgeCount ? `已学 ${count.learnedCount}/${count.knowledgeCount}` : "",
+        group.taskCount ? `${group.taskCount} 项任务` : ""].filter(Boolean).join(" · "),
       updatedAt: group.deliveredAt,
       classroom: {
         deliveryId: group.deliveryId,

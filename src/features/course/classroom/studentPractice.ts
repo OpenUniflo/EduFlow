@@ -21,6 +21,8 @@ export function studentPractice(
   const latestRevision = Math.max(grantedRevision, groupStudentDeliveries(scoped)[0]?.revision ?? 0);
   const { sequence, last } = orderedCoverage(map);
   const steps: PracticeStop[] = [];
+  let submitted = 0;
+  let accepted = 0;
   let awaitingReview = false;
   const onMap = new Set(last.keys());
   const byId = new Map<string, PracticeStop>();
@@ -35,6 +37,8 @@ export function studentPractice(
       if (!receipt?.withdrawn_at && (receipt?.status === "submitted" || receipt?.status === "needs_revision")) {
         awaitingReview = true;
       }
+      if (satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, "submitted")) submitted++;
+      if (satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, "accepted")) accepted++;
       const done = satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, task.completionCriterion??"submitted");
       let chapter = chapters[chapters.length - 1];
       if (chapter?.id !== chapterId) {
@@ -57,5 +61,5 @@ export function studentPractice(
   const current = steps.find(step => step.status === "ready");
   if (current) current.status = "current";
   const completed = chapters.reduce((count, chapter) => count + chapter.completed, 0);
-  return { chapters, steps, current, completed, awaitingReview, byId, byTask, onMap, scoped };
+  return { chapters, steps, current, completed, submitted, accepted, awaitingReview, byId, byTask, onMap, scoped };
 }

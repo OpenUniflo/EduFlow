@@ -191,6 +191,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
             courseId={here.courseId}
             key={here.id}
             studentView={showPoints}
+            receiptCounts={showPoints && practice.steps.length ? {
+              submitted:practice.submitted,accepted:practice.accepted,total:practice.steps.length,
+            } : undefined}
             connections={outputView ? data.connections ?? [] : undefined}
             learning={showPoints ? new Set(data.learning) : undefined}
             optional={showPoints ? new Set(data.optional) : undefined}
