@@ -511,6 +511,35 @@ async function run() {
     const both = await call(student, "mine");
     assert.equal(both.access.length, 2);
     assert.equal(both.deliveries.length, 6);
+    const {groupStudentDeliveries}=await import("../../../src/features/course/classroom/courseCatalog");
+    const {classSearchItems}=await import("../../../src/app/search/classSearch");
+    const searchCatalog=catalog=>classSearchItems(
+      groupStudentDeliveries(catalog.deliveries,catalog.access),catalog.counts,true);
+    const hits=searchCatalog(both);
+    assert.equal(new Set(hits.map(h=>h.id)).size,hits.length);
+    assert.equal(hits.filter(h=>h.id.startsWith("task:")).length,6);
+    for(const task of both.deliveries){
+      const hit=hits.find(h=>h.id==="task:"+task.id);
+      assert.ok(hit?.meta.includes(task.className+" · 第 "+task.revision+" 版"));
+      assert.equal(hit.path,"/classwork/"+task.id+"/course?task="+task.id);
+      assert.equal((await call("second-login","course-map",task.id)).revision,task.revision);
+    }
+    for(const viewer of [stranger,other]){
+      assert.deepEqual(searchCatalog(await call(viewer,"mine")),[]);
+      await call(viewer,"course-map",id,undefined,404);
+      await call(viewer,"submission",receipt.id,undefined,404);
+    }
+    const history=(await call(student,"my-receipts")).receipts;
+    assert.ok(history.length && history.every(row=>row.revision===1 && row.classId===mine.access[0].classId));
+    for(const row of history){
+      const frozen=await call("second-login","own-submission",row.id);
+      assert.equal(frozen.revision,row.revision);
+      assert.equal(frozen.submission.id,row.id);
+      assert.equal(Date.parse(frozen.submission.created_at),Date.parse(row.time));
+      assert.equal(frozen.submission.status,row.status);
+      assert.equal(!!frozen.submission.withdrawn_at,!!row.withdrawnAt);
+    }
+    console.log("PASS A04/A06/A09 versioned task search, direct opening, historical links and unrelated teacher denial");
     const newer = both.access.find((a) => a.classId === secondRoom);
     const newTask = both.deliveries.find((d) => d.classId === secondRoom);
     assert.equal(newer.revision, 2);
@@ -820,17 +849,20 @@ async function run() {
         values('${source}:r1','${source}',1,'Original','Body','conceptual','[]','${teacher}','Sample');
       commit;`);
     const independentPoint=crypto.randomUUID(), mapReading=crypto.randomUUID();
-    query(`begin;
+    function createMapReading(pointId:string,pathId:string,required:boolean) {
+      query(`begin;
       insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
-        values('${independentPoint}','Map only','','conceptual','[]','global','[]','${independentPoint}:r1','active');
+        values('${pointId}','Map only','','conceptual','[]','global','[]','${pointId}:r1','active');
       insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
-        values('${independentPoint}:r1','${independentPoint}',1,'Map only','','conceptual','[]','${teacher}','Sample');
+        values('${pointId}:r1','${pointId}',1,'Map only','','conceptual','[]','${teacher}','Sample');
       insert into public.micro_learning_paths(id,knowledge_id,scope,title,mode,required,estimated_minutes,status,revision)
-        values('${mapReading}','${independentPoint}','global','Read','learn',true,1,'published',1);
-      insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values('${mapReading}','${mapReading}','Read',1,true,1);
+        values('${pathId}','${pointId}','global','Read','learn',${required},1,'published',1);
+      insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values('${pathId}','${pathId}','Read',1,true,1);
       insert into public.micro_steps(id,unit_id,position,kind,title,content)
-        values('${mapReading}','${mapReading}',1,'explanation','Read','Sample');
+        values('${pathId}','${pathId}',1,'explanation','Read','Sample');
       commit;`);
+    }
+    createMapReading(independentPoint,mapReading,true);
     const enrollment=()=>query(`select count(*) from public.user_course_states where user_id='${stranger}'`);
     assert.equal(enrollment(),"0");
     const mapCatalog=await call(stranger,"micro");
@@ -1613,7 +1645,6 @@ async function run() {
     // A class receipt must never satisfy a different course or replace base time.
     const {classPointLabel,pointTimeLabel}=await import("../../../src/features/course/classroom/courseRelease");
     const {classroomArchiveCourses,classroomPointEntries}=await import("../../../src/features/archive/model/classroomCourses");
-    const {groupStudentDeliveries}=await import("../../../src/features/course/classroom/courseCatalog");
     const mapStart={...independentEntry,expectedUserId:student};
     await call(student,"micro",null,{...mapStart,action:"start"});
     await call(student,"micro",null,{...mapStart,action:"complete-step",unitId:mapReading,stepId:mapReading,idempotencyKey:crypto.randomUUID()});
@@ -1621,23 +1652,23 @@ async function run() {
     const originalState=baseRecord();
     assert.equal(JSON.parse(originalState).status,"learned");
     const baseTime=Date.parse((await call(student,"micro")).pathProgress.find(p=>p.pathId===mapReading).completedAt);
-    const scopes:string[]=[];
-    for(const criterion of ["submitted","accepted"] as const){
+    async function assignPoint(pointId:string,criterion:"submitted"|"accepted",issue=true) {
       const id=crypto.randomUUID();
-      scopes.push(id);
       query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
         values('${id}','${criterion}','','1','${teacher}',true,'draft')`);
       const state=emptyCourseAuthoringDraft(id);
       state.addedChapters=[{id:"topic",courseId:id,title:"Chapter",order:0,description:""}];
-      state.addedKnowledgeNodeIds=[{nodeId:independentPoint,chapterId:"topic"}];
-      state.pointReferences={[independentPoint]:{title:"Map only",description:"",revisionId:independentPoint+":r1",supplement:criterion}};
+      state.addedKnowledgeNodeIds=[{nodeId:pointId,chapterId:"topic"}];
+      state.pointReferences={[pointId]:{title:"Map only",description:"",revisionId:pointId+":r1",supplement:criterion}};
       state.assignments=[{...runtime.assignments[0],courseId:id,id:"repeat",completionCriterion:criterion,
-        pointPlacement:{nodeId:independentPoint,required:true}}];
+        pointPlacement:{nodeId:pointId,required:true}}];
       const previewRuntime=applyCourseAuthoringDraft({...data,course:{id,title:criterion},curriculum:{id:"root",courseId:id}},state);
       await call(teacher,"save",null,{state,previewRuntime,expectedRevision:0},200,id);
-      await call(teacher,"publish",null,{...publication,course:id,revision:1,taskIds:["repeat"],
-        expectedRounds:{repeat:null},requestId:crypto.randomUUID()},200,id);
+      await call(teacher,"publish",null,{...publication,course:id,revision:1,taskIds:issue?["repeat"]:[],
+        expectedRounds:issue?{repeat:null}:{},requestId:crypto.randomUUID()},200,id);
+      return id;
     }
+    const scopes=[await assignPoint(independentPoint,"submitted"),await assignPoint(independentPoint,"accepted")];
     async function compareScopes(expected:string[]) {
       const catalog=await call("second-login","mine");
       const entries=classroomPointEntries([],classroomArchiveCourses(
@@ -1663,23 +1694,50 @@ async function run() {
       return scopes.map(id=>catalog.deliveries.find(d=>d.courseId===id));
     }
     const delivered=await compareScopes(["本课待补实践","本课待补实践"]);
-    async function handIn(index:number){
-      const item=await call(student,"delivery",delivered[index].id);
+    async function handIn(delivery:{id:string}){
+      const item=await call(student,"delivery",delivery.id);
       if(!item.started)await call(student,"start",item.id,{releaseId:item.releaseId});
       return call(student,"submit",item.id,{releaseId:item.releaseId,requestId:crypto.randomUUID(),
         artifact:{version:2,response:{kind:"answer",text:"Practice"}}});
     }
-    const direct=await handIn(0);
-    const held=await handIn(1);
+    const direct=await handIn(delivered[0]);
+    const held=await handIn(delivered[1]);
     await compareScopes(["已完成","待评价"]);
     await call(teacher,"review",held.id,{status:"needs_revision",feedback:"Revise"});
     await compareScopes(["已完成","需修改"]);
-    const again=await handIn(1);
+    const again=await handIn(delivered[1]);
     await call(teacher,"review",again.id,{status:"accepted",feedback:"OK"});
     await compareScopes(["已完成","已完成"]);
     await call(student,"withdraw",undefined,{id:direct.id});
     await compareScopes(["本课待补实践","已完成"]);
     console.log("PASS A24/A34 map, course, catalog and assistant agree across two criteria, return, resubmission and withdrawal");
+    // An optional original contributes no completion. Issuing or delaying a
+    // required course task must never create a shared completion record.
+    const optionalPoint=crypto.randomUUID(),requiredPoint=crypto.randomUUID();
+    createMapReading(optionalPoint,crypto.randomUUID(),false);
+    createMapReading(requiredPoint,crypto.randomUUID(),true);
+    const localOnly=await assignPoint(optionalPoint,"submitted");
+    const deferred=await assignPoint(requiredPoint,"accepted",false);
+    const before=await call(student,"mine");
+    const optionalDelivery=before.deliveries.find(d=>d.courseId===localOnly);
+    assert.ok(optionalDelivery);
+    assert.ok(!before.deliveries.some(d=>d.courseId===deferred));
+    const checkBoundaries=async(done:boolean)=>{
+      const mine=await call("second-login","mine");
+      const local=mine.counts.find(c=>c.courseId===localOnly);
+      const delayed=mine.counts.find(c=>c.courseId===deferred);
+      assert.equal(local.learnedCount,Number(done));
+      assert.equal(local.points.times?.[optionalPoint]?.baseCompletedAt,undefined);
+      assert.equal(classPointLabel(local.points,optionalPoint),done?"已完成":"未开始");
+      assert.equal(classPointLabel(delayed.points,requiredPoint),"待发放");
+      assert.equal(delayed.learnedCount,0);
+      assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}'
+        and node_id in ('${optionalPoint}','${requiredPoint}') and status in ('learned','mastered')`),"0");
+    };
+    await checkBoundaries(false);
+    await handIn(optionalDelivery);
+    await checkBoundaries(true);
+    console.log("PASS A47 optional original plus required task, deferred release and zero shared credit");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }
   console.log(

@@ -277,7 +277,32 @@ begin
     tick:=public.observe_class_reading(student,access_id,point,(tick->>'token')::uuid);
     if tick->>'elapsed'<>'13' or tick->>'token' is not null or exists(select from public.class_point_readings where student_id=student)
       then raise exception 'Time alone completed reading or session stayed open'; end if;
-    perform public.complete_class_point_reading(student,access_id,point);
+    first_read:=public.complete_class_point_reading(student,access_id,point);
+    -- The unchanged text keeps the observed intervals, but raising the
+    -- threshold must not make the old confirmation cover the new edition.
+    update public.course_authoring_drafts set revision=2 where course_id=course;
+    perform public.publish_class_course(teacher,room,course,2,
+      jsonb_set(timed,'{chapters,0,nodes,0,minimumReadingSeconds}','30'),
+      '[]','update',array[student],gen_random_uuid(),'{}');
+    select id into strict access_id from public.class_course_access where class_id=room and student_id=student and revision=2;
+    tick:=public.observe_class_reading(student,access_id,point,null);
+    if tick->>'elapsed'<>'13' or tick->>'required'<>'30' then
+      raise exception 'Unchanged reading lost time or kept the old requirement';
+    end if;
+    begin
+      perform public.complete_class_point_reading(student,access_id,point);
+      raise exception 'Earlier confirmation bypassed a higher threshold';
+    exception when sqlstate 'PT409' then null; end;
+    update public.course_authoring_drafts set revision=3,
+      payload=jsonb_set(payload,'{state,learningNotes}',jsonb_build_object(point,'Changed reading')) where course_id=course;
+    perform public.publish_class_course(teacher,room,course,3,
+      jsonb_set(timed,'{chapters,0,nodes,0,content}','"Changed reading"'),
+      '[]','update',array[student],gen_random_uuid(),'{}');
+    select id into strict access_id from public.class_course_access where class_id=room and student_id=student and revision=3;
+    tick:=public.observe_class_reading(student,access_id,point,(tick->>'token')::uuid);
+    if tick->>'elapsed'<>'0' or exists(select from public.class_point_readings where student_id=student and revision>1)
+      or not exists(select from public.class_point_readings where student_id=student and revision=1 and completed_at=first_read)
+      then raise exception 'Changed reading inherited time or rewrote the original confirmation'; end if;
     raise sqlstate 'ZX002';
   exception when sqlstate 'ZX002' then null;
   end;
