@@ -66,3 +66,17 @@ it("links one private identity to the right course revisions and independent pro
   expect(rows[1]).toMatchObject({label:expect.stringContaining("Beta · v4 · 已完成"),path:"/classwork/second/course?point=n"});
   expect(classroomPointEntries([{...points[0],revision:4}],courses,counts)).toEqual([]);
 });
+
+it("keeps global points discoverable while showing only granted course contexts",async()=>{
+  const {classroomPointEntries}=await import("./classroomCourses");
+  const grants=[delivery("grant1","a","Alpha"),delivery("grant2","b","Beta")];
+  const counts=grants.map((item,i)=>({...item,chapterCount:1,knowledgeCount:1,learnedCount:1-i,
+    points:{references:["shared"],learned:i?[]:["shared"],optional:[],learning:i?["shared"]:[],pending:[],awaitingReview:i?["shared"]:[]}}));
+  const courses=classroomArchiveCourses(groupStudentDeliveries([],grants),counts);
+  const entries=classroomPointEntries([],courses,counts,"shared");
+  expect(entries).toHaveLength(2);
+  expect(entries[0].label).toContain("Alpha · v2 · 已完成");
+  expect(entries[1].label).toContain("Beta · v2 · 待评价");
+  expect(classroomPointEntries([],courses,counts.slice(1),"shared")).toEqual([entries[1]]);
+  expect(classroomPointEntries([],courses,counts,"other")).toEqual([]);
+});

@@ -162,7 +162,7 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, pointE
     .sort((left, right) => left.relation.localeCompare(right.relation) || left.node.title.localeCompare(right.node.title))
     .slice(0, 8);
   const issued = focusedCourseId && model.courses.some(course => course.id === focusedCourseId && course.classroom);
-  const scope = issued || pointEntries?.length ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
+  const scope = node.scope!=="global" && (issued || pointEntries?.length) ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
   return (
     <aside className="ef-atlas-detail ef-ui-glass ef-ui-glass--regular" data-floating-panel aria-label={`${node.title} 知识详情`}>
       <header>

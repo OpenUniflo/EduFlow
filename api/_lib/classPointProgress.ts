@@ -22,6 +22,7 @@ export function classPointProgress(
   const optional=new Set<string>();
   const pending=new Set<string>();
   const awaitingReview=new Set<string>();
+  const references:string[]=[];
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
     const group=points.get(node.id)??[];
@@ -32,6 +33,7 @@ export function classPointProgress(
     const tasks=nodes.flatMap(node=>node.tasks);
     const reading=nodes.some(node=>node.readingRequired);
     const shared=nodes.some(node=>node.revisionId);
+    if(shared) references.push(pointId);
     const paths=shared ? grant.micro?.filter(path=>path.pointId===pointId)??[] : [];
     const hasRequiredTask=tasks.some(task=>task.required);
     const practiceOnly=tasks.length>0 && tasks.every(task=>task.practiceOnly);
@@ -84,5 +86,5 @@ export function classPointProgress(
     if(result.state==="learning") learning.add(pointId);
     if(result.state==="optional") optional.add(pointId);
   }
-  return {learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
+  return {references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }

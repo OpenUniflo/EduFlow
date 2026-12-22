@@ -83,6 +83,7 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
 }
 
 export type ClassPointSummary = {
+  references?:string[];
   learned:string[];
   learning:string[];
   optional:string[];

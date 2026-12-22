@@ -286,7 +286,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const draftActive = Boolean(session) && visibleAssistant.state === "brief" && visibleAssistant.draftIds.length > 0 && !focusedCourse;
   const selectedNode = model && selectedId ? model.nodeById.get(selectedId) ?? null : null;
   const selectedContexts = classPoints?.filter(point=>point.id===selectedNode?.id) ?? [];
-  const pointEntries = classroomPointEntries(selectedContexts,classroomCourses,classCatalog.counts);
+  const pointEntries = classroomPointEntries(selectedContexts,classroomCourses,classCatalog.counts,
+    selectedNode?.scope==="global" ? selectedNode.id : undefined);
   const searchResults = useMemo(() => model ? searchArchive(model, query, !session ? [] : people) : null, [model, people, query, session]);
   const courseNodeIds = useMemo(() => model && focusedCourse ? archiveCourseKnowledgeIds(model, focusedCourse.id) : new Set<string>(), [focusedCourse, model]);
   const draftNodeIds = useMemo(() => new Set(draftActive ? visibleAssistant.draftIds : []), [draftActive, visibleAssistant.draftIds]);
