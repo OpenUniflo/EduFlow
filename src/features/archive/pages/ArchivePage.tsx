@@ -20,6 +20,7 @@ import { buildCourseGraphData, type CourseGraphData } from "@/features/course/ru
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 import { courseEntryState } from "@/features/course/pages/courseEntry";
 import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
+import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
 import { mapLearningEntries } from "../model/mapLearning";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classroomArchiveCourses, classroomPointEntries } from "../model/classroomCourses";
@@ -284,6 +285,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   // presentation itself stays available so reopening can restore valid hits.
   const visibleAssistant = assistantOpen ? assistant : EMPTY_PRESENTATION;
   const draftActive = Boolean(session) && visibleAssistant.state === "brief" && visibleAssistant.draftIds.length > 0 && !focusedCourse;
+  const [practice,setPractice]=useState<{actor:string;point:string}|null>(null);
   const selectedNode = model && selectedId ? model.nodeById.get(selectedId) ?? null : null;
   const selectedContexts = classPoints?.filter(point=>point.id===selectedNode?.id) ?? [];
   const pointEntries = classroomPointEntries(selectedContexts,classroomCourses,classCatalog.counts,
@@ -935,11 +937,17 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {focusedCourse && coursePlane ? <ArchiveCourseFocusBar chapters={scenePlaneChapters} course={focusedCourse} learned={focusedLearned} leftInset={leftInset} onOpen={(origin) => openCourse(focusedCourse.id, origin)} /> : null}
       {assistantDraft && visibleAssistant.brief ? <ArchiveDraftFocusBar title={visibleAssistant.brief.goal} knowledgeCount={visibleAssistant.draftIds.length} weeks={plannedWeeks(visibleAssistant.brief.requestedAdjustments, visibleAssistant.draftIds.length)} leftInset={leftInset} /> : null}
 
+      {practice && mapLearning && session?.userId===practice.actor && selectedNode?.id===practice.point &&
+        selectedNode.scope==="global" && !focusedCourse && !assistantDraft &&
+        <WorkflowCreateDialog personalPracticeName={`个人练习 · ${selectedNode.title}`}
+          onClose={()=>setPractice(null)} onCreated={id=>navigate(`/works/${encodeURIComponent(id)}`,
+            {state:{practiceReturnPoint:practice.point}})}/>}
       {selectedNode && !assistantDraft ? (
         <ArchiveNodePanel
           node={selectedNode}
           learningEntries={mapLearning && session && selectedNode.scope==="global"
             ? mapLearningEntries(selectedNode.id,applicationServices.microLearningRepository) : []}
+          onPractice={session && !focusedCourse ? ()=>setPractice({actor:session.userId,point:selectedNode.id}) : undefined}
           onLearn={pathId=>{
             const entry=createMicroLearningNavigation(selectedNode.id,{pathId,standalone:true,returnTo:location.pathname+location.search});
             navigate(entry.to,{state:entry.state});

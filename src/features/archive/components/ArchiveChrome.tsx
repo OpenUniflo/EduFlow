@@ -136,9 +136,10 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
 
 const RELATION_LABEL: Record<string, string> = { prerequisite: "前置", enables: "使能", related: "相关" };
 
-export function ArchiveNodePanel({ node, model, learningEntries, onLearn, pointEntries, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
+export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPractice, pointEntries, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
   node: ArchiveNode;
-  learningEntries?: {id:string;label:string}[];
+  learningEntries?: {id:string;label:string;completed:boolean}[];
+  onPractice?: ()=>void;
   onLearn?: (pathId:string)=>void;
   pointEntries?: {label:string;path:string}[];
   onPointEntry?: (path:string)=>void;
@@ -182,7 +183,11 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, pointE
         <div className="ef-atlas-course-links">{learningEntries.map(entry=>
           <button type="button" key={entry.id} onClick={()=>onLearn?.(entry.id)}>
             <BookOpen size={12} aria-hidden />{entry.label}<ArrowRight size={12} aria-hidden />
-          </button>)}</div>
+          </button>)}
+          {onPractice && learningEntries.some(entry=>entry.completed) && <button type="button" onClick={onPractice}>
+            个人工作流练习<ArrowRight size={12} aria-hidden />
+          </button>}
+        </div>
       </section>}
       {!!pointEntries?.length && !focusedCourseId && <section>
         <h3>所在课程</h3>

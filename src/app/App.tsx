@@ -373,7 +373,10 @@ export default function App() {
   const submissionId = workQuery.get("submission");
   const review = workQuery.get("review") === "1";
   const launchActionRun = workQuery.get("actionRunId");
-  const libraryReturn = typeof location.state?.workflowLibraryReturn === "string" && /^\/works(?:\?|$)/.test(location.state.workflowLibraryReturn) ? location.state.workflowLibraryReturn : "/works";
+  const practicePoint = location.state?.practiceReturnPoint;
+  const libraryReturn = atlasEnabled && typeof practicePoint==="string" && practicePoint
+    ? "/archive?"+new URLSearchParams({focus:"knowledge:"+practicePoint})
+    : typeof location.state?.workflowLibraryReturn === "string" && /^\/works(?:\?|$)/.test(location.state.workflowLibraryReturn) ? location.state.workflowLibraryReturn : "/works";
   const workEditor = routeWorkflowId && session
     ? <WorkflowV2Route
       key={JSON.stringify([session.userId, routeWorkflowId, assignmentContext?.courseId, assignmentContext?.assignmentId])}

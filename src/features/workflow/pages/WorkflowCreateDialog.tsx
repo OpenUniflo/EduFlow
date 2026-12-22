@@ -19,13 +19,14 @@ const starterIcons = { assistant: Bot, search: Wrench, triage: GitBranch, flow: 
  * `workflow_templates`; starter cards are server definitions, never bundled
  * product content. Course templates stay under "更多模板".
  */
-export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, onClose, onCreated }: {
-  initialTemplate?: WorkflowTemplateSummary; courseLaunch?: boolean; onClose: () => void; onCreated: (id: string) => void;
+export function WorkflowCreateDialog({ initialTemplate, personalPracticeName, courseLaunch = false, onClose, onCreated }: {
+  personalPracticeName?: string; initialTemplate?: WorkflowTemplateSummary; courseLaunch?: boolean; onClose: () => void; onCreated: (id: string) => void;
 }) {
   const [starterTemplates, setStarterTemplates] = useState<WorkflowTemplateSummary[]>([]);
   const [courseTemplates, setCourseTemplates] = useState<WorkflowTemplateSummary[]>([]);
   const [selected, setSelected] = useState<WorkflowTemplateSummary | null>(initialTemplate ?? null);
-  const [name, setName] = useState(initialTemplate?.name ?? "新建工作流");
+  const defaultName = personalPracticeName?.slice(0,120) || "新建工作流";
+  const [name, setName] = useState(initialTemplate?.name ?? defaultName);
 
   const [search, setSearch] = useState(""), [templatesLoading, setTemplatesLoading] = useState(!courseLaunch), [templatesError, setTemplatesError] = useState("");
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0);
@@ -42,12 +43,12 @@ export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, on
     if (courseLaunch) { setTemplatesLoading(false); return; }
     let active = true;
     setTemplatesLoading(true); setTemplatesError("");
-    void Promise.all([workflowApiV2.templates("starter"), workflowApiV2.templates("course")]).then(([starters, courses]) => {
+    void Promise.all([workflowApiV2.templates("starter"), personalPracticeName ? Promise.resolve({items:[]}) : workflowApiV2.templates("course")]).then(([starters, courses]) => {
       if (!active) return;
       setStarterTemplates(starters.items); setCourseTemplates(courses.items); setTemplatesError("");
     }).catch(reason => { if (active) setTemplatesError(workflowErrorMessage(reason)); }).finally(() => { if (active) setTemplatesLoading(false); });
     return () => { active = false; };
-  }, [retry, courseLaunch]);
+  }, [retry, courseLaunch, personalPracticeName]);
 
   useEffect(() => {
     let active = true;
@@ -109,7 +110,7 @@ export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, on
   const visibleTemplates = courseTemplates.filter(item => `${item.name} ${item.description}`.toLocaleLowerCase().includes(searchText));
 
   function choose(template: WorkflowTemplateSummary | null) {
-    setSelected(template); setName(template?.name ?? "新建工作流"); setError(""); creationId.current = crypto.randomUUID();
+    setSelected(template); setName(personalPracticeName ? defaultName : template?.name ?? defaultName); setError(""); creationId.current = crypto.randomUUID();
   }
 
   function modelOptionsFor(item: UnresolvedCapability) {
@@ -168,7 +169,7 @@ export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, on
   });
 
   return <WorkflowDialog title={courseLaunch ? "从动手任务模板创建工作流" : "新建工作流"} error={error} className="wf-library-dialog wf-create-dialog" onClose={() => { if (!pending.current) onClose(); }}>
-    {!courseLaunch ? <p className="wf-dialog-intro">选择空白画布或起步流程。</p> : null}
+    {!courseLaunch ? <p className="wf-dialog-intro">{personalPracticeName ? "保存到我的作品，可随时继续练习。不会提交到课程或计入学习进度。" : "选择空白画布或起步流程。"}</p> : null}
     <div className="wf-create-scroll"><fieldset disabled={busy} className="wf-create-options">
       {!courseLaunch ? <button type="button" className={`wf-template-option ${!selected ? "selected" : ""}`} aria-pressed={!selected} onClick={() => choose(null)}><FilePlus2 size={22}/><span><strong>空白工作流</strong><small>只有入口和结束，从头搭建自己的流程。</small></span></button> : null}
       {!courseLaunch ? <div className="wf-starter-section">
@@ -177,8 +178,8 @@ export function WorkflowCreateDialog({ initialTemplate, courseLaunch = false, on
         {templatesError ? <div className="wf-template-load-error" role="alert"><p>模板暂时无法加载：{templatesError}</p><button type="button" onClick={() => { setTemplatesLoading(true); setRetry(value => value + 1); }}>重新加载模板</button><p>仍可创建空白工作流。</p></div> : null}
         {!templatesLoading && !templatesError ? (starterOptions.length ? <div className="wf-starter-picks" aria-label="起步模板">{starterOptions}</div> : <p role="status">暂时没有起步模板，可从空白开始。</p>) : null}
       </div> : null}
-      {!courseLaunch ? <label className="wf-template-search"><Search size={16}/><input aria-label="搜索模板" placeholder="搜索更多模板" value={search} onChange={e => setSearch(e.target.value)}/></label> : null}
-      {!courseLaunch ? <details className="wf-more-templates">
+      {!courseLaunch && !personalPracticeName ? <label className="wf-template-search"><Search size={16}/><input aria-label="搜索模板" placeholder="搜索更多模板" value={search} onChange={e => setSearch(e.target.value)}/></label> : null}
+      {!courseLaunch && !personalPracticeName ? <details className="wf-more-templates">
         <summary><ChevronRight size={15} aria-hidden="true"/><span><strong>更多模板</strong><small>课程模板</small></span><small>{templatesLoading ? "加载中…" : `${visibleTemplates.length} 个`}</small></summary>
         <div className="wf-more-templates-body">
           {templatesLoading ? <div className="wf-template-skeleton" role="status"><Loader2 size={15}/>正在加载模板…</div> : null}

@@ -9,6 +9,6 @@ export function mapLearningEntries(id:string, repository:Pick<MicroLearningRepos
     .map(path=>{
       const status=repository.getPathProgress(path.id)?.status;
       const action=status==="completed" ? "复习" : status==="in_progress" ? "继续学习" : "开始学习";
-      return {id:path.id,label:action+" · "+path.title};
+      return {id:path.id,completed:status==="completed",label:action+" · "+path.title};
     });
 }

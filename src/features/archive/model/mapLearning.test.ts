@@ -10,5 +10,5 @@ it("offers only standalone Learn paths, preserving path identity and reading exi
     {...path,id:"draft",status:"draft" as const},{...path,id:"other",knowledgeId:"other"}];
   expect(mapLearningEntries("n",{listPathsForKnowledge:()=>paths,
     getPathProgress:pathId=>({pathId,status:pathId==="required"?"in_progress":"completed",updatedAt:"2026-01-01"})}))
-    .toEqual([{id:"required",label:"继续学习 · Sample"},{id:"optional",label:"复习 · Sample"}]);
+    .toEqual([{id:"required",completed:false,label:"继续学习 · Sample"},{id:"optional",completed:true,label:"复习 · Sample"}]);
 });
