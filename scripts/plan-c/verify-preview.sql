@@ -1,0 +1,63 @@
+-- Post-upgrade only. No user IDs, course titles, files or credentials in results.
+\set ON_ERROR_STOP on
+begin transaction isolation level repeatable read read only;
+set local statement_timeout='30s';
+set local lock_timeout='2s';
+do $verify$
+declare
+  obj regclass;
+  who text;
+  fn regprocedure;
+  name text;
+begin
+  foreach obj in array array[
+    'public.class_course_access'::regclass,'public.class_course_publications'::regclass,
+    'public.class_course_point_positions'::regclass,'public.class_point_readings'::regclass,
+    'public.active_class_editions'::regclass,'public.visible_class_deliveries'::regclass,
+    'public.visible_class_readings'::regclass,'public.class_map_points'::regclass,
+    'public.class_draft_map_points'::regclass,'public.class_point_audience'::regclass,
+    'public.class_task_rounds'::regclass,'private.class_external_prerequisites'::regclass,
+    'private.class_maintenance_log'::regclass,'private.class_micro_steps'::regclass,
+    'private.class_point_copy_sources'::regclass,'private.class_reading_ticks'::regclass,
+    'private.class_reading_windows'::regclass,'private.class_review_log'::regclass,
+    'private.learning_point_migration_ledger'::regclass,'private.micro_progress_review'::regclass,
+    'private.micro_revision_proofs'::regclass,'private.micro_step_versions'::regclass,
+    'private.practice_output_bodies'::regclass,'private.practice_output_links'::regclass,
+    'private.practice_outputs'::regclass,'private.submission_output_references'::regclass
+  ] loop
+    if exists(select from pg_class where oid=obj and relnamespace='public'::regnamespace
+      and relkind='r' and not relrowsecurity) then raise exception 'RLS disabled on %',obj; end if;
+    foreach who in array array['anon','authenticated','service_role'] loop
+      if who='service_role' and exists(select from pg_class where oid=obj and relnamespace='public'::regnamespace) then
+        if not has_table_privilege(who,obj,'select') then raise exception 'Server cannot read %',obj; end if;
+        continue;
+      end if;
+      if has_any_column_privilege(who,obj,'SELECT,INSERT,UPDATE,REFERENCES')
+        or has_table_privilege(who,obj,'DELETE,TRUNCATE,TRIGGER') then
+        raise exception 'Unexpected direct access for % on %',who,obj;
+      end if;
+    end loop;
+  end loop;
+  foreach name in array array['class_external_blocks','class_micro_progress','class_output_connections',
+    'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading',
+    'practice_output_trace','practice_outputs_for','publish_class_course','review_class_submission',
+    'revoke_practice_output','save_linked_practice_output','save_practice_output','start_class_delivery',
+    'submit_class_artifact','submit_with_practice_outputs','submitted_practice_outputs','withdraw_class_submission']
+  loop
+    select oid::regprocedure into strict fn from pg_proc where pronamespace='public'::regnamespace and proname=name;
+    if not has_function_privilege('service_role',fn,'EXECUTE')
+      or has_function_privilege('anon',fn,'EXECUTE') or has_function_privilege('authenticated',fn,'EXECUTE') then
+      raise exception 'Incorrect API permissions for %',fn;
+    end if;
+  end loop;
+  if exists(select from private.class_review_log l
+    join public.class_task_submissions s on s.id=l.submission_id
+    join public.class_task_deliveries d on d.id=s.delivery_id
+    where (l.reviewed_at,l.feedback,l.decision,l.release_id) is distinct from
+      (s.reviewed_at,s.feedback,s.status,d.release_id)) then raise exception 'Review history mismatch'; end if;
+end $verify$;
+select count(*) as reviews, count(*) filter(where l.submission_id is null) as reviews_without_attribution
+from public.class_task_submissions s left join private.class_review_log l on l.submission_id=s.id
+where s.status in ('accepted','needs_revision');
+select decision,count(*) from private.learning_point_migration_ledger group by decision order by decision;
+rollback;

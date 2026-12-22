@@ -12,6 +12,8 @@ fixture=tests/fixtures/plan-c/course-release.sql
   cat tests/fixtures/plan-c/audited-positions.sql scripts/plan-c/stage-mappings.sql
   echo "-- end staging"
   cat scripts/plan-c/replay-ledger.sql
+  echo "-- end replay"
+  cat scripts/plan-c/verify-preview.sql
 } | docker exec -i supabase_db_eduflow-plan-c-bootstrap bash -c "$(cat <<'INNER'
 set -euo pipefail
 export PGUSER=supabase_admin PGHOST=/var/run/postgresql
@@ -28,7 +30,7 @@ dir=$(mktemp -d)
 created=()
 cleanup(){
   for db in "${created[@]}";do dropdb "$db";done
-  rm -f "$dir/stage" "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
+  rm -f "$dir/verify" "$dir/stage" "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
   rmdir "$dir"
 }
 trap cleanup EXIT
@@ -36,7 +38,9 @@ cat >"$dir/input"
 sed '/^-- end synthetic fixture$/,$d' "$dir/input" >"$dir/fixture"
 sed '1,/^-- end synthetic fixture$/d; /^-- end backup changes$/,$d' "$dir/input" >"$dir/changes"
 sed '1,/^-- end backup changes$/d; /^-- end staging$/,$d' "$dir/input" >"$dir/stage"
-sed '1,/^-- end staging$/d' "$dir/input" >"$dir/replay"
+sed '1,/^-- end staging$/d; /^-- end replay$/,$d' "$dir/input" >"$dir/replay"
+sed '1,/^-- end replay$/d' "$dir/input" >"$dir/verify"
+[[ -s "$dir/verify" ]]
 [[ -s "$dir/replay" ]]
 restore(){
   local db=$1 image=$2
@@ -136,6 +140,7 @@ dump "$name" "$dir/current"
 restore "${name}_recovered" "$dir/current"
 [[ $(fingerprint "$name") == "$(fingerprint "${name}_recovered")" ]]
 for db in "$name" "${name}_recovered"; do
+  sql "$db" -f "$dir/verify"
   [[ $(sql "$db" -c 'select count(*) from private.class_review_log') == 3 ]]
   [[ $(sql "$db" <<'SQL'
 select count(*),
