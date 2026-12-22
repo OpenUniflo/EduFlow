@@ -1,3 +1,5 @@
+import {classPointLabel,pointTimeLabel} from "@/features/course/classroom/courseRelease";
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {useStudentCourseCatalog} from "@/features/course/classroom/useStudentCourseCatalog";
 import {courseEntryState} from "@/features/course/pages/courseEntry";
 import { ArrowLeft, BookOpen, ChevronRight, Lock, UserRound, X } from "lucide-react";
@@ -23,7 +25,7 @@ type PanelProps = {
 export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returnCourseId, onOpenCourse }: PanelProps) {
   const { courses } = useMyPanelModel(session);
   const { groups: classCourses, counts, error } = useStudentCourseCatalog(session, open && session.role === "student");
-  const ordinaryCourses = courses.filter(course => !classCourses.some(group => group.courseId === course.id));
+  const ordinaryCourses = coursePreviewEnabled ? courses : courses.filter(course => !classCourses.some(group => group.courseId === course.id));
 
   if (!open) return null;
 
@@ -43,19 +45,25 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
         {error && <small role="alert">班级课程暂时无法读取，请稍后重试。</small>}
         {classCourses.map(group=>{
           const count=counts.find(row=>row.classId===group.classId && row.courseId===group.courseId && row.revision===group.revision);
+          const single = count?.sections?.length===1 ? count.sections[0] : undefined;
+          const pointSummary = single && count?.points
+            ? [classPointLabel(count.points,single.id),pointTimeLabel(count.points.times?.[single.id])].filter(Boolean).join(" · ")
+            : undefined;
           return <Link key={group.key} to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row">
             <span><strong>{group.courseTitle}</strong><small>班级课程 · {group.className} · v{group.revision}</small>
               {count?.points && <small>{count.knowledgeCount ? "已完成 "+count.learnedCount+" / "+count.knowledgeCount+" 个学习点" : "选学"}
-                {count.points.pending.length ? " · 有任务待发放" : ""}
-                {count.points.awaitingReview?.length ? " · 有实践待评价" : ""}</small>}
+                {!pointSummary && count.points.pending.length ? " · 有任务待发放" : ""}
+                {!pointSummary && count.points.awaitingReview?.length ? " · 有实践待评价" : ""}</small>}
+            {pointSummary && <small>{pointSummary}</small>}
             </span><ChevronRight size={14}/>
           </Link>;
         })}
         {ordinaryCourses.length ? ordinaryCourses.map((course) => <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
           <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
             <strong>{course.title}</strong>
+            {classCourses.some(group=>group.courseId===course.id) && <small>自主学习</small>}
             {course.nextStep ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}
-            <small>已学 {course.learned} / {course.total} 个知识点</small>
+            <small>{coursePreviewEnabled ? "已完成" : "已学"} {course.learned} / {course.total} 个{coursePreviewEnabled ? "学习点" : "知识点"}</small>
           </span></span>
           <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${course.total ? Math.round(course.learned / course.total * 100) : 0}%` }} /></span>
           <ChevronRight size={14} aria-hidden="true" />

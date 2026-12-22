@@ -190,3 +190,18 @@ describe("My required task rows", () => {
     expect(rows).toEqual([]);
   });
 });
+
+it("finishes a practice-only course by its own criterion, reopening it after return or withdrawal",()=>{
+  const course=runtime("practice","Practice",["p"],[{id:"task",title:"Task",order:0}]);
+  course.assignmentCoverages=[];
+  course.assignments[0].pointPlacement={nodeId:"p",required:true};
+  course.assignments[0].completionCriterion="submitted";
+  const list=(status:UserAssignmentStatus)=>buildMyCourses({
+    courses:[{runtime:course,state:state("practice",[assignmentState("task",status)],"2026-01-01")}],records:[]});
+  expect(list("submitted")).toEqual([]);
+  expect(list("needs_revision")[0].learned).toBe(0);
+  expect(list("started")[0].learned).toBe(0);
+  course.assignments[0].completionCriterion="accepted";
+  expect(list("submitted")[0].learned).toBe(0);
+  expect(list("accepted")).toEqual([]);
+});

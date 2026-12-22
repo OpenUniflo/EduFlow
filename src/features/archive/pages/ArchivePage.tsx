@@ -1,3 +1,4 @@
+import {courseMicroAsset} from "@/features/course/requiredMicro";
 import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { useClassData } from "@/features/course/classroom/client";
 import { classroomCourseRuntime, classroomCourseState } from "@/features/course/classroom/courseCatalog";
@@ -209,7 +210,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       nodes:Array.from(new Map([...graph.nodes,...data.graph.nodes].map(n=>[n.id,n])).values()),
       edges:Array.from(new Map([...graph.edges,...data.graph.edges].map(e=>[e.id,e])).values())
     };
-    const model=buildArchiveModel({graph:merged,governance:atlasGovernance,runtimes,records:knowledge,courseStates});
+    const model=buildArchiveModel({graph:merged,governance:atlasGovernance,runtimes,records:knowledge,courseStates,
+      microFor:(courseId,nodeId)=>courseMicroAsset(applicationServices.microLearningRepository,courseId,nodeId)});
     return {model,runtime,state,records:data.statuses,graph:data.graph};
   },[session,issued,edition.data,classCatalog.deliveries,graph,records,atlasGovernance,runtimes,courseStates]);
   const model = useMemo<ArchiveModel | null>(() => {

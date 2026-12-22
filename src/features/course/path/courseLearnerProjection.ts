@@ -47,12 +47,12 @@ export type HomeCourseProjection = {
 /** Canonical Course presentation order: Lesson order, coverage order, stable id. */
 export function orderedCourseNodeIds(runtime: CourseRuntimeData): string[] {
   const lessonOrder = new Map(runtime.lessons.map((lesson) => [lesson.id, lesson.order]));
-  return [...runtime.curriculumCoverages]
+  const ordered = [...runtime.curriculumCoverages]
     .sort((left, right) => (lessonOrder.get(left.lessonId) ?? Number.MAX_SAFE_INTEGER) - (lessonOrder.get(right.lessonId) ?? Number.MAX_SAFE_INTEGER)
       || left.order - right.order
       || left.nodeId.localeCompare(right.nodeId))
-    .map((coverage) => coverage.nodeId)
-    .filter((nodeId, index, values) => values.indexOf(nodeId) === index);
+    .map((coverage) => coverage.nodeId);
+  return [...new Set(ordered)];
 }
 
 export function chapterForNode(runtime: CourseRuntimeData, nodeId: string) {
@@ -61,25 +61,25 @@ export function chapterForNode(runtime: CourseRuntimeData, nodeId: string) {
   return lesson ? runtime.chapters.find((item) => item.id === lesson.chapterId) : undefined;
 }
 
-export function buildHomeCourseProjection(input: {
+/** One course-scoped projection for the route, My and Atlas. Never write the
+ * resulting completed IDs back to the shared knowledge repository. */
+export function projectCourseProgress(input: {
   runtime: CourseRuntimeData;
   records: readonly UserKnowledgeRecord[];
-  courseState: UserCourseState;
-  decision?: NavigationDecision | null;
-  microFor(nodeId: string): HomeMicroAsset | undefined;
-  titleFor?(nodeId: string): string | undefined;
+  courseState?: UserCourseState;
+  microFor?(nodeId: string): HomeMicroAsset | undefined;
   graph?: KnowledgeGraph;
-}): HomeCourseProjection {
+}) {
   const orderedNodeIds = orderedCourseNodeIds(input.runtime);
   const statusByNode = new Map(input.records.map((record) => [record.nodeId, record.status as LearnerEvidenceStatus]));
   const assignmentStatus = new Map<string, AssignmentProgressStatus>();
-  for (const [assignmentId, state] of Object.entries(input.courseState.assignmentStates)) {
+  for (const [assignmentId, state] of Object.entries(input.courseState?.assignmentStates ?? {})) {
     const status = state?.status;
     if (status) assignmentStatus.set(assignmentId, status as AssignmentProgressStatus);
   }
   const microByNode = new Map<string, HomeMicroAsset>();
   for (const nodeId of orderedNodeIds) {
-    const asset = input.microFor(nodeId);
+    const asset = input.microFor?.(nodeId);
     if (asset) microByNode.set(nodeId, asset);
   }
   const assignments = projectRouteAssignments({
@@ -96,13 +96,6 @@ export function buildHomeCourseProjection(input: {
     knowledgeStatuses: statusByNode,
     assignmentStatuses: assignmentStatus,
     published: input.runtime.course.lifecycle === "published"
-  });
-  const segment = buildFirstSegment({
-    orderedNodeIds,
-    microByNode,
-    practiceByNode: firstPracticeByNode(assignments),
-    knowledgeStatusByNode: statusByNode,
-    assignmentStatusByAssignment: assignmentStatus
   });
   // The first segment ends at the first assignment. The route spans the entire Course.
   const started = orderedNodeIds.some((id) => {
@@ -125,9 +118,30 @@ export function buildHomeCourseProjection(input: {
     const learned=satisfiesTeachingPrerequisite(statusByNode.get(id));
     return (learned || (practiceOnly && items.some(done))) && items.every(a=>!a.required || done(a));
   };
-  const complete = started && orderedNodeIds.every(pointComplete)
+  const completedIds=new Set(orderedNodeIds.filter(pointComplete));
+  const complete = started && completedIds.size===orderedNodeIds.length
     && assignments.every(a=>done(a) || (!a.required && !!(a.pointPlacement || a.completionCriterion)));
 
+  return { orderedNodeIds, completedIds, assignments, microByNode, assignmentStatus, statusByNode, started, complete };
+}
+
+export function buildHomeCourseProjection(input: {
+  runtime: CourseRuntimeData;
+  records: readonly UserKnowledgeRecord[];
+  courseState: UserCourseState;
+  decision?: NavigationDecision | null;
+  microFor(nodeId: string): HomeMicroAsset | undefined;
+  titleFor?(nodeId: string): string | undefined;
+  graph?: KnowledgeGraph;
+}): HomeCourseProjection {
+  const {orderedNodeIds,completedIds,assignments,microByNode,assignmentStatus,statusByNode,started,complete}=projectCourseProgress(input);
+  const segment = buildFirstSegment({
+    orderedNodeIds,
+    microByNode,
+    practiceByNode: firstPracticeByNode(assignments),
+    knowledgeStatusByNode: statusByNode,
+    assignmentStatusByAssignment: assignmentStatus
+  });
   const routeResources = new Map<string, { materialId: string; segmentId?: string }>();
   for (const { assignment } of assignments) {
     const resource = assignment.routePresentation;
@@ -146,7 +160,7 @@ export function buildHomeCourseProjection(input: {
       displayNumber: displayNumberById.get(chapter.id) ?? 0,
       nodeIds,
       microCount: nodeIds.filter((nodeId) => microByNode.has(nodeId)).length,
-      learnedCount: nodeIds.filter(pointComplete).length
+      learnedCount: nodeIds.filter(id=>completedIds.has(id)).length
     };
   });
   const nextNodeId = input.decision?.nextAction.nodeId;

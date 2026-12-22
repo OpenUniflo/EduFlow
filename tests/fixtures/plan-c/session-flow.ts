@@ -1609,6 +1609,77 @@ async function run() {
     query(`update public.micro_learning_paths set revision=2 where id='${extra}'`);
     assert.equal((await supplement()).available,false);
     await call(student,"micro",null,{...entry,action:"start"},409);
+    // One shared point, two course grants and deliberately identical task IDs.
+    // A class receipt must never satisfy a different course or replace base time.
+    const {classPointLabel,pointTimeLabel}=await import("../../../src/features/course/classroom/courseRelease");
+    const {classroomArchiveCourses,classroomPointEntries}=await import("../../../src/features/archive/model/classroomCourses");
+    const {groupStudentDeliveries}=await import("../../../src/features/course/classroom/courseCatalog");
+    const mapStart={...independentEntry,expectedUserId:student};
+    await call(student,"micro",null,{...mapStart,action:"start"});
+    await call(student,"micro",null,{...mapStart,action:"complete-step",unitId:mapReading,stepId:mapReading,idempotencyKey:crypto.randomUUID()});
+    const baseRecord=()=>query(`select to_jsonb(s) from public.user_knowledge_states s where user_id='${student}' and node_id='${independentPoint}'`);
+    const originalState=baseRecord();
+    assert.equal(JSON.parse(originalState).status,"learned");
+    const baseTime=Date.parse((await call(student,"micro")).pathProgress.find(p=>p.pathId===mapReading).completedAt);
+    const scopes:string[]=[];
+    for(const criterion of ["submitted","accepted"] as const){
+      const id=crypto.randomUUID();
+      scopes.push(id);
+      query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+        values('${id}','${criterion}','','1','${teacher}',true,'draft')`);
+      const state=emptyCourseAuthoringDraft(id);
+      state.addedChapters=[{id:"topic",courseId:id,title:"Chapter",order:0,description:""}];
+      state.addedKnowledgeNodeIds=[{nodeId:independentPoint,chapterId:"topic"}];
+      state.pointReferences={[independentPoint]:{title:"Map only",description:"",revisionId:independentPoint+":r1",supplement:criterion}};
+      state.assignments=[{...runtime.assignments[0],courseId:id,id:"repeat",completionCriterion:criterion,
+        pointPlacement:{nodeId:independentPoint,required:true}}];
+      const previewRuntime=applyCourseAuthoringDraft({...data,course:{id,title:criterion},curriculum:{id:"root",courseId:id}},state);
+      await call(teacher,"save",null,{state,previewRuntime,expectedRevision:0},200,id);
+      await call(teacher,"publish",null,{...publication,course:id,revision:1,taskIds:["repeat"],
+        expectedRounds:{repeat:null},requestId:crypto.randomUUID()},200,id);
+    }
+    async function compareScopes(expected:string[]) {
+      const catalog=await call("second-login","mine");
+      const entries=classroomPointEntries([],classroomArchiveCourses(
+        groupStudentDeliveries(catalog.deliveries,catalog.access),catalog.counts),catalog.counts,independentPoint);
+      assert.equal(entries.length,2);
+      await Promise.all(scopes.map(async(id,i)=>{
+        const access=catalog.access.find(g=>g.courseId===id);
+        const count=catalog.counts.find(c=>c.courseId===id);
+        const [tree,assistant]=await Promise.all([
+          call(student,"course-map",access.id),
+          call(student,"assistant-context",{classEntryId:access.id,classPointId:independentPoint}),
+        ]);
+        const times=count.points.times?.[independentPoint];
+        assert.equal(times?.baseCompletedAt,baseTime);
+        assert.equal(count.learnedCount,Number(expected[i]==="已完成"));
+        assert.equal(classPointLabel(tree,independentPoint),expected[i]);
+        assert.deepEqual(tree.times?.[independentPoint],times);
+        assert.equal(assistant.point.status,expected[i]);
+        assert.deepEqual(assistant.point.times,times);
+        assert.ok(entries.some(e=>e.path.includes(catalog.deliveries.find(d=>d.courseId===id).id) && e.label.includes(expected[i]) && e.label.includes(pointTimeLabel(times))));
+      }));
+      assert.equal(baseRecord(),originalState);
+      return scopes.map(id=>catalog.deliveries.find(d=>d.courseId===id));
+    }
+    const delivered=await compareScopes(["本课待补实践","本课待补实践"]);
+    async function handIn(index:number){
+      const item=await call(student,"delivery",delivered[index].id);
+      if(!item.started)await call(student,"start",item.id,{releaseId:item.releaseId});
+      return call(student,"submit",item.id,{releaseId:item.releaseId,requestId:crypto.randomUUID(),
+        artifact:{version:2,response:{kind:"answer",text:"Practice"}}});
+    }
+    const direct=await handIn(0);
+    const held=await handIn(1);
+    await compareScopes(["已完成","待评价"]);
+    await call(teacher,"review",held.id,{status:"needs_revision",feedback:"Revise"});
+    await compareScopes(["已完成","需修改"]);
+    const again=await handIn(1);
+    await call(teacher,"review",again.id,{status:"accepted",feedback:"OK"});
+    await compareScopes(["已完成","已完成"]);
+    await call(student,"withdraw",undefined,{id:direct.id});
+    await compareScopes(["本课待补实践","已完成"]);
+    console.log("PASS A24/A34 map, course, catalog and assistant agree across two criteria, return, resubmission and withdrawal");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }
   console.log(

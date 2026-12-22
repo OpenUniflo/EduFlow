@@ -1,3 +1,4 @@
+import {courseMicroAsset} from "@/features/course/requiredMicro";
 import { useClassData } from "@/features/course/classroom/client";
 import { withClassPoints, type ClassMapPoint } from "@/features/course/learningPoints/classMap";
 import { useEffect, useMemo, useState } from "react";
@@ -42,7 +43,8 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
   const records = useMemo(() => session ? applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId) : [], [refreshToken, revision, session]);
   const built = useMemo(() => {
     try {
-      return { model: buildArchiveModel({ graph, governance, runtimes, records, courseStates }) };
+      return { model: buildArchiveModel({ graph, governance, runtimes, records, courseStates,
+        microFor:(courseId,nodeId)=>courseMicroAsset(applicationServices.microLearningRepository,courseId,nodeId) }) };
     } catch (error) {
       return { model: null, error };
     }

@@ -1,7 +1,7 @@
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserAssignmentStatus, UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
-import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
+import { projectCourseProgress, type HomeMicroAsset } from "@/features/course/path/courseLearnerProjection";
 
 export type MyCourseNextStep = {
   kind: "micro" | "material" | "assignment";
@@ -44,10 +44,6 @@ export const TASK_URGENCY: Record<MyTaskKind, number> = {
   pending: 3
 };
 
-function courseNodeIds(runtime: CourseRuntimeData) {
-  return [...new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId))];
-}
-
 function isFinishedAssignment(status: UserAssignmentStatus | undefined) {
   return status === "accepted" || status === "completed";
 }
@@ -65,12 +61,7 @@ function taskKindForStatus(status: UserAssignmentStatus | undefined): MyTaskKind
  * My-Courses signal; this only hides genuinely finished Courses.
  */
 export function isMyCourseInProgress(runtime: CourseRuntimeData, state: UserCourseState, records: readonly UserKnowledgeRecord[]) {
-  if (!state.isActive) return false;
-  const statusByNode = new Map(records.map((record) => [record.nodeId, record.status]));
-  const nodeIds = courseNodeIds(runtime);
-  const learned = nodeIds.filter((nodeId) => satisfiesTeachingPrerequisite(statusByNode.get(nodeId))).length;
-  const assignmentsDone = runtime.assignments.every((assignment) => isFinishedAssignment(state.assignmentStates[assignment.id]?.status));
-  return learned < nodeIds.length || !assignmentsDone;
+  return state.isActive && !projectCourseProgress({runtime,courseState:state,records}).complete;
 }
 
 /**
@@ -81,20 +72,21 @@ export function isMyCourseInProgress(runtime: CourseRuntimeData, state: UserCour
 export function buildMyCourses(input: {
   courses: ReadonlyArray<{ runtime: CourseRuntimeData; state: UserCourseState }>;
   records: readonly UserKnowledgeRecord[];
+  microFor?(courseId:string,nodeId:string): HomeMicroAsset | undefined;
   nextStepByCourse?: ReadonlyMap<string, MyCourseNextStep>;
 }): MyCourseOverview[] {
-  const statusByNode = new Map(input.records.map((record) => [record.nodeId, record.status]));
   return input.courses
     .flatMap(({ runtime, state }) => {
-      if (!isMyCourseInProgress(runtime, state, input.records)) return [];
-      const nodeIds = courseNodeIds(runtime);
-      const learned = nodeIds.filter((nodeId) => satisfiesTeachingPrerequisite(statusByNode.get(nodeId))).length;
+      if (!state.isActive || runtime.course.classScoped) return [];
+      const progress = projectCourseProgress({runtime,courseState:state,records:input.records,
+        microFor:id=>input.microFor?.(runtime.course.id,id)});
+      if (progress.complete) return [];
       const nextStep = input.nextStepByCourse?.get(runtime.course.id);
       return [{
         id: runtime.course.id,
         title: runtime.course.title,
-        learned,
-        total: nodeIds.length,
+        learned: progress.completedIds.size,
+        total: progress.orderedNodeIds.length,
         updatedAt: state.updatedAt,
         ...(nextStep ? { nextStep } : {})
       }];

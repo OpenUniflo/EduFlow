@@ -95,7 +95,7 @@ export function classPointProgress(
     }
     else if(legacyBase && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
     if(result.pending.some(step=>step.reason==="returned")) returned.push(pointId);
-    if(shared && (legacyBase ? acquired.has(pointId) : baseCompletedAt!==undefined)) {
+    if(shared && (original.length ? baseCompletedAt!==undefined : acquired.has(pointId))) {
       const missing=result.pending.filter(step=>step.release===grant.id && step.reason==="missing");
       if(missing.some(step=>step.stepId.startsWith("micro:"))) microDue.push(pointId);
       if(missing.some(step=>step.stepId.startsWith("task:"))) practiceDue.push(pointId);

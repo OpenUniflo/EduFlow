@@ -1,3 +1,4 @@
+import {projectCourseProgress,type HomeMicroAsset} from "@/features/course/path/courseLearnerProjection";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
 import type { DomainGovernanceState } from "@/features/knowledge/domain/DomainGovernanceRepository";
@@ -86,6 +87,7 @@ export type ArchiveModelInput = {
   runtimes: CourseRuntimeData[];
   records: readonly UserKnowledgeRecord[];
   courseStates?: ReadonlyMap<string, UserCourseState>;
+  microFor?(courseId:string,nodeId:string):HomeMicroAsset|undefined;
 };
 
 export function archiveImportanceByNodeId(nodeIds: Iterable<string>, edges: ArchiveEdge[]) {
@@ -115,45 +117,17 @@ function courseContextsByNode(runtimes: CourseRuntimeData[]) {
   return contexts;
 }
 
-function orderedCourseKnowledge(runtime: CourseRuntimeData) {
-  const lessonOrder = new Map(runtime.lessons.map((lesson) => [lesson.id, lesson.order]));
-  return [...runtime.curriculumCoverages]
-    .sort((left, right) => (lessonOrder.get(left.lessonId) ?? 0) - (lessonOrder.get(right.lessonId) ?? 0) || left.order - right.order || left.nodeId.localeCompare(right.nodeId))
-    .map((coverage) => coverage.nodeId);
-}
-
-function acceptedAssignmentCount(state: UserCourseState | undefined) {
-  if (!state) return 0;
-  return Object.values(state.assignmentStates).filter((assignment) => assignment.status === "accepted" || assignment.status === "completed").length;
-}
-
-function courseProgress(runtime: CourseRuntimeData, state: UserCourseState | undefined, recordsById: ReadonlyMap<string, UserKnowledgeRecord>, coveredKnowledgeIds: readonly string[]) {
-  const knowledgeLearned = coveredKnowledgeIds.filter((id) => {
-    const status = recordsById.get(id)?.status;
-    return status === "learned" || status === "mastered" || status === "practicing";
-  }).length;
-  const knowledgeProgress = coveredKnowledgeIds.length ? Math.round(knowledgeLearned / coveredKnowledgeIds.length * 100) : 0;
-  if (!runtime.assignments.length) return knowledgeProgress;
-  const assignmentProgress = Math.round(acceptedAssignmentCount(state) / runtime.assignments.length * 100);
-  return Math.max(assignmentProgress, knowledgeProgress);
-}
-
-function nextCourseLabel(runtime: CourseRuntimeData, recordsById: ReadonlyMap<string, UserKnowledgeRecord>, nodeTitleById: ReadonlyMap<string, string>) {
-  const ordered = orderedCourseKnowledge(runtime);
-  const nextId = ordered.find((id) => {
-    const status = recordsById.get(id)?.status;
-    return status !== "learned" && status !== "mastered";
-  });
-  if (!nextId) return "已完成全部知识";
-  return `下一步「${nodeTitleById.get(nextId) ?? nextId}」· ${runtime.chapters.length} 章`;
-}
-
-function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<string, UserKnowledgeRecord>, states: ReadonlyMap<string, UserCourseState>, nodeTitleById: ReadonlyMap<string, string>): ArchiveCourse[] {
+function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<string, UserKnowledgeRecord>, states: ReadonlyMap<string, UserCourseState>, nodeTitleById: ReadonlyMap<string, string>, microFor: ArchiveModelInput["microFor"]): ArchiveCourse[] {
   const courses = runtimes.flatMap((runtime) => {
     const lifecycle = runtime.course.lifecycle ?? "draft";
     if (lifecycle === "archived" && !states.get(runtime.course.id)?.isActive) return [];
     const state = states.get(runtime.course.id);
-    const coveredKnowledgeIds = Array.from(new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId)));
+    const ids = new Set(runtime.curriculumCoverages.map(coverage=>coverage.nodeId));
+    const {orderedNodeIds:coveredKnowledgeIds,completedIds,complete}=projectCourseProgress({
+      runtime, courseState:state, records:[...ids].flatMap(id=>recordsById.get(id)??[]),
+      microFor:id=>microFor?.(runtime.course.id,id)
+    });
+    const nextId=coveredKnowledgeIds.find(id=>!completedIds.has(id));
     const draft = runtime.course.courseType === "personal" && lifecycle === "draft";
     const active = !draft && Boolean(state?.isActive);
     const recommended = lifecycle === "published" && !active && !draft;
@@ -164,13 +138,14 @@ function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<st
       subtitle: runtime.course.subtitle,
       description: runtime.course.description,
       state: archiveState,
-      progress: courseProgress(runtime, state, recordsById, coveredKnowledgeIds),
+      progress: coveredKnowledgeIds.length ? Math.round(completedIds.size / coveredKnowledgeIds.length * 100) : 0,
       chapterCount: runtime.chapters.length,
       lessonCount: runtime.lessons.length,
       knowledgeCount: coveredKnowledgeIds.length,
       assignmentCount: runtime.assignments.length,
       coveredKnowledgeIds,
-      nextLabel: nextCourseLabel(runtime, recordsById, nodeTitleById),
+      nextLabel: nextId ? `下一步「${nodeTitleById.get(nextId) ?? nextId}」· ${runtime.chapters.length} 章`
+        : complete ? "已完成全部学习点" : "查看课程要求",
       accentColor: runtime.course.accentColor,
       updatedAt: runtime.course.updatedAt
     } satisfies ArchiveCourse];
@@ -244,7 +219,7 @@ export function buildArchiveModel(input: ArchiveModelInput): ArchiveModel {
         courseContexts: contexts.get(node.id) ?? []
       };
     });
-  const courses = buildCourses(input.runtimes, recordsById, input.courseStates ?? new Map(), new Map(input.graph.nodes.map((node) => [node.id, node.title])));
+  const courses = buildCourses(input.runtimes, recordsById, input.courseStates ?? new Map(), new Map(input.graph.nodes.map((node) => [node.id, node.title])), input.microFor);
   const counts = { learned: 0, learning: 0, practicing: 0, mastered: 0 };
   nodes.filter((node) => node.isMine).forEach((node) => {
     if (node.status === "learned") counts.learned += 1;

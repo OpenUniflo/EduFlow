@@ -1,9 +1,10 @@
+import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { useEffect, useMemo, useState } from "react";
 import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
 import { resolveHomeNextStep } from "@/features/course/path/mainlineNext";
 import type { NavigationDecision } from "@/shared/learning/navigation";
-import { buildMyCourses, isMyCourseInProgress, type MyCourseNextStep, type MyCourseOverview } from "./myPanelProjection";
+import { buildMyCourses, type MyCourseNextStep, type MyCourseOverview } from "./myPanelProjection";
 
 export function useMyPanelModel(session: MockSession): { courses: MyCourseOverview[] } {
   const [revision, setRevision] = useState(0);
@@ -22,11 +23,15 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
     runtime,
     state: applicationServices.learningProgressRepository.getCourseState(session.userId, runtime.course.id)
   })), [runtimes, revision, session.userId]);
-  const learningCourses = useMemo(
-    () => courseEntries.filter(({ runtime, state }) => isMyCourseInProgress(runtime, state, records)),
-    [courseEntries, records]
-  );
-  const courseIds = useMemo(() => learningCourses.map(({ runtime }) => runtime.course.id), [learningCourses]);
+  const summaries = useMemo(() => buildMyCourses({
+    courses: courseEntries, records,
+    microFor:(courseId,id)=>courseMicroAsset(applicationServices.microLearningRepository,courseId,id)
+  }),[courseEntries,records]);
+  const courseIds = useMemo(() => summaries.map(course=>course.id), [summaries]);
+  const learningCourses = useMemo(() => {
+    const active=new Set(courseIds);
+    return courseEntries.filter(({runtime})=>active.has(runtime.course.id));
+  },[courseIds,courseEntries]);
   const courseIdsKey = courseIds.join("\u0000");
   const [decisions, setDecisions] = useState<ReadonlyMap<string, NavigationDecision | null>>(() => new Map());
 
@@ -71,11 +76,9 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
     return steps;
   }, [decisions, learningCourses]);
 
-  const courses = useMemo(() => buildMyCourses({
-    courses: learningCourses,
-    records,
-    nextStepByCourse
-  }), [learningCourses, records, nextStepByCourse]);
+  const courses = useMemo(() => summaries.map(course=>({
+    ...course, nextStep:nextStepByCourse.get(course.id)
+  })),[summaries,nextStepByCourse]);
 
   return { courses };
 }

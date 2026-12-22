@@ -150,3 +150,32 @@ it("filters only visible points in the selected class revision without changing 
   expect(searchArchive(model,"检索",[],{ids,limit:20})?.mapHitIds).toEqual(["G1"]);
   expect(model).toEqual(before);
 });
+
+it("shares course-scoped counts across Atlas, My and route without changing global mastery",async()=>{
+  const {buildMyCourses}=await import("@/features/home/myPanelProjection");
+  const {buildHomeCourseProjection}=await import("@/features/course/path/courseLearnerProjection");
+  const courses=(["submitted","accepted"] as const).map(completionCriterion=>({
+    runtime:{...runtime,course:{...runtime.course,id:completionCriterion},assignments:[{
+      id:"task",courseId:completionCriterion,title:"Practice",description:"",order:1,
+      acceptanceCriteria:[],requirements:[],expectedOutput:"",mode:"instruction" as const,
+      pointPlacement:{nodeId:"G2",required:true},completionCriterion
+    }]},
+    state:{userId:"student",courseId:completionCriterion,isActive:true,updatedAt:"2026-01-02",materialStates:{},
+      assignmentStates:{task:{assignmentId:"task",status:"submitted" as const}}}
+  }));
+  const input={graph,governance,runtimes:courses.map(c=>c.runtime),records,
+    courseStates:new Map(courses.map(c=>[c.state.courseId,c.state]))};
+  const atlas=buildArchiveModel(input);
+  const home=buildMyCourses({courses,records});
+  for(const {runtime:course,state} of courses) {
+    const route=buildHomeCourseProjection({runtime:course,courseState:state,records,microFor:()=>undefined});
+    const done=state.courseId==="submitted"?1:0;
+    expect(route.chapters[0].learnedCount).toBe(done);
+    expect(home.find(c=>c.id===state.courseId)?.learned).toBe(done);
+    expect(atlas.courses.find(c=>c.id===state.courseId)?.progress).toBe(50*done);
+  }
+  expect(atlas.nodeById.get("G2")?.status).toBe("mastered");
+  const microFor=()=>({pathId:"additional",title:"Review",pendingRequired:true});
+  expect(buildMyCourses({courses,records,microFor}).every(c=>c.learned===0)).toBe(true);
+  expect(buildArchiveModel({...input,microFor}).courses.every(c=>c.progress===0)).toBe(true);
+});
