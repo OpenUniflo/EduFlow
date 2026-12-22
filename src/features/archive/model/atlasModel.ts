@@ -288,11 +288,11 @@ function matches(value: string | undefined, needle: string) {
   return Boolean(value && value.toLowerCase().includes(needle));
 }
 
-export function searchArchive(model: ArchiveModel, rawQuery: string, people: readonly FollowedPerson[] = []): ArchiveSearchResults | null {
+export function searchArchive(model: ArchiveModel, rawQuery: string, people: readonly FollowedPerson[] = [], filter?:{ids:ReadonlySet<string>;limit:number}): ArchiveSearchResults | null {
   const query = rawQuery.trim();
-  if (!query) return null;
+  if (!query && !filter) return null;
   const needle = query.toLowerCase();
-  const knowledgeMatches = model.nodes
+  const knowledgeMatches = (filter ? model.nodes.filter(n=>filter.ids.has(n.id)) : model.nodes)
     .map((node) => {
       const titleRank = matches(node.title, needle) ? 0 : matches(node.domainTitle, needle) ? 1 : matches(node.description, needle) ? 2 : -1;
       return { node, titleRank };
@@ -300,8 +300,8 @@ export function searchArchive(model: ArchiveModel, rawQuery: string, people: rea
     .filter((item) => item.titleRank >= 0)
     .sort((left, right) => left.titleRank - right.titleRank || right.node.visualImportance - left.node.visualImportance || left.node.id.localeCompare(right.node.id))
     .map(({ node }) => node);
-  const knowledgeItems = knowledgeMatches.slice(0, 6).map((node, index) => ({ node, hitIndex: index }));
-  const courseMatches = model.courses
+  const knowledgeItems = knowledgeMatches.slice(0, filter?.limit ?? 6).map((node, index) => ({ node, hitIndex: index }));
+  const courseMatches = (filter ? [] : model.courses)
     .map((course) => ({
       course,
       matchedKnowledgeIds: course.coveredKnowledgeIds.filter((id) => {
@@ -312,12 +312,12 @@ export function searchArchive(model: ArchiveModel, rawQuery: string, people: rea
     .filter((item) => matches(item.course.title, needle) || matches(item.course.subtitle, needle) || matches(item.course.description, needle) || item.matchedKnowledgeIds.length > 0)
     .sort((left, right) => (right.matchedKnowledgeIds.length + Number(matches(right.course.title, needle))) - (left.matchedKnowledgeIds.length + Number(matches(left.course.title, needle))) || left.course.title.localeCompare(right.course.title));
   const courseItems = courseMatches.slice(0, 5).map((course) => ({ course: course.course, matchedKnowledgeIds: course.matchedKnowledgeIds }));
-  const personMatchesAll = people.filter((person) => matches(person.displayName, needle) || matches(person.handle, needle) || (person.sharedKnowledgeIds ?? []).some((id) => {
+  const personMatchesAll = (filter ? [] : people).filter((person) => matches(person.displayName, needle) || matches(person.handle, needle) || (person.sharedKnowledgeIds ?? []).some((id) => {
     const node = model.nodeById.get(id);
     return matches(node?.title, needle) || matches(node?.description, needle);
   }));
   const personMatches = personMatchesAll.slice(0, 4).map((person) => ({ person }));
-  const mapHitIds = knowledgeMatches.slice(0, 5).map((node) => node.id);
+  const mapHitIds = knowledgeMatches.slice(0, filter?.limit ?? 5).map((node) => node.id);
   return {
     query,
     knowledge: { items: knowledgeItems, total: knowledgeMatches.length },

@@ -11,7 +11,8 @@ function shortName(person: FollowedPerson) {
   return person.displayName.replace(/^示例\s*·\s*/, "");
 }
 
-export function ArchiveSearchPanel({ belowStrip, catalog, guest, query, results, searching, onQueryChange, onClose, onSelectNode, onFocusCourse, onOpenCourse, onSelectPerson, onAskAssistant }: {
+export function ArchiveSearchPanel({ pointFilter, belowStrip, catalog, guest, query, results, searching, onQueryChange, onClose, onSelectNode, onFocusCourse, onOpenCourse, onSelectPerson, onAskAssistant }: {
+  pointFilter?:{value:string;change:(value:string)=>void;more:()=>void};
   belowStrip?: boolean;
   catalog?: readonly ArchiveCourse[];
   guest?: boolean;
@@ -28,7 +29,8 @@ export function ArchiveSearchPanel({ belowStrip, catalog, guest, query, results,
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
-  const placeholder = guest ? "搜索课程或知识点" : "搜索课程、知识点或同学";
+  const filtered=!!pointFilter?.value;
+  const placeholder = filtered ? "搜索筛选范围内的学习点" : guest ? "搜索课程或知识点" : "搜索课程、知识点或同学";
   const noResult = Boolean(query.trim() && results?.empty && !searching);
   return (
     <section id={catalog ? "atlas-discover" : undefined} className={`ef-archive-search-panel ${belowStrip ? "is-below-strip" : ""}`} aria-label="地图搜索">
@@ -42,11 +44,21 @@ export function ArchiveSearchPanel({ belowStrip, catalog, guest, query, results,
         <input ref={inputRef} value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
         {query ? <button type="button" onClick={() => { onQueryChange(""); inputRef.current?.focus(); }} aria-label="清除搜索"><X size={13} aria-hidden /></button> : <kbd>{catalog ? "/" : "⌘K"}</kbd>}
       </label>
-      {catalog && !query.trim() && <div className="atlas-course-list">
+      {pointFilter && <label className="ef-archive-search-field">学习点范围
+        <select aria-label="学习点范围" value={pointFilter.value} onChange={e=>pointFilter.change(e.target.value)}>
+          <option value="">全部</option><option value="global">全局学习点</option>
+          <option value="class">班级课程</option><option value="authored">我创建的</option>
+          <optgroup label="按课程筛选">{catalog?.map(c=><option key={c.id} value={"course:"+c.id}>
+            {c.title}{c.classroom ? " · "+c.classroom.className+" · v"+c.classroom.revision : ""}
+          </option>)}</optgroup>
+        </select>
+      </label>}
+      {filtered && results?.empty && <p role="status">当前范围内没有匹配的学习点。</p>}
+      {catalog && !filtered && !query.trim() && <div className="atlas-course-list">
         <ArchiveCourseRows courses={catalog} onFocusCourse={onFocusCourse} onOpenCourse={onOpenCourse} />
       </div>}
       {!catalog && !query.trim() ? <p className="ef-archive-search-hint">输入知识、课程或同学的名字。搜索只改变镜头与高亮，不移动节点。</p> : null}
-      {noResult ? (
+      {noResult && !filtered ? (
         <div className="ef-archive-no-result" role="status">
           <span className="ef-archive-no-result-icon"><Search size={18} aria-hidden /></span>
           <b>没有找到「{query.trim()}」</b>
@@ -67,14 +79,16 @@ export function ArchiveSearchPanel({ belowStrip, catalog, guest, query, results,
           {results.knowledge.items.length ? (
             <section className="ef-archive-result-group" aria-label="知识点">
               <div className="ef-archive-result-head"><b>知识点</b><span>{results.knowledge.total} 个命中</span></div>
-              {results.knowledge.items.slice(0, 3).map(({ node, hitIndex }) => (
+              {results.knowledge.items.slice(0, filtered ? undefined : 3).map(({ node, hitIndex }) => (
                 <button type="button" key={node.id} className="ef-archive-result-row" onClick={() => onSelectNode(node.id)}>
                   <span className="ef-archive-result-number">{String(hitIndex + 1).padStart(2, "0")}</span>
                   <span><b>{node.title}</b><small>{node.domainTitle} · {node.isMine ? knowledgeStateLabelFor(node.status) : knowledgeScopeLabelFor(node.scope)} · 命中 {node.courseContexts.length} 门课程</small></span>
                   <ArrowRight size={13} aria-hidden />
                 </button>
               ))}
-              {results.knowledge.total > 3 ? <p className="ef-archive-result-more">地图上还有 {Math.min(5, results.knowledge.total) - 3} 个命中知识点</p> : null}
+              {filtered && results.knowledge.total>results.knowledge.items.length &&
+                <button type="button" className="ef-archive-result-row" onClick={pointFilter?.more}>加载更多学习点</button>}
+              {!filtered && results.knowledge.total > 3 ? <p className="ef-archive-result-more">地图上还有 {Math.min(5, results.knowledge.total) - 3} 个命中知识点</p> : null}
             </section>
           ) : null}
           {results.courses.items.length ? (

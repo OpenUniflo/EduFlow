@@ -21,6 +21,7 @@ import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibil
 import { courseEntryState } from "@/features/course/pages/courseEntry";
 import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
 import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
+import { filterPointIds } from "../model/pointFilter";
 import { mapLearningEntries } from "../model/mapLearning";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classroomArchiveCourses, classroomPointEntries } from "../model/classroomCourses";
@@ -290,7 +291,13 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const selectedContexts = classPoints?.filter(point=>point.id===selectedNode?.id) ?? [];
   const pointEntries = classroomPointEntries(selectedContexts,classroomCourses,classCatalog.counts,
     selectedNode?.scope==="global" ? selectedNode.id : undefined);
-  const searchResults = useMemo(() => model ? searchArchive(model, query, !session ? [] : people) : null, [model, people, query, session]);
+  const [sourceFilter,setSourceFilter]=useState("");
+  const [limit,setLimit]=useState(20);
+  const filter=mapLearning && session && searchOpen ? sourceFilter : "";
+  const filterIds=useMemo(()=>model && filter ? filterPointIds(model,filter,classPoints??[],classCatalog.counts) : null,
+    [model,filter,classPoints,classCatalog.counts]);
+  const searchResults = useMemo(() => model ? searchArchive(model, query, !session ? [] : people,
+    filterIds ? {ids:filterIds,limit} : undefined) : null, [model, people, query, session,filterIds,limit]);
   const courseNodeIds = useMemo(() => model && focusedCourse ? archiveCourseKnowledgeIds(model, focusedCourse.id) : new Set<string>(), [focusedCourse, model]);
   const draftNodeIds = useMemo(() => new Set(draftActive ? visibleAssistant.draftIds : []), [draftActive, visibleAssistant.draftIds]);
   const selectedPeople = useMemo<PanelPerson[]>(() => {
@@ -575,6 +582,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   }, [setPanelParam]);
 
   const closeSearch = useCallback(() => {
+    setSourceFilter("");setLimit(20);
     setSearchOpen(false);
     setQuery("");
     setPanelParam(null);
@@ -908,12 +916,15 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {searchOpen ? (
         <ArchiveSearchPanel
           catalog={model.courses}
+          pointFilter={mapLearning && session ? {value:filter,change:value=>{setSourceFilter(value);setLimit(20);},
+            more:()=>setLimit(n=>n+20)} : undefined}
           guest={!session}
           belowStrip={searchYieldsPanel}
           query={query}
           results={searchResults}
           searching={false}
           onQueryChange={(value) => {
+            setLimit(20);
             setQuery(value);
             const next = new URLSearchParams(searchParams);
             next.set("panel", "search");

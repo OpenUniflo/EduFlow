@@ -1538,3 +1538,12 @@
   min-height: var(--ctl-40);
   align-content: center;
 }
+
+.ef-archive-search-field select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+}

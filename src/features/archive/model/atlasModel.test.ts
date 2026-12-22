@@ -1,3 +1,4 @@
+import {filterPointIds} from "./pointFilter";
 import { describe, expect, it } from "vitest";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
@@ -129,4 +130,23 @@ describe("Archive projection", () => {
     expect(model.nodes.some((item) => item.isMine)).toBe(false);
     expect(model.stats.mine).toBe(0);
   });
+});
+
+it("filters only visible points in the selected class revision without changing the graph",()=>{
+  const model=buildArchiveModel({graph,governance,runtimes:[runtime],records});
+  const classroom={courseId:"c1",classId:"room",revision:3,deliveryId:"d",className:"Class"};
+  model.courses=[{...model.courses[0],id:"issued",classroom}];
+  const row={...classroom,revisionId:"v1",id:"T1",type:"conceptual" as const,title:"Sample",description:"",authored:false};
+  const points=[row,{...row,id:"G2",revision:2},{...row,id:"G2",classId:"other"},
+    {...row,id:"hidden",authored:true},{...row,id:"G2",authored:true,draft:true,classId:null}];
+  const counts=[{...classroom,chapterCount:1,knowledgeCount:2,learnedCount:0,
+    points:{references:["G1","invisible"],learned:[],learning:[],optional:[],pending:[],awaitingReview:[]}}];
+  const before=structuredClone(model);
+  const ids=filterPointIds(model,"course:issued",points,counts);
+  expect(ids).toEqual(new Set(["G1","T1"]));
+  expect(filterPointIds(model,"authored",points,counts)).toEqual(new Set(["G2"]));
+  expect(filterPointIds(model,"course:missing",points,counts).size).toBe(0);
+  expect(searchArchive(model,"",[],{ids,limit:1})).toMatchObject({knowledge:{total:2},courses:{total:0},people:{total:0}});
+  expect(searchArchive(model,"检索",[],{ids,limit:20})?.mapHitIds).toEqual(["G1"]);
+  expect(model).toEqual(before);
 });
