@@ -45,3 +45,23 @@ export function copyReferencedPoint(state: CourseAuthoringDraftState, source:str
     assignmentCoverages:state.assignmentCoverages?.map(remap),
   };
 }
+
+/** Explicit teacher review of a legacy position or upgrade of a pinned source.
+ * Preserve additions. An edited legacy body can only leave the review as a copy. */
+export function updateReferencedPoint(state:CourseAuthoringDraftState,id:string,current:PointReference,copyId?:string) {
+  const prior=state.pointReferences?.[id];
+  if (!current.revisionId || state.addedKnowledgeNodeIds.filter(item=>item.nodeId===id).length!==1)
+    throw new Error("学习点位置或原修订不可用，请重新打开课程。");
+  if(state.microPaths?.some(path=>path.knowledgeId===id))
+    throw new Error("请先核对本课微学习的步骤和版本。");
+  const learningNotes={...state.learningNotes};
+  const previousBody=learningNotes[id];
+  delete learningNotes[id];
+  const next={...state,learningNotes,pointReferences:{...state.pointReferences,
+    [id]:{...current,supplement:prior?.supplement??""}}};
+  if(!prior && previousBody!==undefined && previousBody!==current.description) {
+    if(!copyId) throw new Error("旧正文与原修订不一致，请创建独立副本。");
+    return copyReferencedPoint(next,id,copyId,previousBody);
+  }
+  return next;
+}

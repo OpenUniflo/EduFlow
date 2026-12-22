@@ -1,6 +1,6 @@
 import {expect,it} from "vitest";
 import {emptyCourseAuthoringDraft,addExistingKnowledge} from "../../src/features/course/authoring/courseAuthoringDraft";
-import {copyReferencedPoint} from "../../src/features/course/learningPoints/reference";
+import {copyReferencedPoint,updateReferencedPoint} from "../../src/features/course/learningPoints/reference";
 import {assertSharedEdgesIntact,verifyReference,validateReferenceEdits} from "./courseReferences";
 
 const source={node_id:"p",id:"rev",title:"Point",description:"Original"};
@@ -38,4 +38,18 @@ it("protects original prerequisites from deletion and same-id overrides, allowin
   expect(()=>assertSharedEdgesIntact({...draft,removedDependencyIds:["original"]},shared)).toThrow();
   expect(()=>assertSharedEdgesIntact({...draft,addedDependencies:[{...extra,id:"original"}]},shared)).toThrow();
   expect(()=>assertSharedEdgesIntact({...draft,addedDependencies:[extra]},shared)).not.toThrow();
+});
+
+it("upgrades explicitly without losing supplements and separates modified legacy bodies",()=>{
+  const latest={...ref,revisionId:"v2",description:"Revised",supplement:""};
+  const next=updateReferencedPoint(draft,"p",latest);
+  expect(next.pointReferences?.p).toEqual({...latest,supplement:"Addition"});
+  expect(draft.pointReferences.p).toEqual(ref);
+  const old={...draft,pointReferences:undefined,learningNotes:{p:"Shortened"}};
+  expect(()=>updateReferencedPoint(old,"p",latest)).toThrow(/副本/);
+  const copy=updateReferencedPoint(old,"p",latest,"draft-other");
+  expect(copy.pointReferences).toEqual({});
+  expect(copy.learningNotes).toEqual({"draft-other":"Shortened"});
+  expect(copy.addedLinks[0].nodeId).toBe("draft-other");
+  expect(updateReferencedPoint({...old,learningNotes:{p:"Revised"}},"p",latest).learningNotes).toEqual({});
 });

@@ -179,6 +179,8 @@ async function draft(db: DB, actor: string, courseId: string) {
     (n) => covered.includes(n.id) && n.id.startsWith("draft-"),
   );
   const preview = planCPreview();
+  if(preview && nodes.some(n=>!state.pointReferences?.[n.id]))
+    throw new ApiError(409,"reference_review_required","请先在课程中核对旧版学习点来源，再发布。");
   const notes = preview ? await resolveReferences(db,state,nodes) : state.learningNotes;
   if (preview && covered.some(id=>!nodes.some(n=>n.id===id) && !candidates.some(n=>n.id===id)))
     throw new ApiError(409,"point_unavailable","课程包含已不可用的学习点，请先核对。");

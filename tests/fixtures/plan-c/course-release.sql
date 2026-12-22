@@ -13,6 +13,8 @@ declare
   second_room uuid := gen_random_uuid();
   shared_point text := 'shared-'||gen_random_uuid()::text;
   shared_item jsonb;
+  copied text := 'draft-copy-'||gen_random_uuid()::text;
+  candidate jsonb;
   delivery_key uuid;
   submission_key uuid;
   access_id uuid;
@@ -48,6 +50,30 @@ begin
   insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
     values(shared_point||':r1',shared_point,1,'Sample shared','Original','conceptual','[]',teacher::text,'Sample'),
           (shared_point||':r2',shared_point,2,'Sample shared','New','conceptual','[]',teacher::text,'Sample');
+  candidate:=jsonb_build_object('id',copied,'title','Sample copy','description','My version',
+    'copiedFrom',jsonb_build_object('nodeId',shared_point,'revisionId',shared_point||':r1'));
+  begin
+    update public.course_authoring_drafts set payload=jsonb_insert(payload,'{state,addedKnowledgeCandidates,1}',candidate)
+      where course_id=course;
+    raise exception 'Unverified old revision allowed';
+  exception when insufficient_privilege then null; end;
+  if exists(select from public.knowledge_nodes where id=copied) then raise exception 'Orphan copy'; end if;
+  begin
+    update public.course_authoring_drafts set payload=jsonb_set(payload,'{state,pointReferences}',
+      jsonb_build_object(shared_point,jsonb_build_object('revisionId',shared_point||':r1'))) where course_id=course;
+    update public.course_authoring_drafts set payload=jsonb_insert(payload,'{state,addedKnowledgeCandidates,1}',candidate)
+      where course_id=course;
+    update public.course_authoring_drafts set payload=payload where course_id=course;
+    if (select count(*) from private.class_point_copy_sources where node_id=copied and revision_id=shared_point||':r1')<>1
+      or exists(select from public.knowledge_edges where source_node_id=copied or target_node_id=copied)
+      or exists(select from public.user_knowledge_states where node_id=copied) then
+      raise exception 'Copy was duplicated or connected to original'; end if;
+    begin
+      update public.course_authoring_drafts set payload=payload#-'{state,addedKnowledgeCandidates,1,copiedFrom}' where course_id=course;
+      raise exception 'Source could be erased';
+    exception when insufficient_privilege then null; end;
+    raise exception 'End temporary copy test' using errcode='PT299';
+  exception when sqlstate 'PT299' then null; end;
   shared_item := jsonb_build_object('id',shared_point,'title','Sample shared','content',E'Original\n\nAddition',
     'revisionId',shared_point||':r1','tasks','[]'::jsonb,'materials','[]'::jsonb);
   snapshot := jsonb_insert(snapshot,'{chapters,0,nodes,1}',shared_item);

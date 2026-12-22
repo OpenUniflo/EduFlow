@@ -1,4 +1,4 @@
-import { copyReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
+import { copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
 import {Eye,Send,ArrowLeft,Workflow,FilePenLine,Info,Undo2,ClipboardCheck} from "lucide-react"
 import {Modal} from "./RatingStudio"
@@ -161,7 +161,32 @@ function Editor({
   const map:ClassCourseMap=past?issued?.map??{title:base.course.title,chapters:[]}:liveMap
   const nodes = map.chapters.flatMap((c) => c.nodes),
     selected = nodes.find((n) => n.id === node);
+  const [reviewSource,setReviewSource]=useState<{point:string;source:PointReference}>();
   const reference=draft.pointReferences?.[node];
+  const legacy=!!owned.data?.learningPoints && !reference && draft.addedKnowledgeNodeIds.some(n=>n.nodeId===node);
+  const current=reviewSource?.point===node ? reviewSource.source : undefined;
+  const needsCopy=legacy && draft.learningNotes?.[node]!==undefined && draft.learningNotes[node]!==current?.description;
+  async function checkSource(){
+    setBusy(true);
+    fail("");
+    try {
+      const {reference:source}=await classRequest<{reference?:PointReference}>("reusable-knowledge",{id:node});
+      if(!source) throw new Error("原学习点暂不可引用。请核对可见范围。");
+      setReviewSource({point:node,source});
+    } catch(error){fail((error as Error).message);}
+    finally{setBusy(false);}
+  }
+  async function acceptSource(){
+    if(!current || busy || unsaved) return;
+    const copyId=needsCopy ? "draft-knowledge-"+crypto.randomUUID() : undefined;
+    try{
+      const next=updateReferencedPoint(draft,node,current,copyId);
+      if(await commit(next)){
+        setReviewSource(undefined);
+        if(copyId) inspect(copyId);
+      }
+    }catch(error){fail((error as Error).message);}
+  }
   const savedNotes=reference?.supplement??selected?.content??"";
   const notes=buffers[node]??savedNotes;
   function withNotes(changes:Record<string,string>){
@@ -574,8 +599,11 @@ function Editor({
         <p className="ct-read">{(reference?.description??selected.content) || "尚无学习内容。"}</p>
         {reference && <><button disabled={busy} onClick={forkPoint}>创建副本并修改原文</button>
           {reference.supplement && <p className="ct-read">{reference.supplement}</p>}</>}
+        {(reference || legacy) && <button disabled={busy || unsaved} onClick={checkSource}>
+          {legacy?"核对旧版来源":"检查原点更新"}</button>}
+        {legacy ? <p>此位置尚未固定来源。请先核对原文，再追加内容或创建副本。</p> :
         <details key={selected.id+"-content"} open={buffers[node]!==undefined||undefined}><summary>{reference?"编辑本课补充":"编辑学习内容"}</summary><label>{reference?"本课补充":"学习内容"}<textarea value={notes} onChange={e=>{const value=e.target.value;if(value===savedNotes)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
-        <button disabled={busy || notes===savedNotes} onClick={e=>{const form=e.currentTarget.closest("details");void commit(withNotes({[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>
+        <button disabled={busy || notes===savedNotes} onClick={e=>{const form=e.currentTarget.closest("details");void commit(withNotes({[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>}
         {owned.data?.learningPoints && !preview && draft.addedKnowledgeCandidates.some(c=>c.id===node) && (
           <label><input type="checkbox" checked={draft.requiredReadings?.includes(node)??false}
             disabled={busy || (!selected.content.trim() && !draft.requiredReadings?.includes(node))}
@@ -778,6 +806,18 @@ function Editor({
         }}
         nodeDetail={detail}
       />
+      {current && <Modal title="核对学习点修订" close={()=>{if(!busy)setReviewSource(undefined);}} footer={<>
+        <button disabled={busy} onClick={()=>setReviewSource(undefined)}>取消</button>
+        {current.revisionId!==reference?.revisionId && <button className="rf-primary" disabled={busy || unsaved} onClick={acceptSource}>
+          {needsCopy?"创建独立副本":legacy?"确认引用":"升级本课引用"}</button>}
+      </>}>
+        <h3>本课当前正文</h3><p className="ct-read">{reference?.description??selected?.content}</p>
+        <h3>来源最新修订 · {current.title}</h3><p className="ct-read">{current.description}</p>
+        <p>{current.revisionId===reference?.revisionId?"已引用最新修订。":needsCopy
+          ?"旧正文与当前来源不一致。保留旧正文并创建副本，学习进度不与原点互认。"
+          :"保留本课补充内容和关联任务。已发布版本及学生历史记录不变。"}</p>
+        {error && <p role="alert">{error}</p>}
+      </Modal>}
       {leave&&<Modal title="保留未保存的修改？" close={()=>leaving(false)} footer={<>
        <button onClick={()=>leaving(false)}>继续编辑</button>
        <button onClick={exit} disabled={busy}>放弃修改</button>
