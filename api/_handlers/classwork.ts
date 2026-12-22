@@ -31,7 +31,7 @@ import type {
   WorkflowDefinitionV2,
   WorkflowDocumentV2,
 } from "../../src/features/workflow/domain/v2/types.js";
-import { issuedCourseMap, masteredClassKnowledge, acquiredClassKnowledge, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
+import { readClassPrerequisites, readPointBatches, issuedCourseMap, masteredClassKnowledge, acquiredClassKnowledge, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
 import { courseMap, teachingOrder, filterTeachingOrder } from "../../src/features/course/classroom/courseMap.js";
 import { z } from "zod";
 import { handleApi, ApiError, json, methodNotAllowed } from "../_lib/http.js";
@@ -130,15 +130,15 @@ async function draft(db: DB, actor: string, courseId: string) {
   const covered = [
     ...new Set(runtime.curriculumCoverages.map((c) => c.nodeId)),
   ];
-  const nodes =
+  const nodes = await readPointBatches(covered,async batch=>
     data(
       await db
         .from("knowledge_nodes")
         .select("id,title,description,current_revision_id")
         .eq("status", "active")
         .eq("scope", "global")
-        .in("id", covered),
-    ) ?? [];
+        .in("id", batch),
+    ) ?? []);
   const candidates = state.addedKnowledgeCandidates.filter(
     (n) => covered.includes(n.id) && n.id.startsWith("draft-"),
   );
@@ -159,7 +159,7 @@ async function draft(db: DB, actor: string, courseId: string) {
     new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
     preview ? new Set(candidates.map(n => n.id)) : undefined, preview,
   );
-  const sharedEdges=covered.length ? data(await db.from("knowledge_edges").select("id,source_node_id,target_node_id,prerequisite_strength,reason").eq("relation","prerequisite").eq("lifecycle_status","active").in("source_node_id",covered).in("target_node_id",covered))??[] : [];
+  const sharedEdges=await readClassPrerequisites(db,covered);
   if(preview) assertSharedEdgesIntact(state,sharedEdges);
   const projection = courseMap(
     runtime,
@@ -250,11 +250,11 @@ async function draft(db: DB, actor: string, courseId: string) {
   if(courseMicro.length) map.courseMicro=courseMicro;
   const blankReferences = preview ? map.chapters.flatMap(ch => ch.nodes
     .filter(n => n.revisionId && !n.content.trim()).map(n => n.id)) : [];
-  const paths = blankReferences.length ? await allRows(db.from("micro_learning_paths")
+  const paths = await readPointBatches(blankReferences,batch=>allRows(db.from("micro_learning_paths")
     .select("id,knowledge_id,micro_units!inner(id,micro_steps!inner(id))")
     .eq("scope","global").is("course_id",null).eq("mode","learn").eq("status","published")
-    .eq("micro_units.required",true).in("knowledge_id",blankReferences).order("id"),
-    "Check published learning steps") : [];
+    .eq("micro_units.required",true).in("knowledge_id",batch).order("id"),
+    "Check published learning steps"));
   const content = preview ? releaseContent(map,new Set([...paths.map(path=>String(path.knowledge_id)),...courseMicro.map(path=>path.pointId)]))
     : {canPublishReading:false,emptyPoints:[]};
   return { ...source, ...content, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };

@@ -10,6 +10,43 @@ import { allRows, dataOrThrow } from "./query.js";
 
 type ClassDB = ReturnType<typeof createServerSupabase>;
 
+// Keep PostgREST filters below the request line limit, including encoded IDs.
+export async function readPointBatches<T>(ids:readonly string[],read:(batch:string[])=>Promise<T[]>) {
+  const rows:T[]=[];
+  let batch:string[]=[],size=0;
+  for(const id of new Set(ids)){
+    const bytes=encodeURIComponent(id).length+10;
+    if(batch.length && (size+bytes>4000 || batch.length>=60)){
+      rows.push(...await read(batch));
+      batch=[];
+      size=0;
+    }
+    batch.push(id);
+    size+=bytes;
+  }
+  if(batch.length)rows.push(...await read(batch));
+  return rows;
+}
+
+export async function readClassPrerequisites(db:ClassDB,covered:readonly string[]) {
+  // A prerequisite may cross batches. Partition by source only, then
+  // intersect targets against the complete course before building the map.
+  const coveredIds=new Set(covered);
+  return readPointBatches(covered,async batch=>{
+    const page=(offset:number)=>db.from("knowledge_edges")
+      .select("id,source_node_id,target_node_id,prerequisite_strength,reason")
+      .eq("relation","prerequisite").eq("lifecycle_status","active")
+      .in("source_node_id",batch).order("id").range(offset,offset+499);
+    const rows=[];
+    for(let offset=0;;offset+=500){
+      const result=await page(offset);
+      const edges=dataOrThrow(result.data,result.error,"Class prerequisites")??[];
+      rows.push(...edges.filter(edge=>coveredIds.has(edge.target_node_id)));
+      if(edges.length<500)return rows;
+    }
+  });
+}
+
 export async function readClassKnowledgeStatuses(db: ClassDB, actor: string, ids: readonly string[]) {
   const rows: { nodeId: string; status: UserKnowledgeStatus }[] = [];
   for (let start = 0; start < ids.length; start += 60) {

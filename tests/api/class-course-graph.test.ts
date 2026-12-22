@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { describe, it, expect } from "vitest";
-import { readClassCourseCounts, readClassCourseGraph } from "../../api/_lib/classCourseGraph";
+import { readClassCourseCounts, readClassCourseGraph, readClassPrerequisites } from "../../api/_lib/classCourseGraph";
 import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap";
 
 const map: ClassCourseMap = {
@@ -53,4 +53,26 @@ describe("authorized class course projections", () => {
     expect(urls[1].searchParams.get("user_id")).toBe("eq.student");
     expect(urls[1].searchParams.get("node_id")).toBe("in.(n,k)");
   });
+});
+
+it("keeps cross-batch prerequisites after a full page, filtering targets outside the course", async()=>{
+  const ids=Array.from({length:1001},(_,i)=>"课程学习点".repeat(3)+i);
+  const urls:URL[]=[];
+  const db=createClient("https://example.invalid","test",{global:{
+    fetch:async input=>{
+      const url=new URL(String(input));
+      urls.push(url);
+      const source=url.searchParams.get("source_node_id")!;
+      const edge={id:"cross",source_node_id:ids[0],target_node_id:ids[1000]};
+      if(!source.startsWith("in.("+ids[0]+","))return Response.json([]);
+      if(url.searchParams.get("offset")==="500")return Response.json([edge]);
+      return Response.json(Array.from({length:500},(_,i)=>({...edge,id:String(i),target_node_id:"outside"})));
+    },
+  }});
+  expect(await readClassPrerequisites(db,[...ids,ids[0]])).toEqual([
+    {id:"cross",source_node_id:ids[0],target_node_id:ids[1000]},
+  ]);
+  expect(urls.every(url=>url.href.length<4600)).toBe(true);
+  expect(urls.filter(url=>url.searchParams.get("offset")==="0")
+    .flatMap(url=>url.searchParams.get("source_node_id")!.slice(4,-1).split(","))).toEqual(ids);
 });

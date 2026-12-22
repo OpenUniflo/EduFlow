@@ -121,6 +121,17 @@ async function run() {
     description: "Reading " + i,
   }));
   state.openChapterIds = ["Open"];
+  const largeMap = process.env.PLAN_C_MAP_LOAD === "1";
+  if (largeMap) {
+    for (let i = 0; i < 1000; i++) {
+      state.addedKnowledgeCandidates.push({
+        id: "draft-" + crypto.randomUUID(),
+        chapterId: "Open",
+        title: "Sample " + i,
+        description: "Sample reading " + i,
+      });
+    }
+  }
   state.assignments = [
     {
       id: "practice",
@@ -154,11 +165,13 @@ async function run() {
   await call(other, "save", null, draft, 404);
   await call(teacher, "save", null, draft);
   await call(teacher, "save", null, draft, 409);
-  assert.ok(
-    (await call(teacher, "map-points")).points.some(
-      (p) => p.id === "draft-" + point,
-    ),
-  );
+  const authorPage = await call(teacher, "map-points");
+  if (largeMap) {
+    assert.ok(authorPage.next > 0);
+    assert.ok(authorPage.points.every(p => p.draft && p.authored));
+  } else {
+    assert.ok(authorPage.points.some(p => p.id === "draft-" + point));
+  }
   for (const viewer of [student, other, stranger])
     assert.ok(
       !(await call(viewer, "map-points")).points.some(
@@ -170,7 +183,7 @@ async function run() {
   );
   const preview = await call(teacher, "preview");
   assert.deepEqual(preview.openChapters, ["Open"]);
-  assert.equal(preview.audience.points.length, 1);
+  assert.equal(preview.audience.points.length, largeMap ? 1001 : 1);
   const publication = {
     course,
     revision: preview.revision,
@@ -184,6 +197,42 @@ async function run() {
     requestId: crypto.randomUUID(),
   };
   await call(teacher, "publish", null, publication);
+  if (largeMap) {
+    const expected = state.addedKnowledgeCandidates.filter(p => p.chapterId === "Open").map(p => p.id).sort();
+    const timings: number[] = [];
+    async function scan() {
+      const ids: string[] = [];
+      let offset = 0;
+      do {
+        const start = performance.now();
+        const page = await call(student, "map-points", { offset });
+        timings.push(performance.now() - start);
+        assert.equal(page.viewer, student);
+        ids.push(...page.points.map(p => p.id));
+        if (page.next === undefined) break;
+        assert.ok(page.next > offset && page.next <= expected.length);
+        offset = page.next;
+      } while (true);
+      assert.deepEqual(ids.sort(), expected);
+    }
+    for (let i = 0; i < 3; i++) await Promise.all([scan(), scan()]);
+    for (const viewer of [other, stranger])
+      assert.deepEqual((await call(viewer, "map-points")).points, []);
+    const first = await call(student, "map-points");
+    assert.ok(first.next > 0);
+    await call(teacher, "save-class", null, {id: room, name: "Sample class", students: [], previous: [student]});
+    for (const offset of [first.next, 0]) {
+      const page = await call(student, "map-points", { offset });
+      assert.deepEqual(page.points, []);
+      assert.equal(page.next, undefined);
+    }
+    timings.sort((a,b) => a-b);
+    const percentile = (p: number) => Math.ceil(timings[Math.ceil(timings.length*p)-1]);
+    console.log("PASS A39 map reads and mid-pagination revocation", {
+      points: expected.length, requests: timings.length, p50ms: percentile(0.5), p95ms: percentile(0.95), maxMs: percentile(1),
+    });
+    return;
+  }
   for (const viewer of [other, stranger])
     assert.ok(
       !(await call(viewer, "map-points")).points.some(
