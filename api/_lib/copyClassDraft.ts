@@ -27,6 +27,7 @@ export function copyClassDraft(
   for (const a of state.assignments ?? []) register(a.id, "assignment-");
   for (const c of state.assignmentCoverages ?? []) register(c.id, "coverage-");
   for (const m of state.generatedMaterials) register(m.id, "material-");
+  const tasks = new Map((state.assignments ?? []).map(a=>[a.id,remap.get(a.id)!]));
   // Derived lessons and coverages may embed a chapter/node ID.
   function mapped(value: string) {
     if (remap.has(value)) return remap.get(value)!;
@@ -41,6 +42,15 @@ export function copyClassDraft(
       )
         ? mapped(value)
         : value;
+    // Output IDs and schema fields are local to a task. Only the source
+    // assignment crosses this boundary, and only by an exact ID match.
+    if (key === "outputContract" && value && typeof value === "object") {
+      const contract = value as NonNullable<CourseRuntimeData["assignments"][number]["outputContract"]>;
+      return {...contract, references:contract.references.map(link=>({
+        ...link,taskId:tasks.get(link.taskId) ?? link.taskId,
+      }))};
+    }
+    if (key === "copiedFrom" || key === "pointReferences") return value;
     if (Array.isArray(value)) return value.map((v) => visit(v, key));
     if (!value || typeof value !== "object") return value;
     if (

@@ -27,8 +27,17 @@ it("isolates the copied course and its chapter order while keeping teacher conte
   state.addedKnowledgeCandidates=[{id:"draft-source",chapterId:ch.id,title:"Reading",description:"Read"}];
   state.requiredReadings=["draft-source"];
   state.readingSeconds={"draft-source":60};
+  const task = {courseId:original,mode:"instruction" as const,requirements:[],description:"Read",
+    expectedOutput:"Answer",acceptanceCriteria:["Text"],title:"Practice",order:0};
+  state.assignments=[
+    {...task,id:"task-one",pointPlacement:{nodeId:"draft-source",required:true},
+      outputContract:{outputs:[{id:"draft-source",name:"Note",field:"answer",type:"text"}],references:[]}},
+    {...task,id:"task-two",order:1,outputContract:{outputs:[],references:[
+      {taskId:"task-one",outputId:"draft-source",input:"answer",required:true}]}},
+  ];
+  state.pointReferences={shared:{revisionId:"rev-draft-source",title:"Shared",description:"Text",supplement:""}};
   const copy = copyClassDraft(
-    { classPointVersion:1, state, previewRuntime: { ...syntheticAlphaRuntime, chapters: [ch] } },
+    { classPointVersion:1, state, previewRuntime: { ...syntheticAlphaRuntime, chapters: [ch], assignments:state.assignments } },
     "copy",
     "duplicate",
   );
@@ -38,6 +47,14 @@ it("isolates the copied course and its chapter order while keeping teacher conte
   expect(reading).not.toBe("draft-source");
   expect(copy.state.requiredReadings).toEqual([reading]);
   expect(copy.state.readingSeconds).toEqual({[reading]:60});
+  expect(copy.state.pointReferences).toEqual(state.pointReferences);
+  expect(copy.state.assignments).toEqual(copy.previewRuntime.assignments);
+  const [source,target]=copy.previewRuntime.assignments;
+  expect(source.id).not.toBe("task-one");
+  expect(source.pointPlacement?.nodeId).toBe(reading);
+  expect(source.outputContract?.outputs[0].id).toBe("draft-source");
+  expect(target.outputContract?.references[0]).toMatchObject({taskId:source.id,outputId:"draft-source"});
+  expect(state.assignments[1].outputContract?.references[0].taskId).toBe("task-one");
   expect(copy.state.courseId).toBe("copy");
   expect(copy.state.addedChapters[0].courseId).toBe("copy");
   expect(copy.previewRuntime.chapters[0].id).not.toBe(ch.id);
