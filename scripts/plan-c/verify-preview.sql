@@ -19,6 +19,7 @@ begin
   if exists(
     select from (values
       ('public.learning_attempts'::regclass,'capture_practice_terms','private.capture_practice_terms()'::regprocedure),
+      ('public.learning_attempts'::regclass,'pin_platform_inputs','private.pin_platform_inputs()'::regprocedure),
       ('public.performance_results'::regclass,'guard_practice_terms','private.guard_practice_terms()'::regprocedure),
       ('public.work_standard_proofs'::regclass,'guard_supplemental_terms','private.guard_supplemental_terms()'::regprocedure),
       ('public.class_course_editions'::regclass,'record_platform_class_copies','private.record_platform_class_copies()'::regprocedure),
@@ -49,6 +50,7 @@ begin
     'private.learning_point_migration_ledger'::regclass,'private.micro_progress_review'::regclass,
     'private.micro_revision_proofs'::regclass,'private.micro_step_versions'::regclass,'private.native_micro_step_versions'::regclass,
     'private.practice_output_bodies'::regclass,'private.practice_output_links'::regclass,
+    'private.platform_submission_inputs'::regclass,'private.platform_output_scopes'::regclass,'private.available_output_tasks'::regclass,
     'private.platform_attempt_terms'::regclass,'private.practice_outputs'::regclass,'private.submission_output_references'::regclass
   ] loop
     if exists(select from pg_class where oid=obj and relnamespace='public'::regnamespace
@@ -66,6 +68,7 @@ begin
   end loop;
   foreach name in array array['class_external_blocks','class_micro_progress','micro_progress_gaps','practice_review_terms','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading',
+    'open_platform_outputs','platform_output_task','platform_submitted_inputs',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
     'revoke_practice_output','save_linked_practice_output','save_practice_output','start_class_delivery',
     'submit_class_artifact','submit_with_practice_outputs','submitted_practice_outputs','withdraw_class_submission']

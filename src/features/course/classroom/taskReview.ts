@@ -67,7 +67,7 @@ export function upgradePractice(previous:Progress):Progress {
 
 /** Resume only this consuming delivery's fork. A second consumer must start
  * from the frozen upstream document, never from the first consumer's edits. */
-export async function openOutputWorkflow(delivery:PracticeDelivery,version:string,body:OutputSnapshot) {
+export async function openOutputWorkflow(delivery:Pick<PracticeDelivery,"task"|"id">,version:string,body:OutputSnapshot) {
   if(body.type!=="workflow") throw Error("请选择工作流成果。");
   const {pack}=body.value as unknown as WorkArtifact;
   if(!compatible(delivery.task,pack.root.definition))

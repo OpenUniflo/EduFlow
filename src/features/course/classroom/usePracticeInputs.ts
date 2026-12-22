@@ -8,20 +8,24 @@ import {classRequest} from "./client";
 type Selection={version:OutputVersion;body:OutputSnapshot};
 export type SelectedOutputs=Record<string,Selection>;
 
-export function usePracticeInputs(owner:string,d:PracticeDelivery) {
-  const key=JSON.stringify(["practice-inputs",owner,d.id,d.releaseId]);
-  const links=d.task.outputContract?.references;
+export type OutputContext=Pick<PracticeDelivery,"id"|"releaseId"|"task"|"blocked"|"started"> & {platform?:true};
+export function outputParams(id:string,releaseId:string,platform?:true):Record<string,string> {
+  return platform ? {id,releaseId,platform:"1"} : {id,releaseId};
+}
+export function usePracticeInputs<T extends OutputContext|undefined>(owner:string,d:T) {
+  const key=JSON.stringify(["practice-inputs",owner,d?.id,d?.releaseId]);
+  const links=d?.task.outputContract?.references;
   const [state,set]=useState<{key:string;selected:SelectedOutputs}>();
-  const selected=useMemo(()=>state?.key===key && !d.blocked ? state.selected : {},[state,key,d.blocked]);
+  const selected=useMemo(()=>state?.key===key && !d?.blocked ? state.selected : {},[state,key,d?.blocked]);
   const [error,fail]=useState("");
   const generation=useRef(0);
-  const scope=useMemo(()=>({id:d.id,releaseId:d.releaseId}),[d.id,d.releaseId]);
+  const scope=useMemo(()=>outputParams(d?.id??"",d?.releaseId??"",d?.platform),[d?.id,d?.releaseId,d?.platform]);
   const signature=JSON.stringify(links??[]);
   useEffect(()=>{
     const version=++generation.current;
     fail("");
     set(undefined);
-    if(signature==="[]" || d.blocked) return;
+    if(signature==="[]" || d?.blocked) return;
     const current=()=>version===generation.current;
     void (async()=>{
       const saved=JSON.parse(sessionStorage.getItem(key) ?? "{}");
@@ -40,7 +44,7 @@ export function usePracticeInputs(owner:string,d:PracticeDelivery) {
       if(current())set({key,selected:restored});
     })().catch(()=>{if(current())fail("无法恢复引用，请重新选择。");});
     return ()=>{generation.current++;};
-  },[key,scope,signature,d.blocked]);
+  },[key,scope,signature,d?.blocked]);
 
   function store(next:SelectedOutputs) {
     generation.current++;
@@ -50,7 +54,7 @@ export function usePracticeInputs(owner:string,d:PracticeDelivery) {
   }
   function select(input:string,version:OutputVersion,body:OutputSnapshot) {
     const link=links?.find(l=>l.input===input && l.taskId===version.task_id && l.outputId===version.output_id);
-    if(!link) throw Error("来源与当前任务配置不一致。");
+    if(!d || !link) throw Error("来源与当前任务配置不一致。");
     if(body.type!=="workflow") {
       const schema=fieldSchema(d.task,"input",input);
       if(!schema || !validateSchemaValue(schema,body.value).valid) throw Error("版本内容与输入格式不符。");
@@ -62,6 +66,7 @@ export function usePracticeInputs(owner:string,d:PracticeDelivery) {
   }
   const missing=links?.filter(l=>l.required && !Object.prototype.hasOwnProperty.call(selected,l.input)) ?? [];
   async function verify(workflowId?:string) {
+    if(!d)return;
     if(missing.length) throw Error("请先选择必需的上游成果。");
     for(const item of Object.values(selected)) {
       if(item.body.type==="workflow" && workflowCopyId(d.id,item.version.id)!==workflowId)
@@ -74,12 +79,12 @@ export function usePracticeInputs(owner:string,d:PracticeDelivery) {
   const inputs=Object.fromEntries(Object.entries(selected).map(([name,item])=>[name,item.version.id]));
   const effective=useMemo(()=>{
     const fields=Object.entries(selected).filter(([,v])=>v.body.type!=="workflow");
-    if(!fields.length || d.task.mode==="instruction") return d;
+    if(!d || !fields.length || d.task.mode==="instruction") return d;
     return {...d,task:{...d.task,cases:d.task.cases.map(c=>{
       const input=c.input;
       if(!input || typeof input!=="object" || Array.isArray(input)) return c;
       return {...c,input:{...input,...Object.fromEntries(fields.map(([name,item])=>[name,item.body.value]))}};
     })}};
   },[selected,d]);
-  return {selected,inputs,missing,verify,effective,select,clear,error};
+  return {selected,inputs,missing,verify,effective:effective as T,select,clear,error};
 }

@@ -55,7 +55,7 @@ async function call(
       query: {
         action,
         id,
-        ...(action === "assistant-context" ? id : {}),
+        ...(action === "assistant-context" || typeof id==="object" && id ? id : {}),
         catalog: "1",
         course,
         courseId: course,
@@ -865,6 +865,42 @@ async function run() {
     query(`update public.course_assignments set point_placement=null where course_id='${platform}' and id='${exercise}'`);
     assert.equal((await check()).eligibility.canStart,false);
     console.log("PASS practice placement without assessment, missing location rejected");
+    const sourceTask=crypto.randomUUID(),targetTask=crypto.randomUUID();
+    const output={id:"summary",field:"answer",type:"text",name:"Sample output"};
+    const reference={taskId:sourceTask,outputId:output.id,input:"answer",required:true};
+    for(const [order,id] of [sourceTask,targetTask].entries()){
+      const contract={outputs:[output],references:order?[reference]:[]};
+      query(`insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement,output_contract)
+        values('${platform}','${id}',${order+1},'Sample','','[]','','[]','instruction','{"nodeId":"${source}","required":true}','${JSON.stringify(contract)}')`);
+      await call(student,"learning",null,{...start,assignmentId:id});
+    }
+    const openOutputs=(task)=>call(student,"open-platform-outputs",null,{course:platform,task});
+    const from=await openOutputs(sourceTask),to=await openOutputs(targetTask);
+    assert.equal((await openOutputs(sourceTask)).id,from.id);
+    const fromQuery={id:from.id,platform:"1",releaseId:from.releaseId};
+    const toQuery={id:to.id,platform:"1",releaseId:to.releaseId};
+    const keep={releaseId:from.releaseId,outputId:output.id,requestId:crypto.randomUUID(),confirmed:true,
+      body:{type:"text",value:"Sample output",generatedAt:new Date().toISOString()}};
+    const originalVersion=await call(student,"save-output",fromQuery,keep);
+    assert.equal((await call(student,"save-output",fromQuery,keep)).id,originalVersion.id);
+    await call(stranger,"outputs",toQuery,undefined,404);
+    await call(teacher,"outputs",fromQuery,undefined,404);
+    assert.equal((await call(student,"outputs",toQuery)).outputs[0].body,null);
+    const pick={...toQuery,snapshot:originalVersion.id};
+    assert.equal((await call(student,"outputs",pick)).outputs[0].body.value,"Sample output");
+    const submissionWithInput={...submit,assignmentId:targetTask,idempotencyKey:crypto.randomUUID(),
+      response:{kind:"answer",text:"Combined Sample output"}};
+    await call(student,"learning",null,submissionWithInput,409);
+    const selection={answer:originalVersion.id};
+    const withInput={...submissionWithInput,practiceInputs:selection};
+    const linkedAttempt=await call(student,"learning",null,withInput);
+    assert.equal((await call(student,"learning",null,withInput)).attemptId,linkedAttempt.attemptId);
+    await call(student,"learning",null,submissionWithInput,409);
+    await call(student,"revoke-output",fromQuery,{releaseId:from.releaseId,snapshot:originalVersion.id});
+    await call(student,"outputs",pick,undefined,404);
+    const detail=await call(teacher,"learning",{reviewAttemptId:linkedAttempt.attemptId},undefined,200,platform);
+    assert.equal(detail.submission.inputs[0].body.value,"Sample output");
+    console.log("PASS platform opt-in outputs, private scope, required version, immutable submitted reference");
     const pathId=crypto.randomUUID(),unitId=crypto.randomUUID(),stepId=crypto.randomUUID();
     query(`begin;
       insert into public.h5p_contents(id,content_type,title,storage_path,library_name,library_major,library_minor,status,revision,completion_policy,license,package_sha256)

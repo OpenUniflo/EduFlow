@@ -22,3 +22,13 @@ it("omits grading-only values and disallows private inputs in the published proj
   expect(publish({example:true})[0].practice?.cases).toEqual([{id:"c",name:"case",input:{example:true}}]);
   expect(()=>publish({password:"private"})).toThrow();
 });
+
+it("requires identifiable cases for platform workflow outputs",()=>{
+  const workflow={...task,mode:"workflow",workflowTemplateId:"sample",
+    outputContract:{outputs:[{id:"w",name:"Sample",type:"workflow"}],references:[]}};
+  const sample={id:"case",name:"Sample",input:{}};
+  expect(()=>platformTasks({...base,assignments:[workflow]})).toThrow();
+  const publish=(cases:typeof sample[])=>platformTasks({...base,assignments:[{...workflow,classPractice:{minimumRuns:1,cases}}]});
+  expect(()=>publish([sample,sample])).toThrow();
+  expect(publish([sample])).toHaveLength(1);
+});

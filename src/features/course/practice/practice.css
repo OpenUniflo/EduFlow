@@ -1782,3 +1782,11 @@
 }
 
 .ef-practice-snapshot .ef-practice-full-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ef-platform-canvas.cw-run-workspace {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  background: var(--surface);
+  z-index: 120;
+}

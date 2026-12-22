@@ -1,3 +1,4 @@
+import {inputSelection} from "../_lib/platformOutputs.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
 import { requireSafeSubmission } from "../_lib/submissionPrivacy.js";
@@ -149,6 +150,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       attemptId: text(attempt, "id"), attemptNumber: Number(attempt.attempt_number), submittedAt: text(attempt, "submitted_at"),
       learnerUserId: text(attempt, "user_id"), courseId: text(attempt, "course_id"), assignmentId: text(attempt, "assignment_id"),
       response: await reviewAttemptResponse(attempt.response),
+      ...(planCPreview() && objectRow(attempt.response)?.practiceInputs ? {inputs:await (async()=>{
+        const result=await server.rpc("platform_submitted_inputs",{p_actor:user.id,p_attempt:reviewAttemptId});
+        return dataOrThrow(result.data,result.error,"Submitted output references");
+      })()} : {}),
       ...(ids.length ? { attachments:ids.flatMap(id => {
         const file=files.find(row=>row.id===id);
         return file ? [{id, title:file.title, sha256:file.source_sha256, lines:file.parsed_lines}] : [];
@@ -296,6 +301,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         learnerUserId: text(state, "user_id"), learnerName: displayNameById.get(text(state, "user_id")) || "Learner",
         courseId: text(state, "course_id"), assignmentId: text(state, "assignment_id"), status: text(state, "status"),
         submittedAt: state.submitted_at == null ? undefined : text(state, "submitted_at"), acceptedAt: state.accepted_at == null ? undefined : text(state, "accepted_at"),
+        ...(matching && objectRow(attempt.response)?.practiceInputs?{hasInputs:true}:{}),
         ...reviewTerms(state,matching?attempt:undefined), resultId: matching ? reviewed.find(result=>result.attempt_id===attempt.id)?.id : undefined,
         ...(matching ? { attemptId: String(attempt.id), attemptNumber: Number(attempt.attempt_number), response: reviewResponse(attempt.response) } : {}),
       };
@@ -442,6 +448,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assignment lookup");
   if (!assignment) throw new ApiError(404, "assignment_not_found", "Assignment is unavailable");
   await requirePublishedCourse(client, body.courseId);
+  const selected=inputSelection.safeParse(planCPreview() ? request.body?.practiceInputs??{} : {});
+  if(!selected.success || Object.keys(selected.data).length>32)throw new ApiError(400,"invalid_practice_inputs","请选择有效的成果版本。");
+  const practiceInputs=selected.data;
   // Recover an acknowledged submission before checking today's mutable execution conditions.
   if (body.action === 'submit-assignment' && body.idempotencyKey) {
     const savedResult = await client.from('learning_attempts').select('id,response,action_run_id,withdrawn_at').eq('user_id', user.id).eq('course_id', body.courseId).eq('assignment_id', body.assignmentId).eq('idempotency_key', body.idempotencyKey).maybeSingle();
@@ -449,7 +458,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (saved) {
       if (saved.withdrawn_at != null) throw new ApiError(409, 'attempt_withdrawn', 'This Attempt was withdrawn; submit again as a new Attempt.');
       const replay = parseAssignmentResponse(body.response);
-      if (!replay || (saved.action_run_id??null) !== (body.actionRunId??null) || !isDeepStrictEqual(parseAssignmentResponse(saved.response), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', 'This idempotency key belongs to a different execution or response');
+      if (!replay || !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) || !isDeepStrictEqual(parseAssignmentResponse(saved.response), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', 'This idempotency key belongs to a different execution or response');
       const result = await client.from('performance_results').select('id,outcome,feedback').eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).single();
       const persisted = dataOrThrow(result.data, result.error, 'Saved Action result');
       json(response, 200, { status: persisted.outcome === 'passed' ? 'accepted' : persisted.outcome === 'failed' ? 'needs_revision' : 'submitted', accepted: persisted.outcome === 'passed', attemptId: saved.id, resultId: persisted.id, outcome: persisted.outcome, duplicate: true, feedback: persisted.feedback, ...(saved.response?.kind === "workflow" ? { response: saved.response } : {}) }); return;
@@ -538,7 +547,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       persistedSubmission = { ...response, workflowSnapshot: await freezeAssignmentWorkflow(server, user.id, body.courseId, body.assignmentId, templateId, response.runId) };
     }
   }
-  const responseFields = { p_idempotency_key: body.idempotencyKey, p_response: { ...persistedSubmission, submissionMode: "conversation" } };
+  const responseFields = { p_idempotency_key: body.idempotencyKey, p_response: { ...persistedSubmission,...(Object.keys(practiceInputs).length?{practiceInputs}:{}), submissionMode: "conversation" } };
   const assignmentIdentity = { p_learner_user_id: user.id, p_course_id: body.courseId, p_assignment_id: body.assignmentId };
   const recorded = browserReview
     ? await server.rpc("record_browser_assignment_review", { ...assignmentIdentity, ...responseFields })
@@ -547,6 +556,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         p_outcome: evaluation.outcome, p_score: evaluation.score ?? null,
         p_feedback: evaluation.feedback, p_evaluator_kind: evaluation.evaluatorKind,
       });
+  if(planCPreview() && !actionRun && recorded.error?.code==="PT409")
+    throw new ApiError(409,"practice_input_changed","必需的成果未选择、已撤销或与回答不一致，请重新核对。");
   if (browserReview && recorded.error?.message === "assignment_review_already_submitted") {
     throw new ApiError(409, "assignment_state_conflict", "这次作业已有待审查或已通过的提交，请查看已有记录。");
   }

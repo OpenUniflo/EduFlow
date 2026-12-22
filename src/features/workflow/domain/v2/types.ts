@@ -118,7 +118,7 @@ export type WorkflowStepExecutionV2 = {
 };
 export type StepRecovery = { code:string; category:string; message:string; mode:"failure"|"unavailable"; httpStatus?:number };
 export type WorkflowStepV2 = { recovery?:StepRecovery; modelUsage?: {model?:string;inputTokens?:number;outputTokens?:number;totalTokens?:number}; execution?: WorkflowStepExecutionV2; taskId?: string; graphPath?: string[]; namespace?: string[]; parentStepId?: string; stepId: string; runId: string; nodeId: string; invocation: number; attempt: number; status: string; input?: JsonValue; output?: JsonValue; inputRef?: string; outputRef?: string; stateVersionBefore?: number; stateVersionAfter?: number; startedAt?: string; finishedAt?: string; error?: { code: string; message: string; category?: string; retryable?: boolean; externalStatus?: number; httpStatus?: number; reason?: string; provider?: string; model?: string; host?: string; tool?: string; effect?: string; elapsedMs?: number; timeoutMs?: number }; toolCallIds?: string[] };
-export type WorkflowLaunchContext = { deliveryId?:string; releaseId?:string; caseId?:string; rubricVersion?:number; courseId: string; assignmentId: string; workflowTemplateId: string; workflowInput?: JsonValue };
+export type WorkflowLaunchContext = { outputInputs?:Record<string,string>; deliveryId?:string; releaseId?:string; caseId?:string; rubricVersion?:number; courseId: string; assignmentId: string; workflowTemplateId: string; workflowInput?: JsonValue };
 
 
 export type WorkflowRevisionSummary = { revision: number; name: string; createdAt: string; definitionHash: string; availability: "available" };

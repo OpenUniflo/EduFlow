@@ -20,7 +20,7 @@ import {
 } from "@/shared/browser/accountStore";
 import type { PracticeDelivery } from "./model";
 
-export function useCaseFiles(owner: string, d: PracticeDelivery) {
+export function useCaseFiles(owner: string, d: Pick<PracticeDelivery,"id"|"releaseId"|"task">) {
   const key = "workflow-files-" + d.id + "-" + d.releaseId;
   const [choices, set] = useState<Record<string, JsonSchema>>({});
   const [active, busy] = useState<Record<string, boolean>>({});

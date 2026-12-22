@@ -1,3 +1,10 @@
+import {PlatformCases} from "./PlatformCases";
+import {openOutputWorkflow} from "../classroom/taskReview";
+import {workflowCopyId} from "../learningPoints/outputSnapshot";
+import {sameInput,type PracticeRun} from "../classroom/model";
+import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
+import {usePracticeInputs,type OutputContext} from "../classroom/usePracticeInputs";
+import {classRequest} from "../classroom/client";
 import { pendingLearnPath } from "../requiredMicro";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { checkFileCopies } from "@/features/workflow/browser/localFiles";
@@ -444,11 +451,24 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const hasResult = Boolean(result);
   const viewState = practiceViewState({ compatibility, hasResult, confirming });
   const canSubmit = canSubmitPractice(compatibility);
-  const workflowRun = workflowRuns.find(run => run.runId === selectedWorkflowRunId);
+  const [chosenRun,chooseRun]=useState<{run:WorkflowRunV2;row:PracticeRun;key:string}>();
+  const contract=coursePreviewEnabled && !browserFirstRelease && !actionRunId && !blocked ? assignment?.outputContract : undefined;
+  const scopeKey=JSON.stringify([draftKey,runtime?.revision,contract,assignment?.classPractice]);
+  const [opened,setOpened]=useState<{key:string;scope:OutputContext}>();
+  const outputScope=contract && opened?.key===scopeKey ? opened.scope : undefined;
+  const linked=usePracticeInputs(session.userId,outputScope);
+  const source=Object.values(linked.selected).find(s=>s.body.type==="workflow");
+  const activeWork=outputScope && source ? workflowCopyId(outputScope.id,source.version.id) : workflowTemplateId;
+  const scopedCases=browserWorkflow && compatibility==="workflow" && !!(contract?.outputs.length || contract?.references.length) && !!assignment?.classPractice?.cases.length;
+  const matchingRun=outputScope && chosenRun?.key===scopeKey && chosenRun.run.workflowId===activeWork &&
+    chosenRun.run.launchContext?.releaseId===outputScope.releaseId && sameInput(chosenRun.row.outputInputs,linked.inputs) ? chosenRun : undefined;
+  const workflowRun = scopedCases ? matchingRun?.run : workflowRuns.find(run => run.runId === selectedWorkflowRunId);
   const response: AssignmentResponse | null = compatibility === "workflow"
     ? workflowRun ? { kind: "workflow", runId: workflowRun.runId } : null
     : buildPracticeResponse(compatibility, draft);
-  const ready = Boolean(response);
+  const [opening,setOpening]=useState(false);
+  const missingInputs=outputScope ? linked.missing.length>0 : contract?.references.some(link=>link.required);
+  const ready = Boolean(response) && !missingInputs && !opening;
   const submitting = busy;
 
   if (!runtime || !assignment) {
@@ -547,6 +567,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     setBusy(true); setError("");
     try {
       if (!browserFirstRelease || actionRunId) await ensurePracticeStarted();
+      if(outputScope)await linked.verify(workflowRun?.workflowId);
       let payload = response;
       if (!payload) throw new Error("请填写备注或链接。");
       if (browserWorkflow && payload.kind === "workflow" && workflowRun?.compileFingerprint === "langgraph-browser") {
@@ -561,7 +582,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       if (workflowRun) await checkFileCopies(workflowRun.inputReuse, payload);
       const submissionEvaluator = browserAI || payload.kind === "workflow" ? "teacher" : evaluator;
       const submitted = await applicationServices.learnerStateService.submitAssignment(
-        courseId, assignmentId, payload, submissionKey.current, actionRunId, true, submissionEvaluator, assistantSessionId
+        courseId, assignmentId, payload, submissionKey.current, actionRunId, true, submissionEvaluator, assistantSessionId, outputScope?linked.inputs:undefined
       );
       onSubmitted?.(submitted.attemptId);
       const nextAttemptNumber = editingAttemptNumber ?? ((latestAttemptNumber ?? 0) + 1);
@@ -715,6 +736,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次动手任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready} onCancel={() => setConfirming(false)} onConfirm={() => void submit()}>
     {submissionItems}
     <p className="ef-practice-warning" role="note"><AlertTriangle size={15} aria-hidden="true" />提交内容会保存为只读记录；交错了可以撤回这次提交，再重新提交。</p>
+    <SelectedInputs selected={linked.selected}/>
     {evaluatorSection("confirmation")}
     {error ? <p className="ef-practice-error" role="alert">{error}</p> : null}
   </PracticeConfirmDialog>;
@@ -786,6 +808,36 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     beginPracticeOnInput();
     setDraft((current) => ({ ...current, link: value }));
   }
+
+  async function loadOutputs() {
+    setOpening(true);setError("");
+    try {
+      await ensurePracticeStarted();
+      const context=await classRequest<Pick<OutputContext,"id"|"releaseId"|"task"|"blocked">>(
+        "open-platform-outputs",{},{course:courseId,task:assignmentId});
+      setOpened({key:scopeKey,scope:{...context,started:true,platform:true}});
+    } catch(e){setError(e instanceof Error?e.message:"读取课程成果失败，请重试。");}
+    finally {setOpening(false);}
+  }
+  const outputPanel=contract && (contract.outputs.length || contract.references.length) ? <section aria-label="课程成果">
+    {outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} linked={linked}
+      answer={response?.kind==="answer"?response.text:undefined} workflowId={activeWork} runs={matchingRun?[matchingRun.row]:[]}
+      onSelect={async(input,version,body)=>{
+        if(compatibility==="workflow" && scopedCases){
+          if(body.type==="workflow")await openOutputWorkflow(outputScope,version.id,body);
+          linked.select(input,version,body);
+          return;
+        }
+        if(body.type!=="text" || typeof body.value!=="string" || compatibility==="workflow")throw Error("请在工作流画布中使用此成果。");
+        linked.select(input,version,body);
+        if(!draft.note.includes(body.value))updateNote([draft.note,body.value].filter(Boolean).join("\n"));
+      }}/> :
+      <Button disabled={opening || !eligibility?.canStart} onClick={()=>void loadOutputs()}>加载课程成果</Button>}
+    {scopedCases && activeWork && linked.effective && <PlatformCases key={linked.effective.releaseId+activeWork}
+      owner={session.userId} d={linked.effective} workflowId={activeWork} inputs={linked.inputs}
+      disabled={!!missingInputs || busy} verify={linked.verify} select={(run,row)=>chooseRun({key:scopeKey,run,row})}/>}
+    {missingInputs && <p>提交前请选择必需的上游成果。</p>}
+  </section> : null;
 
   const noteField = <Textarea label="提交备注" placeholder={isInstruction ? "写下你的完成过程、关键状态和验证结果…" : "写下复现命令、结果与边界，或说明平台不能执行的部分…"} value={draft.note} onChange={(event) => updateNote(event.target.value)} rows={isInstruction ? 5 : 3} />;
   const linkField = <TextField label="作品 / 外部链接" placeholder="https://…（可选）" value={draft.link} onChange={(event) => updateLink(event.target.value)} icon={<Link2 size={15} />} />;
@@ -867,6 +919,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const draftBody = <div className="ef-practice-draft">
     {eligibilityNotice}
     {historySection}
+    {outputPanel}
     {revisionView}
     {size === "panel" ? requirementsBlock : null}
     {blocked ? <fieldset disabled className="ef-practice-draft-fieldset">{draftSection}</fieldset> : draftSection}
@@ -880,21 +933,22 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
 
   const workflowBody = <div className="ef-practice-workflow">
     {eligibilityNotice}
+    {outputPanel}
     <GitBranch size={22} aria-hidden="true" />
     <h3>在作品画布中完成这次动手任务</h3>
     <p>运行完成后，选择本作业的运行并提交对应版本，由老师验收。</p>
-    {workflowTemplateId ? <Button variant={workflowRun ? "secondary" : "primary"} icon={<ArrowRight size={16} aria-hidden="true" />} disabled={!eligibility?.canStart} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId }, actionRunId))}>进入工作流画布</Button> : <p className="ef-practice-error">该动手任务尚未配置可用的工作流模板。</p>}
+    {scopedCases ? null : workflowTemplateId ? <Button variant={workflowRun ? "secondary" : "primary"} icon={<ArrowRight size={16} aria-hidden="true" />} disabled={!eligibility?.canStart} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId }, actionRunId))}>进入工作流画布</Button> : <p className="ef-practice-error">该动手任务尚未配置可用的工作流模板。</p>}
     {workflowTemplateId && eligibility?.canStart ? <section className="ef-practice-workflow-runs" aria-label="可提交的工作流运行">
-      {workflowRunList === "loading" ? <p role="status">正在读取本作业的运行…</p> : null}
-      {workflowRunList === "failed" ? <p role="alert">运行记录暂时无法读取。<button type="button" onClick={() => setWorkflowRunRefresh(current => current + 1)}>重新读取</button></p> : null}
-      {workflowRunList === "ready" && !workflowRuns.length ? <p>本作业暂无已完成的运行。</p> : null}
-      {workflowRuns.length ? <label>提交哪一次运行
+      {!scopedCases && workflowRunList === "loading" ? <p role="status">正在读取本作业的运行…</p> : null}
+      {!scopedCases && workflowRunList === "failed" ? <p role="alert">运行记录暂时无法读取。<button type="button" onClick={() => setWorkflowRunRefresh(current => current + 1)}>重新读取</button></p> : null}
+      {!scopedCases && workflowRunList === "ready" && !workflowRuns.length ? <p>本作业暂无已完成的运行。</p> : null}
+      {!scopedCases && workflowRuns.length ? <label>提交哪一次运行
         <select aria-label="提交哪一次运行" value={workflowRun?.runId ?? ""} onChange={event => setSelectedWorkflowRunId(event.target.value)}>
           {!workflowRun ? <option value="">请选择已完成的运行</option> : null}
           {workflowRuns.map(candidate => <option key={candidate.runId} value={candidate.runId}>v{candidate.revision} · {formatTime(candidate.finishedAt ?? candidate.createdAt)} · {workflowRunSummary(candidate, 80)}</option>)}
         </select>
       </label> : null}
-      {workflowRunList === "ready" && requestedWorkflowRunId && !workflowRuns.some(candidate => candidate.runId === requestedWorkflowRunId) ? <p role="status">带回的运行不可用于本作业，请选择本作业已完成的运行。</p> : null}
+      {!scopedCases && workflowRunList === "ready" && requestedWorkflowRunId && !workflowRuns.some(candidate => candidate.runId === requestedWorkflowRunId) ? <p role="status">带回的运行不可用于本作业，请选择本作业已完成的运行。</p> : null}
     </section> : null}
     {workflowRun ? <section aria-label="实验报告与逐题记录">
       <h3>实验报告与逐题记录</h3>

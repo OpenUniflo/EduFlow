@@ -5,6 +5,7 @@ import type { MyPracticeSubmission } from "@/shared/learning/practiceSubmission"
 
 export type AssignmentSubmissionReview = {
   termsChanged?: boolean;
+  hasInputs?: boolean;
   assignmentTitle?: string; courseTitle?: string;
   learnerUserId: string;
   learnerName: string;
@@ -24,6 +25,7 @@ export type AssignmentSubmissionReview = {
 
 /** One queue-visible Attempt's complete frozen response, read on demand. */
 export type AssignmentSubmissionDetail = {
+  inputs?:Array<{input:string;version:number;body:{value:unknown}}>;
   attemptId: string;
   attemptNumber: number;
   submittedAt: string;
@@ -43,7 +45,7 @@ export class ApiLearnerStateService {
   }) {}
   startMaterial(courseId: string, materialId: string, nodeId: string) { return this.browser?.startMaterial(courseId) ?? apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-material", courseId, materialId, nodeId }) }); }
   startAssignment(courseId: string, assignmentId: string, actionRunId?: string, conversation = false, repeatAttemptId?: string) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", courseId, assignmentId, actionRunId, conversation, ...(repeatAttemptId ? { repeatAttemptId } : {}) }) }); }
-  submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string) { return apiRequest<AssignmentAttemptResult & { status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
+  submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string, practiceInputs?:Record<string,string>) { return apiRequest<AssignmentAttemptResult & { status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", practiceInputs, courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
   getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string) {
     const params = new URLSearchParams({ courseId, assignmentId });
     if (actionRunId) params.set("actionRunId", actionRunId);

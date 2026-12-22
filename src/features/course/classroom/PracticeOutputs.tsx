@@ -1,14 +1,14 @@
 import {useRef,useState} from "react";
 import type {OutputDeclaration} from "../learningPoints/outputContract";
 import {workflowCopyId,readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
-import type {PracticeDelivery,PracticeRun} from "./model";
+import type {PracticeRun} from "./model";
 import {classRequest,useClassData} from "./client";
-import type {SelectedOutputs,usePracticeInputs} from "./usePracticeInputs";
+import {outputParams,type OutputContext,type SelectedOutputs,type usePracticeInputs} from "./usePracticeInputs";
 import {freezeWork} from "./WorkPreview";
 
 type TraceRow={id:string;title:string;version:number;source_id:string|null;input:string|null;basis:string|null};
 type Props = {
-  owner:string;d:PracticeDelivery;answer?:string;workflowId?:string;runs?:PracticeRun[];
+  owner:string;d:OutputContext;answer?:string;workflowId?:string;runs?:PracticeRun[];
   linked?:ReturnType<typeof usePracticeInputs>;
   onSelect?:(input:string,version:OutputVersion,body:OutputSnapshot)=>void|Promise<void>;
 };
@@ -22,7 +22,7 @@ export function PracticeOutputs(props:Props) {
 function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) {
   const {task,releaseId}=d;
   const contract=task.outputContract!;
-  const scope={id:d.id,releaseId};
+  const scope=outputParams(d.id,releaseId,d.platform);
   const versions=useClassData<{outputs:OutputVersion[]}>("outputs",scope,0,true,owner);
   const [runId,chooseRun]=useState("");
   const run=runs.find(r=>r.runId===runId) ?? runs[0];
@@ -68,7 +68,7 @@ function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) 
   async function save() {
     if(!preview?.output) return;
     if(!d.started) await classRequest("start",{id:d.id},{releaseId});
-    await classRequest("save-output",{id:d.id},{releaseId,requestId:preview.requestId,
+    await classRequest("save-output",scope,{releaseId,requestId:preview.requestId,
       outputId:preview.output.id,body:preview.body,sources:preview.sources,confirmed:true});
     versions.reload();show(undefined);report("成果已保存到本课程，未提交给教师。");
   }
@@ -90,7 +90,7 @@ function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) 
       })}>选用此版</button>}
       {!input && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
         if(!window.confirm("撤销此版本后，后续实践不能再选用。已提交的记录将保留。")) return;
-        await classRequest("revoke-output",{id:d.id},{releaseId,snapshot:item.id});
+        await classRequest("revoke-output",scope,{releaseId,snapshot:item.id});
         versions.reload();show(undefined);
       })}>撤销版本</button>}
     </div>;

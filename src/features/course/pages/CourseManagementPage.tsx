@@ -47,7 +47,7 @@ function ReviewSubmissionDetails({ submission, load, accountId }: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const queuedSnapshot = submission.response?.kind === "workflow" ? submission.response.workflowSnapshot : undefined;
-  const lazySnapshot = Boolean(submission.attemptId && (queuedSnapshot || submission.response?.attachmentSourceIds?.length));
+  const lazySnapshot = Boolean(submission.attemptId && (queuedSnapshot || submission.hasInputs || submission.response?.attachmentSourceIds?.length));
   const snapshot: SubmissionSnapshot | undefined = (detail?.response.kind === "workflow" ? detail.response.workflowSnapshot : undefined) ?? queuedSnapshot;
   const response = detail?.response ?? submission.response;
 
@@ -79,6 +79,10 @@ function ReviewSubmissionDetails({ submission, load, accountId }: {
       {error}
       <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void loadDetail()}>重试</button>
     </div> : null}
+    {detail?.inputs?.map(item=><details key={item.input} className="ef-teach-attachment">
+      <summary>提交时引用 · {item.input} · v{item.version}</summary>
+      <pre>{formatReviewValue(item.body.value)}</pre>
+    </details>)}
     {detail?.attachments?.map(file => <details key={file.id} className="ef-teach-attachment">
       <summary>阅读提交附件 · {file.title}</summary>
       <details className="ef-teach-checksum"><summary>文件校验值</summary><code>{file.sha256}</code></details>

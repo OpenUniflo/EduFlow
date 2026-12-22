@@ -1,3 +1,4 @@
+import {platformOutputTask} from "../_lib/platformOutputs.js";
 import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
 import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
@@ -336,12 +337,12 @@ async function rowsFor(db: DB, round: string, withWorkflow = false) {
 export default handleApi(async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   const preview = planCPreview();
-  const { user } = await createUserSupabase(req),
+  const { user,client } = await createUserSupabase(req),
     db = createServerSupabase(),
     actor = user.id;
   const op = req.query.action,
     b = req.body ?? {};
-  const writes = ["save-output","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
+  const writes = ["open-platform-outputs","save-output","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
   if (req.method !== (writes.includes(String(op)) ? "POST" : "GET"))
     return methodNotAllowed(
       res,
@@ -361,7 +362,7 @@ export default handleApi(async (req, res) => {
       "submit",
       "withdraw",
       "own-submission",
-      "outputs","save-output","revoke-output",
+      "open-platform-outputs","outputs","save-output","revoke-output",
     "check-case",
     ].includes(String(op))
   ) {
@@ -731,9 +732,18 @@ export default handleApi(async (req, res) => {
     });
     return;
   }
+  if(op==="open-platform-outputs"){
+    if(!preview)throw missing();
+    const scope=parse(z.strictObject({course:text,task:text}),b);
+    json(res,200,await platformOutputTask(client,db,actor,scope));
+    return;
+  }
   if (op==="outputs" || op==="save-output" || op==="revoke-output") {
     if (!preview) throw missing();
-    const d=await deliveryFor(db,actor,parse(uuid,req.query.id));
+    const outputScopeId=parse(uuid,req.query.id);
+    const d=req.query.platform==="1"
+      ? await platformOutputTask(client,db,actor,{id:outputScopeId})
+      : await deliveryFor(db,actor,outputScopeId);
     if (parse(uuid,op==="outputs" ? req.query.releaseId : b.releaseId)!==d.releaseId)
       throw new ApiError(409,"task_updated","题面已更新，请刷新后核对成果。");
     const scope={p_actor:actor,p_delivery:d.id,p_release:d.releaseId};
