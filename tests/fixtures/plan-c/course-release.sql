@@ -87,6 +87,26 @@ begin
     'revisionId',shared_point||':r1','tasks','[]'::jsonb,'materials','[]'::jsonb);
   snapshot := jsonb_insert(snapshot,'{chapters,0,nodes,1}',shared_item);
   declare
+    only_micro jsonb:=jsonb_set(snapshot #- '{chapters,0,nodes,0}','{chapters,0,nodes,0,content}','""');
+  begin
+    insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+      values(shared_point||':empty',shared_point,3,'Sample shared','','conceptual','[]',teacher::text,'Sample');
+    only_micro:=jsonb_set(only_micro,'{chapters,0,nodes,0,revisionId}',to_jsonb(shared_point||':empty'));
+    begin
+      update public.micro_learning_paths set status='draft' where id=path;
+      perform public.publish_class_course(teacher,room,course,1,
+        jsonb_set(only_micro,'{chapters,0,nodes,0,materials}','[{"id":"attachment"}]'),
+        '[]','update',array[student],request,'{}');
+      raise exception 'Attachment and unpublished Micro counted as activity';
+    exception when invalid_parameter_value then null; end;
+    perform public.publish_class_course(teacher,room,course,1,only_micro,'[]','update',array[student],request,'{}');
+    if not exists(select from public.class_micro_progress(student) where path_id=path and available)
+      or exists(select from public.class_task_deliveries where student_id=student)
+      then raise exception 'Micro-only publication lost path or invented task'; end if;
+    raise sqlstate 'ZX004';
+  exception when sqlstate 'ZX004' then null;
+  end;
+  declare
     parent text:='outside-'||course;
   begin
     insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
