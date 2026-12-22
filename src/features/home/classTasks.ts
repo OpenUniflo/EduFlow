@@ -8,9 +8,10 @@ export function panelTasks(tasks:MyTaskOverview[], groups:StudentCourseGroup[],c
   for(const group of groups){
     const plan=counts.find(c=>c.classId===group.classId && c.courseId===group.courseId && c.revision===group.revision)?.tasks??[];
     const current=currentTasks(group.deliveries);
-    const next=plan.find(t=>t.required!==false && current.some(d=>d.taskId===t.id && d.latest?.status!=="accepted"));
+    const next=plan.find(t=>t.required!==false && current.some(d=>d.taskId===t.id && (d.latest?.withdrawn_at || (d.latest?.status!=="accepted" &&
+      !(d.latest?.status==="submitted" && t.completionCriterion!=="accepted")))));
     for(const d of current){
-      const status=d.latest?.status??(d.started?"started":"not_started");
+      const status=(d.latest?.withdrawn_at ? undefined : d.latest?.status)??(d.started?"started":"not_started");
       if(status==="accepted" || (status==="not_started" && d.taskId!==next?.id))continue;
       const required=plan.find(t=>t.id===d.taskId)?.required;
       rows.push({id:"delivery:"+d.id,deliveryId:d.id,courseId:d.courseId,courseTitle:d.courseTitle+" · "+d.className+

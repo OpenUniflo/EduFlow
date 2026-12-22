@@ -22,6 +22,7 @@ export type PageSearchItem = {
 };
 
 export type CourseSearchItem = {
+  path?: string;
   id: string;
   title: string;
   meta: string;

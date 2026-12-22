@@ -1,4 +1,6 @@
-import { atlasEnabled, knowledgePanelHref } from "@/shared/atlasVisibility";
+import { classSearchItems } from "../search/classSearch";
+import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
+import { coursePreviewEnabled, atlasEnabled, knowledgePanelHref } from "@/shared/atlasVisibility";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -152,7 +154,15 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
     }
   }, [open, session]);
 
-  const results = useMemo(() => data ? filterGlobalSearch(data, query) : null, [data, query]);
+  const enabled = open && coursePreviewEnabled && session?.role === "student";
+  const {groups:classGroups, counts} = useStudentCourseCatalog(session, enabled);
+  useEffect(() => { close(); setQuery(""); }, [session?.userId, session?.role, close]);
+  const results = useMemo(() => {
+    if (!data) return null;
+    if (!enabled || !classGroups.length) return filterGlobalSearch(data, query);
+    const extra = classSearchItems(classGroups, counts, !!query.trim());
+    return filterGlobalSearch({...data, courses:[...data.courses,...extra]}, query, {courses:query.trim()?10:5});
+  }, [data, query, enabled, classGroups, counts]);
 
   const runAction = useCallback((action: ActionSearchItem) => {
     if (action.id === "new-workflow") {
@@ -198,7 +208,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
       title: item.title,
       meta: item.meta,
       icon: BookOpen,
-      onSelect: () => navigate(`/courses/${encodeURIComponent(item.id)}`)
+      onSelect: () => navigate(item.path ?? `/courses/${encodeURIComponent(item.id)}`)
     }));
     const knowledge: Entry[] = results.knowledge.items.map((item: KnowledgeSearchItem) => ({
       key: `knowledge:${item.id}`,

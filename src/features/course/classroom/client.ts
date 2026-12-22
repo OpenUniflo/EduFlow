@@ -56,8 +56,8 @@ export function useClassData<T>(
   }>();
   useEffect(() => {
     let live = true;
-    if (enabled)
-      void classRequest<T>(
+    if (!enabled) setResult(undefined);
+    else void classRequest<T>(
         action,
         Object.fromEntries(new URLSearchParams(query)),
       )

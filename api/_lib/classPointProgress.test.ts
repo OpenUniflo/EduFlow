@@ -38,6 +38,7 @@ it("uses the same denominator for granted class catalog entries",async()=>{
   const counts=await readClassCourseCounts(db as unknown as Parameters<typeof readClassCourseCounts>[0],"s",
     [{...row,title:"Task",classId:"a",courseId:"c"}],[grant]);
   expect(counts[0]).toMatchObject({knowledgeCount:1,learnedCount:1});
+  expect(counts[0].sections).toStrictEqual([{id:"point",title:"Topic",chapter:"Chapter"}]);
 });
 
 it("requires both a configured reading and an effective submission without awarding shared mastery",()=>{

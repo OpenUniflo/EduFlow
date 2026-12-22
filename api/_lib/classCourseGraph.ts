@@ -106,7 +106,7 @@ export function issuedCourseMap(snapshot: ClassCourseMap, rows: IssuedTask[], re
 type IssuedCourse = IssuedTask & PointDelivery & { classId: string; courseId: string };
 
 // The caller has already selected only the learner's own deliveries in current
-// memberships. Read one edition per class/course, and return only aggregate counts.
+// memberships. Read one edition per class/course, and include search labels only for a matching full grant.
 export async function readClassCourseCounts(db: ClassDB, actor: string, deliveries: IssuedCourse[], access: CourseAccess[] = []) {
   const latest = new Map<string, Pick<CourseAccess, "id" | "classId" | "courseId" | "publishedAt" | "revision">>();
   const scoped = new Map<string, IssuedCourse[]>();
@@ -129,14 +129,14 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     revisions.add(row.revision);
     versions.set(row.courseId, revisions);
   }
-  const editions = new Map<string, {snapshot:ClassCourseMap; chapters: number; knowledge: Set<string>; tasks:{id:string;required?:boolean}[]}>();
+  const editions = new Map<string, {snapshot:ClassCourseMap; chapters: number; knowledge: Set<string>; tasks:{id:string;required?:boolean;completionCriterion?:"submitted"|"accepted"}[]}>();
   for (const [courseId, revisions] of versions) {
     const result = await db.from("class_course_editions").select("revision,course_map").eq("course_id", courseId).in("revision", [...revisions]);
     for (const row of dataOrThrow(result.data, result.error, "Issued course counts") ?? []) {
       const chapters = (row.course_map as ClassCourseMap).chapters;
       editions.set(JSON.stringify([courseId, row.revision]), {
         snapshot:row.course_map as ClassCourseMap, chapters: chapters.length,
-        tasks: Array.from(new Map(chapters.flatMap(ch=>ch.nodes.flatMap(n=>(n.tasks??[]).map(t=>[t.id,{id:t.id,required:t.required}] as const)))).values()),
+        tasks: Array.from(new Map(chapters.flatMap(ch=>ch.nodes.flatMap(n=>(n.tasks??[]).map(t=>[t.id,{id:t.id,required:t.required,completionCriterion:t.completionCriterion}] as const)))).values()),
         knowledge: new Set(chapters.flatMap(ch => ch.nodes.map(n => n.id))),
       });
     }
@@ -147,14 +147,15 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     const edition = editions.get(JSON.stringify([row.courseId, row.revision]));
     const selected = deliveriesForEdition(scoped.get(key) ?? [], row.revision, row.revision);
     const tasks = edition?.tasks.flatMap(task => taskProjection(selected, row.revision, task))
-      .map(({ id, required }) => ({ id, required })) ?? [];
+      .map(({ id, required, completionCriterion }) => ({ id, required, completionCriterion })) ?? [];
     const grant=access.find(g=>g.classId===row.classId && g.courseId===row.courseId && g.revision===row.revision);
     const learned=new Set([...edition?.knowledge??[]].filter(id=>acquired.has(id)));
     const progress=grant && edition ? classPointProgress(actor,grant,edition.snapshot,
       scoped.get(key)??[],row.revision,learned) : undefined;
     return edition ? [{
       classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
-      ...(progress ? {points:progress} : {}),
+      ...(progress ? {points:progress,sections:Array.from(new Map(edition.snapshot.chapters.flatMap(ch=>
+        ch.nodes.map(({id,title})=>[id,{id,title,chapter:ch.title}] as const))).values())} : {}),
       knowledgeCount: edition.knowledge.size - (progress?.optional.length ?? 0), learnedCount: progress?.learned.length ?? learned.size,
     }] : [];
   });
