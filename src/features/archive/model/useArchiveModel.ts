@@ -34,7 +34,7 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
     if (!session) return new Map();
     return new Map(runtimes.map((runtime) => [runtime.course.id, applicationServices.learningProgressRepository.getCourseState(session.userId, runtime.course.id)]));
   }, [refreshToken, revision, runtimes, session]);
-  const granted=useClassData<{points:ClassMapPoint[]}>("map-points",{},refreshToken,!!session,session?.userId??"");
+  const granted=useClassData<{points:ClassMapPoint[];learningPoints?:boolean}>("map-points",{},refreshToken,!!session,session?.userId??"");
   const baseGraph = useMemo(() => session
     ? applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId))
     : applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess), [refreshToken, revision, session]);
@@ -47,5 +47,5 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
       return { model: null, error };
     }
   }, [courseStates, governance, graph, records, runtimes]);
-  return { classPoints:granted.data?.points, governance, revision, runtimes, courseStates, graph, records, model: built.model as ArchiveModel | null, error: built.error };
+  return { mapLearning:granted.data?.learningPoints===true, classPoints:granted.data?.points, governance, revision, runtimes, courseStates, graph, records, model: built.model as ArchiveModel | null, error: built.error };
 }

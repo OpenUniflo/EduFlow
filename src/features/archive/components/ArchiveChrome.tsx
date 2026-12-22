@@ -136,8 +136,10 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
 
 const RELATION_LABEL: Record<string, string> = { prerequisite: "前置", enables: "使能", related: "相关" };
 
-export function ArchiveNodePanel({ node, model, pointEntries, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
+export function ArchiveNodePanel({ node, model, learningEntries, onLearn, pointEntries, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
   node: ArchiveNode;
+  learningEntries?: {id:string;label:string}[];
+  onLearn?: (pathId:string)=>void;
   pointEntries?: {label:string;path:string}[];
   onPointEntry?: (path:string)=>void;
   model: ArchiveModel;
@@ -175,6 +177,13 @@ export function ArchiveNodePanel({ node, model, pointEntries, onPointEntry, edge
         {node.isMine || issued ? <span>我的学习状态 · {knowledgeStateLabelFor(node.status)}</span> : null}
       </div>
       <p className="ef-atlas-detail-description">{node.description}</p>
+      {!!learningEntries?.length && !focusedCourseId && <section>
+        <h3>直接学习</h3>
+        <div className="ef-atlas-course-links">{learningEntries.map(entry=>
+          <button type="button" key={entry.id} onClick={()=>onLearn?.(entry.id)}>
+            <BookOpen size={12} aria-hidden />{entry.label}<ArrowRight size={12} aria-hidden />
+          </button>)}</div>
+      </section>}
       {!!pointEntries?.length && !focusedCourseId && <section>
         <h3>所在课程</h3>
         <div className="ef-atlas-course-links">{pointEntries.map(entry=>

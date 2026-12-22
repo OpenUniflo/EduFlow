@@ -7,7 +7,7 @@ const point={id:"point",title:"Topic",content:"",materials:[],tasks:[task]};
 const map={title:"Test",chapters:[{id:"chapter",title:"Chapter",nodes:[point]}]};
 const row:PointDelivery={id:"delivery",taskId:"task",publishedAt:"2026-01-01",revision:1,
   latest:{status:"submitted",created_at:"2026-01-02"}};
-const project=(rows:PointDelivery[],snapshot=map)=>classPointProgress("s",grant,snapshot,rows,1,new Set(["point"]));
+const project=(rows:PointDelivery[],snapshot:import("../../src/features/course/classroom/courseMap").ClassCourseMap=map)=>classPointProgress("s",grant,snapshot,rows,1,new Set(["point"]));
 it("keeps an undelivered requirement opaque and never grants completion from an unrelated knowledge record",()=>{
   const progress=project([]);
   expect(progress.learned).toEqual([]);

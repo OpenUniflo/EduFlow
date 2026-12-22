@@ -20,6 +20,8 @@ import { buildCourseGraphData, type CourseGraphData } from "@/features/course/ru
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 import { courseEntryState } from "@/features/course/pages/courseEntry";
 import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
+import { mapLearningEntries } from "../model/mapLearning";
+import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classroomArchiveCourses, classroomPointEntries } from "../model/classroomCourses";
 import { rememberCourseEnterSnapshot, rememberCourseOrigin, readArchiveCourseView, rememberArchiveCourseView } from "@/features/course/immersive/courseTransition";
 import { summarizeLearnerState } from "@/features/course/immersive/learnerStateProjection";
@@ -183,7 +185,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       panel: ["people","share","notifications"].includes(parsed.panel ?? "") ? undefined : parsed.panel };
   }, [location.search]);
   const [refreshToken, setRefreshToken] = useState(0);
-  const { classPoints, governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
+  const { mapLearning, classPoints, governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
   const classCatalog = useStudentCourseCatalog(session, Boolean(session && session.role === "student"));
   const classroomCourses = useMemo<ArchiveCourse[]>(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts), [classCatalog.counts, classCatalog.groups]);
   // The URL owns the focus. A node deep link may keep its parent course.
@@ -935,6 +937,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {selectedNode && !assistantDraft ? (
         <ArchiveNodePanel
           node={selectedNode}
+          learningEntries={mapLearning && session && selectedNode.scope==="global"
+            ? mapLearningEntries(selectedNode.id,applicationServices.microLearningRepository) : []}
+          onLearn={pathId=>{
+            const entry=createMicroLearningNavigation(selectedNode.id,{pathId,returnTo:location.pathname+location.search});
+            navigate(entry.to,{state:entry.state});
+          }}
           pointEntries={pointEntries}
           onPointEntry={path=>navigate(path,{state:courseEntryState("archive",location.pathname+location.search)})}
           model={model}

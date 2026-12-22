@@ -523,7 +523,7 @@ export default handleApi(async (req, res) => {
     if (role !== "teacher" && role !== "admin") throw missing();
   }
   if (op==="map-points") {
-    json(res,200,{points:preview ? await readClassMapPoints(db,actor) : []});
+    json(res,200,{learningPoints:preview,points:preview ? await readClassMapPoints(db,actor) : []});
     return;
   }
   if (op==="complete-reading") {
