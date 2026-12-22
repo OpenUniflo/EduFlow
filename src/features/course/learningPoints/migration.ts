@@ -96,3 +96,56 @@ export function planPointMigration(source: Source, proofs: readonly SourceProof[
     assignments.filter(row => row.reason).length + conflicts.length + missingFromMap.length + orphanLinks.length + unusedProofs.length;
   return { scope, positions, assignments, conflicts, missingFromMap, orphanLinks, unusedProofs, unresolved };
 }
+
+/** Compare one already-scoped source export with its persisted ledger. Missing
+ * source rows are reported, never interpreted as instructions to delete. */
+export type LedgerIdentity = {
+  sourceEnvironment: string;
+  positionKey: string;
+  sourceDigest: string;
+  ruleVersion: string;
+  decision: "review" | "reference" | "copy";
+  targetRevisionId: string | null;
+};
+
+export function reconcilePointMappings(
+  sourceEnvironment: string,
+  plan: ReturnType<typeof planPointMigration>,
+  sourceDigests: ReadonlyMap<string, string>,
+  ledger: readonly LedgerIdentity[],
+) {
+  if (!sourceEnvironment.trim()) throw new Error("Missing migration source");
+  const existing = new Map<string, LedgerIdentity>();
+  const conflicts = new Set(plan.conflicts);
+  const prefix = JSON.stringify(plan.scope).slice(0, -1) + ',"coverage",';
+  for (const row of ledger) {
+    if (row.sourceEnvironment !== sourceEnvironment || !row.positionKey.startsWith(prefix)) continue;
+    if (existing.has(row.positionKey)) conflicts.add(row.positionKey);
+    existing.set(row.positionKey, row);
+  }
+  const insert: string[] = [], skip: string[] = [], review: string[] = [];
+  const missing = new Set(existing.keys());
+  for (const position of plan.positions) {
+    const key = position.key;
+    missing.delete(key);
+    if (conflicts.has(key)) continue;
+    const digest = sourceDigests.get(key);
+    const previous = existing.get(key);
+    if (!digest || !/^[0-9a-f]{64}$/.test(digest)) {
+      review.push(key);
+    } else if (previous && (previous.ruleVersion !== "1.6" || previous.sourceDigest !== digest ||
+      previous.decision !== position.action ||
+      (position.action === "reference" && previous.targetRevisionId !== position.sourceRevision) ||
+      (position.action === "copy" && (!previous.targetRevisionId || previous.targetRevisionId === position.sourceRevision)))) {
+      conflicts.add(key);
+    } else if (position.action === "review") {
+      review.push(key);
+    } else if (previous) {
+      skip.push(key);
+    } else {
+      insert.push(key);
+    }
+  }
+  return { insert, skip, review, conflicts: [...conflicts], missing: [...missing],
+    ready: !plan.unresolved && !conflicts.size && !missing.size && !review.length };
+}

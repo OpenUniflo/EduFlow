@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { routeOnlyRuntime as runtime } from "../runtime/courseFoundation.fixture";
-import { planPointMigration } from "./migration";
+import { planPointMigration, reconcilePointMappings } from "./migration";
 
 const platform = { kind: "platform" as const, runtime };
 const coverage = runtime.curriculumCoverages[0];
@@ -55,5 +55,25 @@ describe("P1 learning point dry run", () => {
     expect(report.assignments[0].reason).toBe("not-issued");
     expect(report.missingFromMap).toEqual(["issued"]);
     expect(report.positions[0].key).not.toBe(planPointMigration({ ...source, classId: "b" }).positions[0].key);
+  });
+});
+
+describe("migration ledger reconciliation", () => {
+  const plan = planPointMigration(platform, [proof]);
+  const key = proof.positionKey;
+  const digests = new Map([[key, proof.originalDigest]]);
+  const record = { sourceEnvironment: "isolated", positionKey: key, ruleVersion: "1.6",
+    sourceDigest: proof.originalDigest, decision: "reference" as const, targetRevisionId: proof.revisionId };
+  it("isolates environments and skips exactly verified replays", () => {
+    expect(reconcilePointMappings("other", plan, digests, [record])).toMatchObject({ insert: [key], ready: true });
+    expect(reconcilePointMappings("isolated", plan, digests, [record])).toMatchObject({ skip: [key], insert: [], ready: true });
+  });
+  it("blocks duplicate rows, changed sources and missing evidence", () => {
+    for (const rows of [[record, record], [{ ...record, targetRevisionId: "other" }], [{ ...record, ruleVersion: "1" }]]) {
+      expect(reconcilePointMappings("isolated", plan, digests, rows)).toMatchObject({ ready: false, conflicts: [key] });
+    }
+    expect(reconcilePointMappings("isolated", plan, new Map(), [])).toMatchObject({ ready: false, review: [key] });
+    expect(reconcilePointMappings("isolated", { ...plan, positions: [] }, digests, [record]))
+      .toMatchObject({ ready: false, missing: [key] });
   });
 });
