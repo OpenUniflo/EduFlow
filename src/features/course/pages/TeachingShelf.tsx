@@ -33,6 +33,7 @@ export type CatalogCourse = {
   lifecycle: "draft" | "published" | "archived";
   updatedAt?: string;
   class_scoped: boolean;
+  hasHistory?:boolean;
   edition?: number;
   revision?: number;
 };
@@ -292,7 +293,7 @@ export function TeachingShelf({
                     设计课程
                   </Link>
                 )}
-                {c.edition ? (
+                {c.edition || c.hasHistory ? (
                   <Link to={views(c)}>
                     作业汇总 {pending > 0 && <b>{pending}</b>}
                   </Link>

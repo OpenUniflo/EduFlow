@@ -104,11 +104,13 @@ async function draft(db: DB, actor: string, courseId: string) {
   const course = data(
     await db
       .from("courses")
-      .select("author_user_id")
+      .select("author_user_id,lifecycle")
       .eq("id", courseId)
       .maybeSingle(),
   );
   if (course?.author_user_id !== actor) throw missing();
+  if (planCPreview() && course.lifecycle==="archived")
+    throw new ApiError(409,"course_archived","课程已归档，请先恢复为草稿后再发布。");
   const row = data(
     await db
       .from("course_authoring_drafts")
@@ -647,18 +649,22 @@ export default handleApi(async (req, res) => {
     const definitions = new Map(templates.map(t=>[t.id,t.definition]));
     const pinned=templateIds.filter(id=>id.startsWith("teach:")).map(id=>id.slice(6)).filter(id=>uuid.safeParse(id).success);
     if(pinned.length) for(const row of data(await db.from("teaching_workflow_versions").select("id,definition:document->root->definition").eq("owner_user_id",actor).in("id",pinned))??[])definitions.set("teach:"+row.id,row.definition);
+    const activeEditions=preview ? new Map((await allRows(db.from("active_class_editions")
+      .select("course_id,revision").in("course_id",ids).order("course_id"),"Active issued courses"))
+      .map(row=>[String(row.course_id),Number(row.revision)])) : undefined;
     const published = new Map<string,number>();
     for (const e of data(editions) ?? []) published.set(e.course_id, Math.max(e.revision, published.get(e.course_id) ?? 0));
     json(res, 200, { learningPoints:preview, courses: courses.map(c => {
       const d = byCourse.get(c.id);
       const rt = d?.runtime as SavedCourseDraft["previewRuntime"] | undefined;
-      const edition = published.get(c.id);
+      const historical=published.get(c.id);
+      const edition = c.class_scoped && activeEditions ? activeEditions.get(c.id) : historical;
       const ready = c.class_scoped && rt ? buildClassTasks(rt,new Map(rt.curriculumCoverages.map(c=>[c.nodeId,c.nodeId])),{},preview ? new Set(rt.curriculumCoverages.map(c=>c.nodeId).filter(id=>id.startsWith("draft-"))) : undefined,preview).tasks.filter(t=>!templateIssue(t,definitions.get(t.workflowTemplateId))).length : undefined;
       return { ...c, title: rt?.course.title ?? c.title, goal: rt?.course.targetOutcome ?? c.target_outcome,
         lifecycle: c.lifecycle === "archived" ? "archived" : edition ? "published" : c.lifecycle,
         chapters: rt?.chapters.length ?? chapters.filter(row=>row.course_id===c.id).length,
         knowledge: new Set(rt?.curriculumCoverages.map(k => k.nodeId) ?? coverages.filter(row=>row.course_id===c.id).map(row=>row.node_id)).size,
-        ready, tasks: rt?.assignments.length ?? assignments.filter(row=>row.course_id===c.id).length, edition, updatedAt:d?.updated_at, revision: d?.revision };
+        ready, ...(preview && historical ? {hasHistory:true}:{}), tasks: rt?.assignments.length ?? assignments.filter(row=>row.course_id===c.id).length, edition, updatedAt:d?.updated_at, revision: d?.revision };
     }) });
     return;
   }

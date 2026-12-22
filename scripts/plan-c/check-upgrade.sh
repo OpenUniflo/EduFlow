@@ -45,3 +45,4 @@ end $$;
 SQL
   echo "Upgrade pass $run reconciled in ${SECONDS}s cumulative"
 done
+sql <tests/fixtures/plan-c/legacy-archive.sql

@@ -20,7 +20,7 @@ export function TeachingCatalog({
   onLifecycle(id: string, lifecycle: CatalogCourse["lifecycle"]): void;
 }) {
   const [filter, setFilter] = useState("全部");
-  const result = useClassData<{ courses: CatalogCourse[] }>(
+  const result = useClassData<{ courses: CatalogCourse[];learningPoints?:boolean }>(
     "owned-courses",
     {},
     revision,
@@ -150,8 +150,12 @@ export function TeachingCatalog({
               {pending?.kind === "copy"
                 ? "复制章节、知识点和任务，生成独立草稿。班级关联和学生记录仅保留在原课程中。"
                 : pending?.kind === "restore"
-                  ? "课程会作为草稿回到「我的课程」，可继续编辑。"
-                  : "课程将移到「已归档」。已有的班级提交仍可查看，之后可以恢复课程。"}
+                  ? result.data?.learningPoints && pending.course.class_scoped
+                    ? "恢复后课程为草稿。需要重新发布到班级，学生才能继续学习。"
+                    : "课程会作为草稿回到「我的课程」，可继续编辑。"
+                  : result.data?.learningPoints && pending?.course.class_scoped
+                    ? "归档后，各班学生将不能继续阅读课程或提交任务。已有提交和反馈会保留。"
+                    : "课程将移到「已归档」。已有的班级提交仍可查看，之后可以恢复课程。"}
             </p>
             {error && <p role="alert">{error}</p>}
             <footer>

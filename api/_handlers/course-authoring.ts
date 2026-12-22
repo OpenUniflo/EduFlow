@@ -91,6 +91,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (!author || (author.class_scoped && author.author_user_id!==user.id)) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
 
 
+  if (author.class_scoped && author.lifecycle==="archived" && request.method!=="GET" && planCPreview())
+    throw new ApiError(409,"course_archived","课程已归档，请先恢复为草稿后再编辑。");
+
   if (request.method === "POST" && ["bound-rubric","reword-rubric"].includes(request.body?.action)) {
     const {assignmentId,action,id,version,previous,next}=request.body;
     if(typeof assignmentId!=="string")throw new ApiError(400,"assignment_required","请选择作业。");

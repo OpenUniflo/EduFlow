@@ -335,6 +335,33 @@ begin
     raise exception 'An unreviewed submission carried a review timestamp';
   end if;
   perform public.review_class_submission(teacher,submission_key,'accepted','Sample review');
+  begin
+    update public.courses set lifecycle='archived' where id=course;
+    if exists(select from public.class_course_access where course_id=course)
+      or exists(select from public.visible_class_deliveries where id=delivery_key)
+      or exists(select from public.visible_class_readings where student_id=student and course_id=course)
+      or exists(select from public.class_map_points where course_id=course)
+      or not exists(select from public.class_task_submissions where id=submission_key and feedback='Sample review')
+      or not exists(select from public.class_point_readings where student_id=student and course_id=course) then
+      raise exception 'Archive leaked teaching access or destroyed historical data';
+    end if;
+    begin
+      update public.class_task_deliveries set started_at=now() where id=delivery_key;
+      raise exception 'Archived course accepted start';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      insert into public.class_course_access(class_id,student_id,course_id,revision) values(room,student,course,1);
+      raise exception 'Archived course granted new access';
+    exception when insufficient_privilege then null;
+    end;
+    update public.courses set lifecycle='draft' where id=course;
+    if exists(select from public.visible_class_deliveries where id=delivery_key) then
+      raise exception 'Reopening a draft republished an archived edition';
+    end if;
+    raise sqlstate 'ZX002';
+  exception when sqlstate 'ZX002' then null;
+  end;
   if public.classwork_latest_receipts(array[delivery_key])#>>'{0,reviewed_at}' is null then
     raise exception 'Review timestamp was not projected';
   end if;
