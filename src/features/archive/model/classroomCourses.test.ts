@@ -53,3 +53,16 @@ describe("class Courses on the map", () => {
     expect(results?.courses.items[0]?.course.classroom?.deliveryId).toBe("two");
   });
 });
+
+it("links one private identity to the right course revisions and independent progress",async()=>{
+  const {classroomPointEntries}=await import("./classroomCourses");
+  const grants=[delivery("first","a","Alpha"),{...delivery("second","b","Beta"),revision:4}];
+  const counts=grants.map((item,i)=>({...item,chapterCount:1,knowledgeCount:1,learnedCount:i,
+    points:{learned:i?["n"]:[],optional:[],learning:[],pending:i?[]:["n"]}}));
+  const courses=classroomArchiveCourses(groupStudentDeliveries([],grants),counts);
+  const points=grants.map(item=>({...item,id:"n",revisionId:"r",title:"Point",description:"",type:"conceptual" as const,authored:false}));
+  const rows=classroomPointEntries(points,courses,counts);
+  expect(rows[0]).toMatchObject({label:expect.stringContaining("Alpha · v2 · 待发放"),path:"/classwork/first/course?point=n"});
+  expect(rows[1]).toMatchObject({label:expect.stringContaining("Beta · v4 · 已完成"),path:"/classwork/second/course?point=n"});
+  expect(classroomPointEntries([{...points[0],revision:4}],courses,counts)).toEqual([]);
+});

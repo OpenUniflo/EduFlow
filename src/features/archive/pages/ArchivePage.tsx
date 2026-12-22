@@ -20,7 +20,7 @@ import { buildCourseGraphData, type CourseGraphData } from "@/features/course/ru
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 import { courseEntryState } from "@/features/course/pages/courseEntry";
 import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
-import { classroomArchiveCourses } from "../model/classroomCourses";
+import { classroomArchiveCourses, classroomPointEntries } from "../model/classroomCourses";
 import { rememberCourseEnterSnapshot, rememberCourseOrigin, readArchiveCourseView, rememberArchiveCourseView } from "@/features/course/immersive/courseTransition";
 import { summarizeLearnerState } from "@/features/course/immersive/learnerStateProjection";
 import { useDomainGovernance } from "@/features/knowledge/domain/domainStore";
@@ -183,7 +183,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       panel: ["people","share","notifications"].includes(parsed.panel ?? "") ? undefined : parsed.panel };
   }, [location.search]);
   const [refreshToken, setRefreshToken] = useState(0);
-  const { governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
+  const { classPoints, governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
   const classCatalog = useStudentCourseCatalog(session, Boolean(session && session.role === "student"));
   const classroomCourses = useMemo<ArchiveCourse[]>(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts), [classCatalog.counts, classCatalog.groups]);
   // The URL owns the focus. A node deep link may keep its parent course.
@@ -198,7 +198,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     if(!session || !issued || !data || data.revision!==issued.revision)return;
     const rows=classCatalog.deliveries.filter(row=>row.courseId===issued.courseId && row.classId===issued.classId);
     const runtime=classroomCourseRuntime(data.map,issued.classId,issued.courseId,issued.revision);
-    const state=classroomCourseState(data.map,rows,session.userId,issued.revision);
+    const state=classroomCourseState(data.map,rows,session.userId,issued.revision,{courseId:issued.courseId,currentRevision:issued.revision});
     const knowledge=Array.from(new Map([...records,...data.statuses].map(row=>[row.nodeId,row])).values());
     const merged={
       ...graph,
@@ -271,16 +271,20 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const currentChapterId = useMemo(() => focusedGraphData
     ? selectCurrentChapterId({ chapters: focusedGraphData.chapters, nodes: focusedGraphData.knowledgeNodes })
     : null, [focusedGraphData]);
-  // Both the Archive course bar and the course page read the same projection:
-  // learned/practicing/mastered all count as 已学.
-  const focusedLearned = useMemo(() => focusedGraphData
+  // Class additions can change completion without changing global knowledge.
+  const focusedLearned = useMemo(() => issued
+    ? classCatalog.counts.find(row=>row.classId===issued.classId && row.courseId===issued.courseId &&
+      row.revision===issued.revision)?.learnedCount ?? 0
+    : focusedGraphData
     ? summarizeLearnerState(projection?.records??records, focusedGraphData.knowledgeNodes.map((node) => node.id)).counts.acquired
-    : 0, [focusedGraphData, records, projection]);
+    : 0, [focusedGraphData, records, projection, issued, classCatalog.counts]);
   // Collapsing the panel hides every trace of its result on the map; the
   // presentation itself stays available so reopening can restore valid hits.
   const visibleAssistant = assistantOpen ? assistant : EMPTY_PRESENTATION;
   const draftActive = Boolean(session) && visibleAssistant.state === "brief" && visibleAssistant.draftIds.length > 0 && !focusedCourse;
   const selectedNode = model && selectedId ? model.nodeById.get(selectedId) ?? null : null;
+  const selectedContexts = classPoints?.filter(point=>point.id===selectedNode?.id) ?? [];
+  const pointEntries = classroomPointEntries(selectedContexts,classroomCourses,classCatalog.counts);
   const searchResults = useMemo(() => model ? searchArchive(model, query, !session ? [] : people) : null, [model, people, query, session]);
   const courseNodeIds = useMemo(() => model && focusedCourse ? archiveCourseKnowledgeIds(model, focusedCourse.id) : new Set<string>(), [focusedCourse, model]);
   const draftNodeIds = useMemo(() => new Set(draftActive ? visibleAssistant.draftIds : []), [draftActive, visibleAssistant.draftIds]);
@@ -931,6 +935,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {selectedNode && !assistantDraft ? (
         <ArchiveNodePanel
           node={selectedNode}
+          pointEntries={pointEntries}
+          onPointEntry={path=>navigate(path,{state:courseEntryState("archive",location.pathname+location.search)})}
           model={model}
           edges={model.edges}
           topicName={communityByNode.get(selectedNode.id)?.name ?? "未分类"}

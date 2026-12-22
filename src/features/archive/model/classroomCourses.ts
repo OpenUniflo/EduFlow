@@ -8,6 +8,7 @@ export type ClassroomCourseCount = {
   chapterCount: number;
   knowledgeCount: number;
   learnedCount: number;
+  points?: import("@/features/course/classroom/courseRelease").ClassPointSummary;
 };
 
 /**
@@ -54,6 +55,29 @@ export function classroomArchiveCourses(
         courseId: group.courseId,
         revision: group.revision
       }
+    }];
+  });
+}
+
+export function classroomPointEntries(
+  points:readonly import("@/features/course/learningPoints/classMap").ClassMapPoint[],
+  courses:readonly ArchiveCourse[],
+  counts:readonly ClassroomCourseCount[],
+){
+  return points.flatMap(point=>{
+    if(point.authored) return [{label:"在我的课程中编辑",
+      path:"/teaching/courses/"+encodeURIComponent(point.courseId)+"?node="+encodeURIComponent(point.id)}];
+    const course=courses.find(c=>c.classroom?.courseId===point.courseId &&
+      c.classroom.classId===point.classId && c.classroom.revision===point.revision);
+    if(!course?.classroom) return [];
+    const progress=counts.find(c=>c.courseId===point.courseId && c.classId===point.classId &&
+      c.revision===point.revision)?.points;
+    const status=!progress ? "" : progress.learned.includes(point.id) ? "已完成"
+      : progress.optional.includes(point.id) ? "选学" : progress.pending.includes(point.id) ? "待发放"
+      : progress.learning.includes(point.id) ? "学习中" : "未开始";
+    return [{
+      label:[course.title,course.classroom.className,"v"+point.revision,status].filter(Boolean).join(" · "),
+      path:"/classwork/"+encodeURIComponent(course.classroom.deliveryId)+"/course?point="+encodeURIComponent(point.id),
     }];
   });
 }

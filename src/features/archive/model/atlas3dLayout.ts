@@ -19,7 +19,7 @@ export type Atlas3DLayout = {
   bounds: Atlas3DBounds;
 };
 
-export type Atlas3DLayoutNode = { id: string; domainId?: string };
+export type Atlas3DLayoutNode = { id: string; domainId?: string; scope?: string };
 type LayoutEdge = Pick<ArchiveEdge, "id" | "source" | "target" | "relation" | "strength">;
 
 const LAYOUT_VERSION = 4;
@@ -381,7 +381,7 @@ export function getAtlas3DLayout(
   const cached = readAtlas3DLayoutCache(nodes, edges);
   if (cached) return cached;
   const layout = computeAtlas3DLayout(nodes, edges);
-  cacheAtlas3DLayout(layout);
+  cacheAtlas3DLayout(layout,!nodes.some(node=>node.scope==="user"));
   return layout;
 }
 
@@ -394,7 +394,7 @@ export function readAtlas3DLayoutCache(
   if (lastLayout && lastKey === key) return lastLayout;
   const cached = layoutCache.get(key);
   if (cached) { lastLayout = cached; lastKey = key; return cached; }
-  const stored = readStored(key);
+  const stored = nodes.some(node=>node.scope==="user") ? null : readStored(key);
   if (stored) {
     layoutCache.set(key, stored);
     lastLayout = stored;
@@ -404,12 +404,12 @@ export function readAtlas3DLayoutCache(
   return null;
 }
 
-export function cacheAtlas3DLayout(layout: Atlas3DLayout) {
+export function cacheAtlas3DLayout(layout: Atlas3DLayout, persist=true) {
   layoutCache.set(layout.structureKey, layout);
   if (layoutCache.size > 4) layoutCache.delete(layoutCache.keys().next().value as string);
   lastLayout = layout;
   lastKey = layout.structureKey;
-  store(layout);
+  if(persist) store(layout);
 }
 
 export function clearAtlas3DLayoutCache() {

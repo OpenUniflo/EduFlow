@@ -57,3 +57,10 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
   for(const issue of validateReleasePlan({operations,prerequisites,inputs:[],outputs:[],bindings:[]})) issues.add(issue);
   return [...issues];
 }
+
+export type ClassPointSummary = {
+  learned:string[];
+  learning:string[];
+  optional:string[];
+  pending:string[];
+};

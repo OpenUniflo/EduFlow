@@ -23,12 +23,13 @@ export function requestAtlas3DLayout(
   nodes: readonly Atlas3DLayoutNode[],
   edges: readonly Pick<ArchiveEdge, "id" | "source" | "target" | "relation" | "strength">[]
 ): Atlas3DLayoutRequest {
+  const persist=!nodes.some(node=>node.scope==="user");
   const cached = readAtlas3DLayoutCache(nodes, edges);
   if (cached) return { promise: Promise.resolve(cached), usedWorker: false, cached: true };
   const canUseWorker = typeof Worker !== "undefined" && nodes.length >= 120;
   if (!canUseWorker) {
     const layout = computeAtlas3DLayout(nodes, edges);
-    cacheAtlas3DLayout(layout);
+    cacheAtlas3DLayout(layout,persist);
     return { promise: Promise.resolve(layout), usedWorker: false, cached: false };
   }
   const request: Atlas3DLayoutWorkerRequest = {
@@ -43,14 +44,14 @@ export function requestAtlas3DLayout(
       if (settled) return;
       finish();
       const layout = computeAtlas3DLayout(nodes, edges);
-      cacheAtlas3DLayout(layout);
+      cacheAtlas3DLayout(layout,persist);
       resolve(layout);
     };
     worker.onmessage = (event: MessageEvent<Atlas3DLayoutWorkerResponse>) => {
       if (settled) return;
       if (event.data.ok) {
         finish();
-        cacheAtlas3DLayout(event.data.layout);
+        cacheAtlas3DLayout(event.data.layout,persist);
         resolve(event.data.layout);
       } else {
         fallback();

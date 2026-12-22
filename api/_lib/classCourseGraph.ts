@@ -152,6 +152,7 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
       scoped.get(key)??[],row.revision,learned) : undefined;
     return edition ? [{
       classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
+      ...(progress ? {points:progress} : {}),
       knowledgeCount: edition.knowledge.size - (progress?.optional.length ?? 0), learnedCount: progress?.learned.length ?? learned.size,
     }] : [];
   });

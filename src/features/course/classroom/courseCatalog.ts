@@ -268,14 +268,15 @@ export function classroomCourseState(
   map: ClassCourseMap,
   deliveries: readonly StudentDelivery[],
   owner: string,
-  revision: number
+  revision: number,
+  context?: {courseId:string; currentRevision:number}
 ): UserCourseState {
   const assignmentStates: Record<string, UserAssignmentState> = {};
   const ordered = [...deliveries].sort(newestFirst);
   for (const task of map.chapters.flatMap((chapter) => chapter.nodes.flatMap((node) => node.tasks))) {
     if (assignmentStates[task.id]) continue;
     const rows = ordered.filter((delivery) => delivery.taskId === task.id);
-    const current = deliveryAt(rows, revision, ordered[0]?.revision);
+    const current = deliveryAt(rows, revision, context?.currentRevision ?? ordered[0]?.revision);
     if (!current) continue;
     assignmentStates[task.id] = {
       assignmentId: task.id,
@@ -286,7 +287,7 @@ export function classroomCourseState(
   const updatedAt = ordered[0]?.latest?.created_at ?? ordered[0]?.publishedAt ?? "";
   return {
     userId: owner,
-    courseId: ordered[0]?.courseId ?? "",
+    courseId: context?.courseId ?? ordered[0]?.courseId ?? "",
     isActive: true,
     assignmentStates,
     materialStates: {},

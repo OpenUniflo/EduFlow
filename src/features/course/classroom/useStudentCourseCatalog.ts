@@ -1,11 +1,11 @@
-import type { CourseAccess } from "./courseRelease";
+import type { ClassPointSummary, CourseAccess } from "./courseRelease";
 import { useMemo } from "react";
 import type { MockSession } from "@/features/auth/types";
 import { useClassData } from "./client";
 import { groupStudentDeliveries, type StudentCourseGroup } from "./courseCatalog";
 import type { StudentDelivery } from "./model";
 
-export type ClassCourseCount = {tasks?:{id:string;required?:boolean}[];classId: string; courseId: string; revision: number; chapterCount: number; knowledgeCount: number; learnedCount: number};
+export type ClassCourseCount = {points?:ClassPointSummary;tasks?:{id:string;required?:boolean}[];classId: string; courseId: string; revision: number; chapterCount: number; knowledgeCount: number; learnedCount: number};
 
 const noDeliveries: StudentDelivery[] = [];
 const noCounts: ClassCourseCount[] = [];

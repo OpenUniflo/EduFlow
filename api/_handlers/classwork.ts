@@ -1,3 +1,4 @@
+import { readClassMapPoints } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
 import { resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
@@ -505,6 +506,7 @@ export default handleApi(async (req, res) => {
       "my-receipts",
       "own-workflow",
       "course-map",
+      "map-points",
       "complete-reading",
       "delivery",
       "start",
@@ -518,6 +520,10 @@ export default handleApi(async (req, res) => {
       await db.from("profiles").select("role").eq("id", actor).maybeSingle(),
     )?.role;
     if (role !== "teacher" && role !== "admin") throw missing();
+  }
+  if (op==="map-points") {
+    json(res,200,{points:preview ? await readClassMapPoints(db,actor) : []});
+    return;
   }
   if (op==="complete-reading") {
     if (!preview) throw missing();

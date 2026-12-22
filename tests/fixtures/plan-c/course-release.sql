@@ -4,6 +4,7 @@ begin;
 do $$
 declare
   teacher uuid := gen_random_uuid();
+  outsider uuid := gen_random_uuid();
   student uuid := gen_random_uuid();
   room uuid := gen_random_uuid();
   course text := gen_random_uuid()::text;
@@ -73,6 +74,13 @@ begin
      or exists(select from public.class_task_deliveries where student_id=student) then
     raise exception 'Reading access was not independent and idempotent';
   end if;
+  if exists(select from public.class_map_points where viewer_id=outsider)
+    or (select count(*) from public.class_map_points where viewer_id=teacher and authored and node_id=point)<>1
+    or (select count(*) from public.class_map_points where viewer_id=student and not authored and node_id=point)<>1
+    or exists(select from public.class_map_points where node_id=shared_point)
+    or has_table_privilege('authenticated','public.class_map_points','select') then
+    raise exception 'Unexpected map audience';
+  end if;
   select id into strict access_id from public.class_course_access where class_id=room and student_id=student;
   if exists(select from public.class_point_readings where student_id=student) then raise exception 'Opening granted reading credit'; end if;
   begin
@@ -121,6 +129,11 @@ begin
       or exists(select from public.class_point_readings where student_id=student and revision=2) then
       raise exception 'Private revision mutated history, duplicated identity or inherited reading';
     end if;
+    if not exists(select from public.class_map_points where viewer_id=student and class_id=second_room and revision=1 and description='Sample reading')
+      or not exists(select from public.class_map_points where viewer_id=student and class_id=room and revision=2 and description='Second reading')
+      or exists(select from public.class_map_points where viewer_id=student and class_id=room and revision=1) then
+      raise exception 'Map context inherited another classroom revision';
+    end if;
     raise sqlstate 'P8001';
   exception when sqlstate 'P8001' then null;
   end;
@@ -133,6 +146,10 @@ begin
     raise exception 'Expired access still grants reading';
   exception when insufficient_privilege then null;
   end;
+  if exists(select from public.class_map_points where viewer_id=student and class_id=room)
+     or not exists(select from public.class_map_points where viewer_id=student and class_id=second_room) then
+    raise exception 'Withdrawal mixed map scopes';
+  end if;
   if exists(select from public.visible_class_deliveries where student_id=student)
     or not exists(select from public.class_task_deliveries where student_id=student) then
     raise exception 'Rejoining revived an expired grant or erased history';

@@ -133,12 +133,13 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
-  const point = showPoints ? data.map.chapters.flatMap(ch => ch.nodes).find(n => n.id === params.get("point")) : undefined;
+  const point = showPoints ? data.map.chapters.flatMap(ch => ch.nodes).find(n => n.id === (params.get("point")??params.get("focus"))) : undefined;
   function inspectPoint(id?: string) {
     setParams(previous => {
       const next = new URLSearchParams(previous);
       if (id) next.set("point", id);
       else next.delete("point");
+      next.delete("focus");
       return next;
     }, { state: location.state });
   }

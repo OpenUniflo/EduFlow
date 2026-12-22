@@ -1,3 +1,5 @@
+import { useClassData } from "@/features/course/classroom/client";
+import { withClassPoints, type ClassMapPoint } from "@/features/course/learningPoints/classMap";
 import { useEffect, useMemo, useState } from "react";
 import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
@@ -32,9 +34,11 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
     if (!session) return new Map();
     return new Map(runtimes.map((runtime) => [runtime.course.id, applicationServices.learningProgressRepository.getCourseState(session.userId, runtime.course.id)]));
   }, [refreshToken, revision, runtimes, session]);
-  const graph = useMemo(() => session
+  const granted=useClassData<{points:ClassMapPoint[]}>("map-points",{},refreshToken,!!session,session?.userId??"");
+  const baseGraph = useMemo(() => session
     ? applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId))
     : applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess), [refreshToken, revision, session]);
+  const graph=useMemo(()=>withClassPoints(baseGraph,granted.data?.points??[]),[baseGraph,granted.data]);
   const records = useMemo(() => session ? applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId) : [], [refreshToken, revision, session]);
   const built = useMemo(() => {
     try {
@@ -43,5 +47,5 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
       return { model: null, error };
     }
   }, [courseStates, governance, graph, records, runtimes]);
-  return { governance, revision, runtimes, courseStates, graph, records, model: built.model as ArchiveModel | null, error: built.error };
+  return { classPoints:granted.data?.points, governance, revision, runtimes, courseStates, graph, records, model: built.model as ArchiveModel | null, error: built.error };
 }

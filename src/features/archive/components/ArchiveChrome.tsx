@@ -136,8 +136,10 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
 
 const RELATION_LABEL: Record<string, string> = { prerequisite: "前置", enables: "使能", related: "相关" };
 
-export function ArchiveNodePanel({ node, model, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
+export function ArchiveNodePanel({ node, model, pointEntries, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
   node: ArchiveNode;
+  pointEntries?: {label:string;path:string}[];
+  onPointEntry?: (path:string)=>void;
   model: ArchiveModel;
   edges: readonly ArchiveEdge[];
   topicName: string;
@@ -158,7 +160,7 @@ export function ArchiveNodePanel({ node, model, edges, topicName, learners, onCl
     .sort((left, right) => left.relation.localeCompare(right.relation) || left.node.title.localeCompare(right.node.title))
     .slice(0, 8);
   const issued = focusedCourseId && model.courses.some(course => course.id === focusedCourseId && course.classroom);
-  const scope = issued ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
+  const scope = issued || pointEntries?.length ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
   return (
     <aside className="ef-atlas-detail ef-ui-glass ef-ui-glass--regular" data-floating-panel aria-label={`${node.title} 知识详情`}>
       <header>
@@ -173,6 +175,13 @@ export function ArchiveNodePanel({ node, model, edges, topicName, learners, onCl
         {node.isMine || issued ? <span>我的学习状态 · {knowledgeStateLabelFor(node.status)}</span> : null}
       </div>
       <p className="ef-atlas-detail-description">{node.description}</p>
+      {!!pointEntries?.length && !focusedCourseId && <section>
+        <h3>所在课程</h3>
+        <div className="ef-atlas-course-links">{pointEntries.map(entry=>
+          <button type="button" key={entry.path} onClick={()=>onPointEntry?.(entry.path)}>
+            <BookOpen size={12} aria-hidden />{entry.label}<ArrowRight size={12} aria-hidden />
+          </button>)}</div>
+      </section>}
       {learners.length ? (
         <section>
           <h3>谁已学 <PreviewBadge /></h3>
