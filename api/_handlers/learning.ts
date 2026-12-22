@@ -1,3 +1,5 @@
+import {planCPreview} from "../_lib/planCPreview.js";
+import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
 import { requireSafeSubmission } from "../_lib/submissionPrivacy.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
 import { invitedWorkflowReviews, reviewerOptions } from "../_lib/privateWorkflowReviews.js";
@@ -276,6 +278,17 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const reviewed = await allRows(server.from("performance_results").select("id,attempt_id,version,outcome").in("course_id",reviewCourseIds)
       .order("version",{ascending:false}).order("id"),"Frozen result versions");
     const displayNameById = new Map(profiles.map((profile) => [text(profile, "id"), text(profile, "display_name")]));
+    // Resolve only IDs already admitted by the existing teacher queue.
+    const attemptIds=[...latestReviews.values(),...currentActionResults.map(entry=>entry.attempt)].map(row=>String(row.id));
+    const terms=planCPreview() ? await fetchNavigationRowsByChunks(attemptIds,
+      chunk=>server.rpc("practice_review_terms",{p_attempts:chunk}).order("attempt_id"),"Practice review terms") : [];
+    const frozen=new Map(terms.map(term=>[term.attempt_id,term]));
+    function reviewTerms(task:Row,attempt?:Row){
+      const saved=attempt && frozen.get(attempt.id);
+      return saved ? {assignmentTitle:saved.title,criteria:saved.criteria,
+        termsChanged:saved.changed,standards:saved.changed?[]:standardsFor(task)}
+        : {criteria:criteriaFor(task),standards:standardsFor(task)};
+    }
     json(response, 200, { submissions: [...invited,...states.map((state) => {
       const attempt = latestReviews.get(reviewKey(state));
       const matching = attempt && attempt.submitted_at === state.submitted_at;
@@ -283,14 +296,14 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         learnerUserId: text(state, "user_id"), learnerName: displayNameById.get(text(state, "user_id")) || "Learner",
         courseId: text(state, "course_id"), assignmentId: text(state, "assignment_id"), status: text(state, "status"),
         submittedAt: state.submitted_at == null ? undefined : text(state, "submitted_at"), acceptedAt: state.accepted_at == null ? undefined : text(state, "accepted_at"),
-        criteria: criteriaFor(state), standards: standardsFor(state), resultId: matching ? reviewed.find(result=>result.attempt_id===attempt.id)?.id : undefined,
+        ...reviewTerms(state,matching?attempt:undefined), resultId: matching ? reviewed.find(result=>result.attempt_id===attempt.id)?.id : undefined,
         ...(matching ? { attemptId: String(attempt.id), attemptNumber: Number(attempt.attempt_number), response: reviewResponse(attempt.response) } : {}),
       };
     }), ...currentActionResults.map(({ attempt, result }) => ({
       learnerUserId: String(attempt.user_id), learnerName: displayNameById.get(String(attempt.user_id)) || 'Learner',
       courseId: String(attempt.course_id), assignmentId: String(attempt.assignment_id), status: result.outcome === 'passed' ? 'accepted' : 'submitted',
       submittedAt: String(attempt.submitted_at), acceptedAt: result.outcome === 'passed' ? String(result.evaluated_at) : undefined,
-      criteria: criteriaFor(attempt), standards: standardsFor(attempt),
+      ...reviewTerms(attempt,attempt),
       attemptId: String(attempt.id), actionRunId: String(attempt.action_run_id), attemptNumber: Number(attempt.attempt_number), response: reviewResponse(attempt.response),
     }))] });
     return;
@@ -350,6 +363,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const result = await server.rpc("review_work_and_standards", {
       p_reviewer: user.id, p_attempt: body.attemptId, p_judgments: body.judgments, p_proofs: request.body.proofs ?? []
     });
+    if(result.error?.code==="PT409")throw new ApiError(409,"practice_terms_changed","任务或评价要求已有变化，请核对原提交。");
     if (result.error?.code === "42501") throw new ApiError(403, "reviewer_authority_required", "需要独立评审权限");
     if (result.error?.code === "P0002") throw new ApiError(404, "review_attempt_not_found", "没有找到该提交");
     if (result.error?.code === "22023" || result.error?.code === "23514") {
@@ -416,6 +430,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const state = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Assignment submission lookup");
     if (!body.attemptId && (!state || text(state, "status") !== "submitted")) throw new ApiError(409, "assignment_not_submitted", "Only a submitted Assignment can be accepted");
     const reviewResult = await server.rpc("record_manual_assignment_review", { p_learner_user_id: body.learnerUserId, p_course_id: body.courseId, p_assignment_id: body.assignmentId, p_reviewer_user_id: user.id, ...(body.attemptId ? { p_attempt_id: body.attemptId } : {}) });
+    if(reviewResult.error?.code==="PT409")throw new ApiError(409,"practice_terms_changed","任务或评价要求已有变化，请核对原提交。");
+    if(reviewResult.error?.code==="P0002" || reviewResult.error?.code==="23514")
+      throw new ApiError(409,"review_unavailable","该提交已撤回或评价状态已更新，请刷新后核对。");
     dataOrThrow(reviewResult.data, reviewResult.error, "Manual Assignment acceptance");
     // Manual review updates the Assignment/Result state; it never writes a
     // conversation operation message (batch 1).

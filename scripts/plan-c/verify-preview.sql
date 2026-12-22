@@ -18,6 +18,9 @@ begin
   end if;
   if exists(
     select from (values
+      ('public.learning_attempts'::regclass,'capture_practice_terms','private.capture_practice_terms()'::regprocedure),
+      ('public.performance_results'::regclass,'guard_practice_terms','private.guard_practice_terms()'::regprocedure),
+      ('public.work_standard_proofs'::regclass,'guard_supplemental_terms','private.guard_supplemental_terms()'::regprocedure),
       ('public.class_course_editions'::regclass,'record_platform_class_copies','private.record_platform_class_copies()'::regprocedure),
       ('public.curriculum_coverages'::regclass,'guard_public_class_point','private.guard_public_class_point()'::regprocedure),
       ('public.course_authoring_drafts'::regclass,'save_class_draft_points','private.save_class_draft_points()'::regprocedure),
@@ -25,7 +28,7 @@ begin
     ) expected(rel,guard,proc) where not exists (
       select from pg_trigger t where t.tgrelid=expected.rel and t.tgname=expected.guard
         and t.tgfoid=expected.proc and t.tgenabled in ('O','A'))
-  ) then raise exception 'Missing active copy or publication guard'; end if;
+  ) then raise exception 'Missing active copy, publication or assessment guard'; end if;
   if exists(select from public.curriculum_coverages p join public.courses c on c.id=p.course_id
     join public.knowledge_nodes n on n.id=p.node_id where c.course_type='standard' and not c.class_scoped
       and n.scope='user' and n.provenance @> '[{"source":"class-course"}]'::jsonb)
@@ -46,7 +49,7 @@ begin
     'private.learning_point_migration_ledger'::regclass,'private.micro_progress_review'::regclass,
     'private.micro_revision_proofs'::regclass,'private.micro_step_versions'::regclass,'private.native_micro_step_versions'::regclass,
     'private.practice_output_bodies'::regclass,'private.practice_output_links'::regclass,
-    'private.practice_outputs'::regclass,'private.submission_output_references'::regclass
+    'private.platform_attempt_terms'::regclass,'private.practice_outputs'::regclass,'private.submission_output_references'::regclass
   ] loop
     if exists(select from pg_class where oid=obj and relnamespace='public'::regnamespace
       and relkind='r' and not relrowsecurity) then raise exception 'RLS disabled on %',obj; end if;
@@ -61,7 +64,7 @@ begin
       end if;
     end loop;
   end loop;
-  foreach name in array array['class_external_blocks','class_micro_progress','micro_progress_gaps','class_output_connections',
+  foreach name in array array['class_external_blocks','class_micro_progress','micro_progress_gaps','practice_review_terms','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
     'revoke_practice_output','save_linked_practice_output','save_practice_output','start_class_delivery',

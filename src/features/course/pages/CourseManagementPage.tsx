@@ -264,12 +264,21 @@ function TeachingTools({ session }: { session: MockSession }) {
             const status = assignmentStatusPresentation(submission.status);
             return <article key={key}>
               <div className="ef-teach-review-copy">
-                <strong>{assignment?.title ?? submission.assignmentTitle ?? "动手任务"}</strong>
+                <strong>{submission.assignmentTitle ?? assignment?.title ?? "动手任务"}</strong>
                 <span>{runtime?.course.title ?? submission.courseTitle ?? "课程"} · {submission.learnerName}{submission.attemptNumber ? ` · 第 ${submission.attemptNumber} 次提交` : ""}</span>
                 <ReviewSubmissionDetails accountId={session.userId} submission={submission} load={async (attemptId) => (await applicationServices.learnerStateService.getAssignmentSubmissionReview(attemptId)).submission} />
               </div>
               <Pill tone={status.tone}>{status.label}</Pill>
-              {(submission.status === "submitted" || submission.resultId) && submission.attemptId && submission.criteria?.length
+              {submission.termsChanged
+                ? <div className="ef-teach-review-copy">
+                    <strong>任务要求已更新</strong>
+                    <span>原提交仅供查看，不能按新要求评阅。</span>
+                    {submission.criteria?.length ? <details>
+                      <summary>提交时的评分标准</summary>
+                      <ol>{submission.criteria.map((item,index)=><li key={index}>{item.rubric}</li>)}</ol>
+                    </details>:null}
+                  </div>
+                : (submission.status === "submitted" || submission.resultId) && submission.attemptId && submission.criteria?.length
                 ? <PersonalGoalReview submission={submission} onSaved={loadSubmissions} />
                 : submission.status === "submitted"
                 ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" disabled={accepting === key} onClick={() => void accept(submission)}>{accepting === key ? "正在验收…" : "通过验收"}</button>

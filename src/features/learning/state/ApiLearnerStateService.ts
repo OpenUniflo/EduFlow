@@ -4,6 +4,7 @@ import type { NavigationDecision } from "@/shared/learning/navigation";
 import type { MyPracticeSubmission } from "@/shared/learning/practiceSubmission";
 
 export type AssignmentSubmissionReview = {
+  termsChanged?: boolean;
   assignmentTitle?: string; courseTitle?: string;
   learnerUserId: string;
   learnerName: string;
