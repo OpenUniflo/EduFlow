@@ -108,6 +108,9 @@ export function pointTimeLabel(times?:PointTimes) {
 }
 
 export type ClassPointSummary = {
+  baseMastered?:string[];
+  practiceDue?:string[];
+  returned?:string[];
   times?:Record<string,PointTimes>;
   blocked?:string[];
   references?:string[];
@@ -117,3 +120,19 @@ export type ClassPointSummary = {
   pending:string[];
   awaitingReview?:string[];
 };
+
+/** Use the same scoped state for Atlas, course reading and assistant context.
+ * Mastery is only a fact from the learner-state policy, never inferred here. */
+export function classPointLabel(progress:Partial<ClassPointSummary>|undefined,id:string) {
+  if(!progress) return "";
+  const mastered=progress.baseMastered?.includes(id);
+  if(progress.learned?.includes(id)) return mastered ? "已掌握" : "已完成";
+  const state=progress.blocked?.includes(id) ? "前置未完成"
+    : progress.optional?.includes(id) ? "选学"
+    : progress.returned?.includes(id) ? "需修改"
+    : progress.pending?.includes(id) ? "待发放"
+    : progress.awaitingReview?.includes(id) ? "待评价"
+    : progress.practiceDue?.includes(id) ? "本课待补实践"
+    : progress.learning?.includes(id) ? "学习中" : "未开始";
+  return mastered ? "基础已掌握 · "+state : state;
+}

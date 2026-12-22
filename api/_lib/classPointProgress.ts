@@ -14,7 +14,7 @@ export type PointDelivery = {
  * Never send unissued task identifiers or requirements to the learner. */
 export function classPointProgress(
   actor:string, grant:CourseAccess, snapshot:ClassCourseMap, rows:readonly PointDelivery[],
-  currentRevision:number, acquired:ReadonlySet<string>,
+  currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
 ) {
   const selected=deliveriesForEdition(rows,grant.revision,currentRevision);
   const learned=new Set(acquired);
@@ -23,6 +23,7 @@ export function classPointProgress(
   const pending=new Set<string>();
   const awaitingReview=new Set<string>();
   const references:string[]=[];
+  const baseMastered:string[]=[],practiceDue:string[]=[],returned:string[]=[];
   const times=new Map<string,PointTimes>();
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
@@ -35,6 +36,7 @@ export function classPointProgress(
     const reading=nodes.some(node=>node.readingRequired);
     const shared=nodes.some(node=>node.revisionId);
     if(shared) references.push(pointId);
+    if(shared && mastered.has(pointId) && acquired.has(pointId)) baseMastered.push(pointId);
     const paths=shared ? grant.micro?.filter(path=>path.pointId===pointId)??[] : [];
     const hasRequiredTask=tasks.some(task=>task.required);
     const practiceOnly=tasks.length>0 && tasks.every(task=>task.practiceOnly);
@@ -90,6 +92,9 @@ export function classPointProgress(
       if(!legacyBase) times.set(pointId,{baseCompletedAt,completedAt:result.completedAt,recognizedAt:result.recognizedAt});
     }
     else if(legacyBase && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
+    if(result.pending.some(step=>step.reason==="returned")) returned.push(pointId);
+    if(shared && (legacyBase ? acquired.has(pointId) : baseCompletedAt!==undefined)
+      && result.pending.some(step=>step.release===grant.id && step.reason==="missing")) practiceDue.push(pointId);
     if(result.pending.some(step=>step.reason==="review")) awaitingReview.add(pointId);
     if(result.state==="learning") learning.add(pointId);
     if(result.state==="optional") optional.add(pointId);
@@ -112,5 +117,6 @@ export function classPointProgress(
     else times.set(id,{baseCompletedAt});
     for(const next of successors.get(id)??[])blocked.add(next);
   }
-  return {...(times.size?{times:Object.fromEntries(times)}:{}),...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
+  return {...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
+    ...(returned.length?{returned}:{}),...(times.size?{times:Object.fromEntries(times)}:{}),...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }

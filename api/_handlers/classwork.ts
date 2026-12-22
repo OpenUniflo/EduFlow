@@ -28,7 +28,7 @@ import type {
   WorkflowDefinitionV2,
   WorkflowDocumentV2,
 } from "../../src/features/workflow/domain/v2/types.js";
-import { issuedCourseMap, acquiredClassKnowledge, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
+import { issuedCourseMap, masteredClassKnowledge, acquiredClassKnowledge, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
 import { courseMap, teachingOrder, filterTeachingOrder } from "../../src/features/course/classroom/courseMap.js";
 import { z } from "zod";
 import { handleApi, ApiError, json, methodNotAllowed } from "../_lib/http.js";
@@ -643,7 +643,7 @@ export default handleApi(async (req, res) => {
     const acquired=acquiredClassKnowledge(statuses);
     const receipts=grant ? await latestReceipts(db,issued.map(row=>row.id)) : undefined;
     const progress=grant ? classPointProgress(actor,grant,snapshot,issued.map(row=>({...row,latest:receipts?.get(row.id)})),
-      grantedRevision,new Set(acquired)) : {learned:acquired};
+      grantedRevision,new Set(acquired),masteredClassKnowledge(statuses)) : {learned:acquired};
     const uses=grant ? await allRows(db.rpc("class_output_connections",{p_actor:actor,p_access:grant.id.slice(7)})
       .order("source_delivery").order("target_delivery").order("basis"),"Read course output connections") as OutputUse[] : [];
     json(res, 200, {map, revision: r.draft_revision, ...progress, statuses, graph,

@@ -1,5 +1,5 @@
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
-import { pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
+import { classPointLabel, pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
 import {
   lazy,
   Suspense,
@@ -201,7 +201,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             practicePlan={showPoints ? undefined : practice}
             taskStates={taskStates}
             nodeDetail={point && <CourseNodeReading map={data.map} node={point} openNode={inspectPoint}
-              taskStates={taskStates} openTask={openTask} progress={pointTimeLabel(data.times?.[point.id])}
+              taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
               {outputView && data.connections?.filter(link=>link.source===point.id || link.target===point.id).map(link=>
                 <p key={JSON.stringify(link)}>{taskNames.get(link.sourceTask)} → {taskNames.get(link.targetTask)} · {

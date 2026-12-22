@@ -1,4 +1,4 @@
-import {filterTeachingOrder,type ClassCourseMap} from "./courseMap";
+import {filterTeachingOrder,type ClassCourseMap} from "./courseMap.js";
 
 /** One explicit scope per draft revision. Omitted means the original full
  * course. With a selection, new chapters stay private until explicitly added. */

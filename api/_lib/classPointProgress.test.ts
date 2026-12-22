@@ -116,3 +116,17 @@ it("propagates a missing external prerequisite without clearing the student's gl
   expect([...acquired]).toEqual(ids);
   expect(classPointProgress("s",grant,snapshot,[],1,acquired).learned).toEqual(ids);
 });
+
+it("shows preserved mastery alongside course-only gaps without giving mastery to independent tasks",async()=>{
+  const {classPointLabel}=await import("../../src/features/course/classroom/courseRelease");
+  const shared={...point,revisionId:"original",tasks:[{...task,practiceOnly:false}]};
+  const scoped={...map,chapters:[{...map.chapters[0],nodes:[shared]}]};
+  const prior=new Set(["point"]);
+  const label=(delivery:PointDelivery,snapshot:typeof map|typeof scoped=scoped)=>
+    classPointLabel(classPointProgress("s",grant,snapshot,[delivery],1,prior,prior),"point");
+  expect(label({...row,latest:null})).toBe("基础已掌握 · 本课待补实践");
+  expect(label({...row,latest:{...row.latest!,status:"needs_revision"}})).toBe("基础已掌握 · 需修改");
+  expect(label(row)).toBe("已掌握");
+  expect(label(row,map)).toBe("已完成");
+  expect(label({...row,latest:null},map)).toBe("未开始");
+});

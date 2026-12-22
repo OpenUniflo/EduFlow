@@ -21,6 +21,10 @@ export async function readClassKnowledgeStatuses(db: ClassDB, actor: string, ids
   return rows;
 }
 
+export function masteredClassKnowledge(rows:readonly {nodeId:string;status:UserKnowledgeStatus}[]) {
+  return new Set(rows.filter(row=>row.status==="mastered").map(row=>row.nodeId));
+}
+
 export function acquiredClassKnowledge(rows: readonly {nodeId: string; status: UserKnowledgeStatus}[]) {
   return rows.filter(row => satisfiesTeachingPrerequisite(row.status)).map(row => row.nodeId);
 }
@@ -142,7 +146,9 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     }
   }
   const ids = [...new Set([...editions.values()].flatMap(v => [...v.knowledge]))];
-  const acquired = new Set(acquiredClassKnowledge(await readClassKnowledgeStatuses(db, actor, ids)));
+  const statuses=await readClassKnowledgeStatuses(db,actor,ids);
+  const acquired = new Set(acquiredClassKnowledge(statuses));
+  const mastered=masteredClassKnowledge(statuses);
   return [...latest].flatMap(([key, row]) => {
     const edition = editions.get(JSON.stringify([row.courseId, row.revision]));
     const selected = deliveriesForEdition(scoped.get(key) ?? [], row.revision, row.revision);
@@ -151,7 +157,7 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     const grant=access.find(g=>g.classId===row.classId && g.courseId===row.courseId && g.revision===row.revision);
     const learned=new Set([...edition?.knowledge??[]].filter(id=>acquired.has(id)));
     const progress=grant && edition ? classPointProgress(actor,grant,edition.snapshot,
-      scoped.get(key)??[],row.revision,learned) : undefined;
+      scoped.get(key)??[],row.revision,learned,mastered) : undefined;
     return edition ? [{
       classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
       ...(progress ? {points:progress,sections:Array.from(new Map(edition.snapshot.chapters.flatMap(ch=>

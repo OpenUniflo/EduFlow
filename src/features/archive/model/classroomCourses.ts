@@ -1,4 +1,4 @@
-import { pointTimeLabel } from "@/features/course/classroom/courseRelease";
+import { classPointLabel, pointTimeLabel } from "@/features/course/classroom/courseRelease";
 import { classroomArchiveCourseId, type StudentCourseGroup } from "@/features/course/classroom/courseCatalog";
 import type { ArchiveCourse } from "./atlasModel";
 
@@ -80,10 +80,7 @@ export function classroomPointEntries(
     if(!course?.classroom) return [];
     const progress=counts.find(c=>c.courseId===point.courseId && c.classId===point.classId &&
       c.revision===point.revision)?.points;
-    const status=!progress ? "" : progress.blocked?.includes(point.id) ? "前置未完成" : progress.learned.includes(point.id) ? "已完成"
-      : progress.optional.includes(point.id) ? "选学" : progress.pending.includes(point.id) ? "待发放"
-      : progress.awaitingReview?.includes(point.id) ? "待评价"
-      : progress.learning.includes(point.id) ? "学习中" : "未开始";
+    const status=classPointLabel(progress,point.id);
     return [{
       label:[course.title,course.classroom.className,"v"+point.revision,status,pointTimeLabel(progress?.times?.[point.id])].filter(Boolean).join(" · "),
       path:"/classwork/"+encodeURIComponent(course.classroom.deliveryId)+"/course?point="+encodeURIComponent(point.id),

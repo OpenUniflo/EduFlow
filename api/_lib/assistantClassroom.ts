@@ -1,3 +1,4 @@
+import {classPointLabel} from "../../src/features/course/classroom/courseRelease.js";
 import { z } from "zod";
 import { data, deliveryFor, missing, studentCatalog, type DB } from "./classStudent.js";
 import { readClassCourseCounts } from "./classCourseGraph.js";
@@ -56,6 +57,7 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
     if(classPointId && !point)throw missing();
     return {...course,requiredPoints:count.knowledgeCount,learned:count.learnedCount,
       ...(point?{point:{title:point.title,chapter:point.chapter,completed:count.points?.learned.includes(point.id),
+        status:classPointLabel(count.points,point.id),baseMastered:count.points?.baseMastered?.includes(point.id)??false,
         times:count.points?.times?.[point.id],
         prerequisiteBlocked:count.points?.blocked?.includes(point.id)??false,
         pendingRelease:count.points?.pending.includes(point.id),awaitingReview:count.points?.awaitingReview?.includes(point.id),
