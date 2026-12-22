@@ -472,5 +472,12 @@ begin
     raise exception 'Rejoining restored withdrawal rights';
   exception when insufficient_privilege then null;
   end;
+  -- Retain one verified copy for the scratch backup and restore rehearsal.
+  if current_setting('eduflow.rehearse_copy',true)='on' then
+    update public.course_authoring_drafts set payload=jsonb_set(payload,'{state,pointReferences}',
+      jsonb_build_object(shared_point,jsonb_build_object('revisionId',shared_point||':r1'))) where course_id=course;
+    update public.course_authoring_drafts set payload=jsonb_insert(payload,'{state,addedKnowledgeCandidates,1}',candidate)
+      where course_id=course;
+  end if;
 end $$;
 rollback;
