@@ -46,11 +46,34 @@ export async function resolveReferences(db:SupabaseClient, state:CourseAuthoring
   return notes;
 }
 
+export function assertSharedEdgesIntact(state:CourseAuthoringDraftState, shared:readonly {id:string}[]) {
+  const changed=new Set([...state.removedDependencyIds,...state.addedDependencies.map(edge=>edge.id)]);
+  if(shared.some(edge=>changed.has(edge.id)))
+    throw new ApiError(409,"shared_prerequisite","不能修改引用学习点的原有先修关系。请保留原关系，或先创建独立副本。");
+}
+
+async function checkSharedEdges(db:SupabaseClient,state:CourseAuthoringDraftState) {
+  const ids=[...new Set([...state.removedDependencyIds,...state.addedDependencies.map(edge=>edge.id)])];
+  const positions=new Set(state.addedKnowledgeNodeIds.map(point=>point.nodeId));
+  if(positions.size<2) return;
+  for(let i=0;i<ids.length;i+=50) {
+    const result=await db.from("knowledge_edges").select("id,source_node_id,target_node_id")
+      .eq("relation","prerequisite").eq("lifecycle_status","active").in("id",ids.slice(i,i+50));
+    const rows=dataOrThrow(result.data,result.error,"Verify shared prerequisites")??[];
+    assertSharedEdgesIntact(state,rows.filter(edge=>positions.has(edge.source_node_id)&&positions.has(edge.target_node_id)));
+  }
+}
+
 export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuthoringDraftState,
   previous:CourseAuthoringDraftState | undefined) {
   const refs=state.pointReferences ?? {};
   const before=previous?.pointReferences ?? {};
   const keys=Object.keys(refs);
+  const existing=new Set(previous?.addedKnowledgeNodeIds.map(item=>item.nodeId));
+  for(const {nodeId} of state.addedKnowledgeNodeIds) {
+    if(!existing.has(nodeId) && !Object.hasOwn(refs,nodeId)) throw invalid();
+  }
+  await checkSharedEdges(db,state);
   for(const id of Object.keys(before)) {
     if(!Object.prototype.hasOwnProperty.call(refs,id) && state.addedKnowledgeNodeIds?.some(item=>item.nodeId===id)) throw invalid();
   }

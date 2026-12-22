@@ -1,7 +1,7 @@
 import {expect,it} from "vitest";
 import {emptyCourseAuthoringDraft,addExistingKnowledge} from "../../src/features/course/authoring/courseAuthoringDraft";
 import {copyReferencedPoint} from "../../src/features/course/learningPoints/reference";
-import {verifyReference,validateReferenceEdits} from "./courseReferences";
+import {assertSharedEdgesIntact,verifyReference,validateReferenceEdits} from "./courseReferences";
 
 const source={node_id:"p",id:"rev",title:"Point",description:"Original"};
 const ref={revisionId:"rev",title:"Point",description:"Original",supplement:"Addition"};
@@ -26,4 +26,16 @@ it("creates an independent draft identity with course additions and no inherited
 });
 it("rejects attempts to unpin an existing position",async()=>{
   await expect(validateReferenceEdits({} as never,{...draft,pointReferences:{}},draft)).rejects.toThrow();
+});
+
+it("does not accept a new shared position without a pinned revision",async()=>{
+  await expect(validateReferenceEdits({} as never,{...draft,pointReferences:{}},undefined))
+    .rejects.toMatchObject({code:"reference_changed"});
+});
+it("protects original prerequisites from deletion and same-id overrides, allowing course additions",()=>{
+  const shared=[{id:"original"}];
+  const extra={id:"extra",source:"a",target:"b",reason:"Lesson",relation:"prerequisite" as const,strength:"soft" as const};
+  expect(()=>assertSharedEdgesIntact({...draft,removedDependencyIds:["original"]},shared)).toThrow();
+  expect(()=>assertSharedEdgesIntact({...draft,addedDependencies:[{...extra,id:"original"}]},shared)).toThrow();
+  expect(()=>assertSharedEdgesIntact({...draft,addedDependencies:[extra]},shared)).not.toThrow();
 });

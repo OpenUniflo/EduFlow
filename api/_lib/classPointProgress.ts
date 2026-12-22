@@ -33,6 +33,11 @@ export function classPointProgress(
     const shared=nodes.some(node=>node.revisionId);
     const hasRequiredTask=tasks.some(task=>task.required);
     const practiceOnly=tasks.length>0 && tasks.every(task=>task.practiceOnly);
+    if (!reading && !shared && !tasks.length) {
+      learned.delete(pointId);
+      optional.add(pointId);
+      continue;
+    }
     if (!reading && !practiceOnly && !(shared && hasRequiredTask)) continue;
     learned.delete(pointId);
     const additions:Requirement[]=[];

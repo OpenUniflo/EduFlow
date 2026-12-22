@@ -17,6 +17,7 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
   const operations:Operation[]=[];
   const prerequisites:Prerequisite[]=[];
   const positions=new Map<string,Set<string>>();
+  const hasBase=new Set<string>();
   const requirements=new Map<string,Set<string>>();
   const issues=new Set<string>();
   const chapters=new Set<string>();
@@ -26,6 +27,7 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
     chapters.add(chapter.id);
     for(const point of chapter.nodes){
       if(!point.id || !point.title.trim()) issues.add("point:"+point.id);
+      if(point.revisionId || point.readingRequired) hasBase.add(point.id);
       const required=requirements.get(point.id)??new Set<string>();
       for(const task of point.tasks){
         const linked=positions.get(task.id)??new Set<string>();
@@ -39,7 +41,7 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
   for(const [pointId,required] of requirements){
     const start="start:"+pointId;
     operations.push({id:start,pointId,kind:"start",required:true,after:[]},
-      {id:"complete:"+pointId,pointId,kind:"complete",required:true,after:[start,...required]});
+      {id:"complete:"+pointId,pointId,kind:"complete",required:hasBase.has(pointId) || required.size>0,after:[start,...required]});
   }
   for(const task of tasks){
     const linked=[...(positions.get(task.id)??[])];

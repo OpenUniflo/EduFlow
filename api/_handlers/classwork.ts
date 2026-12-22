@@ -1,6 +1,6 @@
 import { readClassMapPoints } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
-import { resolveReferences } from "../_lib/courseReferences.js";
+import { assertSharedEdgesIntact, resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
 import { hasReading, releaseIssues } from "../../src/features/course/classroom/courseRelease.js";
@@ -248,6 +248,7 @@ async function draft(db: DB, actor: string, courseId: string) {
     };
   }
   const sharedEdges=covered.length ? data(await db.from("knowledge_edges").select("id,source_node_id,target_node_id,prerequisite_strength,reason").eq("relation","prerequisite").eq("lifecycle_status","active").in("source_node_id",covered).in("target_node_id",covered))??[] : [];
+  if(preview) assertSharedEdgesIntact(state,sharedEdges);
   const map = courseMap(
     runtime,
     facts,

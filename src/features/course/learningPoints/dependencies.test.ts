@@ -48,3 +48,16 @@ it("rejects a class course whose required submission depends on passing a later 
   expect(releaseIssues({...course,relations:[{...relation,strength:"hard"}]},tasks)).toContain("unreachable:start:b");
   expect(releaseIssues({...course,chapters:[{id:"ch",title:"Chapter",nodes:[]}]},[])).toContain("chapter:ch");
 });
+
+it("rejects a required prerequisite with only optional exercises or untracked text",async()=>{
+  const {releaseIssues}=await import("../classroom/courseRelease");
+  const source={id:"a",title:"A",content:"Text",tasks:[],materials:[]};
+  const target={...source,id:"b",readingRequired:true};
+  const check=(point:import("../classroom/courseMap").CourseMapNode)=>releaseIssues({title:"Course",
+    chapters:[{id:"ch",title:"Chapter",nodes:[point,target]}],
+    relations:[{id:"edge",source:"a",target:"b",strength:"hard"}]},[]);
+  expect(check(source)).toContain("optional:complete:a");
+  expect(check({...source,tasks:[{id:"extra",title:"Extra",required:false}]})).toContain("optional:complete:a");
+  expect(check({...source,readingRequired:true})).toEqual([]);
+  expect(check({...source,revisionId:"original"})).toEqual([]);
+});

@@ -676,7 +676,9 @@ function Editor({
     );
   if(panel==="node" && selected){
     if(preview)detail=<CourseNodeReading map={map} node={selected} taskStates={issuedStates} openNode={id=>inspect(id)} openTask={id=>inspect(node,id)} />;
-    else detail=<>{detail}<section className="cw-relations"><h3>知识先修</h3>{map.relations?.filter(r=>r.source===node||r.target===node).map(r=><p key={r.id}>{nodes.find(n=>n.id===r.source)?.title} → {nodes.find(n=>n.id===r.target)?.title} <button onClick={()=>void commit(removeDraftDependency(draft,r.id))}>解除</button></p>)}
+    else detail=<>{detail}<section className="cw-relations"><h3>知识先修</h3>{map.relations?.filter(r=>r.source===node||r.target===node).map(r=><p key={r.id}>{nodes.find(n=>n.id===r.source)?.title} → {nodes.find(n=>n.id===r.target)?.title} {owned.data?.learningPoints && !draft.addedDependencies.some(edge=>edge.id===r.id)
+        ? <small>原有先修关系 · 创建副本后可修改</small>
+        : <button disabled={busy} onClick={()=>void commit(removeDraftDependency(draft,r.id))}>解除</button>}</p>)}
     <button onClick={()=>{connect(node);open("");}}>连接后续知识点</button></section></>;
   }
   if(panel==="tasks"&&selected)detail=<><h2>{selected.title}的动手任务</h2>{selected.tasks.map(t=><button key={t.id} onClick={()=>inspect(node,t.id)}>{t.title} ›</button>)}{!selected.tasks.length&&<p>暂无对应动手任务</p>}{!preview&&taskActions}</>;

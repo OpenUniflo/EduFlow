@@ -58,3 +58,11 @@ it("does not let an added practice replace the original, or an acquired original
   expect(result([],[row]).learned).toEqual([]);
   expect(result(["point"],[row]).learned).toEqual(["point"]);
 });
+
+it("excludes an untracked private reading from the denominator without hiding an acquired shared point",()=>{
+  const sample={...point,tasks:[],content:"Read"};
+  const snapshot={...map,chapters:[{...map.chapters[0],nodes:[sample]}]};
+  expect(project([],snapshot)).toMatchObject({learned:[],optional:["point"]});
+  expect(project([],{...map,chapters:[{...map.chapters[0],nodes:[{...sample,revisionId:"v"}]}]}))
+    .toMatchObject({learned:["point"],optional:[]});
+});
