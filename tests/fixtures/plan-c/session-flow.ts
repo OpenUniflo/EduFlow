@@ -30,7 +30,14 @@ globalThis.fetch = async (input, init) => {
     redirect: "error",
   });
 };
-async function call(actor, action, id?, body?, expected = 200) {
+async function call(
+  actor,
+  action,
+  id?,
+  body?,
+  expected = 200,
+  course = process.env.course,
+) {
   let status, result;
   await (action === "save" ? save : handler)(
     {
@@ -43,8 +50,8 @@ async function call(actor, action, id?, body?, expected = 200) {
         id,
         ...(action === "assistant-context" ? id : {}),
         catalog: "1",
-        course: process.env.course,
-        courseId: process.env.course,
+        course,
+        courseId: course,
       },
       method: action === "save" ? "PUT" : body ? "POST" : "GET",
       body,
@@ -433,6 +440,61 @@ async function run() {
     console.log(
       "PASS A04 two editions in separate classes, assistant feedback and access revocation",
     );
+    const firstRound = (await call(student, "mine")).deliveries.filter(
+      (entry) => entry.classId === room && entry.courseId === course,
+    );
+    assert.equal(firstRound.length, 3);
+    const returned = firstRound.find((entry) => entry.id !== id);
+    const firstRelease = await call(student, "delivery", returned.id);
+    await call(teacher, "review", returned.latest.id, {
+      status: "needs_revision",
+      feedback: "Old round feedback",
+    });
+    const secondRound = {
+      ...publication,
+      mode: "new-round",
+      revision: 2,
+      requestId: crypto.randomUUID(),
+      expectedRounds: Object.fromEntries(
+        firstRound.map((entry) => [entry.taskId, entry.roundId]),
+      ),
+    };
+    await call(teacher, "publish", null, secondRound);
+    const rounds = (await call(student, "mine")).deliveries.filter(
+      (entry) => entry.classId === room && entry.courseId === course,
+    );
+    const fresh = rounds.filter((entry) => entry.roundNumber === 2);
+    assert.equal(fresh.length, 3);
+    assert.ok(
+      fresh.every(
+        (entry) => !entry.started && !entry.latest && entry.revision === 2,
+      ),
+    );
+    const freshTask = fresh.find((entry) => entry.taskId === returned.taskId);
+    const newView = await call(student, "delivery", freshTask.id);
+    assert.equal(newView.task.description, "Revised task");
+    const oldView = await call(student, "delivery", returned.id);
+    assert.deepEqual(oldView.task, firstRelease.task);
+    assert.equal(oldView.releaseId, firstRelease.releaseId);
+    await call(student, "submit", returned.id, {
+      ...payload,
+      requestId: crypto.randomUUID(),
+      releaseId: firstRelease.releaseId,
+    });
+    const after = (await call(student, "mine")).deliveries;
+    assert.ok(!after.find((entry) => entry.id === freshTask.id).latest);
+    assert.notEqual(
+      after.find((entry) => entry.id === returned.id).latest.id,
+      returned.latest.id,
+    );
+    assert.deepEqual(
+      (await call(student, "own-submission", returned.latest.id)).submission
+        .response,
+      response,
+    );
+    console.log(
+      "PASS A05 new round isolates previous requirements, returned work and resubmission",
+    );
     query(
       "delete from public.teaching_class_members where class_id='" +
         room +
@@ -456,7 +518,117 @@ async function run() {
         );
     }
     console.log(
-      "PASS five receipts, teacher audit, zero evidence, revocation and rejoin",
+      "PASS receipts, teacher audit, zero evidence, revocation and rejoin",
+    );
+    const platform = crypto.randomUUID();
+    const source = crypto.randomUUID();
+    query(`begin;
+      insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+        values('${platform}','Public sample','','1','${teacher}',false,'draft');
+      insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
+        values('${source}','Original','Body','conceptual','[]','global','[]','${source}:r1','active');
+      insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+        values('${source}:r1','${source}',1,'Original','Body','conceptual','[]','${teacher}','Sample');
+      commit;`);
+    const platformState = emptyCourseAuthoringDraft(platform);
+    const platformRuntime = {
+      ...data,
+      course: { id: platform, title: "Public sample" },
+      curriculum: { id: "base", courseId: platform },
+      chapters: [
+        { id: "base-chapter", courseId: platform, title: "Chapter", order: 0 },
+      ],
+      lessons: [
+        {
+          id: "lesson",
+          chapterId: "base-chapter",
+          courseId: platform,
+          title: "Lesson",
+          order: 0,
+        },
+      ],
+      curriculumCoverages: [
+        {
+          id: "base-position",
+          courseId: platform,
+          lessonId: "lesson",
+          nodeId: source,
+          order: 0,
+          role: "introduce",
+        },
+      ],
+    };
+    const baseDraft = {
+      state: platformState,
+      previewRuntime: platformRuntime,
+      expectedRevision: 0,
+    };
+    await call(other, "save", null, baseDraft, 404, platform);
+    await call(teacher, "save", null, baseDraft, 200, platform);
+    await call(teacher, "preview", null, undefined, 409, platform);
+    const ref = {
+      title: "Original",
+      description: "Edited",
+      revisionId: source + ":r1",
+      supplement: "Extra",
+    };
+    platformState.pointReferences = { [source]: ref };
+    baseDraft.expectedRevision = 1;
+    await call(teacher, "save", null, baseDraft, 409, platform);
+    ref.description = "Body";
+    await call(teacher, "save", null, baseDraft, 200, platform);
+    for (const viewer of [student, teacher, other]) {
+      const read = await fetch(
+        base +
+          "/rest/v1/course_authoring_drafts?select=revision&course_id=eq." +
+          platform,
+        {
+          headers: {
+            authorization:
+              "Bearer " + JSON.parse(process.env.sessions!)[viewer!],
+          },
+        },
+      );
+      assert.equal(read.status, 200);
+      assert.deepEqual(
+        await read.json(),
+        viewer === teacher ? [{ revision: 2 }] : [],
+      );
+    }
+    const checked = await call(
+      teacher,
+      "preview",
+      null,
+      undefined,
+      200,
+      platform,
+    );
+    assert.equal(checked.map.chapters[0].nodes[0].content, "Body\n\nExtra");
+    await call(
+      teacher,
+      "publish",
+      null,
+      {
+        ...publication,
+        course: platform,
+        revision: 2,
+        taskIds: [],
+        expectedRounds: {},
+        requestId: crypto.randomUUID(),
+      },
+      200,
+      platform,
+    );
+    const grant = (await call(student, "mine")).access.find(
+      (a) => a.courseId === platform,
+    );
+    const received = (await call(student, "course-map", grant.id)).map
+      .chapters[0].nodes;
+    assert.equal(received.length, 1);
+    assert.equal(received[0].content, "Body\n\nExtra");
+    assert.equal(received[0].revisionId, ref.revisionId);
+    console.log(
+      "PASS platform base position, ownership, tamper rejection, confirmed class edition",
     );
   }
   console.log(

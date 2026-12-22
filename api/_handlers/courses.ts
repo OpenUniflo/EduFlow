@@ -1,3 +1,4 @@
+import {planCPreview} from "../_lib/planCPreview.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
 import {copyClassDraft} from "../_lib/copyClassDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
@@ -80,12 +81,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const {client,user}=await createUserSupabase(request);
     const id=request.query.readinessCourseId;
     const [course,profile]=await Promise.all([
-      client.from("courses").select("id,course_type,owner_user_id").eq("id",id).maybeSingle(),
+      client.from("courses").select("id,course_type,owner_user_id,author_user_id").eq("id",id).maybeSingle(),
       client.from("profiles").select("role").eq("id",user.id).maybeSingle()
     ]);
     const courseRow=dataOrThrow(course.data,course.error,"Course resource review");
     const role=dataOrThrow(profile.data,profile.error,"Course resource reviewer")?.role;
-    if (!courseRow || !(courseRow.course_type==="personal" ? courseRow.owner_user_id===user.id : ["teacher","admin"].includes(role)))
+    if (!courseRow || (planCPreview() && courseRow.course_type==="standard" && courseRow.author_user_id && courseRow.author_user_id!==user.id) || !(courseRow.course_type==="personal" ? courseRow.owner_user_id===user.id : ["teacher","admin"].includes(role)))
       throw new ApiError(403,"course_edit_required","须由课程维护者查看发布检查。");
     const server=createServerSupabase();
     const draft=courseRow.course_type==="standard" && request.query.draft==="1";
@@ -239,6 +240,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(courseRow.class_scoped && (courseRow.author_user_id!==user.id || body.lifecycle==="published"))throw new ApiError(403,"class_publication_only","请在课程画布中向班级发布课程。");
     const manager = Boolean(profileRow && ["teacher", "admin"].includes(text(profileRow, "role")));
     const courseType = optionalText(courseRow, "course_type") ?? "standard";
+    if(planCPreview() && courseType==="standard" && courseRow.author_user_id && courseRow.author_user_id!==user.id)
+      throw new ApiError(403,"course_lifecycle_forbidden","请由课程作者修改发布状态。");
     const personalOwner = courseType === "personal" && optionalText(courseRow, "owner_user_id") === user.id;
     if (!(manager && courseType === "standard") && !personalOwner) throw new ApiError(403, "course_lifecycle_forbidden", "Course lifecycle permission is required");
     const server = createServerSupabase();

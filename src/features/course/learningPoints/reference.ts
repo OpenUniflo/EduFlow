@@ -43,6 +43,8 @@ export function copyReferencedPoint(state: CourseAuthoringDraftState, source:str
     removedLinks:state.removedLinks.map(remap),
     addedDependencies:state.addedDependencies.map(e=>({...e,source:replace(e.source),target:replace(e.target)})),
     assignmentCoverages:state.assignmentCoverages?.map(remap),
+    assignments:state.assignments?.map(task=>task.pointPlacement?.nodeId===source
+      ? {...task,pointPlacement:remap(task.pointPlacement)} : task),
   };
 }
 

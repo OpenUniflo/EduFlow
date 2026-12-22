@@ -1,3 +1,6 @@
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
+import { platformReferences, prunePlatformReferences } from "../learningPoints/platformReferences";
+import { PlatformReferenceReview } from "../authoring/PlatformReferenceReview";
 import {createDraftWriter} from "../authoring/draftWriter";
 import { PublishPanel } from "../classroom/PublishPanel";
 import "../classroom/classroom.css";
@@ -62,8 +65,9 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   const location = useLocation();
   const { courseId = "", chapterId: routeChapterId } = useParams();
   const storedRuntime = courseRepository.getCourse(courseId);
-  const baseRuntime = storedRuntime && isCourseVisibleToViewer(storedRuntime.course, session?.userId, canDesignCourse(session)) ? storedRuntime : null;
-  const authoringRoute = new URLSearchParams(window.location.search).get("experience") === "design" && canDesignCourse(session);
+  const canEdit=canDesignCourse(session) && (!coursePreviewEnabled || !storedRuntime?.course.authorUserId || storedRuntime.course.authorUserId===session?.userId);
+  const baseRuntime = storedRuntime && isCourseVisibleToViewer(storedRuntime.course, session?.userId, canEdit) ? storedRuntime : null;
+  const authoringRoute = new URLSearchParams(window.location.search).get("experience") === "design" && canEdit;
   const [draftState, setDraftState] = useState<CourseAuthoringDraftState | null>(null);
   const [authoringBaseRuntime, setAuthoringBaseRuntime] = useState<CourseRuntimeData | null>(null);
   const [draftRevision, setDraftRevision] = useState(0);
@@ -117,7 +121,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   const [view, setView] = useState<CourseGraphView>("overview");
   const [presentation] = useState<"path" | "graph" | "capability">("graph");
   const [mode, setMode] = useState<"knowledge" | "assignment">("knowledge");
-  const [experience, setExperience] = useState<"learn" | "design">(() => new URLSearchParams(window.location.search).get("experience") === "design" && canDesignCourse(session) ? "design" : "learn");
+  const [experience, setExperience] = useState<"learn" | "design">(() => new URLSearchParams(window.location.search).get("experience") === "design" && canEdit ? "design" : "learn");
   const detailFacet = detailFacetForMode(mode);
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedAnchor | null>(null);
   const [detailActionId,setDetailActionId]=useState<string|null>(null);
@@ -138,10 +142,26 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   const [knowledgePickerOpen, setKnowledgePickerOpen] = useState(false);
   const [knowledgeQuery, setKnowledgeQuery] = useState("");
   const [readinessDigest,setReadinessDigest]=useState("");
+  const [referenceReview,setReferenceReview]=useState<ReturnType<typeof platformReferences>>();
+  function prepareClassPublish(){
+    if(coursePreviewEnabled && runtime && draftState){
+      try{
+        const proposal=platformReferences(draftState,runtime.curriculumCoverages.map(c=>c.nodeId),baseKnowledgeGraph);
+        if(proposal.pending.length){setReferenceReview(proposal);return;}
+        if(!draftRevision || Object.keys(proposal.next.pointReferences).length!==Object.keys(draftState.pointReferences??{}).length){
+          draftRef.current=proposal.next;
+          setDraftState(proposal.next);
+          void persistDraft(proposal.next);
+          return;
+        }
+      }catch(err){setDesignActionNotice((err as Error).message);return;}
+    }
+    setClassPublish(true);
+  }
   const [classPublish, setClassPublish] = useState(false);
   const [publishCheckOpen, setPublishCheckOpen] = useState(() => new URLSearchParams(window.location.search).has("publish"));
   const [selectedDependencyId, setSelectedDependencyId] = useState<string | null>(null);
-  const designEnabled = canUseCourseDesignFeatures(session,experience);
+  const designEnabled = canEdit && canUseCourseDesignFeatures(session,experience);
   const selectedChapter = selectedAnchor?.kind === "chapter" ? courseChapters.find((item) => item.id === selectedAnchor.id) ?? null : null;
   const selectedNode = selectedAnchor?.kind === "knowledge" ? courseSkillTreeNodes.find((item) => item.id === selectedAnchor.id) ?? null : null;
   const selectedKnowledge = selectedAnchor?.kind === 'knowledge' ? editableKnowledgeGraph.nodes.find(node => node.id === selectedAnchor.id) ?? null : null;
@@ -280,7 +300,10 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   function updateAuthoringDraft(update: (state: CourseAuthoringDraftState) => CourseAuthoringDraftState) {
     if (!effectiveBaseRuntime || !draftRef.current) return false;
     const current = draftRef.current;
-    const next = update(current);
+    const edited=update(current);
+    const next=coursePreviewEnabled && edited.pointReferences
+      ? prunePlatformReferences(edited,applyCourseAuthoringDraft(effectiveBaseRuntime,edited).curriculumCoverages.map(c=>c.nodeId))
+      : edited;
     const nextValidation = validateCourseAuthoring(effectiveBaseRuntime, baseKnowledgeGraph, next);
     const blockingIssue = nextValidation.fatal.find((issue) => !isDraftCompletenessIssue(issue));
     if (blockingIssue) {
@@ -607,15 +630,18 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
       <PlanningNavigationGuard control={routeControl}/>
       <header className="atlas-skill-course-island">
         <div className="atlas-skill-header-left"><button onClick={() => view === "overview" ? navigate(overviewReturnTarget) : changeView("overview")} aria-label={teacherCreatorPreview?"返回课程创建":authoringRoute ? "返回教学管理" : "返回课程中心"}><ArrowLeft size={18} /></button><span className="atlas-skill-divider" /><div className="atlas-skill-title"><span>{runtime.course.title}</span><strong>{view === "overview" ? "课程篇章总览" : view === "focused" ? "聚焦篇章" : `完整课程 · ${mode === "knowledge" ? "知识点" : "动手任务"}`}</strong>{view === "focused" && presentation === "graph" ? <small>/ {courseChapters.find((item) => item.id === focusedChapterId)?.title}</small> : null}</div>{personalDraftPreview && runtime.course.creationBriefMessageId ? <button className="atlas-skill-focus" onClick={() => window.location.assign(`/courses/create?briefId=${encodeURIComponent(runtime.course.creationBriefMessageId!)}`)}>返回课程创建</button> : teacherCreatorPreview?<button className="atlas-skill-focus" onClick={()=>window.location.assign(overviewReturnTarget)}>返回课程创建</button>:null}</div>
-        <div className="atlas-skill-header-center">{canDesignCourse(session) && presentation === "graph" ? <ExperienceModeToggle value={experience} onChange={setExperience} /> : null}</div>
+        <div className="atlas-skill-header-center">{canEdit && presentation === "graph" ? <ExperienceModeToggle value={experience} onChange={setExperience} /> : null}</div>
         <div className="atlas-skill-header-actions">{view !== "full" ? <button className="atlas-skill-focus" onClick={() => changeView("full")}>展开全部篇章 <ArrowRight size={12} /></button> : <button className="atlas-skill-focus" onClick={() => changeView("overview")}>折叠为篇章总览 <X size={12} /></button>}</div>
       </header>
 
       {personalDraftPreview ? <section className="creator-warning"><strong>课程草稿预览</strong><p>可以浏览课程结构和内容预览；完成创建前不会记录学习进度、开始小练习或提交动手任务。请使用顶部“返回课程创建”继续编辑。</p></section> : null}
       {runtime.course.courseType === "personal" && assetAudit?.actionability.noExecutableActivities ? <section className="creator-warning"><strong>课程结构已经创建，但当前没有可执行学习活动</strong><p>课程包含 {assetAudit.knowledgeCount} 个学习内容；小练习、学习资料和动手任务目前均为 0。浏览课程不会自动改变学习状态。</p>{assetAudit.practice.assignmentCoverageGap ? <p><strong>实践覆盖不足：</strong>你的创建计划强调实践，但目前没有覆盖这些学习内容的动手任务。</p> : null}</section> : runtime.course.courseType === "personal" && assetAudit?.practice.assignmentCoverageGap ? <section className="creator-warning"><strong>实践覆盖仍有缺口</strong><p>{assetAudit.assignments.missingKnowledgeCount} 个学习内容尚无动手任务；课程结构有效，但实践目标尚未完全可执行。</p></section> : null}
 
+      {referenceReview && referenceReview.next.courseId===courseId && <PlatformReferenceReview proposal={referenceReview}
+        close={()=>setReferenceReview(undefined)}
+        accept={()=>{updateAuthoringDraft(()=>referenceReview.next);setReferenceReview(undefined);}}/>}
       {classPublish && <PublishPanel pendingDraft={pendingSave} courseId={courseId} close={()=>setClassPublish(false)}/>}
-      {designEnabled && presentation === "graph" ? <div className={`course-authoring-toolbar glass-v2 ${drawerOpen ? "drawer-open" : ""}`}>{saveStatus==="failed" && <button onClick={()=>draftRef.current && void persistDraft(draftRef.current)}>重试保存</button>}<button disabled={draftLoading || pendingSave} onClick={()=>setClassPublish(true)}>发布到班级</button><button disabled={draftLoading} onClick={createChapter} title="新建篇章" aria-label="新建篇章"><Plus size={14}/>新建篇章</button><button ref={knowledgeTriggerRef} disabled={draftLoading} onClick={()=>setKnowledgePickerOpen(true)} title="添加知识点" aria-label="添加知识点"><Plus size={14}/>添加知识点</button><button disabled={draftLoading} onClick={createCandidate} title="草稿知识点"><Sparkles size={14}/>草稿知识点</button><span/><button disabled={!historyStatus.canUndo || draftLoading} onClick={undoDraft} title="Undo · Cmd/Ctrl + Z"><Undo2 size={14}/>Undo</button><button disabled={!historyStatus.canRedo || draftLoading} onClick={redoDraft} title="Redo · Cmd/Ctrl + Shift + Z"><Redo2 size={14}/>Redo</button><button disabled={draftLoading} onClick={()=>{if(Object.keys(draftState?.manualNodePositions??{}).length&&!window.confirm("自动整理会覆盖手动布局，继续吗？"))return;updateAuthoringDraft(clearManualNodePositions);window.setTimeout(()=>graphRef.current?.fit(),80);}} title="自动整理"><WandSparkles size={14}/>自动整理</button><button className="publish" disabled={draftLoading || pendingSave || !draftRevision} onClick={()=>setPublishCheckOpen(true)}>{draftLoading ? "读取草稿…" : saveStatus==="saving" ? "保存中…" : "发布检查"}</button></div>:null}
+      {designEnabled && presentation === "graph" ? <div className={`course-authoring-toolbar glass-v2 ${drawerOpen ? "drawer-open" : ""}`}>{saveStatus==="failed" && <button onClick={()=>draftRef.current && void persistDraft(draftRef.current)}>重试保存</button>}<button disabled={draftLoading || pendingSave} onClick={prepareClassPublish}>发布到班级</button><button disabled={draftLoading} onClick={createChapter} title="新建篇章" aria-label="新建篇章"><Plus size={14}/>新建篇章</button><button ref={knowledgeTriggerRef} disabled={draftLoading} onClick={()=>setKnowledgePickerOpen(true)} title="添加知识点" aria-label="添加知识点"><Plus size={14}/>添加知识点</button><button disabled={draftLoading} onClick={createCandidate} title="草稿知识点"><Sparkles size={14}/>草稿知识点</button><span/><button disabled={!historyStatus.canUndo || draftLoading} onClick={undoDraft} title="Undo · Cmd/Ctrl + Z"><Undo2 size={14}/>Undo</button><button disabled={!historyStatus.canRedo || draftLoading} onClick={redoDraft} title="Redo · Cmd/Ctrl + Shift + Z"><Redo2 size={14}/>Redo</button><button disabled={draftLoading} onClick={()=>{if(Object.keys(draftState?.manualNodePositions??{}).length&&!window.confirm("自动整理会覆盖手动布局，继续吗？"))return;updateAuthoringDraft(clearManualNodePositions);window.setTimeout(()=>graphRef.current?.fit(),80);}} title="自动整理"><WandSparkles size={14}/>自动整理</button><button className="publish" disabled={draftLoading || pendingSave || !draftRevision} onClick={()=>setPublishCheckOpen(true)}>{draftLoading ? "读取草稿…" : saveStatus==="saving" ? "保存中…" : "发布检查"}</button></div>:null}
       <div className={`atlas-graph-stage ${drawerOpen ? "drawer-open" : ""}`}><CourseGraph ref={graphRef} graphData={graphData} view={view} focusedChapterId={focusedChapterId} mode={mode} selectedId={selectedFlowId} searchMatchId={searchMatch} designEnabled={designEnabled} manualPositions={draftState?.manualNodePositions} onKnowledgeDrop={(nodeId,chapterId,position)=>updateAuthoringDraft((state)=>setManualNodePosition(moveCourseKnowledge(state,nodeId,chapterId),nodeId,position))} onDependencyCreate={createDependency} onDependencySelect={setSelectedDependencyId} onChapterClick={selectChapter} onChapterDoubleClick={focusChapter} onKnowledgeClick={selectKnowledge} onAssignmentClick={selectKnowledge} /></div>
       {presentation === "graph" ? <><div className={`atlas-graph-meta ${drawerOpen ? "drawer-open" : ""}`}><div className={`atlas-graph-search glass-v2 ${searchExpanded ? "expanded" : ""}`}><button onClick={() => { setSearchExpanded((value) => !value); window.setTimeout(() => searchRef.current?.focus(), 0); }} aria-label="搜索课程树"><Search size={20} /></button><input ref={searchRef} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") executeSearch(); }} placeholder="搜索篇章、知识点或动手任务…" /></div></div><div className={`atlas-graph-toolbar glass-v2 ${drawerOpen ? "drawer-open" : ""}`}><button onClick={() => graphRef.current?.zoomIn()} data-tip="放大" aria-label="放大"><Plus size={17} /></button><button onClick={() => graphRef.current?.zoomOut()} data-tip="缩小" aria-label="缩小"><Minus size={17} /></button><button onClick={() => graphRef.current?.fit()} data-tip="适配全图" aria-label="适配全图"><Maximize2 size={17} /></button><span /><button className={mode === "assignment" ? "active" : ""} onClick={switchMode} data-tip="切换知识点 / 动手任务" aria-label="切换知识点与动手任务"><Layers3 size={17} /></button><button onClick={() => setMaterialsOpen(true)} data-tip="查看全部关联课件" aria-label="查看关联课件"><BookOpen size={17} /></button><button disabled={!selectedAnchor} onClick={() => selectedFlowId && graphRef.current?.focus(selectedFlowId)} data-tip="定位当前节点" aria-label="定位当前节点"><Crosshair size={17} /></button><button onClick={() => changeView("overview")} data-tip="返回篇章总览" aria-label="返回篇章总览"><Network size={17} /></button></div><button className={`atlas-graph-legend glass-v2 ${legendCollapsed ? "collapsed" : ""}`} onClick={() => setLegendCollapsed((value) => !value)}><strong>学习状态 <span>{legendCollapsed ? "＋" : "－"}</span></strong><div><span><i className="done" /> 已掌握</span><span><i className="learning" /> 学习中</span><span><i className="available" /> 可学习</span><span><i className="locked" /> 未解锁</span><span><i className="sequence" /> 教学顺序补充</span></div></button><div className="atlas-graph-help glass-v2">拖动画布 · 滚轮缩放 · 单击卡片查看 · 双击篇章原位展开</div></> : null}
 

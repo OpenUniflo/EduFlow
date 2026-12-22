@@ -65,16 +65,19 @@ async function checkSharedEdges(db:SupabaseClient,state:CourseAuthoringDraftStat
 }
 
 export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuthoringDraftState,
-  previous:CourseAuthoringDraftState | undefined) {
+  previous:CourseAuthoringDraftState | undefined, platformCoverage?:ReadonlySet<string>) {
   const refs=state.pointReferences ?? {};
   const before=previous?.pointReferences ?? {};
   const keys=Object.keys(refs);
+  // Platform placements include the published base. The coverage set locates
+  // references, never authorizes them. Active global revisions are checked below.
+  const positioned=(id:string)=>platformCoverage?.has(id) ?? state.addedKnowledgeNodeIds.some(item=>item.nodeId===id);
   const existing=new Set(previous?.addedKnowledgeNodeIds.map(item=>item.nodeId));
-  for(const {nodeId} of state.addedKnowledgeNodeIds) {
+  if(!platformCoverage) for(const {nodeId} of state.addedKnowledgeNodeIds) {
     if(!existing.has(nodeId) && !Object.prototype.hasOwnProperty.call(refs,nodeId)) throw invalid();
   }
   await checkSharedEdges(db,state);
-  for(const id of Object.keys(before)) {
+  if(!platformCoverage) for(const id of Object.keys(before)) {
     if(!Object.prototype.hasOwnProperty.call(refs,id) && state.addedKnowledgeNodeIds?.some(item=>item.nodeId===id)) throw invalid();
   }
   if (!keys.length) return;
@@ -85,7 +88,7 @@ export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuth
       .eq("scope","global").eq("status","active").in("id",batch);
     for(const node of dataOrThrow(result.data,result.error,"Verify shared point visibility") ?? []) {
       const ref=refs[node.id];
-      if(!ref || !state.addedKnowledgeNodeIds?.some(p=>p.nodeId===node.id)
+      if(!ref || !positioned(node.id)
         || (ref.revisionId!==before[node.id]?.revisionId && ref.revisionId!==node.current_revision_id)) throw invalid();
       nodes.push(node);
     }

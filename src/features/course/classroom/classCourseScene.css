@@ -566,12 +566,6 @@
 .cw-map .st-chapter-title-hit:is(:hover,:focus-visible) { background: transparent; }
 .cw-map .st-chapter-title-hit:focus-visible { outline: 2px solid var(--brand); }
 .cw-map .st-chapter-title-hit:hover + .st-chapter-heading-controls button:last-child { color: var(--brand-ink); }
-.cw-course .cw-publish-dialog {
-  margin: auto;
-  width: min(620px, calc(100% - 32px));
-  max-height: calc(100dvh - 48px);
-}
-.cw-publish-dialog::backdrop { background: color-mix(in srgb, var(--ink) 40%, transparent); }
 @media (max-width: 899px) {
   .cw-course .ef-course-page-title h1 { font-size:var(--fs-16); line-height:var(--lh-16); }
   .cw-course .cw-map-stage > .cw-map-panel {

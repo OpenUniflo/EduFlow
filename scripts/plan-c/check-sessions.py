@@ -53,6 +53,8 @@ def seed():
                    "password": secrets.token_hex(18)}
         account = request("/admin/users", dict(**payload, email_confirm=True))
         session = request("/token?grant_type=password", payload)
+        if session["user"].get("role") != "authenticated":
+            raise RuntimeError("Local login missing authenticated role")
         if session["user"]["id"] != account["id"]:
             raise RuntimeError("Wrong test session")
         ids[role] = str(uuid.UUID(account["id"]))
@@ -86,7 +88,7 @@ def run(postgrest):
     env = dict(GOTRUE_API_HOST="0.0.0.0", GOTRUE_API_PORT="9999", API_EXTERNAL_URL=AUTH,
                GOTRUE_SITE_URL="http://127.0.0.1:5158", GOTRUE_DB_DRIVER="postgres",
                GOTRUE_DB_DATABASE_URL=f"postgres://supabase_auth_admin:{pw}@{CONTAINER}:5432/{DATABASE}?sslmode=disable",
-               GOTRUE_JWT_SECRET=SECRET, GOTRUE_JWT_AUD="authenticated",
+               GOTRUE_JWT_SECRET=SECRET, GOTRUE_JWT_AUD="authenticated", GOTRUE_JWT_DEFAULT_GROUP_NAME="authenticated",
                GOTRUE_JWT_ADMIN_ROLES="service_role", GOTRUE_EXTERNAL_EMAIL_ENABLED="true",
                GOTRUE_MAILER_AUTOCONFIRM="true", GOTRUE_DISABLE_SIGNUP="true")
     image = os.environ.get("PLAN_C_AUTH_IMAGE", "supabase/gotrue:v2.195.0")

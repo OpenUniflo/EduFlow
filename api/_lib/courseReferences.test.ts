@@ -53,3 +53,12 @@ it("upgrades explicitly without losing supplements and separates modified legacy
   expect(copy.addedLinks[0].nodeId).toBe("draft-other");
   expect(updateReferencedPoint({...old,learningNotes:{p:"Revised"}},"p",latest).learningNotes).toEqual({});
 });
+
+it("moves a practice-only placement to the copy without converting it into assessed knowledge",()=>{
+  const task={id:"practice",courseId:"c",order:0,title:"Practice",description:"",requirements:[],
+    expectedOutput:"Answer",acceptanceCriteria:[],mode:"instruction" as const,pointPlacement:{nodeId:"p",required:true}};
+  const copy=copyReferencedPoint({...draft,assignments:[task],assignmentCoverages:[]},"p","draft-next","New");
+  expect(copy.assignments?.[0].pointPlacement).toEqual({nodeId:"draft-next",required:true});
+  expect(copy.assignmentCoverages).toEqual([]);
+  expect(task.pointPlacement.nodeId).toBe("p");
+});

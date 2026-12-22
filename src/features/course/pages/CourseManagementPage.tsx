@@ -1,3 +1,4 @@
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import { TeachingCatalog } from "./TeachingCatalog";
 import { BrowserEvaluation } from "@/features/learning/BrowserEvaluation";
 import { browserAI } from "@/shared/browser/release";
@@ -128,9 +129,10 @@ function TeachingTools({ session }: { session: MockSession }) {
   const snapshot = repository.catalogSource === "snapshot";
   // Class drafts and editions are owned by the teaching catalog, not the learner projection.
   const courses = useMemo(() => snapshot ? [] : repository.listCourseRuntimes()
-    .filter(({ course }) => !course.classScoped && course.courseType !== "personal")
+    .filter(({ course }) => !course.classScoped && course.courseType !== "personal" &&
+      (!coursePreviewEnabled || !course.authorUserId || course.authorUserId===session.userId))
     .map((runtime) => ({ runtime, lifecycle: runtime.course.lifecycle ?? "published" })),
-    [repository, revision, snapshot]);
+    [repository, revision, snapshot, session.userId]);
   const labels: Record<CourseLifecycle, string> = { draft: "草稿", published: "已发布", archived: "已归档" };
 
   async function loadSubmissions() {

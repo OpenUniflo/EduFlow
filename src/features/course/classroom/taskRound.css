@@ -89,6 +89,15 @@
   flex: none;
 }
 .cw-issue-choice p {margin:0}
+dialog.cw-publish-dialog {
+  margin: auto;
+  width: min(620px, calc(100% - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow-wrap: anywhere;
+}
+dialog.cw-publish-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 40%, transparent);
+}
 .cw-publish-dialog > footer {
   position: sticky;
   bottom:-20px;

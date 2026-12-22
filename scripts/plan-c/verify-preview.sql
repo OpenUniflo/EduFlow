@@ -10,6 +10,12 @@ declare
   fn regprocedure;
   name text;
 begin
+  if not exists(select from pg_policy where polrelid='public.course_authoring_drafts'::regclass
+    and polname='course_draft_author_read' and not polpermissive and polcmd='r')
+    or not exists(select from pg_class where oid='public.course_authoring_drafts'::regclass and relrowsecurity)
+    or has_table_privilege('authenticated','public.course_authoring_drafts','insert,update,delete') then
+    raise exception 'Course draft ownership guard missing';
+  end if;
   foreach obj in array array[
     'public.class_course_access'::regclass,'public.class_course_publications'::regclass,
     'public.class_course_point_positions'::regclass,'public.class_point_readings'::regclass,
