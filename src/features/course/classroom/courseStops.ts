@@ -35,6 +35,7 @@ export function courseStops(
   role: "design" | "preview" | "learner",
   taskStates?: ReadonlyMap<string, string>,
   learning?: ReadonlySet<string>,
+  pointsOnly = false,
 ) {
   const { sequence, last } = orderedCoverage(map);
   const steps: CourseStop[] = [];
@@ -60,6 +61,7 @@ export function courseStops(
         ? node.materials.length + " 份材料"
         : undefined,
     });
+    if (pointsOnly) continue;
     for (const task of node.tasks) {
       if (last.get(task.id) !== node.id) continue;
       last.delete(task.id);

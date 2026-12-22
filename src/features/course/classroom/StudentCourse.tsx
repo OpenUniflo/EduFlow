@@ -1,3 +1,4 @@
+import type { CourseAccess } from "./courseRelease";
 import {
   lazy,
   Suspense,
@@ -55,9 +56,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const view = courseViewState(params, "tree");
   const mapQuery = useClassData<{
     map: ClassCourseMap;
+    learned?: string[];
     revision: number;
   }>("course-map", { id: deliveryId }, 0, true, owner);
-  const mine = useClassData<{ deliveries: StudentDelivery[] }>(
+  const mine = useClassData<{ deliveries: StudentDelivery[]; access?: CourseAccess[] }>(
     "mine",
     {},
     0,
@@ -65,7 +67,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
     owner,
   );
   const rows = mine.data?.deliveries ?? [];
-  const here = rows.find((delivery) => delivery.id === deliveryId);
+  const grants = mine.data?.access ?? [];
+  const here = rows.find((delivery) => delivery.id === deliveryId) ?? grants.find(grant => grant.id === deliveryId);
   const entry = useMemo(() => classroomEntry(location.state), [location.state]);
   const openDelivery = useCallback(
     (id: string) => {
@@ -83,9 +86,12 @@ export function StudentCourse({ session }: { session: MockSession }) {
     [location.state, setParams],
   );
   const data = mapQuery.data;
+  const grantedRevision = grants.reduce((latest, grant) =>
+    grant.classId === here?.classId && grant.courseId === here.courseId
+      ? Math.max(latest, grant.revision) : latest, 0);
   const practice = useMemo(
-    () => here && data?.map ? studentPractice(data.map, here, rows, data.revision) : null,
-    [here, rows, data],
+    () => here && data?.map ? studentPractice(data.map, here, rows, data.revision, grantedRevision) : null,
+    [here, rows, data, grantedRevision],
   );
 
   const requested = activeId || practice?.byId.get(params.get("item") ?? "")?.deliveryId;
@@ -118,7 +124,17 @@ export function StudentCourse({ session }: { session: MockSession }) {
   }
 
   const { byTask, scoped, onMap, byId } = practice;
-  const versions = studentCourseVersions(scoped);
+  const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
+  const showPoints = grants.some(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
+  const point = showPoints ? data.map.chapters.flatMap(ch => ch.nodes).find(n => n.id === params.get("point")) : undefined;
+  function inspectPoint(id?: string) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (id) next.set("point", id);
+      else next.delete("point");
+      return next;
+    }, { state: location.state });
+  }
   const active = scoped.find(row => row.id === requested);
   const earlier = [...byTask.values()]
     .filter((group) => !onMap.has(group[0].taskId))
@@ -158,12 +174,23 @@ export function StudentCourse({ session }: { session: MockSession }) {
           <ClassCourseCanvas
             courseId={here.courseId}
             key={here.id}
-            practicePlan={practice}
+            studentView={showPoints}
+            learned={showPoints ? new Set(data.learned) : undefined}
+            practicePlan={showPoints ? undefined : practice}
+            taskStates={showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined}
+            nodeDetail={point && <>
+              <h2>{point.title}</h2>
+              {point.content && <p className="ct-read">{point.content}</p>}
+              {point.materials.map(material => <details key={material.id}>
+                <summary>{material.title}</summary><p className="ct-read">{material.content}</p>
+              </details>)}
+              {point.tasks.map(task => <button key={task.id} onClick={() => openTask(task.id)}>{task.title} · {byId.get(task.id)?.stateLabel ?? "待完成"}</button>)}
+            </>}
             memory={memory}
             map={data.map}
-            selected=""
-            inspect={(_, task) => { if (task) openTask(task); }}
-            close={() => {}}
+            selected={point?.id ?? ""}
+            inspect={(id, task) => { if (task) openTask(task); else if (showPoints) inspectPoint(id); }}
+            close={() => { if (point) inspectPoint(); }}
             backLabel={entry.label}
             backTo={entry.returnTo}
             back={() => navigate(entry.returnTo)}

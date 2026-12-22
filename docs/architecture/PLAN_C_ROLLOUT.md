@@ -74,3 +74,9 @@
 - Vercel 的地址隔离已核对。Supabase 连接器仍没有匹配的项目或分支，工作区也没有数据库直连或管理令牌。远端 DDL、迁移版本、Auth、队列与文件桶隔离仍待核实。预览功能开关 EDUFLOW_PLAN_C_PREVIEW 在 Vercel 仅接受 preview 环境、prototype 分支和匹配前后端地址的项目引用。本地只接受 local 与 127.0.0.1:54321。开关默认关闭。
 - 空库请使用独立的本地工作目录。在没有同名容器和卷时运行 `workdir=$(node scripts/plan-c/bootstrap.mjs)`，再执行 `pnpm exec supabase db start --workdir "$workdir"`。脚本在临时目录生成无 remotes 的独立项目，校验历史文件摘要后仅应用上文的缺失保护。严禁用该临时目录执行托管迁移。原始仓库迁移仍保留历史行为。
 - 已从零创建 eduflow-plan-c-bootstrap，221 份迁移完成，public 下 115 张表全部启用 RLS。首次启动时 pg-delta 缓存不可用，本地数据库启动成功。后续增量使用 `pnpm exec supabase migration up --local --workdir "$workdir"`，先将新增的原始文件同步到该目录。不要把旧临时目录的迁移还原进仓库。
+
+## 第三批 · 独立发课链路（局部验证）
+
+- 本地第 222 份迁移增加按班级、成员、课程及版本定位的阅读授权，课程位置固定到共享图修订。班级成员退出后对应授权随成员关系删除，历史发放仍走原有权限检查。开关关闭时不读取新表。
+- 用 `docker exec -i supabase_db_eduflow-plan-c-bootstrap psql -X -U postgres < tests/fixtures/plan-c/course-release.sql` 在事务中验证教师身份、名单变更、空课、重复发布、先发课后布置任务、同课两班与退班。浏览器不能直读两张表或调用发布函数。
+- Chromium 通过合成接口响应验证教师从核对到确认、学生从目录地址定位学习点并打开正文。尚未连通本地 PostgREST 做端到端验证。学习状态暂沿用历史读取，正式启用前仍需补齐发布时原件校验、主动升级与副本策略、材料与微学习的修订绑定。

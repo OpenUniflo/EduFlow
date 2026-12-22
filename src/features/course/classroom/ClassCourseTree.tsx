@@ -65,6 +65,7 @@ export function ClassCourseTree(props: TreeProps) {
 }
 type TreeProps = {
   practicePlan?: StudentPractice;
+  pointsOnly?: boolean;
   courseId: string;
   memory: EditorView;
   detailOpen: boolean;
@@ -81,6 +82,7 @@ type TreeProps = {
   chapterActions?: ChapterActions;
 };
 function TreeScene({
+  pointsOnly,
   practicePlan,
   memory,
   detailOpen,
@@ -464,7 +466,7 @@ function TreeScene({
                       ? (taskStates.get(tasks[0].id) ?? "尚未布置")
                       : practice
                         ? n.title
-                        : title}
+                        : pointsOnly ? "学习点" : title}
                   </span>
                   <b>
                     {practice ? <Layers size={15} /> : <BookOpen size={15} />}{" "}
@@ -482,7 +484,7 @@ function TreeScene({
           role="toolbar"
           aria-label="课程树工具"
         >
-          {!practicePlan && <div
+          {!practicePlan && !pointsOnly && <div
             className="ef-imm-segmented is-inline"
             aria-label="课程树显示内容"
           >

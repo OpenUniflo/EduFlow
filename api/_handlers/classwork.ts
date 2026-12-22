@@ -1,3 +1,6 @@
+import { planCPreview } from "../_lib/planCPreview.js";
+import { courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
+import { hasReading } from "../../src/features/course/classroom/courseRelease.js";
 import { prerequisiteDeliveries } from "../../src/shared/learning/deliveryVersion.js";
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
@@ -448,6 +451,7 @@ async function rowsFor(db: DB, round: string, withWorkflow = false) {
 }
 export default handleApi(async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
+  const preview = planCPreview();
   const { user } = await createUserSupabase(req),
     db = createServerSupabase(),
     actor = user.id;
@@ -570,7 +574,8 @@ export default handleApi(async (req, res) => {
     return;
   }
   if (op === "preview") {
-    json(res, 200, await draft(db, actor, parse(text, req.query.course)));
+    const source = await draft(db, actor, parse(text, req.query.course));
+    json(res, 200, { ...source, canPublishReading: preview && hasReading(source.map) });
     return;
   }
   if (op === "publish") {
@@ -582,7 +587,7 @@ export default handleApi(async (req, res) => {
         students: ids.min(1),
         mode: z.enum(["update", "new-round", "reissue"]),
         taskId: text.optional(),
-        taskIds: z.array(text).nonempty().optional(),
+        taskIds: z.array(text).optional(),
         // Legacy rounds use md5(...)::uuid, with no RFC version or variant bits.
         expectedRounds: z.record(z.string(), z.guid().nullable()).optional(),
         requestId: uuid,
@@ -602,9 +607,12 @@ export default handleApi(async (req, res) => {
         throw new ApiError(422, "local_files_only", "案例文件须由学生在本机选择。");
       await checkFiles(db,actor,sample.input,task.inputSchema,true);
     }
-    if (!tasks.length) throw new ApiError(422,"no_workflow_tasks","请先补全一个可发布的工作流实训。");
+    if (!tasks.length && preview && (!p.taskIds || p.mode !== "update" || !hasReading(source.map))) {
+      throw new ApiError(422, "empty_course", "请先添加可阅读的学习点或选择可发布的任务。");
+    }
+    if (!tasks.length && !preview) throw new ApiError(422,"no_workflow_tasks","请先补全一个可发布的工作流实训。");
     data(
-      await db.rpc(p.expectedRounds?"publish_selected_class_tasks":"publish_class_tasks", {
+      await db.rpc(preview && p.expectedRounds ? "publish_class_course" : p.expectedRounds?"publish_selected_class_tasks":"publish_class_tasks", {
         ...(p.expectedRounds?{p_expected:p.expectedRounds}:{}),
         p_actor: actor,
         p_class: p.classId,
@@ -729,12 +737,17 @@ export default handleApi(async (req, res) => {
           };
         })
         .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
-    const counts = req.query.catalog === "1" ? await readClassCourseCounts(db, actor, deliveries) : undefined;
-    json(res, 200, {deliveries, counts});
+    const access = preview ? await courseAccessForStudent(db, actor) : undefined;
+    const counts = req.query.catalog === "1" ? await readClassCourseCounts(db, actor, deliveries, access) : undefined;
+    json(res, 200, {deliveries, counts, access});
     return;
   }
   if (op === "course-map") {
-    const { r } = await authorizedDelivery(db, actor, parse(uuid, req.query.id));
+    const id = parse(text, req.query.id);
+    const r = preview && id.startsWith("access-")
+      ? await readCourseAccess(db, actor, parse(uuid, id.slice(7)))
+      : (await authorizedDelivery(db, actor, parse(uuid, id))).r;
+    if (!r) throw missing();
     const edition = data(
       await db
         .from("class_course_editions")
@@ -745,7 +758,11 @@ export default handleApi(async (req, res) => {
     );
     const snapshot=edition?.course_map as ReturnType<typeof courseMap>|undefined;
     if (!snapshot) throw missing();
-    const map = issuedCourseMap(snapshot, await issuedTasks(db, actor, r), r.draft_revision);
+    const grants = preview ? await courseAccessForStudent(db, actor) : [];
+    const grantedRevision = grants.reduce((latest, grant) =>
+      grant.courseId === r.course_id && grant.classId === r.class_id
+        ? Math.max(latest, grant.revision) : latest, 0);
+    const map = issuedCourseMap(snapshot, await issuedTasks(db, actor, r), r.draft_revision, grantedRevision);
     const nodeIds = [...new Set(map.chapters.flatMap(ch => ch.nodes.map(n => n.id)))];
     const [graph, statuses] = await Promise.all([
       readClassCourseGraph(db, r.course_id, map),

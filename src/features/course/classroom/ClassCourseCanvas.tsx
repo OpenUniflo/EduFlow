@@ -58,6 +58,7 @@ export function ClassCourseCanvas({
   selected,
   selectedTask,
   practicePlan,
+  studentView = false,
   pending,
   nodeDetail,
   initialTaskLayer = false,
@@ -84,11 +85,12 @@ export function ClassCourseCanvas({
   selectedTask?: string;
   pending?: ReactNode;
   practicePlan?: StudentPractice;
+  studentView?: boolean;
   nodeDetail?: ReactNode;
   initialTaskLayer?: boolean;
 }) {
   const navigate = useNavigate();
-  const learner = !!practicePlan;
+  const learner = studentView || !!practicePlan;
   const closeRef = useRef(close);
   closeRef.current = close;
   const opened = Boolean(nodeDetail);
@@ -101,12 +103,12 @@ export function ClassCourseCanvas({
     params,
     !learner && params.has("resume") ? (memory.view ?? "tree") : "tree",
   );
-  const practice = learner || (params.has("layer")
+  const practice = studentView ? false : !!practicePlan || (params.has("layer")
     ? params.get("layer") === "practice"
     : params.has("resume")
       ? (memory.practice ?? initialTaskLayer)
       : initialTaskLayer);
-  const anchor = learner ? params.get("station") ?? "" : selected || params.get("anchor") || "";
+  const anchor = practicePlan ? params.get("station") ?? "" : selected || params.get("anchor") || "";
   const taskAnchor = selectedTask || params.get("station");
   const focus = taskAnchor ? "assignment:" + taskAnchor : anchor;
   useLayoutEffect(() => {
@@ -229,7 +231,7 @@ export function ClassCourseCanvas({
             currentChapter: null,
           }}
           authenticated
-          taskProgress={learner}
+          taskProgress={!!practicePlan}
           designStatus={designStatus}
           actions={
             <div className="cw-header-actions">
@@ -307,6 +309,7 @@ export function ClassCourseCanvas({
               <ClassCourseTree
                 courseId={courseId}
                 practicePlan={practicePlan}
+                pointsOnly={studentView}
                 map={map}
                 taskStates={taskStates}
                 learning={learning}
@@ -327,6 +330,7 @@ export function ClassCourseCanvas({
           ) : (
             <ClassTrail
               practicePlan={practicePlan}
+                pointsOnly={studentView}
               map={map}
               actions={actions}
               learning={learning}
@@ -351,7 +355,7 @@ export function ClassCourseCanvas({
           <aside aria-label="课程详情" className="cw-map-panel cw-card">
             <header>
               <span>
-                {selectedTask ? "动手任务" : selected ? "知识点" : "课程工具"}
+                {selectedTask ? "动手任务" : selected ? studentView ? "学习点" : "知识点" : "课程工具"}
               </span>
               <button onClick={() => fold(true)} aria-label="收起详情">
                 <ChevronDown size={17} />

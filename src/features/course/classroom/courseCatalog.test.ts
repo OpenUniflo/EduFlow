@@ -163,3 +163,13 @@ it("preserves the active assignment when only a sibling task gets a newer editio
   const rows=[delivery({id:"a",taskId:"task-1",started:true}),delivery({id:"b",taskId:"task-2",revision:2,publishedAt:"2026-01-02T00:00:00Z"})];
   expect(classroomCourseState(map,rows,"student",2).assignmentStates["task-1"].status).toBe("started");
 });
+
+it("opens a reading-only release in its own class without inventing work", () => {
+  const issued = delivery({id:"task",taskId:"task-1"});
+  const grant = {id:"access-first", courseId:issued.courseId, classId:issued.classId,
+    courseTitle:issued.courseTitle, className:issued.className, revision:2, publishedAt:"2026-02-01"};
+  const other = {...grant, id:"access-other", classId:"class-b"};
+  const groups = groupStudentDeliveries([issued], [grant,other]);
+  expect(groups.find(g=>g.classId===other.classId)).toMatchObject({deliveryId:other.id, deliveries:[],taskCount:0});
+  expect(studentCourseVersions([issued],[grant]).map(v=>v.deliveryId)).toEqual([grant.id,issued.id]);
+});

@@ -10,13 +10,14 @@ export type StudentPractice = ReturnType<typeof studentPractice>;
 // A receipt counts for presentation only. It never grants knowledge or unlocks a dependency.
 export function studentPractice(
   map: ClassCourseMap,
-  course: StudentDelivery,
+  course: Pick<StudentDelivery, "courseId" | "classId">,
   rows: StudentDelivery[],
   revision: number,
+  grantedRevision = 0,
 ) {
   const byTask = courseTaskDeliveries(rows, course);
   const scoped = [...byTask.values()].flat();
-  const latestRevision = groupStudentDeliveries(scoped)[0]?.revision;
+  const latestRevision = Math.max(grantedRevision, groupStudentDeliveries(scoped)[0]?.revision ?? 0);
   const { sequence, last } = orderedCoverage(map);
   const steps: PracticeStop[] = [];
   let awaitingReview = false;

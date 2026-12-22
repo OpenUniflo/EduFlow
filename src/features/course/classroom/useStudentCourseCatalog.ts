@@ -1,3 +1,4 @@
+import type { CourseAccess } from "./courseRelease";
 import { useMemo } from "react";
 import type { MockSession } from "@/features/auth/types";
 import { useClassData } from "./client";
@@ -16,7 +17,7 @@ export function useStudentCourseCatalog(session: MockSession | null, enabled = t
   error?: string;
 } {
   const active = Boolean(session && enabled);
-  const result = useClassData<{ deliveries: StudentDelivery[]; counts?: ClassCourseCount[] }>(
+  const result = useClassData<{ deliveries: StudentDelivery[]; access?: CourseAccess[]; counts?: ClassCourseCount[] }>(
     "mine",
     {catalog: "1"},
     0,
@@ -24,6 +25,6 @@ export function useStudentCourseCatalog(session: MockSession | null, enabled = t
     session?.userId ?? ""
   );
   const deliveries = result.data?.deliveries ?? noDeliveries;
-  const groups = useMemo(() => groupStudentDeliveries(deliveries), [deliveries]);
+  const groups = useMemo(() => groupStudentDeliveries(deliveries, result.data?.access), [deliveries, result.data?.access]);
   return { groups, deliveries, counts: result.data?.counts ?? noCounts, error: result.error };
 }

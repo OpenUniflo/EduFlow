@@ -1,3 +1,4 @@
+import type { CourseAccess } from "./courseRelease";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import type {
   CourseAssignment,
@@ -53,7 +54,7 @@ export function classroomArchiveCourseId(classId: string, courseId: string) {
  * delivery is the representative Course entry; every delivery stays available
  * for the Course page's version selector and returned-task history.
  */
-export function groupStudentDeliveries(deliveries: readonly StudentDelivery[]): StudentCourseGroup[] {
+export function groupStudentDeliveries(deliveries: readonly StudentDelivery[], access: readonly CourseAccess[] = []): StudentCourseGroup[] {
   const grouped = new Map<string, StudentDelivery[]>();
   for (const delivery of deliveries) {
     const key = studentCourseKey(delivery.classId, delivery.courseId);
@@ -61,9 +62,16 @@ export function groupStudentDeliveries(deliveries: readonly StudentDelivery[]): 
     if (rows) rows.push(delivery);
     else grouped.set(key, [delivery]);
   }
+  const grants = new Map<string, CourseAccess>();
+  for (const row of access) {
+    const key = studentCourseKey(row.classId, row.courseId);
+    if (!grouped.has(key)) grouped.set(key, []);
+    if ((grants.get(key)?.revision ?? -1) < row.revision) grants.set(key, row);
+  }
   return Array.from(grouped, ([key, rows]) => {
     const ordered = [...rows].sort(newestFirst);
-    const representative = ordered[0];
+    const grant = grants.get(key);
+    const representative = grant && (!ordered.length || grant.revision > ordered[0].revision) ? grant : ordered[0];
     const taskIds = [...new Set(ordered.map((row) => row.taskId))];
     return {
       key,
@@ -85,7 +93,7 @@ export function groupStudentDeliveries(deliveries: readonly StudentDelivery[]): 
 }
 
 /** Every issued revision, newest first, with one stable delivery to open it. */
-export function studentCourseVersions(deliveries: readonly StudentDelivery[]): StudentCourseVersion[] {
+export function studentCourseVersions(deliveries: readonly StudentDelivery[], access: readonly CourseAccess[] = []): StudentCourseVersion[] {
   const ordered = [...deliveries].sort(newestFirst);
   const versions = new Map<number, StudentCourseVersion>();
   for (const row of ordered) {
@@ -95,6 +103,11 @@ export function studentCourseVersions(deliveries: readonly StudentDelivery[]): S
       deliveryId: row.id,
       deliveredAt: row.publishedAt,
       taskCount: new Set(ordered.filter((item) => item.revision === row.revision).map((item) => item.taskId)).size
+    });
+  }
+  for (const grant of access) {
+    if (!versions.has(grant.revision)) versions.set(grant.revision, {
+      revision: grant.revision, deliveryId: grant.id, deliveredAt: grant.publishedAt, taskCount: 0,
     });
   }
   return [...versions.values()].sort((left, right) => right.revision - left.revision);

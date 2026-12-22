@@ -19,6 +19,7 @@ import type { EditorView } from "./editorView";
 import "./trail.css";
 
 export function ClassTrail({
+  pointsOnly,
   practicePlan,
   map,
   learning,
@@ -35,6 +36,7 @@ export function ClassTrail({
   focus,
 }: {
   practicePlan?: StudentPractice;
+  pointsOnly?: boolean;
   map: ClassCourseMap;
   learning: ReadonlySet<string>;
   learned: ReadonlySet<string>;
@@ -76,6 +78,7 @@ export function ClassTrail({
     actions ? "design" : preview ? "preview" : "learner",
     taskStates,
     learning,
+    pointsOnly,
   );
   const layout = buildWindingRoute(steps, width, chapters, true);
   const selectedId = selectedTask ? "assignment:" + selectedTask : selected;

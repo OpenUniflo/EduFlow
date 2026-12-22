@@ -35,9 +35,9 @@ export function deliveryAt<T extends DeliveryVersion>(rows: readonly T[], revisi
 
 /** A missing receipt in the selected round cannot fall back to a previous pass. */
 export function deliveriesForEdition<T extends DeliveryVersion & { taskId: string }>(
-  rows: readonly T[], revision: number,
+  rows: readonly T[], revision: number, grantedRevision = 0,
 ) {
-  const latest = [...rows].sort(newestFirst)[0]?.revision;
+  const latest = Math.max(grantedRevision, [...rows].sort(newestFirst)[0]?.revision ?? 0);
   const grouped = new Map<string, T[]>();
   for (const row of rows) {
     const deliveries = grouped.get(row.taskId) ?? [];

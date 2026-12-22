@@ -83,6 +83,7 @@ export function PublishPanel({
   close(): void; onPublished?():void;
 }) {
   const preview = useClassData<{
+    canPublishReading?: boolean;
     tasks: PracticeTask[];
     excluded: TaskExclusion[];
     revision: number;
@@ -116,12 +117,14 @@ export function PublishPanel({
   }, []);
   const available = preview.data?.tasks.filter(t => !taskId || t.id === taskId) ?? [];
   const tasks = available.filter(t => !selection || selection.includes(t.id));
+  const reading = !taskId && !!preview.data?.canPublishReading && mode === "update";
+  const ready = tasks.length > 0 || reading;
   const excluded = preview.data?.excluded.filter(t => !taskId || t.id === taskId) ?? [];
   const {draftOnly, incomplete} = publicationGroups(excluded, generalIds);
   const title = taskId ? "布置任务给班级" : "发布课程到班级";
   const targets = classes.data?.classes.filter(c=>choices.includes(c.id)) ?? [];
   async function publish() {
-    if (!review || !tasks.length || pendingDraft || !targets.length || !preview.data || busy) return;
+    if (!review || !ready || pendingDraft || !targets.length || !preview.data || busy) return;
     setBusy(true);
     setError("");
     try {
@@ -170,14 +173,14 @@ export function PublishPanel({
         </header>
         {sent ? (
           <>
-            <p>{targets.map(c=>c.name).join("、")} 的学生可以在课程的任务节点查看并提交。</p>
-            <Link
+            <p>{targets.map(c=>c.name).join("、")} 的学生可以从“我的课程”进入学习。</p>
+            {tasks.length > 0 && <Link
               to={
                 "/teaching/submissions?" + new URLSearchParams({course:courseId,...(tasks.length===1 ? {task:tasks[0].id} : {})})
               }
             >
               查看班级提交
-            </Link>
+            </Link>}
           </>
         ) : (
           <>
@@ -191,7 +194,7 @@ export function PublishPanel({
                   <strong>{review ? "请确认投递范围" : "本次投递"} · 草稿 v{preview.data.revision}</strong>
                   {targets.length ? <>
                     <span>{targets.map(c => c.name).join("、")}</span>
-                    <span>{targets.length} 个班级 · {targets.reduce((n,c)=>n+c.students.length,0)} 人次 · {mode==="update"?"发布或更新任务":mode==="reissue"?"更新并补发给后来入班的学生":"全班开始新一轮"}</span>
+                    <span>{targets.length} 个班级 · {targets.reduce((n,c)=>n+c.students.length,0)} 人次 · {reading && !tasks.length?"仅发布课程内容":mode==="update"?"发布或更新任务":mode==="reissue"?"更新并补发给后来入班的学生":"全班开始新一轮"}</span>
                   </> : <span>请选择下方的接收班级</span>}
                 </section>
                 {!review && <>            <label>
@@ -205,13 +208,13 @@ export function PublishPanel({
                   selectTasks(e.target.value==="new-round" && !taskId ? [] : null);
                 }}
               >
-                <option value="update">发布或更新任务</option>
+                <option value="update">{reading && !tasks.length ? "仅发布课程内容" : "发布或更新任务"}</option>
                 <option value="reissue">更新并补发给后来入班的学生</option>
                 <option value="new-round">全班开始新一轮</option>
               </select>
             </label></>}
                 {!review && groups.error && <p role="alert">{groups.error}</p>}
-                <h3>学生将收到 · {tasks.length} 项工作流实训</h3>
+                <h3>{reading && !tasks.length ? "仅发布课程内容" : `学生将收到 · ${tasks.length} 项工作流实训`}</h3>
                 {mode==="new-round" && <p>仅勾选的任务开启新一轮。保留历史提交，原有补交和修改权限不变。</p>}
                 {!review && !taskId && available.length>1 && <button type="button" onClick={()=>selectTasks(tasks.length===available.length?[]:null)}>{tasks.length===available.length?"取消全选":"全选任务"}</button>}
                 {(review?tasks:available).map((t) => (
@@ -234,8 +237,9 @@ export function PublishPanel({
                   </details></div>
                 ))}
                 {available.length>tasks.length && <p>不变更 · {available.filter(t=>!tasks.includes(t)).map(t=>t.title).join("、")}</p>}
-                {available.length>0 && !tasks.length && <p role="status">请选择要发放的任务。</p>}
-                {!available.length && <p role="status">{taskId ? "这项任务暂时无法布置给班级。" : "至少需要一项符合条件的工作流实训才能发布。"}</p>}
+                {reading && !tasks.length && <p role="status">学生可先阅读学习内容，已布置的任务保持不变。</p>}
+                {!reading && available.length>0 && !tasks.length && <p role="status">请选择要发放的任务。</p>}
+                {!reading && !available.length && <p role="status">{taskId ? "这项任务暂时无法布置给班级。" : "请先添加可阅读的学习内容或可发布的实训任务。"}</p>}
                 {draftOnly.length > 0 && <section className="cw-release-group">
                   <h3>仅保存在课程草稿中 · {draftOnly.length} 项</h3>
                   <p>{draftPracticeNotice}</p>
@@ -272,7 +276,7 @@ export function PublishPanel({
             <footer>
               {review&&!completed.length&&<button disabled={busy} onClick={()=>confirm(undefined)}>返回修改</button>}
               <button
-                disabled={(!review && !groups.data) || pendingDraft || !tasks.length || !targets.length || busy}
+                disabled={(!review && !groups.data) || pendingDraft || !ready || !targets.length || busy}
                 className="cw-primary"
                 onClick={()=>{if(review) void publish(); else {confirm(groups.data?.groups); dialogRef.current?.scrollTo({top:0}); dialogRef.current?.focus({preventScroll:true});}}}
               >

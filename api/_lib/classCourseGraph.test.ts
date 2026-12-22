@@ -35,3 +35,8 @@ describe("class edition response scope", () => {
     expect(result.map(row => row.tasks?.map(task => task.id))).toEqual([["a"], ["b"]]);
   });
 });
+
+it("retains prior issued work in the latest reading-only edition without leaking new requirements", () => {
+  expect(issuedCourseMap(map,[old],2,2).chapters[0].nodes[0].tasks).toStrictEqual([{id:"a",title:"issued"}]);
+  expect(issuedCourseMap(map,[old],2,3).chapters[0].nodes[0].tasks).toEqual([]);
+});

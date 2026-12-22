@@ -19,7 +19,7 @@ export function studentTaskStatus(delivery: StudentDelivery) {
 // the original edition for a learner who already started before a teacher update.
 export function courseTaskDeliveries(
   rows: StudentDelivery[],
-  course: StudentDelivery,
+  course: Pick<StudentDelivery, "courseId" | "classId">,
 ) {
   const byTask = new Map<string, StudentDelivery[]>();
   for (const row of rows) {
