@@ -456,7 +456,26 @@ begin
   if public.classwork_latest_receipts(array[delivery_key])#>>'{0,reviewed_at}' is not null then
     raise exception 'An unreviewed submission carried a review timestamp';
   end if;
+  begin
+    perform public.review_class_submission(student,submission_key,'accepted','Forged review');
+    raise exception 'Non-teacher review allowed';
+  exception when insufficient_privilege then null;
+  end;
+  if exists(select from private.class_review_log where submission_id=submission_key)
+    or has_table_privilege('service_role','private.class_review_log','UPDATE')
+    or has_function_privilege('authenticated','public.review_class_submission(uuid,uuid,text,text)','EXECUTE') then
+    raise exception 'Review log boundary failed';
+  end if;
   perform public.review_class_submission(teacher,submission_key,'accepted','Sample review');
+  if not exists(select from private.class_review_log l
+      join public.class_task_submissions s on s.id=l.submission_id
+      join public.class_task_deliveries d on d.id=s.delivery_id
+      join public.class_task_releases r on r.id=d.release_id
+      where l.submission_id=submission_key and l.reviewer_id=teacher and l.release_id=r.id
+        and l.decision=s.status and l.feedback=s.feedback and l.reviewed_at=s.reviewed_at
+        and l.criteria->'acceptanceCriteria' is not distinct from nullif(r.requirements->'acceptanceCriteria','null'::jsonb)) then
+    raise exception 'Missing original review context';
+  end if;
   declare
     successor uuid:=gen_random_uuid();
     proposal jsonb;

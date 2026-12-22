@@ -126,11 +126,14 @@ parallel_calls "select * from public.review_class_submission('$teacher','$receip
 [[ $(sql "$race_db" -c "select count(*) from public.class_task_submissions where id='$receipt'
    and withdrawn_at is not null and reviewed_at is not null and feedback='Reviewed'") == 1 ]]
 [[ $(sql "$race_db" -c "select public.classwork_latest_receipts(array['$delivery'::uuid])") == '[]' ]]
+[[ $(sql "$race_db" -c "select count(*) from private.class_review_log where submission_id='$receipt'
+   and reviewer_id='$teacher' and feedback='Reviewed' and decision='accepted'") == 1 ]]
 echo "concurrent submission replay and both review/withdrawal orders passed"
 dump "$name" "$dir/current"
 restore "${name}_recovered" "$dir/current"
 [[ $(fingerprint "$name") == "$(fingerprint "${name}_recovered")" ]]
 for db in "$name" "${name}_recovered"; do
+  [[ $(sql "$db" -c 'select count(*) from private.class_review_log') == 3 ]]
   [[ $(sql "$db" <<'SQL'
 select count(*),
  count(*) filter(where artifact#>>'{response,text}'='First' and status='needs_revision' and feedback='Please revise' and reviewed_at is not null),
