@@ -1,3 +1,4 @@
+import { chapterScope } from "./chapterScope";
 import { pointLabel, practiceLabel } from "./labels";
 import {planPointRemoval} from "../authoring/pointRemoval";
 import { copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
@@ -98,6 +99,7 @@ function Editor({
   const [buffers,buffer]=useState<Record<string,string>>({})
   const unsaved=!!info||Object.keys(buffers).length>0
   const [leave,leaving]=useState(false)
+  const [scopeChoice,chooseScope]=useState<string[]>();
   const [chooseKind,askKind]=useState(false)
   const [newName,setNewName]=useState<{after:string;title:string}>()
   const preview=params.has("student");
@@ -168,7 +170,8 @@ function Editor({
     },
     [runtime, knowledge, draft],
   );
-  const map:ClassCourseMap=past?issued?.map??{title:base.course.title,chapters:[]}:liveMap
+  const studentMap=useMemo(()=>chapterScope(liveMap,draft.openChapterIds).map,[liveMap,draft.openChapterIds]);
+  const map:ClassCourseMap=past ? issued?.map??{title:base.course.title,chapters:[]} : preview ? studentMap : liveMap;
   const nodes = map.chapters.flatMap((c) => c.nodes),
     selected = nodes.find((n) => n.id === node);
   const [reviewSource,setReviewSource]=useState<{point:string;source:PointReference}>();
@@ -796,6 +799,8 @@ function Editor({
                 saving: busy, draftCount:orphan.length,
                 options:<>
           <button onClick={()=>{name(runtime.course.title);content(runtime.course.targetOutcome ?? "");open("info");}}><Info size={16}/>课程信息</button>
+          {owned.data?.learningPoints && <button disabled={busy || unsaved || !liveMap.chapters.length}
+            onClick={()=>chooseScope(liveMap.chapters.filter(c=>!draft.openChapterIds || draft.openChapterIds.includes(c.id)).map(c=>c.id))}>开放章节</button>}
           <button disabled={busy || !undo.length} onClick={()=>{ const prev=undo[undo.length-1]; if(prev) void commit(prev,true); }}><Undo2 size={16}/>撤销</button>
           <Link to={"/teaching/submissions?course=" + base.course.id}>
             <ClipboardCheck size={16}/>班级提交
@@ -863,6 +868,21 @@ function Editor({
        <button className="rf-primary" disabled={busy||!infoValue.title.trim()} onClick={async()=>{
         if(await commit({...withNotes(buffers),...(info?{courseInfo:info}:{})}))exit()
        }}>保存草稿并离开</button></>}><p>课程信息和学习内容暂存在本页，保存后才能用于发布。</p>{error&&<p role="alert">{error}</p>}</Modal>}
+      {scopeChoice && <Modal title="开放章节" close={()=>chooseScope(undefined)}>
+        <p>本版只发布勾选的章节。修改范围后需重新发布，不改变学生已获得的旧版本。</p>
+        <fieldset><legend>学生可见的章节</legend>
+          {liveMap.chapters.map(ch=><label key={ch.id} className="cw-class-choice">
+            <input type="checkbox" disabled={busy} checked={scopeChoice.includes(ch.id)}
+              onChange={e=>chooseScope(e.target.checked?[...scopeChoice,ch.id]:scopeChoice.filter(id=>id!==ch.id))}/>
+            {ch.title}</label>)}
+        </fieldset>
+        {!chapterScope(liveMap,scopeChoice).valid && <p role="alert">至少开放一章，并保留必修前置学习点和同一任务关联的所有学习点。</p>}
+        {error && <p role="alert">{error}</p>}
+        <button className="rf-primary" disabled={busy || !chapterScope(liveMap,scopeChoice).valid} onClick={async()=>{
+          if(await commit({...draft,openChapterIds:scopeChoice.length===liveMap.chapters.length?undefined:scopeChoice}))
+            chooseScope(undefined);
+        }}>保存开放范围</button>
+      </Modal>}
       {newName&&<Modal title="新建章节" close={()=>setNewName(undefined)}><form onSubmit={e=>{e.preventDefault();if(newName.title.trim())void saveChapter(newName.after,newName.title.trim())}}>
       <label>章节名称<input autoFocus required maxLength={120} value={newName.title} onChange={e=>setNewName({...newName,title:e.target.value})}/></label>
       <button className="rf-primary" disabled={busy||!newName.title.trim()}>创建章节</button>{error&&<p role="alert">{error}</p>}</form></Modal>}

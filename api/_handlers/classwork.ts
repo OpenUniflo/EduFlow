@@ -7,6 +7,7 @@ import { classPointProgress } from "../_lib/classPointProgress.js";
 import { assertSharedEdgesIntact, resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
+import { chapterScope } from "../../src/features/course/classroom/chapterScope.js";
 import { releaseContent, releaseIssues } from "../../src/features/course/classroom/courseRelease.js";
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
@@ -121,6 +122,8 @@ async function draft(db: DB, actor: string, courseId: string) {
   if (!row || row.author_user_id !== actor)
     throw new ApiError(422, "save_course_first", "请先保存自己的课程草稿。");
   const { previewRuntime: runtime, state } = row.payload as SavedCourseDraft;
+  if (!planCPreview() && (row.payload.classPointVersion===1 || state.openChapterIds!==undefined))
+    throw new ApiError(409,"preview_draft","此草稿包含预览版学习点，请在预览版中核对发布范围。");
   const covered = [
     ...new Set(runtime.curriculumCoverages.map((c) => c.nodeId)),
   ];
@@ -153,7 +156,22 @@ async function draft(db: DB, actor: string, courseId: string) {
     new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
     preview ? new Set(candidates.map(n => n.id)) : undefined, preview,
   );
-  const candidatesForRelease = source.tasks;
+  const sharedEdges=covered.length ? data(await db.from("knowledge_edges").select("id,source_node_id,target_node_id,prerequisite_strength,reason").eq("relation","prerequisite").eq("lifecycle_status","active").in("source_node_id",covered).in("target_node_id",covered))??[] : [];
+  if(preview) assertSharedEdgesIntact(state,sharedEdges);
+  const projection = courseMap(
+    runtime,
+    facts,
+    notes,
+    state.knowledgeOrder,
+    [...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...state.addedDependencies.filter(e=>e.relation==="prerequisite")].filter(e=>!state.removedDependencyIds.includes(e.id)),state.materialVersions,
+  );
+  const open=preview && state.openChapterIds!==undefined ? parse(z.array(text),state.openChapterIds) : undefined;
+  if(open) projection.teaching=teachingOrder(runtime);
+  const {map,tasks:inScope,valid}=chapterScope(projection,open);
+  if(open && !valid)
+    throw new ApiError(422,"invalid_chapter_scope","请核对开放章节，确保包含必修前置学习点和同一任务关联的所有学习点。");
+  const candidatesForRelease = open ? source.tasks.filter(t=>inScope.has(t.id)) : source.tasks;
+  if(open) source.excluded=source.excluded.filter(t=>inScope.has(t.id));
   source.tasks = [];
   for (const task of candidatesForRelease) {
     if (task.mode === "instruction") { source.tasks.push(task); continue; }
@@ -208,17 +226,8 @@ async function draft(db: DB, actor: string, courseId: string) {
         ) ?? [],
     };
   }
-  const sharedEdges=covered.length ? data(await db.from("knowledge_edges").select("id,source_node_id,target_node_id,prerequisite_strength,reason").eq("relation","prerequisite").eq("lifecycle_status","active").in("source_node_id",covered).in("target_node_id",covered))??[] : [];
-  if(preview) assertSharedEdgesIntact(state,sharedEdges);
-  const map = courseMap(
-    runtime,
-    facts,
-    notes,
-    state.knowledgeOrder,
-    [...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...state.addedDependencies.filter(e=>e.relation==="prerequisite")].filter(e=>!state.removedDependencyIds.includes(e.id)),state.materialVersions,
-  );
   const included = new Set(source.tasks.map((t) => t.id));
-  if(preview) map.teaching=filterTeachingOrder(teachingOrder(runtime),included);
+  if(preview) map.teaching=filterTeachingOrder(map.teaching??teachingOrder(runtime),included);
   for (const ch of map.chapters)
     for (const n of ch.nodes) {
       n.tasks = n.tasks.filter((t) => included.has(t.id));
@@ -243,7 +252,7 @@ async function draft(db: DB, actor: string, courseId: string) {
     "Check published learning steps") : [];
   const content = preview ? releaseContent(map,new Set(paths.map(path=>String(path.knowledge_id))))
     : {canPublishReading:false,emptyPoints:[]};
-  return { ...source, ...content, drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
+  return { ...source, ...content, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
 }
 function brief(requirements: PracticeTask) {
   const { starter, ...task } = publicTask(requirements);

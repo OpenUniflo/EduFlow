@@ -23,11 +23,21 @@ it("isolates the copied course and its chapter order while keeping teacher conte
   };
   state.addedChapters = [ch];
   state.chapterOrder = [ch.id];
+  state.openChapterIds = [ch.id];
+  state.addedKnowledgeCandidates=[{id:"draft-source",chapterId:ch.id,title:"Reading",description:"Read"}];
+  state.requiredReadings=["draft-source"];
+  state.readingSeconds={"draft-source":60};
   const copy = copyClassDraft(
-    { state, previewRuntime: { ...syntheticAlphaRuntime, chapters: [ch] } },
+    { classPointVersion:1, state, previewRuntime: { ...syntheticAlphaRuntime, chapters: [ch] } },
     "copy",
     "duplicate",
   );
+  expect(copy.classPointVersion).toBe(1);
+  expect(copy.state.openChapterIds).toEqual([copy.previewRuntime.chapters[0].id]);
+  const reading=copy.state.addedKnowledgeCandidates[0].id;
+  expect(reading).not.toBe("draft-source");
+  expect(copy.state.requiredReadings).toEqual([reading]);
+  expect(copy.state.readingSeconds).toEqual({[reading]:60});
   expect(copy.state.courseId).toBe("copy");
   expect(copy.state.addedChapters[0].courseId).toBe("copy");
   expect(copy.previewRuntime.chapters[0].id).not.toBe(ch.id);

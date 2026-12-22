@@ -142,8 +142,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     assertDraftShape(courseId, body.state, body.previewRuntime);
     const checkRefs = author.class_scoped && planCPreview();
     const payload = { state: body.state, previewRuntime: body.previewRuntime, ...(checkRefs ? {classPointVersion:1} : {}) };
-    const currentResult = await server.from("course_authoring_drafts").select(checkRefs ? "revision,payload" : "revision").eq("course_id", courseId).maybeSingle();
+    const currentResult = await server.from("course_authoring_drafts").select(author.class_scoped ? "revision,payload" : "revision").eq("course_id", courseId).maybeSingle();
     const current = dataOrThrow(currentResult.data as Row | null, currentResult.error, "Authoring draft revision lookup");
+    if (author.class_scoped && !checkRefs &&
+      ((current?.payload as {classPointVersion?:number}|undefined)?.classPointVersion===1 ||
+        (body.state as CourseAuthoringDraftState).openChapterIds!==undefined))
+      throw new ApiError(409,"preview_draft","预览版草稿只能在预览版中保存。");
     if (checkRefs) await validateReferenceEdits(server,body.state as CourseAuthoringDraftState,
       (current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state);
     if (!current) {

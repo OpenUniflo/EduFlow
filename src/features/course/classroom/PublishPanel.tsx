@@ -89,6 +89,7 @@ export function PublishPanel({
   const preview = useClassData<{
     canPublishReading?: boolean;
     emptyPoints?: string[];
+    openChapters?:string[];
     audience?: ClassPointAudience;
     tasks: PracticeTask[];
     excluded: TaskExclusion[];
@@ -201,6 +202,7 @@ export function PublishPanel({
               <>
                 <section className="ct-confirm cw-release-overview">
                   <strong>{review ? "请确认投递范围" : "本次投递"} · 草稿 v{preview.data.revision}</strong>
+                  {preview.data.openChapters && <span>本版开放章节 · {preview.data.openChapters.join("、")}</span>}
                   {targets.length ? <>
                     <span>{targets.map(c => c.name).join("、")}</span>
                     <span>{targets.length} 个班级 · {targets.reduce((n,c)=>n+c.students.length,0)} 人次 · {reading && !tasks.length?"仅发布课程内容":mode==="update"?"发布或更新任务":mode==="reissue"?"更新并补发给后来入班的学生":"全班开始新一轮"}</span>

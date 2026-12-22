@@ -86,6 +86,21 @@ begin
   shared_item := jsonb_build_object('id',shared_point,'title','Sample shared','content',E'Original\n\nAddition',
     'revisionId',shared_point||':r1','tasks','[]'::jsonb,'materials','[]'::jsonb);
   snapshot := jsonb_insert(snapshot,'{chapters,0,nodes,1}',shared_item);
+  begin
+    update public.course_authoring_drafts set payload=jsonb_set(payload,'{state,openChapterIds}','["ch"]') where course_id=course;
+    begin
+      update public.course_authoring_drafts set payload=payload-'classPointVersion' where course_id=course;
+      raise exception 'Old app stripped scoped draft marker';
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.publish_class_course(teacher,room,course,1,
+        jsonb_insert(snapshot,'{chapters,1}','{"id":"hidden","nodes":[]}'),'[]','update',array[student],request,'{}');
+      raise exception 'Hidden chapter published by old caller';
+    exception when invalid_parameter_value then null; end;
+    perform public.publish_class_course(teacher,room,course,1,snapshot,'[]','update',array[student],request,'{}');
+    raise sqlstate 'ZX005';
+  exception when sqlstate 'ZX005' then null;
+  end;
   declare
     only_micro jsonb:=jsonb_set(snapshot #- '{chapters,0,nodes,0}','{chapters,0,nodes,0,content}','""');
   begin

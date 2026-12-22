@@ -4,6 +4,7 @@ import type { CourseRuntimeData } from "../../src/features/course/runtime/course
 // Class courses have an empty base curriculum. Copy its private authoring overlay,
 // preserving shared graph IDs, external material references, templates and case values.
 type Payload = {
+  classPointVersion?:1;
   state: CourseAuthoringDraftState;
   previewRuntime: CourseRuntimeData;
 };
@@ -35,7 +36,7 @@ export function copyClassDraft(
   }
   function visit(value: unknown, key = ""): unknown {
     if (typeof value === "string")
-      return /^(id|.*Id|.*Ids|source|target|chapterOrder|knowledgeOrder|mergedFrom|splitFrom|knowledgeChapterOverrides)$/.test(
+      return /^(id|.*Id|.*Ids|source|target|requiredReadings|chapterOrder|knowledgeOrder|mergedFrom|splitFrom|knowledgeChapterOverrides)$/.test(
         key,
       )
         ? mapped(value)
@@ -64,6 +65,7 @@ export function copyClassDraft(
     );
   }
   const copy = visit({ state, previewRuntime: runtime }) as Payload;
+  if(input.classPointVersion===1) copy.classPointVersion=1;
   copy.state.courseInfo = {
     title,
     targetOutcome: runtime.course.targetOutcome ?? "",
