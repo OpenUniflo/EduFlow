@@ -58,3 +58,16 @@ export function prerequisiteDeliveries<T extends DeliveryVersion & { taskId: str
   const selected = deliveriesForEdition(rows, revision);
   return prerequisites.map(taskId => selected.get(taskId)?.id);
 }
+
+// Inputs share the exact edition and round of the consumer (available_output_tasks).
+// A prerequisite can use a retained earlier edition. An input cannot.
+export function issuedOutputSources(
+  rows: readonly (DeliveryVersion & { taskId: string; title: string })[],
+  revision: number,
+  round: number,
+  references: readonly { taskId: string }[],
+) {
+  const sources = new Set(references.map(ref => ref.taskId));
+  return rows.filter(row => row.revision === revision && row.roundNumber === round && sources.has(row.taskId))
+    .map(row => ({ id: row.taskId, title: row.title }));
+}

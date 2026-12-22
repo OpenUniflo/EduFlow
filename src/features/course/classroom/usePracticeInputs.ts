@@ -9,7 +9,7 @@ import {classRequest} from "./client";
 type Selection={version:OutputVersion;body:OutputSnapshot};
 export type SelectedOutputs=Record<string,Selection>;
 
-export type OutputContext=Pick<PracticeDelivery,"id"|"releaseId"|"task"|"blocked"|"started"> & {platform?:true};
+export type OutputContext=Pick<PracticeDelivery,"outputSources"|"id"|"releaseId"|"task"|"blocked"|"started"> & {platform?:true};
 export function outputParams(id:string,releaseId:string,platform?:true):Record<string,string> {
   return platform ? {id,releaseId,platform:"1"} : {id,releaseId};
 }

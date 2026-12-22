@@ -14,14 +14,14 @@
 | A06 | receiptLinks、class-submitted-works，第 28、78、96、98、116 批，恢复后按所有者核验文字和工作流包 | 同版打开退回、撤回、通过的旧链接及运行详情 |
 | A07 | check-sessions.py、check-ledger.sql，第 112 批，托管双会话重试、批阅与撤回两种时序 | 平台课程托管重复相同故障并核对证据 |
 | A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | 在同一候选版组合改版和撤权并复查请求标识 |
-| A09 | receiptLinks、classSearch、classTasks | 从每个入口打开同一历史记录并返回，核对版本与位置 |
+| A09 | receiptLinks、classSearch、classTasks，第 115 批，托管记录与作品逐份打开两班回执并返回 | 对比首页、搜索、助手、课程、教师入口及长列表滚动位置 |
 | A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |
 | A11 | classPlacement、studentPractice，第 60、64、108、109 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
 | A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | 托管复核真实改版前后旧链接与失效位置 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
 | A14 | migration、legacy-class-review.sql，第 75 批 | 逐项核实未定位任务，确认私有位置不公开 |
 | A15 | workArtifact，第 79、87 批 | 无输出工作流执行后重新打开个人作品，确认无可引用项 |
-| A16 | dependencies、outputContract、platformTasks，第 110 批 | 四组关系逐一核对学生端阻断原因 |
+| A16 | dependencies、outputContract、platformTasks，第 110、117 批，隔离班级四种依赖、共享面板来源 | 托管复核两端实际提交及来源提示 |
 | A17 | dependencies、outputContract、platformTasks，第 110 批 | 反向关系可执行时完成一次运行，错型、真死锁均拦截 |
 | A18 | studentWorkDraft、workflowReferenceUpgrade、BrowserWorkflowApi.portfolio，第 81、116 批 | 主动升级后再打开旧草稿、旧提交和新编辑版 |
 | A19 | outputSnapshot、workArtifact，第 66 批 | 换班换人读取指定字段与未选字段，核对权限 |

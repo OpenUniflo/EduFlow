@@ -877,7 +877,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     finally {setOpening(false);}
   }
   const outputPanel=hasOutputs || scopedCases ? <section aria-label={hasOutputs?"课程成果":"运行案例"}>
-    {!hasOutputs ? null : outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} linked={linked}
+    {!hasOutputs ? null : outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} sources={runtime?.assignments} linked={linked}
       answer={response?.kind==="answer"?response.text:undefined} workflowId={activeWork} runs={rows}
       onSelect={async(input,version,body)=>{
         if(compatibility==="workflow" && scopedCases){

@@ -816,6 +816,10 @@ export default handleApi(async (req, res) => {
     const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown(),
       inputs:z.record(text,uuid).optional()}).strict(),b);
     const linked=preview && !!d.task.outputContract?.references.length;
+    if (linked && d.task.outputContract?.references.some(ref =>
+      ref.required && !Object.prototype.hasOwnProperty.call(body.inputs ?? {}, ref.input))) {
+      throw new ApiError(409,"missing_required_output","提交前请选择必需的上游成果。");
+    }
     if(!linked && Object.keys(body.inputs ?? {}).length) throw new ApiError(422,"unexpected_inputs","本任务未配置引用。");
     let artifact: WorkArtifact | ReturnType<typeof readAnswerArtifact>;
     if (d.task.mode === "instruction") {

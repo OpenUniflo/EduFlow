@@ -5,7 +5,7 @@ import { classRounds } from "./classRounds.js";
 import { allRows } from "./query.js";
 import { courseAccessForStudent } from "./classCourseAccess.js";
 import { issuedReviewOnly,readClassCourseCounts } from "./classCourseGraph.js";
-import { prerequisiteDeliveries } from "../../src/shared/learning/deliveryVersion.js";
+import { issuedOutputSources, prerequisiteDeliveries } from "../../src/shared/learning/deliveryVersion.js";
 import { assignmentEligibility } from "../../src/shared/learning/assignmentEligibility.js";
 import type { PracticeReceipt,PracticeTask } from "../../src/features/course/classroom/model.js";
 
@@ -163,13 +163,14 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   const history=historyRows ? data(historyRows)??[] : [];
   const classroom=data(classRow);
   const knowledge=knowledgeRows ? data(knowledgeRows)??[] : [];
-  const dependencies=issued ? prerequisiteDeliveries(issued.rows,r.draft_revision,task.prerequisites).map(key=>{
-    const latest=key && issued.receipts.get(key);
+  const keys = issued ? prerequisiteDeliveries(issued.rows,r.draft_revision,task.prerequisites) : [];
+  const dependencies=keys.map(key=>{
+    const latest=key && issued?.receipts.get(key);
     return latest && !latest.withdrawn_at && latest.status==="accepted" ? "accepted":"not_started";
-  }) : [];
+  });
   const scoped=preview && (gate!==undefined || !!task.practicePointId);
   const ready=gate?.ready===true;
-  const reason = assignmentEligibility({
+  const eligibility = assignmentEligibility({
     published: true,
     pendingMicro:gate?.pendingMicro,
     coverageValid: !scoped || ready,
@@ -181,10 +182,18 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
     browserReview: scoped ? ready : process.env.EDUFLOW_BROWSER_RUNTIME === "1" ||
       (process.env.VITE_EDUFLOW_BROWSER_RUNTIME === "true" && task.knowledge.length > 0 &&
        await issuedReviewOnly(db, actor, r.course_id, r.draft_revision, task.knowledge.map(n => n.id))),
-  }).reason;
+  });
+  const currentRound = round(r.round_id);
+  const pending = new Set(keys.filter((_, index) => dependencies[index] !== "accepted"));
+  const titles = scoped && eligibility.knowledgeReady && !gate?.pendingMicro && pending.size
+    ? issued?.rows.filter(row => pending.has(row.id)).map(row => row.title) : undefined;
+  const references = task.outputContract?.references;
+  const outputSources = scoped && issued && references?.length
+    ? issuedOutputSources(issued.rows, r.draft_revision, currentRound.roundNumber, references) : undefined;
   return {
     id,
-    ...round(r.round_id),
+    ...currentRound,
+    ...(outputSources ? {outputSources} : {}),
     releaseId: r.id,
     revision: r.draft_revision,
     className: classroom?.name ?? "",
@@ -192,7 +201,7 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
     task,
     latest: previous.get(id) ?? null,
     history,
-    blocked: reason,
+    blocked: titles?.length ? eligibility.reason + "待通过：" + titles.join("、") : eligibility.reason,
   };
 }
 export async function studentCatalog(db:DB,actor:string,catalog:boolean) {

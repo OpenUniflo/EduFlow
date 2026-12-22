@@ -9,6 +9,7 @@ import {freezeWork} from "./WorkPreview";
 
 type TraceRow={id:string;title:string;version:number;source_id:string|null;input:string|null;basis:string|null};
 type Props = {
+  sources?:readonly {id:string;title:string}[];
   owner:string;d:OutputContext;answer?:string;workflowId?:string;runs?:PracticeRun[];
   linked?:ReturnType<typeof usePracticeInputs>;
   onSelect?:(input:string,version:OutputVersion,body:OutputSnapshot)=>void|Promise<void>;
@@ -20,7 +21,7 @@ export function PracticeOutputs(props:Props) {
   return <OutputPanel key={JSON.stringify([owner,d.id,d.releaseId])} {...props}/>;
 }
 
-function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) {
+function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],onSelect,linked}:Props) {
   const {task,releaseId}=d;
   const contract=task.outputContract!;
   const retry=usePendingOutputs(owner,d.id,releaseId);
@@ -123,8 +124,10 @@ function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) 
       </div>)}
     </section>}
     {contract.references.map(link=>{
+      const title=sources?.find(source=>source.id===link.taskId)?.title;
       const items=list.filter(o=>o.task_id===link.taskId && o.output_id===link.outputId);
       return <div key={link.input}><h3>引用成果 · {link.input} · {link.required?"必需":"可选"}</h3>
+        {title && <p>来源实践 · {title}</p>}
         {linked && Object.prototype.hasOwnProperty.call(linked.selected,link.input) && <p>已选 v{linked.selected[link.input].version.version}
           <button type="button" disabled={pending} onClick={()=>linked.clear(link.input)}>取消引用</button></p>}
         {items.map(o=>row(o,link.input))}

@@ -813,12 +813,18 @@ async function run() {
     // A new edition keeps learning requirements separate from imported task prerequisites.
     const staged=structuredClone(article);
     staged.microPaths![0].units[0].steps[0].body="Read before starting";
-    staged.assignments=state.assignments.slice(0,2).map((task,index)=>({...task,id:"stage-"+index}));
-    const dependencies=[{id:"stage-order",courseId:course,sourceAssignmentId:"stage-0",targetAssignmentId:"stage-1",strength:"hard"}];
+    // A16: no relation, prerequisite only, required input only, and both.
+    const reference={taskId:"stage-0",outputId:"note",input:"answer",required:true};
+    staged.assignments=[0,1,2,3].map(index=>({...state.assignments[0],id:"stage-"+index,
+      order:index,title:"Stage "+index,...(index===1?{}:{outputContract:index===0
+        ? {outputs:[{id:"note",name:"Note",type:"text",field:"answer"}],references:[]}
+        : {outputs:[],references:[reference]}})}));
+    const dependencies=[1,3].map(index=>({id:"stage-order-"+index,courseId:course,
+      sourceAssignmentId:"stage-0",targetAssignmentId:"stage-"+index,strength:"hard"}));
     const previewRuntime=applyCourseAuthoringDraft({...data,assignmentDependencies:dependencies},staged);
     await call(teacher,"save",null,{state:staged,previewRuntime,expectedRevision:5});
-    await call(teacher,"publish",null,{...publication,revision:6,taskIds:["stage-0","stage-1"],
-      expectedRounds:{"stage-0":null,"stage-1":null},requestId:crypto.randomUUID()});
+    await call(teacher,"publish",null,{...publication,revision:6,taskIds:staged.assignments.map(t=>t.id),
+      expectedRounds:Object.fromEntries(staged.assignments.map(t=>[t.id,null])),requestId:crypto.randomUUID()});
     const issuedStage=await call(student,"mine");
     const stagePath=issuedStage.access.find(a=>a.courseId===course && a.revision===6).micro[0];
     assert.notEqual(stagePath.id,newPath.id);
@@ -839,11 +845,26 @@ async function run() {
     const first=await detail(0);
     await call(student,"start",first.id,{releaseId:first.releaseId});
     const stageReceipt=await call(student,"submit",first.id,{...payload,releaseId:first.releaseId,requestId:crypto.randomUUID()});
-    await assertLocked(1,/通过前置/);
+    assert.equal(first.outputSources,undefined);
+    await assertLocked(1,/通过前置.*Stage 0/);
+    await assertLocked(3,/通过前置.*Stage 0/);
+    assert.equal((await detail(1)).outputSources,undefined);
+    async function requiresOutput(index) {
+      const task=await detail(index);
+      assert.equal(task.blocked,null);
+      assert.deepEqual(task.outputSources,[{id:"stage-0",title:"Stage 0"}]);
+      await call(student,"start",task.id,{releaseId:task.releaseId});
+      const failure=await call(student,"submit",task.id,{...payload,releaseId:task.releaseId,requestId:crypto.randomUUID()},409);
+      assert.equal(failure.error.code,"missing_required_output");
+      assert.equal((await detail(index)).latest,null);
+    }
+    await requiresOutput(2);
     await call(teacher,"review",stageReceipt.id,{status:"accepted",feedback:"Reviewed"});
     const unlocked=await detail(1);
     assert.equal(unlocked.blocked,null);
     await call("second-login","start",unlocked.id,{releaseId:unlocked.releaseId});
+    await requiresOutput(3);
+    console.log("PASS A16 no dependency, prerequisite, output, both and source labels");
     console.log("PASS A03 required Micro gates practice, pending review blocks successor until accepted");
   }
     const platform = crypto.randomUUID();
