@@ -19,6 +19,7 @@ begin
     'update',array[a.student_id],gen_random_uuid(),'{"practice":null}');
   select * into strict d from public.visible_class_deliveries where student_id=a.student_id;
   perform public.start_class_delivery(a.student_id,d.id,d.release_id);
+  if current_setting('eduflow.race_test',true)='on' then return; end if;
   attempt:=public.submit_class_artifact(a.student_id,d.id,d.release_id,request,answer);
   if public.submit_class_artifact(a.student_id,d.id,d.release_id,request,answer)<>attempt
     then raise exception 'Lost receipt after retry'; end if;

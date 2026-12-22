@@ -26,7 +26,7 @@ dir=$(mktemp -d)
 created=()
 cleanup(){
   for db in "${created[@]}";do dropdb "$db";done
-  rm -f "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
+  rm -f "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
   rmdir "$dir"
 }
 trap cleanup EXIT
@@ -71,6 +71,62 @@ sql "$name" -c "set role postgres" -f "$dir/changes"
 restore "${name}_before" "$dir/before"
 [[ $(fingerprint "${name}_before") == "$baseline" ]]
 [[ $(fingerprint "$name") != "$baseline" ]]
+# Two independent sessions contend on the same delivery. The restored old cut
+# is now expendable. Never use either rehearsal source or its current restore.
+race_db=${name}_before
+sql "$race_db" -c "set role postgres; set eduflow.race_test=on" -f "$dir/changes"
+IFS='|' read -r learner teacher delivery release request < <(sql "$race_db" -c "
+  select d.student_id,c.teacher_id,d.id,d.release_id,gen_random_uuid()
+  from public.visible_class_deliveries d join public.class_task_releases r on r.id=d.release_id
+  join public.teaching_classes c on c.id=r.class_id")
+submit="select public.submit_class_artifact('$learner','$delivery','$release','$request',
+  jsonb_build_object('version',2,'response',jsonb_build_object('kind','answer','text','Retry')))"
+# Hold the lock until the other session is actually blocked. Time bounds keep
+# failed rehearsals from silently passing as sequential calls.
+parallel_calls(){
+  local first=$1 next=$2 label=$3 job
+  PGAPPNAME=ef_first sql "$race_db" >"$dir/first" <<SQL &
+begin;
+$first;
+do \$wait\$
+begin
+  for i in 1..100 loop
+    perform pg_stat_clear_snapshot();
+    if exists(select from pg_stat_activity where datname=current_database() and application_name='ef_second'
+      and pg_backend_pid()=any(pg_blocking_pids(pid))) then return; end if;
+    perform pg_sleep(0.02);
+  end loop;
+  raise exception 'No contention during $label';
+end \$wait\$;
+commit;
+SQL
+  job=$!
+  for i in {1..30};do
+    [[ $(sql "$race_db" -c "select count(*) from pg_stat_activity where datname=current_database()
+      and application_name='ef_first' and query like 'do %'") == 1 ]] && break
+    sleep 0.02
+  done
+  PGAPPNAME=ef_second sql "$race_db" -c "$next" >"$dir/second" || { wait "$job"; return 1; }
+  wait "$job"
+}
+parallel_calls "$submit" "$submit" retry
+receipt=$(cat "$dir/first")
+[[ $receipt == "$(cat "$dir/second")" && -n $receipt ]]
+[[ $(sql "$race_db" -c "select count(*) from public.class_task_submissions where delivery_id='$delivery'") == 1 ]]
+withdraw="select * from public.withdraw_class_submission('$learner','$receipt','panel')"
+review="select * from public.review_class_submission('$teacher','$receipt','accepted','Reviewed')"
+parallel_calls "$withdraw" "do \$\$ begin perform 1 from ($review) result; raise exception 'Accepted late review';
+  exception when check_violation then if sqlerrm<>'class_submission_withdrawn' then raise; end if; end \$\$" withdraw
+[[ $(sql "$race_db" -c "select public.classwork_latest_receipts(array['$delivery'::uuid])") == '[]' ]]
+request=$(sql "$race_db" -c 'select gen_random_uuid()')
+receipt=$(sql "$race_db" -c "select public.submit_class_artifact('$learner','$delivery','$release','$request',
+  jsonb_build_object('version',2,'response',jsonb_build_object('kind','answer','text','Revised')))")
+parallel_calls "select * from public.review_class_submission('$teacher','$receipt','accepted','Reviewed')" \
+  "select * from public.withdraw_class_submission('$learner','$receipt','panel')" review
+[[ $(sql "$race_db" -c "select count(*) from public.class_task_submissions where id='$receipt'
+   and withdrawn_at is not null and reviewed_at is not null and feedback='Reviewed'") == 1 ]]
+[[ $(sql "$race_db" -c "select public.classwork_latest_receipts(array['$delivery'::uuid])") == '[]' ]]
+echo "concurrent submission replay and both review/withdrawal orders passed"
 dump "$name" "$dir/current"
 restore "${name}_recovered" "$dir/current"
 [[ $(fingerprint "$name") == "$(fingerprint "${name}_recovered")" ]]
