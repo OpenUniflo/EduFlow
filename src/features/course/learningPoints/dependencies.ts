@@ -30,6 +30,21 @@ export type ReleasePlan = {
   bindings:readonly OutputBinding[];
 };
 
+// Output bindings are produced and consumed at run time. A hard task
+// prerequisite waits for approval, so its edge starts at pass, not run.
+export function taskOperations(id:string,pointId:string,required:boolean,after:readonly string[]=[]):Operation[] {
+  const run="run:"+id, submit="submit:"+id;
+  return [
+    {id:run,pointId,kind:"run",required,after},
+    {id:submit,pointId,kind:"submit",required:true,after:[run]},
+    {id:"pass:"+id,pointId,kind:"pass",required:true,after:[submit]},
+  ];
+}
+
+export function taskPrerequisite(source:string,target:string,hard=true):Prerequisite {
+  return {source:"pass:"+source,target:"run:"+target,hard};
+}
+
 export function validateReleasePlan(plan:ReleasePlan) {
   const issues = new Set<string>();
   function index<T extends {id:string}>(rows:readonly T[]) {

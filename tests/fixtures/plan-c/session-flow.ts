@@ -1103,16 +1103,29 @@ async function run() {
     const authoring={...emptyCourseAuthoringDraft(standalone),addedKnowledgeCandidates:[
       {id:practicePoint,title:"Practice",description:"",chapterId:"ch"},
     ]};
-    const hidden={...runtime,curriculumCoverages:[{...runtime.curriculumCoverages[0],nodeId:forkId}]};
+    const {courseReadiness}=await import("../../../api/_lib/courseReadiness");
+    const hidden={...runtime,assignments:[{...runtime.assignments[0],pointPlacement:{nodeId:forkId,required:true}}],
+      curriculumCoverages:[{...runtime.curriculumCoverages[0],nodeId:forkId}]};
     await call(teacher,"save",null,{expectedRevision:0,state:emptyCourseAuthoringDraft(standalone),previewRuntime:hidden},200,standalone);
     const rejected=await call(teacher,"publish-platform",null,{expectedRevision:1},422,standalone);
     assert.equal(rejected.error.code,"course_knowledge_invalid");
-    await call(teacher,"save",null,{expectedRevision:1,state:authoring,previewRuntime:runtime},200,standalone);
+    const needsOutput=crypto.randomUUID();
+    const cycle={...runtime,assignments:[
+      {...runtime.assignments[0],outputContract:{outputs:[{type:"text",name:"Answer",id:"answer",field:"answer"}],references:[]}},
+      {...runtime.assignments[0],id:needsOutput,order:1,outputContract:{outputs:[],references:[
+        {taskId:practiceId,outputId:"answer",input:"answer",required:true}]}}],
+      assignmentDependencies:[{id:crypto.randomUUID(),courseId:standalone,sourceAssignmentId:needsOutput,targetAssignmentId:practiceId,strength:"hard"}]};
+    await call(teacher,"save",null,{expectedRevision:1,state:authoring,previewRuntime:cycle},200,standalone);
+    await assert.rejects(courseReadiness(client,standalone,true),/互相等待/);
+    const deadlock=await call(teacher,"publish-platform",null,{expectedRevision:2},422,standalone);
+    assert.equal(deadlock.error.code,"invalid_task_settings");
+    assert.equal(query(`select count(*) from public.knowledge_nodes where id='${practicePoint}'`),"0");
+    console.log("PASS A17 blocking task prerequisite plus reverse output rejected before publishing any point");
+    await call(teacher,"save",null,{expectedRevision:2,state:authoring,previewRuntime:runtime},200,standalone);
     await call(teacher,"publish-platform",null,{expectedRevision:1},409,standalone);
-    const publish={expectedRevision:2};
+    const publish={expectedRevision:3};
     await call(other,"publish-platform",null,publish,404,standalone);
     await call(teacher,"publish-platform",null,publish,409,standalone);
-    const {courseReadiness}=await import("../../../api/_lib/courseReadiness");
     const report=await courseReadiness(client,standalone,true);
     assert.equal(report.total,1);
     assert.equal(query(`select lifecycle from public.courses where id='${standalone}'`),"draft");
@@ -1496,6 +1509,42 @@ async function run() {
     await call(teacher,"learning",null,evaluate(assessedPractice.attemptId,true));
     assert.equal(query(`select public.recompute_knowledge_mastery('${student}','${source}','${platform}')`),"t");
     assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}' and node_id='${source}' and status='mastered'`),"1");
+    // Replacing the assessment link with a placement changes future grading
+    // only. The original receipt, evidence, attachment and dependency survive.
+    const archivedFacts=()=>query(`select jsonb_build_object(
+      'evidence',(select jsonb_agg(to_jsonb(e) order by to_jsonb(e)::text)
+         from public.knowledge_evidence e where user_id='${student}' and node_id='${source}'),
+      'attempt',(select to_jsonb(a) from public.learning_attempts a where a.id='${assessedPractice.attemptId}'),
+      'dependency',(select to_jsonb(d) from public.assignment_dependencies d where course_id='${platform}'
+         and source_assignment_id='${exercise}' and target_assignment_id='${successor}'))`);
+    const frozen=archivedFacts();
+    assert.ok(JSON.parse(frozen).evidence?.length && JSON.parse(frozen).attempt && JSON.parse(frozen).dependency);
+    const teacherAttempt=async()=>(await call(teacher,"learning",null,undefined,200,platform)).submissions.find(r=>r.attemptId===assessedPractice.attemptId);
+    const assessedBefore=await teacherAttempt();
+    query(`begin;
+      delete from public.assignment_coverages where course_id='${platform}' and id='new-assessment';
+      update public.course_assignments set point_placement='{"nodeId":"${source}","required":true}' where course_id='${platform}' and id='${exercise}';
+      commit;`);
+    assert.deepEqual((await check()).coverage,[]);
+    const removed=await teacherAttempt();
+    assert.equal(removed.termsChanged,true);
+    assert.deepEqual({...removed,termsChanged:assessedBefore.termsChanged},assessedBefore);
+    // A superseded attempt is no longer open for teacher review. The
+    // learner keeps the attachment through their original historical link.
+    await call(teacher,"learning",{reviewAttemptId:thirdPractice.attemptId},undefined,404,platform);
+    const oldLink={assignmentId:exercise,attemptId:thirdPractice.attemptId};
+    const priorFile=await call("second-login","learning",oldLink,undefined,200,platform);
+    assert.deepEqual(priorFile.result.attachments,[{id:file,title:"Sample.txt"}]);
+    assert.equal((await call(stranger,"learning",oldLink,undefined,200,platform)).result,null);
+    assert.equal(archivedFacts(),frozen);
+    query(`begin;
+      update public.course_assignments set point_placement=null where course_id='${platform}' and id='${exercise}';
+      insert into public.assignment_coverages(course_id,id,assignment_id,node_id,role,required)
+        values('${platform}','new-assessment','${exercise}','${source}','assess',true);
+      commit;`);
+    assert.equal(archivedFacts(),frozen);
+    assert.deepEqual(await teacherAttempt(),assessedBefore);
+    console.log("PASS A12 remove and restore assessment without rewriting evidence, responses, dependencies or the original rubric");
     query(`update public.h5p_contents set storage_path=id::text||'/3',revision=3,package_sha256=repeat('d',64) where id='${stepId}'`);
     assert.equal(query(`select public.recompute_knowledge_mastery('${student}','${source}','${platform}')`),"f");
     console.log("PASS current assessment plus valid Micro reaches mastery, changed Micro cannot confer it");

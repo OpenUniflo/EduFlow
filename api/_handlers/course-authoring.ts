@@ -172,11 +172,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if((payload.state as CourseAuthoringDraftState)?.addedKnowledgeCandidates?.some(c=>c.replacedCoverageIds?.length))
       throw new ApiError(409,"private_class_copy","本课包含班级专用副本，请在发布到班级时使用。公开发布前请移除副本或重新引用公开学习点。");
     assertPublishablePreview(payload);
+    const tasks = planCPreview() ? platformTasks(payload.previewRuntime) : undefined;
     await assertPublishedH5PReferences(server,payload);
     requireReviewedReadiness(await courseReadiness(server,courseId,true,planCPreview()?expectedRevision:undefined),request.body.readinessDigest);
     const args={p_course_id:courseId,p_expected_revision:expectedRevision};
     const result = planCPreview()
-      ? await server.rpc("publish_platform_tasks",{...args,p_actor:user.id,p_tasks:platformTasks(payload.previewRuntime)})
+      ? await server.rpc("publish_platform_tasks",{...args,p_actor:user.id,p_tasks:tasks})
       : await server.rpc("publish_course_authoring_draft",args);
     const rows = rpcRows(result, "Course publish");
     if (!rows[0]) throw new ApiError(500, "course_publish_failed", "Course was not published");

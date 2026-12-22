@@ -39,3 +39,18 @@ it("rejects ambiguous case IDs even without retained outputs",()=>{
     classPractice:{minimumRuns:1,cases:[sample,sample]}};
   expect(()=>platformTasks({...base,assignments:[task]})).toThrow();
 });
+
+it("validates platform prerequisites and retained outputs together without making optional links mandatory",()=>{
+  const edge=(sourceAssignmentId:string,targetAssignmentId:string,strength="hard")=>({sourceAssignmentId,targetAssignmentId,strength});
+  const consumer=(required:boolean)=>({...task,id:"b",outputContract:{...task.outputContract,
+    references:[{input:"answer",outputId:"x",taskId:"a",required}]}});
+  const release=(assignmentDependencies:ReturnType<typeof edge>[],other=consumer(true))=>
+    platformTasks({...base,assignments:[task,other],assignmentDependencies});
+  expect(release([edge("a","b")])).toHaveLength(2);
+  expect(release([edge("b","a","soft")])).toHaveLength(2);
+  expect(release([edge("b","a")],consumer(false))).toHaveLength(2);
+  expect(()=>release([edge("b","a")])).toThrow();
+  expect(()=>release([edge("a","b"),edge("b","a")],consumer(false))).toThrow();
+  expect(()=>release([edge("a","absent")])).toThrow();
+  expect(()=>release([edge("absent","b")])).toThrow();
+});

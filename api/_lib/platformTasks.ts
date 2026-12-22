@@ -4,7 +4,7 @@ import {ApiError} from "./http.js";
 import {assertSubmissionSafe} from "../../src/shared/learning/submissionPrivacy.js";
 import {withoutScores} from "../../src/features/course/classroom/assessment.js";
 import {compileOutputBindings,outputContractSchema} from "../../src/features/course/learningPoints/outputContract.js";
-import {validateReleasePlan} from "../../src/features/course/learningPoints/dependencies.js";
+import {taskOperations,taskPrerequisite,validateReleasePlan} from "../../src/features/course/learningPoints/dependencies.js";
 
 const id=z.string().min(1);
 const schema=z.object({
@@ -14,6 +14,7 @@ const schema=z.object({
     completionCriterion:z.enum(["submitted","accepted"]).optional(),
     classPractice:settingsSchema.optional(),outputContract:outputContractSchema.optional(),
   })).default([]),
+  assignmentDependencies:z.array(z.object({sourceAssignmentId:id,targetAssignmentId:id,strength:z.enum(["hard","soft"])})).default([]),
   assignmentCoverages:z.array(z.object({assignmentId:id,nodeId:id,required:z.boolean()})).default([]),
   curriculumCoverages:z.array(z.object({nodeId:id})),
 });
@@ -21,11 +22,11 @@ const schema=z.object({
 // Build a learner-safe projection from the saved draft, never from publish request fields.
 export function platformTasks(runtime:unknown) {
   const parsed=schema.safeParse(runtime);
-  const invalid=()=>new ApiError(422,"invalid_task_settings","请核对任务位置、工作流模板、案例、完成条件和输出引用。");
+  const invalid=()=>new ApiError(422,"invalid_task_settings","请核对任务位置、工作流模板、案例、完成条件、前置任务和输出引用。");
   if(!parsed.success)throw invalid();
   const {assignments,assignmentCoverages,curriculumCoverages}=parsed.data;
   const points=new Set(curriculumCoverages.map(row=>row.nodeId));
-  const operations=assignments.map(task=>{
+  const operations=assignments.flatMap(task=>{
     const links=assignmentCoverages.filter(c=>c.assignmentId===task.id);
     if(task.pointPlacement && (links.length || !points.has(task.pointPlacement.nodeId)))throw invalid();
     if(task.mode==="instruction" && task.classPractice)throw invalid();
@@ -36,11 +37,16 @@ export function platformTasks(runtime:unknown) {
       const cases=task.classPractice?.cases;
       if(!cases?.length || new Set(cases.map(c=>c.id)).size!==cases.length)throw invalid();
     }
-    return {id:"run:"+task.id,kind:"run" as const,pointId:task.pointPlacement?.nodeId??links[0]?.nodeId??"",
-      required:task.pointPlacement?.required??links.some(c=>c.required),after:[]};
+    return taskOperations(task.id,task.pointPlacement?.nodeId??links[0]?.nodeId??"",
+      task.pointPlacement?.required??links.some(c=>c.required));
   });
+  const prerequisites=parsed.data.assignmentDependencies.map(edge=>
+    taskPrerequisite(edge.sourceAssignmentId,edge.targetAssignmentId,edge.strength==="hard"));
   const ports=compileOutputBindings(assignments.map(t=>({...t,...t.classPractice})));
-  if(ports.issues.size || validateReleasePlan({...ports,operations,prerequisites:[]}).length) throw invalid();
+  const issues=validateReleasePlan({...ports,operations,prerequisites});
+  if (issues.some(issue=>issue.startsWith("unreachable:")))
+    throw new ApiError(422,"invalid_task_settings","任务无法按当前顺序完成。请检查前置任务和必需的输出引用是否互相等待。");
+  if(ports.issues.size || issues.length) throw invalid();
   const rows=assignments.map(({id,completionCriterion,outputContract,pointPlacement,classPractice})=>{
     const settings=classPractice && withoutScores(classPractice);
     return {id,completionCriterion,outputContract,pointPlacement,

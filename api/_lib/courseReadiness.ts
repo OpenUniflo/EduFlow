@@ -1,3 +1,4 @@
+import { platformTasks } from "./platformTasks.js";
 import { assertPublicPoints } from "./courseReferences.js";
 import { planCPreview } from "./planCPreview.js";
 import { createHash } from "node:crypto";
@@ -32,6 +33,9 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
       const row = dataOrThrow(course.data,course.error,"Course publication scope");
       if (row?.course_type === "standard" && !row.class_scoped) {
         const {state,previewRuntime} = saved.data!.payload;
+        // Publication already checked this exact revision. Standalone
+        // readiness requests must reject deadlocks before the SQL preview.
+        if (expectedRevision === undefined) platformTasks(previewRuntime);
         const links = [...(previewRuntime.assignmentCoverages ?? []), ...(previewRuntime.materialKnowledgeCoverages ?? [])];
         const paths = state?.microPathsEdited ? state.microPaths ?? [] : [];
         await assertPublicPoints(client, [...nodes,...links.map(link=>link.nodeId),...paths.map((path:{knowledgeId:string})=>path.knowledgeId)],

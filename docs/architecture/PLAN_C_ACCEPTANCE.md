@@ -16,13 +16,13 @@
 | A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | 在同一候选版组合改版和撤权并复查请求标识 |
 | A09 | receiptLinks、classSearch、classTasks | 从每个入口打开同一历史记录并返回，核对版本与位置 |
 | A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |
-| A11 | classPlacement、studentPractice，第 60、64、108 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
-| A12 | 第 65 批，平台原始要求和评价来源 | 正反两种关联变化，逐笔核验旧证据和依赖 |
+| A11 | classPlacement、studentPractice，第 60、64、108、109 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
+| A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | 托管复核真实改版前后旧链接与失效位置 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
 | A14 | migration、legacy-class-review.sql，第 75 批 | 逐项核实未定位任务，确认私有位置不公开 |
 | A15 | workArtifact，第 79、87 批 | 无输出工作流执行后重新打开个人作品，确认无可引用项 |
-| A16 | dependencies、outputContract | 四组关系逐一核对学生端阻断原因 |
-| A17 | dependencies、outputContract | 反向关系可执行时完成一次运行，错型、真死锁均拦截 |
+| A16 | dependencies、outputContract、platformTasks，第 110 批 | 四组关系逐一核对学生端阻断原因 |
+| A17 | dependencies、outputContract、platformTasks，第 110 批 | 反向关系可执行时完成一次运行，错型、真死锁均拦截 |
 | A18 | studentWorkDraft、workflowReferenceUpgrade，第 81 批 | 主动升级后再打开旧草稿、旧提交和新编辑版 |
 | A19 | outputSnapshot、workArtifact，第 66 批 | 换班换人读取指定字段与未选字段，核对权限 |
 | A20 | outputConnections | 三条预设只用两条，切换成果视图前后比对坐标 |

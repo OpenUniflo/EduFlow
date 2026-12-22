@@ -1,5 +1,5 @@
 import { compileOutputBindings } from "../learningPoints/outputContract.js";
-import { validateReleasePlan, type Operation, type Prerequisite } from "../learningPoints/dependencies.js";
+import { taskOperations, taskPrerequisite, validateReleasePlan, type Operation, type Prerequisite } from "../learningPoints/dependencies.js";
 import type { ClassCourseMap } from "./courseMap";
 import type { PracticeTask, StudentDelivery } from "./model";
 
@@ -79,12 +79,8 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly (Pick<PracticeTa
   for(const task of tasks){
     const linked=[...(positions.get(task.id)??[])];
     if(!linked.length) issues.add("unplaced:"+task.id);
-    const pointId=linked[0];
-    const run="run:"+task.id, submit="submit:"+task.id;
-    operations.push({id:run,pointId,kind:"run",required:requiredTasks.has(task.id),after:linked.map(id=>"start:"+id)},
-      {id:submit,pointId,kind:"submit",required:true,after:[run]},
-      {id:"pass:"+task.id,pointId,kind:"pass",required:true,after:[submit]});
-    for(const source of task.prerequisites) prerequisites.push({source:"pass:"+source,target:run,hard:true});
+    operations.push(...taskOperations(task.id,linked[0],requiredTasks.has(task.id),linked.map(id=>"start:"+id)));
+    for(const source of task.prerequisites) prerequisites.push(taskPrerequisite(source,task.id));
   }
   for(const edge of map.relations??[]) if(edge.strength==="hard") {
     prerequisites.push({source:"complete:"+edge.source,target:"start:"+edge.target,hard:true});
