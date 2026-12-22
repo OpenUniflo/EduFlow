@@ -22,6 +22,7 @@ Object.assign(process.env, {
   VITE_EDUFLOW_BROWSER_FIRST: "false",
   EDUFLOW_BROWSER_RUNTIME: "0",
 });
+delete process.env.EDUFLOW_CATALOG_PUBLISH_SCRIPT;
 const original = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = String(input);
@@ -49,7 +50,7 @@ async function call(
   let status, result;
   const endpoint=action==="micro" ? (await import("../../../api/_handlers/micro")).default
     : action==="learning" ? (await import("../../../api/_handlers/learning")).default
-    : action === "save" ? save : handler;
+    : action === "save" || action === "publish-platform" ? save : handler;
   await endpoint(
     {
       headers: {
@@ -818,6 +819,31 @@ async function run() {
       insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
         values('${source}:r1','${source}',1,'Original','Body','conceptual','[]','${teacher}','Sample');
       commit;`);
+    const independentPoint=crypto.randomUUID(), mapReading=crypto.randomUUID();
+    query(`begin;
+      insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
+        values('${independentPoint}','Map only','','conceptual','[]','global','[]','${independentPoint}:r1','active');
+      insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+        values('${independentPoint}:r1','${independentPoint}',1,'Map only','','conceptual','[]','${teacher}','Sample');
+      insert into public.micro_learning_paths(id,knowledge_id,scope,title,mode,required,estimated_minutes,status,revision)
+        values('${mapReading}','${independentPoint}','global','Read','learn',true,1,'published',1);
+      insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values('${mapReading}','${mapReading}','Read',1,true,1);
+      insert into public.micro_steps(id,unit_id,position,kind,title,content)
+        values('${mapReading}','${mapReading}',1,'explanation','Read','Sample');
+      commit;`);
+    const enrollment=()=>query(`select count(*) from public.user_course_states where user_id='${stranger}'`);
+    assert.equal(enrollment(),"0");
+    const mapCatalog=await call(stranger,"micro");
+    assert.equal(mapCatalog.paths.find(p=>p.id===mapReading)?.scope,"global");
+    const independentEntry={expectedUserId:stranger,expectedRevision:1,pathId:mapReading};
+    await call(stranger,"micro",null,{...independentEntry,action:"start"});
+    await call(stranger,"micro",null,{...independentEntry,action:"complete-step",unitId:mapReading,stepId:mapReading,idempotencyKey:crypto.randomUUID()});
+    const refreshed=await call(stranger,"micro");
+    assert.ok(refreshed.pathProgress.find(p=>p.pathId===mapReading)?.completedAt);
+    assert.equal(query(`select status from public.user_knowledge_states where user_id='${stranger}' and node_id='${independentPoint}'`),"learned");
+    assert.equal(query(`select count(*) from public.curriculum_coverages where node_id='${independentPoint}'`),"0");
+    assert.equal(enrollment(),"0");
+    console.log("PASS A23 global reading without enrollment or placement, progress retained after reload");
     const platformState = emptyCourseAuthoringDraft(platform);
     const platformRuntime = {
       ...data,
@@ -852,6 +878,7 @@ async function run() {
       expectedRevision: 0,
     };
     await call(other, "save", null, baseDraft, 404, platform);
+    await call(teacher,"save",null,{...baseDraft,state:{...platformState,openChapterIds:["base-chapter"]}},422,platform);
     await call(teacher, "save", null, baseDraft, 200, platform);
     await call(teacher, "preview", null, undefined, 409, platform);
     const ref = {
@@ -865,6 +892,12 @@ async function run() {
     await call(teacher, "save", null, baseDraft, 409, platform);
     ref.description = "Body";
     await call(teacher, "save", null, baseDraft, 200, platform);
+    for (const pointReferences of [undefined, {}]) {
+      await call(teacher, "save", null, {
+        ...baseDraft, expectedRevision: 2, state: { ...platformState, pointReferences },
+      }, 409, platform);
+    }
+    console.log("PASS platform saved reference survives omitted and empty bindings");
     for (const viewer of [student, teacher, other]) {
       const read = await fetch(
         base +
@@ -1052,6 +1085,77 @@ async function run() {
     const {createServerSupabase}=await import("../../../api/_lib/supabase");
     const {readAssignmentEligibility}=await import("../../../api/_lib/assignmentEligibility");
     const client=createServerSupabase();
+    await call(teacher,"publish-platform",null,{expectedRevision:3},409,platform);
+    // Publish only synthetic data, in the disposable database. A practice
+    // placement does not itself authorize assessment of the new point.
+    const standalone=crypto.randomUUID(), practicePoint=crypto.randomUUID(), practiceId=crypto.randomUUID();
+    query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+      values('${standalone}','Practice','','1','${teacher}',false,'draft')`);
+    const runtime={
+      ...data,course:{id:standalone,title:"Practice"},curriculum:{id:"practice",courseId:standalone},
+      chapters:[{id:"ch",courseId:standalone,title:"Chapter",order:0}],
+      lessons:[{id:"l",courseId:standalone,chapterId:"ch",title:"Lesson",order:0}],
+      curriculumCoverages:[{id:"cc",courseId:standalone,lessonId:"l",nodeId:practicePoint,role:"introduce",order:0}],
+      assignments:[{id:practiceId,courseId:standalone,title:"Practice",order:0,mode:"instruction",
+        description:"Answer",requirements:[],expectedOutput:"Text",acceptanceCriteria:["Complete"],
+        completionCriterion:"accepted",pointPlacement:{nodeId:practicePoint,required:true}}],
+    };
+    const authoring={...emptyCourseAuthoringDraft(standalone),addedKnowledgeCandidates:[
+      {id:practicePoint,title:"Practice",description:"",chapterId:"ch"},
+    ]};
+    const hidden={...runtime,curriculumCoverages:[{...runtime.curriculumCoverages[0],nodeId:forkId}]};
+    await call(teacher,"save",null,{expectedRevision:0,state:emptyCourseAuthoringDraft(standalone),previewRuntime:hidden},200,standalone);
+    const rejected=await call(teacher,"publish-platform",null,{expectedRevision:1},422,standalone);
+    assert.equal(rejected.error.code,"course_knowledge_invalid");
+    await call(teacher,"save",null,{expectedRevision:1,state:authoring,previewRuntime:runtime},200,standalone);
+    await call(teacher,"publish-platform",null,{expectedRevision:1},409,standalone);
+    const publish={expectedRevision:2};
+    await call(other,"publish-platform",null,publish,404,standalone);
+    await call(teacher,"publish-platform",null,publish,409,standalone);
+    const {courseReadiness}=await import("../../../api/_lib/courseReadiness");
+    const report=await courseReadiness(client,standalone,true);
+    assert.equal(report.total,1);
+    assert.equal(query(`select lifecycle from public.courses where id='${standalone}'`),"draft");
+    const released=await call(teacher,"publish-platform",null,{...publish,readinessDigest:report.digest},200,standalone);
+    assert.equal(released.published,true);
+    assert.equal(query(`select completion_criterion from public.course_assignments where course_id='${standalone}' and id='${practiceId}'`),"accepted");
+    const eligibility=await readAssignmentEligibility(client,student,standalone,practiceId);
+    assert.equal(eligibility.eligibility.canStart,true);
+    assert.deepEqual(eligibility.coverage,[]);
+    console.log("PASS A11 private copy denied, public practice reviewed and published with placement only");
+    const publicPractice={courseId:standalone,assignmentId:practiceId};
+    const recordCount=()=>query(`select (select count(*) from public.user_knowledge_states where node_id='${practicePoint}') +
+      (select count(*) from public.knowledge_evidence where node_id='${practicePoint}')`);
+    assert.equal(recordCount(),"0");
+    await call(student,"learning",null,{...publicPractice,action:"start-assignment"});
+    for(const passed of [false,true]) {
+      if(passed) await call(student,"learning",null,{...publicPractice,action:"start-assignment"});
+      const answer=await call(student,"learning",null,{...publicPractice,action:"submit-assignment",
+        response:{kind:"answer",text:passed?"Revision":"Initial"},idempotencyKey:crypto.randomUUID()});
+      await call(teacher,"learning",null,{action:"review-personal-goal",attemptId:answer.attemptId,
+        judgments:[{rubric:"Complete",passed,evidence:"Reviewed"}]});
+      assert.equal(recordCount(),"0");
+    }
+    const onPlatform=await call(student,"learning",{assignmentId:practiceId},undefined,200,standalone);
+    assert.equal(onPlatform.history.length,2);
+    const pin={revisionId:practicePoint+":r1",title:"Practice",description:"",supplement:""};
+    const sharedState={...emptyCourseAuthoringDraft(standalone),pointReferences:{[practicePoint]:pin}};
+    const stagedPractice=await call(teacher,"save",null,{expectedRevision:0,state:sharedState,previewRuntime:runtime},200,standalone);
+    await call(teacher,"publish",null,{...publication,course:standalone,revision:stagedPractice.revision,
+      taskIds:[practiceId],expectedRounds:{[practiceId]:null},requestId:crypto.randomUUID()},200,standalone);
+    const placement=(await call(student,"mine")).deliveries.find(d=>d.taskId===practiceId);
+    const assigned=await call(student,"delivery",placement.id);
+    assert.equal(assigned.blocked,null);
+    await call(student,"start",assigned.id,{releaseId:assigned.releaseId});
+    for(const status of ["needs_revision","accepted"]) {
+      const receipt=await call(student,"submit",assigned.id,{releaseId:assigned.releaseId,requestId:crypto.randomUUID(),
+        artifact:{version:2,response:{kind:"answer",text:status==="accepted"?"Second":"First"}}});
+      await call(teacher,"review",receipt.id,{status,feedback:"Checked"});
+      assert.equal(recordCount(),"0");
+    }
+    const afterClass=await call("second-login","learning",{assignmentId:practiceId},undefined,200,standalone);
+    assert.deepEqual(afterClass.history,onPlatform.history);
+    console.log("PASS A11 same public and class practice, two review cycles and separate histories without knowledge credit");
     const check=()=>readAssignmentEligibility(client,student,platform,exercise);
     const ready=await check();
     assert.equal(ready.eligibility.canStart,true);

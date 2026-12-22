@@ -671,8 +671,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
         assignments={runtime.assignments} coverages={runtime.assignmentCoverages} onChange={saveTask}
         dialog={{allowCriterion:true,field:taskDialog.field,close:()=>setTaskDialog(undefined),
           nodeTitle:courseSkillTreeNodes.find(n=>n.id===taskDialog.node)?.title,
-          allowPracticeOnly:draftState.addedKnowledgeCandidates.some(c=>c.id===taskDialog.node)
-            && !runtime.assignmentCoverages.some(c=>c.assignmentId===taskDialog.id && c.nodeId!==taskDialog.node)}} />}
+          allowPracticeOnly:coursePreviewEnabled}} />}
       {classPublish && <PublishPanel editTask={coursePreviewEnabled ? item=>{
         setClassPublish(false);
         const point=courseSkillTreeNodes.find(n=>n.id===item.node);

@@ -16,7 +16,7 @@
 | A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | 在同一候选版组合改版和撤权并复查请求标识 |
 | A09 | receiptLinks、classSearch、classTasks | 从每个入口打开同一历史记录并返回，核对版本与位置 |
 | A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |
-| A11 | classPlacement、studentPractice，第 60、64 批 | 同一纯实践点分别公开与发班，全入口检查及零知识证据 |
+| A11 | classPlacement、studentPractice，第 60、64、108 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
 | A12 | 第 65 批，平台原始要求和评价来源 | 正反两种关联变化，逐笔核验旧证据和依赖 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
 | A14 | migration、legacy-class-review.sql，第 75 批 | 逐项核实未定位任务，确认私有位置不公开 |
@@ -28,7 +28,7 @@
 | A20 | outputConnections | 三条预设只用两条，切换成果视图前后比对坐标 |
 | A21 | 第 26、68 批，跨会话输出恢复 | 撤回来源再从另一设备核对待恢复、可用与历史版本 |
 | A22 | migration、pointProgress、reconcile.sql、check-micro.sql | 按原版本和位置对账，缺依据的条目保留待核 |
-| A23 | 第 17、87 批，独立学习与练习 | 零选课新账号直接完成未入课公开点并刷新 |
+| A23 | 第 17、87、107 批，隔离库零选课账号独立学习、重读与无选课副作用 | 托管地图打开独立点并刷新，现有路径均为课程范围 |
 | A24 | pointProgress、classPointProgress | 先地图后课程，检查新增任务、后续解锁与输出范围 |
 | A25 | pointProgress、classMap | 先课程后地图，再退班核对公共事实与私有正文 |
 | A26 | classMap、classSearch、assistantClassroom | 一点两课比对搜索、助手、深链、历史及输出 |
@@ -46,7 +46,7 @@
 | A38 | outputConnections、outputContract、session-flow 第 93 批 | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 接管、到期、撤权、重加及大图筛选，检查审计链与布局 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
-| A41 | courseReferences、platformReferences | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |
+| A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存 | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |
 | A42 | courseReferences、platformReferences | 分别对四类改删执行取消、重试，核对整点移动不复制 |
 | A43 | pointProgress、classPointProgress | 简单追加题满分不替代原要求，反向核对原要求完成时间 |
 | A44 | pointProgress、courseReferences | 原版与副本两种先后顺序及再次引用，逐笔对比证据 |

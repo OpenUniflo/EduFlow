@@ -160,3 +160,13 @@ it("requires the private point's own issued course Micro without granting global
   expect(read({completedAt:20}).times?.point.baseCompletedAt).toBeUndefined();
   expect(read({sourceCourseId:"other",completedAt:20}).learned).toEqual([]);
 });
+
+it("counts an accepted practice placement on a shared point without awarding base mastery",()=>{
+  const shared={...point,revisionId:"public",tasks:[{...task,completionCriterion:"accepted" as const}]};
+  const snapshot={...map,chapters:[{...map.chapters[0],nodes:[shared]}]};
+  const progress=(delivery:PointDelivery)=>classPointProgress("s",grant,snapshot,[delivery],1,new Set());
+  expect(progress(row).learned).toEqual([]);
+  const accepted=progress({...row,latest:{...row.latest!,status:"accepted",reviewed_at:"2026-01-03"}});
+  expect(accepted.learned).toEqual(["point"]);
+  expect(accepted.baseMastered ?? []).toEqual([]);
+});

@@ -108,7 +108,8 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const move = (assignment: CourseAssignment, delta: number) => { const index = assignments.findIndex((item) => item.id === assignment.id); const target = index + delta; if (target < 0 || target >= assignments.length) return; const next = [...assignments]; [next[index], next[target]] = [next[target], next[index]]; onChange(next.map((item, order) => ({ ...item, order })), coverages); };
   const outputEditor=dialog?.allowCriterion && <OutputContractEditor workflow={workflow} assignments={assignments}
     editing={focus?.id} value={contract} change={next=>{markDirty(true);setContract(next);setError("");}}/>;
-  const placement = dialog?.allowPracticeOnly && <label><input type="checkbox" checked={practiceOnly}
+  const linkedElsewhere = focus && coverages.some(c=>c.assignmentId===focus.id && c.nodeId!==knowledgeId);
+  const placement = dialog?.allowPracticeOnly && !linkedElsewhere && <label><input type="checkbox" checked={practiceOnly}
       onChange={event=>setPracticeOnly(event.target.checked)}/>只安排实践，不考核知识掌握</label>;
   const requirementsFields = <div className="course-authoring-inline-actions">
         {!practiceOnly && <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}

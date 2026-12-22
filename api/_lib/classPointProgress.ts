@@ -85,7 +85,7 @@ export function classPointProgress(
     const progress=pointProgress({pointId,userId:actor,original,facts,
       course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}});
     const result=progress.course!;
-    const legacyBase=shared && !original.length && !paths.some(path=>path.sourceCourseId && path.required);
+    const legacyBase=shared && !practiceOnly && !original.length && !paths.some(path=>path.sourceCourseId && path.required);
     const baseCompletedAt=progress.base.completedAt;
     if(baseCompletedAt!==undefined) times.set(pointId,{baseCompletedAt});
     if(result.state==="completed" && (!legacyBase || acquired.has(pointId))) {

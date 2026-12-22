@@ -123,7 +123,7 @@ async function issuedContext(db:DB,actor:string,release:IssuedRelease){
   return {rows,receipts};
 }
 async function issuedGate(db:DB,actor:string,release:IssuedRelease,pointIds:string[],
-  context:Promise<Awaited<ReturnType<typeof issuedContext>>>) {
+  context:Promise<Awaited<ReturnType<typeof issuedContext>>>,practiceTaskId?:string) {
   const [all,{rows,receipts}]=await Promise.all([courseAccessForStudent(db,actor),context]);
   const grants=all.filter(g=>g.classId===release.class_id && g.courseId===release.course_id);
   const grant=grants.find(g=>g.revision===release.draft_revision);
@@ -132,7 +132,7 @@ async function issuedGate(db:DB,actor:string,release:IssuedRelease,pointIds:stri
   if(grant.micro?.some(path=>pointIds.includes(path.pointId) && path.required && path.completedAt===undefined))
     return {ready:false,pendingMicro:true};
   const ready=await issuedReviewOnly(db,actor,grant.courseId,grant.revision,pointIds,{
-    grant,rows:rows.map(row=>({...row,latest:receipts.get(row.id)})),
+    grant,practiceTaskId,rows:rows.map(row=>({...row,latest:receipts.get(row.id)})),
     currentRevision:Math.max(...grants.map(g=>g.revision)),
   });
   return {ready,pendingMicro:false};
@@ -157,7 +157,7 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
     db.from("teaching_classes").select("name").eq("id",r.class_id).single(),
     ids.length ? db.from("user_knowledge_states").select("node_id,status").eq("user_id",actor).in("node_id",ids) : null,
     classRounds(db,[r.round_id]),
-    preview && validPlacement && context ? issuedGate(db,actor,r,target,context) : undefined,
+    preview && validPlacement && context ? issuedGate(db,actor,r,target,context,task.practicePointId ? r.task_id : undefined) : undefined,
     context
   ]);
   const history=historyRows ? data(historyRows)??[] : [];

@@ -157,7 +157,7 @@ async function draft(db: DB, actor: string, courseId: string) {
   const source = buildClassTasks(
     runtime,
     new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
-    preview ? new Set(candidates.map(n => n.id)) : undefined, preview,
+    preview ? new Set(facts.keys()) : undefined, preview,
   );
   const sharedEdges=await readClassPrerequisites(db,covered);
   if(preview) assertSharedEdgesIntact(state,sharedEdges);
@@ -713,7 +713,7 @@ export default handleApi(async (req, res) => {
       const rt = d?.runtime as SavedCourseDraft["previewRuntime"] | undefined;
       const historical=published.get(c.id);
       const edition = c.class_scoped && activeEditions ? activeEditions.get(c.id) : historical;
-      const ready = c.class_scoped && rt ? buildClassTasks(rt,new Map(rt.curriculumCoverages.map(c=>[c.nodeId,c.nodeId])),{},preview ? new Set(rt.curriculumCoverages.map(c=>c.nodeId).filter(id=>id.startsWith("draft-"))) : undefined,preview).tasks.filter(t=>!templateIssue(t,definitions.get(t.workflowTemplateId))).length : undefined;
+      const ready = c.class_scoped && rt ? buildClassTasks(rt,new Map(rt.curriculumCoverages.map(c=>[c.nodeId,c.nodeId])),{},preview ? new Set(rt.curriculumCoverages.map(c=>c.nodeId)) : undefined,preview).tasks.filter(t=>!templateIssue(t,definitions.get(t.workflowTemplateId))).length : undefined;
       return { ...c, title: rt?.course.title ?? c.title, goal: rt?.course.targetOutcome ?? c.target_outcome,
         lifecycle: c.lifecycle === "archived" ? "archived" : edition ? "published" : c.lifecycle,
         chapters: rt?.chapters.length ?? chapters.filter(row=>row.course_id===c.id).length,

@@ -230,14 +230,15 @@ export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:
 }
 
 export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
-  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number }) {
+  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number; practiceTaskId?:string }) {
   const [course,result,paths]=await Promise.all([
     db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle(),
     db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle(),
     db.from("micro_learning_paths").select("knowledge_id,course_id")
       .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published")
   ]);
-  if (!dataOrThrow(course.data,course.error,"Class course scope")?.class_scoped) return false;
+  const source=dataOrThrow(course.data,course.error,"Class course scope");
+  if (!source || (!source.class_scoped && !context)) return false;
   const map = dataOrThrow(result.data,result.error,"Class edition")?.course_map as ClassCourseMap | undefined;
   if (!map || map.relations?.some(edge => !edge.strength && ids.includes(edge.target))) return false;
   const [graph,visibleStatuses]=await Promise.all([
@@ -258,7 +259,13 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
     const baseline=new Set(acquired);
     for(const id of ids) {
       const paths=grant.micro?.filter(path=>path.pointId===id)??[];
-      if(!paths.length) continue;
+      // The frozen task placement authorizes practice only. It cannot grant
+      // credit, satisfy another task, or replace a required learning path.
+      if(!paths.length) {
+        if (context.practiceTaskId && !required.includes(id) && map.chapters.some(ch=>ch.nodes.some(n=>
+          n.id===id && n.tasks.some(t=>t.id===context.practiceTaskId && t.practiceOnly)))) baseline.add(id);
+        continue;
+      }
       if(paths.every(path=>!path.required || path.completedAt!==undefined)) baseline.add(id);
       else baseline.delete(id);
     }

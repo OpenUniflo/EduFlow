@@ -41,7 +41,7 @@ export function buildClassTasks(
   runtime: CourseRuntimeData,
   titles: Map<string, string>,
   materialVersions:Record<string,number>={},
-  privatePoints: ReadonlySet<string> = new Set(),
+  placementPoints: ReadonlySet<string> = new Set(),
   allowGeneral = false,
 ) {
   const tasks: PracticeTask[] = [];
@@ -51,7 +51,7 @@ export function buildClassTasks(
     const position = a.pointPlacement;
     const point = position?.nodeId;
     const exclude = (field: TaskExclusion["field"], reason: string) => excluded.push({id:a.id, title:a.title, node:ids[0] || point || "", field, reason});
-    if (position && (ids.length || !point || !privatePoints.has(point) || !titles.has(point)
+    if (position && (ids.length || !point || !placementPoints.has(point) || !titles.has(point)
       || typeof position.required !== "boolean" || !runtime.curriculumCoverages.some(c => c.nodeId === point))) {
       exclude("knowledge", "请核对实践所在的课程学习点"); continue;
     }
