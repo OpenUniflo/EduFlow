@@ -281,3 +281,9 @@ bash scripts/plan-c/check-upgrade.sh "$workdir"
 ## 第四十三批 · 基础掌握与课程实践
 
 课程与地图共用学习点状态文案。助手上下文携带基础掌握、待补实践、退回信息。全局掌握只采信集中策略产生的状态，班级通过不反向授予。Chromium 已核对两个入口，接口入口导入检查修复章节范围模块扩展名后通过。全量复跑 3368 项通过，4 项跳过。
+
+## 第四十四批 · 预览环境配置自检
+
+本地开发、合成数据演练与模拟测试无需模型密钥。在实际运行托管模型的服务端配置 LLM_PROVIDER、LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY。只在 Vercel 联调时限 Preview 的 prototype 分支，更新后重新构建预览。Cloud 进程不会继承这些配置，只有在 Cloud 实际调用模型时才需单独的开发密钥。向量检索另按需配置 EDUFLOW_EMBEDDING_ENABLED 和 EMBEDDING_*。浏览器运行模式下的个人模型仍由用户在浏览器配置。禁止将服务端密钥加上 VITE_ 前缀。
+
+在目标进程环境运行 `pnpm exec tsx scripts/plan-c/configuration.ts`，只报告配置状态。托管模型联调前加 `--require-model`。该命令不联网，不能验证凭据有效性、实际模型权限或数据库迁移情况。
