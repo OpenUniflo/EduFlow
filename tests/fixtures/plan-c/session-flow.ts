@@ -124,10 +124,18 @@ async function run() {
     assert.doesNotMatch(JSON.stringify(review),/unsaved-field|unsaved-case/);
     const original = (await call(student,"my-receipts")).receipts;
     assert.ok(original.length >= 5);
-    assert.equal(original.length,history.receipts.length);
+    assert.equal(original.length,history.receipts.filter(row=>row.owner===student).length);
     for (const before of history.receipts) {
-      const {submission} = await call("second-login","own-submission",before.id);
-      for(const field of ["id","created_at","feedback","status","withdrawn_at","response"])
+      const {submission} = await call(before.owner===student?"second-login":before.owner,"own-submission",before.id);
+      if (before.artifact) {
+        assert.deepEqual(submission.artifact,before.artifact);
+        assert.equal(submission.response,undefined);
+        assert.equal(before.response,null);
+      } else {
+        assert.deepEqual(submission.response,before.response);
+      }
+      if (before.owner!==student) await call(student,"own-submission",before.id,undefined,404);
+      for(const field of ["id","created_at","feedback","status","withdrawn_at"])
         assert.deepEqual(submission[field],before[field]);
       await call(process.env.stranger,"own-submission",before.id,undefined,404);
     }
@@ -1758,6 +1766,8 @@ async function run() {
     await checkBoundaries(false);
     await handIn(optionalDelivery);
     await checkBoundaries(true);
+    const {checkTemplateRounds} = await import("./template-rounds");
+    await checkTemplateRounds(call, query, data);
     console.log("PASS A47 optional original plus required task, deferred release and zero shared credit");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }

@@ -261,3 +261,26 @@ it("isolates mutable roots and version-pinned children when one saved output fee
   expect(source.definition.name).toBe("流程");
   expect(child.definition.workflowId).toBe("child");
 });
+
+it("reopens a learner's edited round after a starter upgrade without changing the submitted package", async () => {
+  const first = crypto.randomUUID(), second = crypto.randomUUID();
+  const old = document("starter", 3), next = document("starter", 4);
+  old.definition.description = "Version three";
+  next.definition.description = "Version four";
+  await api.openClassStarter(first, old, []);
+  await api.rename(first, 1, "First draft");
+  const submitted = await api.packageSource(await api.get(first), true);
+  const frozen = structuredClone(submitted);
+  await api.rename(first, 2, "Revision after feedback");
+  await api.openClassStarter(second, next, []);
+  const reopened = new BrowserWorkflowApi();
+  await reopened.openClassStarter(first, old, []);
+  expect((await reopened.get(first)).definition).toMatchObject({
+    name: "Revision after feedback", description: "Version three", revision: 3,
+  });
+  expect((await reopened.get(second)).definition).toMatchObject({
+    name: "流程", description: "Version four", revision: 1,
+  });
+  expect(submitted).toEqual(frozen);
+  expect(submitted.root.definition).toMatchObject({name:"First draft",description:"Version three"});
+});

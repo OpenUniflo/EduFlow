@@ -48,7 +48,7 @@ def seed():
 
     ids = {key: str(uuid.uuid4()) for key in ("course", "room", "point", "shared_point")}
     sessions = {}
-    for role in ("teacher", "student", "other", "stranger"):
+    for role in ("teacher", "student", "other", "stranger", "untouched", "submitted", "returned"):
         payload = {"email": f"sample-{uuid.uuid4()}@example.invalid",
                    "password": secrets.token_hex(18)}
         account = request("/admin/users", dict(**payload, email_confirm=True))
@@ -64,12 +64,13 @@ def seed():
             if second["user"]["id"] != ids[role] or second["access_token"] == session["access_token"]:
                 raise RuntimeError("Expected a distinct session for the same learner")
             sessions["second-login"] = second["access_token"]
-    print("PASS four local accounts including a second learner session", flush=True)
+    print("PASS seven local accounts including a second learner session", flush=True)
     pg("psql", "-X", "-d", DATABASE, "-v", "ON_ERROR_STOP=1", sql=f"""
       begin;
       insert into public.profiles(id,role) values
         ('{ids["teacher"]}','teacher'),('{ids["other"]}','teacher'),
-        ('{ids["student"]}','student'),('{ids["stranger"]}','student')
+        ('{ids["student"]}','student'),('{ids["stranger"]}','student'),
+        ('{ids["untouched"]}','student'),('{ids["submitted"]}','student'),('{ids["returned"]}','student')
         on conflict (id) do update set role=excluded.role;
       insert into public.teaching_classes(id,teacher_id,name)
         values('{ids["room"]}','{ids["teacher"]}','Sample class');
@@ -192,9 +193,11 @@ order by schemaname,tablename
           counts["references"], "pinned inputs")
     # Only generated session fixtures are read. Never print receipt bodies or login tokens.
     receipts = read(DATABASE, """
-      select json_agg(json_build_object('id',id,'created_at',created_at,'status',status,
-        'feedback',feedback,'withdrawn_at',withdrawn_at,'response',artifact->'response')
-        order by created_at,id) from public.class_task_submissions;
+      select json_agg(json_build_object('id',s.id,'owner',d.student_id,'created_at',s.created_at,'status',s.status,
+        'feedback',feedback,'withdrawn_at',withdrawn_at,'response',artifact->'response',
+        'artifact',case when artifact->>'version'='1' then artifact end)
+        order by s.created_at,s.id) from public.class_task_submissions s
+        join public.class_task_deliveries d on d.id=s.delivery_id;
     """)
     recovered = "eduflow_session_" + uuid.uuid4().hex
     pg("createdb", "-T", "template0", recovered)

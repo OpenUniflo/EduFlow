@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { emptyCourseAuthoringDraft, applyCourseAuthoringDraft } from "../../../src/features/course/authoring/courseAuthoringDraft";
+import { readPracticeDraft } from "../../../src/features/course/classroom/studentWorkDraft";
+import { createWorkflowV2, createEditorV2 } from "../../../src/features/workflow/domain/v2/factory";
+import { portablePackage } from "../../../src/features/workflow/domain/v2/workflowPackage";
+
+// Only invoked by the disposable Auth/PostgREST session rehearsal.
+export async function checkTemplateRounds(call, query, base) {
+  const { teacher, student, untouched, submitted, returned } = process.env;
+  const students = [untouched, student, submitted, returned];
+  const course = crypto.randomUUID(), room = crypto.randomUUID(), template = crypto.randomUUID();
+  const point = "draft-" + crypto.randomUUID();
+  const runtime = {...base, course:{id:course,title:"Round sample"}, curriculum:{id:"test",courseId:course}};
+  const definition = {...createWorkflowV2("Starter three"), workflowId:template, revision:3};
+  query(`insert into public.teaching_classes(id,teacher_id,name) values('${room}','${teacher}','Rounds');
+    insert into public.teaching_class_members(class_id,student_id) values
+      ${students.map(id=>`('${room}','${id}')`).join(",")};
+    insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+      values('${course}','Round sample','','1','${teacher}',true,'draft');
+    insert into public.workflow_templates(id,name,description,definition,purpose)
+      values('${template}','Starter','','${JSON.stringify(definition)}','course');`);
+  const state = emptyCourseAuthoringDraft(course);
+  state.addedChapters = [{id:"open",title:"Open",description:"",courseId:course,order:0}];
+  state.addedKnowledgeCandidates = [{id:point,chapterId:"open",title:"Practice",description:"Practice sample"}];
+  const task = "sample-task";
+  async function issue(revision:number, prior:string|null) {
+    state.assignments = [{id:task,courseId:course,order:0,title:"Practice",mode:"workflow",
+      description:"Instructions "+revision,requirements:[],expectedOutput:"Sample",acceptanceCriteria:["Complete"],
+      workflowTemplateId:template,pointPlacement:{nodeId:point,required:true},
+      classPractice:{minimumRuns:1,cases:[{id:"case",name:"Sample",input:{}}]}}];
+    await call(teacher,"save",null,{state,expectedRevision:revision-1,classPointVersion:1,
+      previewRuntime:applyCourseAuthoringDraft(runtime,state)},200,course);
+    await call(teacher,"publish",null,{course,revision,classId:room,students,mode:prior?"new-round":"update",
+      taskIds:[task],expectedRounds:{[task]:prior},requestId:crypto.randomUUID()},200,course);
+  }
+  async function rows(actor) {
+    return (await call(actor,"mine")).deliveries.filter(d=>d.classId===room);
+  }
+  await issue(1,null);
+  const old = [];
+  for (const actor of students) {
+    const [row] = await rows(actor);
+    const view = await call(actor,"delivery",row.id);
+    assert.equal(view.task.starter.root.definition.revision,3);
+    const entry = {actor,row,view};
+    old.push(entry);
+    if (actor===untouched) continue;
+    await call(actor,"start",row.id,{releaseId:view.releaseId});
+    const edited = {...view.task.starter.root.definition,workflowId:row.id,revision:2,name:"Edited "+row.id};
+    const pack = portablePackage({format:"eduflow.workflow",version:2,
+      root:{definition:edited,editor:createEditorV2(edited),resourceHints:[]},children:[]});
+    Object.assign(entry,{artifact:{version:1,workflowId:row.id,revision:2,pack}});
+    if (actor===student) continue;
+    const receipt = await call(actor,"submit",row.id,{releaseId:view.releaseId,requestId:crypto.randomUUID(),artifact:entry.artifact});
+    if (actor===returned) await call(teacher,"review",receipt.id,{status:"needs_revision",feedback:"Revise"});
+    Object.assign(entry,{receipt:await call(actor,"own-submission",receipt.id)});
+  }
+  const next = {...definition,revision:4,name:"Starter four"};
+  query(`update public.workflow_templates set definition='${JSON.stringify(next)}' where id='${template}'`);
+  await issue(2,old[0].row.roundId);
+  for (const {actor,row,view,artifact,receipt} of old) {
+    const all = await rows(actor);
+    assert.equal(all.length,2);
+    const first = all.find(d=>d.id===row.id);
+    const second = all.find(d=>d.roundNumber===2);
+    assert.equal(first.started,actor!==untouched);
+    assert.equal(first.latest?.status,actor===returned?"needs_revision":actor===submitted?"submitted":undefined);
+    assert.ok(!second.started && !second.latest);
+    const before = await call(actor,"delivery",row.id);
+    const after = await call(actor,"delivery",second.id);
+    assert.deepEqual(before.task,view.task);
+    assert.equal(before.releaseId,view.releaseId);
+    assert.notEqual(after.releaseId,view.releaseId);
+    assert.equal(after.task.starter.root.definition.revision,4);
+    assert.equal(after.task.description,"Instructions 2");
+    if (actor===student) {
+      const draft = {releaseId:view.releaseId,workflowId:artifact.workflowId,runs:[]};
+      assert.equal(readPracticeDraft(draft,before.releaseId)?.workflowId,row.id);
+      assert.equal(readPracticeDraft(draft,after.releaseId),null);
+      assert.equal(artifact.pack.root.definition.name,"Edited "+row.id);
+    }
+    if (!receipt) continue;
+    if (actor===returned) {
+      await call(actor,"submit",row.id,{releaseId:before.releaseId,requestId:crypto.randomUUID(),artifact});
+      const changed = await rows(actor);
+      assert.equal(changed.find(d=>d.id===row.id).latest.status,"submitted");
+      assert.ok(!changed.find(d=>d.id===second.id).latest);
+    }
+    const frozen = await call(actor,"own-submission",receipt.submission.id);
+    assert.deepEqual(frozen.submission,receipt.submission);
+    assert.deepEqual(frozen.submission.artifact,artifact);
+    await call(student,"own-submission",receipt.submission.id,undefined,404);
+  }
+  console.log("PASS A05 four learners, pinned starter v3, fresh v4, old submission and revision isolated");
+}

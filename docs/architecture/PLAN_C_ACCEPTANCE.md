@@ -10,8 +10,8 @@
 | A02 | studentPractice，托管三项实践与五份回执 | 逐项对比退回和重交前后的提交数、通过数 |
 | A03 | 第 99–101 批，平台和班级必学改版、直接开始请求、教师批阅和第二会话解锁 | 同版平台课复查前项待批的学生页面 |
 | A04 | 第 112、114 批，托管同版 v16 与 v20 首页、全局搜索、助手、师生题面、记录和作品、无权教师，隔离库六条搜索直链 | 换无权账号后复查前端缓存与标题 |
-| A05 | studentWorkDraft、studentPractice，第 55 批 | 四种学生状态并存时升级模板并核验旧轮补交 |
-| A06 | receiptLinks、class-submitted-works，第 28、78、96、98 批 | 分别打开退回、撤回、通过的旧链接及运行详情 |
+| A05 | template-rounds、BrowserWorkflowApi.portfolio，第 55、116 批，隔离库四名学生、模板升级和旧轮补交 | 托管版复核教师操作和本机编辑 |
+| A06 | receiptLinks、class-submitted-works，第 28、78、96、98、116 批，恢复后按所有者核验文字和工作流包 | 同版打开退回、撤回、通过的旧链接及运行详情 |
 | A07 | check-sessions.py、check-ledger.sql，第 112 批，托管双会话重试、批阅与撤回两种时序 | 平台课程托管重复相同故障并核对证据 |
 | A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | 在同一候选版组合改版和撤权并复查请求标识 |
 | A09 | receiptLinks、classSearch、classTasks | 从每个入口打开同一历史记录并返回，核对版本与位置 |
@@ -23,9 +23,9 @@
 | A15 | workArtifact，第 79、87 批 | 无输出工作流执行后重新打开个人作品，确认无可引用项 |
 | A16 | dependencies、outputContract、platformTasks，第 110 批 | 四组关系逐一核对学生端阻断原因 |
 | A17 | dependencies、outputContract、platformTasks，第 110 批 | 反向关系可执行时完成一次运行，错型、真死锁均拦截 |
-| A18 | studentWorkDraft、workflowReferenceUpgrade，第 81 批 | 主动升级后再打开旧草稿、旧提交和新编辑版 |
+| A18 | studentWorkDraft、workflowReferenceUpgrade、BrowserWorkflowApi.portfolio，第 81、116 批 | 主动升级后再打开旧草稿、旧提交和新编辑版 |
 | A19 | outputSnapshot、workArtifact，第 66 批 | 换班换人读取指定字段与未选字段，核对权限 |
-| A20 | outputConnections | 三条预设只用两条，切换成果视图前后比对坐标 |
+| A20 | outputConnections，第 116 批，模拟引用接口下三选二及三维坐标对照 | 托管真实引用下再次对比两种入口 |
 | A21 | 第 26、68 批，跨会话输出恢复 | 撤回来源再从另一设备核对待恢复、可用与历史版本 |
 | A22 | migration、pointProgress、reconcile.sql、check-micro.sql | 按原版本和位置对账，缺依据的条目保留待核 |
 | A23 | 第 17、87、107 批，隔离库零选课账号独立学习、重读与无选课副作用 | 托管地图打开独立点并刷新，现有路径均为课程范围 |
