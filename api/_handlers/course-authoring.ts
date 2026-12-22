@@ -4,7 +4,7 @@ import { planCPreview } from "../_lib/planCPreview.js";
 import { validateReferenceEdits } from "../_lib/courseReferences.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
-import { courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
+import { microEditConflict, courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
@@ -15,6 +15,7 @@ type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
 
 function rpcRows(result: { data: unknown; error: any }, operation: string) {
+  if (result.error?.code === "PT409") throw microEditConflict(result.error.message);
   if (result.error?.code === "40001") throw new ApiError(409, "authoring_draft_conflict", "The draft changed in another session. Reload before saving again.");
   if (result.error?.code === "P0002") throw new ApiError(404, "authoring_draft_not_found", "The requested Course draft does not exist");
   return dataOrThrow(result.data as Row[] | null, result.error, operation);
@@ -110,7 +111,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (request.method === "GET") {
     const [result, baseMicroPaths] = await Promise.all([
       server.from("course_authoring_drafts").select("payload,revision,updated_at").eq("course_id", courseId).maybeSingle(),
-      readCourseMicroPaths(server, courseId)
+      readCourseMicroPaths(server, courseId).then(paths=>planCPreview() ? paths.filter(path=>path.status!=="archived") : paths)
     ]);
     const row = dataOrThrow(result.data as Row | null, result.error, "Authoring draft read");
     if (!row) { json(response, 200, { draft: null, baseMicroPaths }); return; }

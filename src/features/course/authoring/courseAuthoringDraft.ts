@@ -37,7 +37,7 @@ export type CourseAuthoringDraftState = {
   manualNodePositions: Record<string, ManualNodePosition>;
   /** Course-scoped Micro edits are draft-only until Publish. */
   microPaths?: MicroLearningPath[];
-  /** Marks that the complete course Micro projection intentionally replaces published paths. */
+  microEdits?: {id:string;revision?:number;archive?:boolean}[];
   microPathsEdited?: boolean;
   /** Full course Assignment projection, retained only after an author edit. */
   assignments?: CourseAssignment[];

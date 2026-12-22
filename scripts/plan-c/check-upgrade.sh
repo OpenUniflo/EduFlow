@@ -58,3 +58,4 @@ sql <tests/fixtures/plan-c/legacy-archive.sql
 } | sql
 [[ $(fingerprint) == "$before" ]]
 sql <tests/fixtures/plan-c/platform-publish.sql
+sql <tests/fixtures/plan-c/micro-publication.sql

@@ -6,6 +6,14 @@ import { ApiError } from "./http.js";
 import { createJsonGenerationClient } from "./llm.js";
 import { dataOrThrow } from "./query.js";
 
+export function microEditConflict(message:string) {
+  const reason = message==="micro_active_grant"
+    ? "班级或课程行动仍在使用这条微学习，无法归档。请保留原路径并单独添加补充内容。"
+    : message==="micro_version_in_use" ? "该微学习已被使用，请创建新版以保留学习记录。"
+    : "微学习修订或位置已变化，请核对并重新保存草稿。";
+  return new ApiError(409,"micro_edit_conflict",reason);
+}
+
 export async function courseReadiness(client: SupabaseClient, courseId: string, draft: boolean) {
   let replacementRevision: number | undefined;
   let nodes: string[] | null = null;
@@ -23,6 +31,8 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
       ? client.rpc("course_assessment_readiness",{p_course:courseId,p_nodes:nodes})
       : client.rpc("preview_course_assessment_readiness",{p_course:courseId,p_revision:replacementRevision});
     const result = await query.order("node_id").order("id").range(offset,offset+499);
+    if (replacementRevision !== undefined && result.error?.code === "PT409")
+      throw microEditConflict(result.error.message);
     if (replacementRevision !== undefined && result.error?.code === "23503")
       throw new ApiError(409,"resources_in_use","这份草稿会替换已有证据或课程活动引用的资源，请保留原路径，通过资源审核补充新的活动。");
     const page = dataOrThrow(result.data as Item[]|null,result.error,"课程资源检查");

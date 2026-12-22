@@ -89,6 +89,10 @@ begin
       'public.recompute_knowledge_mastery(uuid,text,text)'::regprocedure))=0 then
     raise exception 'Missing shared Micro guard or unexpected role access';
   end if;
+  if exists(select from unnest(array['anon','authenticated','service_role']) role_name
+    where has_function_privilege(role_name,'private.publish_micro_edits(text,jsonb)','EXECUTE'))
+    or position('private.publish_micro_edits' in pg_get_functiondef('public.publish_course_authoring_draft(text,integer)'::regprocedure))=0
+    then raise exception 'Unsafe micro publication'; end if;
   if exists(select from private.class_review_log l
     join public.class_task_submissions s on s.id=l.submission_id
     join public.class_task_deliveries d on d.id=s.delivery_id

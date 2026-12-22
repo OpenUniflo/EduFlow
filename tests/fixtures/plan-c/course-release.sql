@@ -149,6 +149,13 @@ begin
       raise exception 'Stale Micro revision published';
     exception when serialization_failure then null; end;
     perform public.publish_class_course(teacher,room,course,1,scoped,'[]','update',array[student],request,'{}');
+    begin
+      perform private.publish_micro_edits(course,jsonb_build_object('microPaths','[]'::jsonb,
+        'microEdits',jsonb_build_array(jsonb_build_object('id',path||'-extra','revision',1,'archive',true))));
+      raise exception 'Retired a path with active learners';
+    exception when sqlstate 'PT409' then
+      if sqlerrm<>'micro_active_grant' then raise; end if;
+    end;
     if (select count(*) from public.class_issued_micro_progress(student) where available)<>2
       or (select count(*) from public.class_micro_progress(student))<>1
       or exists(select from public.class_issued_micro_progress(outsider))

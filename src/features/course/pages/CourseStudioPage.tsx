@@ -1,3 +1,4 @@
+import {editCourseMicro,resumeCourseMicro} from "../authoring/microEdits";
 import {planCoursePointRemoval} from "../authoring/pointRemoval";
 import { ArticleDraftForm } from "../authoring/ArticleDraftForm";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
@@ -216,7 +217,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
       if (!active) return;
       const saved = result.draft;
       setAuthoringBaseRuntime(saved?.previewRuntime ?? baseRuntime);
-      const state = !saved?.state.microPathsEdited ? { ...(saved?.state ?? emptyCourseAuthoringDraft(baseRuntime.course.id)), microPaths: result.baseMicroPaths } : saved.state;
+      const state = coursePreviewEnabled ? resumeCourseMicro(saved?.state ?? emptyCourseAuthoringDraft(baseRuntime.course.id), result.baseMicroPaths) : !saved?.state.microPathsEdited ? { ...(saved?.state ?? emptyCourseAuthoringDraft(baseRuntime.course.id)), microPaths: result.baseMicroPaths } : saved.state;
       draftRef.current = state;
       writer.current=createDraftWriter(courseAuthoringDraftRepository,saved?.previewRuntime ?? baseRuntime,saved?.revision ?? 0);
       setSaveStatus("saved");
@@ -626,7 +627,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
       <section className="atlas-drawer-section"><h3>所属 Chapter / CurriculumCoverage</h3><label className="course-authoring-field"><span>移动到篇章</span><select value={node.chapterId} onChange={(event)=>updateAuthoringDraft((state)=>moveCourseKnowledge(state,node.id,event.target.value))}>{runtime!.chapters.map((chapter)=><option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label><div className="atlas-requirement-list">{node.curriculumContexts.map((context) => <div className="atlas-requirement" key={context.id}><span className="atlas-requirement-icon ready">{context.lessonOrder}</span><span>{courseChapters.find((chapter) => chapter.id === context.chapterId)?.title}<small>{context.role} · order {context.order}</small></span></div>)}</div></section>
       <section className="atlas-drawer-section"><h3>前置 / 后继</h3><p>{courseSkillTreeEdges.filter((edge) => edge.target === node.id).length} 前置 · {courseSkillTreeEdges.filter((edge) => edge.source === node.id).length} 后继</p></section>
       <section className="atlas-drawer-section"><h3>MaterialCoverage / AssignmentCoverage</h3><p>{node.materialContexts.length} Material 映射 · {node.assignmentContexts.length} Assignment 映射</p></section>
-      <MicroAuthoringEditor paths={draftState?.microPaths ?? []} courseId={runtime!.course.id} knowledgeId={node.id} onPathsChange={(paths) => updateAuthoringDraft((state) => ({ ...state, microPaths: paths, microPathsEdited: true }))} />
+      <MicroAuthoringEditor versioned={coursePreviewEnabled} paths={draftState?.microPaths ?? []} courseId={runtime!.course.id} knowledgeId={node.id} onPathsChange={(paths) => updateAuthoringDraft((state) => coursePreviewEnabled ? editCourseMicro(state,node.id,paths) : ({ ...state, microPaths: paths, microPathsEdited: true }))} />
       <DraftMicroPreview paths={draftState?.microPaths ?? []} knowledgeId={node.id} />
       <AssignmentAuthoringEditor key={node.id} dependencies={runtime!.assignmentDependencies} openTask={coursePreviewEnabled ? id=>setTaskDialog({courseId,node:node.id,id}) : undefined} assignments={draftState?.assignments ?? runtime!.assignments} coverages={draftState?.assignmentCoverages ?? runtime!.assignmentCoverages} courseId={runtime!.course.id} knowledgeId={node.id} onChange={(assignments, assignmentCoverages) => updateAuthoringDraft((state) => ({ ...state, assignments, assignmentCoverages }))} />
       <section className="atlas-drawer-section"><h3>结构与学习资产</h3><div className="atlas-drawer-info-card"><Check size={15} /><span>Course route 结构有效</span></div><p>Material {hasMaterialCoverage ? "已映射" : "待补充"} · Assignment {hasAssignmentCoverage ? "已映射" : "待补充"}</p></section>

@@ -105,9 +105,14 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
   if (candidates.length) warnings.push({ code: "draft-candidate", message: `${candidates.length} 个课程草稿知识点尚未进入全局治理。` });
   if (assetAudit.chapterOutcomes.missingChapterCount) warnings.push({ code: "missing-chapter-outcome", message: `${assetAudit.chapterOutcomes.missingChapterCount} 个篇章没有正式 ChapterOutcome。` });
   if (assetAudit.finalProjects.missing) warnings.push({ code: "missing-final-project", message: "课程尚未配置 FinalProject。" });
+  const misplaced=state.microPaths?.filter(path=>path.status==="published" && !courseNodeIds.has(path.knowledgeId)
+    && path.courseId===runtime.course.id && path.scope==="course" && !state.microEdits?.some(row=>row.id===path.id)) ?? [];
+  if(misplaced.length)warnings.push({code:"micro-location-review",message:
+    `${misplaced.length} 条已发布微学习缺少课程位置。保留原记录，请核对学习点归属。涉及路径为 ${misplaced.map(p=>p.title).join("、")}。`});
   if (state.microPathsEdited) {
     const requiredLearnContexts = new Set<string>();
     state.microPaths?.forEach((path) => {
+      if(state.microEdits && misplaced.includes(path)) return;
       if (path.required && path.mode === "learn") {
         const key = `${path.knowledgeId}:${path.courseId ?? "global"}`;
         if (requiredLearnContexts.has(key)) fatal.push({ code: "duplicate-required-learn-micro", message: `Knowledge ${path.knowledgeId} 在同一课程上下文最多发布一条必修 Learn Micro Path。` });
