@@ -175,6 +175,11 @@ begin
   exception when insufficient_privilege then null;
   end;
   first_read:=public.complete_class_point_reading(student,access_id,point);
+  if (select count(*) from public.visible_class_readings where student_id=student and node_id=point and completed_at=first_read
+      and title='Sample point' and length(event_key)=64)<>1
+    or has_table_privilege('authenticated','public.visible_class_readings','select') then
+    raise exception 'Incorrect reading projection or exposed to browser';
+  end if;
   if first_read is distinct from public.complete_class_point_reading(student,access_id,point)
      or (select count(*) from public.class_point_readings where student_id=student)<>1
      or exists(select from public.user_knowledge_states where user_id=student)
@@ -364,6 +369,9 @@ begin
   end;
   delete from public.teaching_class_members where class_id=room and student_id=student;
   if exists(select from public.class_course_access where class_id=room) then raise exception 'Access survived withdrawal'; end if;
+  if exists(select from public.visible_class_readings where student_id=student and completed_at=first_read)
+    or not exists(select from public.class_point_readings where student_id=student and completed_at=first_read)
+    then raise exception 'Withdrawal leaked reading or removed historical fact'; end if;
   if not exists(select from public.class_course_access where class_id=second_room) then raise exception 'Unrelated grant revoked'; end if;
   insert into public.teaching_class_members(class_id,student_id) values(room,student);
   begin

@@ -22,7 +22,7 @@ import {
   type RecordRange,
   type RecordsResponse
 } from "../../src/shared/learning/records.js";
-import { readClassSubmissionEvents } from "./recordsClassReceipts.js";
+import { readClassReadingEvents, readClassSubmissionEvents } from "./recordsClassReceipts.js";
 
 type Row = Record<string, unknown>;
 
@@ -156,7 +156,7 @@ export async function readRecords(
   classClient: SupabaseClient = workflowClient
 ): Promise<RecordsResponse> {
   const now = options.now ?? new Date().toISOString();
-  const [microEvidence, attempts, results, routeVersions, classEvents] = await Promise.all([
+  const [microEvidence, attempts, results, routeVersions, classEvents,readings] = await Promise.all([
     allRows(client.from("knowledge_evidence")
       .select("id,node_id,event_type,source_entity_id,context,occurred_at")
       .eq("user_id", userId)
@@ -175,8 +175,8 @@ export async function readRecords(
       .select("id,course_id,version_number,source,include_node_ids,exclude_node_ids,created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false }), "Learning records route versions"),
-    readClassSubmissionEvents(classClient, userId)
-  ]) as [Row[], Row[], Row[], Row[], Awaited<ReturnType<typeof readClassSubmissionEvents>>];
+    readClassSubmissionEvents(classClient, userId),readClassReadingEvents(classClient,userId)
+  ]) as [Row[], Row[], Row[], Row[], Awaited<ReturnType<typeof readClassSubmissionEvents>>,Awaited<ReturnType<typeof readClassReadingEvents>>];
 
   const courseIds = [...new Set([
     ...attempts.map((row) => text(row, "course_id")),
@@ -248,14 +248,14 @@ export async function readRecords(
       chapters,
       liveWorkflows
     }),
-    ...classEvents
+    ...classEvents,...readings
   ].sort(compareRecordEventsDesc);
 
   const scoped = filterRecordEvents(events, { types: [], courseId: options.courseId, range: options.range }, now, options.timeZone);
   const counts = countEventsByType(scoped);
   const filtered = filterRecordEvents(events, { types: options.types, courseId: options.courseId, range: options.range }, now, options.timeZone);
   const page = paginateRecordEvents(filtered, options.cursor ? decodeRecordCursor(options.cursor) : null, options.limit);
-  const summary = summarizeEvents(events, now, options.timeZone);
+  const summary = summarizeEvents(filtered, now, options.timeZone);
 
   const courseScoped = filterRecordEvents(events, { types: options.types, courseId: null, range: options.range }, now, options.timeZone);
   const countByCourse = new Map<string, number>();

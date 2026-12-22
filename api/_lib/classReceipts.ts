@@ -1,3 +1,4 @@
+import { classRounds } from "./classRounds.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ClassReceiptSummary, ClassReceiptWorkflow } from "../../src/features/course/classroom/receiptLinks.js";
 import { maxClassSubmissionRuns } from "./classPractice.js";
@@ -108,4 +109,9 @@ export async function listOwnClassReceipts(db: SupabaseClient, actor: string): P
     });
   }
   return receipts.reverse();
+}
+
+export async function receiptRounds(db:SupabaseClient,receipts:ClassReceiptSummary[]){
+  const round=await classRounds(db,receipts.flatMap(r=>r.roundId?[r.roundId]:[]));
+  return receipts.map(r=>r.roundId?{...r,...round(r.roundId)}:r);
 }

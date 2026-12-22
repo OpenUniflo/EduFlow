@@ -108,7 +108,7 @@ describe("records filters and counts", () => {
 
   it("counts each type before applying the type filter", () => {
     const scoped = filterRecordEvents(events, { types: [], courseId: "c1", range: "all" }, NOW, TZ);
-    expect(countEventsByType(scoped)).toEqual({ total: 2, byType: { micro: 1, practice: 0, evaluation: 1, route: 0 } });
+    expect(countEventsByType(scoped)).toEqual({ total: 2, byType: { micro: 1, reading:0, practice: 0, evaluation: 1, route: 0 } });
   });
 });
 
@@ -257,4 +257,12 @@ describe("class submission record status", () => {
     expect(classSubmissionRecordStatus("withdrawn")).toBe("withdrawn");
     expect(classSubmissionRecordStatus("unknown")).toBe("pending");
   });
+});
+
+it("uses one timestamp and identity ordering for pagination across sources",()=>{
+  const rows=["Z","a","B"].map((id,i)=>event({id,title:"Sample",type:"reading",status:"read",
+    occurredAt:i===1?"2026-11-01T08:00:00+08:00":"2026-11-01T00:00:00Z"})).sort(compareRecordEventsDesc);
+  const first=paginateRecordEvents(rows,null,1);
+  const rest=paginateRecordEvents(rows,decodeRecordCursor(first.nextCursor),2);
+  expect([...first.events,...rest.events].map(r=>r.id)).toEqual(["a","Z","B"]);
 });

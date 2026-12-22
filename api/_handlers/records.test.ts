@@ -139,7 +139,7 @@ describe("records API ownership and validation", () => {
     const client = fakeClient(fixture());
     const first = await readRecords(client, "student", { types: ["micro", "practice"], courseId: null, range: "all", limit: 1, cursor: null, timeZone: "Asia/Shanghai", now: NOW });
     expect(first.counts.total).toBe(4);
-    expect(first.counts.byType).toEqual({ micro: 1, practice: 1, evaluation: 1, route: 1 });
+    expect(first.counts.byType).toEqual({ micro: 1, reading: 0, practice: 1, evaluation: 1, route: 1 });
     expect(first.resultTotal).toBe(2);
     expect(first.events).toHaveLength(1);
     expect(first.hasMore).toBe(true);
@@ -202,7 +202,7 @@ describe("records class submission projection", () => {
     });
     expect(result.events.some((event) => event.id.includes("other"))).toBe(false);
     expect(result.resultTotal).toBe(6);
-    expect(result.counts.byType).toEqual({ micro: 1, practice: 3, evaluation: 1, route: 1 });
+    expect(result.counts.byType).toEqual({ micro: 1, reading: 0, practice: 3, evaluation: 1, route: 1 });
     expect(result.summary.totalActivities).toBe(6);
     expect(result.summary.days).toHaveLength(53 * 7);
     expect(result.summary.days.find((day) => day.date === "2026-11-01")?.count).toBe(5);
@@ -226,6 +226,7 @@ describe("records class submission projection", () => {
     expect(first.counts.total).toBe(6);
     expect(first.counts.byType.practice).toBe(3);
     expect(first.resultTotal).toBe(3);
+    expect(first.summary.totalActivities).toBe(first.resultTotal);
     expect(first.events).toHaveLength(1);
     expect(first.hasMore).toBe(true);
     expect(first.summary.days).toHaveLength(371);
@@ -250,6 +251,7 @@ describe("records class submission projection", () => {
     expect(byDate.resultTotal).toBe(2);
     const today = await readRecords(fakeClient(fixture()), "student", { ...base, courseId: "c3", types: [], range: "today", limit: 20, cursor: null }, undefined, classRows);
     expect(today.resultTotal).toBe(0);
+    expect(today.summary.windowActivities).toBe(0);
   });
 
   it("keeps every same-title attempt, preserves submission time and marks withdrawal", async () => {

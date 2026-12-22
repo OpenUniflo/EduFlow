@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "../_lib/http.js";
-import { listOwnClassReceipts } from "../_lib/classReceipts.js";
+import { allRows } from "../_lib/query.js";
+import { planCPreview } from "../_lib/planCPreview.js";
+import { listOwnClassReceipts, receiptRounds } from "../_lib/classReceipts.js";
 import { receiptUrl, submittedWorkUrl, type ClassReceiptSummary } from "../../src/features/course/classroom/receiptLinks.js";
 import {
   classSubmissionRecordStatus,
@@ -42,6 +44,7 @@ export function mapClassSubmissionEvents(receipts: readonly ClassReceiptSummary[
       status: classSubmissionRecordStatus(receipt.status, Boolean(withdrawnAt)),
       meta: {
         attemptNumber: receipt.attempt,
+        ...(receipt.roundNumber ? {roundNumber:receipt.roundNumber} : {}),
         ...(receipt.className ? { className: receipt.className } : {}),
         ...(receipt.revision === undefined ? {} : { taskRevision: receipt.revision }),
         ...(withdrawnAt ? { withdrawnAt } : {})
@@ -66,5 +69,18 @@ export async function readClassSubmissionEvents(
     if (error instanceof ApiError && ["42P01", "PGRST205"].includes(error.code)) return [];
     throw error;
   }
-  return mapClassSubmissionEvents(receipts);
+  return mapClassSubmissionEvents(planCPreview()?await receiptRounds(client,receipts):receipts);
+}
+
+export async function readClassReadingEvents(client:SupabaseClient,userId:string):Promise<RecordEvent[]> {
+  if(!planCPreview())return [];
+  const rows=await allRows(client.from("visible_class_readings")
+    .select("event_key,completed_at,node_id,course_id,course_title,revision,access_id,class_name,title")
+    .eq("student_id",userId).order("event_key"),"Read issued reading records");
+  return rows.map(row=>({
+    id:"reading:"+row.event_key,type:"reading",status:"read",occurredAt:String(row.completed_at),
+    title:String(row.title),courseId:String(row.course_id),courseTitle:String(row.course_title),
+    meta:{className:String(row.class_name),courseRevision:Number(row.revision)},
+    links:[{kind:"classwork",label:"返回学习点",to:"/classwork/access-"+row.access_id+"/course?"+new URLSearchParams({point:String(row.node_id)})}],
+  }));
 }

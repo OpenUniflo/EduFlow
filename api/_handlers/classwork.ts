@@ -19,7 +19,7 @@ import {workflowSecretProjection} from '../_lib/workflowV2Protocol.js';
 import {checkFiles} from "./workflowFiles.js";
 import {caseSchema,refs} from "../../src/features/workflow/domain/v2/files.js";
 import {publicTask} from "../../src/features/course/classroom/assessment.js";
-import { listOwnClassReceipts } from "../_lib/classReceipts.js";
+import { listOwnClassReceipts, receiptRounds } from "../_lib/classReceipts.js";
 import { loadTemplatePackage } from "../_lib/workflowTemplatePackage.js";
 import { createEditorV2 } from "../../src/features/workflow/domain/v2/factory.js";
 import { schemaDiagnostics,validateSchemaValue } from "../../src/features/workflow/domain/v2/validation.js";
@@ -524,8 +524,7 @@ export default handleApi(async (req, res) => {
   }
   if (op === "my-receipts") {
     const receipts=await listOwnClassReceipts(db, actor);
-    const round=await classRounds(db,receipts.flatMap(r=>r.roundId?[r.roundId]:[]));
-    json(res,200,{receipts:receipts.map(r=>r.roundId?{...r,...round(r.roundId)}:r)});
+    json(res,200,{receipts:await receiptRounds(db,receipts)});
     return;
   }
   if (op === "own-workflow") {

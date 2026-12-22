@@ -15,6 +15,7 @@ import type { PillTone } from "@/shared/ui/Pill";
 
 export const RECORD_TYPE_LABELS: Record<RecordEventType, string> = {
   micro: "小练习完成",
+  reading: "课程阅读",
   practice: "动手任务提交",
   evaluation: "评价返回",
   route: "路线版本变更"
@@ -22,6 +23,7 @@ export const RECORD_TYPE_LABELS: Record<RecordEventType, string> = {
 
 const STATUS_LABELS: Record<Exclude<RecordStatus, "version">, string> = {
   learned: "已学",
+  read: "已读",
   pending: "审核中",
   needs_revision: "需修改",
   passed: "已通过",
@@ -30,6 +32,7 @@ const STATUS_LABELS: Record<Exclude<RecordStatus, "version">, string> = {
 
 const STATUS_TONES: Record<Exclude<RecordStatus, "version">, PillTone> = {
   learned: "ok",
+  read: "ok",
   pending: "brand",
   needs_revision: "warn",
   passed: "ok",
@@ -84,6 +87,8 @@ export function recordMetaParts(event: RecordEvent): string[] {
   if (event.courseTitle) parts.push(event.courseTitle);
   if (event.meta.className) parts.push(event.meta.className);
   if (event.meta.chapterNumber) parts.push(`第 ${event.meta.chapterNumber} 章`);
+  if (event.meta.courseRevision!==undefined) parts.push(`课程 v${event.meta.courseRevision}`);
+  if (event.meta.roundNumber) parts.push(`第 ${event.meta.roundNumber} 轮`);
   if (event.meta.attemptNumber) parts.push(`第 ${event.meta.attemptNumber} 次`);
   if (event.meta.taskRevision !== undefined) parts.push(`题面 v${event.meta.taskRevision}`);
   const score = recordScoreText(event.meta);
@@ -127,9 +132,9 @@ export function buildRecordsCsv(events: readonly RecordEvent[], timeZone: string
       [event.courseTitle ?? "", event.meta.className ?? ""].filter(Boolean).join(" · "),
       recordStatusLabel(event),
       event.meta.chapterNumber ? `第 ${event.meta.chapterNumber} 章` : "",
-      event.meta.attemptNumber ? `第 ${event.meta.attemptNumber} 次` : "",
+      [event.meta.roundNumber ? `第 ${event.meta.roundNumber} 轮` : "",event.meta.attemptNumber ? `第 ${event.meta.attemptNumber} 次` : ""].filter(Boolean).join(" · "),
       recordScoreText(event.meta),
-      event.versionNumber ? `v${event.versionNumber}` : event.meta.taskRevision !== undefined ? `题面 v${event.meta.taskRevision}` : "",
+      event.meta.courseRevision!==undefined ? `课程 v${event.meta.courseRevision}` : event.versionNumber ? `v${event.versionNumber}` : event.meta.taskRevision !== undefined ? `题面 v${event.meta.taskRevision}` : "",
       feedback,
       event.links.map((link) => `${link.label} ${link.to}`).join(" | ")
     ];

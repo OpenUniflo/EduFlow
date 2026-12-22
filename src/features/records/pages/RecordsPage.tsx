@@ -1,4 +1,4 @@
-import { atlasEnabled } from "@/shared/atlasVisibility";
+import { atlasEnabled,coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -96,10 +96,14 @@ export function RecordsPage() {
   const [exportStatus, setExportStatus] = useState("");
   const [today] = useState(() => dateKeyInTimeZone(new Date().toISOString(), timeZone));
 
+  const generation=useRef(0);
   const request = useMemo(() => ({ types, courseId, range, timeZone }), [types, courseId, range, timeZone]);
 
   useEffect(() => {
     let active = true;
+    setLoadingMore(false);
+    setExporting(false);
+    setExportStatus("");
     setLoading(true);
     setError("");
     setData(null);
@@ -114,7 +118,7 @@ export function RecordsPage() {
       setError(errorMessage(reason));
       setLoading(false);
     });
-    return () => { active = false; };
+    return () => { generation.current++;active = false; };
   }, [request, retry]);
 
   const groups = useMemo(() => groupRecordEventsByDay(data?.events ?? [], timeZone), [data?.events, timeZone]);
@@ -143,35 +147,40 @@ export function RecordsPage() {
 
   async function loadMore() {
     if (!data?.nextCursor || loadingMore) return;
+    const version=generation.current;
     setLoadingMore(true);
     setMoreError("");
     try {
       const next = await fetchRecords({ ...request, cursor: data.nextCursor, limit: 10 });
+      if(version!==generation.current)return;
       setData((current) => {
         if (!current) return next;
         const seen = new Set(current.events.map((event) => event.id));
         return { ...next, events: [...current.events, ...next.events.filter((event) => !seen.has(event.id))] };
       });
     } catch {
-      setMoreError("更早的记录加载失败，请重试。");
+      if(version===generation.current)setMoreError("更早的记录加载失败，请重试。");
     } finally {
-      setLoadingMore(false);
+      if(version===generation.current)setLoadingMore(false);
     }
   }
 
   async function exportRecords() {
     if (exporting) return;
+    const version=generation.current;
+    const active=()=>version===generation.current;
     setExporting(true);
     setExportStatus("");
     try {
-      const events = await fetchAllRecords({ ...request, limit: 50 });
+      const events = await fetchAllRecords({ ...request, limit: 50 },active);
+      if(!active())return;
       const csv = buildRecordsCsv(events, timeZone);
       downloadCsvFile(csv.fileName, csv.content);
       setExportStatus(`已导出 ${csv.rowCount} 条记录（${csv.columnCount} 列）`);
     } catch {
-      setExportStatus("导出失败，请重试。");
+      if(active())setExportStatus("导出失败，请刷新记录后重试。");
     } finally {
-      setExporting(false);
+      if(active())setExporting(false);
     }
   }
 
@@ -345,8 +354,8 @@ function TimelineCard({ data, groups, today, expandedId, onToggle, loadingMore, 
     {!data.events.length
       ? <div className="ef-rec-state">
           <History size={30} aria-hidden="true" />
-          <h2>{data.summary.totalActivities === 0 ? "还没有学习记录" : "没有匹配的记录"}</h2>
-          <p>{data.summary.totalActivities === 0 ? "完成一次小练习、提交动手任务或调整个人路线后，记录会出现在这里。" : "换一个类型、课程或时间范围试试。"}</p>
+          <h2>{!filtering && data.summary.totalActivities === 0 ? "还没有学习记录" : "没有匹配的记录"}</h2>
+          <p>{!filtering && data.summary.totalActivities === 0 ? "完成一次小练习、提交动手任务或调整个人路线后，记录会出现在这里。" : "换一个类型、课程或时间范围试试。"}</p>
           <div className="ef-rec-state-actions">
             {filtering
               ? <Button variant="secondary" onClick={onReset}>清除筛选</Button>
@@ -420,7 +429,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
 }
 
 function eventIcon(type: RecordEventType) {
-  if (type === "micro") return <BookOpen size={14} aria-hidden="true" />;
+  if (type === "micro" || type === "reading") return <BookOpen size={14} aria-hidden="true" />;
   if (type === "practice") return <FileText size={14} aria-hidden="true" />;
   if (type === "evaluation") return <Sparkles size={14} aria-hidden="true" />;
   return <Route size={14} aria-hidden="true" />;
@@ -452,7 +461,7 @@ function FilterCard({ data, types, range, courseId, loading, resetDisabled, onTo
         <span>全部</span>
         <span className="ef-rec-fcount">{counts?.total ?? 0}</span>
       </button>
-      {RECORD_EVENT_TYPES.map((type) => <button key={type} type="button" className="ef-rec-frow" aria-pressed={types.includes(type)} onClick={() => onToggleType(type)}>
+      {RECORD_EVENT_TYPES.filter(type=>type!=="reading" || coursePreviewEnabled).map((type) => <button key={type} type="button" className="ef-rec-frow" aria-pressed={types.includes(type)} onClick={() => onToggleType(type)}>
         <span className="ef-rec-fcheck">{types.includes(type) ? <Check size={11} aria-hidden="true" /> : null}</span>
         <span>{RECORD_TYPE_LABELS[type]}</span>
         <span className="ef-rec-fcount">{counts?.byType[type] ?? 0}</span>

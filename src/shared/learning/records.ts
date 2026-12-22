@@ -4,7 +4,7 @@ import { practiceHref } from "./practiceLink.js";
  * Learning records projection.
  *
  * The API reads the signed-in user's own rows only (RLS + explicit user_id),
- * then this module turns those facts into the four learner-facing record
+ * then this module turns those facts into the learner-facing record
  * event types. Everything here is pure: date buckets, streaks, filtering,
  * cursor pagination and row-to-event mapping can all be tested without a
  * database or a browser.
@@ -31,13 +31,13 @@ import { chapterDisplayNumbers, type ChapterOrdinalInput } from "./chapterNumber
 
 export const DEFAULT_RECORD_TIME_ZONE = "Asia/Shanghai";
 
-export const RECORD_EVENT_TYPES = ["micro", "practice", "evaluation", "route"] as const;
+export const RECORD_EVENT_TYPES = ["micro", "practice", "evaluation", "route", "reading"] as const;
 export type RecordEventType = (typeof RECORD_EVENT_TYPES)[number];
 
 export const RECORD_RANGES = ["today", "week", "last30", "all"] as const;
 export type RecordRange = (typeof RECORD_RANGES)[number];
 
-export type RecordStatus = "learned" | "pending" | "needs_revision" | "passed" | "withdrawn" | "version";
+export type RecordStatus = "read" | "learned" | "pending" | "needs_revision" | "passed" | "withdrawn" | "version";
 
 export type RecordLinkKind = "practice" | "classwork" | "course" | "knowledge" | "micro" | "workflow" | "conversation";
 
@@ -82,6 +82,8 @@ export type RecordEventMeta = {
   className?: string;
   /** Published task revision shown as 题面 vN. */
   taskRevision?: number;
+  roundNumber?: number;
+  courseRevision?: number;
   /** Server withdrawal timestamp; the submission time itself never moves. */
   withdrawnAt?: string;
 };
@@ -412,14 +414,14 @@ export function filterRecordEvents(
 }
 
 export function countEventsByType(events: readonly RecordEvent[]): RecordCounts {
-  const byType: Record<RecordEventType, number> = { micro: 0, practice: 0, evaluation: 0, route: 0 };
+  const byType: Record<RecordEventType, number> = { micro: 0, reading:0, practice: 0, evaluation: 0, route: 0 };
   for (const event of events) byType[event.type] += 1;
   return { total: events.length, byType };
 }
 
 export function compareRecordEventsDesc(left: Pick<RecordEvent, "occurredAt" | "id">, right: Pick<RecordEvent, "occurredAt" | "id">): number {
-  const byTime = right.occurredAt.localeCompare(left.occurredAt);
-  return byTime || right.id.localeCompare(left.id);
+  const byTime = Date.parse(right.occurredAt) - Date.parse(left.occurredAt);
+  return byTime || (right.id === left.id ? 0 : right.id > left.id ? 1 : -1);
 }
 
 export function encodeRecordCursor(event: Pick<RecordEvent, "occurredAt" | "id">): string {
@@ -441,7 +443,7 @@ export function decodeRecordCursor(value: string | null | undefined): RecordCurs
 }
 
 function isAfterCursor(event: Pick<RecordEvent, "occurredAt" | "id">, cursor: RecordCursor): boolean {
-  return event.occurredAt < cursor.occurredAt || (event.occurredAt === cursor.occurredAt && event.id < cursor.id);
+  return compareRecordEventsDesc(event,cursor)>0;
 }
 
 export function paginateRecordEvents(

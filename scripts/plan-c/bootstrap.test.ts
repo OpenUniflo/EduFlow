@@ -38,7 +38,7 @@ it("separates the previous schema from the upgrade without any linked project",a
     expect(config).not.toContain("[remotes.");
     const files=await readdir(join(project,"supabase/migrations"));
     expect(files).toHaveLength(220);
-    expect(files.sort().at(-1)).toBe("20261216001000_classwork_artifacts.sql");
+    expect(files.sort()[files.length-1]).toBe("20261216001000_classwork_artifacts.sql");
     expect((await readdir(join(project,"candidate"))).sort()[0]).toBe("20261217090000_learning_point_migration_ledger.sql");
   } finally {
     await rm(project,{recursive:true,force:true});

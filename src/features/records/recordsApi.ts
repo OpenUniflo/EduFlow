@@ -23,14 +23,19 @@ export function fetchRecords(input: RecordsRequest): Promise<RecordsResponse> {
 }
 
 /** Reads every page of the current filter for browser-side CSV export. */
-export async function fetchAllRecords(input: RecordsRequest): Promise<RecordsResponse["events"]> {
+export async function fetchAllRecords(input: RecordsRequest, active=()=>true): Promise<RecordsResponse["events"]> {
   const byId = new Map<string, RecordsResponse["events"][number]>();
   let cursor: string | null = null;
-  for (let page = 0; page < 200; page += 1) {
+  let total:number|undefined;
+  while (active()) {
     const result = await fetchRecords({ ...input, cursor, limit: 50 });
+    total??=result.resultTotal;
+    if(!active() || total!==result.resultTotal) break;
+    const before=byId.size;
     for (const event of result.events) byId.set(event.id, event);
-    if (!result.hasMore || !result.nextCursor) break;
+    if (!result.hasMore && byId.size===total) return [...byId.values()];
+    if (!result.hasMore || !result.nextCursor || before===byId.size || byId.size>=total) break;
     cursor = result.nextCursor;
   }
-  return [...byId.values()];
+  throw Error("记录有更新，请刷新后重新导出。");
 }

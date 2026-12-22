@@ -82,3 +82,17 @@ describe("records formatting", () => {
     expect(csv.content).toContain("\"查看冻结提交 /works/w1?submission=r1&run=run1\"");
   });
 });
+
+it("distinguishes a round from a resubmission in the timeline and export",()=>{
+  const item=event({meta:{roundNumber:3,attemptNumber:2,taskRevision:4}});
+  expect(recordMetaParts(item)).toContain("第 3 轮");
+  expect(buildRecordsCsv([item],"UTC").content).toContain("第 3 轮 · 第 2 次");
+});
+
+it("keeps a reading acknowledgement distinct from Micro completion and a grade",()=>{
+  const reading=event({type:"reading",status:"read",meta:{className:"Sample",courseRevision:3}});
+  expect(recordStatusLabel(reading)).toBe("已读");
+  const csv=buildRecordsCsv([reading],"Asia/Shanghai").content;
+  expect(csv).toContain("课程 v3");
+  expect(csv).not.toContain("小练习完成");
+});
