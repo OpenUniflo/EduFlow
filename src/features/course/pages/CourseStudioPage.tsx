@@ -2,7 +2,9 @@ import {editCourseMicro,resumeCourseMicro} from "../authoring/microEdits";
 import {planCoursePointRemoval} from "../authoring/pointRemoval";
 import { ArticleDraftForm } from "../authoring/ArticleDraftForm";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
-import { acceptPlatformReferences, platformReferences, prunePlatformReferences } from "../learningPoints/platformReferences";
+import { upgradePinnedReference, type PointReference } from "../learningPoints/reference";
+import { PlatformPointBody } from "../authoring/PlatformPointBody";
+import { editPlatformPoint, acceptPlatformReferences, platformReferences, prunePlatformReferences } from "../learningPoints/platformReferences";
 import { PlatformReferenceReview } from "../authoring/PlatformReferenceReview";
 import {createDraftWriter} from "../authoring/draftWriter";
 import { PublishPanel } from "../classroom/PublishPanel";
@@ -334,7 +336,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
     setHistory((value) => ({ past: [...value.past, current].slice(-50), future: value.future.slice(1) }));
     void persistDraft(next);
   }
-  async function persistDraft(state: CourseAuthoringDraftState) {
+  async function persistDraft(state: CourseAuthoringDraftState, staged = false) {
     const current=writer.current;
     if(!current) return;
     const sequence=++saveSequence.current;
@@ -348,6 +350,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
       return sequence===saveSequence.current;
     } catch {
       if(writer.current!==current || sequence!==saveSequence.current) return;
+      if (staged) { setSaveStatus("saved"); return false; }
       setSaveStatus("failed");
       setDesignActionNotice("草稿未保存。可重试保存，若修订冲突请核对其他窗口的修改。");
     }
@@ -356,14 +359,28 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   async function saveTask(assignments: CourseRuntimeData["assignments"], assignmentCoverages: CourseRuntimeData["assignmentCoverages"]) {
     const current=draftRef.current;
     if(!current || current!==draftState || !effectiveBaseRuntime || saveStatus==="saving") return false;
-    const next={...current,assignments,assignmentCoverages};
+    return commitStaged(current,{...current,assignments,assignmentCoverages});
+  }
+
+  // Keep the last acknowledged draft and undo history until a create succeeds.
+  async function commitStaged(current: CourseAuthoringDraftState, next: CourseAuthoringDraftState, localRetry = false) {
+    if (!effectiveBaseRuntime || draftRef.current !== current) return false;
     const issue=validateCourseAuthoring(effectiveBaseRuntime,baseKnowledgeGraph,next).fatal.find(i=>!isDraftCompletenessIssue(i));
     if(issue) throw Error(issue.message);
-    // Do not add an unsaved task to the list. Retrying a failed create would duplicate it.
-    if(!await persistDraft(next) || draftRef.current!==current) return false;
+    if(!await persistDraft(next, localRetry) || draftRef.current!==current) return false;
     draftRef.current=next;
     setDraftState(next);
     setHistory(value=>({past:[...value.past,current].slice(-50),future:[]}));
+    return true;
+  }
+
+  async function savePointBody(node: string, text: string, copyId?: string, upgrade?: PointReference) {
+    const current = draftRef.current;
+    if (!current || current !== draftState || !effectiveBaseRuntime || !runtime || pendingSave) return false;
+    const next = upgrade ? upgradePinnedReference(current,node,upgrade)
+      : editPlatformPoint(current, runtime, node, text, copyId);
+    if (!await commitStaged(current,next,true)) return false;
+    if (copyId) selectAnchor({kind:"knowledge",id:copyId});
     return true;
   }
 
@@ -622,8 +639,14 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   function atomicKnowledgeFacet(node: CourseSkillTreeNode) {
     const hasMaterialCoverage = assetAudit?.materials.coveredKnowledgeNodeIds.includes(node.id) ?? false;
     const hasAssignmentCoverage = assetAudit?.assignments.coveredKnowledgeNodeIds.includes(node.id) ?? false;
+    const reference = draftState?.pointReferences?.[node.id];
+    const copy = draftState?.addedKnowledgeCandidates.find(c => c.id === node.id && c.copiedFrom);
     if (experience === "design") return <>
-      <section className="atlas-drawer-section"><h3>Knowledge Metadata</h3><p><strong>{node.id}</strong> · {node.knowledge.type} · {node.knowledge.scope}</p><p>{node.description}</p></section>
+      {coursePreviewEnabled && designEnabled && draftState && (reference || copy)
+        ? <PlatformPointBody node={node.id} key={JSON.stringify([node.id,reference,copy?.description])}
+            reference={reference} body={copy?.description ?? ""} disabled={pendingSave}
+            save={(text,id,upgrade) => savePointBody(node.id,text,id,upgrade)}/>
+        : <section className="atlas-drawer-section"><h3>Knowledge Metadata</h3><p><strong>{node.id}</strong> · {node.knowledge.type} · {node.knowledge.scope}</p><p>{node.description}</p></section>}
       <section className="atlas-drawer-section"><h3>所属 Chapter / CurriculumCoverage</h3><label className="course-authoring-field"><span>移动到篇章</span><select value={node.chapterId} onChange={(event)=>updateAuthoringDraft((state)=>moveCourseKnowledge(state,node.id,event.target.value))}>{runtime!.chapters.map((chapter)=><option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label><div className="atlas-requirement-list">{node.curriculumContexts.map((context) => <div className="atlas-requirement" key={context.id}><span className="atlas-requirement-icon ready">{context.lessonOrder}</span><span>{courseChapters.find((chapter) => chapter.id === context.chapterId)?.title}<small>{context.role} · order {context.order}</small></span></div>)}</div></section>
       <section className="atlas-drawer-section"><h3>前置 / 后继</h3><p>{courseSkillTreeEdges.filter((edge) => edge.target === node.id).length} 前置 · {courseSkillTreeEdges.filter((edge) => edge.source === node.id).length} 后继</p></section>
       <section className="atlas-drawer-section"><h3>MaterialCoverage / AssignmentCoverage</h3><p>{node.materialContexts.length} Material 映射 · {node.assignmentContexts.length} Assignment 映射</p></section>

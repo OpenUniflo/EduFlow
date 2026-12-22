@@ -21,12 +21,12 @@
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
 | A14 | migration、legacy-class-review.sql，第 75 批 | 逐项核实未定位任务，确认私有位置不公开 |
 | A15 | workArtifact，第 79、87 批 | 无输出工作流执行后重新打开个人作品，确认无可引用项 |
-| A16 | dependencies、outputContract、platformTasks，第 110、117 批，隔离班级四种依赖、共享面板来源 | 托管复核两端实际提交及来源提示 |
+| A16 | dependencies、outputContract、platformTasks，第 110、117 批，隔离班级四种依赖、共享面板来源，第 117 批托管班级五种配置含可选输入 | 托管复核两端实际提交及来源提示 |
 | A17 | dependencies、outputContract、platformTasks，第 110 批 | 反向关系可执行时完成一次运行，错型、真死锁均拦截 |
 | A18 | studentWorkDraft、workflowReferenceUpgrade、BrowserWorkflowApi.portfolio，第 81、116 批 | 主动升级后再打开旧草稿、旧提交和新编辑版 |
-| A19 | outputSnapshot、workArtifact，第 66 批 | 换班换人读取指定字段与未选字段，核对权限 |
-| A20 | outputConnections，第 116 批，模拟引用接口下三选二及三维坐标对照 | 托管真实引用下再次对比两种入口 |
-| A21 | 第 26、68 批，跨会话输出恢复 | 撤回来源再从另一设备核对待恢复、可用与历史版本 |
+| A19 | outputSnapshot、workArtifact，第 66 批，第 117 批托管跨班和跨账号读取指定版本均拒绝 | 换班换人读取指定字段与未选字段，核对权限 |
+| A20 | outputConnections，第 116 批，模拟引用接口下三选二及三维坐标对照，第 117 批托管班级三选二、切换后位置不变 | 托管真实引用下再次对比两种入口 |
+| A21 | 第 26、68 批，跨会话输出恢复，第 117 批托管新会话验证撤销后下游输出和历史仍可读 | 撤回来源再从另一设备核对待恢复、可用与历史版本 |
 | A22 | migration、pointProgress、reconcile.sql、check-micro.sql | 按原版本和位置对账，缺依据的条目保留待核 |
 | A23 | 第 17、87、107 批，隔离库零选课账号独立学习、重读与无选课副作用 | 托管地图打开独立点并刷新，现有路径均为课程范围 |
 | A24 | pointProgress、classPointProgress、session-flow，第 111 批 | 先地图后课程，检查新增任务、后续解锁与输出范围 |
@@ -46,10 +46,10 @@
 | A38 | outputConnections、outputContract、session-flow 第 93 批 | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 接管、到期、撤权、重加及大图筛选，检查审计链与布局 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
-| A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存 | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |
-| A42 | courseReferences、platformReferences | 分别对四类改删执行取消、重试，核对整点移动不复制 |
+| A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器本地保存补充 | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |
+| A42 | courseReferences、platformReferences，第 118 批平台正文副本取消、失败重试、二次编辑 | 分别对四类改删执行取消、重试，核对整点移动不复制 |
 | A43 | pointProgress、classPointProgress、session-flow，第 113 批，助手路线校验新旧修订 | 简单追加题满分不替代原要求，反向核对原要求完成时间 |
 | A44 | pointProgress、courseReferences | 原版与副本两种先后顺序及再次引用，逐笔对比证据 |
-| A45 | courseReferences、outputContract | 升级、转副本后复核绑定、补充项、旧作品和回执 |
-| A46 | migration、legacy-topology.sql，第 75、88 批 | 仅追加、改删、缺来源分别判定，两轮对账身份及证据 |
+| A45 | courseReferences、outputContract，第 118 批模拟平台检查新版、保留旧版与升级后保留补充 | 升级、转副本后复核绑定、补充项、旧作品和回执 |
+| A46 | migration、legacy-topology.sql，第 75、88 批，第 117 批两轮隔离恢复与来源不明项保留待审 | 仅追加、改删、缺来源分别判定，两轮对账身份及证据 |
 | A47 | session-flow，第 111、113、114 批，平台与班级选学原点加必做实践、必学原点延迟发放 | 复查课程跳过整点不授予原点完成 |

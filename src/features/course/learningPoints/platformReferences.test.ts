@@ -9,6 +9,7 @@ import {
 } from "../authoring/courseAuthoringDraft";
 import {
   acceptPlatformReferences,
+  editPlatformPoint,
   platformReferences,
   prunePlatformReferences,
 } from "./platformReferences";
@@ -93,4 +94,58 @@ it("keeps lesson placements and material segments after a confirmed fork and sav
     ]);
   }
   expect(base.curriculumCoverages[0].nodeId).toBe(id);
+});
+
+it("edits only the supplement until a confirmed fork, including repeated saves", () => {
+  const {next} = platformReferences(state,[id],graph,runtime);
+  const original = structuredClone(next);
+  const appended = editPlatformPoint(next,runtime,id,"Extra");
+  expect(appended.pointReferences?.[id]).toEqual({...next.pointReferences[id],supplement:"Extra"});
+  expect(editPlatformPoint(appended,runtime,id,"")).toEqual(next);
+  const fork = editPlatformPoint(appended,runtime,id,"Changed","draft-copy");
+  expect(editPlatformPoint(appended,runtime,id,"Changed","draft-copy")).toEqual(fork);
+  expect(next).toEqual(original);
+  expect(fork.pointReferences).toEqual({});
+  expect(fork.addedKnowledgeCandidates).toEqual([expect.objectContaining({
+    id:"draft-copy",description:"Changed",copiedFrom:{nodeId:id,revisionId:currentRevisionId},
+  })]);
+  const projected = applyCourseAuthoringDraft(runtime,fork);
+  expect(projected.curriculumCoverages.map(c=>c.nodeId)).toEqual(["draft-copy"]);
+  const edited = editPlatformPoint(fork,projected,"draft-copy","Revised");
+  expect(edited.addedKnowledgeCandidates[0].description).toBe("Revised");
+  expect(edited.learningNotes).toEqual({"draft-copy":"Revised"});
+  expect(()=>editPlatformPoint(edited,projected,id,"Stale","draft-repeat")).toThrow();
+  expect(()=>editPlatformPoint(state,runtime,id,"No verified source")).toThrow();
+});
+
+it("preserves task output contracts across an explicit copy without touching the released runtime", () => {
+  const task = {id:"source",courseId:state.courseId,title:"Source",description:"",order:0,
+    requirements:[],expectedOutput:"",acceptanceCriteria:[],mode:"instruction" as const,
+    pointPlacement:{nodeId:id,required:true}};
+  const source = {...task,outputContract:{outputs:[{type:"text" as const,id:"note",name:"Note",field:"answer"}],references:[]}};
+  const consumer = {...task,id:"target",order:1,outputContract:{outputs:[],references:[
+    {taskId:"source",outputId:"note",input:"answer",required:true},
+  ]}};
+  const base = {...runtime,assignments:[source,consumer]};
+  const before = structuredClone(base);
+  const {next} = platformReferences(state,[id],graph,base);
+  const fork = editPlatformPoint(next,base,id,"Short","draft-private");
+  const course = applyCourseAuthoringDraft(base,fork);
+  expect(course.assignments.map(a=>a.pointPlacement?.nodeId)).toEqual(["draft-private","draft-private"]);
+  expect(course.assignments.map(a=>a.outputContract)).toEqual(before.assignments.map(a=>a.outputContract));
+  expect(base).toEqual(before);
+});
+
+it("explicit upgrade keeps course additions and does not change the pinned original or its tasks", async () => {
+  const {upgradePinnedReference} = await import("./reference");
+  const {next} = platformReferences(state,[id],graph,runtime);
+  const appended = editPlatformPoint(next,runtime,id,"Course addition");
+  const old = structuredClone(appended);
+  const latest = {title:"Updated",revisionId:"revision-two",description:"Updated text",supplement:"Ignored"};
+  const upgraded = upgradePinnedReference(appended,id,latest);
+  expect(upgraded.pointReferences[id]).toEqual({...latest,supplement:"Course addition"});
+  expect(appended).toEqual(old);
+  expect(upgraded.addedKnowledgeCandidates).toEqual([]);
+  expect(()=>upgradePinnedReference(state,id,latest)).toThrow();
+  expect(()=>upgradePinnedReference({...appended,learningNotes:{[id]:"replacement"}},id,latest)).toThrow();
 });

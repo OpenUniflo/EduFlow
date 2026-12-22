@@ -111,3 +111,35 @@ export function acceptPlatformReferences(
   }
   return result;
 }
+
+/** A platform placement can originate in a published lesson, not just a draft addition. */
+export function editPlatformPoint(
+  state: CourseAuthoringDraftState,
+  runtime: CourseRuntimeData,
+  node: string,
+  text: string,
+  copyId?: string,
+): CourseAuthoringDraftState {
+  if (state.courseId !== runtime.course.id || !runtime.curriculumCoverages.some(c => c.nodeId === node))
+    throw Error("学习点位置已改变，请重新核对。");
+  const ref = state.pointReferences?.[node];
+  if (ref && !copyId) {
+    return {...state, pointReferences: {...state.pointReferences, [node]: {...ref, supplement: text}}};
+  }
+  if (ref && copyId) {
+    if (runtime.curriculumCoverages.some(c => c.nodeId === copyId))
+      throw Error("副本标识已存在，请重新打开课程。");
+    return acceptPlatformReferences({
+      next: {...state, pointReferences: {...state.pointReferences}, learningNotes: {...state.learningNotes}},
+      copies: {[node]: text}, pending: [],
+    }, runtime, () => copyId);
+  }
+  if (copyId || !state.addedKnowledgeCandidates.some(c => c.id === node && c.copiedFrom))
+    throw Error("请先核对学习点来源。");
+  return {
+    ...state,
+    learningNotes: {...state.learningNotes, [node]: text},
+    addedKnowledgeCandidates: state.addedKnowledgeCandidates.map(c =>
+      c.id === node ? {...c, description: text} : c),
+  };
+}
