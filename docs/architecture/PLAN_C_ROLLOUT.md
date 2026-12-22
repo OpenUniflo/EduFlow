@@ -50,3 +50,20 @@
 - 17f5f77 后重跑全量测试，456 个测试文件通过，1 个跳过，3,276 项通过，4 项跳过。上列定向用例 35 项通过。类型检查、lint 和生产模式构建通过，Vite 仍报告大分包及部分模块同时静态与动态导入。
 - 客户端密钥检查通过。实施记录归入 docs/architecture，保持 docs/acceptance 中既有文件清单与布局校验不变。未增加新的 Vercel 函数。
 - 本地预检对三种输入分别验证。仓库 Preview 地址通过，未知地址返回非零，离线可读取迁移文件清单。未使用托管数据运行测试。
+
+### 空库演练和 P1 映射表
+
+**A40 原始空库路径未通过。** 在全新的本地 Supabase Postgres 17 中按仓库顺序回放，第 44 份 20260909103010_teaching_pattern_library_v1.sql 第 738 行报错 Verified co-occurrence source page missing。早期 20260821100000 迁移仅插入最小课程片段，课程存在不能证明后续资料和知识点已导入。不能因此删除存量资料或编造页面。
+
+为了继续定位后续问题，本次在仓库外临时工作目录复跑。仅对第 44 份文件的第二个 DO 块增加检测，课程资料 cds525-mat-l03 和节点 CDS525-K021 **同时不存在**时跳过该块。只要存在其中一项仍按原逻辑校验第 26 页。经目录差异核对其余历史文件相同。仓库历史文件未改。此路径仅供排障，不能把临时目录推送或部署。正式空库初始化仍须解决历史内容导入顺序，按批准的初始化路径重演。已有环境须先对账历史版本，不重跑已应用的内容迁移。
+
+本次在 /tmp 下建立独立 CLI 工作目录，去除 remotes 配置。因 Cloud Docker 使用 vfs，在本地将 CLI 指定版本的 Postgres、Auth、Storage、Realtime 镜像合并为单层后运行。辅助 Edge Runtime 镜像未缓存，CLI 的 pg-delta 目录缓存失败，未影响本地 migration up。未联调 Edge、HTTP、浏览器或远端服务。
+
+| 本地核验 | 结果 |
+|---|---|
+| 临时回放 | 220 份历史迁移完成，随后原样应用 20261217090000_learning_point_migration_ledger.sql。再次执行 migration up --local 为 0 个待应用版本 |
+| inventory.sql | public 下 115 张表全部开启 RLS，106 项策略、135 个例程、44 个非内部触发器。6 张班级关系表通过 anon 和 authenticated 直接权限检查。未验证具体行级权限语义 |
+| 空库样本限制 | 历史迁移产生 1 门课和 1 个任务。发放、提交、学习证据均为 0，无法证明真实存量迁移完整性 |
+| check-ledger.sql | 私有映射表拒绝浏览器和 service_role 直接访问，验证同来源跨批次重复、同身份副本和错版引用被拒绝，回滚后行数为 0。仅由迁移角色使用，未接入在线写端 |
+
+在隔离本地库复查时，通过容器执行 `docker exec -i supabase_db_eduflow-plan-c-local psql -X -U postgres < scripts/plan-c/inventory.sql`。将输入文件换为 `scripts/plan-c/check-ledger.sql` 可重跑映射约束测试。后者在事务中写入临时记录并回滚，不对远程库执行。
