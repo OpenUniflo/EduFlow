@@ -72,6 +72,7 @@ export function AssessedTask({
   const [size, batch] = useState(0);
   const active = useRef(false);
   const call = useRef(false);
+  const launchInputs=useRef<Record<string,string>>({});
   const canvas = params.get("canvas") === "1";
   const pending = loading !== "" || queue.length > 0;
   const blocked = uploading||pending || !progress || !!d.blocked;
@@ -154,7 +155,9 @@ export function AssessedTask({
     }
   }
   async function select(id: string) {
-    await busy("检查作品", async () => {
+    await busy("检查作品", () => bindWork(id));
+  }
+  async function bindWork(id:string) {
       // Restore a submitted work on a new device before validating the local graph.
       await browserApi().get(id);
       const next = await inspectWork(task, id);
@@ -162,7 +165,6 @@ export function AssessedTask({
       store(await readAccountData<Progress>(owner, key));
       setWork(next);
       pick(undefined);
-    });
   }
   async function edit(node?: string) {
     await busy("打开工作流", async () => {
@@ -197,7 +199,7 @@ export function AssessedTask({
   }
   async function prepare(cases:PracticeCase[],confirmedFiles=false) {
     if (pending || uploading) return;
-    try {await linked.verify();} catch(e){fail((e as Error).message);return;}
+    try {await linked.verify(wid);} catch(e){fail((e as Error).message);return;}
     if(cases&&wid&&!canvas&&work?.pending){
       await busy("检查资源",async()=>{
         const api=browserApi();
@@ -218,6 +220,7 @@ export function AssessedTask({
       if (!cases?.length || !wid) return;
       if (!canvas) setWork(await inspectWork(task, wid));
       stopAfterCase.current = false;
+      launchInputs.current=linked.inputs;
       batch(cases.length);
       enqueue(cases);
       choose(cases[0].id);
@@ -245,7 +248,7 @@ export function AssessedTask({
       if (!sameInput(raw.input, sample.input)) throw Error("输入已变更，本次调试不计入任务。");
       const row: Attempt = {
         ...raw,
-        outputInputs:linked.inputs,
+        outputInputs:launchInputs.current,
         digest: await digest(raw.document.definition, raw.references),
         releaseId:d.releaseId,
       };
@@ -267,6 +270,7 @@ export function AssessedTask({
     await busy("正在处理", async () => {
       if (confirm === "submit") {
         if (!wid || !artifact || artifact.workflowId!==wid || d.blocked) return;
+        await linked.verify(wid);
         await verifyPreview(d.task,artifact);
         if(!d.started) await classRequest("start",{id:d.id},{releaseId:d.releaseId});
         const p = await save((x) => ({ ...x, requestId: x.requestId ?? crypto.randomUUID() }));
@@ -485,7 +489,7 @@ export function AssessedTask({
             if(body.type==="workflow"){
               const {pack}=body.value as unknown as WorkArtifact;
               const opened=await browserApi().openClassStarter(item.id,pack.root,pack.children);
-              await select(opened.workflowId);
+              await bindWork(opened.workflowId);
             }
             linked.select(input,item,body);
           }}/>
@@ -528,7 +532,7 @@ export function AssessedTask({
         {d.latest && d.latest.status !== "needs_revision" ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id))}>查看提交</button>
         ) : (
-          <button className="rf-primary" disabled={blocked || !wid} onClick={() => {setArtifact(undefined);confirming("submit")}}>
+          <button className="rf-primary" disabled={blocked || !wid || !!linked.missing.length} onClick={() => {setArtifact(undefined);confirming("submit")}}>
             <Send />
             {d.history.length ? "重新提交" : "提交作业"}
           </button>

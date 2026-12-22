@@ -1,3 +1,4 @@
+import {inspectWork} from "./taskReview";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
@@ -46,7 +47,7 @@ import {
   studentWorkMeta,
 } from "./studentWorks";
 import "./classroom.css";
-type Selection = { workflowId: string; caseId?: string };
+type Selection = { outputInputs?:Record<string,string>;workflowId: string; caseId?: string };
 export function StudentTask({ owner, deliveryId, close }: { owner: string; deliveryId: string; close(): void }) {
   const [params]=useSearchParams()
   const [refresh, reload] = useState(0);
@@ -306,9 +307,10 @@ function TaskWorkspace({
     setBusy(true);
     setError("");
     try {
+      const workflowId=await ensureWorkflowId();
+      await linked.verify(workflowId);
       await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
-      await linked.verify();
-      setActive({ workflowId: await ensureWorkflowId(), caseId });
+      setActive({workflowId, caseId,outputInputs:linked.inputs});
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -358,7 +360,7 @@ function TaskWorkspace({
         return {
           ...current,
           workflowId,
-          runs: [...current.runs.filter((r) => r.runId !== id), {...record,outputInputs:linked.inputs}],
+          runs: [...current.runs.filter((r) => r.runId !== id), {...record,outputInputs:active.outputInputs}],
         };
       });
       setActive(undefined);
@@ -387,6 +389,7 @@ function TaskWorkspace({
     setBusy(true);
     setError("");
     try {
+      await linked.verify(artifact.workflowId);
       await verifyPreview(d.task,artifact);
       if(!d.started) await classRequest("start",{id:d.id},{releaseId:d.releaseId});
       const requestId = submitRequest.current ?? crypto.randomUUID();
@@ -541,6 +544,8 @@ function TaskWorkspace({
                   if(!(workflowApiV2 instanceof BrowserWorkflowApi)) throw Error("请在浏览器执行版选用工作流。");
                   const {pack}=body.value as unknown as WorkArtifact;
                   const opened=await workflowApiV2.openClassStarter(item.id,pack.root,pack.children);
+                  if(!draft || busy) throw Error("请等待任务草稿读取完成。");
+                  await inspectWork(task,opened.workflowId);
                   await save(current=>switchPracticeWorkflow(current,opened.workflowId));
                 }
                 linked.select(input,item,body);

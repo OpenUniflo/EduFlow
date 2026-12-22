@@ -48,7 +48,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
   async function submit() {
     if (!editable || response?.kind!=="answer") return;
     assertSubmissionSafe(response);
-    if(linked.missing.length) throw Error("请先选用必需的上游成果。");
+    await linked.verify();
     if(Object.values(linked.selected).some(v=>!response.text.includes(String(v.body.value)))) throw Error("回答中缺少所选成果，请重新载入或取消引用。");
     if (!window.confirm("确认提交这份回答给教师批阅？\n\n"+response.text)) return;
     await classRequest("submit",{id:d.id},{releaseId:d.releaseId,requestId:draft.requestId,inputs:linked.inputs,artifact:{version:2,response}});

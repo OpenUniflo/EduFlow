@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import type {OutputSnapshot,OutputVersion} from "../learningPoints/outputSnapshot";
 import {validateSchemaValue} from "../../workflow/domain/v2/validation";
 import {fieldSchema} from "../learningPoints/outputContract";
@@ -10,32 +10,41 @@ export type SelectedOutputs=Record<string,Selection>;
 
 export function usePracticeInputs(owner:string,d:PracticeDelivery) {
   const key=JSON.stringify(["practice-inputs",owner,d.id,d.releaseId]);
-  const [selected,set]=useState<SelectedOutputs>({});
   const links=d.task.outputContract?.references;
+  const [state,set]=useState<{key:string;selected:SelectedOutputs}>();
+  const selected=useMemo(()=>state?.key===key && !d.blocked ? state.selected : {},[state,key,d.blocked]);
   const [error,fail]=useState("");
+  const generation=useRef(0);
   const scope=useMemo(()=>({id:d.id,releaseId:d.releaseId}),[d.id,d.releaseId]);
+  const signature=JSON.stringify(links??[]);
   useEffect(()=>{
-    if(!links?.length || d.blocked) return;
-    let live=true;
+    const version=++generation.current;
+    fail("");
+    set(undefined);
+    if(signature==="[]" || d.blocked) return;
+    const current=()=>version===generation.current;
     void (async()=>{
       const saved=JSON.parse(sessionStorage.getItem(key) ?? "{}");
-      for(const link of links) {
+      const restored:SelectedOutputs={};
+      for(const link of JSON.parse(signature) as NonNullable<typeof links>) {
+        if(!current())return;
         const snapshot=saved?.[link.input];
         if(typeof snapshot!=="string") continue;
         try {
           const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot});
           const row=result.outputs.find(o=>o.id===snapshot && o.task_id===link.taskId && o.output_id===link.outputId);
           if(!row?.body) throw Error();
-          const body=row.body;
-          if(live) set(prev=>({...prev,[link.input]:{version:row,body}}));
-        } catch {if(live) fail("原引用版本已失效或暂时无法读取，请重新选择。");}
+          restored[link.input]={version:row,body:row.body};
+        } catch {if(current())fail("原引用版本已失效或暂时无法读取，请重新选择。");}
       }
-    })().catch(()=>{if(live)fail("无法恢复引用，请重新选择。");});
-    return ()=>{live=false};
-  },[key,scope,links,d.blocked]);
+      if(current())set({key,selected:restored});
+    })().catch(()=>{if(current())fail("无法恢复引用，请重新选择。");});
+    return ()=>{generation.current++;};
+  },[key,scope,signature,d.blocked]);
 
   function store(next:SelectedOutputs) {
-    set(next);fail("");
+    generation.current++;
+    set({key,selected:next});fail("");
     try {sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(Object.entries(next).map(([k,v])=>[k,v.version.id]))));}
     catch {fail("已选成果仅保留到刷新前。");}
   }
@@ -52,9 +61,11 @@ export function usePracticeInputs(owner:string,d:PracticeDelivery) {
     const next={...selected};delete next[input];store(next);
   }
   const missing=links?.filter(l=>l.required && !Object.prototype.hasOwnProperty.call(selected,l.input)) ?? [];
-  async function verify() {
+  async function verify(workflowId?:string) {
     if(missing.length) throw Error("请先选择必需的上游成果。");
     for(const item of Object.values(selected)) {
+      if(item.body.type==="workflow" && item.version.id!==workflowId)
+        throw Error("当前作品与选中的工作流成果不一致，请重新选用或取消引用。");
       const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:item.version.id});
       if(!result.outputs.some(o=>o.id===item.version.id && o.digest===item.version.digest))
         throw Error("上游成果已失效，请重新选择。");
