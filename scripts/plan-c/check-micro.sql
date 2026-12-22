@@ -28,6 +28,19 @@ from public.micro_learning_paths p;
 -- Re-evaluate orphaned positions rather than granting access or rewriting IDs.
 select decision,count(*) as paths from (
   select case
+    -- Class paths are positioned by an edition, not by platform curriculum.
+    -- Count the path once even when several editions reuse it. This verifies
+    -- placement only, not content equivalence or a student's access.
+    when p.class_edition then case when exists (
+      select from private.class_micro_steps f
+      join public.class_course_point_positions cp
+        on (cp.course_id,cp.revision)=(f.course_id,f.revision)
+      join public.knowledge_node_revisions nr
+        on nr.id=cp.node_revision_id and nr.node_id=f.node_id
+      join public.courses c on c.id=f.course_id and c.class_scoped
+      where (f.course_id,f.source_course_id,f.node_id,f.path_id,f.path_revision)=
+            (p.course_id,p.course_id,p.knowledge_id,p.id,p.revision)
+    ) then 'class-position' else 'review-class-location' end
     when not exists(select from public.curriculum_coverages c
       where c.course_id=p.course_id and c.node_id=p.knowledge_id) then 'review-location'
     when not p.required then 'optional'

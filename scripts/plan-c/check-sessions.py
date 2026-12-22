@@ -165,6 +165,17 @@ order by schemaname,tablename
 \gexec
 """
     report = (ROOT / "scripts/plan-c/reconcile.sql").read_text()
+    micro = (ROOT / "scripts/plan-c/check-micro.sql").read_text()
+    micro_before = read(DATABASE, micro)
+    # Every generated class path has a frozen position. Several editions
+    # deliberately reuse a path, so counting pinned steps would overstate it.
+    class_count = int(read(DATABASE, """
+      select count(*) from public.micro_learning_paths
+      where class_edition and status='published' and mode='learn' and scope='course';
+    """))
+    if (class_count < 3 or f"class-position|{class_count}" not in micro_before.splitlines()
+            or "review-class-location|" in micro_before):
+        raise RuntimeError("Issued Micro path placement mismatch")
     baseline = read(DATABASE, fingerprint), read(DATABASE, report)
     if not all(baseline):
         raise RuntimeError("Missing source inventory")
@@ -193,6 +204,9 @@ order by schemaname,tablename
         elapsed = round((time.monotonic() - started) * 1000)
         if (read(recovered, fingerprint), read(recovered, report)) != baseline:
             raise RuntimeError("Restored session database differs from the source")
+        if read(recovered, micro) != micro_before:
+            raise RuntimeError("Restored Micro inventory differs from the source")
+        print("PASS restored Micro placement inventory", class_count, "distinct class paths")
         history = read(recovered, """
           select json_build_object('course',a.course_id,'attempt',a.id,'attachment',(
             select json_build_object('attemptId',f.id,'assignmentId',f.assignment_id,

@@ -8,14 +8,14 @@
 |---|---|---|
 | A01 | 第 82–85、95、98 批，托管文章、微学习、零任务，两个独立登录 | 同一候选版本跨物理设备复核 |
 | A02 | studentPractice，托管三项实践与五份回执 | 逐项对比退回和重交前后的提交数、通过数 |
-| A03 | 第 99、100 批，平台和班级必学改版、直接开始请求、教师批阅和第二会话解锁 | 托管页面复查阻断提示与开始操作 |
+| A03 | 第 99–101 批，平台和班级必学改版、直接开始请求、教师批阅和第二会话解锁 | 同版平台课复查前项待批的学生页面 |
 | A04 | classSearch、assistantClassroom，第 55 批 | 两班同一学生逐入口比对版本，加入无权教师对照 |
 | A05 | studentWorkDraft、studentPractice，第 55 批 | 四种学生状态并存时升级模板并核验旧轮补交 |
 | A06 | receiptLinks、class-submitted-works，第 28、78、96、98 批 | 分别打开退回、撤回、通过的旧链接及运行详情 |
 | A07 | check-sessions.py、check-ledger.sql，第 97、98 批，双会话并发与响应丢失重试 | 托管复查并发的两种时序、回执及证据 |
-| A08 | microOutbox，第 63、90、91 批 | 同设备断网后依次改版、退班、换账号、恢复，核对原请求键 |
+| A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | 在同一候选版组合改版和撤权并复查请求标识 |
 | A09 | receiptLinks、classSearch、classTasks | 从每个入口打开同一历史记录并返回，核对版本与位置 |
-| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |
+| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |
 | A11 | classPlacement、studentPractice，第 60、64 批 | 同一纯实践点分别公开与发班，全入口检查及零知识证据 |
 | A12 | 第 65 批，平台原始要求和评价来源 | 正反两种关联变化，逐笔核验旧证据和依赖 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
@@ -27,7 +27,7 @@
 | A19 | outputSnapshot、workArtifact，第 66 批 | 换班换人读取指定字段与未选字段，核对权限 |
 | A20 | outputConnections | 三条预设只用两条，切换成果视图前后比对坐标 |
 | A21 | 第 26、68 批，跨会话输出恢复 | 撤回来源再从另一设备核对待恢复、可用与历史版本 |
-| A22 | migration、pointProgress、reconcile.sql | 按原版本和位置对账，缺依据的条目保留待核 |
+| A22 | migration、pointProgress、reconcile.sql、check-micro.sql | 按原版本和位置对账，缺依据的条目保留待核 |
 | A23 | 第 17、87 批，独立学习与练习 | 零选课新账号直接完成未入课公开点并刷新 |
 | A24 | pointProgress、classPointProgress | 先地图后课程，检查新增任务、后续解锁与输出范围 |
 | A25 | pointProgress、classMap | 先课程后地图，再退班核对公共事实与私有正文 |
