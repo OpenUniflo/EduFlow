@@ -1,3 +1,4 @@
+import { satisfiesTeachingPrerequisite } from "../../src/shared/learning/teachingPrerequisites.js";
 import { classPointProgress, type PointDelivery } from "./classPointProgress.js";
 import type { CourseAccess } from "../../src/features/course/classroom/courseRelease.js";
 import { deliveriesForEdition, newestFirst } from "../../src/shared/learning/deliveryVersion.js";
@@ -21,7 +22,7 @@ export async function readClassKnowledgeStatuses(db: ClassDB, actor: string, ids
 }
 
 export function acquiredClassKnowledge(rows: readonly {nodeId: string; status: UserKnowledgeStatus}[]) {
-  return rows.filter(row => ["learned", "practicing", "mastered"].includes(row.status)).map(row => row.nodeId);
+  return rows.filter(row => satisfiesTeachingPrerequisite(row.status)).map(row => row.nodeId);
 }
 
 // Inputs come only from an authorized class_course_edition. Course text is frozen
@@ -170,6 +171,19 @@ export function reviewOnlyTargets(ids: string[], graph: KnowledgeGraph, acquired
   });
 }
 
+/** The target's own task cannot be a precondition of starting that task.
+ * Its source points, however, must satisfy their full issued requirements. */
+export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:ClassCourseMap,
+  acquired:ReadonlySet<string>,completed:ReadonlySet<string>,requiredPaths:ReadonlySet<string>) {
+  const active=new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
+  return ids.length>0 && ids.every(id=>{
+    const target=active.get(id);
+    if(!target || (!acquired.has(id) && (target.scope!=="user" || requiredPaths.has(id)))) return false;
+    return !(map.relations??[]).some(edge=>edge.target===id && edge.strength!=="soft" &&
+      (edge.strength!=="hard" || !active.has(edge.source) || !completed.has(edge.source)));
+  });
+}
+
 export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
   context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number }) {
   const course = await db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle();
@@ -183,13 +197,12 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
     .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published");
   const required = (dataOrThrow(paths.data,paths.error,"Class learning requirements") ?? [])
     .filter(row => !row.course_id || row.course_id === courseId).map(row=>row.knowledge_id);
-  let acquired = new Set(acquiredClassKnowledge(statuses));
+  const acquired = new Set(acquiredClassKnowledge(statuses));
   if (context) {
     const {grant, rows, currentRevision} = context;
     if (grant.courseId!==courseId || grant.revision!==revision) return false;
-    acquired = new Set(classPointProgress(actor,grant,map,rows,currentRevision,acquired).learned);
-    // Recheck hard prerequisites even when resuming a previously started practice.
-    for (const point of ids) acquired.delete(point);
+    const completed = new Set(classPointProgress(actor,grant,map,rows,currentRevision,acquired).learned);
+    return issuedPointReady(ids,graph,map,acquired,completed,new Set(required));
   }
   return reviewOnlyTargets(ids, graph, acquired, new Set(required));
 }

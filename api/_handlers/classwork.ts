@@ -334,15 +334,17 @@ async function authorizedDelivery(db: DB, actor: string, id: string) {
   return { d, r };
 }
 
-async function canStartPracticePoint(db: DB, actor:string,
-  release:{class_id:string;course_id:string;draft_revision:number}, pointId:string) {
+async function canStartIssuedPoints(db: DB, actor:string,
+  release:{class_id:string;course_id:string;draft_revision:number}, pointIds:string[]) {
   const grants=(await courseAccessForStudent(db,actor)).filter(g=>
     g.classId===release.class_id && g.courseId===release.course_id);
   const grant=grants.find(g=>g.revision===release.draft_revision);
-  if(!grant) return false;
+  // Only the membership-filtered delivery view can supply legacy tasks.
+  // A missing grant never qualifies a new placement or a reading.
+  if(!grant) return undefined;
   const issued=await issuedTasks(db,actor,release);
   const receipts=await latestReceipts(db,issued.map(row=>row.id));
-  return issuedReviewOnly(db,actor,grant.courseId,grant.revision,[pointId],{
+  return issuedReviewOnly(db,actor,grant.courseId,grant.revision,pointIds,{
     grant,rows:issued.map(row=>({...row,latest:receipts.get(row.id)})),
     currentRevision:Math.max(...grants.map(g=>g.revision)),
   });
@@ -388,16 +390,22 @@ async function deliveryFor(db: DB, actor: string, id: string, withHistory = fals
     const receipts = await latestReceipts(db, selected.filter((key): key is string => key !== undefined));
     dependencies = selected.map(key => key && !receipts.get(key)?.withdrawn_at && receipts.get(key)?.status === "accepted" ? "accepted" : "not_started");
   }
+  const preview=planCPreview();
+  const ids=task.knowledge.map(n=>n.id);
+  const validPlacement=task.practicePointId ? !ids.length : ids.length>0;
+  const gate=preview && validPlacement ? await canStartIssuedPoints(db,actor,r,
+    task.practicePointId ? [task.practicePointId] : ids) : undefined;
+  const scoped=preview && (gate!==undefined || !!task.practicePointId);
+  const ready=gate===true;
   const reason = assignmentEligibility({
     published: true,
-    coverageValid: true,
-    verifiedPracticePoint: !!task.practicePointId && planCPreview() &&
-      await canStartPracticePoint(db,actor,r,task.practicePointId),
+    coverageValid: !scoped || ready,
+    verifiedPracticePoint: !!task.practicePointId && ready,
     knowledgeStatuses: task.knowledge.map(
       (n) => knowledge.find((k) => k.node_id === n.id)?.status,
     ),
     hardDependencyStatuses: dependencies,
-    browserReview: process.env.EDUFLOW_BROWSER_RUNTIME === "1" ||
+    browserReview: scoped ? ready : process.env.EDUFLOW_BROWSER_RUNTIME === "1" ||
       (process.env.VITE_EDUFLOW_BROWSER_RUNTIME === "true" && task.knowledge.length > 0 &&
        await issuedReviewOnly(db, actor, r.course_id, r.draft_revision, task.knowledge.map(n => n.id))),
   }).reason;
@@ -534,7 +542,7 @@ export default handleApi(async (req, res) => {
     const accessId=parse(uuid,input.accessId.slice(7));
     const grant=await readCourseAccess(db,actor,accessId);
     if (!grant) throw missing();
-    if (!await canStartPracticePoint(db,actor,grant,input.pointId))
+    if (!await canStartIssuedPoints(db,actor,grant,[input.pointId]))
       throw new ApiError(409,"reading_locked","请先满足学习点的前置要求。");
     const completedAt=data(await db.rpc("complete_class_point_reading",{
       p_actor:actor,p_access:accessId,p_point:input.pointId,
