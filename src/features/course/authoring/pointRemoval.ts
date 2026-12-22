@@ -28,6 +28,7 @@ export function planPointRemoval(state:CourseAuthoringDraftState,runtime:CourseR
     ...next,pointReferences:omit(state.pointReferences),learningNotes:omit(state.learningNotes),
     manualNodePositions:omit(state.manualNodePositions)??{},
     knowledgeOrder:state.knowledgeOrder?.filter(n=>n!==id),
+    readingSeconds:omit(state.readingSeconds),
     requiredReadings:state.requiredReadings?.filter(n=>n!==id),
     addedLinks:state.addedLinks.filter(link=>link.nodeId!==id),
     assignmentCoverages:coverages,

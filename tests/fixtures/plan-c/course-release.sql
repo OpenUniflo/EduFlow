@@ -131,6 +131,44 @@ begin
     raise exception 'Empty course accepted';
   exception when invalid_parameter_value then null;
   end;
+  declare
+    timed jsonb:=jsonb_set(snapshot,'{chapters,0,nodes,0,minimumReadingSeconds}','12');
+    a uuid;
+    b uuid;
+    tick jsonb;
+  begin
+    perform public.publish_class_course(teacher,room,course,1,timed,'[]','update',array[student],request,'{}');
+    select id into strict access_id from public.class_course_access where class_id=room and student_id=student;
+    if has_function_privilege('authenticated','public.observe_class_reading(uuid,uuid,text,uuid)','execute')
+      or has_table_privilege('service_role','private.class_reading_ticks','insert') then
+      raise exception 'Untrusted timer write'; end if;
+    begin
+      perform public.observe_class_reading(teacher,access_id,point,null);
+      raise exception 'Another user started timer';
+    exception when insufficient_privilege then null; end;
+    a:=(public.observe_class_reading(student,access_id,point,null)->>'token')::uuid;
+    update private.class_reading_ticks set observed_at=clock_timestamp()-interval '16 seconds' where token=a;
+    tick:=public.observe_class_reading(student,access_id,point,a);
+    if tick->>'elapsed'<>'0' then raise exception 'Offline time counted'; end if;
+    a:=(tick->>'token')::uuid;
+    b:=(public.observe_class_reading(student,access_id,point,null)->>'token')::uuid;
+    update private.class_reading_ticks set observed_at=clock_timestamp()-interval '8 seconds' where token in(a,b);
+    perform public.observe_class_reading(student,access_id,point,a);
+    perform public.observe_class_reading(student,access_id,point,b);
+    tick:=public.observe_class_reading(student,access_id,point,b);
+    if tick->>'elapsed'<>'8' then raise exception 'Overlap or replay credited'; end if;
+    begin
+      perform public.complete_class_point_reading(student,access_id,point);
+      raise exception 'Duration bypassed';
+    exception when sqlstate 'PT409' then null; end;
+    update private.class_reading_ticks set observed_at=clock_timestamp()-interval '13 seconds' where token=(tick->>'token')::uuid;
+    tick:=public.observe_class_reading(student,access_id,point,(tick->>'token')::uuid);
+    if tick->>'elapsed'<>'13' or tick->>'token' is not null or exists(select from public.class_point_readings where student_id=student)
+      then raise exception 'Time alone completed reading or session stayed open'; end if;
+    perform public.complete_class_point_reading(student,access_id,point);
+    raise sqlstate 'ZX002';
+  exception when sqlstate 'ZX002' then null;
+  end;
   for i in 1..2 loop
     perform public.publish_class_course(teacher,room,course,1,snapshot,'[]','update',array[student],request,'{}');
   end loop;

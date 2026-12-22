@@ -225,6 +225,10 @@ async function draft(db: DB, actor: string, courseId: string) {
       if (preview && state.requiredReadings?.includes(n.id)) {
         if (!candidates.some(c=>c.id===n.id) || !n.content.trim())
           throw new ApiError(422,"invalid_reading","必读正文必须是当前课程自建学习点的非空内容。");
+        const seconds=state.readingSeconds?.[n.id]??0;
+        if(!Number.isSafeInteger(seconds) || seconds<0 || seconds>86400)
+          throw new ApiError(422,"invalid_duration","最低阅读时长须为 0 至 86400 之间的整数秒。");
+        if(seconds) n.minimumReadingSeconds=seconds;
         n.readingRequired=true;
       }
       const shared = nodes.find(row=>row.id===n.id);
@@ -328,7 +332,7 @@ export default handleApi(async (req, res) => {
     actor = user.id;
   const op = req.query.action,
     b = req.body ?? {};
-  const writes = ["save-output","revoke-output","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
+  const writes = ["save-output","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
   if (req.method !== (writes.includes(String(op)) ? "POST" : "GET"))
     return methodNotAllowed(
       res,
@@ -342,7 +346,7 @@ export default handleApi(async (req, res) => {
       "own-workflow",
       "course-map",
       "map-points",
-      "complete-reading",
+      "reading-tick","complete-reading",
       "delivery",
       "start",
       "submit",
@@ -361,17 +365,22 @@ export default handleApi(async (req, res) => {
     json(res,200,{learningPoints:preview,points:preview ? await readClassMapPoints(db,actor) : []});
     return;
   }
-  if (op==="complete-reading") {
+  if (op==="complete-reading" || op==="reading-tick") {
     if (!preview) throw missing();
-    const input=parse(z.object({accessId:z.string().startsWith("access-"),pointId:text}).strict(),b);
+    const input=parse(z.object({accessId:z.string().startsWith("access-"),pointId:text,token:op==="reading-tick"?uuid.optional():z.never().optional()}).strict(),b);
     const accessId=parse(uuid,input.accessId.slice(7));
     const grant=await readCourseAccess(db,actor,accessId);
     if (!grant) throw missing();
     if (!await canStartIssuedPoints(db,actor,grant,[input.pointId]))
       throw new ApiError(409,"reading_locked","请先满足学习点的前置要求。");
-    const completedAt=data(await db.rpc("complete_class_point_reading",{
-      p_actor:actor,p_access:accessId,p_point:input.pointId,
-    }));
+    const params={p_actor:actor,p_access:accessId,p_point:input.pointId};
+    if (op==="reading-tick") {
+      json(res,200,data(await db.rpc("observe_class_reading",{...params,p_token:input.token??null})));
+      return;
+    }
+    const result=await db.rpc("complete_class_point_reading",params);
+    if(result.error?.code==="PT409") throw new ApiError(409,"reading_time","请达到最低阅读时长后再确认。");
+    const completedAt=data(result);
     json(res,200,{completedAt});
     return;
   }

@@ -12,7 +12,7 @@ export async function classRequest<T>(
       ? undefined
       : { method: "POST", body: JSON.stringify(body) },
   );
-  if (body !== undefined && action!=="pin-workflow" && typeof window !== "undefined") {
+  if (body !== undefined && action!=="pin-workflow" && action!=="reading-tick" && typeof window !== "undefined") {
     window.dispatchEvent(new Event("classwork-change"));
     if (typeof BroadcastChannel !== "undefined") {
       const channel = new BroadcastChannel("eduflow-classwork");

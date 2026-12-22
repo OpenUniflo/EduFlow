@@ -27,6 +27,7 @@ export type CourseAuthoringDraftState = {
   courseInfo?: {title:string;targetOutcome:string};
   knowledgeOrder?: string[];
   materialVersions?:Record<string,number>;
+  readingSeconds?: Record<string,number>;
   requiredReadings?: string[];
   pointReferences?: Record<string,PointReference>;
   learningNotes?: Record<string,string>;

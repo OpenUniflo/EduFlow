@@ -7,7 +7,6 @@ import {
   useMemo,
   useEffect,
   useRef,
-  useState,
 } from "react";
 import {
   useLocation,
@@ -21,7 +20,8 @@ import { courseViewState, panelParams, type EditorView } from "./editorView";
 import { studentPractice } from "./studentPractice";
 import { resolveCourseEntry } from "../pages/courseEntry";
 
-import { classRequest, useClassData } from "./client";
+import { ReadingConfirmation } from "./ReadingConfirmation";
+import { useClassData } from "./client";
 import { studentCourseVersions } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
@@ -52,8 +52,6 @@ function classroomEntry(state: unknown): ClassroomEntry {
 
 export function StudentCourse({ session }: { session: MockSession }) {
   const owner = session.userId;
-  const [saving,setSaving]=useState(false);
-  const [readingError,setReadingError]=useState<{id:string;message:string}>();
   const { deliveryId = "" } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -225,18 +223,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
                   {!path.available && <p>课程固定的微学习版本暂不可用，请联系教师核对。</p>}
                 </div>;
               })}
-              {point.readingRequired && grant && <>
-                <button disabled={prerequisiteBlocked || saving || grant.readings?.[point.id]!==undefined} onClick={async()=>{
-                  setSaving(true);
-                  setReadingError(undefined);
-                  try {
-                    await classRequest("complete-reading",{},{accessId:grant.id,pointId:point.id});
-                  } catch(error) {
-                    setReadingError({id:point.id,message:(error as Error).message});
-                  } finally {setSaving(false);}
-                }}>{grant.readings?.[point.id]!==undefined?"已确认阅读":saving?"正在保存…":"确认已读完正文"}</button>
-                {readingError?.id===point.id && <p role="alert">{readingError.message}</p>}
-              </>}
+              {point.readingRequired && grant && <ReadingConfirmation key={JSON.stringify([grant.id,point.id])}
+                accessId={grant.id} pointId={point.id} minimum={point.minimumReadingSeconds??0}
+                locked={!!prerequisiteBlocked} done={grant.readings?.[point.id]!==undefined}/>}
               {point.materials.map(material => <details key={material.id}>
                 <summary>{material.title}</summary><p className="ct-read">{material.content}</p>
               </details>)}

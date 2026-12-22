@@ -14,12 +14,14 @@ it("previews affected uses, retains work definitions and unlinks only the select
   state.addedKnowledgeCandidates=[{id:"a",chapterId:"chapter",title:"A",description:"A"}];
   state.addedLinks=[{nodeId:"a",materialId:"m"}];
   state.knowledgeOrder=["a","b"];
+  state.readingSeconds={a:60,b:120};
   state.requiredReadings=["a","b"];
   const runtime=classroomCourseRuntime(map,"room","course",1);
   runtime.assignments[2].outputContract={outputs:[],references:[{taskId:"task",outputId:"o",input:"x",required:true}]};
   const {draft,consumers}=planPointRemoval(state,runtime,map,"a");
   expect(consumers.map(t=>t.id)).toEqual(["next"]);
   expect(draft.addedLinks).toEqual([]);
+  expect(draft.readingSeconds).toEqual({b:120});
   expect(draft.requiredReadings).toEqual(["b"]);
   expect(draft.assignments).toHaveLength(3);
   expect(draft.assignments?.[0].pointPlacement).toBeUndefined();
