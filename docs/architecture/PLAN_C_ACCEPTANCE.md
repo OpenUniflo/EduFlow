@@ -6,13 +6,13 @@
 
 | 编号 | 可复查的证据 | 完整场景需核对 |
 |---|---|---|
-| A01 | 第 82–85 批，班级单独发微学习，跨会话恢复 | 同一位置再配材料，核对阅读、零任务与新设备 |
+| A01 | 第 82–85、95、98 批，托管文章、微学习、零任务，两个独立登录 | 同一候选版本跨物理设备复核 |
 | A02 | studentPractice，托管三项实践与五份回执 | 逐项对比退回和重交前后的提交数、通过数 |
-| A03 | classPointProgress、dependencies | 必学完成后能实践，待批时不能进入要求通过的下一项 |
+| A03 | 第 99、100 批，平台和班级必学改版、直接开始请求、教师批阅和第二会话解锁 | 托管页面复查阻断提示与开始操作 |
 | A04 | classSearch、assistantClassroom，第 55 批 | 两班同一学生逐入口比对版本，加入无权教师对照 |
 | A05 | studentWorkDraft、studentPractice，第 55 批 | 四种学生状态并存时升级模板并核验旧轮补交 |
-| A06 | receiptLinks、class-submitted-works，第 28、78 批 | 分别打开退回、撤回、通过的旧链接及运行详情 |
-| A07 | check-sessions.py、check-ledger.sql | 两端并发撤回与批阅，模拟成功响应丢失后重试，逐笔对账 |
+| A06 | receiptLinks、class-submitted-works，第 28、78、96、98 批 | 分别打开退回、撤回、通过的旧链接及运行详情 |
+| A07 | check-sessions.py、check-ledger.sql，第 97、98 批，双会话并发与响应丢失重试 | 托管复查并发的两种时序、回执及证据 |
 | A08 | microOutbox，第 63、90、91 批 | 同设备断网后依次改版、退班、换账号、恢复，核对原请求键 |
 | A09 | receiptLinks、classSearch、classTasks | 从每个入口打开同一历史记录并返回，核对版本与位置 |
 | A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |

@@ -179,6 +179,12 @@ order by schemaname,tablename
     print("PASS verified session inventory", counts["class"]["receipts"], "receipts,",
           counts["platform"]["attempts"], "attempts,", counts["outputs"]["versions"], "outputs,",
           counts["references"], "pinned inputs")
+    # Only generated session fixtures are read. Never print receipt bodies or login tokens.
+    receipts = read(DATABASE, """
+      select json_agg(json_build_object('id',id,'created_at',created_at,'status',status,
+        'feedback',feedback,'withdrawn_at',withdrawn_at,'response',artifact->'response')
+        order by created_at,id) from public.class_task_submissions;
+    """)
     recovered = "eduflow_session_" + uuid.uuid4().hex
     pg("createdb", "-T", "template0", recovered)
     try:
@@ -188,11 +194,16 @@ order by schemaname,tablename
         if (read(recovered, fingerprint), read(recovered, report)) != baseline:
             raise RuntimeError("Restored session database differs from the source")
         history = read(recovered, """
-          select json_build_object('course',a.course_id,'attempt',a.id)
+          select json_build_object('course',a.course_id,'attempt',a.id,'attachment',(
+            select json_build_object('attemptId',f.id,'assignmentId',f.assignment_id,
+              'file',f.response->'attachmentSourceIds'->>0) from public.learning_attempts f
+            where f.course_id=a.course_id and f.user_id=a.user_id
+            and f.withdrawn_at is null and jsonb_array_length(f.response->'attachmentSourceIds')>0))
           from private.platform_submission_inputs i join public.learning_attempts a on a.id=i.attempt_id
           where i.input='joined';
         """)
-        env = dict(session, PLAN_C_SESSION_DB=recovered, PLAN_C_RECOVERED_HISTORY=history)
+        restored = dict(json.loads(history), receipts=json.loads(receipts))
+        env = dict(session, PLAN_C_SESSION_DB=recovered, PLAN_C_RECOVERED_HISTORY=json.dumps(restored))
 
         def check():
             subprocess.run(["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"],

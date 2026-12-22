@@ -17,6 +17,10 @@ Object.assign(process.env, {
   VITE_SUPABASE_PUBLISHABLE_KEY: "test",
   SUPABASE_SECRET_KEY: LOCAL_TOKEN,
   EDUFLOW_PLAN_C_PREVIEW: "local",
+  // Hosted browser AI, with server-owned learning records and eligibility.
+  VITE_EDUFLOW_BROWSER_RUNTIME: "true",
+  VITE_EDUFLOW_BROWSER_FIRST: "false",
+  EDUFLOW_BROWSER_RUNTIME: "0",
 });
 const original = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
@@ -39,7 +43,7 @@ async function call(
   action,
   id?,
   body?,
-  expected = 200,
+  expected: number | number[] = 200,
   course = process.env.course,
 ) {
   let status, result;
@@ -74,6 +78,10 @@ async function call(
       },
     } as any,
   );
+  if (Array.isArray(expected)) {
+    assert.ok(expected.includes(status), action + " returned " + status);
+    return {status,result};
+  }
   if (status !== expected) console.log(action, status, result?.error?.code);
   assert.equal(status, expected);
   return result;
@@ -82,15 +90,47 @@ import save from "../../../api/_handlers/course-authoring";
 import {
   emptyCourseAuthoringDraft,
   applyCourseAuthoringDraft,
+  saveArticleDraft,
 } from "../../../src/features/course/authoring/courseAuthoringDraft";
+import { createHash } from "node:crypto";
+async function checkAttachment(course, reviewAttemptId) {
+  const {submission} = await call(teacher,"learning",{reviewAttemptId},undefined,200,course);
+  const [id] = submission.response.attachmentSourceIds;
+  const title = "Sample.txt";
+  assert.deepEqual(submission.attachments,[{
+    id,title,sha256:createHash("sha256").update("Sample").digest("hex"),lines:[{line:1,text:"Sample"}],
+  }]);
+  const selected = {assignmentId:submission.assignmentId,attemptId:reviewAttemptId};
+  const learner = await call("second-login","learning",selected,undefined,200,course);
+  assert.deepEqual(learner.result.attachments,[{id,title}]);
+  const stranger = await call(process.env.stranger,"learning",selected,undefined,200,course);
+  assert.equal(stranger.result,null);
+  assert.doesNotMatch(JSON.stringify([submission,learner,stranger]),/storage_path|Unselected/);
+  console.log("PASS selected file review, second session and unrelated learner isolation");
+}
 async function run() {
   if (process.env.PLAN_C_RECOVERED_HISTORY !== undefined) {
     const history = JSON.parse(process.env.PLAN_C_RECOVERED_HISTORY);
+    const {attemptId,assignmentId,file} = history.attachment;
+    // A later attempt superseded this one. Its owner retains history, the review queue does not.
+    await call(teacher,"learning",{reviewAttemptId:attemptId},undefined,404,history.course);
+    const old = await call("second-login","learning",{attemptId,assignmentId},undefined,200,history.course);
+    assert.equal(old.result.attemptId,attemptId);
+    assert.deepEqual(old.result.attachments,[{id:file,title:"Sample.txt"}]);
+    console.log("PASS restored historical file and closed teacher review");
     const review = await call(teacher,"learning",{reviewAttemptId:history.attempt},undefined,200,history.course);
     assert.deepEqual(review.submission.inputs[0].body.value,{left:"Combined Sample output",right:"Second input"});
     assert.doesNotMatch(JSON.stringify(review),/unsaved-field|unsaved-case/);
     const original = (await call(student,"my-receipts")).receipts;
     assert.ok(original.length >= 5);
+    assert.equal(original.length,history.receipts.length);
+    for (const before of history.receipts) {
+      const {submission} = await call("second-login","own-submission",before.id);
+      for(const field of ["id","created_at","feedback","status","withdrawn_at","response"])
+        assert.deepEqual(submission[field],before[field]);
+      await call(process.env.stranger,"own-submission",before.id,undefined,404);
+    }
+    console.log("PASS A06 restored all class receipt links, original timestamps, content, feedback and withdrawal");
     assert.deepEqual((await call("second-login","my-receipts")).receipts,original);
     assert.deepEqual((await call(process.env.stranger,"my-receipts")).receipts,[]);
     console.log("PASS restored receipt authorization and frozen input after revocation");
@@ -312,7 +352,9 @@ async function run() {
       { ...payload, artifact: { ...payload.artifact, pack: {} } },
       422,
     );
-    const receipt = await call(student, "submit", id, payload);
+    // Drop the first response and resume from an independent login with the original key.
+    await call(student, "submit", id, payload);
+    const receipt = await call("second-login", "submit", id, payload);
     assert.deepEqual(await call(student, "submit", id, payload), receipt);
     await call(
       student,
@@ -350,7 +392,15 @@ async function run() {
       requestId: crypto.randomUUID(),
     });
     await checkCounts(3, 0);
-    await call(student, "withdraw", undefined, { id: next.id });
+    const [reviewRace,withdrawRace] = await Promise.all([
+      call(teacher,"review",next.id,{status:"accepted",feedback:"Concurrent review"},[200,409]),
+      call("second-login","withdraw",undefined,{id:next.id}),
+    ]);
+    assert.equal(withdrawRace.withdrawn,true);
+    const graded = reviewRace.status === 200;
+    if (graded) assert.equal(reviewRace.result.saved,true);
+    else assert.equal(reviewRace.result.error.code,"submission_withdrawn");
+    assert.equal((await call(student,"withdraw",undefined,{id:next.id})).alreadyWithdrawn,true);
     await checkCounts(2, 0);
     await call(
       teacher,
@@ -361,6 +411,10 @@ async function run() {
     );
     const { receipts } = await call(student, "my-receipts");
     assert.equal(receipts.length, 4);
+    const withdrawn = receipts.filter(row=>row.id===next.id);
+    assert.equal(withdrawn.length,1);
+    assert.ok(withdrawn[0].withdrawnAt);
+    assert.equal(withdrawn[0].status,graded?"accepted":"submitted");
     assert.equal(receipts[1].workflows.length, 0);
 
     const final = await call(student, "submit", id, {
@@ -410,8 +464,11 @@ async function run() {
           teacher +
           "'",
       ),
-      "2",
+      graded ? "3" : "2",
     );
+    assert.equal(query(`select coalesce(feedback,'') from public.class_task_submissions where id='${next.id}'`),
+      graded?"Concurrent review":"");
+    console.log("PASS A07 lost response, concurrent review and withdrawal",graded?"review first":"withdrawal first");
     assert.equal(
       query(
         "select count(*) from public.knowledge_evidence where user_id='" +
@@ -637,6 +694,20 @@ async function run() {
     console.log(
       "PASS A05 unstarted version updates, started work freezes, new round isolates returned work and resubmission",
     );
+    // Exercise review-before-withdrawal even if the concurrent withdrawal won.
+    const acceptedBefore = (await call(student,"own-submission",final.id)).submission;
+    assert.equal(acceptedBefore.status,"accepted");
+    assert.equal(acceptedBefore.feedback,"Reviewed");
+    assert.equal((await call("second-login","withdraw",undefined,{id:final.id})).withdrawn,true);
+    const acceptedAfter = (await call(student,"own-submission",final.id)).submission;
+    assert.ok(acceptedAfter.withdrawn_at);
+    for (const field of ["created_at","feedback","status","response"])
+      assert.deepEqual(acceptedAfter[field],acceptedBefore[field]);
+    const fallback = (await call(student,"mine")).deliveries.find(d=>d.id===id);
+    assert.equal(fallback.latest.id,receipt.id);
+    assert.equal(fallback.latest.status,"needs_revision");
+    await call(teacher,"review",final.id,{status:"needs_revision",feedback:"Late"},409);
+    console.log("PASS A06 and A07 reviewed submission withdrawn, prior revision restored with feedback intact");
     query(
       "delete from public.teaching_class_members where class_id='" +
         room +
@@ -674,6 +745,69 @@ async function run() {
     assert.equal(onlyGrant.micro[0].id,newPath.id);
     assert.equal(query(`select count(*) from public.micro_learning_paths where course_id='${course}' and class_edition`),"2");
     console.log("PASS class activity-only edition reuses its frozen Micro without an article or assignment");
+    const article = saveArticleDraft(activityOnly,data,{
+      title:"Sample reading",body:"Sample paragraph",nodeId:activityOnly.addedKnowledgeCandidates[0].id,
+    });
+    await call(teacher,"save",null,{state:article,previewRuntime:applyCourseAuthoringDraft(data,article),expectedRevision:4});
+    await call(teacher,"publish",null,{...publication,revision:5,taskIds:[],expectedRounds:{},requestId:crypto.randomUUID()});
+    const reader = async actor => {
+      const mine = await call(actor,"mine");
+      assert.equal(mine.deliveries.filter(d=>d.courseId===course).length,0);
+      return mine.access.find(a=>a.courseId===course && a.revision===5);
+    };
+    const reading = await reader(student);
+    const readNode = async actor => (await call(actor,"course-map",reading.id)).map.chapters[0].nodes[0];
+    const chapterPoint = await readNode(student);
+    assert.equal(chapterPoint.tasks.length,0);
+    assert.equal(chapterPoint.materials.length,1);
+    assert.equal(chapterPoint.materials[0].content,"Sample reading\nSample paragraph");
+    await call(stranger,"course-map",reading.id,undefined,404);
+    const activity = {...classEntry,pathId:newPath.id};
+    assert.equal(reading.micro[0].id,activity.pathId);
+    await call(student,"micro",null,activity);
+    await call(student,"micro",null,{...activity,action:"complete-step",unitId:newPath.id+"-u0",
+      stepId:newPath.id+"-u0-s0",idempotencyKey:crypto.randomUUID()});
+    assert.ok((await reader("second-login")).micro[0].completedAt);
+    assert.deepEqual((await readNode("second-login")).materials,chapterPoint.materials);
+    assert.ok((await call("second-login","mine")).access.find(a=>a.id===onlyGrant.id).micro[0].completedAt);
+    console.log("PASS A01 article, Micro completion, two sessions, zero issued tasks and unrelated learner denied");
+  {
+    // A new edition keeps learning requirements separate from imported task prerequisites.
+    const staged=structuredClone(article);
+    staged.microPaths![0].units[0].steps[0].body="Read before starting";
+    staged.assignments=state.assignments.slice(0,2).map((task,index)=>({...task,id:"stage-"+index}));
+    const dependencies=[{id:"stage-order",courseId:course,sourceAssignmentId:"stage-0",targetAssignmentId:"stage-1",strength:"hard"}];
+    const previewRuntime=applyCourseAuthoringDraft({...data,assignmentDependencies:dependencies},staged);
+    await call(teacher,"save",null,{state:staged,previewRuntime,expectedRevision:5});
+    await call(teacher,"publish",null,{...publication,revision:6,taskIds:["stage-0","stage-1"],
+      expectedRounds:{"stage-0":null,"stage-1":null},requestId:crypto.randomUUID()});
+    const issuedStage=await call(student,"mine");
+    const stagePath=issuedStage.access.find(a=>a.courseId===course && a.revision===6).micro[0];
+    assert.notEqual(stagePath.id,newPath.id);
+    const stage=index=>issuedStage.deliveries.find(d=>d.taskId==="stage-"+index);
+    const detail=index=>call("second-login","delivery",stage(index).id);
+    async function assertLocked(index,reason) {
+      const task=await detail(index);
+      assert.match(task.blocked,reason);
+      const denied=await call(student,"start",task.id,{releaseId:task.releaseId},409);
+      assert.equal(denied.error.code,"class_task_locked");
+    }
+    await assertLocked(0,/微学习/);
+    const entry={...classEntry,pathId:stagePath.id};
+    await call(student,"micro",null,entry);
+    await call(student,"micro",null,{...entry,action:"complete-step",unitId:stagePath.id+"-u0",
+      stepId:stagePath.id+"-u0-s0",idempotencyKey:crypto.randomUUID()});
+    assert.equal((await detail(0)).blocked,null);
+    const first=await detail(0);
+    await call(student,"start",first.id,{releaseId:first.releaseId});
+    const stageReceipt=await call(student,"submit",first.id,{...payload,releaseId:first.releaseId,requestId:crypto.randomUUID()});
+    await assertLocked(1,/通过前置/);
+    await call(teacher,"review",stageReceipt.id,{status:"accepted",feedback:"Reviewed"});
+    const unlocked=await detail(1);
+    assert.equal(unlocked.blocked,null);
+    await call("second-login","start",unlocked.id,{releaseId:unlocked.releaseId});
+    console.log("PASS A03 required Micro gates practice, pending review blocks successor until accepted");
+  }
     const platform = crypto.randomUUID();
     const source = crypto.randomUUID();
     query(`begin;
@@ -945,10 +1079,21 @@ async function run() {
     assert.equal((await call(student,"learning",null,submit)).attemptId,platformReceipt.attemptId);
     const withdraw={...platformContext,action:"withdraw-attempt",attemptId:platformReceipt.attemptId,source:"panel"};
     await call(stranger,"learning",null,withdraw,404);
-    assert.equal((await call(student,"learning",null,withdraw)).withdrawn,true);
+    const evaluate=(attemptId,passed)=>({action:"review-personal-goal",attemptId,judgments:[{rubric:"Sample rubric",passed,evidence:"Sample feedback"}]});
+    const [platformReview,platformWithdrawal]=await Promise.all([
+      call(teacher,"learning",null,evaluate(platformReceipt.attemptId,true),[200,404]),
+      call("second-login","learning",null,withdraw),
+    ]);
+    assert.equal(platformWithdrawal.withdrawn,true);
+    assert.equal((await call(student,"learning",null,withdraw)).alreadyWithdrawn,true);
+    const withdrawnHistory=await call(student,"learning",{assignmentId:exercise},undefined,200,platform);
+    assert.equal(withdrawnHistory.result,null);
+    assert.equal(withdrawnHistory.history.length,1);
+    assert.equal(withdrawnHistory.history[0].withdrawn,true);
+    assert.equal(withdrawnHistory.history[0].outcome,platformReview.status===200?"passed":"pending");
+    console.log("PASS A07 platform concurrent review and withdrawal",platformReview.status===200?"review first":"withdrawal first");
     await call(student,"learning",null,submit,409);
     assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}' and node_id='${source}'`),"0");
-    const evaluate=(attemptId,passed)=>({action:"review-personal-goal",attemptId,judgments:[{rubric:"Sample rubric",passed,evidence:"Sample feedback"}]});
     await call(teacher,"learning",null,evaluate(platformReceipt.attemptId,true),404);
     const sendAgain=()=>call(student,"learning",null,{...submit,idempotencyKey:crypto.randomUUID()});
     await call(student,"learning",null,start);
@@ -965,8 +1110,41 @@ async function run() {
     await call(teacher,"learning",null,evaluate(secondPractice.attemptId,false));
     assert.equal((await check()).previous.status,"needs_revision");
     await call(student,"learning",null,start);
-    const thirdPractice=await sendAgain();
+    const file=crypto.randomUUID(),foreignFile=crypto.randomUUID(),archived=crypto.randomUUID();
+    query(`insert into public.user_evidence_sources(id,user_id,title,storage_path,content_type,byte_size,parse_status,parsed_lines,source_sha256,archived_at)
+      select id::uuid,owner_id::uuid,title,owner_id||'/'||id,'text/plain',6,'ready','[{"line":1,"text":"Sample"}]',
+        encode(sha256(convert_to('Sample','UTF8')),'hex'),case when id='${archived}' then now() end
+      from (values ('${file}','${student}','Sample.txt'),('${foreignFile}','${stranger}','Other.txt'),
+        ('${archived}','${student}','Archived.txt'),('${crypto.randomUUID()}','${student}','Unselected.txt')) as files(id,owner_id,title)`);
+    const withFile=(id)=>({...submit,idempotencyKey:crypto.randomUUID(),response:{...submit.response,attachmentSourceIds:[id]}});
+    for(const id of [file,foreignFile,archived,crypto.randomUUID()]){
+      const blocked=await call(student,"learning",null,withFile(id),422);
+      assert.equal(blocked.error.code,"private_submission");
+    }
+    // Reconstruct an existing submission through the legacy ledger in the disposable DB only.
+    const historical=withFile(file);
+    const legacyAttempt=()=>query(`select attempt_id from public.record_conversation_assignment_attempt(
+      '${student}','${platform}','${exercise}','${historical.idempotencyKey}',
+      '${JSON.stringify({...historical.response,submissionMode:"conversation"})}','pending',null,'{}','manual')`);
+    const thirdPractice={attemptId:legacyAttempt()};
+    assert.equal(legacyAttempt(),thirdPractice.attemptId);
+    await checkAttachment(platform,thirdPractice.attemptId);
+    const successor=crypto.randomUUID();
+    query(`begin;
+      insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement)
+        values('${platform}','${successor}',99,'Next','','[]','','[]','instruction','{"nodeId":"${source}","required":true}');
+      insert into public.assignment_dependencies(course_id,id,source_assignment_id,target_assignment_id,strength)
+        values('${platform}','${crypto.randomUUID()}','${exercise}','${successor}','hard');
+      commit;`);
+    const startNext={...start,assignmentId:successor};
+    async function platformLocked(reason) {
+      const denied=await call("second-login","learning",null,startNext,403);
+      assert.equal(denied.error.code,"assignment_prerequisite_required");
+      assert.match(denied.error.message,reason);
+    }
+    await platformLocked(/通过前置/);
     await call(teacher,"learning",null,evaluate(thirdPractice.attemptId,true));
+    await call("second-login","learning",null,startNext);
     assert.equal((await check()).previous.status,"accepted");
     assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}' and node_id='${source}'`),"0");
     assert.equal(query(`select count(*) from public.knowledge_evidence where user_id='${student}' and node_id='${source}'`),"0");
@@ -1165,6 +1343,7 @@ async function run() {
       commit;`);
     query(`update public.course_assignments set point_placement='{"nodeId":"${source}","required":true}' where course_id='${platform}' and id='${exercise}'`);
     assert.match((await check()).eligibility.reason,/必学微学习/);
+    await platformLocked(/必学微学习/);
     const loc={pathId,unitId,stepId,expectedRevision:1,expectedUserId:student};
     const desc=await call(student,"micro",null,{...loc,action:"resolve-h5p",contentRef:stepId});
     assert.equal(desc.contentRevision,1);
@@ -1177,6 +1356,7 @@ async function run() {
     assert.equal((await call(student,"micro",null,answer)).attemptId,credited.attemptId);
     assert.equal(query(`select decision from private.micro_progress_review where path_id='${pathId}'`),"exact");
     assert.equal((await check()).eligibility.reason,null);
+    await call("second-login","learning",null,startNext);
     const readProgress=async()=>{
       const view=await call(student,"micro");
       return {path:view.pathProgress.find(r=>r.pathId===pathId),unit:view.unitProgress.find(r=>r.unitId===unitId)};
@@ -1185,6 +1365,8 @@ async function run() {
     assert.equal((await readProgress()).path.status,"completed");
     query(`update public.h5p_contents set storage_path=id::text||'/2',revision=2,package_sha256=repeat('c',64) where id='${stepId}'`);
     const changedMicro=await readProgress();
+    await platformLocked(/必学微学习/);
+    console.log("PASS A03 platform browser AI retains server gates for review, required Micro and revised content");
     assert.match((await check()).eligibility.reason,/必学微学习/);
     assert.equal(changedMicro.path.status,"in_progress");
     assert.equal(changedMicro.path.currentStepId,stepId);
