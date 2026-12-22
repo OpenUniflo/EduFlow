@@ -26,7 +26,7 @@ it("loads beyond the REST cap, overriding only the author's own previous revisio
   expect(pages).toEqual(Array.from({length:13},(_,i)=>i*100));
   expect(points).toHaveLength(1201);
   expect(points[0]).toMatchObject({id:"p0",draft:true,revisionId:"draft"});
-  expect(points.at(-1)?.id).toBe("p1200");
+  expect(points[points.length-1]?.id).toBe("p1200");
 });
 it("bounds each response by encoded size and resumes without dropping a point",async()=>{
   const {pages,load}=database(5,"学".repeat(300000));
