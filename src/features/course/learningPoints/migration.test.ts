@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { routeOnlyRuntime as runtime } from "../runtime/courseFoundation.fixture";
+import { planPointMigration } from "./migration";
+
+const platform = { kind: "platform" as const, runtime };
+const coverage = runtime.curriculumCoverages[0];
+const proof = {
+  positionKey: planPointMigration(platform).positions[0].key,
+  nodeId: coverage.nodeId, revisionId: "original", originalDigest: "a".repeat(64), retainedDigest: "a".repeat(64),
+};
+
+describe("P1 learning point dry run", () => {
+  it("A46 preserves verified additions, separates changed content and quarantines missing evidence", () => {
+    expect(planPointMigration(platform).positions[0].action).toBe("review");
+    expect(planPointMigration(platform, [proof])).toMatchObject({ unresolved: 0, positions: [{ action: "reference" }] });
+    const changed = { ...proof, retainedDigest: "b".repeat(64) };
+    expect(planPointMigration(platform, [changed]).positions[0].action).toBe("copy");
+    expect(planPointMigration(platform, [proof, changed]).positions[0].action).toBe("review");
+    expect(planPointMigration(platform, [{ ...proof, nodeId: "another" }]).unresolved).toBe(1);
+    expect(planPointMigration(platform, [{ ...proof, retainedDigest: "" }]).unresolved).toBe(1);
+  });
+
+  it("never applies another course revision's evidence", () => {
+    const next = { ...platform, runtime: { ...runtime, revision: "updated" } };
+    expect(planPointMigration(next, [proof])).toMatchObject({ unresolved: 2, unusedProofs: [proof.positionKey] });
+  });
+
+  it("keeps one task for multiple ordered positions, retaining unplaced and broken tasks", () => {
+    const source = { ...platform, runtime: {
+      ...runtime,
+      curriculumCoverages: [{ ...coverage, id: "second", order: 1 }, coverage],
+      assignments: ["shared", "unplaced", "broken"].map((id, order) => ({
+        id, order, title: id, courseId: runtime.course.id, mode: "instruction" as const,
+        requirements: [], acceptanceCriteria: [], description: "", expectedOutput: "",
+      })),
+      assignmentCoverages: ["shared", "broken", "missing"].map(assignmentId => ({
+        id: assignmentId, assignmentId, role: "practice" as const,
+        nodeId: assignmentId === "broken" ? "unknown" : coverage.nodeId,
+      })),
+    }};
+    const report = planPointMigration(source);
+    expect(report.assignments.map(row => row.reason)).toEqual(["ambiguous", "unplaced", "invalid-coverage"]);
+    expect(report.assignments[0].candidates).toEqual(report.positions.map(row => row.key));
+    expect(report.positions[0].key).toBe(proof.positionKey);
+    expect(report.orphanLinks).toEqual(["missing"]);
+    expect(planPointMigration(source)).toEqual(report);
+  });
+
+  it("does not grant access from a class map or drop a release missing from that map", () => {
+    const node = { id: coverage.nodeId, title: "", content: "", tasks: [{ id: "hidden", title: "" }], materials: [] };
+    const source = { kind: "class" as const, classId: "a", courseId: runtime.course.id, revision: 1,
+      releasedTaskIds: ["issued"], map: { title: "", chapters: [{ id: "chapter", title: "", nodes: [node, node] }] } };
+    const report = planPointMigration(source);
+    expect(report.conflicts).toHaveLength(1);
+    expect(report.assignments[0].reason).toBe("not-issued");
+    expect(report.missingFromMap).toEqual(["issued"]);
+    expect(report.positions[0].key).not.toBe(planPointMigration({ ...source, classId: "b" }).positions[0].key);
+  });
+});
