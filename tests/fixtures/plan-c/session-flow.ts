@@ -851,6 +851,8 @@ async function run() {
       insert into public.micro_steps(id,unit_id,position,kind,title,content,interaction)
         values('${stepId}','${unitId}',1,'interaction','Step','Sample','{"type":"h5p","contentRef":"${stepId}","completionPolicy":"passed"}');
       commit;`);
+    query(`update public.course_assignments set point_placement='{"nodeId":"${source}","required":true}' where course_id='${platform}' and id='${exercise}'`);
+    assert.match((await check()).eligibility.reason,/必学微学习/);
     const loc={pathId,unitId,stepId,expectedRevision:1,expectedUserId:student};
     const desc=await call(student,"micro",null,{...loc,action:"resolve-h5p",contentRef:stepId});
     assert.equal(desc.contentRevision,1);
@@ -862,6 +864,27 @@ async function run() {
     assert.equal(credited.correct,true);
     assert.equal((await call(student,"micro",null,answer)).attemptId,credited.attemptId);
     assert.equal(query(`select decision from private.micro_progress_review where path_id='${pathId}'`),"exact");
+    assert.equal((await check()).eligibility.reason,null);
+    const readProgress=async()=>{
+      const view=await call(student,"micro");
+      return {path:view.pathProgress.find(r=>r.pathId===pathId),unit:view.unitProgress.find(r=>r.unitId===unitId)};
+    };
+    query(`update public.micro_learning_paths set revision=2 where id='${pathId}'`);
+    assert.equal((await readProgress()).path.status,"completed");
+    query(`update public.h5p_contents set storage_path=id::text||'/2',revision=2,package_sha256=repeat('c',64) where id='${stepId}'`);
+    const changedMicro=await readProgress();
+    assert.match((await check()).eligibility.reason,/必学微学习/);
+    assert.equal(changedMicro.path.status,"in_progress");
+    assert.equal(changedMicro.path.currentStepId,stepId);
+    assert.deepEqual(changedMicro.unit.completedStepIds,[]);
+    assert.equal(query(`select status from public.user_micro_path_progress where path_id='${pathId}'`),"completed");
+    const freshMicro=await call(student,"micro",null,{...answer,expectedRevision:2,idempotencyKey:crypto.randomUUID(),
+      submission:{...submission,contentRevision:2,packageHash:"c".repeat(64),eventId:"second"}});
+    assert.equal((await check()).eligibility.reason,null);
+    assert.ok(freshMicro.attemptId && freshMicro.attemptId!==credited.attemptId);
+    assert.equal((await readProgress()).path.status,"completed");
+    assert.equal(query(`select count(*) from private.micro_progress_review where path_id='${pathId}'`),"2");
+    console.log("PASS compatible progress, changed package reopens without writing, resubmit preserves history");
     console.log("PASS authenticated H5P descriptor, stale package rejection and single verified attempt");
   }
   console.log(

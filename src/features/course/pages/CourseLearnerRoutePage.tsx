@@ -1,3 +1,4 @@
+import { courseMicroAsset } from "@/features/course/requiredMicro";
 import "../classroom/trail.css";
 import { PersonalCourseWork } from "../path/PersonalCourseWork";
 import { PersonalGoalRoute } from "@/features/course/path/PersonalGoalRoute";
@@ -80,8 +81,7 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
       microFor: (nodeId): HomeMicroAsset | undefined => {
         const next = decision?.nextAction;
         const pathId = next?.resourceKind === "micro" && next.nodeId === nodeId ? next.resourceId : undefined;
-        const path = applicationServices.microLearningRepository.getPath(nodeId, { courseId, mode: "learn", pathId });
-        return path ? { pathId: path.id, title: path.title, estimatedMinutes: path.estimatedMinutes } : undefined;
+        return courseMicroAsset(applicationServices.microLearningRepository,courseId,nodeId,pathId);
       },
       titleFor: (nodeId) => titles.get(nodeId)
     });

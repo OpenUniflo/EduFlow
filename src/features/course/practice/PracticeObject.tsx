@@ -1,3 +1,5 @@
+import { pendingLearnPath } from "../requiredMicro";
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { checkFileCopies } from "@/features/workflow/browser/localFiles";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
@@ -396,13 +398,22 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const courseState = applicationServices.learningProgressRepository.getCourseState(session.userId, courseId);
   const coverages = runtime?.assignmentCoverages.filter((item) => item.assignmentId === assignmentId) ?? [];
   const visibleGraph = useMemo(() => applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId)), [revision, session.userId]);
-  const eligibility = runtime && assignment ? courseAssignmentEligibility(runtime, assignment.id, knowledge, courseState,visibleGraph) : null;
+  const pendingPaths=new Map<string,string>();
+  if(coursePreviewEnabled && assignment){
+    const ids=assignment.pointPlacement?[assignment.pointPlacement.nodeId]:coverages.map(c=>c.nodeId);
+    for(const id of ids){
+      const path=pendingLearnPath(applicationServices.microLearningRepository,courseId,id);
+      if(path)pendingPaths.set(id,path.id);
+    }
+  }
+  const eligibility = runtime && assignment ? courseAssignmentEligibility(runtime, assignment.id, knowledge, courseState,visibleGraph,pendingPaths.size>0) : null;
   const nodeTitle = useMemo(() => new Map(visibleGraph.nodes.map((node) => [node.id, node.title])), [visibleGraph]);
   const nodeMastery = useMemo(() => new Map(visibleGraph.nodes.map((node) => [node.id, node.masteryCriteria])), [visibleGraph]);
-  const missingKnowledgeIds = useMemo(() => {
+  const uncoveredKnowledgeIds = useMemo(() => {
     const statusByNode = new Map(knowledge.map((record) => [record.nodeId, record.status]));
     return [...new Set(coverages.map((coverage) => coverage.nodeId))].filter((nodeId) => !satisfiesTeachingPrerequisite(statusByNode.get(nodeId)));
   }, [coverages, knowledge]);
+  const missingKnowledgeIds = pendingPaths.size ? [...pendingPaths.keys()] : uncoveredKnowledgeIds;
   const missingAssignments = runtime?.assignmentDependencies
     .filter(edge => edge.targetAssignmentId === assignmentId && edge.strength === "hard" && courseState.assignmentStates[edge.sourceAssignmentId]?.status !== "accepted")
     .flatMap(edge => runtime.assignments.filter(item => item.id === edge.sourceAssignmentId)) ?? [];
@@ -909,7 +920,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   }) : null;
   const returnToLearning = onReturn ?? (() => navigate(`/courses/${encodeURIComponent(courseId)}`));
   function learnMissingKnowledge(nodeId: string) {
-    const micro = applicationServices.microLearningRepository.getPath(nodeId, { courseId, mode: "learn" });
+    const micro = applicationServices.microLearningRepository.getPath(nodeId, { courseId, mode: "learn",pathId:pendingPaths.get(nodeId) });
     if (micro) {
       const target = createMicroLearningNavigation(nodeId, { courseId, pathId: micro.id, returnTo: `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}` });
       navigate(target.to, { state: target.state });

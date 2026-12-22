@@ -12,7 +12,7 @@ import type { KnowledgeGraph, KnowledgeNode } from "@/features/knowledge/types";
 import { chapterDisplayNumbers } from "@/shared/learning/chapterNumbering";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 
-export type HomeMicroAsset = { pathId: string; title: string; estimatedMinutes?: number };
+export type HomeMicroAsset = { pendingRequired?:boolean; pathId: string; title: string; estimatedMinutes?: number };
 
 export type CourseChapterGroup = {
   id: string;
@@ -84,6 +84,7 @@ export function buildHomeCourseProjection(input: {
   }
   const assignments = projectRouteAssignments({
     orderedNodeIds,
+    pendingMicroNodes:new Set([...microByNode].filter(([,m])=>m.pendingRequired).map(([id])=>id)),
     accessiblePoints: input.graph && accessiblePracticePoints(orderedNodeIds,statusByNode,
       input.graph.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(input.runtime.course.id)?[e]:[])),
     assignments: input.runtime.assignments.map((assignment) => ({
@@ -118,6 +119,7 @@ export function buildHomeCourseProjection(input: {
   }
   const done=(a:typeof assignments[number])=>meetsAssignmentRequirement(a.status,a.completionCriterion);
   const pointComplete=(id:string)=>{
+    if(microByNode.get(id)?.pendingRequired)return false;
     const items=byPoint.get(id)??[];
     const practiceOnly=items.length>0 && items.every(a=>a.pointPlacement?.nodeId===id) && !microByNode.has(id);
     const learned=satisfiesTeachingPrerequisite(statusByNode.get(id));

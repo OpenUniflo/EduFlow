@@ -25,6 +25,6 @@ export async function verifiedPracticePoint(client:SupabaseClient,userId:string,
   if(!point)return false;
   const coverage=await client.from("curriculum_coverages").select("node_id")
     .eq("course_id",courseId).eq("node_id",point.nodeId).limit(1).maybeSingle();
-  return !!dataOrThrow(coverage.data,coverage.error,"Practice point position")
-    && (await allowedPracticePoints(client,userId,courseId)).has(point.nodeId);
+  return dataOrThrow(coverage.data,coverage.error,"Practice point position")
+    && (await allowedPracticePoints(client,userId,courseId)).has(point.nodeId) ? point : false;
 }

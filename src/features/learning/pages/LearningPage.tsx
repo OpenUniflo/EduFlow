@@ -1,3 +1,4 @@
+import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { readAccountData } from "@/shared/browser/accountStore";
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
 import { browserAI, browserFirstRelease } from "@/shared/browser/release";
@@ -1022,8 +1023,7 @@ function projectHomeCourse(
     courseState,
     ...(decision ? { decision } : {}),
     microFor: (nodeId): HomeMicroAsset | undefined => {
-      const path = applicationServices.microLearningRepository.getPath(nodeId, { courseId: runtime.course.id, mode: "learn" });
-      return path ? { pathId: path.id, title: path.title, estimatedMinutes: path.estimatedMinutes } : undefined;
+      return courseMicroAsset(applicationServices.microLearningRepository,runtime.course.id,nodeId);
     },
     titleFor: (nodeId) => titles.get(nodeId)
   });

@@ -48,3 +48,35 @@ it("uses the same receipt criterion on Home, route and chapter without changing 
   expect(projection("accepted").segment.complete).toBe(false);
   expect(projection("accepted").routeStatus).toBe("in_progress");
 });
+
+it("keeps a mastered point but reopens Home, navigation and practice when an added Micro is due",async()=>{
+  const {buildHomeCourseProjection}=await import("../path/courseLearnerProjection");
+  const {computeNavigationPlan}=await import("@/shared/learning/navigationEngine");
+  const projection=buildHomeCourseProjection({
+    runtime,records:[{nodeId,status:"mastered"}],graph,courseState:state,
+    microFor:()=>({pathId:"added",title:"New",pendingRequired:true})
+  });
+  expect(projection.knowledgeStatusByNode.get(nodeId)).toBe("mastered");
+  expect(projection.segment.complete).toBe(false);
+  expect(projection.routeStatus).not.toBe("completed");
+  expect(projection.assignments[0].eligibility.reason).toContain("必学微学习");
+  const input={courseId,targetNodeIds:[nodeId],nodes:[{id:nodeId,title:"Sample",lessonOrder:0,coverageOrder:0}],
+    prerequisiteEdges:[],knowledgeStatuses:{[nodeId]:"mastered" as const},assignments:[],assignmentOutcomes:{},
+    materials:[],microPaths:[{id:"added",nodeId,order:0,required:true}],completedMicroPathIds:[]};
+  expect(computeNavigationPlan(input).path[0].state).toBe("skipped");
+  expect(computeNavigationPlan({...input,enforceRequiredMicro:true}).nextAction.resourceId).toBe("added");
+  expect(computeNavigationPlan({...input,enforceRequiredMicro:true,completedMicroPathIds:["added"]}).path[0].state).toBe("skipped");
+});
+
+it("does not replace base requirements with additions or include a different course",async()=>{
+  const {pendingLearnPath}=await import("../requiredMicro");
+  const basePath={id:"base",knowledgeId:nodeId,title:"Sample",mode:"learn" as const,required:true,scope:"global" as const,status:"published" as const,estimatedMinutes:2,units:[]};
+  const completed=new Set<string>();
+  const reader={listPathsForKnowledge:()=>[{...basePath,id:"additional",courseId},{...basePath,id:"another",courseId:"other"},basePath,{...basePath,id:"optional",required:false}],
+    getPathProgress:(id:string)=>completed.has(id)?{pathId:id,status:"completed" as const,updatedAt:"2026-01-01"}:undefined};
+  expect(pendingLearnPath(reader,courseId,nodeId)?.id).toBe("base");
+  completed.add("base");
+  expect(pendingLearnPath(reader,courseId,nodeId)?.id).toBe("additional");
+  completed.add("additional");
+  expect(pendingLearnPath(reader,courseId,nodeId)).toBeUndefined();
+});

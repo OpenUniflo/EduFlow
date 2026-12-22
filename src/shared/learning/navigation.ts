@@ -18,6 +18,7 @@ export type NavigationEngineInput = {
   nodes: NavigationNode[];
   prerequisiteEdges: Array<{ source: string; target: string; strength?: "hard" | "soft" }>;
   knowledgeStatuses: Record<string, NavigationKnowledgeStatus | undefined>;
+  enforceRequiredMicro?: boolean;
   microPaths: NavigationAsset[];
   completedMicroPathIds: string[];
   assignments: NavigationAsset[];

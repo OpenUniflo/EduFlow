@@ -1,3 +1,5 @@
+import { planCPreview } from "./planCPreview.js";
+import { currentMicroProgress } from "./currentMicro.js";
 import {accessiblePracticePoints,practicePlacement} from "../../src/shared/learning/practicePlacement.js";
 import {assignmentFields} from "./practicePlacement.js";
 import { readPersonalLearning } from "./personalLearning.js";
@@ -76,9 +78,19 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   const revisions = await fetchNavigationRowsByChunks(revisionIds, (chunk) => client.from("knowledge_node_revisions").select("id,title").in("id", chunk).order("id"), "Navigation Knowledge title lookup");
   const titleByRevision = new Map(revisions.map((row) => [text(row, "id"), text(row, "title")]));
   const courseMicroNodeIds = new Set(courseMicro.map((row) => text(row, "knowledge_id")));
-  const preferredMicroRows: Array<Row & { navigation_order: number }> = [...courseMicro.map((row): Row & { navigation_order: number } => ({ ...row, navigation_order: 0 })), ...globalMicro.filter((row) => courseNodeIds.has(text(row, "knowledge_id")) && !courseMicroNodeIds.has(text(row, "knowledge_id"))).map((row): Row & { navigation_order: number } => ({ ...row, navigation_order: 1 }))];
-  const microPaths = preferredMicroRows.map((row): NavigationAsset => ({ id: text(row, "id"), nodeId: text(row, "knowledge_id"), order: row.navigation_order, required: Boolean(row.required) }));
+  const enforceRequiredMicro=planCPreview();
+  const baseIds=new Set(globalMicro.map(row=>row.id));
+  const courseIds=new Set(courseMicro.map(row=>row.id));
+  const preferredMicroRows = [...courseMicro,...globalMicro.filter(row=>
+    courseNodeIds.has(text(row,"knowledge_id")) && !courseIds.has(row.id)
+    && (!courseMicroNodeIds.has(text(row,"knowledge_id")) || (enforceRequiredMicro && row.required))
+  )];
+  const microPaths = preferredMicroRows.map((row): NavigationAsset => ({
+    id:text(row,"id"),nodeId:text(row,"knowledge_id"),required:Boolean(row.required),
+    order:enforceRequiredMicro && row.required && baseIds.has(row.id) ? -1 : courseIds.has(row.id)?0:1
+  }));
   const completedMicroRows = await fetchNavigationRowsByChunks(microPaths.map((path) => path.id), (chunk) => client.from("user_micro_path_progress").select("path_id,status").eq("user_id", userId).eq("status", "completed").in("path_id", chunk).order("path_id"), "Navigation Micro progress lookup");
+  await currentMicroProgress(server,userId,completedMicroRows);
   const assignmentOrder = new Map(assignmentRows.map((row) => [text(row, "id"), Number(row.display_order)]));
   const assignments = assignmentCoverageRows
     .sort((left, right) => {
@@ -103,8 +115,8 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     nodes: nodes.map(row => ({ id: text(row, "id"), title: titleByRevision.get(text(row, "current_revision_id")) ?? text(row, "id"), lessonOrder: 0, coverageOrder: 0 })),
     prerequisiteEdges: route.prerequisiteEdges,
     knowledgeStatuses: Object.fromEntries(states.map((row) => [text(row, "node_id"), text(row, "status") as NavigationKnowledgeStatus])),
-    microPaths,
-    completedMicroPathIds: completedMicroRows.map((row) => text(row, "path_id")),
+    microPaths,enforceRequiredMicro,
+    completedMicroPathIds: completedMicroRows.filter(row=>row.status==="completed").map((row) => text(row, "path_id")),
     assignments,
     assignmentOutcomes: outcomes,
     materials: (() => { const order = new Map(materialsRows.map((row) => [text(row, "id"), Number(row.display_order)])); return materialCoverageRows.map((row) => ({ id: text(row, "material_id"), nodeId: text(row, "node_id"), order: order.get(text(row, "material_id")) ?? 0 })); })()
@@ -130,6 +142,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   }
   const routeAssignments = projectRouteAssignments({
     orderedNodeIds: nodeIds,
+    pendingMicroNodes:enforceRequiredMicro?new Set(microPaths.filter(p=>p.required && !input.completedMicroPathIds.includes(p.id)).map(p=>p.nodeId)):undefined,
     accessiblePoints:accessiblePracticePoints(nodeIds,new Map(states.map(row=>[text(row,"node_id"),text(row,"status")])),route.prerequisiteEdges),
     assignments: assignmentRows.map((row) => ({ pointPlacement:practicePlacement(row.point_placement),assignmentId: text(row, "id"), title: text(row, "id"), order: Number(row.display_order) })),
     coverages: assignments.map((item) => ({ ...item, assignmentId: item.id })),
@@ -147,6 +160,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     nodes: [...input.nodes].sort((left, right) => left.id.localeCompare(right.id)),
     prerequisiteEdges: [...input.prerequisiteEdges].sort((left, right) => `${left.source}:${left.target}`.localeCompare(`${right.source}:${right.target}`)),
     knowledgeStatuses: Object.fromEntries(Object.entries(input.knowledgeStatuses).sort(([left], [right]) => left.localeCompare(right))),
+    ...(enforceRequiredMicro?{enforceRequiredMicro}:{}),
     microPaths: [...input.microPaths].sort((left, right) => `${left.nodeId}:${left.id}`.localeCompare(`${right.nodeId}:${right.id}`)),
     completedMicroPathIds: [...input.completedMicroPathIds].sort(),
     assignments: [...input.assignments].sort((left, right) => `${left.nodeId}:${left.id}`.localeCompare(`${right.nodeId}:${right.id}`)),

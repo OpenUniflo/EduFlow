@@ -61,7 +61,7 @@ begin
       end if;
     end loop;
   end loop;
-  foreach name in array array['class_external_blocks','class_micro_progress','class_output_connections',
+  foreach name in array array['class_external_blocks','class_micro_progress','micro_progress_gaps','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
     'revoke_practice_output','save_linked_practice_output','save_practice_output','start_class_delivery',

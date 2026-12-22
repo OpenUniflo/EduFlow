@@ -1,3 +1,4 @@
+import { hasPendingMicro } from "./currentMicro.js";
 import { verifiedPracticePoint } from "./practicePlacement.js";
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { assignmentEligibility } from '../../src/shared/learning/assignmentEligibility.js';
@@ -23,9 +24,11 @@ export async function readAssignmentEligibility(client: SupabaseClient, userId: 
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, 'Assignment Course Knowledge lookup');
   const knowledge = dataOrThrow(knowledgeResult.data as Row[] | null, knowledgeResult.error, 'Assignment readiness lookup');
   const states = dataOrThrow(dependencyStatesResult.data as Row[] | null, dependencyStatesResult.error, 'Assignment prerequisite state lookup');
+  const point=!coverage.length && !actionContext && await verifiedPracticePoint(client,userId,courseId,assignmentId);
   return { previous, coverage, eligibility: assignmentEligibility({
     // Caller has already revalidated published Course and owned Assignment.
-    verifiedPracticePoint: !coverage.length && !actionContext && await verifiedPracticePoint(client,userId,courseId,assignmentId),
+    verifiedPracticePoint: !!point,
+    pendingMicro: !actionContext && !browserReview && await hasPendingMicro(client,userId,courseId,point?[point.nodeId]:ids),
     published: true, coverageValid: ids.every(id => nodes.some(row => (actionContext ? row.id : row.node_id) === id)),
     // Only the verified edge target is being formed by this practice. Other coverage
     // and AssignmentDependency requirements keep the ordinary Assignment rules.

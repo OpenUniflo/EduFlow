@@ -1,3 +1,4 @@
+import { currentMicroProgress } from "../_lib/currentMicro.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { z } from "zod";
 import { learningDataHash, readLearningData } from "../_lib/learningData.js";
@@ -87,6 +88,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const steps = dataOrThrow(stepsResult.data as Row[] | null, stepsResult.error, "Micro steps query");
     const pathProgress = dataOrThrow(pathProgressResult.data as Row[] | null, pathProgressResult.error, "Micro path progress query");
     const unitProgress = dataOrThrow(unitProgressResult.data as Row[] | null, unitProgressResult.error, "Micro unit progress query");
+    if(user && planCPreview()) await currentMicroProgress(createServerSupabase(),user.id,pathProgress,unitProgress);
     json(response, 200, {
       paths: paths.map((path) => ({
         revision: Number(path.revision),
@@ -177,6 +179,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (started.error?.code === "PT409") throw new ApiError(409, "route_version_conflict", "路线已更新，请重新载入。");
     if (started.error?.code === "42501") throw new ApiError(403, "teaching_prerequisite_required", "当前路线或必须前置不允许开始学习。");
     const progress = dataOrThrow(started.data as Row | null, started.error, "Atomic Micro start");
+    if(planCPreview())await currentMicroProgress(createServerSupabase(),user.id,[progress]);
     json(response, 200, { progress: mapProgress(progress) });
     return;
   }

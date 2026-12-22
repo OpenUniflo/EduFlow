@@ -1,3 +1,4 @@
+import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { useEffect, useMemo, useState } from "react";
 import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
@@ -40,8 +41,7 @@ export function useCourseProjection(session: MockSession, courseId: string | nul
       courseState,
       ...(decision ? { decision } : {}),
       microFor: (nodeId) => {
-        const path = applicationServices.microLearningRepository.getPath(nodeId, { courseId: runtime.course.id, mode: "learn" });
-        return path ? { pathId: path.id, title: path.title, estimatedMinutes: path.estimatedMinutes } : undefined;
+        return courseMicroAsset(applicationServices.microLearningRepository,runtime.course.id,nodeId);
       },
       titleFor: (nodeId) => graphTitles.get(nodeId)
     });

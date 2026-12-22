@@ -9,6 +9,7 @@ export function projectRouteAssignments<T extends FirstSegmentPracticeAsset & { 
   knowledgeStatuses: ReadonlyMap<string, string>;
   assignmentStatuses: ReadonlyMap<string, string>;
   published: boolean;
+  pendingMicroNodes?:ReadonlySet<string>;
   accessiblePoints?:ReadonlySet<string>;
 }) {
   const order = new Map(input.orderedNodeIds.map((id, index) => [id, index]));
@@ -21,6 +22,7 @@ export function projectRouteAssignments<T extends FirstSegmentPracticeAsset & { 
     const status = input.assignmentStatuses.get(assignment.assignmentId);
     const eligibility = assignmentEligibility({
       published: input.published,
+      pendingMicro:nodeIds.some(id=>input.pendingMicroNodes?.has(id)),
       verifiedPracticePoint:!!placement && input.accessiblePoints?.has(placement.nodeId),
       coverageValid: (!placement || !coverage.length) && nodeIds.every((id) => order.has(id)),
       knowledgeStatuses: placement ? [] : nodeIds.map((id) => input.knowledgeStatuses.get(id)),

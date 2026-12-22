@@ -15,7 +15,7 @@ import { satisfiesTeachingPrerequisite } from "./teachingPrerequisites.js";
 export type LearnerEvidenceStatus = "explore" | "learning" | "learned" | "practicing" | "mastered";
 export type AssignmentProgressStatus = "not_started" | "started" | "submitted" | "needs_revision" | "accepted" | "completed";
 
-export type FirstSegmentMicroAsset = { pathId: string; title: string; estimatedMinutes?: number };
+export type FirstSegmentMicroAsset = { pendingRequired?: boolean; pathId: string; title: string; estimatedMinutes?: number };
 export type FirstSegmentPracticeAsset = { assignmentId: string; title: string; estimatedMinutes?: number; available?: boolean; completionCriterion?:CompletionCriterion };
 
 export type FirstSegmentStep =
@@ -57,7 +57,7 @@ export function buildFirstSegment(input: {
     const micro = input.microByNode.get(nodeId);
     const practice = input.practiceByNode.get(nodeId);
     if (micro) {
-      const status = isLearnedStatus(input.knowledgeStatusByNode.get(nodeId)) ? "done" as const : "quiet" as const;
+      const status = !micro.pendingRequired && isLearnedStatus(input.knowledgeStatusByNode.get(nodeId)) ? "done" as const : "quiet" as const;
       steps.push({
         id: `micro:${micro.pathId}`,
         kind: "micro",

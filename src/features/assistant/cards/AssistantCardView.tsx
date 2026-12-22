@@ -1,3 +1,4 @@
+import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { BarChart3, BookOpen, ChevronUp, ClipboardCheck, FileText, Layers, Lightbulb, Maximize2, Network, PanelRight, PenLine, Play, Route, Target, Wrench } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
@@ -634,8 +635,7 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
         courseState,
         decision,
         microFor: (nodeId) => {
-          const path = applicationServices.microLearningRepository.getPath(nodeId, { courseId: card.courseId, mode: "learn" });
-          return path ? { pathId: path.id, title: path.title, estimatedMinutes: path.estimatedMinutes } : undefined;
+          return courseMicroAsset(applicationServices.microLearningRepository,card.courseId,nodeId);
         },
         titleFor: (nodeId) => applicationServices.knowledgeRepository.getNode(nodeId, userKnowledgeAccess(session.userId))?.title
       });
