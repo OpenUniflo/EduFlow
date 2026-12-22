@@ -23,15 +23,21 @@ then return; end if;
 ${guard}`);
 }
 
-export async function prepareLocalBootstrap() {
+export async function prepareLocalBootstrap({ upgrade = false } = {}) {
   const workdir = await mkdtemp(join(tmpdir(), "eduflow-local-"));
   const dest = join(workdir, "supabase");
   await mkdir(join(dest, "migrations"), { recursive: true });
-  const config = (await readFile(new URL("config.toml", source), "utf8"))
+  let config = (await readFile(new URL("config.toml", source), "utf8"))
     .split(/^\[remotes\./m)[0]
     .replace(/^project_id = .*$/m, 'project_id = "eduflow-plan-c-bootstrap"');
   if (!config.includes('project_id = "eduflow-plan-c-bootstrap"') || /\[remotes/.test(config)) {
     throw new Error("Unsafe local project configuration");
+  }
+  const candidate = join(workdir, "candidate");
+  if (upgrade) {
+    config = config.replace("eduflow-plan-c-bootstrap", "eduflow-plan-c-upgrade")
+      .replace(/^(\w*port = )5432(\d)$/gm, (_, prefix, digit) => prefix + "5632" + digit);
+    await mkdir(candidate);
   }
   await writeFile(join(dest, "config.toml"), config);
   await writeFile(join(dest, "seed.sql"), "-- No bootstrap data.\n");
@@ -39,11 +45,13 @@ export async function prepareLocalBootstrap() {
   if (!files.includes(supplement)) throw new Error("Missing historical migration");
   for (const name of files.filter(n => n.endsWith(".sql"))) {
     const sql = await readFile(new URL("migrations/" + name, source), "utf8");
-    await writeFile(join(dest, "migrations", name), bootstrapSql(name, sql));
+    const folder = upgrade && name > "20261216001000_classwork_artifacts.sql"
+      ? candidate : join(dest, "migrations");
+    await writeFile(join(folder, name), bootstrapSql(name, sql));
   }
   return workdir;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(await prepareLocalBootstrap());
+  console.log(await prepareLocalBootstrap({ upgrade: process.argv.includes("--upgrade") }));
 }
