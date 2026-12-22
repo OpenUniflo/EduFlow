@@ -196,8 +196,8 @@ export function MicroStepPanel({choiceId,contextCourseId,path,unitId,step,reposi
   const [answer,setAnswer]=useState<MicroLearningAnswer>(()=>initialAnswer(step.interaction)),[touched,setTouched]=useState(false),[grading,setGrading]=useState<"success"|"retry"|"error"|"pending"|"conflict"|null>(null),[whyOpen,setWhyOpen]=useState(false);
   const [pendingKey,setPendingKey]=useState<string>();
   useEffect(()=>{
-    if(grading==="pending" && pendingKey)return onMicroResolution(pendingKey,setGrading);
-  },[grading,pendingKey]);
+    if(grading==="pending" && pendingKey && session?.userId)return onMicroResolution(pendingKey,setGrading,session.userId);
+  },[grading,pendingKey,session?.userId]);
   const observation=useStepObservation(active && path.revision ? session?.userId : undefined,contextCourseId ?? path.courseId,path.id,path.revision ?? 0,step.id,whyOpen,choiceId);
   const inFlight=useRef(false),interaction=step.interaction,feedbackRef=useRef<HTMLDivElement>(null),lastFeedbackRef=useRef<string|null>(null);
   // Client-reported visible elapsed time only; never used as an attainment signal.

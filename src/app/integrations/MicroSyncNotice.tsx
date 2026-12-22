@@ -1,6 +1,6 @@
 import {observeClasswork} from "@/features/course/classroom/client";
 import {useEffect,useState} from "react";
-import {acknowledgeMicroHistory,microOutboxChanged,microSyncStatus,replayMicro} from "@/features/learning/micro/microOutbox";
+import {acknowledgeMicroHistory,microOutboxChanged,microSyncStatus,observeMicroSync,replayMicro} from "@/features/learning/micro/microOutbox";
 import {applicationServices,refreshLearnerState} from "@/app/services/applicationServices";
 
 export function MicroSyncNotice({owner}:{owner:string}) {
@@ -18,39 +18,48 @@ export function MicroSyncNotice({owner}:{owner:string}) {
     return ()=>{active=false; stop();};
   },[owner]);
   useEffect(()=>{
-    let active=true,running=false;
+    let active=true,running=false,again=false;
+    let latest:string|undefined,initialized=false;
     const inspect=async()=>{
       const next=await microSyncStatus(owner);
       if(active)setStatus(next);
+      return next;
     };
     const sync=async()=>{
-      if(running || !active)return;
+      if(!active)return;
+      if(running){again=true;return;}
       running=true;
       setBusy(true);
       try{
-        await inspect();
+        const before=await inspect();
+        if(!initialized){latest=before.latest; initialized=true;}
         if(!active || !navigator.onLine)return;
         const count=await replayMicro(owner,()=>active);
         if(!active)return;
-        if(count || refreshFailed){
+        const after=await inspect();
+        if(!active)return;
+        if(count || refreshFailed || latest!==after.latest){
           await Promise.all([applicationServices.microLearningRepository.hydrate(owner),refreshLearnerState(owner)]);
           if(active)setRefreshFailed(false);
         }
-        await inspect();
+        latest=after.latest;
       }catch{
         if(active)setRefreshFailed(true);
       }finally{
         running=false;
         if(active)setBusy(false);
+        if(again && active){again=false;void sync();}
       }
     };
     const queued=()=>{void inspect().catch(()=>{});};
+    const stop=observeMicroSync(owner,sync);
     void sync();
     window.addEventListener("online",sync);
     window.addEventListener("focus",sync);
     window.addEventListener(microOutboxChanged,queued);
     return ()=>{
       active=false;
+      stop();
       window.removeEventListener("online",sync);
       window.removeEventListener("focus",sync);
       window.removeEventListener(microOutboxChanged,queued);

@@ -1,0 +1,55 @@
+# v1.6 预览逐项核验
+
+[验收原文](../EduFlow-Plan-C.md) · [环境与数据](PLAN_C_PREVIEW.md) · [批次记录](PLAN_C_ROLLOUT.md)
+
+下表将每项验收定位到可复查的用例或演练。测试名省略了路径和 `.test.ts(x)`，可用 `pnpm exec vitest run 文件名` 复验。批号对应分批记录。第三列需要在同一候选版本下对照，不能根据第二列的部分结果直接签收。托管实测使用隔离测试账号。没有历史样本的项目保留合成结果及证据边界。
+
+| 编号 | 可复查的证据 | 完整场景需核对 |
+|---|---|---|
+| A01 | 第 82–85 批，班级单独发微学习，跨会话恢复 | 同一位置再配材料，核对阅读、零任务与新设备 |
+| A02 | studentPractice，托管三项实践与五份回执 | 逐项对比退回和重交前后的提交数、通过数 |
+| A03 | classPointProgress、dependencies | 必学完成后能实践，待批时不能进入要求通过的下一项 |
+| A04 | classSearch、assistantClassroom，第 55 批 | 两班同一学生逐入口比对版本，加入无权教师对照 |
+| A05 | studentWorkDraft、studentPractice，第 55 批 | 四种学生状态并存时升级模板并核验旧轮补交 |
+| A06 | receiptLinks、class-submitted-works，第 28、78 批 | 分别打开退回、撤回、通过的旧链接及运行详情 |
+| A07 | check-sessions.py、check-ledger.sql | 两端并发撤回与批阅，模拟成功响应丢失后重试，逐笔对账 |
+| A08 | microOutbox，第 63、90 批 | 同设备断网后依次改版、退班、换账号、恢复，核对原请求键 |
+| A09 | receiptLinks、classSearch、classTasks | 从每个入口打开同一历史记录并返回，核对版本与位置 |
+| A10 | rehearse-local.sh、replay-ledger.sql，第 88、89 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |
+| A11 | classPlacement、studentPractice，第 60、64 批 | 同一纯实践点分别公开与发班，全入口检查及零知识证据 |
+| A12 | 第 65 批，平台原始要求和评价来源 | 正反两种关联变化，逐笔核验旧证据和依赖 |
+| A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
+| A14 | migration、legacy-class-review.sql，第 75 批 | 逐项核实未定位任务，确认私有位置不公开 |
+| A15 | workArtifact，第 79、87 批 | 无输出工作流执行后重新打开个人作品，确认无可引用项 |
+| A16 | dependencies、outputContract | 四组关系逐一核对学生端阻断原因 |
+| A17 | dependencies、outputContract | 反向关系可执行时完成一次运行，错型、真死锁均拦截 |
+| A18 | studentWorkDraft、workflowReferenceUpgrade，第 81 批 | 主动升级后再打开旧草稿、旧提交和新编辑版 |
+| A19 | outputSnapshot、workArtifact，第 66 批 | 换班换人读取指定字段与未选字段，核对权限 |
+| A20 | outputConnections | 三条预设只用两条，切换成果视图前后比对坐标 |
+| A21 | 第 26、68 批，跨会话输出恢复 | 撤回来源再从另一设备核对待恢复、可用与历史版本 |
+| A22 | migration、pointProgress、reconcile.sql | 按原版本和位置对账，缺依据的条目保留待核 |
+| A23 | 第 17、87 批，独立学习与练习 | 零选课新账号直接完成未入课公开点并刷新 |
+| A24 | pointProgress、classPointProgress | 先地图后课程，检查新增任务、后续解锁与输出范围 |
+| A25 | pointProgress、classMap | 先课程后地图，再退班核对公共事实与私有正文 |
+| A26 | classMap、classSearch、assistantClassroom | 一点两课比对搜索、助手、深链、历史及输出 |
+| A27 | atlasVisibility、classMapPoints | 地图关闭、课程旧版仍在、访问撤销及换账号 |
+| A28 | classMap、classMapPoints，第 83 批 | 作者草稿、班外教师、发布后修改三方对照 |
+| A29 | chapterScope、classSearch，第 86、88 批 | 两班不同开放范围，逐项检查关系、计数、助手及缓存 |
+| A30 | classMap，第 19、78 批 | 连续撤销两个来源授权，最后仅保留获准历史 |
+| A31 | 第 87 批，独立练习及个人工作流 | 课内不直接引用地图练习，基础互认与评价隔离 |
+| A32 | pointRemoval、classCourseDraftHydration，第 74、83 批 | 空课建点、保存失败、重新保存、移出后核对来源 |
+| A33 | platformReferences、courseReferences | 第二位教师引用、建副本、发布前撤权，直链同样拒绝 |
+| A34 | pointProgress、classPointProgress、studentPractice | 同点两课分别要求提交与通过，比对四入口每次变动后的缺口与时间 |
+| A35 | pointProgress、check-micro.sql，第 62、70 批 | 后台、双端重叠、离线重放和改版未变步骤联合核验 |
+| A36 | outputContract、dependencies | 选做来源设为必需时拒绝，允许改用独立输入时实际完成目标任务 |
+| A37 | outputSnapshot、classPractice，第 68、80 批 | 多案例挑选一项后换设备，追溯教师权限及同步拒绝后的草稿 |
+| A38 | outputConnections、outputContract | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |
+| A39 | classMapPoints、atlasVisibility，第 78、88 批 | 接管、到期、撤权、重加及大图筛选，检查审计链与布局 |
+| A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
+| A41 | courseReferences、platformReferences | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |
+| A42 | courseReferences、platformReferences | 分别对四类改删执行取消、重试，核对整点移动不复制 |
+| A43 | pointProgress、classPointProgress | 简单追加题满分不替代原要求，反向核对原要求完成时间 |
+| A44 | pointProgress、courseReferences | 原版与副本两种先后顺序及再次引用，逐笔对比证据 |
+| A45 | courseReferences、outputContract | 升级、转副本后复核绑定、补充项、旧作品和回执 |
+| A46 | migration、legacy-topology.sql，第 75、88 批 | 仅追加、改删、缺来源分别判定，两轮对账身份及证据 |
+| A47 | pointProgress、classPointProgress | 选学原点加本课必做，再检查整点跳过或晚发不授予完成 |

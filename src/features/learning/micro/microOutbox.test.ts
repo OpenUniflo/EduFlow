@@ -1,6 +1,6 @@
 import {beforeEach,expect,it,vi} from "vitest";
 import {ApiRequestError} from "@/shared/api/apiClient";
-import {replayMicro,sendVersionedMicro,microSyncStatus,acknowledgeMicroHistory,MicroPendingError} from "./microOutbox";
+import {onMicroResolution,replayMicro,sendVersionedMicro,microSyncStatus,acknowledgeMicroHistory,MicroPendingError} from "./microOutbox";
 
 const {store,api}=vi.hoisted(()=>({store:new Map(),api:vi.fn()}));
 vi.mock("@/shared/api/apiClient",()=>({
@@ -44,4 +44,29 @@ it("retains ambiguous outcomes, removes answer data on definitive rejection and 
   await acknowledgeMicroHistory("a");
   expect((await microSyncStatus("a")).unseen).toEqual([]);
   expect(store.get("a").history).toHaveLength(1);
+});
+
+it.each([true,false])("restores only the matching local sync receipt after a late mount (correct=%s)",async correct=>{
+  await expect(sendVersionedMicro(body)).rejects.toBeInstanceOf(MicroPendingError);
+  api.mockResolvedValue({correct});
+  await replayMicro("a",()=>true);
+  const local=vi.fn(),foreign=vi.fn();
+  const stop=onMicroResolution(body.idempotencyKey,local,"a");
+  const other=onMicroResolution(body.idempotencyKey,foreign,"b");
+  await vi.waitFor(()=>expect(local).toHaveBeenCalledWith(correct?"success":"retry"));
+  window.dispatchEvent(new Event("focus"));
+  await Promise.resolve();
+  expect(local).toHaveBeenCalledTimes(1);
+  expect(foreign).not.toHaveBeenCalled();
+  expect(JSON.stringify(store.get("a"))).not.toContain("answer");
+  stop();
+  other();
+});
+
+it("resolves a suspended tab conservatively after the receipt has expired",async()=>{
+  store.set("a",{pending:[],history:[]});
+  const listener=vi.fn();
+  const stop=onMicroResolution(body.idempotencyKey,listener,"a");
+  await vi.waitFor(()=>expect(listener).toHaveBeenCalledWith("conflict"));
+  stop();
 });
