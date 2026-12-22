@@ -62,6 +62,7 @@ describe("Course authoring draft overlay", () => {
     const emptyRuntime={...runtime,course:{...runtime.course,lifecycle:"draft" as const,targetOutcome:undefined},curriculumCoverages:[],assignments:[],assignmentCoverages:[],chapterOutcomes:[],finalProjects:[],materials:[],materialKnowledgeCoverages:[]};
     const result=validateCourseAuthoring(emptyRuntime,graph,emptyCourseAuthoringDraft("course"));
     expect(result.fatal).toContainEqual(expect.objectContaining({code:"missing-learning-route"}));
+    expect(result.fatal.every(isDraftCompletenessIssue)).toBe(true);
     expect(result.summary.knowledgeCount).toBe(0);
   });
   it("saves incomplete nested Micro drafts while keeping them publish-blocking",()=>{

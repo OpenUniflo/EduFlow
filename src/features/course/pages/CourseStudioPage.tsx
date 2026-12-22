@@ -1,3 +1,4 @@
+import {planCoursePointRemoval} from "../authoring/pointRemoval";
 import { ArticleDraftForm } from "../authoring/ArticleDraftForm";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { acceptPlatformReferences, platformReferences, prunePlatformReferences } from "../learningPoints/platformReferences";
@@ -419,6 +420,17 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
 
   function removeSelectedKnowledge() {
     if(!selectedNode||!runtime)return;
+    if(coursePreviewEnabled) {
+      if(!draftState || draftState!==draftRef.current) return;
+      try {
+        const plan=planCoursePointRemoval(draftState,runtime,selectedNode.id,selectedNode.title,courseSkillTreeEdges);
+        if(window.confirm(plan.details.join("\n")) && updateAuthoringDraft(()=>plan.draft)) {
+          setDrawerVisible(false);
+          setDesignActionNotice("已从课程草稿移除学习点，保留任务和历史提交。");
+        }
+      } catch(error) { setDesignActionNotice((error as Error).message); }
+      return;
+    }
     const dependencyCount=courseSkillTreeEdges.filter((edge)=>edge.source===selectedNode.id||edge.target===selectedNode.id).length;
     const message=`从课程移除“${selectedNode.title}”？\n${dependencyCount} 条依赖 · ${selectedNode.assignmentContexts.length} 条 Assignment 覆盖 · ${selectedNode.materialContexts.length} 份课件。\n不会删除全局 Knowledge。`;
     if(!window.confirm(message))return;
@@ -616,7 +628,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
       <section className="atlas-drawer-section"><h3>MaterialCoverage / AssignmentCoverage</h3><p>{node.materialContexts.length} Material 映射 · {node.assignmentContexts.length} Assignment 映射</p></section>
       <MicroAuthoringEditor paths={draftState?.microPaths ?? []} courseId={runtime!.course.id} knowledgeId={node.id} onPathsChange={(paths) => updateAuthoringDraft((state) => ({ ...state, microPaths: paths, microPathsEdited: true }))} />
       <DraftMicroPreview paths={draftState?.microPaths ?? []} knowledgeId={node.id} />
-      <AssignmentAuthoringEditor key={node.id} openTask={coursePreviewEnabled ? id=>setTaskDialog({courseId,node:node.id,id}) : undefined} assignments={draftState?.assignments ?? runtime!.assignments} coverages={draftState?.assignmentCoverages ?? runtime!.assignmentCoverages} courseId={runtime!.course.id} knowledgeId={node.id} onChange={(assignments, assignmentCoverages) => updateAuthoringDraft((state) => ({ ...state, assignments, assignmentCoverages }))} />
+      <AssignmentAuthoringEditor key={node.id} dependencies={runtime!.assignmentDependencies} openTask={coursePreviewEnabled ? id=>setTaskDialog({courseId,node:node.id,id}) : undefined} assignments={draftState?.assignments ?? runtime!.assignments} coverages={draftState?.assignmentCoverages ?? runtime!.assignmentCoverages} courseId={runtime!.course.id} knowledgeId={node.id} onChange={(assignments, assignmentCoverages) => updateAuthoringDraft((state) => ({ ...state, assignments, assignmentCoverages }))} />
       <section className="atlas-drawer-section"><h3>结构与学习资产</h3><div className="atlas-drawer-info-card"><Check size={15} /><span>Course route 结构有效</span></div><p>Material {hasMaterialCoverage ? "已映射" : "待补充"} · Assignment {hasAssignmentCoverage ? "已映射" : "待补充"}</p></section>
       <section className="atlas-drawer-section"><h3>课程覆盖操作</h3><p>移除只影响本课程覆盖，不会删除 Global Knowledge。</p><button className="atlas-secondary danger" onClick={removeSelectedKnowledge}><Trash2 size={14}/>从课程移除</button></section>
     </>;

@@ -49,14 +49,29 @@ report(){
 }
 [[ -s "$dir/verify" ]]
 [[ -s "$dir/replay" ]]
+# Capacity samples are the scratch databases and working directory only. WAL
+# and the original cluster are not included. Time each individual restore.
+peak=0
+sample_capacity(){
+  local db bytes=0
+  for db in "${created[@]}"; do
+    bytes=$((bytes + $(sql "$db" -c "select pg_database_size(current_database())")))
+  done
+  bytes=$((bytes + $(du -sb "$dir" | cut -f1)))
+  if (( bytes > peak )); then peak=$bytes; fi
+  echo "checkpoint=$1 scratch_bytes=$bytes peak_sampled_bytes=$peak"
+}
 restore(){
-  local db=$1 image=$2
+  local db=$1 image=$2 started
+  started=${EPOCHREALTIME/./}
   createdb -T template0 "$db"
   created+=("$db")
   local pattern=' (SCHEMA|EXTENSION) - pgmq '
   pg_restore -l "$image" | grep -E "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$db" "$image"
   sql "$db" -c "set role postgres;select pgmq.create('workflow_v2');"
   pg_restore -l "$image" | grep -Ev "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$db" "$image"
+  echo "image=${image##*/} restore_ms=$(( (${EPOCHREALTIME/./} - started) / 1000 )) archive_bytes=$(stat -c %s "$image")"
+  sample_capacity "${image##*/}"
 }
 dump(){
   pg_dump -Fc --no-publications --no-subscriptions "$1" >"$2"
@@ -103,11 +118,18 @@ parallel_calls(){
 begin;
 $first;
 do \$wait\$
+declare wait_ms numeric;
 begin
   for i in 1..100 loop
     perform pg_stat_clear_snapshot();
-    if exists(select from pg_stat_activity where datname=current_database() and application_name='ef_second'
-      and pg_backend_pid()=any(pg_blocking_pids(pid))) then return; end if;
+    select round(extract(epoch from clock_timestamp()-l.waitstart)*1000,2) into wait_ms
+      from pg_stat_activity a join pg_locks l on l.pid=a.pid and not l.granted
+      where a.datname=current_database() and a.application_name='ef_second'
+        and pg_backend_pid()=any(pg_blocking_pids(a.pid)) and l.waitstart is not null limit 1;
+    if found then
+      raise notice 'race=$label observed_wait_ms=%',wait_ms;
+      return;
+    end if;
     perform pg_sleep(0.02);
   end loop;
   raise exception 'No contention during $label';
@@ -217,6 +239,7 @@ replay commit
 [[ $baseline == "$(report "$name")" && $baseline == "$(report "${name}_recovered")" ]]
 sql "$name" -c "select count(*) as migrations,pg_database_size(current_database()) as bytes from supabase_migrations.schema_migrations"
 du -b "$dir/base" "$dir/current" | cut -f1
+sample_capacity replay
 echo "restored and reconciled after rollback and duplicate replay in ${SECONDS}s"
 INNER
 )"

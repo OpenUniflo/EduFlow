@@ -1,5 +1,5 @@
 import "../classroom/classroom.css";
-import {applyAssignmentEdit} from "./assignmentEdit";
+import {applyAssignmentEdit,linkAssignment,planAssignmentUnlink} from "./assignmentEdit";
 import {OutputContractEditor} from "./OutputContractEditor";
 import {outputContractSchema,type OutputContract} from "../learningPoints/outputContract";
 import { draftPracticeNotice } from "../classroom/practicePresentation";
@@ -8,7 +8,7 @@ import {withoutScores} from "../classroom/assessment"
 import { PracticeSettingsEditor } from "../classroom/PracticeSettingsEditor";
 import type { PracticeSettings } from "../classroom/model";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AssignmentCoverage, AssignmentCoverageRole, CourseAssignment } from "@/features/course/types";
+import type { AssignmentDependency, AssignmentCoverage, AssignmentCoverageRole, CourseAssignment } from "@/features/course/types";
 
 const splitLines = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean);
 
@@ -17,7 +17,7 @@ const splitLines = (value: string) => value.split("\n").map((line) => line.trim(
  * submission). Retired answer/code/trace editors are not offered any more;
  * historical records remain readable through the runtime compatibility layer.
  */
-export function AssignmentAuthoringEditor({ assignments, coverages, courseId, knowledgeId, focus, onChange, dialog, openTask }: { openTask?:(id?:string)=>void; assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {allowCriterion?:boolean;allowPracticeOnly?:boolean; kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
+export function AssignmentAuthoringEditor({ assignments, dependencies=[], coverages, courseId, knowledgeId, focus, onChange, dialog, openTask }: { dependencies?:AssignmentDependency[]; openTask?:(id?:string)=>void; assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {allowCriterion?:boolean;allowPracticeOnly?:boolean; kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
   const linked = useMemo(() => assignments.filter((assignment) => assignment.pointPlacement?.nodeId===knowledgeId || coverages.some((coverage) => coverage.assignmentId === assignment.id && coverage.nodeId === knowledgeId)), [assignments, coverages, knowledgeId]);
   const [title, setTitle] = useState(focus?.title ?? "");
   const [description, setDescription] = useState(focus?.description ?? "");
@@ -101,7 +101,10 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
     setWorkflow(assignment.mode==="workflow");setTemplate(assignment.workflowTemplateId??"");setSettings(taskSettings(assignment.classPractice,assignment.acceptanceCriteria));
     const coverage=coverages.find(c=>c.assignmentId===assignment.id&&c.nodeId===knowledgeId);setRequired(coverage?.required??true);setRole(coverage?.role??"assess");
   };
-  const remove = (assignmentId:string)=>onChange(assignments.map(task=>task.id===assignmentId && task.pointPlacement?.nodeId===knowledgeId ? {...task,pointPlacement:undefined} : task),coverages.filter(c=>!(c.assignmentId===assignmentId&&c.nodeId===knowledgeId)));
+  const remove = (assignmentId:string)=>{
+    const plan=planAssignmentUnlink(assignments,coverages,dependencies,assignmentId,knowledgeId);
+    if(plan && (!openTask || window.confirm(plan.message)))onChange(plan.assignments,plan.coverages);
+  };
   const move = (assignment: CourseAssignment, delta: number) => { const index = assignments.findIndex((item) => item.id === assignment.id); const target = index + delta; if (target < 0 || target >= assignments.length) return; const next = [...assignments]; [next[index], next[target]] = [next[target], next[index]]; onChange(next.map((item, order) => ({ ...item, order })), coverages); };
   const outputEditor=dialog?.allowCriterion && <OutputContractEditor workflow={workflow} assignments={assignments}
     editing={focus?.id} value={contract} change={next=>{markDirty(true);setContract(next);setError("");}}/>;
@@ -150,7 +153,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       {requirementsFields}
       {workflow&&<PracticeSettingsEditor template={template} setTemplate={setTemplate} settings={settings} change={value=>{markDirty(true);setSettings(value);setError("");}}/>}
       {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={create}>{editId?"保存任务修改":"添加任务"}</button>}</>}
-      {!dialog&&!focus&&unlinked.length>0&&<label>关联已有任务<select value="" onChange={e=>{if(e.target.value)onChange(assignments,[...coverages,{id:crypto.randomUUID(),assignmentId:e.target.value,nodeId:knowledgeId,role:"assess",required:true}]);}}><option value="">选择任务</option>{unlinked.map(a=><option value={a.id} key={a.id}>{a.title}{coverages.some(c=>c.assignmentId===a.id)?"":" · 草稿"}</option>)}</select></label>}
+      {!dialog&&!focus&&unlinked.length>0&&<label>关联已有任务<select value="" onChange={e=>{const task=unlinked.find(row=>row.id===e.target.value);if(task)onChange(assignments,linkAssignment(coverages,task,knowledgeId,crypto.randomUUID()));}}><option value="">选择任务</option>{unlinked.map(a=><option value={a.id} key={a.id}>{a.title}{coverages.some(c=>c.assignmentId===a.id)?"":" · 草稿"}</option>)}</select></label>}
     </div>
     {!dialog && !focus && (linked.length ? <div className="atlas-assignment-switcher">{linked.map((assignment) => {
       const coverage = coverages.find((item) => item.assignmentId === assignment.id && item.nodeId === knowledgeId);

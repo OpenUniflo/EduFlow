@@ -1,3 +1,4 @@
+import {linkAssignment,planAssignmentUnlink} from "../authoring/assignmentEdit";
 import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
 import { chapterScope } from "./chapterScope";
@@ -352,8 +353,9 @@ function Editor({
     knowledge:a.pointPlacement ? [] : covered.map(n=>({id:n.id,title:n.title})), prerequisites:[], materials:[...new Map(covered.flatMap(n=>n.materials.map(m=>[m.id,m] as const))).values()]
   } : undefined;
   function linkDraft(id:string, target:string) {
-    if (!orphan.some(a=>a.id===id) || !nodes.some(n=>n.id===target)) return;
-    void commit({...draft,assignmentCoverages:[...runtime.assignmentCoverages,{id:crypto.randomUUID(),assignmentId:id,nodeId:target,role:"assess",required:true}]});
+    const task=orphan.find(a=>a.id===id);
+    if (!task || !nodes.some(n=>n.id===target)) return;
+    void commit({...draft,assignmentCoverages:linkAssignment(runtime.assignmentCoverages,task,target,crypto.randomUUID())});
   }
   function switchEdition(revision:number,group?:string){
     const next=panelParams(params);
@@ -415,7 +417,7 @@ function Editor({
     <button onClick={()=>askKind(true)}>新建任务</button>
     {linkPicker && <ul className="cw-list">{runtime.assignments.filter(a=>!a.pointPlacement && !selected.tasks.some(t=>t.id===a.id)).map(a=><li key={a.id}>
       <button disabled={busy} onClick={async()=>{
-        if(await commit({...draft,assignmentCoverages:[...runtime.assignmentCoverages,{id:crypto.randomUUID(),assignmentId:a.id,nodeId:selected.id,role:"assess",required:true}]}))setLinkPicker(false);
+        if(await commit({...draft,assignmentCoverages:linkAssignment(runtime.assignmentCoverages,a,selected.id,crypto.randomUUID())}))setLinkPicker(false);
       }}>{a.title}{orphan.some(t=>t.id===a.id)?" · 草稿":""}</button></li>)}
       {runtime.assignments.every(a=>a.pointPlacement || selected.tasks.some(t=>t.id===a.id)) && <li>暂无可关联的任务</li>}</ul>}
   </div>;
@@ -674,8 +676,9 @@ function Editor({
       </>}
 
       {covered.some(n=>n.id===node) && <button disabled={busy} onClick={async()=>{
-        if(!window.confirm(`仅解除当前${pointLabel}的关联，不删除任务或历史提交。确认解除？`))return;
-        if(await commit({...draft,assignments:runtime.assignments.map(t=>t.id===taskId ? {...t,pointPlacement:undefined}:t),assignmentCoverages:runtime.assignmentCoverages.filter(c=>c.nodeId!==node || c.assignmentId!==taskId)}))inspect(node);
+        const plan=planAssignmentUnlink(runtime.assignments,runtime.assignmentCoverages,runtime.assignmentDependencies,taskId,node);
+        if(!plan || !window.confirm(plan.message))return;
+        if(await commit({...draft,assignments:plan.assignments,assignmentCoverages:plan.coverages}))inspect(node);
       }}>解除与本{pointLabel}的关联</button>}
       {!covered.length && <label>关联{pointLabel}<select value="" onChange={e=>linkDraft(taskId,e.target.value)}><option value="">选择{pointLabel}</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}
     </>}

@@ -12,9 +12,9 @@ export type CourseAuthoringValidation = {
   summary: { chapterCount: number; knowledgeCount: number; assignmentCoveredCount: number; materialCoveredCount: number; candidateCount: number; dagValid: boolean };
 };
 
-const draftCompletenessCodes = new Set(["required-micro-without-unit", "required-micro-unit-without-step"]);
+const draftCompletenessCodes = new Set(["missing-learning-route", "required-micro-without-unit", "required-micro-unit-without-step"]);
 
-/** Incomplete nested Micro content is saveable as a Draft but remains fatal at Publish. */
+/** An unfinished route or Micro path is saveable as a Draft but remains fatal at Publish. */
 export function isDraftCompletenessIssue(issue: AuthoringValidationIssue) {
   return draftCompletenessCodes.has(issue.code);
 }
@@ -48,7 +48,7 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
 
   const courseNodeIds = new Set(editable.curriculumCoverages.map((coverage) => coverage.nodeId));
   const graphNodeIds = new Set(graph.nodes.map((node) => node.id));
-  if (!courseNodeIds.size) fatal.push({ code: "missing-learning-route", message: "发布前至少需要一个有效的课程 Knowledge route。" });
+  if (!courseNodeIds.size) fatal.push({ code: "missing-learning-route", message: "发布前至少需要在课时中安排一个学习点。" });
   const coveragePairs = editable.curriculumCoverages.map((coverage) => `${coverage.lessonId}:${coverage.nodeId}`);
   if (new Set(coveragePairs).size !== coveragePairs.length) fatal.push({ code: "duplicate-coverage", message: "同一课次不能重复覆盖同一个 Knowledge。" });
   courseNodeIds.forEach((nodeId) => { if (!graphNodeIds.has(nodeId)) fatal.push({ code: "missing-knowledge", message: `课程引用了不存在的 Knowledge：${nodeId}` }); });
