@@ -335,6 +335,48 @@ begin
     raise exception 'An unreviewed submission carried a review timestamp';
   end if;
   perform public.review_class_submission(teacher,submission_key,'accepted','Sample review');
+  declare
+    successor uuid:=gen_random_uuid();
+    proposal jsonb;
+  begin
+    insert into auth.users(id) values(successor);
+    insert into public.profiles(id,role) values(successor,'teacher');
+    update public.profiles set role='student' where id=teacher;
+    if not exists(select from public.courses where id=course and lifecycle='archived')
+      or exists(select from public.class_course_access where course_id=course)
+      or exists(select from public.class_draft_map_points where course_id=course)
+      or has_function_privilege('service_role','private.confirm_class_transfer(jsonb,boolean)','execute')
+      or has_table_privilege('authenticated','public.course_authoring_drafts','insert,update,delete')
+      then raise exception 'Teacher suspension did not freeze access'; end if;
+    begin
+      perform private.class_transfer_preview(course,student);
+      raise exception 'Student could take over course';
+    exception when insufficient_privilege then null;
+    end;
+    proposal:=private.class_transfer_preview(course,successor);
+    begin
+      perform private.confirm_class_transfer(proposal,false);
+      raise exception 'Unconfirmed transfer applied';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      update public.courses set title='Changed after preview' where id=course;
+      perform private.confirm_class_transfer(proposal,true);
+      raise exception 'Stale transfer applied';
+    exception when serialization_failure then null;
+    end;
+    perform private.confirm_class_transfer(proposal,true);
+    if (select count(*) from private.class_maintenance_log where course_id=course and previous_author=teacher)<>2
+      or not exists(select from public.courses where id=course and lifecycle='archived' and author_user_id=successor)
+      or not exists(select from public.course_authoring_drafts where course_id=course and author_user_id=successor)
+      or not exists(select from public.knowledge_nodes where id=point and scope='user' and owner_id=successor::text)
+      or not exists(select from public.knowledge_node_revisions where node_id=point and created_by=teacher::text)
+      or exists(select from public.teaching_classes where teacher_id=successor)
+      or not exists(select from public.class_task_submissions where id=submission_key and feedback='Sample review')
+      then raise exception 'Incorrect transfer, attribution or grading access'; end if;
+    raise sqlstate 'ZX003';
+  exception when sqlstate 'ZX003' then null;
+  end;
   begin
     update public.courses set lifecycle='archived' where id=course;
     if exists(select from public.class_course_access where course_id=course)
