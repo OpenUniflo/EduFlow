@@ -9,7 +9,7 @@ import { readClassMapPage } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
 import { assertSharedEdgesIntact, resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
-import { courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
+import { issuedMicroVersion, courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
 import { chapterScope } from "../../src/features/course/classroom/chapterScope.js";
 import { releaseContent, releaseIssues } from "../../src/features/course/classroom/courseRelease.js";
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
@@ -929,7 +929,10 @@ export default handleApi(async (req, res) => {
         id:row.id,taskId:row.task_id,title:row.requirements.title,revision,publishedAt:""
       })),revision) : snapshot;
       const graph = await readClassCourseGraph(db, course, map, preview ? revision : undefined);
-      json(res,200,{map, graph, classes, classId, revision,
+      const micro=preview ? (await allRows(db.rpc("teacher_issued_micro",{
+        p_teacher:actor,p_class:classId,p_course:course,p_revision:revision
+      }).order("node_id").order("path_id"),"Read issued lesson versions")).map(issuedMicroVersion) : undefined;
+      json(res,200,{map, graph, classes, classId, revision, micro,
         versions:[...new Set(rows.map(row=>row.draft_revision))].sort((a,b)=>b-a),
         tasks:[...latest.values()].map(row=>({...brief(row.requirements),releaseId:row.id}))});
       return;

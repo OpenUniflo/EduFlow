@@ -156,6 +156,11 @@ begin
     exception when sqlstate 'PT409' then
       if sqlerrm<>'micro_active_grant' then raise; end if;
     end;
+    if (select count(*) from public.teacher_issued_micro(teacher,room,course,1) where available)<>2
+      or exists(select from public.teacher_issued_micro(outsider,room,course,1))
+      or exists(select from public.teacher_issued_micro(teacher,second_room,course,1))
+      or exists(select from public.teacher_issued_micro(teacher,room,course,2))
+      then raise exception 'Incorrect teacher preview isolation'; end if;
     if (select count(*) from public.class_issued_micro_progress(student) where available)<>2
       or (select count(*) from public.class_micro_progress(student))<>1
       or exists(select from public.class_issued_micro_progress(outsider))
@@ -164,6 +169,8 @@ begin
       step_hash,criterion_refs,interaction_type,attempt_number,idempotency_key,outcome,completion_accepted)
       values(student,shared_point,path||'-extra',unit||'-extra',step||'-extra',1,repeat('a',64),'[]','read',1,gen_random_uuid()::text,'observed',true);
     update public.micro_steps set content='Changed' where id=step||'-extra';
+    if exists(select from public.teacher_issued_micro(teacher,room,course,1)
+              where source_course_id=course and available) then raise exception 'Preview used newer Micro'; end if;
     if not exists(select from public.class_issued_micro_progress(student)
         where source_course_id=course and completed_at is not null and not available)
       or exists(select from public.class_micro_progress(student) where completed_at is not null)

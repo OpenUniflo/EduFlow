@@ -46,7 +46,7 @@ begin
     'public.class_draft_map_points'::regclass,'public.class_point_audience'::regclass,
     'public.class_task_rounds'::regclass,'private.class_external_prerequisites'::regclass,
     'private.legacy_course_micro'::regclass,'private.course_micro_signatures'::regclass,
-    'private.class_maintenance_log'::regclass,'private.class_micro_steps'::regclass,
+    'private.class_maintenance_log'::regclass,'private.class_micro_steps'::regclass,'private.issued_micro_step_status'::regclass,
     'private.class_point_copy_sources'::regclass,'private.class_reading_ticks'::regclass,
     'private.class_reading_windows'::regclass,'private.class_review_log'::regclass,
     'private.learning_point_migration_ledger'::regclass,'private.micro_progress_review'::regclass,
@@ -68,7 +68,7 @@ begin
       end if;
     end loop;
   end loop;
-  foreach name in array array['class_external_blocks','class_micro_progress','class_issued_micro_progress','micro_progress_gaps','practice_review_terms','class_output_connections',
+  foreach name in array array['class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','practice_review_terms','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading',
     'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability','platform_output_connections',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',

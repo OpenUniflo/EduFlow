@@ -1,3 +1,5 @@
+import {DraftMicroPreview} from "../authoring/DraftMicroPreview";
+import type {IssuedMicroVersion} from "../authoring/previewMicroChoices";
 import {linkAssignment,planAssignmentUnlink} from "../authoring/assignmentEdit";
 import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
@@ -107,7 +109,7 @@ function Editor({
   const past=preview?Number(params.get("revision"))||0:0;
   const classId=past?params.get("classId")??"":"";
   const history=useClassData<{
-    map:ClassCourseMap; tasks:(PracticeTask & {releaseId:string})[];
+    map:ClassCourseMap; micro?:IssuedMicroVersion[]; tasks:(PracticeTask & {releaseId:string})[];
     versions:number[]; classId:string; classes:{id:string;name:string}[];
   }>("teaching-edition",{scope:"class",course:base.course.id,revision:String(past),classId},0,!!past,owner);
   const issued=history.data;
@@ -648,7 +650,15 @@ function Editor({
       </>
     );
   if(panel==="node" && selected){
-    if(preview)detail=<CourseNodeReading map={map} node={selected} taskStates={issuedStates} openNode={id=>inspect(id)} openTask={id=>inspect(node,id)} />;
+    if(preview){
+      const paths=owned.data?.learningPoints ? applicationServices.microLearningRepository.listPathsForKnowledge(node,{mode:"learn"})
+        .filter(path=>path.status==="published" && (path.scope==="global" || path.courseId===base.course.id)) : [];
+      const showMicro=past ? issued?.micro?.some(row=>row.pointId===node) : paths.length>0;
+      detail=<CourseNodeReading map={map} node={selected} taskStates={issuedStates}
+        openNode={id=>inspect(id)} openTask={id=>inspect(node,id)}
+        activities={showMicro ? <DraftMicroPreview key={JSON.stringify([node,past,classId])} knowledgeId={node}
+          issued={past ? issued?.micro : undefined} paths={paths}/> : undefined} simulateReading/>;
+    }
     else detail=<>{detail}<section className="cw-relations"><h3>知识先修</h3>{map.relations?.filter(r=>r.source===node||r.target===node).map(r=><p key={r.id}>{nodes.find(n=>n.id===r.source)?.title} → {nodes.find(n=>n.id===r.target)?.title} {owned.data?.learningPoints && !draft.addedDependencies.some(edge=>edge.id===r.id)
         ? <small>原有先修关系 · 创建副本后可修改</small>
         : <button disabled={busy} onClick={()=>void commit(removeDraftDependency(draft,r.id))}>解除</button>}</p>)}

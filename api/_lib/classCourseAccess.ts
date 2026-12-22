@@ -4,6 +4,14 @@ import { allRows, dataOrThrow } from "./query.js";
 
 const prefix = "access-";
 
+export function issuedMicroVersion(row:Record<string,unknown>) {
+  return {
+    ...(row.source_course_id ? {sourceCourseId:String(row.source_course_id)} : {}),
+    id:String(row.path_id),pointId:String(row.node_id),revision:Number(row.path_revision),
+    title:String(row.title),required:row.required===true,available:row.available===true
+  };
+}
+
 export async function courseAccessForStudent(db: SupabaseClient, actor: string): Promise<CourseAccess[]> {
   // The membership FK removes this grant on withdrawal. The snapshot title
   // belongs to the edition received by this student, never to a later draft.
@@ -32,9 +40,7 @@ export async function courseAccessForStudent(db: SupabaseClient, actor: string):
   for(const row of paths) {
     const key=String(row.access_id);
     const group=byGrant.get(key)??[];
-    group.push({...(row.source_course_id ? {sourceCourseId:String(row.source_course_id)} : {}),
-      id:String(row.path_id),pointId:String(row.node_id),revision:Number(row.path_revision),
-      title:String(row.title),required:row.required===true,available:row.available===true,started:row.started===true,
+    group.push({...issuedMicroVersion(row),started:row.started===true,
       ...(row.completed_at ? {completedAt:Date.parse(String(row.completed_at))} : {})});
     byGrant.set(key,group);
   }

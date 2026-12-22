@@ -21,6 +21,7 @@ export function CourseNodeReading({
   progress,
   notices,
   activities,
+  simulateReading,
 }: DetailProps & {
   openTask(id: string): void;
   openNode(id: string): void;
@@ -28,6 +29,7 @@ export function CourseNodeReading({
   progress?: string;
   notices?:ReactNode;
   activities?:ReactNode;
+  simulateReading?:boolean;
 }) {
   const chapter = map.chapters.findIndex((c) =>
     c.nodes.some((n) => n.id === node.id),
@@ -54,7 +56,7 @@ export function CourseNodeReading({
           <section>
             <h3>学习内容</h3>
             {node.content ? <p className="ct-read">{node.content}</p> : !node.tasks.length && !activities && <p>尚无学习内容。</p>}
-            {activities ?? (node.readingRequired && <p>需确认读完正文{node.minimumReadingSeconds ? "，最低阅读 "+node.minimumReadingSeconds+" 秒" : ""}。</p>)}
+            {activities}{(!activities || simulateReading) && (node.readingRequired && <p>需确认读完正文{node.minimumReadingSeconds ? "，最低阅读 "+node.minimumReadingSeconds+" 秒" : ""}。</p>)}
           </section>
           <section>
             <h3>关联材料</h3>
