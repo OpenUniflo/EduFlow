@@ -1,3 +1,5 @@
+import { deterministicMappingId } from "../course/mapping/deterministicId.js";
+
 /**
  * Conversation source/scoping. Home keeps the main conversation; contextual
  * surfaces (the floating Assistant and the Archive panel) open or resume a
@@ -27,7 +29,12 @@ export function assistantSessionScopeForPath(pathname: string): string {
   const path = pathname.split("?")[0].split("#")[0] || "/";
   const issued = /^\/classwork\/([^/]+)\/course$/.exec(path);
   if (issued) {
-    const params = new URLSearchParams(pathname.split("?")[1]);
+    const params = new URLSearchParams(pathname.split("?")[1]?.split("#")[0]);
+    const point = params.get("point") ?? params.get("focus");
+    if (!params.get("task") && point && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,239}$/.test(point)) {
+      // Keep the full identity in the request, only partition the conversation here.
+      return "page:classwork:" + pathPart(issued[1]) + ":point:" + deterministicMappingId("p", point);
+    }
     const parts = [issued[1], params.get("task"), params.get("receipt")];
     return "page:classwork:" + parts.filter((p):p is string=>!!p).map(pathPart).join(":").slice(0,144);
   }
@@ -84,4 +91,17 @@ export function assistantSessionSourceLabel(source: string | undefined): string 
   if (source.startsWith("page:admin")) return "管理";
   if (source.startsWith("page:teaching")) return "教学";
   return "页面对话";
+}
+
+/** Never send a previous answer to the model as a fallback for a lost grant.
+ * The account's own transcript remains intact for review. */
+export function allowAssistantHistory(source: string, facts: {
+  classroom?: unknown;
+  platformPractice?: unknown;
+  mentions: readonly unknown[];
+}) {
+  const unavailable = (value: unknown) =>
+    typeof value === "object" && value !== null && "unavailable" in value && value.unavailable === true;
+  if (source.startsWith("page:classwork:") && !facts.classroom) return false;
+  return !unavailable(facts.classroom) && !unavailable(facts.platformPractice) && !facts.mentions.some(unavailable);
 }

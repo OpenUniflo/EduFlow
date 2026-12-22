@@ -55,7 +55,7 @@ function usage() {
   return { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
 }
 
-function harness(mode: Mode) {
+function harness(mode: Mode, source = 'home') {
   const records: Array<Record<string, any>> = [];
   const tables: string[] = [];
   const client = {
@@ -75,8 +75,8 @@ function harness(mode: Mode) {
           return query;
         },
         update(value: Record<string, any>) { updateValue = value; return query; },
-        maybeSingle: async () => ({ data: table === 'assistant_sessions' ? { id: 'owned-session', user_id: 'owned' } : null, error: null }),
-        single: async () => ({ data: table === 'assistant_sessions' ? { id: 'owned-session', user_id: 'owned' } : table === 'assistant_messages' ? records[records.length - 1] : null, error: null }),
+        maybeSingle: async () => ({ data: table === 'assistant_sessions' ? { id: 'owned-session', user_id: 'owned', source } : null, error: null }),
+        single: async () => ({ data: table === 'assistant_sessions' ? { id: 'owned-session', user_id: 'owned', source } : table === 'assistant_messages' ? records[records.length - 1] : null, error: null }),
         then(resolve: (result: unknown) => unknown) {
           if (updateValue && table === 'assistant_messages') {
             for (const record of records) {
@@ -310,4 +310,19 @@ it('stores card parts as object references only', async () => {
   const assistant = records.find((record) => record.role === 'assistant') as Record<string, any>;
   expect(Array.isArray(assistant.parts)).toBe(true);
   expect(JSON.stringify(assistant.parts)).not.toContain('display');
+});
+
+it.each(['home', 'page:classwork:access-sample'])('preserves the transcript but drops detached class history for %s', async (source) => {
+  const { model, records } = harness('natural-text', source);
+  records.push(
+    { role: 'user', content: 'Previous question', message_kind: 'text' },
+    { role: 'assistant', content: 'PRIVATE-SAMPLE-REPLY', message_kind: 'text' },
+  );
+  const recorder = responseRecorder();
+  await call(recorder, { source });
+  expect(recorder.status()).toBe(200);
+  const prompt = JSON.stringify((model.doStreamCalls[0] as any).prompt);
+  expect(prompt).toContain('Which course is available?');
+  expect(prompt.includes('PRIVATE-SAMPLE-REPLY')).toBe(source === 'home');
+  expect(records[1].content).toBe('PRIVATE-SAMPLE-REPLY');
 });

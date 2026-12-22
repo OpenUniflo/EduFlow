@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  allowAssistantHistory,
   assistantSessionScopeForPath,
   assistantSessionSourceLabel,
   normalizeAssistantSessionSource,
@@ -47,4 +48,27 @@ it("separates class deliveries and specific feedback without copying arbitrary s
   expect(scope("a","r")).not.toBe(scope("b","r"));
   expect(scope("a","r")).not.toBe(scope("a","s"));
   expect(normalizeAssistantSessionSource(scope("a","r"))).toBe("page:classwork:access-id:a:r");
+});
+
+it("partitions issued points without losing suffixes or leaking arbitrary query values", () => {
+  const entry = "/classwork/access-" + crypto.randomUUID() + "/course?";
+  const point = "a".repeat(180) + ":private";
+  const scope = assistantSessionScopeForPath(entry + "point=" + point + "&draft=hidden");
+  expect(normalizeAssistantSessionSource(scope)).toBe(scope);
+  expect(scope).toBe(assistantSessionScopeForPath(entry + "focus=" + point + "#section"));
+  expect(scope).not.toMatch(/private|hidden/);
+  expect(scope).not.toBe(assistantSessionScopeForPath(entry + "point=" + point + "-2"));
+  expect(scope).not.toBe(assistantSessionScopeForPath(entry));
+  expect(assistantSessionScopeForPath(entry + "point=x&task=a")).toBe(assistantSessionScopeForPath(entry + "task=a"));
+});
+
+it("excludes historical replies when an issued context was removed or fresh authority is unavailable", () => {
+  const page = "page:classwork:access-id";
+  const missing = { unavailable: true };
+  expect(allowAssistantHistory(page, { mentions: [] })).toBe(false);
+  expect(allowAssistantHistory(page, { classroom: missing, mentions: [] })).toBe(false);
+  expect(allowAssistantHistory(page, { classroom: { point: {} }, mentions: [] })).toBe(true);
+  expect(allowAssistantHistory("home", { mentions: [missing] })).toBe(false);
+  expect(allowAssistantHistory("home", { mentions: [], platformPractice: missing })).toBe(false);
+  expect(allowAssistantHistory("home", { mentions: [] })).toBe(true);
 });
