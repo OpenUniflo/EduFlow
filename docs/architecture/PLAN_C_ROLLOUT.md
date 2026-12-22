@@ -67,3 +67,10 @@
 | check-ledger.sql | 私有映射表拒绝浏览器和 service_role 直接访问，验证同来源跨批次重复、同身份副本和错版引用被拒绝，回滚后行数为 0。仅由迁移角色使用，未接入在线写端 |
 
 在隔离本地库复查时，通过容器执行 `docker exec -i supabase_db_eduflow-plan-c-local psql -X -U postgres < scripts/plan-c/inventory.sql`。将输入文件换为 `scripts/plan-c/check-ledger.sql` 可重跑映射约束测试。后者在事务中写入临时记录并回滚，不对远程库执行。
+
+## 第二批 · 环境复核与空库入口
+
+- 在 Vercel 的 EduFlow 团队下找到了 eduflow 项目。仅核对项目配置中的 Supabase 地址，Preview 的浏览器与服务端均对应仓库 remotes.preview，两个生产地址对应另一个项目。prototype 有单独的预览服务密钥配置，未读取其值。未访问生产数据库、部署或修改远程配置。
+- Vercel 的地址隔离已核对。Supabase 连接器仍没有匹配的项目或分支，工作区也没有数据库直连或管理令牌。远端 DDL、迁移版本、Auth、队列与文件桶隔离仍待核实。预览功能开关 EDUFLOW_PLAN_C_PREVIEW 在 Vercel 仅接受 preview 环境、prototype 分支和匹配前后端地址的项目引用。本地只接受 local 与 127.0.0.1:54321。开关默认关闭。
+- 空库请使用独立的本地工作目录。在没有同名容器和卷时运行 `workdir=$(node scripts/plan-c/bootstrap.mjs)`，再执行 `pnpm exec supabase db start --workdir "$workdir"`。脚本在临时目录生成无 remotes 的独立项目，校验历史文件摘要后仅应用上文的缺失保护。严禁用该临时目录执行托管迁移。原始仓库迁移仍保留历史行为。
+- 已从零创建 eduflow-plan-c-bootstrap，221 份迁移完成，public 下 115 张表全部启用 RLS。首次启动时 pg-delta 缓存不可用，本地数据库启动成功。后续增量使用 `pnpm exec supabase migration up --local --workdir "$workdir"`，先将新增的原始文件同步到该目录。不要把旧临时目录的迁移还原进仓库。
