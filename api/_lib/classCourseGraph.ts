@@ -194,15 +194,21 @@ export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:
 
 export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
   context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number }) {
-  const course = await db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle();
+  const [course,result,paths]=await Promise.all([
+    db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle(),
+    db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle(),
+    db.from("micro_learning_paths").select("knowledge_id,course_id")
+      .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published")
+  ]);
   if (!dataOrThrow(course.data,course.error,"Class course scope")?.class_scoped) return false;
-  const result = await db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle();
   const map = dataOrThrow(result.data,result.error,"Class edition")?.course_map as ClassCourseMap | undefined;
   if (!map || map.relations?.some(edge => !edge.strength && ids.includes(edge.target))) return false;
-  const graph = await readClassCourseGraph(db,courseId,map,context?.grant.revision);
-  const statuses = await readClassKnowledgeStatuses(db,actor,graph.nodes.map(n=>n.id));
-  const paths = await db.from("micro_learning_paths").select("knowledge_id,course_id")
-    .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published");
+  const [graph,visibleStatuses]=await Promise.all([
+    readClassCourseGraph(db,courseId,map,context?.grant.revision),
+    readClassKnowledgeStatuses(db,actor,[...new Set(map.chapters.flatMap(ch=>ch.nodes.map(n=>n.id)))])
+  ]);
+  const active=new Set(graph.nodes.map(n=>n.id));
+  const statuses=visibleStatuses.filter(row=>active.has(row.nodeId));
   const required = (dataOrThrow(paths.data,paths.error,"Class learning requirements") ?? [])
     .filter(row => !row.course_id || row.course_id === courseId).map(row=>row.knowledge_id);
   const acquired = new Set(acquiredClassKnowledge(statuses));

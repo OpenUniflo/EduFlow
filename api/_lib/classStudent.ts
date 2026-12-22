@@ -113,71 +113,65 @@ export async function authorizedDelivery(db: DB, actor: string, id: string) {
   return { d, r };
 }
 
-export async function canStartIssuedPoints(db: DB, actor:string,
-  release:{class_id:string;course_id:string;draft_revision:number}, pointIds:string[]) {
-  const grants=(await courseAccessForStudent(db,actor)).filter(g=>
-    g.classId===release.class_id && g.courseId===release.course_id);
+type IssuedRelease={class_id:string;course_id:string;draft_revision:number};
+
+// Use a request-local snapshot for both the point gate and task prerequisites.
+// No state survives a request or crosses an actor, class or edition boundary.
+async function issuedContext(db:DB,actor:string,release:IssuedRelease){
+  const rows=await issuedTasks(db,actor,release);
+  const receipts=await latestReceipts(db,rows.map(row=>row.id));
+  return {rows,receipts};
+}
+async function issuedGate(db:DB,actor:string,release:IssuedRelease,pointIds:string[],
+  context:Promise<Awaited<ReturnType<typeof issuedContext>>>) {
+  const [all,{rows,receipts}]=await Promise.all([courseAccessForStudent(db,actor),context]);
+  const grants=all.filter(g=>g.classId===release.class_id && g.courseId===release.course_id);
   const grant=grants.find(g=>g.revision===release.draft_revision);
   // Only the membership-filtered delivery view can supply legacy tasks.
-  // A missing grant never qualifies a new placement or a reading.
-  if(!grant) return undefined;
-  const issued=await issuedTasks(db,actor,release);
-  const receipts=await latestReceipts(db,issued.map(row=>row.id));
-  return issuedReviewOnly(db,actor,grant.courseId,grant.revision,pointIds,{
-    grant,rows:issued.map(row=>({...row,latest:receipts.get(row.id)})),
+  if(!grant)return undefined;
+  if(grant.micro?.some(path=>pointIds.includes(path.pointId) && path.required && path.completedAt===undefined))
+    return {ready:false,pendingMicro:true};
+  const ready=await issuedReviewOnly(db,actor,grant.courseId,grant.revision,pointIds,{
+    grant,rows:rows.map(row=>({...row,latest:receipts.get(row.id)})),
     currentRevision:Math.max(...grants.map(g=>g.revision)),
   });
+  return {ready,pendingMicro:false};
+}
+export async function canStartIssuedPoints(db: DB,actor:string,release:IssuedRelease,pointIds:string[]) {
+  return (await issuedGate(db,actor,release,pointIds,issuedContext(db,actor,release)))?.ready;
 }
 
 export async function deliveryFor(db: DB, actor: string, id: string, withHistory = false) {
   const { d, r } = await authorizedDelivery(db, actor, id);
   const task = r.requirements as PracticeTask;
-  const previous = await latestReceipts(db, [id], true);
-  const history = withHistory
-    ? (data(
-        await db
-          .from("class_task_submissions")
-          .select(
-            "id,created_at,status,withdrawn_at,withdrawal_source,metrics,source:artifact->>workflowId,workflowId:runs->0->document->definition->>workflowId",
-          )
-          .eq("delivery_id", id)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false }),
-      ) ?? [])
-    : [];
-  const classroom = data(
-    await db
-      .from("teaching_classes")
-      .select("name")
-      .eq("id", r.class_id)
-      .single(),
-  );
-  const knowledge = !task.knowledge.length ? [] :
-    data(
-      await db
-        .from("user_knowledge_states")
-        .select("node_id,status")
-        .eq("user_id", actor)
-        .in(
-          "node_id",
-          task.knowledge.map((n) => n.id),
-        ),
-    ) ?? [];
-  let dependencies: string[] = [];
-  if (task.prerequisites.length) {
-    const selected = prerequisiteDeliveries(await issuedTasks(db, actor, r), r.draft_revision, task.prerequisites);
-    const receipts = await latestReceipts(db, selected.filter((key): key is string => key !== undefined));
-    dependencies = selected.map(key => key && !receipts.get(key)?.withdrawn_at && receipts.get(key)?.status === "accepted" ? "accepted" : "not_started");
-  }
-  const preview=planCPreview();
   const ids=task.knowledge.map(n=>n.id);
+  const target=task.practicePointId?[task.practicePointId]:ids;
   const validPlacement=task.practicePointId ? !ids.length : ids.length>0;
-  const gate=preview && validPlacement ? await canStartIssuedPoints(db,actor,r,
-    task.practicePointId ? [task.practicePointId] : ids) : undefined;
+  const preview=planCPreview();
+  const context=(preview && validPlacement) || task.prerequisites.length ? issuedContext(db,actor,r) : undefined;
+  const [previous,historyRows,classRow,knowledgeRows,round,gate,issued]=await Promise.all([
+    latestReceipts(db,[id],true),
+    withHistory ? db.from("class_task_submissions")
+      .select("id,created_at,status,withdrawn_at,withdrawal_source,metrics,source:artifact->>workflowId,workflowId:runs->0->document->definition->>workflowId")
+      .eq("delivery_id",id).order("created_at",{ascending:false}).order("id",{ascending:false}) : null,
+    db.from("teaching_classes").select("name").eq("id",r.class_id).single(),
+    ids.length ? db.from("user_knowledge_states").select("node_id,status").eq("user_id",actor).in("node_id",ids) : null,
+    classRounds(db,[r.round_id]),
+    preview && validPlacement && context ? issuedGate(db,actor,r,target,context) : undefined,
+    context
+  ]);
+  const history=historyRows ? data(historyRows)??[] : [];
+  const classroom=data(classRow);
+  const knowledge=knowledgeRows ? data(knowledgeRows)??[] : [];
+  const dependencies=issued ? prerequisiteDeliveries(issued.rows,r.draft_revision,task.prerequisites).map(key=>{
+    const latest=key && issued.receipts.get(key);
+    return latest && !latest.withdrawn_at && latest.status==="accepted" ? "accepted":"not_started";
+  }) : [];
   const scoped=preview && (gate!==undefined || !!task.practicePointId);
-  const ready=gate===true;
+  const ready=gate?.ready===true;
   const reason = assignmentEligibility({
     published: true,
+    pendingMicro:gate?.pendingMicro,
     coverageValid: !scoped || ready,
     verifiedPracticePoint: !!task.practicePointId && ready,
     knowledgeStatuses: task.knowledge.map(
@@ -190,7 +184,7 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   }).reason;
   return {
     id,
-    ...(await classRounds(db,[r.round_id]))(r.round_id),
+    ...round(r.round_id),
     releaseId: r.id,
     revision: r.draft_revision,
     className: classroom?.name ?? "",
