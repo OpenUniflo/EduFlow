@@ -6,6 +6,7 @@ import type { BrowserModelConfiguration } from "./modelClient";
 
 export async function streamBrowserModel(options: {
   configuration: BrowserModelConfiguration;
+  sessionKey?: string;
   messages: ModelMessage[];
   system?: string;
   signal?: AbortSignal;
@@ -26,7 +27,15 @@ export async function streamBrowserModel(options: {
     };
     return fetch(input, options);
   };
+  // Reuse one opaque identifier across tool steps and conversation turns.
+  // Never forward account IDs, internal conversation IDs or extra headers to other hosts.
+  const headers = hostname === "opencode.ai" ? {
+    "x-opencode-session": Array.from(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", new TextEncoder().encode(options.sessionKey || crypto.randomUUID())
+    )).subarray(0, 16), byte => byte.toString(16).padStart(2, "0")).join("")
+  } : undefined;
   const provider = createOpenAICompatible({
+    headers,
     name: "browser",
     baseURL: endpoint,
     ...(options.configuration.key ? { apiKey: options.configuration.key } : {}),
