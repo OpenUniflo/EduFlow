@@ -56,7 +56,15 @@ export function resolveMicroCompletionContext(input: {
 
 export type MicroCompletionPrimary =
   | { kind: "next"; title: string; href: string }
-  | { kind: "route"; title: "回到路线"; href: string };
+  | { kind: "route"; title: "回到路线" | "返回班级课程" | "返回我的课程"; href: string };
+
+/** A class entry carries its exact grant, edition and selected point. */
+export function classMicroReturn(returnTo: string, classEdition = false) {
+  if (/^\/classwork\/[^/?#]+\/course(?:[?#]|$)/.test(returnTo)) {
+    return { kind: "route", title: "返回班级课程", href: returnTo } as const;
+  }
+  if (classEdition) return { kind: "route", title: "返回我的课程", href: "/?panel=1" } as const;
+}
 
 /** One primary completion action shared by inline, side and immersive Micro. */
 export function resolveMicroCompletionPrimary(input: {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { routeOnlyRuntime } from "@/features/course/runtime/courseFoundation.fixture";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import { NAVIGATION_POLICY_VERSION, type NavigationDecision } from "@/shared/learning/navigation";
-import { microCompletionPrimaryLabel, resolveMicroCompletionContext, resolveMicroCompletionPrimary } from "./microCompletionContext";
+import { classMicroReturn, microCompletionPrimaryLabel, resolveMicroCompletionContext, resolveMicroCompletionPrimary } from "./microCompletionContext";
 import { resolveMicroLearningReturnTarget } from "./microLearning";
 
 const runtime: CourseRuntimeData = {
@@ -104,4 +104,14 @@ it("continues from Course Knowledge to a server-computed bridge", () => {
   expect(resolveMicroCompletionContext({ ...input, decision: bridgeDecision }).find(action => action.kind === 'next')).toEqual(
     { kind: 'next', title: 'Bridge next', href: '/learn/micro/bridge-next?courseId=route-only-course&pathId=path-identity' },
   );
+});
+
+it("preserves the issued point for shared and private paths without redirecting to a private platform course", () => {
+  const target = "/classwork/grant/course?point=one&view=tree";
+  for (const privatePath of [true, false]) {
+    expect(classMicroReturn(target, privatePath)).toEqual({kind:"route", title:"返回班级课程", href:target});
+  }
+  expect(classMicroReturn("/courses/private", true)?.href).toBe("/?panel=1");
+  expect(classMicroReturn("/courses/public")).toBeUndefined();
+  expect(classMicroReturn("/classwork/grant/course-other")).toBeUndefined();
 });

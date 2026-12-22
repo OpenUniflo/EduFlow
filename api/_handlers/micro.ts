@@ -9,11 +9,22 @@ import { decodeLearningContent } from "../../src/shared/content/richText.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createOptionalUserSupabase, createServerSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
-import { dataOrThrow } from "../_lib/query.js";
+import { allRows, dataOrThrow } from "../_lib/query.js";
 import { requireCourseKnowledge, requireMicroTeachingEligibility } from "../_lib/courseMembership.js";
 import { h5pRevision, matchesH5pRevision, h5pCompletionPasses, nativeInteractionCorrect, parseH5PCompletion, type NativeAnswer } from "../_lib/microInteraction.js";
 
 type Row = Record<string, unknown>;
+
+function indexRows(rows: Row[], column: string) {
+  const grouped = new Map<string, Row[]>();
+  for (const row of rows) {
+    const id = text(row, column);
+    const group = grouped.get(id);
+    if (group) group.push(row);
+    else grouped.set(id, [row]);
+  }
+  return grouped;
+}
 const value = (row: Row, field: string) => row[field];
 const text = (row: Row, field: string) => String(value(row, field));
 const optionalText = (row: Row, field: string) => value(row, field) == null ? undefined : String(value(row, field));
@@ -88,31 +99,28 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
   if (request.method === "GET") {
-    const [pathsResult, unitsResult, stepsResult, pathProgressResult, unitProgressResult, refsResult] = await Promise.all([
-      client.from("micro_learning_paths").select("*").eq("status", "published").order("id"),
-      client.from("micro_units").select("*").order("path_id").order("position"),
-      client.from("micro_steps").select("*").order("unit_id").order("position"),
-      user ? client.from("user_micro_path_progress").select("*").eq("user_id", user.id) : Promise.resolve({ data: [], error: null }),
-      user ? client.from("user_micro_unit_progress").select("*").eq("user_id", user.id) : Promise.resolve({ data: [], error: null }),
-      user ? client.from("personal_course_micro_references").select("course_id,id").eq("owner_user_id",user.id) : Promise.resolve({data:[],error:null})
+    const [paths, units, steps, pathProgress, unitProgress, refs] = await Promise.all([
+      allRows(client.from("micro_learning_paths").select("*").eq("status","published").order("id"), "Micro paths query"),
+      allRows(client.from("micro_units").select("*").order("path_id").order("position").order("id"), "Micro units query"),
+      allRows(client.from("micro_steps").select("*").order("unit_id").order("position").order("id"), "Micro steps query"),
+      user ? allRows(client.from("user_micro_path_progress").select("*").eq("user_id",user.id).order("path_id"), "Micro path progress query") : [],
+      user ? allRows(client.from("user_micro_unit_progress").select("*").eq("user_id",user.id).order("unit_id"), "Micro unit progress query") : [],
+      user ? allRows(client.from("personal_course_micro_references").select("course_id,id").eq("owner_user_id",user.id).order("course_id").order("id"), "Personal course resources") : []
     ]);
-    const refs = dataOrThrow(refsResult.data as Row[] | null,refsResult.error,"Personal course resources");
-    const paths = dataOrThrow(pathsResult.data as Row[] | null, pathsResult.error, "Micro paths query");
-    const units = dataOrThrow(unitsResult.data as Row[] | null, unitsResult.error, "Micro units query");
-    const steps = dataOrThrow(stepsResult.data as Row[] | null, stepsResult.error, "Micro steps query");
-    const pathProgress = dataOrThrow(pathProgressResult.data as Row[] | null, pathProgressResult.error, "Micro path progress query");
-    const unitProgress = dataOrThrow(unitProgressResult.data as Row[] | null, unitProgressResult.error, "Micro unit progress query");
+    const unitsByPath = indexRows(units, "path_id");
+    const stepsByUnit = indexRows(steps, "unit_id");
+    const references = indexRows(refs, "id");
     if(user && planCPreview()) await currentMicroProgress(createServerSupabase(),user.id,pathProgress,unitProgress);
     json(response, 200, {
       ...(planCPreview() ? {viewer:user?.id??null} : {}),
       paths: paths.map((path) => ({
         ...(path.class_edition===true ? {classEdition:true} : {}),
         revision: Number(path.revision),
-        referenceCourseIds: refs.filter(ref => ref.id === path.id).map(ref => String(ref.course_id)),
+        referenceCourseIds: (references.get(text(path,"id")) ?? []).map(ref => String(ref.course_id)),
         id: text(path, "id"), knowledgeId: text(path, "knowledge_id"), courseId: optionalText(path, "course_id"), scope: text(path, "scope"), title: text(path, "title"), description: optionalText(path, "description"), mode: text(path, "mode"), estimatedMinutes: Number(value(path, "estimated_minutes")), required: Boolean(value(path, "required")), status: text(path, "status"),
-        units: units.filter((unit) => text(unit, "path_id") === text(path, "id")).map((unit) => ({
+        units: (unitsByPath.get(text(path,"id")) ?? []).map((unit) => ({
           id: text(unit, "id"), pathId: text(unit, "path_id"), title: text(unit, "title"), description: optionalText(unit, "description"), position: Number(value(unit, "position")), estimatedMinutes: Number(value(unit, "estimated_minutes")), required: Boolean(value(unit, "required")),
-          steps: steps.filter((step) => text(step, "unit_id") === text(unit, "id")).map((step) => ({ id: text(step, "id"), kind: text(step, "kind"), title: text(step, "title"), body: decodeLearningContent(value(step, "content")), interaction: value(step, "interaction") ?? undefined, successFeedback: decodeLearningContent(value(step, "success_feedback")) ?? undefined, retryFeedback: decodeLearningContent(value(step, "retry_feedback")) ?? undefined, transition: value(step, "transition") ?? undefined }))
+          steps: (stepsByUnit.get(text(unit,"id")) ?? []).map((step) => ({ id: text(step, "id"), kind: text(step, "kind"), title: text(step, "title"), body: decodeLearningContent(value(step, "content")), interaction: value(step, "interaction") ?? undefined, successFeedback: decodeLearningContent(value(step, "success_feedback")) ?? undefined, retryFeedback: decodeLearningContent(value(step, "retry_feedback")) ?? undefined, transition: value(step, "transition") ?? undefined }))
         }))
       })),
       pathProgress: pathProgress.map(mapProgress),

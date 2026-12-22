@@ -20,6 +20,7 @@ export function MicroCompletionOffer({primary,decision,choice,courseId,returnTo}
     if (activeDecision && target && !selected) return;
     const href=selectingCheck && check && courseId
       ? `/learn/micro/${encodeURIComponent(check.nodeId)}?${new URLSearchParams({courseId,pathId:check.pathId})}` : primary.href;
+    if (href === returnTo && !target) { navigate(href); return; }
     navigate(href,{state:{returnTo,microPathId:target,recommendationDecisionId:selected?.decisionId,activityChoice:selected}});
   }
   return <><button type="button" className="atlas-primary micro-completion-next" onClick={()=>void open()}><span>

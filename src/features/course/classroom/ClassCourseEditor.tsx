@@ -115,6 +115,17 @@ function Editor({
     versions:number[]; classId:string; classes:{id:string;name:string}[];
   }>("teaching-edition",{scope:"class",course:base.course.id,revision:String(past),classId},0,!!past,owner);
   const issued=history.data;
+  const [,refreshPreview]=useState(0);
+  useEffect(()=>{
+    if (!issued?.micro?.length) return;
+    const repository=applicationServices.microLearningRepository;
+    const unsubscribe=repository.subscribe(()=>refreshPreview(value=>value+1));
+    const paths=issued.micro.filter(path=>path.available).map(path=>path.id);
+    // The teacher may have just published these paths in the same session.
+    // DraftMicroPreview shows unavailable versions without substituting another path.
+    void repository.refreshIssued?.(owner,paths).catch(()=>{});
+    return unsubscribe;
+  },[owner,issued]);
   const selectedClass=issued?.classes.find(c=>c.id===issued.classId);
   // Explicit class changes are encoded in the query. The latest published
   // class is the server default until the teacher chooses another one.

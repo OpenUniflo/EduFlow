@@ -3,7 +3,7 @@ import { browserFirstRelease } from "@/shared/browser/release";
 import { MicroCompletionOffer } from "./MicroCompletionOffer";
 import type { ActivityChoice } from "./useActivityOffer";
 import { useStepObservation } from "./useStepObservation";
-import { resolveMicroCompletionContext, resolveMicroCompletionPrimary } from "./microCompletionContext";
+import { classMicroReturn, resolveMicroCompletionContext, resolveMicroCompletionPrimary } from "./microCompletionContext";
 import { apiRequest } from "@/shared/api/apiClient";
 import type { ActionRun } from "@/features/actions/model";
 import { buildMaterialDeepLink, resolveKnowledgeMaterialEntries } from "@/features/material/materialNavigation";
@@ -58,7 +58,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const recommendationDecisionId = typeof location.state?.recommendationDecisionId === "string" ? location.state.recommendationDecisionId : undefined;
   const [revision,setRevision]=useState(0),[navigationAttempt,setNavigationAttempt]=useState(0),[pinned,setPinned]=useState<MicroReviewCursor|null>(null),[reviewCursor,setReviewCursor]=useState<MicroReviewCursor|null>(null),[busy,setBusy]=useState(false),[navigationDecision,setNavigationDecision]=useState<NavigationDecision|null>(null),[navigationError,setNavigationError]=useState(false),[navigationLoading,setNavigationLoading]=useState(false),[startError,setStartError]=useState(false);
   useEffect(()=>repository.subscribe(()=>setRevision((value)=>value+1)),[repository]);
-  const pathCandidates=useMemo(()=>repository.listPathsForKnowledge(knowledgeId,{mode:"learn"}),[knowledgeId,repository,revision]);
+  const pathCandidates=useMemo(()=>repository.listPathsForKnowledge(knowledgeId,{mode:"learn"}).filter(candidate=>!candidate.classEdition),[knowledgeId,repository,revision]);
   const path=useMemo(()=>{
     if(standalone) {
       const item=pathCandidates.find(p=>p.id===requestedPathId && !p.courseId && p.scope==="global" && p.status==="published");
@@ -84,18 +84,21 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     if(pathCourseId)return applicationServices.courseRepository.getCourse(pathCourseId);
     return applicationServices.courseRepository.listCourseRuntimes().find(runtime=>runtime.curriculumCoverages.some(coverage=>coverage.nodeId===knowledgeId));
   },[courseId,knowledgeId,path?.courseId,revision,standalone]);
+  const sourceTarget=resolveMicroLearningReturnTarget(location.state,courseId);
+  const classReturn=classMicroReturn(sourceTarget,path?.classEdition);
+  const returnTarget=classReturn?.href ?? sourceTarget;
   const progress=path?repository.getPathProgress(path.id):undefined;
   const actionReady = !actionRunId || Boolean(actionProgress);
   useEffect(()=>{if(path&&!actionRunId&&actionReady&&progress?.status!=="completed"&&progress?.status!=="in_progress"){setStartError(false);void repository.start(path.id,courseId).catch(()=>setStartError(true));}},[courseId,path,progress?.status,repository,actionReady,actionRunId]);
   useEffect(()=>{
     let active=true;
     setNavigationDecision(null);setNavigationError(false);setNavigationLoading(false);
-    if(session&&courseId&&!actionRunId&&progress?.status==="completed"&&!pinned) {
+    if(session&&courseId&&!classReturn?.href&&!actionRunId&&progress?.status==="completed"&&!pinned) {
       setNavigationLoading(true);
       void applicationServices.learnerStateService.getNavigation(courseId).then((decision)=>{if(active)setNavigationDecision(decision);}).catch(()=>{if(active)setNavigationError(true);}).finally(()=>{if(active)setNavigationLoading(false);});
     }
     return()=>{active=false;};
-  },[courseId,knowledgeId,navigationAttempt,pinned,progress?.status,session,actionRunId]);
+  },[classReturn?.href,courseId,knowledgeId,navigationAttempt,pinned,progress?.status,session,actionRunId]);
   useEffect(()=>{
     const reviewPath = path && location.state?.reviewPathId === path.id && !actionRunId && !requestedStepId
       && repository.getPathProgress(path.id)?.status === "completed";
@@ -109,7 +112,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const formalStep=formalUnit?(pinned?formalUnit.steps.find((item)=>item.id===pinned.stepId):actionCursor?formalUnit.steps.find(item=>item.id===actionCursor.stepId):resolveMicroResumeStep(formalUnit,repository.getUnitProgress(formalUnit.id),progress?.currentStepId)):undefined;
   const unit=reviewCursor?path?.units.find((item)=>item.id===reviewCursor.unitId):formalUnit;
   const step=reviewCursor?unit?.steps.find((item)=>item.id===reviewCursor.stepId):formalStep;
-  const returnTarget=resolveMicroLearningReturnTarget(location.state,courseId);
+
   useEffect(()=>{
     if(typeof window==="undefined")return;
     function onKeyDown(event:KeyboardEvent){if(event.key==="Escape"&&!event.defaultPrevented){event.preventDefault();navigate(returnTarget);}}
@@ -135,12 +138,12 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const formalCompleted=actionRunId?Boolean(actionProgress?.complete):progress?.status==="completed";
   const completedCount=actionRunId?(actionProgress?.stepIds.length??0):formalCompleted?total:path.units.reduce((sum,item)=>sum+(repository.getUnitProgress(item.id)?.completedStepIds.length??0),0);
   const showCompleted=formalCompleted&&!pinned&&!reviewCursor;
-  const completionActions=resolveMicroCompletionContext({knowledgeId,runtime:courseId?applicationServices.courseRepository.getCourse(courseId):undefined,decision:navigationDecision,actionExecution:Boolean(actionRunId),hasMicro:(nodeId)=>Boolean(repository.getPath(nodeId,{courseId,mode:"learn"}))});
+  const completionActions=classReturn ? [] : resolveMicroCompletionContext({knowledgeId,runtime:courseId?applicationServices.courseRepository.getCourse(courseId):undefined,decision:navigationDecision,actionExecution:Boolean(actionRunId),hasMicro:(nodeId)=>Boolean(repository.getPath(nodeId,{courseId,mode:"learn"}))});
   const materialCourse = path.courseId ? applicationServices.courseRepository.getCourse(path.courseId) : owningCourse;
   const readingMaterials = step.kind === "explanation" && materialCourse
     ? resolveKnowledgeMaterialEntries(materialCourse, knowledgeId)
     : [];
-  const completionPrimary=resolveMicroCompletionPrimary({actions:completionActions,courseId,returnTo:returnTarget});
+  const completionPrimary=classReturn ?? resolveMicroCompletionPrimary({actions:completionActions,courseId,returnTo:returnTarget});
   const currentStepPosition=microStepPosition(path,unit.id,step.id);
 
   const previous=previousMicroReviewStep(path,{unitId:unit.id,stepId:step.id});
