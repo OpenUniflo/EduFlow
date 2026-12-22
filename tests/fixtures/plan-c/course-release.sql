@@ -160,6 +160,92 @@ begin
   insert into public.teaching_classes(id,teacher_id,name) values(second_room,teacher,'Second class');
   insert into public.teaching_class_members(class_id,student_id) values(second_room,student);
   perform public.publish_class_course(teacher,second_room,course,1,snapshot,'[]','update',array[student],gen_random_uuid(),'{}');
+  declare
+    origin record;
+    target record;
+    other record;
+    first_version uuid;
+    second_version uuid;
+    combined uuid;
+    payload jsonb := '{"type":"text","value":"Sample result"}';
+    contract jsonb := '[
+      {"id":"practice","title":"Source","outputContract":{"outputs":[{"id":"answer","name":"Answer","type":"text","field":"answer"},{"id":"second","name":"Second","type":"text","field":"second"}]}},
+      {"id":"target","title":"Target","mode":"instruction","outputContract":{"outputs":[{"id":"answer","type":"text","field":"answer","name":"Answer"}],"references":[{"taskId":"practice","outputId":"answer","required":true,"input":"answer"}]}}
+    ]';
+  begin
+    if has_function_privilege('authenticated','public.practice_outputs_for(uuid,uuid,uuid,uuid)','execute')
+       or has_table_privilege('service_role','private.practice_output_bodies','select')
+       or has_table_privilege('anon','private.practice_outputs','select') then
+      raise exception 'Output access bypass';
+    end if;
+    perform public.publish_class_course(teacher,room,course,1,snapshot,contract,'update',array[student],gen_random_uuid(),'{"practice":null,"target":null}');
+    perform public.publish_class_course(teacher,second_room,course,1,snapshot,contract,'update',array[student],gen_random_uuid(),'{"practice":null,"target":null}');
+    select d.* into strict origin from public.visible_class_deliveries d join public.class_task_releases r on r.id=d.release_id
+      where d.student_id=student and r.class_id=room and r.task_id='practice';
+    select d.* into strict target from public.visible_class_deliveries d join public.class_task_releases r on r.id=d.release_id
+      where d.student_id=student and r.class_id=room and r.task_id='target';
+    select d.* into strict other from public.visible_class_deliveries d join public.class_task_releases r on r.id=d.release_id
+      where d.student_id=student and r.class_id=second_room and r.task_id='target';
+    perform public.start_class_delivery(student,origin.id,origin.release_id);
+    first_version:=public.save_practice_output(student,origin.id,origin.release_id,'answer',request,payload);
+    if public.save_practice_output(student,origin.id,origin.release_id,'answer',request,payload) <> first_version then
+      raise exception 'Duplicate version on retry';
+    end if;
+    begin
+      perform public.save_practice_output(student,origin.id,origin.release_id,'answer',request,jsonb_set(payload,'{value}','"Changed"'));
+      raise exception 'Request id reused';
+    exception when serialization_failure then null;
+    end;
+    perform public.save_practice_output(student,origin.id,origin.release_id,'second',gen_random_uuid(),payload);
+    second_version:=public.save_practice_output(student,origin.id,origin.release_id,'answer',gen_random_uuid(),jsonb_set(payload,'{value}','"Updated"'));
+    if (select count(*) from private.practice_output_bodies where delivery_id=origin.id)<>2
+      or (select count(*) from public.practice_outputs_for(student,target.id,target.release_id))<>2
+      or exists(select from public.practice_outputs_for(student,target.id,target.release_id) where body is not null)
+      or exists(select from public.practice_outputs_for(teacher,target.id,target.release_id,first_version))
+      or exists(select from public.practice_outputs_for(student,other.id,other.release_id,first_version))
+      or exists(select from public.practice_outputs_for(student,target.id,origin.release_id,first_version))
+      or not exists(select from public.practice_outputs_for(student,target.id,target.release_id,first_version) where body=payload and version=1)
+      or exists(select from public.class_task_submissions where delivery_id=origin.id) then
+      raise exception 'Snapshot access, deduplication or version isolation failed';
+    end if;
+    perform public.start_class_delivery(student,target.id,target.release_id);
+    combined:=public.save_linked_practice_output(student,target.id,target.release_id,'answer',gen_random_uuid(),
+      jsonb_set(payload,'{value}','"Combined Sample result"'),jsonb_build_object('answer',first_version));
+    if (select count(*) from public.practice_output_trace(student,target.id,target.release_id,combined))<>2
+      or exists(select from public.practice_output_trace(teacher,target.id,target.release_id,combined))
+      or exists(select from public.practice_output_trace(student,other.id,other.release_id,combined)) then
+      raise exception 'Output trace is incomplete or outside authorized scope';
+    end if;
+    begin
+      perform public.submit_with_practice_outputs(student,target.id,target.release_id,request,answer,'{}');
+      raise exception 'Missing required input accepted';
+    exception when serialization_failure then null;
+    end;
+    begin
+      perform public.submit_with_practice_outputs(student,target.id,target.release_id,request,answer,jsonb_build_object('answer',first_version));
+      raise exception 'Unrelated answer accepted as actual use';
+    exception when serialization_failure then null;
+    end;
+    submission_key:=public.submit_with_practice_outputs(student,target.id,target.release_id,request,
+      jsonb_set(answer,'{response,text}','"Combined Sample result"'),jsonb_build_object('answer',first_version));
+    perform public.revoke_practice_output(student,origin.id,origin.release_id,first_version);
+    if not exists(select from public.submitted_practice_outputs(teacher,submission_key) where body=payload)
+       or exists(select from public.submitted_practice_outputs(outsider,submission_key))
+       or public.submit_with_practice_outputs(student,target.id,target.release_id,request,
+         jsonb_set(answer,'{response,text}','"Combined Sample result"'),jsonb_build_object('answer',first_version))<>submission_key then
+      raise exception 'Receipt lost its confirmed input after revocation';
+    end if;
+    if exists(select from public.practice_outputs_for(student,target.id,target.release_id,first_version))
+      or not exists(select from public.practice_outputs_for(student,target.id,target.release_id,second_version) where version=2) then
+      raise exception 'Revocation changed another snapshot';
+    end if;
+    delete from public.teaching_class_members where class_id=room and student_id=student;
+    if exists(select from public.practice_outputs_for(student,target.id,target.release_id,second_version)) then
+      raise exception 'Revoked membership still reads outputs';
+    end if;
+    raise exception using errcode='PT299';
+  exception when sqlstate 'PT299' then null;
+  end;
   begin
     perform public.publish_class_course(teacher,room,course,1,snapshot,
       jsonb_set(tasks,'{0,mode}','"instruction"'),'update',array[student],gen_random_uuid(),'{"practice":null}');

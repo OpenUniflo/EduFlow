@@ -16,6 +16,7 @@ import "./submittedWorkflow.css";
 
 export type ClassSubmission = {
   historyOnly?: boolean;
+  inputs?: {input:string;version:number;body:import("../learningPoints/outputSnapshot").OutputSnapshot}[];
   roundNumber?:number;
   versions: { id: string; created_at: string; status: string; withdrawn_at?: string | null; withdrawal_source?: PracticeReceipt["withdrawal_source"] }[];
   roundId: string; studentId: string; student: string;
@@ -28,6 +29,16 @@ type Props = {
   taskVersions?: ClassReceiptSummary[]; onVersion(id: string, delivery?: string): void; backLabel: string; onBack(): void;
 };
 type Panel = "result" | "materials" | "grade" | "trial";
+
+export function SubmittedInputs({entry}:{entry:ClassSubmission}) {
+  if(!entry.inputs?.length) return null;
+  return <section><h3>随提交保留的引用</h3>
+    {entry.inputs.map(item=><details key={item.input}>
+      <summary>{item.input} · v{item.version}</summary>
+      <pre className="cw-answer-text">{JSON.stringify(item.body.value,null,2)}</pre>
+    </details>)}
+  </section>;
+}
 
 /** Supply a frozen document and optional review tools to the work editor. */
 export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVersion, taskVersions, backLabel, onBack }: Props) {
@@ -96,6 +107,7 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
       <button aria-pressed={panel === "grade"} onClick={() => setPanel("grade")}>教师反馈</button>
     </nav>
     {panel==="result" && artifact && <div className="cw-grade-form">
+      <SubmittedInputs entry={entry}/>
       <h3>{document.definition.name} · v{artifact.revision}</h3>
       <p>{document.definition.nodes.length} 个节点 · {artifact.pack.children.length} 个子流程</p>
       <p>学生提交的工作流作品，仅含定义和资源需求。个人输入及运行结果未提交。</p>

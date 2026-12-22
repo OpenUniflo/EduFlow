@@ -1,3 +1,5 @@
+import {usePracticeInputs} from "./usePracticeInputs";
+import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
 import type {WorkArtifact} from "./workArtifact";
 import { TaskRound } from "./TaskRound";
@@ -96,7 +98,8 @@ function TaskWorkspace({
 }) {
   const [promptId,ask]=useState("");
   const [artifact,setArtifact]=useState<WorkArtifact>();
-  const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,d);
+  const linked=usePracticeInputs(owner,d);
+  const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,linked.effective);
   // One stable per-learner, per-delivery draft. The request key lives only for
   // an in-flight submit, so every acknowledged resubmission is a new Attempt.
   const category = practiceDraftCategory(d.id);
@@ -223,7 +226,7 @@ function TaskWorkspace({
   }, [draft?.workflowId, currentWorkRefresh]);
   const runs = draft?.runs ?? [],
     history = d.history ?? [];
-  const canSubmit = !uploading && !!draft && !d.blocked;
+  const canSubmit = !uploading && !!draft && !d.blocked && !linked.missing.length;
   const mutable = !d.latest || d.latest.status === "needs_revision";
   const withdrawCandidate = history.find(
     (item) => item.id === withdrawCandidateId,
@@ -304,6 +307,7 @@ function TaskWorkspace({
     setError("");
     try {
       await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
+      await linked.verify();
       setActive({ workflowId: await ensureWorkflowId(), caseId });
     } catch (e) {
       setError((e as Error).message);
@@ -354,7 +358,7 @@ function TaskWorkspace({
         return {
           ...current,
           workflowId,
-          runs: [...current.runs.filter((r) => r.runId !== id), record],
+          runs: [...current.runs.filter((r) => r.runId !== id), {...record,outputInputs:linked.inputs}],
         };
       });
       setActive(undefined);
@@ -390,7 +394,7 @@ function TaskWorkspace({
       await classRequest(
         "submit",
         { id: d.id },
-        { releaseId: d.releaseId, requestId, artifact },
+        { releaseId: d.releaseId, requestId, artifact, inputs:linked.inputs },
       );
       // A committed request identity must never authorize a later Attempt.
       submitRequest.current = undefined;
@@ -532,6 +536,15 @@ function TaskWorkspace({
           )}
         work={mutable && (
             <>
+              <PracticeOutputs owner={owner} d={d} runs={runs} workflowId={draft?.workflowId} linked={linked} onSelect={async(input,item,body)=>{
+                if(body.type==="workflow"){
+                  if(!(workflowApiV2 instanceof BrowserWorkflowApi)) throw Error("请在浏览器执行版选用工作流。");
+                  const {pack}=body.value as unknown as WorkArtifact;
+                  const opened=await workflowApiV2.openClassStarter(item.id,pack.root,pack.children);
+                  await save(current=>switchPracticeWorkflow(current,opened.workflowId));
+                }
+                linked.select(input,item,body);
+              }}/>
               {d.blocked && (
                 <p role="status">
                   {d.blocked}
@@ -629,6 +642,7 @@ function TaskWorkspace({
             className="cw-card cw-dialog"
           >
             <h2>确认提交作业</h2>
+            <SelectedInputs selected={linked.selected}/>
             {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={d.task} onReady={setArtifact}/>}
             {error && <p role="alert">{error}</p>}
             <footer>

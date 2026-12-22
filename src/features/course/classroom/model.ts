@@ -16,6 +16,7 @@ export type TaskGuidance = {
 export type PracticeSettings = { cases: PracticeCase[]; minimumRuns: number; guidance?:TaskGuidance; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
 export type PracticeTask = PracticeSettings & {
   mode?: "instruction" | "workflow";
+  outputContract?: import("../learningPoints/outputContract").OutputContract;
   id: string;
   courseId: string;
   courseTitle: string;
@@ -34,6 +35,8 @@ export type PracticeTask = PracticeSettings & {
   prerequisites: string[];
 };
 export type PracticeRun = {
+  /** Local launch context only, never a learning or grading record. */
+  outputInputs?: Record<string,string>;
   selfReview?:Report;
   caseId: string;
   runId: string;

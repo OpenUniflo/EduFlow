@@ -1,0 +1,156 @@
+import {useRef,useState} from "react";
+import type {OutputDeclaration} from "../learningPoints/outputContract";
+import {readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
+import type {PracticeDelivery,PracticeRun} from "./model";
+import {classRequest,useClassData} from "./client";
+import type {SelectedOutputs,usePracticeInputs} from "./usePracticeInputs";
+import {freezeWork} from "./WorkPreview";
+
+type TraceRow={id:string;title:string;version:number;source_id:string|null;input:string|null;basis:string|null};
+type Props = {
+  owner:string;d:PracticeDelivery;answer?:string;workflowId?:string;runs?:PracticeRun[];
+  linked?:ReturnType<typeof usePracticeInputs>;
+  onSelect?:(input:string,version:OutputVersion,body:OutputSnapshot)=>void|Promise<void>;
+};
+
+export function PracticeOutputs(props:Props) {
+  const {owner,d}=props;
+  if(!d.task.outputContract || d.blocked) return null;
+  return <OutputPanel key={JSON.stringify([owner,d.id,d.releaseId])} {...props}/>;
+}
+
+function OutputPanel({owner,d,answer,workflowId,runs=[],onSelect,linked}:Props) {
+  const {task,releaseId}=d;
+  const contract=task.outputContract!;
+  const scope={id:d.id,releaseId};
+  const versions=useClassData<{outputs:OutputVersion[]}>("outputs",scope,0,true,owner);
+  const [runId,chooseRun]=useState("");
+  const run=runs.find(r=>r.runId===runId) ?? runs[0];
+  const [pending,lock]=useState(false);
+  const [message,report]=useState("");
+  const [error,fail]=useState("");
+  const [preview,show]=useState<{body:OutputSnapshot;sources?:Record<string,string>;trace?:TraceRow[];version?:OutputVersion;output?:OutputDeclaration;requestId?:string}>();
+  const active=useRef(false);
+  async function perform(action:()=>Promise<void>) {
+    if(active.current) return;
+    active.current=true;lock(true);fail("");report("");
+    try {await action();}
+    catch(e){fail(e instanceof Error ? e.message : "成果操作未成功，请重试。");}
+    finally{active.current=false;lock(false);}
+  }
+
+  async function prepare(output:OutputDeclaration) {
+    show(undefined);
+    const generatedAt=new Date().toISOString();
+    let raw:unknown;
+    if(output.type==="workflow") {
+      if(!workflowId) throw Error("请先选择工作流。");
+      raw={type:output.type,generatedAt,value:await freezeWork(task,workflowId)};
+    } else if(task.mode==="instruction") {
+      if(!answer) throw Error("请先填写回答。");
+      raw={type:output.type,generatedAt,value:answer};
+    } else {
+      if(!run || !run.output || typeof run.output!=="object" || Array.isArray(run.output) ||
+        !Object.prototype.hasOwnProperty.call(run.output,output.field)) throw Error("请先选择包含该字段的真实运行。");
+      raw={type:output.type,value:run.output[output.field],runId:run.runId,caseId:run.caseId,generatedAt:run.finishedAt};
+    }
+    const body=readOutputSnapshot(task,output.id,raw);
+    const sources:Record<string,string>={};
+    for(const [input,selection] of Object.entries(linked?.selected??{})) {
+      const id=selection.version.id;
+      if(task.mode==="instruction" && typeof body.value==="string" && body.value.includes(String(selection.body.value))) sources[input]=id;
+      if(output.type==="workflow" && workflowId===id) sources[input]=id;
+      if(body.runId && run?.outputInputs?.[input]===id && run.input && typeof run.input==="object"
+        && !Array.isArray(run.input) && JSON.stringify(run.input[input])===JSON.stringify(selection.body.value)) sources[input]=id;
+    }
+    show({output,body,sources,requestId:crypto.randomUUID()});
+  }
+  async function save() {
+    if(!preview?.output) return;
+    if(!d.started) await classRequest("start",{id:d.id},{releaseId});
+    await classRequest("save-output",{id:d.id},{releaseId,requestId:preview.requestId,
+      outputId:preview.output.id,body:preview.body,sources:preview.sources,confirmed:true});
+    versions.reload();show(undefined);report("成果已保存到本课程，未提交给教师。");
+  }
+  async function read(version:OutputVersion) {
+    const result=await classRequest<{outputs:OutputVersion[];trace?:TraceRow[]}>("outputs",{...scope,snapshot:version.id});
+    const row=result.outputs.find(o=>o.id===version.id && o.digest===version.digest);
+    if (!row?.body) throw Error("该版本已失效，请重新选择。");
+    return {body:row.body,trace:result.trace};
+  }
+  function row(item:OutputVersion,input?:string) {
+    return <div key={item.id}>
+      <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
+        show(undefined);show({version:item,...await read(item)});
+      })}>查看 v{item.version} · {new Date(item.created_at).toLocaleString()}</button>
+      {input && onSelect && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
+        const {body}=await read(item);
+        await onSelect(input,item,body);
+        report("已选用 v"+item.version+"，后续新版本不会自动替换。");
+      })}>选用此版</button>}
+      {!input && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
+        if(!window.confirm("撤销此版本后，后续实践不能再选用。已提交的记录将保留。")) return;
+        await classRequest("revoke-output",{id:d.id},{releaseId,snapshot:item.id});
+        versions.reload();show(undefined);
+      })}>撤销版本</button>}
+    </div>;
+  }
+  const list=versions.data?.outputs ?? [];
+  return <section className="cw-card">
+    {contract.references.map(link=>{
+      const items=list.filter(o=>o.task_id===link.taskId && o.output_id===link.outputId);
+      return <div key={link.input}><h3>引用成果 · {link.input} · {link.required?"必需":"可选"}</h3>
+        {linked && Object.prototype.hasOwnProperty.call(linked.selected,link.input) && <p>已选 v{linked.selected[link.input].version.version}
+          <button type="button" disabled={pending} onClick={()=>linked.clear(link.input)}>取消引用</button></p>}
+        {items.map(o=>row(o,link.input))}
+        {versions.data && !items.length && <p>{link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
+      </div>;
+    })}
+    {!!contract.outputs.length && <h3>保留输出</h3>}
+    {runs.length>0 && contract.outputs.some(o=>o.type!=="workflow") && <label>选择运行
+      <select value={run?.runId} disabled={pending} onChange={e=>{chooseRun(e.target.value);show(undefined);}}>
+        {runs.map(r=><option key={r.runId} value={r.runId}>{task.cases.find(c=>c.id===r.caseId)?.name} · {new Date(r.finishedAt).toLocaleString()}</option>)}
+      </select></label>}
+    {contract.outputs.map(output=><div key={output.id}>
+      <button type="button" disabled={pending} onClick={()=>void perform(()=>prepare(output))}>预览并保存 · {output.name}</button>
+      {list.filter(o=>o.delivery_id===d.id && o.output_id===output.id).map(o=>row(o))}
+    </div>)}
+    {preview && <div>
+      <h3>{preview.output?.name ?? "已保存成果 v"+preview.version?.version}</h3>
+      <pre className="cw-answer-text">{JSON.stringify(preview.body.value,null,2)}</pre>
+      {preview.sources && Object.keys(preview.sources).length>0 && <p>同时记录来源字段 · {Object.keys(preview.sources).join("、")}</p>}
+      {preview.trace && <OutputHistory trace={preview.trace}/>}
+      {preview.output && <><p>确认后将此版本保存到本课程的个人空间。请先检查内容，不要包含密码或私密数据。</p>
+        <button type="button" disabled={pending} onClick={()=>void perform(save)}>确认保存到云端</button></>}
+      <button type="button" disabled={pending} onClick={()=>show(undefined)}>关闭预览</button>
+    </div>}
+    {linked?.error && <p role="alert">{linked.error}</p>}
+    {message && <p role="status">{message}</p>}
+    {(error || versions.error) && <p role="alert">{error || versions.error}</p>}
+  </section>;
+}
+
+export function SelectedInputs({selected}:{selected:SelectedOutputs}) {
+  if(!Object.keys(selected).length) return null;
+  return <section><h3>以下引用内容也将提交给教师</h3>
+    {Object.entries(selected).map(([field,item])=><details key={field}>
+      <summary>{field} · v{item.version.version}</summary>
+      <pre className="cw-answer-text">{JSON.stringify(item.body.value,null,2)}</pre>
+    </details>)}
+  </section>;
+}
+
+function OutputHistory({trace}:{trace:TraceRow[]}) {
+  const nodes=new Map(trace.map(item=>[item.id,item]));
+  const relations=trace.filter(item=>item.source_id && nodes.has(item.source_id));
+  if(!relations.length) return <p>没有可核对的上游记录。</p>;
+  return <section><h3>成果来源 · {nodes.size} 个版本</h3>
+    <ol>{Array.from(nodes.values()).map(node=><li key={node.id}>{node.title} · v{node.version}
+      {relations.filter(edge=>edge.id===node.id).map(edge=>{
+        const source=nodes.get(edge.source_id!)!;
+        return <p key={edge.input}>{edge.input} 来自 {source.title} · v{source.version} · {
+          edge.basis==="local_run" ? "本机运行记录" : edge.basis==="text" ? "文字引用" : "工作流副本"}</p>;
+      })}
+    </li>)}</ol>
+  </section>;
+}

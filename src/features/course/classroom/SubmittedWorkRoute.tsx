@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "
 import { TaskBrief } from "./PublishPanel";
 import { statusText, useClassData } from "./client";
 import { receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
-import { SubmittedWorkflow, type ClassSubmission } from "./SubmittedWorkflow";
+import { SubmittedInputs, SubmittedWorkflow, type ClassSubmission } from "./SubmittedWorkflow";
 import { SubmissionGrade } from "./SubmissionGrade";
 
 type Props = {
@@ -63,6 +63,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       <p>{student} · 题面 v{revision} · {new Date(submission.created_at).toLocaleString()}</p>
       <h1>{task.title}</h1>{entry.historyOnly ? <p>课程访问权限已到期，仅显示个人提交和评价。</p> : <TaskBrief task={task}/>}
       <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : statusText(submission.status)}</h2>
+      <SubmittedInputs entry={entry}/>
       <p className="cw-answer-text">{entry.submission.response.text}</p>
       {teacher && !submission.withdrawn_at
         ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={setGraded}/>

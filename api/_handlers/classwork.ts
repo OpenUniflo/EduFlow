@@ -1,3 +1,4 @@
+import { readOutputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
 import { readClassMapPoints } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
 import { assertSharedEdgesIntact, resolveReferences } from "../_lib/courseReferences.js";
@@ -507,7 +508,7 @@ export default handleApi(async (req, res) => {
     actor = user.id;
   const op = req.query.action,
     b = req.body ?? {};
-  const writes = ["complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
+  const writes = ["save-output","revoke-output","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
   if (req.method !== (writes.includes(String(op)) ? "POST" : "GET"))
     return methodNotAllowed(
       res,
@@ -527,6 +528,7 @@ export default handleApi(async (req, res) => {
       "submit",
       "withdraw",
       "own-submission",
+      "outputs","save-output","revoke-output",
     "check-case",
     ].includes(String(op))
   ) {
@@ -936,6 +938,34 @@ export default handleApi(async (req, res) => {
     });
     return;
   }
+  if (op==="outputs" || op==="save-output" || op==="revoke-output") {
+    if (!preview) throw missing();
+    const d=await deliveryFor(db,actor,parse(uuid,req.query.id));
+    if (parse(uuid,op==="outputs" ? req.query.releaseId : b.releaseId)!==d.releaseId)
+      throw new ApiError(409,"task_updated","题面已更新，请刷新后核对成果。");
+    const scope={p_actor:actor,p_delivery:d.id,p_release:d.releaseId};
+    if (op==="revoke-output") {
+      data(await db.rpc("revoke_practice_output",{...scope,p_snapshot:parse(uuid,b.snapshot)}));
+      json(res,200,{revoked:true});
+      return;
+    }
+    if (d.blocked) throw new ApiError(409,"class_task_locked",d.blocked);
+    if (op==="outputs") {
+      const snapshot=req.query.snapshot ? parse(uuid,req.query.snapshot) : null;
+      const rows=data(await db.rpc("practice_outputs_for",{...scope,p_snapshot:snapshot}));
+      if(snapshot && !rows?.length) throw missing();
+      const trace=snapshot ? data(await db.rpc("practice_output_trace",{...scope,p_snapshot:snapshot})) : undefined;
+      json(res,200,{outputs:rows,trace});
+      return;
+    }
+    const input=parse(z.strictObject({releaseId:uuid,outputId:text,requestId:uuid,confirmed:z.literal(true),sources:z.record(text,uuid).optional(),body:z.unknown()}),b);
+    let body;
+    try {body=readOutputSnapshot(d.task,input.outputId,input.body);}
+    catch {throw new ApiError(422,"invalid_output","请检查成果字段、案例、版本及隐私信息。");}
+    const id=data(await db.rpc("save_linked_practice_output",{...scope,p_sources:input.sources??{},p_request:input.requestId,p_output:input.outputId,p_body:body}));
+    json(res,200,{id});
+    return;
+  }
   if (op === "check-case" || op === "delivery" || op === "start" || op === "submit") {
     const d = await deliveryFor(db, actor, parse(uuid, req.query.id), op === "delivery");
     if (op === "delivery") {
@@ -957,7 +987,10 @@ export default handleApi(async (req, res) => {
       return;
     }
     if(op==="check-case") throw new ApiError(410,"local_only","运行结果仅保留在本机，请刷新页面。");
-    const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown()}).strict(),b);
+    const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown(),
+      inputs:z.record(text,uuid).optional()}).strict(),b);
+    const linked=preview && !!d.task.outputContract?.references.length;
+    if(!linked && Object.keys(body.inputs ?? {}).length) throw new ApiError(422,"unexpected_inputs","本任务未配置引用。");
     let artifact: WorkArtifact | ReturnType<typeof readAnswerArtifact>;
     if (d.task.mode === "instruction") {
       artifact = readAnswerArtifact(body.artifact);
@@ -966,7 +999,8 @@ export default handleApi(async (req, res) => {
     } catch {
       throw new ApiError(422,"invalid_artifact","请检查作品结构、资源需求、隐私信息和任务输入输出格式。");
     }
-    const id = data(await db.rpc("submit_class_artifact",{
+    const id = data(await db.rpc(linked ? "submit_with_practice_outputs" : "submit_class_artifact",{
+      ...(linked ? {p_inputs:body.inputs ?? {}} : {}),
       p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_request:body.requestId,p_artifact:artifact
     }));
     json(res, 200, { id });
@@ -1196,8 +1230,10 @@ export default handleApi(async (req, res) => {
           .eq("id", id)
           .single(),
       ) as unknown as {artifact?:{version:number;response?:unknown}};
+    const inputs=preview && r.requirements.outputContract?.references?.length
+      ? data(await db.rpc("submitted_practice_outputs",{p_actor:actor,p_submission:id})) : undefined;
     json(res, 200, {
-      versions,
+      versions,inputs,
       submission: receipt.artifact?.version === 2
         ? {...receipt, response:receipt.artifact.response, artifact:undefined}
         : receipt,

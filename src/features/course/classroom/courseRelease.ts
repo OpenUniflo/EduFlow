@@ -1,3 +1,4 @@
+import { compileOutputBindings } from "../learningPoints/outputContract.js";
 import { validateReleasePlan, type Operation, type Prerequisite } from "../learningPoints/dependencies.js";
 import type { ClassCourseMap } from "./courseMap";
 import type { PracticeTask, StudentDelivery } from "./model";
@@ -33,10 +34,11 @@ export function newPointAudience(audience:ClassPointAudience,classId:string,size
 
 /** Compile factual hard gates only. A point's own work can run before the point
  * is complete. No chapter order or recommended route becomes a prerequisite. */
-export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTask,"id"|"prerequisites">[]) {
+export function releaseIssues(map:ClassCourseMap,tasks:readonly (Pick<PracticeTask,"id"|"prerequisites"> & Partial<PracticeTask>)[]) {
   const operations:Operation[]=[];
   const prerequisites:Prerequisite[]=[];
   const positions=new Map<string,Set<string>>();
+  const requiredTasks=new Set<string>();
   const hasBase=new Set<string>();
   const requirements=new Map<string,Set<string>>();
   const issues=new Set<string>();
@@ -55,6 +57,7 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
         positions.set(task.id,linked);
         if(task.completionCriterion!==undefined && !["submitted","accepted"].includes(task.completionCriterion))
           issues.add("criterion:"+task.id);
+        if(task.required) requiredTasks.add(task.id);
         if(task.required) required.add((task.completionCriterion==="accepted"?"pass:":"submit:")+task.id);
       }
       requirements.set(point.id,required);
@@ -70,7 +73,7 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
     if(!linked.length) issues.add("unplaced:"+task.id);
     const pointId=linked[0];
     const run="run:"+task.id, submit="submit:"+task.id;
-    operations.push({id:run,pointId,kind:"run",required:true,after:linked.map(id=>"start:"+id)},
+    operations.push({id:run,pointId,kind:"run",required:requiredTasks.has(task.id),after:linked.map(id=>"start:"+id)},
       {id:submit,pointId,kind:"submit",required:true,after:[run]},
       {id:"pass:"+task.id,pointId,kind:"pass",required:true,after:[submit]});
     for(const source of task.prerequisites) prerequisites.push({source:"pass:"+source,target:run,hard:true});
@@ -78,7 +81,9 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
   for(const edge of map.relations??[]) if(edge.strength==="hard") {
     prerequisites.push({source:"complete:"+edge.source,target:"start:"+edge.target,hard:true});
   }
-  for(const issue of validateReleasePlan({operations,prerequisites,inputs:[],outputs:[],bindings:[]})) issues.add(issue);
+  const ports=compileOutputBindings(tasks);
+  for(const issue of ports.issues) issues.add(issue);
+  for(const issue of validateReleasePlan({operations,prerequisites,...ports})) issues.add(issue);
   return [...issues];
 }
 

@@ -1,3 +1,4 @@
+import { outputContractSchema } from "../../src/features/course/learningPoints/outputContract.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
 import { submissionRun } from "../../src/features/course/classroom/submission.js";
 import {sameCaseInput} from "../../src/features/workflow/domain/v2/files.js";
@@ -75,11 +76,14 @@ export function buildClassTasks(
       if(!options.guidance?.criteria.length){exclude("criteria","请填写任务要求");continue}
       settings.data={...options,minimumRuns:options.cases.length}
     }
+    const contract = allowGeneral && a.outputContract!==undefined ? outputContractSchema.safeParse(a.outputContract) : undefined;
+    if (contract && !contract.success) { exclude("output","请核对保留输出及引用设置"); continue; }
     const linked = runtime.materialKnowledgeCoverages
       .filter((c) => ids.includes(c.nodeId) || c.nodeId === point)
       .map((c) => c.materialId);
     tasks.push({
       ...settings.data,
+      ...(contract ? {outputContract:contract.data} : {}),
       id: a.id,
       courseId: runtime.course.id,
       courseTitle: runtime.course.title,

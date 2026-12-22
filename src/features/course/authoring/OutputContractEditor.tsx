@@ -1,0 +1,58 @@
+import type {CourseAssignment} from "../types";
+import type {OutputContract,OutputDeclaration} from "../learningPoints/outputContract";
+
+type Props={
+  workflow:boolean;assignments:CourseAssignment[];editing:string|undefined;
+  value:OutputContract;change:(next:OutputContract)=>void;
+};
+
+export function OutputContractEditor({workflow,assignments,editing,value,change}:Props) {
+  const {outputs,references}=value;
+  const sources=assignments.filter(t=>t.id!==editing).flatMap(task=>
+    (task.outputContract?.outputs??[]).filter(o=>workflow || o.type==="text")
+      .map(output=>({task,output,key:JSON.stringify([task.id,output.id])})));
+  function replace(index:number,output:OutputDeclaration) {
+    change({...value,outputs:outputs.map((o,i)=>i===index ? output : o)});
+  }
+  return <details>
+    <summary>保留输出与引用 · {outputs.length} 项输出 · {references.length} 项引用</summary>
+    <p>无需复用的练习可以留空。保存成果由学生确认，不会自动提交。</p>
+    {outputs.map((output,i)=><fieldset key={output.id}>
+      <label>输出名称<input value={output.name} maxLength={180} onChange={e=>replace(i,{...output,name:e.target.value})}/></label>
+      {workflow && <label>保留内容<select value={output.type} onChange={e=>{
+        const type=e.target.value;
+        const shared={id:output.id,name:output.name};
+        replace(i,type==="workflow" ? {...shared,type} : {...shared,type:type==="json"?"json":"text",field:""});
+      }}>
+        <option value="workflow">工作流定义</option><option value="text">文本字段</option><option value="json">结构化数据字段</option>
+      </select></label>}
+      {workflow && output.type!=="workflow" && <label>运行输出字段<input value={output.field} onChange={e=>replace(i,{...output,field:e.target.value})}/></label>}
+      <button type="button" onClick={()=>change({...value,outputs:outputs.filter(o=>o.id!==output.id)})}>移除输出</button>
+    </fieldset>)}
+    {(workflow || !outputs.length) && <button type="button" onClick={()=>{
+      const id=crypto.randomUUID();
+      const item:OutputDeclaration=workflow ? {id,type:"workflow",name:"工作流"} : {id,type:"text",field:"answer",name:"回答"};
+      change({...value,outputs:[...outputs,item]});
+    }}>添加保留输出</button>}
+    {references.map((link,i)=>{
+      const key=JSON.stringify([link.taskId,link.outputId]);
+      const current=sources.find(s=>s.key===key);
+      const update=(changes:Partial<typeof link>)=>change({...value,references:references.map((item,j)=>j===i?{...link,...changes}:item)});
+      return <fieldset key={i}>
+        <label>来源实践及输出<select value={key} onChange={e=>{
+          const selected=sources.find(s=>s.key===e.target.value);
+          if(selected) update({taskId:selected.task.id,outputId:selected.output.id,
+            input:workflow ? selected.output.type==="workflow"?"workflow":"" : "answer"});
+        }}>
+          {!current && <option value={key}>请选择有效来源</option>}
+          {sources.map(s=><option key={s.key} value={s.key}>{s.task.title} · {s.output.name}</option>)}
+        </select></label>
+        {workflow && current?.output.type!=="workflow" && <label>目标输入字段<input value={link.input} onChange={e=>update({input:e.target.value})}/></label>}
+        <label><input type="checkbox" checked={link.required} onChange={e=>update({required:e.target.checked})}/>必须引用此成果</label>
+        <button type="button" onClick={()=>change({...value,references:references.filter((_,j)=>i!==j)})}>移除引用</button>
+      </fieldset>;
+    })}
+    {!!sources.length && (workflow || !references.length) && <button type="button" onClick={()=>
+      change({...value,references:[...references,{input:workflow?"":"answer",taskId:"",outputId:"",required:false}]})}>引用其他实践的输出</button>}
+  </details>;
+}

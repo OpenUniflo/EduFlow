@@ -1,3 +1,5 @@
+import {usePracticeInputs} from "./usePracticeInputs";
+import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
@@ -24,6 +26,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
   const [busy,setBusy] = useState(false);
   const pending = useRef(false);
   const {latest,task} = d;
+  const linked=usePracticeInputs(owner,d);
   const editable = !d.blocked && (!latest || latest.status==="needs_revision");
   const response = buildPracticeResponse("unified",{...draft,attachmentIds:[],attachmentNames:[]});
   function edit(value:Pick<Draft,"note"|"link">) {
@@ -45,8 +48,10 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
   async function submit() {
     if (!editable || response?.kind!=="answer") return;
     assertSubmissionSafe(response);
+    if(linked.missing.length) throw Error("请先选用必需的上游成果。");
+    if(Object.values(linked.selected).some(v=>!response.text.includes(String(v.body.value)))) throw Error("回答中缺少所选成果，请重新载入或取消引用。");
     if (!window.confirm("确认提交这份回答给教师批阅？\n\n"+response.text)) return;
-    await classRequest("submit",{id:d.id},{releaseId:d.releaseId,requestId:draft.requestId,artifact:{version:2,response}});
+    await classRequest("submit",{id:d.id},{releaseId:d.releaseId,requestId:draft.requestId,inputs:linked.inputs,artifact:{version:2,response}});
     edit({note:"",link:""});
   }
   async function restore(id:string) {
@@ -63,6 +68,12 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
     <p>{d.className} · 题面 v{d.revision} · {statusText(latest?.status,d.started)}</p>
     <h1>{task.title}</h1>
     <section className="cw-card"><TaskBrief task={task}/></section>
+    <PracticeOutputs owner={owner} d={d} linked={linked} onSelect={editable && d.started ? (input,item,body)=>{
+      if(body.type!=="text") throw Error("请选择文字成果。");
+      linked.select(input,item,body);
+      const value=String(body.value);
+      edit({link:draft.link,note:draft.note.includes(value) ? draft.note : [draft.note,value].filter(Boolean).join("\n")});
+    } : undefined} answer={response?.kind==="answer" ? response.text : undefined}/>
     {d.blocked && <p role="status">{d.blocked}</p>}
     {latest?.feedback && <p>教师评语 · {latest.feedback}</p>}
     {editable && (!d.started
@@ -76,6 +87,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
         <label>作品链接（可选）<input type="url" placeholder="https://" disabled={busy} value={draft.link}
           onChange={e=>edit({note:draft.note,link:e.target.value})}/></label>
         <p>至少填写一项，共限 12000 字。草稿仅保留在当前标签页，请勿提交密码或私密链接。</p>
+        <SelectedInputs selected={linked.selected}/>
         <button className="cw-primary" disabled={busy || response?.kind!=="answer" || response.text.length>12000}>提交回答</button>
       </form>)}
     {error && <p role="alert">{error}</p>}

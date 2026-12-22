@@ -1,3 +1,5 @@
+import {usePracticeInputs} from "./usePracticeInputs";
+import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import {resumeWorkflowId} from "./studentWorkDraft";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
 import type {WorkArtifact} from "./workArtifact";
@@ -45,7 +47,8 @@ export function AssessedTask({
   refresh(): void;
 }) {
   const [artifact,setArtifact]=useState<WorkArtifact>();
-  const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,d),
+  const linked=usePracticeInputs(owner,d);
+  const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,linked.effective),
     r = (task.guidance??task.rubric)!,
     key = category(d);
   const [params, setParams] = useSearchParams();
@@ -194,6 +197,7 @@ export function AssessedTask({
   }
   async function prepare(cases:PracticeCase[],confirmedFiles=false) {
     if (pending || uploading) return;
+    try {await linked.verify();} catch(e){fail((e as Error).message);return;}
     if(cases&&wid&&!canvas&&work?.pending){
       await busy("检查资源",async()=>{
         const api=browserApi();
@@ -241,6 +245,7 @@ export function AssessedTask({
       if (!sameInput(raw.input, sample.input)) throw Error("输入已变更，本次调试不计入任务。");
       const row: Attempt = {
         ...raw,
+        outputInputs:linked.inputs,
         digest: await digest(raw.document.definition, raw.references),
         releaseId:d.releaseId,
       };
@@ -270,7 +275,7 @@ export function AssessedTask({
           { id: d.id },
           {
             releaseId: d.releaseId,
-            requestId: p.requestId,
+            requestId: p.requestId, inputs:linked.inputs,
             artifact,
           }
         );
@@ -281,7 +286,7 @@ export function AssessedTask({
     });
   }
   const all = (
-    <button className="rf-primary" disabled={blocked || !wid} onClick={() => void prepare(task.cases)}>
+    <button className="rf-primary" disabled={blocked || !wid || !!linked.missing.length} onClick={() => void prepare(task.cases)}>
       <Play />
       {work?.pending?"配置我的资源":"运行全部案例"}
     </button>
@@ -382,6 +387,7 @@ export function AssessedTask({
         >
           {confirm === "submit" ? (
             <>
+              <SelectedInputs selected={linked.selected}/>
               {wid&&<WorkPreview id={wid} task={d.task} onReady={setArtifact}/>}
             </>
           ) : (
@@ -475,6 +481,14 @@ export function AssessedTask({
         <div className="rf-content">
           {message}
           {d.blocked && <p className="rf-warn">{d.blocked}</p>}
+          <PracticeOutputs owner={owner} d={d} runs={recent} workflowId={wid} linked={linked} onSelect={async(input,item,body)=>{
+            if(body.type==="workflow"){
+              const {pack}=body.value as unknown as WorkArtifact;
+              const opened=await browserApi().openClassStarter(item.id,pack.root,pack.children);
+              await select(opened.workflowId);
+            }
+            linked.select(input,item,body);
+          }}/>
          <AssessedBody setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id} hasWork={!!wid}
            workName={work?work.definition.name+" v"+work.definition.revision:progress?"请选择兼容的工作流":"读取作品中…"}
            onChoose={()=>void busy("读取作品", async () => pick((await loadStudentWorks(browserApi())).items))}

@@ -1,3 +1,4 @@
+import {PracticeOutputs} from "./PracticeOutputs";
 import { TaskRound } from "./TaskRound";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -116,6 +117,7 @@ export function ResultTask({
       </header>
       <div className="rf-scroll">
         <div className="rf-content">
+          <PracticeOutputs owner={owner} d={d}/>
           {(receipt.error || error) && (
             <p role="alert">{error || receipt.error}</p>
           )}

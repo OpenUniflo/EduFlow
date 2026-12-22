@@ -1,3 +1,5 @@
+import {OutputContractEditor} from "./OutputContractEditor";
+import {outputContractSchema,type OutputContract} from "../learningPoints/outputContract";
 import { draftPracticeNotice } from "../classroom/practicePresentation";
 import { Modal, RatingStudio, valueSummary } from '../classroom/RatingStudio'
 import {withoutScores} from "../classroom/assessment"
@@ -21,6 +23,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   const [expectedOutput, setExpectedOutput] = useState(focus?.expectedOutput ?? "");
   const [criteria, setCriteria] = useState(focus?.acceptanceCriteria.join("\n") ?? "");
   const [minutes, setMinutes] = useState(String(focus?.estimatedMinutes ?? 20));
+  const [contract,setContract]=useState<OutputContract>(focus?.outputContract ?? {outputs:[],references:[]});
   const [needsReview,setNeedsReview]=useState(focus?.completionCriterion==="accepted");
   const [practiceOnly, setPracticeOnly] = useState(!!focus?.pointPlacement);
   const [required, setRequired] = useState(focus?.pointPlacement?.required ?? coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.required ?? true);
@@ -59,7 +62,11 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
     }
     setError("");
     const assignmentId = editId || `assignment-${crypto.randomUUID()}`;
+    const parsed=outputContractSchema.safeParse(contract);
+    if (dialog?.allowCriterion && !parsed.success) {setError("请补全保留输出和引用的字段。");return;}
     const assignment: CourseAssignment = {
+      outputContract:dialog?.allowCriterion && parsed.success
+        ? (parsed.data.outputs.length || parsed.data.references.length ? parsed.data : undefined) : focus?.outputContract,
       id: assignmentId,
       courseId,
       order: editId ? assignments.find(a=>a.id===editId)!.order : assignments.length,
@@ -93,6 +100,8 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   };
   const remove = (assignmentId:string)=>onChange(assignments,coverages.filter(c=>!(c.assignmentId===assignmentId&&c.nodeId===knowledgeId)));
   const move = (assignment: CourseAssignment, delta: number) => { const index = assignments.findIndex((item) => item.id === assignment.id); const target = index + delta; if (target < 0 || target >= assignments.length) return; const next = [...assignments]; [next[index], next[target]] = [next[target], next[index]]; onChange(next.map((item, order) => ({ ...item, order })), coverages); };
+  const outputEditor=dialog?.allowCriterion && <OutputContractEditor workflow={workflow} assignments={assignments}
+    editing={focus?.id} value={contract} change={next=>{markDirty(true);setContract(next);setError("");}}/>;
   const placement = dialog?.allowPracticeOnly && <label><input type="checkbox" checked={practiceOnly}
       onChange={event=>setPracticeOnly(event.target.checked)}/>只安排实践，不考核知识掌握</label>;
   const requirementsFields = <div className="course-authoring-inline-actions">
@@ -112,6 +121,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
     <label>输出要求<textarea data-field="output" value={expectedOutput} onChange={e=>setExpectedOutput(e.target.value)} placeholder="列出学生应输出的内容和格式" /></label>
     {placement}
+    {outputEditor}
     <details><summary>提交要求与学习点设置</summary>
       <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
       {requirementsFields}
@@ -133,6 +143,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       <label>预期产出<input data-field="output" value={expectedOutput} onChange={(event) => setExpectedOutput(event.target.value)} placeholder="预期输出" /></label>
       <label>{workflow?"任务要求":"评价标准"}<textarea data-field="criteria" value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="验收标准：每行一项" /></label>
       {placement}
+    {outputEditor}
       {requirementsFields}
       {workflow&&<PracticeSettingsEditor template={template} setTemplate={setTemplate} settings={settings} change={value=>{markDirty(true);setSettings(value);setError("");}}/>}
       {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={create}>{editId?"保存任务修改":"添加任务"}</button>}
