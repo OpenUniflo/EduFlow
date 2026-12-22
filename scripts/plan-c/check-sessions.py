@@ -59,7 +59,12 @@ def seed():
             raise RuntimeError("Wrong test session")
         ids[role] = str(uuid.UUID(account["id"]))
         sessions[ids[role]] = session["access_token"]
-    print("PASS four independent local Auth sessions", flush=True)
+        if role == "student":
+            second = request("/token?grant_type=password", payload)
+            if second["user"]["id"] != ids[role] or second["access_token"] == session["access_token"]:
+                raise RuntimeError("Expected a distinct session for the same learner")
+            sessions["second-login"] = second["access_token"]
+    print("PASS four local accounts including a second learner session", flush=True)
     pg("psql", "-X", "-d", DATABASE, "-v", "ON_ERROR_STOP=1", sql=f"""
       begin;
       insert into public.profiles(id,role) values
@@ -76,18 +81,20 @@ def seed():
     """)
     env = dict(os.environ, **ids, LOCAL_TOKEN=token, sessions=json.dumps(sessions),
                PLAN_C_SESSION_DB=DATABASE, NO_PROXY="localhost,127.0.0.1")
+    env.pop("PLAN_C_RECOVERED_HISTORY", None)
     subprocess.run(["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"],
                    cwd=ROOT, env=env, check=True, timeout=150)
+    return env
 
 
-def run(postgrest):
+def run(postgrest, database, check):
     info = json.loads(subprocess.check_output(["docker", "inspect", CONTAINER]))[0]
     pw = quote(dict(pair.split("=", 1) for pair in info["Config"]["Env"])["POSTGRES_PASSWORD"], safe="")
     if not any(port["HostPort"] == "54322" for port in info["NetworkSettings"]["Ports"]["5432/tcp"]):
         raise RuntimeError("Expected bootstrap on port 54322")
     env = dict(GOTRUE_API_HOST="0.0.0.0", GOTRUE_API_PORT="9999", API_EXTERNAL_URL=AUTH,
                GOTRUE_SITE_URL="http://127.0.0.1:5158", GOTRUE_DB_DRIVER="postgres",
-               GOTRUE_DB_DATABASE_URL=f"postgres://supabase_auth_admin:{pw}@{CONTAINER}:5432/{DATABASE}?sslmode=disable",
+               GOTRUE_DB_DATABASE_URL=f"postgres://supabase_auth_admin:{pw}@{CONTAINER}:5432/{database}?sslmode=disable",
                GOTRUE_JWT_SECRET=SECRET, GOTRUE_JWT_AUD="authenticated", GOTRUE_JWT_DEFAULT_GROUP_NAME="authenticated",
                GOTRUE_JWT_ADMIN_ROLES="service_role", GOTRUE_EXTERNAL_EMAIL_ENABLED="true",
                GOTRUE_MAILER_AUTOCONFIRM="true", GOTRUE_DISABLE_SIGNUP="true")
@@ -97,7 +104,7 @@ def run(postgrest):
          "-p", "127.0.0.1:55467:9999", *[v for key in env for v in ("-e", key)], image],
         env={**os.environ, **env}, text=True).strip()
     try:
-        rest_env = dict(PGRST_DB_URI=f"postgres://authenticator:{pw}@127.0.0.1:54322/{DATABASE}",
+        rest_env = dict(PGRST_DB_URI=f"postgres://authenticator:{pw}@127.0.0.1:54322/{database}",
                         PGRST_DB_SCHEMAS="public", PGRST_DB_ANON_ROLE="anon", PGRST_JWT_SECRET=SECRET,
                         PGRST_SERVER_HOST="127.0.0.1", PGRST_SERVER_PORT="55468")
         rest = subprocess.Popen([postgrest], env=rest_env, stderr=subprocess.DEVNULL)
@@ -115,12 +122,87 @@ def run(postgrest):
                     continue
             else:
                 raise RuntimeError("Test services not ready")
-            seed()
+            return check()
         finally:
             rest.terminate()
             rest.wait(timeout=15)
     finally:
         subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
+
+
+def copy_database(source, target):
+    # Local synthetic databases only. No URL or database name is accepted from the caller's environment.
+    if source not in ("postgres", DATABASE) or not target.startswith("eduflow_session_"):
+        raise ValueError("Unexpected database")
+    if read(source, "select string_agg(queue_name,',') from pgmq.list_queues()") != "workflow_v2":
+        raise RuntimeError("Unexpected queue inventory")
+    if read(source, "select (select count(*) from pgmq.q_workflow_v2)+(select count(*) from pgmq.a_workflow_v2)") != "0":
+        raise RuntimeError("Rehearsal cannot replay queued or archived work")
+    pg("bash", "-s", target, source, sql="""set -euo pipefail
+export PGOPTIONS="-c lock_timeout=3s -c statement_timeout=60s"
+image=$(mktemp)
+trap 'rm -f "$image"' EXIT
+pg_dump -Fc --no-publications --no-subscriptions "$2" >"$image"
+pattern=' (SCHEMA|EXTENSION) - pgmq '
+pg_restore -l "$image" | grep -E "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$1" "$image"
+psql -v ON_ERROR_STOP=1 -d "$1" -c "set role postgres;select pgmq.create('workflow_v2');"
+pg_restore -l "$image" | grep -Ev "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$1" "$image"
+""")
+
+
+def read(database, sql):
+    return pg("psql", "-XqAt", "-d", database, "-v", "ON_ERROR_STOP=1", sql=sql).strip()
+
+
+def verify_restore(binary, session):
+    # Both HTTP services have stopped. Compare the full logical contents before
+    # reopening Auth, which can legitimately update session metadata.
+    fingerprint = r"""
+select format('select %L,count(*),md5(coalesce(string_agg(to_jsonb(r)::text, '''' order by to_jsonb(r)::text),'''')) from %I.%I r',
+  schemaname||'.'||tablename,schemaname,tablename)
+from pg_tables where schemaname in ('auth','public','private','supabase_migrations')
+order by schemaname,tablename
+\gexec
+"""
+    report = (ROOT / "scripts/plan-c/reconcile.sql").read_text()
+    baseline = read(DATABASE, fingerprint), read(DATABASE, report)
+    if not all(baseline):
+        raise RuntimeError("Missing source inventory")
+    counts = json.loads(baseline[1])
+    if any((counts["class"]["invalid"], counts["outputs"]["invalid"],
+            counts["evaluationMismatch"], counts["invalidReferences"])):
+        raise RuntimeError("Cannot rehearse an inconsistent session ledger")
+    if (counts["class"]["receipts"] < 5 or counts["class"]["withdrawn"] < 1
+            or counts["platform"]["withdrawn"] < 1 or counts["references"] < 2
+            or counts["outputs"]["versions"] < 6 or counts["evaluations"] < 1):
+        raise RuntimeError("Session ledger missing required history")
+    print("PASS verified session inventory", counts["class"]["receipts"], "receipts,",
+          counts["platform"]["attempts"], "attempts,", counts["outputs"]["versions"], "outputs,",
+          counts["references"], "pinned inputs")
+    recovered = "eduflow_session_" + uuid.uuid4().hex
+    pg("createdb", "-T", "template0", recovered)
+    try:
+        started = time.monotonic()
+        copy_database(DATABASE, recovered)
+        elapsed = round((time.monotonic() - started) * 1000)
+        if (read(recovered, fingerprint), read(recovered, report)) != baseline:
+            raise RuntimeError("Restored session database differs from the source")
+        history = read(recovered, """
+          select json_build_object('course',a.course_id,'attempt',a.id)
+          from private.platform_submission_inputs i join public.learning_attempts a on a.id=i.attempt_id
+          where i.input='joined';
+        """)
+        env = dict(session, PLAN_C_SESSION_DB=recovered, PLAN_C_RECOVERED_HISTORY=history)
+
+        def check():
+            subprocess.run(["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"],
+                           cwd=ROOT, env=env, check=True, timeout=90)
+
+        run(binary, recovered, check)
+        print("PASS recovered login and history", "dump_restore_ms=", elapsed,
+              "through_api_check_ms=", round((time.monotonic() - started) * 1000))
+    finally:
+        pg("dropdb", "--if-exists", recovered)
 
 
 if __name__ == "__main__":
@@ -131,17 +213,13 @@ if __name__ == "__main__":
           "select (select count(*) from auth.users)+(select count(*) from public.courses where author_user_id is not null)"
           "+(select count(*) from storage.objects)").strip() != "0":
         raise SystemExit("Requires an empty synthetic bootstrap")
+    if os.getenv("PLAN_C_MAP_LOAD") == "1" and os.getenv("PLAN_C_RESTORE_SESSIONS") == "1":
+        raise SystemExit("Run the map load and history restore checks separately")
     pg("createdb", "-T", "template0", DATABASE)
     try:
-        pg("bash", "-s", DATABASE, sql="""set -euo pipefail
-image=$(mktemp)
-trap 'rm -f "$image"' EXIT
-pg_dump -Fc --no-publications --no-subscriptions postgres >"$image"
-pattern=' (SCHEMA|EXTENSION) - pgmq '
-pg_restore -l "$image" | grep -E "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$1" "$image"
-psql -v ON_ERROR_STOP=1 -d "$1" -c "set role postgres;select pgmq.create('workflow_v2');"
-pg_restore -l "$image" | grep -Ev "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$1" "$image"
-""")
-        run(binary)
+        copy_database("postgres", DATABASE)
+        session = run(binary, DATABASE, seed)
+        if os.getenv("PLAN_C_RESTORE_SESSIONS") == "1":
+            verify_restore(binary, session)
     finally:
-        pg("dropdb", DATABASE)
+        pg("dropdb", "--if-exists", DATABASE)

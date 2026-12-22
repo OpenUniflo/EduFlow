@@ -15,7 +15,7 @@
 | A07 | check-sessions.py、check-ledger.sql | 两端并发撤回与批阅，模拟成功响应丢失后重试，逐笔对账 |
 | A08 | microOutbox，第 63、90、91 批 | 同设备断网后依次改版、退班、换账号、恢复，核对原请求键 |
 | A09 | receiptLinks、classSearch、classTasks | 从每个入口打开同一历史记录并返回，核对版本与位置 |
-| A10 | rehearse-local.sh、replay-ledger.sql，第 88、89 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |
+| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94 批 | 在同一批恢复点组合文件、数据库、构建，并复核新写入 |
 | A11 | classPlacement、studentPractice，第 60、64 批 | 同一纯实践点分别公开与发班，全入口检查及零知识证据 |
 | A12 | 第 65 批，平台原始要求和评价来源 | 正反两种关联变化，逐笔核验旧证据和依赖 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
@@ -42,8 +42,8 @@
 | A34 | pointProgress、classPointProgress、studentPractice | 同点两课分别要求提交与通过，比对四入口每次变动后的缺口与时间 |
 | A35 | pointProgress、check-micro.sql，第 62、70 批 | 后台、双端重叠、离线重放和改版未变步骤联合核验 |
 | A36 | outputContract、dependencies | 选做来源设为必需时拒绝，允许改用独立输入时实际完成目标任务 |
-| A37 | outputSnapshot、classPractice，第 68、80 批 | 多案例挑选一项后换设备，追溯教师权限及同步拒绝后的草稿 |
-| A38 | outputConnections、outputContract | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |
+| A37 | outputSnapshot、classPractice，第 68、80、93 批 | 多案例挑选一项后换设备，追溯教师权限及同步拒绝后的草稿 |
+| A38 | outputConnections、outputContract、session-flow 第 93 批 | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 接管、到期、撤权、重加及大图筛选，检查审计链与布局 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |

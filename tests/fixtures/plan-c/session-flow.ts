@@ -84,6 +84,18 @@ import {
   applyCourseAuthoringDraft,
 } from "../../../src/features/course/authoring/courseAuthoringDraft";
 async function run() {
+  if (process.env.PLAN_C_RECOVERED_HISTORY !== undefined) {
+    const history = JSON.parse(process.env.PLAN_C_RECOVERED_HISTORY);
+    const review = await call(teacher,"learning",{reviewAttemptId:history.attempt},undefined,200,history.course);
+    assert.deepEqual(review.submission.inputs[0].body.value,{left:"Combined Sample output",right:"Second input"});
+    assert.doesNotMatch(JSON.stringify(review),/unsaved-field|unsaved-case/);
+    const original = (await call(student,"my-receipts")).receipts;
+    assert.ok(original.length >= 5);
+    assert.deepEqual((await call("second-login","my-receipts")).receipts,original);
+    assert.deepEqual((await call(process.env.stranger,"my-receipts")).receipts,[]);
+    console.log("PASS restored receipt authorization and frozen input after revocation");
+    return;
+  }
   const { course, room, point, shared_point } = process.env;
   const data: any = {
     course: { id: course, title: "Sample course" },
@@ -1000,7 +1012,7 @@ async function run() {
     const revision=query(`select revision from public.courses where id='${platform}'`).trim();
     const connections=(account,version=revision)=>call(account,"platform-connections",{revision:version},undefined,200,platform);
     assert.deepEqual((await connections(student)).uses,[]);
-    await call(student,"save-output",toQuery,{...keep,releaseId:to.releaseId,requestId:crypto.randomUUID(),
+    const combined=await call(student,"save-output",toQuery,{...keep,releaseId:to.releaseId,requestId:crypto.randomUUID(),
       body:{...keep.body,value:"Combined Sample output"},sources:selection});
     assert.deepEqual((await connections(student)).uses,[{source_task:sourceTask,target_task:targetTask,basis:"text"}]);
     assert.deepEqual((await connections(student,"other-revision")).uses,[]);
@@ -1009,6 +1021,104 @@ async function run() {
     const linkedAttempt=await call(student,"learning",null,withInput);
     assert.equal((await call(student,"learning",null,withInput)).attemptId,linkedAttempt.attemptId);
     await call(student,"learning",null,submissionWithInput,409);
+    {
+      // A37/A38: a same-point chain, a separate point, a merge and two consumers.
+      // Use the actual workflow executor, with no provider or external tools.
+      const {createWorkflowV2}=await import("../../../src/features/workflow/domain/v2/factory");
+      const {executeBrowserWorkflow}=await import("../../../src/features/workflow/browser/executeBrowserWorkflow");
+      const side=crypto.randomUUID(),merge=crypto.randomUUID();
+      const leaves=[crypto.randomUUID(),crypto.randomUUID()];
+      const scope=(opened)=>({id:opened.id,releaseId:opened.releaseId,platform:"1"});
+      const selected=async (target,snapshot)=>
+        (await call("second-login","outputs",{...target,snapshot})).outputs[0].body.value;
+      const independent={outputs:[output],references:[]};
+      query(`insert into public.curriculum_coverages(course_id,id,lesson_id,node_id,role,display_order)
+        values('${platform}','second','lesson','${prior}','introduce',1);
+        insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement,output_contract)
+        values('${platform}','${side}',4,'Second','','[]','','[]','instruction','{"nodeId":"${prior}","required":true}','${JSON.stringify(independent)}')`);
+      await call(student,"learning",null,{...start,assignmentId:side});
+      const sideScope=scope(await openOutputs(side));
+      const extra=await call(student,"save-output",sideScope,{...keep,releaseId:sideScope.releaseId,
+        requestId:crypto.randomUUID(),body:{...keep.body,value:"Second input"}});
+      const text={type:"string"};
+      const bundle={type:"object",properties:{left:text,right:text},required:["left","right"],additionalProperties:false};
+      const merged={id:"joined",type:"json",field:"joined",name:"Combined"};
+      const cases=["a","b"].map(id=>({id,name:id,input:{}}));
+      const runs=[];
+      for(const [index,task] of [merge,...leaves].entries()){
+        const definition=createWorkflowV2();
+        const inputSchema=index===0?bundle:{type:"object",properties:{joined:bundle},required:["joined"]};
+        const outputSchema={type:"object",properties:index===0?{joined:bundle,privateNote:text}:{joined:bundle},required:["joined"]};
+        const template=crypto.randomUUID();
+        definition.workflowId=template;
+        definition.revision=1;
+        Object.assign(definition,{inputSchema,outputSchema,outputBindings:{
+          joined:{source:"input",pointer:index===0?"":"/joined",onMissing:{mode:"error"}},
+          ...(index===0?{privateNote:{source:"literal",value:"unsaved-field"}}:{}),
+        }});
+        const references=index===0?[{...reference,taskId:targetTask,input:"left"},{...reference,taskId:side,input:"right"}]:
+          [{...reference,taskId:merge,outputId:"joined",input:"joined"}];
+        const contract={outputs:[merged],references};
+        const settings={cases,minimumRuns:2,inputSchema,outputSchema};
+        query(`insert into public.workflow_templates(id,name,description,definition,purpose)
+          values('${template}','Combine','','${JSON.stringify(definition)}','course');
+          insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement,output_contract,workflow_template_id,practice_settings)
+          values('${platform}','${task}',${index+5},'Combine','','[]','','[]','workflow','{"nodeId":"${source}","required":true}','${JSON.stringify(contract)}','${template}','${JSON.stringify(settings)}')`);
+        await call(student,"learning",null,{...start,assignmentId:task});
+        const current=scope(await openOutputs(task));
+        const sources=index===0?{left:combined.id,right:extra.id}:{joined:runs[0].snapshot};
+        const inputs=Object.fromEntries(await Promise.all(Object.entries(sources).map(async ([field,id])=>[field,await selected(current,id)])));
+        const results=[];
+        for (const item of cases) {
+          const data=index===0 && item.id==="a"?{...inputs,left:"unsaved-case"}:inputs;
+          const result=await executeBrowserWorkflow(definition,data,undefined,new AbortController().signal);
+          results.push({caseId:item.id,name:item.name,runId:crypto.randomUUID(),revision:1,output:result.output});
+        }
+        const result=results[1];
+        if(index===0){
+          assert.equal(results[0].output.joined.left,"unsaved-case");
+          assert.equal(result.output.privateNote,"unsaved-field");
+        }
+        assert.deepEqual(result.output.joined,{left:"Combined Sample output",right:"Second input"});
+        const payload={releaseId:current.releaseId,outputId:"joined",confirmed:true,requestId:crypto.randomUUID(),sources,
+          body:{type:"json",value:result.output.joined,runId:result.runId,caseId:result.caseId,generatedAt:new Date().toISOString()}};
+        await call(student,"save-output",current,{...payload,confirmed:false},422);
+        const saved=await call(student,"save-output",current,payload);
+        assert.equal((await call(student,"save-output",current,payload)).id,saved.id);
+        runs.push({current,snapshot:saved.id});
+        const restored=await call("second-login","outputs",{...current,snapshot:saved.id});
+        assert.equal(restored.outputs[0].body.runId,result.runId);
+        assert.equal(restored.outputs[0].body.caseId,"b");
+        assert.doesNotMatch(JSON.stringify(restored),/unsaved-field|unsaved-case/);
+        if(index===2){
+          const browserArtifact={templateId:template,workflowId:template,revision:1,name:"Combine",courseRevision:revision,
+            definition,output:result.output,caseResults:results};
+          const receipt=await call(student,"learning",null,{...submit,assignmentId:task,idempotencyKey:crypto.randomUUID(),
+            practiceInputs:sources,response:{kind:"workflow",runId:result.runId,browserArtifact}});
+          const review=await call(teacher,"learning",{reviewAttemptId:receipt.attemptId},undefined,200,platform);
+          assert.equal(review.submission.inputs.length,1);
+          assert.deepEqual(review.submission.inputs[0].body.value,result.output.joined);
+          assert.doesNotMatch(JSON.stringify(review),/unsaved-field|unsaved-case/);
+          console.log("PASS A37 separate learner session, only selected case and field included in reviewed input");
+        }
+        await call(teacher,"outputs",{...current,snapshot:saved.id},undefined,404);
+        await call(stranger,"outputs",{...current,snapshot:saved.id},undefined,404);
+      }
+      const trace=async r=>(await call(student,"outputs",{...r.current,snapshot:r.snapshot})).trace;
+      for(const leaf of runs.slice(1)){
+        const ids=(await trace(leaf)).map(edge=>edge.id);
+        assert.deepEqual([...new Set(ids)].sort(),[originalVersion.id,combined.id,extra.id,runs[0].snapshot,leaf.snapshot].sort());
+      }
+      assert.equal((await connections(student)).uses.length,5);
+      const untouched=await trace(runs[2]);
+      const revoke=r=>call(student,"revoke-output",r.current,{releaseId:r.current.releaseId,snapshot:r.snapshot});
+      await revoke(runs[1]);
+      assert.deepEqual(await trace(runs[2]),untouched);
+      assert.equal((await connections(student)).uses.length,4);
+      await revoke(runs[2]);
+      await revoke(runs[0]);
+      console.log("PASS A38 same point, two-input merge, fan-out, shared provenance and independent revocation");
+    }
     await call(student,"revoke-output",fromQuery,{releaseId:from.releaseId,snapshot:originalVersion.id});
     await call(student,"outputs",pick,undefined,404);
     assert.equal((await contextFor(student)).inputs[0].available,false);
