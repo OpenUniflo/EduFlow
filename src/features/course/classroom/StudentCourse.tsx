@@ -1,3 +1,4 @@
+import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import type { CourseAccess } from "./courseRelease";
 import {
   lazy,
@@ -195,6 +196,16 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {data.awaitingReview?.includes(point.id) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
               {point.content && <p className="ct-read">{point.content}</p>}
+              {grant?.micro?.filter(path=>path.pointId===point.id).map(path=>{
+                const action=path.completedAt!==undefined ? "已完成" : path.started ? "继续学习" : "开始学习";
+                return <div key={path.id}>
+                  <button disabled={!path.available} onClick={()=>{
+                    const entry=createMicroLearningNavigation(point.id,{pathId:path.id,standalone:true,revision:path.revision,returnTo:location.pathname+location.search});
+                    navigate(entry.to,{state:{...entry.state,reviewPathId:path.completedAt!==undefined ? path.id : undefined}});
+                  }}>{path.title} · {path.required?"必修":"选学"} · {action}</button>
+                  {!path.available && <p>课程固定的微学习版本暂不可用，请联系教师核对。</p>}
+                </div>;
+              })}
               {point.readingRequired && grant && <>
                 <button disabled={saving || grant.readings?.[point.id]!==undefined} onClick={async()=>{
                   setSaving(true);

@@ -78,3 +78,16 @@ it("isolates equal task IDs across editions and waits for the actual review time
   expect(project([{...reviewed,revision:0}],snapshot)).toMatchObject({pending:["point"],learned:[]});
   expect(project([{...reviewed,latest:{...reviewed.latest,withdrawn_at:"2026-01-05"}}],snapshot).learned).toEqual([]);
 });
+
+it("uses pinned Learn proofs for the original and scopes optional work to this release",()=>{
+  const shared={...point,revisionId:"original",tasks:[{...task,practiceOnly:false}]};
+  const snapshot={...map,chapters:[{...map.chapters[0],nodes:[shared]}]};
+  const path={pointId:"point",id:"path",revision:1,title:"Learn",started:true,required:true,available:true};
+  const progress=(micro:typeof path & {completedAt?:number},rows:PointDelivery[])=>classPointProgress("s",
+    {...grant,micro:[micro]},snapshot,rows,1,new Set(["point"]));
+  expect(progress(path,[row])).toMatchObject({learned:[],learning:["point"]});
+  expect(progress({...path,completedAt:10},[]).learned).toEqual([]);
+  expect(progress({...path,completedAt:10},[row]).learned).toEqual(["point"]);
+  expect(progress({...path,available:false},[row]).learned).toEqual([]);
+  expect(progress({...path,required:false},[row]).learned).toEqual(["point"]);
+});

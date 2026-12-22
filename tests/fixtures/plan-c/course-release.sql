@@ -13,6 +13,9 @@ declare
   second_room uuid := gen_random_uuid();
   shared_point text := 'shared-'||gen_random_uuid()::text;
   shared_item jsonb;
+  path text:='path-'||course;
+  unit text:='unit-'||course;
+  step text:='step-'||course;
   copied text := 'draft-copy-'||gen_random_uuid()::text;
   candidate jsonb;
   delivery_key uuid;
@@ -74,6 +77,10 @@ begin
     exception when insufficient_privilege then null; end;
     raise exception 'End temporary copy test' using errcode='PT299';
   exception when sqlstate 'PT299' then null; end;
+  insert into public.micro_learning_paths(id,knowledge_id,scope,title,mode,required,estimated_minutes,status,revision)
+    values(path,shared_point,'global','Sample Micro','learn',true,1,'published',1);
+  insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values(unit,path,'Unit',1,true,1);
+  insert into public.micro_steps(id,unit_id,position,kind,title,content) values(step,unit,1,'explanation','Step','First');
   shared_item := jsonb_build_object('id',shared_point,'title','Sample shared','content',E'Original\n\nAddition',
     'revisionId',shared_point||':r1','tasks','[]'::jsonb,'materials','[]'::jsonb);
   snapshot := jsonb_insert(snapshot,'{chapters,0,nodes,1}',shared_item);
@@ -117,6 +124,19 @@ begin
     raise exception 'Unexpected map audience';
   end if;
   select id into strict access_id from public.class_course_access where class_id=room and student_id=student;
+  if not exists(select from public.class_micro_progress(student) as proof where proof.access_id is not null and available and not started and completed_at is null)
+      or exists(select from public.class_micro_progress(outsider))
+      or has_function_privilege('authenticated','public.class_micro_progress(uuid)','execute') then
+    raise exception 'Incorrect issued Micro access'; end if;
+  insert into public.micro_step_attempts(user_id,knowledge_id,path_id,unit_id,step_id,path_revision,
+    step_hash,criterion_refs,interaction_type,attempt_number,idempotency_key,outcome,completion_accepted)
+    values(student,shared_point,path,unit,step,1,repeat('a',64),'[]','read',1,gen_random_uuid()::text,'observed',true);
+  if not exists(select from public.class_micro_progress(student) where path_id=path and completed_at is not null)
+    then raise exception 'Standalone proof not recognized'; end if;
+  update public.micro_learning_paths set revision=2 where id=path;
+  update public.micro_steps set content='Changed' where id=step;
+  if not exists(select from public.class_micro_progress(student) where path_id=path and not available and completed_at is not null)
+    then raise exception 'Old version silently changed'; end if;
   if exists(select from public.class_point_readings where student_id=student) then raise exception 'Opening granted reading credit'; end if;
   begin
     perform public.complete_class_point_reading(teacher,access_id,point);
@@ -173,6 +193,8 @@ begin
       perform public.publish_class_course(teacher,room,course,2,
         jsonb_set(snapshot,'{chapters,0,nodes,0,content}','"Second reading"'),'[]','update',array[student],request,'{}');
     end loop;
+    if not exists(select from public.class_micro_progress(student) where path_id=path and path_revision=2
+      and available and completed_at is null) then raise exception 'Edited step inherited credit'; end if;
     if (select count(*) from public.knowledge_node_revisions where node_id=point)<>2
       or not exists(select from public.class_course_point_positions p join public.knowledge_node_revisions v
         on v.id=p.node_revision_id where p.course_id=course and p.revision=1 and v.description='Sample reading')

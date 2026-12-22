@@ -36,6 +36,8 @@ const microKindLabel: Record<MicroStep["kind"], string> = {
 export function MicroLearningExperience({session,onLogout,repository}:{session:MockSession|null;onLogout():void;repository:MicroLearningRepository}) {
   const navigate=useNavigate(),location=useLocation(),{knowledgeId=""}=useParams(),[searchParams]=useSearchParams();
   const courseId=searchParams.get("courseId")??undefined;
+  const standalone=!courseId && searchParams.get("standalone")==="1";
+  const pinnedRevision=standalone ? searchParams.get("revision") : null;
   const actionRunId = searchParams.get("actionRunId") || undefined;
   const requestedPathId = searchParams.get("pathId") || (typeof location.state?.microPathId === "string" ? location.state.microPathId : undefined);
   const requestedUnitId = searchParams.get("unitId") || undefined;
@@ -57,19 +59,24 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   useEffect(()=>repository.subscribe(()=>setRevision((value)=>value+1)),[repository]);
   const pathCandidates=useMemo(()=>repository.listPathsForKnowledge(knowledgeId,{mode:"learn"}),[knowledgeId,repository,revision]);
   const path=useMemo(()=>{
+    if(standalone) {
+      const item=pathCandidates.find(p=>p.id===requestedPathId && !p.courseId && p.scope==="global" && p.status==="published");
+      return item && (pinnedRevision===null || String(item.revision)===pinnedRevision) ? item : null;
+    }
     if(requestedPathId)return repository.getPath(knowledgeId,{courseId,mode:"learn",pathId:requestedPathId});
     if(courseId)return repository.getPath(knowledgeId,{courseId,mode:"learn"});
     // A direct link without Course context must resolve uniquely; otherwise
     // the page asks which real 小练习 the learner means.
     return pathCandidates.length===1?pathCandidates[0]:null;
-  },[courseId,knowledgeId,pathCandidates,repository,requestedPathId]);
+  },[courseId,knowledgeId,pathCandidates,repository,requestedPathId,standalone,pinnedRevision]);
   const launched = location.state?.activityChoice as ActivityChoice | undefined;
   const choice = launched?.pathId === path?.id && launched?.decisionId === recommendationDecisionId ? launched : undefined;
   const owningCourse=useMemo(()=>{
+    if(standalone)return undefined;
     const pathCourseId=courseId??path?.courseId;
     if(pathCourseId)return applicationServices.courseRepository.getCourse(pathCourseId);
     return applicationServices.courseRepository.listCourseRuntimes().find(runtime=>runtime.curriculumCoverages.some(coverage=>coverage.nodeId===knowledgeId));
-  },[courseId,knowledgeId,path?.courseId,revision]);
+  },[courseId,knowledgeId,path?.courseId,revision,standalone]);
   const progress=path?repository.getPathProgress(path.id):undefined;
   const actionReady = !actionRunId || Boolean(actionProgress);
   useEffect(()=>{if(path&&!actionRunId&&actionReady&&progress?.status!=="completed"&&progress?.status!=="in_progress"){setStartError(false);void repository.start(path.id,courseId).catch(()=>setStartError(true));}},[courseId,path,progress?.status,repository,actionReady,actionRunId]);
@@ -110,6 +117,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     finally { setBusy(false); }
   },[courseId,path,repository,session,recommendationDecisionId,actionRunId,choice?.eventId]);
   if(actionRunId&&!actionProgress)return <MicroShellFallback title={actionError?'无法继续本次行动':'正在读取本次行动…'} body={actionError||'正在核对执行资源和起点能力。'} onBack={()=>navigate(returnTarget)}/>;
+  if(!path&&standalone)return <MicroShellFallback title="小练习版本不可用" body="请返回学习点，核对当前可学习的版本。" onBack={()=>navigate(returnTarget)}/>;
   if(!path&&pathCandidates.length>1)return <MicroShellFallback title="选择一个小练习" body={`这个知识点有 ${pathCandidates.length} 份已发布的小练习，请选择一份继续。`} note="请选择一份小练习；选择前不会记录进度。" onBack={()=>navigate(returnTarget)}>
     <div className="micro-unsupported-choices">{pathCandidates.map(candidate=><button key={candidate.id} type="button" className="atlas-secondary" onClick={()=>navigate(`/learn/micro/${encodeURIComponent(knowledgeId)}?pathId=${encodeURIComponent(candidate.id)}${candidate.courseId?`&courseId=${encodeURIComponent(candidate.courseId)}`:""}`)}><span>{candidate.title}<small>{candidate.courseId?applicationServices.courseRepository.getCourse(candidate.courseId)?.course.title??"课程小练习":"小练习"} · 约 {candidate.estimatedMinutes} 分钟</small></span><ArrowRight size={15}/></button>)}</div>
   </MicroShellFallback>;

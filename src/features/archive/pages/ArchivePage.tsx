@@ -940,7 +940,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           learningEntries={mapLearning && session && selectedNode.scope==="global"
             ? mapLearningEntries(selectedNode.id,applicationServices.microLearningRepository) : []}
           onLearn={pathId=>{
-            const entry=createMicroLearningNavigation(selectedNode.id,{pathId,returnTo:location.pathname+location.search});
+            const entry=createMicroLearningNavigation(selectedNode.id,{pathId,standalone:true,returnTo:location.pathname+location.search});
             navigate(entry.to,{state:entry.state});
           }}
           pointEntries={pointEntries}

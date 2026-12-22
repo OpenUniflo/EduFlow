@@ -2,9 +2,14 @@ import { validateReleasePlan, type Operation, type Prerequisite } from "../learn
 import type { ClassCourseMap } from "./courseMap";
 import type { PracticeTask, StudentDelivery } from "./model";
 
+export type IssuedMicro = {
+  pointId:string; id:string; revision:number; title:string;
+  required:boolean; available:boolean; started:boolean; completedAt?:number;
+};
+
 /** A course grant has no assignment ID, work or receipt. */
 export type CourseAccess = Pick<StudentDelivery,
-  "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { readings?:Record<string,number> };
+  "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { readings?:Record<string,number>; micro?:IssuedMicro[] };
 
 export function hasReading(map: ClassCourseMap) {
   return map.chapters.some(chapter => chapter.nodes.some(point =>

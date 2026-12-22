@@ -202,7 +202,14 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
     const {grant, rows, currentRevision} = context;
     if (grant.courseId!==courseId || grant.revision!==revision) return false;
     const completed = new Set(classPointProgress(actor,grant,map,rows,currentRevision,acquired).learned);
-    return issuedPointReady(ids,graph,map,acquired,completed,new Set(required));
+    const baseline=new Set(acquired);
+    for(const id of ids) {
+      const paths=grant.micro?.filter(path=>path.pointId===id)??[];
+      if(!paths.length) continue;
+      if(paths.every(path=>!path.required || path.completedAt!==undefined)) baseline.add(id);
+      else baseline.delete(id);
+    }
+    return issuedPointReady(ids,graph,map,baseline,completed,new Set(required));
   }
   return reviewOnlyTargets(ids, graph, acquired, new Set(required));
 }

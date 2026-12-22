@@ -32,6 +32,7 @@ export function classPointProgress(
     const tasks=nodes.flatMap(node=>node.tasks);
     const reading=nodes.some(node=>node.readingRequired);
     const shared=nodes.some(node=>node.revisionId);
+    const paths=shared ? grant.micro?.filter(path=>path.pointId===pointId)??[] : [];
     const hasRequiredTask=tasks.some(task=>task.required);
     const practiceOnly=tasks.length>0 && tasks.every(task=>task.practiceOnly);
     if (!reading && !shared && !tasks.length) {
@@ -39,10 +40,17 @@ export function classPointProgress(
       optional.add(pointId);
       continue;
     }
-    if (!reading && !practiceOnly && !hasRequiredTask) continue;
+    if (!paths.length && !reading && !practiceOnly && !hasRequiredTask) continue;
     learned.delete(pointId);
     const additions:Requirement[]=[];
     const facts:VerifiedFact[]=[];
+    const original:Requirement[]=paths.map(path=>{
+      const step:Requirement={pointId,stepId:"micro:"+path.id,release:null,revision:String(path.revision),
+        contentVersion:String(path.revision),ruleVersion:"issued-learn",criterion:"step",
+        required:path.required,availability:path.available || path.completedAt!==undefined ? "open" : "closed"};
+      if(path.started || path.completedAt!==undefined) facts.push({...step,userId:actor,completedAt:path.completedAt});
+      return step;
+    });
     if(reading) {
       const step:Requirement={pointId,stepId:"reading",release:grant.id,revision:String(grant.revision),
         contentVersion:String(grant.revision),ruleVersion:"reading-v1",criterion:"step",required:true,availability:"open"};
@@ -67,10 +75,11 @@ export function classPointProgress(
         submittedAt:Date.parse(row.latest.created_at),withdrawn:!!row.latest.withdrawn_at,
       }});
     }
-    const result=pointProgress({pointId,userId:actor,original:[],facts,
+    const result=pointProgress({pointId,userId:actor,original,facts,
       course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}}).course!;
-    if(result.state==="completed" && (!shared || acquired.has(pointId))) learned.add(pointId);
-    else if(shared && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
+    const legacyBase=shared && !paths.length;
+    if(result.state==="completed" && (!legacyBase || acquired.has(pointId))) learned.add(pointId);
+    else if(legacyBase && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
     if(result.pending.some(step=>step.reason==="review")) awaitingReview.add(pointId);
     if(result.state==="learning") learning.add(pointId);
     if(result.state==="optional") optional.add(pointId);
