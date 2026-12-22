@@ -74,6 +74,25 @@ export async function persistRoute(userId: string, courseId: string, data: Await
   if (result.error?.code === 'PT409') throw new ApiError(409, 'route_version_conflict', '路线已在其他页面更新，请重新载入后规划。');
   return mapRouteVersion(dataOrThrow(result.data as Row | null, result.error, 'Atomic route adoption'));
 }
+function resolveVersionPlan(data:Awaited<ReturnType<typeof readRouteInput>>,activeVersion:RouteVersion,
+  plan:ReturnType<typeof planCourseRoute>) {
+  if (activeVersion.snapshot.executionSteps !== undefined) {
+    const snapshot = activeVersion.snapshot;
+    const facts = [...data.input.prerequisiteEdges.map(edge=>({...edge,relation:'prerequisite' as const})),...(data.input.enablesEdges??[])];
+    const valid = snapshot.valid && snapshot.selectedNodeIds.every(id=>data.input.nodeIds.includes(id))
+      && snapshot.prerequisiteEdges.every(edge=>facts.some(fact=>fact.id===edge.id && fact.source===edge.source && fact.target===edge.target && fact.relation==='prerequisite' && fact.strength===edge.strength));
+    plan = valid ? {valid:true,route:snapshot,conflicts:[]} : {valid:false,route:null,conflicts:snapshot.conflicts};
+  }
+  return plan;
+}
+
+/** Catalog and eligibility reads must not initialize a route or adopt a new version. */
+export async function inspectCourseRoute(client:SupabaseClient,userId:string,courseId:string) {
+  const [data,existing]=await Promise.all([readRouteInput(client,userId,courseId),readActiveVersion(client,userId,courseId)]);
+  const plan=planCourseRoute(data.input,existing?.constraints??defaultConstraints);
+  return {data,plan:existing ? resolveVersionPlan(data,existing,plan) : plan};
+}
+
 export async function readCurrentRoutePlan(client: SupabaseClient, userId: string, courseId: string) {
   const [data, existing] = await Promise.all([readRouteInput(client, userId, courseId), readActiveVersion(client, userId, courseId)]);
   let activeVersion = existing;
@@ -85,13 +104,7 @@ export async function readCurrentRoutePlan(client: SupabaseClient, userId: strin
   }
   // New formal execution Routes are immutable decisions. State changes may invalidate
   // a gate, but never substitute a freshly planned Route before explicit adoption.
-  if (activeVersion.snapshot.executionSteps !== undefined) {
-    const snapshot = activeVersion.snapshot;
-    const facts = [...data.input.prerequisiteEdges.map(edge=>({...edge,relation:'prerequisite' as const})),...(data.input.enablesEdges??[])];
-    const valid = snapshot.valid && snapshot.selectedNodeIds.every(id=>data.input.nodeIds.includes(id))
-      && snapshot.prerequisiteEdges.every(edge=>facts.some(fact=>fact.id===edge.id && fact.source===edge.source && fact.target===edge.target && fact.relation==='prerequisite' && fact.strength===edge.strength));
-    plan = valid ? {valid:true,route:snapshot,conflicts:[]} : {valid:false,route:null,conflicts:snapshot.conflicts};
-  }
+  plan=resolveVersionPlan(data,activeVersion,plan);
   return { data, activeVersion, plan };
 }
 

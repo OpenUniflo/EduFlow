@@ -209,6 +209,7 @@ export type CourseCurriculumContext = CurriculumCoverage & {
 };
 
 export type AssignmentContext = AssignmentCoverage & {
+  practiceOnly?: boolean;
   assignment: CourseAssignment;
   state?: UserAssignmentState;
 };

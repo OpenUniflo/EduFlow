@@ -394,9 +394,9 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
 
   const knowledge = useMemo(() => applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId), [revision, session.userId]);
   const courseState = applicationServices.learningProgressRepository.getCourseState(session.userId, courseId);
-  const eligibility = runtime && assignment ? courseAssignmentEligibility(runtime, assignment.id, knowledge, courseState) : null;
   const coverages = runtime?.assignmentCoverages.filter((item) => item.assignmentId === assignmentId) ?? [];
   const visibleGraph = useMemo(() => applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId)), [revision, session.userId]);
+  const eligibility = runtime && assignment ? courseAssignmentEligibility(runtime, assignment.id, knowledge, courseState,visibleGraph) : null;
   const nodeTitle = useMemo(() => new Map(visibleGraph.nodes.map((node) => [node.id, node.title])), [visibleGraph]);
   const nodeMastery = useMemo(() => new Map(visibleGraph.nodes.map((node) => [node.id, node.masteryCriteria])), [visibleGraph]);
   const missingKnowledgeIds = useMemo(() => {
@@ -653,8 +653,13 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const savedLabel = savedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
   const pickerWork = works.find((item) => item.workflowId === pickerWorkId) ?? works[0] ?? null;
 
+  const placement=assignment.pointPlacement;
+  const pointTitle=placement ? nodeTitle.get(placement.nodeId) : undefined;
+  const eligibilityReason=placement && !eligibility?.knowledgeReady && runtime.course.lifecycle==="published"
+    ? pointTitle ? "请先完成这个学习点的前置学习。" : "任务所在的学习点不可用，请返回课程检查。"
+    : eligibility?.reason;
   const requirements = <div className="ef-practice-requirements">
-    <ObjectShellSection icon={<FileText size={15} />} title="要求" description={`${coverages.length} 个关联知识点`} actions={<Pill tone={checklistCounts.attached === checklistCounts.total ? "ok" : "quiet"}>{checklistCounts.attached} / {checklistCounts.total} 已提供</Pill>}>
+    <ObjectShellSection icon={<FileText size={15} />} title="要求" description={placement ? "仅实践 · 不考核知识掌握" : `${coverages.length} 个关联知识点`} actions={<Pill tone={checklistCounts.attached === checklistCounts.total ? "ok" : "quiet"}>{checklistCounts.attached} / {checklistCounts.total} 已提供</Pill>}>
       <p className="ef-practice-goal">{assignment.description}</p>
       <div className="ef-practice-deliverables" aria-label="交付物检查清单">
         {checklist.map((item) => <div key={item.id} className={`ef-practice-deliverable ${item.done ? "is-done" : ""} ${item.required ? "" : "is-optional"}`}>
@@ -673,7 +678,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       <dl className="ef-practice-facts">
         {learnerExpectedOutput ? <div><dt>预期输出</dt><dd>{learnerExpectedOutput}</dd></div> : null}
         <div><dt>验收标准</dt><dd>{displayAcceptanceCriteria.join("；") || "由评估者依据任务要求评价"}</dd></div>
-        <div><dt>关联知识点</dt><dd>{coverages.map((coverage) => nodeTitle.get(coverage.nodeId) ?? coverage.nodeId).join("、") || "无"}</dd></div>
+        <div><dt>{placement ? "所在学习点" : "关联知识点"}</dt><dd>{placement ? pointTitle ?? "不可用" : coverages.map((coverage) => nodeTitle.get(coverage.nodeId) ?? coverage.nodeId).join("、") || "无"}</dd></div>
       </dl>
     </details>
   </div>;
@@ -753,7 +758,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     <AlertTriangle size={18} aria-hidden="true" />
     <div className="ef-practice-eligibility-copy">
       <strong>还不能开始这次动手任务</strong>
-      <p>{eligibility.reason}</p>
+      <p>{eligibilityReason}</p>
       {missingAssignments.length > 0 && <div className="ef-practice-eligibility-actions">{missingAssignments.map(item =>
         <button key={item.id} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(item.id)}`)}>查看前置任务「{item.title}」<ArrowRight size={14} aria-hidden="true" /></button>
       )}</div>}
@@ -1032,7 +1037,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       const resultStatus = evaluationRunning ? "正式结果 · 评价中" : evaluationFailed ? "正式结果 · 待重试" : evaluationHandedOff ? "正式结果 · 待老师验收" : "正式结果 · 只读";
       return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => navigate(`/?object=route&objectCourseId=${encodeURIComponent(courseId)}`)}><ArrowLeft size={14} />回首页看下一步</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={practiceAgain} loading={startingRevision} disabled={busy}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
     }
-    return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibility.reason}</> : <><RotateCcw size={13} aria-hidden="true" />自动保存于 {savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => setPreviewOpen(true)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => setConfirming(true)}>提交<ArrowRight size={14} /></Button></div></div>;
+    return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />自动保存于 {savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => setPreviewOpen(true)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => setConfirming(true)}>提交<ArrowRight size={14} /></Button></div></div>;
   })();
 
   const identityStatus = result?.outcome === "passed" ? { label: "已通过", tone: "ok" as const }

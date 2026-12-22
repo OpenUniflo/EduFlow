@@ -1,3 +1,5 @@
+import {satisfiesReceipt} from "../../../shared/learning/assignmentCompletion.js";
+export {satisfiesReceipt};
 import type { UserKnowledgeStatus } from "./learningState";
 
 /** Only the server resolves these identities, active attempts and verified time windows.
@@ -24,11 +26,6 @@ export type VerifiedFact = Identity & {
   windows?: readonly (readonly [number, number])[];
   receipt?: { status: "submitted" | "accepted" | "needs_revision"; submittedAt: number; acceptedAt?: number; withdrawn?: boolean };
 };
-
-export function satisfiesReceipt(status: "submitted" | "accepted" | "needs_revision" | undefined,
-  withdrawn: boolean, criterion: "submitted" | "accepted") {
-  return !withdrawn && (status === "accepted" || (criterion === "submitted" && status === "submitted"));
-}
 
 function validTime(n: number | undefined): n is number {
   return n !== undefined && Number.isSafeInteger(n) && n >= 0;

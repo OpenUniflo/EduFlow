@@ -43,7 +43,9 @@ async function call(
   course = process.env.course,
 ) {
   let status, result;
-  await (action === "save" ? save : handler)(
+  const endpoint=action==="learning" ? (await import("../../../api/_handlers/learning")).default
+    : action === "save" ? save : handler;
+  await endpoint(
     {
       headers: {
         authorization:
@@ -790,6 +792,54 @@ async function run() {
     console.log(
       "PASS platform modified text forks privately, keeping original content and provenance",
     );
+    const exercise=crypto.randomUUID();
+    query(`begin;
+      update public.courses set lifecycle='published' where id='${platform}';
+      insert into public.curriculum_chapters(course_id,id,title,description,display_order,color,outcome)
+        values('${platform}','ch','Chapter','',0,'blue','');
+      insert into public.curriculum_lessons(course_id,id,chapter_id,title,display_order)
+        values('${platform}','lesson','ch','Lesson',0);
+      insert into public.curriculum_coverages(course_id,id,lesson_id,node_id,role,display_order)
+        values('${platform}','position','lesson','${source}','introduce',0);
+      insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement)
+        values('${platform}','${exercise}',0,'Exercise','','[]','','[]','instruction','{"nodeId":"${source}","required":true}');
+      commit;`);
+    const {createServerSupabase}=await import("../../../api/_lib/supabase");
+    const {readAssignmentEligibility}=await import("../../../api/_lib/assignmentEligibility");
+    const client=createServerSupabase();
+    const check=()=>readAssignmentEligibility(client,student,platform,exercise);
+    const ready=await check();
+    assert.equal(ready.eligibility.canStart,true);
+    assert.deepEqual(ready.coverage,[]);
+    assert.equal(query(`select count(*) from public.personal_course_routes where course_id='${platform}'`),"0");
+    const prior=crypto.randomUUID();
+    query(`begin;
+      insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
+        values('${prior}','Prior','Body','conceptual','[]','global','[]','${prior}:r1','active');
+      insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+        values('${prior}:r1','${prior}',1,'Prior','Body','conceptual','[]','${teacher}','Sample');
+      insert into public.knowledge_edges(id,source_node_id,target_node_id,relation,reason,prerequisite_strength)
+        values('${exercise}','${prior}','${source}','prerequisite','Sample','hard');
+      commit;`);
+    assert.equal((await check()).eligibility.canStart,false);
+    query(`update public.knowledge_edges set prerequisite_strength='soft' where id='${exercise}'`);
+    assert.equal((await check()).eligibility.canStart,true);
+    const platformContext={courseId:platform,assignmentId:exercise};
+    const start={...platformContext,action:"start-assignment"};
+    await call(student,"learning",null,start);
+    const submit={...platformContext,action:"submit-assignment",response:{kind:"answer",text:"Sample work"},idempotencyKey:crypto.randomUUID()};
+    const platformReceipt=await call(student,"learning",null,submit);
+    assert.equal(platformReceipt.status,"submitted");
+    assert.equal((await call(student,"learning",null,submit)).attemptId,platformReceipt.attemptId);
+    const withdraw={...platformContext,action:"withdraw-attempt",attemptId:platformReceipt.attemptId,source:"panel"};
+    await call(stranger,"learning",null,withdraw,404);
+    assert.equal((await call(student,"learning",null,withdraw)).withdrawn,true);
+    await call(student,"learning",null,submit,409);
+    assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}' and node_id='${source}'`),"0");
+    console.log("PASS platform start, submit, replay, owner-only withdrawal and zero knowledge state");
+    query(`update public.course_assignments set point_placement=null where course_id='${platform}' and id='${exercise}'`);
+    assert.equal((await check()).eligibility.canStart,false);
+    console.log("PASS practice placement without assessment, missing location rejected");
   }
   console.log(
     "PASS real chapter scope at preview, publish, student catalog, map, details and direct access",

@@ -1,3 +1,4 @@
+import { meetsAssignmentRequirement } from "@/shared/learning/assignmentCompletion";
 import { assertDirectedAcyclic, transitiveReduction } from "../../knowledge/graphAlgorithms";
 import type { KnowledgeGraph } from "../../knowledge/types";
 import type { KnowledgeAccessContext, KnowledgeRepository } from "../../knowledge/repository/KnowledgeRepository";
@@ -231,12 +232,14 @@ export function validateCourseRuntime(runtime: CourseRuntimeData, knowledgeRepos
   return true;
 }
 
-function summarizeAssignmentIds(assignmentIds: string[], assignmentStateById: Map<string, UserAssignmentState>, assignmentOrderById: ReadonlyMap<string, number>) {
+function summarizeAssignmentIds(assignmentIds: string[], assignmentStateById: Map<string, UserAssignmentState>, assignmentOrderById: ReadonlyMap<string, number>, tasks:ReadonlyMap<string,CourseAssignment>) {
   const uniqueIds = Array.from(new Set(assignmentIds)).sort((left, right) => (assignmentOrderById.get(left) ?? Number.MAX_SAFE_INTEGER) - (assignmentOrderById.get(right) ?? Number.MAX_SAFE_INTEGER) || left.localeCompare(right));
   const states = uniqueIds.map((id) => assignmentStateById.get(id));
-  const completedCount = states.filter((state) => state?.status === "accepted" || state?.status === "completed").length;
-  const inProgressCount = states.filter((state) => state?.status === "started" || state?.status === "submitted" || state?.status === "needs_revision" || state?.status === "in-progress").length;
-  const progress = uniqueIds.length ? Math.round(states.reduce((sum, state) => sum + (state?.progress ?? ((state?.status === "accepted" || state?.status === "completed") ? 100 : 0)), 0) / uniqueIds.length) : 0;
+  const completed=states.map((state,index)=>meetsAssignmentRequirement(
+    state?.status,tasks.get(uniqueIds[index])?.completionCriterion));
+  const completedCount=completed.filter(Boolean).length;
+  const inProgressCount=states.filter((state,i)=>!completed[i] && state && ["started","submitted","needs_revision","in-progress"].includes(state.status)).length;
+  const progress=uniqueIds.length ? Math.round(states.reduce((sum,state,i)=>sum+(completed[i]?100:state?.progress??0),0)/uniqueIds.length) : 0;
   return { assignmentIds: uniqueIds, assignmentCount: uniqueIds.length, completedCount, inProgressCount, notStartedCount: uniqueIds.length - completedCount - inProgressCount, progress };
 }
 
@@ -255,7 +258,12 @@ export function buildCourseGraphData(runtime: CourseRuntimeData, userState: User
   const assignmentStateById = new Map(Object.values(userState?.assignmentStates ?? {}).map((state) => [state.assignmentId, state]));
   const userKnowledgeById = new Map(userKnowledge.map((record) => [record.nodeId, record]));
   const curriculumByNode = groupBy(runtime.curriculumCoverages, (coverage) => coverage.nodeId);
-  const assignmentByNode = groupBy(runtime.assignmentCoverages, (coverage) => coverage.nodeId);
+  // Display-only contexts. Never put practice positions into evidence coverage.
+  const assessedIds=new Set(runtime.assignmentCoverages.map(row=>row.assignmentId));
+  const placements=runtime.assignments.flatMap(task=>task.pointPlacement && !assessedIds.has(task.id)
+    ? [{...task.pointPlacement,id:JSON.stringify(["placement",task.id]),assignmentId:task.id,role:"practice" as const,practiceOnly:true}] : []);
+  const positions=[...runtime.assignmentCoverages,...placements];
+  const assignmentByNode = groupBy(positions, (coverage) => coverage.nodeId);
   const materialCoverageByNode = groupBy(runtime.materialKnowledgeCoverages, (coverage) => coverage.nodeId);
   const materialById = new Map(runtime.materials.map((material) => [material.id, material]));
   const courseNodeIds = new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId).filter((id) => nodeById.get(id)?.status === "active"));
@@ -283,7 +291,7 @@ export function buildCourseGraphData(runtime: CourseRuntimeData, userState: User
       if (!assignment) throw new Error(`Unknown Assignment ${coverage.assignmentId}`);
       return { ...coverage, assignment, state: assignmentStateById.get(assignment.id) };
     }).sort((left, right) => left.assignment.order - right.assignment.order || left.assignment.id.localeCompare(right.assignment.id));
-    const assignmentStateSummary = summarizeAssignmentIds(assignmentContexts.map((context) => context.assignmentId), assignmentStateById, assignmentOrderById);
+    const assignmentStateSummary = summarizeAssignmentIds(assignmentContexts.map((context) => context.assignmentId), assignmentStateById, assignmentOrderById, assignmentById);
     const materialEntryOrder = new Map(resolveKnowledgeMaterialEntries(runtime, nodeId).map((entry, index) => [entry.materialId, index]));
     const materialContexts = Array.from(groupBy(materialCoverageByNode.get(nodeId) ?? [], (coverage) => coverage.materialId)).flatMap(([materialId, coverages]) => {
       const material = materialById.get(materialId);
@@ -348,12 +356,12 @@ export function buildCourseGraphData(runtime: CourseRuntimeData, userState: User
   const chapters: CourseChapterProjection[] = [...runtime.chapters].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id)).map((chapter, chapterIndex) => {
     const chapterLessonIds = new Set(runtime.lessons.filter((lesson) => lesson.chapterId === chapter.id).map((lesson) => lesson.id));
     const chapterNodeIds = new Set(runtime.curriculumCoverages.filter((coverage) => chapterLessonIds.has(coverage.lessonId)).map((coverage) => coverage.nodeId));
-    const summary = summarizeAssignmentIds(runtime.assignmentCoverages.filter((coverage) => chapterNodeIds.has(coverage.nodeId)).map((coverage) => coverage.assignmentId), assignmentStateById, assignmentOrderById);
+    const summary = summarizeAssignmentIds(positions.filter((coverage) => chapterNodeIds.has(coverage.nodeId)).map((coverage) => coverage.assignmentId), assignmentStateById, assignmentOrderById, assignmentById);
     const knowledgeEvidenceCount = Array.from(chapterNodeIds).filter((nodeId) => userKnowledgeById.has(nodeId)).length;
     const knowledgeProgress = chapterNodeIds.size ? Math.round(Array.from(chapterNodeIds).reduce((sum, nodeId) => sum + (userKnowledgeById.get(nodeId)?.mastery ?? 0), 0) / chapterNodeIds.size) : 0;
     return { ...chapter, displayNumber: chapterDisplayNumberById.get(chapter.id) ?? chapterIndex + 1, lessonCount: chapterLessonIds.size, knowledgeProgress, knowledgeEvidenceCount, assignmentSummary: { chapterId: chapter.id, ...summary, outcome: chapter.outcome } };
   });
-  const aggregate = summarizeAssignmentIds(sortAssignments(runtime.assignments).map((assignment) => assignment.id), assignmentStateById, assignmentOrderById);
+  const aggregate = summarizeAssignmentIds(sortAssignments(runtime.assignments).map((assignment) => assignment.id), assignmentStateById, assignmentOrderById, assignmentById);
   return { courseId: runtime.course.id, revision: runtime.revision, chapters, knowledgeNodes, knowledgeEdges, chapterEdges, assignmentSummary: { courseId: runtime.course.id, ...aggregate } };
 }
 

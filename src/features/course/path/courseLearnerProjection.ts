@@ -1,9 +1,11 @@
+import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
+import {accessiblePracticePoints} from "@/shared/learning/practicePlacement";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { hasStartedAssignment } from "@/shared/learning/assignmentPresentation";
-import { buildFirstSegment, isPassedAssignment, type AssignmentProgressStatus, type FirstSegment, type LearnerEvidenceStatus } from "@/shared/learning/firstSegment";
+import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegment, type LearnerEvidenceStatus } from "@/shared/learning/firstSegment";
 import { firstPracticeByNode, projectRouteAssignments } from "@/shared/learning/routeAssignments";
 import type { CourseAssignment } from "../types";
 import type { KnowledgeGraph, KnowledgeNode } from "@/features/knowledge/types";
@@ -82,9 +84,11 @@ export function buildHomeCourseProjection(input: {
   }
   const assignments = projectRouteAssignments({
     orderedNodeIds,
+    accessiblePoints: input.graph && accessiblePracticePoints(orderedNodeIds,statusByNode,
+      input.graph.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(input.runtime.course.id)?[e]:[])),
     assignments: input.runtime.assignments.map((assignment) => ({
       assignmentId: assignment.id, title: assignment.title, order: assignment.order,
-      estimatedMinutes: assignment.estimatedMinutes, assignment
+      estimatedMinutes: assignment.estimatedMinutes, pointPlacement:assignment.pointPlacement, completionCriterion:assignment.completionCriterion, assignment
     })),
     coverages: input.runtime.assignmentCoverages,
     dependencies: input.runtime.assignmentDependencies,
@@ -104,9 +108,23 @@ export function buildHomeCourseProjection(input: {
     const status = statusByNode.get(id);
     return status !== undefined && status !== "explore";
   }) || assignments.some(({ status }) => hasStartedAssignment(status));
-  const complete = started
-    && orderedNodeIds.every((id) => satisfiesTeachingPrerequisite(statusByNode.get(id)))
-    && assignments.every(({ assignmentId }) => isPassedAssignment(assignmentStatus.get(assignmentId)));
+  // Practice-only completion belongs to this course. Do not fabricate a learned
+  // status on the shared graph, or count it as a substitute for a required Micro.
+  const byPoint=new Map<string,typeof assignments>();
+  for(const task of assignments) for(const id of task.nodeIds) {
+    const list=byPoint.get(id)??[];
+    list.push(task);
+    byPoint.set(id,list);
+  }
+  const done=(a:typeof assignments[number])=>meetsAssignmentRequirement(a.status,a.completionCriterion);
+  const pointComplete=(id:string)=>{
+    const items=byPoint.get(id)??[];
+    const practiceOnly=items.length>0 && items.every(a=>a.pointPlacement?.nodeId===id) && !microByNode.has(id);
+    const learned=satisfiesTeachingPrerequisite(statusByNode.get(id));
+    return (learned || (practiceOnly && items.some(done))) && items.every(a=>!a.required || done(a));
+  };
+  const complete = started && orderedNodeIds.every(pointComplete)
+    && assignments.every(a=>done(a) || (!a.required && !!(a.pointPlacement || a.completionCriterion)));
 
   const routeResources = new Map<string, { materialId: string; segmentId?: string }>();
   for (const { assignment } of assignments) {
@@ -126,7 +144,7 @@ export function buildHomeCourseProjection(input: {
       displayNumber: displayNumberById.get(chapter.id) ?? 0,
       nodeIds,
       microCount: nodeIds.filter((nodeId) => microByNode.has(nodeId)).length,
-      learnedCount: nodeIds.filter((nodeId) => satisfiesTeachingPrerequisite(statusByNode.get(nodeId))).length
+      learnedCount: nodeIds.filter(pointComplete).length
     };
   });
   const nextNodeId = input.decision?.nextAction.nodeId;

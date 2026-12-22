@@ -1,3 +1,6 @@
+import {completionCriterion} from "../../src/shared/learning/assignmentCompletion.js";
+import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
+import {assignmentFields} from "./practicePlacement.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { AssistantContextSnapshot } from "../../src/features/assistant/assistantContract.js";
 import { allRows, dataOrThrow } from "./query.js";
@@ -100,7 +103,7 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
     client.from("curriculum_lessons").select("id,chapter_id,title,display_order").eq("course_id", courseId).order("display_order"),
     client.from("curriculum_coverages").select("id,lesson_id,node_id,role,display_order").eq("course_id", courseId).order("display_order"),
     client.from("curriculum_sequences").select("id,source_lesson_id,target_lesson_id").eq("course_id", courseId),
-    client.from("course_assignments").select("id,title,description,display_order").eq("course_id", courseId).order("display_order")
+    client.from("course_assignments").select(assignmentFields("id,title,description,display_order")).eq("course_id", courseId).order("display_order")
   ]);
   const chapters = dataOrThrow(chaptersResult.data as Row[] | null, chaptersResult.error, "Assistant Chapter lookup");
   const lessons = dataOrThrow(lessonsResult.data as Row[] | null, lessonsResult.error, "Assistant Lesson lookup");
@@ -119,7 +122,7 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
     curriculumCoverage: coverages.slice(0, 100).map((row) => ({ lessonId: text(row, "lesson_id"), nodeId: text(row, "node_id"), role: text(row, "role"), order: Number(row.display_order) })),
     knowledge: nodes.map((row) => ({ id: text(row, "id"), title: displayTitles.get(text(row, "id")) ?? text(row, "title"), formalTitle: text(row, "title"), description: limitText(row.description, 500) })),
     curriculumSequence: sequences.map((row) => ({ sourceLessonId: text(row, "source_lesson_id"), targetLessonId: text(row, "target_lesson_id"), relationKind: "curriculum-sequence-not-knowledge-edge" })),
-    assignments: assignments.map((row) => ({ id: text(row, "id"), title: text(row, "title"), description: limitText(row.description, 500), order: Number(row.display_order) }))
+    assignments: assignments.map((row) => ({ pointPlacement:practicePlacement(row.point_placement),completionCriterion:completionCriterion(row.completion_criterion),id: text(row, "id"), title: text(row, "title"), description: limitText(row.description, 500), order: Number(row.display_order) }))
   };
 }
 

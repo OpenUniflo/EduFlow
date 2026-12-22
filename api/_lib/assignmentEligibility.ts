@@ -1,3 +1,4 @@
+import { verifiedPracticePoint } from "./practicePlacement.js";
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { assignmentEligibility } from '../../src/shared/learning/assignmentEligibility.js';
 import { dataOrThrow } from './query.js';
@@ -24,6 +25,7 @@ export async function readAssignmentEligibility(client: SupabaseClient, userId: 
   const states = dataOrThrow(dependencyStatesResult.data as Row[] | null, dependencyStatesResult.error, 'Assignment prerequisite state lookup');
   return { previous, coverage, eligibility: assignmentEligibility({
     // Caller has already revalidated published Course and owned Assignment.
+    verifiedPracticePoint: !coverage.length && !actionContext && await verifiedPracticePoint(client,userId,courseId,assignmentId),
     published: true, coverageValid: ids.every(id => nodes.some(row => (actionContext ? row.id : row.node_id) === id)),
     // Only the verified edge target is being formed by this practice. Other coverage
     // and AssignmentDependency requirements keep the ordinary Assignment rules.

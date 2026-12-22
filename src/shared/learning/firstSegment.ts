@@ -1,3 +1,4 @@
+import {meetsAssignmentRequirement,type CompletionCriterion} from "./assignmentCompletion.js";
 /**
  * Stage 4 first-segment projection.
  *
@@ -15,7 +16,7 @@ export type LearnerEvidenceStatus = "explore" | "learning" | "learned" | "practi
 export type AssignmentProgressStatus = "not_started" | "started" | "submitted" | "needs_revision" | "accepted" | "completed";
 
 export type FirstSegmentMicroAsset = { pathId: string; title: string; estimatedMinutes?: number };
-export type FirstSegmentPracticeAsset = { assignmentId: string; title: string; estimatedMinutes?: number; available?: boolean };
+export type FirstSegmentPracticeAsset = { assignmentId: string; title: string; estimatedMinutes?: number; available?: boolean; completionCriterion?:CompletionCriterion };
 
 export type FirstSegmentStep =
   | { id: string; kind: "micro"; nodeId: string; pathId: string; title: string; minutes?: number; status: "done" | "now" | "quiet" }
@@ -68,7 +69,7 @@ export function buildFirstSegment(input: {
       });
     }
     if (practice) {
-      const status = isPassedAssignment(input.assignmentStatusByAssignment?.get(practice.assignmentId)) ? "done" as const : "quiet" as const;
+      const status = meetsAssignmentRequirement(input.assignmentStatusByAssignment?.get(practice.assignmentId),practice.completionCriterion) ? "done" as const : "quiet" as const;
       steps.push({
         id: `practice:${practice.assignmentId}`,
         kind: "practice",

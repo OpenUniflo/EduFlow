@@ -1,7 +1,7 @@
 import { assignmentEligibility } from "./assignmentEligibility.js";
 import type { FirstSegmentPracticeAsset } from "./firstSegment.js";
 
-export function projectRouteAssignments<T extends FirstSegmentPracticeAsset & { order: number }>(input: {
+export function projectRouteAssignments<T extends FirstSegmentPracticeAsset & { order: number; pointPlacement?:{nodeId:string;required:boolean} }>(input: {
   orderedNodeIds: readonly string[];
   assignments: readonly T[];
   coverages: readonly { assignmentId: string; nodeId: string; required?: boolean }[];
@@ -9,27 +9,30 @@ export function projectRouteAssignments<T extends FirstSegmentPracticeAsset & { 
   knowledgeStatuses: ReadonlyMap<string, string>;
   assignmentStatuses: ReadonlyMap<string, string>;
   published: boolean;
+  accessiblePoints?:ReadonlySet<string>;
 }) {
   const order = new Map(input.orderedNodeIds.map((id, index) => [id, index]));
   return [...input.assignments].sort((left, right) => left.order - right.order || left.assignmentId.localeCompare(right.assignmentId)).map((assignment) => {
     const coverage = input.coverages.filter((item) => item.assignmentId === assignment.assignmentId);
-    const nodeIds = [...new Set(coverage.map((item) => item.nodeId))];
+    const placement=assignment.pointPlacement;
+    const nodeIds = placement ? [placement.nodeId] : [...new Set(coverage.map((item) => item.nodeId))];
     const anchor = nodeIds.reduce((latest, id) => Math.max(latest, order.get(id) ?? -1), -1);
     const hardDependencies = input.dependencies.filter((item) => item.targetAssignmentId === assignment.assignmentId && item.strength === "hard");
     const status = input.assignmentStatuses.get(assignment.assignmentId);
     const eligibility = assignmentEligibility({
       published: input.published,
-      coverageValid: nodeIds.every((id) => order.has(id)),
-      knowledgeStatuses: nodeIds.map((id) => input.knowledgeStatuses.get(id)),
+      verifiedPracticePoint:!!placement && input.accessiblePoints?.has(placement.nodeId),
+      coverageValid: (!placement || !coverage.length) && nodeIds.every((id) => order.has(id)),
+      knowledgeStatuses: placement ? [] : nodeIds.map((id) => input.knowledgeStatuses.get(id)),
       hardDependencyStatuses: hardDependencies.map((item) => input.assignmentStatuses.get(item.sourceAssignmentId)),
       status
     });
     return {
       ...assignment,
-      nodeId: input.orderedNodeIds[anchor < 0 ? input.orderedNodeIds.length - 1 : anchor],
+      nodeId: placement ? input.orderedNodeIds[anchor] : input.orderedNodeIds[anchor < 0 ? input.orderedNodeIds.length - 1 : anchor],
       nodeIds,
       status,
-      required: coverage.some((item) => item.required),
+      required: placement?.required ?? coverage.some((item) => item.required),
       eligibility
     };
   });

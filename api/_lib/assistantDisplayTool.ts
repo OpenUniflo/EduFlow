@@ -1,3 +1,4 @@
+import {allowedPracticePoints} from "./practicePlacement.js";
 import { firstPracticeByNode, projectRouteAssignments } from "../../src/shared/learning/routeAssignments.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { tool } from "ai";
@@ -105,7 +106,8 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
   const assignmentStatusByAssignment = new Map<string, AssignmentProgressStatus>(assignmentRows.map((row) => [text(row, "assignment_id"), text(row, "status") as AssignmentProgressStatus]));
   const routeAssignments = projectRouteAssignments({
     orderedNodeIds: ordered,
-    assignments: course.assignments.map((assignment) => ({ assignmentId: assignment.id, title: assignment.title, order: assignment.order })),
+    accessiblePoints:course.assignments.some(a=>a.pointPlacement) ? await allowedPracticePoints(client,user.id,courseId) : undefined,
+    assignments: course.assignments.map((assignment) => ({ pointPlacement:assignment.pointPlacement,completionCriterion:assignment.completionCriterion,assignmentId: assignment.id, title: assignment.title, order: assignment.order })),
     coverages: coverageRows.map((row) => ({ assignmentId: text(row, "assignment_id"), nodeId: text(row, "node_id") })),
     dependencies: dataOrThrow(dependencyResult.data as Row[] | null, dependencyResult.error, "Route card Assignment dependencies").map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
     knowledgeStatuses: knowledgeStatusByNode,

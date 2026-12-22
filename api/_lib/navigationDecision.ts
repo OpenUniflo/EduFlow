@@ -1,3 +1,5 @@
+import {accessiblePracticePoints,practicePlacement} from "../../src/shared/learning/practicePlacement.js";
+import {assignmentFields} from "./practicePlacement.js";
 import { readPersonalLearning } from "./personalLearning.js";
 import { readPersonalCourseRoute } from "./personalCourseRoute.js";
 import { createHash } from "node:crypto";
@@ -48,7 +50,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   const [personal, courseMicro, assignmentRows, assignmentCoverageRows, materialsRows, materialCoverageRows, dependencyRows, assignmentStateRows] = await Promise.all([
     readPersonalCourseRoute(client, userId, courseId),
     fetchAllNavigationRows(client.from("micro_learning_paths").select("id,knowledge_id,required").eq("course_id", courseId).eq("status", "published").eq("mode", "learn").order("knowledge_id").order("id"), "Course Micro navigation lookup"),
-    fetchAllNavigationRows(client.from("course_assignments").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Navigation Assignment lookup"),
+    fetchAllNavigationRows(client.from("course_assignments").select(assignmentFields("id,display_order")).eq("course_id", courseId).order("display_order").order("id"), "Navigation Assignment lookup"),
     fetchAllNavigationRows(client.from("assignment_coverages").select("id,assignment_id,node_id,required").eq("course_id", courseId).order("assignment_id").order("node_id").order("id"), "Navigation Assignment coverage lookup"),
     fetchAllNavigationRows(client.from("materials").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Navigation Materials order lookup"),
     fetchAllNavigationRows(client.from("material_knowledge_coverages").select("id,material_id,node_id").eq("course_id", courseId).order("material_id").order("node_id").order("id"), "Navigation Material lookup"),
@@ -128,7 +130,8 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   }
   const routeAssignments = projectRouteAssignments({
     orderedNodeIds: nodeIds,
-    assignments: assignmentRows.map((row) => ({ assignmentId: text(row, "id"), title: text(row, "id"), order: Number(row.display_order) })),
+    accessiblePoints:accessiblePracticePoints(nodeIds,new Map(states.map(row=>[text(row,"node_id"),text(row,"status")])),route.prerequisiteEdges),
+    assignments: assignmentRows.map((row) => ({ pointPlacement:practicePlacement(row.point_placement),assignmentId: text(row, "id"), title: text(row, "id"), order: Number(row.display_order) })),
     coverages: assignments.map((item) => ({ ...item, assignmentId: item.id })),
     dependencies: dependencyRows.map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
     knowledgeStatuses: new Map(states.map((row) => [text(row, "node_id"), text(row, "status")])),
