@@ -30,7 +30,10 @@ export default defineConfig(({ mode }) => {
   }
   return {
     // Only a Boolean is bundled. The server still checks every private grant.
-    define: { __EDUFLOW_PLAN_C_ATLAS__: JSON.stringify(planCPreview(process.env)) },
+    define: {
+      __EDUFLOW_PLAN_C_COURSES__: JSON.stringify(planCPreview(process.env)),
+      __EDUFLOW_PLAN_C_ATLAS__: JSON.stringify(planCPreview(process.env) && process.env.EDUFLOW_PLAN_C_DISABLE_ATLAS!=="1"),
+    },
     plugins: [react(), sites(), localApiPlugin(), mcpCatalog(env)],
     worker: { format: "es" },
     resolve: {

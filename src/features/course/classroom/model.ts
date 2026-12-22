@@ -176,6 +176,7 @@ export function missingPracticeCases(
 }
 
 export type StudentDelivery = RoundInfo & {
+  mode?:"instruction"|"workflow";
   assessed?:boolean;
   id: string;
   courseId: string;

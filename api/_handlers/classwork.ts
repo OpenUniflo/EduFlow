@@ -781,7 +781,7 @@ export default handleApi(async (req, res) => {
     const ds = await allRows(db
           .from(currentDeliveries())
           .select(
-            "id,round_id,started_at,class_task_releases!inner(class_id,course_id,task_id,draft_revision,published_at,title:requirements->>title,courseTitle:requirements->>courseTitle,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
+            "id,round_id,started_at,class_task_releases!inner(class_id,course_id,task_id,draft_revision,published_at,title:requirements->>title,courseTitle:requirements->>courseTitle,mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
           )
           .eq("student_id", actor)
           .in(
@@ -803,7 +803,7 @@ export default handleApi(async (req, res) => {
             title: string;
             courseTitle: string;
             published_at: string;
-            reviewVersion?:string; guidanceSource?:string;
+            mode?:string; reviewVersion?:string; guidanceSource?:string;
             draft_revision: number;
             teaching_classes: { name: string };
           };
@@ -818,6 +818,7 @@ export default handleApi(async (req, res) => {
             className: r.teaching_classes.name,
             publishedAt: r.published_at,
             revision: r.draft_revision,
+            ...(r.mode==="instruction"?{mode:"instruction" as const}:{}),
             assessed:!!r.guidanceSource || r.reviewVersion==="1",
             started: !!d.started_at,
             latest: receipts.get(d.id) ?? null,

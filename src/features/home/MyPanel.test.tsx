@@ -54,3 +54,20 @@ it("shows just the course empty state when there are no courses", () => {
   expect(html).toContain("还没有正在学的课程。");
   expect(html).not.toMatch(/任务状态|最近(知识)?学习|没有需要处理的任务|没有学习记录/);
 });
+
+it("keeps two learning scopes for one course with separate completion and review summaries",()=>{
+  const grants=["A","B"].map((classId,i)=>({
+    id:"access-"+classId,classId,courseId:"course",className:classId,courseTitle:"Course",
+    revision:i+1,publishedAt:"2026-01-01",
+  }));
+  vi.mocked(useMyPanelModel).mockReturnValue({courses:[]});
+  vi.mocked(useStudentCourseCatalog).mockReturnValue({groups:groupStudentDeliveries([],grants),deliveries:[],
+    counts:grants.map(({classId,courseId,revision},i)=>({
+      classId,courseId,revision,chapterCount:1,knowledgeCount:2,learnedCount:i,
+      points:{learned:i?["point"]:[],learning:[],optional:[],pending:i?[]:["pending"],awaitingReview:i?["review"]:[]},
+    }))});
+  const html=renderPanel();
+  expect(html).toContain("已完成 0 / 2 个学习点 · 有任务待发放");
+  expect(html).toContain("已完成 1 / 2 个学习点 · 有实践待评价");
+  for(const id of ["A","B"]) expect(html).toContain("/classwork/access-"+id+"/course");
+});

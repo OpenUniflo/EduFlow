@@ -22,7 +22,7 @@ type PanelProps = {
 
 export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returnCourseId, onOpenCourse }: PanelProps) {
   const { courses } = useMyPanelModel(session);
-  const { groups: classCourses, error } = useStudentCourseCatalog(session, open && session.role === "student");
+  const { groups: classCourses, counts, error } = useStudentCourseCatalog(session, open && session.role === "student");
   const ordinaryCourses = courses.filter(course => !classCourses.some(group => group.courseId === course.id));
 
   if (!open) return null;
@@ -41,7 +41,16 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
       <section className="ef-my-section" aria-labelledby="my-courses">
         <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{ordinaryCourses.length+classCourses.length} 门</small></div>
         {error && <small role="alert">班级课程暂时无法读取，请稍后重试。</small>}
-        {classCourses.map(group=><Link key={group.key} to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row"><span><strong>{group.courseTitle}</strong><small>班级课程 · {group.className} · v{group.revision}</small></span><ChevronRight size={14}/></Link>)}
+        {classCourses.map(group=>{
+          const count=counts.find(row=>row.classId===group.classId && row.courseId===group.courseId && row.revision===group.revision);
+          return <Link key={group.key} to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row">
+            <span><strong>{group.courseTitle}</strong><small>班级课程 · {group.className} · v{group.revision}</small>
+              {count?.points && <small>{count.knowledgeCount ? "已完成 "+count.learnedCount+" / "+count.knowledgeCount+" 个学习点" : "选学"}
+                {count.points.pending.length ? " · 有任务待发放" : ""}
+                {count.points.awaitingReview?.length ? " · 有实践待评价" : ""}</small>}
+            </span><ChevronRight size={14}/>
+          </Link>;
+        })}
         {ordinaryCourses.length ? ordinaryCourses.map((course) => <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
           <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
             <strong>{course.title}</strong>

@@ -5,6 +5,7 @@ import { CloudVersionChoice } from "../browser/BrowserWorkflowSync";
 import type { SyncConflict } from "../browser/browserDraftSync";
 import { WorkflowTransfer, resumeImport } from "../editor/v2/WorkflowTransfer";
 import {TemplateGallery} from "@/features/course/classroom/TeachingSources";
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { browserWorkflow } from "@/shared/browser/release";
 import { BrowserWorkflowApi } from "../browser/BrowserWorkflowApi";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -92,7 +93,7 @@ export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassRecei
       courseId:d.courseId, assignmentId:d.taskId, courseTitle:d.courseTitle, assignmentTitle:d.title,
       status:d.latest?.status??"draft", attemptNumber:prior?.attemptNumber??null,
       updatedAt:d.latest?.created_at??prior?.updatedAt??d.publishedAt, submittedAt:d.latest?.created_at,
-      content:{kind:"workflow",attachmentCount:0},
+      content:{kind:d.mode==="instruction"?"answer":"workflow",attachmentCount:0},
     };
   });
 }
@@ -285,9 +286,9 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       try {
         const api = workflowApiV2;
         let failed = false;
-        const receipts = browserWorkflow ? classRequest<{receipts:ClassReceiptSummary[]}>("my-receipts")
+        const receipts = browserWorkflow || coursePreviewEnabled ? classRequest<{receipts:ClassReceiptSummary[]}>("my-receipts")
           .then(result=>result.receipts).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
-        const rows = browserWorkflow ? classRequest<{deliveries:StudentDelivery[]}>("mine")
+        const rows = browserWorkflow || coursePreviewEnabled ? classRequest<{deliveries:StudentDelivery[]}>("mine")
           .then(result=>result.deliveries).catch(()=>{failed=true;return [];}) : Promise.resolve([]);
         const works = browserWorkflow && api instanceof BrowserWorkflowApi
           ? receipts.then(items => api.portfolioWorkflows(receiptWorkflowSummaries(items))) : loadAllWorkflows();
@@ -307,7 +308,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       }
     }
     void loadPortfolio();
-    const stop = browserWorkflow ? observeClasswork(() => void loadPortfolio()) : undefined;
+    const stop = browserWorkflow || coursePreviewEnabled ? observeClasswork(() => void loadPortfolio()) : undefined;
     return () => { active = false; stop?.(); };
   }, [retry, learnerStateService, userId]);
 
@@ -545,7 +546,7 @@ function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelat
 
 function PracticeCard({ item, onOpen }: { item: PortfolioTask; onOpen: () => void }) {
   const status = portfolioStatus(item);
-  const { Icon, summary } = item.classTask ? {Icon: FileText, summary: "工作流实训"} : practiceContentSummary(item);
+  const { Icon, summary } = item.classTask ? {Icon: FileText, summary: item.classTask.delivery?.mode==="instruction" ? "一般实践" : "工作流实训"} : practiceContentSummary(item);
   const thumbnailAttempt = practiceAttemptThumbnail(item);
   const thumbnailTime = formatTime(item.submittedAt ?? item.updatedAt);
   const meta = item.classTask ? {copy:item.courseTitle, tail:item.classTask.className} : practiceMetaParts(item);

@@ -358,6 +358,8 @@ begin
     or not exists(select from public.class_task_deliveries where student_id=student) then
     raise exception 'Rejoining revived an expired grant or erased history';
   end if;
+  if (select assigned from public.classwork_navigation(student))<>0 then
+    raise exception 'Expired task still counted by navigation'; end if;
   select id,release_id into strict delivery_key,release_key from public.class_task_deliveries where student_id=student;
   begin
     perform public.start_class_delivery(student,delivery_key,release_key);
