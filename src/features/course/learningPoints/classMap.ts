@@ -10,6 +10,7 @@ export type ClassMapPoint = {
   classId:string|null;
   revision:number;
   authored:boolean;
+  draft?:boolean;
 };
 
 /** Project only the revisions supplied by the authorized server response. Keep
@@ -20,13 +21,15 @@ export function withClassPoints(graph:KnowledgeGraph,points:readonly ClassMapPoi
   const selected=new Map<string,ClassMapPoint>();
   for(const point of points){
     const current=selected.get(point.id);
-    if(!current || current.revision<point.revision) selected.set(point.id,point);
+    if(!current || (current.authored!==point.authored ? point.authored : current.revision<point.revision)) selected.set(point.id,point);
   }
   for(const point of selected.values()){
-    if(nodes.has(point.id)) continue;
+    const existing=nodes.get(point.id);
+    if(existing && (!point.authored || existing.scope!=="user" || existing.status!=="active")) continue;
     nodes.set(point.id,{
+      masteryCriteria:[],provenance:[],...existing,
       id:point.id,currentRevisionId:point.revisionId,title:point.title,description:point.description,
-      type:point.type,scope:"user",status:"active",masteryCriteria:[],provenance:[],
+      type:point.type,scope:"user",status:"active",
     });
   }
   return {...graph,nodes:[...nodes.values()]};

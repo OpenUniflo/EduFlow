@@ -23,3 +23,13 @@ it("does not overwrite an existing global identity with private course text",()=
   const merged=withClassPoints({...graph,nodes:[global]},[point]);
   expect(merged.nodes).toEqual([global]);
 });
+
+it("keeps graph metadata and prioritizes the author's draft over an unrelated release counter",()=>{
+  const original={...withClassPoints(graph,[point]).nodes[0],ownerId:"author",masteryCriteria:["Explain"]};
+  const draft={...point,authored:true,draft:true,classId:null,description:"Changes"};
+  const issued={...point,revision:30};
+  for(const input of [[draft,issued],[issued,draft]]){
+    const result=withClassPoints({...graph,nodes:[original]},input);
+    expect(result.nodes).toEqual([{...original,description:"Changes"}]);
+  }
+});

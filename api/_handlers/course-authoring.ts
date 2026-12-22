@@ -137,8 +137,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const expectedRevision = Number(body.expectedRevision);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 0) throw new ApiError(400, "invalid_authoring_revision", "expectedRevision is required");
     assertDraftShape(courseId, body.state, body.previewRuntime);
-    const payload = { state: body.state, previewRuntime: body.previewRuntime };
     const checkRefs = author.class_scoped && planCPreview();
+    const payload = { state: body.state, previewRuntime: body.previewRuntime, ...(checkRefs ? {classPointVersion:1} : {}) };
     const currentResult = await server.from("course_authoring_drafts").select(checkRefs ? "revision,payload" : "revision").eq("course_id", courseId).maybeSingle();
     const current = dataOrThrow(currentResult.data as Row | null, currentResult.error, "Authoring draft revision lookup");
     if (checkRefs) await validateReferenceEdits(server,body.state as CourseAuthoringDraftState,

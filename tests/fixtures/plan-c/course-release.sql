@@ -32,7 +32,13 @@ begin
   insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
     values(course,'Sample course','','1',teacher,true,'draft');
   insert into public.course_authoring_drafts(course_id,author_user_id,schema_version,payload)
-    values(course,teacher,2,jsonb_build_object('state',jsonb_build_object('addedKnowledgeCandidates',jsonb_build_array(item))));
+    values(course,teacher,2,jsonb_build_object('classPointVersion',1,'state',jsonb_build_object('addedKnowledgeCandidates',jsonb_build_array(item))));
+  if not exists(select from public.class_draft_map_points where viewer_id=teacher and node_id=point)
+    or exists(select from public.class_draft_map_points where viewer_id<>teacher and node_id=point)
+    or exists(select from public.class_map_points where node_id=point)
+    or has_table_privilege('authenticated','public.class_draft_map_points','select') then
+    raise exception 'Draft visible outside author or missing from author map';
+  end if;
   snapshot := jsonb_build_object('title','Sample course','chapters',jsonb_build_array(jsonb_build_object(
     'id','ch','nodes',jsonb_build_array(item || '{"content":"Sample reading","readingRequired":true,"tasks":[{"id":"practice","title":"Sample task"}],"materials":[]}'::jsonb))));
   insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
@@ -74,7 +80,8 @@ begin
      or exists(select from public.class_task_deliveries where student_id=student) then
     raise exception 'Reading access was not independent and idempotent';
   end if;
-  if exists(select from public.class_map_points where viewer_id=outsider)
+  if exists(select from public.class_draft_map_points where node_id=point)
+    or exists(select from public.class_map_points where viewer_id=outsider)
     or (select count(*) from public.class_map_points where viewer_id=teacher and authored and node_id=point)<>1
     or (select count(*) from public.class_map_points where viewer_id=student and not authored and node_id=point)<>1
     or exists(select from public.class_map_points where node_id=shared_point)
@@ -116,7 +123,12 @@ begin
     raise exception 'Current grant has no delivery';
   end if;
   begin
-    update public.course_authoring_drafts set revision=2 where course_id=course;
+    update public.course_authoring_drafts set revision=2,
+      payload=jsonb_set(payload,'{state,learningNotes}',jsonb_build_object(point,'Second reading')) where course_id=course;
+    if not exists(select from public.class_draft_map_points where viewer_id=teacher and node_id=point and description='Second reading')
+      or exists(select from public.class_map_points where viewer_id=student and description='Second reading') then
+      raise exception 'Draft changes crossed the publication boundary';
+    end if;
     for i in 1..2 loop
       perform public.publish_class_course(teacher,room,course,2,
         jsonb_set(snapshot,'{chapters,0,nodes,0,content}','"Second reading"'),'[]','update',array[student],request,'{}');

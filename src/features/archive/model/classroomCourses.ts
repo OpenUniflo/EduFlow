@@ -65,7 +65,7 @@ export function classroomPointEntries(
   counts:readonly ClassroomCourseCount[],
 ){
   return points.flatMap(point=>{
-    if(point.authored) return [{label:"在我的课程中编辑",
+    if(point.authored) return [{label:point.draft ? "我创建的 · 草稿 · 返回课程编辑" : "在我的课程中编辑",
       path:"/teaching/courses/"+encodeURIComponent(point.courseId)+"?node="+encodeURIComponent(point.id)}];
     const course=courses.find(c=>c.classroom?.courseId===point.courseId &&
       c.classroom.classId===point.classId && c.classroom.revision===point.revision);
