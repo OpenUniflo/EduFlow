@@ -6,6 +6,7 @@ import {
   useMemo,
   useEffect,
   useRef,
+  useState,
 } from "react";
 import {
   useLocation,
@@ -19,7 +20,7 @@ import { courseViewState, panelParams, type EditorView } from "./editorView";
 import { studentPractice } from "./studentPractice";
 import { resolveCourseEntry } from "../pages/courseEntry";
 
-import { useClassData } from "./client";
+import { classRequest, useClassData } from "./client";
 import { studentCourseVersions } from "./courseCatalog";
 import type { ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
@@ -47,6 +48,8 @@ function classroomEntry(state: unknown): ClassroomEntry {
 
 export function StudentCourse({ session }: { session: MockSession }) {
   const owner = session.userId;
+  const [saving,setSaving]=useState(false);
+  const [readingError,setReadingError]=useState<{id:string;message:string}>();
   const { deliveryId = "" } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -128,7 +131,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
 
   const { byTask, scoped, onMap, byId } = practice;
   const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
-  const showPoints = grants.some(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
+  const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
+  const showPoints = !!grant;
   const point = showPoints ? data.map.chapters.flatMap(ch => ch.nodes).find(n => n.id === params.get("point")) : undefined;
   function inspectPoint(id?: string) {
     setParams(previous => {
@@ -188,6 +192,18 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {data.pending?.includes(point.id) && <p>本学习点还有必修任务待发放。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
               {point.content && <p className="ct-read">{point.content}</p>}
+              {point.readingRequired && grant && <>
+                <button disabled={saving || grant.readings?.[point.id]!==undefined} onClick={async()=>{
+                  setSaving(true);
+                  setReadingError(undefined);
+                  try {
+                    await classRequest("complete-reading",{},{accessId:grant.id,pointId:point.id});
+                  } catch(error) {
+                    setReadingError({id:point.id,message:(error as Error).message});
+                  } finally {setSaving(false);}
+                }}>{grant.readings?.[point.id]!==undefined?"已确认阅读":saving?"正在保存…":"确认已读完正文"}</button>
+                {readingError?.id===point.id && <p role="alert">{readingError.message}</p>}
+              </>}
               {point.materials.map(material => <details key={material.id}>
                 <summary>{material.title}</summary><p className="ct-read">{material.content}</p>
               </details>)}

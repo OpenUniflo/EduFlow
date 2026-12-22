@@ -39,3 +39,22 @@ it("uses the same denominator for granted class catalog entries",async()=>{
     [{...row,title:"Task",classId:"a",courseId:"c"}],[grant]);
   expect(counts[0]).toMatchObject({knowledgeCount:1,learnedCount:1});
 });
+
+it("requires both a configured reading and an effective submission without awarding shared mastery",()=>{
+  const snapshot={...map,chapters:[{...map.chapters[0],nodes:[{...point,readingRequired:true,content:"Read"}]}]};
+  const result=(readings:Record<string,number>,rows:PointDelivery[])=>classPointProgress("s",{...grant,readings},
+    snapshot,rows,1,new Set());
+  expect(result({},[row]).learning).toEqual(["point"]);
+  expect(result({point:500},[]).pending).toEqual(["point"]);
+  expect(result({point:500},[row]).learned).toEqual(["point"]);
+  expect(result({other:500},[row]).learned).toEqual([]);
+});
+
+it("does not let an added practice replace the original, or an acquired original excuse added work",()=>{
+  const snapshot={...map,chapters:[{...map.chapters[0],nodes:[{...point,revisionId:"shared-v1",
+    tasks:[{...task,practiceOnly:false}]}]}]};
+  const result=(known:string[],rows:PointDelivery[])=>classPointProgress("s",grant,snapshot,rows,1,new Set(known));
+  expect(result(["point"],[])).toMatchObject({learned:[],learning:["point"]});
+  expect(result([],[row]).learned).toEqual([]);
+  expect(result(["point"],[row]).learned).toEqual(["point"]);
+});

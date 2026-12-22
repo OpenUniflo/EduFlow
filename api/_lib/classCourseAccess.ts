@@ -10,7 +10,20 @@ export async function courseAccessForStudent(db: SupabaseClient, actor: string):
   const rows = await allRows(db.from("class_course_access")
     .select("id,class_id,course_id,revision,granted_at,class_course_editions!inner(title:course_map->>title),teaching_class_members!inner(teaching_classes!inner(name))")
     .eq("student_id", actor).order("id"), "Read issued courses");
+  if (!rows.length) return [];
+  const readings = await allRows(db.from("class_point_readings")
+    .select("class_id,course_id,revision,node_id,completed_at")
+    .eq("student_id",actor).order("class_id").order("course_id").order("revision").order("node_id"),
+    "Read class reading acknowledgements");
+  const completed = new Map<string,Map<string,number>>();
+  for(const item of readings) {
+    const scope=JSON.stringify([item.class_id,item.course_id,item.revision]);
+    const group=completed.get(scope)??new Map<string,number>();
+    group.set(String(item.node_id),Date.parse(String(item.completed_at)));
+    completed.set(scope,group);
+  }
   return rows.map(row => ({
+    readings:Object.fromEntries(completed.get(JSON.stringify([row.class_id,row.course_id,row.revision]))??[]),
     id: prefix + String(row.id), classId: String(row.class_id), courseId: String(row.course_id),
     revision: Number(row.revision), publishedAt: String(row.granted_at),
     courseTitle: (row.class_course_editions as { title: string }).title,

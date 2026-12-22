@@ -258,6 +258,11 @@ async function draft(db: DB, actor: string, courseId: string) {
   for (const ch of map.chapters)
     for (const n of ch.nodes) {
       n.tasks = n.tasks.filter((t) => included.has(t.id));
+      if (preview && state.requiredReadings?.includes(n.id)) {
+        if (!candidates.some(c=>c.id===n.id) || !n.content.trim())
+          throw new ApiError(422,"invalid_reading","必读正文必须是当前课程自建学习点的非空内容。");
+        n.readingRequired=true;
+      }
       const shared = nodes.find(row=>row.id===n.id);
       if (preview && shared) n.revisionId = state.pointReferences?.[n.id]?.revisionId ?? shared.current_revision_id;
     }
@@ -487,7 +492,7 @@ export default handleApi(async (req, res) => {
     actor = user.id;
   const op = req.query.action,
     b = req.body ?? {};
-  const writes = ["pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
+  const writes = ["complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
   if (req.method !== (writes.includes(String(op)) ? "POST" : "GET"))
     return methodNotAllowed(
       res,
@@ -500,6 +505,7 @@ export default handleApi(async (req, res) => {
       "my-receipts",
       "own-workflow",
       "course-map",
+      "complete-reading",
       "delivery",
       "start",
       "submit",
@@ -512,6 +518,20 @@ export default handleApi(async (req, res) => {
       await db.from("profiles").select("role").eq("id", actor).maybeSingle(),
     )?.role;
     if (role !== "teacher" && role !== "admin") throw missing();
+  }
+  if (op==="complete-reading") {
+    if (!preview) throw missing();
+    const input=parse(z.object({accessId:z.string().startsWith("access-"),pointId:text}).strict(),b);
+    const accessId=parse(uuid,input.accessId.slice(7));
+    const grant=await readCourseAccess(db,actor,accessId);
+    if (!grant) throw missing();
+    if (!await canStartPracticePoint(db,actor,grant,input.pointId))
+      throw new ApiError(409,"reading_locked","请先满足学习点的前置要求。");
+    const completedAt=data(await db.rpc("complete_class_point_reading",{
+      p_actor:actor,p_access:accessId,p_point:input.pointId,
+    }));
+    json(res,200,{completedAt});
+    return;
   }
   if(op==="pin-workflow"){
     const document=safePack(b.document);

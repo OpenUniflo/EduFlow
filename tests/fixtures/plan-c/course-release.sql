@@ -12,6 +12,8 @@ declare
   second_room uuid := gen_random_uuid();
   shared_point text := 'shared-'||gen_random_uuid()::text;
   shared_item jsonb;
+  access_id uuid;
+  first_read timestamptz;
   snapshot jsonb;
   tasks jsonb := '[{"id":"practice","title":"Sample task"}]';
   item jsonb := jsonb_build_object('id',point,'title','Sample point','description','Sample reading');
@@ -31,7 +33,7 @@ begin
   insert into public.course_authoring_drafts(course_id,author_user_id,schema_version,payload)
     values(course,teacher,2,jsonb_build_object('state',jsonb_build_object('addedKnowledgeCandidates',jsonb_build_array(item))));
   snapshot := jsonb_build_object('title','Sample course','chapters',jsonb_build_array(jsonb_build_object(
-    'id','ch','nodes',jsonb_build_array(item || '{"content":"Sample reading","tasks":[{"id":"practice","title":"Sample task"}],"materials":[]}'::jsonb))));
+    'id','ch','nodes',jsonb_build_array(item || '{"content":"Sample reading","readingRequired":true,"tasks":[{"id":"practice","title":"Sample task"}],"materials":[]}'::jsonb))));
   insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
     values(shared_point,'Sample shared','New','conceptual','[]','global','[]',shared_point||':r2','active');
   insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
@@ -71,6 +73,25 @@ begin
      or exists(select from public.class_task_deliveries where student_id=student) then
     raise exception 'Reading access was not independent and idempotent';
   end if;
+  select id into strict access_id from public.class_course_access where class_id=room and student_id=student;
+  if exists(select from public.class_point_readings where student_id=student) then raise exception 'Opening granted reading credit'; end if;
+  begin
+    perform public.complete_class_point_reading(teacher,access_id,point);
+    raise exception 'Another actor could claim reading';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.complete_class_point_reading(student,access_id,shared_point);
+    raise exception 'Unconfigured reading accepted';
+  exception when insufficient_privilege then null;
+  end;
+  first_read:=public.complete_class_point_reading(student,access_id,point);
+  if first_read is distinct from public.complete_class_point_reading(student,access_id,point)
+     or (select count(*) from public.class_point_readings where student_id=student)<>1
+     or exists(select from public.user_knowledge_states where user_id=student)
+     or exists(select from public.class_task_deliveries where student_id=student) then
+    raise exception 'Reading retry changed time, knowledge or delivery';
+  end if;
   insert into public.teaching_classes(id,teacher_id,name) values(second_room,teacher,'Second class');
   insert into public.teaching_class_members(class_id,student_id) values(second_room,student);
   perform public.publish_class_course(teacher,second_room,course,1,snapshot,'[]','update',array[student],gen_random_uuid(),'{}');
@@ -90,6 +111,11 @@ begin
   if exists(select from public.class_course_access where class_id=room) then raise exception 'Access survived withdrawal'; end if;
   if not exists(select from public.class_course_access where class_id=second_room) then raise exception 'Unrelated grant revoked'; end if;
   insert into public.teaching_class_members(class_id,student_id) values(room,student);
+  begin
+    perform public.complete_class_point_reading(student,access_id,point);
+    raise exception 'Expired access still grants reading';
+  exception when insufficient_privilege then null;
+  end;
   if exists(select from public.visible_class_deliveries where student_id=student)
     or not exists(select from public.class_task_deliveries where student_id=student) then
     raise exception 'Rejoining revived an expired grant or erased history';

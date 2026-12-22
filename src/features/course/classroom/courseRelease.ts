@@ -4,7 +4,7 @@ import type { PracticeTask, StudentDelivery } from "./model";
 
 /** A course grant has no assignment ID, work or receipt. */
 export type CourseAccess = Pick<StudentDelivery,
-  "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt">;
+  "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { readings?:Record<string,number> };
 
 export function hasReading(map: ClassCourseMap) {
   return map.chapters.some(chapter => chapter.nodes.some(point =>

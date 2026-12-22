@@ -576,6 +576,13 @@ function Editor({
           {reference.supplement && <p className="ct-read">{reference.supplement}</p>}</>}
         <details key={selected.id+"-content"} open={buffers[node]!==undefined||undefined}><summary>{reference?"编辑本课补充":"编辑学习内容"}</summary><label>{reference?"本课补充":"学习内容"}<textarea value={notes} onChange={e=>{const value=e.target.value;if(value===savedNotes)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
         <button disabled={busy || notes===savedNotes} onClick={e=>{const form=e.currentTarget.closest("details");void commit(withNotes({[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>
+        {owned.data?.learningPoints && !preview && draft.addedKnowledgeCandidates.some(c=>c.id===node) && (
+          <label><input type="checkbox" checked={draft.requiredReadings?.includes(node)??false}
+            disabled={busy || (!selected.content.trim() && !draft.requiredReadings?.includes(node))}
+            onChange={event=>void commit({...draft,requiredReadings:event.target.checked
+              ? [...(draft.requiredReadings??[]),node] : draft.requiredReadings?.filter(id=>id!==node)})}/>
+            要求学生确认读完本点正文</label>
+        )}
         <h3>关联材料</h3>
         {!selected.materials.length&&<p>暂无关联材料</p>}
         {selected.materials.map((m) => (

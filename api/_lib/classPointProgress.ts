@@ -9,8 +9,8 @@ export type PointDelivery = {
   latest?: Pick<PracticeReceipt,"status"|"created_at"|"withdrawn_at"> | null;
 };
 
-/** Project only explicit practice-only identities. Other nodes retain the
- * shared state until their original learning obligations are verified.
+/** Apply course requirements without altering acquired shared knowledge.
+ * Legacy knowledge records remain the base gate for referenced learning points.
  * Never send unissued task identifiers or requirements to the learner. */
 export function classPointProgress(
   actor:string, grant:CourseAccess, snapshot:ClassCourseMap, rows:readonly PointDelivery[],
@@ -29,16 +29,26 @@ export function classPointProgress(
   }
   for(const [pointId,nodes] of points) {
     const tasks=nodes.flatMap(node=>node.tasks);
-    if(!tasks.length || nodes.some(node=>node.revisionId || node.content.trim() || node.materials.length)
-      || !tasks.every(task=>task.practiceOnly)) continue;
+    const reading=nodes.some(node=>node.readingRequired);
+    const shared=nodes.some(node=>node.revisionId);
+    const hasRequiredTask=tasks.some(task=>task.required);
+    const practiceOnly=tasks.length>0 && tasks.every(task=>task.practiceOnly);
+    if (!reading && !practiceOnly && !(shared && hasRequiredTask)) continue;
     learned.delete(pointId);
     const additions:Requirement[]=[];
     const facts:VerifiedFact[]=[];
+    if(reading) {
+      const step:Requirement={pointId,stepId:"reading",release:grant.id,revision:String(grant.revision),
+        contentVersion:String(grant.revision),ruleVersion:"reading-v1",criterion:"step",required:true,availability:"open"};
+      additions.push(step);
+      const completedAt=grant.readings?.[pointId];
+      if(completedAt!==undefined) facts.push({...step,userId:actor,completedAt});
+    }
     const required=new Set(tasks.filter(task=>task.required).map(task=>task.id));
     for(const stepId of required) {
       const row=selected.get(stepId);
       const requirement:Requirement={
-        pointId,stepId,release:grant.id,revision:String(grant.revision),
+        pointId,stepId:"task:"+stepId,release:grant.id,revision:String(grant.revision),
         contentVersion:row?.id ?? "pending",ruleVersion:"submitted",criterion:"submitted",
         required:true,availability:row?"open":"pending",
       };
@@ -50,7 +60,8 @@ export function classPointProgress(
     }
     const result=pointProgress({pointId,userId:actor,original:[],facts,
       course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}}).course!;
-    if(result.state==="completed") learned.add(pointId);
+    if(result.state==="completed" && (!shared || acquired.has(pointId))) learned.add(pointId);
+    else if(shared && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
     if(result.state==="learning") learning.add(pointId);
     if(result.state==="optional") optional.add(pointId);
   }
