@@ -268,5 +268,16 @@ begin
     or not exists(select from public.class_task_deliveries where student_id=student) then
     raise exception 'Rejoining revived an expired grant or erased history';
   end if;
+  select id,release_id into strict delivery_key,release_key from public.class_task_deliveries where student_id=student;
+  begin
+    perform public.start_class_delivery(student,delivery_key,release_key);
+    raise exception 'Rejoining restored write access to a stale delivery';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.withdraw_class_submission(student,submission_key,'panel');
+    raise exception 'Rejoining restored withdrawal rights';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 rollback;

@@ -34,10 +34,13 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   for (const key of ["run", "submission", "review"]) context.delete(key);
   const fromCompare = teacher && context.has("left") && context.has("right");
   const origin = location.state?.receiptOrigin;
-  const backLabel = teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "records" ? "返回记录" : origin === "works" ? "返回作品" : "返回任务";
+  const backLabel = entry?.historyOnly ? "返回记录" : teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "records" ? "返回记录" : origin === "works" ? "返回作品" : "返回任务";
   const delivery = expectedDelivery ?? entry?.submission.delivery_id;
   function back() {
-    if (teacher && location.state?.fromClassSubmission) {
+    if (entry?.historyOnly) {
+      if (origin === "records") navigate(-1);
+      else navigate("/records", {replace:true});
+    } else if (teacher && location.state?.fromClassSubmission) {
       navigate(-1);
     } else if (teacher) {
       if (!context.has("group") && entry) context.set("group", entry.roundId);
@@ -58,7 +61,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
     return <main className="cw-page"><article className="cw-answer">
       <button onClick={back}>{backLabel}</button>
       <p>{student} · 题面 v{revision} · {new Date(submission.created_at).toLocaleString()}</p>
-      <h1>{task.title}</h1><TaskBrief task={task}/>
+      <h1>{task.title}</h1>{entry.historyOnly ? <p>课程访问权限已到期，仅显示个人提交和评价。</p> : <TaskBrief task={task}/>}
       <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : statusText(submission.status)}</h2>
       <p className="cw-answer-text">{entry.submission.response.text}</p>
       {teacher && !submission.withdrawn_at

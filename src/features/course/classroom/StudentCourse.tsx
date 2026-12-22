@@ -31,6 +31,9 @@ import "../pages/coursePage.css";
 import "./classroom.css";
 import "./classCourseExperience.css";
 
+const ReceiptHistory = lazy(() =>
+  import("./SubmittedWorkRoute").then(m=>({default:m.SubmittedWorkRoute})),
+);
 const StudentTask = lazy(() =>
   import("./StudentWork").then((m) => ({ default: m.StudentTask })),
 );
@@ -118,6 +121,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
     return () => window.clearInterval(timer);
   }, [requested, practice?.awaitingReview, reload]);
 
+  const receipt = params.get("receipt");
+  if (receipt && activeId === deliveryId && mine.data && !here) {
+    return <ReceiptHistory key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
+  }
   if (!here || !data?.map || !practice) {
     const error = mapQuery.error || mine.error ||
       (mine.data && !here ? "这门班级课程已不可访问。" : "");

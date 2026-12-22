@@ -15,6 +15,7 @@ import type { PracticeReceipt, PracticeRun, PracticeTask } from "./model";
 import "./submittedWorkflow.css";
 
 export type ClassSubmission = {
+  historyOnly?: boolean;
   roundNumber?:number;
   versions: { id: string; created_at: string; status: string; withdrawn_at?: string | null; withdrawal_source?: PracticeReceipt["withdrawal_source"] }[];
   roundId: string; studentId: string; student: string;
@@ -91,7 +92,7 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
     </div>
     <nav aria-label="任务记录内容">
       <button aria-pressed={panel === "result"} onClick={() => setPanel("result")}>提交详情</button>
-      <button aria-pressed={panel === "materials"} onClick={() => setPanel("materials")}>参考材料</button>
+      {!entry.historyOnly && <button aria-pressed={panel === "materials"} onClick={() => setPanel("materials")}>参考材料</button>}
       <button aria-pressed={panel === "grade"} onClick={() => setPanel("grade")}>教师反馈</button>
     </nav>
     {panel==="result" && artifact && <div className="cw-grade-form">
@@ -110,7 +111,7 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
         {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
         {teacher&& !entry.submission.withdrawn_at&&<button type="button" onClick={()=>setPanel("grade")}>填写教师反馈</button>}
       </>}/>}
-    {panel === "materials" && (artifact ? <PublicTaskContent task={entry.task}/> : <TaskBrief task={entry.task}/>)}
+    {!entry.historyOnly && panel === "materials" && (artifact ? <PublicTaskContent task={entry.task}/> : <TaskBrief task={entry.task}/>)}
     {panel === "grade" && (entry.submission.withdrawn_at ? <div className="cw-grade-form"><strong>已撤回 · 撤回前{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div> : grade ? <TrialContext.Provider value={trialTrace}>{grade}</TrialContext.Provider> : <div className="cw-grade-form"><strong>{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div>)}

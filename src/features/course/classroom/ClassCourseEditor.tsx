@@ -329,8 +329,10 @@ function Editor({
   const activeTask = runtime.assignments.find(a=>a.id===taskId);
   const covered = nodes.filter(n=>n.tasks.some(t=>t.id===taskId));
   const a = activeTask;
-  const practice: PracticeTask | undefined = preview&&past ? history.data?.tasks.find(t=>t.id===taskId) : a?.classPractice ? {
-    ...a, ...a.classPractice, courseTitle:runtime.course.title, workflowTemplateId:a.workflowTemplateId ?? "",
+  const settings = owned.data?.learningPoints && a?.mode==="instruction"
+    ? {minimumRuns:0,cases:[]} : a?.classPractice;
+  const practice: PracticeTask | undefined = preview&&past ? history.data?.tasks.find(t=>t.id===taskId) : a && settings ? {
+    ...a, ...settings, courseTitle:runtime.course.title, workflowTemplateId:a.workflowTemplateId ?? "",
     knowledge:a.pointPlacement ? [] : covered.map(n=>({id:n.id,title:n.title})), prerequisites:[], materials:[...new Map(covered.flatMap(n=>n.materials.map(m=>[m.id,m] as const))).values()]
   } : undefined;
   function linkDraft(id:string, target:string) {
@@ -722,7 +724,7 @@ function Editor({
     {!preview && <>
       {(activeTask.mode === "workflow" || owned.data?.learningPoints) && <>
         {practice && <button onClick={previewTask}>预览学生任务</button>}
-        {(practice || owned.data?.learningPoints && activeTask.mode==="instruction") && <button disabled={busy} onClick={()=>setPublish(activeTask.id)}>布置给班级</button>}
+        {practice && <button disabled={busy} onClick={()=>setPublish(activeTask.id)}>布置给班级</button>}
         <Link className="cw-back" to={"/teaching/submissions?" + new URLSearchParams({course:base.course.id,task:taskId,node})}>查看班级提交</Link>
       </>}
 

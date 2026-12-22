@@ -1178,6 +1178,10 @@ export default handleApi(async (req, res) => {
       });
       return;
     }
+    // The owner retains the receipt after leaving a class, not the course materials.
+    const historyOnly = preview && op === "own-submission" && !data(await db
+      .from("visible_class_deliveries").select("id").eq("id",s.delivery_id)
+      .eq("student_id",actor).maybeSingle());
     const versions = data(
       await db
         .from("class_task_submissions")
@@ -1197,7 +1201,12 @@ export default handleApi(async (req, res) => {
       submission: receipt.artifact?.version === 2
         ? {...receipt, response:receipt.artifact.response, artifact:undefined}
         : receipt,
-      task: op==="submission" ? {...brief(r.requirements),cases:r.requirements.cases} : brief(r.requirements),
+      ...(historyOnly ? {historyOnly:true, task:{
+        title:r.requirements.title, id:r.task_id, courseId:r.course_id, courseTitle:r.requirements.courseTitle,
+        description:"",requirements:[],acceptanceCriteria:[],materials:[],knowledge:[],prerequisites:[],
+        expectedOutput:"",workflowTemplateId:"",minimumRuns:0,cases:[],
+      }}
+        : {task:op==="submission" ? {...brief(r.requirements),cases:r.requirements.cases} : brief(r.requirements)}),
       revision: r.draft_revision,
       ...(await classRounds(db,[r.round_id]))(r.round_id),
       studentId: d.student_id,
