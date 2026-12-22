@@ -75,6 +75,7 @@ export function CourseNodeReading({
             <Workflow size={16} />
             <span>
               {t.title}
+              {t.required && t.completionCriterion==="accepted" ? " · 需评价通过" : ""}
               {taskStates ? " · " + (taskStates.get(t.id) ?? "尚未布置") : ""}
             </span>
             <ChevronRight size={14} />

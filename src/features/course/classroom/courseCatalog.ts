@@ -184,6 +184,7 @@ export function classroomCourseRuntime(
             requirements: [],
             expectedOutput: "",
             acceptanceCriteria: [],
+            ...(task.completionCriterion ? {completionCriterion:task.completionCriterion} : {}),
             ...(task.practiceOnly ? {pointPlacement:{nodeId:node.id,required:!!task.required}} : {}),
             mode: "workflow"
           });

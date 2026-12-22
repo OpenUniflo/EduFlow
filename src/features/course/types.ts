@@ -134,6 +134,7 @@ export type CourseAssignment = {
   acceptanceCriteria: string[];
   mode: AssignmentMode;
   /** Course position for a practice that does not assess a knowledge target. */
+  completionCriterion?: "submitted" | "accepted";
   pointPlacement?: { nodeId: string; required: boolean };
   classPractice?: import("./classroom/model").PracticeSettings;
   workflowTemplateId?: string;

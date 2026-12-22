@@ -13,7 +13,7 @@ const splitLines = (value: string) => value.split("\n").map((line) => line.trim(
  * submission). Retired answer/code/trace editors are not offered any more;
  * historical records remain readable through the runtime compatibility layer.
  */
-export function AssignmentAuthoringEditor({ assignments, coverages, courseId, knowledgeId, focus, onChange, dialog }: { assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {allowPracticeOnly?:boolean; kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
+export function AssignmentAuthoringEditor({ assignments, coverages, courseId, knowledgeId, focus, onChange, dialog }: { assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {allowCriterion?:boolean;allowPracticeOnly?:boolean; kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
   const linked = useMemo(() => assignments.filter((assignment) => coverages.some((coverage) => coverage.assignmentId === assignment.id && coverage.nodeId === knowledgeId)), [assignments, coverages, knowledgeId]);
   const [title, setTitle] = useState(focus?.title ?? "");
   const [description, setDescription] = useState(focus?.description ?? "");
@@ -21,6 +21,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   const [expectedOutput, setExpectedOutput] = useState(focus?.expectedOutput ?? "");
   const [criteria, setCriteria] = useState(focus?.acceptanceCriteria.join("\n") ?? "");
   const [minutes, setMinutes] = useState(String(focus?.estimatedMinutes ?? 20));
+  const [needsReview,setNeedsReview]=useState(focus?.completionCriterion==="accepted");
   const [practiceOnly, setPracticeOnly] = useState(!!focus?.pointPlacement);
   const [required, setRequired] = useState(focus?.pointPlacement?.required ?? coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.required ?? true);
   const [role, setRole] = useState<AssignmentCoverageRole>(coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.role ?? "assess");
@@ -67,6 +68,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       requirements: splitLines(requirements),
       expectedOutput: expectedOutput.trim(),
       acceptanceCriteria: studio?settings.guidance!.criteria.map(c=>[c.name.trim(),c.description.trim()].filter(Boolean).join(" · ")):splitLines(criteria),
+      completionCriterion:dialog?.allowCriterion && workflow ? (needsReview ? "accepted" : "submitted") : focus?.completionCriterion,
       ...(practiceOnly ? {pointPlacement:{nodeId:knowledgeId, required}} : {}),
       mode: workflow?"workflow":"instruction",
       ...(workflow?{workflowTemplateId:template,classPractice:settings}:{}),
@@ -104,6 +106,11 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       <div className="course-authoring-inline-actions">
         {!practiceOnly && <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}
         <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
+        {dialog.allowCriterion && workflow && required && <label>完成条件
+          <select value={needsReview?"accepted":"submitted"} onChange={event=>setNeedsReview(event.target.value==="accepted")}>
+            <option value="submitted">有效提交</option><option value="accepted">评价通过</option>
+          </select>
+        </label>}
         <label className="cw-required"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />必修</label>
       </div>
     </details></>}/>

@@ -66,3 +66,15 @@ it("excludes an untracked private reading from the denominator without hiding an
   expect(project([],{...map,chapters:[{...map.chapters[0],nodes:[{...sample,revisionId:"v"}]}]}))
     .toMatchObject({learned:["point"],optional:[]});
 });
+
+it("isolates equal task IDs across editions and waits for the actual review timestamp",()=>{
+  const snapshot={...map,chapters:[{...map.chapters[0],nodes:[{...point,
+    tasks:[{...task,completionCriterion:"accepted" as const}]}]}]};
+  const accepted={...row,latest:{...row.latest!,status:"accepted" as const}};
+  const reviewed={...accepted,latest:{...accepted.latest,reviewed_at:"2026-01-04"}};
+  expect(project([row],snapshot)).toMatchObject({learning:["point"],learned:[],awaitingReview:["point"]});
+  expect(project([accepted],snapshot).learned).toEqual([]);
+  expect(project([reviewed],snapshot).learned).toEqual(["point"]);
+  expect(project([{...reviewed,revision:0}],snapshot)).toMatchObject({pending:["point"],learned:[]});
+  expect(project([{...reviewed,latest:{...reviewed.latest,withdrawn_at:"2026-01-05"}}],snapshot).learned).toEqual([]);
+});

@@ -61,6 +61,7 @@ export type PracticeStudent = { id: string; name: string; number: string };
 export type PracticeSubmissionStatus = "submitted" | "accepted" | "needs_revision";
 export type PracticeWithdrawalSource = "panel" | "assistant";
 export type PracticeReceipt = {
+  reviewed_at?: string | null;
   work?: { workflowId: string; runId?: string; revision?:number };
   id: string;
   created_at: string;

@@ -62,6 +62,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     learned?: string[];
     learning?: string[];
     pending?: string[];
+    awaitingReview?: string[];
     optional?: string[];
     revision: number;
   }>("course-map", { id: deliveryId }, 0, true, owner);
@@ -191,6 +192,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             nodeDetail={point && <>
               <h2>{point.title}</h2>
               {data.pending?.includes(point.id) && <p>本学习点还有必修任务待发放。</p>}
+              {data.awaitingReview?.includes(point.id) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
               {point.content && <p className="ct-read">{point.content}</p>}
               {point.readingRequired && grant && <>
@@ -208,7 +210,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {point.materials.map(material => <details key={material.id}>
                 <summary>{material.title}</summary><p className="ct-read">{material.content}</p>
               </details>)}
-              {point.tasks.map(task => <button key={task.id} onClick={() => openTask(task.id)}>{task.title} · {byId.get(task.id)?.stateLabel ?? "待完成"}</button>)}
+              {point.tasks.map(task => <button key={task.id} onClick={() => openTask(task.id)}>{task.title}{task.required && task.completionCriterion==="accepted" ? " · 需评价通过" : ""} · {byId.get(task.id)?.stateLabel ?? "待完成"}</button>)}
             </>}
             memory={memory}
             map={data.map}

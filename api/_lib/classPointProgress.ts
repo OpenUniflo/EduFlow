@@ -6,7 +6,7 @@ import { deliveriesForEdition } from "../../src/shared/learning/deliveryVersion.
 
 export type PointDelivery = {
   id:string; taskId:string; revision:number; publishedAt:string; roundNumber?:number;
-  latest?: Pick<PracticeReceipt,"status"|"created_at"|"withdrawn_at"> | null;
+  latest?: Pick<PracticeReceipt,"status"|"created_at"|"withdrawn_at"|"reviewed_at"> | null;
 };
 
 /** Apply course requirements without altering acquired shared knowledge.
@@ -21,6 +21,7 @@ export function classPointProgress(
   const learning=new Set<string>();
   const optional=new Set<string>();
   const pending=new Set<string>();
+  const awaitingReview=new Set<string>();
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
     const group=points.get(node.id)??[];
@@ -38,7 +39,7 @@ export function classPointProgress(
       optional.add(pointId);
       continue;
     }
-    if (!reading && !practiceOnly && !(shared && hasRequiredTask)) continue;
+    if (!reading && !practiceOnly && !hasRequiredTask) continue;
     learned.delete(pointId);
     const additions:Requirement[]=[];
     const facts:VerifiedFact[]=[];
@@ -51,24 +52,28 @@ export function classPointProgress(
     }
     const required=new Set(tasks.filter(task=>task.required).map(task=>task.id));
     for(const stepId of required) {
-      const row=selected.get(stepId);
+      const delivery=selected.get(stepId);
+      const row=delivery?.revision===grant.revision ? delivery : undefined;
+      const criterion=tasks.some(t=>t.id===stepId && t.required && t.completionCriterion==="accepted") ? "accepted" : "submitted";
       const requirement:Requirement={
         pointId,stepId:"task:"+stepId,release:grant.id,revision:String(grant.revision),
-        contentVersion:row?.id ?? "pending",ruleVersion:"submitted",criterion:"submitted",
+        contentVersion:row?.id ?? "pending",ruleVersion:criterion,criterion,
         required:true,availability:row?"open":"pending",
       };
       additions.push(requirement);
       if(!row) pending.add(pointId);
       else if(row.latest) facts.push({...requirement,userId:actor,receipt:{
-        status:row.latest.status,submittedAt:Date.parse(row.latest.created_at),withdrawn:!!row.latest.withdrawn_at,
+        status:row.latest.status,acceptedAt:row.latest.reviewed_at ? Date.parse(row.latest.reviewed_at) : undefined,
+        submittedAt:Date.parse(row.latest.created_at),withdrawn:!!row.latest.withdrawn_at,
       }});
     }
     const result=pointProgress({pointId,userId:actor,original:[],facts,
       course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}}).course!;
     if(result.state==="completed" && (!shared || acquired.has(pointId))) learned.add(pointId);
     else if(shared && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
+    if(result.pending.some(step=>step.reason==="review")) awaitingReview.add(pointId);
     if(result.state==="learning") learning.add(pointId);
     if(result.state==="optional") optional.add(pointId);
   }
-  return {learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending]};
+  return {learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }

@@ -5,7 +5,7 @@ export type CourseMapNode = {
   id: string;
   title: string;
   content: string;
-  tasks: { id: string; title: string; required?:boolean; practiceOnly?:boolean }[];
+  tasks: { id: string; title: string; required?:boolean; practiceOnly?:boolean; completionCriterion?:"submitted"|"accepted" }[];
   materials: { id: string; title: string; content: string; version?:number }[];
 };
 export type CourseMapRelation = {
@@ -60,7 +60,12 @@ export function courseMap(
                   (c) => c.nodeId === id && c.assignmentId === t.id,
                 ),
               )
-              .map(({ id, title, pointPlacement }) => ({ id, title, ...(pointPlacement ? {practiceOnly:true} : {}), required:pointPlacement?.required ?? runtime.assignmentCoverages.some(item=>item.assignmentId===id && item.required) }));
+              .map(task => ({
+                id:task.id,title:task.title,...(task.pointPlacement ? {practiceOnly:true} : {}),
+                ...(task.completionCriterion ? {completionCriterion:task.completionCriterion} : {}),
+                required:task.pointPlacement?.required ?? runtime.assignmentCoverages.some(item=>
+                  item.assignmentId===task.id && item.nodeId===id && item.required),
+              }));
             const materials = runtime.materials
               .filter((m) =>
                 runtime.materialKnowledgeCoverages.some(

@@ -33,7 +33,9 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly Pick<PracticeTas
         const linked=positions.get(task.id)??new Set<string>();
         linked.add(point.id);
         positions.set(task.id,linked);
-        if(task.required) required.add("submit:"+task.id);
+        if(task.completionCriterion!==undefined && !["submitted","accepted"].includes(task.completionCriterion))
+          issues.add("criterion:"+task.id);
+        if(task.required) required.add((task.completionCriterion==="accepted"?"pass:":"submit:")+task.id);
       }
       requirements.set(point.id,required);
     }
@@ -65,4 +67,5 @@ export type ClassPointSummary = {
   learning:string[];
   optional:string[];
   pending:string[];
+  awaitingReview?:string[];
 };

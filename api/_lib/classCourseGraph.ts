@@ -85,11 +85,11 @@ export async function readClassCourseGraph(db: ClassDB, courseId: string, map: C
 }
 
 type IssuedTask = { id: string; taskId: string; title: string; revision: number; publishedAt: string; roundNumber?: number };
-function taskProjection(selected: Map<string, IssuedTask>, revision: number, task: { id: string; required?: boolean; practiceOnly?: boolean }) {
+function taskProjection(selected: Map<string, IssuedTask>, revision: number, task: { id: string; required?: boolean; practiceOnly?: boolean; completionCriterion?:"submitted"|"accepted" }) {
   const issued = selected.get(task.id);
   if (!issued) return [];
   // An earlier delivery must not expose a later unissued title or rule.
-  return [{ id: task.id, title: issued.title, ...(issued.revision === revision ? { required: task.required, ...(task.practiceOnly ? {practiceOnly:true} : {}) } : {}) }];
+  return [{ id: task.id, title: issued.title, ...(issued.revision === revision ? { required: task.required, ...(task.completionCriterion ? {completionCriterion:task.completionCriterion} : {}), ...(task.practiceOnly ? {practiceOnly:true} : {}) } : {}) }];
 }
 
 export function issuedCourseMap(snapshot: ClassCourseMap, rows: IssuedTask[], revision: number, grantedRevision = 0): ClassCourseMap {

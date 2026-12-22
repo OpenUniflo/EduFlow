@@ -74,6 +74,7 @@ export function classroomPointEntries(
       c.revision===point.revision)?.points;
     const status=!progress ? "" : progress.learned.includes(point.id) ? "已完成"
       : progress.optional.includes(point.id) ? "选学" : progress.pending.includes(point.id) ? "待发放"
+      : progress.awaitingReview?.includes(point.id) ? "待评价"
       : progress.learning.includes(point.id) ? "学习中" : "未开始";
     return [{
       label:[course.title,course.classroom.className,"v"+point.revision,status].filter(Boolean).join(" · "),

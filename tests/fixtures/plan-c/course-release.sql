@@ -13,6 +13,8 @@ declare
   second_room uuid := gen_random_uuid();
   shared_point text := 'shared-'||gen_random_uuid()::text;
   shared_item jsonb;
+  delivery_key uuid;
+  submission_key uuid;
   access_id uuid;
   first_read timestamptz;
   snapshot jsonb;
@@ -121,6 +123,18 @@ begin
   end if;
   if (select count(*) from public.visible_class_deliveries where student_id=student) <> 1 then
     raise exception 'Current grant has no delivery';
+  end if;
+  select id into strict delivery_key from public.visible_class_deliveries where student_id=student;
+  insert into public.class_task_submissions(delivery_id,request_id,runs,metrics,reviewed_at,artifact)
+    values(delivery_key,gen_random_uuid(),'[]','{}',now(),
+      '{"version":1,"workflowId":"sample","revision":1,"pack":{"format":"eduflow.workflow","version":2,
+        "root":{"definition":{"nodes":[]}},"children":[]}}') returning id into submission_key;
+  if public.classwork_latest_receipts(array[delivery_key])#>>'{0,reviewed_at}' is not null then
+    raise exception 'An unreviewed submission carried a review timestamp';
+  end if;
+  perform public.review_class_submission(teacher,submission_key,'accepted','Sample review');
+  if public.classwork_latest_receipts(array[delivery_key])#>>'{0,reviewed_at}' is null then
+    raise exception 'Review timestamp was not projected';
   end if;
   begin
     update public.course_authoring_drafts set revision=2,

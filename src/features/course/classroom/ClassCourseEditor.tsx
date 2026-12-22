@@ -792,7 +792,7 @@ function Editor({
       <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"instruction"})}}><FilePenLine/><strong>一般实践</strong>仅供教师备课，发布后班级学生看不到这项任务。</button></Modal>}
       {taskForm && <AssignmentAuthoringEditor key={taskForm.id ?? "new-task"} focus={runtime.assignments.find(a=>a.id===taskForm.id)}
         courseId={base.course.id} knowledgeId={node} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}
-        dialog={{allowPracticeOnly:!!owned.data?.learningPoints && draft.addedKnowledgeCandidates.some(c=>c.id===node)
+        dialog={{allowCriterion:!!owned.data?.learningPoints,allowPracticeOnly:!!owned.data?.learningPoints && draft.addedKnowledgeCandidates.some(c=>c.id===node)
           && !runtime.assignmentCoverages.some(c=>c.assignmentId===taskForm.id && c.nodeId!==node),kind:taskForm.kind,close:()=>setTaskForm(undefined),field:taskForm.field,nodeTitle:selected?.title,error}}
         onChange={(assignments,assignmentCoverages)=>commit({...draft,assignments,assignmentCoverages})}/>}
       {publish && (
