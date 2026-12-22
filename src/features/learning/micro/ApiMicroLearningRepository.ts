@@ -1,3 +1,5 @@
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import {sendVersionedMicro} from "./microOutbox";
 import { apiRequest } from "@/shared/api/apiClient";
 import { advanceKnowledgeState, stateForLearningEvent } from "@/features/learning/state/learningState";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
@@ -138,9 +140,11 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     this.pendingAttempts.set(identity,idempotencyKey);
     const owner = this.userId;
     const activeStep = browserFirstRelease ? this.paths.find((path) => path.id === pathId)?.units.find((unit) => unit.id === unitId)?.steps.find((step) => step.id === stepId) : undefined;
+    const body={action:"complete-step",pathId,unitId,stepId,submission,contextCourseId,idempotencyKey,...metadata,expectedRevision,expectedUserId:owner??null};
     const result = browserFirstRelease
       ? { correct: Boolean(activeStep && isMicroReviewSubmissionCorrect(activeStep.interaction, submission)), completed: false, pathProgress: undefined, actionStepIds: undefined }
-      : await apiRequest<{ correct: boolean; completed: boolean; pathProgress?: MicroPathProgress; actionStepIds?: string[] }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "complete-step", pathId, unitId, stepId, submission,contextCourseId,idempotencyKey,...metadata,expectedRevision,expectedUserId:owner??null }) });
+      : coursePreviewEnabled && owner && !metadata?.actionRunId ? await sendVersionedMicro(body)
+      : await apiRequest<{ correct: boolean; completed: boolean; pathProgress?: MicroPathProgress; actionStepIds?: string[] }>("/api/micro", { method: "POST", body: JSON.stringify(body) });
     if(session!==this.sessionGeneration) return {correct:false,completed:false};
     // An answered retry is new work; a network failure retains this exact identity.
     this.pendingAttempts.delete(identity);

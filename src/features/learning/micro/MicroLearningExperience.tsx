@@ -1,3 +1,4 @@
+import {MicroPendingError,onMicroResolution} from "./microOutbox";
 import { browserFirstRelease } from "@/shared/browser/release";
 import { MicroCompletionOffer } from "./MicroCompletionOffer";
 import type { ActivityChoice } from "./useActivityOffer";
@@ -183,7 +184,11 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
 }
 
 export function MicroStepPanel({choiceId,contextCourseId,path,unitId,step,repository,session,review,active,busy,previous,onBack,onNext,onReturn,onComplete,variant="card",footerMount=null,footerMeta,progressLabel,inlineFormActions,onFeedbackShown}:{choiceId?:string;contextCourseId?:string;path:MicroLearningPath;unitId:string;step:MicroStep;repository:MicroLearningRepository;session:MockSession|null;review:boolean;active:boolean;busy:boolean;previous:MicroReviewCursor|null;onBack(cursor:MicroReviewCursor):void;onNext():void;onReturn():void;onComplete?(submission?:Parameters<MicroLearningRepository["completeStep"]>[3],durationMs?:number,visit?:{visitId:string;hintSeen:boolean}):Promise<boolean>;variant?:"card"|"immersive";footerMount?:HTMLElement|null;footerMeta?:ReactNode;progressLabel?:ReactNode;inlineFormActions?:ReactNode;onFeedbackShown?():void}) {
-  const [answer,setAnswer]=useState<MicroLearningAnswer>(()=>initialAnswer(step.interaction)),[touched,setTouched]=useState(false),[grading,setGrading]=useState<"success"|"retry"|"error"|null>(null),[whyOpen,setWhyOpen]=useState(false);
+  const [answer,setAnswer]=useState<MicroLearningAnswer>(()=>initialAnswer(step.interaction)),[touched,setTouched]=useState(false),[grading,setGrading]=useState<"success"|"retry"|"error"|"pending"|"conflict"|null>(null),[whyOpen,setWhyOpen]=useState(false);
+  const [pendingKey,setPendingKey]=useState<string>();
+  useEffect(()=>{
+    if(grading==="pending" && pendingKey)return onMicroResolution(pendingKey,setGrading);
+  },[grading,pendingKey]);
   const observation=useStepObservation(active && path.revision ? session?.userId : undefined,contextCourseId ?? path.courseId,path.id,path.revision ?? 0,step.id,whyOpen,choiceId);
   const inFlight=useRef(false),interaction=step.interaction,feedbackRef=useRef<HTMLDivElement>(null),lastFeedbackRef=useRef<string|null>(null);
   // Client-reported visible elapsed time only; never used as an attainment signal.
@@ -192,17 +197,17 @@ export function MicroStepPanel({choiceId,contextCourseId,path,unitId,step,reposi
   const mechanism=interaction&&(interaction.type==="flow-execution"||interaction.type==="simulation"||interaction.type==="data-transform")?interaction:undefined;
   const result=mechanism?mechanismFeedback(mechanism,answer):undefined;
   const completeCurrent=async(submission?:Parameters<MicroLearningRepository["completeStep"]>[3])=>{
-    if(!active||inFlight.current||busy||(!review&&grading==="success"))return;
+    if(!active||inFlight.current||busy||grading==="pending"||(!review&&grading==="success"))return;
     const value=submission??(interaction?answer:undefined);
     if(review){setGrading(isMicroReviewSubmissionCorrect(interaction,value)?"success":"retry");return;}
     inFlight.current=true;
-    try{const duration=Math.min(86400000,Math.round(elapsed.current.total+performance.now()-elapsed.current.since));setGrading(await onComplete?.(value,duration,observation.current)?"success":"retry");elapsed.current={total:0,since:performance.now()};}catch{setGrading("error");}finally{inFlight.current=false;}
+    try{const duration=Math.min(86400000,Math.round(elapsed.current.total+performance.now()-elapsed.current.since));setGrading(await onComplete?.(value,duration,observation.current)?"success":"retry");elapsed.current={total:0,since:performance.now()};}catch(error){if(error instanceof MicroPendingError){setPendingKey(error.key);setGrading("pending");}else setGrading("error");}finally{inFlight.current=false;}
   };
   const concreteFeedback=mechanism&&result?mechanismMessage(mechanism,result):interaction?.type==="categorize"&&Array.isArray(answer)?interaction.items.flatMap((item,index)=>answer[index]!==interaction.correctCategories[index]?[`「${item.label}」应归入「${interaction.correctCategories[index]}」。`]:[]).join(" "):interaction?.type==="ordering"&&Array.isArray(answer)?`第 ${interaction.correctOrder.findIndex((item,index)=>item!==answer[index])+1} 个位置不符合顺序。`:undefined;
   const lab = isTokenLab(interaction) ? interaction : undefined;
   const labReady = lab ? tokenLabWasExplored(lab, answer) : false;
   const acknowledgment=lab?"已记录本次观察":mechanism?.mode==="explore"?"演示已执行":interaction?"判断正确":"已浏览本页";
-  const feedback=grading==="success"?(step.successFeedback??(review?`${acknowledgment}；复习结果不会改写原进度。`:session?`${acknowledgment}，进度已保存。`:`${acknowledgment}；本次匿名体验不会保存进度。`)):grading==="retry"?(concreteFeedback||step.retryFeedback||"答案尚未满足完成条件，请重试。"):grading==="error"?"保存失败，进度没有被推进。请重试。":null;
+  const feedback=grading==="success"?(step.successFeedback??(review?`${acknowledgment}；复习结果不会改写原进度。`:session?`${acknowledgment}，进度已保存。`:`${acknowledgment}；本次匿名体验不会保存进度。`)):grading==="retry"?(concreteFeedback||step.retryFeedback||"答案尚未满足完成条件，请重试。"):grading==="conflict"?"本次提交无法核验，请重新打开当前学习点。":grading==="pending"?"已保存在本机，联网后将自动核验。同步前不计入学习进度。":grading==="error"?"保存失败，进度没有被推进。请重试。":null;
   const feedbackKey=feedback?`${grading}:${typeof feedback==="string"?feedback:JSON.stringify(feedback)}`:null;
   useEffect(() => {
     const previous=lastFeedbackRef.current;
@@ -224,7 +229,7 @@ export function MicroStepPanel({choiceId,contextCourseId,path,unitId,step,reposi
   const whyMatchesFeedback=Boolean(whyContent&&feedback&&JSON.stringify(whyContent)===JSON.stringify(feedback));
   const whyButton=whyContent?<button className="atlas-secondary" onClick={()=>setWhyOpen((value)=>!value)}>{whyOpen?"收起解释":"为什么？"}</button>:null;
   const previousButton=immersive||!previous?null:<button className="atlas-secondary" disabled={busy} onClick={()=>previous&&onBack(previous)}><ArrowLeft size={15}/>上一步</button>;
-  const primaryActions=review?<>{interaction&&!lab&&!demonstration&&interaction.type!=="h5p"?<button className="atlas-secondary" disabled={!hasAnswer(answer)} onClick={()=>void completeCurrent()}>检查答案</button>:null}<button className="atlas-primary" onClick={onNext}>下一步<ArrowRight size={15}/></button></>:grading==="success"?<button className="atlas-primary" disabled={busy} onClick={onNext}>下一步<ArrowRight size={15}/></button>:interaction?.type==="h5p"?<button className="atlas-primary" disabled>完成互动后继续<ArrowRight size={15}/></button>:lab?<button className="atlas-primary" disabled={busy||!labReady} onClick={()=>void completeCurrent()}>{busy?"保存中…":"记录观察"}<ArrowRight size={15}/></button>:<button className="atlas-primary" disabled={busy||Boolean(interaction&&(!hasAnswer(answer)||((interaction.type==="parameter-lab"||interaction.type==="matrix-tensor")&&!touched)))} onClick={()=>void completeCurrent()}>{busy?"保存中…":interaction&&!demonstration?"检查答案":"标记已读"}<ArrowRight size={15}/></button>;
+  const primaryActions=grading==="pending"?<button className="atlas-primary" disabled>待同步</button>:review?<>{interaction&&!lab&&!demonstration&&interaction.type!=="h5p"?<button className="atlas-secondary" disabled={!hasAnswer(answer)} onClick={()=>void completeCurrent()}>检查答案</button>:null}<button className="atlas-primary" onClick={onNext}>下一步<ArrowRight size={15}/></button></>:grading==="success"?<button className="atlas-primary" disabled={busy} onClick={onNext}>下一步<ArrowRight size={15}/></button>:interaction?.type==="h5p"?<button className="atlas-primary" disabled>完成互动后继续<ArrowRight size={15}/></button>:lab?<button className="atlas-primary" disabled={busy||!labReady} onClick={()=>void completeCurrent()}>{busy?"保存中…":"记录观察"}<ArrowRight size={15}/></button>:<button className="atlas-primary" disabled={busy||Boolean(interaction&&(!hasAnswer(answer)||((interaction.type==="parameter-lab"||interaction.type==="matrix-tensor")&&!touched)))} onClick={()=>void completeCurrent()}>{busy?"保存中…":interaction&&!demonstration?"检查答案":"标记已读"}<ArrowRight size={15}/></button>;
   // Left: persisted progress. Right: secondary controls first, primary last.
   const footerContent=<><div className="ef-micro-foot-left">{immersive?footerMeta:<span className="ef-micro-foot-progress-text">{progressLabel}</span>}{inlineFormActions}</div><span className="ef-micro-foot-actions">{previousButton}{whyButton}{primaryActions}</span></>;
   return <article className={immersive?`micro-step micro-step--immersive micro-step-${grading??"active"}`:`micro-card micro-step-${grading??"active"}`}><span className="atlas-kicker">{review?"复习 · ":""}{position?microStepPositionDetailLabel(position):`第 ${(path.units.find((unit)=>unit.id===unitId)?.position??0)+1} 单元`} · {microKindLabel[step.kind]}</span><h1>{step.title}</h1><MicroBody body={step.body}/>

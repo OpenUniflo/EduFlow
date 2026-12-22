@@ -1,4 +1,6 @@
-import { atlasEnabled } from "@/shared/atlasVisibility";
+import { MicroSyncNotice } from "./integrations/MicroSyncNotice";
+import { browserFirstRelease } from "@/shared/browser/release";
+import { coursePreviewEnabled, atlasEnabled } from "@/shared/atlasVisibility";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route as RouterRoute, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
 import { Network } from "lucide-react";
@@ -446,6 +448,7 @@ export default function App() {
           </Suspense>
         </AssistantRuntimeBoundary>
       </AppChrome>
+      {session && coursePreviewEnabled && !browserFirstRelease && <MicroSyncNotice key={session.userId} owner={session.userId} />}
       {session && browserPrivateCoursesUnavailable(session.userId) ? <aside
         className="ef-ui-glass ef-ui-glass--regular ef-ui-glass--r-16"
         style={{ position: "fixed", right: "var(--sp-16)", bottom: "calc(var(--ef-mobile-nav-clearance) + var(--sp-40))", zIndex: 80, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-8)", padding: "var(--sp-12)", maxWidth: "calc(100% - var(--sp-32))" }}
