@@ -30,9 +30,9 @@ import "./worksOverview.css";
 import type { StudentDelivery } from "@/features/course/classroom/model";
 import { currentTasks, deliveryKey, roundLabel, studentTaskStatus } from "@/features/course/classroom/studentCourseTasks";
 import { classRequest, statusText, observeClasswork } from "@/features/course/classroom/client";
-import { receiptTaskKey, receiptWorkflowSummaries, type ClassReceiptSummary } from "@/features/course/classroom/receiptLinks";
+import { receiptUrl, receiptTaskKey, receiptWorkflowSummaries, type ClassReceiptSummary } from "@/features/course/classroom/receiptLinks";
 
-type PortfolioTask = MyPracticeSubmission & { classTask?: { delivery?:StudentDelivery; due?:number; key: string; deliveryId: string; className: string; revision: number; withdrawnAt: string | null } };
+type PortfolioTask = MyPracticeSubmission & { classTask?: { receiptId?:string; delivery?:StudentDelivery; due?:number; key: string; deliveryId: string; className: string; revision: number; withdrawnAt: string | null } };
 
 function receiptTimestamp(receipt: ClassReceiptSummary) {
   const parsed = Date.parse(receipt.time);
@@ -66,11 +66,11 @@ export function classPortfolioItems(receipts: readonly ClassReceiptSummary[]): P
     const receipt = latestClassReceipt(valid) ?? latest;
     const withdrawnAt = valid.length ? null : receipt.withdrawnAt || receipt.time;
     return {
-      classTask: {key, deliveryId: receipt.delivery, className: receipt.className, revision: receipt.revision, withdrawnAt},
+      classTask: {key, receiptId:receipt.id, deliveryId: receipt.delivery, className: receipt.className, revision: receipt.revision, withdrawnAt},
       courseId: receipt.courseId, assignmentId: receipt.taskId, courseTitle: receipt.course,
       assignmentTitle: receipt.title, status: receipt.status, attemptNumber: receipt.attempt,
       updatedAt: withdrawnAt ?? receipt.time, submittedAt: receipt.time,
-      content: {kind:"workflow", attachmentCount:0},
+      content: {kind:receipt.mode==="instruction"?"answer":"workflow", attachmentCount:0},
     };
   });
 }
@@ -85,7 +85,7 @@ export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassRecei
     due.set(key, (due.get(key) ?? 0) + 1);
   }
   const metadata = new Map(classPortfolioItems(receipts.filter(r => ids.has(r.delivery))).map(item => [item.classTask?.deliveryId, item]));
-  return current.map(d => {
+  const live = current.map<PortfolioTask>(d => {
     const key = deliveryKey(d);
     const prior = metadata.get(d.id);
     return {
@@ -96,6 +96,10 @@ export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassRecei
       content:{kind:d.mode==="instruction"?"answer":"workflow",attachmentCount:0},
     };
   });
+  // A receipt remains readable by its owner when access to teaching content ends.
+  const liveKeys = new Set(current.map(deliveryKey));
+  const history = classPortfolioItems(receipts.filter(r => !liveKeys.has(receiptTaskKey(r))));
+  return [...live, ...history];
 }
 
 export function portfolioStatus(item: PortfolioTask): { label: string; tone: PillTone } {
@@ -363,6 +367,10 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   function openPractice(item: PortfolioTask) { scrollPositions.set(scrollKey, window.scrollY);
     if (item.classTask) {
       const delivery = item.classTask.deliveryId;
+      if (item.classTask.receiptId) {
+        navigate(receiptUrl(delivery, item.classTask.receiptId));
+        return;
+      }
       navigate(`/classwork/${encodeURIComponent(delivery)}/course?${new URLSearchParams({task: delivery})}`);
       return;
     }
@@ -546,7 +554,7 @@ function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelat
 
 function PracticeCard({ item, onOpen }: { item: PortfolioTask; onOpen: () => void }) {
   const status = portfolioStatus(item);
-  const { Icon, summary } = item.classTask ? {Icon: FileText, summary: item.classTask.delivery?.mode==="instruction" ? "一般实践" : "工作流实训"} : practiceContentSummary(item);
+  const { Icon, summary } = item.classTask ? {Icon: FileText, summary: item.content?.kind==="answer" ? "一般实践" : "工作流实训"} : practiceContentSummary(item);
   const thumbnailAttempt = practiceAttemptThumbnail(item);
   const thumbnailTime = formatTime(item.submittedAt ?? item.updatedAt);
   const meta = item.classTask ? {copy:item.courseTitle, tail:item.classTask.className} : practiceMetaParts(item);
@@ -557,7 +565,7 @@ function PracticeCard({ item, onOpen }: { item: PortfolioTask; onOpen: () => voi
         <span className="ef-works-practice-icon" aria-hidden="true"><Icon size={18} /></span>
         <span className="ef-works-practice-copy">
           {summary ? <strong title={summary}>{summary}</strong> : null}
-          {item.classTask?.delivery ? <small>{roundLabel(item.classTask.delivery)}{item.classTask.due ? " · 历史待补交 "+item.classTask.due : ""}</small> : <small>{summary ? `${thumbnailAttempt} · ${thumbnailTime}` : thumbnailAttempt}</small>}
+          {item.classTask?.delivery ? <small>{roundLabel(item.classTask.delivery)}{item.classTask.due ? " · 历史待补交 "+item.classTask.due : ""}</small> : <small>{item.classTask?.receiptId && "历史回执 · "}{summary ? `${thumbnailAttempt} · ${thumbnailTime}` : thumbnailAttempt}</small>}
         </span>
       </span>
     </button>

@@ -19,6 +19,7 @@ type ReceiptDbRow = Record<string, unknown> & {
       course_id: string;
       task_id: string;
       draft_revision: number;
+      mode?: string;
       title: string;
       course: string;
       teaching_classes: {name: string};
@@ -26,7 +27,7 @@ type ReceiptDbRow = Record<string, unknown> & {
   };
 };
 
-const receiptSelect = "source:artifact->>workflowId,workName:artifact->pack->root->definition->>name,workVersion:artifact->>revision,id,created_at,status,delivery:class_task_deliveries!inner(id,student_id,round_id,release:class_task_releases!inner(class_id,course_id,task_id,draft_revision,title:requirements->>title,course:requirements->>courseTitle,teaching_classes(name)))";
+const receiptSelect = "source:artifact->>workflowId,workName:artifact->pack->root->definition->>name,workVersion:artifact->>revision,id,created_at,status,delivery:class_task_deliveries!inner(id,student_id,round_id,release:class_task_releases!inner(class_id,course_id,task_id,draft_revision,mode:requirements->>mode,title:requirements->>title,course:requirements->>courseTitle,teaching_classes(name)))";
 // Select just the scalars needed by history, including every run available in one submission.
 const receiptRunFields = Array.from({ length: maxClassSubmissionRuns }, (_, index) => {
   const definition = `runs->${index}->document->definition`;
@@ -97,6 +98,7 @@ export async function listOwnClassReceipts(db: SupabaseClient, actor: string): P
       courseId: release.course_id,
       taskId: release.task_id,
       course: release.course,
+      ...(release.mode === "instruction" ? {mode:"instruction" as const} : {}),
       title: release.title,
       className: release.teaching_classes.name,
       revision: release.draft_revision,

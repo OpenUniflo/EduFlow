@@ -78,6 +78,14 @@ describe("issued classroom tasks",()=>{
     expect(items[0].submittedAt).toBeUndefined();
     expect(portfolioSearchText(items[0])).toContain("第 2 轮");
   });
+  it("keeps a receipt-only card outside active classes without replacing the live task",()=>{
+    const items=classDeliveryItems([row],[receipt(),{...receipt({classId:"former",id:"historic"}),mode:"instruction"}]);
+    expect(items).toHaveLength(2);
+    expect(items[0].classTask?.receiptId).toBeUndefined();
+    expect(items[1].classTask).toMatchObject({receiptId:"historic",deliveryId:"delivery-old"});
+    expect(items[1].content?.kind).toBe("answer");
+    expect(classDeliveryItems([], [receipt({withdrawnAt:base.time})])[0].classTask?.withdrawnAt).toBe(base.time);
+  });
   it("keeps classes and courses separate, including tasks with no receipts",()=>{
     const items=classDeliveryItems([{...row,started:true},{...row,id:"other",classId:"other"},{...row,id:"third",courseId:"other"}],[]);
     expect(items.map(x=>portfolioStatus(x).label)).toEqual(["进行中","待完成","待完成"]);
