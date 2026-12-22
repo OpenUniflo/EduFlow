@@ -582,6 +582,14 @@ button.ef-works-thumb {
   line-height: var(--lh-12);
 }
 
+.ef-works-receipt {
+  align-self: flex-start;
+  padding: var(--sp-8) var(--sp-12);
+  color: var(--brand-ink);
+  font-size: var(--fs-12);
+  text-decoration: underline;
+}
+
 .ef-works-foot {
   display: flex;
   align-items: center;

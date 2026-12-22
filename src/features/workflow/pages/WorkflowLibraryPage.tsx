@@ -88,8 +88,11 @@ export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassRecei
   const live = current.map<PortfolioTask>(d => {
     const key = deliveryKey(d);
     const prior = metadata.get(d.id);
+    // The live delivery owns the effective attempt, even if history is one fetch behind.
+    const withdrawnAt = d.latest ? null : prior?.classTask?.withdrawnAt ?? null;
+    const receiptId = d.latest?.id ?? (withdrawnAt ? prior?.classTask?.receiptId : undefined);
     return {
-      classTask: {key, deliveryId:d.id, delivery:d, className:d.className, revision:d.revision, withdrawnAt:prior?.classTask?.withdrawnAt??null, due:due.get(key)},
+      classTask: {key, deliveryId:d.id, delivery:d, className:d.className, revision:d.revision, withdrawnAt, receiptId, due:due.get(key)},
       courseId:d.courseId, assignmentId:d.taskId, courseTitle:d.courseTitle, assignmentTitle:d.title,
       status:d.latest?.status??"draft", attemptNumber:prior?.attemptNumber??null,
       updatedAt:d.latest?.created_at??prior?.updatedAt??d.publishedAt, submittedAt:d.latest?.created_at,
@@ -111,8 +114,9 @@ export function portfolioStatus(item: PortfolioTask): { label: string; tone: Pil
 
 export function portfolioSearchText(item: PortfolioTask) {
   const status = portfolioStatus(item).label;
+  const history = item.classTask?.delivery && item.classTask.withdrawnAt ? " 上次提交已撤回" : "";
   const date = item.classTask ? `${item.classTask.delivery ? roundLabel(item.classTask.delivery) : ""} ${item.updatedAt} ${formatTime(item.updatedAt)}` : "";
-  return `${item.courseTitle} ${item.assignmentTitle} ${item.classTask?.className ?? ""} ${status}${date}`.toLocaleLowerCase();
+  return `${item.courseTitle} ${item.assignmentTitle} ${item.classTask?.className ?? ""} ${status}${history}${date}`.toLocaleLowerCase();
 }
 
 type WorksTab = "all" | "workflow" | "practice";
@@ -367,8 +371,8 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   function openPractice(item: PortfolioTask) { scrollPositions.set(scrollKey, window.scrollY);
     if (item.classTask) {
       const delivery = item.classTask.deliveryId;
-      if (item.classTask.receiptId) {
-        navigate(receiptUrl(delivery, item.classTask.receiptId));
+      if (!item.classTask.delivery && item.classTask.receiptId) {
+        navigate(receiptUrl(delivery, item.classTask.receiptId), {state:{receiptOrigin:"works"}});
         return;
       }
       navigate(`/classwork/${encodeURIComponent(delivery)}/course?${new URLSearchParams({task: delivery})}`);
@@ -430,7 +434,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
         <section className="ef-works-grid" aria-label="我的作品列表">
           {visible.map(entry => entry.kind === "workflow"
             ? <WorkflowCard key={entry.item.workflowId} item={entry.item} menuOpen={menu === entry.item.workflowId} versionsOpen={versions?.workflowId === entry.item.workflowId} onHistory={()=>{setMenu(null);showRuns(entry.item)}} onOpen={() => openWorkflow(entry.item)} onRelations={() => { setMenu(null); setVersions(null); setRelations(entry.item); }} onMenu={() => { setVersions(null); setRelations(null); setMenu(menu === entry.item.workflowId ? null : entry.item.workflowId); }} onVersions={() => { setMenu(null); setRelations(null); setVersions(versions?.workflowId === entry.item.workflowId ? null : entry.item); }} onCloseVersions={() => setVersions(null)} versionPreviews={versionPreviews} onAction={kind => { setMenu(null); setVersions(null); setRelations(null); setAction({ kind, item: entry.item }); }} />
-            : <PracticeCard key={entry.item.classTask?.key ?? `${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onOpen={() => openPractice(entry.item)} />)}
+            : <PracticeCard key={entry.item.classTask?.key ?? `${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onReceipt={() => scrollPositions.set(scrollKey, window.scrollY)} onOpen={() => openPractice(entry.item)} />)}
         </section>
         <nav className="ef-works-pagination" aria-label="作品分页">
           <label>每页 <select aria-label="每页数量" value={pageSize} onChange={event => change("size", event.target.value)}><option value="12">12 条</option><option value="24">24 条</option></select></label>
@@ -552,7 +556,8 @@ function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelat
   </article>;
 }
 
-function PracticeCard({ item, onOpen }: { item: PortfolioTask; onOpen: () => void }) {
+function PracticeCard({ item, onOpen, onReceipt }: { item: PortfolioTask; onOpen: () => void; onReceipt: () => void }) {
+  const task = item.classTask;
   const status = portfolioStatus(item);
   const { Icon, summary } = item.classTask ? {Icon: FileText, summary: item.content?.kind==="answer" ? "一般实践" : "工作流实训"} : practiceContentSummary(item);
   const thumbnailAttempt = practiceAttemptThumbnail(item);
@@ -574,6 +579,12 @@ function PracticeCard({ item, onOpen }: { item: PortfolioTask; onOpen: () => voi
       <span className="ef-works-meta" title={`${meta.copy} · ${meta.tail}`}><span className="ef-works-meta-copy">{meta.copy} · </span><span className="ef-works-meta-tail">{meta.tail}</span></span>
       <span className="ef-works-foot"><Pill tone={status.tone} dot>{status.label}</Pill><time dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time></span>
     </button>
+    {task?.delivery && task.receiptId && (
+      <Link className="ef-works-receipt" to={receiptUrl(task.deliveryId, task.receiptId)} state={{receiptOrigin:"works"}} onClick={onReceipt}
+        aria-label={`${task.className} ${item.assignmentTitle} ${roundLabel(task.delivery)} ${task.withdrawnAt ? "上次提交已撤回，" : ""}查看回执`}>
+        {task.withdrawnAt ? "上次提交已撤回 · " : ""}查看回执
+      </Link>
+    )}
   </article>;
 }
 

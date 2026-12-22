@@ -34,11 +34,11 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   for (const key of ["run", "submission", "review"]) context.delete(key);
   const fromCompare = teacher && context.has("left") && context.has("right");
   const origin = location.state?.receiptOrigin;
-  const backLabel = entry?.historyOnly ? "返回记录" : teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "records" ? "返回记录" : origin === "works" ? "返回作品" : "返回任务";
+  const backLabel = teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "works" ? "返回作品" : origin === "records" || entry?.historyOnly ? "返回记录" : "返回任务";
   const delivery = expectedDelivery ?? entry?.submission.delivery_id;
   function back() {
     if (entry?.historyOnly) {
-      if (origin === "records") navigate(-1);
+      if (origin === "records" || origin === "works") navigate(-1);
       else navigate("/records", {replace:true});
     } else if (teacher && location.state?.fromClassSubmission) {
       navigate(-1);

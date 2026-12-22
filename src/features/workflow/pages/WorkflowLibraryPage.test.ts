@@ -69,6 +69,25 @@ describe("class task cards in Works", () => {
 describe("issued classroom tasks",()=>{
   const row = {classId:base.classId,courseId:base.courseId,taskId:base.taskId,className:base.className,title:base.title,courseTitle:base.course,
     revision:5,started:false,latest:null,publishedAt:base.time,id:"current",roundNumber:2};
+  it("links a withdrawn receipt without replacing the current task or crossing classes",()=>{
+    const [current, other] = classDeliveryItems([row, {...row,id:"other",classId:"other"}], [
+      receipt({id:"withdrawn",delivery:row.id,withdrawnAt:base.time}),
+    ]);
+    expect(current.classTask).toMatchObject({delivery:row,receiptId:"withdrawn",withdrawnAt:base.time});
+    expect(portfolioStatus(current).label).toBe("待完成");
+    expect(portfolioSearchText(current)).toContain("上次提交已撤回");
+    expect(other.classTask?.receiptId).toBeUndefined();
+    expect(portfolioSearchText(other)).not.toContain("撤回");
+  });
+  it("prefers the effective receipt over stale withdrawal metadata",()=>{
+    const latest = {id:"again",status:base.status,created_at:base.time,feedback:null,
+      metrics:{runs:1,calls:1,tokens:1,cases:1,missingReceipts:0,medianMs:1}};
+    const [current] = classDeliveryItems([{...row,latest}], [
+      receipt({id:"withdrawn",delivery:row.id,withdrawnAt:base.time}),
+    ]);
+    expect(current.classTask).toMatchObject({receiptId:"again",withdrawnAt:null});
+    expect(portfolioSearchText(current)).not.toContain("撤回");
+  });
   it("shows an untouched current round even after later work in an earlier round",()=>{
     const items=classDeliveryItems([row,{...row,id:"delivery-old",roundNumber:1,started:true,publishedAt:"2026-12-12T02:00:00Z"}],
       [receipt({time:"2026-12-13T02:00:00Z"})]);
