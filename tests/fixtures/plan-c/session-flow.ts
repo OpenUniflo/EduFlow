@@ -1,0 +1,466 @@
+import { studentPractice } from "../../../src/features/course/classroom/studentPractice";
+import { execFileSync } from "node:child_process";
+import handler from "../../../api/_handlers/classwork";
+import assert from "node:assert/strict";
+// Run exclusively through scripts/plan-c/check-sessions.py against its disposable database.
+const { PLAN_C_SESSION_DB: database } = process.env;
+assert.match(database ?? "", /^eduflow_session_[0-9a-f]{32}$/);
+const { student, teacher, LOCAL_TOKEN } = process.env;
+const base = "http://127.0.0.1:54321";
+Object.assign(process.env, {
+  SUPABASE_URL: base,
+  VITE_SUPABASE_URL: base,
+  VITE_SUPABASE_PUBLISHABLE_KEY: "test",
+  SUPABASE_SECRET_KEY: LOCAL_TOKEN,
+  EDUFLOW_PLAN_C_PREVIEW: "local",
+});
+const original = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  assert.ok(
+    url.startsWith(base + "/rest/v1/") || url === base + "/auth/v1/user",
+  );
+  if (url.includes("/auth/v1/user"))
+    return original("http://127.0.0.1:55467/user", {
+      ...init,
+      redirect: "error",
+    });
+  return original(url.replace(base + "/rest/v1/", "http://127.0.0.1:55468/"), {
+    ...init,
+    redirect: "error",
+  });
+};
+async function call(actor, action, id?, body?, expected = 200) {
+  let status, result;
+  await (action === "save" ? save : handler)(
+    {
+      headers: {
+        authorization:
+          "Bearer " + (JSON.parse(process.env.sessions!)[actor] ?? "invalid"),
+      },
+      query: {
+        action,
+        id,
+        ...(action === "assistant-context" ? id : {}),
+        catalog: "1",
+        course: process.env.course,
+        courseId: process.env.course,
+      },
+      method: action === "save" ? "PUT" : body ? "POST" : "GET",
+      body,
+    } as any,
+    {
+      setHeader() {},
+      status(n) {
+        status = n;
+        return this;
+      },
+      json(data) {
+        result = data;
+      },
+    } as any,
+  );
+  if (status !== expected) console.log(action, status, result?.error?.code);
+  assert.equal(status, expected);
+  return result;
+}
+import save from "../../../api/_handlers/course-authoring";
+import {
+  emptyCourseAuthoringDraft,
+  applyCourseAuthoringDraft,
+} from "../../../src/features/course/authoring/courseAuthoringDraft";
+async function run() {
+  const { course, room, point, shared_point } = process.env;
+  const data: any = {
+    course: { id: course, title: "Sample course" },
+    curriculum: { id: "test", courseId: course },
+    revision: "1",
+  };
+  for (const k of [
+    "chapters",
+    "lessons",
+    "curriculumCoverages",
+    "curriculumSequences",
+    "assignments",
+    "assignmentCoverages",
+    "assignmentDependencies",
+    "chapterOutcomes",
+    "assignmentOutcomeCompositions",
+    "finalProjects",
+    "finalProjectOutcomeCompositions",
+    "materials",
+    "materialKnowledgeCoverages",
+  ])
+    data[k] = [];
+  const state = emptyCourseAuthoringDraft(course!);
+  state.addedChapters = ["Open", "Hidden"].map((title, order) => ({
+    id: title,
+    title,
+    courseId: course!,
+    order,
+    description: "",
+  }));
+  state.addedKnowledgeCandidates = [point, shared_point].map((id, i) => ({
+    id: "draft-" + id,
+    chapterId: state.addedChapters[i].id,
+    title: "Point " + i,
+    description: "Reading " + i,
+  }));
+  state.openChapterIds = ["Open"];
+  state.assignments = [
+    {
+      id: "practice",
+      courseId: course!,
+      order: 0,
+      title: "Practice",
+      description: "Answer",
+      requirements: [],
+      expectedOutput: "Text",
+      acceptanceCriteria: ["Complete"],
+      mode: "instruction",
+      pointPlacement: { nodeId: "draft-" + point, required: true },
+      completionCriterion: "accepted",
+    },
+  ];
+  state.assignments = ["practice", "second", "third"].map((id, order) => ({
+    ...state.assignments![0],
+    id,
+    order,
+    title: id,
+  }));
+  const payload = {
+    classPointVersion: 1,
+    state,
+    previewRuntime: applyCourseAuthoringDraft(data, state),
+  };
+
+  const { stranger, other } = process.env;
+  const draft = { ...payload, expectedRevision: 0 };
+  await call(stranger, "save", null, draft, 403);
+  await call(other, "save", null, draft, 404);
+  await call(teacher, "save", null, draft);
+  await call(teacher, "save", null, draft, 409);
+  assert.ok(
+    (await call(teacher, "map-points")).points.some(
+      (p) => p.id === "draft-" + point,
+    ),
+  );
+  for (const viewer of [student, other, stranger])
+    assert.ok(
+      !(await call(viewer, "map-points")).points.some(
+        (p) => p.id === "draft-" + point,
+      ),
+    );
+  console.log(
+    "PASS draft save, concurrency, author-only visibility, unauthorized edits rejected",
+  );
+  const preview = await call(teacher, "preview");
+  assert.deepEqual(preview.openChapters, ["Open"]);
+  assert.equal(preview.audience.points.length, 1);
+  const publication = {
+    course,
+    revision: preview.revision,
+    classId: room,
+    students: [student],
+    mode: "update",
+    taskIds: state.assignments.map((task) => task.id),
+    expectedRounds: Object.fromEntries(
+      state.assignments.map((task) => [task.id, null]),
+    ),
+    requestId: crypto.randomUUID(),
+  };
+  await call(teacher, "publish", null, publication);
+  for (const viewer of [other, stranger])
+    assert.ok(
+      !(await call(viewer, "map-points")).points.some(
+        (p) => p.id === "draft-" + point,
+      ),
+    );
+  const mine = await call(student, "mine");
+  assert.equal(mine.access.length, 1);
+  for (const response of [
+    mine,
+    await call(student, "map-points"),
+    await call(student, "course-map", mine.access[0].id),
+  ]) {
+    const raw = JSON.stringify(response);
+    assert.ok(raw.includes(point!));
+    assert.ok(
+      !raw.includes(shared_point!) &&
+        !raw.includes("Hidden") &&
+        !raw.includes("Reading 1"),
+    );
+  }
+  await call(
+    student,
+    "complete-reading",
+    null,
+    { accessId: mine.access[0].id, pointId: "draft-" + shared_point },
+    409,
+  );
+  await call(stranger, "course-map", mine.access[0].id, undefined, 404);
+  await call("no-session", "map-points", undefined, undefined, 401);
+  {
+    const { deliveries } = await call(student, "mine");
+    assert.equal(deliveries.length, 3);
+    const id = deliveries[0].id;
+    const edition = await call(student, "course-map", mine.access[0].id);
+    async function checkCounts(submitted: number, accepted: number) {
+      const { deliveries: current } = await call(student, "mine");
+      const view = studentPractice(
+        edition.map,
+        deliveries[0],
+        current,
+        edition.revision,
+      );
+      assert.deepEqual(
+        [view.steps.length, view.submitted, view.accepted],
+        [3, submitted, accepted],
+      );
+    }
+    await checkCounts(0, 0);
+    const d = await call(student, "delivery", id);
+    assert.equal(d.blocked, null);
+    assert.equal(d.task.mode, "instruction");
+    const releaseId = d.releaseId;
+    await call(student, "start", id, { releaseId });
+    const response = { kind: "answer", text: "Sample answer" };
+    const payload = {
+      releaseId,
+      requestId: crypto.randomUUID(),
+      artifact: { version: 2, response },
+    };
+    await call(
+      student,
+      "submit",
+      id,
+      { ...payload, artifact: { ...payload.artifact, pack: {} } },
+      422,
+    );
+    const receipt = await call(student, "submit", id, payload);
+    assert.deepEqual(await call(student, "submit", id, payload), receipt);
+    await call(
+      student,
+      "submit",
+      id,
+      { ...payload, requestId: crypto.randomUUID() },
+      409,
+    );
+    await call(teacher, "own-submission", receipt.id, undefined, 404);
+    await call(student, "submission", receipt.id, undefined, 404);
+    for (const entry of [
+      await call(student, "own-submission", receipt.id),
+      await call(teacher, "submission", receipt.id),
+    ]) {
+      assert.deepEqual(entry.submission.response, response);
+      assert.ok(!entry.submission.artifact);
+    }
+    for (const delivery of deliveries.slice(1)) {
+      const task = await call(student, "delivery", delivery.id);
+      await call(student, "start", delivery.id, { releaseId: task.releaseId });
+      await call(student, "submit", delivery.id, {
+        ...payload,
+        releaseId: task.releaseId,
+        requestId: crypto.randomUUID(),
+      });
+    }
+    await checkCounts(3, 0);
+    await call(teacher, "review", receipt.id, {
+      status: "needs_revision",
+      feedback: "Revise",
+    });
+    await checkCounts(2, 0);
+    const next = await call(student, "submit", id, {
+      ...payload,
+      requestId: crypto.randomUUID(),
+    });
+    await checkCounts(3, 0);
+    await call(student, "withdraw", undefined, { id: next.id });
+    await checkCounts(2, 0);
+    await call(
+      teacher,
+      "review",
+      next.id,
+      { status: "accepted", feedback: "Late" },
+      409,
+    );
+    const { receipts } = await call(student, "my-receipts");
+    assert.equal(receipts.length, 4);
+    assert.equal(receipts[1].workflows.length, 0);
+
+    const final = await call(student, "submit", id, {
+      ...payload,
+      requestId: crypto.randomUUID(),
+    });
+    await call(
+      other,
+      "review",
+      final.id,
+      { status: "accepted", feedback: "Forbidden" },
+      404,
+    );
+    await call(teacher, "review", final.id, {
+      status: "accepted",
+      feedback: "Reviewed",
+    });
+    assert.equal((await call(student, "my-receipts")).receipts.length, 5);
+    await checkCounts(3, 1);
+    console.log(
+      "PASS A02 submitted 3/3 → 2/3 → 3/3, withdrawal 2/3, accepted 1/3",
+    );
+    const query = (input) =>
+      execFileSync(
+        "docker",
+        [
+          "exec",
+          "-i",
+          "supabase_db_eduflow-plan-c-bootstrap",
+          "psql",
+          "-X",
+          "-U",
+          "postgres",
+          "-d",
+          database!,
+          "-At",
+          "-v",
+          "ON_ERROR_STOP=1",
+        ],
+        { input },
+      )
+        .toString()
+        .trim();
+    assert.equal(
+      query(
+        "select count(*) from private.class_review_log where reviewer_id='" +
+          teacher +
+          "'",
+      ),
+      "2",
+    );
+    assert.equal(
+      query(
+        "select count(*) from public.knowledge_evidence where user_id='" +
+          student +
+          "'",
+      ),
+      "0",
+    );
+    assert.equal(
+      query(
+        "select count(*) from public.user_knowledge_states where user_id='" +
+          student +
+          "'",
+      ),
+      "0",
+    );
+    const secondRoom = crypto.randomUUID();
+    query(`insert into public.teaching_classes(id,teacher_id,name) values('${secondRoom}','${teacher}','Second room');
+      insert into public.teaching_class_members(class_id,student_id) values('${secondRoom}','${student}');`);
+    const revised = structuredClone(state);
+    revised.addedKnowledgeCandidates[0].title = "Revised point";
+    for (const task of revised.assignments!) task.description = "Revised task";
+    await call(teacher, "save", null, {
+      state: revised,
+      previewRuntime: applyCourseAuthoringDraft(data, revised),
+      expectedRevision: 1,
+    });
+    await call(teacher, "publish", null, {
+      ...publication,
+      classId: secondRoom,
+      revision: 2,
+      requestId: crypto.randomUUID(),
+    });
+    const both = await call(student, "mine");
+    assert.equal(both.access.length, 2);
+    assert.equal(both.deliveries.length, 6);
+    const newer = both.access.find((a) => a.classId === secondRoom);
+    const newTask = both.deliveries.find((d) => d.classId === secondRoom);
+    assert.equal(newer.revision, 2);
+    const firstGrant = mine.access[0].id;
+    const context = {
+      classEntryId: firstGrant,
+      classDeliveryId: id,
+      classReceiptId: receipt.id,
+    };
+    const earlier = await call(student, "assistant-context", context);
+    assert.equal(earlier.receipt.feedback, "Revise");
+    assert.equal(earlier.revision, 1);
+    assert.equal(earlier.description, "Answer");
+    const later = await call(student, "assistant-context", {
+      classEntryId: newer.id,
+      classDeliveryId: newTask.id,
+    });
+    assert.equal(later.description, "Revised task");
+    assert.equal(later.receipt, null);
+    await call(
+      student,
+      "assistant-context",
+      { ...context, classEntryId: newer.id },
+      undefined,
+      404,
+    );
+    await call(stranger, "assistant-context", context, undefined, 404);
+    await call(
+      student,
+      "assistant-context",
+      {
+        classEntryId: newer.id,
+        classDeliveryId: newTask.id,
+        classReceiptId: receipt.id,
+      },
+      undefined,
+      404,
+    );
+    for (const [entryId, title] of [
+      [firstGrant, "Point 0"],
+      [newer.id, "Revised point"],
+    ]) {
+      const view = await call(student, "course-map", entryId);
+      assert.equal(view.map.chapters[0].nodes[0].title, title);
+    }
+    query(
+      `delete from public.teaching_class_members where class_id='${secondRoom}' and student_id='${student}'`,
+    );
+    await call(
+      student,
+      "assistant-context",
+      { classEntryId: newer.id },
+      undefined,
+      404,
+    );
+    assert.equal((await call(student, "map-points")).points.length, 1);
+    await checkCounts(3, 1);
+    console.log(
+      "PASS A04 two editions in separate classes, assistant feedback and access revocation",
+    );
+    query(
+      "delete from public.teaching_class_members where class_id='" +
+        room +
+        "' and student_id='" +
+        student +
+        "';",
+    );
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await call(student, "mine")).deliveries.length, 0);
+      assert.ok(
+        (await call(student, "own-submission", receipt.id)).historyOnly,
+      );
+      assert.equal((await call(student, "map-points")).points.length, 0);
+      if (!i)
+        query(
+          "insert into public.teaching_class_members(class_id,student_id) values('" +
+            room +
+            "','" +
+            student +
+            "');",
+        );
+    }
+    console.log(
+      "PASS five receipts, teacher audit, zero evidence, revocation and rejoin",
+    );
+  }
+  console.log(
+    "PASS real chapter scope at preview, publish, student catalog, map, details and direct access",
+  );
+}
+run();
