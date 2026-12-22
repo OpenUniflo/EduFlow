@@ -14,6 +14,8 @@ fixture=tests/fixtures/plan-c/course-release.sql
   cat scripts/plan-c/replay-ledger.sql
   echo "-- end replay"
   cat scripts/plan-c/verify-preview.sql
+  echo "-- end verification"
+  cat scripts/plan-c/reconcile.sql
 } | docker exec -i supabase_db_eduflow-plan-c-bootstrap bash -c "$(cat <<'INNER'
 set -euo pipefail
 export PGUSER=supabase_admin PGHOST=/var/run/postgresql
@@ -30,7 +32,7 @@ dir=$(mktemp -d)
 created=()
 cleanup(){
   for db in "${created[@]}";do dropdb "$db";done
-  rm -f "$dir/verify" "$dir/stage" "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
+  rm -f "$dir/report" "$dir/verify" "$dir/stage" "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
   rmdir "$dir"
 }
 trap cleanup EXIT
@@ -39,7 +41,12 @@ sed '/^-- end synthetic fixture$/,$d' "$dir/input" >"$dir/fixture"
 sed '1,/^-- end synthetic fixture$/d; /^-- end backup changes$/,$d' "$dir/input" >"$dir/changes"
 sed '1,/^-- end backup changes$/d; /^-- end staging$/,$d' "$dir/input" >"$dir/stage"
 sed '1,/^-- end staging$/d; /^-- end replay$/,$d' "$dir/input" >"$dir/replay"
-sed '1,/^-- end replay$/d' "$dir/input" >"$dir/verify"
+sed '1,/^-- end replay$/d; /^-- end verification$/,$d' "$dir/input" >"$dir/verify"
+sed '1,/^-- end verification$/d' "$dir/input" >"$dir/report"
+[[ -s "$dir/report" ]]
+report(){
+  sql "$1" -f "$dir/report"
+}
 [[ -s "$dir/verify" ]]
 [[ -s "$dir/replay" ]]
 restore(){
@@ -152,6 +159,18 @@ from public.class_task_submissions;
 SQL
   ) == '4|1|1|1|1' ]]
 done
+baseline=$(report "$name")
+[[ -n $baseline && $baseline == "$(report "${name}_recovered")" ]]
+# Check the projections separately. Matching restored rows alone would also
+# pass if both copies had the same broken permission or integrity projection.
+[[ $(sql "$name" -v summary="$baseline" <<'SQL'
+select (r#>>'{class,invalid}')::int+(r#>>'{outputs,invalid}')::int+
+  (r->>'evaluationMismatch')::int+(r->>'invalidReferences')::int,
+  r#>>'{class,receipts}', r#>>'{class,withdrawn}'
+from (select :'summary'::jsonb r) snapshot;
+SQL
+) == '0|4|1' ]]
+echo "verified receipts, rounds, output references and visible progress"
 echo "synthetic course and receipts restored in ${SECONDS}s cumulative"
 # A post-backup mapping decision. Exercise partial failure and idempotent replay
 # separately from the full receipt restore. No automatic merging of submissions.
@@ -195,6 +214,7 @@ fi
 grep -q 'Conflicting mapping replay' "$dir/input"
 replay commit
 [[ $(fingerprint "$name") == "$(fingerprint "${name}_recovered")" ]]
+[[ $baseline == "$(report "$name")" && $baseline == "$(report "${name}_recovered")" ]]
 sql "$name" -c "select count(*) as migrations,pg_database_size(current_database()) as bytes from supabase_migrations.schema_migrations"
 du -b "$dir/base" "$dir/current" | cut -f1
 echo "restored and reconciled after rollback and duplicate replay in ${SECONDS}s"

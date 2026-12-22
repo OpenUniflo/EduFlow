@@ -23,15 +23,15 @@
 ## 托管验证
 
 - 仅操作 prototype 自动生成的 Preview。使用临时访问链接进行自动测试，链接不进入仓库。匿名访问公开目录成功，班级、地图学习点和助手接口拒绝未登录请求。
-- 在 501cfa0 创建临时教师、学生、班外学生和私有班级。草稿仅作者可见，发放后学生地图可见，班外地图不可见且直达发放或回执均为 404。提交重试返回同一回执，退回、重交、通过及学生查看结果通过。仅删除本次测试资源，临时账号余量为零，原业务指纹复核通过。
-- 本地恢复耗时仅反映本机样本。托管库没有完成整库恢复或全量故障切换。平台托管课程公开发布、真实 H5P 包和完整工作流需单独验证。
+- 在 a9f7915 创建临时教师、学生、班外学生和私有班级。草稿仅作者可见，发放后学生地图可见，班外地图不可见且直达发放或回执均为 404。提交重试返回同一回执，退回、重交、通过及学生查看结果通过。仅删除本次测试资源，临时账号余量为零，原业务指纹复核通过。
+- 本地恢复耗时仅反映本机样本。托管库没有完成整库恢复或全量故障切换。a9f7915 托管验证了两个独立浏览器会话续学和实际运行过的工作流包提交评阅。平台托管课程公开发布、真实 H5P 包和从托管画布启动运行仍需单独验证。
 
 ## 开发与实测
 
 模型密钥只在调用模型的进程中需要。Cloud 日常编码、模拟测试、隔离登录检查都可无密钥完成。若仅通过 Vercel 预览调用托管模型，将 LLM_PROVIDER、LLM_BASE_URL、LLM_MODEL、LLM_API_KEY 限定在 Preview 的 prototype 分支后重建。浏览器端个人模型使用个人配置。向量能力按需启用。Vercel 环境不会自动传入 Cloud，禁止把服务端密钥写进 VITE_ 变量、提交或聊天。
 
 1. 在仓库根目录执行 `node scripts/plan-c/preflight.mjs` 和 `pnpm exec tsx scripts/plan-c/configuration.ts`。托管模型联调另加 `--require-model`。两项检查均不联网。
-2. 按实施记录第二批启动本地 bootstrap。对空用户库及升级库执行 inventory.sql 和 verify-preview.sql。真实登录脚本依赖见第五十二批。执行 `python3 scripts/plan-c/check-sessions.py` 后再执行 `bash scripts/plan-c/rehearse-local.sh`，不要并行。历史迁移第 44 条的原始空库限制仍在，补丁只作用于临时工作目录。
+2. 按实施记录第二批启动本地 bootstrap。对空用户库及升级库执行 inventory.sql 和 verify-preview.sql。真实登录脚本依赖见第五十二批。执行 `python3 scripts/plan-c/check-sessions.py` 后核对 `scripts/plan-c/reconcile.sql` 的汇总后再执行 `bash scripts/plan-c/rehearse-local.sh`，不要并行。历史迁移第 44 条的原始空库限制仍在，补丁只作用于临时工作目录。
 3. 执行 `pnpm typecheck`、`pnpm lint`、`pnpm exec vitest run --maxWorkers=3 --testTimeout=20000`、`pnpm workflow:check-layout`、`pnpm build` 及 `pnpm audit:client-secrets`。运行时另查教师、学生、历史、地图和开关回退页面。
 
 ## 托管预览核验
@@ -42,6 +42,6 @@ EduFlow Preview 与 remotes.preview、Cloud 和 Vercel prototype 的前后端项
 
 微学习核验使用 `scripts/plan-c/check-micro.sql`。第 265 项迁移后，原课程已定位的 36 条必修路径按学习点修订、课程、路径修订和步骤内容保留原范围，14 条选学路径保持选学。另有 13 条必修路径缺少课程位置，列为 review-location，原数据保留，不推断课程位置或全局可读权限。此批不自动发布课程。没有全局路径可在托管环境做真实的独立播放，全局与追加并存的验收使用本地合成数据。
 
-Cloud 已能访问 opencode.ai。原地址返回 402。同一模型和密钥临时使用 /inference/go/openai/v1 后，合成请求、流式响应和工具调用通过。未修改模型持久变量或复制密钥。浏览器助手经测试进程转发的真实模型请求和账号切换通过。托管浏览器个人模型直连仍需验证。
+Cloud 已能访问 opencode.ai。原地址返回 402。同一模型和密钥临时使用 /inference/go/openai/v1 后，合成请求、流式响应和工具调用通过。未修改模型持久变量或复制密钥。浏览器助手经测试进程转发的真实模型请求和账号切换通过。当前 Cloud Chromium 对 OpenCode 的直连预检被拒绝，不能认定浏览器个人模型已联通。
 
 已仅为 Vercel Preview 的 prototype 分支配置 EDUFLOW_PLAN_C_PREVIEW。浏览器和服务端地址都必须匹配。地图单独回退使用 EDUFLOW_PLAN_C_DISABLE_ATLAS=1 并重建。全量回退先停止预览写入，核对新增提交与评价后关闭预览开关并重建。保留未对账数据和新格式草稿。生产 P11、P12 不在本次操作范围。
