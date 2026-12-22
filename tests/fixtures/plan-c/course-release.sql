@@ -18,6 +18,8 @@ declare
   step text:='step-'||course;
   copied text := 'draft-copy-'||gen_random_uuid()::text;
   candidate jsonb;
+  release_key uuid;
+  answer jsonb := '{"version":2,"response":{"kind":"answer","text":"First"}}';
   delivery_key uuid;
   submission_key uuid;
   access_id uuid;
@@ -158,6 +160,41 @@ begin
   insert into public.teaching_classes(id,teacher_id,name) values(second_room,teacher,'Second class');
   insert into public.teaching_class_members(class_id,student_id) values(second_room,student);
   perform public.publish_class_course(teacher,second_room,course,1,snapshot,'[]','update',array[student],gen_random_uuid(),'{}');
+  begin
+    perform public.publish_class_course(teacher,room,course,1,snapshot,
+      jsonb_set(tasks,'{0,mode}','"instruction"'),'update',array[student],gen_random_uuid(),'{"practice":null}');
+    select id,release_id into strict delivery_key,release_key from public.visible_class_deliveries where student_id=student;
+    perform public.start_class_delivery(student,delivery_key,release_key);
+    perform public.start_class_delivery(student,delivery_key,release_key);
+    begin
+      perform public.submit_class_artifact(student,delivery_key,release_key,gen_random_uuid(), answer || '{"pack":{}}');
+      raise exception 'Unexpected answer properties accepted';
+    exception when invalid_parameter_value then null;
+    end;
+    submission_key := public.submit_class_artifact(student,delivery_key,release_key,request,answer);
+    if public.submit_class_artifact(student,delivery_key,release_key,request,answer) <> submission_key then
+      raise exception 'Repeated submit created another answer';
+    end if;
+    begin
+      perform public.submit_class_artifact(student,delivery_key,release_key,gen_random_uuid(),answer);
+      raise exception 'Duplicate answer accepted';
+    exception when serialization_failure then null;
+    end;
+    perform public.review_class_submission(teacher,submission_key,'needs_revision','Please revise');
+    submission_key := public.submit_class_artifact(student,delivery_key,release_key,gen_random_uuid(),
+      jsonb_set(answer,'{response,text}','"Second"'));
+    perform public.withdraw_class_submission(student,submission_key,'panel');
+    submission_key := public.submit_class_artifact(student,delivery_key,release_key,gen_random_uuid(),
+      jsonb_set(answer,'{response,text}','"Third"'));
+    perform public.review_class_submission(teacher,submission_key,'accepted','Reviewed');
+    if (select count(*) from public.class_task_submissions where delivery_id=delivery_key and artifact_digest is not null) <> 3
+      or not exists(select from public.class_task_submissions where delivery_id=delivery_key and artifact=answer and status='needs_revision')
+      or not exists(select from public.class_task_submissions where delivery_id=delivery_key and withdrawn_at is not null and artifact#>>'{response,text}'='Second') then
+      raise exception 'Answer history lost';
+    end if;
+    raise exception using errcode='PT299';
+  exception when sqlstate 'PT299' then null;
+  end;
   request := gen_random_uuid();
   for i in 1..2 loop
     perform public.publish_class_course(teacher,room,course,1,snapshot,tasks,'update',array[student],request,'{"practice":null}');

@@ -758,3 +758,20 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
     padding-inline-end: 40px;
   }
 }
+
+.cw-answer {
+  max-width: 760px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.cw-answer label {
+  display: grid;
+  gap: var(--sp-8);
+  margin-block: var(--sp-16);
+}
+.cw-answer :is(textarea, input) {
+  box-sizing: border-box;
+  width: 100%;
+}
+.cw-answer-text { white-space: pre-wrap; }
+.cw-answer .cw-card > a { display: block; margin-bottom: var(--sp-8); }

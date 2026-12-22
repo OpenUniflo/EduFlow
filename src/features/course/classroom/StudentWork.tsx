@@ -3,6 +3,7 @@ import type {WorkArtifact} from "./workArtifact";
 import { TaskRound } from "./TaskRound";
 import {WorkflowDialog} from "@/features/workflow/editor/v2/WorkflowDialog";
 import {uploadKeys} from "@/features/workflow/domain/v2/files";
+import { AnswerTask } from "./AnswerTask";
 import {ResultTask} from "./ResultTask";
 import {useCaseFiles,checkCase} from "./CaseFiles";
 import { WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspace";
@@ -50,7 +51,7 @@ export function StudentTask({ owner, deliveryId, close }: { owner: string; deliv
   const result = useClassData<PracticeDelivery>(
     "delivery",
     { id: deliveryId },
-    refresh,
+    refresh, true, owner,
   );
   if (!result.data)
     return (
@@ -61,6 +62,11 @@ export function StudentTask({ owner, deliveryId, close }: { owner: string; deliv
         </p>
       </main>
     );
+  if (result.data.task.mode === "instruction") {
+    const receipt = params.get("receipt");
+    if (receipt) return <SubmittedWorkRoute key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
+    return <AnswerTask key={[owner,deliveryId,result.data.releaseId].join(":")} d={result.data} owner={owner} close={close}/>;
+  }
   if(!params.has("receipt")&&!params.has("canvas")&&result.data.latest&&result.data.latest.status!=="needs_revision")
     return <ResultTask key={result.data.latest.id} d={result.data} owner={owner} close={close} refresh={()=>reload(n=>n+1)}/>;
   if((result.data.task.guidance??result.data.task.rubric)&&!params.get("receipt"))return <AssessedTask key={owner+deliveryId+result.data.releaseId} owner={owner} d={result.data} close={close} refresh={()=>reload(n=>n+1)}/>

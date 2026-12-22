@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { classroomCourseRuntime } from "../../src/features/course/classroom/courseCatalog";
 import { courseMap, type ClassCourseMap } from "../../src/features/course/classroom/courseMap";
-import { buildClassTasks } from "./classPractice";
+import { buildClassTasks, readAnswerArtifact } from "./classPractice";
 
 const map:ClassCourseMap = {
   title:"Sample",chapters:[{id:"chapter",title:"First",nodes:[{
@@ -34,4 +34,28 @@ it("rejects unverified, detached and conflicting positions",()=>{
   expect(buildClassTasks({...runtime,curriculumCoverages:[]},titles,{},privatePoints).tasks).toEqual([]);
   runtime.assignmentCoverages.push({id:"link",assignmentId:"a",nodeId:"draft-p",role:"assess"});
   expect(buildClassTasks(runtime,titles,{},privatePoints).tasks).toEqual([]);
+});
+
+it("only offers general tasks on enabled releases and never inherits old workflow settings",()=>{
+  const runtime=sample();
+  runtime.assignments[0].mode="instruction";
+  expect(buildClassTasks(runtime,titles,{},privatePoints).tasks).toEqual([]);
+  const result=buildClassTasks(runtime,titles,{},privatePoints,true);
+  expect(result.tasks[0]).toMatchObject({mode:"instruction",cases:[],minimumRuns:0,knowledge:[],workflowTemplateId:""});
+  const projected=courseMap(runtime,new Map([["draft-p",{title:"Practice",description:""}]]));
+  expect(classroomCourseRuntime(projected,"room","course",1).assignments[0].mode).toBe("instruction");
+  runtime.assignments[0].acceptanceCriteria=[];
+  expect(buildClassTasks(runtime,titles,{},privatePoints,true).excluded[0].field).toBe("criteria");
+});
+
+it("validates the frozen answer and rejects credentials, attachments, unsafe links and empty submissions",()=>{
+  const answer = (text:string)=>({version:2,response:{kind:"answer",text}});
+  const valid = answer("Summary\n链接：https://example.invalid/result");
+  expect(readAnswerArtifact(valid)).toEqual(valid);
+  for(const text of ["  ", "a".repeat(12001), "链接：javascript:alert(1)", "https://user:password@example.invalid",
+    "链接：https://example.invalid/?token=private", "Bearer abcdefghijkl", "blob:https://example.invalid"]) {
+    expect(()=>readAnswerArtifact(answer(text))).toThrow();
+  }
+  expect(()=>readAnswerArtifact({...valid,pack:{}})).toThrow();
+  expect(()=>readAnswerArtifact({...valid,response:{...valid.response,attachments:[]}})).toThrow();
 });

@@ -186,7 +186,7 @@ export function classroomCourseRuntime(
             acceptanceCriteria: [],
             ...(task.completionCriterion ? {completionCriterion:task.completionCriterion} : {}),
             ...(task.practiceOnly ? {pointPlacement:{nodeId:node.id,required:!!task.required}} : {}),
-            mode: "workflow"
+            mode: task.mode ?? "workflow"
           });
         }
         if (task.practiceOnly) return;

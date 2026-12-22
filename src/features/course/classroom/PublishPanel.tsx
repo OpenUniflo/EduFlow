@@ -25,7 +25,7 @@ export function TaskBrief({
   showDescription?: boolean;
   task: Pick<
     PracticeTask,
-    | "description"
+    | "mode" | "description"
     | "requirements"
     | "materials"
     | "expectedOutput"
@@ -56,6 +56,7 @@ export function TaskBrief({
           <li key={i}>{v}</li>
         ))}
       </ul>
+      {task.mode==="instruction" ? <p>学生提交文字或链接，教师批阅。</p> : <>
       <h3>测试案例</h3>
       <p>
         共 {task.cases.length} 个案例。学生可直接提交工作流，教师使用自己的资源和文件复跑。
@@ -67,6 +68,7 @@ export function TaskBrief({
           <CaseInput input={c.input} schema={task.inputSchema ?? task.starter?.root.definition.inputSchema}/>
         </details>
       ))}
+      </>}
       {task.materials.map((m, i) => (
         <details key={i}>
           <summary>{m.title}{m.version ? " · v"+m.version : ""}</summary>
@@ -225,7 +227,7 @@ export function PublishPanel({
               </select>
             </label></>}
                 {!review && groups.error && <p role="alert">{groups.error}</p>}
-                <h3>{reading && !tasks.length ? "仅发布课程内容" : `学生将收到 · ${tasks.length} 项工作流实训`}</h3>
+                <h3>{reading && !tasks.length ? "仅发布课程内容" : `学生将收到 · ${tasks.length} 项实践任务`}</h3>
                 {mode==="new-round" && <p>仅勾选的任务开启新一轮。保留历史提交，原有补交和修改权限不变。</p>}
                 {!review && !taskId && available.length>1 && <button type="button" onClick={()=>selectTasks(tasks.length===available.length?[]:null)}>{tasks.length===available.length?"取消全选":"全选任务"}</button>}
                 {(review?tasks:available).map((t) => (

@@ -1,5 +1,5 @@
 import { AssessedPreview } from "./AssessedPreview";
-import { CaseInput } from "./PublishPanel";
+import { CaseInput, TaskBrief } from "./PublishPanel";
 import { useEffect, useRef, useState } from "react";
 import { FrozenRunViewer } from "./FrozenRunViewer";
 import { createEditorV2 } from "@/features/workflow/domain/v2/factory";
@@ -38,6 +38,14 @@ export function TeacherTaskPreview({draft,close,initialRelease,initialClassId,fr
     }
     return ()=>{live=false;};
   },[release,inspect,task.workflowTemplateId]);
+  if (task.mode==="instruction") return <main className="cw-page"><article className="cw-answer">
+    <button onClick={close}>返回</button>
+    <p>{task.courseTitle} · {selected?.className ?? frozen?.className} · 只读预览 {initialRelease && "v"+initialRelease}</p>
+    <h1>{task.title}</h1><section className="cw-card"><TaskBrief task={task}/></section>
+    <h2>我的回答</h2>
+    <label>文字说明<textarea disabled rows={5}/></label>
+    <label>作品链接（可选）<input disabled type="url" placeholder="https://"/></label>
+  </article></main>;
   if ((task.guidance??task.rubric)) return <AssessedPreview key={release??"draft"} task={task} close={close} initialRelease={frozen ? undefined : initialRelease}
    edition={version || <><label>题面版本 <select value={release??""} onChange={e=>{setEdition(e.target.value);show("")}}>{!initialRelease&&<option value="">当前草稿</option>}{saved.data?.editions.map(v=><option key={v.id} value={v.id}>{v.className} · v{v.revision}</option>)}</select></label>
     {saved.error&&<small role="alert">{saved.error}</small>}</>}/>

@@ -194,10 +194,10 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
                       ) : (
                         r.student
                       )}
-                    {s && <small className="cw-mobile-usage">{s.work?.revision?"作品 v"+s.work.revision:"历史提交"}</small>}
+                    {s && <small className="cw-mobile-usage">{data.requirements[r.version]?.mode==="instruction" ? "文字或链接" : s.work?.revision?"作品 v"+s.work.revision:"历史提交"}</small>}
                     </th>
                     <td><span className="ct-stage" data-state={s?.status}>{statusText(s?.status, r.started)}</span></td>
-                    <td>{s ? s.work?.revision?"作品 v"+s.work.revision:"历史提交" : "—"}</td>
+                    <td>{s ? data.requirements[r.version]?.mode==="instruction" ? "文字或链接" : s.work?.revision?"作品 v"+s.work.revision:"历史提交" : "—"}</td>
                     <td>v{r.version}</td>
                   </tr>
                 );
@@ -220,13 +220,14 @@ export function ComparePage() {
   const caseId = query.get("case");
   const a = left.data,
     b = right.data;
-  const samples =
+  const comparable =
     a &&
     b &&
     a.roundId === b.roundId &&
     a.studentId !== b.studentId &&
     a.task.id === b.task.id &&
-    a.task.courseId === b.task.courseId
+    a.task.courseId === b.task.courseId;
+  const samples = comparable
       ? a.task.cases.filter((c) =>
           b.task.cases.some(other=>other.id===c.id && sameInput(other.input,c.input)) && [a, b].every((s) =>
             s.submission.runs.some(
@@ -247,11 +248,12 @@ export function ComparePage() {
       <h1>对比学生提交</h1>
       {!a || !b ? (
         <Notice error={left.error || right.error} />
-      ) : a && b && a.roundId===b.roundId && a.studentId!==b.studentId && (a.submission.artifact||b.submission.artifact) ? (
+      ) : comparable && (a.submission.response || b.submission.response || a.submission.artifact || b.submission.artifact) ? (
         <section className="cw-card"><h2>作品对比</h2>{[a,b].map(item=>{
           const doc=item.submission.artifact?.pack.root ?? item.submission.runs[0]?.document;
-          return doc&&<article key={item.submission.id}><h3>{item.student} · {doc.definition.name}</h3>
-            <p>{doc.definition.nodes.map(n=>n.label).join(" → ")}</p>
+          return <article key={item.submission.id}><h3>{item.student} · 题面 v{item.revision}</h3>
+            {item.submission.response ? <p className="cw-answer-text">{item.submission.response.text}</p>
+              : doc && <p>{doc.definition.name} · {doc.definition.nodes.map(n=>n.label).join(" → ")}</p>}
             <Link to={teacherSubmissionUrl(item.submission.id,undefined,query)}>查看提交作品</Link>
           </article>
         })}</section>

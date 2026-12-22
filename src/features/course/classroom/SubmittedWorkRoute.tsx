@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useClassData } from "./client";
+import { TaskBrief } from "./PublishPanel";
+import { statusText, useClassData } from "./client";
 import { receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
 import { SubmittedWorkflow, type ClassSubmission } from "./SubmittedWorkflow";
 import { SubmissionGrade } from "./SubmissionGrade";
@@ -14,7 +15,7 @@ type Props = {
 
 export function LegacyTeacherSubmission({owner}: {owner:string}) {
   const {submissionId = ""} = useParams();
-  return <SubmittedWorkRoute owner={owner} submissionId={submissionId} teacher/>;
+  return <SubmittedWorkRoute key={owner+submissionId} owner={owner} submissionId={submissionId} teacher/>;
 }
 
 /** Load the frozen work authorized for this actor before opening the ordinary work canvas. */
@@ -52,10 +53,23 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const requestedRun = query.get("run");
   const run = submittedRuns?.find(item => item.runId === requestedRun) ?? submittedRuns?.[0];
   const artifact=entry?.submission.artifact;
+  if (entry?.submission.response && (!expectedDelivery || entry.submission.delivery_id === expectedDelivery)) {
+    const {task,submission,student,revision} = entry;
+    return <main className="cw-page"><article className="cw-answer">
+      <button onClick={back}>{backLabel}</button>
+      <p>{student} · 题面 v{revision} · {new Date(submission.created_at).toLocaleString()}</p>
+      <h1>{task.title}</h1><TaskBrief task={task}/>
+      <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : statusText(submission.status)}</h2>
+      <p className="cw-answer-text">{entry.submission.response.text}</p>
+      {teacher && !submission.withdrawn_at
+        ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={setGraded}/>
+        : submission.feedback && <p>教师评语 · {submission.feedback}</p>}
+    </article></main>;
+  }
   if (!entry || (!run && !artifact) || (expectedDelivery && entry.submission.delivery_id !== expectedDelivery)) {
     const error = result.error ?? (entry ? "此提交不属于当前任务或缺少作品快照。" : "");
     return <main className="wf-v2-loading"><section className="wf-loading-error">
-      <p role={error ? "alert" : "status"}>{error || "正在打开工作流…"}</p>
+      <p role={error ? "alert" : "status"}>{error || "正在读取提交…"}</p>
       {error && <button onClick={back}>{backLabel}</button>}
     </section></main>;
   }

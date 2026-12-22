@@ -68,7 +68,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       requirements: splitLines(requirements),
       expectedOutput: expectedOutput.trim(),
       acceptanceCriteria: studio?settings.guidance!.criteria.map(c=>[c.name.trim(),c.description.trim()].filter(Boolean).join(" · ")):splitLines(criteria),
-      completionCriterion:dialog?.allowCriterion && workflow ? (needsReview ? "accepted" : "submitted") : focus?.completionCriterion,
+      completionCriterion:dialog?.allowCriterion ? (needsReview ? "accepted" : "submitted") : focus?.completionCriterion,
       ...(practiceOnly ? {pointPlacement:{nodeId:knowledgeId, required}} : {}),
       mode: workflow?"workflow":"instruction",
       ...(workflow?{workflowTemplateId:template,classPractice:settings}:{}),
@@ -93,26 +93,28 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   };
   const remove = (assignmentId:string)=>onChange(assignments,coverages.filter(c=>!(c.assignmentId===assignmentId&&c.nodeId===knowledgeId)));
   const move = (assignment: CourseAssignment, delta: number) => { const index = assignments.findIndex((item) => item.id === assignment.id); const target = index + delta; if (target < 0 || target >= assignments.length) return; const next = [...assignments]; [next[index], next[target]] = [next[target], next[index]]; onChange(next.map((item, order) => ({ ...item, order })), coverages); };
+  const placement = dialog?.allowPracticeOnly && <label><input type="checkbox" checked={practiceOnly}
+      onChange={event=>setPracticeOnly(event.target.checked)}/>只安排实践，不考核知识掌握</label>;
+  const requirementsFields = <div className="course-authoring-inline-actions">
+        {!practiceOnly && <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}
+        <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
+        {dialog?.allowCriterion && required && <label>完成条件
+          <select value={needsReview?"accepted":"submitted"} onChange={event=>setNeedsReview(event.target.value==="accepted")}>
+            <option value="submitted">有效提交</option><option value="accepted">评价通过</option>
+          </select>
+        </label>}
+        <label className="cw-required"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />必修</label>
+      </div>;
   const content = studio ? <div onChangeCapture={()=>{markDirty(true);setError("")}}>
   <RatingStudio settings={settings} template={template} setTemplate={setTemplate}
     change={v=>{markDirty(true);setError("");setSettings({...v,minimumRuns:Math.max(1,v.cases.length),...(v.guidance?.source==="choose"&&!template?{inputSchema:v.inputSchema??{type:"object"},outputSchema:v.outputSchema??{type:"object"}}:{})})}}
     basics={      <label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>} body={<>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
     <label>输出要求<textarea data-field="output" value={expectedOutput} onChange={e=>setExpectedOutput(e.target.value)} placeholder="列出学生应输出的内容和格式" /></label>
-    {dialog.allowPracticeOnly && <label><input type="checkbox" checked={practiceOnly}
-      onChange={event=>setPracticeOnly(event.target.checked)}/>只安排实践，不考核知识掌握</label>}
+    {placement}
     <details><summary>提交要求与学习点设置</summary>
       <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
-      <div className="course-authoring-inline-actions">
-        {!practiceOnly && <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}
-        <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
-        {dialog.allowCriterion && workflow && required && <label>完成条件
-          <select value={needsReview?"accepted":"submitted"} onChange={event=>setNeedsReview(event.target.value==="accepted")}>
-            <option value="submitted">有效提交</option><option value="accepted">评价通过</option>
-          </select>
-        </label>}
-        <label className="cw-required"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />必修</label>
-      </div>
+      {requirementsFields}
     </details></>}/>
   </div> : null
   const taskType = <select data-field="type" aria-label="任务类型" value={workflow ? "workflow" : "instruction"}
@@ -123,18 +125,15 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
   const fields = <section className={dialog ? "cw-practice-fields" : "atlas-drawer-section"}
     onChangeCapture={()=>{markDirty(true);setError("");}}>
     {!dialog && <><h3>动手任务</h3><label>任务类型{taskType}</label></>}
-    {dialog && !workflow && <p className="cw-practice-notice">{draftPracticeNotice}</p>}
+    {dialog && !workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
     <div className="course-authoring-field">
       <label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
       <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
       <label>预期产出<input data-field="output" value={expectedOutput} onChange={(event) => setExpectedOutput(event.target.value)} placeholder="预期输出" /></label>
       <label>{workflow?"任务要求":"评价标准"}<textarea data-field="criteria" value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="验收标准：每行一项" /></label>
-      <div className="course-authoring-inline-actions">
-        <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>
-        <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
-        <label className="cw-required"><input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />必修</label>
-      </div>
+      {placement}
+      {requirementsFields}
       {workflow&&<PracticeSettingsEditor template={template} setTemplate={setTemplate} settings={settings} change={value=>{markDirty(true);setSettings(value);setError("");}}/>}
       {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={create}>{editId?"保存任务修改":"添加任务"}</button>}
       {!dialog&&!focus&&unlinked.length>0&&<label>关联已有任务<select value="" onChange={e=>{if(e.target.value)onChange(assignments,[...coverages,{id:crypto.randomUUID(),assignmentId:e.target.value,nodeId:knowledgeId,role:"assess",required:true}]);}}><option value="">选择任务</option>{unlinked.map(a=><option value={a.id} key={a.id}>{a.title}{coverages.some(c=>c.assignmentId===a.id)?"":" · 草稿"}</option>)}</select></label>}
@@ -162,7 +161,7 @@ export function AssignmentAuthoringEditor({ assignments, coverages, courseId, kn
       <button aria-label="关闭任务窗口" disabled={saving} onClick={requestClose}>关闭</button></header>
     <div className="cw-task-scroll">{content??fields}</div>
     {!studio && preview && <Modal title={title || "未命名任务"} close={() => showPreview(false)}>
-      {!workflow && <p className="cw-practice-notice">{draftPracticeNotice}</p>}
+      {!workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
       <h3>任务说明</h3><p>{description || "暂未填写"}</p>
       <h3>提交要求</h3><p>{requirements || "暂未填写"}</p>
       <h3>预期产出</h3><p>{expectedOutput || "暂未填写"}</p>

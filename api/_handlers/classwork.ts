@@ -31,6 +31,7 @@ import { handleApi, ApiError, json, methodNotAllowed } from "../_lib/http.js";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import {
   buildClassTasks,
+  readAnswerArtifact,
 
   type SavedCourseDraft,
 } from "../_lib/classPractice.js";
@@ -121,6 +122,7 @@ async function ownedClasses(db: DB, actor: string): Promise<PracticeClass[]> {
   return data(await db.rpc("classwork_teacher_classes", { p_actor: actor }));
 }
 function templateIssue(task: PracticeTask, definition?: {schemaVersion:string;inputSchema:NonNullable<PracticeTask["inputSchema"]>}) {
+  if (task.mode === "instruction") return;
   if((task.guidance??task.rubric)?.source==="choose" && task.inputSchema)definition={schemaVersion:"2.0",inputSchema:task.inputSchema}
   if (definition?.schemaVersion !== "2.0") return {field:"template" as const,reason:"所选工作流不可用，请重新选择"};
   if((task.guidance??task.rubric) && (schemaDiagnostics(definition.inputSchema).length||task.outputSchema&&schemaDiagnostics(task.outputSchema).length))return {field:"template" as const,reason:"请检查任务输入及输出结构"}
@@ -193,11 +195,12 @@ async function draft(db: DB, actor: string, courseId: string) {
   const source = buildClassTasks(
     runtime,
     new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
-    planCPreview() ? new Set(candidates.map(n => n.id)) : undefined,
+    preview ? new Set(candidates.map(n => n.id)) : undefined, preview,
   );
   const candidatesForRelease = source.tasks;
   source.tasks = [];
   for (const task of candidatesForRelease) {
+    if (task.mode === "instruction") { source.tasks.push(task); continue; }
     if((task.guidance??task.rubric)?.source==="choose"){
       const issue=templateIssue(task)
       if(issue)source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...issue})
@@ -891,7 +894,7 @@ export default handleApi(async (req, res) => {
       const d = byCourse.get(c.id);
       const rt = d?.runtime as SavedCourseDraft["previewRuntime"] | undefined;
       const edition = published.get(c.id);
-      const ready = c.class_scoped && rt ? buildClassTasks(rt,new Map(rt.curriculumCoverages.map(c=>[c.nodeId,c.nodeId])),{},preview ? new Set(rt.curriculumCoverages.map(c=>c.nodeId).filter(id=>id.startsWith("draft-"))) : undefined).tasks.filter(t=>!templateIssue(t,definitions.get(t.workflowTemplateId))).length : undefined;
+      const ready = c.class_scoped && rt ? buildClassTasks(rt,new Map(rt.curriculumCoverages.map(c=>[c.nodeId,c.nodeId])),{},preview ? new Set(rt.curriculumCoverages.map(c=>c.nodeId).filter(id=>id.startsWith("draft-"))) : undefined,preview).tasks.filter(t=>!templateIssue(t,definitions.get(t.workflowTemplateId))).length : undefined;
       return { ...c, title: rt?.course.title ?? c.title, goal: rt?.course.targetOutcome ?? c.target_outcome,
         lifecycle: c.lifecycle === "archived" ? "archived" : edition ? "published" : c.lifecycle,
         chapters: rt?.chapters.length ?? chapters.filter(row=>row.course_id===c.id).length,
@@ -955,8 +958,10 @@ export default handleApi(async (req, res) => {
     }
     if(op==="check-case") throw new ApiError(410,"local_only","运行结果仅保留在本机，请刷新页面。");
     const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown()}).strict(),b);
-    let artifact: WorkArtifact;
-    try {
+    let artifact: WorkArtifact | ReturnType<typeof readAnswerArtifact>;
+    if (d.task.mode === "instruction") {
+      artifact = readAnswerArtifact(body.artifact);
+    } else try {
       artifact = readWorkArtifact(body.artifact,d.task);
     } catch {
       throw new ApiError(422,"invalid_artifact","请检查作品结构、资源需求、隐私信息和任务输入输出格式。");
@@ -1180,15 +1185,18 @@ export default handleApi(async (req, res) => {
         .eq("delivery_id", s.delivery_id)
         .order("created_at", { ascending: false }),
     );
-    json(res, 200, {
-      versions,
-      submission: data(
+    const receipt = data(
         await db
           .from("class_task_submissions")
           .select(receiptFields + ",runs,artifact,artifact_digest")
           .eq("id", id)
           .single(),
-      ),
+      ) as unknown as {artifact?:{version:number;response?:unknown}};
+    json(res, 200, {
+      versions,
+      submission: receipt.artifact?.version === 2
+        ? {...receipt, response:receipt.artifact.response, artifact:undefined}
+        : receipt,
       task: op==="submission" ? {...brief(r.requirements),cases:r.requirements.cases} : brief(r.requirements),
       revision: r.draft_revision,
       ...(await classRounds(db,[r.round_id]))(r.round_id),

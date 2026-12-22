@@ -41,6 +41,7 @@ export function buildClassTasks(
   titles: Map<string, string>,
   materialVersions:Record<string,number>={},
   privatePoints: ReadonlySet<string> = new Set(),
+  allowGeneral = false,
 ) {
   const tasks: PracticeTask[] = [];
   const excluded: TaskExclusion[] = [];
@@ -57,12 +58,15 @@ export function buildClassTasks(
     if (!ids.every(id => titles.has(id) && runtime.curriculumCoverages.some(c => c.nodeId === id))) {
       exclude("knowledge", "关联知识点尚未进入课程"); continue;
     }
-    if (a.mode !== "workflow") { exclude("type", "一般实践保存在课程中，本轮班级作业仅接收工作流实训"); continue; }
+    const general = allowGeneral && a.mode === "instruction";
+    if (!general && a.mode !== "workflow") { exclude("type", "一般实践保存在课程中，本轮班级作业仅接收工作流实训"); continue; }
     if (!a.description.trim()) { exclude("description", "缺少任务说明"); continue; }
     if (!a.expectedOutput.trim()) { exclude("output", "缺少预期产出"); continue; }
     if (!a.acceptanceCriteria.some(c => c.trim())) { exclude("criteria", "缺少任务要求"); continue; }
-    if (!a.workflowTemplateId && (a.classPractice?.guidance??a.classPractice?.rubric)?.source!=="choose") { exclude("template", "尚未选择起步工作流"); continue; }
-    const settings = settingsSchema.safeParse(a.classPractice);
+    if (!general && !a.workflowTemplateId && (a.classPractice?.guidance??a.classPractice?.rubric)?.source!=="choose") { exclude("template", "尚未选择起步工作流"); continue; }
+    const settings: ReturnType<typeof settingsSchema.safeParse> = general
+      ? {success:true, data:{minimumRuns:0,cases:[]}}
+      : settingsSchema.safeParse(a.classPractice);
     if (!settings.success || new Set(settings.data.cases.map(c => c.id)).size !== settings.data.cases.length) {
       exclude("cases", "请补全案例名称，并设置 1 至 12 次运行"); continue;
     }
@@ -84,7 +88,8 @@ export function buildClassTasks(
       requirements: a.requirements,
       acceptanceCriteria: a.acceptanceCriteria,
       expectedOutput: a.expectedOutput,
-      workflowTemplateId: a.workflowTemplateId || "contract-"+a.id,
+      ...(general ? {mode:"instruction" as const} : {}),
+      workflowTemplateId: general ? "" : a.workflowTemplateId || "contract-"+a.id,
       ...(point ? {practicePointId:point} : {}),
       knowledge: ids.map((id) => ({ id, title: titles.get(id)! })),
       materials: runtime.materials
@@ -247,4 +252,28 @@ export function validateClassRuns(task: PracticeTask, value: unknown, releaseId?
       "运行记录含有凭据或私密配置，请移除后重新运行。",
     );
   return { runs, metrics: practiceMetrics(runs) };
+}
+
+const answerSchema = z.strictObject({
+  version:z.literal(2),
+  response:z.strictObject({
+    kind:z.literal("answer"),
+    text:z.string().trim().min(1).max(12000).refine(text => !text.includes("\0")),
+  }),
+});
+
+export function readAnswerArtifact(raw:unknown) {
+  const result = answerSchema.safeParse(raw);
+  if (!result.success) throw new ApiError(422,"invalid_answer","请提交 1 至 12000 字的文字或链接。");
+  const {text} = result.data.response;
+  requireSafeSubmission(result.data);
+  for (const match of text.matchAll(/(?:^链接：[ \t]*(\S*)|\b(https?:\/\/\S+))/gim)) {
+    try {
+      const url = new URL(match[1] ?? match[2]);
+      if (!["http:","https:"].includes(url.protocol) || url.username || url.password) throw Error();
+    } catch {
+      throw new ApiError(422,"invalid_answer_url","请使用不含账号和密码的 HTTP 或 HTTPS 链接。");
+    }
+  }
+  return result.data;
 }

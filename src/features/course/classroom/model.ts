@@ -15,6 +15,7 @@ export type TaskGuidance = {
 };
 export type PracticeSettings = { cases: PracticeCase[]; minimumRuns: number; guidance?:TaskGuidance; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
 export type PracticeTask = PracticeSettings & {
+  mode?: "instruction" | "workflow";
   id: string;
   courseId: string;
   courseTitle: string;

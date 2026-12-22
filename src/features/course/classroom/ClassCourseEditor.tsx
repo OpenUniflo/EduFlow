@@ -717,12 +717,12 @@ function Editor({
     <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
     <p>{activeTask.pointPlacement ? "所在学习点" : "关联知识点"} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
     {!preview&&<button className="cw-primary" onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>}
-    {activeTask.mode !== "workflow" ? <p className="cw-practice-notice">{draftPracticeNotice}</p> :
+    {activeTask.mode !== "workflow" ? !owned.data?.learningPoints && <p className="cw-practice-notice">{draftPracticeNotice}</p> :
       !practice && <p>请先补全工作流实训设置，再布置给班级。</p>}
     {!preview && <>
-      {activeTask.mode === "workflow" && <>
+      {(activeTask.mode === "workflow" || owned.data?.learningPoints) && <>
         {practice && <button onClick={previewTask}>预览学生任务</button>}
-        {practice && <button disabled={busy} onClick={()=>setPublish(activeTask.id)}>布置给班级</button>}
+        {(practice || owned.data?.learningPoints && activeTask.mode==="instruction") && <button disabled={busy} onClick={()=>setPublish(activeTask.id)}>布置给班级</button>}
         <Link className="cw-back" to={"/teaching/submissions?" + new URLSearchParams({course:base.course.id,task:taskId,node})}>查看班级提交</Link>
       </>}
 
@@ -829,14 +829,14 @@ function Editor({
       <button className="rf-primary" disabled={busy||!newName.title.trim()}>创建章节</button>{error&&<p role="alert">{error}</p>}</form></Modal>}
       {chooseKind&&<Modal title="新建任务" close={()=>askKind(false)}><p>{selected?.title} · 选择任务类型</p>
       <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"workflow"})}}><Workflow/><strong>工作流实训</strong>配置测试案例和任务要求，可布置给班级。</button>
-      <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"instruction"})}}><FilePenLine/><strong>一般实践</strong>仅供教师备课，发布后班级学生看不到这项任务。</button></Modal>}
+      <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"instruction"})}}><FilePenLine/><strong>一般实践</strong>{owned.data?.learningPoints ? "学生提交文字或链接，教师批阅。" : "仅供教师备课，发布后班级学生看不到这项任务。"}</button></Modal>}
       {taskForm && <AssignmentAuthoringEditor key={taskForm.id ?? "new-task"} focus={runtime.assignments.find(a=>a.id===taskForm.id)}
         courseId={base.course.id} knowledgeId={node} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}
         dialog={{allowCriterion:!!owned.data?.learningPoints,allowPracticeOnly:!!owned.data?.learningPoints && draft.addedKnowledgeCandidates.some(c=>c.id===node)
           && !runtime.assignmentCoverages.some(c=>c.assignmentId===taskForm.id && c.nodeId!==node),kind:taskForm.kind,close:()=>setTaskForm(undefined),field:taskForm.field,nodeTitle:selected?.title,error}}
         onChange={(assignments,assignmentCoverages)=>commit({...draft,assignments,assignmentCoverages})}/>}
       {publish && (
-        <PublishPanel pendingDraft={unsaved} generalIds={runtime.assignments.filter(a => a.mode !== "workflow").map(a => a.id)}
+        <PublishPanel pendingDraft={unsaved} generalIds={owned.data?.learningPoints ? [] : runtime.assignments.filter(a => a.mode !== "workflow").map(a => a.id)}
           courseId={base.course.id} taskId={typeof publish === "string" ? publish : undefined} editTask={item=>{
             setPublish(false);inspect(item.node,item.id);
             if(item.field!=="knowledge")setTaskForm({id:item.id,field:item.field});
