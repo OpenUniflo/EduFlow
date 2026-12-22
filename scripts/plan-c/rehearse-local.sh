@@ -5,7 +5,13 @@ cd "$(dirname "$0")/../.."
 fixture=tests/fixtures/plan-c/course-release.sql
 [[ $(tail -1 "$fixture") == "rollback;" ]]
 # Commit only in the scratch database. The database and archive never leave Docker.
-{ sed '$s/^rollback;$/commit;/' "$fixture"
+{
+  if [[ ${1:-} == --delivery-copy ]]; then
+    python3 scripts/plan-c/prepare-deliveries.py || exit 1
+  else
+    [[ $# == 0 ]] || exit 1
+    sed '$s/^rollback;$/commit;/' "$fixture"
+  fi
   echo "-- end synthetic fixture"
   cat tests/fixtures/plan-c/post-backup.sql
   echo "-- end backup changes"
@@ -16,7 +22,7 @@ fixture=tests/fixtures/plan-c/course-release.sql
   cat scripts/plan-c/verify-preview.sql
   echo "-- end verification"
   cat scripts/plan-c/reconcile.sql
-} | docker exec -i supabase_db_eduflow-plan-c-bootstrap bash -c "$(cat <<'INNER'
+} | docker exec -i -e "REHEARSAL_MODE=${1:-}" supabase_db_eduflow-plan-c-bootstrap bash -c "$(cat <<'INNER'
 set -euo pipefail
 export PGUSER=supabase_admin PGHOST=/var/run/postgresql
 export PGOPTIONS="-c lock_timeout=3s -c statement_timeout=60s"
@@ -91,6 +97,28 @@ restore "$name" "$dir/base"
 [[ $(fingerprint postgres) == "$(fingerprint "$name")" ]]
 echo "bootstrap restored in ${SECONDS}s"
 sql "$name" -c "set role postgres;set eduflow.rehearse_copy=on" -f "$dir/fixture"
+if [[ $REHEARSAL_MODE == --delivery-copy ]]; then
+  # Compare individual accessible deliveries and round order in addition to base rows.
+  projection(){
+    sql "$1" <<'SQL' | sha256sum
+select to_jsonb(d) from public.visible_class_deliveries d order by id;
+select to_jsonb(r) from public.class_task_rounds r order by round_id;
+SQL
+  }
+  [[ $(sql "$name" -c 'select count(*) from public.class_task_releases') -gt 0 ]]
+  sql "$name" -c "select count(distinct r.id) releases,count(d.id) deliveries,count(d.started_at) started,count(v.id) visible from public.class_task_releases r left join public.class_task_deliveries d on d.release_id=r.id left join public.visible_class_deliveries v on v.id=d.id"
+  dump "$name" "$dir/current"
+  for pass in 1 2; do
+    copy="${name}_legacy_$pass"
+    restore "$copy" "$dir/current"
+    [[ $(fingerprint "$copy") == "$(fingerprint "$name")" ]]
+    [[ $(projection "$copy") == "$(projection "$name")" ]]
+    [[ $(report "$copy") == "$(report "$name")" ]]
+    [[ $(sql "$copy" -c 'select count(*) from public.class_course_access') == 0 ]]
+    echo "Legacy delivery restore $pass reconciled in ${SECONDS}s cumulative"
+  done
+  exit 0
+fi
 [[ $(sql "$name" -c 'select count(*) from public.class_task_submissions') -gt 0 ]]
 # Restore the old cut and keep it separate. If submissions arrived, only
 # the later consistent dump can be used. Never overwrite or merge attempts.
