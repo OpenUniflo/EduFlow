@@ -19,10 +19,10 @@ export async function directoryContext(client:SupabaseClient,db:SupabaseClient,a
 }
 
 async function selectedContext(client:SupabaseClient,db:SupabaseClient,actor:string,item:DirectoryItem) {
-  const {classEntryId,courseId,assignmentId,attemptId,course,revision,path,title,chapter,pointId}=item;
-  const source={course,revision,path,title,chapter,pointId};
+  const {classEntryId,courseId,assignmentId,attemptId,course,revision,path,title,chapter,chapterId,pointId}=item;
+  const source={course,revision,path,title,chapter,chapterId,pointId};
   if(classEntryId)return {...source,...await readAssistantClasswork(db,actor,{classEntryId,
-    classDeliveryId:item.classDeliveryId,classPointId:item.classPointId,classReceiptId:item.classReceiptId})};
+    classDeliveryId:item.classDeliveryId,classChapterId:chapterId,classPointId:item.classPointId,classReceiptId:item.classReceiptId})};
   if(attemptId){
     return {...source,attemptId,evaluation:await assistantEvaluation(client,actor,attemptId)};
   }

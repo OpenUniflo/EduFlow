@@ -1,3 +1,5 @@
+import {platformEditions} from "./platformEdition.js";
+import {editionDraft} from "../../src/features/course/authoring/editionDraft.js";
 import { readPointBatches } from "./classCourseGraph.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
@@ -135,4 +137,14 @@ export async function assertPublicPoints(db: SupabaseClient, positions: readonly
     const node = known.get(id);
     if (fresh.has(id) ? !!node : node?.status !== "active" || node.scope !== "global") throw unavailable();
   }
+}
+
+export async function publishedBase(db:SupabaseClient,id:string,revision?:string) {
+  const edition=(await platformEditions(db,undefined,[id])).get(id);
+  if(revision && revision!==edition?.revision)
+    throw new ApiError(409,"authoring_draft_conflict","发布版本已变化，请重新核对。");
+  const map=edition?.course_map;
+  if(!map)return;
+  try {return {map,state:editionDraft(id,map,edition.revision)};}
+  catch {throw invalid();}
 }

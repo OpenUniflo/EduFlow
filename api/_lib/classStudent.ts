@@ -71,17 +71,17 @@ export async function issuedTasks(db: DB, actor: string, r: { class_id: string; 
   // All issued tasks determine the current course edition, even when a
   // prerequisite was retained from an earlier edition for this student.
   const issued = await allRows(db.from(currentDeliveries())
-    .select("id,round_id,class_task_releases!inner(task_id,draft_revision,published_at,title:requirements->>title)")
+    .select("id,round_id,started_at,class_task_releases!inner(task_id,draft_revision,published_at,title:requirements->>title)")
     .eq("student_id", actor)
     .eq("class_task_releases.class_id", r.class_id)
     .eq("class_task_releases.course_id", r.course_id)
     .order("id"), "Read prerequisite editions") as {
-      id: string; round_id: string;
+      id: string; round_id: string; started_at:string|null;
       class_task_releases: { task_id: string; draft_revision: number; published_at: string; title: string };
     }[];
   const round = await classRounds(db, issued.map(row => row.round_id));
   return issued.map(row => ({
-    id: row.id,
+    id: row.id,started:!!row.started_at,
     title: row.class_task_releases.title,
     taskId: row.class_task_releases.task_id,
     revision: row.class_task_releases.draft_revision,

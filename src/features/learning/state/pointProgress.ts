@@ -70,7 +70,7 @@ function evaluate(item: Requirement, facts: VerifiedFact[]) {
 export function pointProgress(input: {
   userId:string; pointId:string; knowledge?:UserKnowledgeStatus;
   facts: readonly VerifiedFact[]; original:readonly Requirement[];
-  course?: { release:string; additions:readonly Requirement[]; grantedAt:number };
+  course?: { release:string; additions:readonly Requirement[]; grantedAt?:number };
 }) {
   const facts = input.facts.filter(f => f.userId === input.userId && f.pointId === input.pointId);
   function requirements(items: readonly Requirement[], release:string|null) {
@@ -100,9 +100,9 @@ export function pointProgress(input: {
   const base = summarize(original);
   const grant = input.course;
   if (!grant) return {base};
-  if (!grant.release || !validTime(grant.grantedAt)) throw new Error("Invalid course grant");
+  if (!grant.release || (grant.grantedAt!==undefined && !validTime(grant.grantedAt))) throw new Error("Invalid course grant");
   const scoped = summarize([...original,...requirements(grant.additions,grant.release)]);
-  return {base, course:{...scoped, recognizedAt: scoped.completedAt === undefined ? undefined
+  return {base, course:{...scoped, recognizedAt: scoped.completedAt === undefined || grant.grantedAt===undefined ? undefined
     : Math.max(grant.grantedAt,scoped.completedAt)}};
 }
 
@@ -156,6 +156,68 @@ function summarizeRequirements(input: {total:number; missing:boolean; participat
   return { complete, optional, inProgress, state };
 }
 
+export type PathFact={
+  id:string; revision?:number; sourceCourseId?:string; required:boolean;
+  available?:boolean; started?:boolean; completedAt?:number; complete?:boolean;
+};
+type TaskFact=PositionFacts["tasks"][number] & {
+  deliveryId?:string; submittedAt?:number; acceptedAt?:number; started?:boolean;
+};
+
+/** The adapters resolve identity and active receipts. Both feed this same
+ * requirement set. Older summaries can prove a status without proving a time. */
+export function evaluateCoursePoint(input:{
+  actor:string;pointId:string;release:string;revision:string;grantedAt?:number;
+  knowledge?:string;legacyKnowledge:boolean;paths:readonly PathFact[];aggregateOnly?:boolean;
+  reading?:{complete:boolean;completedAt?:number};tasks:readonly TaskFact[];
+}) {
+  const {actor,pointId,release,revision,knowledge,paths,reading}=input;
+  const original:Requirement[]=[], additions:Requirement[]=[], facts:VerifiedFact[]=[];
+  for(const path of paths) {
+    const step:Requirement={pointId,stepId:"micro:"+path.id,release:path.sourceCourseId?release:null,
+      revision:String(path.revision??revision),contentVersion:String(path.revision??revision),
+      ruleVersion:"issued-learn",criterion:"step",required:path.required,
+      availability:path.available===false && !path.complete && path.completedAt===undefined?"closed":"open"};
+    (path.sourceCourseId?additions:original).push(step);
+    if(path.started || path.completedAt!==undefined)facts.push({...step,userId:actor,completedAt:path.completedAt});
+  }
+  if(reading) {
+    const step:Requirement={pointId,stepId:"reading",release,revision,contentVersion:revision,
+      ruleVersion:"reading-v1",criterion:"step",required:true,availability:"open"};
+    additions.push(step);
+    if(reading.complete)facts.push({...step,userId:actor,completedAt:reading.completedAt});
+  }
+  const tasks=input.tasks.map(task=>{
+    const criterion=task.criterion??"accepted";
+    const step:Requirement={pointId,stepId:"task:"+task.id,release,revision,
+      contentVersion:task.deliveryId??task.id,ruleVersion:criterion,criterion,
+      required:task.required,availability:task.pending?"pending":"open"};
+    additions.push(step);
+    const status=task.status??(task.started?"started":undefined);
+    if(status==="submitted" || status==="accepted" || status==="needs_revision"){
+      facts.push({...step,userId:actor,receipt:{status,withdrawn:task.withdrawn,
+        submittedAt:task.submittedAt??NaN,acceptedAt:task.acceptedAt}});
+    }else if(task.started)facts.push({...step,userId:actor});
+    return {...task,status};
+  });
+  const progress=pointProgress({pointId,userId:actor,original,facts,course:{release,grantedAt:input.grantedAt,additions}});
+  const result=progress.course!;
+  const required=paths.filter(path=>path.required);
+  const base=required.filter(path=>!path.sourceCourseId);
+  const done=(path:PathFact)=>path.complete??validTime(path.completedAt);
+  const position=positionProgress({
+    knowledge,legacyKnowledge:input.legacyKnowledge,tasks,reading,
+    micro:paths.length?{required:!!required.length,started:paths.some(p=>p.started || done(p)),
+      complete:!!required.length && required.every(done),
+      originalComplete:base.length && !input.aggregateOnly?base.every(done):satisfiesTeachingPrerequisite(knowledge)}:undefined,
+  });
+  const baseCompletedAt=progress.base.completedAt;
+  const times=position.complete && !position.legacy && result.completedAt!==undefined
+    ? {baseCompletedAt,completedAt:result.completedAt,recognizedAt:result.recognizedAt}
+    : baseCompletedAt!==undefined ? {baseCompletedAt} : undefined;
+  return {...position,times};
+}
+
 export function positionReadings(map:{chapters:{nodes:{id:string;readingRequired?:boolean}[]}[]}|null|undefined,
   revision:string,verified?:{revision:string;points:Record<string,string>}) {
   const readings=new Map<string,boolean>();
@@ -167,6 +229,9 @@ export function positionReadings(map:{chapters:{nodes:{id:string;readingRequired
 /** An assignment has a single state but may be required at only some
  * placements. Assessment coverage never substitutes for a practice placement. */
 export function coursePositions(input: {
+  actor?:string;release?:string;revision?:string;grantedAt?:number;
+  taskFacts?:Readonly<Record<string,{submittedAt?:string;acceptedAt?:string}>>;
+  readingDates?:Readonly<Record<string,string>>;
   readings?: ReadonlyMap<string,boolean>;
   ids: readonly string[];
   knowledge: ReadonlyMap<string,string>;
@@ -174,10 +239,10 @@ export function coursePositions(input: {
     completionCriterion?:"submitted"|"accepted" }[];
   statuses: ReadonlyMap<string,string>;
   coverages: readonly { nodeId:string; assignmentId:string; required?:boolean }[];
-  micro: ReadonlyMap<string,{required?:boolean;pendingRequired?:boolean}>;
+  micro: ReadonlyMap<string,{required?:boolean;pendingRequired?:boolean;started?:boolean;facts?:readonly PathFact[]}>;
   edges: readonly TeachingEdge[];
 }) {
-  const tasks = new Map<string,PositionFacts["tasks"][number][]>();
+  const tasks = new Map<string,TaskFact[]>();
   const accepted = new Map<string,Set<string>>();
   const byId = new Map(input.assignments.map(a=>[a.id,a]));
   function add(id:string, taskId:string, required:boolean, practiceOnly:boolean) {
@@ -185,7 +250,10 @@ export function coursePositions(input: {
     if (!task) return;
     const status = input.statuses.get(taskId);
     const entries = tasks.get(id) ?? [];
-    entries.push({id:taskId, status, required, practiceOnly, criterion:task.completionCriterion});
+    const dates=input.taskFacts?.[taskId];
+    entries.push({id:taskId,status,required,practiceOnly,criterion:task.completionCriterion,
+      submittedAt:dates?.submittedAt?Date.parse(dates.submittedAt):undefined,
+      acceptedAt:dates?.acceptedAt?Date.parse(dates.acceptedAt):undefined});
     tasks.set(id,entries);
     if (status === "accepted") {
       const passes = accepted.get(id) ?? new Set<string>();
@@ -206,13 +274,15 @@ export function coursePositions(input: {
     const knowledge = input.knowledge.get(id);
     if (knowledge === "mastered") mastered.add(id);
     const path = input.micro.get(id);
-    const result = positionProgress({
-      reading:input.readings?.has(id)?{complete:!!input.readings.get(id)}:undefined,
-      knowledge, legacyKnowledge:true, tasks:tasks.get(id) ?? [],
-      micro:path && {
-        required:path.required !== false,
-        complete:path.pendingRequired === false || (path.pendingRequired === undefined && satisfiesTeachingPrerequisite(knowledge)),
-      },
+    const result=evaluateCoursePoint({
+      actor:input.actor??"",pointId:id,release:input.release||"course",revision:input.revision||"legacy",
+      grantedAt:input.grantedAt,
+      reading:input.readings?.has(id)?{complete:!!input.readings.get(id),
+        completedAt:input.readingDates?.[id]?Date.parse(input.readingDates[id]):undefined}:undefined,
+      knowledge,legacyKnowledge:true,tasks:tasks.get(id)??[],
+      aggregateOnly:!path?.facts,
+      paths:path?.facts??(path?[{id,required:path.required!==false,started:path.started,
+        complete:path.pendingRequired===false || (path.pendingRequired===undefined && satisfiesTeachingPrerequisite(knowledge))}]:[]),
     });
     if (result.complete) completed.add(id);
     return [id,result] as const;

@@ -1,16 +1,16 @@
 import {useState,type ReactNode} from "react";
 import {useSearchParams} from "react-router-dom";
 import type {CourseRuntimeData} from "../runtime/courseRuntime";
-import type {MicroLearningPath} from "@/features/learning/micro/microLearning";
+import {microReviewSteps,type MicroLearningPath} from "@/features/learning/micro/microLearning";
 import {DraftMicroPreview} from "../authoring/DraftMicroPreview";
-import type {IssuedMicroVersion} from "../authoring/previewMicroChoices";
+import {previewMicroChoices,type IssuedMicroVersion} from "../authoring/previewMicroChoices";
 import type {ClassCourseMap} from "./courseMap";
 import {classPointLabel} from "./courseRelease";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
-import {courseSelection} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement} from "./courseSurface";
 import {panelParams,type EditorView} from "./editorView";
-import {draftTask,simulateCourse,type SimulationFacts} from "./courseSimulation";
+import {draftTask,inputExamples,simulateCourse,type SimulationFacts} from "./courseSimulation";
 import type {PracticeTask} from "./model";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
 
@@ -26,18 +26,25 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
     const task=draftTask(runtime,snapshot,key);
     return task?[task]:[];
   });
-  const activity=issued?issued.micro??[]:paths.map(p=>({id:p.id,pointId:p.knowledgeId,sourceCourseId:p.courseId,
-    required:p.required,revision:p.revision??1,available:true,title:p.title}));
+  const activity=[...new Set(snapshot.chapters.flatMap(ch=>ch.nodes.map(n=>n.id)))].flatMap(pointId=>
+    previewMicroChoices(paths,pointId,issued ? issued.micro??[] : undefined).map(({id,path,label})=>{
+      const frozen=issued?.micro?.find(m=>m.id===id);
+      return {id,pointId,title:label,sourceCourseId:frozen?.sourceCourseId??path?.courseId,
+        required:frozen?.required??path?.required??false,revision:frozen?.revision??path?.revision??1,
+        available:!!path,steps:path?microReviewSteps(path).map(s=>JSON.stringify([s.unitId,s.stepId])):[]};
+    }));
   const {progress,map,practice,taskStates,eligibility}=simulateCourse(snapshot,tasks,id,version,activity,facts);
-  const point=courseSelection(map,params)??map.chapters.flatMap(c=>c.nodes).find(p=>p.tasks.some(t=>t.id===params.get("task")));
+  const query=new URLSearchParams(params);
+  if(query.has("task") && !query.has("point") && !query.has("node"))query.set("station",query.get("task")!);
+  const selection=courseLocation(map,query);
+  const point=selection.point;
   const key=point?.id??"";
   const choices=tasks.filter(t=>snapshot.chapters.some(c=>c.nodes.some(n=>n.id===key && n.tasks.some(item=>item.id===t.id))));
   const task=choices.find(t=>t.id===params.get("task") && taskStates.has(t.id));
   const frozen=issued?.tasks.find(t=>t.id===task?.id);
   function inspect(node?:string,task?:string){
     const next=panelParams(params);
-    next.delete("point");
-    if(node)next.set("node",node);
+    selectPlacement(next,map,node);
     if(task)next.set("task",task);
     setParams(next,{replace:true});
   }
@@ -50,7 +57,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} inspect={inspect} close={()=>inspect()}
       receiptCounts={{submitted:practice.submitted,accepted:practice.accepted,total:practice.steps.length}}
       tools={<><strong>学生视角 · 只读模拟</strong>{tools}<button onClick={()=>set({})}>重置模拟</button></>}
-      nodeDetail={point && <CourseNodeReading map={map} node={point} taskStates={taskStates}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} map={map} node={point} taskStates={taskStates}
         openNode={inspect} openTask={id=>inspect(key,id)} progress={classPointLabel(progress,key)}
         notices={<>
           {progress.pending.includes(key) && <p>本学习点还有必修任务待发放。</p>}
@@ -62,15 +69,27 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
               [key]:e.target.value==="mastered"?"mastered":e.target.value?"learned":undefined}})}>
               <option value="">未学习</option><option value="learned">已学</option><option value="mastered">已掌握</option>
             </select></label>
-            {(point.readingRequired || activity.some(p=>p.pointId===key)) && <label><input type="checkbox"
-              checked={!!facts.completed?.[key]} onChange={e=>set({...facts,completed:{...facts.completed,[key]:e.target.checked}})}/>
-              模拟已完成正文和小练习</label>}
+            {point.readingRequired && <label><input type="checkbox"
+              checked={!!facts.readings?.[key]} onChange={e=>set({...facts,readings:{...facts.readings,[key]:e.target.checked}})}/>
+              已完成正文阅读</label>}
+            {activity.filter(p=>p.pointId===key).map(p=>{
+              const completed=facts.steps?.[p.id]??[];
+              return <fieldset key={p.id}><legend>{p.title} · {completed.length}/{p.steps.length}</legend>
+                {!p.steps.length && <small>当前版本无可用步骤</small>}
+                {p.steps.map((step,index)=><label key={step}><input type="checkbox" checked={completed.includes(step)}
+                  onChange={e=>set({...facts,steps:{...facts.steps,[p.id]:e.target.checked?[...completed,step]:completed.filter(s=>s!==step)}})}/>
+                  第 {index+1} 步</label>)}
+              </fieldset>;
+            })}
             {choices.map(t=><div key={t.id}><label>{t.title}<select value={facts.tasks?.[t.id]??"ready"}
               onChange={e=>set({...facts,tasks:{...facts.tasks,[t.id]:e.target.value as NonNullable<SimulationFacts["tasks"]>[string]}})}>
-              {!issued && <option value="pending">待发放</option>}<option value="ready">待完成</option><option value="submitted">待评价</option>
+              {!issued && <option value="pending">待发放</option>}<option value="ready">未开始</option><option value="started">已开始</option><option value="submitted">待评价</option>
               <option value="needs_revision">需修改</option><option value="accepted">已通过</option></select></label>
-              {!!t.outputContract?.references?.length && <label><input type="checkbox" checked={!!facts.inputs?.[t.id]}
-                onChange={e=>set({...facts,inputs:{...facts.inputs,[t.id]:e.target.checked}})}/>模拟已选用全部所需输出</label>}
+              {t.outputContract?.references?.map(r=><label key={r.input}>{r.input} · {r.required?"必需":"可选"}
+                <select value={facts.inputs?.[t.id]?.[r.input]??"missing"} onChange={e=>set({...facts,inputs:{...facts.inputs,
+                  [t.id]:{...facts.inputs?.[t.id],[r.input]:e.target.value as keyof typeof inputExamples}}})}>
+                  {Object.entries(inputExamples).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+                </select></label>)}
             </div>)}
           </details>
         </>} activities={<DraftMicroPreview key={key} knowledgeId={key} issued={issued?.micro} paths={paths}/>}/>}/>

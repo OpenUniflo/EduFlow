@@ -9,7 +9,7 @@ export type ClassroomCourseCount = {
   chapterCount: number;
   knowledgeCount: number;
   learnedCount: number;
-  sections?:{id:string;title:string;chapter:string}[];
+  sections?:{id:string;title:string;chapter:string;chapterId?:string}[];
   points?: import("@/features/course/classroom/courseRelease").ClassPointSummary;
 };
 

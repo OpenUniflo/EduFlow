@@ -1,6 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import type {ClassCourseMap} from "../../src/features/course/classroom/courseMap.js";
-import {emptyCourseAuthoringDraft} from "../../src/features/course/authoring/courseAuthoringDraft.js";
+import {editionDraft} from "../../src/features/course/authoring/editionDraft.js";
 import type {CourseRuntimeData} from "../../src/features/course/runtime/courseRuntime.js";
 import {ApiError} from "./http.js";
 import {projectPlatformCourse,releaseTables,type PlatformEdition} from "./platformEdition.js";
@@ -21,18 +21,14 @@ export async function prepareCatalogPublication(db:SupabaseClient,actor:string,c
   const {map,content,stamp}=source;
   const runtime=projectPlatformCourse(content.courses,releaseTables.map(key=>content[key])) as CourseRuntimeData|null;
   if(!runtime?.curriculumCoverages.length)throw new ApiError(422,"missing_content","请先添加章节和学习点。");
-  const state=emptyCourseAuthoringDraft(course);
-  const ids=[...new Set(runtime.curriculumCoverages.map(c=>c.nodeId))];
-  const pins=new Map(map?.chapters.flatMap(ch=>ch.nodes.map(p=>[p.id,p] as const)));
-  const revisions=await reusablePoints(db,actor,"public",ids,Object.fromEntries(ids.flatMap(id=>{
-    const point=pins.get(id);
-    return point?.revisionId ? [[id,{revisionId:point.revisionId,title:point.title,description:"",supplement:""}]] : [];
-  })));
-  state.pointReferences=Object.fromEntries(revisions.map(node=>{
-    const point=pins.get(node.id);
-    return [node.id,{title:node.title,description:node.description,revisionId:node.revision_id,
-      supplement:point?.supplement??""}];
-  }));
+  const state=editionDraft(course,map,runtime.revision);
+  if(!map){
+    const ids=[...new Set(runtime.curriculumCoverages.map(c=>c.nodeId))];
+    const revisions=await reusablePoints(db,actor,"public",ids);
+    state.pointReferences=Object.fromEntries(revisions.map(node=>[node.id,{
+      title:node.title,description:node.description,revisionId:node.revision_id,supplement:"",
+    }]));
+  }
   const prepared=await buildCourseRelease(db,actor,course,"public",undefined,
     {payload:{state,previewRuntime:runtime},stamp,map});
   return {prepared,stamp};

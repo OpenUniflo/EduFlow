@@ -67,7 +67,7 @@ async function getContext(context: AssistantContextSnapshot, account: string) {
   const platform=coursePreviewEnabled && !context.classEntryId && !context.actionRunId && context.presentation==="practice" &&
     context.courseId && context.assignmentId ? {course:context.courseId,task:context.assignmentId} : undefined;
   if(coursePreviewEnabled && (context.classEntryId || platform)) {
-    const {classEntryId,classDeliveryId,classPointId,classReceiptId}=context;
+    const {classEntryId,classDeliveryId,classPointId,classChapterId,classReceiptId}=context;
     const {supabaseClient}=await import("@/shared/api/supabaseClient");
     const check=async()=>{if((await supabaseClient.auth.getSession()).data.session?.user.id!==account) throw Error("账号已切换，请刷新页面。");};
     await check();
@@ -78,7 +78,7 @@ async function getContext(context: AssistantContextSnapshot, account: string) {
     }
     if(!classEntryId)return {};
     const classroom=await classRequest("assistant-context",{classEntryId,
-      ...(classDeliveryId?{classDeliveryId}:{}),...(classReceiptId?{classReceiptId}:{}),...(classPointId?{classPointId}:{})})
+      ...(classDeliveryId?{classDeliveryId}:{}),...(classReceiptId?{classReceiptId}:{}),...(classPointId?{classPointId,classChapterId}:{})})
       .catch(()=>({unavailable:true}));
     await check();
     return {classroom};

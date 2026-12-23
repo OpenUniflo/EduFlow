@@ -32,7 +32,7 @@ export function fallbackAssistantContext(pathname: string, search?:string): Assi
     const delivery=valid(params.get("task"));
     return {workspace:"courses",experienceMode:"learn",classEntryId:entry,
       ...(delivery?{classDeliveryId:delivery,classReceiptId:valid(params.get("receipt"))}
-        :{classPointId:valid(params.get("point")??params.get("focus"))})};
+        :{classChapterId:valid(params.get("chapter")),classPointId:valid(params.get("point")??params.get("focus"))})};
   }
   const matched = /^\/courses\/([^/]+)/.exec(pathname)?.[1];
   const courseId = matched && matched !== 'create' ? decodeURIComponent(matched) : undefined;

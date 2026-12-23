@@ -1,13 +1,13 @@
 import {courseFrontier,operationWait,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import { teachingGaps } from "../../../shared/learning/teachingPrerequisites.js";
-import { positionProgress, pointProgress, type Requirement, type VerifiedFact } from "../../learning/state/pointProgress.js";
+import { evaluateCoursePoint } from "../../learning/state/pointProgress.js";
 import type { ClassCourseMap } from "./courseMap.js";
 import type { PracticeReceipt } from "./model.js";
 import type { CourseAccess, PointTimes } from "./courseRelease.js";
 import { deliveriesForEdition } from "../../../shared/learning/deliveryVersion.js";
 
 export type PointDelivery = {
-  id:string; taskId:string; revision:number; publishedAt:string; roundNumber?:number;
+  id:string; taskId:string; revision:number; publishedAt:string; roundNumber?:number; started?:boolean;
   latest?: Pick<PracticeReceipt,"status"|"created_at"|"withdrawn_at"|"reviewed_at"> | null;
 };
 
@@ -61,65 +61,22 @@ export function classPointProgress(
         accepted.set(pointId,passes);
       }
       return { row, id:task.id, practiceOnly:!!task.practiceOnly, required:!!task.required,
-        pending:!row, status:receipt?.status, withdrawn:!!receipt?.withdrawn_at,
+        pending:!row, started:row?.started,deliveryId:row?.id,
+        status:receipt?.status==="accepted" && task.completionCriterion==="accepted" && !reviewed ? undefined : receipt?.status,
+        submittedAt:receipt?.created_at?Date.parse(receipt.created_at):undefined,
+        acceptedAt:receipt?.reviewed_at?Date.parse(receipt.reviewed_at):undefined,withdrawn:!!receipt?.withdrawn_at,
         criterion:task.completionCriterion ?? "submitted" as const };
     });
-    const additions:Requirement[]=[];
-    const facts:VerifiedFact[]=[];
-    const original:Requirement[]=[];
-    for(const path of paths){
-      const step:Requirement={pointId,stepId:"micro:"+path.id,release:path.sourceCourseId ? grant.id : null,revision:String(path.revision),
-        contentVersion:String(path.revision),ruleVersion:"issued-learn",criterion:"step",
-        required:path.required,availability:path.available || path.completedAt!==undefined ? "open" : "closed"};
-      if(path.started || path.completedAt!==undefined) facts.push({...step,userId:actor,completedAt:path.completedAt});
-      (path.sourceCourseId ? additions : original).push(step);
-    }
-    if(reading) {
-      const step:Requirement={pointId,stepId:"reading",release:grant.id,revision:String(grant.revision),
-        contentVersion:String(grant.revision),ruleVersion:"reading-v1",criterion:"step",required:true,availability:"open"};
-      additions.push(step);
-      const completedAt=grant.readings?.[pointId];
-      if(completedAt!==undefined) facts.push({...step,userId:actor,completedAt});
-    }
-    for(const {id:stepId,required,criterion,row} of issued) {
-      if (!required) continue;
-      const requirement:Requirement={
-        pointId,stepId:"task:"+stepId,release:grant.id,revision:String(grant.revision),
-        contentVersion:row?.id ?? "pending",ruleVersion:criterion,criterion,
-        required:true,availability:row?"open":"pending",
-      };
-      additions.push(requirement);
-      if(row?.latest) facts.push({...requirement,userId:actor,receipt:{
-        status:row.latest.status,acceptedAt:row.latest.reviewed_at ? Date.parse(row.latest.reviewed_at) : undefined,
-        submittedAt:Date.parse(row.latest.created_at),withdrawn:!!row.latest.withdrawn_at,
-      }});
-    }
-    const progress=pointProgress({pointId,userId:actor,original,facts,
-      course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}});
-    const result=progress.course!;
-    const baseCompletedAt=progress.base.completedAt;
-    const missing = new Map(result.pending.map(item=>[item.stepId,item.reason]));
-    const requiredPaths = paths.filter(path=>path.required);
-    const position = positionProgress({
+    const requiredPaths=paths.filter(path=>path.required);
+    const completedAt=grant.readings?.[pointId];
+    const position=evaluateCoursePoint({
+      pointId,actor,release:grant.id,revision:String(grant.revision),grantedAt:Date.parse(grant.publishedAt),
       legacyKnowledge:shared || (tasks.length>0 && tasks.every(t=>!t.required && !t.practiceOnly)),
       knowledge:acquired.has(pointId) ? mastered.has(pointId) ? "mastered" : "learned" : undefined,
-      tasks:issued.map(task=>{
-        const gap = missing.get("task:"+task.id);
-        return gap==="missing" ? {...task,status:undefined} : task;
-      }),
-      micro:paths.length ? {
-        required:requiredPaths.length>0, started:paths.some(path=>path.started),
-        complete:requiredPaths.length>0 && requiredPaths.every(path=>result.satisfied.some(s=>s.stepId==="micro:"+path.id)),
-        originalComplete:original.length ? baseCompletedAt!==undefined : acquired.has(pointId),
-      } : undefined,
-      reading:reading ? {complete:result.satisfied.some(item=>item.stepId==="reading")} : undefined,
+      tasks:issued,paths,reading:reading?{complete:completedAt!==undefined,completedAt}:undefined,
     });
-    if (baseCompletedAt!==undefined) times.set(pointId,{baseCompletedAt});
-    if (position.complete) {
-      learned.add(pointId);
-      if (!position.legacy && result.completedAt!==undefined)
-        times.set(pointId,{baseCompletedAt,completedAt:result.completedAt,recognizedAt:result.recognizedAt});
-    }
+    if(position.times)times.set(pointId,position.times);
+    if(position.complete)learned.add(pointId);
     const available=position.missingTasks.find(id=>{
       const item=issued.find(t=>t.id===id);
       return !!item && !item.pending && (item.withdrawn || item.status!=="submitted") &&
@@ -136,11 +93,11 @@ export function classPointProgress(
     if (position.pending) pending.add(pointId);
     if (position.returned) returned.push(pointId);
     if (shared && position.originalComplete) {
-      if (position.microDue && result.pending.some(s=>s.release===grant.id && s.stepId.startsWith("micro:"))) microDue.push(pointId);
-      if (position.practiceDue && result.pending.some(s=>s.reason==="missing" && s.stepId.startsWith("task:"))) practiceDue.push(pointId);
+      if (position.microDue) microDue.push(pointId);
+      if (position.practiceDue) practiceDue.push(pointId);
     }
     if (position.review) awaitingReview.add(pointId);
-    if (position.inProgress || (!position.complete && result.state==="learning")) learning.add(pointId);
+    if (position.inProgress) learning.add(pointId);
     if (position.optional) optional.add(pointId);
   }
   const {blocked}=teachingGaps(snapshot.relations??[],{

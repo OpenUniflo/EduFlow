@@ -8,7 +8,7 @@ export type DirectoryItem = {
   id:string; title:string; meta:string; path:string; courseId:string; course:string; revision:string|number;
   kind:"course"|"task"|"knowledge"; updatedAt?:string;
   className?:string; classEntryId?:string; classPointId?:string; classDeliveryId?:string; classReceiptId?:string;
-  round?:number; chapter?:string; pointId?:string; assignmentId?:string; attemptId?:string;
+  round?:number; chapter?:string; chapterId?:string; pointId?:string; assignmentId?:string; attemptId?:string;
 };
 
 export function matchesDirectory(item:DirectoryItem,query:string) {
@@ -34,9 +34,9 @@ export function classSearchItems(groups:StudentCourseGroup[], counts:ClassCourse
       path:"/classwork/"+encodeURIComponent(deliveryId)+"/course",updatedAt:group.deliveredAt};
     items.push(course);
     if(!details)continue;
-    for(const {id,title,chapter} of count?.sections??[])items.push({...course,
-      id:"classpoint:"+JSON.stringify([deliveryId,id]),kind:"knowledge",classPointId:id,chapter,title,
-      meta:[course.meta,courseTitle,chapter].join(" · "),path:course.path+"?"+new URLSearchParams({point:id})});
+    for(const {id,title,chapter,chapterId} of count?.sections??[])items.push({...course,
+      id:"classpoint:"+JSON.stringify(chapterId?[deliveryId,chapterId,id]:[deliveryId,id]),kind:"knowledge",classPointId:id,chapter,chapterId,title,
+      meta:[course.meta,courseTitle,chapter].join(" · "),path:course.path+"?"+new URLSearchParams({point:id,...(chapterId?{chapter:chapterId}:{})})});
     const current=new Set(currentDeliveries(group.deliveries).map(task=>task.id));
     for(const d of group.deliveries){
       const previous=!current.has(d.id);

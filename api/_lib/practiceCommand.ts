@@ -81,7 +81,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   } : undefined, repeatAssignment ? 'started' : undefined, browserReview);
   if (body.action === 'start-assignment' && actionRun?.status === 'completed') { return { status: 'completed' }; }
   if (eligibility.reason) throw new ApiError(403, "assignment_prerequisite_required", eligibility.reason);
-  if(assistant && !browserReview && eligibility.canStart && !eligibility.canSubmit) {
+  if(assistant && (!browserReview || planCPreview()) && eligibility.canStart && !eligibility.canSubmit) {
     await executePractice(client,actor,{courseId:body.courseId,assignmentId:body.assignmentId,action:"start-assignment"},supplied);
     return executePractice(client,actor,body,supplied);
   }
@@ -123,7 +123,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (workflowAssignment !== (submission.kind === "workflow")) throw new ApiError(422, "assignment_response_kind_mismatch", "提交类型与本次实践任务不符。");
   // A retry of a saved attempt remains idempotent, even after its state became submitted/accepted.
   // The existing RPC checks response equality and does not create another attempt for that key.
-  if (!eligibility.canSubmit && !(browserReview && eligibility.canStart)) {
+  if (!eligibility.canSubmit && !(browserReview && !planCPreview() && eligibility.canStart)) {
     const retryResult = await client.from("learning_attempts").select("id").eq("user_id", actor).eq("course_id", body.courseId).eq("assignment_id", body.assignmentId).eq("idempotency_key", body.idempotencyKey).maybeSingle();
     const retry = dataOrThrow(retryResult.data as Row | null, retryResult.error, "Assignment retry lookup");
     if(!retry)throw eligibility.viewOnly

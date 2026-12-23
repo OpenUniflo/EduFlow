@@ -326,7 +326,7 @@ function RouteCard({ card, display, actions, session, cardKey }: CardProps & { c
     : action?.kind === "practice"
       ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: action.courseId, assignmentId: action.assignmentId })}>{action.label || "打开实践任务"}</button>
       : action?.kind === "course"
-        ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: action.courseId })}>{action.label || "查看完整路线"}</button>
+        ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: action.courseId, nodeId:action.nodeId })}>{action.label || "查看完整路线"}</button>
         : null;
   const owner = Boolean(entry.active && entry.form !== "closed" && host.presence?.cardKey === cardKey && host.presence?.pathId === microPathId);
   const inline = owner && entry.form === "inline";
@@ -641,7 +641,7 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
         },
         titleFor: (nodeId) => applicationServices.knowledgeRepository.getNode(nodeId, userKnowledgeAccess(session.userId))?.title
       });
-      return routeCardDisplay({ courseId: card.courseId, courseTitle: runtime.course.title, segment: projection.segment });
+      return routeCardDisplay({ courseId: card.courseId, courseTitle: runtime.course.title, segment: projection.segment,next:decision.nextAction });
     }
     case "knowledge": {
       const node = applicationServices.knowledgeRepository.getNode(card.nodeId, userKnowledgeAccess(session.userId));

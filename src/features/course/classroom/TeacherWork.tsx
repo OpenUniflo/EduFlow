@@ -8,7 +8,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { teacherSubmissionUrl } from "./receiptLinks";
 import { ChevronLeft } from "lucide-react";
 import { statusText, useClassData } from "./client";
-import { type ClassSubmission as Submission } from "./SubmittedWorkflow";
+import { type ClassSubmission as Submission, type ClassReview } from "./SubmittedWorkflow";
 import { RunSummary } from "./FrozenRunViewer";
 import {
   sameInput,
@@ -213,15 +213,17 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
 export function ComparePage() {
   const [query, setQuery] = useSearchParams(),
     group = query.get("group") ?? "";
-  const left = useClassData<Submission>("submission", {
+  const left = useClassData<ClassReview>("submission", {
       id: query.get("left") ?? "",
     }),
-    right = useClassData<Submission>("submission", {
+    right = useClassData<ClassReview>("submission", {
       id: query.get("right") ?? "",
     });
   const caseId = query.get("case");
-  const a = left.data,
-    b = right.data;
+  const a = left.data && !("audit" in left.data) ? left.data : undefined,
+    b = right.data && !("audit" in right.data) ? right.data : undefined;
+  if ((left.data && "audit" in left.data)||(right.data && "audit" in right.data))
+    return <main className="cw-page"><Link to="/teaching/submissions">返回班级提交</Link><p>提交已撤回，无法对比。</p></main>;
   const comparable =
     a &&
     b &&

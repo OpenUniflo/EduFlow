@@ -2,7 +2,7 @@ import { readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
 import {buildCourseRelease} from "../_lib/courseRelease.js";
 import { platformTasks } from "../_lib/platformTasks.js";
 import { planCPreview } from "../_lib/planCPreview.js";
-import { validateReferenceEdits } from "../_lib/courseReferences.js";
+import { publishedBase, validateReferenceEdits } from "../_lib/courseReferences.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { microEditConflict, courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
@@ -138,7 +138,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       ((current?.payload as {classPointVersion?:number}|undefined)?.classPointVersion===1 ||
         (body.state as CourseAuthoringDraftState).openChapterIds!==undefined))
       throw new ApiError(409,"preview_draft","预览版草稿只能在预览版中保存。");
-    const previous = (current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state;
+    const requested=body.state as CourseAuthoringDraftState;
+    const base=platformPreview && author.course_type==="standard" && author.lifecycle==="published"
+      ? await publishedBase(server,courseId,requested.baseRevision) : undefined;
+    const previous = (current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state ?? base?.state;
+    if(previous?.baseRevision && requested.baseRevision && requested.baseRevision!==previous.baseRevision)
+      throw new ApiError(409,"authoring_draft_conflict","草稿基版已变化，请重新核对。");
     // Older clients may omit the entire field. A saved pin still protects every retained placement.
     if (platformPreview && ((body.state as CourseAuthoringDraftState).pointReferences !== undefined ||
         Object.keys(previous?.pointReferences ?? {}).length > 0)) {

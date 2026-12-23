@@ -38,6 +38,7 @@ export function SubmissionGrade({entry, actor, onSaved}: Props) {
     }
   }
 
+  if(entry.readOnly && submission.status==="submitted")return <p>历史提交仅供查阅。{submission.feedback}</p>;
   if(!task.acceptanceCriteria?.length)return <p>缺少原验收标准，暂时只能查看。{submission.feedback}</p>;
   return <div className="cw-grade-form">
     {error && <p role="alert">{error}</p>}

@@ -1,3 +1,4 @@
+import {reviewAccess} from "../../src/shared/learning/practiceLifecycle.js";
 import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js";
 import {ownerAttemptLocations} from "../_lib/attemptLocations.js";
 import {reviewBasis} from "../_lib/reviewBasis.js";
@@ -112,6 +113,13 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       .select("id,user_id,course_id,assignment_id,action_run_id,attempt_number,submitted_at,withdrawn_at,response")
       .eq("id", reviewAttemptId).maybeSingle();
     const attempt = dataOrThrow(attemptResult.data as Row | null, attemptResult.error, "Review Attempt lookup");
+    if (attempt?.withdrawn_at && planCPreview() && attempt.user_id!==user.id && !attempt.action_run_id) {
+      const grant=await server.rpc("practice_review_courses",{p_reviewer:user.id}).eq("course_id",attempt.course_id).maybeSingle();
+      if(dataOrThrow(grant.data,grant.error,"Withdrawn review scope")){
+        json(response,200,{submission:{attemptId:reviewAttemptId,submittedAt:attempt.submitted_at,withdrawnAt:attempt.withdrawn_at}});
+        return;
+      }
+    }
     if (!attempt || attempt.withdrawn_at != null) throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
     const basis=planCPreview()?(await reviewBasis(server,user.id,[reviewAttemptId])).get(reviewAttemptId):undefined;
     const visibility = planCPreview()?{data:basis,error:null}:await server.from("courses").select("id").eq("id",text(attempt,"course_id")).eq("course_type","standard").maybeSingle();
@@ -119,18 +127,26 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const grant=await server.from("pending_private_workflow_reviews").select("attempt_id").eq("attempt_id",reviewAttemptId).eq("reviewer_id",user.id).maybeSingle();
       if(!dataOrThrow(grant.data,grant.error,"Private review permission")) throw new ApiError(404,"review_unavailable","Submission unavailable");
     }
+    let history:Row|undefined;
     if (attempt.action_run_id == null) {
       const stateResult = await server.from("user_assignment_states").select("status,submitted_at")
         .eq("user_id", text(attempt, "user_id")).eq("course_id", text(attempt, "course_id")).eq("assignment_id", text(attempt, "assignment_id"))
         .in("status", ["submitted", "accepted","needs_revision"]).maybeSingle();
       const state = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Review Assignment state lookup");
-      if (!state || state.submitted_at !== attempt.submitted_at) throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
+
       const latestResult = await server.from("learning_attempts").select("id")
         .eq("user_id", text(attempt, "user_id")).eq("course_id", text(attempt, "course_id")).eq("assignment_id", text(attempt, "assignment_id"))
         .is("action_run_id", null).is("withdrawn_at", null)
         .order("attempt_number", { ascending: false }).limit(1).maybeSingle();
       const latest = dataOrThrow(latestResult.data as Row | null, latestResult.error, "Latest Workflow review Attempt lookup");
-      if (!latest || text(latest, "id") !== text(attempt, "id")) throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
+      const current=latest?.id===attempt.id && state?.submitted_at===attempt.submitted_at;
+      if (!current && !basis) throw new ApiError(404,"review_attempt_not_found","Submission unavailable");
+      if (basis && reviewAccess(attempt.withdrawn_at,current,state?.status==="submitted")==="history") {
+        const result=await server.from("performance_results").select("feedback,evaluated_at")
+          .eq("attempt_id",reviewAttemptId).order("version",{ascending:false}).limit(1).maybeSingle();
+        const saved=dataOrThrow(result.data,result.error,"Historical review feedback");
+        history={readOnlyReason:"此版本仅供查阅。",feedback:saved?.feedback,evaluatedAt:saved?.evaluated_at};
+      }
     } else {
       const result = await server.from("performance_results").select("outcome,version")
         .eq("attempt_id", text(attempt, "id")).order("version", { ascending: false }).limit(1).maybeSingle();
@@ -144,7 +160,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       .eq("parse_status","ready") : {data:[],error:null};
     const files = dataOrThrow(attachments.data,attachments.error,"Submitted attachment review");
     json(response, 200, { submission: {
-      ...basis,
+      ...basis,...history,
       attemptId: text(attempt, "id"), attemptNumber: Number(attempt.attempt_number), submittedAt: text(attempt, "submitted_at"),
       learnerUserId: text(attempt, "user_id"), courseId: text(attempt, "course_id"), assignmentId: text(attempt, "assignment_id"),
       response: await reviewAttemptResponse(attempt.response),
@@ -270,9 +286,15 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (courseId) standaloneQuery = standaloneQuery.eq("course_id", courseId);
     const standaloneAttempts = await allRows(standaloneQuery, "Standalone Workflow review attempts");
     const latestReviews = new Map<string, Row>();
+    const versions=new Map<string,Row[]>();
     const reviewKey = (row: Row) => JSON.stringify([row.user_id, row.course_id, row.assignment_id]);
     for (const attempt of standaloneAttempts) {
       const key = reviewKey(attempt);
+      if(authorized && attempt.user_id!==user.id) {
+        const group=versions.get(key)??[];
+        group.push({attemptId:attempt.id,attemptNumber:attempt.attempt_number,submittedAt:attempt.submitted_at});
+        versions.set(key,group);
+      }
       const previous = latestReviews.get(key);
       if (!previous || Number(attempt.attempt_number) > Number(previous.attempt_number)) latestReviews.set(key, attempt);
     }
@@ -309,6 +331,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         learnerUserId: text(state, "user_id"), learnerName: displayNameById.get(text(state, "user_id")) || "Learner",
         courseId: text(state, "course_id"), assignmentId: text(state, "assignment_id"), status: text(state, "status"),
         submittedAt: state.submitted_at == null ? undefined : text(state, "submitted_at"), acceptedAt: state.accepted_at == null ? undefined : text(state, "accepted_at"),
+        ...(matching && authorized ? {versions:versions.get(reviewKey(state))?.filter(v=>v.attemptId!==attempt.id)
+          .sort((a,b)=>Number(b.attemptNumber)-Number(a.attemptNumber))} : {}),
         ...(matching && objectRow(attempt.response)?.practiceInputs?{hasInputs:true}:{}),
         ...reviewTerms(state,matching?attempt:undefined), resultId: matching ? reviewed.find(result=>result.attempt_id===attempt.id)?.id : undefined,
         ...(matching ? { attemptId: String(attempt.id), attemptNumber: Number(attempt.attempt_number), response: reviewResponse(attempt.response) } : {}),

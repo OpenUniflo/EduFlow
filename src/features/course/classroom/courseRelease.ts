@@ -133,7 +133,7 @@ export function pointTimeLabel(times?:PointTimes) {
   return [
     baseCompletedAt!==undefined && baseCompletedAt!==completedAt ? "基础学习完成于 "+format(baseCompletedAt) : "",
     completedAt!==undefined ? "完成于 "+format(completedAt) : "",
-    recognizedAt!==undefined && recognizedAt!==completedAt ? "本课认定于 "+format(recognizedAt) : "",
+    recognizedAt!==undefined ? "本课认定于 "+format(recognizedAt) : completedAt!==undefined?"本课认定时间依据不足":"",
   ].filter(Boolean).join(" · ");
 }
 

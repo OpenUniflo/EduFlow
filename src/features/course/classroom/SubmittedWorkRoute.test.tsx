@@ -44,7 +44,7 @@ it.each([
   try {
     const origin = teacher ? "review" : "works";
     await act(async()=>root.render(<MemoryRouter initialEntries={[{
-      pathname:"/sample", search:"?group=sample&run=stale", state:{receiptOrigin:origin},
+      pathname:"/sample", search:"?group=sample", state:{receiptOrigin:origin},
     }]}><Screen teacher={teacher}/></MemoryRouter>));
     const select = host.querySelector("select")!;
     expect([...select.options].map(option=>option.value)).toEqual(["second","first"]);
@@ -56,6 +56,23 @@ it.each([
     });
     expect(host.querySelector("output")?.textContent).toBe(path+"|"+origin);
   } finally {
+    await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("refuses a stale explicit run even for a valid answer receipt",async()=>{
+  read.mockReturnValue({data:{submission:{id:"second",response:{text:"Confidential answer"}},versions:[]}});
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  try {
+    await act(async()=>root.render(<MemoryRouter initialEntries={["/work?run=stale"]}>
+      <Screen teacher={true}/></MemoryRouter>));
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/运行不存在/);
+    expect(host.textContent).not.toContain("Confidential answer");
+    expect(host.querySelector("output")?.textContent).toContain("run=stale");
+  }finally{
     await act(async()=>root.unmount());
     vi.unstubAllGlobals();
   }

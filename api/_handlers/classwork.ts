@@ -1,7 +1,7 @@
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
 import {learnerEdition} from "../_lib/platformEdition.js";
 import {checkOutputUse} from "../_lib/outputOperation.js";
-import {practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
+import {reviewAccess,practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
@@ -951,18 +951,26 @@ export default handleApi(async (req, res) => {
         .select("id,created_at,status,withdrawn_at,withdrawal_source")
         .eq("delivery_id", s.delivery_id)
         .order("created_at", { ascending: false }),
-    );
+    ) ?? [];
+    const selected=versions.find(v=>v.id===id);
+    if (!selected) throw missing();
+    const access=reviewAccess(selected.withdrawn_at, versions.find(v=>!v.withdrawn_at)?.id===id,selected.status==="submitted");
+    if(op==="submission" && access==="audit"){
+      json(res,200,{audit:{id,createdAt:selected.created_at,withdrawnAt:selected.withdrawn_at}});
+      return;
+    }
     const receipt = data(
         await db
           .from("class_task_submissions")
           .select(receiptFields + ",runs,artifact,artifact_digest")
           .eq("id", id)
           .single(),
-      ) as unknown as {artifact?:{version:number;response?:unknown}};
+      ) as unknown as {withdrawn_at?:string;artifact?:{version:number;response?:unknown}};
+    if(op==="submission" && receipt.withdrawn_at) throw missing();
     const inputs=r.requirements.outputContract?.references?.length
       ? data(await db.rpc("submitted_practice_outputs",{p_actor:actor,p_submission:id})) : undefined;
     json(res, 200, {
-      versions,inputs,
+      versions,inputs,...(op==="submission" && access==="history"?{readOnly:true}:{}),
       submission: receipt.artifact?.version === 2
         ? {...receipt, response:receipt.artifact.response, artifact:undefined}
         : receipt,

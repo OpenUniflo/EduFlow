@@ -20,3 +20,10 @@ export function operationWait(point:{microDue:boolean;readingDue:boolean;pending
   if(point.review)return "review";
   if(point.missingTasks.length)return "practice";
 }
+
+/** A task may close only the current required point, after its reading and Micro. */
+export function nextRequiredTask(position:{readingDue:boolean;microDue:boolean;missingTasks:readonly string[]},
+  tasks:readonly {assignmentId:string;eligibility:{canStart:boolean}}[]) {
+  if(position.readingDue || position.microDue)return;
+  return tasks.find(t=>t.eligibility.canStart && position.missingTasks.includes(t.assignmentId))?.assignmentId;
+}

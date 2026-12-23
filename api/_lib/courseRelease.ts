@@ -1,3 +1,4 @@
+import {editionRelations} from "../../src/features/course/authoring/editionDraft.js";
 import {materialReferenceIssues} from "../../src/features/course/classroom/releaseMaterials.js";
 import {publicCopyProjection} from "./publicCopy.js";
 import {z} from "zod";
@@ -7,7 +8,7 @@ import {planCPreview} from "./planCPreview.js";
 import {readClassPrerequisites,readPointBatches} from "./classCourseGraph.js";
 import {buildClassTasks,type SavedCourseDraft} from "./classPractice.js";
 import {issuedPlatformMicro,readCourseMicroPaths} from "./issuedPlatformMicro.js";
-import {assertPublicPoints,assertSharedEdgesIntact,resolveReferences} from "./courseReferences.js";
+import {assertPublicPoints,assertSharedEdgesIntact,publishedBase,resolveReferences} from "./courseReferences.js";
 import {caseSchema} from "../../src/features/workflow/domain/v2/files.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
 import {platformTasks,releaseRelations} from "./platformTasks.js";
@@ -121,6 +122,9 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
     preview ? new Set(facts.keys()) : undefined, preview,
   );
+  const baseMap=catalog?.map??(!course.class_scoped && course.course_type==="standard" && preview && course.lifecycle==="published"
+    ? (await publishedBase(db,courseId,state.baseRevision))?.map : undefined);
+  const retained=new Map(baseMap?.chapters.flatMap(ch=>ch.nodes.map(n=>[n.id,n] as const)));
   const sharedEdges=await readClassPrerequisites(db,covered);
   if(preview) assertSharedEdgesIntact(state,sharedEdges);
   const includedEdges=state.addedDependencies.filter(e=>e.relation==="prerequisite" && !state.removedDependencyIds.includes(e.id));
@@ -132,7 +136,7 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     facts,
     notes,
     state.knowledgeOrder,
-    catalog?.map?.relations ?? [...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...local.data.map(e=>({...e,id:e.id!}))].filter(e=>!state.removedDependencyIds.includes(e.id)),state.materialVersions,
+    editionRelations(baseMap,state,[...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...local.data.map(e=>({...e,id:e.id!}))]),state.materialVersions,
   );
   const open=preview && state.openChapterIds!==undefined ? z.array(z.string().trim().min(1).max(180)).parse(state.openChapterIds) : undefined;
   if(open) projection.teaching=teachingOrder(runtime);
@@ -200,7 +204,8 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   for (const ch of map.chapters)
     for (const n of ch.nodes) {
       n.tasks = n.tasks.filter((t) => included.has(t.id));
-      if (preview && state.requiredReadings?.includes(n.id)) {
+      const frozen=retained.get(n.id);
+      if (preview && state.requiredReadings?.includes(n.id) && !frozen?.readingRequired) {
         if (!candidates.some(c=>c.id===n.id) || !n.content.trim())
           throw new ApiError(422,"invalid_reading","必读正文必须是当前课程自建学习点的非空内容。");
         const seconds=state.readingSeconds?.[n.id]??0;
@@ -209,7 +214,7 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
         if(seconds) n.minimumReadingSeconds=seconds;
         n.readingRequired=true;
       }
-      const frozen=catalog?.map?.chapters.flatMap(ch=>ch.nodes).find(point=>point.id===n.id);
+
       if(frozen?.readingRequired){
         n.readingRequired=true;
         n.minimumReadingSeconds=frozen.minimumReadingSeconds;

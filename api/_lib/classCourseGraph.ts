@@ -188,8 +188,8 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
       scoped.get(key)??[],row.revision,learned,mastered) : undefined;
     return edition ? [{
       classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
-      ...(progress ? {points:progress,sections:Array.from(new Map(edition.snapshot.chapters.flatMap(ch=>
-        ch.nodes.map(({id,title})=>[id,{id,title,chapter:ch.title}] as const))).values())} : {}),
+      ...(progress ? {points:progress,sections:edition.snapshot.chapters.flatMap(ch=>
+        ch.nodes.map(({id,title})=>({id,title,chapter:ch.title,chapterId:ch.id})))} : {}),
       knowledgeCount: edition.knowledge.size - (progress?.optional.length ?? 0), learnedCount: progress?.learned.length ?? learned.size,
     }] : [];
   });
@@ -228,7 +228,7 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
   const [course,result,paths]=await Promise.all([
     db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle(),
     db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle(),
-    db.from("micro_learning_paths").select("knowledge_id,course_id")
+    context ? {data:[],error:null} : db.from("micro_learning_paths").select("knowledge_id,course_id")
       .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published")
   ]);
   const source=dataOrThrow(course.data,course.error,"Class course scope");
@@ -241,7 +241,10 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
   ]);
   const active=new Set(graph.nodes.map(n=>n.id));
   const statuses=visibleStatuses.filter(row=>active.has(row.nodeId));
-  const required = (dataOrThrow(paths.data,paths.error,"Class learning requirements") ?? [])
+  // A grant freezes requirements, never authorization. Only legacy callers
+  // without an edition resolve the current library's learning paths.
+  const required = context ? (context.grant.micro??[]).filter(p=>p.required).map(p=>p.pointId)
+    : (dataOrThrow(paths.data,paths.error,"Class learning requirements") ?? [])
     .filter(row => !row.course_id || row.course_id === courseId).map(row=>row.knowledge_id);
   const acquired = new Set(acquiredClassKnowledge(statuses));
   if (context) {

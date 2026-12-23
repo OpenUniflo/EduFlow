@@ -1,4 +1,4 @@
-import {practiceLifecycle} from "@/shared/learning/practiceLifecycle";
+import {practiceLifecycle,submittedRun} from "@/shared/learning/practiceLifecycle";
 import {withdrawReceipt} from "./practiceCommands";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import { useState } from "react";
@@ -7,7 +7,7 @@ import { TaskBrief } from "./PublishPanel";
 import { statusText, useClassData } from "./client";
 import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
 import { receiptUrl, teacherSubmissionUrl, receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
-import { SubmittedInputs, SubmittedWorkflow, type ClassSubmission } from "./SubmittedWorkflow";
+import { SubmittedInputs, SubmittedWorkflow, type ClassSubmission, type ClassReview } from "./SubmittedWorkflow";
 import { SubmissionGrade } from "./SubmissionGrade";
 
 type Props = {
@@ -30,8 +30,10 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const [graded, setGraded] = useState<ClassSubmission>();
   const [busy,setBusy]=useState(false);
   const [problem,setProblem]=useState("");
-  const result = useClassData<ClassSubmission>(teacher ? "submission" : "own-submission", {id: submissionId}, 0, true, owner);
-  const entry = teacher && graded?.submission.id === submissionId ? graded : result.data;
+  const result = useClassData<ClassReview>(teacher ? "submission" : "own-submission", {id: submissionId}, 0, true, owner);
+  const audit=result.data && "audit" in result.data ? result.data.audit : undefined;
+  const entry = result.data && !("audit" in result.data)
+    ? teacher && graded?.submission.id===submissionId ? graded : result.data : undefined;
   const receipts = useClassData<{receipts: ClassReceiptSummary[]}>("my-receipts", {}, 0, !teacher && !!entry, owner).data?.receipts;
   const current = receipts?.find(item => item.id === submissionId);
   const versions = current && receipts?.filter(item => receiptTaskKey(item) === receiptTaskKey(current));
@@ -85,7 +87,11 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
     }}>撤回提交</button>{problem&&<p role="alert">{problem}</p>}</div>:null;
   const submittedRuns = entry?.submission.runs;
   const requestedRun = query.get("run");
-  const run = submittedRuns?.find(item => item.runId === requestedRun) ?? submittedRuns?.[0];
+  const run = submittedRun(submittedRuns,requestedRun);
+  if (audit || (entry && requestedRun!==null && !run))
+    return <main className="cw-page"><button onClick={back}>{backLabel}</button>
+      {audit ? <p>提交于 {new Date(audit.createdAt).toLocaleString()} · 已于 {new Date(audit.withdrawnAt).toLocaleString()} 撤回</p>
+        : <p role="alert">所选运行不存在或无权查看。</p>}</main>;
   const artifact=entry?.submission.artifact;
   if (entry?.submission.response && (!expectedDelivery || entry.submission.delivery_id === expectedDelivery)) {
     const {task,submission,student,revision} = entry;

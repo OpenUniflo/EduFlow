@@ -4,7 +4,7 @@ import {BrowserEvaluation} from "@/features/learning/BrowserEvaluation";
 import {browserAI} from "@/shared/browser/release";
 import {PersonalGoalReview} from "../pages/PersonalGoalReview";
 import {applicationServices} from "@/app/services/applicationServices";
-import type {AssignmentSubmissionDetail,AssignmentSubmissionReview} from "@/features/learning/state/ApiLearnerStateService";
+import type {ReviewDetail,AssignmentSubmissionDetail,AssignmentSubmissionReview} from "@/features/learning/state/ApiLearnerStateService";
 import {assignmentStatusPresentation} from "@/shared/learning/assignmentPresentation";
 import {FrozenRunResult} from "@/features/workflow/editor/v2/RunOutput";
 import {Pill} from "@/shared/ui/Pill";
@@ -31,25 +31,28 @@ function FrozenReferenceDetails({ reference }: {
   </li>;
 }
 
-function ReviewSubmissionDetails({ submission, load, accountId }: {
+function ReviewSubmissionDetails({ submission, load, accountId, version }: {
+  version?:NonNullable<AssignmentSubmissionReview["versions"]>[number];
   accountId: string;
   submission: AssignmentSubmissionReview;
-  load(attemptId: string): Promise<AssignmentSubmissionDetail>;
+  load(attemptId: string): Promise<ReviewDetail>;
 }) {
-  const [detail, setDetail] = useState<AssignmentSubmissionDetail | null>(null);
+  const [result, setDetail] = useState<ReviewDetail | null>(null);
+  const detail=result && "response" in result ? result : undefined;
+  const attemptId=version?.attemptId??submission.attemptId;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const queuedSnapshot = submission.response?.kind === "workflow" ? submission.response.workflowSnapshot : undefined;
-  const lazySnapshot = Boolean(submission.attemptId && (queuedSnapshot || submission.hasInputs || submission.response?.attachmentSourceIds?.length));
+  const queuedSnapshot = !version && submission.response?.kind === "workflow" ? submission.response.workflowSnapshot : undefined;
+  const lazySnapshot = Boolean(version || submission.attemptId && (queuedSnapshot || submission.hasInputs || submission.response?.attachmentSourceIds?.length));
   const snapshot: SubmissionSnapshot | undefined = (detail?.response.kind === "workflow" ? detail.response.workflowSnapshot : undefined) ?? queuedSnapshot;
-  const response = detail?.response ?? submission.response;
+  const response = detail?.response ?? (version ? undefined : submission.response);
 
   async function loadDetail() {
-    if (!submission.attemptId || loading) return;
+    if (!attemptId || loading) return;
     setLoading(true);
     setError("");
     try {
-      setDetail(await load(submission.attemptId));
+      setDetail(await load(attemptId));
     } catch (loadError) {
       console.error("Assignment frozen submission lookup failed", loadError);
       setError("冻结提交读取失败，请重试。");
@@ -59,13 +62,23 @@ function ReviewSubmissionDetails({ submission, load, accountId }: {
   }
 
   function handleToggle(event: SyntheticEvent<HTMLDetailsElement>) {
-    if (!event.currentTarget.open || !lazySnapshot || detail || loading || error) return;
+    if (!event.currentTarget.open) { setDetail(null); return; }
+    if (!lazySnapshot || loading || error) return;
     void loadDetail();
   }
 
-  if (!submission.response) return null;
+  if(result && "withdrawnAt" in result)return <p>第 {version?.attemptNumber??submission.attemptNumber} 次提交已于 {new Date(result.withdrawnAt).toLocaleString()} 撤回。</p>;
+  if (!submission.response && !version) return null;
   return <details onToggle={handleToggle}>
-    <summary>{queuedSnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
+    <summary>{version ? "历史提交 · 第 "+version.attemptNumber+" 次 · "+new Date(version.submittedAt).toLocaleString() : queuedSnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
+    {version && detail && <>
+      <p>{detail.readOnlyReason} {detail.assignmentTitle} · {detail.courseRevision}</p>
+      <p>{detail.brief?.description}</p>
+      {detail.brief?.requirements?.map((text,i)=><p key={i}>{text}</p>)}
+      <p>{detail.brief?.expectedOutput}</p>
+      {detail.criteria?.map((item,i)=><p key={i}>{item.rubric}</p>)}
+      {detail.feedback?.criterionReview?.map((item,i)=><p key={i}>{item.rubric} · {item.passed?"达到":"需修改"} · {item.evidence}</p>)}
+    </>}
     {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}{snapshot.origin === "browser" ? " · 学生提供的本机运行快照" : ""}</p> : null}
     {lazySnapshot && loading ? <p role="status">正在读取冻结提交…</p> : null}
     {lazySnapshot && error ? <div className="ef-teach-alert" role="alert">
@@ -101,7 +114,7 @@ function ReviewSubmissionDetails({ submission, load, accountId }: {
         </> : null}
       </> : null}
     </> : response?.kind === "answer" ? <p className="ef-teach-answer">{response.text}</p> : response ? <pre>{JSON.stringify(response, null, 2)}</pre> : null}
-    {browserAI && response ? <BrowserEvaluation accountId={accountId} contextId={`review:${submission.attemptId}`}
+    {!version && browserAI && response ? <BrowserEvaluation accountId={accountId} contextId={`review:${submission.attemptId}`}
       title="提交内容反馈" criteria={submission.criteria?.map(item => item.rubric)}
       submission={JSON.stringify({ response, attachments: detail?.attachments?.map(file => file.lines.map(line => line.text).join("\n")) })} /> : null}
   </details>;
@@ -170,6 +183,9 @@ export function PlatformReviews({owner}:{owner:string}) {
             </details>}
             <ReviewSubmissionDetails accountId={owner} submission={submission}
               load={async attemptId=>(await service.getAssignmentSubmissionReview(attemptId)).submission}/>
+            {submission.versions?.map(version=><ReviewSubmissionDetails key={owner+version.attemptId}
+              accountId={owner} submission={submission} version={version}
+              load={async id=>(await service.getAssignmentSubmissionReview(id)).submission}/>)}
             {submission.termsChanged&&<p>任务已更新。本次批阅沿用提交时的要求。</p>}
             {submission.feedback?.criterionReview?.map((item,index)=>
               <p key={index}>{item.rubric} · {item.passed?"达到":"需修改"} · {item.evidence}</p>)}

@@ -18,3 +18,13 @@ export const practiceConflict={
   submitted:"已有待批阅或已通过的提交，请查看原记录。",
   start:"请先开始任务，再提交作品。",
 } as const;
+
+/** Call only after verifying the teacher's current access to the original scope. */
+export function reviewAccess(withdrawnAt: unknown, current: boolean, submitted: boolean) {
+  if (withdrawnAt) return "audit";
+  return current && submitted ? "grade" : "history";
+}
+
+export function submittedRun<T extends {runId:string}>(runs:readonly T[]|undefined, requested:string|null) {
+  return requested === null ? runs?.[0] : runs?.find(item=>item.runId===requested);
+}

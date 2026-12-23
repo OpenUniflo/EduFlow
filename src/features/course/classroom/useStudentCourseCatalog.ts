@@ -5,7 +5,7 @@ import { useClassData } from "./client";
 import { groupStudentDeliveries, type StudentCourseGroup } from "./courseCatalog";
 import type { StudentDelivery } from "./model";
 
-export type ClassCourseCount = {sections?:{id:string;title:string;chapter:string}[];points?:ClassPointSummary;tasks?:{id:string;required?:boolean;completionCriterion?:"submitted"|"accepted"}[];classId: string; courseId: string; revision: number; chapterCount: number; knowledgeCount: number; learnedCount: number};
+export type ClassCourseCount = {sections?:{id:string;title:string;chapter:string;chapterId?:string}[];points?:ClassPointSummary;tasks?:{id:string;required?:boolean;completionCriterion?:"submitted"|"accepted"}[];classId: string; courseId: string; revision: number; chapterCount: number; knowledgeCount: number; learnedCount: number};
 
 const noDeliveries: StudentDelivery[] = [];
 const noCounts: ClassCourseCount[] = [];

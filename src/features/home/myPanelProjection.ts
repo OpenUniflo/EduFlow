@@ -4,7 +4,7 @@ import type { UserKnowledgeRecord } from "@/features/profile/types";
 import { projectCourseProgress, type HomeMicroAsset } from "@/features/course/path/courseLearnerProjection";
 
 export type MyCourseNextStep = {
-  kind: "micro" | "material" | "assignment";
+  kind: "micro" | "material" | "assignment" | "reading";
   title: string;
 };
 

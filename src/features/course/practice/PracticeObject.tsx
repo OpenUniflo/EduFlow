@@ -1,6 +1,6 @@
 import {bindRun} from "../learningPoints/runBinding";
 import {practiceDestination} from "@/shared/learning/practiceLink";
-import {submitPractice} from "./practiceCommand";
+import {assertPreviewUnchanged,submitPractice} from "./practiceCommand";
 import {practiceLifecycle} from "@/shared/learning/practiceLifecycle";
 import { definitionHasFixedReferences } from "../../workflow/domain/v2/runReferences";
 import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
@@ -206,6 +206,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const [resultLoaded, setResultLoaded] = useState(false);
   const [resultError, setResultError] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [frozen,setFrozen]=useState<{payload:AssignmentResponse;inputs?:Record<string,string>}>();
   const [evaluator, setEvaluator] = useState<PracticeEvaluator>(aiAvailable ? "ai" : "teacher");
   const [draft, setDraft] = useState<PracticeDraft>(emptyDraft);
   const [busy, setBusy] = useState(false);
@@ -612,13 +613,13 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     const request = applicationServices.learnerStateService
       .startAssignment(courseId, assignmentId, actionRunId, true)
       .then(() => refreshLearnerState(session.userId))
-      .catch(() => { startPromiseRef.current = null; });
+      .catch(error => { startPromiseRef.current = null; throw error; });
     startPromiseRef.current = request;
     return request;
   }
 
   function beginPracticeOnInput() {
-    if (!browserFirstRelease) void ensurePracticeStarted();
+    if (!browserFirstRelease) void ensurePracticeStarted().catch(()=>setError("任务启动失败，提交时将重试。"));
   }
 
   function pickWork(item: WorkflowSummaryV2) {
@@ -681,12 +682,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     setDraft(next);
   }
 
-  async function submit() {
-    if (requestedAttemptId || submitting || !ready) return;
-    setBusy(true); setError("");
-    try {
-      if (!browserFirstRelease || actionRunId) await ensurePracticeStarted();
-      if(outputScope)await linked.verify(workflowRun?.workflowId);
+  async function freezeSubmission() {
       let payload = response;
       if (!payload) throw new Error("请填写备注或链接。");
       if (browserWorkflow && payload.kind === "workflow" && workflowRun?.compileFingerprint === "langgraph-browser") {
@@ -708,11 +704,36 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
           revision: definition.revision, definition, output: workflowRun.output ?? null } };
       }
       assertSubmissionSafe(payload);
+      return structuredClone({payload,inputs:outputScope?linked.inputs:undefined});
+  }
+
+  async function previewSubmission(confirm:boolean){
+    if(busy || !ready || requestedAttemptId)return;
+    setBusy(true);setError("");setFrozen(undefined);
+    try {
+      const next=await freezeSubmission();
+      setFrozen(next);
+      if(confirm)setConfirming(true);
+      else setPreviewOpen(true);
+    } catch(error) {
+      setError(error instanceof Error?error.message:"无法核对提交内容，请重试。");
+    } finally {setBusy(false);}
+  }
+
+  async function submit() {
+    if (requestedAttemptId || submitting || !ready) return;
+    setBusy(true); setError("");
+    try {
+      if (!browserFirstRelease || actionRunId) await ensurePracticeStarted();
+      if(outputScope)await linked.verify(workflowRun?.workflowId);
+      const current=await freezeSubmission();
+      if(!frozen)throw Error("请先查看并确认提交内容。");
+      assertPreviewUnchanged(frozen,current);
+      const {payload,inputs}=frozen;
       if (caseResults) {
         for (const item of matches) await checkFileCopies(item.row.input,payload);
       } else if (workflowRun) await checkFileCopies(workflowRun.inputReuse, payload);
       const submissionEvaluator = browserAI || payload.kind === "workflow" ? "teacher" : evaluator;
-      const inputs=outputScope?linked.inputs:undefined;
       const execution=matchingRun && inputs && Object.keys(inputs).length
         ? await Promise.all(matches.map(({row})=>bindRun(row,inputs))) : undefined;
       const submitted=await submitPractice({
@@ -858,19 +879,31 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     {!aiAvailable ? <p className="ef-practice-note">本次提交由老师按任务要求评审。</p> : null}
   </fieldset>;
 
-  const submissionItems = <ul className="ef-practice-submission-list">
+  const artifact=frozen?.payload.kind==="workflow"?frozen.payload.browserArtifact:undefined;
+  const submissionItems = <><ul className="ef-practice-submission-list">
     {workflowRun ? <li><GitBranch size={15} aria-hidden="true"/><span><strong>工作流 v{workflowRun.revision}</strong><small>{formatTime(workflowRun.finishedAt ?? workflowRun.createdAt)} · {workflowRunSummary(workflowRun, 160)}</small></span><Pill tone="quiet">冻结版本</Pill></li> : null}
     {workflowRun && <li><details><summary>教师可见的运行结果</summary><pre>{JSON.stringify(workflowRun.output ?? null, null, 2)}</pre></details></li>}
     {linkedWork ? <li><GitBranch size={15} aria-hidden="true" /><span><strong>作品 · {linkedWork.name}</strong><small>{linkedVersionLabel} · 工作流 {linkedWork.nodeCount ?? 0} 个节点</small></span><Pill tone="quiet">已选</Pill></li> : null}
     {draft.link.trim() ? <li><Link2 size={15} aria-hidden="true" /><span><strong>{draft.link.trim()}</strong><small>外部链接会随这次尝试一起保存</small></span><Pill tone="quiet">已附</Pill></li> : null}
     {draft.note.trim() ? <li><FileText size={15} aria-hidden="true" /><span><strong>备注</strong><small>{draft.note.trim()}</small></span><Pill tone="quiet">已附</Pill></li> : null}
-  </ul>;
+  </ul>
+    {artifact && <section>
+      <h3>{artifact.name} · v{artifact.revision} · {artifact.references?.length??0} 个固定子流程</h3>
+      <p>教师将看到流程定义、脚本、提示词、固定参数和下列运行结果。请检查是否含私人信息。</p>
+      {[artifact,...artifact.references??[]].map(item=><details key={JSON.stringify([item.workflowId,item.revision])}>
+        <summary>{item.name} · v{item.revision} · 定义及所需资源</summary>
+        {Array.isArray(item.definition.nodes) && item.definition.nodes.map(node=>
+          node.type==="core.llm" || node.type==="core.tool" ? <p key={node.id}>{node.label} · {node.type==="core.llm"?"模型":"工具"}</p> : null)}
+        <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(item.definition,null,2)}</pre>
+      </details>)}
+      {artifact.caseResults?.map(item=><details key={item.runId}><summary>{item.name} · v{item.revision}</summary><pre>{JSON.stringify(item.output,null,2)}</pre></details>)}
+    </section>}
+    <SelectedInputs selected={linked.selected}/>
+  </>;
 
-  const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次实践任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready} onCancel={() => setConfirming(false)} onConfirm={() => void submit()}>
+  const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次实践任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready || !frozen} onCancel={() => setConfirming(false)} onConfirm={() => void submit()}>
     {submissionItems}
     <p className="ef-practice-warning" role="note"><AlertTriangle size={15} aria-hidden="true" />提交内容会保存为只读记录；交错了可以撤回这次提交，再重新提交。</p>
-    {caseResults?.map(item=><details key={item.runId}><summary>{item.name} · v{item.revision}</summary><pre>{JSON.stringify(item.output,null,2)}</pre></details>)}
-    <SelectedInputs selected={linked.selected}/>
     {evaluatorSection("confirmation")}
     {error ? <p className="ef-practice-error" role="alert">{error}</p> : null}
   </PracticeConfirmDialog>;
@@ -1244,13 +1277,13 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       <Button variant="primary" size="32" onClick={()=>navigate(practiceDestination({kind:"platform",courseId,assignmentId})+
         (actionRunId?"?actionRunId="+encodeURIComponent(actionRunId):""))}>返回任务</Button></div></div>;
     if (viewState === "disabled") return <div className="ef-practice-footer"><span>只读 · 不会保存</span><div><Button variant="secondary" onClick={onReturn ?? (() => navigate(`/courses/${encodeURIComponent(courseId)}`))}>返回课程</Button></div></div>;
-    if (viewState === "workflow") return <div className="ef-practice-footer"><span>老师验收</span><div><Button variant="secondary" onClick={returnToLearning}>返回课程</Button><Button variant="primary" disabled={!ready || !resultLoaded || Boolean(resultError) || !eligibility?.canStart || submitting} onClick={() => setConfirming(true)}>提交冻结版本</Button></div></div>;
+    if (viewState === "workflow") return <div className="ef-practice-footer"><span>老师验收</span><div><Button variant="secondary" onClick={returnToLearning}>返回课程</Button><Button variant="primary" disabled={!ready || !resultLoaded || Boolean(resultError) || !eligibility?.canStart || submitting} onClick={() => void previewSubmission(true)}>提交冻结版本</Button></div></div>;
     if (viewState === "result") {
       const actions = practiceResultActions(resultView?.tone ?? "pending");
       const resultStatus = evaluationRunning ? "正式结果 · 评价中" : evaluationFailed ? "正式结果 · 待重试" : evaluationHandedOff ? "正式结果 · 待老师验收" : "正式结果 · 只读";
       return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => navigate(`/?object=route&objectCourseId=${encodeURIComponent(courseId)}`)}><ArrowLeft size={14} />回首页看下一步</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={practiceAgain} loading={startingRevision} disabled={busy}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
     }
-    return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />{storageError ? "本机保存异常" : draft === restoredDraft ? "本机草稿" : "自动保存于 " + savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => setPreviewOpen(true)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => setConfirming(true)}>提交<ArrowRight size={14} /></Button></div></div>;
+    return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />{storageError ? "本机保存异常" : draft === restoredDraft ? "本机草稿" : "自动保存于 " + savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => void previewSubmission(false)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => void previewSubmission(true)}>提交<ArrowRight size={14} /></Button></div></div>;
   })();
 
   const withdrawnResult=result&&attemptHistory.some(h=>h.attemptId===result.attemptId&&h.withdrawn);

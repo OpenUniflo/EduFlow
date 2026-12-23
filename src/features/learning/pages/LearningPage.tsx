@@ -306,6 +306,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       ? applicationServices.microLearningRepository.getPath(action.nodeId, {courseId: routeDecision.courseId, mode:"learn", pathId:action.resourceId})
       : undefined;
     const step = resolveHomeNextStep({decision:routeDecision, runtime:routeRuntime, microTitle:micro?.title, microMinutes:micro?.estimatedMinutes});
+    if(step?.kind==="reading" && step.nodeId)return {title:step.title,run:()=>navigate("/courses/"+encodeURIComponent(step.courseId)+"?"+new URLSearchParams({node:step.nodeId!}))};
     if (!step || !action.resourceId) return null;
     const resourceId = action.resourceId;
     if (step.kind === "micro" && micro) return {title:step.title, run:() => { void openMicroInConversation(step); }};

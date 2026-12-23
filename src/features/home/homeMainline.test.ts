@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { deriveHomeNavigation, deriveHomeView, resolveHomeNextStep, routeStripLabel, shouldShowStarter } from "./homeMainline";
-import { applyMainlineNext } from "@/shared/learning/mainlineNext";
 
 const runtime = {
   course: { id: "course-a", title: "课程 A" },
@@ -56,29 +55,6 @@ describe("single next step source", () => {
       minutes: 7,
       nodeId: "R10",
       knowledgeId: "R10",
-      pathId: "path-r10"
-    });
-  });
-  it("keeps the first segment's task ahead of a later navigation Micro", () => {
-    const segment = {
-      steps: [],
-      completedCount: 3,
-      totalMinutes: 34,
-      started: true,
-      complete: false,
-      currentStep: { id: "practice:task-r10", kind: "practice" as const, nodeId: "R10", assignmentId: "task-r10", title: "跑通最小 ReAct 循环", minutes: 15, status: "now" as const }
-    };
-    const mainlineDecision = applyMainlineNext(decision, segment);
-    expect(mainlineDecision.nextAction).toMatchObject({ resourceKind: "assignment", resourceId: "task-r10", nodeId: "R10" });
-    expect(resolveHomeNextStep({ decision: mainlineDecision, runtime, microTitle: "Harness" })).toMatchObject({
-      kind: "practice",
-      title: "跑通最小 ReAct 循环",
-      assignmentId: "task-r10",
-      nodeId: "R10"
-    });
-    expect(resolveHomeNextStep({ decision: applyMainlineNext(decision, { ...segment, complete: true }), runtime, microTitle: "Harness" })).toMatchObject({
-      kind: "micro",
-      title: "Harness",
       pathId: "path-r10"
     });
   });

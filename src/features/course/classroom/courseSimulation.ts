@@ -8,11 +8,14 @@ import type {ClassCourseMap} from "./courseMap";
 import type {CourseAccess,IssuedMicro} from "./courseRelease";
 import type {PracticeSubmissionStatus,PracticeTask,StudentDelivery} from "./model";
 
+export const inputExamples={missing:"未选择",valid:"可用",expired:"版本过期",revoked:"已撤销",wrongType:"类型不符"};
+export type SimulationPath=Omit<IssuedMicro,"started"|"completedAt"> & {steps?:readonly string[]};
 export type SimulationFacts={
-  tasks?:Record<string,"pending"|"ready"|PracticeSubmissionStatus>;
+  tasks?:Record<string,"pending"|"ready"|"started"|PracticeSubmissionStatus>;
   points?:Record<string,"learned"|"mastered"|undefined>;
-  completed?:Record<string,boolean>;
-  inputs?:Record<string,boolean>;
+  readings?:Record<string,boolean>;
+  steps?:Record<string,readonly string[]>;
+  inputs?:Record<string,Record<string,keyof typeof inputExamples>>;
 };
 
 export function draftTask(runtime:CourseRuntimeData,map:ClassCourseMap,id:string):PracticeTask|undefined {
@@ -31,16 +34,20 @@ export function draftTask(runtime:CourseRuntimeData,map:ClassCourseMap,id:string
 // The only synthetic facts are supplied here. No actor, clock, receipt,
 // learner repository, workflow runner or write client from the real account.
 export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],courseId:string,revision:number,
-  paths:Omit<IssuedMicro,"started"|"completedAt">[],facts:SimulationFacts) {
+  paths:SimulationPath[],facts:SimulationFacts) {
   const publishedAt=new Date(0).toISOString();
   const grant:CourseAccess={id:"preview",classId:"preview",className:"只读预览",revision,publishedAt,courseId,courseTitle:snapshot.title,
-    readings:Object.fromEntries(Object.entries(facts.completed??{}).filter(([,done])=>done).map(([key])=>[key,1])),
-    micro:paths.map(p=>({...p,started:false,completedAt:p.available && facts.completed?.[p.pointId]?1:undefined}))};
+    readings:Object.fromEntries(Object.entries(facts.readings??{}).filter(([,done])=>done).map(([key])=>[key,1])),
+    micro:paths.map(({steps,...p})=>{
+      const selected=new Set(facts.steps?.[p.id]);
+      const done=p.available && steps?.length && steps.every(id=>selected.has(id));
+      return {...p,started:!!(p.available && steps?.some(id=>selected.has(id))),completedAt:done?1:undefined};
+    })};
   const rows:StudentDelivery[]=available.flatMap(task=>{
     const status=facts.tasks?.[task.id];
     if(status==="pending")return [];
     return [{...grant,id:task.id,taskId:task.id,title:task.title,started:!!status && status!=="ready",
-      latest:!status || status==="ready"?null:{id:task.id,created_at:publishedAt,status,
+      latest:!status || status==="ready" || status==="started"?null:{id:task.id,created_at:publishedAt,status,
         reviewed_at:status==="accepted"?publishedAt:null,feedback:null,
         metrics:{cases:0,runs:0,missingReceipts:0,tokens:null,calls:0,medianMs:0}}}];
   });
@@ -56,14 +63,17 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
     const access=assignmentEligibility({
       published:!!row, coverageValid:!!ids.length, verifiedPracticePoint:!!task.practicePointId,
       blocked:ids.some(id=>progress.blocked?.includes(id)),
-      status:row?.latest?.status,knowledgeStatuses:task.knowledge.map(p=>facts.points?.[p.id]),
+      status:row?.latest?.status??(row?.started?"started":undefined),knowledgeStatuses:task.knowledge.map(p=>facts.points?.[p.id]),
       browserReview:!!ids.length && ids.every(id=>grant.micro?.some(m=>m.pointId===id) || acquired.has(id)),
       pendingMicro:grant.micro?.some(p=>ids.includes(p.pointId) && p.required && p.completedAt===undefined),
       hardDependencyStatuses:task.prerequisites.map(id=>rows.find(r=>r.taskId===id)?.latest?.status),
     });
     const links=task.outputContract?.references??[];
-    const operation=inputOperation(links,facts.inputs?.[task.id]?Object.fromEntries(links.map(l=>[l.input,true])):{});
-    return {...access,missingInputs:operation.missing.map(link=>link.input)};
+    const states=facts.inputs?.[task.id];
+    const operation=inputOperation(links,Object.fromEntries(links.filter(l=>states?.[l.input]==="valid").map(l=>[l.input,true])));
+    return {...access,missingInputs:operation.missing.map(link=>link.input),
+      inputReasons:operation.missing.map(link=>link.input+" · "+inputExamples[states?.[link.input]??"missing"])};
+
   }
   return {map,progress,practice,taskStates,eligibility};
 }

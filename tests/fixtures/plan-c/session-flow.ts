@@ -126,12 +126,13 @@ async function run() {
   if (process.env.PLAN_C_RECOVERED_HISTORY !== undefined) {
     const history = JSON.parse(process.env.PLAN_C_RECOVERED_HISTORY);
     const {attemptId,assignmentId,file} = history.attachment;
-    // A later attempt superseded this one. Its owner retains history, the review queue does not.
-    await call(teacher,"learning",{reviewAttemptId:attemptId},undefined,404,history.course);
+    const archived=(await call(teacher,"learning",{reviewAttemptId:attemptId},undefined,200,history.course)).submission;
+    assert.ok(archived.readOnlyReason);
+    assert.equal(archived.attachments[0].id,file);
     const old = await call("second-login","learning",{attemptId,assignmentId},undefined,200,history.course);
     assert.equal(old.result.attemptId,attemptId);
     assert.deepEqual(old.result.attachments,[{id:file,title:"Sample.txt"}]);
-    console.log("PASS restored historical file and closed teacher review");
+    console.log("PASS restored historical file and read-only teacher review");
     const review = await call(teacher,"learning",{reviewAttemptId:history.attempt},undefined,200,history.course);
     assert.deepEqual(review.submission.inputs[0].body.value,{left:"Combined Sample output",right:"Second input"});
     assert.doesNotMatch(JSON.stringify(review),/unsaved-field|unsaved-case/);
@@ -866,6 +867,9 @@ async function run() {
     assert.equal((await call("second-login","withdraw",undefined,{id:final.id})).withdrawn,true);
     const acceptedAfter = (await call(student,"own-submission",final.id)).submission;
     assert.ok(acceptedAfter.withdrawn_at);
+    const withdrawnDetail=await call(teacher,"submission",final.id);
+    assert.deepEqual(withdrawnDetail,{audit:{id:final.id,createdAt:acceptedAfter.created_at,withdrawnAt:acceptedAfter.withdrawn_at}});
+    await call(other,"submission",final.id,undefined,404);
     for (const field of ["created_at","feedback","status","response"])
       assert.deepEqual(acceptedAfter[field],acceptedBefore[field]);
     const fallback = (await call(student,"mine")).deliveries.find(d=>d.id===id);
@@ -1611,6 +1615,9 @@ async function run() {
     assert.ok(activeEvent.links[0].to.includes("attemptId="+historicalSubmission.attemptId));
     console.log("PASS A63 placement-only task after removal uses submitted title, chapter and exact attempt in portfolio and timeline");
     await call(student,"learning",null,{...publicPractice,action:"withdraw-attempt",attemptId:historicalSubmission.attemptId,source:"panel"});
+    const audit=(await call(teacher,"learning",{reviewAttemptId:historicalSubmission.attemptId},undefined,200,standalone)).submission;
+    assert.deepEqual(Object.keys(audit).sort(),["attemptId","submittedAt","withdrawnAt"]);
+    await call(other,"learning",{reviewAttemptId:historicalSubmission.attemptId},undefined,404,standalone);
     await call(teacher,"learning",null,oldGrade,404);
     const courseHistory=await records("1","");
     assert.equal(courseHistory.events.filter(row=>row.type==="practice"&&row.title==="Practice").length,5);
@@ -2166,9 +2173,12 @@ async function run() {
     const removed=await teacherAttempt();
     assert.equal(removed.termsChanged,true);
     assert.deepEqual({...removed,termsChanged:assessedBefore.termsChanged},assessedBefore);
-    // A superseded attempt is no longer open for teacher review. The
-    // learner keeps the attachment through their original historical link.
-    await call(teacher,"learning",{reviewAttemptId:thirdPractice.attemptId},undefined,404,platform);
+    const oldDetail=(await call(teacher,"learning",{reviewAttemptId:thirdPractice.attemptId},undefined,200,platform)).submission;
+    assert.ok(oldDetail.readOnlyReason);
+    assert.ok(removed.versions.some(v=>v.attemptId===thirdPractice.attemptId));
+    assert.equal(oldDetail.attachments[0].id,file);
+    await call(other,"learning",{reviewAttemptId:thirdPractice.attemptId},undefined,404,platform);
+    console.log("PASS A57 superseded platform submission remains read only within original scope");
     const oldLink={assignmentId:exercise,attemptId:thirdPractice.attemptId};
     const priorFile=await call("second-login","learning",oldLink,undefined,200,platform);
     assert.deepEqual(priorFile.result.attachments,[{id:file,title:"Sample.txt"}]);
@@ -2448,7 +2458,10 @@ async function run() {
       console.log("PASS A34 platform reading retained once in the active timeline");
       const serverState=await call("second-login","progress");
       assert.equal(serverState.courseStates.find(s=>s.courseId===platform).readingResults.points[source],confirmed.completedAt);
-      assert.equal((await call("second-login","progress",{view:"reviews"})).readings[platform].revision,revision);
+      const recognition=(await call("second-login","progress",{view:"reviews"})).readings[platform];
+      assert.equal(recognition.revision,revision);
+      assert.ok(Date.parse(recognition.grantedAt)<=Date.parse(confirmed.completedAt));
+      assert.equal(serverState.courseStates.find(s=>s.courseId===platform).readingResults.grantedAt,recognition.grantedAt);
       console.log("PASS A54 platform reading duration, scope, idempotent confirmation and both progress modes");
       console.log("PASS A54 original and replacement course Micro isolated, authorized retired step completed across sessions");
     }

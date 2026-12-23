@@ -4,6 +4,7 @@ import { BookOpen, ChevronRight, FileText, Workflow } from "lucide-react";
 import type { ClassCourseMap, CourseMapNode } from "./courseMap";
 
 type DetailProps = {
+  chapterId?:string;
   node: CourseMapNode;
   map: ClassCourseMap;
   taskStates?: ReadonlyMap<string, string>;
@@ -11,6 +12,7 @@ type DetailProps = {
 };
 
 export function CourseNodeReading({
+  chapterId,
   node,
   map,
   openTask,
@@ -34,7 +36,7 @@ export function CourseNodeReading({
   openMaterial?(id:string):void;
 }) {
   const chapter = map.chapters.findIndex((c) =>
-    c.nodes.some((n) => n.id === node.id),
+    (!chapterId || c.id===chapterId) && c.nodes.some((n) => n.id === node.id),
   );
   const prior = new Set(
     map.relations

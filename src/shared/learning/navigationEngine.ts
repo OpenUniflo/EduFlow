@@ -22,6 +22,7 @@ export function computeNavigationPlan(input: NavigationEngineInput): NavigationP
   const path = ordered.filter((node)=>input.personalRoute || relevant.has(node.id)).map((node): NavigationPathItem => {
     const scoped = input.coursePoints?.[node.id];
     if (scoped) {
+      if(scoped.optional)return {nodeId:node.id,title:node.title,state:"skipped",blockedBy:[]};
       if (scoped.blockedBy.length) {
         const sources = scoped.blockedBy;
         return {nodeId:node.id,title:node.title,state:"blocked",blockedBy:sources.map(id=>titleById.get(id)??id)};
@@ -62,6 +63,9 @@ export function computeNavigationPlan(input: NavigationEngineInput): NavigationP
   const nodeId = current.nodeId;
   if(input.coursePoints?.[nodeId]?.readingDue)return {policyVersion:NAVIGATION_POLICY_VERSION,courseId:input.courseId,path,skippedNodeIds,
     nextAction:{kind:"next",nodeId,resourceKind:"course",reasonCode:"point_reading_required",reason:"请阅读并确认本学习点的正文。"}};
+  const taskId=input.coursePoints?.[nodeId]?.nextTaskId;
+  if(taskId)return {policyVersion:NAVIGATION_POLICY_VERSION,courseId:input.courseId,path,skippedNodeIds,
+    nextAction:{kind:"practice",nodeId,resourceKind:"assignment",resourceId:taskId,reasonCode:"complete_required_assignment",reason:"已满足任务的学习条件，可以开始动手。"}};
   const micro = assetsForNode(input.microPaths, nodeId).filter((asset) => !input.completedMicroPathIds.includes(asset.id)).sort((left, right) => left.order-right.order || left.id.localeCompare(right.id))[0];
 
   if (micro) {

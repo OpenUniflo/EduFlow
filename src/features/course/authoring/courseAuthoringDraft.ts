@@ -12,6 +12,7 @@ export type MaterialLink = { nodeId: string; materialId: string };
 export type DraftKnowledgeCandidate = { replacedCoverageIds?:string[]; copiedFrom?: {nodeId:string; revisionId:string}; id: string; title: string; description: string; chapterId: string; splitFrom?: string; mergedFrom?: string[] };
 export type ManualNodePosition = { x: number; y: number };
 export type CourseAuthoringDraftState = {
+  baseRevision?: string;
   schemaVersion: 2;
   courseId: string;
   addedLinks: MaterialLink[];

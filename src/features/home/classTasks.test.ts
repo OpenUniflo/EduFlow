@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { groupStudentDeliveries } from "@/features/course/classroom/courseCatalog";
 import type { StudentDelivery } from "@/features/course/classroom/model";
-import { panelTasks } from "./classTasks";
+import { currentDeliveries } from "@/shared/learning/deliveryVersion";
 
 function delivery(taskId: string, roundNumber = 1): StudentDelivery {
   return { id: taskId + roundNumber, taskId, roundNumber, classId: "class", className: "Class",
@@ -13,8 +13,7 @@ it("shows the current round and next required task without losing active electiv
   const older = { ...delivery("a"), started: true };
   const active = { ...delivery("b"), started: true };
   const groups = groupStudentDeliveries([older, delivery("a",2), active, delivery("c"),delivery("d")]);
-  const counts = [{classId:"class",courseId:"course",revision:2,chapterCount:1,knowledgeCount:2,learnedCount:0,
-    tasks:[{id:"d",required:false},{id:"a",required:true},{id:"b",required:false},{id:"c",required:true}]}];
-  expect(panelTasks([],groups,counts).map(row=>row.deliveryId)).toEqual(["b1","a2"]);
-  expect(panelTasks([],groups,[{...counts[0],revision:1}]).map(row=>row.deliveryId)).toEqual(["b1"]);
+  const current=currentDeliveries(groups[0].deliveries);
+  expect(current.map(task=>task.id).sort()).toEqual(["a2","b1","c1","d1"]);
+  expect(current.find(task=>task.id==="b1")?.started).toBe(true);
 });

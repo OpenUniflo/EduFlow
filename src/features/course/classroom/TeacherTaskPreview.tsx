@@ -15,7 +15,7 @@ export function TeacherTaskPreview({draft,close,initialRelease,initialClassId,fr
   const release=frozen?.id ?? selected?.id;
   const blocked=!!simulation && (!simulation.canStart || !!simulation.missingInputs.length);
   const version = simulation && <small role="status">{frozen?frozen.className+" · v"+initialRelease:"当前范围"} · 只读模拟 · {simulation.reason||simulation.cta}
-    {!!simulation.missingInputs.length && " · 运行前需选用输出 "+simulation.missingInputs.join("、")}</small>;
+    {!!simulation.missingInputs.length && " · 运行前需选用输出 "+simulation.inputReasons.join("、")}</small>;
   const task = selected?.task ?? draft;
   const finished = state === "全部已运行" || state === "已提交";
   const counts: number[] = task.cases.map((_,i) => finished || (state === "缺一个案例" && i < task.cases.length-1) ? 1 : 0);

@@ -95,5 +95,6 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
 function nextStepKindLabel(kind: MyCourseNextStep["kind"]) {
   if (kind === "micro") return "小练习";
   if (kind === "material") return "资料";
+  if (kind === "reading") return "阅读";
   return "实践任务";
 }

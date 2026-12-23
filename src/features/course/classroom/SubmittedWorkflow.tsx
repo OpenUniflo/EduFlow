@@ -15,7 +15,9 @@ import { statusText } from "./client";
 import type { PracticeReceipt, PracticeRun, PracticeTask } from "./model";
 import "./submittedWorkflow.css";
 
+export type ClassReview = ClassSubmission | {audit:{id:string;createdAt:string;withdrawnAt:string}};
 export type ClassSubmission = {
+  readOnly?:boolean;
   historyOnly?: boolean;
   inputs?: {input:string;version:number;body:import("../learningPoints/outputSnapshot").OutputSnapshot}[];
   roundNumber?:number;

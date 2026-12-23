@@ -65,7 +65,10 @@ const learnerStateService = new ApiLearnerStateService(refreshLearnerState, brow
     if (browserAccount) await learningProgressRepository.activateCourse(courseId);
     return { status: "started" };
   },
-  async getNavigation(courseId) { return getBrowserNavigation(courseId); },
+  async getNavigation(courseId) {
+    if(coursePreviewEnabled)return apiRequest<NavigationDecision>("/api/navigation?courseId="+encodeURIComponent(courseId));
+    return getBrowserNavigation(courseId);
+  },
 } : undefined);
 const courseAuthoringDraftRepository = new ApiCourseAuthoringDraftRepository();
 const homeMainlineConfigRepository: HomeMainlineConfigRepository = browserFirstRelease

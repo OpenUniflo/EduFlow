@@ -1,4 +1,4 @@
-import {courseFrontier,operationWait} from "@/shared/learning/courseFrontier";
+import {courseFrontier,nextRequiredTask,operationWait} from "@/shared/learning/courseFrontier";
 import {classPointLabel} from "../classroom/courseRelease";
 import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
 import {coursePositions,positionReadings} from "@/features/learning/state/pointProgress";
@@ -13,7 +13,7 @@ import type { CourseAssignment } from "../types";
 import type { KnowledgeGraph, KnowledgeNode } from "@/features/knowledge/types";
 import { chapterDisplayNumbers } from "@/shared/learning/chapterNumbering";
 
-export type HomeMicroAsset = FirstSegmentMicroAsset;
+export type HomeMicroAsset = FirstSegmentMicroAsset & {facts?:readonly import("../../learning/state/pointProgress").PathFact[]};
 
 export type CourseChapterGroup = {
   id: string;
@@ -28,6 +28,7 @@ export type CourseChapterGroup = {
 
 export type HomeCourseProjection = {
   orderedNodeIds: string[];
+  nextPoint?:{id:string;taskId?:string};
   pointStates?:ReadonlyMap<string,{complete:boolean;optional:boolean;inProgress:boolean;label:string}>;
   segment: FirstSegment;
   routeStatus: "not_started" | "in_progress" | "completed";
@@ -84,7 +85,11 @@ export function projectCourseProgress(input: {
     const asset = input.microFor?.(nodeId);
     if (asset) microByNode.set(nodeId, asset);
   }
+  const grant=input.courseState?.readingResults;
   const scope = coursePositions({
+    grantedAt:grant?.grantedAt && grant.revision===input.runtime.revision?Date.parse(grant.grantedAt):undefined,
+    actor:input.courseState?.userId,release:input.runtime.course.id,revision:input.runtime.revision,
+    taskFacts:input.courseState?.assignmentStates,readingDates:input.courseState?.readingResults?.points,
     readings:positionReadings(input.runtime.editionMap,input.runtime.revision,input.courseState?.readingResults),
     ids:orderedNodeIds, knowledge:statusByNode, micro:microByNode, statuses:assignmentStatus,
     assignments:input.runtime.assignments, coverages:input.runtime.assignmentCoverages,
@@ -107,7 +112,7 @@ export function projectCourseProgress(input: {
   // The first segment ends at the first assignment. The route spans the entire Course.
   const started = orderedNodeIds.some((id) => {
     const status = statusByNode.get(id);
-    return status !== undefined && status !== "explore";
+    return scope.positions.get(id)?.inProgress || (status !== undefined && status !== "explore");
   }) || assignments.some(({ status }) => hasStartedAssignment(status));
   const done=(a:typeof assignments[number])=>meetsAssignmentRequirement(a.status,a.completionCriterion);
   const requiredNodeIds=orderedNodeIds.filter(id=>!scope.positions.get(id)?.optional);
@@ -128,7 +133,8 @@ export function projectCourseProgress(input: {
     },id);
     const wait=scope.blocked.has(id)?"prerequisite":operationWait(position,task=>
       assignments.some(item=>item.assignmentId===task && item.eligibility.canStart));
-    return [id,{complete,optional,label,inProgress,wait}] as const;
+    const times=scope.blocked.has(id)?{baseCompletedAt:position.times?.baseCompletedAt}:position.times;
+    return [id,{complete,optional,label,inProgress,wait,times,taskId:nextRequiredTask(position,assignments)}] as const;
   }));
   const complete = (started || completedIds.size>0) && requiredNodeIds.length>0 && completedIds.size===requiredNodeIds.length
     && assignments.every(a=>done(a) || (!a.required && !!(a.pointPlacement || a.completionCriterion)));
@@ -176,7 +182,7 @@ export function buildHomeCourseProjection(input: {
     };
   });
   const suggested=input.decision?.nextAction.nodeId;
-  const nextNodeId=suggested && !pointStates.get(suggested)?.wait ? suggested : frontier.current?.id;
+  const nextNodeId=input.decision ? suggested : frontier.current?.id;
   const current=nextNodeId ? chapterForNode(input.runtime,nextNodeId) : undefined;
   const titleByNode = new Map(orderedNodeIds.map((nodeId) => [nodeId, microByNode.get(nodeId)?.title ?? input.titleFor?.(nodeId) ?? nodeId]));
   const prerequisitesByNode = new Map<string, string[]>();
@@ -189,6 +195,7 @@ export function buildHomeCourseProjection(input: {
   return {
     orderedNodeIds,
     pointStates,
+    nextPoint:frontier.current,
     segment,
     routeStatus: complete ? "completed" : started ? "in_progress" : "not_started",
     chapters,

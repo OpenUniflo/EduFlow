@@ -59,16 +59,16 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
       meta:"自主学习 · 第 "+revision+" 版",updatedAt:String(row.updated_at)});
     add(base);
     const meta=base.meta+" · "+course;
-    const point=(pointId:string,title:string,chapter:string)=>add(entry({...base,kind:"knowledge",pointId,title,chapter,
-      meta:meta+" · "+chapter,path:base.path+"?"+new URLSearchParams({point:pointId})}));
+    const point=(pointId:string,title:string,chapter:string,chapterId:string)=>add(entry({...base,kind:"knowledge",pointId,title,chapter,chapterId,
+      meta:meta+" · "+chapter,path:base.path+"?"+new URLSearchParams({point:pointId,chapter:chapterId})}));
     if(edition){
       for(const chapter of edition.course_map?.chapters??[])
-        for(const n of chapter.nodes)point(n.id,n.title,chapter.title);
+        for(const n of chapter.nodes)point(n.id,n.title,chapter.title,chapter.id);
     }else{
       for(const p of placements.filter(r=>r.course_id===courseId)){
         const lesson=lessons.find(l=>l.course_id===courseId && l.id===p.lesson_id);
         const chapter=chapters.find(c=>c.course_id===courseId && c.id===lesson?.chapter_id);
-        if(chapter && titles.has(p.node_id))point(String(p.node_id),String(titles.get(p.node_id)),String(chapter.title));
+        if(chapter && titles.has(p.node_id))point(String(p.node_id),String(titles.get(p.node_id)),String(chapter.title),String(chapter.id));
       }
     }
     for(const task of edition?.content.course_assignments??tasks.filter(t=>t.course_id===courseId)){

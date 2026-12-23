@@ -1,4 +1,4 @@
-import {courseSelection,PointConnections,OutputViewButton} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,PointConnections,OutputViewButton} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classPointLabel, pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
@@ -145,13 +145,14 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const showPoints = !!grant;
   const taskStates=showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined;
   const outputView=showPoints && params.get("connections")==="output" && view==="tree";
-  const point=showPoints?courseSelection(data.map,params):undefined;
+  const selection=courseLocation(data.map,params);
+  const point=showPoints?selection.point:undefined;
   const prerequisiteBlocked=!!point && data.blocked?.includes(point.id);
+  const authorizedMap=data.map;
   function inspectPoint(id?: string) {
     setParams(previous => {
       const next = new URLSearchParams(previous);
-      if (id) next.set("point", id);
-      else next.delete("point");
+      selectPlacement(next,authorizedMap,id);
       next.delete("focus");
       next.delete("station");
       next.delete("node");
@@ -207,7 +208,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             learned={showPoints ? new Set(data.learned) : undefined}
             practicePlan={showPoints ? undefined : practice}
             taskStates={taskStates}
-            nodeDetail={point && <CourseNodeReading map={data.map} node={point} openNode={inspectPoint}
+            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} map={data.map} node={point} openNode={inspectPoint}
               taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
               {outputView && <PointConnections map={data.map} id={point.id} links={data.connections}/>}
@@ -235,7 +236,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             map={data.map}
             selected={point?.id ?? ""}
             inspect={(id, task) => { if (task) openTask(task); else if (showPoints) inspectPoint(id); }}
-            close={() => { if (point) inspectPoint(); }}
+            close={() => { if (showPoints) inspectPoint(); }}
             backLabel={entry.label}
             backTo={entry.returnTo}
             back={() => navigate(entry.returnTo)}

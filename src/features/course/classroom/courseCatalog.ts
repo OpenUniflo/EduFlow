@@ -9,9 +9,8 @@ import type { UserKnowledgeStatus } from "@/features/profile/types";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { CourseMapNode, ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
-import { deliveriesForEdition, selectDelivery, newestFirst } from "../../../shared/learning/deliveryVersion.js";
+import { deliveriesForEdition, newestFirst } from "../../../shared/learning/deliveryVersion.js";
 export { deliveryAt } from "../../../shared/learning/deliveryVersion.js";
-import { studentTaskStatus } from "./studentCourseTasks.js";
 
 /**
  * A class issues one Course to one teaching class. A learner may hold several
@@ -351,55 +350,3 @@ export type ClassroomCourseSource = {
   materialsForNode(nodeId: string): ClassroomMaterial[];
   openTask(taskId: string, deliveryId?: string): void;
 };
-
-export function buildClassroomCourseSource(input: {
-  map: ClassCourseMap;
-  classId: string;
-  courseId: string;
-  className: string;
-  revision: number;
-  deliveryId: string;
-  owner: string;
-  graph: KnowledgeGraph;
-  statuses: readonly { nodeId: string; status: UserKnowledgeStatus }[];
-  deliveries: readonly StudentDelivery[];
-  openDelivery(deliveryId: string): void;
-}): ClassroomCourseSource {
-  const graph = input.graph;
-  const deliveries = input.deliveries.filter(d => d.classId === input.classId && d.courseId === input.courseId);
-  const runtime = classroomCourseRuntime(input.map, input.classId, input.courseId, input.revision);
-  const courseState = classroomCourseState(input.map, deliveries, input.owner, input.revision);
-  const statusRows = input.statuses;
-  const statuses = new Map(statusRows.map(row => [row.nodeId, row.status]));
-  const learnedNodeIds = new Set(statusRows.filter(row => ["learned", "practicing", "mastered"].includes(row.status)).map(row => row.nodeId));
-  const ordered = [...deliveries].sort(newestFirst);
-  const nodeMaterials = new Map(input.map.chapters.flatMap((chapter) =>
-    chapter.nodes.map((node) => [node.id, node.materials] as const)
-  ));
-  const deliveriesForTask = (taskId: string) => ordered.filter((delivery) => delivery.taskId === taskId);
-  const currentDelivery = (taskId: string, deliveryId?: string) =>
-    selectDelivery(ordered, input, input.revision, taskId, deliveryId);
-  return {
-    courseId: input.courseId,
-    deliveryId: input.deliveryId,
-    classId: input.classId,
-    className: input.className,
-    revision: input.revision,
-    runtime,
-    graph,
-    courseState,
-    learnedNodeIds,
-    statuses,
-    statusForTask: (taskId) => {
-      const delivery = currentDelivery(taskId);
-      return delivery ? studentTaskStatus(delivery) : undefined;
-    },
-    deliveriesForTask,
-    currentDelivery,
-    materialsForNode: (nodeId) => nodeMaterials.get(nodeId) ?? [],
-    openTask: (taskId, deliveryId) => {
-      const target = currentDelivery(taskId, deliveryId);
-      if (target) input.openDelivery(target.id);
-    }
-  };
-}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { packageNeeds } from "@/features/workflow/domain/v2/workflowPackage";
 import { browserApi } from "./taskReview";
-import { stableJson } from "./assessment";
+import { assertPreviewUnchanged } from "../practice/practiceCommand";
 import { readWorkArtifact, type WorkArtifact } from "./workArtifact";
 import type { PracticeTask } from "./model";
 
@@ -14,7 +14,7 @@ export async function freezeWork(task:PracticeTask, id:string) {
 
 export async function verifyPreview(task:PracticeTask,work:WorkArtifact){
   const next=await freezeWork(task,work.workflowId);
-  if(stableJson(next)!==stableJson(work)) throw Error("作品已改变，请关闭窗口并重新确认。");
+  assertPreviewUnchanged(work,next);
 }
 
 export function WorkPreview({task,id,onReady}:{task:PracticeTask;id:string;onReady:(work?:WorkArtifact)=>void}) {

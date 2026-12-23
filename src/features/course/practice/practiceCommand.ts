@@ -39,3 +39,9 @@ export function submitPractice<T>(scope:Scope,payload:unknown,send:(key:string)=
   flights.set(key,{body,result});
   return result;
 }
+
+/** Both work formats are compared to the exact preview, including dependencies. */
+export function assertPreviewUnchanged(preview:unknown,current:unknown){
+  if(!preview || stableJson(preview)!==stableJson(current))
+    throw Error("作品或引用已改变，请关闭窗口并重新确认。");
+}

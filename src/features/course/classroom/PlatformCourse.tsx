@@ -1,3 +1,4 @@
+import {pointTimeLabel} from "./courseRelease";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import {browserFirstRelease} from "@/shared/browser/release";
@@ -23,7 +24,7 @@ import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
 import {useClassData} from "./client";
 import {courseMap} from "./courseMap";
-import {courseSelection,OutputViewButton,PointConnections} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,OutputViewButton,PointConnections} from "./courseSurface";
 import {courseViewState,type EditorView} from "./editorView";
 import "./classroom.css";
 import "./classCourseExperience.css";
@@ -63,7 +64,8 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     revision:runtime.revision??""},0,showOutputs,owner);
   const links=useMemo(()=>platformConnections(map.chapters.flatMap(c=>c.nodes.map(n=>({
     id:n.id,assignmentIds:n.tasks.map(t=>t.id)}))),output.data?.uses??[]),[map,output.data]);
-  const point=courseSelection(map,params,params.has("closed")?undefined:chapterId);
+  const selection=courseLocation(map,params,params.has("closed")?undefined:chapterId);
+  const point=selection.point;
   const state=point && progress.pointStates.get(point.id);
   const paths=point ? micro.listPathsForKnowledge(point.id,{mode:"learn"}):[];
   const {visible,pending:active}=selectCourseLearnPath(paths,courseId,id=>micro.getPathProgress(id)?.status==="completed");
@@ -81,7 +83,8 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   function inspect(id?:string){
     const next=new URLSearchParams(params);
     for(const name of ["node","focus","station","point","layer","closed"])next.delete(name);
-    if(id)next.set("point",id);else if(chapterId)next.set("closed","1");
+    selectPlacement(next,map,id);
+    if(!id && chapterId)next.set("closed","1");
     setParams(next,{state:location.state});
   }
   function openTask(id:string){
@@ -114,8 +117,8 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
       connections={showOutputs?links:undefined}
       tools={owner && <OutputViewButton links={links} loading={!output.data} error={output.error}/>}
-      nodeDetail={point && <CourseNodeReading map={map} node={point} taskStates={taskStates}
-        openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={state?.label}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} map={map} node={point} taskStates={taskStates}
+        openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
             courseId={courseId} revision={runtime.revision} pointId={point.id} minimum={point.minimumReadingSeconds??0}
             locked={state?.wait==="prerequisite"} onConfirmed={()=>refreshLearnerState(owner)}

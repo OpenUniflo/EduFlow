@@ -12,7 +12,6 @@ import { Link } from "react-router-dom";
 import { ObjectShell } from "@/shared/ui/ObjectShell";
 import { assignmentStatusPresentation } from "@/shared/learning/assignmentPresentation";
 import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
-import { recommendRouteAssignment } from "@/shared/learning/routeAssignments";
 import type { HomeCourseProjection } from "./courseLearnerProjection";
 import "./coursePath.css";
 
@@ -65,21 +64,9 @@ export function CourseRoutePanel({
   const steps = useMemo<WindingStepInput[]>(() => {
     const pathByNode = new Map(decision?.path.map((item) => [item.nodeId, item]));
     const points=coursePreviewEnabled ? projection.pointStates : undefined;
-    const firstUnfinished = projection.orderedNodeIds.find(id=>{
-      const point=points?.get(id);
-      return point ? !point.optional && !point.complete : !satisfiesTeachingPrerequisite(projection.knowledgeStatusByNode.get(id));
-    });
-    const fallback = { nodeId: firstUnfinished, resourceKind: "course", kind: "next", reason: "", reasonCode: firstUnfinished ? "" : "course_route_complete" } as const;
-    const next = decision?.nextAction ?? recommendRouteAssignment(projection.assignments, projection.orderedNodeIds, fallback) ?? fallback;
-    // Without a server recommendation, a pending receipt points at the task,
-    // never at the optional reading above it. This only changes the locator.
-    const awaiting = points && !decision && next.resourceKind!=="assignment" && next.nodeId
-      && !projection.microByNode.get(next.nodeId)?.pendingRequired
-      ? projection.assignments.find(task=>task.nodeId===next.nodeId && task.required
-        && task.status==="submitted" && !meetsAssignmentRequirement(task.status,task.assignment.completionCriterion))
-      : undefined;
-    const currentId = next.resourceKind === "assignment" ? `assignment:${next.resourceId}`
-      : awaiting ? `assignment:${awaiting.assignmentId}` : next.nodeId;
+    const next=decision?.nextAction;
+    const currentId=next ? next.resourceKind==="assignment" ? "assignment:"+next.resourceId : next.nodeId
+      : projection.nextPoint?.taskId ? "assignment:"+projection.nextPoint.taskId : projection.nextPoint?.id;
     const tasksAtNode = new Map<string, typeof projection.assignments>();
     for (const task of projection.assignments) {
       if (!task.nodeId) continue;
@@ -110,7 +97,7 @@ export function CourseRoutePanel({
         return {
           ...meta, id, title: task.title, kind: "practice",
           requirement:points ? task.required ? "required" : "optional" : undefined,
-          status: done ? "done" : currentId === id && (task.eligibility.canStart || awaiting===task) ? "current" : task.eligibility.canStart || task.eligibility.viewOnly ? "ready" : "locked",
+          status: done ? "done" : currentId === id && task.eligibility.canStart ? "current" : task.eligibility.canStart || task.eligibility.viewOnly ? "ready" : "locked",
           stateLabel: done && task.status==="submitted" ? "已提交 · 已完成" : assignmentStatusPresentation(task.status).label,
           minutes: task.estimatedMinutes,
           meta: weight ? `实践任务 · 占总评 ${weight}%` : "实践任务"

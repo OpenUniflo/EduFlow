@@ -360,7 +360,7 @@ export type UserMaterialState = {
 };
 
 export type UserCourseState = {
-  readingResults?:{revision:string;points:Record<string,string>};
+  readingResults?:{revision:string;grantedAt?:string;points:Record<string,string>};
   userId: string;
   courseId: string;
   /** Durable learner membership. Placeholder projection states are always inactive. */

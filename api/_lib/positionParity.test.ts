@@ -90,3 +90,15 @@ it("A49 repeated placement does not weaken a required approval or invent its dat
   expect(check().learned).toEqual([]);
   expect(check("2026-01-02")).toMatchObject({learned:["a"],times:{a:{completedAt:Date.parse("2026-01-02")}}});
 });
+
+it("A34 counts a started task as learning without inventing a receipt or credit",()=>{
+  const scope=coursePositions({ids:["a"],knowledge:new Map(),edges:[],coverages:[],micro:new Map(),
+    assignments:assignments.slice(0,1),statuses:new Map([["a","started"]])});
+  expect(scope.positions.get("a")).toMatchObject({inProgress:true,complete:false,missingTasks:["a"]});
+  const node={id:"a",title:"A",content:"",materials:[],tasks:[{id:"a",title:"A",practiceOnly:true,required:true}]};
+  const result=classPointProgress("s",grant,{title:"C",relations:[],chapters:[{id:"1",title:"one",nodes:[node]}]},
+    [{...issued[0],started:true}],1,new Set());
+  expect(result.learning).toEqual(["a"]);
+  expect(result.learned).toEqual([]);
+  expect(result.awaitingReview).toEqual([]);
+});

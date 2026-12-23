@@ -1,9 +1,9 @@
+import {selectDelivery} from "@/shared/learning/deliveryVersion";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import { describe, expect, it } from "vitest";
 import { buildCourseGraphData } from "../runtime/courseRuntime";
 import type { ClassCourseMap } from "./courseMap";
 import {
-  buildClassroomCourseSource,
   classroomArchiveCourseId,
   classroomCourseRuntime,
   classroomCourseState,
@@ -85,12 +85,7 @@ describe("class Course catalog", () => {
 
   it("projects only released map facts into the ordinary Course runtime", () => {
     const runtime = classroomCourseRuntime(map, "class-a", "course-a", 2);
-    const graph = buildClassroomCourseSource({
-      map, classId: "class-a", courseId: "course-a", className: "一班", revision: 2,
-      deliveryId: "new", owner: "student-a", graph: issuedGraph, statuses: [{nodeId: "k1", status: "mastered"}],
-      deliveries: [delivery({ id: "new", taskId: "task-1", revision: 2 })],
-      openDelivery: () => undefined
-    }).graph;
+    const graph=issuedGraph;
     const graphData = buildCourseGraphData(runtime, undefined, graph, []);
     expect(graphData.knowledgeNodes.map((node) => node.id)).toEqual(["k1", "k2"]);
     expect(graphData.knowledgeEdges.map((edge) => edge.id)).toEqual(["edge-1"]);
@@ -113,29 +108,10 @@ describe("class Course catalog", () => {
     ];
     const state = classroomCourseState(map, rows, "student-a", 2);
     expect(state.assignmentStates["task-1"]).toMatchObject({ status: "started", assignmentId: "task-1" });
-    const source = buildClassroomCourseSource({
-      map, classId: "class-a", courseId: "course-a", className: "一班", revision: 2,
-      deliveryId: "new", owner: "student-a", graph: issuedGraph, statuses: [],
-      deliveries: rows, openDelivery: () => undefined
-    });
-    expect(source.currentDelivery("task-1")?.id).toBe("new");
-    expect(source.deliveriesForTask("task-1").map((row) => row.id)).toEqual(["new", "old"]);
-  });
-
-  it("uses only authorized knowledge identities and real learner statuses", () => {
-    const source = buildClassroomCourseSource({
-      map, classId: "class-a", courseId: "course-a", className: "A", revision: 1,
-      deliveryId: "issued", owner: "student", graph: {nodes: [], revisions: [], edges: []},
-      statuses: [], deliveries: [
-        delivery({id: "other", classId: "class-b", taskId: "task-1"}),
-        delivery({id: "another-round", taskId: "task-1", revision: 2})
-      ], openDelivery: () => undefined,
-    });
-    expect(source.graph.nodes).toEqual([]);
-    expect(source.graph.edges).toEqual([]);
-    expect(source.learnedNodeIds.size).toBe(0);
-    expect(source.currentDelivery("task-1")).toBeUndefined();
-    expect(source.deliveriesForTask("task-1").map(d => d.id)).toEqual(["another-round"]);
+    const scope={classId:"class-a",courseId:"course-a"};
+    expect(selectDelivery(rows,scope,2,"task-1")?.id).toBe("new");
+    expect(selectDelivery(rows,scope,2,"task-1","old")?.id).toBe("old");
+    expect(selectDelivery(rows,{...scope,classId:"other"},2,"task-1","old")).toBeUndefined();
   });
 
   it("uses a class-scoped archive id so the same course in two classes cannot collide", () => {
@@ -149,14 +125,10 @@ it("resolves current round independently of the URL and supports explicit histor
     delivery({id:"past",taskId:"task-1",roundNumber:1,started:true}),
     delivery({id:"current",taskId:"task-1",roundNumber:2})
   ];
-  let opened="";
-  const source=buildClassroomCourseSource({map,classId:"class-a",courseId:"course-a",className:"一班",revision:1,deliveryId:"past",
-    owner:"student",graph:issuedGraph,statuses:[],deliveries:rows,openDelivery:id=>{opened=id;}});
-  source.openTask("task-1");
-  expect(opened).toBe("current");
-  source.openTask("task-1","past");
-  expect(opened).toBe("past");
-  expect(source.currentDelivery("task-1")?.id).toBe("current");
+  const scope={classId:"class-a",courseId:"course-a"};
+  expect(selectDelivery(rows,scope,1,"task-1")?.id).toBe("current");
+  expect(selectDelivery(rows,scope,1,"task-1","past")?.id).toBe("past");
+  expect(selectDelivery(rows,scope,1,"task-1","unknown")).toBeUndefined();
 });
 
 it("preserves the active assignment when only a sibling task gets a newer edition",()=>{

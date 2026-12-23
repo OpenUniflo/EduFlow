@@ -1,3 +1,4 @@
+import {editionDraft,editionRelations} from "../authoring/editionDraft";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {editCourseMicro,resumeCourseMicro} from "../authoring/microEdits";
 import {editPlatformPoint} from "../learningPoints/platformReferences";
@@ -67,7 +68,10 @@ export function ClassCourseEditor({owner}:{owner:string}) {
       .then(([x, d]) => {
         if (!x.course) throw Error("没有找到课程。");
         const platform=coursePreviewEnabled && !x.course.course.classScoped;
-        const state=d.draft?.state??emptyCourseAuthoringDraft(courseId);
+        const state=d.draft?.state??(platform
+          ? editionDraft(courseId,x.course.editionMap,x.course.revision) : emptyCourseAuthoringDraft(courseId));
+        if(platform && state.baseRevision && state.baseRevision!==x.course.revision)
+          throw Error("已发布版本有更新，请核对草稿基版。");
         const snapshot=platform ? d.draft?.previewRuntime : undefined;
         if (live)
           load({
@@ -192,7 +196,7 @@ function Editor({
         runtime,
         new Map([...knowledge.nodes.map(n=>[n.id,n] as const),...Object.entries(draft.pointReferences??{})] as [string,{title:string;description:string}][]),
         {...draft.learningNotes,...Object.fromEntries(Object.entries(draft.pointReferences??{}).map(([id,ref])=>[id,referenceBody(ref)]))},
-        draft.knowledgeOrder, knowledge.edges.filter(e=>e.relation==="prerequisite").filter(e=>!e.teachingExcludedCourseIds?.includes(base.course.id)), draft.materialVersions,
+        draft.knowledgeOrder, editionRelations(base.editionMap,draft,knowledge.edges.filter(e=>e.relation==="prerequisite").filter(e=>!e.teachingExcludedCourseIds?.includes(base.course.id))), draft.materialVersions,
       );
       const required=new Set(draft.requiredReadings);
       for(const chapter of projection.chapters) for(const point of chapter.nodes) {
@@ -204,7 +208,7 @@ function Editor({
       }
       return {...projection,teaching:teachingOrder(runtime)};
     },
-    [runtime, knowledge, draft,base.course.id],
+    [runtime, knowledge, draft,base.course.id,base.editionMap],
   );
   const studentMap=useMemo(()=>chapterScope(liveMap,draft.openChapterIds).map,[liveMap,draft.openChapterIds]);
   const map:ClassCourseMap=catalog?base.editionMap! : past ? issued?.map??{title:base.course.title,chapters:[]} : preview ? studentMap : liveMap;

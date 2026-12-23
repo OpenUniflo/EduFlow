@@ -4,7 +4,7 @@ import type { NavigationDecision } from "@/shared/learning/navigation";
 export type HomeNextStep = {
   courseId: string;
   courseTitle: string;
-  kind: "micro" | "practice" | "material";
+  kind: "micro" | "practice" | "material" | "reading";
   title: string;
   minutes?: number;
   nodeId?: string;
@@ -28,7 +28,7 @@ export function resolveHomeNextStep(input: {
   const { decision, runtime } = input;
   if (!runtime || !decision || decision.courseId !== runtime.course.id) return null;
   const action = decision.nextAction;
-  if (action.resourceKind === "course") return null;
+  if (action.resourceKind === "course" && action.reasonCode!=="point_reading_required") return null;
   const pathTitle = action.nodeId ? decision.path.find((item) => item.nodeId === action.nodeId)?.title?.trim() : undefined;
   const assignment = action.resourceKind === "assignment" && action.resourceId
     ? runtime.assignments.find((item) => item.id === action.resourceId)
@@ -47,7 +47,7 @@ export function resolveHomeNextStep(input: {
   return {
     courseId: runtime.course.id,
     courseTitle: runtime.course.title,
-    kind: action.resourceKind === "assignment" ? "practice" : action.resourceKind,
+    kind: action.resourceKind === "assignment" ? "practice" : action.resourceKind==="course" ? "reading" : action.resourceKind,
     title,
     ...(minutes && minutes > 0 ? { minutes } : {}),
     ...(action.nodeId ? { nodeId: action.nodeId, knowledgeId: action.nodeId } : {}),

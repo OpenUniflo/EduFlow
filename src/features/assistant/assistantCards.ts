@@ -60,7 +60,7 @@ export type AssistantCardItem = {
 export type AssistantCardAction =
   | { kind: "micro"; pathId: string; knowledgeId: string; courseId?: string; label: string }
   | { kind: "practice"; courseId: string; assignmentId: string; label: string }
-  | { kind: "course"; courseId: string; label: string };
+  | { kind: "course"; courseId: string; nodeId?:string; label: string };
 
 export type AssistantCardDisplay = {
   title: string;

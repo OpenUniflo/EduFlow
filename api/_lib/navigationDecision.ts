@@ -1,6 +1,6 @@
 import {editionReadings} from "./platformReading.js";
 import {learnerEdition} from "./platformEdition.js";
-import {operationWait} from "../../src/shared/learning/courseFrontier.js";
+import {nextRequiredTask,operationWait} from "../../src/shared/learning/courseFrontier.js";
 import { planCPreview } from "./planCPreview.js";
 import { currentMicroProgress } from "./currentMicro.js";
 import {coursePositions} from "../../src/features/learning/state/pointProgress.js";
@@ -162,6 +162,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     completedMicroPathIds: [...completedPaths],
     ...(enforceRequiredMicro ? { coursePoints:Object.fromEntries(nodeIds.map(id=>[id,{
       readingDue:scope.positions.get(id)?.readingDue,
+      nextTaskId:nextRequiredTask(scope.positions.get(id)!,routeAssignments),
       wait:scope.blocked.has(id)?"prerequisite":operationWait(scope.positions.get(id)!,task=>
         routeAssignments.some(item=>item.assignmentId===task && item.eligibility.canStart)),
       completed:scope.completed.has(id), optional:scope.positions.get(id)!.optional, blockedBy:[...scope.sources.get(id)??[]].sort(),
@@ -183,7 +184,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
       ? { ...selection.selectedAction.navigationAction, reasonCode: selection.reasonCode, reason: selection.reason }
       : recommendation.baseline.nextAction
   };
-  const assignmentAction = enforceRequiredMicro && basePlan.nextAction.kind==="remediation" ? undefined : recommendRouteAssignment(routeAssignments, nodeIds, basePlan.nextAction);
+  const assignmentAction = enforceRequiredMicro ? undefined : recommendRouteAssignment(routeAssignments, nodeIds, basePlan.nextAction);
   const plan = assignmentAction ? { ...basePlan, nextAction: assignmentAction } : basePlan;
   const nextActionSource = assignmentAction ? "first_segment" as const : "navigation" as const;
   const canonicalInput = {

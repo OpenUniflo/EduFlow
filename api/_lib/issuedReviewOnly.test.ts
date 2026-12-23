@@ -29,3 +29,26 @@ it("requires the course prerequisite even if the shared target was learned elsew
   graph.nodes[0].status="deprecated";
   expect(ready(["target"],["before"])).toBe(false);
 });
+
+it("A58 never borrows new live requirements for a fixed issued practice",async()=>{
+  const {issuedReviewOnly}=await import("./classCourseGraph");
+  const grant={id:"d",courseId:"c",className:"A",classId:"room",courseTitle:"C",revision:1,micro:[],publishedAt:"2026-01-01T00:00:00Z"};
+  const context={grant,rows:[{id:"a",revision:1,taskId:"t",publishedAt:grant.publishedAt}],currentRevision:1,operation:"practice" as const,practiceTaskId:"t"};
+  const map={chapters:[{id:"ch",nodes:[{id:"P",title:"P",revisionId:"r1",tasks:[{id:"t",practiceOnly:true,required:true}]}]}],relations:[]};
+  for(const live of [false,true,false]){
+    const tables:Record<string,unknown>={courses:{class_scoped:true},class_course_editions:{course_map:map},
+      micro_learning_paths:live?[{knowledge_id:"P",course_id:null}]:[],
+      class_course_point_positions:[{node_revision_id:"r1",knowledge_node_revisions:{node_id:"P"}}],
+      knowledge_nodes:[{id:"P",scope:"global",current_revision_id:"r1",status:"active"}],user_knowledge_states:[]};
+    const db={from(table:string){
+      expect(table).not.toBe("micro_learning_paths");
+      const q:Record<string,unknown>={data:tables[table],error:null};
+      for(const m of ["select","eq","in","order","maybeSingle","range"])q[m]=()=>q;
+      return q;
+    }} as unknown as Parameters<typeof issuedReviewOnly>[0];
+    expect(await issuedReviewOnly(db,"u","c",1,["P"],context)).toBe(true);
+    expect(await issuedReviewOnly(db,"u","c",1,["P"],{...context,grant:{...grant,micro:[
+      {id:"new",pointId:"P",title:"new",available:true,started:false,revision:1,required:true}
+    ]}})).toBe(false);
+  }
+});

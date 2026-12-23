@@ -9,7 +9,7 @@ import type { OutputVersion } from "../../src/features/course/learningPoints/out
 
 export const classSelection = z.object({
   classEntryId:z.union([z.uuid(),z.string().startsWith("access-").refine(id=>z.uuid().safeParse(id.slice(7)).success)]),
-  classDeliveryId:z.uuid().optional(), classReceiptId:z.uuid().optional(), classPointId:z.string().min(1).max(240).optional(),
+  classChapterId:z.string().min(1).max(240).optional(), classDeliveryId:z.uuid().optional(), classReceiptId:z.uuid().optional(), classPointId:z.string().min(1).max(240).optional(),
 });
 type Selection=z.infer<typeof classSelection>;
 
@@ -22,7 +22,7 @@ export function inputAvailability(links:OutputReference[], rows:OutputVersion[]|
  * for feedback. No artifact, private output value, starter or answer key leaves here. */
 export async function readAssistantClasswork(db:DB,actor:string,input:Selection) {
   if(!planCPreview()) throw missing();
-  const {classEntryId,classPointId,classDeliveryId,classReceiptId}=classSelection.parse(input);
+  const {classEntryId,classPointId,classChapterId,classDeliveryId,classReceiptId}=classSelection.parse(input);
   const {access,deliveries}=await studentCatalog(db,actor,false);
   const entry=[...access??[],...deliveries].find(r=>r.id===classEntryId);
   if(!entry || (classPointId && classDeliveryId))throw missing();
@@ -37,7 +37,9 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
     }
     const [count]=await readClassCourseCounts(db,actor,deliveries.filter(r=>same(r)&&r.revision<=grant.revision),[grant]);
     if(!count || count.revision!==entry.revision)throw missing();
-    const point=classPointId ? count.sections?.find(s=>s.id===classPointId) : undefined;
+    const matches=classPointId ? count.sections?.filter(s=>s.id===classPointId && (!classChapterId || s.chapterId===classChapterId))??[] : [];
+    if(matches.length>1)return {...course,chooseChapter:matches.map(m=>({chapterId:m.chapterId,chapter:m.chapter}))};
+    const point=matches[0];
     if(classPointId && !point)throw missing();
     const next=count.sections?.find(item=>item.id===count.points?.nextPointId);
     return {...course,...(next?{nextPoint:{title:next.title,chapter:next.chapter}}:{}),requiredPoints:count.knowledgeCount,learned:count.learnedCount,

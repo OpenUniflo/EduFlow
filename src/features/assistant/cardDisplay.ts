@@ -59,20 +59,28 @@ export type RouteCardSource = {
   courseId: string;
   courseTitle: string;
   segment: FirstSegment;
+  next?:import("../../shared/learning/navigation.js").NavigationNextAction;
 };
 
 export function routeCardDisplay(source: RouteCardSource): AssistantCardDisplay {
   const segment = source.segment;
   const steps = segment.steps;
-  const current = segment.currentStep;
-  const action: NonNullable<AssistantCardDisplay["action"]> = current?.kind === "micro"
+  const next=source.next;
+  const current = next ? undefined : segment.currentStep;
+  const action: NonNullable<AssistantCardDisplay["action"]> = next
+    ? next.resourceKind==="micro" && next.resourceId && next.nodeId
+      ? {kind:"micro",pathId:next.resourceId,knowledgeId:next.nodeId,courseId:source.courseId,label:"开始当前这一步"}
+      : next.resourceKind==="assignment" && next.resourceId
+        ? {kind:"practice",courseId:source.courseId,assignmentId:next.resourceId,label:"打开实践任务"}
+        : {kind:"course",courseId:source.courseId,nodeId:next.nodeId,label:next.reasonCode==="point_reading_required"?"阅读学习点":"查看完整路线"}
+    : current?.kind === "micro"
     ? { kind: "micro", pathId: current.pathId, knowledgeId: current.nodeId, courseId: source.courseId, label: "开始当前这一步" }
     : current?.kind === "practice"
       ? { kind: "practice", courseId: source.courseId, assignmentId: current.assignmentId, label: "打开实践任务" }
       : { kind: "course", courseId: source.courseId, label: "查看完整路线" };
   const microCount = steps.filter((step) => step.kind === "micro").length;
   const practiceCount = steps.filter((step) => step.kind === "practice").length;
-  const status: AssistantCardStatus = segment.complete
+  const status: AssistantCardStatus = (next ? next.reasonCode==="course_route_complete" : segment.complete)
     ? { label: "已完成", tone: "ok" }
     : segment.started
       ? { label: "进行中", tone: "brand" }
@@ -80,18 +88,19 @@ export function routeCardDisplay(source: RouteCardSource): AssistantCardDisplay 
   return {
     title: source.courseTitle,
     kicker: "课程路线",
-    description: segment.complete
+    description: next?.reason ?? (segment.complete
       ? "这一段已经完成。"
-      : `${microCount} 个小练习${practiceCount ? ` + ${practiceCount} 个实践任务` : ""}${segment.totalMinutes ? `，约 ${segment.totalMinutes} 分钟` : ""}。`,
-    meta: [
+      : `${microCount} 个小练习${practiceCount ? ` + ${practiceCount} 个实践任务` : ""}${segment.totalMinutes ? `，约 ${segment.totalMinutes} 分钟` : ""}。`),
+    meta: steps.length ? [
       `${segment.completedCount} / ${steps.length} 步`,
-      segment.boundaryNodeId ? "到第一个实践任务" : "整门课程"
-    ],
+      segment.boundaryNodeId ? "首段摘要" : "路线摘要"
+    ] : [],
     status,
     steps: steps.map((step) => ({
       id: step.id,
       title: step.title,
-      state: step.status === "done" ? "done" as const : step.status === "now" ? "now" as const : "quiet" as const,
+      state: step.status === "done" ? "done" as const : (next ? step.kind==="micro" ? next.resourceKind==="micro" && step.pathId===next.resourceId
+        : next.resourceKind==="assignment" && step.assignmentId===next.resourceId : step.status==="now") ? "now" as const : "quiet" as const,
       meta: step.kind === "practice"
         ? `实践任务${step.minutes ? ` · 约 ${step.minutes} 分钟` : ""}`
         : `小练习${step.minutes ? ` · 约 ${step.minutes} 分钟` : ""}`
