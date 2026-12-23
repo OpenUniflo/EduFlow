@@ -318,12 +318,29 @@ async function run() {
       assert.deepEqual((await call(viewer, "map-points")).points, []);
     const first = await call(student, "map-points");
     assert.ok(first.next > 0);
+    const grant=(await call(student,"mine")).access.find(a=>a.courseId===course);
+    const context={classEntryId:grant.id,classPointId:expected.findLast(id=>id!=="draft-"+point)};
+    const details=await call("second-login","assistant-context",context);
+    // Only the task-bearing point is required. The other thousand remain visible.
+    assert.equal(details.requiredPoints,1);
+    assert.equal(details.point.optional,true);
+    assert.equal(details.point.title,state.addedKnowledgeCandidates.find(p=>p.id===context.classPointId)?.title);
+    await call(stranger,"assistant-context",context,undefined,404);
+    await call(student,"assistant-context",{...context,classPointId:"draft-"+shared_point},undefined,404);
     await call(teacher, "save-class", null, {id: room, name: "Sample class", students: [], previous: [student]});
     for (const offset of [first.next, 0]) {
       const page = await call(student, "map-points", { offset });
       assert.deepEqual(page.points, []);
       assert.equal(page.next, undefined);
     }
+    for(const viewer of [student,"second-login"]) {
+      await call(viewer,"assistant-context",context,undefined,404);
+      await call(viewer,"course-map",grant.id,undefined,404);
+      const after=await call(viewer,"mine");
+      assert.ok(!after.access.some(a=>a.courseId===course));
+      assert.ok(!after.counts.some(c=>c.courseId===course));
+    }
+    console.log("PASS A39 assistant, map and counts deny hidden or revoked positions in both sessions");
     timings.sort((a,b) => a-b);
     const percentile = (p: number) => Math.ceil(timings[Math.ceil(timings.length*p)-1]);
     console.log("PASS A39 map reads and mid-pagination revocation", {
@@ -1883,6 +1900,8 @@ async function run() {
     await checkCopyIsolation(call,query,data,independentPoint,mapReading);
     const {checkReferenceUpgrade}=await import("./reference-upgrade");
     await checkReferenceUpgrade(call,query,data);
+    const {checkCopyMicro}=await import("./copy-micro");
+    await checkCopyMicro(call,query,data,createMapReading);
     console.log("PASS A47 optional original plus required task, skipped point, deferred release and zero shared credit");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }

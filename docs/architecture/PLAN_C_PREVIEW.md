@@ -41,6 +41,12 @@
 2. 按实施记录第二批启动本地 bootstrap。对空用户库及升级库执行 inventory.sql 和 verify-preview.sql。真实登录脚本依赖见第五十二批。执行 `python3 scripts/plan-c/check-sessions.py` 后核对 `scripts/plan-c/reconcile.sql` 的汇总后再执行 `bash scripts/plan-c/rehearse-local.sh`，不要并行。历史迁移第 44 条的原始空库限制仍在，补丁只作用于临时工作目录。
 3. 执行 `pnpm typecheck`、`pnpm lint`、`pnpm exec vitest run --maxWorkers=3 --testTimeout=20000`、`pnpm workflow:check-layout`、`pnpm build` 及 `pnpm audit:client-secrets`。运行时另查教师、学生、历史、地图和开关回退页面。
 
+## 272 项迁移复核
+
+第 144 批逐项比对托管预览与仓库的迁移版本号。空用户库与存量样本库通过权限和指纹复核。两次脱敏旧发布重放分别用时 16 秒、14 秒。12 条缺少修订依据的位置仍待核，不自动认定已学。以下按历史批次保留当时的样本和计时。
+
+班级与平台副本均通过非空公开微学习来源的隔离登录测试。托管浏览器验证使用合成的原点步骤列表，其余保存、发班、读回和权限验证使用托管预览接口。地图同点双版本链接、助手版本匹配、千点分页中途撤权和两次登录失效见第 144 批。
+
 ## 托管预览核验
 
 EduFlow Preview 与 remotes.preview、Cloud 和 Vercel prototype 的前后端项目一致。原有 220 项迁移按版本和名称核对。新增 47 项已通过连接器执行，按实际版本重命名仓库文件并核对 SQL 正文。267 项清单、权限检查和 13 张表原字段的迁移前后数据校验通过。迁移前保存的函数定义和授权清单只用于对照，不是整库备份。

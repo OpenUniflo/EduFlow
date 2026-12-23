@@ -1,3 +1,5 @@
+import { classroomArchiveCourses, classroomPointEntries } from "../../../src/features/archive/model/classroomCourses";
+import { groupStudentDeliveries } from "../../../src/features/course/classroom/courseCatalog";
 import assert from "node:assert/strict";
 import { applyCourseAuthoringDraft, emptyCourseAuthoringDraft, saveArticleDraft, type CourseAuthoringDraftState } from "../../../src/features/course/authoring/courseAuthoringDraft";
 import { copyReferencedPoint, referenceBody, upgradePinnedReference } from "../../../src/features/course/learningPoints/reference";
@@ -105,6 +107,30 @@ export async function checkReferenceUpgrade(call, query, base) {
   assert.equal(upgraded.point.revisionId,source+":2");
   console.log("PASS A33 revoked source blocks save, preview and issue without losing older receipts");
   const fork = copyReferencedPoint(next,source,copy,referenceBody(next.pointReferences[source]).replace("Second","Edited"));
+  // A27. The same global point has a current body and two authorized course
+  // versions. Resolve the actual map links, not a hand-picked delivery ID.
+  const catalog=await call("second-login","mine");
+  const courses=classroomArchiveCourses(groupStudentDeliveries(catalog.deliveries,catalog.access),catalog.counts);
+  const entries=classroomPointEntries([],courses,catalog.counts,source);
+  assert.equal(entries.length,2);
+  assert.equal((await call(teacher,"reusable-knowledge",source)).reference.revisionId,source+":2");
+  for(const [index,version] of [1,3].entries()) {
+    const entry=entries.find(e=>e.label.includes("Upgrade "+index+" · v"+version+" · "));
+    assert.ok(entry);
+    const url=new URL(entry.path,"https://example.invalid");
+    assert.equal(url.searchParams.get("point"),source);
+    const id=url.pathname.split("/")[2];
+    const map=await call(student,"course-map",id);
+    const point=map.map.chapters[0].nodes[0];
+    assert.deepEqual(point,index===0 ? first.point : upgraded.point);
+    const context={classEntryId:id,classPointId:source};
+    const assistant=await call(student,"assistant-context",context);
+    assert.equal(assistant.revision,version);
+    assert.equal(assistant.point.title,point.title);
+    await call(stranger,"assistant-context",context,undefined,404);
+    await call(stranger,"course-map",id,undefined,404);
+  }
+  console.log("PASS A27 current global point and both pinned map links resolve their own version and assistant context");
   const broken = structuredClone(fork);
   broken.assignments![0].outputContract!.outputs = [];
   await save(broken,3);
