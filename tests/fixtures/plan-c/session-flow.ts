@@ -38,10 +38,16 @@ globalThis.fetch = async (input, init) => {
       ...init,
       redirect: "error",
     });
-  return original(url.replace(base + "/rest/v1/", "http://127.0.0.1:25468/"), {
+  const response = await original(url.replace(base + "/rest/v1/", "http://127.0.0.1:25468/"), {
     ...init,
     redirect: "error",
   });
+  if (url === base + "/rest/v1/rpc/review_work_and_standards" && !response.ok) {
+    const failure = await response.clone().json();
+    assert.match(failure.code, /^(P0002|22023|23514|PT409|42501)$/);
+    console.log("Review RPC rejection", response.status, failure.code);
+  }
+  return response;
 };
 async function call(
   actor,
@@ -92,6 +98,9 @@ async function call(
       },
     } as any,
   );
+  if (action==="learning" && body?.action==="review-personal-goal" && status===404) {
+    assert.equal(result.error.code,"review_attempt_not_found");
+  }
   if (Array.isArray(expected)) {
     assert.ok(expected.includes(status), action + " returned " + status);
     return {status,result};
@@ -1625,7 +1634,7 @@ async function run() {
     await call(other,"learning",null,oldGrade,403);
     assert.equal((await call(other,"learning",null,undefined,200,standalone)).submissions.length,0);
     await call(teacher,"learning",null,oldGrade);
-    await call(teacher,"learning",null,oldGrade,409);
+    assert.equal((await call(teacher,"learning",null,oldGrade,409)).error.code,"invalid_rubric_judgments");
     assert.equal(recordCount(),"0");
     const {activityScope}=await import("../../../src/shared/learning/courseGroups");
     const records=(history="0",activity=activityScope(standalone,practiceId))=>call("second-login","records",{history,activity,limit:"50",tz:"Asia/Shanghai"},undefined,200,standalone);
@@ -1742,7 +1751,7 @@ async function run() {
     const readOnly=(await call(teacher,"learning",null,undefined,200,standalone)).submissions.find(s=>s.attemptId===incomplete.attemptId);
     assert.match(readOnly.readOnlyReason,/缺少/);
     assert.deepEqual(readOnly.criteria,[]);
-    await call(teacher,"learning",null,missingGrade,409);
+    assert.equal((await call(teacher,"learning",null,missingGrade,409)).error.code,"practice_terms_changed");
     await call("second-login","learning",null,{...publicPractice,action:"withdraw-attempt",attemptId:incomplete.attemptId,source:"panel"});
     await call(teacher,"learning",null,missingGrade,404);
     assert.equal(query(`select count(*) from public.performance_results where attempt_id='${incomplete.attemptId}'`),"1");
@@ -1853,7 +1862,7 @@ async function run() {
     assert.equal(frozenPractice.criteria[0].rubric,"Sample rubric");
     const badJudgment=evaluate(secondPractice.attemptId,true);
     badJudgment.judgments[0].rubric="New rubric";
-    await call(teacher,"learning",null,badJudgment,409);
+    assert.equal((await call(teacher,"learning",null,badJudgment,409)).error.code,"invalid_rubric_judgments");
     await call(teacher,"learning",null,evaluate(secondPractice.attemptId,false));
     const gradedOld=await listPractice();
     assert.equal(gradedOld.feedback.criterionReview[0].rubric,"Sample rubric");

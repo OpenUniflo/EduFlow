@@ -200,6 +200,9 @@ pg_restore -l "$image" | grep -E "$pattern" | pg_restore -L /dev/stdin --exit-on
 psql -v ON_ERROR_STOP=1 -d "$1" -c "set role postgres;select pgmq.create('workflow_v2');"
 pg_restore -l "$image" | grep -Ev "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$1" "$image"
 """)
+    contract = (ROOT / "scripts/plan-c/check-client-writes.sql").read_text()
+    if not contract.strip() or read(target, contract):
+        raise RuntimeError("Restored client writes differ from contract")
 
 
 def read(database, sql):

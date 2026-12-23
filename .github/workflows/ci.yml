@@ -58,7 +58,9 @@ jobs:
         run: pnpm lint
 
       - name: Check acceptance evidence and rejection controls
-        run: python3 -m unittest discover -s scripts/plan-c -v
+        run: |
+          python3 -m unittest discover -s scripts/plan-c -v
+          node --test scripts/plan-c/controls.mjs
 
       - name: Build
         run: pnpm build
