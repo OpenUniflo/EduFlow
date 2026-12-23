@@ -1,3 +1,5 @@
+import {assistantEvaluation} from "./assistantEvaluation.js";
+import {practiceDestination} from "../../src/shared/learning/practiceLink.js";
 import {platformEditions} from "./platformEdition.js";
 import {planCPreview} from "./planCPreview.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
@@ -72,8 +74,15 @@ export async function readPlatformPractice(client:SupabaseClient,server:Supabase
     const values=dataOrThrow(availability.data as {input:string;available:boolean}[]|null,availability.error,"Available practice inputs");
     inputs=inputStatus(links,new Set(values?.filter(r=>r.available).map(r=>r.input)));
   }
+  const latest=await client.from("learning_attempts").select("id,submitted_at").eq("user_id",actor)
+    .eq("course_id",courseId).eq("assignment_id",taskId).is("action_run_id",null).is("withdrawn_at",null)
+    .order("attempt_number",{ascending:false}).limit(1).maybeSingle();
+  const attempt=dataOrThrow(latest.data,latest.error,"Practice receipt");
+  const receipt=attempt?{submittedAt:attempt.submitted_at,
+    path:practiceDestination({kind:"platform",courseId,assignmentId:taskId,attemptId:attempt.id}),
+    evaluation:await assistantEvaluation(client,actor,attempt.id)}:null;
   const criteria=z.array(z.string()).safeParse(row.acceptance_criteria);
-  return {course:String(edition?.content.courses.title??visible.title),revision:edition?.revision??visible.revision,task:String(row.title),description:String(row.description??"").slice(0,3000),
+  return {receipt,course:String(edition?.content.courses.title??visible.title),revision:edition?.revision??visible.revision,task:String(row.title),description:String(row.description??"").slice(0,3000),
     criteria:criteria.success?criteria.data.slice(0,20).map(text=>text.slice(0,500)):[],
     prerequisiteBlock:eligibility.reason??null,inputs};
 }

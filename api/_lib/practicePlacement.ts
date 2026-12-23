@@ -38,7 +38,7 @@ export async function routePointAccess(client:SupabaseClient,userId:string,cours
   });
 }
 
-async function selectedCoursePoints(client:SupabaseClient,userId:string,courseId:string) {
+export async function selectedCoursePoints(client:SupabaseClient,userId:string,courseId:string) {
   const {inspectCourseRoute}=await import("./routePlanning.js");
   const {plan,data:{states}}=await inspectCourseRoute(client,userId,courseId);
   if (!plan.valid) return;

@@ -1,6 +1,12 @@
+import {ownerAttemptLocations} from "./attemptLocations.js";
+import {assistantEvaluation} from "./assistantEvaluation.js";
+import {learnerEdition} from "./platformEdition.js";
+import { currentMicroProgress } from "./currentMicro.js";
+import { createServerSupabase } from "./supabase.js";
+import { readSegmentMicro } from "./segmentMicro.js";
 import {planCPreview} from "./planCPreview.js";
 import {readCourseSegment} from "./firstSegmentRead.js";
-import {allowedPracticePoints} from "./practicePlacement.js";
+import {allowedPracticePoints,selectedCoursePoints} from "./practicePlacement.js";
 import { firstPracticeByNode, projectRouteAssignments } from "../../src/shared/learning/routeAssignments.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { tool } from "ai";
@@ -135,34 +141,31 @@ async function buildRouteCard(client: SupabaseClient, user: User, courseId: stri
 }
 
 async function resolveMicroPath(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "micro" }>) {
-  let query = client.from("micro_learning_paths")
-    .select("id,knowledge_id,course_id,title,description,estimated_minutes,mode,status,scope")
-    .eq("status", "published").eq("knowledge_id", input.knowledgeId);
-  if (input.pathId) query = query.eq("id", input.pathId);
-  const result = await query.limit(20);
-  const rows = dataOrThrow(result.data as Row[] | null, result.error, "Display Micro lookup");
-  const readable = async (row: Row | undefined) => {
-    if (!row) return false;
-    const courseId = optionalText(row, "course_id");
-    return !courseId || Boolean(await readableCourse(client, user, courseId));
-  };
-  if (input.pathId) return rows[0] && await readable(rows[0]) ? rows[0] : null;
-  const candidates = input.courseId
-    ? rows.filter((row) => text(row, "course_id") === input.courseId || row.course_id == null)
-    : rows;
-  for (const row of candidates) if (await readable(row)) return row;
-  return null;
-}
-
-/** A Course owns this Knowledge when its curriculum covers it; the path's own course_id is not the only source. */
-async function courseForKnowledge(client: SupabaseClient, user: User, knowledgeId: string, preferredCourseId?: string): Promise<string | undefined> {
-  if (preferredCourseId && await readableCourse(client, user, preferredCourseId)) return preferredCourseId;
-  const result = await client.from("curriculum_coverages").select("course_id").eq("node_id", knowledgeId).order("course_id").limit(40);
-  const rows = dataOrThrow(result.data as Row[] | null, result.error, "Micro owning Course lookup");
-  for (const courseId of [...new Set(rows.map((row) => text(row, "course_id")))]) {
-    if (await readableCourse(client, user, courseId)) return courseId;
+  const {courseId,knowledgeId}=input;
+  let pathId=input.pathId;
+  if (!pathId && courseId && planCPreview()) {
+    pathId=(await readSegmentMicro(client,user.id,courseId,[knowledgeId])).get(knowledgeId)?.pathId;
+    if (!pathId) return null;
   }
-  return undefined;
+  let query=client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths")
+    .select("id,knowledge_id,course_id,title,description,estimated_minutes,mode,status,scope")
+    .eq("status","published").eq("mode","learn").eq("knowledge_id",knowledgeId);
+  if(planCPreview())query=query.eq("class_edition",false);
+  if(pathId)query=query.eq("id",pathId);
+  const result=await query.limit(2);
+  const rows=dataOrThrow(result.data as Row[] | null,result.error,"Display Micro lookup");
+  // A missing scope must never silently select one of several authorized paths.
+  if(rows.length!==1)return null;
+  const [path]=rows;
+  const owner=optionalText(path,"course_id");
+  if(!owner)return path.scope==="global"?path:null;
+  if(courseId && owner!==courseId){
+    const refs=await client.from("personal_course_micro_references").select("id")
+      .eq("owner_user_id",user.id).eq("course_id",courseId).eq("knowledge_id",knowledgeId)
+      .eq("id",path.id).maybeSingle();
+    return dataOrThrow(refs.data as Row|null,refs.error,"Display Micro reference")?path:null;
+  }
+  return await readableCourse(client,user,owner)?path:null;
 }
 
 async function buildMicroCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "micro" }>): Promise<AssistantDisplayCardOutput | null> {
@@ -172,7 +175,7 @@ async function buildMicroCard(client: SupabaseClient, user: User, input: Extract
   const path = await resolveMicroPath(client, user, input);
   if (!path) return null;
   const pathId = text(path, "id");
-  const courseId = optionalText(path, "course_id") ?? await courseForKnowledge(client, user, input.knowledgeId, input.courseId);
+  const courseId = input.courseId ?? optionalText(path, "course_id");
   const unitsResult = await client.from("micro_units").select("id,position").eq("path_id", pathId).order("position");
   const units = dataOrThrow(unitsResult.data as Row[] | null, unitsResult.error, "Display Micro unit lookup");
   const unitIds = units.map((unit) => text(unit, "id"));
@@ -180,16 +183,17 @@ async function buildMicroCard(client: SupabaseClient, user: User, input: Extract
     ? await client.from("micro_steps").select("id,unit_id,title,position").in("unit_id", unitIds)
     : { data: [], error: null };
   const steps = dataOrThrow(stepsResult.data as Row[] | null, stepsResult.error, "Display Micro step lookup");
-  const progressResult = await client.from("user_micro_path_progress").select("status,current_unit_id").eq("user_id", user.id).eq("path_id", pathId).maybeSingle();
+  const progressResult = await client.from("user_micro_path_progress").select("path_id,status,current_unit_id").eq("user_id", user.id).eq("path_id", pathId).maybeSingle();
   const progress = dataOrThrow(progressResult.data as Row | null, progressResult.error, "Display Micro progress lookup");
-  const progressStatus = (optionalText(progress ?? {}, "status") ?? "not_started") as "not_started" | "in_progress" | "completed";
   const total = steps.length;
   const completedResult = unitIds.length
-    ? await client.from("user_micro_unit_progress").select("completed_step_ids").eq("user_id", user.id).in("unit_id", unitIds)
+    ? await client.from("user_micro_unit_progress").select("path_id,unit_id,completed_step_ids").eq("user_id", user.id).in("unit_id", unitIds)
     : { data: [], error: null };
   const completedRows = dataOrThrow(completedResult.data as Row[] | null, completedResult.error, "Display Micro completion lookup");
-  const completed = progressStatus === "completed" ? total : completedRows.reduce((sum, row) => sum + (Array.isArray(row.completed_step_ids) ? row.completed_step_ids.length : 0), 0);
+  if (progress && planCPreview()) await currentMicroProgress(createServerSupabase(),user.id,[progress],completedRows);
+  const progressStatus = (optionalText(progress ?? {}, "status") ?? "not_started") as "not_started" | "in_progress" | "completed";
   const doneStepIds = new Set(completedRows.flatMap((row) => Array.isArray(row.completed_step_ids) ? row.completed_step_ids.map(String) : []));
+  const completed = steps.filter(step=>doneStepIds.has(text(step,"id"))).length;
   steps.sort((left, right) => {
     const unitOrder = (unitId: string) => units.findIndex((unit) => text(unit, "id") === unitId);
     return unitOrder(text(left, "unit_id")) - unitOrder(text(right, "unit_id")) || Number(left.position) - Number(right.position);
@@ -250,27 +254,27 @@ async function buildSubmissionCard(client: SupabaseClient, user: User, input: Ex
 
 async function buildEvaluationCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "evaluation" }>): Promise<AssistantDisplayCardOutput | null> {
   if (!await readableCourse(client, user, input.courseId)) return null;
-  const attemptQuery = client.from("learning_attempts").select("id,attempt_number").eq("user_id", user.id).eq("course_id", input.courseId).eq("assignment_id", input.assignmentId).is("withdrawn_at", null);
+  const attemptQuery = client.from("learning_attempts").select("id,attempt_number,course_id,assignment_id").eq("user_id", user.id).eq("course_id", input.courseId).eq("assignment_id", input.assignmentId).is("withdrawn_at", null);
   const attemptResult = input.attemptId
     ? await attemptQuery.eq("id", input.attemptId).maybeSingle()
     : await attemptQuery.order("attempt_number", { ascending: false }).limit(1).maybeSingle();
   const attempt = dataOrThrow(attemptResult.data as Row | null, attemptResult.error, "Display evaluation Attempt lookup");
   if (!attempt) return null;
-  const assignmentResult = await client.from("course_assignments").select("title").eq("course_id", input.courseId).eq("id", input.assignmentId).maybeSingle();
+  const location=(await ownerAttemptLocations(user.id,[attempt])).get(String(attempt.id));
+  const assignmentResult = location?.title?{data:{title:location.title},error:null}:await client.from("course_assignments").select("title")
+    .eq("course_id", input.courseId).eq("id", input.assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Display evaluation Assignment lookup");
   if (!assignment) return null;
-  const resultQuery = await client.from("performance_results").select("outcome,feedback,evaluator_kind,version").eq("attempt_id", text(attempt, "id")).order("version", { ascending: false }).limit(1).maybeSingle();
-  const result = dataOrThrow(resultQuery.data as Row | null, resultQuery.error, "Display evaluation Result lookup");
-  const outcome = optionalText(result ?? {}, "outcome") || "pending";
-  const feedback = (result?.feedback ?? {}) as Row;
-  const criteria = Array.isArray(feedback.criteria) ? feedback.criteria as Row[] : [];
+  const result=await assistantEvaluation(client,user.id,String(attempt.id));
+  const outcome=result?.outcome??"pending";
+  const criteria=result?.criteria??[];
   return {
     card: { cardType: "evaluation", courseId: input.courseId, assignmentId: input.assignmentId, attemptId: text(attempt, "id") },
     display: evaluationCardDisplay({
       assignmentTitle: text(assignment, "title"),
       ...(Number(attempt.attempt_number) ? { attemptNumber: Number(attempt.attempt_number) } : {}),
       outcome: outcome === "passed" ? "passed" : outcome === "failed" ? "failed" : "pending",
-      ...(typeof feedback.message === "string" ? { feedbackMessage: feedback.message } : {}),
+      feedbackMessage:result?.feedback,
       criteriaPassed: criteria.filter((criterion) => criterion.passed === true).length,
       criteriaTotal: criteria.length
     })
@@ -284,7 +288,9 @@ async function buildChapterCard(client: SupabaseClient, user: User, input: Extra
   if (!chapter) return null;
   const lessonIds = new Set(course.lessons.filter((lesson) => lesson.chapterId === input.chapterId).map((lesson) => lesson.id));
   const nodeIds = [...new Set(course.curriculumCoverage.filter((coverage) => lessonIds.has(coverage.lessonId)).map((coverage) => coverage.nodeId))];
-  const stateResult = nodeIds.length ? await client.from("user_knowledge_states").select("node_id,status").eq("user_id", user.id).in("node_id", nodeIds) : { data: [], error: null };
+  const scope=planCPreview()?await selectedCoursePoints(client,user.id,input.courseId):undefined;
+  const required=scope?nodeIds.filter(id=>scope.positions.has(id)&&!scope.positions.get(id)?.optional):nodeIds;
+  const stateResult = !scope && nodeIds.length ? await client.from("user_knowledge_states").select("node_id,status").eq("user_id", user.id).in("node_id", nodeIds) : { data: [], error: null };
   const states = dataOrThrow(stateResult.data as Row[] | null, stateResult.error, "Display Chapter progress lookup");
   const learned = new Set(states.filter((row) => ["learned", "practicing", "mastered"].includes(text(row, "status"))).map((row) => text(row, "node_id")));
   return {
@@ -293,8 +299,8 @@ async function buildChapterCard(client: SupabaseClient, user: User, input: Extra
       title: chapter.title,
       order: chapter.order,
       ...(chapter.outcome ? { outcome: chapter.outcome } : {}),
-      nodeCount: nodeIds.length,
-      learnedCount: nodeIds.filter((nodeId) => learned.has(nodeId)).length
+      nodeCount: required.length,
+      learnedCount: required.filter(id=>(scope?.completed??learned).has(id)).length
     })
   };
 }
@@ -369,6 +375,21 @@ async function buildProgressCard(client: SupabaseClient, user: User, courseId?: 
   const states = dataOrThrow(stateResult.data as Row[] | null, stateResult.error, "Display progress Course lookup");
   if (!states.length) return null;
   const courseIds = states.map((row) => text(row, "course_id"));
+  if(planCPreview()){
+    const courses=[];
+    for(const id of courseIds){
+      const course=await readableCourse(client,user,id);
+      if(!course)continue;
+      const scope=await selectedCoursePoints(client,user.id,id);
+      if(!scope)continue;
+      const edition=await learnerEdition(client,user.id,id);
+      courses.push({id,title:text(edition?.content.courses??course,"title"),learnedNodeIds:scope.completed,
+        nodeIds:[...scope.positions].flatMap(([point,state])=>state.optional?[]:[point])});
+    }
+    const display=progressCardDisplay({courses});
+    if(!display)return null;
+    return {card:{cardType:"progress",courseIds:courses.map(course=>course.id)},display};
+  }
   const [courseResult, coverageResult, knowledgeResult] = await Promise.all([
     client.from("courses").select("id,title").in("id", courseIds),
     client.from("curriculum_coverages").select("course_id,node_id").in("course_id", courseIds),
@@ -397,13 +418,15 @@ async function buildProgressCard(client: SupabaseClient, user: User, courseId?: 
 
 async function buildMaterialCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "material" }>): Promise<AssistantDisplayCardOutput | null> {
   if (!await readableCourse(client, user, input.courseId)) return null;
-  const materialResult = await client.from("materials").select("id,course_id,title,description,material_type").eq("course_id", input.courseId).eq("id", input.materialId).maybeSingle();
+  const edition=await learnerEdition(client,user.id,input.courseId);
+  const materialResult = edition?{data:edition.content.materials.find(m=>m.id===input.materialId)??null,error:null}:await client.from("materials").select("id,course_id,title,description,material_type").eq("course_id", input.courseId).eq("id", input.materialId).maybeSingle();
   const material = dataOrThrow(materialResult.data as Row | null, materialResult.error, "Display Material lookup");
   if (!material) return null;
   let segment: Row | null = null;
   if (input.segmentId) {
-    const segmentResult = await client.from("material_segments").select("id,title,section,page").eq("course_id", input.courseId).eq("material_id", input.materialId).eq("id", input.segmentId).maybeSingle();
+    const segmentResult = edition?{data:edition.content.material_segments.find(m=>m.material_id===input.materialId && m.id===input.segmentId)??null,error:null}:await client.from("material_segments").select("id,title,section,page").eq("course_id", input.courseId).eq("material_id", input.materialId).eq("id", input.segmentId).maybeSingle();
     segment = dataOrThrow(segmentResult.data as Row | null, segmentResult.error, "Display MaterialSegment lookup");
+    if(!segment)return null;
   }
   return {
     card: { cardType: "material", courseId: input.courseId, materialId: input.materialId, ...(input.segmentId ? { segmentId: input.segmentId } : {}) },
@@ -422,7 +445,7 @@ async function buildMaterialCard(client: SupabaseClient, user: User, input: Extr
 async function build(client: SupabaseClient, user: User, context: AssistantContextSnapshot, input: AssistantDisplayCardInput, state: AssistantDisplayCardState): Promise<AssistantDisplayCardOutput | null> {
   switch (input.cardType) {
     case "route": return buildRouteCard(client, user, input.courseId);
-    case "micro": return buildMicroCard(client, user, input);
+    case "micro": return context.classEntryId ? null : buildMicroCard(client, user, input);
     case "practice": return buildPracticeCard(client, user, input);
     case "submission": return buildSubmissionCard(client, user, input);
     case "evaluation": return buildEvaluationCard(client, user, input);

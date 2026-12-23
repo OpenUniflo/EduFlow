@@ -7,7 +7,9 @@ import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
 import { readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
 import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
-import { classMentions, classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
+import { courseDirectory,classMentions } from "../_lib/courseDirectory.js";
+import { directoryContext } from "../_lib/directoryContext.js";
+import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
 import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
 import { readOutputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
@@ -171,7 +173,7 @@ export default handleApi(async (req, res) => {
   if (
     ![
       "counts",
-      "mine","platform-connections","class-mentions","assistant-context","platform-context",
+      "mine","course-directory","directory-context","platform-connections","class-mentions","assistant-context","platform-context",
       "my-receipts",
       "own-workflow",
       "course-map",
@@ -461,6 +463,17 @@ export default handleApi(async (req, res) => {
   if(op==="preview-starter"){
     const release=parse(uuid,req.query.id);
     const r=await ownedRelease(db,actor,release);json(res,200,{starter:r.requirements.starter});return;
+  }
+  if(op==="course-directory"){
+    json(res,200,{items:await courseDirectory(client,db,actor)});
+    return;
+  }
+  if(op==="directory-context"){
+    const ids=parse(z.string().max(4096).transform((value,ctx)=>{
+      try{return JSON.parse(value);}catch{ctx.addIssue({code:"custom",message:"无效引用"});return z.NEVER;}
+    }).pipe(z.array(z.string().min(1).max(512)).min(1).max(6)),req.query.ids);
+    json(res,200,{items:await directoryContext(client,db,actor,ids)});
+    return;
   }
   if(op==="class-mentions"){
     json(res,200,{items:await classMentions(db,actor)});

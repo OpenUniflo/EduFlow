@@ -1,3 +1,8 @@
+import { learnerEdition, type PlatformEdition } from "./platformEdition.js";
+import { planCPreview } from "./planCPreview.js";
+import { platformDirectory } from "./courseDirectory.js";
+import { matchesDirectory } from "../../src/features/course/classroom/courseDirectory.js";
+import { createServerSupabase } from "./supabase.js";
 import {completionCriterion} from "../../src/shared/learning/assignmentCompletion.js";
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
 import {assignmentFields} from "./practicePlacement.js";
@@ -14,6 +19,18 @@ type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
 const optionalText = (row: Row, key: string) => row[key] == null ? undefined : String(row[key]);
 const limitText = (value: unknown, length = 1200) => typeof value === "string" ? value.slice(0, length) : value;
+
+function ordered(edition:PlatformEdition,table:string) {
+  return [...(edition.content[table]??[])].sort((a,b)=>Number(a.display_order)-Number(b.display_order));
+}
+function pinnedNodes(edition:PlatformEdition,ids:string[]):Row[] {
+  return (edition.course_map?.chapters??[]).flatMap(ch=>ch.nodes.filter(node=>ids.includes(node.id))
+    .map(node=>({id:node.id,title:node.title,description:node.content})));
+}
+function publicPaths(client:SupabaseClient,fields:string){
+  return planCPreview()?client.from("learner_micro_paths").select(fields).eq("class_edition",false):
+    client.from("micro_learning_paths").select(fields);
+}
 
 export async function roleFor(client: SupabaseClient, user: User) {
   const result = await client.from("profiles").select("role").eq("id", user.id).maybeSingle();
@@ -32,8 +49,7 @@ export async function microDisplayTitles(client: SupabaseClient, nodeIds: string
   const ids = [...new Set(nodeIds.filter(Boolean))];
   const titles = new Map<string, string>();
   if (!ids.length) return titles;
-  const result = await client.from("micro_learning_paths")
-    .select("knowledge_id,title,course_id")
+  const result = await publicPaths(client,"knowledge_id,title,course_id")
     .eq("status", "published")
     .eq("mode", "learn")
     .limit(2000);
@@ -41,9 +57,9 @@ export async function microDisplayTitles(client: SupabaseClient, nodeIds: string
   const rows = allRows.filter((row) => ids.includes(text(row, "knowledge_id")));
   for (const id of ids) {
     const matches = rows.filter((row) => text(row, "knowledge_id") === id);
-    const preferred = (courseId ? matches.find((row) => text(row, "course_id") === courseId) : undefined)
-      ?? matches.find((row) => row.course_id == null)
-      ?? matches[0];
+    const local=courseId?matches.filter(row=>row.course_id===courseId):[];
+    const scoped=local.length?local:matches.filter(row=>row.course_id==null);
+    const preferred=scoped.length===1?scoped[0]:undefined;
     if (preferred) titles.set(id, text(preferred, "title"));
   }
   return titles;
@@ -90,20 +106,25 @@ export async function searchCourses(client: SupabaseClient, user: User, query: s
   let rows = dataOrThrow(result.data as Row[] | null, result.error, "Assistant Course search");
   if (!["teacher", "admin"].includes(await roleFor(client, user))) rows = rows.filter((row) => text(row, "lifecycle") === "published");
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return rows.map((row) => ({ row, score: terms.reduce((sum, term) => sum + ([row.title, row.subtitle, row.description, row.target_outcome].join(" ").toLocaleLowerCase().includes(term) ? 1 : 0), 0) }))
+  const directory=planCPreview()?await platformDirectory(client,createServerSupabase(),user.id):[];
+  const replaced=new Set(directory.map(item=>item.courseId));
+  const other=rows.filter(row=>!replaced.has(String(row.id))).map((row) => ({ row, score: terms.reduce((sum, term) => sum + ([row.title, row.subtitle, row.description, row.target_outcome].join(" ").toLocaleLowerCase().includes(term) ? 1 : 0), 0) }))
     .filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || text(a.row, "id").localeCompare(text(b.row, "id"))).slice(0, 8)
     .map(({ row }) => ({ id: text(row, "id"), title: text(row, "title"), description: limitText(row.description, 500), targetOutcome: optionalText(row, "target_outcome"), lifecycle: text(row, "lifecycle") }));
+  return [...directory.filter(item=>matchesDirectory(item,query)).slice(0,20),...other];
 }
 
 export async function getCourseContext(client: SupabaseClient, user: User, courseId: string, knowledgeId?: string) {
-  const course = await readableCourse(client, user, courseId);
-  if (!course) return null;
+  const visible=await readableCourse(client,user,courseId);
+  if (!visible) return null;
+  const edition=await learnerEdition(client,user.id,courseId);
+  const course=edition?.content.courses??visible;
   const [chaptersResult, lessonsResult, coverageResult, sequenceResult, assignmentsResult] = await Promise.all([
-    client.from("curriculum_chapters").select("id,title,description,display_order,outcome").eq("course_id", courseId).order("display_order"),
-    client.from("curriculum_lessons").select("id,chapter_id,title,display_order").eq("course_id", courseId).order("display_order"),
-    client.from("curriculum_coverages").select("id,lesson_id,node_id,role,display_order").eq("course_id", courseId).order("display_order"),
-    client.from("curriculum_sequences").select("id,source_lesson_id,target_lesson_id").eq("course_id", courseId),
-    client.from("course_assignments").select(assignmentFields("id,title,description,display_order")).eq("course_id", courseId).order("display_order")
+    edition?{data:ordered(edition,"curriculum_chapters"),error:null}:client.from("curriculum_chapters").select("id,title,description,display_order,outcome").eq("course_id", courseId).order("display_order"),
+    edition?{data:ordered(edition,"curriculum_lessons"),error:null}:client.from("curriculum_lessons").select("id,chapter_id,title,display_order").eq("course_id", courseId).order("display_order"),
+    edition?{data:ordered(edition,"curriculum_coverages"),error:null}:client.from("curriculum_coverages").select("id,lesson_id,node_id,role,display_order").eq("course_id", courseId).order("display_order"),
+    edition?{data:ordered(edition,"curriculum_sequences"),error:null}:client.from("curriculum_sequences").select("id,source_lesson_id,target_lesson_id").eq("course_id", courseId),
+    edition?{data:ordered(edition,"course_assignments"),error:null}:client.from("course_assignments").select(assignmentFields("id,title,description,display_order")).eq("course_id", courseId).order("display_order")
   ]);
   const chapters = dataOrThrow(chaptersResult.data as Row[] | null, chaptersResult.error, "Assistant Chapter lookup");
   const lessons = dataOrThrow(lessonsResult.data as Row[] | null, lessonsResult.error, "Assistant Lesson lookup");
@@ -112,10 +133,11 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
   const assignments = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Assistant Course Assignment lookup");
   if (knowledgeId) coverages = coverages.filter((coverage) => text(coverage, "node_id") === knowledgeId);
   const nodeIds = [...new Set(coverages.map((coverage) => text(coverage, "node_id")))].slice(0, 100);
-  const nodesResult = nodeIds.length ? await client.from("knowledge_nodes").select("id,title,description,status").in("id", nodeIds).eq("status", "active") : { data: [], error: null };
+  const nodesResult = edition?{data:pinnedNodes(edition,nodeIds),error:null}:nodeIds.length ? await client.from("knowledge_nodes").select("id,title,description,status").in("id", nodeIds).eq("status", "active") : { data: [], error: null };
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, "Assistant Course Knowledge lookup");
-  const displayTitles = await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
+  const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
   return {
+    revision:edition?.revision,
     course: { id: text(course, "id"), title: text(course, "title"), description: limitText(course.description), targetOutcome: optionalText(course, "target_outcome"), lifecycle: text(course, "lifecycle") },
     chapters: chapters.map((row) => ({ id: text(row, "id"), title: text(row, "title"), order: Number(row.display_order), outcome: optionalText(row, "outcome") })),
     lessons: lessons.map((row) => ({ id: text(row, "id"), chapterId: text(row, "chapter_id"), title: text(row, "title"), order: Number(row.display_order) })),
@@ -128,7 +150,8 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
 
 export async function searchMaterials(client: SupabaseClient, user: User, courseId: string, query: string) {
   if (!await readableCourse(client, user, courseId)) return null;
-  const result = await client.from("materials").select("id,title,description,material_type").eq("course_id", courseId).order("display_order").limit(200);
+  const edition=await learnerEdition(client,user.id,courseId);
+  const result = edition?{data:ordered(edition,"materials"),error:null}:await client.from("materials").select("id,title,description,material_type").eq("course_id", courseId).order("display_order").limit(200);
   const rows = dataOrThrow(result.data as Row[] | null, result.error, "Assistant Material search");
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return rows
@@ -144,21 +167,22 @@ export async function searchMaterials(client: SupabaseClient, user: User, course
 
 export async function getMaterialContext(client: SupabaseClient, user: User, courseId: string, materialId: string, segmentId?: string) {
   if (!await readableCourse(client, user, courseId)) return null;
-  const materialResult = await client.from("materials").select("id,course_id,title,description,material_type").eq("course_id", courseId).eq("id", materialId).maybeSingle();
+  const edition=await learnerEdition(client,user.id,courseId);
+  const materialResult = edition?{data:edition.content.materials.find(r=>r.id===materialId)??null,error:null}:await client.from("materials").select("id,course_id,title,description,material_type").eq("course_id", courseId).eq("id", materialId).maybeSingle();
   const material = dataOrThrow(materialResult.data as Row | null, materialResult.error, "Assistant Material lookup");
   if (!material) return null;
   let segmentQuery = client.from("material_segments").select("id,display_order,page,title,section,content").eq("course_id", courseId).eq("material_id", materialId).order("display_order");
   if (segmentId) segmentQuery = segmentQuery.eq("id", segmentId);
-  const segmentResult = await segmentQuery.limit(segmentId ? 1 : 12);
+  const segmentResult = edition?{data:ordered(edition,"material_segments").filter(r=>r.material_id===materialId && (!segmentId || r.id===segmentId)).slice(0,12),error:null}:await segmentQuery.limit(segmentId ? 1 : 12);
   const segments = dataOrThrow(segmentResult.data as Row[] | null, segmentResult.error, "Assistant MaterialSegment lookup");
   if (segmentId && !segments.length) return null;
   const ids = segments.map((segment) => text(segment, "id"));
-  const coverageResult = ids.length ? await client.from("material_knowledge_coverages").select("segment_id,node_id,role").eq("course_id", courseId).eq("material_id", materialId).in("segment_id", ids) : { data: [], error: null };
+  const coverageResult = edition?{data:edition.content.material_knowledge_coverages.filter(r=>r.material_id===materialId && ids.includes(String(r.segment_id))),error:null}:ids.length ? await client.from("material_knowledge_coverages").select("segment_id,node_id,role").eq("course_id", courseId).eq("material_id", materialId).in("segment_id", ids) : { data: [], error: null };
   const coverage = dataOrThrow(coverageResult.data as Row[] | null, coverageResult.error, "Assistant MaterialKnowledgeCoverage lookup");
   const nodeIds = [...new Set(coverage.map((row) => text(row, "node_id")))];
-  const nodesResult = nodeIds.length ? await client.from("knowledge_nodes").select("id,title,description").in("id", nodeIds).eq("status", "active") : { data: [], error: null };
+  const nodesResult = edition?{data:pinnedNodes(edition,nodeIds),error:null}:nodeIds.length ? await client.from("knowledge_nodes").select("id,title,description").in("id", nodeIds).eq("status", "active") : { data: [], error: null };
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, "Assistant Material Knowledge lookup");
-  const displayTitles = await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
+  const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
   return {
     material: { id: text(material, "id"), courseId, title: text(material, "title"), description: optionalText(material, "description"), type: text(material, "material_type") },
     segments: segments.map((row) => ({ id: text(row, "id"), order: Number(row.display_order), page: row.page == null ? undefined : Number(row.page), title: optionalText(row, "title"), section: optionalText(row, "section"), contentExcerpt: row.content == null ? undefined : JSON.stringify(row.content).slice(0, 6_000) })),
@@ -169,10 +193,11 @@ export async function getMaterialContext(client: SupabaseClient, user: User, cou
 
 export async function searchMaterialContent(client: SupabaseClient, user: User, courseId: string, materialId: string, query: string) {
   if (!await readableCourse(client, user, courseId)) return null;
-  const material = await client.from("materials").select("id,title").eq("course_id", courseId).eq("id", materialId).maybeSingle();
+  const edition=await learnerEdition(client,user.id,courseId);
+  const material = edition?{data:edition.content.materials.find(r=>r.id===materialId)??null,error:null}:await client.from("materials").select("id,title").eq("course_id", courseId).eq("id", materialId).maybeSingle();
   const materialRow = dataOrThrow(material.data as Row | null, material.error, "Assistant Material search ownership lookup");
   if (!materialRow) return null;
-  const result = await client.from("material_segments").select("id,display_order,page,title,section,content").eq("course_id", courseId).eq("material_id", materialId).order("display_order").limit(500);
+  const result = edition?{data:ordered(edition,"material_segments").filter(r=>r.material_id===materialId),error:null}:await client.from("material_segments").select("id,display_order,page,title,section,content").eq("course_id", courseId).eq("material_id", materialId).order("display_order").limit(500);
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return dataOrThrow(result.data as Row[] | null, result.error, "Assistant Material content search").map((row) => {
     const serialized = [row.title, row.section, JSON.stringify(row.content ?? "")].join(" ");
@@ -183,19 +208,20 @@ export async function searchMaterialContent(client: SupabaseClient, user: User, 
 
 export async function getAssignmentContext(client: SupabaseClient, user: User, courseId: string, assignmentId: string) {
   if (!await readableCourse(client, user, courseId)) return null;
-  const assignmentResult = await client.from("course_assignments").select("id,title,description,requirements,expected_output,acceptance_criteria,mode,workflow_template_id,estimated_minutes").eq("course_id", courseId).eq("id", assignmentId).maybeSingle();
+  const edition=await learnerEdition(client,user.id,courseId);
+  const assignmentResult = edition?{data:edition.content.course_assignments.find(r=>r.id===assignmentId)??null,error:null}:await client.from("course_assignments").select("id,title,description,requirements,expected_output,acceptance_criteria,mode,workflow_template_id,estimated_minutes").eq("course_id", courseId).eq("id", assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assistant Assignment lookup");
   if (!assignment) return null;
   const [coverageResult, dependencyResult] = await Promise.all([
-    client.from("assignment_coverages").select("node_id,role,required").eq("course_id", courseId).eq("assignment_id", assignmentId),
-    client.from("assignment_dependencies").select("source_assignment_id,strength").eq("course_id", courseId).eq("target_assignment_id", assignmentId)
+    edition?{data:edition.content.assignment_coverages.filter(r=>r.assignment_id===assignmentId).map(({node_id,role,required})=>({node_id,role,required})),error:null}:client.from("assignment_coverages").select("node_id,role,required").eq("course_id", courseId).eq("assignment_id", assignmentId),
+    edition?{data:edition.content.assignment_dependencies.filter(r=>r.target_assignment_id===assignmentId).map(({source_assignment_id,strength})=>({source_assignment_id,strength})),error:null}:client.from("assignment_dependencies").select("source_assignment_id,strength").eq("course_id", courseId).eq("target_assignment_id", assignmentId)
   ]);
   const coverage = dataOrThrow(coverageResult.data as Row[] | null, coverageResult.error, "Assistant AssignmentCoverage lookup");
   const dependencies = dataOrThrow(dependencyResult.data as Row[] | null, dependencyResult.error, "Assistant AssignmentDependency lookup");
   const nodeIds = coverage.map((row) => text(row, "node_id"));
-  const nodesResult = nodeIds.length ? await client.from("knowledge_nodes").select("id,title").in("id", nodeIds).eq("status", "active") : { data: [], error: null };
+  const nodesResult = edition?{data:pinnedNodes(edition,nodeIds),error:null}:nodeIds.length ? await client.from("knowledge_nodes").select("id,title").in("id", nodeIds).eq("status", "active") : { data: [], error: null };
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, "Assistant Assignment Knowledge lookup");
-  const displayTitles = await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
+  const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
   const [attempts, stateResult] = await Promise.all([
     allRows(client.from("learning_attempts").select("id,attempt_number,submitted_at,withdrawn_at,withdrawal_source").eq("user_id", user.id).eq("course_id", courseId).eq("assignment_id", assignmentId).order("attempt_number", { ascending: false }), "Assistant Assignment Attempts"),
     client.from("user_assignment_states").select("status,submitted_at,accepted_at").eq("user_id", user.id).eq("course_id", courseId).eq("assignment_id", assignmentId).maybeSingle()
@@ -218,6 +244,7 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
     evaluatorKind: latestResult.has(text(row, "id")) ? optionalText(latestResult.get(text(row, "id"))!, "evaluator_kind") : undefined
   }));
   return {
+    revision:edition?.revision,
     assignment: { id: text(assignment, "id"), courseId, title: text(assignment, "title"), description: limitText(assignment.description), requirements: assignment.requirements, expectedOutput: text(assignment, "expected_output"), acceptanceCriteria: assignment.acceptance_criteria, mode: text(assignment, "mode"), workflowTemplateId: optionalText(assignment, "workflow_template_id"), estimatedMinutes: assignment.estimated_minutes == null ? undefined : Number(assignment.estimated_minutes) },
     knowledgeCoverage: coverage,
     knowledge: nodes.map((row) => ({ ...row, title: displayTitles.get(text(row, "id")) ?? text(row, "title") })),
@@ -230,8 +257,7 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
 }
 
 export async function searchMicro(client: SupabaseClient, user: User, input: { query?: string; knowledgeId?: string; courseId?: string }) {
-  let pathQuery = client.from("micro_learning_paths")
-    .select("id,knowledge_id,course_id,title,description,estimated_minutes,mode,status,scope")
+  let pathQuery = publicPaths(client,"id,knowledge_id,course_id,title,description,estimated_minutes,mode,status,scope")
     .eq("status", "published").eq("mode", "learn").limit(300);
   if (input.knowledgeId) pathQuery = pathQuery.eq("knowledge_id", input.knowledgeId);
   const pathResult = await pathQuery;
@@ -283,7 +309,7 @@ export async function searchMicro(client: SupabaseClient, user: User, input: { q
 }
 
 export async function getMicroContext(client: SupabaseClient, user: User, pathId: string, unitId?: string, stepId?: string) {
-  const pathResult = await client.from("micro_learning_paths").select("id,knowledge_id,course_id,scope,title,description,mode,estimated_minutes,required,status").eq("id", pathId).eq("status", "published").maybeSingle();
+  const pathResult = await publicPaths(client,"id,knowledge_id,course_id,scope,title,description,mode,estimated_minutes,required,status").eq("id", pathId).eq("status", "published").maybeSingle();
   const path = dataOrThrow(pathResult.data as Row | null, pathResult.error, "Assistant Micro path lookup");
   if (!path) return null;
   const pathCourseId = optionalText(path, "course_id");
@@ -339,17 +365,18 @@ export async function navigationForAssistant(client: SupabaseClient, user: User,
     if (error instanceof ApiError) return { status: "course_not_available" as const, courseId: resolvedCourseId, message: error.message };
     throw error;
   }
-  const displayTitles = await microDisplayTitles(client, decision.path.map((item) => item.nodeId), resolvedCourseId);
+  const edition=await learnerEdition(client,user.id,resolvedCourseId);
+  const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, decision.path.map((item) => item.nodeId), resolvedCourseId);
   let nextTitle = displayTitles.get(decision.nextAction.nodeId ?? "") ?? decision.path.find((item) => item.nodeId === decision.nextAction.nodeId)?.title;
   if (decision.nextAction.resourceKind === "assignment" && decision.nextAction.resourceId) {
-    const assignmentResult = await client.from("course_assignments").select("title").eq("course_id", resolvedCourseId).eq("id", decision.nextAction.resourceId).maybeSingle();
+    const assignmentResult = edition?{data:edition.content.course_assignments.find(r=>r.id===decision.nextAction.resourceId)??null,error:null}:await client.from("course_assignments").select("title").eq("course_id", resolvedCourseId).eq("id", decision.nextAction.resourceId).maybeSingle();
     const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assistant navigation Assignment title");
     if (assignment) nextTitle = text(assignment, "title");
   }
   return {
     status: "ready" as const,
     courseId: resolvedCourseId,
-    courseTitle: text(course, "title"),
+    courseTitle: text(edition?.content.courses??course, "title"),
     decisionId: decision.decisionId,
     policyVersion: decision.policyVersion,
     nextActionSource: decision.nextActionSource,

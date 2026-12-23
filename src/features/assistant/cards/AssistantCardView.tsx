@@ -1,3 +1,5 @@
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
+import { assignmentReviewCriteria } from "@/shared/learning/assignmentAttempt";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { BarChart3, BookOpen, ChevronUp, ClipboardCheck, FileText, Layers, Lightbulb, Maximize2, Network, PanelRight, PenLine, Play, Route, Target, Wrench } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -21,7 +23,7 @@ import {
   routeCardDisplay
 } from "../cardDisplay";
 import { MicroFormSwitch, MicroSlot, useMicroEntry, useMicroHost } from "@/features/home/MicroHost";
-import { buildHomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
+import { buildHomeCourseProjection, projectCourseProgress } from "@/features/course/path/courseLearnerProjection";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { ConversationCard } from "@/shared/ui/Conversation";
@@ -193,7 +195,7 @@ function MicroPracticeCard({ card, display, entry, cardKey }: { card: AssistantC
   const active = entry.active && entry.form !== "closed";
   const owner = active && host.presence?.cardKey === cardKey && host.presence?.pathId === entry.pathId;
   const total = entry.totalSteps;
-  const courseTitle = courseMeta(entry, card.cardType === "micro" ? card.courseId : undefined, card.cardType === "micro" ? card.knowledgeId : undefined);
+  const courseTitle = courseMeta(entry, card.cardType === "micro" ? card.courseId : undefined);
   const liveDisplay = microCardDisplay(
     { cardType: "micro", pathId: entry.pathId, knowledgeId: entry.knowledgeId, ...(entry.courseId ? { courseId: entry.courseId } : {}) },
     {
@@ -229,18 +231,10 @@ function MicroPracticeCard({ card, display, entry, cardKey }: { card: AssistantC
   </MicroFrameShell>;
 }
 
-function courseMeta(entry: MicroEntry, courseId?: string, knowledgeId?: string) {
+function courseMeta(entry: MicroEntry, courseId?: string) {
   const direct = courseId ? applicationServices.courseRepository.getCourse(courseId) : undefined;
   if (direct) return direct.course.title;
   if (entry.courseId) return applicationServices.courseRepository.getCourse(entry.courseId)?.course.title;
-  // A published path may have no course_id while its Knowledge is still taught
-  // by a Course. Resolve the owning Course instead of showing a learner-facing
-  // "independent" badge that has no action behind it.
-  if (knowledgeId) {
-    const owner = applicationServices.courseRepository.listCourseRuntimes()
-      .find((runtime) => runtime.curriculumCoverages.some((coverage) => coverage.nodeId === knowledgeId));
-    return owner?.course.title;
-  }
   return undefined;
 }
 
@@ -503,9 +497,10 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
 
 /** Live responses carry server display data; history re-reads current state. */
 function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDisplay | null, session: MockSession): AssistantCardDisplay | null | undefined {
-  const [display, setDisplay] = useState<AssistantCardDisplay | null | undefined>(initial ?? undefined);
+  const fallback = coursePreviewEnabled && card && ["micro","evaluation","submission","practice","course_chapter","material","progress","route"].includes(card.cardType) ? null : initial;
+  const [display, setDisplay] = useState<AssistantCardDisplay | null | undefined>(fallback ?? undefined);
   const [revision, setRevision] = useState(0);
-  useEffect(() => { setDisplay(initial ?? undefined); }, [initial]);
+  useEffect(() => { setDisplay(fallback ?? undefined); }, [fallback]);
   useEffect(() => {
     const update = () => setRevision((value) => value + 1);
     const unsubscribers = [
@@ -520,31 +515,35 @@ function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDi
     let live = true;
     void hydrateCard(card, session).then((next) => {
       if (!live) return;
-      setDisplay(next ?? initial);
+      setDisplay(next ?? fallback);
       window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("eduflow:conversation-card-hydrated")));
-    }).catch(() => { if (live) setDisplay(initial); });
+    }).catch(() => { if (live) setDisplay(fallback); });
     return () => { live = false; };
-  }, [card, revision, session, initial]);
+  }, [card, revision, session, fallback]);
   return display;
 }
 
 async function hydrateCard(card: AssistantCardRef, session: MockSession): Promise<AssistantCardDisplay | null> {
   const runtimes = applicationServices.courseRepository.listCourseRuntimes();
   const runtimeFor = (courseId: string) => runtimes.find((runtime) => runtime.course.id === courseId);
-  const courseForKnowledge = (knowledgeId: string) => runtimes.find((runtime) => runtime.curriculumCoverages.some((coverage) => coverage.nodeId === knowledgeId));
   const records = applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId);
+  const progressFor=(runtime:typeof runtimes[number])=>projectCourseProgress({
+    runtime,records,courseState:applicationServices.learningProgressRepository.getCourseState(session.userId,runtime.course.id)??undefined,
+    graph:applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId)),
+    microFor:id=>courseMicroAsset(applicationServices.microLearningRepository,runtime.course.id,id)
+  });
   const statusByNode = new Map(records.map((record) => [record.nodeId, record.status]));
   switch (card.cardType) {
     case "micro": {
       const path = applicationServices.microLearningRepository.getPath(card.knowledgeId, { ...(card.courseId ? { courseId: card.courseId } : {}), mode: "learn", pathId: card.pathId });
-      if (!path) return null;
-      const courseId = card.courseId ?? courseForKnowledge(card.knowledgeId)?.course.id;
+      if (!path || path.classEdition) return null;
+      const courseId = card.courseId ?? path.courseId;
       const course = courseId ? applicationServices.courseRepository.getCourse(courseId) : undefined;
       const progress = applicationServices.microLearningRepository.getPathProgress(card.pathId);
       const totalSteps = path.units.reduce((total, unit) => total + unit.steps.length, 0);
       const completedCount = progress?.status === "completed"
         ? totalSteps
-        : path.units.reduce((total, unit) => total + (applicationServices.microLearningRepository.getUnitProgress(unit.id)?.completedStepIds.length ?? 0), 0);
+        : path.units.reduce((total, unit) => total + unit.steps.filter(step=>applicationServices.microLearningRepository.getUnitProgress(unit.id)?.completedStepIds.includes(step.id)).length, 0);
       return microCardDisplay(card, {
         title: path.title,
         ...(path.description ? { description: path.description } : {}),
@@ -577,11 +576,12 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
     case "evaluation": {
       const runtime = runtimeFor(card.courseId);
       const assignment = runtime?.assignments.find((item) => item.id === card.assignmentId);
-      const { result } = await applicationServices.learnerStateService.getAssignmentResult(card.courseId, card.assignmentId, undefined, card.attemptId);
-      if (!assignment || !result) return null;
-      const criteria = result.feedback?.criteria ?? [];
+      const { result,snapshot } = await applicationServices.learnerStateService.getAssignmentResult(card.courseId, card.assignmentId, undefined, card.attemptId);
+      const title=snapshot?.location?.title??assignment?.title;
+      if (!title || !result || snapshot?.withdrawnAt) return null;
+      const criteria = assignmentReviewCriteria(result.feedback);
       return evaluationCardDisplay({
-        assignmentTitle: assignment.title,
+        assignmentTitle: title,
         ...(result.attemptNumber ? { attemptNumber: result.attemptNumber } : {}),
         outcome: result.outcome,
         ...(typeof result.feedback?.message === "string" ? { feedbackMessage: result.feedback.message } : {}),
@@ -595,12 +595,14 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
       if (!runtime || !chapter) return null;
       const lessonIds = new Set(runtime.lessons.filter((lesson) => lesson.chapterId === chapter.id).map((lesson) => lesson.id));
       const nodeIds = [...new Set(runtime.curriculumCoverages.filter((coverage) => lessonIds.has(coverage.lessonId)).map((coverage) => coverage.nodeId))];
+      const progress=coursePreviewEnabled?progressFor(runtime):undefined;
+      const required=progress?nodeIds.filter(id=>progress.requiredNodeIds.includes(id)):nodeIds;
       return chapterCardDisplay({
         title: chapter.title,
         order: chapter.order,
         ...(chapter.outcome ? { outcome: chapter.outcome } : {}),
-        nodeCount: nodeIds.length,
-        learnedCount: nodeIds.filter((nodeId) => satisfiesTeachingPrerequisite(statusByNode.get(nodeId))).length
+        nodeCount: required.length,
+        learnedCount: required.filter(id=>progress?.completedIds.has(id)??satisfiesTeachingPrerequisite(statusByNode.get(id))).length
       });
     }
     case "course_match": {
@@ -664,11 +666,12 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
         courses: card.courseIds.flatMap((courseId) => {
           const runtime = runtimeFor(courseId);
           if (!runtime) return [];
+          const progress=coursePreviewEnabled?progressFor(runtime):undefined;
           return [{
             id: courseId,
             title: runtime.course.title,
-            nodeIds: [...new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId))],
-            learnedNodeIds
+            nodeIds: progress?.requiredNodeIds??[...new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId))],
+            learnedNodeIds:progress?.completedIds??learnedNodeIds
           }];
         })
       });

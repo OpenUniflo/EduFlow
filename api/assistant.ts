@@ -17,7 +17,10 @@ import { ApiError, handleApi, json, methodNotAllowed } from "./_lib/http.js";
 import { dataOrThrow } from "./_lib/query.js";
 import { planCPreview } from "./_lib/planCPreview.js";
 import { readPlatformPractice } from "./_lib/platformOutputs.js";
-import { classMentions, readAssistantClasswork } from "./_lib/assistantClassroom.js";
+import { courseDirectory } from "./_lib/courseDirectory.js";
+import { directoryContext } from "./_lib/directoryContext.js";
+import { directoryReference,directoryMention,matchesDirectory } from "../src/features/course/classroom/courseDirectory.js";
+import { readAssistantClasswork } from "./_lib/assistantClassroom.js";
 import { createServerSupabase, createUserSupabase } from "./_lib/supabase.js";
 import { goalPlanSummary, planLearningGoal, useExistingCourse } from "./_lib/goalPlanningService.js";
 import { isGoalLanguageProviderUnavailable, resolveGoalLanguage } from "./_lib/goalLanguageAdapter.js";
@@ -359,16 +362,18 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
         score += Math.max(0, 20 - Math.min(20, Math.floor(label.length / 4)));
         return score;
       };
+      const directory=planCPreview()?await courseDirectory(client,createServerSupabase(),user.id):[];
+      const replaced=new Set(directory.filter(item=>!item.classEntryId).map(item=>item.courseId));
       for (const row of dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Mention Assignments")) {
         const courseId = text(row, "course_id");
-        if (!published.has(courseId)) continue;
+        if (!published.has(courseId) || replaced.has(courseId)) continue;
         const courseName = courseTitle.get(courseId) ?? "";
         const score = scoreFor(text(row, "title"), `${courseName} 动手任务`);
         if (score < 0) continue;
         candidates.push({ id: `task:${courseId}:${text(row, "id")}`, kind: "task", label: text(row, "title"), meta: `动手任务 · ${courseName}`, value: `task:${courseId}:${text(row, "id")}`, score });
       }
       for (const row of courses) {
-        if (!published.has(text(row, "id"))) continue;
+        if (!published.has(text(row, "id")) || replaced.has(text(row,"id"))) continue;
         const score = scoreFor(text(row, "title"), "课程路线");
         if (score < 0) continue;
         candidates.push({ id: `course:${text(row, "id")}`, kind: "course", label: text(row, "title"), meta: "课程路线", value: `course:${text(row, "id")}`, score });
@@ -386,7 +391,9 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
         if (score < 0) continue;
         candidates.push({ id: `material:${courseId}:${text(row, "id")}`, kind: "material", label: text(row, "title"), meta: `资料 · ${courseName}`, value: `material:${courseId}:${text(row, "id")}`, score });
       }
-      if(planCPreview())for(const item of await classMentions(createServerSupabase(),user.id)){
+      for(const row of directory){
+        if(!matchesDirectory(row,query))continue;
+        const item=directoryMention(row);
         const score=scoreFor(item.label,item.meta);
         if(score>=0)candidates.push({...item,score});
       }
@@ -651,15 +658,15 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     }
     if ((draft.note ?? "").length > 8_000 || (draft.link ?? "").length > 2_000) throw new ApiError(400, "invalid_assistant_draft", "草稿内容过长");
   }
-  const mentionValues = body.mentions == null ? [] : Array.isArray(body.mentions) && body.mentions.length <= 6 && body.mentions.every((item) => typeof item === "string" && item.length <= 300) ? body.mentions as string[] : (() => { throw new ApiError(400, "invalid_assistant_mentions", "提及对象无效"); })();
+  const mentionValues = body.mentions == null ? [] : Array.isArray(body.mentions) && body.mentions.length <= 6 && body.mentions.every((item) => typeof item === "string" && item.length <= 512) ? body.mentions as string[] : (() => { throw new ApiError(400, "invalid_assistant_mentions", "提及对象无效"); })();
   const resolvedMentions: Array<Record<string, unknown>> = [];
+  const selected=[...new Set(mentionValues.filter(directoryReference))];
+  if(planCPreview() && selected.length){
+    resolvedMentions.push(...await directoryContext(client,serverForAttachments,user.id,selected));
+  }
   for (const value of [...new Set(mentionValues)]) {
     const [kind, first, second] = value.split(":");
-    if(kind==="classwork" && first && !second && planCPreview()){
-      const selected=await readAssistantClasswork(serverForAttachments,user.id,{classEntryId:first,
-        ...(!first.startsWith("access-")?{classDeliveryId:first}:{})}).catch(()=>({unavailable:true}));
-      resolvedMentions.push({kind,...selected});
-    } else if (kind === "task" && first && second) {
+    if (kind === "task" && first && second) {
       const assignment = await getAssignmentContext(client, user, first, second);
       if (assignment) resolvedMentions.push({ kind, courseId: first, assignmentId: second, title: assignment.assignment.title });
     } else if (kind === "course" && first && await readableCourse(client, user, first)) {
@@ -744,12 +751,19 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   messages.push({ role: "user", content: message });
 
   let practiceReview;
-  if(context.presentation==='practice' && context.courseId && context.assignmentId) {
+  if(!context.classEntryId && context.presentation==='practice' && context.courseId && context.assignmentId) {
     let attempts=client.from('learning_attempts').select('id').eq('user_id',user.id).eq('course_id',context.courseId).eq('assignment_id',context.assignmentId).is('withdrawn_at',null);
     if(context.actionRunId)attempts=attempts.eq('action_run_id',context.actionRunId);
+    else attempts=attempts.is('action_run_id',null);
     const found=await attempts.order('attempt_number',{ascending:false}).limit(1).maybeSingle();
     const attempt=dataOrThrow(found.data,found.error,'Practice review submission');
-    if(attempt && attempt.id!==context.repeatAttemptId)practiceReview=await readPracticeReview(client,user.id,attempt.id);
+    if(attempt && attempt.id!==context.repeatAttemptId){
+      const details=await readPracticeReview(client,user.id,attempt.id).catch(error=>{
+        if(planCPreview())return null;
+        throw error;
+      });
+      if(details && (!planCPreview() || details.attempt.response.kind!=="workflow"))practiceReview=details;
+    }
   }
 
   const cardState: AssistantDisplayCardState = { accepted: 0 };

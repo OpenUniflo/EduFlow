@@ -1,5 +1,5 @@
-import { classSearchItems } from "../search/classSearch";
-import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
+import { useClassData } from "@/features/course/classroom/client";
+import { matchesDirectory, type DirectoryItem } from "@/features/course/classroom/courseDirectory";
 import { coursePreviewEnabled, atlasEnabled, knowledgePanelHref } from "@/shared/atlasVisibility";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -154,15 +154,20 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
     }
   }, [open, session]);
 
-  const enabled = open && coursePreviewEnabled && session?.role === "student";
-  const {groups:classGroups, counts} = useStudentCourseCatalog(session, enabled);
+  const enabled = open && coursePreviewEnabled && !!session;
+  const directory = useClassData<{items:DirectoryItem[]}>("course-directory",{},0,enabled,session?.userId??"").data?.items;
   useEffect(() => { close(); setQuery(""); }, [session?.userId, session?.role, close]);
   const results = useMemo(() => {
     if (!data) return null;
-    if (!enabled || !classGroups.length) return filterGlobalSearch(data, query);
-    const extra = classSearchItems(classGroups, counts, !!query.trim());
-    return filterGlobalSearch({...data, courses:[...data.courses,...extra]}, query, {courses:query.trim()?10:5});
-  }, [data, query, enabled, classGroups, counts]);
+    if (!enabled) return filterGlobalSearch(data,query);
+    const rows=directory??[];
+    const courses=new Map(data.courses.map(course=>[course.id,course]));
+    const replaced=new Set(rows.filter(r=>!r.classEntryId).map(r=>r.courseId));
+    const extra:CourseSearchItem[]=rows.filter(item=>query.trim()?matchesDirectory(item,query):item.kind==="course")
+      .map(item=>({id:item.id,path:item.path,title:item.title,meta:item.meta,updatedAt:item.updatedAt,
+        state:"active",progress:item.classEntryId?0:courses.get(item.courseId)?.progress??0,keywords:[item.meta,query]}));
+    return filterGlobalSearch({...data,courses:[...data.courses.filter(c=>!replaced.has(c.id)),...extra]},query,{courses:query.trim()?20:5});
+  }, [data, query, enabled, directory]);
 
   const runAction = useCallback((action: ActionSearchItem) => {
     if (action.id === "new-workflow") {

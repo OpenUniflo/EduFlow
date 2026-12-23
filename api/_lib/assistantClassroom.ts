@@ -18,32 +18,6 @@ export function inputAvailability(links:OutputReference[], rows:OutputVersion[]|
     row.task_id===link.taskId && row.output_id===link.outputId)).map(link=>link.input)));
 }
 
-export async function classMentions(db:DB,actor:string) {
-  if(!planCPreview())throw missing();
-  const {access,deliveries}=await studentCatalog(db,actor,false);
-  return [...access??[],...deliveries].map(entry=>{
-    const task="taskId" in entry ? entry : undefined;
-    const value="classwork:"+entry.id;
-    return {id:value,value,kind:task?"task" as const:"course" as const,label:task?.title??entry.courseTitle,
-      meta:[entry.className,task?entry.courseTitle:"班级课程","版本 "+entry.revision,
-        task?"第 "+task.roundNumber+" 轮":null].filter(Boolean).join(" · ")};
-  });
-}
-
-export async function findClasswork(db:DB,actor:string,query:string) {
-  if(!planCPreview()) throw missing();
-  const {access,deliveries}=await studentCatalog(db,actor,false);
-  const matches=[...access??[],...deliveries].flatMap(row=>{
-    const task="taskId" in row ? row : undefined;
-    const words=[row.className,row.courseTitle,task?.title].join(" ").toLowerCase();
-    if(!query.toLowerCase().trim().split(/\s+/).every(word=>words.includes(word)))return [];
-    return [{classEntryId:row.id,className:row.className,course:row.courseTitle,revision:row.revision,
-      ...(task?{classDeliveryId:row.id,task:task.title,round:task.roundNumber}:{}),
-      path:"/classwork/"+row.id+"/course"+(task?"?task="+row.id:"")}];
-  });
-  return {total:matches.length,matches:matches.slice(0,20)};
-}
-
 /** Re-resolve every identity on this turn. Only the selected receipt is eligible
  * for feedback. No artifact, private output value, starter or answer key leaves here. */
 export async function readAssistantClasswork(db:DB,actor:string,input:Selection) {
@@ -51,7 +25,7 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
   const {classEntryId,classPointId,classDeliveryId,classReceiptId}=classSelection.parse(input);
   const {access,deliveries}=await studentCatalog(db,actor,false);
   const entry=[...access??[],...deliveries].find(r=>r.id===classEntryId);
-  if(!entry)throw missing();
+  if(!entry || (classPointId && classDeliveryId))throw missing();
   const same=(r:{courseId:string;classId:string})=>entry.courseId===r.courseId && entry.classId===r.classId;
   const course={className:entry.className,course:entry.courseTitle,revision:entry.revision};
   if(!classDeliveryId){

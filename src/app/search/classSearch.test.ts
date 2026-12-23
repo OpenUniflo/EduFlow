@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { groupStudentDeliveries } from "@/features/course/classroom/courseCatalog";
-import { classSearchItems } from "./classSearch";
+import { classSearchItems } from "@/features/course/classroom/courseDirectory";
 
 const grant={id:"access/a",classId:"a",courseId:"course",className:"一班",courseTitle:"分析",revision:2,publishedAt:"2026-01-01"};
 const task={...grant,id:"first",title:"练习",started:false,latest:null,taskId:"practice",roundNumber:1};

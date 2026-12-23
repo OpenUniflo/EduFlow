@@ -1,3 +1,4 @@
+import { directoryReference,directoryMention,matchesDirectory,type DirectoryItem } from "@/features/course/classroom/courseDirectory";
 import { allowAssistantHistory } from "./assistantSessionScope";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { classRequest } from "@/features/course/classroom/client";
@@ -34,36 +35,30 @@ export async function searchBrowserAssistantMentions(query: string, cursor?: str
       entries.push({ id: value, kind, label, value, meta });
     }
   }
+  const directory=coursePreviewEnabled ? (await classRequest<{items:DirectoryItem[]}>("course-directory")).items : [];
+  const replaced=new Set(directory.filter(item=>!item.classEntryId).map(item=>item.courseId));
   for (const { course, materials, assignments } of applicationServices.courseRepository.listCourseRuntimes()) {
     if (course.lifecycle !== "published") continue;
-    add("course", course.id, course.title, "课程");
+    if(!replaced.has(course.id))add("course", course.id, course.title, "课程");
     for (const material of materials) add("material", `${course.id}:${material.id}`, material.title, course.title);
-    for (const assignment of assignments) add("task", `${course.id}:${assignment.id}`, assignment.title, course.title);
+    if(!replaced.has(course.id))for (const assignment of assignments) add("task", `${course.id}:${assignment.id}`, assignment.title, course.title);
   }
   for (const node of applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess).nodes) {
     add("knowledge", node.id, node.title, node.description);
   }
-  if(coursePreviewEnabled){
-    const classes=await classRequest<Pick<ComposerMentionPage,"items">>("class-mentions");
-    entries.push(...classes.items.filter(item=>terms.every(term=>
-      (item.label+" "+item.meta).toLocaleLowerCase().includes(term))));
-  }
+  entries.push(...directory.filter(item=>matchesDirectory(item,query)).map(directoryMention));
   const start = Math.max(0, Number(cursor) || 0);
   const end = start + 20;
   return { items: entries.slice(start, end), total: entries.length, hasMore: end < entries.length, nextCursor: end < entries.length ? String(end) : null };
 }
 
 async function readMentionContext(values:string[],account:string) {
-  const ids=[...new Set(values.filter(v=>v.startsWith("classwork:")))].slice(0,6);
+  const ids=[...new Set(values.filter(directoryReference))].slice(0,6);
   if(!coursePreviewEnabled || !ids.length)return [];
   const {supabaseClient}=await import("@/shared/api/supabaseClient");
   const check=async()=>{if((await supabaseClient.auth.getSession()).data.session?.user.id!==account) throw Error("账号已切换，请刷新页面。");};
   await check();
-  const items=await Promise.all(ids.map(value=>{
-    const classEntryId=value.slice("classwork:".length);
-    return classRequest("assistant-context",{classEntryId,...(!classEntryId.startsWith("access-")?{classDeliveryId:classEntryId}:{})})
-      .catch(()=>({unavailable:true}));
-  }));
+  const {items}=await classRequest<{items:unknown[]}>("directory-context",{ids:JSON.stringify(ids)});
   await check();
   return items;
 }

@@ -9,9 +9,9 @@ import type { UserKnowledgeStatus } from "@/features/profile/types";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { CourseMapNode, ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
-import { deliveriesForEdition, selectDelivery, newestFirst } from "@/shared/learning/deliveryVersion";
-export { deliveryAt } from "@/shared/learning/deliveryVersion";
-import { studentTaskStatus } from "./studentCourseTasks";
+import { deliveriesForEdition, selectDelivery, newestFirst } from "../../../shared/learning/deliveryVersion.js";
+export { deliveryAt } from "../../../shared/learning/deliveryVersion.js";
+import { studentTaskStatus } from "./studentCourseTasks.js";
 
 /**
  * A class issues one Course to one teaching class. A learner may hold several

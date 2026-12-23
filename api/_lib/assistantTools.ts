@@ -1,3 +1,5 @@
+import { readAssistantClasswork } from "./assistantClassroom.js";
+import { createServerSupabase } from "./supabase.js";
 import { tool } from "ai";
 import { z } from "zod";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
@@ -29,7 +31,9 @@ export function createAssistantTools(client: SupabaseClient, user: User, context
     getCurrentContext: tool({
       description: "Resolve the current page's explicit EduFlow entity identities using authoritative product data.",
       inputSchema: z.object({}),
-      execute: () => (async () => ({
+      execute: async () => context.classEntryId ?
+        readAssistantClasswork(createServerSupabase(),user.id,{...context,classEntryId:context.classEntryId})
+          .then(classroom=>({classroom})).catch(()=>({unavailable:true})) : (async () => ({
         identity: context,
         evidence: context.diagnosisRunId ? await readEvidenceView(client, { view: "run", runId: context.diagnosisRunId }) : context.evidenceSourceId ? await readEvidenceView(client, { view: "source", sourceId: context.evidenceSourceId }) : undefined,
         knowledge: context.knowledgeId ? await getKnowledge(client, context.knowledgeId) : undefined,

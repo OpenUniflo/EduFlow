@@ -1,3 +1,4 @@
+import {planCPreview} from "../planCPreview.js";
 import {withdrawPractice} from "../practiceCommand.js";
 import { tool } from "ai";
 import { z } from "zod";
@@ -84,6 +85,7 @@ export const assignmentPlugin: AssistantPlugin = {
       description: "Withdraw one of the authenticated learner's own Assignment Attempts. Learner-owned and reversible, so do not ask for a confirmation card. Every call revalidates ownership, Course, Assignment and Attempt server-side. Call getAssignmentContext first and identify the exact Attempt from submissionSummary/mySubmissions; pass that attemptId. Never infer the receipt from recency.",
       inputSchema:z.object({courseId:assistantToolId.optional(),assignmentId:assistantToolId.optional(),attemptId:z.string().uuid()}),
       execute:({courseId,assignmentId,attemptId}:{courseId?:string;assignmentId?:string;attemptId:string})=>safeTool(async()=>{
+        if(context.classEntryId)return {status:"classwork_required"};
         const receipt=await withdrawPractice(client,user.id,{courseId,assignmentId,attemptId,source:"assistant"});
         return {...receipt,status:receipt.alreadyWithdrawn?"already_withdrawn":"withdrawn",countedAsEvidence:false};
       })
@@ -92,10 +94,12 @@ export const assignmentPlugin: AssistantPlugin = {
       description: "Submit the authenticated learner's own Assignment only when the conversation clearly means to submit it (for example 帮我交 / 提交吧 / 这是结果). Do not call for 帮我看看 or a request for feedback. If it is genuinely unclear, ask one short question instead. The server revalidates the published Course, Assignment eligibility, text-only submission and evaluator; the Attempt is immutable and AI evaluation uses the ordinary flow. Use the attachmentSourceIds from the current learner turn; omit them only when the learner attached no file. Never invent content or an attempt result.",
       inputSchema: z.object({ courseId: assistantToolId.optional(), assignmentId: assistantToolId.optional(), note: z.string().trim().max(8000).optional(), link: z.string().trim().max(2000).optional(), evaluator: z.enum(["ai", "teacher"]).optional() }),
       execute: ({ courseId, assignmentId, note, link, evaluator }: { courseId?: string; assignmentId?: string; note?: string; link?: string; evaluator?: "ai" | "teacher" }) => safeTool(async () => {
+        if(context.classEntryId)return {status:"classwork_required"};
+        if(planCPreview() && courseId && courseId!==context.courseId && !assignmentId)return {status:"assignment_required"};
         const resolvedCourseId = courseId ?? context.courseId;
         let resolvedAssignmentId = assignmentId ?? context.assignmentId;
         if (!resolvedCourseId) return { status: "assignment_required" };
-        if (!resolvedAssignmentId) {
+        if (!resolvedAssignmentId && !planCPreview()) {
           const latest = await client.from("learning_attempts").select("assignment_id").eq("user_id", user.id).eq("course_id", resolvedCourseId).order("submitted_at", { ascending: false }).limit(1).maybeSingle();
           const row = dataOrThrow(latest.data as Row | null, latest.error, "Assistant latest Assignment for submit");
           if (row) resolvedAssignmentId = text(row, "assignment_id");

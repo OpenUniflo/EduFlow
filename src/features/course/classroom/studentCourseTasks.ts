@@ -1,5 +1,5 @@
-export { currentDeliveries as currentTasks, issuedTaskKey as deliveryKey } from "@/shared/learning/deliveryVersion";
-export { roundOrder } from "@/shared/learning/deliveryVersion";
+export { currentDeliveries as currentTasks, issuedTaskKey as deliveryKey } from "../../../shared/learning/deliveryVersion.js";
+export { roundOrder } from "../../../shared/learning/deliveryVersion.js";
 import type { StudentDelivery } from "./model";
 
 export function studentTaskStatus(delivery: StudentDelivery) {
