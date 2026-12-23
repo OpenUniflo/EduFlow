@@ -34,6 +34,21 @@ export async function readCourseMicroPaths(
       .order("id"),
     "Read course Micro",
   );
+  return projectPaths(paths);
+}
+
+// The caller has already verified teacher access to the active global point.
+// Never expose course supplements, private editions or learner progress here.
+export async function readGlobalCopyPaths(server: SupabaseClient, node: string) {
+  const paths = await allRows(server.from("micro_learning_paths")
+    .select("*,micro_units(*,micro_steps(*))")
+    .eq("knowledge_id",node).eq("scope","global").is("course_id",null)
+    .eq("class_edition",false).eq("mode","learn").eq("status","published")
+    .order("id"), "Read published point activities");
+  return projectPaths(paths);
+}
+
+function projectPaths(paths: Row[]) {
   return paths.map((path) => ({
     revision: Number(path.revision),
     id: text(path, "id"),

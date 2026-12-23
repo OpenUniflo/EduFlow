@@ -1,5 +1,5 @@
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
-import { issuedPlatformMicro } from "../_lib/issuedPlatformMicro.js";
+import { issuedPlatformMicro, readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
 import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { classMentions, classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
@@ -424,6 +424,12 @@ export default handleApi(async (req, res) => {
     const id=parse(z.string().min(1).max(256),req.query.id);
     const node=data(await db.from("knowledge_nodes").select("id,title,description,current_revision_id").eq("id",id)
       .eq("status","active").eq("scope","global").maybeSingle());
+    if (req.query.copyRevision !== undefined) {
+      if (!preview || !node || !node.current_revision_id || node.current_revision_id !== req.query.copyRevision)
+        throw new ApiError(409,"copy_revision_changed","原点修订已变化或不可见，请先核对来源。");
+      json(res,200,{paths:await readGlobalCopyPaths(db,id)});
+      return;
+    }
     json(res,200,{title:node?.title??null,...(preview && node ? {reference:{
       revisionId:node.current_revision_id,title:node.title,description:node.description,supplement:"",
     }} : {})});

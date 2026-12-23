@@ -1,3 +1,4 @@
+import { attachCopyPaths } from "../authoring/copyMicro";
 import { setReadingRequirement } from "../authoring/readingRequirement";
 import { PointCopyEditor } from "../authoring/PointCopyEditor";
 import {MicroAuthoringEditor} from "../authoring/MicroAuthoringEditor";
@@ -235,10 +236,10 @@ function Editor({
       fail((error as Error).message);
     }
   }
-  async function forkPoint(text:string,id:string,seconds:number|null){
+  async function forkPoint(text:string,id:string,seconds:number|null,paths:NonNullable<CourseAuthoringDraftState["microPaths"]>){
     if (!reference || busy || copySource!==node) return false;
     const next=setReadingRequirement(copyReferencedPoint(draft,node,id,text),id,seconds);
-    if(!await commit(next)) return false;
+    if(!await commit(attachCopyPaths(next,id,paths))) return false;
     setCopySource(undefined);
     dropBuffer(node);
     inspect(id);
@@ -593,7 +594,7 @@ function Editor({
         <h2>{selected.title}</h2>
         <h3>{reference?"原有内容":"学习内容"}</h3>
         <p className="ct-read">{(reference?.description??selected.content) || "尚无学习内容。"}</p>
-        {reference && <><button disabled={busy} onClick={()=>{fail("");setCopySource(node);}}>创建副本并修改原文</button>
+        {reference && <><button disabled={busy || !!pendingMicro} onClick={()=>{fail("");setCopySource(node);}}>创建副本并修改原文</button>
           {reference.supplement && <p className="ct-read">{reference.supplement}</p>}</>}
         {(reference || legacy) && <button disabled={busy || unsaved} onClick={checkSource}>
           {legacy?"核对旧版来源":"检查原点更新"}</button>}
@@ -811,7 +812,7 @@ function Editor({
         nodeDetail={detail}
       />
       {copySource===node && reference && <Modal title="创建独立副本" close={()=>{if(!busy)setCopySource(undefined);}}>
-        <PointCopyEditor key={node} reference={reference} supplement={notes} disabled={busy}
+        <PointCopyEditor key={JSON.stringify([node,reference.revisionId])} source={base.course.classScoped ? node : undefined} course={base.course.id} reference={reference} supplement={notes} disabled={busy}
           cancel={()=>setCopySource(undefined)} save={forkPoint} saveError={error}/>
       </Modal>}
       {current && <Modal title="核对学习点修订" close={()=>{if(!busy)setReviewSource(undefined);}} footer={<>
