@@ -1292,6 +1292,21 @@ async function run() {
     assert.equal(eligibility.eligibility.canStart,true);
     assert.deepEqual(eligibility.coverage,[]);
     console.log("PASS A11 private copy denied, public practice reviewed and published with placement only");
+    const {createUserSupabase}=await import("../../../api/_lib/supabase");
+    const {client:learnerClient}=await createUserSupabase({
+      headers:{authorization:"Bearer "+JSON.parse(process.env.sessions!)[student!]}
+    } as any);
+    const {readCourseSegment}=await import("../../../api/_lib/firstSegmentRead");
+    const standaloneRoute=async()=> (await readCourseSegment(learnerClient,student!,standalone)).segment.steps;
+    const initialRoute=await standaloneRoute();
+    assert.equal(initialRoute.length,1);
+    const [practiceStep]=initialRoute;
+    assert.ok(practiceStep?.kind==="practice" && practiceStep.assignmentId===practiceId);
+    assert.equal(practiceStep.nodeId,practicePoint);
+    assert.equal(practiceStep.status,"now");
+    const practiceContext=await call("second-login","platform-context",{task:practiceId},undefined,200,standalone);
+    assert.equal(practiceContext.description,"Answer");
+    assert.equal(practiceContext.prerequisiteBlock,null);
     const publicPractice={courseId:standalone,assignmentId:practiceId};
     const recordCount=()=>query(`select (select count(*) from public.user_knowledge_states where node_id='${practicePoint}') +
       (select count(*) from public.knowledge_evidence where node_id='${practicePoint}')`);
@@ -1307,21 +1322,46 @@ async function run() {
     }
     const onPlatform=await call(student,"learning",{assignmentId:practiceId},undefined,200,standalone);
     assert.equal(onPlatform.history.length,2);
+    assert.equal((await standaloneRoute())[0]?.status,"done");
     const pin={revisionId:practicePoint+":r1",title:"Practice",description:"",supplement:""};
     const sharedState={...emptyCourseAuthoringDraft(standalone),pointReferences:{[practicePoint]:pin}};
     const stagedPractice=await call(teacher,"save",null,{expectedRevision:0,state:sharedState,previewRuntime:runtime},200,standalone);
     await call(teacher,"publish",null,{...publication,course:standalone,revision:stagedPractice.revision,
       taskIds:[practiceId],expectedRounds:{[practiceId]:null},requestId:crypto.randomUUID()},200,standalone);
-    const placement=(await call(student,"mine")).deliveries.find(d=>d.taskId===practiceId);
+    const practiceCatalog=await call("second-login","mine");
+    const placement=practiceCatalog.deliveries.find(d=>d.taskId===practiceId);
+    const practiceGroup=groupStudentDeliveries(practiceCatalog.deliveries,practiceCatalog.access)
+      .find(group=>group.courseId===standalone);
+    assert.ok(practiceGroup?.deliveries.some(d=>d.id===placement.id));
+    const practiceHits=searchCatalog(practiceCatalog);
+    assert.equal(practiceHits.find(item=>item.id==="task:"+placement.id)?.path,
+      "/classwork/"+placement.id+"/course?task="+placement.id);
+    assert.ok(practiceHits.some(item=>item.id==="class:"+practiceGroup.deliveryId));
+    assert.equal((await call(student,"course-map",practiceGroup.deliveryId)).revision,placement.revision);
+    assert.ok((await classItems(student)).some(item=>item.value==="classwork:"+placement.id));
+    assert.equal((await call(student,"assistant-context",{classEntryId:placement.id,classDeliveryId:placement.id})).description,"Answer");
+    assert.ok(!searchCatalog(await call(stranger,"mine")).some(item=>item.id==="task:"+placement.id));
+    const practiceReceipts:string[]=[];
     const assigned=await call(student,"delivery",placement.id);
     assert.equal(assigned.blocked,null);
     await call(student,"start",assigned.id,{releaseId:assigned.releaseId});
     for(const status of ["needs_revision","accepted"]) {
       const receipt=await call(student,"submit",assigned.id,{releaseId:assigned.releaseId,requestId:crypto.randomUUID(),
         artifact:{version:2,response:{kind:"answer",text:status==="accepted"?"Second":"First"}}});
+      practiceReceipts.push(receipt.id);
       await call(teacher,"review",receipt.id,{status,feedback:"Checked"});
       assert.equal(recordCount(),"0");
     }
+    const studentWorks=(await call("second-login","my-receipts")).receipts;
+    assert.equal(practiceReceipts.length,2);
+    for(const receiptId of practiceReceipts){
+      assert.ok(studentWorks.some(row=>row.id===receiptId));
+      const work=await call("second-login","own-submission",receiptId);
+      assert.equal(work.submission.id,receiptId);
+      await call(stranger,"own-submission",receiptId,undefined,404);
+    }
+    assert.equal(recordCount(),"0");
+    console.log("PASS A11 practice-only home route, class catalog, search, assistant, owner-only works and zero evidence");
     const afterClass=await call("second-login","learning",{assignmentId:practiceId},undefined,200,standalone);
     assert.deepEqual(afterClass.history,onPlatform.history);
     console.log("PASS A11 same public and class practice, two review cycles and separate histories without knowledge credit");
@@ -1620,11 +1660,6 @@ async function run() {
     query(`update public.course_assignments set point_placement='{"nodeId":"${source}","required":true}' where course_id='${platform}' and id='${exercise}'`);
     assert.match((await check()).eligibility.reason,/必学微学习/);
     await platformLocked(/必学微学习/);
-    const {createUserSupabase}=await import("../../../api/_lib/supabase");
-    const {client:learnerClient}=await createUserSupabase({
-      headers:{authorization:"Bearer "+JSON.parse(process.env.sessions!)[student!]}
-    } as any);
-    const {readCourseSegment}=await import("../../../api/_lib/firstSegmentRead");
     const routeStep=async()=> (await readCourseSegment(learnerClient,student!,platform)).segment.steps
       .find(step=>step.kind==="micro" && step.nodeId===source);
     assert.notEqual((await routeStep())?.status,"done");

@@ -1,3 +1,4 @@
+import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
 import { ArtifactTrial } from "./ArtifactTrial";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ClipboardList, Play, X } from "lucide-react";
@@ -26,7 +27,7 @@ export type ClassSubmission = {
 type Props = {
   showResult?: boolean;
   entry: ClassSubmission; run?: PracticeRun; grade?: ReactNode; onRun(id: string): void;
-  taskVersions?: ClassReceiptSummary[]; onVersion(id: string, delivery?: string): void; backLabel: string; onBack(): void;
+  taskVersions?: ClassReceiptSummary[]; onVersion(id: string): void; backLabel: string; onBack(): void;
 };
 type Panel = "result" | "materials" | "grade" | "trial";
 
@@ -91,12 +92,7 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
     <header><div><small>{entry.student} · {entry.roundNumber && <>第 {entry.roundNumber} 轮 · </>} {entry.submission.withdrawn_at ? "已撤回" : statusText(entry.submission.status)}</small><h2>{entry.task.title}</h2></div>
       <button type="button" aria-label="收起面板" onClick={closePanel}><X size={16}/></button></header>
     <div className="cw-work-fields">
-      <label>提交版本<select aria-label="提交历史" value={entry.submission.id}
-        onChange={e => onVersion(e.target.value, taskVersions?.find(v => v.id === e.target.value)?.delivery)}>
-        {taskVersions?.length ? taskVersions.map(v => <option key={v.id} value={v.id}>
-          {v.roundNumber && <>第 {v.roundNumber} 轮 · </>}第 {v.attempt} 次 · 题面 v{v.revision} · {v.withdrawnAt ? "已撤回" : statusText(v.status)}{taskVersions.some(item => item.id !== v.id && item.attempt === v.attempt && item.revision === v.revision) ? " · " + new Date(v.time).toLocaleString("zh-CN") : ""}
-        </option>) : entry.versions.map((v, i) => <option key={v.id} value={v.id}>第 {entry.versions.length-i} 次 · {v.withdrawn_at ? "已撤回" : statusText(v.status)}</option>)}
-      </select></label>
+      <SubmissionVersionSelect entry={entry} taskVersions={taskVersions} onVersion={onVersion}/>
       {run&&<label>案例<select aria-label="提交的运行" value={run.runId} onChange={e => {
         setTrial(false); setTrialTrace(undefined); setPlayback(false); setPanel("result"); onRun(e.target.value);
       }}>{entry.submission.runs.map((r, i) => <option key={r.runId} value={r.runId}>{caseName(r)} · 运行 {i+1}</option>)}</select></label>}

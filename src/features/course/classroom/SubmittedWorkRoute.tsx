@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { TaskBrief } from "./PublishPanel";
 import { statusText, useClassData } from "./client";
-import { receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
+import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
+import { receiptUrl, teacherSubmissionUrl, receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
 import { SubmittedInputs, SubmittedWorkflow, type ClassSubmission } from "./SubmittedWorkflow";
 import { SubmissionGrade } from "./SubmissionGrade";
 
@@ -52,6 +53,21 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
     } else navigate("/works", {replace:true});
   }
 
+  function openVersion(id: string) {
+    if (!entry || id === submissionId) return;
+    // Only the student's own task history spans deliveries. Teachers and the
+    // single-delivery fallback use the list returned with this receipt.
+    const selected = versions?.find(item => item.id === id);
+    if (!selected && !entry.versions.some(item => item.id === id)) return;
+    const work = selected?.workflows?.[0];
+    const path = teacher
+      ? teacherSubmissionUrl(id, undefined, context)
+      : work
+        ? submittedWorkUrl(work.workflowId, id, work.runId)
+        : receiptUrl(selected?.delivery ?? entry.submission.delivery_id, id);
+    navigate(path, {replace:true, state:location.state});
+  }
+
   const submittedRuns = entry?.submission.runs;
   const requestedRun = query.get("run");
   const run = submittedRuns?.find(item => item.runId === requestedRun) ?? submittedRuns?.[0];
@@ -60,6 +76,8 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
     const {task,submission,student,revision} = entry;
     return <main className="cw-page"><article className="cw-answer">
       <button onClick={back}>{backLabel}</button>
+      {(versions ?? entry.versions).length > 1 &&
+        <SubmissionVersionSelect entry={entry} taskVersions={versions} onVersion={openVersion}/>}
       <p>{student} · 题面 v{revision} · {new Date(submission.created_at).toLocaleString()}</p>
       <h1>{task.title}</h1>{entry.historyOnly ? <p>课程访问权限已到期，仅显示个人提交和评价。</p> : <TaskBrief task={task}/>}
       <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : statusText(submission.status)}</h2>
@@ -96,9 +114,6 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       const selected = entry.submission.runs.find(item => item.runId === id);
       if (selected) navigate(target(selected.document.definition.workflowId, submissionId, id), {replace:true, state:location.state});
     }}
-    onVersion={id => {
-      const selected = versions?.find(item => item.id === id)?.workflows?.[0];
-      navigate(target(selected?.workflowId ?? workflowId, id, selected?.runId), {replace:true, state:location.state});
-    }}
+    onVersion={openVersion}
     grade={teacher ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={setGraded}/> : undefined}/>;
 }

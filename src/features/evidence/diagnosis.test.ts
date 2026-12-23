@@ -186,14 +186,18 @@ describe('personal evidence discovery boundary',()=>{
 it.each([false,true])('bounds parallel verification and settles failures before returning (failure=%s)',async fail=>{
  const nodes=Array.from({length:5},(_,index)=>({...node,node_id:`node-${index}`}));
  let active=0;let peak=0;const completed:string[]=[];
+ // Force out-of-order completion even if the event loop is busy during both calls.
+ let releaseFirst!: () => void;
+ const secondFinished=new Promise<void>(resolve=>{releaseFirst=resolve;});
  const generateJson=vi.fn(async input=>{
   if(input.stage==='extraction')return {value:{units:[unit]},metadata:{stage:'extraction'}};
   if(input.schemaVersion!=='evidence-factual-verification-v3')return {value:{judgments:Object.fromEntries(nodes.map(n=>[n.node_id,partial]))},metadata:{stage:'admission'}};
   const context=JSON.parse(input.user) as {sources:unknown;candidates:{nodeId:string}[]};
   expect(context.sources).toEqual([source]);expect(context.candidates.length).toBeLessThanOrEqual(2);
   active++;peak=Math.max(peak,active);const first=context.candidates[0].nodeId;
-  await new Promise(resolve=>setTimeout(resolve,first==='node-0'?10:1));
+  if(first==='node-0')await secondFinished;
   active--;completed.push(first);
+  if(first==='node-2')releaseFirst();
   if(fail&&first==='node-2')throw new Error('verification provider failed');
   return {value:{verdicts:Object.fromEntries(context.candidates.map(n=>[n.nodeId,{definitionScopePreserved:true,verdict:'supported',reason:'checked'}]))},metadata:{stage:'admission'}};
  });

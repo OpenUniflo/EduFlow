@@ -773,5 +773,6 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
   box-sizing: border-box;
   width: 100%;
 }
+.cw-answer select { min-width: 0; max-width: 100%; }
 .cw-answer-text { white-space: pre-wrap; }
 .cw-answer .cw-card > a { display: block; margin-bottom: var(--sp-8); }
