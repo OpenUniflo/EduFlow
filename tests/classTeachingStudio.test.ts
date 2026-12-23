@@ -192,3 +192,49 @@ it("retains the model order of independent cards and reuses the structural plane
   course.chapters[0].nodes[0].title = "updated";
   expect(await classPlane("test", classStructure(course))).toBe(geometry);
 });
+
+it("copies by identity and entity type even when short task IDs match field names or shared IDs", async()=>{
+  const {applyCourseAuthoringDraft,saveArticleDraft}=await import("@/features/course/authoring/courseAuthoringDraft");
+  const base=syntheticAlphaRuntime;
+  const courseId=base.course.id;
+  const state=emptyCourseAuthoringDraft(courseId);
+  const chapter={...base.chapters[0],id:"a",title:"title"};
+  const shared="shared-a";
+  state.addedChapters=[chapter];
+  state.openChapterIds=["a"];
+  state.addedKnowledgeNodeIds=[{nodeId:shared,chapterId:"a"}];
+  state.pointReferences={[shared]:{revisionId:"rev-a",title:"Shared",description:"Body",supplement:""}};
+  state.addedKnowledgeCandidates=[{id:"draft-a",title:"A",description:"Practice",chapterId:"a"}];
+  state.knowledgeChapterOverrides={[shared]:"a"};
+  state.readingSeconds={"draft-a":15};
+  state.requiredReadings=["draft-a"];
+  state.learningNotes={"draft-a":"title"};
+  const practice={courseId,mode:"workflow" as const,requirements:[],description:"",expectedOutput:"Text",
+    acceptanceCriteria:["Answer"],title:"title",workflowTemplateId:"a",workflowInput:{id:"title",title:"a"}};
+  state.assignments=[
+    {...practice,id:"a",order:0,pointPlacement:{nodeId:shared,required:true}},
+    {...practice,id:"title",order:1,pointPlacement:{nodeId:"draft-a",required:true}},
+    {...practice,id:shared,order:2,pointPlacement:{nodeId:shared,required:false}},
+  ];
+  const article=saveArticleDraft(state,base,{nodeId:"draft-a",title:"title",body:"a"});
+  const copy=copyClassDraft({state:article,previewRuntime:applyCourseAuthoringDraft(base,article)},"new-course","Copy");
+  const {state:s,previewRuntime:r}=copy;
+  const id=s.addedChapters[0].id;
+  const point=s.addedKnowledgeCandidates[0].id;
+  expect(id).toMatch(/^draft-chapter-/);
+  expect(s.addedKnowledgeNodeIds).toEqual([{nodeId:shared,chapterId:id}]);
+  expect(s.knowledgeChapterOverrides).toEqual({[shared]:id});
+  expect(s.pointReferences).toEqual(state.pointReferences);
+  expect(s.readingSeconds).toEqual({[point]:15});
+  expect(s.learningNotes).toEqual({[point]:"title"});
+  expect(s.assignments?.[0].id).toMatch(/^assignment-/);
+  expect(s.assignments?.[0]).toMatchObject({...practice,courseId:"new-course",pointPlacement:{nodeId:shared}});
+  expect(s.assignments?.[1].pointPlacement?.nodeId).toBe(point);
+  expect(r.assignments).toEqual(s.assignments);
+  expect(r.curriculumCoverages).toContainEqual(expect.objectContaining({id:"authoring-coverage:"+shared,nodeId:shared,lessonId:"authoring-lesson:"+id}));
+  const material=s.generatedMaterials[0];
+  expect(material.id).not.toBe(article.generatedMaterials[0].id);
+  expect(r.materialKnowledgeCoverages).toContainEqual(expect.objectContaining({
+    id:"authoring-material-coverage:"+material.id+":"+point,nodeId:point,materialId:material.id,segmentId:material.segments[0].id,
+  }));
+});

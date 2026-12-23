@@ -15,7 +15,7 @@
 | A07 | check-sessions.py、check-ledger.sql，第 112 批，托管双会话重试、批阅与撤回两种时序 | c741a4e 托管平台三次响应丢弃与新会话重试、两种时序和并发均通过，撤回后有效证据为零 |
 | A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | c741a4e 同设备改版、退班、换号与重连，三次请求同一标识，无越权、无误完成 |
 | A09 | receiptLinks、classSearch、classTasks，第 115 批，托管记录与作品逐份打开两班回执并返回 | 对比首页、搜索、助手、课程、教师入口及长列表滚动位置 |
-| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122、127 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | 第 132 批本机连续两轮、四个恢复点通过。尚无托管切换窗口实测 |
+| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122、127 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | 138b5a0 本机连续两轮、四个恢复点通过。尚无托管切换窗口实测 |
 | A11 | classPlacement、studentPractice，第 60、64、108、109 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
 | A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | 托管复核真实改版前后旧链接与失效位置 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
@@ -47,9 +47,9 @@
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 第 128 批隔离接管、授权移除、重加、千点分页撤权和筛选坐标核对，待同版助手联验 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器托管保存补充 | 第 132 批托管移除课程补充，隔离库拒绝冒用原修订，导入降级另见单测 |
-| A42 | courseReferences、platformReferences，第 118 批平台正文副本取消、失败重试、二次编辑，托管验证副本绑定 | 第 133 批两种入口共用副本编辑，平台取消、失败重试和二次编辑通过。仍需分别对照选做、时长、必修和移动 |
+| A42 | courseReferences、platformReferences，第 118 批平台正文副本取消、失败重试、二次编辑，托管验证副本绑定 | 138b5a0 两个托管入口取消、保存失败和重试后只建一个副本。仍需分别对照选做、时长、必修和移动 |
 | A43 | pointProgress、classPointProgress、session-flow，第 113 批，助手路线校验新旧修订 | 4bb3c5a 追加题获通过，公共记录仍为空，原要求完成后立即已学。待评价与已通过的区别见第 131 批 |
 | A44 | pointProgress、courseReferences，第 120 批隔离双班同名、同材料、同模板，反向完成与第三班再次发放 | 4bb3c5a 托管双向完成、第三班再发放、原点证据和六份回执核对通过 |
 | A45 | courseReferences、outputContract，第 118 批模拟平台保留旧版与升级，托管转副本后已发课程快照不变 | 第 132 批 reference-upgrade，隔离库主动升级、转副本、缺字段和回执通过。托管只读原点，复核其余步骤 |
-| A46 | migration、legacy-topology.sql，第 75、88 批，第 117 批两轮隔离恢复与来源不明项保留待审，第 122 批五种判定逐表核对 | 4bb3c5a 两轮匿名重放均保留待核，不自动授予进度 |
-| A47 | session-flow，第 111、113、114 批，平台与班级选学原点加必做实践、必学原点延迟发放 | 复查课程跳过整点不授予原点完成 |
+| A46 | migration、legacy-topology.sql，第 75、88 批，第 117 批两轮隔离恢复与来源不明项保留待审，第 122 批五种判定逐表核对 | 138b5a0 两轮匿名重放均保留待核，不自动授予进度 |
+| A47 | session-flow，第 111、113、114 批，平台与班级选学原点加必做实践、必学原点延迟发放 | 138b5a0 托管跳过整点后完成本课、另一班暂缓发放，均无公共进度。选学原点的独立样本在隔离库 |

@@ -50,6 +50,7 @@ async function call(
   let status, result;
   const endpoint=action==="micro" ? (await import("../../../api/_handlers/micro")).default
     : action==="learning" ? (await import("../../../api/_handlers/learning")).default
+    : action==="copy-course" ? (await import("../../../api/_handlers/courses")).default
     : action === "save" || action === "publish-platform" ? save : handler;
   await endpoint(
     {
@@ -1755,7 +1756,7 @@ async function run() {
     const originalState=baseRecord();
     assert.equal(JSON.parse(originalState).status,"learned");
     const baseTime=Date.parse((await call(student,"micro")).pathProgress.find(p=>p.pathId===mapReading).completedAt);
-    async function assignPoint(pointId:string,criterion:"submitted"|"accepted",issue=true,id:string=crypto.randomUUID()) {
+    async function assignPoint(pointId:string,criterion:"submitted"|"accepted",issue=true,id:string=crypto.randomUUID(),closedPoint?:string) {
       query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
         values('${id}','${criterion}','','1','${teacher}',true,'draft')`);
       const state=emptyCourseAuthoringDraft(id);
@@ -1764,6 +1765,12 @@ async function run() {
       state.pointReferences={[pointId]:{title:"Map only",description:"",revisionId:pointId+":r1",supplement:criterion}};
       state.assignments=[{...runtime.assignments[0],courseId:id,id:"repeat",completionCriterion:criterion,
         pointPlacement:{nodeId:pointId,required:true}}];
+      if(closedPoint){
+        state.addedChapters.push({id:"closed",courseId:id,title:"Closed",order:1,description:""});
+        state.addedKnowledgeNodeIds.push({nodeId:closedPoint,chapterId:"closed"});
+        state.pointReferences[closedPoint]={title:"Map only",description:"",revisionId:closedPoint+":r1",supplement:""};
+        state.openChapterIds=["topic"];
+      }
       const previewRuntime=applyCourseAuthoringDraft({...data,course:{id,title:criterion},curriculum:{id:"root",courseId:id}},state);
       await call(teacher,"save",null,{state,previewRuntime,expectedRevision:0},200,id);
       await call(teacher,"publish",null,{...publication,course:id,revision:1,taskIds:issue?["repeat"]:[],
@@ -1818,7 +1825,7 @@ async function run() {
     const optionalPoint=crypto.randomUUID(),requiredPoint=crypto.randomUUID();
     createMapReading(optionalPoint,crypto.randomUUID(),false);
     createMapReading(requiredPoint,crypto.randomUUID(),true);
-    const localOnly=await assignPoint(optionalPoint,"submitted");
+    const localOnly=await assignPoint(optionalPoint,"submitted",true,crypto.randomUUID(),requiredPoint);
     const deferred=await assignPoint(requiredPoint,"accepted",false);
     const before=await call(student,"mine");
     const optionalDelivery=before.deliveries.find(d=>d.courseId===localOnly);
@@ -1828,7 +1835,11 @@ async function run() {
       const mine=await call("second-login","mine");
       const local=mine.counts.find(c=>c.courseId===localOnly);
       const delayed=mine.counts.find(c=>c.courseId===deferred);
+      assert.equal(local.knowledgeCount,1);
       assert.equal(local.learnedCount,Number(done));
+      const openMap=await call("second-login","course-map",optionalDelivery.id);
+      assert.deepEqual(openMap.map.chapters.flatMap(ch=>ch.nodes.map(n=>n.id)),[optionalPoint]);
+      assert.ok(!openMap.learned.includes(requiredPoint));
       assert.equal(local.points.times?.[optionalPoint]?.baseCompletedAt,undefined);
       assert.equal(classPointLabel(local.points,optionalPoint),done?"已完成":"未开始");
       assert.equal(classPointLabel(delayed.points,requiredPoint),"待发放");
@@ -1848,7 +1859,7 @@ async function run() {
     await checkCopyIsolation(call,query,data,independentPoint,mapReading);
     const {checkReferenceUpgrade}=await import("./reference-upgrade");
     await checkReferenceUpgrade(call,query,data);
-    console.log("PASS A47 optional original plus required task, deferred release and zero shared credit");
+    console.log("PASS A47 optional original plus required task, skipped point, deferred release and zero shared credit");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }
   console.log(

@@ -126,5 +126,23 @@ export async function checkReferenceUpgrade(call, query, base) {
   assert.deepEqual((await edition(0)).point,first.point);
   assert.deepEqual(await call("second-login","own-submission",receipt.id),history);
   await call(stranger,"own-submission",receipt.id,undefined,404);
+  // A whole-course copy must retain the local output field, never the student's
+  // previous work. Source lesson, task and point identities belong to the old course.
+  const request = {classScoped:true,copyFrom:course,title:"New draft"};
+  await call(other,"copy-course",null,request,404);
+  const {courseId:duplicate} = await call(teacher,"copy-course",null,request,201);
+  const duplicatePreview = await call(teacher,"preview",null,undefined,200,duplicate);
+  const newPoint = duplicatePreview.map.chapters[0].nodes[0];
+  assert.notEqual(newPoint.id,copy);
+  assert.equal(newPoint.content,copied.point.content);
+  assert.equal(newPoint.materials.length,1);
+  const newIds = duplicatePreview.tasks.map(t=>t.id);
+  assert.equal(newIds.length,2);
+  assert.ok(newIds.every(id=>!ids.includes(id)));
+  assert.deepEqual(duplicatePreview.tasks[1].outputContract.references,
+    [{input:"answer",taskId:newIds[0],outputId:"note",required:true}]);
+  assert.ok(!(await call(student,"mine")).access.some(a=>a.courseId===duplicate));
+  assert.deepEqual(await call("second-login","own-submission",receipt.id),history);
+  console.log("PASS course copy rebinds private point, tasks and output without issuing a new grant");
   console.log("PASS A45 pinned text, upgrade and fork, missing output blocked, retained inputs and receipt");
 }

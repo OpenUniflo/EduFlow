@@ -17,73 +17,141 @@ export function copyClassDraft(
   const original = state.courseId;
   if (!original || runtime.course.id !== original)
     throw Error("课程草稿不完整");
-  const remap = new Map<string, string>([[original, courseId]]);
-  const register = (id: string, prefix: string) =>
-    remap.set(id, prefix + crypto.randomUUID());
-  for (const c of state.addedChapters) register(c.id, "draft-chapter-");
-  for (const k of state.addedKnowledgeCandidates)
-    register(k.id, "draft-knowledge-");
-  for (const e of state.addedDependencies) register(e.id, "draft-edge-");
-  for (const a of state.assignments ?? []) register(a.id, "assignment-");
-  for (const c of state.assignmentCoverages ?? []) register(c.id, "coverage-");
-  for (const m of state.generatedMaterials) register(m.id, "material-");
-  const tasks = new Map((state.assignments ?? []).map(a=>[a.id,remap.get(a.id)!]));
-  // Derived lessons and coverages may embed a chapter/node ID.
-  function mapped(value: string) {
-    if (remap.has(value)) return remap.get(value)!;
-    for (const [old, id] of remap)
-      if (value.includes(old)) value = value.split(old).join(id);
-    return value;
+  // A chapter, a task and a shared point can have the same ID. Only rewrite
+  // references in their own namespace. Never search arbitrary text for IDs.
+  function replacements(rows: readonly {id:string}[], prefix:string) {
+    const ids = new Map(rows.map(row => [row.id, prefix + crypto.randomUUID()]));
+    return (id:string) => ids.get(id) ?? id;
   }
-  function visit(value: unknown, key = ""): unknown {
-    if (typeof value === "string")
-      return /^(id|.*Id|.*Ids|source|target|requiredReadings|chapterOrder|knowledgeOrder|mergedFrom|splitFrom|knowledgeChapterOverrides)$/.test(
-        key,
-      )
-        ? mapped(value)
-        : value;
-    // Output IDs and schema fields are local to a task. Only the source
-    // assignment crosses this boundary, and only by an exact ID match.
-    if (key === "outputContract" && value && typeof value === "object") {
-      const contract = value as NonNullable<CourseRuntimeData["assignments"][number]["outputContract"]>;
-      return {...contract, references:contract.references.map(link=>({
-        ...link,taskId:tasks.get(link.taskId) ?? link.taskId,
-      }))};
+  const chapter = replacements(state.addedChapters, "draft-chapter-");
+  const point = replacements(state.addedKnowledgeCandidates, "draft-knowledge-");
+  const edge = replacements(state.addedDependencies, "draft-edge-");
+  const task = replacements(state.assignments ?? [], "assignment-");
+  const coverage = replacements(state.assignmentCoverages ?? [], "coverage-");
+  const material = replacements(state.generatedMaterials, "material-");
+  const course = (id:string) => id === original ? courseId : id;
+  const rekey = <T>(record:Record<string,T>, rename:(key:string)=>string) =>
+    Object.fromEntries(Object.entries(record).map(([id,value])=>[rename(id),value]));
+
+  // Resolve derived identities from the owning rows, including IDs with colons.
+  const lessons = new Map(state.addedChapters.map(({id})=>
+    ["authoring-lesson:"+id,"authoring-lesson:"+chapter(id)]));
+  const lesson = (id:string) => lessons.get(id) ?? id;
+  const segments = new Map<string, Map<string,string>>();
+  for (const item of state.generatedMaterials) {
+    segments.set(item.id,new Map(item.segments.map(({id})=>[id,
+      id.startsWith(item.id+"-") ? material(item.id)+id.slice(item.id.length) : id])));
+  }
+  function linkMaterial(row:{materialId?:string;segmentId?:string}) {
+    if (!row.materialId) return;
+    if (row.segmentId) row.segmentId = segments.get(row.materialId)?.get(row.segmentId) ?? row.segmentId;
+    row.materialId = material(row.materialId);
+  }
+
+  state.courseId = courseId;
+  state.chapterOrder = state.chapterOrder.map(chapter);
+  state.removedChapterIds = state.removedChapterIds.map(chapter);
+  state.chapterUpdates = rekey(state.chapterUpdates, chapter);
+  if (state.openChapterIds) state.openChapterIds = state.openChapterIds.map(chapter);
+  for (const row of [...state.addedChapters,...runtime.chapters]) {
+    row.id = chapter(row.id);
+    row.courseId = course(row.courseId);
+  }
+  for (const row of state.addedKnowledgeCandidates) {
+    row.id = point(row.id);
+    row.chapterId = chapter(row.chapterId);
+    if (row.splitFrom) row.splitFrom = point(row.splitFrom);
+    if (row.mergedFrom) row.mergedFrom = row.mergedFrom.map(point);
+  }
+  for (const row of state.addedKnowledgeNodeIds) row.chapterId = chapter(row.chapterId);
+  state.knowledgeChapterOverrides = Object.fromEntries(Object.entries(state.knowledgeChapterOverrides)
+    .map(([id,value])=>[point(id),chapter(value)]));
+  state.manualNodePositions = rekey(state.manualNodePositions,point);
+  state.removedKnowledgeNodeIds = state.removedKnowledgeNodeIds.map(point);
+  if (state.knowledgeOrder) state.knowledgeOrder = state.knowledgeOrder.map(point);
+  if (state.requiredReadings) state.requiredReadings = state.requiredReadings.map(point);
+  if (state.readingSeconds) state.readingSeconds = rekey(state.readingSeconds,point);
+  if (state.learningNotes) state.learningNotes = rekey(state.learningNotes,point);
+  for (const path of state.microPaths ?? []) {
+    if (path.courseId !== original || path.scope !== "course") continue;
+    path.courseId = courseId;
+    path.knowledgeId = point(path.knowledgeId);
+  }
+  state.removedDependencyIds = state.removedDependencyIds.map(edge);
+  for (const row of state.addedDependencies) {
+    row.id = edge(row.id);
+    row.source = point(row.source);
+    row.target = point(row.target);
+    if (row.relation==="prerequisite" && row.teachingExcludedCourseIds)
+      row.teachingExcludedCourseIds = row.teachingExcludedCourseIds.map(course);
+    for (const source of row.provenance ?? []) {
+      if (source.courseId) source.courseId = course(source.courseId);
+      if (source.sourceType==="course") source.sourceId = course(source.sourceId);
     }
-    if (key === "copiedFrom" || key === "pointReferences") return value;
-    if (Array.isArray(value)) return value.map((v) => visit(v, key));
-    if (!value || typeof value !== "object") return value;
-    if (
-      [
-        "classPractice",
-        "workflowInput",
-        "input",
-        "expected",
-        "outputSchema",
-        "inputSchema",
-        "guidance",
-        "rubric",
-        "experience",
-      ].includes(key)
-    )
-      return value;
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [
-        remap.get(k) ?? k,
-        visit(v, key === "knowledgeChapterOverrides" ? key : k),
-      ]),
-    );
   }
-  const copy = visit({ state, previewRuntime: runtime }) as Payload;
-  if(input.classPointVersion===1) copy.classPointVersion=1;
-  copy.state.courseInfo = {
-    title,
-    targetOutcome: runtime.course.targetOutcome ?? "",
-  };
-  Object.assign(copy.previewRuntime.course, {
-    title,
-    lifecycle: "draft",
-    revision: "draft-1",
-  });
-  return copy;
+  if (state.materialVersions) state.materialVersions = rekey(state.materialVersions,material);
+  for (const link of [...state.addedLinks,...state.removedLinks]) {
+    link.nodeId = point(link.nodeId);
+    linkMaterial(link);
+  }
+  for (const item of [...state.generatedMaterials,...runtime.materials]) {
+    for (const segment of item.segments)
+      segment.id = segments.get(item.id)?.get(segment.id) ?? segment.id;
+    item.id = material(item.id);
+    item.courseId = course(item.courseId);
+  }
+  for (const row of runtime.materialKnowledgeCoverages) {
+    const derived = row.id === "authoring-material-coverage:"+row.materialId+":"+row.nodeId;
+    linkMaterial(row);
+    row.nodeId = point(row.nodeId);
+    if (derived) row.id = "authoring-material-coverage:"+row.materialId+":"+row.nodeId;
+  }
+  for (const row of [...(state.assignments ?? []),...runtime.assignments]) {
+    row.id = task(row.id);
+    row.courseId = course(row.courseId);
+    if (row.pointPlacement) row.pointPlacement.nodeId = point(row.pointPlacement.nodeId);
+    if (row.routePresentation) linkMaterial(row.routePresentation);
+    for (const link of row.outputContract?.references ?? []) link.taskId = task(link.taskId);
+  }
+  for (const row of [...(state.assignmentCoverages ?? []),...runtime.assignmentCoverages]) {
+    row.id = coverage(row.id);
+    row.assignmentId = task(row.assignmentId);
+    row.nodeId = point(row.nodeId);
+  }
+  for (const row of runtime.assignmentDependencies) {
+    row.courseId = course(row.courseId);
+    row.sourceAssignmentId = task(row.sourceAssignmentId);
+    row.targetAssignmentId = task(row.targetAssignmentId);
+  }
+  for (const row of runtime.lessons) {
+    row.id = lesson(row.id);
+    row.chapterId = chapter(row.chapterId);
+    row.courseId = course(row.courseId);
+  }
+  for (const row of runtime.curriculumCoverages) {
+    if (row.id === "authoring-coverage:"+row.nodeId) row.id = "authoring-coverage:"+point(row.nodeId);
+    row.nodeId = point(row.nodeId);
+    row.lessonId = lesson(row.lessonId);
+    row.courseId = course(row.courseId);
+  }
+  for (const row of runtime.curriculumSequences) {
+    row.courseId = course(row.courseId);
+    row.sourceLessonId = lesson(row.sourceLessonId);
+    row.targetLessonId = lesson(row.targetLessonId);
+  }
+  for (const row of runtime.chapterOutcomes) {
+    row.chapterId = chapter(row.chapterId);
+    row.courseId = course(row.courseId);
+  }
+  for (const row of runtime.assignmentOutcomeCompositions) row.assignmentId = task(row.assignmentId);
+  for (const row of runtime.finalProjects) row.courseId = course(row.courseId);
+  for (const row of runtime.targetKnowledge ?? []) {
+    row.courseId = course(row.courseId);
+    row.nodeId = point(row.nodeId);
+  }
+  runtime.curriculum.courseId = courseId;
+  runtime.curriculum.id = courseId+":curriculum";
+  state.courseInfo = {title,targetOutcome:runtime.course.targetOutcome ?? ""};
+  Object.assign(runtime.course,{id:courseId,title,lifecycle:"draft",revision:"draft-1"});
+  return {state,previewRuntime:runtime,...(input.classPointVersion===1 ? {classPointVersion:1 as const} : {})};
 }
