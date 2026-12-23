@@ -1,11 +1,11 @@
 import { definitionHasFixedReferences } from "../../workflow/domain/v2/runReferences";
 import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
 import { earlierPracticeDrafts, parsePracticeDraft, practiceDraftAddress } from "./practiceDraftStorage";
-import {addCaseSelection,localPlatformCases,type CaseSelection} from "./platformCaseRun";
+import {addCaseSelection,localPlatformCases,platformRunLists,type CaseSelection} from "./platformCaseRun";
 import {PlatformCases} from "./PlatformCases";
 import {openOutputWorkflow} from "../classroom/taskReview";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
-import {sameInput,missingPracticeCases} from "../classroom/model";
+import {missingPracticeCases} from "../classroom/model";
 import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
 import {usePracticeInputs,type OutputContext} from "../classroom/usePracticeInputs";
 import {classRequest} from "../classroom/client";
@@ -498,8 +498,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const localCases=useMemo(()=>scopedCases && !hasOutputs && assignment && courseRevision
     ? localPlatformCases(assignment,courseRevision) : undefined,[scopedCases,hasOutputs,assignment,courseRevision]);
   const caseScope=hasOutputs ? linked.effective : localCases;
-  const matches=caseScope ? choices.filter(item=>item.key===scopeKey && item.run.workflowId===activeWork &&
-    item.run.launchContext?.releaseId===caseScope.releaseId && sameInput(item.row.outputInputs,linked.inputs)) : [];
+  const {current:matches,outputs:outputRuns}=platformRunLists(choices,scopeKey,activeWork,caseScope?.releaseId,linked.inputs);
   const matchingRun=matches[matches.length-1];
   const rows=matches.map(item=>item.row);
   const completeCases=!scopedCases || (caseScope && rows.length>=caseScope.task.minimumRuns && rows.length<=12 &&
@@ -878,7 +877,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   }
   const outputPanel=hasOutputs || scopedCases ? <section aria-label={hasOutputs?"课程成果":"运行案例"}>
     {!hasOutputs ? null : outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} sources={runtime?.assignments} linked={linked}
-      answer={response?.kind==="answer"?response.text:undefined} workflowId={activeWork} runs={rows}
+      answer={response?.kind==="answer"?response.text:undefined} workflowId={activeWork} runs={outputRuns}
       onSelect={async(input,version,body)=>{
         if(compatibility==="workflow" && scopedCases){
           if(body.type==="workflow")await openOutputWorkflow(outputScope,version.id,body);
@@ -894,7 +893,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     {scopedCases && courseRevision && activeWork && caseScope && <PlatformCases key={JSON.stringify([session.userId,caseScope.id,caseScope.releaseId,activeWork])}
       owner={session.userId} d={caseScope} courseRevision={courseRevision} workflowId={activeWork} inputs={linked.inputs}
       selected={rows} clear={id=>chooseRuns(prev=>prev.filter(item=>item.row.runId!==id))}
-      disabled={!eligibility?.canStart || !!missingInputs || busy} verify={hasOutputs ? linked.verify : ensurePracticeStarted} select={(run,row)=>chooseRuns(addCaseSelection(matches,{key:scopeKey,run,row},
+      disabled={!eligibility?.canStart || !!missingInputs || busy} verify={hasOutputs ? linked.verify : ensurePracticeStarted} select={(run,row)=>chooseRuns(prev=>addCaseSelection(prev,{key:scopeKey,run,row},
         caseScope.task.minimumRuns>caseScope.task.cases.length))}/>}
     {missingInputs && <p>提交前请选择必需的上游成果。</p>}
   </section> : null;

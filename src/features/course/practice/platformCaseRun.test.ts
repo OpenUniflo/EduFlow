@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {localPlatformCases,matchesPlatformCase} from "./platformCaseRun";
+import {addCaseSelection,localPlatformCases,matchesPlatformCase,platformRunLists,type CaseSelection} from "./platformCaseRun";
 
 const launch={courseId:"course",assignmentId:"task",workflowTemplateId:"template",releaseId:"revision",
   caseId:"case",outputInputs:{a:"v1",b:"selected"}};
@@ -29,4 +29,37 @@ it("partitions local cases by task and published revision without an output gran
   expect(localPlatformCases(assignment, "")).toBeUndefined();
   expect(localPlatformCases({...assignment, outputContract: {outputs: [{id: "x", name: "X", type: "workflow"}], references: []}}, "published")).toBeUndefined();
   expect(localPlatformCases({...assignment, outputContract: {outputs: [], references: []}}, "published")).toEqual(view);
+});
+
+function choice(id:string,version:string,caseId="one"):CaseSelection {
+  const outputInputs={left:version};
+  return {key:"student/course/task",run:{...run,runId:id,launchContext:{...launch,caseId,outputInputs}},
+    row:{runId:id,caseId,outputInputs,document:{definition:{workflowId:"work"}},references:[]}} as unknown as CaseSelection;
+}
+
+it("keeps prior outputs selectable without crediting their cases to a changed input",()=>{
+  const first=choice("a","v1"), second=choice("b","v1","two"), replacement=choice("c","v2");
+  const lists=(items:CaseSelection[],left:string)=>platformRunLists(items,first.key,"work","revision",{left});
+  const before=[first,second];
+  expect(lists(before,"v2")).toEqual({current:[],outputs:[first.row,second.row]});
+  const after=addCaseSelection(before,replacement,false);
+  expect(lists(after,"v2")).toEqual({current:[replacement],outputs:[replacement.row,first.row,second.row]});
+  expect(lists(after,"v1").current).toEqual(before);
+  const newer=choice("d","v2");
+  expect(lists(addCaseSelection(after,newer,false),"v2").current).toEqual([newer]);
+  expect(lists(addCaseSelection(after,newer,true),"v2").current).toEqual([replacement,newer]);
+  expect(lists(addCaseSelection(after,newer,false),"v1").current).toEqual(before);
+});
+
+it("isolates saved runs by account, assignment, release, work and workflow logic",()=>{
+  const first=choice("a","v1"),next=choice("b","v2");
+  const unrelated=choice("c","v2");
+  unrelated.run.launchContext={...launch,deliveryId:"class"};
+  for (const [key,work,release] of [["other","work","revision"],[first.key,"copy","revision"],
+    [first.key,"work","old"],[first.key,"work",undefined]]) {
+    expect(platformRunLists([first],key!,work,release,{left:"v1"})).toEqual({current:[],outputs:[]});
+  }
+  expect(platformRunLists([unrelated],first.key,"work","revision",{left:"v2"}).outputs).toEqual([]);
+  next.row.document.definition.entryNodeId="revised";
+  expect(addCaseSelection([first],next,false)).toEqual([next]);
 });

@@ -113,7 +113,7 @@ it.each([true,false])("preserves v1 on an earlier run after choosing v2 (platfor
       outputSchema:{type:"object",properties:{answer:{type:"string"}}},
       outputContract:{outputs:[{id:"out",name:"Answer",type:"text",field:"answer"}],
         references:[{taskId:"source",outputId:"result",input:"left",required:true}]}}},
-    linked:{selected:{left:{version:current,body:current.body}}}} as unknown as ComponentProps<typeof PracticeOutputs>;
+    linked:{inputs:{left:"v2"},selected:{left:{version:current,body:current.body}}}} as unknown as ComponentProps<typeof PracticeOutputs>;
   const host=document.createElement("div");
   const root=createRoot(host);
   const click=async(label:string)=>act(async()=>{
@@ -125,6 +125,8 @@ it.each([true,false])("preserves v1 on an earlier run after choosing v2 (platfor
   request.mockReset().mockResolvedValueOnce({outputs:[]}).mockResolvedValueOnce({outputs:[original]}).mockResolvedValueOnce({});
   try {
     await act(async()=>root.render(<PracticeOutputs {...props}/>));
+    expect(host.textContent).toContain("原输入");
+    expect(host.textContent).toContain("保存结果会保留运行时的来源版本");
     await click("预览并保存 · Answer");
     expect(host.textContent).toContain("无法核对");
     expect(host.textContent).not.toContain("确认保存到云端");

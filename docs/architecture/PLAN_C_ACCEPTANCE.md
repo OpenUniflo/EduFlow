@@ -19,7 +19,7 @@
 | A11 | classPlacement、studentPractice，第 60、64、108、109 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
 | A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | 托管复核真实改版前后旧链接与失效位置 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
-| A14 | migration、legacy-class-review.sql，第 75 批 | 逐项核实未定位任务，确认私有位置不公开 |
+| A14 | migration、legacy-class-review.sql，第 75 批 | 第 127 批托管只读核对 8 条位置，3 条隐藏不变，真实历史无未关联任务 |
 | A15 | workArtifact，第 79、87 批 | 第 126 批记录托管版重新打开个人作品，无可引用项 |
 | A16 | dependencies、outputContract、platformTasks，第 110、117 批，隔离班级四种依赖、共享面板来源，第 117 批托管班级五种配置含可选输入 | 托管复核两端实际提交及来源提示 |
 | A17 | dependencies、outputContract、platformTasks，第 110 批 | 8b4c7b2 托管推荐顺序反向、字段失效及真实死锁，提交阶段硬性前置仅有操作图用例 |
@@ -43,7 +43,7 @@
 | A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化，第 120 批计时组件失焦、离线、重连、换版与无时长确认，托管 238e95f 双登录、提高时长、正文改变及无时长 | 在浏览器组合后台、改版和新增必做步骤 |
 | A36 | outputContract、dependencies | 781180e 托管强制引用选做来源拒绝，自行输入后提交、通过与刷新，来源未开始 |
 | A37 | outputSnapshot、classPractice，第 68、80、93 批 | 第 125 批托管两次真实运行、模拟保存被拒、重试到新登录会话，第 126 批记录隔离浏览器上下文读回，未测两台物理设备 |
-| A38 | outputConnections、outputContract、session-flow 第 93 批，runSources 第 126 批 | 3753426 托管点内传值、跨点两输入、改选后保存原版本、单独取消、双下游追溯和独立撤销，待复查两字段合并值 |
+| A38 | outputConnections、outputContract、session-flow 第 93 批，runSources 第 126 批 | 246f7c3 托管双字段合并、改选后保存原版本、双下游运行及独立撤销。第 128 批隔离平台浏览器复核原输入及提交计数 |
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 接管、到期、撤权、重加及大图筛选，检查审计链与布局 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器托管保存补充 | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |

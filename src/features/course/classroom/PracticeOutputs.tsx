@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from "react";
 import {resolveRunSources} from "../learningPoints/runSources";
 import type {OutputDeclaration} from "../learningPoints/outputContract";
 import {workflowCopyId,readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
-import type {PracticeRun} from "./model";
+import {sameInput,type PracticeRun} from "./model";
 import {classRequest,useClassData} from "./client";
 import {outputParams,type OutputContext,type SelectedOutputs,type usePracticeInputs} from "./usePracticeInputs";
 import {freezeWork} from "./WorkPreview";
@@ -31,6 +31,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
   const versions=useClassData<{outputs:OutputVersion[]}>("outputs",scope,0,true,owner);
   const [runId,chooseRun]=useState("");
   const run=runs.find(r=>r.runId===runId) ?? runs[0];
+  const changedInputs=(item:PracticeRun)=>!!linked && !sameInput(item.outputInputs??{},linked.inputs??{});
   const [pending,lock]=useState(false);
   const [message,report]=useState("");
   const [error,fail]=useState("");
@@ -178,8 +179,10 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     {runs.length>0 && contract.outputs.some(o=>o.type!=="workflow") && <label>选择运行
       <select value={savingRun?.runId ?? run?.runId} disabled={pending} onChange={e=>{chooseRun(e.target.value);show(undefined);}}>
         {missingRun && <option value={savingRun.runId} disabled>{caseName(savingRun.caseId)} · 待同步快照</option>}
-        {runs.map(r=><option key={r.runId} value={r.runId}>{caseName(r.caseId)} · {new Date(r.finishedAt).toLocaleString()}</option>)}
+        {runs.map(r=><option key={r.runId} value={r.runId}>{caseName(r.caseId)} · {new Date(r.finishedAt).toLocaleString()}{changedInputs(r)?" · 原输入":""}</option>)}
       </select></label>}
+    {run && changedInputs(run) && contract.outputs.some(o=>o.type!=="workflow") && !preview &&
+      <p role="status">这次运行的输入与当前选择不同。保存结果会保留运行时的来源版本。</p>}
     {contract.outputs.map(output=><div key={output.id}>
       <button type="button" disabled={pending} onClick={()=>void perform(()=>prepare(output))}>预览并保存 · {output.name}</button>
       {list.filter(o=>o.delivery_id===d.id && o.output_id===output.id).map(o=>row(o))}

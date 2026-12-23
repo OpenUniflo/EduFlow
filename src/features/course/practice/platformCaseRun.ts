@@ -30,13 +30,32 @@ export function localPlatformCases(assignment: CourseAssignment, revision: strin
 
 export type CaseSelection = {run: WorkflowRunV2; row: PracticeRun; key: string};
 
+// A saved output describes its original run. Submission coverage, on the
+// other hand, must match the current selection of upstream versions.
+export function platformRunLists(
+  choices: readonly CaseSelection[], key: string, workflowId: string | undefined,
+  releaseId: string | undefined, inputs: Record<string,string>,
+) {
+  const current: CaseSelection[] = [];
+  const earlier: PracticeRun[] = [];
+  for (const item of choices) {
+    if (!releaseId || !workflowId || item.key !== key || item.run.workflowId !== workflowId ||
+        item.run.launchContext?.releaseId !== releaseId || item.run.launchContext.deliveryId) continue;
+    if (sameInput(item.row.outputInputs,inputs)) current.push(item);
+    else earlier.push(item.row);
+  }
+  return {current, outputs:[...current.map(item=>item.row), ...earlier]};
+}
+
 export function addCaseSelection(selected: CaseSelection[], next: CaseSelection, additional: boolean) {
   const shape = (item: CaseSelection) => executionShape(item.row.document.definition, item.row.references);
   const definition = shape(next);
   const retained = selected.filter(item =>
     item.key === next.key && item.row.runId !== next.row.runId &&
-    (additional || item.row.caseId !== next.row.caseId) &&
-    sameInput(item.row.outputInputs, next.row.outputInputs) && sameInput(shape(item), definition)
+    item.run.workflowId === next.run.workflowId &&
+    item.run.launchContext?.releaseId === next.run.launchContext?.releaseId &&
+    (additional || item.row.caseId !== next.row.caseId || !sameInput(item.row.outputInputs, next.row.outputInputs)) &&
+    sameInput(shape(item), definition)
   );
   return [...retained, next];
 }
