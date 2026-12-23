@@ -11,11 +11,12 @@ import type {OutputContext} from "../classroom/usePracticeInputs";
 type Props={
   d:Pick<OutputContext,"id"|"releaseId"|"task">; courseRevision?:string; owner:string; workflowId:string; inputs:Record<string,string>;
   verify:(id:string)=>Promise<void>; disabled:boolean;
+  syncHistory:(items:WorkflowRunV2[])=>void;
   selected?:PracticeRun[]; clear:(id:string)=>void;
   select:(run:WorkflowRunV2,row:PracticeRun)=>void;
 };
 
-export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,disabled,select,selected,clear}:Props) {
+export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,disabled,select,selected,clear,syncHistory}:Props) {
   const {task,ready,ui,uploading}=useCaseFiles(owner,d);
   const [sample,choose]=useState(task.cases[0]?.id);
   const [canvas,show]=useState(false);
@@ -31,10 +32,17 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
     if(canvas)return;
     let current=true;
     void browserApi().history(workflowId).then(result=>{
-      if(current)setHistory({key,items:result.items});
+      if(!current)return;
+      syncHistory(result.items);
+      setHistory({key,items:result.items});
     }).catch(()=>{if(current)setHistory({key,items:[],error:true});});
     return ()=>{current=false;};
-  },[canvas,key,workflowId,reload]);
+  },[canvas,key,workflowId,reload,syncHistory]);
+  useEffect(()=>{
+    const onFocus=()=>refresh(value=>value+1);
+    window.addEventListener("focus",onFocus);
+    return ()=>window.removeEventListener("focus",onFocus);
+  },[]);
   const previous=history?.key===key ? history.items.filter(run=>matchesPlatformCase(run,workflowId,context)) : [];
   const chosen=selected?.slice().reverse().find(row=>row.caseId===sample);
   useEffect(()=>{

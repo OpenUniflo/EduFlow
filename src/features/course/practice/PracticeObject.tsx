@@ -1,7 +1,7 @@
 import { definitionHasFixedReferences } from "../../workflow/domain/v2/runReferences";
 import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
 import { earlierPracticeDrafts, parsePracticeDraft, practiceDraftAddress } from "./practiceDraftStorage";
-import {addCaseSelection,localPlatformCases,platformRunLists,type CaseSelection} from "./platformCaseRun";
+import {addCaseSelection,localPlatformCases,platformRunLists,reconcileCaseHistory,type CaseSelection} from "./platformCaseRun";
 import {PlatformCases} from "./PlatformCases";
 import {openOutputWorkflow} from "../classroom/taskReview";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
@@ -20,7 +20,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock, FileText, GitBranch, PenLine,
   Link2, LoaderCircle, Lock, Plus, RefreshCw, RotateCcw, Search, Send, Wrench, X
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -498,6 +498,10 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   const localCases=useMemo(()=>scopedCases && !hasOutputs && assignment && courseRevision
     ? localPlatformCases(assignment,courseRevision) : undefined,[scopedCases,hasOutputs,assignment,courseRevision]);
   const caseScope=hasOutputs ? linked.effective : localCases;
+  const caseRelease=caseScope?.releaseId;
+  const syncHistory=useCallback((history:CaseSelection["run"][])=>{
+    if(activeWork && caseRelease) chooseRuns(prev=>reconcileCaseHistory(prev,scopeKey,activeWork,caseRelease,history));
+  },[scopeKey,activeWork,caseRelease]);
   const {current:matches,outputs:outputRuns}=platformRunLists(choices,scopeKey,activeWork,caseScope?.releaseId,linked.inputs);
   const matchingRun=matches[matches.length-1];
   const rows=matches.map(item=>item.row);
@@ -892,7 +896,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
     {scopedCases && !courseRevision && <p role="alert">未读取到课程版本，请刷新页面后重试。</p>}
     {scopedCases && courseRevision && activeWork && caseScope && <PlatformCases key={JSON.stringify([session.userId,caseScope.id,caseScope.releaseId,activeWork])}
       owner={session.userId} d={caseScope} courseRevision={courseRevision} workflowId={activeWork} inputs={linked.inputs}
-      selected={rows} clear={id=>chooseRuns(prev=>prev.filter(item=>item.row.runId!==id))}
+      selected={rows} syncHistory={syncHistory} clear={id=>chooseRuns(prev=>prev.filter(item=>item.row.runId!==id))}
       disabled={!eligibility?.canStart || !!missingInputs || busy} verify={hasOutputs ? linked.verify : ensurePracticeStarted} select={(run,row)=>chooseRuns(prev=>addCaseSelection(prev,{key:scopeKey,run,row},
         caseScope.task.minimumRuns>caseScope.task.cases.length))}/>}
     {missingInputs && <p>提交前请选择必需的上游成果。</p>}

@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {addCaseSelection,localPlatformCases,matchesPlatformCase,platformRunLists,type CaseSelection} from "./platformCaseRun";
+import {addCaseSelection,localPlatformCases,matchesPlatformCase,platformRunLists,reconcileCaseHistory,type CaseSelection} from "./platformCaseRun";
 
 const launch={courseId:"course",assignmentId:"task",workflowTemplateId:"template",releaseId:"revision",
   caseId:"case",outputInputs:{a:"v1",b:"selected"}};
@@ -62,4 +62,21 @@ it("isolates saved runs by account, assignment, release, work and workflow logic
   expect(platformRunLists([unrelated],first.key,"work","revision",{left:"v2"}).outputs).toEqual([]);
   next.row.document.definition.entryNodeId="revised";
   expect(addCaseSelection([first],next,false)).toEqual([next]);
+});
+
+it("drops retired runs from both input groups only within the refreshed scope",()=>{
+  const retired=choice("old","v1"), newer=choice("new","v2"), other=choice("other","v1");
+  other.key="other/student";
+  const previous=choice("previous","v1");
+  previous.run.launchContext={...launch,releaseId:"previous"};
+  const initial=[retired,newer,other,previous];
+  const refresh=(history:{runId:string;workflowId:string}[])=>
+    reconcileCaseHistory(initial,retired.key,"work","revision",history);
+  const retained=Array.from({length:20},(_,i)=>({workflowId:"work",runId:i===0?"new":"run-"+i}));
+  expect(refresh([...retained,{runId:"old",workflowId:"work"}])).toBe(initial);
+  const after=refresh([...retained,{runId:"old",workflowId:"copy"}]);
+  expect(after).toEqual([newer,other,previous]);
+  expect(platformRunLists(after,retired.key,"work","revision",{left:"v1"}))
+    .toEqual({current:[],outputs:[newer.row]});
+  expect(refresh([])).toEqual([other,previous]);
 });

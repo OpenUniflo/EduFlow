@@ -44,7 +44,7 @@
 | A36 | outputContract、dependencies | 781180e 托管强制引用选做来源拒绝，自行输入后提交、通过与刷新，来源未开始 |
 | A37 | outputSnapshot、classPractice，第 68、80、93 批 | 第 125 批托管两次真实运行、模拟保存被拒、重试到新登录会话，第 126 批记录隔离浏览器上下文读回，未测两台物理设备 |
 | A38 | outputConnections、outputContract、session-flow 第 93 批，runSources 第 126 批 | 246f7c3 托管双字段合并、改选后保存原版本、双下游运行及独立撤销。第 128 批隔离平台浏览器复核原输入及提交计数 |
-| A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 接管、到期、撤权、重加及大图筛选，检查审计链与布局 |
+| A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 第 128 批隔离接管、授权移除、重加、千点分页撤权和筛选坐标核对，待同版助手联验 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器托管保存补充 | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |
 | A42 | courseReferences、platformReferences，第 118 批平台正文副本取消、失败重试、二次编辑，托管验证副本绑定 | 分别对四类改删执行取消、重试，核对整点移动不复制 |

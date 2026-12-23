@@ -30,6 +30,18 @@ export function localPlatformCases(assignment: CourseAssignment, revision: strin
 
 export type CaseSelection = {run: WorkflowRunV2; row: PracticeRun; key: string};
 
+// Reconcile only a successful history read for this work. A failed read
+// cannot distinguish a retired run from a temporarily unavailable one.
+export function reconcileCaseHistory(
+  choices: CaseSelection[], key: string, workflowId: string, releaseId: string,
+  history: readonly Pick<WorkflowRunV2,"runId"|"workflowId">[],
+) {
+  const available = new Set(history.filter(run=>run.workflowId===workflowId).map(run=>run.runId));
+  const next = choices.filter(item=>item.key!==key || item.run.workflowId!==workflowId ||
+    item.run.launchContext?.releaseId!==releaseId || available.has(item.row.runId));
+  return next.length===choices.length ? choices : next;
+}
+
 // A saved output describes its original run. Submission coverage, on the
 // other hand, must match the current selection of upstream versions.
 export function platformRunLists(
