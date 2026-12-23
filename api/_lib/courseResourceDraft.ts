@@ -19,7 +19,7 @@ export async function proposeNodeResources(db:SupabaseClient,owner:string,course
   async function generateBatch(missing: typeof gaps) {
     let feedback="";
     async function generate(){const answer=await generator.generateJson({stage:"coverage",schemaVersion:"1",promptVersion:"course-repair-assets-v3",temperature:0,maxTokens:6200,
-      system:"为一门真实课程的同一知识点补齐可执行的正式教学内容。根据每个给定 id 逐一提供具体示例 lesson、练习 practice、独立检查 check。独立检查须用不同情境或输入，选项确实可以检验完整标准。对于辨别多种情形及后果的标准，给出多个新案例，要求一次正确匹配所有案例与后果；不能完整覆盖则返回 null。要求亲自构建、演示或解释过程等无法仅凭选择证明时 check 为 null，work 明确陈述需评审的真实操作。不得把练习作为证据。每题含情境 prompt、不同选项 options、从零计数的正确项 correct、理由 reason。输出 JSON {items:[{id,lesson,practice,check,work}]}；例题与独立题不得互相泄露答案。不要改写 id。practice 必须是对象，绝不能返回题目字符串或 null。check 可以为 null。问题对象固定为 {\"prompt\":\"情境题干\",\"options\":[\"第一项\",\"第二项\",\"第三项\"],\"correct\":1,\"reason\":\"选择该项的原因\"}，correct 为零基整数，数组选项不能重复。每项必须返回一个完整练习，即使没有可用的独立检查。",
+      system:"为一门真实课程的同一学习点补齐可执行的正式教学内容。根据每个给定 id 逐一提供具体示例 lesson、练习 practice、独立检查 check。独立检查须用不同情境或输入，选项确实可以检验完整标准。对于辨别多种情形及后果的标准，给出多个新案例，要求一次正确匹配所有案例与后果；不能完整覆盖则返回 null。要求亲自构建、演示或解释过程等无法仅凭选择证明时 check 为 null，work 明确陈述需评审的真实操作。不得把练习作为证据。每题含情境 prompt、不同选项 options、从零计数的正确项 correct、理由 reason。输出 JSON {items:[{id,lesson,practice,check,work}]}；例题与独立题不得互相泄露答案。不要改写 id。practice 必须是对象，绝不能返回题目字符串或 null。check 可以为 null。问题对象固定为 {\"prompt\":\"情境题干\",\"options\":[\"第一项\",\"第二项\",\"第三项\"],\"correct\":1,\"reason\":\"选择该项的原因\"}，correct 为零基整数，数组选项不能重复。每项必须返回一个完整练习，即使没有可用的独立检查。",
       user:JSON.stringify({course:dataOrThrow(context.data,context.error,"课程内容"),feedback,standards:missing.map((s,i)=>({id:String(i+1),title:s.title,teaching:s.teaching,independent_check:s.independent_check,work:s.work.map(item => item.rubric)}))})});
       return draft.safeParse(answer.value);
     }

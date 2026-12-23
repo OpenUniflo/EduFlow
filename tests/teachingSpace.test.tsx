@@ -51,7 +51,7 @@ describe("teacher workspace", () => {
     expect(state.owner).toBe("test-teacher");
     expect(html).toContain("教学空间");
     expect(html).toContain("已发布 v4");
-    expect(html).toContain("2 章节 · 3 知识点 · 5 动手任务");
+    expect(html).toContain("2 章节 · 3 学习点 · 5 实践任务");
     expect(html).toContain("测试班");
     expect(html).toContain("/teaching/submissions?pending=1");
     expect(html).toContain("/teaching/courses/test-course?resume=1");

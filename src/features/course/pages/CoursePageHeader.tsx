@@ -32,7 +32,7 @@ export function CoursePageHeader({
 }: CoursePageHeaderProps) {
   const progressLabel = authenticated
     ? `${taskProgress ? "已完成" : "已学"} ${model.learned} / ${model.total}`
-    : `公开课程 · 只读 · ${model.chapterCount} 章 · ${model.total} 个${taskProgress ? "学习点" : "知识点"}`;
+    : `公开课程 · 只读 · ${model.chapterCount} 章 · ${model.total} 个学习点`;
   return <header className="ef-course-page-header">
     <button type="button" className="ef-course-page-back" onClick={onBack} aria-label={`返回${backLabel}`}>
       <ArrowLeft size={16} aria-hidden="true" />
@@ -55,7 +55,7 @@ export function CoursePageHeader({
           <span>已提交 {receiptCounts.submitted} / {receiptCounts.total}</span>
           <span>已通过 {receiptCounts.accepted} / {receiptCounts.total}</span>
         </>}
-        {authenticated && model.currentChapter ? <span className="ef-course-page-current" title="依据课程中正在学习或已有学习记录的知识点">学习记录 · {model.currentChapter}</span> : null}
+        {authenticated && model.currentChapter ? <span className="ef-course-page-current" title="依据课程中正在学习或已有学习记录的学习点">学习记录 · {model.currentChapter}</span> : null}
       </div>
     </div>
     <nav className="ef-course-page-tabs" aria-label="课程视图" role="tablist">

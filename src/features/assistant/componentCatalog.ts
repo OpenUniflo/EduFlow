@@ -60,19 +60,19 @@ export type CatalogComponent = {
 export const assistantComponentCatalog: CatalogComponent[] = [
   {
     id: "assignment", cardType: "practice", panel: "assignment", ref: assistantComponentRefSchemas.practice as z.ZodType<AssistantCardRef>,
-    label: "动手任务卡", purpose: "课程里的一项动手任务：要求、状态和入口。", when: "学习者问某次动手任务要交什么、做到哪了，或当前下一步是一项任务。"
+    label: "实践任务卡", purpose: "课程里的一项实践任务：要求、状态和入口。", when: "学习者问某次实践任务要交什么、做到哪了，或当前下一步是一项任务。"
   },
   {
     id: "submission_form", cardType: "submission", panel: "assignment", ref: assistantComponentRefSchemas.submission as z.ZodType<AssistantCardRef>,
-    label: "提交表单卡", purpose: "一项动手任务的提交入口。", when: "学习者明确要填写备注、附文件或链接并提交这项任务。"
+    label: "提交表单卡", purpose: "一项实践任务的提交入口。", when: "学习者明确要填写备注、附文件或链接并提交这项任务。"
   },
   {
     id: "evaluation", cardType: "evaluation", panel: "assignment", ref: assistantComponentRefSchemas.evaluation as z.ZodType<AssistantCardRef>,
-    label: "动手任务评价卡", purpose: "一次提交的评价结果和逐条反馈。", when: "学习者问某次提交的评价、哪条标准没过，或查看结果。"
+    label: "实践任务评价卡", purpose: "一次提交的评价结果和逐条反馈。", when: "学习者问某次提交的评价、哪条标准没过，或查看结果。"
   },
   {
     id: "progress", cardType: "progress", panel: "records", ref: assistantComponentRefSchemas.progress as z.ZodType<AssistantCardRef>,
-    label: "学习进度卡", purpose: "正在学的课程和已学知识点数量。", when: "学习者问自己学到哪了、整体进度如何。"
+    label: "学习进度卡", purpose: "正在学的课程和已学学习点数量。", when: "学习者问自己学到哪了、整体进度如何。"
   },
   {
     id: "route", cardType: "route", panel: "route", ref: assistantComponentRefSchemas.route as z.ZodType<AssistantCardRef>,
@@ -84,11 +84,11 @@ export const assistantComponentCatalog: CatalogComponent[] = [
   },
   {
     id: "knowledge", cardType: "knowledge", panel: "map", ref: assistantComponentRefSchemas.knowledge as z.ZodType<AssistantCardRef>,
-    label: "知识点卡", purpose: "一个知识节点是什么、我学到哪了；点开在右侧档案详情里查看。", when: "学习者问一个概念或知识点的含义、自己的掌握状态。它不是小练习，不会开始练习。"
+    label: "学习点卡", purpose: "一个知识节点是什么、我学到哪了；点开在右侧档案详情里查看。", when: "学习者问一个概念或学习点的含义、自己的掌握状态。它不是小练习，不会开始练习。"
   },
   {
     id: "mini_map", cardType: "mini_map", panel: "map", ref: assistantComponentRefSchemas.mini_map as z.ZodType<AssistantCardRef>,
-    label: "小地图卡", purpose: "一个知识点周围真实存在的前置、使能、相关关系。", when: "学习者问几个知识点怎么连、先学什么、和什么有关。它画关系，不解释单个知识点。"
+    label: "小地图卡", purpose: "一个学习点周围真实存在的前置、使能、相关关系。", when: "学习者问几个学习点怎么连、先学什么、和什么有关。它画关系，不解释单个学习点。"
   },
   {
     id: "material", cardType: "material", panel: "reader", ref: assistantComponentRefSchemas.material as z.ZodType<AssistantCardRef>,
@@ -96,7 +96,7 @@ export const assistantComponentCatalog: CatalogComponent[] = [
   },
   {
     id: "micro", cardType: "micro", panel: "route", ref: assistantComponentRefSchemas.micro as z.ZodType<AssistantCardRef>,
-    label: "小练习卡", purpose: "课程里的互动小练习，几分钟，边学边答，可就地做。", when: "学习者想做个小练习、练一下某个知识点，或想继续没做完的小练习。不是动手任务。"
+    label: "小练习卡", purpose: "课程里的互动小练习，几分钟，边学边答，可就地做。", when: "学习者想做个小练习、练一下某个学习点，或想继续没做完的小练习。不是实践任务。"
   },
   {
     id: "course_match", cardType: "course_match", panel: "route", ref: assistantComponentRefSchemas.course_match as z.ZodType<AssistantCardRef>,
@@ -122,7 +122,7 @@ export function cardCatalogPrompt() {
     "Zero cards is a normal answer. Plain explanations, small talk, meta questions such as '你能做什么', and cases where no real object was found should have no card. Never invent a card type, object ID, title, duration, percentage or progress number.",
     "A knowledge card describes one point and the learner's state; a mini-map card draws how several points connect. Choose between them from the conversation, not from a fixed question-type table.",
     "Before nominating an object, find it with a read tool in this turn (searchKnowledge/getKnowledge/searchMicro/getCourseContext/searchMaterials/getMaterialContext/getNavigationDecision/getLearnerState/getAssignmentContext, etc.) or use an identity already in the explicit context. Every card must reference a real, visible object. When choosing a 小练习, prefer the current Course; without a Course context choose one the learner can see.",
-    "If the learner wants to practice, nominate a real 小练习 card; never write your own quiz and never call it a 动手任务. Model-written practice questions are explanation aids, stay in prose, and never count as a learning record.",
+    "If the learner wants to practice, nominate a real 小练习 card; never write your own quiz and never call it a 实践任务. Model-written practice questions are explanation aids, stay in prose, and never count as a learning record.",
     "Put displayCard at the exact point in the reply where the card belongs, and do not repeat its numbers in prose."
   ].join("\n");
 }

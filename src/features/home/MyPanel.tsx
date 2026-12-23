@@ -77,7 +77,7 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
             {(!multiple||entry.title!==course.title) && <strong>{course.title}</strong>}
             {multiple && <small>自主学习{course.revision && " · 版本 "+course.revision}</small>}
             {course.nextStep ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}
-            <small>{coursePreviewEnabled && !course.total ? "选学" : <>{coursePreviewEnabled ? "已完成" : "已学"} {course.learned} / {course.total} 个{coursePreviewEnabled ? "学习点" : "知识点"}</>}</small>
+            <small>{coursePreviewEnabled && !course.total ? "选学" : <>{coursePreviewEnabled ? "已完成" : "已学"} {course.learned} / {course.total} 个学习点</>}</small>
           </span></span>
           <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${course.total ? Math.round(course.learned / course.total * 100) : 0}%` }} /></span>
           <ChevronRight size={14} aria-hidden="true" />
@@ -95,5 +95,5 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
 function nextStepKindLabel(kind: MyCourseNextStep["kind"]) {
   if (kind === "micro") return "小练习";
   if (kind === "material") return "资料";
-  return "动手任务";
+  return "实践任务";
 }

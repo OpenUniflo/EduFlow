@@ -257,7 +257,7 @@ function KnowledgeCard({ card, display, actions }: CardProps) {
       card={card}
       display={display}
       icon={<span className="ef-assistant-knowledge-dot" aria-hidden="true" />}
-      footer={<div className="ef-assistant-card-foot"><span>知识点档案</span><button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "knowledge", nodeId: card.nodeId })}>{display.actionLabel ?? "查看知识点"}</button></div>}
+      footer={<div className="ef-assistant-card-foot"><span>学习点档案</span><button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "knowledge", nodeId: card.nodeId })}>{display.actionLabel ?? "查看学习点"}</button></div>}
     />
   </div>;
 }
@@ -298,7 +298,7 @@ function MiniMapCard({ card, display, actions, session }: CardProps) {
         <div className="ef-assistant-map-legend" aria-label="关系图例">
           {Object.entries(miniMapRelationLabel).map(([relation, label]) => <span key={relation}><i className={`is-${relation}`} aria-hidden="true" />{label}</span>)}
         </div>
-        {!layout.nodes.length ? <p className="ef-assistant-card-copy">这个知识点还没有可显示的关系。</p> : null}
+        {!layout.nodes.length ? <p className="ef-assistant-card-copy">这个学习点还没有可显示的关系。</p> : null}
       </div>
     </Frame>
   </div>;
@@ -324,7 +324,7 @@ function RouteCard({ card, display, actions, session, cardKey }: CardProps & { c
         <Play size={14} aria-hidden="true" />{entry.starting ? "正在开始…" : entry.completed ? "再看一遍" : entry.progress ? "继续当前这一步" : action.label || "开始当前这一步"}
       </button>
     : action?.kind === "practice"
-      ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: action.courseId, assignmentId: action.assignmentId })}>{action.label || "打开动手任务"}</button>
+      ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: action.courseId, assignmentId: action.assignmentId })}>{action.label || "打开实践任务"}</button>
       : action?.kind === "course"
         ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: action.courseId })}>{action.label || "查看完整路线"}</button>
         : null;
@@ -383,7 +383,7 @@ function PracticeCard({ card, display, actions }: CardProps) {
     </div>;
   }
   return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} ref={frameRef} data-card-type="practice" data-assignment-id={card.assignmentId} data-course-id={card.courseId}>
-    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>{display.status?.label ?? "动手做一次"}</span><button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId })}>{display.actionLabel ?? "打开动手任务"}</button></div>} />
+    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>{display.status?.label ?? "动手做一次"}</span><button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId })}>{display.actionLabel ?? "打开实践任务"}</button></div>} />
   </div>;
 }
 

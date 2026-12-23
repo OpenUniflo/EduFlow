@@ -45,7 +45,7 @@ function CourseRow({ course, onFocus }: { course: ArchiveCourse; onFocus: (id: s
       <span className="ef-atlas-panel-course-mark" aria-hidden>{course.title.slice(0, 1)}</span>
       <span className="ef-atlas-panel-course-copy">
         <b>{course.title}</b>
-        <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个知识点` : `${course.progress}% · ${course.nextLabel}`}</small>
+        <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个学习点` : `${course.progress}% · ${course.nextLabel}`}</small>
       </span>
       <ChevronRight size={14} aria-hidden />
     </button>
@@ -120,7 +120,7 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
           </>
         ) : view === "compare" ? (
           <>
-            <span><b>{coreCount}</b><small>并集知识点</small></span>
+            <span><b>{coreCount}</b><small>并集学习点</small></span>
             <span><b>{people.length}</b><small>对比人物</small></span>
             <span><b>{courses.length}</b><small>相关课程</small></span>
           </>
@@ -220,7 +220,7 @@ export function ArchivePeopleSharePanel({ people, sessionName, collapsed, onExpa
         {people.filter((person) => person.sample).map((person) => (
           <div className="ef-atlas-person-row" key={person.id} data-preview="sample">
             <Avatar name={shortName(person)} size={28} personColor={person.accent as "me" | "orange" | "cyan" | "rose"} decorative />
-            <span><b>{shortName(person)}</b><small>{person.visibility === "private" ? "仅公开作品" : `公开 ${person.sharedKnowledgeIds?.length ?? person.sharedKnowledgeCount} 个知识点`}</small></span>
+            <span><b>{shortName(person)}</b><small>{person.visibility === "private" ? "仅公开作品" : `公开 ${person.sharedKnowledgeIds?.length ?? person.sharedKnowledgeCount} 个学习点`}</small></span>
             <button type="button" className="ef-atlas-mini-btn" onClick={() => onView(person)}><Eye size={12} aria-hidden />查看</button>
             <button type="button" className="ef-atlas-mini-btn" onClick={() => onCompare(person)}>对比</button>
           </div>

@@ -16,7 +16,7 @@ import type { PillTone } from "@/shared/ui/Pill";
 export const RECORD_TYPE_LABELS: Record<RecordEventType, string> = {
   micro: "小练习完成",
   reading: "课程阅读",
-  practice: "动手任务提交",
+  practice: "实践任务提交",
   evaluation: "评价返回",
   route: "路线版本变更"
 };

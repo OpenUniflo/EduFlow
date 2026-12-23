@@ -165,7 +165,7 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
         <h2><Target size={17} aria-hidden="true" />{goal || showWork ? "课程目标" : "课程概览"}</h2>
         {goalText && <p className="route-goal-text">{goalText}</p>}
         <dl>
-          <div><dt>课程知识点</dt><dd>{authenticated ? `${summary.learned} / ${summary.total} 已学` : `${summary.total} 个`}</dd></div>
+          <div><dt>课程学习点</dt><dd>{authenticated ? `${summary.learned} / ${summary.total} 已学` : `${summary.total} 个`}</dd></div>
           {goal && goal.steps.length > 0 && <div><dt>目标标准</dt><dd>{goal.steps.filter(step => step.proof).length} / {goal.steps.length} 已证明</dd></div>}
         </dl>
         {(decision?.personalLearning?.length || showWork) ? <details ref={evidencePanel} className="route-evidence" onToggle={event => setEvidenceOpen(event.currentTarget.open)}>
@@ -186,7 +186,7 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
         }}>查看待证明标准与可用任务</button>
       </section>}
       {(nextMicro || nextAssignment) && <section className="route-next">
-        <h2><Flag size={16} aria-hidden="true" />下一步 · {nextMicro ? "小练习" : "动手任务"}</h2>
+        <h2><Flag size={16} aria-hidden="true" />下一步 · {nextMicro ? "小练习" : "实践任务"}</h2>
         <h3>{nextMicro?.title ?? nextAssignment?.title}</h3>
         {nextMicro ? <>
           <p>{nextMicro.units.length} 个单元{nextMicro.estimatedMinutes ? ` · 约 ${nextMicro.estimatedMinutes} 分钟` : ""}</p>

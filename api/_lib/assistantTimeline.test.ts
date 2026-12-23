@@ -66,7 +66,7 @@ describe("assistant timeline persistence", () => {
     expect(parts).toEqual([
       { type: "text", text: "回答" },
       { type: "data-tool-progress", data: { toolName: "getCourseContext", label: "读取课程路线" } },
-      { type: "data-tool-progress", data: { toolName: "submitAssignment", label: "提交动手任务" } },
+      { type: "data-tool-progress", data: { toolName: "submitAssignment", label: "提交实践任务" } },
       { type: "data-follow-ups", data: { items: [{ text: "看路线" }, { text: "继续学习" }] } },
       { type: "tool-displayCard", toolCallId: expect.any(String), state: "output-available", input: { cardType: "practice", courseId: "c", assignmentId: "a" }, output: { card: { cardType: "practice", courseId: "c", assignmentId: "a" } } }
     ]);
@@ -143,7 +143,7 @@ describe("assistant timeline persistence", () => {
   });
 
   it("hides legacy operation rows but keeps structured planning results", () => {
-    expect(isVisibleTimelineRow({ message_kind: "action", content: "动手任务已打开" })).toBe(false);
+    expect(isVisibleTimelineRow({ message_kind: "action", content: "实践任务已打开" })).toBe(false);
     expect(isVisibleTimelineRow({ message_kind: "action", content: "完成小练习：X" })).toBe(false);
     expect(isVisibleTimelineRow({ message_kind: "utterance", content: "正常回答" })).toBe(true);
     expect(isVisibleTimelineRow({ message_kind: "action", content: "课程匹配", structured_content: { type: "course_search" } })).toBe(true);

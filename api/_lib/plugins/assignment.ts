@@ -14,7 +14,7 @@ const text = (row: Row, key: string) => String(row[key]);
 
 export const assignmentPlugin: AssistantPlugin = {
   id: "assignment",
-  title: "动手任务与提交",
+  title: "实践任务与提交",
   cards: [
     { cardType: "practice", panel: "assignment" },
     { cardType: "submission", panel: "assignment" },
@@ -23,12 +23,12 @@ export const assignmentPlugin: AssistantPlugin = {
   progress: {
     getAssignmentContext: "读取任务要求",
     getPracticeReviewContext: "读取这次提交",
-    submitAssignment: "提交动手任务",
+    submitAssignment: "提交实践任务",
     withdrawAssignmentSubmission: "撤回提交",
   },
   writes: {
     submitAssignment: {
-      label: "提交动手任务",
+      label: "提交实践任务",
       result: (value) => {
         const output = value && typeof value === "object" ? value as Row : {};
         const error = output.error && typeof output.error === "object" ? output.error as Row : null;

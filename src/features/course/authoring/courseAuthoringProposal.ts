@@ -19,7 +19,7 @@ export function describeCourseAuthoringOperation(operation: CourseAuthoringOpera
   if (operation.type === "addChapter") return `+ 篇章：${operation.chapter.title}`;
   if (operation.type === "renameChapter") return `~ 重命名篇章：${operation.title}`;
   if (operation.type === "moveKnowledge") return `→ 移动 ${operation.nodeId} 到 ${operation.chapterId}`;
-  if (operation.type === "addKnowledgeCandidate") return `+ 草稿知识点：${operation.candidate.title}`;
+  if (operation.type === "addKnowledgeCandidate") return `+ 草稿学习点：${operation.candidate.title}`;
   if (operation.type === "removeKnowledgeCoverage") return `- 从课程移除：${operation.nodeId}`;
   if (operation.type === "addDependency") return `+ 依赖：${operation.edge.source} → ${operation.edge.target}`;
   return `- 依赖：${operation.edgeId}`;

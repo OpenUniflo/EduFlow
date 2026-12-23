@@ -34,7 +34,7 @@ describe("batch 2: one floating object host", () => {
 describe("batch 2: one label source", () => {
   it("maps Knowledge state and scope in one shared module", () => {
     expect(knowledgeStateLabelFor("explore")).toBe("未开始");
-    expect(knowledgeStateLabelFor("practicing")).toBe("动手任务中");
+    expect(knowledgeStateLabelFor("practicing")).toBe("实践中");
     expect(knowledgeScopeLabelFor("global")).toBe("公开可见");
     expect(knowledgeScopeLabelFor("tenant")).toBe("组织可见");
     expect(knowledgeScopeLabelFor("user")).toBe("仅自己可见");
@@ -72,7 +72,7 @@ describe("batch 2: one label source", () => {
 
   it("keeps the card button text aligned with the panel it opens", () => {
     expect(read("src/features/assistant/cards/AssistantCardView.tsx")).toContain("查看课程简介");
-    expect(read("src/features/assistant/cards/AssistantCardView.tsx")).toContain('"查看知识点"');
+    expect(read("src/features/assistant/cards/AssistantCardView.tsx")).toContain('"查看学习点"');
     expect(read("src/features/assistant/components/AssistantTimeline.tsx")).not.toContain("进入课程创建");
   });
 });
@@ -80,7 +80,7 @@ describe("batch 2: one label source", () => {
 describe("batch 2: no hard-coded tool or count rules", () => {
   it("declares progress copy in each plugin and renders only the data", () => {
     expect(read("api/_lib/plugins/micro.ts")).toContain('searchMicro: "查找小练习"');
-    expect(read("api/_lib/plugins/assignment.ts")).toContain('submitAssignment: "提交动手任务"');
+    expect(read("api/_lib/plugins/assignment.ts")).toContain('submitAssignment: "提交实践任务"');
     expect(read("api/_lib/toolProgress.ts")).toContain("assistantPlugins.map((plugin) => plugin.progress)");
     const timeline = read("src/features/assistant/components/AssistantTimeline.tsx");
     expect(timeline).not.toContain("const toolLabel");
@@ -185,7 +185,7 @@ describe("batch 2: page details", () => {
   it("renders independent Assignment steps in the course route", () => {
     const panel = read("src/features/course/path/CourseRoutePanel.tsx");
     expect(panel).toContain("return [knowledge, ...tasks]");
-    expect(panel).not.toContain('"小练习 · 动手任务"');
+    expect(panel).not.toContain('"小练习 · 实践任务"');
   });
 
   it("draws a deterministic mini map with names, a legend and full width", () => {
@@ -218,7 +218,7 @@ describe("batch 2: page details", () => {
     ];
     for (const file of files) {
       const source = read(file);
-      for (const term of ["微学习", "互动微学习", "实训", "实践任务", "快速学习"]) expect(source).not.toContain(term);
+      for (const term of ["微学习", "互动微学习", "实训", "动手任务", "知识点", "快速学习"]) expect(source).not.toContain(term);
     }
   });
 });

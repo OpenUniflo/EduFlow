@@ -78,7 +78,7 @@ export function PersonalKnowledgeView({ session, onLogout, embedded = false }: {
 
   function currentLearning() {
     const target = graph.nodes.find((node) => node.id === graph.summary.currentLearningId);
-    if (!target) return showToast("当前没有在学的知识点");
+    if (!target) return showToast("当前没有在学的学习点");
     locateNode(target);
     showToast(`已定位当前学习：${target.title}`);
   }
@@ -96,7 +96,7 @@ export function PersonalKnowledgeView({ session, onLogout, embedded = false }: {
     if (/探索|关联|结构|薄弱/.test(prompt)) {
       const target = graph.nodes.find((node) => node.status === "explore");
       if (target) locateNode(target);
-      return showToast(target ? `已定位直接关联的未开始知识点：${target.title}` : "当前没有直接一跳的未开始知识点");
+      return showToast(target ? `已定位直接关联的未开始学习点：${target.title}` : "当前没有直接一跳的未开始学习点");
     }
     showToast("可输入当前图中的知识名称进行搜索和定位");
   }
@@ -150,7 +150,7 @@ export function PersonalKnowledgeView({ session, onLogout, embedded = false }: {
           {selectedResources && selectedContext ? <section><h3>学习上下文与资源</h3><KnowledgeContextSelector resources={selectedResources} value={selectedContextId} onChange={(value) => setContextByKnowledge((current) => ({ ...current, [selected.id]: value }))}/>{selectedContext.kind === "course" ? <div className="personal-progress-card"><span><small>{selectedContext.courseTitle}</small><strong>{[selectedContext.chapterTitle, selectedContext.lessonTitle].filter(Boolean).join(" · ") || "课程 Knowledge"}</strong></span></div> : null}<KnowledgeResourceActions context={selectedContext} onMicro={() => void openMicro(selected)} onMaterial={(resource) => void openMaterial(selected, resource)} onAssignment={(resource) => void launchAssignment(resource)}/></section> : null}
           <section><h3>学习与实践证据</h3>{selected.evidence.length ? <div className="personal-drawer-list">{selected.evidence.map((item, index) => <span key={`${item}-${index}`}><small>证据 {String(index + 1).padStart(2, "0")}</small><strong>{item}</strong></span>)}</div> : <div className="personal-empty-analysis"><CircleDot size={18} /><strong>尚无学习证据</strong><p>节点出现在图中不会自动视为已掌握。</p></div>}</section>
           <section><h3>直接知识关系</h3><div className="personal-relation-tags">{incidentEdges.map((edge) => { const other = nodeById.get(edge.source === selected.id ? edge.target : edge.source); return other ? <button key={edge.id} onClick={() => locateNode(other)}><small>{relationLabels[edge.relation]}</small>{other.title}<ArrowRight size={12} /></button> : null; })}</div></section>
-          {selected.status === "explore" ? <div className="personal-explore-note"><CircleDot size={18} /><span><strong>可直接开始的相邻知识点</strong><p>它与至少一个核心节点直接相关，但你还没有开始学习它。</p></span></div> : null}
+          {selected.status === "explore" ? <div className="personal-explore-note"><CircleDot size={18} /><span><strong>可直接开始的相邻学习点</strong><p>它与至少一个核心节点直接相关，但你还没有开始学习它。</p></span></div> : null}
         </> : null}
       </aside>
 
@@ -158,7 +158,7 @@ export function PersonalKnowledgeView({ session, onLogout, embedded = false }: {
         <button onClick={() => sceneRef.current?.zoomBy(1.14)} data-tip="放大" aria-label="放大"><Plus size={17} /></button><button onClick={() => sceneRef.current?.zoomBy(0.88)} data-tip="缩小" aria-label="缩小"><Minus size={17} /></button><button onClick={() => { sceneRef.current?.fit(); showToast("已适配个人知识图"); }} data-tip="适配知识图" aria-label="适配知识图"><Maximize2 size={17} /></button><button onClick={currentLearning} data-tip="定位当前学习" aria-label="定位当前学习"><Crosshair size={17} /></button><span />
         <button onClick={() => { sceneRef.current?.reset(); setSelectedId(null); setSearchMatchId(null); }} data-tip="重置视图" aria-label="重置视图"><RotateCcw size={17} /></button>
       </div>
-      <div className="personal-legend glass-v2"><span><i className="dot mastered" />已掌握</span><span><i className="dot learning" />在学 / 已学 / 动手任务中</span><span><i className="dot explore" />未开始</span><span><i className="diamond" />动手任务验证</span></div>
+      <div className="personal-legend glass-v2"><span><i className="dot mastered" />已掌握</span><span><i className="dot learning" />在学 / 已学 / 实践中</span><span><i className="dot explore" />未开始</span><span><i className="diamond" />实践任务验证</span></div>
       <EduFlowAssistant context={{workspace:"learning",experienceMode:"learn",userRole:session.role,capabilities:session.capabilities,courseId:selectedContext?.kind==="course"?selectedContext.courseId:undefined,knowledgeId:selectedId??undefined}} contextLabel={selected?.title??"我的知识"} drawerOpen={drawerOpen}/>
       <div className={`personal-toast ${toast ? "show" : ""}`}>{toast}</div>
     </main>

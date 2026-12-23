@@ -37,14 +37,14 @@ export function CourseBriefPanel({ accountId, messageId, messages, onClose }: {
     <div className="ef-object-panel-body">
       {brief ? <>
         <dl className="ef-object-definition">
-          <div><dt>目标知识点</dt><dd>{brief.targetKnowledge.length} 个</dd></div>
+          <div><dt>目标学习点</dt><dd>{brief.targetKnowledge.length} 个</dd></div>
           <div><dt>参考资料</dt><dd>{brief.referenceMaterialIntent === "upload_in_creator" ? "进入创建页后补充" : "不需要"}</dd></div>
           {brief.sourceCourseId ? <div><dt>参考课程</dt><dd>{brief.sourceCourseId}</dd></div> : null}
           {brief.requestedAdjustments ? <div><dt>你的调整</dt><dd>{brief.requestedAdjustments}</dd></div> : null}
         </dl>
         {brief.targetKnowledge.length ? <ul className="ef-object-brief-list">
           {brief.targetKnowledge.map((item) => <li key={item.id}><strong>{item.title}</strong>{item.description ? <small>{item.description}</small> : null}</li>)}
-        </ul> : <p className="ef-object-empty">这份简报还没有确定的目标知识点；进入创建页可以继续调整。</p>}
+        </ul> : <p className="ef-object-empty">这份简报还没有确定的目标学习点；进入创建页可以继续调整。</p>}
         <p className="ef-object-note">打开课程工作区可核对目标、继续已保存的设计。</p>
       </> : <p className="ef-object-empty">这份课程简介暂时无法读取，或来自更早的对话。进入课程创建页仍可检查它。</p>}
     </div>

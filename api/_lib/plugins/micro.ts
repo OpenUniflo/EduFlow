@@ -13,7 +13,7 @@ export const microPlugin: AssistantPlugin = {
   },
   tools: ({ client, user, context }) => ({
     searchMicro: tool({
-      description: "Find real published 小练习 (interactive Micro paths) the learner can start. Filter by a Knowledge node and/or a title query. Prefer the current Course; results say which Course each 小练习 belongs to. A 小练习 is not a 动手任务 (Course Assignment).",
+      description: "Find real published 小练习 (interactive Micro paths) the learner can start. Filter by a Knowledge node and/or a title query. Prefer the current Course; results say which Course each 小练习 belongs to. A 小练习 is not a 实践任务 (Course Assignment).",
       inputSchema: z.object({
         query: z.string().trim().min(1).max(300).optional(),
         knowledgeId: assistantToolId.optional(),

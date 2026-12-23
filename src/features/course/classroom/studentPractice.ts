@@ -52,7 +52,7 @@ export function studentPractice(
         id: "assignment:" + task.id, taskId: task.id, deliveryId: row.id,
         nodeId: node.id, title: row.title || task.title,
         chapterId, chapterTitle, chapterNumber: chapters.length,
-        kind: "practice", meta: task.mode==="instruction" ? "一般实践" : "实训任务", status: done ? "done" : "ready",
+        kind: "practice", meta: task.mode==="instruction" ? "一般实践" : "实践任务", status: done ? "done" : "ready",
         stateLabel: studentTaskStatus(row),
       };
       chapter.items.push(step);

@@ -105,7 +105,7 @@ describe("previous panel return", () => {
 
   it("uses one return-label vocabulary for every previous panel", () => {
     expect(panelBackLabel({ kind: "my" })).toBe("返回我的");
-    expect(panelBackLabel(practice)).toBe("返回动手任务");
+    expect(panelBackLabel(practice)).toBe("返回实践任务");
     expect(panelBackLabel({ kind: "route", courseId: "course" })).toBe("返回路线");
     expect(panelBackLabel({ kind: "none" })).toBe("返回");
   });

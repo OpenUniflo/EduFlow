@@ -126,7 +126,7 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
         <span><b>{title}</b><small>课程创建简报 · 草稿未创建</small></span>
       </div>
       <div className="ef-atlas-draft-meta">
-        <span>知识点范围 <b>{knowledgeCount}</b></span>
+        <span>学习点范围 <b>{knowledgeCount}</b></span>
         <span>预计 <b>{weeks}</b> 周</span>
       </div>
       <span className="ef-atlas-draft-hint">点空白处返回星图</span>

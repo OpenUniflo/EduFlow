@@ -8,8 +8,8 @@ export const knowledgePlugin: AssistantPlugin = {
   title: "知识与地图",
   cards: [{ cardType: "knowledge", panel: "map" }, { cardType: "mini_map", panel: "map" }],
   progress: {
-    searchKnowledge: "查找知识点",
-    getKnowledge: "读取知识点",
+    searchKnowledge: "查找学习点",
+    getKnowledge: "读取学习点",
     getKnowledgeNeighbors: "查看知识关联",
   },
   tools: ({ client }) => ({

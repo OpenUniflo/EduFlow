@@ -335,11 +335,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     }
     if (rightPanel.kind === "knowledge") {
       const node = applicationServices.knowledgeRepository.getNode(rightPanel.nodeId, userKnowledgeAccess(session.userId));
-      return { kind: "knowledge", nodeId: rightPanel.nodeId, title: node?.title ?? "知识点" };
+      return { kind: "knowledge", nodeId: rightPanel.nodeId, title: node?.title ?? "学习点" };
     }
     if (rightPanel.kind === "practice") {
       const assignment = applicationServices.courseRepository.getCourse(rightPanel.courseId)?.assignments.find((item) => item.id === rightPanel.assignmentId);
-      return { kind: "practice", courseId: rightPanel.courseId, assignmentId: rightPanel.assignmentId, title: rightPanel.title || assignment?.title || "动手任务" };
+      return { kind: "practice", courseId: rightPanel.courseId, assignmentId: rightPanel.assignmentId, title: rightPanel.title || assignment?.title || "实践任务" };
     }
     if (rightPanel.kind === "route") return { kind: "route", courseId: rightPanel.courseId, title: routeRuntime?.course.title ?? "课程路线" };
     if (rightPanel.kind === "material") {

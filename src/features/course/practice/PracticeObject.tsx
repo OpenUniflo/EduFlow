@@ -298,7 +298,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
           else if (loaded.outcome === "pending") setEvaluationPhase("evaluating");
         }
       })
-      .catch(() => { if (live) setResultError("已保存的动手任务结果暂时无法读取，请重试。"); })
+      .catch(() => { if (live) setResultError("已保存的实践任务结果暂时无法读取，请重试。"); })
       .finally(() => { if (live) setResultLoaded(true); });
     return () => { live = false; };
   }, [courseId, assignmentId, actionRunId, repeatAttemptId, requestedAttemptId]);
@@ -474,7 +474,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     let live = true;
     void apiRequest("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", courseId, assignmentId, repeatAttemptId }) })
       .then(() => refreshLearnerState(session.userId))
-      .catch(() => { if (live) setResultError("再次动手任务暂时无法启动，请稍后重试。"); });
+      .catch(() => { if (live) setResultError("再次实践暂时无法启动，请稍后重试。"); });
     return () => { live = false; };
   }, [actionRunId, assignmentId, courseId, repeatAttemptId, session.userId]);
 
@@ -591,7 +591,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const submitting = busy;
 
   if (!runtime || !assignment) {
-    return <ObjectShell size={size === "immersive" ? "immersive" : "panel"} title="动手任务不存在" kicker="动手任务" context="页面数据" stage={<p className="ef-practice-empty">当前课程或动手任务不存在，无法开始提交。</p>}><p className="ef-practice-empty">当前课程或动手任务不存在，无法开始提交。</p></ObjectShell>;
+    return <ObjectShell size={size === "immersive" ? "immersive" : "panel"} title="实践任务不存在" kicker="实践任务" context="页面数据" stage={<p className="ef-practice-empty">当前课程或实践任务不存在，无法开始提交。</p>}><p className="ef-practice-empty">当前课程或实践任务不存在，无法开始提交。</p></ObjectShell>;
   }
 
   const courseTitle = runtime.course.title;
@@ -801,7 +801,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       setResult(null); setResultError(""); setConfirming(false); setPreviewOpen(false);
       setEvaluationPhase("idle"); setEvaluationError(""); setEvaluationElapsed(0); setNextStep(null);
     } catch (againError) {
-      setError(againError instanceof Error ? againError.message : "再次动手任务暂未启动，请重试。");
+      setError(againError instanceof Error ? againError.message : "再次实践暂未启动，请重试。");
     } finally {
       setStartingRevision(false); setBusy(false);
     }
@@ -824,7 +824,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     ? "任务关联的学习点不可用，请联系教师修复。"
     : eligibility?.reason;
   const requirements = <div className="ef-practice-requirements">
-    <ObjectShellSection icon={<FileText size={15} />} title="要求" description={placement ? "仅实践 · 不考核知识掌握" : `${coverages.length} 个关联知识点`} actions={<Pill tone={checklistCounts.attached === checklistCounts.total ? "ok" : "quiet"}>{checklistCounts.attached} / {checklistCounts.total} 已提供</Pill>}>
+    <ObjectShellSection icon={<FileText size={15} />} title="要求" description={placement ? "仅实践 · 不考核知识掌握" : `${coverages.length} 个关联学习点`} actions={<Pill tone={checklistCounts.attached === checklistCounts.total ? "ok" : "quiet"}>{checklistCounts.attached} / {checklistCounts.total} 已提供</Pill>}>
       <p className="ef-practice-goal">{brief.description}</p>
       <div className="ef-practice-deliverables" aria-label="交付物检查清单">
         {checklist.map((item) => <div key={item.id} className={`ef-practice-deliverable ${item.done ? "is-done" : ""} ${item.required ? "" : "is-optional"}`}>
@@ -838,12 +838,12 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     </ObjectShellSection>
     <details className="ef-practice-details" open={detailsOpen} onToggle={(event) => setDetailsOpen((event.currentTarget as HTMLDetailsElement).open)}>
       <summary><ChevronDown size={14} aria-hidden="true" />详情</summary>
-      <p>{browserAI ? "这次提交由老师审查。" : aiAvailable ? "可交给老师验收，也可交给 AI 评估者逐条核对；两种结果的效力相同。" : "本次动手任务由老师验收；当前提交类型或验收标准不支持 AI 评估者。"}</p>
+      <p>{browserAI ? "这次提交由老师审查。" : aiAvailable ? "可交给老师验收，也可交给 AI 评估者逐条核对；两种结果的效力相同。" : "本次实践任务由老师验收；当前提交类型或验收标准不支持 AI 评估者。"}</p>
       {chapter ? <p>课程章节：{chapter.title}</p> : null}
       <dl className="ef-practice-facts">
         {learnerExpectedOutput ? <div><dt>预期输出</dt><dd>{learnerExpectedOutput}</dd></div> : null}
         <div><dt>验收标准</dt><dd>{displayAcceptanceCriteria.join("；") || "由评估者依据任务要求评价"}</dd></div>
-        <div><dt>{placement ? "所在学习点" : "关联知识点"}</dt><dd>{placement ? pointTitle ?? "不可用" : coverages.map((coverage) => nodeTitle.get(coverage.nodeId) ?? coverage.nodeId).join("、") || "无"}</dd></div>
+        <div><dt>{placement ? "所在学习点" : "关联学习点"}</dt><dd>{placement ? pointTitle ?? "不可用" : coverages.map((coverage) => nodeTitle.get(coverage.nodeId) ?? coverage.nodeId).join("、") || "无"}</dd></div>
       </dl>
     </details>
   </div>;
@@ -866,7 +866,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     {draft.note.trim() ? <li><FileText size={15} aria-hidden="true" /><span><strong>备注</strong><small>{draft.note.trim()}</small></span><Pill tone="quiet">已附</Pill></li> : null}
   </ul>;
 
-  const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次动手任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready} onCancel={() => setConfirming(false)} onConfirm={() => void submit()}>
+  const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次实践任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready} onCancel={() => setConfirming(false)} onConfirm={() => void submit()}>
     {submissionItems}
     <p className="ef-practice-warning" role="note"><AlertTriangle size={15} aria-hidden="true" />提交内容会保存为只读记录；交错了可以撤回这次提交，再重新提交。</p>
     {caseResults?.map(item=><details key={item.runId}><summary>{item.name} · v{item.revision}</summary><pre>{JSON.stringify(item.output,null,2)}</pre></details>)}
@@ -921,15 +921,15 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     </div>
   </div>;
 
-  const eligibilityNotice = blocked && eligibility ? <section className="ef-practice-eligibility" role="status" aria-label="动手任务开始条件">
+  const eligibilityNotice = blocked && eligibility ? <section className="ef-practice-eligibility" role="status" aria-label="实践任务开始条件">
     <AlertTriangle size={18} aria-hidden="true" />
     <div className="ef-practice-eligibility-copy">
-      <strong>还不能开始这次动手任务</strong>
+      <strong>还不能开始这次实践任务</strong>
       <p>{eligibilityReason}</p>
       {missingAssignments.length > 0 && <div className="ef-practice-eligibility-actions">{missingAssignments.map(item =>
         <button key={item.id} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(item.id)}`)}>查看前置任务「{item.title}」<ArrowRight size={14} aria-hidden="true" /></button>
       )}</div>}
-      {missingKnowledgeIds.length ? <div className="ef-practice-eligibility-actions">{missingKnowledgeIds.map((nodeId) => <button key={nodeId} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => learnMissingKnowledge(nodeId)}>{applicationServices.microLearningRepository.getPath(nodeId, {courseId, mode:"learn"}) ? "去学习" : "查看课程知识点"}「{nodeTitle.get(nodeId) ?? nodeId}」<ArrowRight size={14} aria-hidden="true" /></button>)}</div> : null}
+      {missingKnowledgeIds.length ? <div className="ef-practice-eligibility-actions">{missingKnowledgeIds.map((nodeId) => <button key={nodeId} type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => learnMissingKnowledge(nodeId)}>{applicationServices.microLearningRepository.getPath(nodeId, {courseId, mode:"learn"}) ? "去学习" : "查看课程学习点"}「{nodeTitle.get(nodeId) ?? nodeId}」<ArrowRight size={14} aria-hidden="true" /></button>)}</div> : null}
     </div>
   </section> : null;
 
@@ -981,7 +981,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const workBlock = <div className="ef-practice-work">
     {linkedWork ? <div className="ef-practice-linked-work">
       <GitBranch size={18} aria-hidden="true" />
-      <div className="ef-practice-linked-copy"><strong>{linkedWork.name}</strong><small>工作流 · {linkedWork.nodeCount ?? 0} 个节点 · 已关联本次动手任务</small><span>{linkedVersionLabel}</span></div>
+      <div className="ef-practice-linked-copy"><strong>{linkedWork.name}</strong><small>工作流 · {linkedWork.nodeCount ?? 0} 个节点 · 已关联本次实践任务</small><span>{linkedVersionLabel}</span></div>
       <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => setWorkPicker(true)}>更换</button>
     </div> : <div className="ef-practice-work-actions">
       <Button variant={isInstruction ? "secondary" : "primary"} size="32" icon={<Plus size={15} aria-hidden="true" />} onClick={() => setCreateOpen(true)}>新建工作流并关联</Button>
@@ -1080,7 +1080,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
 
   const disabledBody = <div className="ef-practice-disabled" role="status">
     <Lock size={20} aria-hidden="true" />
-    <div><strong>该动手任务类型已停用</strong><p>问答类检查已属于小练习，不再作为成果任务。原有记录保持不变，本页只读展示任务说明。</p></div>
+    <div><strong>该实践任务类型已停用</strong><p>问答类检查已属于小练习，不再作为成果任务。原有记录保持不变，本页只读展示任务说明。</p></div>
     <ObjectShellSection title="任务说明"><p>{brief.description}</p></ObjectShellSection>
   </div>;
 
@@ -1089,9 +1089,9 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     {historySection}
     {outputPanel}
     <GitBranch size={22} aria-hidden="true" />
-    <h3>在作品画布中完成这次动手任务</h3>
+    <h3>在作品画布中完成这次实践任务</h3>
     <p>运行完成后，选择本作业的运行并提交对应版本，由老师验收。</p>
-    {scopedCases ? null : workflowTemplateId ? <Button variant={workflowRun ? "secondary" : "primary"} icon={<ArrowRight size={16} aria-hidden="true" />} disabled={!eligibility?.canStart} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId }, actionRunId))}>进入工作流画布</Button> : <p className="ef-practice-error">该动手任务尚未配置可用的工作流模板。</p>}
+    {scopedCases ? null : workflowTemplateId ? <Button variant={workflowRun ? "secondary" : "primary"} icon={<ArrowRight size={16} aria-hidden="true" />} disabled={!eligibility?.canStart} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId }, actionRunId))}>进入工作流画布</Button> : <p className="ef-practice-error">该实践任务尚未配置可用的工作流模板。</p>}
     {workflowTemplateId && eligibility?.canStart ? <section className="ef-practice-workflow-runs" aria-label="可提交的工作流运行">
       {!scopedCases && workflowRunList === "loading" ? <p role="status">正在读取本作业的运行…</p> : null}
       {!scopedCases && workflowRunList === "failed" ? <p role="alert">运行记录暂时无法读取。<button type="button" onClick={() => setWorkflowRunRefresh(current => current + 1)}>重新读取</button></p> : null}
@@ -1266,10 +1266,10 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const tools = <div className="ef-practice-tools">
     {size === "panel" && returnLabel && <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={returnToLearning}><ArrowLeft size={15} />{returnLabel}</button>}
     {size === "immersive" ? <button type="button" className="ef-home-icon" onClick={returnToLearning} aria-label="返回学习来源" title="返回学习来源"><ArrowLeft size={15} /></button> : null}
-    {onClose ? <button type="button" className="ef-home-icon" onClick={onClose} aria-label="关闭动手任务面板"><X size={15} /></button> : null}
+    {onClose ? <button type="button" className="ef-home-icon" onClick={onClose} aria-label="关闭实践任务面板"><X size={15} /></button> : null}
   </div>;
 
-  const kicker = <span>{result?.attemptNumber ? `动手任务 · ${withdrawnResult?"已撤回 · ":""}第 ${result.attemptNumber} 次尝试` : practiceAttemptKicker(attemptNumber)}</span>;
+  const kicker = <span>{result?.attemptNumber ? `实践任务 · ${withdrawnResult?"已撤回 · ":""}第 ${result.attemptNumber} 次尝试` : practiceAttemptKicker(attemptNumber)}</span>;
   const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""} · 约 {assignment.estimatedMinutes ?? 25} 分钟</span>;
 
   if (size === "immersive") {
@@ -1317,5 +1317,5 @@ function workflowRunSummary(run: WorkflowRunV2, limit: number) {
 }
 
 function PracticeSkeleton() {
-  return <div className="ef-practice-skeleton" role="status" aria-label="正在加载动手任务"><span /><span /><span /><span /></div>;
+  return <div className="ef-practice-skeleton" role="status" aria-label="正在加载实践任务"><span /><span /><span /><span /></div>;
 }

@@ -326,7 +326,7 @@ function LegacyBriefCard({ content, messageId, session, actions }: { content: Co
         title: content.goal,
         kicker: "课程创建简报",
         description: content.requestedAdjustments ?? "课程创建简报",
-        meta: [`目标知识点 ${content.targetKnowledge.length} 项`, content.referenceMaterialIntent === "upload_in_creator" ? "资料在创建页上传" : "资料暂无"],
+        meta: [`目标学习点 ${content.targetKnowledge.length} 项`, content.referenceMaterialIntent === "upload_in_creator" ? "资料在创建页上传" : "资料暂无"],
         actionLabel: "查看课程简介"
       }
     }}

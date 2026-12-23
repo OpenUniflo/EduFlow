@@ -286,7 +286,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
 
   function planningCard(id: string): CourseSearchTimelineContent {
     const card = current?.messages.find(message => message.id === id)?.metadata?.structuredContent;
-    if (card?.type !== "course_search" || card.plan.resolution.status !== "ready") throw new Error("请先生成包含目标知识点的学习规划。");
+    if (card?.type !== "course_search" || card.plan.resolution.status !== "ready") throw new Error("请先生成包含目标学习点的学习规划。");
     return card;
   }
 

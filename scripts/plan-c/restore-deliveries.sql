@@ -34,9 +34,14 @@ do $$
 declare item record;
 begin
  for item in select distinct course,edition from expected order by course,edition loop
-  insert into public.course_authoring_drafts(course_id,author_user_id,schema_version,payload,revision)
-   values('sample-'||item.course,pg_temp.sample_id('teacher',1),2,'{"state":{}}',item.edition)
-   on conflict(course_id) do update set revision=excluded.revision;
+  -- Mirror authoring's insert / compare-and-swap. INSERT ... ON CONFLICT
+  -- fires the version reservation first, consuming the same revision twice.
+  update public.course_authoring_drafts set revision=item.edition
+    where course_id='sample-'||item.course and revision=item.edition-1;
+  if not found then
+    insert into public.course_authoring_drafts(course_id,author_user_id,schema_version,payload,revision)
+      values('sample-'||item.course,pg_temp.sample_id('teacher',1),2,'{"state":{}}',item.edition);
+  end if;
   insert into public.class_course_editions(course_id,revision,course_map)
    values('sample-'||item.course,item.edition,'{"title":"Sample","chapters":[]}');
  end loop;

@@ -250,7 +250,7 @@ function ghostPeekHtml(node: StageNode) {
     return `<span class="ef-imm-ghost-peek"><strong>${escapeHtml(node.title)}</strong><small>${escapeHtml(node.statusLine ?? node.meta ?? "知识")}</small></span>`;
   }
   if (node.kind === "assignment") {
-    const code = node.code ? `动手任务 ${escapeHtml(node.code)}` : "动手任务";
+    const code = node.code ? `实践任务 ${escapeHtml(node.code)}` : "实践任务";
     return `<span class="ef-imm-ghost-peek"><strong><em>${code}</em>${escapeHtml(node.title)}</strong><small>${escapeHtml(node.statusLine ?? "")}</small></span>`;
   }
   return "";

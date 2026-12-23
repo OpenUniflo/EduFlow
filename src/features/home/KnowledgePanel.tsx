@@ -25,7 +25,7 @@ export function KnowledgePanel({ session, nodeId, archiveHref, onClose, onOpenCo
   const node = model?.nodeById.get(selectedId) ?? null;
   const communities = useMemo(() => model ? communityByNodeId(detectAtlasCommunities(model.nodes, model.edges)) : new Map(), [model]);
   if (!model || !node) {
-    return <aside className="ef-home-knowledge-panel" aria-label="知识点档案"><p className="ef-home-knowledge-empty">这个知识点暂时无法加载。</p></aside>;
+    return <aside className="ef-home-knowledge-panel" aria-label="学习点档案"><p className="ef-home-knowledge-empty">这个学习点暂时无法加载。</p></aside>;
   }
   return <aside className="ef-home-knowledge-panel" aria-label={`${node.title} 知识详情`}>
     <ArchiveNodePanel

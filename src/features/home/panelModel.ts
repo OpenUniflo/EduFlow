@@ -122,7 +122,7 @@ export function buildTeacherReminders(submissions: ReadonlyArray<{ status: strin
   return [
     {
       id: "pending-practices",
-      label: `待审核动手任务 · ${pending.length} 项`,
+      label: `待审核实践任务 · ${pending.length} 项`,
       count: pending.length,
       source: panelSectionSource("teacher")
     }

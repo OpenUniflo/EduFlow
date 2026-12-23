@@ -100,7 +100,7 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
   if (new Set(assignmentOrders).size !== assignmentOrders.length) fatal.push({ code: "duplicate-assignment-order", message: "Assignment 顺序必须在课程范围唯一。" });
   const assetAudit = auditCourseAssetCoverage(editable);
   const candidates = state.addedKnowledgeCandidates.filter((candidate) => courseNodeIds.has(candidate.id));
-  if (candidates.length) warnings.push({ code: "draft-candidate", message: `${candidates.length} 个课程草稿知识点尚未进入全局治理。` });
+  if (candidates.length) warnings.push({ code: "draft-candidate", message: `${candidates.length} 个课程草稿学习点尚未进入全局治理。` });
   const misplaced=state.microPaths?.filter(path=>path.status==="published" && !courseNodeIds.has(path.knowledgeId)
     && path.courseId===runtime.course.id && path.scope==="course" && !state.microEdits?.some(row=>row.id===path.id)) ?? [];
   if(misplaced.length)warnings.push({code:"micro-location-review",message:

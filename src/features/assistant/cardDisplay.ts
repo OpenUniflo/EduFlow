@@ -68,7 +68,7 @@ export function routeCardDisplay(source: RouteCardSource): AssistantCardDisplay 
   const action: NonNullable<AssistantCardDisplay["action"]> = current?.kind === "micro"
     ? { kind: "micro", pathId: current.pathId, knowledgeId: current.nodeId, courseId: source.courseId, label: "开始当前这一步" }
     : current?.kind === "practice"
-      ? { kind: "practice", courseId: source.courseId, assignmentId: current.assignmentId, label: "打开动手任务" }
+      ? { kind: "practice", courseId: source.courseId, assignmentId: current.assignmentId, label: "打开实践任务" }
       : { kind: "course", courseId: source.courseId, label: "查看完整路线" };
   const microCount = steps.filter((step) => step.kind === "micro").length;
   const practiceCount = steps.filter((step) => step.kind === "practice").length;
@@ -82,10 +82,10 @@ export function routeCardDisplay(source: RouteCardSource): AssistantCardDisplay 
     kicker: "课程路线",
     description: segment.complete
       ? "这一段已经完成。"
-      : `${microCount} 个小练习${practiceCount ? ` + ${practiceCount} 个动手任务` : ""}${segment.totalMinutes ? `，约 ${segment.totalMinutes} 分钟` : ""}。`,
+      : `${microCount} 个小练习${practiceCount ? ` + ${practiceCount} 个实践任务` : ""}${segment.totalMinutes ? `，约 ${segment.totalMinutes} 分钟` : ""}。`,
     meta: [
       `${segment.completedCount} / ${steps.length} 步`,
-      segment.boundaryNodeId ? "到第一个动手任务" : "整门课程"
+      segment.boundaryNodeId ? "到第一个实践任务" : "整门课程"
     ],
     status,
     steps: steps.map((step) => ({
@@ -93,7 +93,7 @@ export function routeCardDisplay(source: RouteCardSource): AssistantCardDisplay 
       title: step.title,
       state: step.status === "done" ? "done" as const : step.status === "now" ? "now" as const : "quiet" as const,
       meta: step.kind === "practice"
-        ? `动手任务${step.minutes ? ` · 约 ${step.minutes} 分钟` : ""}`
+        ? `实践任务${step.minutes ? ` · 约 ${step.minutes} 分钟` : ""}`
         : `小练习${step.minutes ? ` · 约 ${step.minutes} 分钟` : ""}`
     })),
     action
@@ -116,9 +116,9 @@ export function practiceCardDisplay(
   const presentation = assignmentStatusPresentation(source.status, source.evaluation);
   return {
     title: source.title,
-    kicker: kind === "submission" ? "提交表单" : "动手任务",
+    kicker: kind === "submission" ? "提交表单" : "实践任务",
     ...(source.description ? { description: source.description } : {}),
-    meta: [source.estimatedMinutes == null ? "动手做一次" : `约 ${source.estimatedMinutes} 分钟`, `${source.knowledgeCount} 个知识点`],
+    meta: [source.estimatedMinutes == null ? "动手做一次" : `约 ${source.estimatedMinutes} 分钟`, `${source.knowledgeCount} 个学习点`],
     status: { label: presentation.label, tone: presentation.tone },
     actionLabel: kind === "submission" ? "打开提交表单" : assignmentActionLabel(source.status, source.evaluation)
   };
@@ -136,7 +136,7 @@ export type EvaluationCardSource = {
 export function evaluationCardDisplay(source: EvaluationCardSource): AssistantCardDisplay {
   return {
     title: source.assignmentTitle,
-    kicker: "动手任务评价",
+    kicker: "实践任务评价",
     ...(source.feedbackMessage ? { description: source.feedbackMessage } : {}),
     meta: [
       source.attemptNumber ? `第 ${source.attemptNumber} 次提交` : "这次提交",
@@ -166,7 +166,7 @@ export function chapterCardDisplay(source: ChapterCardSource): AssistantCardDisp
     title: source.title,
     kicker: `第 ${source.order} 章`,
     ...(source.outcome ? { description: source.outcome } : {}),
-    meta: [`${total} 个知识点`, `${done} 个已学`],
+    meta: [`${total} 个学习点`, `${done} 个已学`],
     status: done >= total && total ? { label: "已学完", tone: "ok" } : done ? { label: "在学", tone: "brand" } : { label: "未开始", tone: "quiet" },
     percent: total ? Math.round(done / total * 100) : 0,
     actionLabel: "打开这一章"
@@ -203,7 +203,7 @@ export function courseMatchCardDisplay(card: Extract<AssistantCardRef, { cardTyp
   return {
     title: "课程匹配",
     kicker: items.some((item) => item.microCount > 0) ? "可以马上开始的课程" : "课程匹配",
-    description: source.targetTitles.length ? `目标知识点：${source.targetTitles.join("、")}` : source.goalText,
+    description: source.targetTitles.length ? `目标学习点：${source.targetTitles.join("、")}` : source.goalText,
     items: items.map(({ microCount: _microCount, matched: _matched, ...item }) => item),
     actionLabel: "查看课程"
   };
@@ -220,11 +220,11 @@ export function knowledgeCardDisplay(source: KnowledgeCardSource): AssistantCard
   const status = (source.status ?? "explore") as KnowledgeState;
   return {
     title: source.title,
-    kicker: "知识点",
+    kicker: "学习点",
     ...(source.description ? { description: source.description } : {}),
     meta: [knowledgeScopeLabelFor(source.scope)],
     status: { label: knowledgeStateLabelFor(source.status), tone: knowledgeStateTone(status) },
-    actionLabel: "查看知识点"
+    actionLabel: "查看学习点"
   };
 }
 
@@ -232,9 +232,9 @@ export function miniMapCardDisplay(source: { title: string; edgeCount: number })
   return {
     title: source.title,
     kicker: "小地图",
-    description: "这张图只画这个知识点周围真实存在的关系。",
+    description: "这张图只画这个学习点周围真实存在的关系。",
     meta: [`${source.edgeCount} 条关系`],
-    actionLabel: "查看知识点"
+    actionLabel: "查看学习点"
   };
 }
 
@@ -248,7 +248,7 @@ export function progressCardDisplay(source: ProgressCardSource): AssistantCardDi
     return [{
       id: course.id,
       title: course.title,
-      meta: `${done} / ${course.nodeIds.length} 个知识点已学`,
+      meta: `${done} / ${course.nodeIds.length} 个学习点已学`,
       state: done >= course.nodeIds.length && course.nodeIds.length ? "done" as const : done ? "now" as const : "quiet" as const
     }];
   });

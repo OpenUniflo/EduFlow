@@ -62,6 +62,6 @@ describe("route selection is presentation-only", () => {
     const afterSecond = steps.map((step) => `${step.style.left}|${step.style.top}`);
     expect(afterSecond).toEqual(before);
     expect(container.querySelector(".ef-imm-route-action")?.getAttribute("data-route-action-index")).toBe("2");
-    expect(container.querySelector(".ef-imm-route-action")?.textContent).toContain("完成前置知识点后解锁");
+    expect(container.querySelector(".ef-imm-route-action")?.textContent).toContain("完成前置学习点后解锁");
   });
 });

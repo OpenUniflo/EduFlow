@@ -113,7 +113,7 @@ export function CourseRoutePanel({
           status: done ? "done" : currentId === id && (task.eligibility.canStart || awaiting===task) ? "current" : task.eligibility.canStart || task.eligibility.viewOnly ? "ready" : "locked",
           stateLabel: done && task.status==="submitted" ? "已提交 · 已完成" : assignmentStatusPresentation(task.status).label,
           minutes: task.estimatedMinutes,
-          meta: weight ? `动手任务 · 占总评 ${weight}%` : "动手任务"
+          meta: weight ? `实践任务 · 占总评 ${weight}%` : "实践任务"
         };
       });
       return [knowledge, ...tasks];
@@ -169,8 +169,8 @@ export function CourseRoutePanel({
     const description = task?.assignment.description || projection.detailsByNode.get(step.id)?.description;
     const nextKnowledge = task && !task.required ? layout.steps.slice(step.index + 1).find((item) => item.kind === "micro" && item.status === "ready") : undefined;
     const shell = <ObjectShell size="panel" className="ef-course-route-detail" dataFloatingPanel={!detailHost}
-      title={step.title} kicker={task ? "动手任务" : detailHost && action.pathId ? "小练习" : "知识点"} icon={task ? <Wrench size={17} /> : <BookOpen size={17} />}
-      context={detailHost && action.pathId ? [step.minutes && `约 ${step.minutes} 分钟`, `${coursePreviewEnabled?"学习点":"知识点"}：${step.stateLabel}`].filter(Boolean).join(" · ") : step.meta ?? step.stateLabel}
+      title={step.title} kicker={task ? "实践任务" : detailHost && action.pathId ? "小练习" : "学习点"} icon={task ? <Wrench size={17} /> : <BookOpen size={17} />}
+      context={detailHost && action.pathId ? [step.minutes && `约 ${step.minutes} 分钟`, `学习点：${step.stateLabel}`].filter(Boolean).join(" · ") : step.meta ?? step.stateLabel}
       tools={!detailHost && <button type="button" className="ef-home-icon" aria-label="关闭节点详情" onClick={close}><X size={16} /></button>}
       footer={<div className="ef-course-route-detail-actions">
         {step.status !== "locked" && action.kind !== "none" && <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(action)}>
@@ -186,7 +186,7 @@ export function CourseRoutePanel({
           return <li key={id}><span>{projection.titleByNode.get(id) ?? id} · {learned ? "已学" : "待学习"}</span>
             {!learned && related?.kind === "micro" && <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => onStart(actionFor(related))}>去学习</button>}
           </li>;
-        })}</ul> : <p>无先修知识点</p>}
+        })}</ul> : <p>无先修学习点</p>}
       </section>
       {task && <>
         {task.eligibility.reason && <p role="status">{task.eligibility.reason}</p>}

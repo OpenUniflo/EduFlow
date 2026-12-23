@@ -36,7 +36,7 @@ export function practiceWithdrawConfirmation(attemptNumber?: number) {
 
 /** One practice task, one attempt at a time. The number is the attempt being edited or reviewed. */
 export function practiceAttemptKicker(attemptNumber: number) {
-  return `动手任务 · 第 ${Math.max(1, Math.round(attemptNumber))} 次尝试`;
+  return `实践任务 · 第 ${Math.max(1, Math.round(attemptNumber))} 次尝试`;
 }
 
 export type PracticeDraft = {

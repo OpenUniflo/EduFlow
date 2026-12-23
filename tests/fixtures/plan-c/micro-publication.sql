@@ -23,7 +23,9 @@ begin
   path:=jsonb_build_object('id','sample-fresh','courseId',course,'knowledgeId',point,'scope','course',
     'title','New','mode','learn','required',false,'estimatedMinutes',1,'units',
     '[{"id":"unit","position":0,"title":"Unit","estimatedMinutes":1,"steps":[{"id":"step","kind":"explanation","title":"One","body":"Text"}]}]'::jsonb);
-  draft:=jsonb_build_object('microPathsEdited',true,'microPaths',jsonb_build_array(path),
+  set constraints public.track_library_publication immediate;
+  draft:=jsonb_build_object('pointReferences',jsonb_build_object(point,jsonb_build_object('revisionId',point||':r1')),
+    'microPathsEdited',true,'microPaths',jsonb_build_array(path),
     'microEdits','[{"id":"sample-fresh"}]'::jsonb);
   insert into public.course_authoring_drafts(course_id,author_user_id,schema_version,payload)
     values(course,actor,2,jsonb_build_object('state',draft,'previewRuntime',jsonb_build_object(
@@ -31,7 +33,9 @@ begin
       'chapters','[{"id":"ch","title":"Chapter","order":0}]'::jsonb,
       'lessons','[{"id":"l","chapterId":"ch","title":"Lesson","order":0}]'::jsonb,
       'curriculumCoverages',jsonb_build_array(jsonb_build_object('id','cc','lessonId','l','nodeId',point,'role','introduce','order',0)))));
-  perform public.publish_platform_tasks(course,1,actor,'[]');
+  perform public.publish_platform_tasks(course,1,actor,'[]',jsonb_build_object('chapters',
+    jsonb_build_array(jsonb_build_object('id','ch','nodes',jsonb_build_array(
+      jsonb_build_object('id',point,'revisionId',point||':r1','tasks','[]'::jsonb))))));
   if not exists(select from public.micro_learning_paths p where to_jsonb(p)=frozen)
     or not exists(select from public.micro_steps where id='step') then raise exception 'Unexpected replacement'; end if;
   begin

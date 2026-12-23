@@ -226,7 +226,7 @@ export function buildPracticeCards(graphData: CourseGraphData): Map<string, Cour
         kind: "empty",
         assignmentIds: [],
         count: 0,
-        title: "暂无对应动手任务",
+        title: "暂无对应实践任务",
         code: "",
         status: "not_started",
         x: 0,

@@ -300,7 +300,7 @@ export function ClassCourseCanvas({
       >
         {pending ||
           (practicePlan && !total ? (
-            <p className="cw-course-empty">暂无实训任务</p>
+            <p className="cw-course-empty">暂无实践任务</p>
           ) : !map.chapters.length ? (
             <div className="cw-course-empty">
               {edit ? (

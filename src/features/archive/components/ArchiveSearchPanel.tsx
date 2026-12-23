@@ -30,13 +30,13 @@ export function ArchiveSearchPanel({ pointFilter, belowStrip, catalog, guest, qu
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
   const filtered=!!pointFilter?.value;
-  const placeholder = filtered ? "搜索筛选范围内的学习点" : guest ? "搜索课程或知识点" : "搜索课程、知识点或同学";
+  const placeholder = filtered ? "搜索筛选范围内的学习点" : guest ? "搜索课程或学习点" : "搜索课程、学习点或同学";
   const noResult = Boolean(query.trim() && results?.empty && !searching);
   return (
     <section id={catalog ? "atlas-discover" : undefined} className={`ef-archive-search-panel ${belowStrip ? "is-below-strip" : ""}`} aria-label="地图搜索">
       <header className="ef-archive-search-head">
         <span className="ef-archive-panel-kicker"><Search size={14} aria-hidden />{catalog ? "课程与搜索" : "搜索"}</span>
-        <span className="ef-archive-panel-meta">{results ? `${results.knowledge.total} 个知识点 · ${results.courses.total} 门课程 · ${results.people.total} 位同学` : catalog ? `${catalog.length} 门课程` : "课程与知识"}</span>
+        <span className="ef-archive-panel-meta">{results ? `${results.knowledge.total} 个学习点 · ${results.courses.total} 门课程 · ${results.people.total} 位同学` : catalog ? `${catalog.length} 门课程` : "课程与知识"}</span>
         <button type="button" className="ef-archive-search-close" onClick={onClose} aria-label="关闭搜索"><X size={14} aria-hidden /></button>
       </header>
       <label className="ef-archive-search-field">
@@ -77,8 +77,8 @@ export function ArchiveSearchPanel({ pointFilter, belowStrip, catalog, guest, qu
       {results && !noResult ? (
         <div className="ef-archive-search-results">
           {results.knowledge.items.length ? (
-            <section className="ef-archive-result-group" aria-label="知识点">
-              <div className="ef-archive-result-head"><b>知识点</b><span>{results.knowledge.total} 个命中</span></div>
+            <section className="ef-archive-result-group" aria-label="学习点">
+              <div className="ef-archive-result-head"><b>学习点</b><span>{results.knowledge.total} 个命中</span></div>
               {results.knowledge.items.slice(0, filtered ? undefined : 3).map(({ node, hitIndex }) => (
                 <button type="button" key={node.id} className="ef-archive-result-row" onClick={() => onSelectNode(node.id)}>
                   <span className="ef-archive-result-number">{String(hitIndex + 1).padStart(2, "0")}</span>
@@ -88,7 +88,7 @@ export function ArchiveSearchPanel({ pointFilter, belowStrip, catalog, guest, qu
               ))}
               {filtered && results.knowledge.total>results.knowledge.items.length &&
                 <button type="button" className="ef-archive-result-row" onClick={pointFilter?.more}>加载更多学习点</button>}
-              {!filtered && results.knowledge.total > 3 ? <p className="ef-archive-result-more">地图上还有 {Math.min(5, results.knowledge.total) - 3} 个命中知识点</p> : null}
+              {!filtered && results.knowledge.total > 3 ? <p className="ef-archive-result-more">地图上还有 {Math.min(5, results.knowledge.total) - 3} 个命中学习点</p> : null}
             </section>
           ) : null}
           {results.courses.items.length ? (
@@ -97,7 +97,7 @@ export function ArchiveSearchPanel({ pointFilter, belowStrip, catalog, guest, qu
               {catalog ? <ArchiveCourseRows courses={results.courses.items.map(hit => hit.course)} onFocusCourse={onFocusCourse} onOpenCourse={onOpenCourse} /> : results.courses.items.slice(0, 3).map(({ course, matchedKnowledgeIds }) => (
                 <button type="button" key={course.id} className="ef-archive-result-row" onClick={() => onFocusCourse(course.id)}>
                   <span className="ef-archive-result-course"><BookOpen size={14} aria-hidden /></span>
-                  <span><b title={course.title}>{course.title}</b><small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision} · ${course.assignmentCount} 项任务` : `命中 ${matchedKnowledgeIds.length} 个知识点 · ${course.knowledgeCount} 个知识点 · ${course.chapterCount} 章`}</small></span>
+                  <span><b title={course.title}>{course.title}</b><small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision} · ${course.assignmentCount} 项任务` : `命中 ${matchedKnowledgeIds.length} 个学习点 · ${course.knowledgeCount} 个学习点 · ${course.chapterCount} 章`}</small></span>
                   <em>{course.state === "active" ? `在学 ${course.progress}%` : course.state === "draft" ? "草稿" : "未加入"}</em>
                 </button>
               ))}

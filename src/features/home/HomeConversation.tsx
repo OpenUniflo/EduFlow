@@ -317,7 +317,7 @@ function PreviewPersonCard({ person }: { person: FollowedPerson }) {
           <PreviewBadge />
         </div>
         {isPrivate ? <div className="ef-home-person-private"><strong>对方未公开学习进度</strong><p>可以请 TA 分享，或先查看公开地图。预览不会展示分数、失败尝试、对话或 AI 评价。</p></div> : <div className="ef-home-person-progress">
-          <div><span>公开进度</span><strong>{person.sharedKnowledgeCount} 个知识点</strong></div>
+          <div><span>公开进度</span><strong>{person.sharedKnowledgeCount} 个学习点</strong></div>
           <div className="ef-home-person-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, person.sharedKnowledgeCount * 6)}%` }} /></div>
           <p>{person.activityLabel}</p>
         </div>}

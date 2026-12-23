@@ -28,7 +28,7 @@ function CourseRow({ course, focused, onFocus, onOpen, onOpenChapters }: { cours
       <button type="button" className="ef-archive-course-open" onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())} aria-label={`进入 ${course.title}`}><ArrowRight size={14} aria-hidden /></button>
       {focused ? (
         <div className="ef-archive-course-detail">
-          <div className="ef-archive-course-detail-progress"><span>{course.classroom ? "知识点学习进度" : "动手任务进度"} <b>{course.progress}%</b></span><i aria-hidden><b style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></i></div>
+          <div className="ef-archive-course-detail-progress"><span>{course.classroom ? "学习点学习进度" : "实践任务进度"} <b>{course.progress}%</b></span><i aria-hidden><b style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></i></div>
           <small>{course.nextLabel}</small>
           <div className="ef-archive-course-detail-actions">
             <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}>进入课程</button>
@@ -78,7 +78,7 @@ export function ArchiveCoursePanel({ model, focusedCourseId, guest, listMode, er
       ) : (
         <button type="button" className="ef-archive-search-trigger" onClick={onOpenSearch}>
           <Search size={15} aria-hidden />
-          <span>搜索课程、知识点或同学</span>
+          <span>搜索课程、学习点或同学</span>
           <kbd>⌘K</kbd>
         </button>
       )}
@@ -87,11 +87,11 @@ export function ArchiveCoursePanel({ model, focusedCourseId, guest, listMode, er
         <>
           <p className="ef-archive-cached-note"><span aria-hidden>●</span>{listMode ? "星图暂时不可用，已改用列表查看。" : "星图缓存已保留；切到列表可查看缓存知识。"}</p>
           {listMode ? <div className="ef-archive-cached-list">
-            <div className="ef-archive-cached-head"><b>已缓存的知识点</b><span>{cached.length || list.length} / {model.nodes.length}</span></div>
+            <div className="ef-archive-cached-head"><b>已缓存的学习点</b><span>{cached.length || list.length} / {model.nodes.length}</span></div>
             {list.map((node) => (
               <button type="button" key={node.id} onClick={() => onSelectCached(node.id)} className="ef-archive-cached-row">
                 <span className={`ef-archive-cached-dot status-${node.status}`} aria-hidden />
-                <span><b>{node.title}</b><small>{node.domainTitle} · {node.courseContexts[0]?.courseTitle ?? "全局知识点"}</small></span>
+                <span><b>{node.title}</b><small>{node.domainTitle} · {node.courseContexts[0]?.courseTitle ?? "全局学习点"}</small></span>
                 <em>{node.isMine ? knowledgeStateLabelFor(node.status) : knowledgeScopeLabelFor(node.scope)}</em>
               </button>
             ))}

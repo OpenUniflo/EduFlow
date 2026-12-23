@@ -19,8 +19,8 @@ type Menu = { kind: "at" | "slash"; query: string; start: number } | null;
 const SLASH_COMMANDS: SlashCommand[] = [
   { id: "progress", label: "看我学到哪了", detail: "读真实学习进度", prompt: "我学到哪了？给我看看真实的学习进度。" },
   { id: "route", label: "看当前路线", detail: "读当前课程路线和下一步", prompt: "给我看看当前课程的路线和下一步。" },
-  { id: "draft", label: "帮我看看草稿", detail: "只给反馈，不提交", prompt: "帮我看看我现在打开的动手任务草稿，先给反馈，不要提交。" },
-  { id: "requirements", label: "打开任务要求", detail: "打开右侧任务面板", prompt: "打开当前动手任务的要求。" }
+  { id: "draft", label: "帮我看看草稿", detail: "只给反馈，不提交", prompt: "帮我看看我现在打开的实践任务草稿，先给反馈，不要提交。" },
+  { id: "requirements", label: "打开任务要求", detail: "打开右侧任务面板", prompt: "打开当前实践任务的要求。" }
 ];
 
 function fetchMentions(query: string, cursor?: string | null) {
@@ -63,7 +63,7 @@ export function HomeComposer({
   onChange,
   onSubmit,
   onStop,
-  placeholder = "问知识点、看路线、读资料，或拖入文件交任务",
+  placeholder = "问学习点、看路线、读资料，或拖入文件交任务",
   hint,
   submitLabel = "发送",
   disabled = false,
@@ -353,7 +353,7 @@ export function HomeComposer({
 }
 
 function kindLabel(kind: ComposerMention["kind"]) {
-  return kind === "task" ? "动手任务" : kind === "course" ? "课程" : kind === "knowledge" ? "知识点" : "资料";
+  return kind === "task" ? "实践任务" : kind === "course" ? "课程" : kind === "knowledge" ? "学习点" : "资料";
 }
 
 function hostOf(url: string) {

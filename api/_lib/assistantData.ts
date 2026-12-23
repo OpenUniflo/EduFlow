@@ -304,7 +304,7 @@ export async function searchMicro(client: SupabaseClient, user: User, input: { q
         scope: text(row, "scope")
       };
     }),
-    distinction: "This is the real 小练习 (Micro) catalog. A 动手任务 is a Course Assignment, not a Micro."
+    distinction: "This is the real 小练习 (Micro) catalog. A 实践任务 is a Course Assignment, not a Micro."
   };
 }
 

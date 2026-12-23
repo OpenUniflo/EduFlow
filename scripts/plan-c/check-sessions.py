@@ -45,9 +45,39 @@ def pg(*command, sql=None):
          "PGHOST=/var/run/postgresql", *command], input=sql, text=True)
 
 
+def service_token(role):
+    return jwt.encode({"role": role, **({"aud":"authenticated"} if role == "service_role" else {}),
+                       "exp": int(time.time()) + 360}, SECRET, algorithm="HS256")
+
+
+def recovered_login(previous, credentials):
+    # Verify the old session before creating new sessions against restored Auth.
+    # Passwords never enter child process environments, reports or fixtures.
+    from urllib.request import Request
+    original = json.loads(previous["sessions"])
+    student = previous["student"]
+    with client.open(Request(AUTH + "/user", headers={"Authorization":"Bearer " + original[student]}), timeout=10) as response:
+        if json.load(response)["id"] != student:
+            raise RuntimeError("Original session identity changed")
+    sessions = {}
+    for name in original:
+        owner = student if name == "second-login" else name
+        request = Request(AUTH + "/token?grant_type=password", data=json.dumps(credentials[owner]).encode(),
+                          headers={"Content-Type":"application/json"})
+        with client.open(request, timeout=10) as response:
+            login = json.load(response)
+        token = login["access_token"]
+        if login["user"]["id"] != owner or token in original.values() or token in sessions.values():
+            raise RuntimeError("Expected independent recovered sessions")
+        sessions[name] = token
+    print("PASS original session plus fresh password logins",len(sessions))
+    return dict(previous, LOCAL_TOKEN=service_token("service_role"), LOCAL_ANON=service_token("anon"),
+                sessions=json.dumps(sessions))
+
+
 def seed():
-    token = jwt.encode({"role": "service_role", "aud": "authenticated",
-                        "exp": int(time.time()) + 360}, SECRET, algorithm="HS256")
+    token = service_token("service_role")
+    credentials = {}
 
     def request(path, payload):
         from urllib.request import Request
@@ -69,6 +99,7 @@ def seed():
             raise RuntimeError("Wrong test session")
         ids[role] = str(uuid.UUID(account["id"]))
         sessions[ids[role]] = session["access_token"]
+        credentials[ids[role]] = payload
         if role == "student":
             second = request("/token?grant_type=password", payload)
             if second["user"]["id"] != ids[role] or second["access_token"] == session["access_token"]:
@@ -97,7 +128,7 @@ def seed():
         values('{ids["course"]}','Sample course','','1','{ids["teacher"]}',true,'draft');
       commit;
     """)
-    anon = jwt.encode({"role": "anon", "exp": int(time.time()) + 360}, SECRET, algorithm="HS256")
+    anon = service_token("anon")
     env = dict(os.environ, **ids, LOCAL_TOKEN=token, LOCAL_ANON=anon, sessions=json.dumps(sessions),
                PLAN_C_SESSION_DB=DATABASE, NO_PROXY="localhost,127.0.0.1")
     env.pop("PLAN_C_RECOVERED_HISTORY", None)
@@ -105,7 +136,7 @@ def seed():
     # HTTP and PostgreSQL timeouts remain independent of this process limit.
     subprocess.run(["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"],
                    cwd=ROOT, env=env, check=True, timeout=300)
-    return env
+    return env, credentials
 
 
 def run(postgrest, database, check):
@@ -175,7 +206,7 @@ def read(database, sql):
     return pg("psql", "-XqAt", "-d", database, "-v", "ON_ERROR_STOP=1", sql=sql).strip()
 
 
-def verify_restore(binary, session, source=DATABASE, previous=None):
+def verify_restore(binary, session, credentials, source=DATABASE, previous=None):
     # Both HTTP services have stopped. Compare the full logical contents before
     # reopening Auth, which can legitimately update session metadata.
     fingerprint = r"""
@@ -243,7 +274,14 @@ order by schemaname,tablename
         started = time.monotonic()
         copy_database(source, recovered)
         elapsed = round((time.monotonic() - started) * 1000)
-        if (read(recovered, fingerprint), read(recovered, report)) != baseline:
+        restored_tables = read(recovered, fingerprint)
+        def tables(raw):
+            return {line.split("|")[0]: line.split("|")[1:] for line in raw.splitlines()}
+        left, right = tables(baseline[0]), tables(restored_tables)
+        changes = [name for name in sorted(left.keys() | right.keys()) if left.get(name) != right.get(name)]
+        print("RESTORE",json.dumps({"tables":len(left),"changed":changes,"counts":counts,
+                                    "bytes":int(read(recovered,"select pg_database_size(current_database())"))}))
+        if changes or read(recovered, report) != baseline[1]:
             raise RuntimeError("Restored session database differs from the source")
         if read(recovered, micro) != micro_before:
             raise RuntimeError("Restored Micro inventory differs from the source")
@@ -261,14 +299,16 @@ order by schemaname,tablename
         env = dict(session, PLAN_C_SESSION_DB=recovered, PLAN_C_RECOVERED_HISTORY=json.dumps(restored))
 
         def check():
+            fresh = recovered_login(env, credentials)
             subprocess.run(["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"],
-                           cwd=ROOT, env=env, check=True, timeout=90)
+                           cwd=ROOT, env=fresh, check=True, timeout=90)
+            return fresh
 
-        run(binary, recovered, check)
+        renewed = run(binary, recovered, check)
         print("PASS recovered login and history", "dump_restore_ms=", elapsed,
               "through_api_check_ms=", round((time.monotonic() - started) * 1000))
         if previous is None:
-            verify_restore(binary, session, recovered, inventory)
+            verify_restore(binary, renewed, credentials, recovered, inventory)
         else:
             print("PASS A10 second recovery preserved earlier receipts, two new writes, reviews and withdrawal")
     finally:
@@ -288,8 +328,8 @@ if __name__ == "__main__":
     pg("createdb", "-T", "template0", DATABASE)
     try:
         copy_database("postgres", DATABASE)
-        session = run(binary, DATABASE, seed)
+        session, credentials = run(binary, DATABASE, seed)
         if os.getenv("PLAN_C_RESTORE_SESSIONS") == "1":
-            verify_restore(binary, session)
+            verify_restore(binary, session, credentials)
     finally:
         pg("dropdb", "--if-exists", DATABASE)

@@ -42,8 +42,8 @@ it("shows only current courses, keeping the class link and ordinary course next 
   expect(html).toContain("2 门");
   expect(html).toContain('href="/classwork/delivery/course"');
   expect(html).toContain("班级课程 · Sample · v2");
-  expect(html).toContain("下一步 · 动手任务：Next assignment");
-  expect(html).toContain("已学 1 / 4 个知识点");
+  expect(html).toContain("下一步 · 实践任务：Next assignment");
+  expect(html).toContain("已学 1 / 4 个学习点");
   expect(html).not.toMatch(/Duplicate|Active task|任务状态|最近(知识)?学习/);
 });
 

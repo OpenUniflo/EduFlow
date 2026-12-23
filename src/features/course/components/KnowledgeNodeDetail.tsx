@@ -53,10 +53,10 @@ export function KnowledgeNodeDetail({ node, courseNode, runtime, graph, knowledg
       })}
     </section>
     {incoming.length ? <details className="atlas-drawer-section"><summary>通向这里的关系 · {incoming.length}</summary>{incoming.map(edge => <button className="atlas-requirement interactive" key={edge.id} onClick={() => onSelect(edge.source)}><span>{title(edge.source)} → {node.title}<small>{relationLabel(edge)}</small></span></button>)}</details> : null}
-    {courseNode ? <details className="atlas-drawer-section" open={context === 'skill-tree'}><summary>课程内容与动手任务</summary>
+    {courseNode ? <details className="atlas-drawer-section" open={context === 'skill-tree'}><summary>课程内容与实践任务</summary>
       <ul>{courseNode.curriculumContexts.map(item => <li key={item.id}>{runtime.lessons.find(lesson => lesson.id === item.lessonId)?.title} · {item.role}</li>)}</ul>
       <h3>学习材料</h3>{courseNode.materialContexts.length ? courseNode.materialContexts.map(item => { const material = runtime.materials.find(material => material.id === item.materialId); return material ? <p key={material.id}><Link to={buildMaterialDeepLink({ courseId: runtime.course.id, materialId: material.id, segmentId: resolveKnowledgeMaterialEntry(runtime, node.id, material.id)?.segmentId })}>{material.title}</Link></p> : null; }) : <p>暂无关联材料。</p>}
-      <h3>对应动手任务</h3>{courseNode.assignmentContexts.length ? courseNode.assignmentContexts.map(item => <p key={item.assignment.id}><Link to={`/courses/${encodeURIComponent(runtime.course.id)}/assignments/${encodeURIComponent(item.assignment.id)}`} state={{ returnTo: `${location.pathname}${location.search}` }}>{item.assignment.title}</Link></p>) : <p>暂无关联动手任务。</p>}
+      <h3>对应实践任务</h3>{courseNode.assignmentContexts.length ? courseNode.assignmentContexts.map(item => <p key={item.assignment.id}><Link to={`/courses/${encodeURIComponent(runtime.course.id)}/assignments/${encodeURIComponent(item.assignment.id)}`} state={{ returnTo: `${location.pathname}${location.search}` }}>{item.assignment.title}</Link></p>) : <p>暂无关联实践任务。</p>}
     </details> : context==='skill-tree'?<p className="atlas-drawer-section">此能力未配置本课程教学覆盖。</p>:null}
     <ActionRunHistory runs={runs} control={actions} courseId={runtime.course.id} acquiredIds={acquired} title={title} visibleEdgeIds={new Set(relations.map(edge => edge.id))}/>
     {actions.error ? <p role="alert">{actions.error}</p> : null}

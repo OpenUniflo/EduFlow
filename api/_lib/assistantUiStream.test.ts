@@ -3,7 +3,7 @@ import type { UIMessageChunk } from "ai";
 import { createAssistantUiTimeline } from "./assistantUiStream";
 
 const writeTools = {
-  submitAssignment: { label: "提交动手任务", result: () => ({ ok: true, title: "提交已保存", card: { cardType: "practice" as const, courseId: "c", assignmentId: "a", compact: true } }) },
+  submitAssignment: { label: "提交实践任务", result: () => ({ ok: true, title: "提交已保存", card: { cardType: "practice" as const, courseId: "c", assignmentId: "a", compact: true } }) },
   withdrawAssignmentSubmission: { label: "撤回提交", result: () => ({ ok: true, title: "已撤回" }) }
 };
 
@@ -62,7 +62,7 @@ describe("assistant UI timeline keeps the actual order", () => {
     const { parts } = await run([
       startStep,
       { type: "text-start", id: "t1" } as UIMessageChunk,
-      { type: "text-delta", id: "t1", delta: "先看这个知识点。" } as UIMessageChunk,
+      { type: "text-delta", id: "t1", delta: "先看这个学习点。" } as UIMessageChunk,
       { type: "text-end", id: "t1" } as UIMessageChunk,
       { type: "tool-input-available", toolCallId: "card-1", toolName: "displayCard", input: { cardType: "knowledge", nodeId: "k1" } } as UIMessageChunk,
       { type: "tool-output-available", toolCallId: "card-1", output: { card: { cardType: "knowledge", nodeId: "k1" } } } as UIMessageChunk,

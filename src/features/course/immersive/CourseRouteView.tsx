@@ -522,11 +522,11 @@ export function CourseRouteView({
               <small>{selected.status === "current" ? "路线所在步骤" : selected.status === "done" ? selected.stateLabel : selected.status === "locked" ? "未解锁" : selected.stateLabel}</small>
               <b title={selected.title}>{selected.title}</b>
             </div>
-            {selected.status === "locked" ? <span className="ef-imm-route-action-locked" title="完成前置知识点后解锁">完成前置知识点后解锁</span> : selected.kind === "none" ? <span className="ef-imm-route-action-locked">无任务</span> : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(selected)}><Play size={14} />{(selected.kind === "micro" && microActionLabel?.(selected)) || stepActionLabel(selected)}</button>}
+            {selected.status === "locked" ? <span className="ef-imm-route-action-locked" title="完成前置学习点后解锁">完成前置学习点后解锁</span> : selected.kind === "none" ? <span className="ef-imm-route-action-locked">无任务</span> : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => onStart(selected)}><Play size={14} />{(selected.kind === "micro" && microActionLabel?.(selected)) || stepActionLabel(selected)}</button>}
           </div> : null}
           {!trail && !current && required.length > 0 && required.every((item) => scoped ? item.learned : item.status === "done") ? <div className="ef-imm-route-complete" style={{ top: `${layout.steps[layout.steps.length - 1].y + 74}px` }}>
             <b><Flag size={16} />路线内活动已完成</b>
-            <small>{scoped ? "你可以打开学习点复习。" : "你可以选择已学知识点复习。"}</small>
+            <small>{scoped ? "你可以打开学习点复习。" : "你可以选择已学学习点复习。"}</small>
           </div> : null}
         </div>
       </div>

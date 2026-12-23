@@ -15,7 +15,7 @@ const actions: AssistantCardActions = {
   openKnowledgePanel: () => undefined
 };
 
-const knowledgeDisplay = { title: "工作流", kicker: "知识点", status: { label: "已学", tone: "ok" as const }, actionLabel: "查看知识点" };
+const knowledgeDisplay = { title: "工作流", kicker: "学习点", status: { label: "已学", tone: "ok" as const }, actionLabel: "查看学习点" };
 const knowledgePart = (id: string) => ({
   type: "tool-displayCard" as const,
   toolCallId: id,
@@ -37,8 +37,8 @@ describe("answer cards are stable", () => {
 
   it("renders a knowledge card without any Micro entry or practice start", () => {
     const html = renderToStaticMarkup(<MemoryRouter><AssistantCardView output={knowledgePart("call-1").output} session={session} actions={actions} cardKey="call-1" /></MemoryRouter>);
-    expect(html).toContain("知识点档案");
-    expect(html).toContain("查看知识点");
+    expect(html).toContain("学习点档案");
+    expect(html).toContain("查看学习点");
     expect(html).not.toContain("data-micro-action");
     expect(html).not.toContain("开始这道小练习");
   });

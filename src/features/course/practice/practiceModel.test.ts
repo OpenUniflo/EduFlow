@@ -85,8 +85,8 @@ describe("practice submission payload", () => {
 
 describe("practice attempt and result actions", () => {
   it("labels the header with the attempt number instead of implementation details", () => {
-    expect(practiceAttemptKicker(2)).toBe("动手任务 · 第 2 次尝试");
-    expect(practiceAttemptKicker(0)).toBe("动手任务 · 第 1 次尝试");
+    expect(practiceAttemptKicker(2)).toBe("实践任务 · 第 2 次尝试");
+    expect(practiceAttemptKicker(0)).toBe("实践任务 · 第 1 次尝试");
   });
 
   it("keeps accepted work read-only and offers another attempt only after revision", () => {

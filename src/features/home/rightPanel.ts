@@ -72,8 +72,8 @@ export function panelBackLabel(panel: RightPanel): string {
   switch (panel.kind) {
     case "my": return "返回我的";
     case "route": return "返回路线";
-    case "practice": return "返回动手任务";
-    case "knowledge": return "返回知识点";
+    case "practice": return "返回实践任务";
+    case "knowledge": return "返回学习点";
     case "material": return "返回资料";
     case "records": return "返回记录";
     case "brief": return "返回课程简报";

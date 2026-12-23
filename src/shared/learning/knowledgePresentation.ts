@@ -11,7 +11,7 @@ export const knowledgeStateLabel: Record<KnowledgeState, string> = {
   explore: "未开始",
   learning: "在学",
   learned: "已学",
-  practicing: "动手任务中",
+  practicing: "实践中",
   mastered: "已掌握"
 };
 

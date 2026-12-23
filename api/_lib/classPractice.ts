@@ -58,7 +58,7 @@ export function buildClassTasks(
     }
     if (!ids.length && !point) { exclude("knowledge", "尚未安排到学习点"); continue; }
     if (!ids.every(id => titles.has(id) && runtime.curriculumCoverages.some(c => c.nodeId === id))) {
-      exclude("knowledge", "关联知识点尚未进入课程"); continue;
+      exclude("knowledge", "关联学习点尚未进入课程"); continue;
     }
     const general = allowGeneral && a.mode === "instruction";
     if (!general && a.mode !== "workflow") { exclude("type", "一般实践保存在课程中，本轮班级作业仅接收工作流实训"); continue; }

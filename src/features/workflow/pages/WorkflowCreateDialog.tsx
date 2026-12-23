@@ -168,7 +168,7 @@ export function WorkflowCreateDialog({ initialTemplate, personalPracticeName, co
     </button>;
   });
 
-  return <WorkflowDialog title={courseLaunch ? "从动手任务模板创建工作流" : "新建工作流"} error={error} className="wf-library-dialog wf-create-dialog" onClose={() => { if (!pending.current) onClose(); }}>
+  return <WorkflowDialog title={courseLaunch ? "从实践任务模板创建工作流" : "新建工作流"} error={error} className="wf-library-dialog wf-create-dialog" onClose={() => { if (!pending.current) onClose(); }}>
     {!courseLaunch ? <p className="wf-dialog-intro">{personalPracticeName ? "保存到我的作品，可随时继续练习。不会提交到课程或计入学习进度。" : "选择空白画布或起步流程。"}</p> : null}
     <div className="wf-create-scroll"><fieldset disabled={busy} className="wf-create-options">
       {!courseLaunch ? <button type="button" className={`wf-template-option ${!selected ? "selected" : ""}`} aria-pressed={!selected} onClick={() => choose(null)}><FilePlus2 size={22}/><span><strong>空白工作流</strong><small>只有入口和结束，从头搭建自己的流程。</small></span></button> : null}
@@ -188,7 +188,7 @@ export function WorkflowCreateDialog({ initialTemplate, personalPracticeName, co
           {!templatesLoading && !templatesError && !visibleTemplates.length ? <p role="status">没有匹配的模板，试试其他关键词。</p> : null}
         </div>
       </details> : null}
-      {courseLaunch && initialTemplate ? <div className="wf-template-grid" aria-label="动手任务模板"><button type="button" className="wf-template-option selected" aria-pressed="true"><GitBranch size={20}/><span><strong>{initialTemplate.name}</strong><small>{initialTemplate.description}</small></span></button></div> : null}
+      {courseLaunch && initialTemplate ? <div className="wf-template-grid" aria-label="实践任务模板"><button type="button" className="wf-template-option selected" aria-pressed="true"><GitBranch size={20}/><span><strong>{initialTemplate.name}</strong><small>{initialTemplate.description}</small></span></button></div> : null}
       {courseLaunch && (detailLoading || detailError) ? <p role={detailError ? "alert" : "status"}>{detailError || "正在读取模板…"}</p> : null}
       {detail?.package ? <>
         <p className="wf-template-package-note">创建主流程和 {detail.package.componentCount} 个独立子流程。主流程会固定引用本次创建的子流程版本。</p>

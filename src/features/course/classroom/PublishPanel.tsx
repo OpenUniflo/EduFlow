@@ -294,7 +294,7 @@ export function PublishPanel({
                 {available.length>tasks.length && <p>不变更 · {available.filter(t=>!tasks.includes(t)).map(t=>t.title).join("、")}</p>}
                 {reading && !tasks.length && <p role="status">学生可先阅读学习内容，已布置的任务保持不变。</p>}
                 {!reading && available.length>0 && !tasks.length && <p role="status">请选择要发放的任务。</p>}
-                {!reading && !available.length && <p role="status">{taskId ? "这项任务暂时无法布置给班级。" : "请先添加可阅读的学习内容或可发布的实训任务。"}</p>}
+                {!reading && !available.length && <p role="status">{taskId ? "这项任务暂时无法布置给班级。" : "请先添加可阅读的学习内容或可发布的实践任务。"}</p>}
                 {draftOnly.length > 0 && <section className="cw-release-group">
                   <h3>仅保存在课程草稿中 · {draftOnly.length} 项</h3>
                   <p>{draftPracticeNotice}</p>

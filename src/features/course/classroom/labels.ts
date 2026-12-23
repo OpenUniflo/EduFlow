@@ -1,5 +1,3 @@
-import {coursePreviewEnabled} from "@/shared/atlasVisibility";
-
 /** UI names only. Historical receipts and stored course text stay untouched. */
-export const pointLabel=coursePreviewEnabled?"学习点":"知识点";
-export const practiceLabel=coursePreviewEnabled?"实践任务":"动手任务";
+export const pointLabel="学习点";
+export const practiceLabel="实践任务";

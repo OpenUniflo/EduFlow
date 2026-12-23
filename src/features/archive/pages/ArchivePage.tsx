@@ -867,7 +867,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         <div className="ef-atlas-guest">
           <button type="button" className="ef-atlas-guest-login" onClick={() => navigate("/login", { state: authGateState(location) })}>登录</button>
           <button type="button" className="ef-atlas-guest-courses atlas-discover-trigger" aria-expanded={searchOpen} aria-controls="atlas-discover" onClick={searchOpen ? closeSearch : openSearch}>课程与搜索</button>
-          <span><Lock size={11} aria-hidden />未登录 · 仅公开可见知识点</span>
+          <span><Lock size={11} aria-hidden />未登录 · 仅公开可见学习点</span>
         </div>
       ) : (
         <ArchivePeopleBar
@@ -1000,7 +1000,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       />
 
       <div className="ef-atlas-legend ef-bottom-legend" aria-live="polite">
-        {!session ? <span><i className="is-public" aria-hidden />公开可见知识点 {model.stats.totalNodes}</span> : null}
+        {!session ? <span><i className="is-public" aria-hidden />公开可见学习点 {model.stats.totalNodes}</span> : null}
         {session && !selectedPeopleIds.length ? <span><i className="is-me" aria-hidden />我的知识 {model.stats.mine}</span> : null}
         {selectedPeople.length ? selectedPeople.map((person) => <span key={person.id}><i style={{ background: `var(--p-${person.accent})` }} aria-hidden />{person.name} {person.nodeIds.size}</span>) : null}
         {visibleAssistant.state === "results" || visibleAssistant.state === "searching" ? <span><i className="is-hit" aria-hidden />助手命中 {visibleAssistant.candidateIds.length}</span> : null}

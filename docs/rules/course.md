@@ -62,7 +62,7 @@
 
 - A Course may be structurally valid with no CourseAssignment or AssignmentCoverage. Missing Assignment coverage is a non-blocking asset gap reported by the Course asset coverage audit.
 - Assignment is curriculum data and MUST NOT be represented as a KnowledgeNode or KnowledgeRelation.
-- The user-facing UI term is 动手任务 (and 动手任务树 for the practice layer); the domain model uses Assignment.
+- Plan C v1.7 uses 学习点 for the learning point and 实践任务 for Assignment across UI, exports and assistant copy. Preserve authored text, historical receipts and protocol identifiers.
 - Assignments are not limited to workflow-canvas tasks. Workflow canvas is an optional execution environment selected by `Assignment.mode`.
 - AssignmentCoverage is N:M. One Assignment may cover multiple KnowledgeNodes, and one KnowledgeNode may be covered by multiple Assignments.
 - Knowledge and Assignment companion cards occupy one stable graph footprint.

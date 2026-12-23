@@ -176,14 +176,14 @@ export function cardHistoryLabel(ref: AssistantCardRef): string {
   switch (ref.cardType) {
     case "route": return "一段起步路线";
     case "micro": return "一个小练习";
-    case "practice": return "一个动手任务";
+    case "practice": return "一个实践任务";
     case "submission": return "一份提交表单";
     case "evaluation": return "一条实践评价结果";
     case "course_chapter": return "一个课程章节";
     case "course_match": return "一份课程匹配结果";
     case "brief": return "一份课程创建简报";
-    case "knowledge": return "一个知识点";
-    case "mini_map": return "一张知识点关系小地图";
+    case "knowledge": return "一个学习点";
+    case "mini_map": return "一张学习点关系小地图";
     case "progress": return "一份学习进度";
     case "material": return "一段资料";
   }

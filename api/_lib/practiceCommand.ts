@@ -120,7 +120,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   const submission = parseAssignmentResponse(body.response);
   if (!submission || !body.idempotencyKey) throw new ApiError(400, "invalid_assignment_response", "A valid response and idempotency key are required");
   const workflowAssignment = assignment.mode === "workflow" || (assignment.experience as Row | null)?.type === "workflow";
-  if (workflowAssignment !== (submission.kind === "workflow")) throw new ApiError(422, "assignment_response_kind_mismatch", "提交类型与本次动手任务不符。");
+  if (workflowAssignment !== (submission.kind === "workflow")) throw new ApiError(422, "assignment_response_kind_mismatch", "提交类型与本次实践任务不符。");
   // A retry of a saved attempt remains idempotent, even after its state became submitted/accepted.
   // The existing RPC checks response equality and does not create another attempt for that key.
   if (!eligibility.canSubmit && !(browserReview && eligibility.canStart)) {

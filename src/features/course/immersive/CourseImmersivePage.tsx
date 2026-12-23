@@ -698,8 +698,8 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       return {
         ...chapter,
         meta: chapter.empty
-          ? `综合动手任务 · ${Math.max(1, chapter.lessonCount || chapter.assignmentCount || 1)} 项`
-          : swapped ? `${chapter.assignmentCount} 动手任务` : authenticated ? `${chapterNodes.filter((node) => node.learner.category === "acquired").length}/${chapterNodes.length}` : `${chapterNodes.length} 知识`
+          ? `综合实践任务 · ${Math.max(1, chapter.lessonCount || chapter.assignmentCount || 1)} 项`
+          : swapped ? `${chapter.assignmentCount} 实践任务` : authenticated ? `${chapterNodes.filter((node) => node.learner.category === "acquired").length}/${chapterNodes.length}` : `${chapterNodes.length} 知识`
       };
     });
   }, [authenticated, courseLayout, displayNodes, flat, swapped]);
@@ -709,7 +709,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     const micro = classroom ? null : microLearningProvider?.getLesson(node.id, { courseId }) ?? microLearningProvider?.getLesson(node.id);
     if (micro) return { key: "micro", text: `小练习 · ${micro.estimatedMinutes ?? 8} 分钟` };
     const assignment = runtime?.assignments.find((item) => node.assignmentIds.includes(item.id) && (!classroom || classroom.currentDelivery(item.id)));
-    if (assignment) return { key: "practice", text: `动手任务 ${String(assignment.order + 1).padStart(2, "0")}${assignment.estimatedMinutes ? ` · ${assignment.estimatedMinutes} 分钟` : ""}` };
+    if (assignment) return { key: "practice", text: `实践任务 ${String(assignment.order + 1).padStart(2, "0")}${assignment.estimatedMinutes ? ` · ${assignment.estimatedMinutes} 分钟` : ""}` };
     const materialContext = node.materialContexts[0];
     const material = materialContext && runtime ? runtime.materials.find((item) => item.id === materialContext.materialId) : null;
     const segment = material && materialContext ? material.segments.find((item) => item.id === materialContext.primarySegmentId) : null;
@@ -825,7 +825,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         count: card.count,
         status: card.status === "accepted" ? "completed" : card.status === "started" || card.status === "submitted" || card.status === "needs_revision" ? "learning" : "available",
         meta: card.code,
-        statusLine: `${statusText}${coverage ? ` · 覆盖 ${coverage} 个知识点` : ""}`,
+        statusLine: `${statusText}${coverage ? ` · 覆盖 ${coverage} 个学习点` : ""}`,
         dim: Boolean(effectiveSelection) && !selected && !selectionRelations.practiceKnowledgeIds.has(card.knowledgeId),
         // A Knowledge card and its practice reflection are two faces of one
         // node: the far face stays at normal brightness but is never
@@ -1063,9 +1063,9 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   const issuedMaterials = classroom && knowledgeForDetail ? classroom.materialsForNode(knowledgeForDetail.id) : [];
   const capabilityTitle = currentCapability ? (knowledgeTitleById.get(currentCapability.id) ?? currentCapability.title) : null;
   const detailTitle = currentGroup ? currentGroup.title : currentPractice?.title ?? capabilityTitle ?? currentKnowledge?.title ?? "课程节点";
-  const detailKicker = currentCapability ? "前置能力 · 课程外" : currentPractice || currentGroup ? "动手任务" : "知识点";
+  const detailKicker = currentCapability ? "前置能力 · 课程外" : currentPractice || currentGroup ? "实践任务" : "学习点";
   const detailChapter = knowledgeForDetail ? courseChapters.find((chapter) => chapter.id === knowledgeForDetail.chapterId) : undefined;
-  const detailContext = knowledgeForDetail ? [chapterNumberLabel(detailChapter?.displayNumber), detailChapter?.title].filter(Boolean).join(" · ") : currentCapability?.bridge ? "位于课程知识点后方" : "";
+  const detailContext = knowledgeForDetail ? [chapterNumberLabel(detailChapter?.displayNumber), detailChapter?.title].filter(Boolean).join(" · ") : currentCapability?.bridge ? "位于课程学习点后方" : "";
   const currentCapabilityAcquired = Boolean(currentCapability && capabilityAcquiredIds.has(currentCapability.id));
   const detailLabel = currentCapability ? (authenticated ? (currentCapabilityAcquired ? "已具备" : "未具备") : "前置能力") : authenticated ? (selectedKnowledgeId && coursePoints?.get(selectedKnowledgeId)?.label) || selectedLearner?.label || "未开始" : "公开";
   const detailTone = currentCapability ? (currentCapabilityAcquired ? "acquired" : "quiet") : authenticated ? learnerTone(selectedLearner) : "target";
@@ -1104,7 +1104,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   };
   const supportCopy = useCallback((item: { direct: number; indirect: number }) => {
     if (item.direct && item.indirect) return `直接 ${item.direct} · 间接 ${item.indirect}`;
-    if (item.direct) return `${item.direct} 个知识点`;
+    if (item.direct) return `${item.direct} 个学习点`;
     if (item.indirect) return `直接 0 · 间接 ${item.indirect}`;
     return "经间接路径支撑";
   }, []);
@@ -1131,7 +1131,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   const capabilityPanel = capListOpen && capRailVisible && !flat ? (
     <aside className={`ef-imm-cap-panel ${effectiveSelection ? "is-with-detail" : ""}`} aria-label="能力层清单">
       <header>
-        <div><span>前置能力 · {capabilityCount}</span><h2>能力层</h2><p>按掌握情况分组 · 支撑课程知识点</p></div>
+        <div><span>前置能力 · {capabilityCount}</span><h2>能力层</h2><p>按掌握情况分组 · 支撑课程学习点</p></div>
         <button type="button" onClick={() => setCapListOpen(false)} aria-label="收起能力层清单"><X size={15} /></button>
       </header>
       <input value={capsQuery} onChange={(event) => setCapsQuery(event.target.value)} type="search" placeholder="搜索能力名称…" aria-label="搜索能力名称" />
@@ -1176,14 +1176,14 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       footer={
         <>
           {!session ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={openLogin}><LogIn size={13} />登录后开始学习</button> : null}
-          {session && (currentPractice || currentGroup) && primaryAssignment ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => void launchAssignment(primaryAssignment)}><FileText size={13} />{detailAssignments.length > 1 ? "开始动手任务组" : "开始动手任务"}</button> : null}
+          {session && (currentPractice || currentGroup) && primaryAssignment ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => void launchAssignment(primaryAssignment)}><FileText size={13} />{detailAssignments.length > 1 ? "开始实践任务组" : "开始实践任务"}</button> : null}
           {session && !currentPractice && !currentGroup && selectedStageKnowledge ? (
             selectedStageKnowledge && selectedMicro ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => startKnowledge(selectedStageKnowledge)}><Sparkles size={13} />开始小练习{selectedMicro.estimatedMinutes ? ` · ${selectedMicro.estimatedMinutes} 分钟` : ""}</button>
-              : primaryAssignment ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => startKnowledge(selectedStageKnowledge)}><FileText size={13} />{detailAssignments.length > 1 ? "开始动手任务组" : "开始动手任务"}</button>
+              : primaryAssignment ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={() => startKnowledge(selectedStageKnowledge)}><FileText size={13} />{detailAssignments.length > 1 ? "开始实践任务组" : "开始实践任务"}</button>
                 : issuedMaterials.length ? null
                   : <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" disabled>暂无学习资源</button>
           ) : null}
-          {session && !currentPractice && !currentGroup && selectedMicro && primaryAssignment && knowledgeForDetail ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void launchAssignment(primaryAssignment)}><FileText size={13} />{detailAssignments.length > 1 ? "动手任务组" : "动手任务"}</button> : null}
+          {session && !currentPractice && !currentGroup && selectedMicro && primaryAssignment && knowledgeForDetail ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void launchAssignment(primaryAssignment)}><FileText size={13} />{detailAssignments.length > 1 ? "实践任务组" : "实践任务"}</button> : null}
           {session && selectedMaterials[0] && knowledgeForDetail ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" aria-expanded={classroom ? classMaterialsNode === knowledgeForDetail.id : undefined} onClick={() => classroom ? setClassMaterialsNode(id => id === knowledgeForDetail.id ? null : knowledgeForDetail.id) : void launchMaterial(selectedMaterials[0].id, knowledgeForDetail)}><BookOpen size={13} />资料</button> : null}
           {session && routeIndex ? <span className="ef-imm-detail-chip">路线第 {routeIndex} 步</span> : null}
           <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32 ef-imm-locate" onClick={() => { if (selectedStageId) stageRef.current?.locate(selectedStageId); }}><LocateFixed size={13} />定位</button>
@@ -1202,7 +1202,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       {!classroom && (currentPractice || currentGroup) ? (
         <section className="ef-imm-detail-section">
           <h3>要做什么</h3>
-          <p>{currentPractice?.description || groupAssignments.map((assignment) => assignment.description).filter(Boolean).join("；") || "完成这组动手任务并提交结果。"}</p>
+          <p>{currentPractice?.description || groupAssignments.map((assignment) => assignment.description).filter(Boolean).join("；") || "完成这组实践任务并提交结果。"}</p>
           {currentPractice?.requirements.length ? <ul>{currentPractice.requirements.map((item) => <li key={item}>{item}</li>)}</ul> : null}
         </section>
       ) : knowledgeForDetail ? (
@@ -1224,7 +1224,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
 
       {(currentPractice || currentGroup) && selectionKnowledgeIds.length ? (
         <section className="ef-imm-detail-section">
-          <h3>覆盖的知识点 · {selectionKnowledgeIds.length}</h3>
+          <h3>覆盖的学习点 · {selectionKnowledgeIds.length}</h3>
           {selectionKnowledgeIds.map((id) => <button type="button" key={id} className="ef-imm-detail-link" onClick={() => openKnowledge(id)}><i />{knowledgeTitleById.get(id) ?? id}</button>)}
         </section>
       ) : null}
@@ -1235,7 +1235,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
             <h3>支撑这门课里的 · 直接 {capabilitySupportCounts.get(currentCapability.id)?.direct ?? 0} · 间接 {capabilitySupportCounts.get(currentCapability.id)?.indirect ?? 0}</h3>
             {(capabilitySupports.get(currentCapability.id) ?? []).length
               ? (capabilitySupports.get(currentCapability.id) ?? []).map((id) => <button type="button" key={id} className="ef-imm-detail-link" onClick={() => openKnowledge(id)}><i />{knowledgeTitleById.get(id) ?? id}</button>)
-              : <p>尚未连接课程知识点。</p>}
+              : <p>尚未连接课程学习点。</p>}
           </section>
           <section className="ef-imm-detail-section">
             <h3>说明</h3>
@@ -1256,12 +1256,12 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       </section>}
       {!currentCapability && (knowledgeForDetail || detailAssignments.length) ? (
         <section className="ef-imm-detail-section">
-          <h3>关联动手任务 · {detailAssignments.length}{detailAssignments.length > 1 ? " · 动手任务组" : ""}</h3>
+          <h3>关联实践任务 · {detailAssignments.length}{detailAssignments.length > 1 ? " · 实践任务组" : ""}</h3>
           {detailAssignments.length ? detailAssignments.map((assignment) => (
             <button type="button" key={assignment.id} className="ef-imm-detail-link" onClick={() => openPractice(assignment.id)}>
-              <i />动手任务 {String(assignment.order + 1).padStart(2, "0")} · {assignment.title}
+              <i />实践任务 {String(assignment.order + 1).padStart(2, "0")} · {assignment.title}
             </button>
-          )) : <p>暂无对应动手任务。</p>}
+          )) : <p>暂无对应实践任务。</p>}
           {classroom && (currentPractice || currentGroup) ? <ClassroomTaskHistory
             deliveries={detailAssignments.flatMap(task => classroom.deliveriesForTask(task.id).filter(d => d.id !== classroom.currentDelivery(task.id)?.id))}
             onOpen={d => classroom.openTask(d.taskId, d.id)}
@@ -1309,7 +1309,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         {routeControl.draft.includeNodeIds.length ? <ul>{routeControl.draft.includeNodeIds.map((id) => <li key={id}>必须经过 · {knowledgeTitleById.get(id) ?? id}<button type="button" aria-label={`移除必须经过 ${id}`} onClick={() => routeControl.removeNodeConstraint(id)}>×</button></li>)}</ul> : <p>尚未添加「必须经过」。</p>}
         {routeControl.draft.excludeNodeIds.length ? <ul>{routeControl.draft.excludeNodeIds.map((id) => <li key={id}>不经过 · {knowledgeTitleById.get(id) ?? id}<button type="button" aria-label={`移除不经过 ${id}`} onClick={() => routeControl.removeNodeConstraint(id)}>×</button></li>)}</ul> : <p>尚未添加「不经过」。</p>}
       </section>
-      {currentCapability ? <section className="ef-imm-node-inspector"><h3>{currentCapability.title}</h3><p>{currentCapability.bridge ? "课程外支撑能力" : "课程知识点"}</p><div><button type="button" disabled={routeControl.busy} onClick={() => routeControl.mark(currentCapability.id, "include")}>必须经过</button><button type="button" disabled={routeControl.busy} onClick={() => routeControl.mark(currentCapability.id, "exclude")}>不经过</button><button type="button" disabled={routeControl.busy} onClick={() => routeControl.undoNode(currentCapability.id)}>撤销</button></div></section> : <p className="ef-imm-panel-note">点击场景中的能力节点，选择「必须经过」或「不经过」。</p>}
+      {currentCapability ? <section className="ef-imm-node-inspector"><h3>{currentCapability.title}</h3><p>{currentCapability.bridge ? "课程外支撑能力" : "课程学习点"}</p><div><button type="button" disabled={routeControl.busy} onClick={() => routeControl.mark(currentCapability.id, "include")}>必须经过</button><button type="button" disabled={routeControl.busy} onClick={() => routeControl.mark(currentCapability.id, "exclude")}>不经过</button><button type="button" disabled={routeControl.busy} onClick={() => routeControl.undoNode(currentCapability.id)}>撤销</button></div></section> : <p className="ef-imm-panel-note">点击场景中的能力节点，选择「必须经过」或「不经过」。</p>}
       {diff ? <section className="ef-imm-preview-card"><h3>预览变化</h3><div className="ef-imm-preview-stats"><span><b>+{diff.addedNodeIds.length}</b>新增</span><span><b>−{diff.removedNodeIds.length}</b>移除</span><span><b>+{diff.addedEdgeIds.length}</b>关系</span></div><ul>{diff.addedNodeIds.map((id) => <li key={id} className="is-added">+ {knowledgeTitleById.get(id) ?? id}</li>)}{diff.removedNodeIds.map((id) => <li key={id} className="is-removed">− {knowledgeTitleById.get(id) ?? id}</li>)}</ul></section> : null}
       {routeControl.preview && !routeControl.preview.valid ? <section className="ef-imm-preview-card is-conflict"><h3>需要处理的结构冲突</h3><ul>{routeControl.preview.conflicts.slice(0, 5).map((conflict, index) => {
         const copy = routeConflictCopy(conflict, (id) => knowledgeTitleById.get(id) ?? id);
@@ -1458,8 +1458,8 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
 
         {!flat ? <div className="ef-imm-toolbar" role="toolbar" aria-label="课程树工具">
           <div className="ef-imm-segmented is-inline" role="tablist" aria-label="课程树显示内容">
-            <button type="button" role="tab" aria-selected={!swapped} className={!swapped ? "is-on" : ""} onClick={() => switchLayer(false)}>知识点</button>
-            <button type="button" role="tab" aria-selected={swapped} className={swapped ? "is-on" : ""} onClick={() => switchLayer(true)}>动手任务</button>
+            <button type="button" role="tab" aria-selected={!swapped} className={!swapped ? "is-on" : ""} onClick={() => switchLayer(false)}>学习点</button>
+            <button type="button" role="tab" aria-selected={swapped} className={swapped ? "is-on" : ""} onClick={() => switchLayer(true)}>实践任务</button>
           </div>
           {canShowOutputs && <button type="button" aria-pressed={showingOutputs} onClick={()=>{
             if(swapped)switchLayer(false);
@@ -1472,7 +1472,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
             <select value={selectedKnowledgeId ?? ""} onChange={event=>{
               if(event.target.value)openKnowledge(event.target.value);
             }}>
-              <option value="">选择知识点</option>
+              <option value="">选择学习点</option>
               {displayNodes.map(node=><option value={node.id} key={node.id}>{node.title}</option>)}
             </select>
           </label>
