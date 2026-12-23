@@ -1,3 +1,4 @@
+import {bindRun} from "../../../src/features/course/learningPoints/runBinding";
 import {
   platformReferences,
   acceptPlatformReferences,
@@ -1450,6 +1451,14 @@ async function run() {
     await call(stranger,"learning",null,{...publicPractice,action:"start-assignment"},404);
     await call("second-login","learning",null,lifted,403);
     await call("second-login","learning",null,{...publicPractice,action:"start-assignment"});
+    const scopeAgain=await call("second-login","open-platform-outputs",null,{course:standalone,task:practiceId});
+    assert.equal(scopeAgain.id,savedScope.id);
+    const retainedQuery={id:savedScope.id,platform:"1",releaseId:savedScope.releaseId,snapshot:retainedOutput.id};
+    assert.equal((await call("second-login","outputs",retainedQuery)).outputs[0].body.value,"Keep this version");
+    await call(stranger,"outputs",retainedQuery,undefined,404);
+    const originalContext=await call(student,"platform-context",{task:practiceId},undefined,200,standalone);
+    assert.equal(originalContext.revision,oldEdition.revision);
+    console.log("PASS A73 old scope, original output and assistant revision after removal, no new access");
     const resubmit={...publicPractice,action:"submit-assignment",response:{kind:"answer",text:"Frozen"},idempotencyKey:crypto.randomUUID()};
     const historicalSubmission=await call(student,"learning",null,resubmit);
     const replay=await call("second-login","learning",null,resubmit);
@@ -1763,9 +1772,16 @@ async function run() {
           assert.equal(result.output.privateNote,"unsaved-field");
         }
         assert.deepEqual(result.output.joined,{left:"Combined Sample output",right:"Second input"});
-        const payload={releaseId:current.releaseId,outputId:"joined",confirmed:true,requestId:crypto.randomUUID(),sources,
+        const run=await bindRun({...result,input:inputs,outputInputs:sources,document:{definition}},sources);
+        const payload={run,releaseId:current.releaseId,outputId:"joined",confirmed:true,requestId:crypto.randomUUID(),sources,
           body:{type:"json",value:result.output.joined,runId:result.runId,caseId:result.caseId,generatedAt:new Date().toISOString()}};
         await call(student,"save-output",current,{...payload,confirmed:false},422);
+        await call(student,"save-output",current,{...payload,run:undefined},409);
+        await call(student,"save-output",current,{...payload,run:{...run,caseId:"a"}},409);
+        const corrupted=structuredClone(run);
+        corrupted.fields[Object.keys(sources)[0]].digest="0".repeat(64);
+        await call(student,"save-output",current,{...payload,run:corrupted},409);
+        await call(student,"save-output",current,{...payload,sources:{}},409);
         const saved=await call(student,"save-output",current,payload);
         assert.equal((await call(student,"save-output",current,payload)).id,saved.id);
         runs.push({current,snapshot:saved.id});
@@ -1776,8 +1792,14 @@ async function run() {
         if(index===2){
           const browserArtifact={templateId:template,workflowId:template,revision:1,name:"Combine",courseRevision:revision,
             definition,output:result.output,caseResults:results};
-          const receipt=await call(student,"learning",null,{...submit,assignmentId:task,idempotencyKey:crypto.randomUUID(),
-            practiceInputs:sources,response:{kind:"workflow",runId:result.runId,browserArtifact}});
+          const operation={...submit,assignmentId:task,idempotencyKey:crypto.randomUUID(),
+            practiceInputs:sources,response:{kind:"workflow",runId:result.runId,browserArtifact}};
+          await call(student,"learning",null,operation,409);
+          const earlier=await bindRun({...results[0],input:inputs,outputInputs:sources,document:{definition}},sources);
+          await call(student,"learning",null,{...operation,practiceRun:[run]},409);
+          await call(student,"learning",null,{...operation,practiceRun:[{...earlier,fields:corrupted.fields},run]},409);
+          const receipt=await call(student,"learning",null,{...operation,practiceRun:[earlier,run]});
+          console.log("PASS A73 verify selected execution and submitted case independently, reject mismatched fingerprints");
           const review=await call(teacher,"learning",{reviewAttemptId:receipt.attemptId},undefined,200,platform);
           assert.equal(review.submission.inputs.length,1);
           assert.deepEqual(review.submission.inputs[0].body.value,result.output.joined);

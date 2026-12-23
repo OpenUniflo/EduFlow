@@ -65,10 +65,23 @@ export async function checkReferenceUpgrade(call, query, base) {
   const saved = await call(student,"save-output",first.from.id,{releaseId:first.from.releaseId,
     outputId:"note",confirmed:true,requestId:crypto.randomUUID(),
     body:{type:"text",value:"Earlier",generatedAt:new Date().toISOString()}});
+  const consume={releaseId:first.to.releaseId,requestId:crypto.randomUUID(),inputs:{answer:saved.id},
+    artifact:{version:2,response:{kind:"answer",text:"Earlier result"}}};
+  const flag=process.env.EDUFLOW_PLAN_C_PREVIEW;
+  try{
+    delete process.env.EDUFLOW_PLAN_C_PREVIEW;
+    assert.equal((await call(student,"submit",first.to.id,consume,409)).error.code,"output_disabled");
+  }finally{process.env.EDUFLOW_PLAN_C_PREVIEW=flag;}
+  await call(student,"submit",first.to.id,{...consume,artifact:{version:2,response:{kind:"answer",text:"Different"}}},409);
   const receipt = await call(student,"submit",first.to.id,{releaseId:first.to.releaseId,
     requestId:crypto.randomUUID(),inputs:{answer:saved.id},artifact:{version:2,response:{kind:"answer",text:"Earlier result"}}});
   const history = await call(student,"own-submission",receipt.id);
   assert.equal(history.inputs[0].body.value,"Earlier");
+  try{
+    delete process.env.EDUFLOW_PLAN_C_PREVIEW;
+    assert.equal((await call(student,"own-submission",receipt.id)).inputs[0].body.value,"Earlier");
+  }finally{process.env.EDUFLOW_PLAN_C_PREVIEW=flag;}
+  console.log("PASS A73 disabled output writes, incompatible submitted value and preserved prior history");
 
   query(`begin;
     insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
@@ -106,6 +119,7 @@ export async function checkReferenceUpgrade(call, query, base) {
   const upgraded = await edition(1);
   assert.equal(upgraded.point.content,"Second\n\nExtra");
   assert.equal(upgraded.point.revisionId,source+":2");
+  await call(student,"outputs",{id:upgraded.to.id,releaseId:upgraded.to.releaseId,snapshot:saved.id},undefined,404);
   console.log("PASS A33 revoked source blocks save, preview and issue without losing older receipts");
   const fork = copyReferencedPoint(next,source,copy,referenceBody(next.pointReferences[source]).replace("Second","Edited"));
   // A27. The same global point has a current body and two authorized course

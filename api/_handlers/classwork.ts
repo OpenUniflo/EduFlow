@@ -1,3 +1,4 @@
+import {checkOutputUse} from "../_lib/outputOperation.js";
 import {practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
@@ -607,10 +608,14 @@ export default handleApi(async (req, res) => {
       json(res,200,{outputs:rows,trace});
       return;
     }
-    const input=parse(z.strictObject({releaseId:uuid,outputId:text,requestId:uuid,confirmed:z.literal(true),sources:z.record(text,uuid).optional(),body:z.unknown()}),b);
+    const input=parse(z.strictObject({releaseId:uuid,outputId:text,requestId:uuid,confirmed:z.literal(true),run:z.unknown().optional(),sources:z.record(text,uuid).optional(),body:z.unknown()}),b);
     let body;
     try {body=readOutputSnapshot(d.task,input.outputId,input.body);}
     catch {throw new ApiError(422,"invalid_output","请检查成果字段、案例、版本及隐私信息。");}
+    await checkOutputUse(db,actor,d,input.sources??{},body.runId
+      ? {kind:"run",binding:input.run,runId:body.runId,caseId:body.caseId}
+      : body.type==="workflow" ? {kind:"copy",workflowId:(body.value as {workflowId:string}).workflowId}
+      : {kind:"text",value:String(body.value)});
     const id=data(await db.rpc("save_linked_practice_output",{...scope,p_sources:input.sources??{},p_request:input.requestId,p_output:input.outputId,p_body:body}));
     json(res,200,{id});
     return;
@@ -642,21 +647,19 @@ export default handleApi(async (req, res) => {
     }
     if(op==="check-case") throw new ApiError(410,"local_only","运行结果仅保留在本机，请刷新页面。");
     const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown(),
-      inputs:z.record(text,uuid).optional()}).strict(),b);
+      inputs:z.record(text,uuid).optional(),run:z.unknown().optional()}).strict(),b);
     // Authorized replays may recover a lost receipt after a later gate change.
     // The same locked RPC still compares the complete frozen work and inputs.
     const replay=data(await db.from("class_task_submissions").select("id,withdrawn_at")
       .eq("delivery_id",d.id).eq("request_id",body.requestId).maybeSingle());
     if(replay?.withdrawn_at)throw new ApiError(409,"attempt_withdrawn",practiceConflict.withdrawn);
+    if (!preview && !replay && d.task.outputContract?.references.length)
+      throw new ApiError(409,"output_disabled","成果引用暂时关闭，仍可查看原提交。");
     if(!replay){
       requireAction();
       if(!lifecycle.canSubmit)throw new ApiError(409,"assignment_not_started",practiceConflict.start);
     }
-    const linked=preview && !!d.task.outputContract?.references.length;
-    if (linked && d.task.outputContract?.references.some(ref =>
-      ref.required && !Object.prototype.hasOwnProperty.call(body.inputs ?? {}, ref.input))) {
-      throw new ApiError(409,"missing_required_output","提交前请选择必需的上游成果。");
-    }
+    const linked=(preview||!!replay) && !!d.task.outputContract?.references.length;
     if(!linked && Object.keys(body.inputs ?? {}).length) throw new ApiError(422,"unexpected_inputs","本任务未配置引用。");
     let artifact: WorkArtifact | ReturnType<typeof readAnswerArtifact>;
     if (d.task.mode === "instruction") {
@@ -666,6 +669,9 @@ export default handleApi(async (req, res) => {
     } catch {
       throw new ApiError(422,"invalid_artifact","请检查作品结构、资源需求、隐私信息和任务输入输出格式。");
     }
+    if(linked && !replay)await checkOutputUse(db,actor,d,body.inputs??{},artifact.version===2
+      ? {kind:"text",value:artifact.response.text}
+      : {kind:"run",binding:body.run,workflowId:artifact.workflowId,revision:artifact.revision});
     const result = await db.rpc(linked ? "submit_with_practice_outputs" : "submit_class_artifact",{
       ...(linked ? {p_inputs:body.inputs ?? {}} : {}),
       p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_request:body.requestId,p_artifact:artifact
@@ -892,7 +898,7 @@ export default handleApi(async (req, res) => {
       return;
     }
     // The owner retains the receipt after leaving a class, not the course materials.
-    const historyOnly = preview && op === "own-submission" && !data(await db
+    const historyOnly = op === "own-submission" && !data(await db
       .from("visible_class_deliveries").select("id").eq("id",s.delivery_id)
       .eq("student_id",actor).maybeSingle());
     const versions = data(
@@ -909,7 +915,7 @@ export default handleApi(async (req, res) => {
           .eq("id", id)
           .single(),
       ) as unknown as {artifact?:{version:number;response?:unknown}};
-    const inputs=preview && r.requirements.outputContract?.references?.length
+    const inputs=r.requirements.outputContract?.references?.length
       ? data(await db.rpc("submitted_practice_outputs",{p_actor:actor,p_submission:id})) : undefined;
     json(res, 200, {
       versions,inputs,

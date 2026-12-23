@@ -146,7 +146,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       attemptId: text(attempt, "id"), attemptNumber: Number(attempt.attempt_number), submittedAt: text(attempt, "submitted_at"),
       learnerUserId: text(attempt, "user_id"), courseId: text(attempt, "course_id"), assignmentId: text(attempt, "assignment_id"),
       response: await reviewAttemptResponse(attempt.response),
-      ...(planCPreview() && objectRow(attempt.response)?.practiceInputs ? {inputs:await (async()=>{
+      ...(objectRow(attempt.response)?.practiceInputs ? {inputs:await (async()=>{
         const result=await server.rpc("platform_submitted_inputs",{p_actor:user.id,p_attempt:reviewAttemptId});
         return dataOrThrow(result.data,result.error,"Submitted output references");
       })()} : {}),
@@ -444,7 +444,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const result=await executePractice(client,user.id,{
     courseId:body.courseId,assignmentId:body.assignmentId,action:body.action==="start-assignment"?"start-assignment":"submit-assignment",
     actionRunId:body.actionRunId,repeatAttemptId:body.repeatAttemptId,idempotencyKey:body.idempotencyKey,
-    response:body.response,evaluator:body.evaluator,practiceInputs:request.body?.practiceInputs,
+    response:body.response,evaluator:body.evaluator,practiceInputs:request.body?.practiceInputs,practiceRun:request.body?.practiceRun,
   });
   json(response,200,result);
 });

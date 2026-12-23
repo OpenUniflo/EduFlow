@@ -1,3 +1,4 @@
+import {webcrypto} from "node:crypto";
 // @vitest-environment jsdom
 import {act, type ComponentProps} from "react";
 import {createRoot} from "react-dom/client";
@@ -105,7 +106,8 @@ it.each([2,1,0])("identifies the original case on retry with %i remaining local 
 it.each([true,false])("preserves v1 on an earlier run after choosing v2 (platform %s)",async platform=>{
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
   const time="2026-01-01T00:00:00Z";
-  const run={runId:crypto.randomUUID(),caseId:"case",finishedAt:time,
+  vi.stubGlobal("crypto",webcrypto);
+  const run={document:{definition:{workflowId:"work",revision:1}},runId:crypto.randomUUID(),caseId:"case",finishedAt:time,
     input:{left:"Initial"},outputInputs:{left:"v1"},output:{answer:"Result"}};
   const original={...snapshot(1),id:"v1",body:{type:"text",value:"Initial",generatedAt:time}};
   const current={...snapshot(2),id:"v2",body:{type:"text",value:"Replacement",generatedAt:time}};
@@ -134,7 +136,10 @@ it.each([true,false])("preserves v1 on an earlier run after choosing v2 (platfor
     expect(host.textContent).not.toContain("确认保存到云端");
     await click("预览并保存 · Answer");
     expect(request).toHaveBeenLastCalledWith("outputs",{id:"task",releaseId:"edition",snapshot:"v1",...(platform?{platform:"1"}:{})});
-    expect(host.textContent).toContain("left · v1");
+    await vi.waitFor(async()=>{
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1));});
+      expect(host.textContent).toContain("left · v1");
+    });
     await click("确认保存到云端");
     expect(change.mock.calls[0][1].sourceVersions).toEqual({left:1});
     expect(request.mock.calls[2][2].sources).toEqual({left:"v1"});

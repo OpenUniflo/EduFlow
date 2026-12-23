@@ -120,7 +120,9 @@ export function validateReleasePlan(plan:ReleasePlan) {
 
 /** Facts are filtered by the caller to the actor, release and current round.
  * Missing input blocks the operation consuming it, never opening the point. */
-export function operationGaps(plan:ReleasePlan, target:string, satisfied:ReadonlySet<string>,
+export function operationGaps(plan:Pick<ReleasePlan,"operations"|"bindings"|"prerequisites"> & {
+  inputs:readonly Pick<OutputPort,"operation"|"id">[];outputs?:ReleasePlan["outputs"];
+}, target:string, satisfied:ReadonlySet<string>,
   availableInputs:ReadonlySet<string>) {
   const operation=plan.operations.find(o=>o.id===target);
   if(!operation) throw new Error("Unknown operation");

@@ -1,3 +1,4 @@
+import {inputStatus,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
 import {classPointLabel} from "../../src/features/course/classroom/courseRelease.js";
 import { z } from "zod";
 import { data, deliveryFor, missing, studentCatalog, type DB } from "./classStudent.js";
@@ -5,7 +6,6 @@ import { readClassCourseCounts } from "./classCourseGraph.js";
 import { planCPreview } from "./planCPreview.js";
 import { receiptUrl } from "../../src/features/course/classroom/receiptLinks.js";
 import type { OutputVersion } from "../../src/features/course/learningPoints/outputSnapshot.js";
-import type { OutputReference } from "../../src/features/course/learningPoints/outputContract.js";
 
 export const classSelection = z.object({
   classEntryId:z.union([z.uuid(),z.string().startsWith("access-").refine(id=>z.uuid().safeParse(id.slice(7)).success)]),
@@ -14,10 +14,8 @@ export const classSelection = z.object({
 type Selection=z.infer<typeof classSelection>;
 
 export function inputAvailability(links:OutputReference[], rows:OutputVersion[]|undefined) {
-  return links.map(link=>({
-    input:link.input,required:link.required,
-    available:rows ? rows.some(row=>row.task_id===link.taskId && row.output_id===link.outputId) : null,
-  }));
+  return inputStatus(links,rows && new Set(links.filter(link=>rows.some(row=>
+    row.task_id===link.taskId && row.output_id===link.outputId)).map(link=>link.input)));
 }
 
 export async function classMentions(db:DB,actor:string) {

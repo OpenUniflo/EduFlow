@@ -1,3 +1,4 @@
+import type {RunBinding} from "../learningPoints/runBinding";
 import {practiceLifecycle,practiceConflict} from "@/shared/learning/practiceLifecycle";
 import {submitPractice} from "../practice/practiceCommand";
 import {classRequest} from "./client";
@@ -11,9 +12,9 @@ export function startDelivery(d:DeliveryState & Pick<PracticeDelivery,"id"|"rele
   if(!deliveryActions(d).canStart)throw Error(d.blocked??practiceConflict.submitted);
   return classRequest("start",{id:d.id},{releaseId:d.releaseId});
 }
-export function submitDelivery(owner:string,d:PracticeDelivery,artifact:unknown,inputs:Record<string,string>) {
+export function submitDelivery(owner:string,d:PracticeDelivery,artifact:unknown,inputs:Record<string,string>,run?:RunBinding) {
   if(!deliveryActions(d).canStart)throw Error(d.blocked??practiceConflict.submitted);
-  const payload={releaseId:d.releaseId,inputs,artifact};
+  const payload={releaseId:d.releaseId,inputs,artifact,...(run?{run}:{})};
   return submitPractice({owner,course:d.task.courseId,task:d.task.id,revision:d.releaseId,
     delivery:d.id,previous:d.history[0]?.id},payload,async requestId=>{
       if(!d.started)await startDelivery(d);

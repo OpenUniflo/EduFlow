@@ -1,3 +1,4 @@
+import {bindRun,type RunBinding} from "../learningPoints/runBinding";
 import {startDelivery} from "./practiceCommands";
 import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
@@ -37,7 +38,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
   const [pending,lock]=useState(false);
   const [message,report]=useState("");
   const [error,fail]=useState("");
-  const [preview,show]=useState<{body:OutputSnapshot;sources?:Record<string,string>;sourceVersions?:Record<string,number>;trace?:TraceRow[];version?:OutputVersion;output?:OutputDeclaration;requestId?:string}>();
+  const [preview,show]=useState<{run?:RunBinding;body:OutputSnapshot;sources?:Record<string,string>;sourceVersions?:Record<string,number>;trace?:TraceRow[];version?:OutputVersion;output?:OutputDeclaration;requestId?:string}>();
   const [change,compare]=useState<OutputChange>();
   const mounted=useRef(true);
   useEffect(()=>{
@@ -74,7 +75,8 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
         const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot});
         return result.outputs.find(item=>item.id===snapshot);
       });
-      if(mounted.current) show({output,body,sources:links.sources,sourceVersions:links.versions,requestId:crypto.randomUUID()});
+      const execution=await bindRun(run,links.sources);
+      if(mounted.current) show({output,body,run:execution,sources:links.sources,sourceVersions:links.versions,requestId:crypto.randomUUID()});
       return;
     }
     const sources:Record<string,string>={};
@@ -90,15 +92,15 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     if(!output)throw Error("此输出已不再可用，请核对任务版本。");
     const body=readOutputSnapshot(task,output.id,item.body);
     if(body.runId) chooseRun(body.runId);
-    show({output,body,requestId:item.requestId,sources:item.sources,sourceVersions:item.sourceVersions});
+    show({output,body,run:item.run,requestId:item.requestId,sources:item.sources,sourceVersions:item.sourceVersions});
   }
   async function save() {
     if(!preview?.output || !preview.requestId) return;
     await retry.change(preview.requestId,{requestId:preview.requestId,outputId:preview.output.id,
-      body:preview.body,sources:preview.sources??{},sourceVersions:preview.sourceVersions});
+      body:preview.body,run:preview.run,sources:preview.sources??{},sourceVersions:preview.sourceVersions});
     if(!d.started&&!d.platform) await startDelivery(d);
     await classRequest("save-output",scope,{releaseId,requestId:preview.requestId,
-      outputId:preview.output.id,body:preview.body,sources:preview.sources,confirmed:true});
+      outputId:preview.output.id,body:preview.body,run:preview.run,sources:preview.sources,confirmed:true});
     await retry.change(preview.requestId);
     versions.reload();show(undefined);report("成果已保存到本课程，未提交给教师。");
   }

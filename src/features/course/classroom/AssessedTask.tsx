@@ -1,3 +1,4 @@
+import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import { practiceLabel } from "./labels";
@@ -275,7 +276,7 @@ export function AssessedTask({
         if (!wid || !artifact || artifact.workflowId!==wid || d.blocked) return;
         await linked.verify(wid);
         await verifyPreview(d.task,artifact);
-        await submitDelivery(owner,d,artifact,linked.inputs);
+        await submitDelivery(owner,d,artifact,linked.inputs,await submissionRun(recent,artifact,linked.inputs));
       } else await withdrawDelivery(d,confirm);
       confirming(undefined);
       refresh();

@@ -60,3 +60,11 @@ export function readOutputSnapshot(task:PracticeTask,outputId:string,raw:unknown
 export function workflowCopyId(deliveryId:string,versionId:string) {
   return "linked-"+deliveryId+"-"+versionId;
 }
+
+/** A version can be authorized yet unsuitable for the consuming field. */
+export function compatibleInput(task:PracticeTask,key:string,body:OutputSnapshot){
+  if(body.type==="workflow")return task.mode!=="instruction" && key==="workflow";
+  const spec=fieldSchema(task,"input",key);
+  return !!spec && (spec.type==="string")===(body.type==="text") &&
+    validateSchemaValue(spec,body.value).valid;
+}

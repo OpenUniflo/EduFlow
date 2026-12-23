@@ -1,3 +1,4 @@
+import {bindRun} from "../learningPoints/runBinding";
 import {practiceDestination} from "@/shared/learning/practiceLink";
 import {submitPractice} from "./practiceCommand";
 import {practiceLifecycle} from "@/shared/learning/practiceLifecycle";
@@ -646,11 +647,13 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       } else if (workflowRun) await checkFileCopies(workflowRun.inputReuse, payload);
       const submissionEvaluator = browserAI || payload.kind === "workflow" ? "teacher" : evaluator;
       const inputs=outputScope?linked.inputs:undefined;
+      const execution=matchingRun && inputs && Object.keys(inputs).length
+        ? await Promise.all(matches.map(({row})=>bindRun(row,inputs))) : undefined;
       const submitted=await submitPractice({
         owner:session.userId,course:courseId,task:assignmentId,revision:runtime?.revision,
         action:actionRunId,previous:attemptHistory[0]?.attemptId,
-      },{payload,inputs,submissionEvaluator},key=>applicationServices.learnerStateService.submitAssignment(
-        courseId,assignmentId,payload,key,actionRunId,true,submissionEvaluator,assistantSessionId,inputs
+      },{payload,inputs,execution,submissionEvaluator},key=>applicationServices.learnerStateService.submitAssignment(
+        courseId,assignmentId,payload,key,actionRunId,true,submissionEvaluator,assistantSessionId,inputs,execution
       ));
       onSubmitted?.(submitted.attemptId);
       const nextAttemptNumber = submitted.attemptNumber;

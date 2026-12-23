@@ -1,5 +1,5 @@
 import type {CourseAssignment} from "../types";
-import type {OutputContract,OutputDeclaration} from "../learningPoints/outputContract";
+import {inputOperation,type OutputContract,type OutputDeclaration} from "../learningPoints/outputContract";
 
 type Props={
   workflow:boolean;assignments:CourseAssignment[];editing:string|undefined;
@@ -8,6 +8,7 @@ type Props={
 
 export function OutputContractEditor({workflow,assignments,editing,value,change}:Props) {
   const {outputs,references}=value;
+  const empty=inputOperation(references,{});
   const sources=assignments.filter(t=>t.id!==editing).flatMap(task=>
     (task.outputContract?.outputs??[]).filter(o=>workflow || o.type==="text")
       .map(output=>({task,output,key:JSON.stringify([task.id,output.id])})));
@@ -17,6 +18,9 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
   return <details>
     <summary>保留输出与引用 · {outputs.length} 项输出 · {references.length} 项引用</summary>
     <p>无需复用的练习可以留空。保存成果由学生确认，不会自动提交。</p>
+    {!!references.length && <p>学生尚无成果时可进入学习。{empty.allowed
+      ? "可以跳过引用，使用自己的输入。"
+      : "运行或提交前还需选择成果，对应输入为"+empty.missing.map(link=>link.input||"未指定").join("、")+"。"}本预览不读取学生的私人版本。</p>}
     {outputs.map((output,i)=><fieldset key={output.id}>
       <label>输出名称<input value={output.name} maxLength={180} onChange={e=>replace(i,{...output,name:e.target.value})}/></label>
       {workflow && <label>保留内容<select value={output.type} onChange={e=>{

@@ -27,8 +27,14 @@ export async function resolveRunSources(
     reads.set(id,lookup);
     const row=await lookup;
     if(!row?.body || row.id!==id || row.task_id!==link.taskId || row.output_id!==link.outputId)throw invalid();
-    // Workflow copies are tracked when saving the work itself, not its data fields.
-    if(row.body.type==="workflow")continue;
+    // A workflow copy supplies the execution definition, not a data field.
+    // The server checks the exact copy ID against the consuming delivery.
+    if(row.body.type==="workflow"){
+      if(key!=="workflow")throw invalid();
+      sources[key]=id;
+      versions[key]=row.version;
+      continue;
+    }
     if(!input || typeof input!=="object" || Array.isArray(input) || !Object.prototype.hasOwnProperty.call(input,key) ||
       stableJson(input[key])!==stableJson(row.body.value))throw invalid();
     sources[key]=id;

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { stableJson } from "../classroom/assessment.js";
 import type { PracticeTask } from "../classroom/model.js";
 import type { JsonSchema, JsonValue } from "../../workflow/domain/v2/types.js";
-import type { OutputBinding, OutputPort } from "./dependencies.js";
+import { operationGaps,taskOperations,type OutputBinding,type OutputPort } from "./dependencies.js";
 
 const id = z.string().trim().min(1).max(180);
 const field = id.refine(name => !["__proto__", "prototype", "constructor"].includes(name));
@@ -80,8 +80,35 @@ export function compileOutputBindings(tasks:readonly Task[]) {
         continue;
       }
       inputs.push({id:input,operation:"run:"+task.id,field:link.input,type,schemaVersion:workflow?"2":shape(spec!)});
-      bindings.push({input,output:JSON.stringify([link.taskId,link.outputId]),required:link.required});
+      bindings.push(referenceBinding(task.id,link));
     }
   }
   return {inputs,outputs,bindings,issues};
+}
+
+// Publication has both contracts. At execution the release has already frozen
+// and type-checked them, and only the consuming task is exposed to the learner.
+function referenceBinding(taskId:string,link:OutputReference):OutputBinding{
+  return {input:JSON.stringify([taskId,link.input]),output:JSON.stringify([link.taskId,link.outputId]),required:link.required};
+}
+
+export function inputOperation(links:readonly OutputReference[],selected:Record<string,unknown>){
+  const task="consumer";
+  const operation=taskOperations(task,"point",true)[0];
+  const bindings=links.map(link=>referenceBinding(task,link));
+  const available=new Set<string>();
+  const inputs=bindings.map(({input:id},i)=>{
+    const field=links[i].input;
+    if(Object.prototype.hasOwnProperty.call(selected,field) && selected[field])available.add(id);
+    return {id,field,operation:operation.id};
+  });
+  const gaps=operationGaps({operations:[operation],inputs,bindings,prerequisites:[]},
+    operation.id,new Set(),available);
+  const missing=links.filter((_,i)=>gaps.missing.includes(bindings[i]));
+  const unexpected=Object.keys(selected).filter(key=>!links.some(link=>link.input===key));
+  return {missing,unexpected,allowed:gaps.allowed&&!unexpected.length};
+}
+
+export function inputStatus(links:readonly OutputReference[],available?:ReadonlySet<string>){
+  return links.map(({input,required})=>({input,required,available:available?.has(input)??null}));
 }

@@ -1,8 +1,7 @@
 import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
 import {useEffect,useMemo,useRef,useState} from "react";
-import {workflowCopyId,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
-import {validateSchemaValue} from "../../workflow/domain/v2/validation";
-import {fieldSchema} from "../learningPoints/outputContract";
+import {compatibleInput,workflowCopyId,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
+import {inputOperation} from "../learningPoints/outputContract";
 import type {PracticeDelivery} from "./model";
 import {classRequest} from "./client";
 
@@ -39,14 +38,14 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
         try {
           const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot});
           const row=result.outputs.find(o=>o.id===snapshot && o.task_id===link.taskId && o.output_id===link.outputId);
-          if(!row?.body) throw Error();
+          if(!row?.body || !d || !compatibleInput(d.task,link.input,row.body)) throw Error();
           restored[link.input]={version:row,body:row.body};
         } catch {if(current())fail("原引用版本已失效或暂时无法读取，请重新选择。");}
       }
       if(current())set({key,selected:restored});
     })().catch(()=>{if(current())fail("无法恢复引用，请重新选择。");});
     return ()=>{generation.current++;};
-  },[owner,key,scope,signature,d?.blocked]);
+  },[owner,key,scope,signature,d?.blocked,d?.task]);
 
   function store(next:SelectedOutputs) {
     generation.current++;
@@ -62,24 +61,21 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
   function select(input:string,version:OutputVersion,body:OutputSnapshot) {
     const link=links?.find(l=>l.input===input && l.taskId===version.task_id && l.outputId===version.output_id);
     if(!d || !link) throw Error("来源与当前任务配置不一致。");
-    if(body.type!=="workflow") {
-      const schema=fieldSchema(d.task,"input",input);
-      if(!schema || !validateSchemaValue(schema,body.value).valid) throw Error("版本内容与输入格式不符。");
-    }
+    if(!compatibleInput(d.task,input,body))throw Error("版本内容与输入格式不符。");
     store({...selected,[input]:{version,body}});
   }
   function clear(input:string) {
     const next={...selected};delete next[input];store(next);
   }
-  const missing=links?.filter(l=>l.required && !Object.prototype.hasOwnProperty.call(selected,l.input)) ?? [];
+  const {missing,allowed}=inputOperation(links??[],selected);
   async function verify(workflowId?:string) {
     if(!d)return;
-    if(missing.length) throw Error("请先选择必需的上游成果。");
-    for(const item of Object.values(selected)) {
+    if(!allowed) throw Error("请先选择必需的上游成果。");
+    for(const [name,item] of Object.entries(selected)) {
       if(item.body.type==="workflow" && workflowCopyId(d.id,item.version.id)!==workflowId)
         throw Error("当前作品与选中的工作流成果不一致，请重新选用或取消引用。");
       const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:item.version.id});
-      if(!result.outputs.some(o=>o.id===item.version.id && o.digest===item.version.digest))
+      if(!result.outputs.some(o=>o.id===item.version.id && o.digest===item.version.digest && o.body && compatibleInput(d.task,name,o.body)))
         throw Error("上游成果已失效，请重新选择。");
     }
   }

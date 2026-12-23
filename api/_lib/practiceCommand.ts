@@ -1,3 +1,5 @@
+import {outputContractSchema} from "../../src/features/course/learningPoints/outputContract.js";
+import {checkOutputUse,requireInputs,submittedBindings} from "./outputOperation.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createServerSupabase} from "./supabase.js";
 import {dataOrThrow} from "./query.js";
@@ -8,7 +10,7 @@ import {workflowDigest,workflowSecretProjection} from "./workflowV2Protocol.js";
 import {practiceConflict} from "../../src/shared/learning/practiceLifecycle.js";
 import {learnerEdition} from "./platformEdition.js";
 import { validatePlatformCases } from "./platformCaseResults.js";
-import {inputSelection} from "./platformOutputs.js";
+import {inputSelection,platformOutputTask} from "./platformOutputs.js";
 import {planCPreview} from "./planCPreview.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
 import { usesBrowserAI } from "./runtime.js";
@@ -24,7 +26,7 @@ const REVIEW_ATTEMPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 type Command={
   courseId:string;assignmentId:string;action:"start-assignment"|"submit-assignment";
   actionRunId?:string;repeatAttemptId?:string;idempotencyKey?:string;
-  response?:unknown;evaluator?:unknown;practiceInputs?:unknown;
+  response?:unknown;evaluator?:unknown;practiceInputs?:unknown;practiceRun?:unknown;
 };
 
 /** Panel and assistant share authorization, replay, start and the final write.
@@ -44,7 +46,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
       throw new ApiError(422,"workflow_submission_required","请在作品画布中提交工作流。");
     body={...body,response:assistant(assignment)};
   }
-  const selected=inputSelection.safeParse(planCPreview() ? body.practiceInputs??{} : {});
+  const selected=inputSelection.safeParse(body.practiceInputs??{});
   if(!selected.success || Object.keys(selected.data).length>32)throw new ApiError(400,"invalid_practice_inputs","请选择有效的成果版本。");
   const practiceInputs=selected.data;
   // Recover an acknowledged submission before checking today's mutable execution conditions.
@@ -144,6 +146,24 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     ? { outcome: "pending" as const, score: undefined, evaluatorKind: "ai" as const, feedback: { code: "ai_evaluation_pending", message: "提交已保存，AI 评估者正在逐条核对。", requestedEvaluator: "ai", evaluator: "ai" } }
     : ruleEvaluation;
   const server = supplied??createServerSupabase();
+  const contract=assignment.output_contract?outputContractSchema.parse(assignment.output_contract):undefined;
+  if(contract?.references.length || Object.keys(practiceInputs).length){
+    if(!planCPreview() || actionRun || !contract?.references.length)
+      throw new ApiError(409,"output_disabled","当前入口不能提交引用成果，请重新打开课程任务。");
+    requireInputs(contract.references,practiceInputs);
+    if(Object.keys(practiceInputs).length){
+      const target=await platformOutputTask(client,server,actor,{course:body.courseId,task:body.assignmentId});
+      if(submission.kind==="workflow" && submission.browserArtifact){
+        const work=submission.browserArtifact;
+        const active=work.caseResults?.find(item=>item.runId===submission.runId);
+        if(!active)throw new ApiError(409,"practice_run_required","请重新运行当前案例。");
+        await checkOutputUse(server,actor,target,practiceInputs,{kind:"run",binding:submittedBindings(body.practiceRun,work),
+          runId:submission.runId,caseId:active.caseId,workflowId:work.workflowId,revision:work.revision});
+      }else if(submission.kind==="answer"){
+        await checkOutputUse(server,actor,target,practiceInputs,{kind:"text",value:submission.text});
+      }else throw new ApiError(409,"practice_input_changed","请核对本次输入类型。");
+    }
+  }
   let persistedSubmission = submission;
   if (submission.kind === "workflow") {
     const { browserArtifact, ...response } = submission;

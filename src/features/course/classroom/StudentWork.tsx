@@ -1,3 +1,4 @@
+import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
@@ -394,7 +395,7 @@ function TaskWorkspace({
     try {
       await linked.verify(artifact.workflowId);
       await verifyPreview(d.task,artifact);
-      await submitDelivery(owner,d,artifact,linked.inputs);
+      await submitDelivery(owner,d,artifact,linked.inputs,await submissionRun(runs,artifact,linked.inputs));
       setConfirm(false);
       refresh();
     } catch (e) {
