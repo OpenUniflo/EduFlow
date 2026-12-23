@@ -131,7 +131,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const platformPreview = !author.class_scoped && planCPreview();
     if (platformPreview && (body.state as CourseAuthoringDraftState).openChapterIds !== undefined)
       throw new ApiError(422,"class_chapter_scope","仅班级课程可以设置开放章节，请在平台课程中移除该配置后再保存。");
-    const payload = { state: body.state, previewRuntime: body.previewRuntime, ...(checkRefs ? {classPointVersion:1} : {}) };
+    const payload = { state: body.state, previewRuntime: body.previewRuntime, ...(checkRefs ? {classPointVersion:1} : platformPreview && author.course_type==="standard" && author.author_user_id===user.id ? {platformPointVersion:1} : {}) };
     const currentResult = await server.from("course_authoring_drafts").select(author.class_scoped || platformPreview ? "revision,payload" : "revision").eq("course_id", courseId).maybeSingle();
     const current = dataOrThrow(currentResult.data as Row | null, currentResult.error, "Authoring draft revision lookup");
     if (author.class_scoped && !checkRefs &&

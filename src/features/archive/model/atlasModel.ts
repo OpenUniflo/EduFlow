@@ -47,6 +47,10 @@ export type ArchiveCourse = {
   lessonCount?: number;
   knowledgeCount: number;
   assignmentCount: number;
+  completedCount?:number;
+  requiredCount?:number;
+  revision?:string;
+  pointLabels?:ReadonlyMap<string,string>;
   coveredKnowledgeIds: string[];
   nextLabel: string;
   accentColor?: string;
@@ -124,7 +128,7 @@ function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<st
     if (lifecycle === "archived" && !states.get(runtime.course.id)?.isActive) return [];
     const state = states.get(runtime.course.id);
     const ids = new Set(runtime.curriculumCoverages.map(coverage=>coverage.nodeId));
-    const {frontier,orderedNodeIds:coveredKnowledgeIds,requiredNodeIds,completedIds,complete}=projectCourseProgress({
+    const {frontier,orderedNodeIds:coveredKnowledgeIds,requiredNodeIds,completedIds,complete,pointStates}=projectCourseProgress({
       runtime,graph, courseState:state, records:[...ids].flatMap(id=>recordsById.get(id)??[]),
       microFor:id=>microFor?.(runtime.course.id,id)
     });
@@ -143,6 +147,9 @@ function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<st
       chapterCount: runtime.chapters.length,
       lessonCount: runtime.lessons.length,
       knowledgeCount: coveredKnowledgeIds.length,
+      completedCount:completedIds.size,requiredCount:requiredNodeIds.length,
+      revision:runtime.revision,
+      pointLabels:new Map([...pointStates].map(([id,state])=>[id,state.label])),
       assignmentCount: runtime.assignments.length,
       coveredKnowledgeIds,
       nextLabel: nextId ? `下一步「${nodeTitleById.get(nextId) ?? nextId}」· ${runtime.chapters.length} 章`

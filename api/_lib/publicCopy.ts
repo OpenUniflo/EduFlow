@@ -5,11 +5,12 @@ import {ApiError} from "./http.js";
 /** Publish a fresh identity, never widen the ACL of the teacher's private
  * revision chain. Only rewrite typed references, never free text or answers. */
 export function publicCopyProjection(draft:SavedCourseDraft,revision:number) {
-  const copies=draft.state.addedKnowledgeCandidates.filter(c=>c.copiedFrom || c.replacedCoverageIds?.length);
+  const authored=(id:string)=>draft.platformPointVersion===1 && id.startsWith("draft-knowledge-");
+  const copies=draft.state.addedKnowledgeCandidates.filter(c=>c.copiedFrom || c.replacedCoverageIds?.length || authored(c.id));
   if(!copies.length)return;
   const aliases=new Map(copies.map(c=>[c.id,"public-copy-"+createHash("sha256")
     .update(JSON.stringify([draft.state.courseId,revision,c.id])).digest("hex")]));
-  if(aliases.size!==copies.length || copies.some(c=>!c.copiedFrom || !c.replacedCoverageIds?.length))
+  if(aliases.size!==copies.length || copies.some(c=>c.copiedFrom ? (!authored(c.id) && !c.replacedCoverageIds?.length) : !!c.replacedCoverageIds || !authored(c.id)))
     throw new ApiError(409,"copy_origin_required","无法核对副本的来源和原修订，请重新创建副本。");
   const id=(key:string)=>aliases.get(key)??key;
   const record=<T>(input?:Record<string,T>)=>Object.fromEntries(Object.entries(input??{}).map(([key,v])=>[id(key),v]));

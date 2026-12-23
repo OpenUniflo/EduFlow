@@ -5,18 +5,13 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 
 function database(size:number,description="Sample") {
   const pages:number[]=[];
-  const db={from:(table:string)=>{
-    const draft=table==="class_draft_map_points";
-    const query={select:()=>query,order:()=>query,eq:(field:string,value:string)=>{
-      expect([field,value]).toEqual(["viewer_id","viewer"]);return query;
-    },range:(start:number,end:number)=>{
-      if(!draft) pages.push(start);
-      const length=Math.max(0,Math.min(draft?1:size,end+1)-start);
-      return {error:null,data:Array.from({length},(_,index)=>({
-        node_id:"p"+(index+start),revision_id:draft?"draft":"issued",course_id:"course",class_id:null,
-        authored:true,revision:1,node_type:"conceptual",description,title:"Sample"}))};
-    }};
-    return query;
+  const db={rpc:(name:string,{p_actor,p_offset:start,p_size}:{p_actor:string;p_offset:number;p_size:number})=>{
+    expect([name,p_actor]).toEqual(["authorized_point_window","viewer"]);
+    pages.push(start);
+    const rows=[false,true].flatMap(draft=>Array.from({length:Math.max(0,Math.min(draft?1:size,start+p_size)-start)},(_,index)=>({
+      draft,node_id:"p"+(index+start),revision_id:draft?"draft":"issued",course_id:"course",class_id:null,
+      authored:true,revision:1,node_type:"conceptual",description,title:"Sample"})));
+    return {data:{version:"one",rows},error:null};
   }} as unknown as SupabaseClient;
   return {pages,load:async(offset:number)=>({learningPoints:true,...await readClassMapPage(db,"viewer",offset)})};
 }
@@ -39,4 +34,9 @@ it("discards incomplete maps when the session changes, a cursor repeats or loadi
   await expect(readMapPages("viewer",()=>load(0),()=>true)).rejects.toThrow();
   let live=true;
   await expect(readMapPages("viewer",async offset=>{live=false;return load(offset);},()=>live)).rejects.toThrow();
+});
+
+it("A74 discards already downloaded private rows on same-account grant changes",async()=>{
+  const {load}=database(111);
+  await expect(readMapPages("viewer",async offset=>offset ? {...await load(offset),version:"changed",points:[]} : load(0),()=>true)).rejects.toThrow(/权限/);
 });

@@ -7,7 +7,7 @@ const pageSize=100;
 type Row=Record<string,unknown>;
 function point(row:Row,draft:boolean):ClassMapPoint {
   return {
-    ...(draft ? {draft:true} : {}),
+    ...(draft ? {draft:true} : {}),...(row.detached ? {detached:true} : {}),
     id:String(row.node_id),revisionId:String(row.revision_id),title:String(row.title),
     description:String(row.description),type:row.node_type as ClassMapPoint["type"],
     courseId:String(row.course_id),classId:draft || row.class_id===null ? null : String(row.class_id),
@@ -18,17 +18,10 @@ function point(row:Row,draft:boolean):ClassMapPoint {
 // Both views are filtered by the authenticated actor on every request. Advance
 // together by the number of row pairs that fit below the response size limit.
 export async function readClassMapPage(db:SupabaseClient, actor:string, offset:number) {
-  const end=offset+pageSize;
-  const [published,author]=await Promise.all([
-    db.from("class_map_points")
-      .select("class_id,course_id,revision,node_id,revision_id,title,description,node_type,authored")
-      .eq("viewer_id",actor).order("course_id").order("class_id").order("node_id").order("revision_id").range(offset,end),
-    db.from("class_draft_map_points")
-      .select("course_id,revision,node_id,revision_id,title,description,node_type")
-      .eq("viewer_id",actor).order("course_id").order("node_id").order("revision_id").range(offset,end),
-  ]);
-  const rows=dataOrThrow(published.data,published.error,"Class map points")??[];
-  const drafts=dataOrThrow(author.data,author.error,"Author map drafts")??[];
+  const result=await db.rpc("authorized_point_window",{p_actor:actor,p_offset:offset,p_size:pageSize+1});
+  const {version,rows:all}=dataOrThrow(result.data,result.error,"Authorized map window") as {version:string;rows:Row[]};
+  const rows=all.filter(row=>!row.draft);
+  const drafts=all.filter(row=>row.draft);
   const points:ClassMapPoint[]=[];
   const length=Math.max(rows.length,drafts.length);
   let bytes=0,i=0;
@@ -43,5 +36,5 @@ export async function readClassMapPage(db:SupabaseClient, actor:string, offset:n
     }
     points.push(...pair);
   }
-  return {viewer:actor,points,...(i<length ? {next:offset+i} : {})};
+  return {viewer:actor,version,points,...(i<length ? {next:offset+i} : {})};
 }

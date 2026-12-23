@@ -58,6 +58,7 @@ async function call(
   }
   let status, result;
   const endpoint=action==="micro" ? (await import("../../../api/_handlers/micro")).default
+    : action==="graph-catalog" ? (await import("../../../api/knowledge")).default
     : action==="progress" ? (await import("../../../api/_handlers/progress")).default
     : action==="learning" ? (await import("../../../api/_handlers/learning")).default
     : action==="copy-course" || action==="catalog-course" || action==="catalog-lifecycle" ? (await import("../../../api/_handlers/courses")).default
@@ -275,6 +276,21 @@ async function run() {
   await call(teacher, "save", null, draft, 409);
   const authorPage = await call(teacher, "map-points");
   if (largeMap) {
+    const catalog=await call(teacher,"graph-catalog");
+    const privateIds=new Set(state.addedKnowledgeCandidates.map(item=>item.id));
+    assert.ok(!catalog.graph.nodes.some(n=>privateIds.has(n.id)));
+    assert.ok(!catalog.graph.revisions.some(r=>privateIds.has(r.nodeId)));
+    assert.ok(!catalog.graph.edges.some(e=>privateIds.has(e.source)||privateIds.has(e.target)));
+    console.log("PASS A74 general graph excludes all class content including draft history");
+    const firstPage=await call(teacher,"reusable-points",{q:"Sample 1"});
+    assert.equal(firstPage.next,30);
+    const secondPage=await call(teacher,"reusable-points",{q:"Sample 1",offset:firstPage.next});
+    const matches=[...firstPage.points,...secondPage.points];
+    assert.equal(new Set(matches.map(row=>row.id)).size,60);
+    assert.ok(matches.every(row=>privateIds.has(row.id)));
+    const outside=await call(other,"reusable-points",{q:"Sample 1"});
+    assert.ok(!outside.points.some(row=>privateIds.has(row.id)));
+    console.log("PASS A61 paged author search is distinct and private");
     assert.ok(authorPage.next > 0);
     assert.ok(authorPage.points.every(p => p.draft && p.authored));
   } else {
@@ -343,6 +359,7 @@ async function run() {
       const page = await call(student, "map-points", { offset });
       assert.deepEqual(page.points, []);
       assert.equal(page.next, undefined);
+      assert.notEqual(page.version,first.version);
     }
     for(const viewer of [student,"second-login"]) {
       await call(viewer,"assistant-context",context,undefined,404);
@@ -1293,6 +1310,42 @@ async function run() {
       {id:practicePoint,title:"Practice",description:"",chapterId:"ch"},
     ]};
     const {courseReadiness}=await import("../../../api/_lib/courseReadiness");
+    {
+      const id="draft-knowledge-"+crypto.randomUUID(), sample=crypto.randomUUID();
+      query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+        values('${sample}','Recovery','','1','${teacher}',false,'draft');
+        insert into public.course_curricula(course_id,id,generation_mode) values('${sample}','practice','manual')`);
+      const reset=emptyCourseAuthoringDraft(sample);
+      const initial={...reset,addedKnowledgeCandidates:[{id,title:"Recovery lesson",chapterId:"ch",description:"Body"}]};
+      const rt=JSON.parse(JSON.stringify(runtime).replaceAll(standalone,sample).replaceAll(practicePoint,id));
+      const save=(expectedRevision:number,state=initial)=>call(teacher,"save",null,{expectedRevision,state,previewRuntime:rt},200,sample);
+      await save(0);
+      const find=async actor=>(await call(actor,"map-points")).points.find(p=>p.id===id);
+      const created=await find(teacher);
+      assert.ok(created?.draft && !created.detached);
+      assert.equal(await find(student),undefined);
+      await save(1,reset);
+      assert.ok((await find(teacher))?.detached);
+      for(const viewer of [other,stranger,student]) {
+        await call(viewer,"recover-point",id,undefined,404,sample);
+        assert.equal(await find(viewer),undefined);
+      }
+      const restored=await call(teacher,"recover-point",id,undefined,200,sample);
+      assert.equal(restored.revisionId,created.revisionId);
+      const choices=await call(teacher,"reusable-points",{q:"Recovery lesson"});
+      assert.ok(choices.points.some(p=>p.id===id));
+      assert.ok(!(await call(other,"reusable-points",{q:"Recovery lesson"})).points.some(p=>p.id===id));
+      await save(2);
+      await call(teacher,"recover-point",id,undefined,404,sample);
+      assert.equal((await find(teacher)).revisionId,restored.revisionId);
+      const readiness=await courseReadiness(client,sample,true);
+      await call(teacher,"publish-platform",null,{expectedRevision:3,readinessDigest:readiness.digest},200,sample);
+      assert.equal(query(`select scope from public.knowledge_nodes where id='${id}'`),"user");
+      assert.equal(query(`select count(*) from public.curriculum_coverages c join public.knowledge_nodes n on n.id=c.node_id
+        where c.course_id='${sample}' and c.node_id<>'${id}' and n.scope='global'`),"1");
+      assert.equal(await find(student),undefined);
+      console.log("PASS A74 recover original identity, authorize picker, separate public and private revisions");
+    }
     const hidden={...runtime,assignments:[{...runtime.assignments[0],pointPlacement:{nodeId:forkId,required:true}}],
       curriculumCoverages:[{...runtime.curriculumCoverages[0],nodeId:forkId}]};
     await call(teacher,"save",null,{expectedRevision:0,state:emptyCourseAuthoringDraft(standalone),previewRuntime:hidden},200,standalone);

@@ -33,3 +33,10 @@ it("keeps graph metadata and prioritizes the author's draft over an unrelated re
     expect(result.nodes).toEqual([{...original,description:"Changes"}]);
   }
 });
+
+it("A74 never ranks unrelated courses by their edition counter",()=>{
+  const other={...point,classId:"z",courseId:"z",revision:100,revisionId:"r0",description:"Other edition"};
+  for(const input of [[other,point],[point,other]]){
+    expect(withClassPoints(graph,input).nodes[0]).toMatchObject({description:point.description});
+  }
+});

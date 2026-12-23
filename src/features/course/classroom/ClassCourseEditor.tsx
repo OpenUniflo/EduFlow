@@ -160,10 +160,18 @@ function Editor({
   const [connecting,connect]=useState("");
   const [edition,setEdition]=useState<number>();
   const owned=useClassData<{learningPoints?:boolean;courses:{id:string;edition?:number}[]}>("owned-courses",{});
+  const recover=params.get("recover")??"";
+  const recovery=useClassData<{id:string;title:string;description:string;revisionId:string;
+    copiedFrom?:{nodeId:string;revisionId:string}}>("recover-point",{course:base.course.id,id:recover},revision,
+    !!recover && !preview && !!owned.data?.learningPoints,owner);
   const published=edition??owned.data?.courses.find(c=>c.id===base.course.id)?.edition;
   const [materialId, setMaterialId] = useState("");
   const [query, type] = useState(""),
     [title, name] = useState("");
+  const [offset,page]=useState(0);
+  const library=useClassData<{points:{id:string;title:string;revisionId:string}[];next?:number}>(
+    "reusable-points",{q:query.trim(),offset:String(offset)},revision,
+    panel==="picker" && !preview && !!owned.data?.learningPoints,owner);
   const runtime = useMemo(
     () => applyCourseAuthoringDraft(base, draft),
     [base, draft],
@@ -182,7 +190,7 @@ function Editor({
     () => {
       const projection=courseMap(
         runtime,
-        new Map(knowledge.nodes.map((n) => [n.id, draft.pointReferences?.[n.id] ?? n])),
+        new Map([...knowledge.nodes.map(n=>[n.id,n] as const),...Object.entries(draft.pointReferences??{})] as [string,{title:string;description:string}][]),
         {...draft.learningNotes,...Object.fromEntries(Object.entries(draft.pointReferences??{}).map(([id,ref])=>[id,referenceBody(ref)]))},
         draft.knowledgeOrder, knowledge.edges.filter(e=>e.relation==="prerequisite").filter(e=>!e.teachingExcludedCourseIds?.includes(base.course.id)), draft.materialVersions,
       );
@@ -325,6 +333,11 @@ function Editor({
     if(lastRoute.current===panelRoute)return;
     lastRoute.current=panelRoute;
     const route=new URLSearchParams(panelRoute)
+    if(!route.has("student") && !route.has("preview") && route.has("recover")){
+      const id=route.get("recover")!;
+      if(nodes.some(n=>n.id===id)){select(id);open("node");return}
+      chooseChapter("");open("recover");return;
+    }
     if(!route.has("student")&&route.has("info")){open("info");return}
     if(!route.has("student")&&!platform&&route.has("resume")&&resume.node&&nodes.some(n=>n.id===resume.node)){
       setParams({view:resume.view==="route"?"route":"course",layer:resume.practice?"practice":"knowledge",node:resume.node,...(resume.task?{task:resume.task}:resume.panel==="tasks"?{tasks:"1"}:{})},{replace:true});return
@@ -362,7 +375,7 @@ function Editor({
   function picker(id: string,before?:string) {
     placeBefore(before??"");
     chooseChapter(id);
-    type("");
+    page(0);type("");
     open("picker");
   }
   function insertPoint(state:typeof draft,id:string){
@@ -494,8 +507,28 @@ function Editor({
   if (panel === "info") detail=<form onSubmit={async e=>{e.preventDefault(); if(await commit({...draft,courseInfo:infoValue})){changeInfo(undefined);setParams(panelParams(params));open("")}}}>
     <h2>课程信息</h2><label>课程名称<input required maxLength={180} value={infoValue.title} onChange={e=>changeInfo({...infoValue,title:e.target.value})}/></label>
     <label>课程目标<textarea required value={infoValue.targetOutcome} onChange={e=>changeInfo({...infoValue,targetOutcome:e.target.value})}/></label><button className="cw-primary" disabled={busy||!infoValue.title.trim()||!infoValue.targetOutcome.trim()}>保存</button></form>;
+  if(panel==="recover" && !preview) {
+    const candidate=recovery.data;
+    detail=<><h2>找回学习点</h2>
+      {candidate ? <>
+        <h3>{candidate.title}</h3><p>{candidate.description}</p>
+        <p>恢复原学习点和正文。课程里的任务、材料和输出需重新编排。</p>
+        <label>放入章节<select value={chapter} onChange={e=>chooseChapter(e.target.value)}>
+          <option value="">请选择章节</option>
+          {map.chapters.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
+        </select></label>
+        {!map.chapters.length && <p>请先在课程中添加章节。</p>}
+        <button disabled={busy || !chapter} onClick={async()=>{
+          const {id,title,description,copiedFrom}=candidate;
+          const restored=addKnowledgeCandidate(draft,{id,title,description,chapterId:chapter,...(copiedFrom?{copiedFrom}:{})});
+          if(await insertPoint({...restored,learningNotes:{...restored.learningNotes,[id]:description}},id))inspect(id);
+        }}>恢复到本章</button>
+      </>:<p role="status">{recovery.error?"该学习点已恢复或当前不可用，请刷新地图。":"正在核对学习点…"}</p>}</>;
+  }
   if (panel === "picker") {
-    const matches = knowledge.nodes
+    const matches:{id:string;title:string;revisionId?:string}[] = owned.data?.learningPoints
+      ? (library.data?.points??[]).filter(n=>!nodes.some(x=>x.id===n.id))
+      : coursePreviewEnabled ? [] : knowledge.nodes
       .filter(
         (n) =>
           !nodes.some((x) => x.id === n.id) &&
@@ -510,10 +543,11 @@ function Editor({
           <input
             autoFocus
             value={query}
-            onChange={(e) => type(e.target.value)}
+            onChange={(e) => {page(0);type(e.target.value)}}
           />
         </label>
         <ul className="cw-list">
+          {library.error && <li role="alert">引用列表暂不可用，请重新查询。</li>}
           {matches.map((n) => (
             <li key={n.id}>
               <span>{n.title}</span>
@@ -528,7 +562,7 @@ function Editor({
                       if(result.reference){
                         next={...next,pointReferences:{...next.pointReferences,[n.id]:result.reference}};
                       }
-                      if(result.title!==n.title){
+                      if(result.title!==n.title || (n.revisionId && n.revisionId!==result.reference?.revisionId)){
                         fail("当前课程库无法复用「"+n.title+`」。请选择其他${pointLabel}，或在本章创建${pointLabel}。`);
                         return;
                       }
@@ -543,6 +577,8 @@ function Editor({
             </li>
           ))}
         </ul>
+        {offset>0 && <button onClick={()=>page(Math.max(0,offset-30))}>上一页</button>}
+        {library.data?.next!==undefined && <button onClick={()=>page(offset+30)}>下一页</button>}
         <button
           disabled={busy || !query.trim()}
           onClick={async () => {

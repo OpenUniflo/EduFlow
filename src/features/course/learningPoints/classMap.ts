@@ -11,6 +11,7 @@ export type ClassMapPoint = {
   revision:number;
   authored:boolean;
   draft?:boolean;
+  detached?:boolean;
 };
 
 /** Project only the revisions supplied by the authorized server response. Keep
@@ -21,7 +22,13 @@ export function withClassPoints(graph:KnowledgeGraph,points:readonly ClassMapPoi
   const selected=new Map<string,ClassMapPoint>();
   for(const point of points){
     const current=selected.get(point.id);
-    if(!current || (current.authored!==point.authored ? point.authored : current.revision<point.revision)) selected.set(point.id,point);
+    // Edition counters are sortable only inside one course. Use a stable
+    // representative for discovery, never as implicit course authorization.
+    if(!current || (current.authored!==point.authored ? point.authored :
+        !!current.draft!==!!point.draft ? point.draft :
+        current.courseId!==point.courseId ? point.courseId<current.courseId :
+        current.revision!==point.revision ? current.revision<point.revision :
+        point.revisionId<current.revisionId)) selected.set(point.id,point);
   }
   for(const point of selected.values()){
     const existing=nodes.get(point.id);

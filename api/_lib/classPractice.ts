@@ -104,6 +104,7 @@ export function buildClassTasks(
   return { tasks, excluded };
 }
 export type SavedCourseDraft = {
+  platformPointVersion?:number;
   state: CourseAuthoringDraftState;
   previewRuntime: CourseRuntimeData;
 };

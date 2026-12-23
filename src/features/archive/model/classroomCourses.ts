@@ -73,10 +73,10 @@ export function classroomPointEntries(
   // each authorized edition, never its private description or task data.
   const entries=globalPointId ? counts.flatMap(count=>count.points?.references?.includes(globalPointId)
     ? [{id:globalPointId,courseId:count.courseId,classId:count.classId,revision:count.revision,
-        authored:false,draft:false}] : []) : points;
+        authored:false,draft:false,detached:false}] : []) : points;
   return entries.flatMap(point=>{
-    if(point.authored) return [{label:point.draft ? "我创建的 · 草稿 · 返回课程编辑" : "在我的课程中编辑",
-      path:"/teaching/courses/"+encodeURIComponent(point.courseId)+"?node="+encodeURIComponent(point.id)}];
+    if(point.authored) return [{label:point.detached ? "我创建的 · 已移出课程 · 找回学习点" : point.draft ? "我创建的 · 草稿 · 返回课程编辑" : "在我的课程中编辑",
+      path:"/teaching/courses/"+encodeURIComponent(point.courseId)+(point.detached?"?recover=":"?node=")+encodeURIComponent(point.id)}];
     const course=courses.find(c=>c.classroom?.courseId===point.courseId &&
       c.classroom.classId===point.classId && c.classroom.revision===point.revision);
     if(!course?.classroom) return [];

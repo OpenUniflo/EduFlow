@@ -80,3 +80,11 @@ it("keeps global points discoverable while showing only granted course contexts"
   expect(classroomPointEntries([],courses,counts.slice(1),"shared")).toEqual([entries[1]]);
   expect(classroomPointEntries([],courses,counts,"other")).toEqual([]);
 });
+
+it("A74 opens recovery only for the author and retains the original point ID",async()=>{
+  const {classroomPointEntries}=await import("./classroomCourses");
+  const removed={id:"private&1",courseId:"a",revisionId:"r2",revision:2,classId:null,
+    title:"Draft",description:"Body",type:"conceptual" as const,detached:true,authored:true,draft:true};
+  expect(classroomPointEntries([removed],[],[])[0].path).toBe("/teaching/courses/a?recover=private%261");
+  expect(classroomPointEntries([{...removed,authored:false}],[],[])).toEqual([]);
+});

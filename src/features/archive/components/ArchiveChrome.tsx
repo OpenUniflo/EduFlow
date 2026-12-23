@@ -106,7 +106,7 @@ export function ArchiveCourseFocusBar({ course, chapters, learned, leftInset = 0
       </div>
       <div className="ef-atlas-coursebar-progress">
         <span className="ef-atlas-progress-track" aria-hidden><i style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></span>
-        <small>{learned} / {course.knowledgeCount} 已学 · {course.progress}%</small>
+        <small>{learned} / {course.requiredCount??course.knowledgeCount} 已学 · {course.progress}%</small>
       </div>
       <button type="button" className="ef-atlas-primary" onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}>进入课程<ArrowRight size={14} aria-hidden /></button>
     </div>
@@ -136,12 +136,14 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
 
 const RELATION_LABEL: Record<string, string> = { prerequisite: "前置", enables: "使能", related: "相关" };
 
-export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPractice, pointEntries, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
+export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPractice, pointEntries, chooseRevision, authorOnly, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
   node: ArchiveNode;
   learningEntries?: {id:string;label:string;completed:boolean}[];
   onPractice?: ()=>void;
   onLearn?: (pathId:string)=>void;
   pointEntries?: {label:string;path:string}[];
+  chooseRevision?:boolean;
+  authorOnly?:boolean;
   onPointEntry?: (path:string)=>void;
   model: ArchiveModel;
   edges: readonly ArchiveEdge[];
@@ -163,21 +165,25 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPrac
     .sort((left, right) => left.relation.localeCompare(right.relation) || left.node.title.localeCompare(right.node.title))
     .slice(0, 8);
   const issued = focusedCourseId && model.courses.some(course => course.id === focusedCourseId && course.classroom);
-  const scope = node.scope!=="global" && (issued || pointEntries?.length) ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
+  const courses=node.courseContexts.flatMap(context=>{
+    const course=model.courses.find(c=>c.id===context.courseId);
+    return course ? [course] : [];
+  });
+  const scope = authorOnly ? "我的学习点 · 仅本人可编辑" : node.scope!=="global" && (issued || pointEntries?.length) ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
   return (
-    <aside className="ef-atlas-detail ef-ui-glass ef-ui-glass--regular" data-floating-panel aria-label={`${node.title} 知识详情`}>
+    <aside className="ef-atlas-detail ef-ui-glass ef-ui-glass--regular" data-floating-panel aria-label={`${node.title} 学习点详情`}>
       <header>
         <div>
           <span className="ef-atlas-detail-kicker"><i style={{ background: node.color }} aria-hidden />{node.domainTitle}<em>·</em>{topicName}</span>
           <h2>{node.title}</h2>
         </div>
-        <button type="button" className="ef-atlas-icon-btn" onClick={onClose} aria-label="关闭知识详情"><X size={15} aria-hidden /></button>
+        <button type="button" className="ef-atlas-icon-btn" onClick={onClose} aria-label="关闭学习点详情"><X size={15} aria-hidden /></button>
       </header>
       <div className="ef-atlas-detail-badges">
         <span className={`ef-atlas-status status-${node.status}`}>{scope}</span>
         {node.isMine || issued ? <span>我的学习状态 · {knowledgeStateLabelFor(node.status)}</span> : null}
       </div>
-      <p className="ef-atlas-detail-description">{node.description}</p>
+      <p className="ef-atlas-detail-description">{chooseRevision && !focusedCourseId ? "各课程使用的修订不同，请选择课程查看对应正文。" : node.description}</p>
       {!!learningEntries?.length && !focusedCourseId && <section>
         <h3>直接学习</h3>
         <div className="ef-atlas-course-links">{learningEntries.map(entry=>
@@ -190,7 +196,8 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPrac
         </div>
       </section>}
       {!!pointEntries?.length && !focusedCourseId && <section>
-        <h3>所在课程</h3>
+        <h3>{!learningEntries?.length && !courses.length && pointEntries.length===1 && !authorOnly ?
+          "进入课程学习" : pointEntries.length>1 ? "选择课程" : "所在课程"}</h3>
         <div className="ef-atlas-course-links">{pointEntries.map(entry=>
           <button type="button" key={entry.path} onClick={()=>onPointEntry?.(entry.path)}>
             <BookOpen size={12} aria-hidden />{entry.label}<ArrowRight size={12} aria-hidden />
@@ -206,7 +213,7 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPrac
       ) : null}
       {neighbours.length ? (
         <section>
-          <h3>相邻知识点 · {neighbours.length}</h3>
+          <h3>相邻学习点 · {neighbours.length}</h3>
           <div>
             {neighbours.map((item) => (
               <button type="button" key={`${item.node.id}:${item.relation}`} onClick={() => onSelectNode(item.node.id)}>
@@ -219,13 +226,13 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPrac
           </div>
         </section>
       ) : null}
-      {node.courseContexts.length ? (
+      {courses.length && !focusedCourseId ? (
         <section>
           <h3>出现在课程</h3>
           <div>
-            {node.courseContexts.slice(0, 4).map((context) => (
-              <button type="button" key={context.courseId} onClick={(event) => onOpenCourse(context.courseId, event.currentTarget.getBoundingClientRect())}>
-                <BookOpen size={12} aria-hidden />{context.courseTitle}<ArrowRight size={12} aria-hidden />
+            {courses.map((course) => (
+              <button type="button" key={course.id} onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
+                <BookOpen size={12} aria-hidden />{[course.title,course.revision && "版本 "+course.revision,course.pointLabels?.get(node.id)].filter(Boolean).join(" · ")}<ArrowRight size={12} aria-hidden />
               </button>
             ))}
           </div>

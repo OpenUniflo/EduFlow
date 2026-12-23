@@ -27,7 +27,6 @@ import { mapLearningEntries } from "../model/mapLearning";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classroomArchiveCourses, classroomPointEntries } from "../model/classroomCourses";
 import { rememberCourseEnterSnapshot, rememberCourseOrigin, readArchiveCourseView, rememberArchiveCourseView } from "@/features/course/immersive/courseTransition";
-import { summarizeLearnerState } from "@/features/course/immersive/learnerStateProjection";
 import { useDomainGovernance } from "@/features/knowledge/domain/domainStore";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
@@ -278,12 +277,10 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     ? selectCurrentChapterId({ chapters: focusedGraphData.chapters, nodes: focusedGraphData.knowledgeNodes })
     : null, [focusedGraphData]);
   // Class additions can change completion without changing global knowledge.
-  const focusedLearned = useMemo(() => issued
+  const focusedLearned = issued
     ? classCatalog.counts.find(row=>row.classId===issued.classId && row.courseId===issued.courseId &&
       row.revision===issued.revision)?.learnedCount ?? 0
-    : focusedGraphData
-    ? summarizeLearnerState(projection?.records??records, focusedGraphData.knowledgeNodes.map((node) => node.id)).counts.acquired
-    : 0, [focusedGraphData, records, projection, issued, classCatalog.counts]);
+    : focusedCourse?.completedCount??0;
   // Collapsing the panel hides every trace of its result on the map; the
   // presentation itself stays available so reopening can restore valid hits.
   const visibleAssistant = assistantOpen ? assistant : EMPTY_PRESENTATION;
@@ -966,10 +963,15 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
             ? mapLearningEntries(selectedNode.id,applicationServices.microLearningRepository) : []}
           onPractice={session && !focusedCourse ? ()=>setPractice({actor:session.userId,point:selectedNode.id}) : undefined}
           onLearn={pathId=>{
-            const entry=createMicroLearningNavigation(selectedNode.id,{pathId,standalone:true,returnTo:location.pathname+location.search});
+            const current=applicationServices.microLearningRepository.listPathsForKnowledge(selectedNode.id,{mode:"learn"})
+              .find(p=>p.id===pathId && p.status==="published" && p.scope==="global" && !p.courseId);
+            if(!current)return;
+            const entry=createMicroLearningNavigation(selectedNode.id,{pathId,revision:current.revision,standalone:true,returnTo:location.pathname+location.search});
             navigate(entry.to,{state:entry.state});
           }}
           pointEntries={pointEntries}
+          authorOnly={selectedContexts.some(item=>item.authored)}
+          chooseRevision={!selectedContexts.some(item=>item.authored) && new Set(selectedContexts.map(item=>item.revisionId)).size>1}
           onPointEntry={path=>navigate(path,{state:courseEntryState("archive",location.pathname+location.search)})}
           model={model}
           edges={model.edges}
@@ -977,7 +979,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           learners={learners}
           onClose={() => selectNode(null)}
           onSelectNode={(id) => { selectNode(id); if (!focusedCourse) focusNodeCamera(id); }}
-          onOpenCourse={openCourse}
+          onOpenCourse={(id,origin)=>openCourse(id,origin,selectedNode.id)}
           focusedCourseId={focusedCourse && courseNodeIds.has(selectedNode.id) ? focusedCourse.id : null}
           onOpenFocusCourse={focusedCourse ? (knowledgeId) => openCourse(focusedCourse.id, undefined, knowledgeId) : undefined}
         />

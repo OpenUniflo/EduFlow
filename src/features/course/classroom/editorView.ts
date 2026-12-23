@@ -44,6 +44,7 @@ export function rememberView(key: string, value: EditorView) {
 export function panelParams(params: URLSearchParams) {
   const next = new URLSearchParams(params);
   for (const key of [
+    "recover",
     "node",
     "task",
     "tasks",

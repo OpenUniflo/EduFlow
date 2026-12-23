@@ -247,6 +247,20 @@ export default handleApi(async (req, res) => {
     json(res, 200, counts);
     return;
   }
+  if (op==="recover-point") {
+    if(!preview) throw missing();
+    const point=data(await db.rpc("recover_author_point",{p_actor:actor,p_course:parse(text,req.query.course),
+      p_node:parse(text,req.query.id)}));
+    if(!point) throw missing();
+    json(res,200,point);return;
+  }
+  if(op==="reusable-points") {
+    if(!preview)throw missing();
+    const offset=parse(z.coerce.number().int().min(0).max(2147483500),req.query.offset??0);
+    const points=data(await db.rpc("search_reusable_points",{p_actor:actor,p_query:parse(z.string().max(256),req.query.q??""),p_offset:offset}));
+    json(res,200,{points:points.slice(0,30).map((p:{id:string;title:string;current_revision_id:string})=>({id:p.id,title:p.title,revisionId:p.current_revision_id})),
+      ...(points.length>30?{next:offset+30}:{})});return;
+  }
   if (op === "reusable-knowledge") {
     const id=parse(z.string().min(1).max(256),req.query.id);
     const node=preview ? (await reusablePoints(db, actor, "draft", [id]))[0] : data(await db.from("knowledge_nodes").select("id,title,description,current_revision_id").eq("id",id)
