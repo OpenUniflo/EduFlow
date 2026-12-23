@@ -64,7 +64,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
             </select></label>
             {(point.readingRequired || activity.some(p=>p.pointId===key)) && <label><input type="checkbox"
               checked={!!facts.completed?.[key]} onChange={e=>set({...facts,completed:{...facts.completed,[key]:e.target.checked}})}/>
-              模拟已完成正文和微学习</label>}
+              模拟已完成正文和小练习</label>}
             {choices.map(t=><div key={t.id}><label>{t.title}<select value={facts.tasks?.[t.id]??"ready"}
               onChange={e=>set({...facts,tasks:{...facts.tasks,[t.id]:e.target.value as NonNullable<SimulationFacts["tasks"]>[string]}})}>
               {!issued && <option value="pending">待发放</option>}<option value="ready">待完成</option><option value="submitted">待评价</option>

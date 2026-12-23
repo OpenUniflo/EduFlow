@@ -59,10 +59,10 @@ it("keeps a mastered point but reopens Home, navigation and practice when an add
     microFor:()=>({pathId:"added",title:"New",pendingRequired:true})
   });
   expect(projection.knowledgeStatusByNode.get(nodeId)).toBe("mastered");
-  expect(projection.pointStates?.get(nodeId)?.label).toBe("基础已掌握 · 本课待补微学习");
+  expect(projection.pointStates?.get(nodeId)?.label).toBe("基础已掌握 · 本课待补小练习");
   expect(projection.segment.complete).toBe(false);
   expect(projection.routeStatus).not.toBe("completed");
-  expect(projection.assignments[0].eligibility.reason).toContain("必学微学习");
+  expect(projection.assignments[0].eligibility.reason).toContain("必学小练习");
   const input={courseId,targetNodeIds:[nodeId],nodes:[{id:nodeId,title:"Sample",lessonOrder:0,coverageOrder:0}],
     prerequisiteEdges:[],knowledgeStatuses:{[nodeId]:"mastered" as const},assignments:[],assignmentOutcomes:{},
     materials:[],microPaths:[{id:"added",nodeId,order:0,required:true}],completedMicroPathIds:[]};

@@ -695,13 +695,13 @@ function Editor({
         )}
         {owned.data?.learningPoints && !preview &&
           <details key={node+"-micro"}>
-            <summary>本课微学习</summary>
+            <summary>本课小练习</summary>
             <fieldset disabled={busy}>
               <MicroAuthoringEditor versioned={platform} issuedOnly={!platform || !!draft.addedKnowledgeCandidates.find(c=>c.id===node)?.copiedFrom} courseId={base.course.id} knowledgeId={node}
                 paths={pendingMicro??draft.microPaths??[]} onPathsChange={paths=>void saveMicro(paths)}/>
               {pendingMicro && !busy && <>
-                <button onClick={()=>void saveMicro(pendingMicro)}>重试保存微学习</button>
-                <button onClick={()=>setPendingMicro(undefined)}>放弃未保存的微学习修改</button>
+                <button onClick={()=>void saveMicro(pendingMicro)}>重试保存小练习</button>
+                <button onClick={()=>setPendingMicro(undefined)}>放弃未保存的小练习修改</button>
               </>}
             </fieldset>
           </details>}
@@ -801,7 +801,7 @@ function Editor({
     <p>{activeTask.pointPlacement ? "所在学习点" : `关联${pointLabel}`} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
     {!preview&&<button className="cw-primary" onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>}
     {activeTask.mode !== "workflow" ? !owned.data?.learningPoints && <p className="cw-practice-notice">{draftPracticeNotice}</p> :
-      !practice && <p>请先补全工作流实训设置，再布置给班级。</p>}
+      !practice && <p>请先补全工作流实践设置，再布置给班级。</p>}
     {!preview && <>
       {(activeTask.mode === "workflow" || owned.data?.learningPoints) && <>
         {practice && <button disabled={unsaved||busy || !covered.length} onClick={previewTask}>预览学生任务</button>}
@@ -916,7 +916,7 @@ function Editor({
       <label>章节名称<input autoFocus required maxLength={120} value={newName.title} onChange={e=>setNewName({...newName,title:e.target.value})}/></label>
       <button className="rf-primary" disabled={busy||!newName.title.trim()}>创建章节</button>{error&&<p role="alert">{error}</p>}</form></Modal>}
       {chooseKind&&<Modal title="新建任务" close={()=>askKind(false)}><p>{selected?.title} · 选择任务类型</p>
-      <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"workflow"})}}><Workflow/><strong>工作流实训</strong>配置测试案例和任务要求，可布置给班级。</button>
+      <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"workflow"})}}><Workflow/><strong>工作流实践</strong>配置测试案例和任务要求，可布置给班级。</button>
       <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"instruction"})}}><FilePenLine/><strong>一般实践</strong>{owned.data?.learningPoints ? "学生提交文字或链接，教师批阅。" : "仅供教师备课，发布后班级学生看不到这项任务。"}</button></Modal>}
       {taskForm && <AssignmentAuthoringEditor key={taskForm.id ?? "new-task"} focus={runtime.assignments.find(a=>a.id===taskForm.id)}
         courseId={base.course.id} knowledgeId={node} dependencies={runtime.assignmentDependencies} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}

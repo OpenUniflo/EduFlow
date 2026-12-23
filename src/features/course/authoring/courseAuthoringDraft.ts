@@ -254,7 +254,7 @@ export function createEditableKnowledgeRepository(base: KnowledgeRepository, sta
 
 export function createGeneratedArticleDraft(input: { runtime: CourseRuntimeData; nodeId: string; nodeTitle: string; createId?: () => string }): Material {
   const id = `draft-material-${(input.createId ?? (() => crypto.randomUUID()))()}`; const order = Math.max(-1, ...input.runtime.materials.map((material) => material.order)) + 1;
-  return { id, courseId: input.runtime.course.id, order, title: `${input.nodeTitle} · AI 课件草稿`, description: `围绕“${input.nodeTitle}”生成的 Article Material，供教师继续预览与修改。`, type: "article", duration: "12 分钟", segments: [
+  return { id, courseId: input.runtime.course.id, order, title: `${input.nodeTitle} · AI 课件草稿`, description: `围绕“${input.nodeTitle}”生成的文章材料，供教师继续预览与修改。`, type: "article", duration: "12 分钟", segments: [
     { id: `${id}-overview`, order: 0, title: "学习目标与核心概念", content: { lead: `理解 ${input.nodeTitle} 的核心目标、适用边界与关键术语。`, bullets: ["明确可观察的学习目标", "建立概念与工程场景的联系", "识别常见误区"], visual: "overview" } },
     { id: `${id}-example`, order: 1, title: "工程示例", content: { lead: `通过一个最小工程案例拆解 ${input.nodeTitle}。`, paragraphs: ["先确认输入、输出与约束，再观察关键决策如何影响结果。", "示例保留可复核的中间产物，便于课堂讨论与后续实践任务。"], visual: "flow" } },
     { id: `${id}-practice`, order: 2, title: "检查与延伸", content: { lead: "使用以下问题检查理解，并为对应实践任务准备证据。", bullets: ["能否解释为什么采用该方案？", "失败时最先检查哪一项？", "产出如何被后续课程步骤复用？"], visual: "practice" } }
@@ -265,7 +265,7 @@ export function createGeneratedArticleDraft(input: { runtime: CourseRuntimeData;
 export function createManualArticleDraft(input: { runtime: CourseRuntimeData; nodeId: string; title: string; content: string; createId?: () => string }): Material {
   const id = `draft-material-${(input.createId ?? (() => crypto.randomUUID()))()}`;
   const order = Math.max(-1, ...input.runtime.materials.map((material) => material.order)) + 1;
-  return { id, courseId: input.runtime.course.id, order, title: input.title, description: `教师手工创建的 Article Material。`, type: "article", duration: "自定进度", segments: [{ id: `${id}-content`, order: 0, title: input.title, content: { lead: input.content, visual: "overview" } }] };
+  return { id, courseId: input.runtime.course.id, order, title: input.title, description: `教师手工创建的文章材料。`, type: "article", duration: "自定进度", segments: [{ id: `${id}-content`, order: 0, title: input.title, content: { lead: input.content, visual: "overview" } }] };
 }
 
 /** An article belongs to the course. Linking it to a point is optional.

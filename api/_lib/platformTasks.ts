@@ -42,7 +42,7 @@ export function platformTasks(runtime:unknown, scope?:{
     if(task.pointPlacement && (links.length || !points.has(task.pointPlacement.nodeId)))throw invalid();
     if(task.mode==="instruction" && task.classPractice)throw invalid();
     if(task.mode==="workflow" && !task.workflowTemplateId)
-      throw new ApiError(422,"public_template_required","公开工作流实训需要选择起步模板。");
+      throw new ApiError(422,"public_template_required","公开工作流实践需要选择起步模板。");
     if(task.mode==="workflow" && (task.classPractice || task.outputContract &&
       (task.outputContract.outputs.length || task.outputContract.references.length))){
       const cases=task.classPractice?.cases;

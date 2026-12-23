@@ -19,7 +19,7 @@ export function planCoursePointRemoval(state:CourseAuthoringDraftState,runtime:C
   if(state.removedKnowledgeNodeIds.includes(id) || !runtime.curriculumCoverages.some(row=>row.nodeId===id))
     throw Error("学习点已变更，请刷新后重试。");
   if(state.microPaths?.some(path=>path.knowledgeId===id))
-    throw Error("此学习点还有课程微学习，请先处理关联的微学习。");
+    throw Error("此学习点还有课程小练习，请先处理关联的小练习。");
   const relations=edges.filter(edge=>edge.target===id || edge.source===id);
   const materials=new Set(runtime.materialKnowledgeCoverages.filter(row=>row.nodeId===id).map(row=>row.materialId));
   const lessons=new Set(runtime.curriculumCoverages.filter(row=>row.nodeId===id).map(row=>row.lessonId));

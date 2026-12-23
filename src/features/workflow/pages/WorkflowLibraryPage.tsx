@@ -562,7 +562,7 @@ function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelat
 function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;item: PortfolioTask; onOpen: () => void; onReceipt: () => void }) {
   const task = item.classTask;
   const status = portfolioStatus(item);
-  const { Icon, summary } = item.classTask ? {Icon: FileText, summary: item.content?.kind==="answer" ? "一般实践" : "工作流实训"} : practiceContentSummary(item);
+  const { Icon, summary } = item.classTask ? {Icon: FileText, summary: item.content?.kind==="answer" ? "一般实践" : "工作流实践"} : practiceContentSummary(item);
   const thumbnailAttempt = practiceAttemptThumbnail(item);
   const thumbnailTime = formatTime(item.submittedAt ?? item.updatedAt);
   const meta = item.classTask ? {copy:item.courseTitle, tail:item.classTask.className} : practiceMetaParts(item);

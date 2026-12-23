@@ -965,12 +965,12 @@ async function run() {
       const denied=await call(student,"start",task.id,{releaseId:task.releaseId},403);
       assert.equal(denied.error.code,"assignment_prerequisite_required");
     }
-    await assertLocked(0,/微学习/);
+    await assertLocked(0,/小练习/);
     const accessId=issuedStage.access.find(a=>a.courseId===course && a.revision===6).id;
     const pointId=staged.requiredReadings[0];
     await call(student,"complete-reading",null,{accessId,pointId});
     assert.ok((await call("second-login","mine")).access.find(a=>a.id===accessId).readings[pointId]);
-    await assertLocked(0,/微学习/);
+    await assertLocked(0,/小练习/);
     console.log("PASS A13 reading can finish before Micro without unlocking practice");
     const entry={...classEntry,pathId:stagePath.id};
     await call(student,"micro",null,entry);
@@ -2085,8 +2085,8 @@ async function run() {
         values('${stepId}','${unitId}',1,'interaction','Step','Sample','{"type":"h5p","contentRef":"${stepId}","completionPolicy":"passed"}');
       commit;`);
     query(`update public.course_assignments set point_placement='{"nodeId":"${source}","required":true}' where course_id='${platform}' and id='${exercise}'`);
-    assert.match((await check()).eligibility.reason,/必学微学习/);
-    await platformLocked(/必学微学习/);
+    assert.match((await check()).eligibility.reason,/必学小练习/);
+    await platformLocked(/必学小练习/);
     const routeStep=async()=> (await readCourseSegment(learnerClient,student!,platform)).segment.steps
       .find(step=>step.kind==="micro" && step.nodeId===source);
     assert.notEqual((await routeStep())?.status,"done");
@@ -2118,9 +2118,9 @@ async function run() {
     const changedMicro=await readProgress();
     assert.notEqual((await routeStep())?.status,"done");
     assert.equal((await routeStep())?.pathId,pathId);
-    await platformLocked(/必学微学习/);
+    await platformLocked(/必学小练习/);
     console.log("PASS A03 platform browser AI retains server gates for review, required Micro and revised content");
-    assert.match((await check()).eligibility.reason,/必学微学习/);
+    assert.match((await check()).eligibility.reason,/必学小练习/);
     assert.equal(changedMicro.path.status,"in_progress");
     assert.equal(changedMicro.path.currentStepId,stepId);
     assert.deepEqual(changedMicro.unit.completedStepIds,[]);

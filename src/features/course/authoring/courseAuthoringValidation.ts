@@ -50,11 +50,11 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
   const graphNodeIds = new Set(graph.nodes.map((node) => node.id));
   if (!courseNodeIds.size) fatal.push({ code: "missing-learning-route", message: "发布前至少需要在课时中安排一个学习点。" });
   const coveragePairs = editable.curriculumCoverages.map((coverage) => `${coverage.lessonId}:${coverage.nodeId}`);
-  if (new Set(coveragePairs).size !== coveragePairs.length) fatal.push({ code: "duplicate-coverage", message: "同一课次不能重复覆盖同一个 Knowledge。" });
-  courseNodeIds.forEach((nodeId) => { if (!graphNodeIds.has(nodeId)) fatal.push({ code: "missing-knowledge", message: `课程引用了不存在的 Knowledge：${nodeId}` }); });
+  if (new Set(coveragePairs).size !== coveragePairs.length) fatal.push({ code: "duplicate-coverage", message: "同一课次不能重复覆盖同一个学习点。" });
+  courseNodeIds.forEach((nodeId) => { if (!graphNodeIds.has(nodeId)) fatal.push({ code: "missing-knowledge", message: `课程引用了不存在的学习点：${nodeId}` }); });
 
   state.addedDependencies.forEach((edge) => {
-    if (!courseNodeIds.has(edge.source) || !courseNodeIds.has(edge.target)) fatal.push({ code: "broken-dependency", message: `依赖 ${edge.id} 引用了课程外 Knowledge。` });
+    if (!courseNodeIds.has(edge.source) || !courseNodeIds.has(edge.target)) fatal.push({ code: "broken-dependency", message: `依赖 ${edge.id} 引用了课程外学习点。` });
   });
   const courseEdges = graph.edges.filter((edge) => courseNodeIds.has(edge.source) && courseNodeIds.has(edge.target));
   const pairs = new Set<string>();
@@ -65,7 +65,7 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
     pairs.add(pair);
   });
   const dagValid = !findCycle(courseNodeIds, courseEdges);
-  if (!dagValid) fatal.push({ code: "dependency-cycle", message: "Knowledge 依赖图存在循环。" });
+  if (!dagValid) fatal.push({ code: "dependency-cycle", message: "学习点依赖图存在循环。" });
 
   const lessonById = new Map(editable.lessons.map((lesson) => [lesson.id, lesson]));
   const primaryChapterByNode = new Map([...courseNodeIds].map((nodeId) => {
@@ -85,7 +85,7 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
     if (source) chapterPairs.set(`${source}:${chapter.id}`, { source, target: chapter.id });
   });
   const chapterDagValid = !findCycle(new Set(chapterIds), [...chapterPairs.values()]);
-  if (!chapterDagValid) fatal.push({ code: "chapter-dependency-cycle", message: "该变更会让篇章聚合依赖形成循环，请选择其他篇章或调整 Knowledge 依赖。" });
+  if (!chapterDagValid) fatal.push({ code: "chapter-dependency-cycle", message: "该变更会让篇章聚合依赖形成循环，请选择其他篇章或调整学习点依赖。" });
 
   const materials = new Map(editable.materials.map((material) => [material.id, material]));
   editable.materialKnowledgeCoverages.forEach((coverage) => {
@@ -94,34 +94,34 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
   });
   const assignmentIds = new Set(editable.assignments.map((assignment) => assignment.id));
   editable.assignmentCoverages.forEach((coverage) => {
-    if (!assignmentIds.has(coverage.assignmentId) || !courseNodeIds.has(coverage.nodeId)) fatal.push({ code: "broken-assignment-coverage", message: `Assignment 覆盖 ${coverage.id} 引用了无效 Assignment 或 Knowledge。` });
+    if (!assignmentIds.has(coverage.assignmentId) || !courseNodeIds.has(coverage.nodeId)) fatal.push({ code: "broken-assignment-coverage", message: `实践任务覆盖 ${coverage.id} 引用了无效实践任务或学习点。` });
   });
   const assignmentOrders = editable.assignments.map((assignment) => assignment.order);
-  if (new Set(assignmentOrders).size !== assignmentOrders.length) fatal.push({ code: "duplicate-assignment-order", message: "Assignment 顺序必须在课程范围唯一。" });
+  if (new Set(assignmentOrders).size !== assignmentOrders.length) fatal.push({ code: "duplicate-assignment-order", message: "实践任务顺序必须在课程范围唯一。" });
   const assetAudit = auditCourseAssetCoverage(editable);
   const candidates = state.addedKnowledgeCandidates.filter((candidate) => courseNodeIds.has(candidate.id));
   if (candidates.length) warnings.push({ code: "draft-candidate", message: `${candidates.length} 个课程草稿学习点尚未进入全局治理。` });
   const misplaced=state.microPaths?.filter(path=>path.status==="published" && !courseNodeIds.has(path.knowledgeId)
     && path.courseId===runtime.course.id && path.scope==="course" && !state.microEdits?.some(row=>row.id===path.id)) ?? [];
   if(misplaced.length)warnings.push({code:"micro-location-review",message:
-    `${misplaced.length} 条已发布微学习缺少课程位置。保留原记录，请核对学习点归属。涉及路径为 ${misplaced.map(p=>p.title).join("、")}。`});
+    `${misplaced.length} 条已发布小练习缺少课程位置。保留原记录，请核对学习点归属。涉及路径为 ${misplaced.map(p=>p.title).join("、")}。`});
   if (state.microPathsEdited) {
     const requiredLearnContexts = new Set<string>();
     state.microPaths?.forEach((path) => {
       if(state.microEdits && misplaced.includes(path)) return;
       if (path.required && path.mode === "learn") {
         const key = `${path.knowledgeId}:${path.courseId ?? "global"}`;
-        if (requiredLearnContexts.has(key)) fatal.push({ code: "duplicate-required-learn-micro", message: `Knowledge ${path.knowledgeId} 在同一课程上下文最多发布一条必修 Learn Micro Path。` });
+        if (requiredLearnContexts.has(key)) fatal.push({ code: "duplicate-required-learn-micro", message: `Knowledge ${path.knowledgeId} 在同一课程上下文最多发布一条必修小练习。` });
         requiredLearnContexts.add(key);
       }
-    if (path.scope !== "course" || path.courseId !== runtime.course.id || !courseNodeIds.has(path.knowledgeId)) fatal.push({ code: "invalid-micro-path", message: `Micro Path ${path.title} 必须绑定当前课程中存在的 Knowledge。` });
+    if (path.scope !== "course" || path.courseId !== runtime.course.id || !courseNodeIds.has(path.knowledgeId)) fatal.push({ code: "invalid-micro-path", message: `Micro Path ${path.title} 必须绑定当前课程中存在的学习点。` });
     const positions = path.units.map((unit) => unit.position);
     if (new Set(positions).size !== positions.length || positions.some((position) => position < 0)) fatal.push({ code: "invalid-micro-unit-order", message: `Micro Path ${path.title} 的 Unit 顺序无效。` });
-    if (path.required && !path.units.length) fatal.push({ code: "required-micro-without-unit", message: `必修 Micro Path ${path.title} 至少需要一个 Unit。` });
+    if (path.required && !path.units.length) fatal.push({ code: "required-micro-without-unit", message: `必修小练习 ${path.title} 至少需要一个 Unit。` });
     path.units.forEach((unit) => {
       if (unit.required && !unit.steps.length) fatal.push({ code: "required-micro-unit-without-step", message: `必修 Unit ${unit.title} 至少需要一个 Step。` });
       unit.steps.forEach((step) => {
-        if (!step.title.trim() || !step.body.trim()) fatal.push({ code: "invalid-micro-step", message: `Micro Step 必须包含标题和内容。` });
+        if (!step.title.trim() || !step.body.trim()) fatal.push({ code: "invalid-micro-step", message: `练习步骤必须包含标题和内容。` });
         if (step.interaction) validateMicroInteraction(step.interaction).forEach((message) => fatal.push({ code: "invalid-micro-interaction", message: `${step.title}：${message}` }));
       });
     });

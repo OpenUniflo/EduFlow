@@ -382,7 +382,7 @@ export default handleApi(async (req, res) => {
       throw new ApiError(409,"selection_changed","任务范围已变更，请重新核对。");
     if((p.taskIds || preview) && !p.expectedRounds)throw new ApiError(409,"missing_preview","请重新核对任务轮次。");
     if (source.emptyPoints.length)
-      throw new ApiError(422,"empty_learning_point","请为缺少学习内容的学习点补充正文、微学习或可发布的实践任务。");
+      throw new ApiError(422,"empty_learning_point","请为缺少学习内容的学习点补充正文、小练习或可发布的实践任务。");
     if (preview) {
       const issues = source.issues ?? [];
       if (issues.length) throw new ApiError(422, "invalid_learning_route",
@@ -396,7 +396,7 @@ export default handleApi(async (req, res) => {
     if (!tasks.length && preview && (!p.taskIds || p.mode !== "update" || !source.canPublishReading)) {
       throw new ApiError(422, "empty_course", "请先添加可阅读的学习点或选择可发布的任务。");
     }
-    if (!tasks.length && !preview) throw new ApiError(422,"no_workflow_tasks","请先补全一个可发布的工作流实训。");
+    if (!tasks.length && !preview) throw new ApiError(422,"no_workflow_tasks","请先补全一个可发布的工作流实践。");
     data(
       await db.rpc(preview && p.expectedRounds ? "publish_class_course" : p.expectedRounds?"publish_selected_class_tasks":"publish_class_tasks", {
         ...(p.expectedRounds?{p_expected:p.expectedRounds}:{}),

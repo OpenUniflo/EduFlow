@@ -106,7 +106,7 @@ export async function issuedPlatformMicro(
     new ApiError(
       409,
       "micro_publication_required",
-      "本次发放范围内有尚未同步的课程微学习，请先在平台课程中核对并发布微学习，再重新预览发班。",
+      "本次发放范围内有尚未同步的课程小练习，请先在平台课程中核对并发布小练习，再重新预览发班。",
     );
   if (course.class_scoped && changed && course.course_type==="standard") {
     if (state.microPaths?.some(path=>points.has(path.knowledgeId) && path.mode!=="learn" && path.status!=="archived")) throw conflict();
@@ -151,7 +151,7 @@ export async function issuedPlatformMicro(
       throw new ApiError(
         409,
         "micro_location_required",
-        "微学习在已发布课程中缺少学习点位置，请先核对平台课程编排后再发班。",
+        "小练习在已发布课程中缺少学习点位置，请先核对平台课程编排后再发班。",
       );
     }
   }

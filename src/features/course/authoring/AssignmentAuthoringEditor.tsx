@@ -137,7 +137,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const taskType = <select data-field="type" aria-label="任务类型" value={workflow ? "workflow" : "instruction"}
     onChange={event => { markDirty(true); setError(""); setWorkflow(event.target.value === "workflow"); }}>
     <option value="instruction">一般实践</option>
-    <option value="workflow">工作流实训</option>
+    <option value="workflow">工作流实践</option>
   </select>;
   const fields = <section className={dialog ? "cw-practice-fields" : "atlas-drawer-section"}
     onChangeCapture={()=>{markDirty(true);setError("");}}>

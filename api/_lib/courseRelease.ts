@@ -240,7 +240,7 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   const issues=preview ? [...materialReferenceIssues(runtime),...releaseIssues(map,source.tasks)] : [];
   const projectionTasks=platform ? platformTasks(runtime,{map,issues}) : undefined;
   if(platform && (source.excluded.length || content.emptyPoints.length || !map.chapters.some(c=>c.nodes.length)))
-    throw new ApiError(422,"invalid_course_resources",source.excluded[0]?.reason ?? "请为学习点补充正文、微学习或可发布的实践。");
+    throw new ApiError(422,"invalid_course_resources",source.excluded[0]?.reason ?? "请为学习点补充正文、小练习或可发布的实践。");
   const digest=createHash("sha256").update(stableJson({audience,courseId,revision:row.revision,
     map,tasks:source.tasks,paths,materials:runtime.materials,state,stamp:catalog?.stamp,publicCopy:publicCopy?.aliases})).digest("hex");
   return { ...source, ...content,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };

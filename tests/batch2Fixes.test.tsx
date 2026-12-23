@@ -214,10 +214,24 @@ describe("batch 2: page details", () => {
       "src/features/course/immersive/CourseImmersivePage.tsx",
       "src/features/profile/pages/ProfileKnowledgePage.tsx",
       "src/features/archive/components/ArchiveChrome.tsx",
-      "src/shared/ui/HomeComposer.tsx"
+      "src/shared/ui/HomeComposer.tsx",
+      "src/app/integrations/MicroSyncNotice.tsx",
+      "src/features/course/authoring/PointCopyEditor.tsx",
+      "src/features/course/authoring/courseAuthoringValidation.ts",
+      "src/features/course/authoring/MicroAuthoringEditor.tsx",
+      "src/features/course/components/CourseDesignAssistant.tsx",
+      "src/features/course/pages/CourseStudioPage.tsx",
+      "src/features/course/classroom/ClassCourseEditor.tsx",
+      "src/features/course/classroom/StudentCourse.tsx",
+      "src/features/course/classroom/TeacherCoursePreview.tsx",
+      "src/features/course/classroom/StudentWork.tsx",
+      "src/shared/learning/assignmentEligibility.ts",
+      "api/_handlers/courses.ts",
+      "api/_handlers/classwork.ts"
     ];
     for (const file of files) {
       const source = read(file);
+      expect(source, file).not.toMatch(/[\p{Script=Han}]\s*(?:Knowledge|Assignment|MicroLesson|FinalProject|Micro Path)\b/u);
       for (const term of ["微学习", "互动微学习", "实训", "动手任务", "知识点", "快速学习"]) expect(source).not.toContain(term);
     }
   });

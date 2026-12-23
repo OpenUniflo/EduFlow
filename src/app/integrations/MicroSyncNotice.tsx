@@ -71,7 +71,7 @@ export function MicroSyncNotice({owner}:{owner:string}) {
     style={{position:"fixed",right:"var(--sp-16)",bottom:"calc(var(--ef-mobile-nav-clearance) + var(--sp-40))",zIndex:80,
       display:"flex",flexWrap:"wrap",alignItems:"center",gap:"var(--sp-8)",padding:"var(--sp-12)",maxWidth:"min(28rem, calc(100% - var(--sp-32)))"}}
     role="status">
-    {status?.pending ? <span>{status.pending} 条微学习记录待同步。确认前不计入进度。</span>:null}
+    {status?.pending ? <span>{status.pending} 条小练习记录待同步。确认前不计入进度。</span>:null}
     {refreshFailed && <span>暂时无法核对本机记录，请检查浏览器存储和网络。</span>}
     {reasons.size>0 && <span>{status?.unseen.length} 条记录仅保留在本机，未计入进度。
       {reasons.has("revision") && "学习内容或路线已更新，请重新打开。"}

@@ -14,14 +14,14 @@ export function DraftMicroPreview({paths,knowledgeId,issued}:{paths:MicroLearnin
   const current=candidates.find(row=>row.id===selection)??candidates[0];
   if(!current)return null;
   return <section className="atlas-drawer-section">
-    <h3>微学习预览</h3>
+    <h3>小练习预览</h3>
     <p>模拟学习，不写入学生记录。</p>
-    {candidates.length>1 && <label>选择微学习<select value={current.id} onChange={e=>choose(e.target.value)}>
+    {candidates.length>1 && <label>选择小练习<select value={current.id} onChange={e=>choose(e.target.value)}>
       {candidates.map(item=><option value={item.id} key={item.id}>{item.label}</option>)}
     </select></label>}
     <p>{current.label}</p>
     {current.path ? <PreviewPath key={JSON.stringify([knowledgeId,current.id,current.path.revision])} path={current.path}/> :
-      <p role="status">课程固定的微学习版本暂不可用，请核对发布内容。</p>}
+      <p role="status">课程固定的小练习版本暂不可用，请核对发布内容。</p>}
   </section>;
 }
 

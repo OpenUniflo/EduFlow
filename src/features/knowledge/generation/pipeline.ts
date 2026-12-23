@@ -356,8 +356,8 @@ export async function generateCurriculum(candidates: KnowledgeCandidate[], relat
           return {
             id: `normalized-stage-${stageIndex + 1}`,
             title: sourceChapter?.title ?? `学习阶段 ${stageIndex + 1}`,
-            description: sourceChapter?.description ?? "按 Knowledge 依赖组织的学习阶段。",
-            outcome: sourceChapter?.outcome ?? "完成本阶段覆盖的 Knowledge 学习。",
+            description: sourceChapter?.description ?? "按学习点依赖组织的学习阶段。",
+            outcome: sourceChapter?.outcome ?? "完成本阶段覆盖的学习点学习。",
             lessons: [{ id: `normalized-lesson-${stageIndex + 1}`, title: sourceChapter?.title ?? `阶段 ${stageIndex + 1}`, coverages: ids.map((candidateId) => ({ candidateId, role: originalCoverage.get(candidateId)?.role ?? "introduce" as const })) }]
           };
         });

@@ -84,7 +84,7 @@ export function auditCourseAssetCoverage(runtime: CourseRuntimeData, options: { 
   const issues: CourseAssetCoverageIssue[] = [];
 
   if (known && actionableKnowledgeNodeIds.length<courseKnowledgeNodeIds.length)
-    issues.push({code:"missing-activity",severity:"warning",message:"请为缺少内容的学习点补充正文、微学习或实践。"});
+    issues.push({code:"missing-activity",severity:"warning",message:"请为缺少内容的学习点补充正文、小练习或实践。"});
   if (options.practiceEmphasis && assignments.missingKnowledgeCount)
     issues.push({code:"missing-assignment-coverage",severity:"information",message:"部分学习点未安排实践。"});
 

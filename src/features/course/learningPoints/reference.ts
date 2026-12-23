@@ -26,7 +26,7 @@ export function copyReferencedPoint(state: CourseAuthoringDraftState, source:str
       state.addedKnowledgeCandidates.some(n=>n.id===id) || state.addedKnowledgeNodeIds.some(n=>n.nodeId===id))
     throw new Error("学习点位置已变化，请重新打开课程。");
   if (hasUnverifiedMicro(state,source))
-    throw new Error("请先核对本课微学习的步骤和版本，再创建副本。");
+    throw new Error("请先核对本课小练习的步骤和版本，再创建副本。");
   const replace = (value:string) => value===source ? id : value;
   const rekey = <T,>(record: Record<string,T>) =>
     Object.fromEntries(Object.entries(record).map(([key,value])=>[replace(key),value]));
@@ -63,7 +63,7 @@ export function upgradePinnedReference(state: CourseAuthoringDraftState, id: str
   if (!prior || !current.revisionId || state.learningNotes?.[id] !== undefined)
     throw new Error("学习点位置或原修订不可用，请重新打开课程。");
   if (hasUnverifiedMicro(state,id))
-    throw new Error("请先核对本课微学习的步骤和版本。");
+    throw new Error("请先核对本课小练习的步骤和版本。");
   return {...state, pointReferences: {...state.pointReferences,
     [id]: {...current, supplement: prior.supplement}}};
 }
@@ -76,7 +76,7 @@ export function updateReferencedPoint(state:CourseAuthoringDraftState,id:string,
     throw new Error("学习点位置或原修订不可用，请重新打开课程。");
   if(prior) return upgradePinnedReference(state,id,current);
   if(hasUnverifiedMicro(state,id))
-    throw new Error("请先核对本课微学习的步骤和版本。");
+    throw new Error("请先核对本课小练习的步骤和版本。");
   const learningNotes={...state.learningNotes};
   const previousBody=learningNotes[id];
   delete learningNotes[id];

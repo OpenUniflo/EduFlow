@@ -38,7 +38,7 @@ export function PointCopyEditor({ source, course, reference, supplement, disable
       .then(result=>{
         if(active) setPaths(prepareCopyPaths(result.paths,source,course,id));
       }).catch(e=>{
-        if(active) setLoadError(e instanceof Error ? e.message : "读取原点微学习失败。");
+        if(active) setLoadError(e instanceof Error ? e.message : "读取原学习点的小练习失败。");
       });
     return ()=>{active=false;};
   },[source,course,reference.revisionId,id,retry]);
@@ -82,11 +82,11 @@ export function PointCopyEditor({ source, course, reference, supplement, disable
     </label>
     {loading && (loadError ? <>
       <p role="alert">{loadError}</p>
-      <button type="button" disabled={locked} onClick={()=>setRetry(n=>n+1)}>重新读取微学习</button>
-      <button type="button" disabled={locked} onClick={()=>setPaths([])}>不复制原点微学习</button>
-    </> : <p role="status">正在核对原点微学习…</p>)}
+      <button type="button" disabled={locked} onClick={()=>setRetry(n=>n+1)}>重新读取小练习</button>
+      <button type="button" disabled={locked} onClick={()=>setPaths([])}>不复制原学习点的小练习</button>
+    </> : <p role="status">正在核对原学习点的小练习…</p>)}
     {!!paths?.length && <>
-      <h3>选择副本保留的微学习</h3>
+      <h3>选择副本保留的小练习</h3>
       <p>取消勾选会从副本移除相应步骤。原点和已发课程保持不变。</p>
       {paths.map(path=><fieldset key={path.id} disabled={locked}>
         <legend>{path.title} · {path.required ? "必修路径" : "选做路径"}</legend>

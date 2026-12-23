@@ -37,7 +37,7 @@ export function platformReferences(
     if (text !== undefined && text !== node.description) {
       if (!runtime) throw Error("旧正文有改动，需要独立副本。");
       if (state.microPaths?.some((path) => path.knowledgeId === id))
-        throw Error("「" + node.title + "」有课程微学习，请先核对步骤和版本。");
+        throw Error("「" + node.title + "」有课程小练习，请先核对步骤和版本。");
       copies[id] = text;
     }
     delete learningNotes[id];

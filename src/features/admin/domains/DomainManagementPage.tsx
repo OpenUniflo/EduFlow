@@ -436,7 +436,7 @@ export function DomainManagementPage({ session }: { session: MockSession }) {
       <div className={`ef-domain-toast${message ? " is-on" : ""}`} role="status" aria-live="polite">{message}</div>
       <EduFlowAssistant
         context={{ workspace: "system", experienceMode: "design", userRole: session.role, capabilities: session.capabilities, selectedObject: selectedDomainId || "unclassified" }}
-        contextLabel={selectedDomain?.name ?? "未分类 Knowledge"}
+        contextLabel={selectedDomain?.name ?? "未分类学习点"}
       >
         <div className="ef-domain-assistant-actions">
           <button type="button" onClick={() => notify("Domain membership 只来自 DomainAssignment，不会从标签或课程推断。")}>解释归属规则</button>

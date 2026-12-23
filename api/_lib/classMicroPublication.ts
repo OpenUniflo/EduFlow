@@ -9,7 +9,7 @@ import {ApiError} from "./http.js";
 export function classMicroPublication(courseId:string,paths:MicroLearningPath[]) {
   const required=new Set<string>();
   const ids=new Set<string>();
-  const invalid=()=>new ApiError(422,"invalid_class_micro","请核对本课微学习的学习点、必修路径、单元和步骤。");
+  const invalid=()=>new ApiError(422,"invalid_class_micro","请核对本课小练习的学习点、必修路径、单元和步骤。");
   return paths.map(path=>{
     if(path.courseId!==courseId || path.scope!=="course" || path.mode!=="learn" ||
       !path.title?.trim() || !path.id || ids.has(path.id) || !Number.isSafeInteger(path.estimatedMinutes) ||

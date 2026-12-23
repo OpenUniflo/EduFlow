@@ -349,7 +349,7 @@ function TaskWorkspace({
     if (!active?.caseId) return;
     try {
       if (!(workflowApiV2 instanceof BrowserWorkflowApi))
-        throw new Error("请在浏览器执行版完成本次实训。");
+        throw new Error("请在浏览器执行版完成本次实践任务。");
       const record = await workflowApiV2.classRun(id, active.caseId, launch);
       const expected = task.cases.find((c) => c.id === active.caseId);
       if (!expected || !sameInput(expected.input, record.input))

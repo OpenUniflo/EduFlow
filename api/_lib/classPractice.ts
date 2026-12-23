@@ -61,7 +61,7 @@ export function buildClassTasks(
       exclude("knowledge", "关联学习点尚未进入课程"); continue;
     }
     const general = allowGeneral && a.mode === "instruction";
-    if (!general && a.mode !== "workflow") { exclude("type", "一般实践保存在课程中，本轮班级作业仅接收工作流实训"); continue; }
+    if (!general && a.mode !== "workflow") { exclude("type", "一般实践保存在课程中，本轮班级作业仅接收工作流实践"); continue; }
     if (!a.description.trim()) { exclude("description", "缺少任务说明"); continue; }
     if (!a.expectedOutput.trim()) { exclude("output", "缺少预期产出"); continue; }
     if (!a.acceptanceCriteria.some(c => c.trim())) { exclude("criteria", "缺少任务要求"); continue; }

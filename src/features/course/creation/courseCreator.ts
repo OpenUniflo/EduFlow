@@ -230,7 +230,7 @@ export function validateCourseCreatorDesign(design: CourseCreatorDesign, graph: 
   const warnings: string[] = [];
   if (!design.requirements.goal.trim()) fatal.push("课程目标不能为空。");
   const targetIds = unique(design.scope.targetKnowledgeIds);
-  if (!targetIds.length) fatal.push("至少需要一个目标 Knowledge。");
+  if (!targetIds.length) fatal.push("至少需要一个目标学习点。");
   const included = includedCourseKnowledgeIds(design.scope);
   const unavailable = included.filter((id) => !visible.has(id));
   if (unavailable.length) { fatal.push("当前范围包含不可用的学习内容。"); technicalDetails.push(`Unavailable Knowledge: ${unavailable.join(", ")}`); }
@@ -251,7 +251,7 @@ export function validateCourseCreatorDesign(design: CourseCreatorDesign, graph: 
   }
   const placements = design.curriculum.chapters.flatMap((chapter) => chapter.knowledgeIds);
   if (new Set(design.curriculum.chapters.map((chapter) => chapter.id)).size !== design.curriculum.chapters.length) fatal.push("章节 ID 必须唯一。");
-  if (new Set(placements).size !== placements.length) fatal.push("Knowledge 不能重复放入多个章节。");
+  if (new Set(placements).size !== placements.length) fatal.push("学习点不能重复放入多个章节。");
   const unplaced = included.filter((id) => !placements.includes(id));
   const outOfScope = placements.filter((id) => !included.includes(id));
   if (unplaced.length) { fatal.push("部分学习内容尚未进入课程结构。"); technicalDetails.push(`Unplaced Knowledge: ${unplaced.join(", ")}`); }

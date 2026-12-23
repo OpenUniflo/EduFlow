@@ -66,12 +66,12 @@ export async function requireActionExecution(client: SupabaseClient, userId: str
     else await requireActionMicroEligibility(client, userId, courseId, targetId, Boolean(retainedScope));
     microPathId = String(path.id);
   } else {
-    if (!binding?.assignment_id || binding.micro_path_id) throw new ApiError(422, 'action_assignment_unavailable', '该行动尚未绑定具体实训，请选择其他行动。');
+    if (!binding?.assignment_id || binding.micro_path_id) throw new ApiError(422, 'action_assignment_unavailable', '该行动尚未绑定具体实践任务，请选择其他行动。');
     const assignmentResult = await client.from('course_assignments').select('mode,experience').eq('course_id', courseId).eq('id', binding.assignment_id).maybeSingle();
     const assignment = dataOrThrow(assignmentResult.data, assignmentResult.error, 'Assignment executor');
-    if (!isArtifactPracticeExecutor(assignment)) throw new ApiError(422, 'action_assignment_unavailable', '该任务暂不支持从关系行动启动，请使用课程实训入口。');
+    if (!isArtifactPracticeExecutor(assignment)) throw new ApiError(422, 'action_assignment_unavailable', '该任务暂不支持从关系行动启动，请使用课程实践任务入口。');
     const coverageResult = await client.from('assignment_coverages').select('node_id').eq('course_id', courseId).eq('assignment_id', binding.assignment_id).eq('node_id', targetId).maybeSingle();
-    if (!dataOrThrow(coverageResult.data, coverageResult.error, 'Action Assignment target coverage')) throw new ApiError(422, 'action_assignment_unavailable', '绑定实训未覆盖该关系的目标能力。');
+    if (!dataOrThrow(coverageResult.data, coverageResult.error, 'Action Assignment target coverage')) throw new ApiError(422, 'action_assignment_unavailable', '绑定实践任务未覆盖该关系的目标能力。');
     const { eligibility } = await readAssignmentEligibility(client, userId, courseId, binding.assignment_id, { targetId: targetId, status: 'not_started', reachableNodeIds:[...reachable] });
     if (eligibility.reason) throw new ApiError(422, 'action_assignment_prerequisite', eligibility.reason);
   }
@@ -103,7 +103,7 @@ export async function requireActionMicroEligibility(client: SupabaseClient, user
 export async function requireAssignmentActionRun(client: SupabaseClient, userId: string, courseId: string, assignmentId: string, runId: string) {
   const result = await client.from('edge_action_runs').select('*').eq('id', runId).eq('user_id', userId).eq('course_id', courseId).eq('assignment_id', assignmentId).maybeSingle();
   const run = dataOrThrow(result.data, result.error, 'Assignment execution context') as ActionRun | null;
-  if (!run || run.execution_version !== 2 || !['selected', 'in_progress', 'completed'].includes(run.status)) throw new ApiError(404, 'action_run_unavailable', '该实训执行记录不可用。');
+  if (!run || run.execution_version !== 2 || !['selected', 'in_progress', 'completed'].includes(run.status)) throw new ApiError(404, 'action_run_unavailable', '该实践任务执行记录不可用。');
   let executionReachableNodeIds:readonly string[]=[];
   // Completed runs remain readable even after route/content changes.
   if (run.status !== 'completed') {

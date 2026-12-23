@@ -16,7 +16,7 @@ export function assignmentEligibility(input: {
   const reason = !input.published ? '课程尚未发布，暂时不能开始实践任务。' :
     input.positionIssue==="missing" ? "任务没有学习点位置，请联系教师安排。" :
     input.positionIssue==="damaged" ? "任务关联的学习点不可用，请联系教师修复。" :
-    input.blocked ? '请先满足这个学习点的前置要求。' : input.pendingMicro ? '请先完成这个学习点的必学微学习。' : !knowledgeReady ? '请先完成关联知识的学习。' : !dependenciesReady ? '请先完成并通过前置实践任务。' : null;
+    input.blocked ? '请先满足这个学习点的前置要求。' : input.pendingMicro ? '请先完成这个学习点的必学小练习。' : !knowledgeReady ? '请先完成关联知识的学习。' : !dependenciesReady ? '请先完成并通过前置实践任务。' : null;
   const {complete,viewOnly,canStart,canSubmit}=practiceLifecycle(status,reason);
   const cta = complete ? '查看结果' : status === 'submitted' ? '查看提交' : status === 'needs_revision' ? '继续修改' : ['started','in-progress'].includes(status) ? '继续实践任务' : '开始实践任务';
   return { knowledgeReady, dependenciesReady, canStart, canSubmit, viewOnly, cta, reason };

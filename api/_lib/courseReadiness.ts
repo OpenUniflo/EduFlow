@@ -10,9 +10,9 @@ import { dataOrThrow } from "./query.js";
 
 export function microEditConflict(message:string) {
   const reason = message==="micro_active_grant"
-    ? "班级或课程行动仍在使用这条微学习，无法归档。请保留原路径并单独添加补充内容。"
-    : message==="micro_version_in_use" ? "该微学习已被使用，请创建新版以保留学习记录。"
-    : "微学习修订或位置已变化，请核对并重新保存草稿。";
+    ? "班级或课程行动仍在使用这条小练习，无法归档。请保留原路径并单独添加补充内容。"
+    : message==="micro_version_in_use" ? "该小练习已被使用，请创建新版以保留学习记录。"
+    : "小练习修订或位置已变化，请核对并重新保存草稿。";
   return new ApiError(409,"micro_edit_conflict",reason);
 }
 

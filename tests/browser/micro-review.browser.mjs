@@ -13,7 +13,7 @@ export default async function verifyMicroReview(page, baseURL = "http://localhos
   await active().getByRole('heading',{level:1}).waitFor();
   if(!await button('上一步').isDisabled())throw Error('First step permits back');
   let steps=0;
-  while(!await active().getByRole('heading',{name:'这条微学习路径已完成'}).count()){
+  while(!await page.getByText('小练习 · 路径已完成',{exact:true}).count()){
    await page.waitForTimeout(350);
    await active().getByText("正在加载互动机制…",{exact:true}).waitFor({state:"hidden"});
    const title=await active().getByRole('heading',{level:1}).innerText();
