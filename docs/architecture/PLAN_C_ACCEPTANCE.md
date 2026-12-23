@@ -22,7 +22,7 @@
 | A14 | migration、legacy-class-review.sql，第 75 批 | 第 127 批托管只读核对 8 条位置，3 条隐藏不变，真实历史无未关联任务 |
 | A15 | workArtifact，第 79、87 批 | 第 126 批记录托管版重新打开个人作品，无可引用项 |
 | A16 | dependencies、outputContract、platformTasks，第 110、117 批，隔离班级四种依赖、共享面板来源，第 117 批托管班级五种配置含可选输入 | c741a4e 班级五种配置实际提交、教师读取及来源提示通过，平台任务依赖仅有隔离样本 |
-| A17 | dependencies、outputContract、platformTasks，第 110 批 | 8b4c7b2 托管推荐顺序反向、字段失效及真实死锁，提交阶段硬性前置仅有操作图用例 |
+| A17 | dependencies、outputContract、platformTasks，第 110 批 | 5236062 托管甲点先产出、乙点获批解锁甲点另一任务，异班仍锁定。单任务仅提交时设前置仍只有操作图用例 |
 | A18 | studentWorkDraft、workflowReferenceUpgrade、BrowserWorkflowApi.portfolio，第 81、116 批，第 121 批两版对比、取消、重新核验与刷新，托管 e8ad420 师生原提交 v3、新编辑 v4 | 同版核对已另存的工作流草稿与原提交 |
 | A19 | outputSnapshot、workArtifact，第 66 批，第 117 批托管跨班和跨账号读取指定版本均拒绝 | 4bb3c5a 托管双案例多字段、重试和教师复核通过，跨班及无权教师均被拒。旧记录无输出见 A15 |
 | A20 | outputConnections，第 116 批，模拟引用接口下三选二及三维坐标对照，第 117 批托管班级三选二、切换后位置不变 | c741a4e 托管班级三选二，单学习点坐标不变，平台多点为隔离结果 |
@@ -38,7 +38,7 @@
 | A30 | classMap，第 19、78、119 批，双班授权合并、双会话逐次撤销 | c741a4e 托管同一私有点两班授权合并、逐次撤销和两条历史链接通过。两门课共用公共点见 A26 |
 | A31 | 第 87 批，独立练习及个人工作流 | 课内不直接引用地图练习，基础互认与评价隔离 |
 | A32 | pointRemoval、classCourseDraftHydration，第 74、83 批，托管 9e4112d 空课、旧修订冲突、重试及移出后来源核对 | 4bb3c5a 托管空课创建、版本冲突、无孤儿记录和重试通过。移出后保留来源见第 120 批 |
-| A33 | platformReferences、courseReferences，第 119 批托管班外引用和深链均拒绝 | 第二位教师引用、建副本、发布前撤权，直链同样拒绝 |
+| A33 | platformReferences、courseReferences，第 119 批托管班外引用和深链均拒绝 | 第 133 批隔离双教师改为私有后再保存、直接预览、发布均被拒，恢复公开后可发放及转副本 |
 | A34 | session-flow、myPanelProjection、atlasModel，第 111–114 批，托管双课五次状态变化、本地平台页头与三维图例 | 在已完成基础微学习的托管账号上逐次复核四入口时间 |
 | A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化，第 120 批计时组件失焦、离线、重连、换版与无时长确认，托管 238e95f 双登录、提高时长、正文改变及无时长 | c741a4e 托管断网、重连、提高时长、改正文并新增实践。第 120 批另测失焦、并发与重放 |
 | A36 | outputContract、dependencies | 781180e 托管强制引用选做来源拒绝，自行输入后提交、通过与刷新，来源未开始 |
@@ -47,7 +47,7 @@
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 第 128 批隔离接管、授权移除、重加、千点分页撤权和筛选坐标核对，待同版助手联验 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器托管保存补充 | 第 132 批托管移除课程补充，隔离库拒绝冒用原修订，导入降级另见单测 |
-| A42 | courseReferences、platformReferences，第 118 批平台正文副本取消、失败重试、二次编辑，托管验证副本绑定 | 分别对四类改删执行取消、重试，核对整点移动不复制 |
+| A42 | courseReferences、platformReferences，第 118 批平台正文副本取消、失败重试、二次编辑，托管验证副本绑定 | 第 133 批两种入口共用副本编辑，平台取消、失败重试和二次编辑通过。仍需分别对照选做、时长、必修和移动 |
 | A43 | pointProgress、classPointProgress、session-flow，第 113 批，助手路线校验新旧修订 | 4bb3c5a 追加题获通过，公共记录仍为空，原要求完成后立即已学。待评价与已通过的区别见第 131 批 |
 | A44 | pointProgress、courseReferences，第 120 批隔离双班同名、同材料、同模板，反向完成与第三班再次发放 | 4bb3c5a 托管双向完成、第三班再发放、原点证据和六份回执核对通过 |
 | A45 | courseReferences、outputContract，第 118 批模拟平台保留旧版与升级，托管转副本后已发课程快照不变 | 第 132 批 reference-upgrade，隔离库主动升级、转副本、缺字段和回执通过。托管只读原点，复核其余步骤 |

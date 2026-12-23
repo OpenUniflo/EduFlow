@@ -1,3 +1,4 @@
+import { PointCopyEditor } from "../authoring/PointCopyEditor";
 import {MicroAuthoringEditor} from "../authoring/MicroAuthoringEditor";
 import {DraftMicroPreview} from "../authoring/DraftMicroPreview";
 import type {IssuedMicroVersion} from "../authoring/previewMicroChoices";
@@ -189,6 +190,7 @@ function Editor({
   const nodes = map.chapters.flatMap((c) => c.nodes),
     selected = nodes.find((n) => n.id === node);
   const [reviewSource,setReviewSource]=useState<{point:string;source:PointReference}>();
+  const [copySource,setCopySource]=useState<string>();
   const reference=draft.pointReferences?.[node];
   const legacy=!!owned.data?.learningPoints && !reference && draft.addedKnowledgeNodeIds.some(n=>n.nodeId===node);
   const current=reviewSource?.point===node ? reviewSource.source : undefined;
@@ -225,13 +227,14 @@ function Editor({
     }
     return {...draft,learningNotes,pointReferences};
   }
-  async function forkPoint(){
-    if (!reference || !window.confirm("将创建独立副本，学习进度不与原点互认。继续编辑副本？")) return;
-    const id="draft-knowledge-"+crypto.randomUUID();
-    try {
-      const next=copyReferencedPoint(draft,node,id,referenceBody({...reference,supplement:notes}));
-      if(await commit(next)){dropBuffer(node);inspect(id);}
-    } catch(e){fail((e as Error).message);}
+  async function forkPoint(text:string,id:string){
+    if (!reference || busy || copySource!==node) return false;
+    const next=copyReferencedPoint(draft,node,id,text);
+    if(!await commit(next)) return false;
+    setCopySource(undefined);
+    dropBuffer(node);
+    inspect(id);
+    return true;
   }
   const dropBuffer=(id:string)=>buffer(prev=>{const copy={...prev};delete copy[id];return copy})
   const infoValue=info??{title:runtime.course.title,targetOutcome:runtime.course.targetOutcome??""}
@@ -582,7 +585,7 @@ function Editor({
         <h2>{selected.title}</h2>
         <h3>{reference?"原有内容":"学习内容"}</h3>
         <p className="ct-read">{(reference?.description??selected.content) || "尚无学习内容。"}</p>
-        {reference && <><button disabled={busy} onClick={forkPoint}>创建副本并修改原文</button>
+        {reference && <><button disabled={busy} onClick={()=>{fail("");setCopySource(node);}}>创建副本并修改原文</button>
           {reference.supplement && <p className="ct-read">{reference.supplement}</p>}</>}
         {(reference || legacy) && <button disabled={busy || unsaved} onClick={checkSource}>
           {legacy?"核对旧版来源":"检查原点更新"}</button>}
@@ -800,6 +803,10 @@ function Editor({
         }}
         nodeDetail={detail}
       />
+      {copySource===node && reference && <Modal title="创建独立副本" close={()=>{if(!busy)setCopySource(undefined);}}>
+        <PointCopyEditor key={node} reference={reference} supplement={notes} disabled={busy}
+          cancel={()=>setCopySource(undefined)} save={forkPoint} saveError={error}/>
+      </Modal>}
       {current && <Modal title="核对学习点修订" close={()=>{if(!busy)setReviewSource(undefined);}} footer={<>
         <button disabled={busy} onClick={()=>setReviewSource(undefined)}>取消</button>
         {current.revisionId!==reference?.revisionId && <button className="rf-primary" disabled={busy || unsaved} onClick={acceptSource}>

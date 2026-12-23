@@ -65,3 +65,24 @@ it("explains a required reference to an optional source and allows independent i
   expect(()=>publish(true)).toThrow(/选做任务“Draft notes”.*取消“必须引用此成果”/);
   expect(publish(false)[1].outputContract?.references[0].required).toBe(false);
 });
+
+it("allows an output to travel out and an approval to gate a different task back at the first point",async()=>{
+  const {releaseIssues}=await import("../../src/features/course/classroom/courseRelease");
+  const placements=[{nodeId:"p"},{nodeId:"q"}];
+  const assignments=[
+    task,
+    {...task,id:"b",pointPlacement:{nodeId:"q",required:true},outputContract:{
+      outputs:[],references:[{input:"answer",outputId:"x",taskId:"a",required:true}]}},
+    {...task,id:"c",outputContract:{outputs:[],references:[]}},
+  ];
+  const nodes=placements.map(({nodeId:id})=>({id,title:id,content:"",materials:[],
+    tasks:assignments.filter(t=>t.pointPlacement.nodeId===id).map(t=>({id:t.id,title:t.id,required:true}))}));
+  const map={title:"Course",chapters:[{id:"ch",title:"Chapter",nodes}]};
+  const publish=(targetAssignmentId:string)=>platformTasks({curriculumCoverages:placements,assignments,
+    assignmentDependencies:[{sourceAssignmentId:"b",targetAssignmentId,strength:"hard"}]});
+  const rows=publish("c");
+  const check=(target:string)=>releaseIssues(map,rows.map(row=>({...row,mode:"instruction" as const,prerequisites:row.id===target?["b"]:[]})));
+  expect(check("c")).toEqual([]);
+  expect(check("a")).toContain("unreachable:run:a");
+  expect(()=>publish("a")).toThrow(/互相等待/);
+});

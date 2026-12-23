@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { applyCourseAuthoringDraft, emptyCourseAuthoringDraft, saveArticleDraft, type CourseAuthoringDraftState } from "../../../src/features/course/authoring/courseAuthoringDraft";
 import { copyReferencedPoint, referenceBody, upgradePinnedReference } from "../../../src/features/course/learningPoints/reference";
 
-// A45. Run only inside the disposable session harness. Change the source between
+// A33/A45. Run only inside the disposable session harness. Change the source between
 // editions while retaining the same two task identifiers and the same article.
 export async function checkReferenceUpgrade(call, query, base) {
-  const { teacher, student, stranger } = process.env;
+  const { teacher, student, other, stranger } = process.env;
   const course = crypto.randomUUID(), source = crypto.randomUUID(), copy = "draft-" + crypto.randomUUID();
   const rooms = Array.from({length:3}, () => crypto.randomUUID());
   const runtime = {...base, course:{id:course,title:"Upgrade"}, curriculum:{id:"test",courseId:course}};
@@ -19,7 +19,7 @@ export async function checkReferenceUpgrade(call, query, base) {
     insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
       values('${source}','Original','First','conceptual','[]','global','[]','${source}:1','active');
     insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
-      values('${source}:1','${source}',1,'Original','First','conceptual','[]','${teacher}','Sample');
+      values('${source}:1','${source}',1,'Original','First','conceptual','[]','${other}','Sample');
     commit;`);
   const draft = emptyCourseAuthoringDraft(course);
   draft.addedChapters = [{id:"open",courseId:course,order:0,title:"Open",description:""}];
@@ -69,7 +69,7 @@ export async function checkReferenceUpgrade(call, query, base) {
 
   query(`begin;
     insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
-      values('${source}:2','${source}',2,'Original','Second','conceptual','[]','${teacher}','Change');
+      values('${source}:2','${source}',2,'Original','Second','conceptual','[]','${other}','Change');
     update public.knowledge_nodes set current_revision_id='${source}:2',description='Second' where id='${source}';
     commit;`);
   const tampered = structuredClone(original);
@@ -87,10 +87,23 @@ export async function checkReferenceUpgrade(call, query, base) {
   assert.equal(query(`select description from public.knowledge_node_revisions where id='${source}:1'`),"First");
   const next = upgradePinnedReference(original,source,{revisionId:source+":2",title:"Original",description:"Second",supplement:""});
   await save(next,2);
+  // Only the source author retains access between selection and publication.
+  query(`update public.knowledge_nodes set scope='user',owner_id='${other}' where id='${source}'`);
+  await call(teacher,"save",null,{state:next,expectedRevision:3,classPointVersion:1,
+    previewRuntime:applyCourseAuthoringDraft(runtime,next)},409,course);
+  const denied = await call(teacher,"preview",null,undefined,409,course);
+  assert.equal(denied.error.code,"reference_changed");
+  await issue(3,1,409);
+  assert.deepEqual(await call("second-login","own-submission",receipt.id),history);
+  const refused = await call(student,"mine");
+  assert.ok(!refused.access.some(a=>a.classId===rooms[1]));
+  assert.ok(!refused.deliveries.some(d=>d.classId===rooms[1]));
+  query(`update public.knowledge_nodes set scope='global',owner_id=null where id='${source}'`);
   await issue(3,1);
   const upgraded = await edition(1);
   assert.equal(upgraded.point.content,"Second\n\nExtra");
   assert.equal(upgraded.point.revisionId,source+":2");
+  console.log("PASS A33 revoked source blocks save, preview and issue without losing older receipts");
   const fork = copyReferencedPoint(next,source,copy,referenceBody(next.pointReferences[source]).replace("Second","Edited"));
   const broken = structuredClone(fork);
   broken.assignments![0].outputContract!.outputs = [];
