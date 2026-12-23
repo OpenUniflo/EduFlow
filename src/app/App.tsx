@@ -426,7 +426,7 @@ export default function App() {
               <RouterRoute path="/classwork/:deliveryId" element={protectedElement(<SubmissionBookmark/>)}/>
               <RouterRoute path="/classwork" element={<Navigate to="/?panel=1" replace/>} />
               <RouterRoute path="/teaching/classes" element={!session ? protectedElement(null) : canManageCourses(session) ? <ClassesPage/> : <Navigate to="/" replace />} />
-              <RouterRoute path="/teaching/submissions" element={!session ? protectedElement(null) : canManageCourses(session) ? <SubmissionsPage/> : <Navigate to="/" replace />} />
+              <RouterRoute path="/teaching/submissions" element={!session ? protectedElement(null) : canManageCourses(session) ? <SubmissionsPage key={session.userId} owner={session.userId}/> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/submissions/:submissionId" element={!session ? protectedElement(null) : canManageCourses(session) ? <LegacyTeacherSubmission owner={session.userId}/> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/compare" element={!session ? protectedElement(null) : canManageCourses(session) ? <ComparePage/> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/create/blank" element={!session ? protectedElement(null) : canManageCourses(session) ? <ManualCourseCreationPage session={session} onLogout={logout}/> : <Navigate to="/" replace />} />

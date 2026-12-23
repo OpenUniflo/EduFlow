@@ -1,3 +1,6 @@
+import {ReviewCounts,ReviewStatus} from "../review/ReviewControls";
+import {filterReviews} from "../review/reviewQueue";
+import {PlatformReviews} from "../review/PlatformReviews";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
 import { CaseInput, TaskBrief } from "./PublishPanel";
 import { useState, useEffect } from "react";
@@ -19,7 +22,7 @@ import "./classroom.css";
 function Notice({ error }: { error?: string }) {
   return <p role={error ? "alert" : "status"}>{error ?? "正在读取…"}</p>;
 }
-export function SubmissionsPage() {
+export function SubmissionsPage({owner}:{owner:string}) {
   const [query, setQuery] = useSearchParams();
   const [preview, setPreview] = useState<{ task: PracticeTask; version: number; classId: string }>();
   const { data, error } = useClassData<{ groups: PracticeGroup[] }>(
@@ -45,6 +48,11 @@ export function SubmissionsPage() {
         <ChevronLeft size={16} />
         {query.get("course") ? "返回课程" : "教学管理"}
       </Link>
+      <nav className="cw-roster-filters" aria-label="批阅范围">
+        <Link aria-current={query.get("source")!=="platform"?"page":undefined} to="/teaching/submissions">班级作业</Link>
+        <Link aria-current={query.get("source")==="platform"?"page":undefined} to="/teaching/submissions?source=platform">平台课程与评审邀请</Link>
+      </nav>
+      {query.get("source")==="platform"?<PlatformReviews owner={owner}/>:<>
       <header className="cw-roster-head"><div>{group && <small>{group.courseTitle} / 班级提交</small>}<h1>{group ? group.taskTitle + " · 作业汇总" : "班级提交"}</h1></div>
        {group && <label>班级与发布轮次<select aria-label="发布轮次" value={group.id} onChange={e=>chooseGroup(e.target.value)}>{inCourse.filter(g=>g.taskId===group.taskId).map(g=><option key={g.id} value={g.id}>{g.className} · 第 {g.roundNumber} 轮 · v{g.revision}</option>)}</select></label>}
       </header>
@@ -63,7 +71,7 @@ export function SubmissionsPage() {
             </div></details>}
           <Roster key={group.id} group={group} onPreview={(task, version) => setPreview({ task, version, classId: group.classId })} />
         </>
-      )}
+      )}</>}
     </main>
   );
 }
@@ -90,8 +98,8 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
   const versions = [...new Set(data.rows.map((r) => r.version))].sort(
     (a, b) => b - a,
   );
-  const status=query.has("pending")?"submitted":query.get("status")??"";
-  const visible = data.rows.filter(r => (!status||(r.latest?.status??"none")===status)&&(!version || String(r.version)===version));
+  const queue=filterReviews(data.rows.map(row=>({row,id:row.latest?.id??"",status:row.latest?.status??"none",revision:row.version})),query);
+  const visible=queue.visible.map(item=>item.row);
   const selected = picks.filter(id=>visible.some(row=>row.latest?.id===id)).slice(0,2);
   const url =
     "/teaching/compare?" +
@@ -102,11 +110,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
       group: group.id,
     });
   return (
-    <><dl className="cw-metrics cw-roster-counts">
-      <div><dt>应交人数</dt><dd>{data.rows.length}</dd></div>
-      <div><dt>已交人数</dt><dd>{data.rows.filter(r=>r.latest).length}</dd></div>
-      <div><dt>待批阅</dt><dd>{data.rows.filter(r=>r.latest?.status==="submitted").length}</dd></div>
-    </dl><section className="cw-card">
+    <><ReviewCounts queue={queue}/><section className="cw-card">
       <header><h2>学生提交</h2>
         {selected.length === 2 ? (
           <Link className="cw-primary" to={url}>
@@ -117,9 +121,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
         )}
       </header>
 
-      <label className="ct-status-filter">提交状态<select value={status} onChange={e=>{const next=new URLSearchParams(query);next.delete("pending");next.delete("pick");next.set("group",group.id);next.set("status",e.target.value);setQuery(next,{replace:true})}}>
-       <option value="">全部状态</option><option value="submitted">待批阅</option><option value="accepted">已通过</option><option value="needs_revision">已退回</option><option value="none">未提交</option>
-       </select></label>{!visible.length&&<p role="status">当前筛选下没有提交。</p>}
+      <ReviewStatus value={queue.status} includeMissing/>{!visible.length&&<p role="status">当前筛选下没有提交。</p>}
       {versions.length > 1 && (
         <label>
           筛选任务版本

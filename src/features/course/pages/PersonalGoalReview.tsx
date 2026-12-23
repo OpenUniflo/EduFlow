@@ -1,14 +1,17 @@
+import {useGradeDraft,ReviewCriteria} from "../review/ReviewControls";
 
 import { useState, type FormEvent } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 import type { AssignmentSubmissionReview } from "@/features/learning/state/ApiLearnerStateService";
 
-export function PersonalGoalReview({ submission, onSaved }: { submission: AssignmentSubmissionReview; onSaved(): Promise<void> }) {
+export function PersonalGoalReview({ submission, onSaved,actor }: {actor:string; submission: AssignmentSubmissionReview; onSaved(): Promise<void> }) {
+  const form=useGradeDraft(actor,"platform:"+submission.attemptId);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(busy||submission.readOnlyReason||!submission.attemptId)return;
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     setSaved(false);
@@ -22,15 +25,16 @@ export function PersonalGoalReview({ submission, onSaved }: { submission: Assign
             const location = String(fields.get("proof-"+standard.id) ?? "").trim();
             return location ? [{id:standard.id,version:standard.version,location}] : [];
           }),
-          judgments: submission.criteria?.map((criterion) => ({
+          judgments: submission.criteria?.map((criterion,index) => ({
             rubric: criterion.rubric,
             criterionId: criterion.criterionId,
             version: criterion.version,
-            passed: fields.get(`outcome-${criterion.rubric}`) === "passed",
-            evidence: fields.get(`evidence-${criterion.rubric}`),
+            passed: form.draft.judgments[index]?.result==="达到",
+            evidence: form.draft.judgments[index]?.note,
           })),
         }),
       });
+      form.clear();
       await onSaved();
       setSaved(true);
     } catch (cause) {
@@ -40,17 +44,7 @@ export function PersonalGoalReview({ submission, onSaved }: { submission: Assign
     }
   }
   return <form className="ef-personal-goal ef-teach-rubric" onSubmit={(event) => void submit(event)}>
-    {submission.status === "submitted" && submission.criteria?.map((criterion) => <fieldset key={criterion.rubric}>
-      <legend>{criterion.rubric}</legend>
-      <label>判定
-        <select name={`outcome-${criterion.rubric}`} aria-label={`${criterion.rubric}判定`} required defaultValue="">
-          <option value="">选择判定</option><option value="passed">独立证明</option><option value="failed">待补</option>
-        </select>
-      </label>
-      <label>作品位置或待补原因
-        <textarea name={`evidence-${criterion.rubric}`} maxLength={2000} required />
-      </label>
-    </fieldset>)}
+    {submission.status==="submitted"&&<ReviewCriteria required form={form} criteria={submission.criteria?.map(c=>c.rubric)??[]}/>}
     {submission.standards?.length ? <details><summary>作品还独立证明了哪些学习标准？</summary>
       <p>填写冻结作品中的具体位置。留空的标准继续待证。</p>
       {submission.standards.map(standard => <label key={standard.id}>{standard.title}
@@ -58,6 +52,6 @@ export function PersonalGoalReview({ submission, onSaved }: { submission: Assign
       </label>)}</details> : null}
     {saved && <p role="status">已保存，可在学习者的路线中查看有效证明。</p>}
     {error ? <p role="alert">{error}</p> : null}
-    <button className="ef-ui-btn ef-ui-btn--primary" disabled={busy}>{busy ? "保存中…" : submission.status === "submitted" ? "保存分项评价" : "补充标准证明"}</button>
+    <button className="ef-ui-btn ef-ui-btn--primary" disabled={busy}>{busy ? "保存中…" : submission.status === "submitted" ? (form.draft.judgments&&Object.values(form.draft.judgments).some(j=>j.result==="需修改")?"退回修改":"通过并保存分项评价") : "补充标准证明"}</button>
   </form>;
 }

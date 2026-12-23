@@ -1,6 +1,6 @@
+import {reviewBasis} from "../_lib/reviewBasis.js";
 import {executePractice,withdrawPractice} from "../_lib/practiceCommand.js";
 import {planCPreview} from "../_lib/planCPreview.js";
-import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
 import { invitedWorkflowReviews, reviewerOptions } from "../_lib/privateWorkflowReviews.js";
 import { proposePersonalWork } from "../_lib/personalCourseWork.js";
@@ -111,7 +111,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       .eq("id", reviewAttemptId).maybeSingle();
     const attempt = dataOrThrow(attemptResult.data as Row | null, attemptResult.error, "Review Attempt lookup");
     if (!attempt || attempt.withdrawn_at != null) throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
-    const visibility = await server.from("courses").select("id").eq("id",text(attempt,"course_id")).eq("course_type","standard").maybeSingle();
+    const basis=planCPreview()?(await reviewBasis(server,user.id,[reviewAttemptId])).get(reviewAttemptId):undefined;
+    const visibility = planCPreview()?{data:basis,error:null}:await server.from("courses").select("id").eq("id",text(attempt,"course_id")).eq("course_type","standard").maybeSingle();
     if (!dataOrThrow(visibility.data,visibility.error,"Review course visibility")) {
       const grant=await server.from("pending_private_workflow_reviews").select("attempt_id").eq("attempt_id",reviewAttemptId).eq("reviewer_id",user.id).maybeSingle();
       if(!dataOrThrow(grant.data,grant.error,"Private review permission")) throw new ApiError(404,"review_unavailable","Submission unavailable");
@@ -141,6 +142,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       .eq("parse_status","ready") : {data:[],error:null};
     const files = dataOrThrow(attachments.data,attachments.error,"Submitted attachment review");
     json(response, 200, { submission: {
+      ...basis,
       attemptId: text(attempt, "id"), attemptNumber: Number(attempt.attempt_number), submittedAt: text(attempt, "submitted_at"),
       learnerUserId: text(attempt, "user_id"), courseId: text(attempt, "course_id"), assignmentId: text(attempt, "assignment_id"),
       response: await reviewAttemptResponse(attempt.response),
@@ -224,13 +226,15 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const invited = request.query?.includeInvitations==="1" ? await invitedWorkflowReviews(server,user.id,courseId) : [];
     const scopedCourses = client.from("courses").select("id").eq("course_type","standard");
     const reviewCourses = await allRows((request.query?.scope === "owned" ? scopedCourses.eq("author_user_id",user.id) : scopedCourses).order("id"),"Reviewable courses");
-    const reviewCourseIds = reviewCourses.map(row=>String(row.id));
+    const authorized=planCPreview()?new Set((await allRows(server.rpc("practice_review_courses",{p_reviewer:user.id})
+      .order("course_id"),"Review scope")).map(r=>r.course_id)):null;
+    const reviewCourseIds = reviewCourses.map(row=>String(row.id)).filter(id=>!authorized||authorized.has(id));
     if (!reviewCourseIds.length || (courseId && !reviewCourseIds.includes(courseId))) {
       json(response,200,{submissions:invited}); return;
     }
-    const goalCriteria = await allRows(server.from("personal_learning_goal_criteria")
+    const goalCriteria = planCPreview()?[]:await allRows(server.from("personal_learning_goal_criteria")
       .select("course_id,assignment_id,criterion_id,criterion_version,rubric_text").order("position").order("criterion_id"), "Review criteria");
-    const definitions = await allRows(server.from("course_assignments").select("course_id,id,acceptance_criteria").order("course_id").order("id"), "Review rubric");
+    const definitions = planCPreview()?[]:await allRows(server.from("course_assignments").select("course_id,id,acceptance_criteria").order("course_id").order("id"), "Review rubric");
     const [coverages,standards] = await Promise.all([
       allRows(server.from("assignment_coverages").select("course_id,assignment_id,node_id").order("course_id").order("id"),"Assessed knowledge"),
       allRows(server.from("mastery_criteria").select("id,version,title,knowledge_id").eq("status","active").order("id").order("version"),"Current standards")
@@ -250,8 +254,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     };
     let statesQuery = server.from("user_assignment_states").select("user_id,course_id,assignment_id,status,submitted_at,accepted_at").in("course_id",reviewCourseIds).in("status", ["submitted", "accepted","needs_revision"]).order("submitted_at", { ascending: false });
     if (courseId) statesQuery = statesQuery.eq("course_id", courseId);
-    const statesResult = await statesQuery;
-    const states = dataOrThrow(statesResult.data as Row[] | null, statesResult.error, "Assignment submissions lookup");
+    const states=(await allRows(statesQuery.order("user_id").order("course_id").order("assignment_id"),"Assignment submissions lookup"))
+      .filter(row=>row.user_id!==user.id);
     let standaloneQuery = server.from("learning_attempts").select("id,user_id,course_id,assignment_id,attempt_number,submitted_at,response")
       .is("action_run_id", null).is("withdrawn_at", null).order("id");
     standaloneQuery = standaloneQuery.in("course_id",reviewCourseIds);
@@ -267,7 +271,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     let actionAttemptsQuery = server.from('learning_attempts').select('id,user_id,course_id,assignment_id,action_run_id,attempt_number,submitted_at,response').not('action_run_id', 'is', null).is('withdrawn_at', null).order('id');
     actionAttemptsQuery = actionAttemptsQuery.in("course_id",reviewCourseIds);
     if (courseId) actionAttemptsQuery = actionAttemptsQuery.eq('course_id', courseId);
-    const actionAttempts = await allRows(actionAttemptsQuery, 'Action Assignment review attempts');
+    const actionAttempts = (await allRows(actionAttemptsQuery, 'Action Assignment review attempts')).filter(a=>a.user_id!==user.id);
     const actionResults = actionAttempts.length ? await allRows(server.from('performance_results').select('attempt_id,outcome,version,evaluated_at').in('attempt_id', actionAttempts.map(row => row.id)).order('id'), 'Action review results') : [];
     const currentActionResults = actionAttempts.flatMap(attempt => {
       const result = actionResults.filter(row => row.attempt_id === attempt.id).sort((a, b) => Number(b.version) - Number(a.version))[0];
@@ -276,21 +280,21 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const learnerIds = [...new Set([...states.map((state) => text(state, "user_id")), ...actionAttempts.map(attempt => String(attempt.user_id))])];
     const profilesResult = learnerIds.length ? await server.from("profiles").select("id,display_name").in("id", learnerIds) : { data: [], error: null };
     const profiles = dataOrThrow(profilesResult.data as Row[] | null, profilesResult.error, "Assignment learner profiles lookup");
-    const reviewed = await allRows(server.from("performance_results").select("id,attempt_id,version,outcome").in("course_id",reviewCourseIds)
+    const reviewed = await allRows(server.from("performance_results").select("id,attempt_id,version,outcome,feedback,evaluated_at").in("course_id",reviewCourseIds)
       .order("version",{ascending:false}).order("id"),"Frozen result versions");
     const displayNameById = new Map(profiles.map((profile) => [text(profile, "id"), text(profile, "display_name")]));
     // Resolve only IDs already admitted by the existing teacher queue.
     const attemptIds=[...latestReviews.values(),...currentActionResults.map(entry=>entry.attempt)].map(row=>String(row.id));
-    const terms=planCPreview() ? await fetchNavigationRowsByChunks(attemptIds,
-      chunk=>server.rpc("practice_review_terms",{p_attempts:chunk}).order("attempt_id"),"Practice review terms") : [];
-    const frozen=new Map(terms.map(term=>[term.attempt_id,term]));
+    const frozen=planCPreview()?await reviewBasis(server,user.id,attemptIds):undefined;
     function reviewTerms(task:Row,attempt?:Row){
-      const saved=attempt && frozen.get(attempt.id);
-      return saved ? {assignmentTitle:saved.title,criteria:saved.criteria,
-        termsChanged:saved.changed,standards:saved.changed?[]:standardsFor(task)}
-        : {criteria:criteriaFor(task),standards:standardsFor(task)};
+      const saved=attempt && frozen?.get(String(attempt.id));
+      if(!frozen)return {criteria:criteriaFor(task),standards:standardsFor(task)};
+      if(!saved)return {criteria:[],standards:[],readOnlyReason:"缺少原始提交或验收标准，暂时只能查看。"};
+      const result=reviewed.find(row=>row.attempt_id===attempt?.id);
+      return {...saved,feedback:result?.feedback,evaluatedAt:result?.evaluated_at,
+        standards:saved.termsChanged||saved.readOnlyReason?[]:standardsFor(task)};
     }
-    json(response, 200, { submissions: [...invited,...states.map((state) => {
+    json(response, 200, { submissions: [...invited,...states.filter(state=>!frozen || latestReviews.get(reviewKey(state))?.submitted_at===state.submitted_at).map((state) => {
       const attempt = latestReviews.get(reviewKey(state));
       const matching = attempt && attempt.submitted_at === state.submitted_at;
       return {
@@ -365,7 +369,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const result = await server.rpc("review_work_and_standards", {
       p_reviewer: user.id, p_attempt: body.attemptId, p_judgments: body.judgments, p_proofs: request.body.proofs ?? []
     });
-    if(result.error?.code==="PT409")throw new ApiError(409,"practice_terms_changed","任务或评价要求已有变化，请核对原提交。");
+    if(result.error?.code==="PT409")throw new ApiError(409,"practice_terms_changed","缺少原始题面或验收标准，暂时只能查看。");
     if (result.error?.code === "42501") throw new ApiError(403, "reviewer_authority_required", "需要独立评审权限");
     if (result.error?.code === "P0002") throw new ApiError(404, "review_attempt_not_found", "没有找到该提交");
     if (result.error?.code === "22023" || result.error?.code === "23514") {
@@ -420,6 +424,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
   if (!body.courseId || !body.assignmentId) throw new ApiError(400, "invalid_learning_action", "courseId and assignmentId are required");
   if (body.action === "accept-assignment") {
+    if(planCPreview())throw new ApiError(409,"review_receipt_required","请打开原提交，按原验收标准批阅。");
     if (!body.learnerUserId) throw new ApiError(400, "invalid_learning_action", "learnerUserId is required");
     const server = await requireTeacher(user.id);
     const course = await client.from("courses").select("id").eq("id",body.courseId).eq("course_type","standard").maybeSingle();

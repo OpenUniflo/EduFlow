@@ -79,7 +79,7 @@ begin
     or exists(select from public.micro_learning_paths p join public.courses c on c.id=p.course_id
       where p.class_edition and not c.class_scoped)
     then raise exception 'Class Micro access invariant failed'; end if;
-  foreach name in array array['assert_micro_context','class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','practice_review_terms','class_output_connections',
+  foreach name in array array['assert_micro_context','class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','practice_review_courses','review_submission_basis','start_practice','practice_tasks','practice_coverages','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading','effective_class_readings',
     'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability','platform_output_connections',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',

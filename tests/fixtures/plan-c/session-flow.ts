@@ -410,6 +410,15 @@ async function run() {
       for (const delivery of current) {
         const group = issued.find(item => item.roundId === delivery.roundId);
         const status = delivery.latest?.status;
+        const roster=await call(teacher,"roster",group.id);
+        const {filterReviews}=await import("../../../src/features/course/review/reviewQueue");
+        const counted=filterReviews(roster.rows.map(row=>({id:row.latest?.id??"",status:row.latest?.status??"none",revision:row.version})),new URLSearchParams());
+        assert.deepEqual([counted.submitted,counted.accepted,counted.pending],[group.submitted,group.accepted,group.pending]);
+        if(delivery.latest) {
+          const chosen=filterReviews(counted.visible,new URLSearchParams({receipt:delivery.latest.id}));
+          assert.equal(chosen.total,1);
+          assert.equal(chosen.visible[0].status,status);
+        }
         assert.deepEqual(
           [group.submitted, group.accepted, group.pending],
           [Number(status === "submitted" || status === "accepted"), Number(status === "accepted"), Number(status === "submitted")],
@@ -470,6 +479,7 @@ async function run() {
       });
     }
     await checkCounts(3, 0);
+    await call(teacher,"review",receipt.id,{status:"accepted",feedback:"Mismatch",criteria:[{index:0,result:"需修改",note:"Incomplete"}]},422);
     await call(teacher, "review", receipt.id, {
       status: "needs_revision",
       feedback: "Revise",
@@ -1449,7 +1459,22 @@ async function run() {
     assert.equal(replay.submittedAt,historicalSubmission.submittedAt);
     assert.equal(replay.evaluatedAt,historicalSubmission.evaluatedAt);
     await call(student,"learning",null,{...resubmit,response:{kind:"answer",text:"Conflict"}},409);
+    const oldGrade={action:"review-personal-goal",attemptId:historicalSubmission.attemptId,
+      judgments:[{rubric:"Complete",passed:true,evidence:"Frozen work"}]};
+    const oldPreview=await call(teacher,"learning",{reviewAttemptId:historicalSubmission.attemptId},undefined,200,standalone);
+    assert.equal(oldPreview.submission.courseRevision,released.revision);
+    assert.equal(oldPreview.submission.assignmentTitle,"Practice");
+    assert.equal(oldPreview.submission.termsChanged,true);
+    assert.equal(oldPreview.submission.readOnlyReason,undefined);
+    await call(other,"learning",{reviewAttemptId:historicalSubmission.attemptId},undefined,404,standalone);
+    await call(other,"learning",null,oldGrade,403);
+    assert.equal((await call(other,"learning",null,undefined,200,standalone)).submissions.length,0);
+    await call(teacher,"learning",null,oldGrade);
+    await call(teacher,"learning",null,oldGrade,409);
+    assert.equal(recordCount(),"0");
     await call(student,"learning",null,{...publicPractice,action:"withdraw-attempt",attemptId:historicalSubmission.attemptId,source:"panel"});
+    await call(teacher,"learning",null,oldGrade,404);
+    console.log("PASS A57/A60 removed task graded by original rubric once, unrelated teacher denied and withdrawal final");
     const afterHistoricalSubmission=historyFacts();
     console.log("PASS A56 existing learner can start, submit, replay and withdraw in a removed position, new learner denied");
     console.log("PASS A59/A72 remove whole position, keep original output, attempts, evaluations, class receipts and frozen course, isolate prerequisite");
@@ -1505,6 +1530,17 @@ async function run() {
     assert.deepEqual(await byViewer("second-login"),oldEdition);
     await (await import("./refresh-catalog")).refreshCatalog(standalone,await pinnedContent(),copyId);
     console.log("PASS A58 pinned original and supplement across class, public, source upgrade and catalog reactivation");
+    const incomplete=await call(student,"learning",null,{...resubmit,idempotencyKey:crypto.randomUUID()});
+    query(`delete from private.platform_attempt_terms where attempt_id='${incomplete.attemptId}'`);
+    const missingGrade={...oldGrade,attemptId:incomplete.attemptId};
+    const readOnly=(await call(teacher,"learning",null,undefined,200,standalone)).submissions.find(s=>s.attemptId===incomplete.attemptId);
+    assert.match(readOnly.readOnlyReason,/缺少/);
+    assert.deepEqual(readOnly.criteria,[]);
+    await call(teacher,"learning",null,missingGrade,409);
+    await call("second-login","learning",null,{...publicPractice,action:"withdraw-attempt",attemptId:incomplete.attemptId,source:"panel"});
+    await call(teacher,"learning",null,missingGrade,404);
+    assert.equal(query(`select count(*) from public.performance_results where attempt_id='${incomplete.attemptId}'`),"1");
+    console.log("PASS A60 missing original rubric read-only, withdrawal blocks later decision");
     const check=()=>readAssignmentEligibility(client,student,platform,exercise);
     const ready=await check();
     assert.equal(ready.eligibility.canStart,true);
@@ -1565,9 +1601,15 @@ async function run() {
     assert.equal(frozenPractice.assignmentTitle,"Exercise");
     assert.equal(frozenPractice.termsChanged,true);
     assert.equal(frozenPractice.criteria[0].rubric,"Sample rubric");
-    await call(teacher,"learning",null,evaluate(secondPractice.attemptId,true),409);
-    query(`update public.course_assignments set title='Exercise' where course_id='${platform}' and id='${exercise}'`);
+    const badJudgment=evaluate(secondPractice.attemptId,true);
+    badJudgment.judgments[0].rubric="New rubric";
+    await call(teacher,"learning",null,badJudgment,409);
     await call(teacher,"learning",null,evaluate(secondPractice.attemptId,false));
+    const gradedOld=await listPractice();
+    assert.equal(gradedOld.feedback.criterionReview[0].rubric,"Sample rubric");
+    assert.equal(gradedOld.status,"needs_revision");
+    console.log("PASS A60 changed title, rejected replacement rubric, returned using original submission");
+    query(`update public.course_assignments set title='Exercise' where course_id='${platform}' and id='${exercise}'`);
     assert.equal((await check()).previous.status,"needs_revision");
     await call(student,"learning",null,start);
     const file=crypto.randomUUID(),foreignFile=crypto.randomUUID(),archived=crypto.randomUUID();

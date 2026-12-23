@@ -846,6 +846,10 @@ export default handleApi(async (req, res) => {
         b,
       );
       const criteria=(r.requirements as PracticeTask).acceptanceCriteria;
+      if(!Array.isArray(criteria)||!criteria.length)throw new ApiError(409,"missing_review_basis","缺少原验收标准，暂时只能查看。");
+      if(p.criteria && (new Set(p.criteria.map(j=>j.index)).size!==p.criteria.length ||
+        (p.status==="accepted" && p.criteria.some(j=>j.result==="需修改"))))
+        throw new ApiError(422,"invalid_criterion","请核对重复或与结论不符的分项判定。");
       const lines=(p.criteria??[]).map(j=>{
         if(!criteria[j.index])throw new ApiError(422,"invalid_criterion","请选择本次题面的任务要求。");
         return criteria[j.index]+" · "+j.result+(j.note?" · "+j.note:"");

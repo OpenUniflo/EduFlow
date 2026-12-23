@@ -5,6 +5,11 @@ import type { MyPracticeSubmission } from "@/shared/learning/practiceSubmission"
 
 export type AssignmentSubmissionReview = {
   termsChanged?: boolean;
+  courseRevision?:string;
+  brief?:{description:string;requirements?:string[];expectedOutput:string};
+  readOnlyReason?:string;
+  feedback?:{criterionReview?:{rubric:string;passed:boolean;evidence:string}[]};
+  evaluatedAt?:string;
   hasInputs?: boolean;
   assignmentTitle?: string; courseTitle?: string;
   learnerUserId: string;

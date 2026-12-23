@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import {act} from "react";
+import {createRoot} from "react-dom/client";
+import {MemoryRouter,useSearchParams} from "react-router-dom";
+import {expect,it,vi} from "vitest";
+import {filterReviews} from "./reviewQueue";
+import {ReviewCounts,ReviewStatus} from "./ReviewControls";
+import {PersonalGoalReview} from "../pages/PersonalGoalReview";
+import {SubmissionGrade} from "../classroom/SubmissionGrade";
+import type {ClassSubmission} from "../classroom/SubmittedWorkflow";
+
+const {api,send}=vi.hoisted(()=>({api:vi.fn(),send:vi.fn()}));
+vi.mock("@/shared/api/apiClient",()=>({apiRequest:api}));
+vi.mock("../classroom/client",()=>({classRequest:send,statusText:()=>""}));
+vi.mock("@/features/workflow/editor/v2/AdvicePanel",()=>({AdvicePanel:()=>null}));
+const rows=["accepted","needs_revision","submitted","none"].map((status,i)=>({id:"receipt-"+i,revision:i===3?2:1,status}));
+
+function Board() {
+  const [query]=useSearchParams();
+  const queue=filterReviews(rows,query);
+  return <><ReviewStatus value={queue.status} includeMissing/><ReviewCounts queue={queue}/>
+    {queue.visible.map(row=><p key={row.id}>{row.id}</p>)}</>;
+}
+async function page(body:(host:HTMLDivElement,render:(component:React.ReactNode)=>Promise<void>)=>Promise<void>){
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  document.body.append(host);
+  const root=createRoot(host);
+  try{await body(host,async component=>{await act(async()=>root.render(component));});}
+  finally{await act(async()=>root.unmount());host.remove();sessionStorage.clear();vi.unstubAllGlobals();}
+}
+
+it("A57 keeps queue counts equal to visible original receipts after version, status and receipt filters",()=>page(async(host,render)=>{
+  await render(<MemoryRouter initialEntries={["/?version=1"]}><Board/></MemoryRouter>);
+  const counts=()=>Array.from(host.querySelectorAll("dd")).map(item=>item.textContent);
+  expect(counts()).toEqual(["3","2","1","1"]);
+  const filter=host.querySelector("select")!;
+  await act(async()=>{filter.value="needs_revision";filter.dispatchEvent(new Event("change",{bubbles:true}));});
+  expect(counts()).toEqual(["1","0","0","0"]);
+  expect(host.querySelector("p")?.textContent).toBe("receipt-1");
+  expect(filterReviews(rows,new URLSearchParams("receipt=receipt-0&version=2")).total).toBe(0);
+}));
+
+it.each(["platform","class"])("A57 binds feedback to the exact %s task and original criterion",source=>page(async(host,render)=>{
+  const id="receipt";
+  const status="submitted";
+  const saved=vi.fn(async()=>{});
+  send.mockResolvedValue({receipt:{id,status:"needs_revision",feedback:"Retry"}});
+  api.mockResolvedValue({});
+  const form=(actor:string)=>source==="platform"
+    ? <PersonalGoalReview key={actor} actor={actor} submission={{attemptId:id,learnerUserId:"learner",learnerName:"L",courseId:"c",
+      assignmentId:"a",status,criteria:[{rubric:"Original"}]}} onSaved={saved}/>
+    : <SubmissionGrade key={actor} actor={actor} entry={{submission:{id,status,runs:[]},versions:[],task:{acceptanceCriteria:["Original"]}} as unknown as ClassSubmission} onSaved={saved}/>;
+  await render(form("teacher"));
+  const change=async(el:HTMLSelectElement|HTMLTextAreaElement,value:string)=>act(async()=>{
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value")!.set!.call(el,value);
+    el.dispatchEvent(new Event(el.tagName==="SELECT"?"change":"input",{bubbles:true}));
+  });
+  await change(host.querySelector("select")!,"需修改");
+  await change(host.querySelector("textarea")!,"Sample feedback");
+  await render(form("other"));
+  expect(host.querySelector("textarea")?.value).toBe("");
+  await render(form("teacher"));
+  expect(host.querySelector("textarea")?.value).toBe("Sample feedback");
+  if(source==="class")await change(host.querySelectorAll("textarea")[1],"Retry");
+  await act(async()=>Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="退回修改")!.click());
+  expect(saved).toHaveBeenCalledOnce();
+  if(source==="platform")expect(JSON.parse(api.mock.calls[0][1].body)).toMatchObject({
+    attemptId:id,judgments:[{rubric:"Original",passed:false,evidence:"Sample feedback"}],
+  });
+  else expect(send).toHaveBeenCalledWith("review",{id},{status:"needs_revision",feedback:"Retry",
+    criteria:[{index:0,result:"需修改",note:"Sample feedback"}]});
+}));

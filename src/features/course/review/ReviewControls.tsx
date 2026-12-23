@@ -1,0 +1,70 @@
+import {useSearchParams} from "react-router-dom";
+import {useEffect,useState} from "react";
+import type {ReviewItem} from "./reviewQueue";
+
+export function ReviewStatus({value,includeMissing=false}:{value:string;includeMissing?:boolean}) {
+  const [query,setQuery]=useSearchParams();
+  return <label className="ct-status-filter">提交状态<select value={value} onChange={event=>{
+    const next=new URLSearchParams(query);
+    for(const field of ["pending","pick","receipt"])next.delete(field);
+    if(event.target.value)next.set("status",event.target.value);else next.delete("status");
+    setQuery(next,{replace:true});
+  }}>
+    <option value="">全部状态</option><option value="submitted">待批阅</option>
+    <option value="accepted">已通过</option><option value="needs_revision">需修改</option>
+    {includeMissing&&<option value="none">未提交</option>}
+  </select></label>;
+}
+
+export function ReviewCounts({queue}:{queue:{visible:ReviewItem[];total:number;submitted:number;accepted:number;pending:number}}) {
+  return <dl className="cw-metrics cw-roster-counts">
+    <div><dt>筛选结果</dt><dd>{queue.total}</dd></div>
+    <div><dt>已交</dt><dd>{queue.submitted}</dd></div>
+    <div><dt>已通过</dt><dd>{queue.accepted}</dd></div>
+    <div><dt>待批阅</dt><dd>{queue.pending}</dd></div>
+  </dl>;
+}
+
+type Judgment={result:string;note:string};
+type GradeDraft={feedback:string;judgments:Record<number,Judgment>};
+export function useGradeDraft(actor:string,id:string) {
+  const draftKey = "eduflow-review:" + actor + ":" + id;
+  const [draft,setDraft]=useState<GradeDraft>(()=>{
+    try{
+      const raw=JSON.parse(sessionStorage.getItem(draftKey)??"null");
+      if(typeof raw?.feedback==="string" && raw.judgments && typeof raw.judgments==="object")return raw;
+    }catch{ /* Tab storage is optional. */ }
+    return {feedback:"",judgments:{}};
+  });
+  useEffect(()=>{
+    try{
+      if(draft.feedback||Object.keys(draft.judgments).length)sessionStorage.setItem(draftKey,JSON.stringify(draft));
+      else sessionStorage.removeItem(draftKey);
+    }catch{ /* Keep feedback in this form. */ }
+  },[draft,draftKey]);
+  function update(index:number,changes:Partial<Judgment>){
+    setDraft(p=>({...p,judgments:{...p.judgments,[index]:{...(p.judgments[index]??{result:"",note:""}),...changes}}}));
+  }
+  return {draft,setDraft,update,clear:()=>{
+    try{sessionStorage.removeItem(draftKey);}catch{/* No tab storage. */}
+    setDraft({feedback:"",judgments:{}});
+  }};
+}
+
+export function ReviewCriteria({criteria,form,required=false,editable=true}:{
+  criteria:readonly string[];form:ReturnType<typeof useGradeDraft>;required?:boolean;editable?:boolean;
+}) {
+  return <ul>{criteria.map((criterion,index)=>{
+    const judgment=form.draft.judgments[index];
+    return <li key={index}>{criterion}
+      {editable&&<div className="cw-criterion">
+        <label>判定<select value={judgment?.result??""} required={required}
+          onChange={e=>form.update(index,{result:e.target.value})}>
+          <option value="">未评</option><option>达到</option><option>需修改</option>
+        </select></label>
+        <label>作品位置或待补原因<textarea value={judgment?.note??""} maxLength={required?2000:500}
+          required={required} onChange={e=>form.update(index,{note:e.target.value})}/></label>
+      </div>}
+    </li>;
+  })}</ul>;
+}
