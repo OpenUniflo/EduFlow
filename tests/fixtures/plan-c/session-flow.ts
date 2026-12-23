@@ -131,6 +131,38 @@ async function checkAttachment(course, reviewAttemptId) {
   assert.doesNotMatch(JSON.stringify([submission,learner,stranger]),/storage_path|Unselected/);
   console.log("PASS selected file review, second session and unrelated learner isolation");
 }
+const query = (input: string) =>
+  execFileSync(
+    "docker",
+    [
+      "exec",
+      "-i",
+      localContainer,
+      "psql",
+      "-X",
+      "-U",
+      "postgres",
+      "-d",
+      database!,
+      "-At",
+      "-v",
+      "ON_ERROR_STOP=1",
+    ],
+    { input },
+  )
+    .toString()
+    .trim();
+async function checkDraftVisibility(viewer: string, course: string, revision: number | null) {
+  const token = JSON.parse(process.env.sessions!)[viewer];
+  assert.ok(token);
+  const response = await fetch(
+    base + "/rest/v1/course_authoring_drafts?select=revision&course_id=eq." + encodeURIComponent(course),
+    { headers: { authorization: "Bearer " + token } },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), revision === null ? [] : [{revision}]);
+}
+
 async function run() {
   if (process.env.PLAN_C_RECOVERED_HISTORY !== undefined) {
     const history = JSON.parse(process.env.PLAN_C_RECOVERED_HISTORY);
@@ -316,6 +348,57 @@ async function run() {
   console.log(
     "PASS draft save, concurrency, author-only visibility, unauthorized edits rejected",
   );
+  if (process.env.PLAN_C_HANDOVER === "1") {
+    // Only this disposable database receives the institutional maintenance operation.
+    // All subsequent requests use the original login tokens, including after role changes.
+    const restore = { courseId: course, lifecycle: "draft" };
+    const draftState = () => query(`select revision || ':' || author_user_id::text
+      from public.course_authoring_drafts where course_id='${course}'`);
+    const seesPoint = async (actor: string) =>
+      (await call(actor,"map-points")).points.some(p => p.id === "draft-" + point);
+    const oldDraft = await call(teacher, "author-draft");
+    assert.equal(oldDraft.draft.revision,1);
+    await checkDraftVisibility(teacher!, course!, 1);
+    await checkDraftVisibility(other!, course!, null);
+    await call(other,"author-draft",null,undefined,404);
+    query(`update public.profiles set role='student' where id='${teacher}'`);
+    await call(teacher,"author-draft",null,undefined,403);
+    await call(teacher,"save",null,{...draft,expectedRevision:1},403);
+    assert.equal(draftState(), "1:" + teacher);
+    await checkDraftVisibility(teacher!, course!, null);
+    query(`select private.confirm_class_transfer(
+      private.class_transfer_preview('${course}','${other}'), true)`);
+    assert.equal(draftState(), "2:" + other);
+    const moved = await call(other,"author-draft");
+    assert.deepEqual(moved.draft.state,oldDraft.draft.state);
+    await call(other,"save",null,{...draft,expectedRevision:2},409);
+    query(`update public.profiles set role='admin' where id='${teacher}'`);
+    await call(teacher,"author-draft",null,undefined,404);
+    await call(teacher,"catalog-lifecycle",null,restore,404);
+    await call(teacher,"save",null,{...draft,expectedRevision:2},404);
+    assert.equal(draftState(), "2:" + other);
+    await checkDraftVisibility(teacher!, course!, null);
+    await checkDraftVisibility(other!, course!, 2);
+    await call(other,"catalog-lifecycle",null,restore);
+    await call(other,"save",null,{...draft,expectedRevision:1},409);
+    await call(other,"save",null,{...draft,expectedRevision:2});
+    assert.equal(draftState(), "3:" + other);
+    await checkDraftVisibility(other!, course!, 3);
+    assert.equal(await seesPoint(teacher!),false);
+    assert.equal(await seesPoint(other!),true);
+    assert.equal(query(`select count(*) from private.class_maintenance_log
+      where course_id='${course}' and previous_author='${teacher}'
+        and (action='suspend' or (action='transfer' and successor='${other}'))`),"2");
+    assert.equal(query(`select teacher_id from public.teaching_classes where id='${room}'`), teacher);
+    query(`update public.profiles set role='student' where id='${other}'`);
+    await call(other,"author-draft",null,undefined,403);
+    await call(other,"save",null,{...draft,expectedRevision:3},403);
+    assert.equal(draftState(), "3:" + other);
+    await checkDraftVisibility(other!, course!, null);
+    assert.equal(await seesPoint(other!),false);
+    console.log("PASS A39 former author, current owner, archived save, role revocation and audit with unchanged sessions");
+    return;
+  }
   const preview = await call(teacher, "preview");
   assert.deepEqual(preview.openChapters, ["Open"]);
   assert.equal(preview.audience.points.length, largeMap ? 1001 : 1);
@@ -565,27 +648,6 @@ async function run() {
     console.log(
       "PASS A02 submitted 3/3 → 2/3 → 3/3, withdrawal 2/3, accepted 1/3",
     );
-    const query = (input) =>
-      execFileSync(
-        "docker",
-        [
-          "exec",
-          "-i",
-          localContainer,
-          "psql",
-          "-X",
-          "-U",
-          "postgres",
-          "-d",
-          database!,
-          "-At",
-          "-v",
-          "ON_ERROR_STOP=1",
-        ],
-        { input },
-      )
-        .toString()
-        .trim();
     assert.equal(
       query(
         "select count(*) from private.class_review_log where reviewer_id='" +
@@ -1147,22 +1209,7 @@ async function run() {
     }
     console.log("PASS platform saved reference survives omitted and empty bindings");
     for (const viewer of [student, teacher, other]) {
-      const read = await fetch(
-        base +
-          "/rest/v1/course_authoring_drafts?select=revision&course_id=eq." +
-          platform,
-        {
-          headers: {
-            authorization:
-              "Bearer " + JSON.parse(process.env.sessions!)[viewer!],
-          },
-        },
-      );
-      assert.equal(read.status, 200);
-      assert.deepEqual(
-        await read.json(),
-        viewer === teacher ? [{ revision: 2 }] : [],
-      );
+      await checkDraftVisibility(viewer!, platform, viewer === teacher ? 2 : null);
     }
     const checked = await call(
       teacher,

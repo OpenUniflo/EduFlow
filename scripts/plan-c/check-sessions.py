@@ -335,6 +335,9 @@ order by schemaname,tablename
 
 
 if __name__ == "__main__":
+    if os.getenv("PLAN_C_HANDOVER") == "1" and any(os.getenv(k) == "1" for k in
+            ("PLAN_C_THREE_SCOPES","PLAN_C_MAP_LOAD","PLAN_C_RESTORE_SESSIONS","PLAN_C_LIVE_EVALUATION")):
+        raise SystemExit("Run the ownership transfer separately")
     if os.getenv("PLAN_C_THREE_SCOPES") == "1" and any(os.getenv(k) == "1" for k in
             ("PLAN_C_MAP_LOAD","PLAN_C_RESTORE_SESSIONS","PLAN_C_LIVE_EVALUATION")):
         raise SystemExit("Run the three-scope capture separately")
