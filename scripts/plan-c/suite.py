@@ -1,0 +1,106 @@
+"""Run the complete Vitest suite in a clean, isolated mode; retain failed reports."""
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from evidence import SKIPS, ROOT, PLAN, candidate, digest, encode, git, inventory, read, require
+
+SNAPSHOT = 'tests/agentRichContent.test.tsx'
+PRIVATE = ROOT/'data/gold-courses/ai-agents-in-depth-rich-content.json'
+LOCAL = 'http://127.0.0.1:54321'
+
+
+def settings(mode):
+    require(mode in ('default', 'preview'), 'unsupported mode')
+    values = {'EDUFLOW_PLAN_C_PREVIEW':'', 'SUPABASE_URL':'', 'VITE_SUPABASE_URL':'',
+              'EDUFLOW_PLAN_C_DISABLE_ATLAS':'', 'VITE_EDUFLOW_BROWSER_RUNTIME':'false'}
+    if mode == 'preview':
+        values.update(EDUFLOW_PLAN_C_PREVIEW='local', SUPABASE_URL=LOCAL, VITE_SUPABASE_URL=LOCAL)
+    return values
+
+
+def expected_files():
+    return set(filter(re.compile(r'^(?:src|api|scripts|tests|build)/.+\.test\.(?:ts|tsx|js|mjs)$').fullmatch,
+                      git('ls-files').splitlines()))
+
+
+def summarize(report, root, files, historical, has_snapshot):
+    results = defaultdict(list)
+    seen = set()
+    skipped, failures = [], []
+    for suite in report['testResults']:
+        name = Path(suite['name']).relative_to(root).as_posix()
+        require(name not in seen and suite['assertionResults'], f'duplicate or empty file {name}')
+        seen.add(name)
+        for test in suite['assertionResults']:
+            full = ' > '.join([*test['ancestorTitles'], test['title']])
+            state = test['status']
+            results[name,full].append(state)
+            if state == 'skipped':
+                require(not has_snapshot and name == SNAPSHOT and test['title'] in SKIPS,
+                        f'unreviewed skip {name} {full}')
+                skipped.append(test['title'])
+            elif state != 'passed':
+                failures.append([name, full, state])
+    require(seen == files, f'file inventory mismatch: {sorted(seen ^ files)}')
+    require(sorted(skipped) == sorted(() if has_snapshot else SKIPS), 'missing private snapshot checks')
+    counts = Counter(state for states in results.values() for state in states)
+    require(sum(counts.values()) == report['numTotalTests'] and
+            counts['passed'] == report['numPassedTests'] and counts['failed'] == report['numFailedTests'] and
+            counts['skipped'] == report['numPendingTests'] and report['numTodoTests']==0, 'Vitest counters disagree')
+    mapping = {}
+    for key, case in historical.items():
+        if key.startswith('F'):
+            states = results[case['title'], case['expected']]
+            require(len(states) == 1, f'{key} missing or ambiguous')
+            mapping[key] = states[0]
+    # Multiset: parameterized tests sometimes have identical titles.
+    names = [(name,title,len(results[name,title])) for name,title in sorted(results)]
+    return dict(files=len(seen), tests=sum(counts.values()), counts=dict(counts), inventory=digest(encode(names)),
+                historical=mapping, privateSnapshotSkipped=sorted(skipped), failures=failures,
+                passed=report['success'] is True and not failures and not report['numFailedTestSuites'])
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def run(mode, out):
+    before = candidate()
+    require(before['clean'], 'commit the candidate before running the full suite')
+    config = settings(mode)
+    require(not any((ROOT/name).exists() for name in ('.env','.env.local','.env.test','.env.test.local')),
+            'use an isolated checkout without dotenv files')
+    env = {k:v for k,v in os.environ.items() if not k.startswith(
+        ('GH_', 'GITHUB_', 'VERCEL', 'LLM_', 'SUPABASE_', 'VITE_', 'EDUFLOW_', 'EMBEDDING_'))}
+    env.update(config)
+    env.setdefault('VITEST_MAX_WORKERS','3')
+    out.mkdir(parents=True,exist_ok=False)
+    raw = out/'vitest.json'
+    args = ['pnpm','run','test','--reporter=default','--reporter=json',f'--outputFile.json={raw}']
+    meta = dict(started=now(), before=before, config=config, mode=mode, command=args,
+                node=subprocess.check_output(['node','--version'], text=True).strip(),
+                pnpm=subprocess.check_output(['pnpm','--version'], text=True).strip())
+    (out/'started.json').write_bytes(encode(meta))
+    code = subprocess.run(args, cwd=ROOT, env=env, check=False).returncode
+    meta.update(exit=code, after=candidate(), ended=now())
+    (out/'process.json').write_bytes(encode(meta))
+    result = summarize(read(raw), ROOT, expected_files(), inventory(PLAN.read_text()), PRIVATE.exists())
+    ok = result['passed'] and code == 0 and meta['before'] == meta['after']
+    result.update(mode=mode, passed=ok, raw=digest(raw.read_bytes()), process=digest(encode(meta)))
+    (out/'result.json').write_bytes(encode(result))
+    print(mode, result['counts'], 'passed:',ok)
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument('mode', choices=['default','preview'])
+    parser.add_argument('directory', type=Path)
+    opts = parser.parse_args()
+    sys.exit(run(opts.mode, opts.directory.resolve()))
