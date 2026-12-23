@@ -28,7 +28,8 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
   const contract=task.outputContract!;
   const retry=usePendingOutputs(owner,d.id,releaseId);
   const scope=outputParams(d.id,releaseId,d.platform);
-  const versions=useClassData<{outputs:OutputVersion[]}>("outputs",scope,0,true,owner);
+  const [generation,refresh]=useState(0);
+  const versions=useClassData<{outputs:OutputVersion[]}>("outputs",scope,generation,true,owner);
   const [runId,chooseRun]=useState("");
   const run=runs.find(r=>r.runId===runId) ?? runs[0];
   const changedInputs=(item:PracticeRun)=>!!linked && !sameInput(item.outputInputs??{},linked.inputs??{});
@@ -149,11 +150,30 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     return task.cases?.find(c=>c.id===id)?.name;
   }
   const list=versions.data?.outputs ?? [];
+  // A different browser cannot know whether a private run exists elsewhere.
+  // Explain how to recover it without uploading draft metadata or inferring a loss.
+  const missingLocal=d.started && contract.outputs.some(output=>
+    !retry.items.some(item=>item.outputId===output.id) &&
+    !list.some(item=>item.delivery_id===d.id && item.output_id===output.id) &&
+    (output.type==="workflow" ? !workflowId : task.mode==="instruction" ? !answer :
+      !runs.some(item=>item.output && Object.prototype.hasOwnProperty.call(item.output,output.field))));
+  const missingSource=contract.references.some(link=>!Object.prototype.hasOwnProperty.call(linked?.selected??{},link.input) && !list.some(item=>
+    item.task_id===link.taskId && item.output_id===link.outputId));
   return <section className="cw-card">
+    {!!(contract.references.length || contract.outputs.length) && <button type="button" disabled={pending || (!versions.data && !versions.error)} onClick={()=>{
+      compare(undefined);
+      if(preview?.version) show(undefined);
+      fail("");report("");
+      refresh(value=>value+1);
+    }}>刷新成果版本</button>}
+    {!versions.data && !versions.error && <p role="status">正在读取成果版本…</p>}
+    {versions.data && (missingLocal || missingSource) && <p>
+      若有仅保存在其他设备上的成果，请在原设备确认并保存到云端，再刷新成果版本。
+    </p>}
     {retry.warning && <p role="alert">{retry.warning}</p>}
     {retry.items.length>0 && <section aria-label="待确认同步结果">
       <h3>待确认同步结果</h3>
-      <p>可按原请求重试，已保存的版本不会重复创建。</p>
+      <p>本机有待恢复的保存请求。请核对后重试，已保存的版本不会重复创建。</p>
       {retry.items.map(item=><div key={item.requestId}>
         <span>{contract.outputs.find(o=>o.id===item.outputId)?.name}{item.body.caseId && <> · {caseName(item.body.caseId)}</>} · {new Date(item.body.generatedAt).toLocaleString()}</span>
         <button type="button" disabled={pending} onClick={()=>void perform(async()=>resume(item))}>核对并重试</button>
@@ -167,12 +187,16 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     {contract.references.map(link=>{
       const title=sources?.find(source=>source.id===link.taskId)?.title;
       const items=list.filter(o=>o.task_id===link.taskId && o.output_id===link.outputId);
+      const selected=linked && Object.prototype.hasOwnProperty.call(linked.selected,link.input)
+        ? linked.selected[link.input].version : undefined;
+      const unavailable=selected && versions.data && !items.some(item=>item.id===selected.id && item.digest===selected.digest);
       return <div key={link.input}><h3>引用成果 · {link.input} · {link.required?"必需":"可选"}</h3>
         {title && <p>来源实践 · {title}</p>}
-        {linked && Object.prototype.hasOwnProperty.call(linked.selected,link.input) && <p>已选 v{linked.selected[link.input].version.version}
+        {unavailable && <p role="alert">原引用 v{selected.version} 已不在可用版本中，请取消引用后重新选择。</p>}
+        {linked && selected && <p>已选 v{selected.version}
           <button type="button" disabled={pending} onClick={()=>{compare(undefined);linked.clear(link.input);}}>取消引用</button></p>}
         {items.map(o=>row(o,link.input))}
-        {versions.data && !items.length && <p>{link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
+        {versions.data && !selected && !items.length && <p>{link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
       </div>;
     })}
     {!!contract.outputs.length && <h3>保留输出</h3>}

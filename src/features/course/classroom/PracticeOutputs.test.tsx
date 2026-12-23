@@ -85,6 +85,7 @@ it.each([2,1,0])("identifies the original case on retry with %i remaining local 
   });
   try {
     await act(async()=>root.render(<PracticeOutputs {...props}/>));
+    expect(host.textContent).toContain("本机有待恢复的保存请求");
     await click("核对并重试");
     if(count) expect(host.querySelector("select")!.selectedOptions[0].textContent).toContain("Second case");
     expect(host.textContent).toContain("来源案例 · Second case");
@@ -127,6 +128,7 @@ it.each([true,false])("preserves v1 on an earlier run after choosing v2 (platfor
     await act(async()=>root.render(<PracticeOutputs {...props}/>));
     expect(host.textContent).toContain("原输入");
     expect(host.textContent).toContain("保存结果会保留运行时的来源版本");
+    expect(host.textContent).toContain("原引用 v2 已不在可用版本中");
     await click("预览并保存 · Answer");
     expect(host.textContent).toContain("无法核对");
     expect(host.textContent).not.toContain("确认保存到云端");
@@ -140,6 +142,42 @@ it.each([true,false])("preserves v1 on an earlier run after choosing v2 (platfor
   } finally {
     await act(async()=>root.unmount());
     pendingOutputs.mockReturnValue({items:[]});
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([true,false])("refreshes authorized outputs without exposing or uploading a local draft (platform %s)",async platform=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const props={owner:"student",d:{id:"origin",releaseId:"edition",started:true,platform:platform||undefined,
+    task:{mode:"workflow",outputContract:{outputs:[{id:"result",name:"Note",type:"text",field:"answer"}],references:[]}}}
+  } as unknown as ComponentProps<typeof PracticeOutputs>;
+  const click=async(label:string)=>act(async()=>{
+    [...host.querySelectorAll("button")].find(b=>b.textContent?.startsWith(label))!.click();
+  });
+  pendingOutputs.mockReturnValue({items:[]});
+  list.mockReset().mockReturnValue({data:{outputs:[]}});
+  const saved={...snapshot(1),body:{type:"text",value:"Synced result",generatedAt:"2026-01-01T00:00:00Z"}};
+  request.mockReset().mockResolvedValue({outputs:[saved]});
+  try {
+    await act(async()=>root.render(<PracticeOutputs {...props}/>));
+    expect(host.textContent).toContain("原设备确认并保存到云端");
+    expect(host.textContent).not.toContain("本机有待恢复");
+    list.mockReturnValue({data:{outputs:[saved]}});
+    await click("刷新成果版本");
+    expect(list).toHaveBeenLastCalledWith("outputs",{id:"origin",releaseId:"edition",...(platform?{platform:"1"}:{})},1,true,"student");
+    expect(request).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("原设备");
+    await click("查看 v1");
+    expect(host.textContent).toContain("Synced result");
+    list.mockReturnValue({data:{outputs:[]}});
+    await click("刷新成果版本");
+    expect(host.textContent).not.toContain("Synced result");
+    expect(host.textContent).not.toContain("查看 v1");
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async()=>root.unmount());
     vi.unstubAllGlobals();
   }
 });
