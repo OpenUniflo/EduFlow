@@ -1102,6 +1102,8 @@ async function run() {
       platformRuntime,
       () => forkId,
     );
+    fork.microPathsEdited=true;
+    fork.microPaths=[{...revised.microPaths![0],courseId:platform,knowledgeId:forkId}];
     const nextRuntime = applyCourseAuthoringDraft(platformRuntime, fork);
     await call(
       teacher,
@@ -1164,6 +1166,11 @@ async function run() {
     const copyAccess = (await call(student, "mine")).access.find(
       (a) => a.courseId === platform && a.revision === 3,
     );
+    const forkActivity=copyAccess.micro.find(m=>m.pointId===forkId);
+    assert.ok(forkActivity?.available);
+    const forkEntry={pathId:forkActivity.id,contextCourseId:platform,expectedRevision:1,action:"start"};
+    await call(stranger,"micro",null,forkEntry,404);
+    await call(student,"micro",null,forkEntry);
     const forkNodes = (await call(student, "course-map", copyAccess.id)).map
       .chapters[0].nodes;
     assert.equal(forkNodes.length, 1);
@@ -1201,6 +1208,15 @@ async function run() {
       insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement)
         values('${platform}','${exercise}',0,'Exercise','','[]','','[]','instruction','{"nodeId":"${source}","required":true}');
       commit;`);
+    await call(stranger,"micro",null,forkEntry,404);
+    await call(student,"micro",null,{...forkEntry,action:"complete-step",unitId:forkActivity.id+"-u0",
+      stepId:forkActivity.id+"-u0-s0",idempotencyKey:crypto.randomUUID()});
+    assert.equal(query(`select count(*) from public.user_course_states where user_id='${student}' and course_id='${platform}'`),"0");
+    assert.equal(query(`set role anon;select count(*) from public.micro_steps where id='${forkActivity.id}-u0-s0'`).split("\n").pop(),"0");
+    query(`delete from public.class_course_access where course_id='${platform}' and revision=3 and student_id='${student}'`);
+    await call(student,"micro",null,forkEntry,404);
+    assert.equal(query(`select count(*) from public.user_micro_path_progress where user_id='${student}' and path_id='${forkActivity.id}'`),"1");
+    console.log("PASS private platform copy before and after public release, no enrollment, revoked access preserves progress");
     const {createServerSupabase}=await import("../../../api/_lib/supabase");
     const {readAssignmentEligibility}=await import("../../../api/_lib/assignmentEligibility");
     const client=createServerSupabase();

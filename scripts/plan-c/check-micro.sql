@@ -37,7 +37,8 @@ select decision,count(*) as paths from (
         on (cp.course_id,cp.revision)=(f.course_id,f.revision)
       join public.knowledge_node_revisions nr
         on nr.id=cp.node_revision_id and nr.node_id=f.node_id
-      join public.courses c on c.id=f.course_id and c.class_scoped
+      join public.courses c on c.id=f.course_id and (c.class_scoped or exists(
+        select from private.class_point_copy_sources src where src.node_id=f.node_id))
       where (f.course_id,f.source_course_id,f.node_id,f.path_id,f.path_revision)=
             (p.course_id,p.course_id,p.knowledge_id,p.id,p.revision)
     ) then 'class-position' else 'review-class-location' end

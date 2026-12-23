@@ -1,3 +1,4 @@
+import type { MicroLearningPath } from "@/features/learning/micro/microLearning";
 import { ReadingFields } from "./ReadingFields";
 import { validReading } from "./readingRequirement";
 import { useEffect, useRef, useState } from "react";
@@ -7,14 +8,15 @@ import type { PointReference } from "../learningPoints/reference";
 
 type Props = {
   node: string;
+  course?: string;
   reference?: PointReference;
   body: string;
   disabled: boolean;
   reading?: number | null;
-  save: (text: string, copyId?: string, upgrade?: PointReference, seconds?: number | null) => Promise<boolean>;
+  save: (text: string, copyId?: string, upgrade?: PointReference, seconds?: number | null, paths?: MicroLearningPath[]) => Promise<boolean>;
 };
 
-export function PlatformPointBody({ node, reference, body, disabled, reading = null, save }: Props) {
+export function PlatformPointBody({ node, course, reference, body, disabled, reading = null, save }: Props) {
   const original = reference?.supplement ?? body;
   const [notes, setNotes] = useState(original);
   const [seconds, setSeconds] = useState(reading);
@@ -70,8 +72,8 @@ export function PlatformPointBody({ node, reference, body, disabled, reading = n
       <button className="atlas-secondary" disabled={disabled} onClick={() => {setLatest(undefined); setError("");}}>保留原版</button>
       <button className="atlas-secondary" disabled={disabled} onClick={() => void submit(latest)}>升级本课引用</button>
     </> : copying && reference ?
-      <PointCopyEditor reference={reference} supplement={notes} disabled={disabled}
-        cancel={() => setCopying(false)} save={(text, id, value) => save(text, id, undefined, value)}/>
+      <PointCopyEditor source={node} course={course} reference={reference} supplement={notes} disabled={disabled}
+        cancel={() => setCopying(false)} save={(text, id, value, paths) => save(text, id, undefined, value, paths)}/>
       : <>
       <label className="course-authoring-field"><span>{reference ? "本课补充" : "副本正文"}</span>
         <textarea aria-label={reference ? "本课补充" : "副本正文"} disabled={disabled || checking} rows={5} value={notes} onChange={e => setNotes(e.target.value)}/>

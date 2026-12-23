@@ -6,15 +6,15 @@ import { dataOrThrow } from "./query.js";
 import { ApiError } from "./http.js";
 import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap.js";
 
-// Only called for an unreadable course after the path passed learner RLS.
+// Issued paths use their exact grant even if the platform course is public.
 // No personal route or course activation is created for a class edition.
 export async function issuedMicroAccess(db:DB,actor:string,course:string,point:string,path:string) {
   const all=await courseAccessForStudent(db,actor);
   const grants=all.filter(g=>g.courseId===course && g.micro?.some(m=>
     m.sourceCourseId===course && m.pointId===point && m.id===path && m.available));
   for(const grant of grants) {
-    const result=await db.from("class_course_editions").select("course_map,courses!inner(class_scoped)")
-      .eq("courses.class_scoped",true).eq("course_id",course).eq("revision",grant.revision).maybeSingle();
+    const result=await db.from("class_course_editions").select("course_map,courses!inner(lifecycle)")
+      .neq("courses.lifecycle","archived").eq("course_id",course).eq("revision",grant.revision).maybeSingle();
     const map=dataOrThrow(result.data,result.error,"Read issued point")?.course_map as ClassCourseMap|undefined;
     if(!map)continue;
     const ids=[...new Set(map.chapters.flatMap(ch=>ch.nodes.map(node=>node.id)))];

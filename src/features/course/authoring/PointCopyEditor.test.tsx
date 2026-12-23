@@ -52,7 +52,7 @@ it("edits a copy before saving, preserves additions on cancel and retries a sing
     expect(value().value).toBe("Edited");
     await click("确认创建副本并保存");
     expect(save).toHaveBeenCalledTimes(2);
-    expect(save.mock.calls[0]).toEqual(["Edited",expect.stringMatching(/^draft-knowledge-/),undefined,30]);
+    expect(save.mock.calls[0]).toEqual(["Edited",expect.stringMatching(/^draft-knowledge-/),undefined,30,[]]);
     expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
     expect(reference.description).toBe("Content");
   } finally {

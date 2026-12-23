@@ -30,7 +30,7 @@ export async function readCourseMicroPaths(
     server
       .from("micro_learning_paths")
       .select("*,micro_units(*,micro_steps(*))")
-      .eq("course_id", courseId)
+      .eq("course_id", courseId).eq("class_edition",false)
       .order("id"),
     "Read course Micro",
   );
@@ -95,7 +95,7 @@ export async function issuedPlatformMicro(
     map.chapters.flatMap((ch) => ch.nodes.map((n) => n.id)),
   );
   const changed = state.microPathsEdited === true;
-  const edited =
+  const active =
     state.microPaths?.filter(
       (p) =>
         points.has(p.knowledgeId) &&
@@ -110,16 +110,25 @@ export async function issuedPlatformMicro(
     );
   if (course.class_scoped && changed && course.course_type==="standard") {
     if (state.microPaths?.some(path=>points.has(path.knowledgeId) && path.mode!=="learn" && path.status!=="archived")) throw conflict();
-    return classMicroPublication(course.id,edited);
+    return classMicroPublication(course.id,active);
   }
   if (
     course.class_scoped ||
     course.course_type !== "standard" ||
     !points.size
   ) {
-    if (changed && edited.length) throw conflict();
+    if (changed && active.length) throw conflict();
     return [];
   }
+  // Issued copies use the locked class publication writer. They must never be
+  // resolved as ordinary platform paths, even when their course is public.
+  const copies = new Set((state.addedKnowledgeCandidates ?? []).filter(n=>n.copiedFrom).map(n=>n.id));
+  const privateIds = new Set(map.chapters.flatMap(ch=>ch.nodes.filter(n=>!n.revisionId && copies.has(n.id)).map(n=>n.id)));
+  const privatePaths = active.filter(p=>privateIds.has(p.knowledgeId));
+  if ((!changed && privatePaths.length) || privatePaths.some(p=>p.status!=="draft" || p.revision!==undefined) ||
+      state.microPaths?.some(p=>privateIds.has(p.knowledgeId) && p.mode!=="learn" && p.status!=="archived")) throw conflict();
+  const issued = classMicroPublication(course.id,privatePaths);
+  const edited = active.filter(p=>!privateIds.has(p.knowledgeId));
   const paths = (await readCourseMicroPaths(db, course.id)).filter(
     (path) =>
       points.has(path.knowledgeId) &&
@@ -170,7 +179,7 @@ export async function issuedPlatformMicro(
       ch.nodes.filter((n) => n.revisionId).map((n) => n.id),
     ),
   );
-  return paths.map((p) => {
+  return [...issued, ...paths.map((p) => {
     const units = p.units.filter((u) => u.required);
     if (
       !shared.has(p.knowledgeId) ||
@@ -179,5 +188,5 @@ export async function issuedPlatformMicro(
     )
       throw conflict();
     return { id: p.id, pointId: p.knowledgeId, revision: p.revision };
-  });
+  })];
 }
