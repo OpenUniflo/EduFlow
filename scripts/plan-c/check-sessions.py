@@ -88,8 +88,10 @@ def seed():
     env = dict(os.environ, **ids, LOCAL_TOKEN=token, sessions=json.dumps(sessions),
                PLAN_C_SESSION_DB=DATABASE, NO_PROXY="localhost,127.0.0.1")
     env.pop("PLAN_C_RECOVERED_HISTORY", None)
+    # Budget for the complete multi-user suite on shared runners. Individual
+    # HTTP and PostgreSQL timeouts remain independent of this process limit.
     subprocess.run(["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"],
-                   cwd=ROOT, env=env, check=True, timeout=150)
+                   cwd=ROOT, env=env, check=True, timeout=300)
     return env
 
 

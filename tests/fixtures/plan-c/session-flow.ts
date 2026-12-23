@@ -861,6 +861,8 @@ async function run() {
   {
     // A new edition keeps learning requirements separate from imported task prerequisites.
     const staged=structuredClone(article);
+    staged.addedKnowledgeCandidates[0].description="Required reading";
+    staged.requiredReadings=[staged.addedKnowledgeCandidates[0].id];
     staged.microPaths![0].units[0].steps[0].body="Read before starting";
     // A16: no relation, prerequisite only, required input only, and both.
     const reference={taskId:"stage-0",outputId:"note",input:"answer",required:true};
@@ -886,6 +888,12 @@ async function run() {
       assert.equal(denied.error.code,"class_task_locked");
     }
     await assertLocked(0,/微学习/);
+    const accessId=issuedStage.access.find(a=>a.courseId===course && a.revision===6).id;
+    const pointId=staged.requiredReadings[0];
+    await call(student,"complete-reading",null,{accessId,pointId});
+    assert.ok((await call("second-login","mine")).access.find(a=>a.id===accessId).readings[pointId]);
+    await assertLocked(0,/微学习/);
+    console.log("PASS A13 reading can finish before Micro without unlocking practice");
     const entry={...classEntry,pathId:stagePath.id};
     await call(student,"micro",null,entry);
     await call(student,"micro",null,{...entry,action:"complete-step",unitId:stagePath.id+"-u0",

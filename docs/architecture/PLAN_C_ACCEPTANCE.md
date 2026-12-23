@@ -18,7 +18,7 @@
 | A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122、127 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | 138b5a0 本机连续两轮、四个恢复点通过。尚无托管切换窗口实测 |
 | A11 | classPlacement、studentPractice，第 60、64、108、109 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
 | A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | 托管复核真实改版前后旧链接与失效位置 |
-| A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
+| A13 | chapterScope、studentPractice，第 70、83 批 | 第 135 批隔离复核同点必读与必学微学习相互独立，新增实践仍被拦截。待复核托管升级和多位置计数 |
 | A14 | migration、legacy-class-review.sql，第 75 批 | 第 127 批托管只读核对 8 条位置，3 条隐藏不变，真实历史无未关联任务 |
 | A15 | workArtifact，第 79、87 批 | 第 126 批记录托管版重新打开个人作品，无可引用项 |
 | A16 | dependencies、outputContract、platformTasks，第 110、117 批，隔离班级四种依赖、共享面板来源，第 117 批托管班级五种配置含可选输入 | c741a4e 班级五种配置实际提交、教师读取及来源提示通过，平台任务依赖仅有隔离样本 |
@@ -40,7 +40,7 @@
 | A32 | pointRemoval、classCourseDraftHydration，第 74、83 批，托管 9e4112d 空课、旧修订冲突、重试及移出后来源核对 | 4bb3c5a 托管空课创建、版本冲突、无孤儿记录和重试通过。移出后保留来源见第 120 批 |
 | A33 | platformReferences、courseReferences，第 119 批托管班外引用和深链均拒绝 | 第 133 批隔离双教师改为私有后再保存、直接预览、发布均被拒，恢复公开后可发放及转副本 |
 | A34 | session-flow、myPanelProjection、atlasModel，第 111–114 批，托管双课五次状态变化、本地平台页头与三维图例 | 在已完成基础微学习的托管账号上逐次复核四入口时间 |
-| A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化，第 120 批计时组件失焦、离线、重连、换版与无时长确认，托管 238e95f 双登录、提高时长、正文改变及无时长 | c741a4e 托管断网、重连、提高时长、改正文并新增实践。第 120 批另测失焦、并发与重放 |
+| A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化，第 120 批计时组件失焦、离线、重连、换版与无时长确认，托管 238e95f 双登录、提高时长、正文改变及无时长 | 第 135 批隔离复核相同正文与时长、改正文、提高时长及退班。第 131 批托管断线计时 |
 | A36 | outputContract、dependencies | 781180e 托管强制引用选做来源拒绝，自行输入后提交、通过与刷新，来源未开始 |
 | A37 | outputSnapshot、classPractice，第 68、80、93 批 | 第 125 批托管两次真实运行、模拟保存被拒、重试到新登录会话，第 126 批记录隔离浏览器上下文读回，未测两台物理设备 |
 | A38 | outputConnections、outputContract、session-flow 第 93 批，runSources 第 126 批 | 246f7c3 托管双字段合并、改选后保存原版本、双下游运行及独立撤销。第 128 批隔离平台浏览器复核原输入及提交计数 |

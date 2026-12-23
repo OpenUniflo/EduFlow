@@ -230,7 +230,7 @@ export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:
 }
 
 export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
-  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number; practiceTaskId?:string }) {
+  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number; operation?:"reading"|"practice"; practiceTaskId?:string }) {
   const [course,result,paths]=await Promise.all([
     db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle(),
     db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle(),
@@ -256,6 +256,12 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
     const progress=classPointProgress(actor,grant,map,rows,currentRevision,acquired);
     if(ids.some(id=>progress.blocked?.includes(id)))return false;
     const completed = new Set(progress.learned);
+    if(context.operation==="reading") {
+      // Reading the point and completing its Micro are parallel learning steps.
+      // Only practice requires completing the point's required Micro first.
+      if(!ids.every(id=>map.chapters.some(ch=>ch.nodes.some(n=>n.id===id && n.readingRequired && !n.revisionId)))) return false;
+      return issuedPointReady(ids,graph,map,new Set(),completed,new Set());
+    }
     const baseline=new Set(acquired);
     for(const id of ids) {
       const paths=grant.micro?.filter(path=>path.pointId===id)??[];

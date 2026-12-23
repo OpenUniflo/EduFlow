@@ -20,9 +20,8 @@ export async function courseAccessForStudent(db: SupabaseClient, actor: string):
     .eq("student_id", actor).order("id"), "Read issued courses");
   if (!rows.length) return [];
   const [readings,blocked,paths]=await Promise.all([
-    allRows(db.from("class_point_readings")
-    .select("class_id,course_id,revision,node_id,completed_at")
-    .eq("student_id",actor).order("class_id").order("course_id").order("revision").order("node_id"),
+    allRows(db.rpc("effective_class_readings",{p_student:actor})
+    .order("class_id").order("course_id").order("revision").order("node_id"),
     "Read class reading acknowledgements"),
     allRows(db.rpc("class_external_blocks",{p_student:actor})
     .order("access_id").order("node_id"),"Read external prerequisites"),
