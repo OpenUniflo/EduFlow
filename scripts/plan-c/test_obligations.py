@@ -39,9 +39,18 @@ class Obligations(unittest.TestCase):
     def test_downstream_receipts_and_qualification(self):
         routes=register(self.items)['routes']
         self.assertEqual([check['owner'] for check in routes['A02']['checks']],
-                         ['P2','P5','P6a','P6','P7','P8','联验','P10'])
+                         ['P2','P5','P6a','P6','P7','P4','P8','联验','P10'])
         for key in ('F42','F43','F44','F45'):
             self.assertEqual([check['owner'] for check in routes[key]['checks']],['P0b','P1','P2','P10'])
             self.assertIn('获权接管者',routes[key]['roles'])
         for key in ('Dec1','Dec2','Dec3'):
             self.assertSetEqual(set(routes[key]['scopes']),{'platform','class-a','class-b'})
+
+    def test_cross_stage_step_cannot_be_removed_even_if_first_owner_is_retained(self):
+        for line, owner in [('A02 ', 'P4'),('A31 ', 'P9'),('R02 ', 'P4a')]:
+            before=next(row for row in ROUTES.splitlines() if row.startswith(line))
+            removed=before.replace(','+owner+',',',').replace(','+owner+' ',' ')
+            self.assertNotEqual(before,removed)
+            with patch('obligations.ROUTES',ROUTES.replace(before,removed)),self.assertRaisesRegex(
+                    ValueError,'missing domain checks'):
+                register(self.items)
