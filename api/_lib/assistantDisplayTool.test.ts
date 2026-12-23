@@ -3,14 +3,19 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createDisplayCardTool, type AssistantDisplayCardState } from "./assistantDisplayTool";
 import { readableCourse } from "./assistantTools";
 
-function courseClient(course: Record<string, unknown>, role = "student") {
+function courseClient(course: Record<string, unknown>, role = "student", knowledge?: Record<string, unknown>) {
   return {
     from(table: string) {
       const query: any = {
         select() { return query; },
         eq() { return query; },
+        limit(count: number) {
+          if (table !== (process.env.EDUFLOW_PLAN_C_PREVIEW ? "learner_micro_paths" : "micro_learning_paths") || count < 1)
+            throw new Error("Unexpected Micro query");
+          return {data:[],error:null};
+        },
         maybeSingle: async () => ({
-          data: table === "courses" ? course : table === "profiles" ? { role } : null,
+          data: table === "courses" ? course : table === "profiles" ? { role } : table === "knowledge_nodes" ? knowledge ?? null : null,
           error: null
         })
       };
@@ -35,9 +40,20 @@ describe("assistant display card permissions", () => {
   });
 
   it("does not cap the number of cards by count", async () => {
-    const tool = createDisplayCardTool({} as SupabaseClient, user, { workspace: "learning", experienceMode: "learn" }, { accepted: 3 });
+    const client = courseClient({}, "student", { id:"node-1", title:"Lesson", scope:"global", status:"active" });
+    const counter = { accepted:3 };
+    const tool = createDisplayCardTool(client, user, { workspace: "learning", experienceMode: "learn" }, counter);
     const result = await tool.execute?.({ cardType: "knowledge", nodeId: "node-1" }, { toolCallId: "call-1", messages: [] } as never);
-    expect(result).not.toEqual({ skipped: "card_limit_reached" });
+    expect(result).toMatchObject({card:{cardType:"knowledge",nodeId:"node-1"}});
+    expect(counter.accepted).toBe(4);
+  });
+
+  it("isolates a failed card lookup from the answer", async () => {
+    const client = { from: () => { throw new Error("lookup timeout"); } } as unknown as SupabaseClient;
+    const counter = {accepted:0};
+    const tool = createDisplayCardTool(client, user, {workspace:"learning",experienceMode:"learn"}, counter);
+    const result = await tool.execute?.({cardType:"knowledge",nodeId:"node-1"},{toolCallId:"failure",messages:[]} as never);
+    expect(counter.accepted).toBe(0);
     expect(result).toEqual({ skipped: "card_lookup_failed" });
   });
 

@@ -2,13 +2,14 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { PracticeDelivery } from "./model";
 import { AnswerTask } from "./AnswerTask";
 
 const {send} = vi.hoisted(()=>({send:vi.fn()}));
 vi.mock("./client",()=>({classRequest:send,statusText:()=>"进行中"}));
 vi.mock("./PublishPanel",()=>({TaskBrief:()=>null}));
+beforeEach(() => { send.mockReset(); });
 
 it("isolates drafts and retries the exact answer with one request ID until the learner edits it",async()=>{
   const delivery:PracticeDelivery={
@@ -29,8 +30,9 @@ it("isolates drafts and retries the exact answer with one request ID until the l
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")!.set!.call(text(),value);
     text().dispatchEvent(new Event("input",{bubbles:true}));
   });
-  const submit=()=>act(async()=>{
+  const submit=(count:number)=>act(async()=>{
     host.querySelector("form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
+    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(count));
   });
   try {
     await render("one");
@@ -43,17 +45,17 @@ it("isolates drafts and retries the exact answer with one request ID until the l
     expect(text().value).toBe("Draft");
     expect(send).not.toHaveBeenCalled();
     send.mockRejectedValue(new Error("Timeout"));
-    await submit();
-    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
+    await submit(1);
+    expect(host.textContent).toContain("Timeout");
     await render("two");
     await render("one");
-    await submit();
-    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
+    await submit(2);
+    expect(host.textContent).toContain("Timeout");
     expect(send.mock.calls[0][2]).toMatchObject({releaseId:"v1",artifact:{version:2,response:{kind:"answer",text:"Draft"}}});
     expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
     await edit("Changed");
-    await submit();
-    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(3));
+    await submit(3);
+    expect(host.textContent).toContain("Timeout");
     expect(send.mock.calls[2][2].requestId).not.toBe(send.mock.calls[0][2].requestId);
   } finally {
     await act(async()=>root.unmount());
@@ -65,7 +67,7 @@ it("isolates drafts and retries the exact answer with one request ID until the l
 it("keeps withdrawn receipts readable and withdraws the selected older receipt, not the accepted one",async()=>{
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
   vi.stubGlobal("confirm",vi.fn(()=>true));
-  send.mockReset().mockResolvedValue({withdrawn:true});
+  send.mockResolvedValue({withdrawn:true});
   const host=document.createElement("div");
   const root=createRoot(host);
   const history=[

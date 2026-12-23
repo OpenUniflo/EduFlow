@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PanelActions } from "@/features/home/PanelActions";
 import { courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
 import type { RightPanel } from "@/features/home/rightPanel";
@@ -28,6 +28,7 @@ describe("one panel expand action", () => {
     ], { initialEntries: [original] });
     const container = document.createElement("div");
     const root = createRoot(container);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
     try {
       await act(async () => root.render(<RouterProvider router={router} />));
       const button = container.querySelector("button");
@@ -41,6 +42,7 @@ describe("one panel expand action", () => {
     } finally {
       await act(async () => root.unmount());
       router.dispose();
+      vi.unstubAllGlobals();
     }
   });
 

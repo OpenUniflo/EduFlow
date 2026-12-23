@@ -170,10 +170,36 @@ def replay(spec, index, root, pinned):
                 scopedPass=index['exit'] == 0 and all(v == 'pass' for v in results.values()))
 
 
+def recheck(root, ledger, pinned):
+    """Recompute all attempts in order. The last must cover the full affected scope."""
+    require(digest(encode(ledger)) == pinned and ledger['attempts'], 'missing or untrusted ledger')
+    expected = ledger['required']
+    require(expected and ledger['issue'] and ledger['origin'] >= ledger['responsible'] >= 0,
+            'missing impact analysis')
+    seen, rounds = set(), []
+    for entry in ledger['attempts']:
+        folder = (root / entry['folder']).resolve()
+        require(folder.is_relative_to(root.resolve()), 'outside evidence root')
+        spec, index = read(folder/'manifest.json'), read(folder/'index.json')
+        require(spec['run'] not in seen, 'run already used')
+        seen.add(spec['run'])
+        # A new attempt cannot omit a downstream consumer or replace its test oracle.
+        require(encode(spec['steps']) == encode(expected), 'affected steps or requirements changed')
+        require(entry['reason'] and entry['reviewer'], 'missing reason or review')
+        result = replay(spec, index, folder, entry['manifest'])
+        rounds.append(dict(result, candidate=spec['candidate'], reason=entry['reason'],
+                           reviewer=entry['reviewer']))
+    require(rounds[-1]['candidate'] == ledger['target'], 'stale final attempt')
+    return dict(issue=ledger['issue'], rounds=rounds, scopedPass=rounds[-1]['scopedPass'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest='cmd', required=True)
     commands.add_parser('freeze')
+    history = commands.add_parser('recheck')
+    history.add_argument('directory', type=Path)
+    history.add_argument('--ledger-sha256', required=True)
     audit = commands.add_parser('replay')
     audit.add_argument('directory', type=Path)
     audit.add_argument('--manifest-sha256', required=True)
@@ -181,6 +207,9 @@ def main():
     if args.cmd == 'freeze':
         result = freeze()
         ok = result['candidate']['clean']
+    elif args.cmd == 'recheck':
+        result = recheck(args.directory, read(args.directory/'ledger.json'), args.ledger_sha256)
+        ok = result['scopedPass']
     else:
         root = args.directory
         result = replay(read(root/'manifest.json'), read(root/'index.json'), root, args.manifest_sha256)

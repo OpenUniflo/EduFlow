@@ -13,6 +13,7 @@ const inputs: WindingStepInput[] = [
 const layout = buildWindingRoute(inputs, 500);
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false, media: query, onchange: null,
     addEventListener: () => undefined, removeEventListener: () => undefined,
@@ -37,6 +38,7 @@ afterEach(() => {
 
 describe("route selection is presentation-only", () => {
   let root: Root | null = null;
+  afterEach(async () => { await act(async () => root?.unmount()); root = null; });
   it("never changes a node's coordinates when another node is selected", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);

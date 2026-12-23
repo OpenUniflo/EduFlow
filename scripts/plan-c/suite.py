@@ -24,9 +24,9 @@ def settings(mode):
     return values
 
 
-def expected_files():
+def expected_files(tracked=None):
     return set(filter(re.compile(r'^(?:src|api|scripts|tests|build)/.+\.test\.(?:ts|tsx|js|mjs)$').fullmatch,
-                      git('ls-files').splitlines()))
+                      git('ls-files').splitlines() if tracked is None else tracked))
 
 
 def summarize(report, root, files, historical, has_snapshot):

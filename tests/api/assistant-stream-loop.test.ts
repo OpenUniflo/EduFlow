@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { tool } from 'ai';
 import { MockLanguageModelV4, simulateReadableStream } from 'ai/test';
@@ -126,8 +127,7 @@ function responseRecorder() {
   let output = '';
   let body: unknown;
   const headers: Record<string, string> = {};
-  const closeHandlers: Array<() => void> = [];
-  const response = {
+  const response = Object.assign(new EventEmitter(), {
     writableFinished: false,
     destroyed: false,
     status(code: number) { status = code; return response; },
@@ -137,12 +137,13 @@ function responseRecorder() {
     writeHead(code: number) { status = code; },
     write(chunk: Uint8Array | string) { output += typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk); return true; },
     flush() { return undefined; },
-    once(event: string, handler: () => void) { if (event === 'close') closeHandlers.push(handler); return response; },
-    end() { response.writableFinished = true; },
-    on() { return response; },
-    removeListener() { return response; }
-  };
-  return { response: response as unknown as VercelResponse, status: () => status, output: () => output, body: () => body, headers: () => headers, disconnect: () => { for (const handler of closeHandlers) handler(); } };
+    end() {
+      response.writableFinished = true;
+      response.emit('finish');
+      response.emit('close');
+    }
+  });
+  return { response: response as unknown as VercelResponse, status: () => status, output: () => output, body: () => body, headers: () => headers, disconnect: () => { response.destroyed = true; response.emit('close'); } };
 }
 
 it('streams one bounded answer loop with research + card tools', async () => {
@@ -151,6 +152,8 @@ it('streams one bounded answer loop with research + card tools', async () => {
   await call(recorder);
   expect(recorder.status()).toBe(200);
   expect(recorder.output()).toContain('Natural final answer.');
+  expect(recorder.output()).toContain('data: [DONE]');
+  expect(recorder.response.writableFinished).toBe(true);
   expect(read).toHaveBeenCalledTimes(1);
   expect(model.doStreamCalls).toHaveLength(2);
   expect(records.filter((record) => record.role === 'assistant')).toEqual([expect.objectContaining({ content: 'Natural final answer.' })]);
@@ -278,10 +281,10 @@ it('forbids tools on the final step of the bounded loop', async () => {
 });
 
 it('marks the user turn as stopped when the client disconnects before any text', async () => {
-  const { records } = harness('hang-empty');
+  const { records, model } = harness('hang-empty');
   const recorder = responseRecorder();
   const request = call(recorder);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(1));
   recorder.disconnect();
   await request;
   const user = records.find((record) => record.role === 'user') as Record<string, any>;
@@ -293,7 +296,7 @@ it('persists partial text and a stopped marker when the client stops mid-stream'
   const { records } = harness('hang-text');
   const recorder = responseRecorder();
   const request = call(recorder);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await vi.waitFor(() => expect(recorder.output()).toContain('已经生成的一段内容'));
   recorder.disconnect();
   await request;
   const assistant = records.find((record) => record.role === 'assistant') as Record<string, any>;

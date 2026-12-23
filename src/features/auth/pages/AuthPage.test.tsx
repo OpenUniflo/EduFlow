@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import type { ApiAuthenticationFailure } from "@/shared/api/apiClient";
@@ -14,7 +14,8 @@ const auth = { session: null, signIn: vi.fn(), signUp: vi.fn(), logout: vi.fn(),
 function markup(mode: "login" | "register" = "login") {
   return renderToStaticMarkup(<MemoryRouter><AuthProvider value={auth}><AuthPage mode={mode}/></AuthProvider></MemoryRouter>);
 }
-beforeEach(() => { metadata.current = null; vi.clearAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); });
+beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true); metadata.current = null; vi.clearAllMocks(); });
 
 function setInput(input: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
