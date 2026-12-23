@@ -1,6 +1,7 @@
 import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
 import {useEffect,useRef,useState} from "react";
+import {resolveRunSources} from "../learningPoints/runSources";
 import type {OutputDeclaration} from "../learningPoints/outputContract";
 import {workflowCopyId,readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
 import type {PracticeRun} from "./model";
@@ -33,7 +34,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
   const [pending,lock]=useState(false);
   const [message,report]=useState("");
   const [error,fail]=useState("");
-  const [preview,show]=useState<{body:OutputSnapshot;sources?:Record<string,string>;trace?:TraceRow[];version?:OutputVersion;output?:OutputDeclaration;requestId?:string}>();
+  const [preview,show]=useState<{body:OutputSnapshot;sources?:Record<string,string>;sourceVersions?:Record<string,number>;trace?:TraceRow[];version?:OutputVersion;output?:OutputDeclaration;requestId?:string}>();
   const [change,compare]=useState<OutputChange>();
   const mounted=useRef(true);
   useEffect(()=>{
@@ -65,13 +66,19 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       raw={type:output.type,value:run.output[output.field],runId:run.runId,caseId:run.caseId,generatedAt:run.finishedAt};
     }
     const body=readOutputSnapshot(task,output.id,raw);
+    if(body.runId && run) {
+      const links=await resolveRunSources(run,contract.references,async snapshot=>{
+        const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot});
+        return result.outputs.find(item=>item.id===snapshot);
+      });
+      if(mounted.current) show({output,body,sources:links.sources,sourceVersions:links.versions,requestId:crypto.randomUUID()});
+      return;
+    }
     const sources:Record<string,string>={};
     for(const [input,selection] of Object.entries(linked?.selected??{})) {
       const id=selection.version.id;
       if(task.mode==="instruction" && typeof body.value==="string" && body.value.includes(String(selection.body.value))) sources[input]=id;
       if(output.type==="workflow" && workflowId===workflowCopyId(d.id,id)) sources[input]=id;
-      if(body.runId && run?.outputInputs?.[input]===id && run.input && typeof run.input==="object"
-        && !Array.isArray(run.input) && JSON.stringify(run.input[input])===JSON.stringify(selection.body.value)) sources[input]=id;
     }
     show({output,body,sources,requestId:crypto.randomUUID()});
   }
@@ -80,12 +87,12 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     if(!output)throw Error("此输出已不再可用，请核对任务版本。");
     const body=readOutputSnapshot(task,output.id,item.body);
     if(body.runId) chooseRun(body.runId);
-    show({output,body,requestId:item.requestId,sources:item.sources});
+    show({output,body,requestId:item.requestId,sources:item.sources,sourceVersions:item.sourceVersions});
   }
   async function save() {
     if(!preview?.output || !preview.requestId) return;
     await retry.change(preview.requestId,{requestId:preview.requestId,outputId:preview.output.id,
-      body:preview.body,sources:preview.sources??{}});
+      body:preview.body,sources:preview.sources??{},sourceVersions:preview.sourceVersions});
     if(!d.started) await classRequest("start",{id:d.id},{releaseId});
     await classRequest("save-output",scope,{releaseId,requestId:preview.requestId,
       outputId:preview.output.id,body:preview.body,sources:preview.sources,confirmed:true});
@@ -182,7 +189,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       {savingRun && <p>来源案例 · {caseName(savingRun.caseId)} · {new Date(savingRun.generatedAt).toLocaleString()}
         {missingRun && " · 本机练习记录已移除，确认后将保存上次选定的内容。"}</p>}
       <pre className="cw-answer-text">{JSON.stringify(preview.body.value,null,2)}</pre>
-      {preview.sources && Object.keys(preview.sources).length>0 && <p>同时记录来源字段 · {Object.keys(preview.sources).join("、")}</p>}
+      {preview.sources && Object.keys(preview.sources).length>0 && <p>同时记录来源字段 · {Object.keys(preview.sources).map(key=>preview.sourceVersions?.[key] ? key+" · v"+preview.sourceVersions[key] : key).join("、")}</p>}
       {preview.trace && <OutputHistory trace={preview.trace}/>}
       {preview.output && <><p>确认后将此版本保存到本课程的个人空间。请先检查内容，不要包含密码或私密数据。</p>
         <button type="button" disabled={pending} onClick={()=>void perform(save)}>确认保存到云端</button></>}

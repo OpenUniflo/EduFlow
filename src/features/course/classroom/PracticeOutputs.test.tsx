@@ -100,3 +100,44 @@ it.each([2,1,0])("identifies the original case on retry with %i remaining local 
     vi.unstubAllGlobals();
   }
 });
+
+it.each([true,false])("preserves v1 on an earlier run after choosing v2 (platform %s)",async platform=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const time="2026-01-01T00:00:00Z";
+  const run={runId:crypto.randomUUID(),caseId:"case",finishedAt:time,
+    input:{left:"Initial"},outputInputs:{left:"v1"},output:{answer:"Result"}};
+  const original={...snapshot(1),id:"v1",body:{type:"text",value:"Initial",generatedAt:time}};
+  const current={...snapshot(2),id:"v2",body:{type:"text",value:"Replacement",generatedAt:time}};
+  const props={owner:"student",runs:[run],d:{id:"task",releaseId:"edition",started:true,platform:platform||undefined,
+    task:{mode:"workflow",cases:[{id:"case",name:"Case"}],
+      outputSchema:{type:"object",properties:{answer:{type:"string"}}},
+      outputContract:{outputs:[{id:"out",name:"Answer",type:"text",field:"answer"}],
+        references:[{taskId:"source",outputId:"result",input:"left",required:true}]}}},
+    linked:{selected:{left:{version:current,body:current.body}}}} as unknown as ComponentProps<typeof PracticeOutputs>;
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const click=async(label:string)=>act(async()=>{
+    [...host.querySelectorAll("button")].find(b=>b.textContent===label)!.click();
+  });
+  const change=vi.fn();
+  pendingOutputs.mockReturnValue({items:[],change});
+  list.mockReturnValue({data:{outputs:[]},reload:vi.fn()});
+  request.mockReset().mockResolvedValueOnce({outputs:[]}).mockResolvedValueOnce({outputs:[original]}).mockResolvedValueOnce({});
+  try {
+    await act(async()=>root.render(<PracticeOutputs {...props}/>));
+    await click("预览并保存 · Answer");
+    expect(host.textContent).toContain("无法核对");
+    expect(host.textContent).not.toContain("确认保存到云端");
+    await click("预览并保存 · Answer");
+    expect(request).toHaveBeenLastCalledWith("outputs",{id:"task",releaseId:"edition",snapshot:"v1",...(platform?{platform:"1"}:{})});
+    expect(host.textContent).toContain("left · v1");
+    await click("确认保存到云端");
+    expect(change.mock.calls[0][1].sourceVersions).toEqual({left:1});
+    expect(request.mock.calls[2][2].sources).toEqual({left:"v1"});
+    expect(JSON.stringify(request.mock.calls[2][2])).not.toMatch(/Initial|Replacement|sourceVersions/);
+  } finally {
+    await act(async()=>root.unmount());
+    pendingOutputs.mockReturnValue({items:[]});
+    vi.unstubAllGlobals();
+  }
+});

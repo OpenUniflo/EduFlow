@@ -20,7 +20,7 @@
 | A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | 托管复核真实改版前后旧链接与失效位置 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
 | A14 | migration、legacy-class-review.sql，第 75 批 | 逐项核实未定位任务，确认私有位置不公开 |
-| A15 | workArtifact，第 79、87 批 | 无输出工作流执行后重新打开个人作品，确认无可引用项 |
+| A15 | workArtifact，第 79、87 批 | 第 126 批记录托管版重新打开个人作品，无可引用项 |
 | A16 | dependencies、outputContract、platformTasks，第 110、117 批，隔离班级四种依赖、共享面板来源，第 117 批托管班级五种配置含可选输入 | 托管复核两端实际提交及来源提示 |
 | A17 | dependencies、outputContract、platformTasks，第 110 批 | 8b4c7b2 托管推荐顺序反向、字段失效及真实死锁，提交阶段硬性前置仅有操作图用例 |
 | A18 | studentWorkDraft、workflowReferenceUpgrade、BrowserWorkflowApi.portfolio，第 81、116 批，第 121 批两版对比、取消、重新核验与刷新，托管 e8ad420 师生原提交 v3、新编辑 v4 | 同版核对已另存的工作流草稿与原提交 |
@@ -42,8 +42,8 @@
 | A34 | session-flow、myPanelProjection、atlasModel，第 111–114 批，托管双课五次状态变化、本地平台页头与三维图例 | 在已完成基础微学习的托管账号上逐次复核四入口时间 |
 | A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化，第 120 批计时组件失焦、离线、重连、换版与无时长确认，托管 238e95f 双登录、提高时长、正文改变及无时长 | 在浏览器组合后台、改版和新增必做步骤 |
 | A36 | outputContract、dependencies | 781180e 托管强制引用选做来源拒绝，自行输入后提交、通过与刷新，来源未开始 |
-| A37 | outputSnapshot、classPractice，第 68、80、93 批 | 第 125 批托管两次真实运行、模拟保存被拒、重试到新登录会话，待复查跨浏览器界面 |
-| A38 | outputConnections、outputContract、session-flow 第 93 批 | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |
+| A37 | outputSnapshot、classPractice，第 68、80、93 批 | 第 125 批托管两次真实运行、模拟保存被拒、重试到新登录会话，第 126 批记录隔离浏览器上下文读回，未测两台物理设备 |
+| A38 | outputConnections、outputContract、session-flow 第 93 批，runSources 第 126 批 | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 接管、到期、撤权、重加及大图筛选，检查审计链与布局 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器托管保存补充 | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |

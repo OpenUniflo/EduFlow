@@ -3,7 +3,7 @@ import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
 import type {OutputSnapshot} from "../learningPoints/outputSnapshot";
 
 export type PendingOutput={
-  requestId:string;outputId:string;body:OutputSnapshot;sources:Record<string,string>;
+  requestId:string;outputId:string;body:OutputSnapshot;sources:Record<string,string>;sourceVersions?:Record<string,number>;
 };
 
 /** Mounted inside an owner and release keyed panel. Only explicitly confirmed
