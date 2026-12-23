@@ -524,7 +524,7 @@ function TaskWorkspace({
                       <small>{new Date(item.created_at).toLocaleString()} · {item.metrics?.runs == null ? "工作流作品" : item.metrics.runs+" 次运行"}</small>
                     </span>
                     <span className="cw-submission-actions">
-                      <button onClick={() => navigate(receiptUrl(d.id, item.id), {state:{receiptOrigin:"task"}})}>查看</button>
+                      <button onClick={() => navigate(receiptUrl(d.id, item.id), {state:{receiptOrigin:"task",fromReceiptButton:true}})}>查看</button>
                       {!item.withdrawn_at && (
                         <button
                           className="cw-danger"

@@ -514,7 +514,7 @@ export function AssessedTask({
                     第 {d.history.length - i} 次 · {x.withdrawn_at ? "已撤回" : statusText(x.status, true)}
                   </span>
                   <div className="rf-row">
-                    <button onClick={() => nav(receiptUrl(d.id, x.id))}>查看提交</button>
+                    <button onClick={() => nav(receiptUrl(d.id, x.id), {state:{fromReceiptButton:true}})}>查看提交</button>
                     {!x.withdrawn_at && x.status === "submitted" && (
                       <button onClick={() => confirming(x.id)}>撤回</button>
                     )}
@@ -531,7 +531,7 @@ export function AssessedTask({
           <p>仅提交已保存的工作流版本。</p>
         </div>
         {d.latest && d.latest.status !== "needs_revision" ? (
-          <button onClick={() => nav(receiptUrl(d.id, d.latest!.id))}>查看提交</button>
+          <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看提交</button>
         ) : (
           <button className="rf-primary" disabled={blocked || !wid || !!linked.missing.length} onClick={() => {setArtifact(undefined);confirming("submit")}}>
             <Send />

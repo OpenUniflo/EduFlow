@@ -31,7 +31,7 @@ import {
   type RecordRange,
   type RecordsResponse
 } from "@/shared/learning/records";
-import { fetchAllRecords, fetchRecords } from "../recordsApi";
+import { fetchAllRecords, fetchRecords, fetchRecordWindow } from "../recordsApi";
 import {
   RECORD_TYPE_LABELS,
   buildRecordsCsv,
@@ -75,7 +75,11 @@ function errorMessage(error: unknown): string {
   return "记录暂时无法加载，请稍后重试。";
 }
 
-export function RecordsPage() {
+type TimelinePosition = { owner:string; key:string; id:string; count:number; top:number; expanded:boolean };
+let lastPosition: TimelinePosition | undefined;
+
+export function RecordsPage({owner}:{owner?:string}) {
+  const restore = useRef<TimelinePosition | undefined>(undefined);
   const location = useLocation();
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const returnTo = typeof requestedReturn === "string" && /^\/(?!\/)/.test(requestedReturn) ? requestedReturn : null;
@@ -109,8 +113,14 @@ export function RecordsPage() {
     setData(null);
     setExpandedId(null);
     setMoreError("");
-    fetchRecords({ ...request, limit: 10 }).then((result) => {
+    const anchor = lastPosition?.key === location.key && lastPosition.owner === owner ? lastPosition : undefined;
+    restore.current = undefined;
+    fetchRecordWindow(request, anchor, () => active).then((result) => {
       if (!active) return;
+      if (anchor && result.events.some(event => event.id === anchor.id)) {
+        restore.current = anchor;
+        if (anchor.expanded) setExpandedId(anchor.id);
+      }
       setData(result);
       setLoading(false);
     }).catch((reason) => {
@@ -119,7 +129,27 @@ export function RecordsPage() {
       setLoading(false);
     });
     return () => { generation.current++;active = false; };
-  }, [request, retry]);
+  }, [request, retry, owner, location.key]);
+
+  useEffect(() => {
+    const anchor = restore.current;
+    if (!anchor || loading || !data) return;
+    const frame = requestAnimationFrame(() => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>(".ef-rec-event-block"))
+        .find(item => item.dataset.eventId === anchor.id);
+      if (row) window.scrollBy({top:row.getBoundingClientRect().top - anchor.top,behavior:"instant"});
+      restore.current = undefined;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loading, data]);
+
+  function rememberPosition(event: ReactMouseEvent<HTMLElement>) {
+    if (!owner || !data || !(event.target instanceof Element) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const row = event.target.closest("a")?.closest<HTMLElement>(".ef-rec-event-block");
+    const id = row?.dataset.eventId;
+    if (row && id) lastPosition = {owner, key:location.key, id, count:data.events.length,
+      top:row.getBoundingClientRect().top, expanded:expandedId === id};
+  }
 
   const groups = useMemo(() => groupRecordEventsByDay(data?.events ?? [], timeZone), [data?.events, timeZone]);
   const summary = data?.summary;
@@ -184,7 +214,7 @@ export function RecordsPage() {
     }
   }
 
-  return <main className="ef-rec-page">
+  return <main className="ef-rec-page" onClickCapture={rememberPosition}>
     <header className="ef-rec-head">
       <div className="ef-rec-copy">
         <nav className="ef-rec-crumb" aria-label="面包屑"><Link to={returnTo ?? "/"}>{returnTo ? "返回对话" : "首页"}</Link><span aria-hidden="true">/</span><b>记录</b></nav>
@@ -394,7 +424,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
   const isEvaluation = event.type === "evaluation";
   const primary = event.links[0];
   const expandId = `ef-rec-expand-${event.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
-  return <div className="ef-rec-event-block">
+  return <div className="ef-rec-event-block" data-event-id={event.id}>
     <div className={`ef-rec-event ef-rec-event--${event.type}`}>
       <time dateTime={event.occurredAt}>{formatTimeInTimeZone(event.occurredAt, timeZone)}</time>
       <span className={`ef-rec-icon ef-rec-icon--${event.type}`} aria-hidden="true">{eventIcon(event.type)}</span>

@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { apiRequest } from "@/shared/api/apiClient";
-import { fetchAllRecords } from "./recordsApi";
+import { fetchAllRecords, fetchRecordWindow } from "./recordsApi";
 
 vi.mock("@/shared/api/apiClient",()=>({apiRequest:vi.fn()}));
 const request=vi.mocked(apiRequest);
@@ -22,4 +22,24 @@ it("does not hand back a truncated export or continue after account change",asyn
   request.mockImplementationOnce(async()=>{current=false;return first;});
   await expect(fetchAllRecords(filter,()=>current)).rejects.toThrow("刷新");
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("reopens a deep record using fresh filtered pages and keeps the next cursor",async()=>{
+  request.mockResolvedValueOnce(first).mockResolvedValueOnce({...first,events:[{id:"first"},{id:"target"}],nextCursor:"older"});
+  const result=await fetchRecordWindow(filter,{id:"target",count:60},()=>true);
+  expect(result.events.map(event=>event.id)).toEqual(["first","target"]);
+  expect(result.nextCursor).toBe("older");
+  expect(request.mock.calls[0][0]).toContain("limit=50");
+  expect(request.mock.calls[1][0]).toContain("cursor=next");
+  expect(request.mock.calls[1][0]).toContain("courseId=course");
+});
+
+it("bounds missing-anchor reads and stops when leaving the account",async()=>{
+  request.mockResolvedValue(first);
+  await fetchRecordWindow(filter,{id:"missing",count:100},()=>false);
+  expect(request).toHaveBeenCalledTimes(1);
+  await fetchRecordWindow(filter,{id:"missing",count:100},()=>true);
+  expect(request).toHaveBeenCalledTimes(3);
+  await fetchRecordWindow(filter,undefined,()=>true);
+  expect(request.mock.calls[3][0]).toContain("limit=10");
 });

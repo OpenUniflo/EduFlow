@@ -39,3 +39,23 @@ export async function fetchAllRecords(input: RecordsRequest, active=()=>true): P
   }
   throw Error("记录有更新，请刷新后重新导出。");
 }
+
+// Re-read the authorized timeline instead of caching submissions across route changes.
+// Allow one extra page for records created while the learner was away.
+export async function fetchRecordWindow(input: RecordsRequest, anchor: {id:string; count:number} | undefined, active:()=>boolean) {
+  if (!anchor) return fetchRecords({...input,limit:10});
+  let remaining=anchor.count+10;
+  const events=new Map<string,RecordsResponse["events"][number]>();
+  const cursors=new Set<string>();
+  let cursor:string|undefined;
+  while (true) {
+    const limit=Math.min(50,remaining);
+    const page=await fetchRecords({...input,cursor,limit});
+    remaining-=limit;
+    for (const event of page.events) events.set(event.id,event);
+    if (!active() || events.has(anchor.id) || !page.hasMore || !page.nextCursor ||
+        cursors.has(page.nextCursor) || !remaining) return {...page,events:[...events.values()]};
+    cursor=page.nextCursor;
+    cursors.add(cursor);
+  }
+}
