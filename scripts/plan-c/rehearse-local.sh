@@ -24,6 +24,8 @@ fixture=tests/fixtures/plan-c/course-release.sql
   cat scripts/plan-c/verify-preview.sql
   echo "-- end verification"
   cat scripts/plan-c/reconcile.sql
+  echo "-- end report"
+  cat scripts/plan-c/check-client-writes.sql
 } | docker exec -i -e "REHEARSAL_MODE=${1:-}" "$container" bash -c "$(cat <<'INNER'
 set -euo pipefail
 export PGUSER=supabase_admin PGHOST=/var/run/postgresql
@@ -40,7 +42,7 @@ dir=$(mktemp -d)
 created=()
 cleanup(){
   for db in "${created[@]}";do dropdb "$db";done
-  rm -f "$dir/report" "$dir/verify" "$dir/stage" "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
+  rm -f "$dir/acl" "$dir/report" "$dir/verify" "$dir/stage" "$dir/first" "$dir/second" "$dir/before" "$dir/changes" "$dir/replay" "$dir/input" "$dir/base" "$dir/current" "$dir/fixture" "$dir/delta"
   rmdir "$dir"
 }
 trap cleanup EXIT
@@ -50,7 +52,9 @@ sed '1,/^-- end synthetic fixture$/d; /^-- end backup changes$/,$d' "$dir/input"
 sed '1,/^-- end backup changes$/d; /^-- end staging$/,$d' "$dir/input" >"$dir/stage"
 sed '1,/^-- end staging$/d; /^-- end replay$/,$d' "$dir/input" >"$dir/replay"
 sed '1,/^-- end replay$/d; /^-- end verification$/,$d' "$dir/input" >"$dir/verify"
-sed '1,/^-- end verification$/d' "$dir/input" >"$dir/report"
+sed '1,/^-- end verification$/d; /^-- end report$/,$d' "$dir/input" >"$dir/report"
+sed '1,/^-- end report$/d' "$dir/input" >"$dir/acl"
+[[ -s "$dir/acl" ]]
 [[ -s "$dir/report" ]]
 report(){
   sql "$1" -f "$dir/report"
@@ -78,6 +82,9 @@ restore(){
   pg_restore -l "$image" | grep -E "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$db" "$image"
   sql "$db" -c "set role postgres;select pgmq.create('workflow_v2');"
   pg_restore -l "$image" | grep -Ev "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$db" "$image"
+  local acl
+  acl=$(sql "$db" -f "$dir/acl")
+  [[ -z $acl ]] || { echo 'Restored client write privileges differ from contract' >&2; exit 1; }
   echo "image=${image##*/} restore_ms=$(( (${EPOCHREALTIME/./} - started) / 1000 )) archive_bytes=$(stat -c %s "$image")"
   sample_capacity "${image##*/}"
 }
