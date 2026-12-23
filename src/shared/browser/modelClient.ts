@@ -193,4 +193,4 @@ export function forgetBrowserModelKey(accountId?: string) {
   }
 }
 
-export { streamBrowserModel } from "./streamBrowserModel";
+export { checkBrowserModelConnection, streamBrowserModel } from "./streamBrowserModel";

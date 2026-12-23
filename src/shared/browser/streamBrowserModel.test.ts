@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { streamBrowserModel } from "./streamBrowserModel";
+import { checkBrowserModelConnection, streamBrowserModel } from "./streamBrowserModel";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -23,4 +23,22 @@ it("uses an opaque OpenCode session only on the provider host", async () => {
   expect(ids[0]).not.toBe(ids[2]);
   expect(ids[3]).not.toBe(ids[4]);
   expect(ids[5]).toBeNull();
+});
+
+it("gives the connection probe room for reasoning but requires visible text", async () => {
+  const configuration = { endpoint: "https://example.invalid/v1", model: "sample", key: "" };
+  let empty = false;
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    expect(body.messages).toEqual([{ role: "user", content: "Reply with OK." }]);
+    expect(body.max_tokens).toBe(256);
+    expect(body.stream).toBe(true);
+    const choice = { index: 0, delta: empty ? {} : { content: "OK" }, finish_reason: empty ? "length" : "stop" };
+    return new Response('data: ' + JSON.stringify({ choices: [choice] }) + '\n\ndata: [DONE]\n\n', {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  });
+  await expect(checkBrowserModelConnection(configuration)).resolves.toMatchObject({ text: "OK" });
+  empty = true;
+  await expect(checkBrowserModelConnection(configuration)).rejects.toThrow("模型未返回可显示的内容");
 });

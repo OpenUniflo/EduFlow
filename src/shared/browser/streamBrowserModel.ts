@@ -81,3 +81,13 @@ export async function streamBrowserModel(options: {
   const usage = await result.totalUsage;
   return { text, toolCalls, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, totalTokens: usage.totalTokens };
 }
+
+/** Some providers charge reasoning tokens before producing the first visible delta. */
+export function checkBrowserModelConnection(configuration: BrowserModelConfiguration) {
+  return streamBrowserModel({
+    configuration,
+    messages: [{ role: "user", content: "Reply with OK." }],
+    maxOutputTokens: 256,
+    signal: AbortSignal.timeout(25_000),
+  });
+}

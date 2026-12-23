@@ -6,7 +6,7 @@ import { readModelProviderLibrary, setDefaultModelProvider } from "@/shared/brow
 import {
   modelEndpoint, readBrowserModelCopies, removeCloudBrowserModelConfiguration,
   removeLocalBrowserModelConfiguration, saveBrowserModelSettings, saveCloudBrowserModelConfiguration,
-  selectBrowserModelSource, streamBrowserModel, type BrowserModelConfiguration,
+  selectBrowserModelSource, checkBrowserModelConnection, type BrowserModelConfiguration,
   type BrowserModelCopies, type BrowserModelSource,
 } from "@/shared/browser/modelClient";
 
@@ -112,12 +112,7 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
       const configuration = { endpoint: modelEndpoint(draft.endpoint), model: draft.model.trim(), key: draft.key.trim() };
       if (!configuration.model) throw new Error("请填写模型名称。");
       if (testing) {
-        const result = await streamBrowserModel({
-          configuration,
-          messages: [{ role: "user", content: "Reply with OK." }],
-          maxOutputTokens: 16,
-          signal: AbortSignal.timeout(25_000),
-        });
+        const result = await checkBrowserModelConnection(configuration);
         setStatus(result.totalTokens === undefined ? "连接成功。模型服务未返回用量。" : `连接成功，用量 ${result.totalTokens} Token。`);
         return;
       }

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthContext";
-import { readBrowserModelEnvironment, streamBrowserModel } from "@/shared/browser/modelClient";
+import { readBrowserModelEnvironment, checkBrowserModelConnection } from "@/shared/browser/modelClient";
 import { legacyBrowserModelRef, providerKey, saveModelProvider, setDefaultModelProvider, type BrowserModelBinding } from "@/shared/browser/modelProviderStore";
 
 type Environment = Awaited<ReturnType<typeof readBrowserModelEnvironment>>;
@@ -87,10 +87,7 @@ export function BrowserModelProviders({ onChanged, onClose, guided,onAdded }: { 
       const configuration = managed
         ? { endpoint: managed.endpoint, model, key: providerKey(account, managed) } : library?.legacy;
       if (!configuration) throw new Error("此模型的连接配置不可用，请重新选择。");
-      const result = await streamBrowserModel({
-        configuration, messages: [{ role: "user", content: "Reply with OK." }],
-        maxOutputTokens: 24, signal: AbortSignal.timeout(25_000),
-      });
+      const result = await checkBrowserModelConnection(configuration);
       return result.totalTokens === undefined ? `${model} 测试成功。` : `${model} 测试成功 · ${result.totalTokens} Token。`;
     });
   }
