@@ -351,6 +351,33 @@ async function run() {
   if (process.env.PLAN_C_HANDOVER === "1") {
     // Only this disposable database receives the institutional maintenance operation.
     // All subsequent requests use the original login tokens, including after role changes.
+    const privateCourse=crypto.randomUUID();
+    query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+        values('${privateCourse}','Unreleased draft','','1','${teacher}',false,'draft');
+      insert into public.course_curricula(course_id,id,generation_mode) values('${privateCourse}','root','manual')`);
+    async function privateReads(actor: string, allowed: boolean) {
+      const rows = [];
+      for (const object of ["courses?id","course_curricula?course_id"]) {
+        const url = base + "/rest/v1/" + object + "=eq." + privateCourse + "&select=id";
+        const response=await fetch(url, {headers:{authorization:"Bearer "+JSON.parse(process.env.sessions!)[actor]}});
+        assert.equal(response.status,200);
+        rows.push((await response.json()).length);
+      }
+      const catalog=await call(actor,"catalog-course",{id:privateCourse},undefined,[200,404]);
+      const result=[...rows,catalog.status];
+      console.log("Private course and curriculum rows, catalog HTTP status", result);
+      assert.deepEqual(result,allowed ? [1,1,200] : [0,0,404]);
+    }
+    await privateReads(teacher!,true);
+    await privateReads(student!,false);
+    await privateReads(other!,false);
+    query(`update public.profiles set role='admin' where id='${stranger}'`);
+    await privateReads(stranger!,false);
+    query(`update public.courses set lifecycle='archived' where id='${privateCourse}'`);
+    await privateReads(teacher!,true);
+    await privateReads(other!,false);
+    await privateReads(stranger!,false);
+    console.log("PASS A39 direct curriculum and catalog access restricted to the platform author");
     const restore = { courseId: course, lifecycle: "draft" };
     const draftState = () => query(`select revision || ':' || author_user_id::text
       from public.course_authoring_drafts where course_id='${course}'`);

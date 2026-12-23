@@ -5,6 +5,22 @@ cd "$(dirname "$0")/../.."
 source scripts/plan-c/local-candidate.sh bootstrap
 check_local_candidate
 precheck <tests/fixtures/plan-c/client-writes.sql
+read_boundary(){
+  {
+    echo 'begin;'
+    if [[ "$1" == regress ]]; then
+      echo "create or replace function public.can_read_course(p_course_id text) returns boolean language sql stable as 'select true';"
+    fi
+    cat tests/fixtures/plan-c/course-read-boundaries.sql
+    echo 'rollback;'
+  } | precheck
+}
+read_boundary expected
+if error=$(read_boundary regress 2>&1) || [[ "$error" != *"Unexpected course visibility"* ]]; then
+  echo 'Course read control did not detect widened access' >&2
+  exit 1
+fi
+read_boundary restored
 probe(){
   local report
   report=$({
