@@ -171,6 +171,16 @@ describe("records row mapping", () => {
     liveWorkflows: [{ runId: "run1", workflowId: "w1" }]
   };
 
+  it("never sends a historical Micro link to a different course or path",()=>{
+    const original=base.microEvidence[0];
+    const retired={...original,context:{...original.context,pathId:"missing"}};
+    const other={...original,context:{...original.context,courseId:"another"}};
+    for(const evidence of [retired,other]){
+      const event=mapRecordEvents({...base,microEvidence:[evidence]}).find(row=>row.type==="micro");
+      expect(event?.links.some(link=>link.kind==="micro")).toBe(false);
+    }
+  });
+
   it("A62 keeps distinct attempts on both submission and evaluation links", () => {
     const events = mapRecordEvents({ ...base, attempts: [
       ...base.attempts, { ...base.attempts[0], id: "first:1", attempt_number: 1 },
@@ -276,4 +286,14 @@ it("uses one timestamp and identity ordering for pagination across sources",()=>
   const first=paginateRecordEvents(rows,null,1);
   const rest=paginateRecordEvents(rows,decodeRecordCursor(first.nextCursor),2);
   expect([...first.events,...rest.events].map(r=>r.id)).toEqual(["a","Z","B"]);
+});
+
+it("A63 prefers an explicit position without creating assessment coverage",()=>{
+  const course_id="course:id";
+  const assignment={course_id,id:"task",point_placement:{nodeId:"placed"}};
+  const rows=["covered","placed"].map((node_id,i)=>({course_id,id:node_id,node_id,lesson_id:node_id,role:"introduce",display_order:i}));
+  const lessons=rows.map(row=>({...row,chapter_id:row.node_id}));
+  expect(chapterNumbersByAssignment([{course_id,assignment_id:"task",node_id:"covered"}],rows,lessons,rows,[assignment])
+    .get(course_id+":task")).toBe(2);
+  expect(chapterNumbersByAssignment([],rows,lessons,rows,[assignment]).get(course_id+":task")).toBe(2);
 });

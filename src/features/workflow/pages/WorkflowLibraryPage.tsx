@@ -1,3 +1,7 @@
+import {selectedSubmission} from "@/shared/learning/submissionHistory";
+import {browserTimeZone,dateKeyInTimeZone,formatTimeInTimeZone} from "@/shared/learning/records";
+import {practiceDestination} from "@/shared/learning/practiceLink";
+import {courseGroups,taskHistoryUrl} from "@/shared/learning/courseGroups";
 import { readAccountData } from "@/shared/browser/accountStore";
 import { runStatusLabels } from "../editor/v2/executionObservation";
 import "../editor/v2/runDetails.css";
@@ -32,20 +36,11 @@ import { currentTasks, deliveryKey, roundLabel, studentTaskStatus } from "@/feat
 import { classRequest, statusText, observeClasswork } from "@/features/course/classroom/client";
 import { receiptUrl, receiptTaskKey, receiptWorkflowSummaries, type ClassReceiptSummary } from "@/features/course/classroom/receiptLinks";
 
-type PortfolioTask = MyPracticeSubmission & { classTask?: { receiptId?:string; delivery?:StudentDelivery; due?:number; key: string; deliveryId: string; className: string; revision: number; withdrawnAt: string | null } };
+type PortfolioTask = MyPracticeSubmission & { classTask?: { classId:string; receiptId?:string; delivery?:StudentDelivery; due?:number; key: string; deliveryId: string; className: string; revision: number; withdrawnAt: string | null } };
 
 function receiptTimestamp(receipt: ClassReceiptSummary) {
   const parsed = Date.parse(receipt.time);
   return Number.isNaN(parsed) ? 0 : parsed;
-}
-
-/** Receipt history arrives newest first; equal timestamps keep that order. */
-function latestClassReceipt(receipts: readonly ClassReceiptSummary[]) {
-  let latest: ClassReceiptSummary | undefined;
-  for (const receipt of receipts) {
-    if (!latest || receiptTimestamp(receipt) > receiptTimestamp(latest)) latest = receipt;
-  }
-  return latest;
 }
 
 /**
@@ -60,13 +55,12 @@ export function classPortfolioItems(receipts: readonly ClassReceiptSummary[]): P
     else groups.set(key, [receipt]);
   }
   return [...groups].map(([key, history]) => {
-    const latest = latestClassReceipt(history)!;
+    const latest=history.sort((a,b)=>receiptTimestamp(b)-receiptTimestamp(a))[0];
     const currentDelivery = history.filter(receipt => receipt.delivery === latest.delivery);
-    const valid = currentDelivery.filter(receipt => !receipt.withdrawnAt);
-    const receipt = latestClassReceipt(valid) ?? latest;
-    const withdrawnAt = valid.length ? null : receipt.withdrawnAt || receipt.time;
+    const receipt=selectedSubmission(currentDelivery,row=>row.id,row=>!!row.withdrawnAt)??latest;
+    const withdrawnAt=receipt.withdrawnAt??null;
     return {
-      classTask: {key, receiptId:receipt.id, deliveryId: receipt.delivery, className: receipt.className, revision: receipt.revision, withdrawnAt},
+      classTask: {key,classId:receipt.classId, receiptId:receipt.id, deliveryId: receipt.delivery, className: receipt.className, revision: receipt.revision, withdrawnAt},
       courseId: receipt.courseId, assignmentId: receipt.taskId, courseTitle: receipt.course,
       assignmentTitle: receipt.title, status: receipt.status, attemptNumber: receipt.attempt,
       updatedAt: withdrawnAt ?? receipt.time, submittedAt: receipt.time,
@@ -92,7 +86,7 @@ export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassRecei
     const withdrawnAt = d.latest ? null : prior?.classTask?.withdrawnAt ?? null;
     const receiptId = d.latest?.id ?? (withdrawnAt ? prior?.classTask?.receiptId : undefined);
     return {
-      classTask: {key, deliveryId:d.id, delivery:d, className:d.className, revision:d.revision, withdrawnAt, receiptId, due:due.get(key)},
+      classTask: {key,classId:d.classId, deliveryId:d.id, delivery:d, className:d.className, revision:d.revision, withdrawnAt, receiptId, due:due.get(key)},
       courseId:d.courseId, assignmentId:d.taskId, courseTitle:d.courseTitle, assignmentTitle:d.title,
       status:d.latest?.status??"draft", attemptNumber:prior?.attemptNumber??null,
       updatedAt:d.latest?.created_at??prior?.updatedAt??d.publishedAt, submittedAt:d.latest?.created_at,
@@ -144,8 +138,9 @@ function formatTime(value?: string) {
   if (!value) return "时间未知";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "时间未知";
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const tz=browserTimeZone();
+  return dateKeyInTimeZone(value,tz).slice(5)+" "+formatTimeInTimeZone(value,tz);
+
 }
 
 function timestamp(value?: string) {
@@ -192,7 +187,7 @@ function practiceAttemptThumbnail(item: MyPracticeSubmission) {
 function practiceMetaParts(item: MyPracticeSubmission) {
   return {
     copy: item.courseTitle,
-    tail: [item.chapterNumber ? `第 ${item.chapterNumber} 章` : null, practiceAttemptMeta(item), typeof item.score === "number" ? `${item.score} 分` : null].filter(Boolean).join(" · ")
+    tail: [item.courseRevision && "版本 "+item.courseRevision,item.chapterNumber ? `第 ${item.chapterNumber} 章` : null, practiceAttemptMeta(item), typeof item.score === "number" ? `${item.score} 分` : null].filter(Boolean).join(" · ")
   };
 }
 
@@ -361,6 +356,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
     const next = new URLSearchParams(latestFilters.current);
     if (nextTab === "all") next.delete("type"); else next.set("type", nextTab);
     if (nextTab !== "workflow") next.delete("scope");
+    if(nextTab!=="practice")next.delete("course");
     next.delete("page"); applyFilters(next);
   }
   function clearFilters() { applyFilters(new URLSearchParams()); }
@@ -375,17 +371,20 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
         navigate(receiptUrl(delivery, item.classTask.receiptId), {state:{receiptOrigin:"works"}});
         return;
       }
-      navigate(`/classwork/${encodeURIComponent(delivery)}/course?${new URLSearchParams({task: delivery})}`);
+      navigate(practiceDestination({kind:"class",deliveryId:delivery}),{state:{returnTo}});
       return;
     }
-    navigate(`/courses/${encodeURIComponent(item.courseId)}/assignments/${encodeURIComponent(item.assignmentId)}`); }
+    navigate(practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId,
+      attemptId:coursePreviewEnabled?item.attemptId:undefined}),{state:{returnTo}}); }
 
   const searchText = search.trim().toLocaleLowerCase();
   const workflowCount = workflows?.length ?? 0;
   const practiceCount = practice?.length ?? 0;
   const scopedWorkflows = (workflows ?? []).filter(item => scope === "all" || (scope === "course" ? Boolean(item.sourceTemplateId || item.sourceName) : !item.sourceTemplateId && !item.sourceName));
   const filteredWorkflows = scopedWorkflows.filter(item => `${item.name} ${item.description} ${item.sourceName ?? ""}`.toLocaleLowerCase().includes(searchText));
-  const filteredPractice = (practice ?? []).filter(item => portfolioSearchText(item).includes(searchText));
+  const courseFilter=tab==="practice"?params.get("course")??"":"";
+  const options=courseGroups(practice??[]);
+  const filteredPractice = (practice ?? []).filter(item => (!courseFilter || item.courseId===courseFilter) && portfolioSearchText(item).includes(searchText));
   const filtered: WorksItem[] = tab === "workflow"
     ? filteredWorkflows.map(item => ({ kind: "workflow" as const, item }))
     : tab === "practice"
@@ -396,7 +395,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
   const page = Math.min(requestedPage, pages);
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
   const totalCount = workflowCount + practiceCount;
-  const filtering = Boolean(search.trim()) || (tab === "workflow" && scope !== "all");
+  const filtering = !!courseFilter || Boolean(search.trim()) || (tab === "workflow" && scope !== "all");
   const counts: Record<WorksTab, number> = { all: totalCount, workflow: workflowCount, practice: practiceCount };
 
   return <main className="ef-works-page">
@@ -421,6 +420,10 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
       </div>
       <div className="ef-works-tools" style={gallery?{display:"none"}:undefined}>
         {tab === "workflow" ? <label className="ef-works-select"><span>来源</span><select aria-label="工作流来源" value={scope} onChange={event => change("scope", event.target.value)}><option value="all">全部来源</option><option value="personal">独立作品</option><option value="course">来自课程</option></select></label> : null}
+        {tab==="practice" && <label className="ef-works-sort"><select aria-label="筛选课程" value={courseFilter} onChange={e=>change("course",e.target.value)}>
+          <option value="">全部课程</option>
+          {options.map(course=><option key={course.id} value={course.id}>{course.title}</option>)}
+        </select></label>}
         <label className="ef-works-sort"><Clock3 size={14} aria-hidden="true" /><select aria-label="作品排序" value={sort} onChange={event => change("sort", event.target.value)}><option value="updated">最近更新</option><option value="name">名称</option></select><ChevronDown size={14} aria-hidden="true" /></label>
       </div>
     </div>
@@ -434,7 +437,7 @@ export function WorkflowLibraryPage({ userId, learnerStateService, onOpenWorkflo
         <section className="ef-works-grid" aria-label="我的作品列表">
           {visible.map(entry => entry.kind === "workflow"
             ? <WorkflowCard key={entry.item.workflowId} item={entry.item} menuOpen={menu === entry.item.workflowId} versionsOpen={versions?.workflowId === entry.item.workflowId} onHistory={()=>{setMenu(null);showRuns(entry.item)}} onOpen={() => openWorkflow(entry.item)} onRelations={() => { setMenu(null); setVersions(null); setRelations(entry.item); }} onMenu={() => { setVersions(null); setRelations(null); setMenu(menu === entry.item.workflowId ? null : entry.item.workflowId); }} onVersions={() => { setMenu(null); setRelations(null); setVersions(versions?.workflowId === entry.item.workflowId ? null : entry.item); }} onCloseVersions={() => setVersions(null)} versionPreviews={versionPreviews} onAction={kind => { setMenu(null); setVersions(null); setRelations(null); setAction({ kind, item: entry.item }); }} />
-            : <PracticeCard key={entry.item.classTask?.key ?? `${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onReceipt={() => scrollPositions.set(scrollKey, window.scrollY)} onOpen={() => openPractice(entry.item)} />)}
+            : <PracticeCard returnTo={returnTo} key={entry.item.classTask?.key ?? `${entry.item.courseId}:${entry.item.assignmentId}`} item={entry.item} onReceipt={() => scrollPositions.set(scrollKey, window.scrollY)} onOpen={() => openPractice(entry.item)} />)}
         </section>
         <nav className="ef-works-pagination" aria-label="作品分页">
           <label>每页 <select aria-label="每页数量" value={pageSize} onChange={event => change("size", event.target.value)}><option value="12">12 条</option><option value="24">24 条</option></select></label>
@@ -556,7 +559,7 @@ function WorkflowCard({ item, onHistory, menuOpen, versionsOpen, onOpen, onRelat
   </article>;
 }
 
-function PracticeCard({ item, onOpen, onReceipt }: { item: PortfolioTask; onOpen: () => void; onReceipt: () => void }) {
+function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;item: PortfolioTask; onOpen: () => void; onReceipt: () => void }) {
   const task = item.classTask;
   const status = portfolioStatus(item);
   const { Icon, summary } = item.classTask ? {Icon: FileText, summary: item.content?.kind==="answer" ? "一般实践" : "工作流实训"} : practiceContentSummary(item);
@@ -579,6 +582,11 @@ function PracticeCard({ item, onOpen, onReceipt }: { item: PortfolioTask; onOpen
       <span className="ef-works-meta" title={`${meta.copy} · ${meta.tail}`}><span className="ef-works-meta-copy">{meta.copy} · </span><span className="ef-works-meta-tail">{meta.tail}</span></span>
       <span className="ef-works-foot"><Pill tone={status.tone} dot>{status.label}</Pill><time dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time></span>
     </button>
+    {coursePreviewEnabled && <Link className="ef-works-receipt" to={taskHistoryUrl(item.courseId,item.assignmentId,task?.classId)}
+      state={{returnTo}} onClick={onReceipt}>全部提交与反馈</Link>}
+    {!task && item.attemptId && coursePreviewEnabled && <Link className="ef-works-receipt"
+      to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId})}
+      state={{returnTo}} onClick={onReceipt}>进入当前任务</Link>}
     {task?.delivery && task.receiptId && (
       <Link className="ef-works-receipt" to={receiptUrl(task.deliveryId, task.receiptId)} state={{receiptOrigin:"works"}} onClick={onReceipt}
         aria-label={`${task.className} ${item.assignmentTitle} ${roundLabel(task.delivery)} ${task.withdrawnAt ? "上次提交已撤回，" : ""}查看回执`}>

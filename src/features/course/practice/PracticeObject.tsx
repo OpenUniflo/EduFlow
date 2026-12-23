@@ -114,7 +114,73 @@ function PracticeConfirmDialog({ titleId, kicker, title, description, children, 
  * route. It keeps the real Attempt/PerformanceResult authorities: the client
  * never chooses pass/fail and the AI evaluator path never writes.
  */
-export function PracticeObject({ session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep }: PracticeObjectProps) {
+function SubmissionSnapshot({result,attemptNumber,submittedOpen,evaluatorLabel,evaluatedLabel}:{
+  result:Pick<AssignmentResult,"response">;attemptNumber:number;submittedOpen:boolean;evaluatorLabel:string;evaluatedLabel?:string;
+}){
+  const workflowSnapshot = result.response.kind==="workflow"?result.response.workflowSnapshot:undefined;
+  const submittedText = result ? (result.response.kind === "answer" ? result.response.text : result.response.kind === "code" ? result.response.code ?? result.response.fileName ?? "文件提交" : result.response.kind === "workflow" ? workflowSnapshot ? `${workflowSnapshot.name} · v${workflowSnapshot.revision}` : "工作流运行" : result.response.kind) : "";
+  const attachmentCount = result?.response.attachmentSourceIds?.length ?? 0;
+  return <ObjectShellSection icon={<Lock size={15} />} title="提交快照" description={`第 ${attemptNumber} 次尝试 · 只读`} actions={<Pill tone="quiet">只读</Pill>}>
+        <dl className="ef-practice-snapshot">
+          <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? "文字提交" : result.response.kind === "code" ? (attachmentCount ? "文件 / 链接提交" : "文字 / 链接提交") : result.response.kind === "workflow" ? "工作流冻结版本" : result.response.kind}</dd></div>
+          <div><dt>提交内容</dt><dd className={submittedOpen ? "ef-practice-full-text" : undefined}>{submittedText ? (submittedOpen ? submittedText : submittedText.slice(0, 240)) : attachmentCount ? "仅附件" : "无文字内容"}</dd></div>
+          <SubmissionAttachments count={attachmentCount} />
+          <div><dt>评估者</dt><dd>{evaluatorLabel} · {evaluatedLabel ?? "结果已保存"}</dd></div>
+        </dl>
+        {workflowSnapshot?.caseResults?.map(item=><details key={item.runId}><summary>{item.name} · v{item.revision}</summary><pre>{JSON.stringify(item.output,null,2)}</pre></details>)}
+        {workflowSnapshot?.resultPresentation ? <FrozenRunResult snapshot={workflowSnapshot}/> : null}
+        {workflowSnapshot ? <details className="ef-practice-workflow-snapshot"><summary>查看冻结定义和运行输出</summary><pre>{JSON.stringify({ output: workflowSnapshot.output, definition: workflowSnapshot.definition, references: workflowSnapshot.references }, null, 2)}</pre></details> : null}
+        {submittedOpen ? <p className="ef-practice-note">这次提交的内容已保存为只读记录；再次提交会生成新的尝试。</p> : null}
+      </ObjectShellSection>;
+}
+
+export function PracticeObject(props:PracticeObjectProps){
+  const [params]=useSearchParams();
+  const selected=props.attemptId??params.get("attemptId");
+  // Historical reads are independent of today's editable course, workflow
+  // bindings, draft autosave, navigation and evaluation side effects.
+  if(coursePreviewEnabled && selected!=null) return <SelectedAttempt {...props}
+    key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,selected,params.get("actionRunId"),params.get("resultId")])}
+    attemptId={selected} resultId={params.get("resultId")??undefined} actionRunId={params.get("actionRunId")||undefined}/>;
+  return <CurrentPractice {...props}/>;
+}
+
+function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,size,onClose,onReturn,returnLabel}:
+    PracticeObjectProps & {attemptId:string;actionRunId?:string;resultId?:string}) {
+  const service=applicationServices.learnerStateService;
+  const [data,setData]=useState<Awaited<ReturnType<typeof service.getAssignmentResult>>|null>();
+  useEffect(()=>{
+    if(!attemptId){setData(null);return}
+    let live=true;
+    void service.getAssignmentResult(courseId,assignmentId,actionRunId,attemptId,resultId)
+      .then(value=>{if(live)setData(value)}).catch(()=>{if(live)setData(null)});
+    return()=>{live=false};
+  },[courseId,assignmentId,attemptId,actionRunId,resultId,service]);
+  const snapshot=data?.snapshot?.attemptId===attemptId?data.snapshot:undefined;
+  const location=snapshot?.location;
+  const result=data?.result?.attemptId===attemptId?data.result:undefined;
+  const criteria=assignmentReviewCriteria(result?.feedback);
+  const body=data===undefined?<PracticeSkeleton/>:!snapshot?<p className="ef-practice-empty" role="alert">找不到这份提交或已无查看权限。</p>:
+    <div className="ef-practice-result">
+      <p>{new Date(snapshot.submittedAt).toLocaleString("zh-CN")} · {snapshot.withdrawnAt?"已撤回":result?.outcome==="passed"?"已通过":result?.outcome==="failed"?"需修改":"待评价"}</p>
+      <SubmissionSnapshot result={snapshot} attemptNumber={snapshot.attemptNumber} submittedOpen
+        evaluatorLabel={result?practiceEvaluatorLabel(result.feedback):"待评价"}
+        evaluatedLabel={result?.evaluatedAt?new Date(result.evaluatedAt).toLocaleString("zh-CN"):undefined}/>
+      {result?.attachments?.map(file=><p key={file.id}>{file.title}</p>)}
+      {result && <ObjectShellSection title="反馈" icon={<FileText size={15}/>}>
+        <p>{result.feedback?.message}</p>
+        {criteria.map(c=><article key={c.index}><b>{c.passed?"通过":"需修改"} · {c.criterion}</b>
+          <p>{c.reason}</p>{c.quote && <blockquote>{c.quote}</blockquote>}</article>)}
+      </ObjectShellSection>}
+    </div>;
+  const shell=<ObjectShell size={size} className="ef-practice-shell" title={location?.title||"历史提交"}
+    context={[location?.courseTitle,location?.revision && "版本 "+location.revision,location?.chapterNumber && "第 "+location.chapterNumber+" 章"].filter(Boolean).join(" · ")}
+    kicker="历史提交 · 只读" tools={<Button size="32" variant="secondary" onClick={onReturn??onClose}>{returnLabel??"返回"}</Button>}
+    stage={size==="immersive"?body:undefined}>{size==="panel"?body:null}</ObjectShell>;
+  return size==="immersive"?<main className="ef-practice-page">{shell}</main>:shell;
+}
+
+function CurrentPractice({ session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep }: PracticeObjectProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -1093,9 +1159,6 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
   }
   const attemptNumber = editingAttemptNumber ?? result?.attemptNumber ?? ((latestAttemptNumber ?? 0) + 1);
   const evaluatedLabel = result?.evaluatedAt ? new Date(result.evaluatedAt).toLocaleString("zh-CN") : undefined;
-  const workflowSnapshot = submittedWorkflow;
-  const submittedText = result ? (result.response.kind === "answer" ? result.response.text : result.response.kind === "code" ? result.response.code ?? result.response.fileName ?? "文件提交" : result.response.kind === "workflow" ? workflowSnapshot ? `${workflowSnapshot.name} · v${workflowSnapshot.revision}` : "工作流运行" : result.response.kind) : "";
-  const attachmentCount = result?.response.attachmentSourceIds?.length ?? 0;
   const evaluatorLabel = practiceEvaluatorLabel(feedback);
 
   const resultBody = result && resultView ? <div className="ef-practice-result">
@@ -1152,18 +1215,7 @@ export function PracticeObject({ session, courseId, assignmentId, attemptId: req
       <p className="ef-practice-feedback">{resultView.detail}</p>
     </ObjectShellSection> : null}
     <div ref={snapshotRef}>
-      <ObjectShellSection icon={<Lock size={15} />} title="提交快照" description={`第 ${attemptNumber} 次尝试 · 只读`} actions={<Pill tone="quiet">只读</Pill>}>
-        <dl className="ef-practice-snapshot">
-          <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? "文字提交" : result.response.kind === "code" ? (attachmentCount ? "文件 / 链接提交" : "文字 / 链接提交") : result.response.kind === "workflow" ? "工作流冻结版本" : result.response.kind}</dd></div>
-          <div><dt>提交内容</dt><dd className={submittedOpen ? "ef-practice-full-text" : undefined}>{submittedText ? (submittedOpen ? submittedText : submittedText.slice(0, 240)) : attachmentCount ? "仅附件" : "无文字内容"}</dd></div>
-          <SubmissionAttachments count={attachmentCount} />
-          <div><dt>评估者</dt><dd>{evaluatorLabel} · {evaluatedLabel ?? "结果已保存"}</dd></div>
-        </dl>
-        {workflowSnapshot?.caseResults?.map(item=><details key={item.runId}><summary>{item.name} · v{item.revision}</summary><pre>{JSON.stringify(item.output,null,2)}</pre></details>)}
-        {workflowSnapshot?.resultPresentation ? <FrozenRunResult snapshot={workflowSnapshot}/> : null}
-        {workflowSnapshot ? <details className="ef-practice-workflow-snapshot"><summary>查看冻结定义和运行输出</summary><pre>{JSON.stringify({ output: workflowSnapshot.output, definition: workflowSnapshot.definition, references: workflowSnapshot.references }, null, 2)}</pre></details> : null}
-        {submittedOpen ? <p className="ef-practice-note">这次提交的内容已保存为只读记录；再次提交会生成新的尝试。</p> : null}
-      </ObjectShellSection>
+      <SubmissionSnapshot result={result} attemptNumber={attemptNumber} submittedOpen={submittedOpen} evaluatorLabel={evaluatorLabel} evaluatedLabel={evaluatedLabel}/>
     </div>
     {resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}
     {error ? <p className="ef-practice-error" role="alert">{error}</p> : null}

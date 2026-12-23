@@ -2,6 +2,8 @@ import { apiRequest } from "@/shared/api/apiClient";
 import type { RecordEventType, RecordRange, RecordsResponse } from "@/shared/learning/records";
 
 export type RecordsRequest = {
+  includeWithdrawn?:boolean;
+  activity?:string;
   types: readonly RecordEventType[];
   courseId: string | null;
   range: RecordRange;
@@ -12,6 +14,8 @@ export type RecordsRequest = {
 
 export function recordsPath(input: RecordsRequest): string {
   const params = new URLSearchParams({ resource: "records", range: input.range, tz: input.timeZone, limit: String(input.limit ?? 20) });
+  if(input.activity)params.set("activity",input.activity);
+  if(input.includeWithdrawn)params.set("history","1");
   if (input.types.length) params.set("types", input.types.join(","));
   if (input.courseId) params.set("courseId", input.courseId);
   if (input.cursor) params.set("cursor", input.cursor);

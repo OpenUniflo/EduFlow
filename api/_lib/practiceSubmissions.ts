@@ -1,40 +1,14 @@
+import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { chapterDisplayNumbers, type ChapterOrdinalInput } from "../../src/shared/learning/chapterNumbering.js";
+import {chapterNumbersByAssignment} from "../../src/shared/learning/records.js";
+import type {PracticeSubmissionContent,PracticeSubmissionStatus,MyPracticeSubmission as PracticeSubmissionItem} from "../../src/shared/learning/practiceSubmission.js";
+import {ownerAttemptLocations} from "./attemptLocations.js";
+export {chapterNumbersByAssignment};
+export type {PracticeSubmissionContent,PracticeSubmissionStatus,PracticeSubmissionItem};
 import { allRows, dataOrThrow } from "./query.js";
 
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
-const number = (row: Row, key: string) => Number(row[key]);
-
-/** The learner-facing labels follow the persisted Assignment state, not a new status model. */
-export type PracticeSubmissionStatus = "draft" | "submitted" | "needs_revision" | "accepted";
-
-/** Only fields that actually exist on the saved Attempt payload reach the Works card. */
-export type PracticeSubmissionContent = {
-  kind: string;
-  fileName?: string;
-  linkDomain?: string;
-  attachmentCount: number;
-  text?: string;
-};
-
-export type PracticeSubmissionItem = {
-  courseId: string;
-  assignmentId: string;
-  courseTitle: string;
-  assignmentTitle: string;
-  status: PracticeSubmissionStatus;
-  attemptNumber: number | null;
-  updatedAt: string;
-  submittedAt?: string;
-  acceptedAt?: string;
-  /** One-based chapter display ordinal derived from the Assignment's primary covered Knowledge, when known. */
-  chapterNumber?: number;
-  /** Latest persisted PerformanceResult score, only when it is a real number. */
-  score?: number;
-  content?: PracticeSubmissionContent;
-};
-
 export function practiceSubmissionStatus(status: string): PracticeSubmissionStatus | null {
   if (status === "started") return "draft";
   if (status === "submitted") return "submitted";
@@ -43,30 +17,24 @@ export function practiceSubmissionStatus(status: string): PracticeSubmissionStat
   return null;
 }
 
-export function latestAttemptNumbers(attempts: readonly Row[]): Map<string, number> {
-  const latest = new Map<string, number>();
-  for (const attempt of attempts) {
-    const key = `${text(attempt, "course_id")}:${text(attempt, "assignment_id")}`;
-    const number = Number(attempt.attempt_number);
-    if (!Number.isInteger(number) || number < 1) continue;
-    if (number > (latest.get(key) ?? 0)) latest.set(key, number);
-  }
-  return latest;
+export function latestAttemptNumbers(attempts: readonly Row[]) {
+  return new Map([...latestAttempts(attempts)].map(([id,attempt])=>[id,Number(attempt.attempt_number)]));
 }
-
-function attemptKey(row: Row) {
-  return `${text(row, "course_id")}:${text(row, "assignment_id")}`;
-}
-
-function latestAttempts(attempts: readonly Row[]): Map<string, Row> {
-  const latest = new Map<string, Row>();
-  for (const attempt of attempts) {
-    const number = Number(attempt.attempt_number);
-    if (!Number.isInteger(number) || number < 1) continue;
-    const key = attemptKey(attempt);
-    if (number > Number(latest.get(key)?.attempt_number ?? 0)) latest.set(key, attempt);
+function latestAttempts(attempts:readonly Row[]) {
+  const groups=new Map<string,Row[]>();
+  for(const row of attempts){
+    if(!Number.isInteger(Number(row.attempt_number)) || Number(row.attempt_number)<1)continue;
+    const key=text(row,"course_id")+":"+text(row,"assignment_id");
+    const group=groups.get(key)??[];
+    group.push(row);groups.set(key,group);
   }
-  return latest;
+  const result=new Map<string,Row>();
+  for(const [id,group] of groups){
+    group.sort((a,b)=>Number(b.attempt_number)-Number(a.attempt_number));
+    const current=selectedSubmission(group,row=>text(row,"id"),row=>row.withdrawn_at!=null);
+    if(current)result.set(id,current);
+  }
+  return result;
 }
 
 function firstLineSummary(value: string): string | undefined {
@@ -130,66 +98,6 @@ export function practiceSubmissionContent(value: unknown): PracticeSubmissionCon
   return content;
 }
 
-const ROLE_ORDER: Record<string, number> = { introduce: 0, reinforce: 1, apply: 2, assess: 3 };
-
-/**
- * Chapter order comes from the Assignment's primary covered Knowledge:
- * introduce first, then lesson order, coverage order and stable id.
- */
-export function chapterNumbersByAssignment(
-  assignmentCoverages: readonly Row[],
-  curriculumCoverages: readonly Row[],
-  lessons: readonly Row[],
-  chapters: readonly Row[]
-): Map<string, number> {
-  const nodesByAssignment = new Map<string, Set<string>>();
-  for (const coverage of assignmentCoverages) {
-    const key = attemptKey(coverage);
-    const nodes = nodesByAssignment.get(key) ?? new Set<string>();
-    nodes.add(text(coverage, "node_id"));
-    nodesByAssignment.set(key, nodes);
-  }
-  const coverageByCourse = new Map<string, Row[]>();
-  for (const coverage of curriculumCoverages) {
-    const courseId = text(coverage, "course_id");
-    coverageByCourse.set(courseId, [...(coverageByCourse.get(courseId) ?? []), coverage]);
-  }
-  const lessonByKey = new Map(lessons.map(lesson => [`${text(lesson, "course_id")}:${text(lesson, "id")}`, lesson]));
-  const lessonOrder = new Map(lessons.map(lesson => [`${text(lesson, "course_id")}:${text(lesson, "id")}`, number(lesson, "display_order")]));
-  const chaptersByCourse = new Map<string, ChapterOrdinalInput[]>();
-  for (const chapter of chapters) {
-    const courseId = text(chapter, "course_id");
-    const chapterId = text(chapter, "id");
-    if (!courseId || !chapterId) continue;
-    const rows = chaptersByCourse.get(courseId) ?? [];
-    const displayOrder = number(chapter, "display_order");
-    rows.push({ id: chapterId, order: Number.isFinite(displayOrder) ? displayOrder : undefined });
-    chaptersByCourse.set(courseId, rows);
-  }
-  const chapterNumber = new Map<string, number>();
-  for (const [courseId, rows] of chaptersByCourse) {
-    for (const [chapterId, displayNumber] of chapterDisplayNumbers(rows)) chapterNumber.set(`${courseId}:${chapterId}`, displayNumber);
-  }
-  const result = new Map<string, number>();
-  for (const [key, nodes] of nodesByAssignment) {
-    const courseId = key.slice(0, key.indexOf(":"));
-    const candidates = (coverageByCourse.get(courseId) ?? []).filter(coverage => nodes.has(text(coverage, "node_id")));
-    candidates.sort((left, right) =>
-      (ROLE_ORDER[text(left, "role")] ?? 9) - (ROLE_ORDER[text(right, "role")] ?? 9)
-      || (lessonOrder.get(`${courseId}:${text(left, "lesson_id")}`) ?? Number.MAX_SAFE_INTEGER) - (lessonOrder.get(`${courseId}:${text(right, "lesson_id")}`) ?? Number.MAX_SAFE_INTEGER)
-      || number(left, "display_order") - number(right, "display_order")
-      || text(left, "id").localeCompare(text(right, "id")));
-    const coverage = candidates[0];
-    if (!coverage) continue;
-    const lesson = lessonByKey.get(`${courseId}:${text(coverage, "lesson_id")}`);
-    if (!lesson) continue;
-    const displayNumber = chapterNumber.get(`${courseId}:${text(lesson, "chapter_id")}`);
-    if (displayNumber === undefined) continue;
-    result.set(key, displayNumber);
-  }
-  return result;
-}
-
 /**
  * Read-only, RLS-scoped list of the signed-in learner's practice submissions.
  * Only the caller's Assignment states are read; Course and Assignment titles are
@@ -210,7 +118,7 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
     allRows(client.from("learning_attempts").select("id,course_id,assignment_id,attempt_number,response,submitted_at").eq("user_id", userId).in("course_id", courseIds).in("assignment_id", assignmentIds).is("withdrawn_at", null).order("attempt_number", { ascending: false }), "Practice submission attempts"),
     client.from("assignment_coverages").select("course_id,assignment_id,node_id").in("course_id", courseIds).in("assignment_id", assignmentIds),
     client.from("courses").select("id,title").in("id", courseIds),
-    client.from("course_assignments").select("course_id,id,title").in("course_id", courseIds).in("id", assignmentIds),
+    client.from("course_assignments").select("course_id,id,title,point_placement").in("course_id", courseIds).in("id", assignmentIds),
   ]);
   const latestAttempt = latestAttempts(attempts);
   const latestAttemptIds = [...latestAttempt.values()].map(attempt => text(attempt, "id"));
@@ -228,18 +136,23 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
     }
   }
   const assignmentCoverages = dataOrThrow(coverages.data as Row[] | null, coverages.error, "Practice submission coverage");
+  const courses = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "Practice submission courses");
+  const assignments = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Practice submission assignments");
+  const historical=await ownerAttemptLocations(userId,[...latestAttempt.values()]);
+  const placed=assignments.flatMap(a=>{
+    const id=(a.point_placement as {nodeId?:string}|null)?.nodeId;
+    return id?[id]:[];
+  });
   let chapterNumbers = new Map<string, number>();
-  if (assignmentCoverages.length) {
-    const nodeIds = [...new Set(assignmentCoverages.map(coverage => text(coverage, "node_id")))];
+  if (assignmentCoverages.length || placed.length) {
+    const nodeIds = [...new Set([...placed,...assignmentCoverages.map(coverage => text(coverage, "node_id"))])];
     const [curriculumCoverages, lessons, chapters] = await Promise.all([
       allRows(client.from("curriculum_coverages").select("id,course_id,node_id,lesson_id,role,display_order").in("course_id", courseIds).in("node_id", nodeIds), "Practice submission curriculum coverage"),
       allRows(client.from("curriculum_lessons").select("course_id,id,chapter_id,display_order").in("course_id", courseIds), "Practice submission lessons"),
       allRows(client.from("curriculum_chapters").select("course_id,id,display_order").in("course_id", courseIds), "Practice submission chapters"),
     ]);
-    chapterNumbers = chapterNumbersByAssignment(assignmentCoverages, curriculumCoverages, lessons, chapters);
+    chapterNumbers = chapterNumbersByAssignment(assignmentCoverages, curriculumCoverages, lessons, chapters, assignments);
   }
-  const courses = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "Practice submission courses");
-  const assignments = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Practice submission assignments");
   const courseTitle = new Map(courses.map(course => [text(course, "id"), text(course, "title")]));
   const assignmentTitle = new Map(assignments.map(assignment => [`${text(assignment, "course_id")}:${text(assignment, "id")}`, text(assignment, "title")]));
 
@@ -254,13 +167,16 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
       const attemptId = attempt ? text(attempt, "id") : undefined;
       const content = attempt ? practiceSubmissionContent(attempt.response) : undefined;
       const score = attemptId ? scores.get(attemptId) : undefined;
-      const chapterNumber = chapterNumbers.get(key);
+      const snapshot=attemptId?historical.get(attemptId):undefined;
+      const chapterNumber = snapshot ? snapshot.chapterNumber : chapterNumbers.get(key);
       const submittedAt = attempt?.submitted_at == null ? state.submitted_at : attempt.submitted_at;
       return [{
         courseId,
         assignmentId,
-        courseTitle: courseTitle.get(courseId) ?? courseId,
-        assignmentTitle: assignmentTitle.get(key) ?? assignmentId,
+        ...(attemptId ? {attemptId} : {}),
+        ...(snapshot?.revision ? {courseRevision:snapshot.revision} : {}),
+        courseTitle: snapshot?.courseTitle ?? courseTitle.get(courseId) ?? courseId,
+        assignmentTitle: snapshot?.title ?? assignmentTitle.get(key) ?? assignmentId,
         status,
         // A submitted/needs-revision/accepted state proves at least one submission even when legacy
         // rows predate learning_attempts; drafts keep null so no attempt is invented.

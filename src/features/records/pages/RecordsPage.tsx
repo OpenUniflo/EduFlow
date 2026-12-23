@@ -17,7 +17,7 @@ import {
 import { Button } from "@/shared/ui/Button";
 import { Pill } from "@/shared/ui/Pill";
 import {
-  DEFAULT_RECORD_TIME_ZONE,
+  browserTimeZone,
   RECORD_EVENT_TYPES,
   activityLevel,
   dateKeyInTimeZone,
@@ -62,14 +62,6 @@ function parseRange(value: string | null): RecordRange {
   return value === "today" || value === "week" || value === "last30" ? value : "all";
 }
 
-function browserTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAULT_RECORD_TIME_ZONE;
-  } catch {
-    return DEFAULT_RECORD_TIME_ZONE;
-  }
-}
-
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return "记录暂时无法加载，请稍后重试。";
@@ -101,7 +93,9 @@ export function RecordsPage({owner}:{owner?:string}) {
   const [today] = useState(() => dateKeyInTimeZone(new Date().toISOString(), timeZone));
 
   const generation=useRef(0);
-  const request = useMemo(() => ({ types, courseId, range, timeZone }), [types, courseId, range, timeZone]);
+  const activity=params.get("activity")||undefined;
+  const includeWithdrawn=params.get("history")==="1";
+  const request = useMemo(() => ({ types, courseId, range, timeZone,includeWithdrawn,activity }), [types, courseId, range, timeZone,includeWithdrawn,activity]);
 
   useEffect(() => {
     let active = true;
@@ -154,11 +148,12 @@ export function RecordsPage({owner}:{owner?:string}) {
   const groups = useMemo(() => groupRecordEventsByDay(data?.events ?? [], timeZone), [data?.events, timeZone]);
   const summary = data?.summary;
   const monthLabels = useMemo(() => summary ? monthLabelsForDays(summary.days) : [], [summary]);
-  const filtering = types.length > 0 || Boolean(courseId) || range !== "all";
+  const filtering = !!activity || includeWithdrawn || types.length > 0 || Boolean(courseId) || range !== "all";
   const resetDisabled = !filtering;
 
   function updateParam(key: string, value: string) {
     const next = new URLSearchParams(params);
+    if(key==="course")next.delete("activity");
     if (value) next.set(key, value); else next.delete(key);
     setParams(next, { replace: true });
     setExportStatus("");
@@ -217,7 +212,7 @@ export function RecordsPage({owner}:{owner?:string}) {
   return <main className="ef-rec-page" onClickCapture={rememberPosition}>
     <header className="ef-rec-head">
       <div className="ef-rec-copy">
-        <nav className="ef-rec-crumb" aria-label="面包屑"><Link to={returnTo ?? "/"}>{returnTo ? "返回对话" : "首页"}</Link><span aria-hidden="true">/</span><b>记录</b></nav>
+        <nav className="ef-rec-crumb" aria-label="面包屑"><Link to={returnTo ?? "/"}>{returnTo ? (returnTo.startsWith("/works")?"返回作品":"返回对话") : "首页"}</Link><span aria-hidden="true">/</span><b>记录</b></nav>
         <h1>记录</h1>
         <p className="ef-rec-sum" aria-live="polite">
           {error ? <b>记录暂时不可用</b> : loading && !data ? <b>正在读取记录…</b> : <>
@@ -263,7 +258,7 @@ export function RecordsPage({owner}:{owner?:string}) {
       </section>
 
       <aside className="ef-rec-side">
-        <FilterCard
+        <FilterCard onClearTask={activity?()=>updateParam("activity",""):undefined} includeWithdrawn={includeWithdrawn} onHistory={()=>updateParam("history",includeWithdrawn?"":"1")}
           data={data}
           types={types}
           range={range}
@@ -391,7 +386,7 @@ function TimelineCard({ data, groups, today, expandedId, onToggle, loadingMore, 
               ? <Button variant="secondary" onClick={onReset}>清除筛选</Button>
               : <>
                   {atlasEnabled && <Link className="ef-ui-btn ef-ui-btn--secondary" to="/archive">去我的地图看看</Link>}
-                  <Link className="ef-ui-btn ef-ui-btn--primary" to={returnTo ?? "/"}>{returnTo ? "返回对话" : "回首页开始学习"}</Link>
+                  <Link className="ef-ui-btn ef-ui-btn--primary" to={returnTo ?? "/"}>{returnTo ? (returnTo.startsWith("/works")?"返回作品":"返回对话") : "回首页开始学习"}</Link>
                 </>}
           </div>
         </div>
@@ -420,6 +415,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const location=useLocation();
   const meta = recordMetaParts(event);
   const isEvaluation = event.type === "evaluation";
   const primary = event.links[0];
@@ -438,7 +434,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
       {isEvaluation
         ? <button type="button" className="ef-rec-view" aria-expanded={expanded} aria-controls={expandId} onClick={onToggle}>查看</button>
         : primary
-          ? <Link className="ef-rec-view" to={primary.to} state={primary.state}>查看</Link>
+          ? <Link className="ef-rec-view" to={primary.to} state={{...primary.state,returnTo:location.pathname+location.search}}>查看</Link>
           : <span className="ef-rec-view ef-rec-view--disabled" aria-disabled="true">查看</span>}
     </div>
     {isEvaluation && expanded ? <div className="ef-rec-expand" id={expandId}>
@@ -449,7 +445,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
       </ul> : null}
       {!event.feedback?.summary && !event.feedback?.comment && !event.feedback?.items.length ? <p>本次评价没有附带文字依据，可打开动手任务查看完整结果。</p> : null}
       {event.links.length ? <div className="ef-rec-expand-actions">
-        {event.links.map((link) => <Link key={`${link.kind}:${link.to}`} to={link.to} state={link.state}>
+        {event.links.map((link) => <Link key={`${link.kind}:${link.to}`} to={link.to} state={{...link.state,returnTo:location.pathname+location.search}}>
           {isEvaluation && link.kind === "practice" ? "查看评价" : link.label}
           <ChevronRight size={12} aria-hidden="true" />
         </Link>)}
@@ -465,7 +461,10 @@ function eventIcon(type: RecordEventType) {
   return <Route size={14} aria-hidden="true" />;
 }
 
-function FilterCard({ data, types, range, courseId, loading, resetDisabled, onToggleType, onClearTypes, onCourse, onRange, onReset }: {
+function FilterCard({ onClearTask,includeWithdrawn,onHistory,data, types, range, courseId, loading, resetDisabled, onToggleType, onClearTypes, onCourse, onRange, onReset }: {
+  onClearTask?:()=>void;
+  includeWithdrawn:boolean;
+  onHistory:()=>void;
   data: RecordsResponse | null;
   types: RecordEventType[];
   range: RecordRange;
@@ -485,6 +484,12 @@ function FilterCard({ data, types, range, courseId, loading, resetDisabled, onTo
       <button type="button" className="ef-rec-reset" onClick={onReset} disabled={resetDisabled}>重置</button>
     </div>
     <div className="ef-rec-fgroup">
+      {onClearTask && <button type="button" className="ef-rec-frow" onClick={onClearTask}>当前任务历史 · 查看全课</button>}
+      <button type="button" className="ef-rec-frow" aria-pressed={includeWithdrawn} onClick={onHistory}>
+        <span className="ef-rec-fcheck">{includeWithdrawn?<Check size={11} aria-hidden/>:null}</span>
+        <span>含已撤回</span>
+      </button>
+      {includeWithdrawn && <small>撤回历史随列表导出，不计入学习热力图。</small>}
       <b>类型</b>
       <button type="button" className="ef-rec-frow" aria-pressed={types.length === 0} onClick={onClearTypes}>
         <span className="ef-rec-fcheck">{types.length === 0 ? <Check size={11} aria-hidden="true" /> : null}</span>

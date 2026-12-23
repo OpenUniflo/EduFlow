@@ -58,6 +58,7 @@ async function call(
   }
   let status, result;
   const endpoint=action==="micro" ? (await import("../../../api/_handlers/micro")).default
+    : action==="records" ? (await import("../../../api/_handlers/records")).default
     : action==="graph-catalog" ? (await import("../../../api/knowledge")).default
     : action==="progress" ? (await import("../../../api/_handlers/progress")).default
     : action==="learning" ? (await import("../../../api/_handlers/learning")).default
@@ -1545,8 +1546,56 @@ async function run() {
     await call(teacher,"learning",null,oldGrade);
     await call(teacher,"learning",null,oldGrade,409);
     assert.equal(recordCount(),"0");
+    const {activityScope}=await import("../../../src/shared/learning/courseGroups");
+    const records=(history="0",activity=activityScope(standalone,practiceId))=>call("second-login","records",{history,activity,limit:"50",tz:"Asia/Shanghai"},undefined,200,standalone);
+    const {readMyPracticeSubmissions}=await import("../../../api/_lib/practiceSubmissions");
+    const works=(await readMyPracticeSubmissions(learnerClient,student!)).items.find(item=>item.courseId===standalone&&item.assignmentId===practiceId);
+    assert.equal(works?.attemptId,historicalSubmission.attemptId);
+    assert.equal(works?.chapterNumber,1);
+    assert.equal(works?.assignmentTitle,"Practice");
+    const beforeWithdrawal=await records();
+    const timeline=beforeWithdrawal.events.filter(row=>row.type==="practice");
+    assert.ok(timeline.length>=1);
+    const activeEvent=timeline.find(event=>event.id==="practice:"+works?.attemptId);
+    assert.equal(activeEvent.meta.chapterNumber,1);
+    assert.equal(activeEvent.meta.courseRevision,released.revision);
+    assert.ok(activeEvent.links[0].to.includes("attemptId="+historicalSubmission.attemptId));
+    console.log("PASS A63 placement-only task after removal uses submitted title, chapter and exact attempt in portfolio and timeline");
     await call(student,"learning",null,{...publicPractice,action:"withdraw-attempt",attemptId:historicalSubmission.attemptId,source:"panel"});
     await call(teacher,"learning",null,oldGrade,404);
+    const courseHistory=await records("1","");
+    assert.equal(courseHistory.events.filter(row=>row.type==="practice"&&row.title==="Practice").length,5);
+    const historyList=await records("1");
+    const activeList=await records();
+    assert.equal(activeList.events.some(event=>event.meta.withdrawnAt),false);
+    assert.deepEqual(activeList.summary,historyList.summary);
+    const submissions=historyList.events.filter(event=>event.type==="practice" && event.title==="Practice");
+    assert.equal(submissions.length,3);
+    for(const event of submissions) {
+      const selected=event.id.slice("practice:".length);
+      assert.ok(event.links[0].to.includes("attemptId="+selected));
+      const target={assignmentId:practiceId,attemptId:selected};
+      const detail=await call("second-login","learning",target,undefined,200,standalone);
+      assert.equal(detail.snapshot.attemptId,selected);
+      assert.equal(detail.snapshot.attemptNumber,event.meta.attemptNumber);
+      assert.equal(detail.snapshot.location.title,event.title);
+      assert.equal(!!detail.snapshot.withdrawnAt,!!event.meta.withdrawnAt);
+      assert.equal(new Date(detail.snapshot.submittedAt).getTime(),new Date(event.occurredAt).getTime());
+      assert.equal((await call(stranger,"learning",target,undefined,200,standalone)).snapshot,undefined);
+    }
+    const reviews=historyList.events.filter(row=>row.type==="evaluation");
+    assert.ok(reviews.length>=3);
+    for(const event of reviews) {
+      const target=Object.fromEntries(new URL(event.links[0].to,"https://sample.invalid").searchParams);
+      assert.equal(target.resultId,event.id.slice("evaluation:".length));
+      const response=await call(student,"learning",{...target,assignmentId:practiceId},undefined,200,standalone);
+      assert.equal(response.result.resultId,target.resultId);
+      assert.equal(response.snapshot.attemptId,target.attemptId);
+    }
+    const {buildRecordsCsv}=await import("../../../src/features/records/recordsFormat");
+    assert.ok(buildRecordsCsv(historyList.events,"Asia/Shanghai").content.includes("已撤回"));
+    assert.ok(!buildRecordsCsv(activeList.events,"Asia/Shanghai").content.includes("已撤回"));
+    console.log("PASS A62/A64 three submitted snapshots, feedback and opt-in withdrawal history, CSV and active heatmap");
     console.log("PASS A57/A60 removed task graded by original rubric once, unrelated teacher denied and withdrawal final");
     const afterHistoricalSubmission=historyFacts();
     console.log("PASS A56 existing learner can start, submit, replay and withdraw in a removed position, new learner denied");
@@ -2283,6 +2332,9 @@ async function run() {
       const confirmed=await call(student,"complete-reading",null,reading);
       assert.ok(confirmed.completedAt);
       assert.deepEqual(await call("second-login","complete-reading",null,reading),confirmed);
+      const readingLog=await call("second-login","records",{types:"reading"},undefined,200,reading.courseId);
+      assert.equal(readingLog.events.filter(row=>row.meta.courseRevision===reading.revision).length,1);
+      console.log("PASS A34 platform reading retained once in the active timeline");
       const serverState=await call("second-login","progress");
       assert.equal(serverState.courseStates.find(s=>s.courseId===platform).readingResults.points[source],confirmed.completedAt);
       assert.equal((await call("second-login","progress",{view:"reviews"})).readings[platform].revision,revision);

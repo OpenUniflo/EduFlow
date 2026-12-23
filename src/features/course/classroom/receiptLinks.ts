@@ -6,6 +6,7 @@ import type { WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
 export type ClassReceiptWorkflow = { workflowId: string; name: string; revision: number; runId?: string; caseId?: string };
 
 export type ClassReceiptSummary = {
+  reviewedAt?:string;feedback?:string;
   mode?:"instruction"|"workflow";
   roundId?:string; roundNumber?:number; roundOpenedAt?:string;
   id: string; delivery: string; classId: string; courseId: string; taskId: string;

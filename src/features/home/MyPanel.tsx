@@ -1,3 +1,4 @@
+import {courseGroups} from "@/shared/learning/courseGroups";
 import {classPointLabel,pointTimeLabel} from "@/features/course/classroom/courseRelease";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {useStudentCourseCatalog} from "@/features/course/classroom/useStudentCourseCatalog";
@@ -28,6 +29,10 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
   const ordinaryCourses = coursePreviewEnabled ? courses : courses.filter(course => !classCourses.some(group => group.courseId === course.id));
 
   if (!open) return null;
+  const grouped=courseGroups([
+    ...classCourses.map(group=>({courseId:group.courseId,courseTitle:group.courseTitle,group})),
+    ...ordinaryCourses.map(course=>({courseId:course.id,courseTitle:course.title,course}))
+  ]);
 
   return <aside id="ef-my-panel" className="ef-my-panel" aria-label="我的面板" aria-modal="false" data-open="true" aria-busy={loading || undefined}>
     <header className="ef-my-panel-head">
@@ -41,33 +46,45 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
 
     <div className="ef-my-panel-body">
       <section className="ef-my-section" aria-labelledby="my-courses">
-        <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{ordinaryCourses.length+classCourses.length} 门</small></div>
+        <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{grouped.length} 门</small></div>
         {error && <small role="alert">班级课程暂时无法读取，请稍后重试。</small>}
-        {classCourses.map(group=>{
+        {grouped.map(entry=>{
+          const multiple=entry.items.length>1;
+          return <div key={entry.id} role="group" aria-label={entry.title}>
+          {multiple && <strong>{entry.title}</strong>}
+          {entry.items.map(item=>{
+          if("group" in item){
+          const group=item.group;
           const count=counts.find(row=>row.classId===group.classId && row.courseId===group.courseId && row.revision===group.revision);
+          const next=count?.sections?.find(section=>section.id===count.points?.nextPointId);
           const single = count?.sections?.length===1 ? count.sections[0] : undefined;
           const pointSummary = single && count?.points
             ? [classPointLabel(count.points,single.id),pointTimeLabel(count.points.times?.[single.id])].filter(Boolean).join(" · ")
             : undefined;
           return <Link key={group.key} to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row">
-            <span><strong>{group.courseTitle}</strong><small>班级课程 · {group.className} · v{group.revision}</small>
+            <span>{(!multiple||entry.title!==group.courseTitle) && <strong>{group.courseTitle}</strong>}<small>班级课程 · {group.className} · v{group.revision}</small>
               {count?.points && <small>{count.knowledgeCount ? "已完成 "+count.learnedCount+" / "+count.knowledgeCount+" 个学习点" : "选学"}
                 {!pointSummary && count.points.pending.length ? " · 有任务待发放" : ""}
                 {!pointSummary && count.points.awaitingReview?.length ? " · 有实践待评价" : ""}</small>}
+            {next && <small>下一步 · {next.title}</small>}
             {pointSummary && <small>{pointSummary}</small>}
             </span><ChevronRight size={14}/>
           </Link>;
-        })}
-        {ordinaryCourses.length ? ordinaryCourses.map((course) => <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
+          }
+          const course=item.course;
+          return <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
           <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
-            <strong>{course.title}</strong>
-            {classCourses.some(group=>group.courseId===course.id) && <small>自主学习</small>}
+            {(!multiple||entry.title!==course.title) && <strong>{course.title}</strong>}
+            {multiple && <small>自主学习{course.revision && " · 版本 "+course.revision}</small>}
             {course.nextStep ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}
             <small>{coursePreviewEnabled && !course.total ? "选学" : <>{coursePreviewEnabled ? "已完成" : "已学"} {course.learned} / {course.total} 个{coursePreviewEnabled ? "学习点" : "知识点"}</>}</small>
           </span></span>
           <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${course.total ? Math.round(course.learned / course.total * 100) : 0}%` }} /></span>
           <ChevronRight size={14} aria-hidden="true" />
-        </button>) : !classCourses.length&&<p className="ef-my-muted">还没有正在学的课程。</p>}
+        </button>;
+        })}</div>;
+        })}
+        {!grouped.length && <p className="ef-my-muted">还没有正在学的课程。</p>}
       </section>
     </div>
 

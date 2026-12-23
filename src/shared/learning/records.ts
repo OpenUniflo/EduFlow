@@ -1,3 +1,5 @@
+import {createMicroLearningNavigation} from "./microNavigation.js";
+import {activityScope} from "./courseGroups.js";
 import { atlasEnabled, knowledgePanelHref } from "../atlasVisibility.js";
 import { practiceHref, practiceDestination } from "./practiceLink.js";
 /**
@@ -30,6 +32,10 @@ import {
 import { chapterDisplayNumbers, type ChapterOrdinalInput } from "./chapterNumbering.js";
 
 export const DEFAULT_RECORD_TIME_ZONE = "Asia/Shanghai";
+export function browserTimeZone() {
+  try {return Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAULT_RECORD_TIME_ZONE}
+  catch {return DEFAULT_RECORD_TIME_ZONE}
+}
 
 export const RECORD_EVENT_TYPES = ["micro", "practice", "evaluation", "route", "reading"] as const;
 export type RecordEventType = (typeof RECORD_EVENT_TYPES)[number];
@@ -67,6 +73,7 @@ export type RecordFeedback = {
 };
 
 export type RecordEventMeta = {
+  activity?:string;
   chapterNumber?: number;
   attemptNumber?: number;
   /** Displayable score; absent when the maximum is unknown. */
@@ -83,7 +90,7 @@ export type RecordEventMeta = {
   /** Published task revision shown as 题面 vN. */
   taskRevision?: number;
   roundNumber?: number;
-  courseRevision?: number;
+  courseRevision?: number|string;
   /** Server withdrawal timestamp; the submission time itself never moves. */
   withdrawnAt?: string;
 };
@@ -154,6 +161,7 @@ export type RecordsResponse = {
   /** Oldest and newest matching event dates in the effective time zone. */
   scope: { from: string | null; to: string | null };
   filters: {
+    includeWithdrawn?:boolean;
     types: RecordEventType[];
     courseId: string | null;
     range: RecordRange;
@@ -533,13 +541,6 @@ function knowledgePath(courseId: string | undefined, nodeId: string): string {
     : atlasEnabled ? `/archive?focus=knowledge:${encodeURIComponent(nodeId)}` : knowledgePanelHref(nodeId);
 }
 
-function microPath(knowledgeId: string, courseId: string | undefined, pathId: string): string {
-  const params = new URLSearchParams();
-  if (courseId) params.set("courseId", courseId);
-  if (pathId) params.set("pathId", pathId);
-  return `/learn/micro/${encodeURIComponent(knowledgeId)}${params.size ? `?${params.toString()}` : ""}`;
-}
-
 function conversationPath(courseId: string, assignmentId: string): string {
   return practiceHref(courseId, assignmentId);
 }
@@ -714,7 +715,7 @@ export function chapterNumbersByKnowledge(
   }
   const result = new Map<string, number>();
   for (const [identity, rows] of grouped) {
-    const courseId = identity.slice(0, identity.indexOf(":"));
+    const courseId = text(rows[0],"course_id");
     rows.sort((left, right) => coverageSort(left, right, courseId, maps));
     const first = rows[0];
     const lessonId = text(first, "lesson_id");
@@ -725,88 +726,60 @@ export function chapterNumbersByKnowledge(
   return result;
 }
 
-/** course:assignment -> 1-based chapter number, derived from covered Knowledge. */
-export function chapterNumbersByAssignment(
-  assignmentCoverages: readonly RawRecordRow[],
-  curriculumCoverages: readonly RawRecordRow[],
-  lessons: readonly RawRecordRow[],
-  chapters: readonly RawRecordRow[]
-): Map<string, number> {
-  const maps = chapterOrderMaps(lessons, chapters);
-  const coverageByNode = new Map<string, RawRecordRow[]>();
-  for (const coverage of curriculumCoverages) {
-    const courseId = text(coverage, "course_id");
-    const nodeId = text(coverage, "node_id");
-    if (!courseId || !nodeId) continue;
-    const identity = key(courseId, nodeId);
-    const rows = coverageByNode.get(identity) ?? [];
-    rows.push(coverage);
-    coverageByNode.set(identity, rows);
+export type AttemptLocation={title?:string;courseTitle?:string;revision?:string;chapterNumber?:number;pointId?:string};
+
+/** One location per task. Explicit placement controls navigation, independent
+ * of the nodes that receive assessment evidence. Older tasks use coverage. */
+export function assignmentLocations(
+  links:readonly RawRecordRow[],positions:readonly RawRecordRow[],
+  lessons:readonly RawRecordRow[],chapters:readonly RawRecordRow[],assignments:readonly RawRecordRow[]=[]
+) {
+  const maps=chapterOrderMaps(lessons,chapters);
+  const byNode=new Map<string,RawRecordRow>();
+  for(const row of positions) {
+    const course=text(row,"course_id"),id=key(course,text(row,"node_id"));
+    const prior=byNode.get(id);
+    if(!prior || coverageSort(row,prior,course,maps)<0)byNode.set(id,row);
   }
-  const result = new Map<string, number>();
-  const grouped = new Map<string, Set<string>>();
-  for (const coverage of assignmentCoverages) {
-    const courseId = text(coverage, "course_id");
-    const assignmentId = text(coverage, "assignment_id");
-    const nodeId = text(coverage, "node_id");
-    if (!courseId || !assignmentId || !nodeId) continue;
-    const identity = key(courseId, assignmentId);
-    const nodes = grouped.get(identity) ?? new Set<string>();
-    nodes.add(nodeId);
-    grouped.set(identity, nodes);
+  const grouped=new Map<string,{course:string;nodes:Set<string>}>();
+  for(const link of links) {
+    const course=text(link,"course_id"),task=text(link,"assignment_id"),node=text(link,"node_id");
+    if(!course||!task||!node)continue;
+    const id=key(course,task);
+    const group=grouped.get(id)??{course,nodes:new Set<string>()};
+    group.nodes.add(node);grouped.set(id,group);
   }
-  for (const [identity, nodes] of grouped) {
-    const courseId = identity.slice(0, identity.indexOf(":"));
-    const candidates = [...nodes].flatMap((nodeId) => coverageByNode.get(key(courseId, nodeId)) ?? []);
-    candidates.sort((left, right) => coverageSort(left, right, courseId, maps));
-    const first = candidates[0];
-    if (!first) continue;
-    const chapterId = maps.lessonChapter.get(key(courseId, text(first, "lesson_id")));
-    const number = chapterId ? maps.chapterNumber.get(key(courseId, chapterId)) : undefined;
-    if (number !== undefined) result.set(identity, number);
+  for(const row of assignments){
+    const node=text(objectValue(row.point_placement),"nodeId");
+    const course=text(row,"course_id");
+    if(node)grouped.set(key(course,text(row,"id")),{course,nodes:new Set([node])});
+  }
+  const result=new Map<string,{pointId:string;chapterNumber?:number}>();
+  for(const [id,{course,nodes}] of grouped){
+    const ranked=[...nodes].flatMap(pointId=>{
+      const row=byNode.get(key(course,pointId));
+      return row?[{pointId,row}]:[];
+    }).sort((a,b)=>coverageSort(a.row,b.row,course,maps)||a.pointId.localeCompare(b.pointId));
+    if(!ranked.length)continue;
+    const {pointId,row}=ranked[0];
+    const chapter=maps.lessonChapter.get(key(course,text(row,"lesson_id")));
+    result.set(id,{pointId,chapterNumber:chapter?maps.chapterNumber.get(key(course,chapter)):undefined});
   }
   return result;
 }
 
-/** course:assignment -> the primary covered Knowledge, used for knowledge links. */
-export function primaryKnowledgeByAssignment(
-  assignmentCoverages: readonly RawRecordRow[],
-  curriculumCoverages: readonly RawRecordRow[],
-  lessons: readonly RawRecordRow[],
-  chapters: readonly RawRecordRow[]
-): Map<string, string> {
-  const maps = chapterOrderMaps(lessons, chapters);
-  const coverageByNode = new Map<string, RawRecordRow[]>();
-  for (const coverage of curriculumCoverages) {
-    const courseId = text(coverage, "course_id");
-    const nodeId = text(coverage, "node_id");
-    if (!courseId || !nodeId) continue;
-    coverageByNode.set(key(courseId, nodeId), [...(coverageByNode.get(key(courseId, nodeId)) ?? []), coverage]);
-  }
-  const grouped = new Map<string, Set<string>>();
-  for (const coverage of assignmentCoverages) {
-    const courseId = text(coverage, "course_id");
-    const assignmentId = text(coverage, "assignment_id");
-    const nodeId = text(coverage, "node_id");
-    if (!courseId || !assignmentId || !nodeId) continue;
-    const identity = key(courseId, assignmentId);
-    grouped.set(identity, (grouped.get(identity) ?? new Set<string>()).add(nodeId));
-  }
-  const result = new Map<string, string>();
-  for (const [identity, nodes] of grouped) {
-    const courseId = identity.slice(0, identity.indexOf(":"));
-    const ranked = [...nodes].map((nodeId) => {
-      const coverages = coverageByNode.get(key(courseId, nodeId)) ?? [];
-      const best = [...coverages].sort((left, right) => coverageSort(left, right, courseId, maps))[0];
-      return { nodeId, best: best ?? null };
-    }).filter((entry) => entry.best);
-    ranked.sort((left, right) => coverageSort(left.best!, right.best!, courseId, maps) || left.nodeId.localeCompare(right.nodeId));
-    if (ranked[0]) result.set(identity, ranked[0].nodeId);
-  }
+export function chapterNumbersByAssignment(...input:Parameters<typeof assignmentLocations>) {
+  const result=new Map<string,number>();
+  for(const [id,row] of assignmentLocations(...input)) if(row.chapterNumber!==undefined)result.set(id,row.chapterNumber);
   return result;
+}
+
+export function primaryKnowledgeByAssignment(...input:Parameters<typeof assignmentLocations>) {
+  return new Map([...assignmentLocations(...input)].map(([id,row])=>[id,row.pointId]));
 }
 
 export type RecordMappingInput = {
+  history?:ReadonlyMap<string,AttemptLocation>;
   microEvidence: readonly RawRecordRow[];
   attempts: readonly RawRecordRow[];
   results: readonly RawRecordRow[];
@@ -828,18 +801,8 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
   const knowledgeTitle = new Map<string, string>(input.knowledge.map((node) => [text(node, "id"), text(node, "title")] as const).filter(([id]) => Boolean(id)));
   const assignmentTitle = new Map<string, string>(input.assignments.map((assignment) => [key(text(assignment, "course_id"), text(assignment, "id")), text(assignment, "title")] as const).filter(([identity]) => !identity.startsWith(":")));
   const chapterByNode = chapterNumbersByKnowledge(input.curriculumCoverages, input.lessons, input.chapters);
-  const chapterByAssignment = chapterNumbersByAssignment(input.assignmentCoverages, input.curriculumCoverages, input.lessons, input.chapters);
-  const primaryKnowledge = primaryKnowledgeByAssignment(input.assignmentCoverages, input.curriculumCoverages, input.lessons, input.chapters);
+  const locations=assignmentLocations(input.assignmentCoverages,input.curriculumCoverages,input.lessons,input.chapters,input.assignments);
   const microPaths = new Map<string, RawRecordRow>(input.microPaths.map((path) => [text(path, "id"), path] as const).filter(([id]) => Boolean(id)));
-  const microPathByKnowledge = new Map<string, RawRecordRow>();
-  for (const path of input.microPaths) {
-    const nodeId = text(path, "knowledge_id");
-    if (!nodeId) continue;
-    if (text(path, "status") !== "published" || text(path, "mode") !== "learn") continue;
-    const existing = microPathByKnowledge.get(nodeId);
-    const courseId = text(path, "course_id");
-    if (!existing || (courseId && !text(existing, "course_id"))) microPathByKnowledge.set(nodeId, path);
-  }
   const liveWorkflow = new Map<string, string>((input.liveWorkflows ?? []).map((entry) => [entry.runId, entry.workflowId] as const));
   const attemptById = new Map<string, RawRecordRow>(input.attempts.map((attempt) => [text(attempt, "id"), attempt] as const).filter(([id]) => Boolean(id)));
   const latestResult = new Map<string, RawRecordRow>();
@@ -860,19 +823,24 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const pathId = text(context, "pathId") || text(evidence, "source_entity_id");
     const nodeId = text(evidence, "node_id");
     const courseFromEvidence = text(context, "courseId");
-    const fallbackPath = microPathByKnowledge.get(nodeId);
-    const path = microPaths.get(pathId)
-      ?? input.microPaths.find((candidate) => text(candidate, "knowledge_id") === nodeId
-        && text(candidate, "status") === "published" && text(candidate, "mode") === "learn"
-        && (!courseFromEvidence || text(candidate, "course_id") === courseFromEvidence))
-      ?? (fallbackPath && (!courseFromEvidence || !text(fallbackPath, "course_id")) ? fallbackPath : undefined);
+    // A historical ID cannot be replaced with the first currently visible
+    // path. Legacy rows without IDs resolve only inside one unambiguous scope.
+    const paths=pathId?[microPaths.get(pathId)]:[...microPaths.values()];
+    const compatible=paths.filter((candidate):candidate is RawRecordRow=>!!candidate &&
+       (pathId ? text(candidate,"id")===pathId : text(candidate,"knowledge_id")===nodeId) && text(candidate,"status")==="published" &&
+      text(candidate,"mode")==="learn" && (text(candidate,"course_id")===courseFromEvidence ||
+        (text(candidate,"scope")==="global" && !text(candidate,"course_id"))));
+    const path=compatible.length===1?compatible[0]:undefined;
     const courseId = text(context, "courseId") || text(path, "course_id") || undefined;
     const course = courseId ? courseTitle.get(courseId) : undefined;
     const chapterNumber = courseId ? chapterByNode.get(key(courseId, nodeId))
       ?? chapterByNode.get(key(courseId, text(path, "knowledge_id"))) : undefined;
     const links: RecordLink[] = [];
     const seen = new Set<string>();
-    if (path && text(path, "status") === "published") addLink(links, seen, { kind: "micro", label: "打开小练习", to: microPath(nodeId, courseId, text(path, "id")) });
+    if (path && text(path, "status") === "published") addLink(links, seen, { kind: "micro", label: "打开小练习", to:createMicroLearningNavigation(nodeId,{
+      courseId,pathId:text(path,"id"),standalone:!courseId,returnTo:"/records",
+      revision:numberValue(context,"revision")??numberValue(context,"pathRevision")??numberValue(path,"revision"),
+    }).to });
     if (courseId && courseTitle.has(courseId)) addLink(links, seen, { kind: "course", label: "打开课程", to: coursePath(courseId) });
     if (nodeId && knowledgeTitle.has(nodeId)) addLink(links, seen, { kind: "knowledge", label: "查看知识", to: knowledgePath(courseId, nodeId) });
     const estimatedMinutes = numberValue(path, "estimated_minutes");
@@ -899,13 +867,16 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const courseId = text(attempt, "course_id");
     const assignmentId = text(attempt, "assignment_id");
     const assignmentKey = key(courseId, assignmentId);
-    const assignmentExists = assignmentTitle.has(assignmentKey);
+    const frozen=input.history?.get(attemptId);
+    const assignmentExists = !!frozen || assignmentTitle.has(assignmentKey);
+    const withdrawnAt=text(attempt,"withdrawn_at");
+    const originalCourse=frozen?.courseTitle || courseTitle.get(courseId);
     const latest = latestResult.get(attemptId);
     const status = outcomeStatus(latest ? text(latest, "outcome") : "pending");
     const response = objectValue(attempt.response);
     const attemptNumber = numberValue(attempt, "attempt_number");
-    const chapterNumber = chapterByAssignment.get(assignmentKey);
-    const firstKnowledge = primaryKnowledge.get(assignmentKey);
+    const chapterNumber = (frozen??locations.get(assignmentKey))?.chapterNumber;
+    const firstKnowledge = (frozen??locations.get(assignmentKey))?.pointId;
     const links: RecordLink[] = [];
     const seen = new Set<string>();
     if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId }) });
@@ -923,11 +894,14 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
       id: `practice:${attemptId}`,
       type: "practice",
       occurredAt,
-      title: assignmentTitle.get(assignmentKey) || "实践提交",
+      title: frozen?.title || assignmentTitle.get(assignmentKey) || "实践提交",
       ...(courseId ? { courseId } : {}),
-      ...(courseTitle.has(courseId) ? { courseTitle: courseTitle.get(courseId) } : {}),
-      status,
+      ...(originalCourse ? {courseTitle:originalCourse} : {}),
+      status: withdrawnAt?"withdrawn":status,
       meta: {
+        activity:activityScope(courseId,assignmentId),
+        ...(withdrawnAt?{withdrawnAt}:{}),
+        ...(frozen?.revision?{courseRevision:frozen.revision}:{}),
         ...(chapterNumber === undefined ? {} : { chapterNumber }),
         ...(attemptNumber === undefined ? {} : { attemptNumber })
       },
@@ -946,10 +920,13 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const courseId = text(result, "course_id") || text(attempt, "course_id");
     const assignmentId = text(result, "assignment_id") || text(attempt, "assignment_id");
     const assignmentKey = key(courseId, assignmentId);
-    const assignmentExists = assignmentTitle.has(assignmentKey);
+    const frozen=input.history?.get(attemptId);
+    const assignmentExists = !!frozen || assignmentTitle.has(assignmentKey);
+    const withdrawnAt=text(attempt,"withdrawn_at");
+    const originalCourse=frozen?.courseTitle || courseTitle.get(courseId);
     const response = objectValue(attempt.response);
-    const chapterNumber = chapterByAssignment.get(assignmentKey);
-    const firstKnowledge = primaryKnowledge.get(assignmentKey);
+    const chapterNumber = (frozen??locations.get(assignmentKey))?.chapterNumber;
+    const firstKnowledge = (frozen??locations.get(assignmentKey))?.pointId;
     const attemptNumber = numberValue(attempt, "attempt_number");
     const feedbackObject = objectValue(result.feedback);
     const score = normalizeRecordScore(
@@ -970,7 +947,7 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const basisCount = (feedback?.comment ? 1 : 0) + (feedback?.items.length ?? 0);
     const links: RecordLink[] = [];
     const seen = new Set<string>();
-    if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId }) });
+    if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId, resultId:text(result,"id") }) });
     if (courseTitle.has(courseId)) addLink(links, seen, { kind: "course", label: "打开课程", to: coursePath(courseId) });
     if (firstKnowledge && knowledgeTitle.has(firstKnowledge)) addLink(links, seen, { kind: "knowledge", label: "查看知识", to: knowledgePath(courseId, firstKnowledge) });
     if (response && text(response, "kind") === "workflow") {
@@ -985,11 +962,14 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
       id: `evaluation:${text(result, "id")}`,
       type: "evaluation",
       occurredAt,
-      title: assignmentTitle.get(assignmentKey) || "评价返回",
+      title: frozen?.title || assignmentTitle.get(assignmentKey) || "评价返回",
       ...(courseId ? { courseId } : {}),
-      ...(courseTitle.has(courseId) ? { courseTitle: courseTitle.get(courseId) } : {}),
-      status: outcomeStatus(outcome),
+      ...(originalCourse ? {courseTitle:originalCourse} : {}),
+      status: withdrawnAt?"withdrawn":outcomeStatus(outcome),
       meta: {
+        activity:activityScope(courseId,assignmentId),
+        ...(withdrawnAt?{withdrawnAt}:{}),
+        ...(frozen?.revision?{courseRevision:frozen.revision}:{}),
         ...(chapterNumber === undefined ? {} : { chapterNumber }),
         ...(attemptNumber === undefined ? {} : { attemptNumber }),
         ...(score ? { score: score.earned, scoreMax: score.max, scoreConverted: score.convertedFromRatio } : {}),

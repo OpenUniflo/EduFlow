@@ -9,6 +9,7 @@ type ReceiptDbRow = Record<string, unknown> & {
   id: string;
   created_at: string;
   status: ClassReceiptSummary["status"];
+  feedback?:string|null;reviewed_at?:string|null;
   withdrawn_at?: string | null;
   withdrawal_source?: ClassReceiptSummary["withdrawalSource"];
   delivery: {
@@ -64,7 +65,7 @@ function receiptWorkflows(row: ReceiptDbRow): ClassReceiptWorkflow[] {
 
 function readReceiptRows(db: SupabaseClient, actor: string, withWithdrawal: boolean) {
   const select = [receiptSelect, ...receiptRunFields.flat()];
-  if (withWithdrawal) select.push("withdrawn_at", "withdrawal_source");
+  if (withWithdrawal) select.push("withdrawn_at", "withdrawal_source","feedback","reviewed_at");
   return allRows(db.from("class_task_submissions")
     .select(select.join(","))
     .eq("delivery.student_id", actor)
@@ -104,6 +105,7 @@ export async function listOwnClassReceipts(db: SupabaseClient, actor: string): P
       revision: release.draft_revision,
       attempt,
       status: row.status,
+      ...(row.reviewed_at?{reviewedAt:row.reviewed_at,feedback:row.feedback??undefined}:{}),
       withdrawnAt: row.withdrawn_at ?? null,
       withdrawalSource: row.withdrawal_source ?? null,
       time: row.created_at,

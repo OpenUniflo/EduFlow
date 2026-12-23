@@ -1,3 +1,4 @@
+import {activityScope} from "../../src/shared/learning/courseGroups.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "../_lib/http.js";
 import { allRows } from "../_lib/query.js";
@@ -43,6 +44,7 @@ export function mapClassSubmissionEvents(receipts: readonly ClassReceiptSummary[
       ...(receipt.course ? { courseTitle: receipt.course } : {}),
       status: classSubmissionRecordStatus(receipt.status, Boolean(withdrawnAt)),
       meta: {
+        activity:activityScope(receipt.courseId,receipt.taskId,receipt.classId),
         attemptNumber: receipt.attempt,
         ...(receipt.roundNumber ? {roundNumber:receipt.roundNumber} : {}),
         ...(receipt.className ? { className: receipt.className } : {}),
@@ -51,6 +53,11 @@ export function mapClassSubmissionEvents(receipts: readonly ClassReceiptSummary[
       },
       links: [primary]
     });
+    if(receipt.reviewedAt && Number.isFinite(Date.parse(receipt.reviewedAt))) {
+      events.push({...events[events.length-1],id:"class-review:"+receipt.id,type:"evaluation",occurredAt:receipt.reviewedAt,
+        ...(receipt.feedback?{feedback:{summary:receipt.feedback,items:[]}}:{}),
+        links:[{kind:"classwork",label:"查看班级提交",to:receiptUrl(receipt.delivery,receipt.id),state:{receiptOrigin:"records"}}]});
+    }
   }
 
   return events.sort(compareRecordEventsDesc);

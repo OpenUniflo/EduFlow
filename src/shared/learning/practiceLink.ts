@@ -43,7 +43,7 @@ export function practiceHref(courseId: string, assignmentId: string): string {
 /** The platform keeps its real assignment/attempt identity. Only classroom
  * deliveries have a round and a receipt, resolved on the server at open. */
 export type PracticeDestination =
-  | { kind: "platform"; courseId: string; assignmentId: string; attemptId?: string }
+  | { kind: "platform"; courseId: string; assignmentId: string; attemptId?: string; resultId?:string }
   | { kind: "class"; deliveryId: string; receiptId?: string };
 
 export function practiceDestination(target: PracticeDestination) {
@@ -53,5 +53,6 @@ export function practiceDestination(target: PracticeDestination) {
     return "/classwork/" + encodeURIComponent(target.deliveryId) + "/course?" + query;
   }
   const path = "/courses/" + encodeURIComponent(target.courseId) + "/assignments/" + encodeURIComponent(target.assignmentId);
-  return target.attemptId === undefined ? path : path + "?attemptId=" + encodeURIComponent(target.attemptId);
+  return target.attemptId === undefined ? path : path + "?attemptId=" + encodeURIComponent(target.attemptId)
+    + (target.resultId===undefined?"":"&resultId="+encodeURIComponent(target.resultId));
 }

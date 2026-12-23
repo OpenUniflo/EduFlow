@@ -260,10 +260,16 @@ describe("records class submission projection", () => {
       classReceipt("receipt-2", "student", { created_at: "2026-11-01T06:00:00.000Z", status: "needs_revision", withdrawn_at: "2026-11-01T07:00:00.000Z" }),
       classReceipt("receipt-3", "student", { created_at: "2026-11-01T08:00:00.000Z", status: "submitted" })
     ]);
+    const active=await readRecords(fakeClient(fixture()),"student",{
+      types:["practice"],courseId:"c3",range:"all",limit:20,cursor:null,timeZone:"Asia/Shanghai",now:NOW
+    },undefined,classRows);
+    expect(active.resultTotal).toBe(2);
+    expect(active.events.some(event=>event.meta.withdrawnAt)).toBe(false);
     const result = await readRecords(fakeClient(fixture()), "student", {
-      types: ["practice"], courseId: "c3", range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW
+      includeWithdrawn:true,types: ["practice"], courseId: "c3", range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW
     }, undefined, classRows);
     const events = result.events.filter((event) => event.id.startsWith("classwork:"));
+    expect(result.summary).toEqual(active.summary);
     expect(events).toHaveLength(3);
     expect(events.map((event) => event.title)).toEqual(["Same Class Task", "Same Class Task", "Same Class Task"]);
     expect(events.map((event) => event.meta.attemptNumber)).toEqual([3, 2, 1]);

@@ -1,3 +1,4 @@
+import {selectedSubmission} from "./submissionHistory.js";
 import type { ResultPresentation } from "../workflow/resultPresentation";
 
 /** One exact fixed-reference target frozen into this Run's private registry snapshot. */
@@ -129,7 +130,7 @@ export function applyAttemptEvaluation(
 }
 
 export function summarizeAssignmentAttempts(history: readonly AssignmentAttemptHistoryItem[]): AssignmentSubmissionSummary {
-  const latest = history.find((item) => !item.withdrawnAt) ?? null;
+  const latest = selectedSubmission(history,row=>row.attemptId,row=>!!row.withdrawnAt)??null;
   return {
     totalSubmissions: history.length,
     withdrawnSubmissions: history.filter((item) => Boolean(item.withdrawnAt)).length,

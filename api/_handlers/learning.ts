@@ -1,3 +1,5 @@
+import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js";
+import {ownerAttemptLocations} from "../_lib/attemptLocations.js";
 import {reviewBasis} from "../_lib/reviewBasis.js";
 import {executePractice,withdrawPractice} from "../_lib/practiceCommand.js";
 import {planCPreview} from "../_lib/planCPreview.js";
@@ -194,12 +196,18 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const history = allHistory.slice(0, 50);
       const selected=attemptId && allHistory.find(h=>h.attemptId===attemptId);
       if(selected&&!history.includes(selected))history.push(selected);
-      const attempt = attemptId
-        ? allAttempts.find(row => text(row, "id") === attemptId) ?? null
-        : allAttempts.find(row => row.withdrawn_at == null) ?? null;
+      const attempt=selectedSubmission(allAttempts,row=>text(row,"id"),row=>row.withdrawn_at!=null,attemptId);
       if (!attempt) { json(response,200,{result:null,history,summary}); return; }
-      const performance = latestResultByAttempt.get(text(attempt,"id"));
-      if (!performance) { json(response,200,{result:null,history,summary}); return; }
+      const resultId=typeof request.query.resultId==="string"?request.query.resultId:undefined;
+      const performance=resultId===undefined ? latestResultByAttempt.get(text(attempt,"id")) :
+        resultRows.find(row=>text(row,"attempt_id")===attemptId && text(row,"id")===resultId);
+      if(resultId!==undefined && !performance){json(response,200,{result:null,history,summary});return}
+      const snapshot=attemptId && planCPreview() ? {
+        attemptId,attemptNumber:Number(attempt.attempt_number),response:attempt.response,
+        submittedAt:text(attempt,"submitted_at"),withdrawnAt:attempt.withdrawn_at,
+        location:(await ownerAttemptLocations(user.id,[{...attempt,course_id:learnerCourseId,assignment_id:assignmentId}])).get(attemptId)
+      } : undefined;
+      if (!performance) { json(response,200,{result:null,history,summary,...(snapshot?{snapshot}:{})}); return; }
       const attemptResponse = (attempt.response ?? {}) as Row;
       const attachmentIds = Array.isArray(attemptResponse.attachmentSourceIds)
         ? attemptResponse.attachmentSourceIds.filter((id): id is string => typeof id === "string")
@@ -209,7 +217,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         : { data: [], error: null };
       const attachments = dataOrThrow(attachmentsResult.data as Row[] | null, attachmentsResult.error, "Practice attachment names");
       const evaluation = await readAssignmentEvaluationStatus(createServerSupabase(), text(attempt,"id"));
-      json(response,200,{history,summary,result:{
+      json(response,200,{history,summary,...(snapshot?{snapshot}:{}),result:{
         attemptId:text(attempt,"id"),attemptNumber:Number(attempt.attempt_number),resultId:text(performance,"id"),
         outcome:text(performance,"outcome"),accepted:text(performance,"outcome")==="passed",feedback:performance.feedback,
         evaluatorKind:text(performance,"evaluator_kind"),evaluatedAt:text(performance,"evaluated_at"),

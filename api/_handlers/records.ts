@@ -1,3 +1,6 @@
+import {ownerAttemptLocations} from "../_lib/attemptLocations.js";
+import {readingResults} from "../_lib/platformReading.js";
+import {platformEditions} from "../_lib/platformEdition.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
@@ -18,6 +21,7 @@ import {
   uniqueCourseIdsFromEvents,
   dateKeyInTimeZone,
   type RecordCourseOption,
+  type RecordEvent,
   type RecordEventType,
   type RecordRange,
   type RecordsResponse
@@ -27,6 +31,8 @@ import { readClassReadingEvents, readClassSubmissionEvents } from "./recordsClas
 type Row = Record<string, unknown>;
 
 export type RecordsQuery = {
+  includeWithdrawn?:boolean;
+  activity?:string;
   types: RecordEventType[];
   courseId: string | null;
   range: RecordRange;
@@ -38,7 +44,7 @@ export type RecordsQuery = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const RECORD_MICRO_PATH_FIELDS = "id,knowledge_id,course_id,scope,title,estimated_minutes,status,mode";
+const RECORD_MICRO_PATH_FIELDS = "id,knowledge_id,course_id,scope,title,estimated_minutes,status,mode,revision";
 
 const text = (row: Row, key: string) => {
   const value = row[key];
@@ -75,6 +81,8 @@ export function parseRecordsQuery(query: Record<string, unknown>): RecordsQuery 
 
   return {
     types,
+    ...(typeof query.activity==="string" && query.activity?{activity:query.activity}:{}),
+    ...(query.history==="1"?{includeWithdrawn:true}:{}),
     courseId: courseId || null,
     range: rawRange as RecordRange,
     limit: rawLimit,
@@ -156,17 +164,17 @@ export async function readRecords(
   classClient: SupabaseClient = workflowClient
 ): Promise<RecordsResponse> {
   const now = options.now ?? new Date().toISOString();
+  let submissions=client.from("learning_attempts")
+    .select("id,course_id,assignment_id,attempt_number,response,submitted_at,action_run_id,withdrawn_at")
+    .eq("user_id",userId);
+  if(!options.includeWithdrawn)submissions=submissions.is("withdrawn_at",null);
   const [microEvidence, attempts, results, routeVersions, classEvents,readings] = await Promise.all([
     allRows(client.from("knowledge_evidence")
       .select("id,node_id,event_type,source_entity_id,context,occurred_at")
       .eq("user_id", userId)
       .eq("event_type", "micro_path_completed")
       .order("occurred_at", { ascending: false }), "Learning records micro evidence"),
-    allRows(client.from("learning_attempts")
-      .select("id,course_id,assignment_id,attempt_number,response,submitted_at,action_run_id")
-      .eq("user_id", userId)
-      .is("withdrawn_at", null)
-      .order("submitted_at", { ascending: false }), "Learning records practice attempts"),
+    allRows(submissions.order("submitted_at",{ascending:false}).order("id"),"Learning records practice attempts"),
     allRows(client.from("performance_results")
       .select("id,attempt_id,course_id,assignment_id,version,outcome,score,feedback,evaluator_kind,evaluated_at")
       .eq("user_id", userId)
@@ -178,7 +186,9 @@ export async function readRecords(
     readClassSubmissionEvents(classClient, userId),readClassReadingEvents(classClient,userId)
   ]) as [Row[], Row[], Row[], Row[], Awaited<ReturnType<typeof readClassSubmissionEvents>>,Awaited<ReturnType<typeof readClassReadingEvents>>];
 
+  const [history,confirmations]=await Promise.all([ownerAttemptLocations(userId,attempts),readingResults(userId)]);
   const courseIds = [...new Set([
+    ...Object.keys(confirmations),
     ...attempts.map((row) => text(row, "course_id")),
     ...results.map((row) => text(row, "course_id")),
     ...routeVersions.map((row) => text(row, "course_id")),
@@ -192,7 +202,7 @@ export async function readRecords(
   const [courses, knowledge, assignments, curriculumCoverages, lessons, chapters, assignmentCoverages, microPaths, evidencePaths] = await Promise.all([
     rowsIn(client, "courses", "id,title", "id", courseIds, "Learning records courses"),
     rowsIn(client, "knowledge_nodes", "id,title", "id", nodeIds, "Learning records knowledge"),
-    rowsIn(client, "course_assignments", "course_id,id,title", "course_id", courseIds, "Learning records assignments"),
+    rowsIn(client, "course_assignments", "course_id,id,title,point_placement", "course_id", courseIds, "Learning records assignments"),
     rowsIn(client, "curriculum_coverages", "id,course_id,node_id,lesson_id,role,display_order", "course_id", courseIds, "Learning records curriculum coverage"),
     rowsIn(client, "curriculum_lessons", "course_id,id,chapter_id,display_order", "course_id", courseIds, "Learning records lessons"),
     rowsIn(client, "curriculum_chapters", "course_id,id,display_order", "course_id", courseIds, "Learning records chapters"),
@@ -232,8 +242,21 @@ export async function readRecords(
     }
   }
 
+  const editions=await platformEditions(classClient,userId,courses.map(row=>String(row.id)).filter(id=>confirmations[id]));
+  const confirmed:RecordEvent[]=[];
+  for(const [id,entry] of Object.entries(confirmations)) {
+    const edition=editions.get(id);
+    if(!edition?.course_map || entry.revision!==edition.revision)continue;
+    for(const [point,occurredAt] of Object.entries(entry.points)){
+      const current=edition.course_map.chapters.flatMap(c=>c.nodes).find(n=>n.id===point);
+      if(!current?.readingRequired)continue;
+      confirmed.push({id:"reading:platform:"+JSON.stringify([id,entry.revision,point]),type:"reading",status:"read",occurredAt,
+        title:current.title,courseId:id,courseTitle:edition.course_map.title,meta:{courseRevision:entry.revision},
+        links:[{kind:"course",label:"返回学习点",to:"/courses/"+encodeURIComponent(id)+"?"+new URLSearchParams({focus:"knowledge:"+point})}]});
+    }
+  }
   const events = [
-    ...mapRecordEvents({
+    ...mapRecordEvents({history,
       microEvidence,
       attempts,
       results,
@@ -248,14 +271,15 @@ export async function readRecords(
       chapters,
       liveWorkflows
     }),
-    ...classEvents,...readings
-  ].sort(compareRecordEventsDesc);
+    ...classEvents,...readings,...confirmed
+  ].filter(event=>(options.includeWithdrawn || !event.meta.withdrawnAt) &&
+    (!options.activity || event.meta.activity===options.activity)).sort(compareRecordEventsDesc);
 
   const scoped = filterRecordEvents(events, { types: [], courseId: options.courseId, range: options.range }, now, options.timeZone);
   const counts = countEventsByType(scoped);
   const filtered = filterRecordEvents(events, { types: options.types, courseId: options.courseId, range: options.range }, now, options.timeZone);
   const page = paginateRecordEvents(filtered, options.cursor ? decodeRecordCursor(options.cursor) : null, options.limit);
-  const summary = summarizeEvents(filtered, now, options.timeZone);
+  const summary = summarizeEvents(filtered.filter(event=>!event.meta.withdrawnAt), now, options.timeZone);
 
   const courseScoped = filterRecordEvents(events, { types: options.types, courseId: null, range: options.range }, now, options.timeZone);
   const countByCourse = new Map<string, number>();
@@ -285,6 +309,7 @@ export async function readRecords(
       to: newest ? dateKeyInTimeZone(newest.occurredAt, options.timeZone) || null : null
     },
     filters: {
+      ...(options.includeWithdrawn?{includeWithdrawn:true}:{}),
       types: options.types,
       courseId: options.courseId,
       range: options.range,

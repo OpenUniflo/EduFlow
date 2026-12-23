@@ -1,14 +1,10 @@
+import {Link,useLocation} from "react-router-dom";
 import { Clock, History, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { fetchRecords } from "@/features/records/recordsApi";
 import { RECORD_TYPE_LABELS, formatRecordTimestamp, recordStatusLabel } from "@/features/records/recordsFormat";
-import type { RecordsResponse } from "@/shared/learning/records";
+import {browserTimeZone,type RecordsResponse} from "@/shared/learning/records";
 import { PanelActions } from "./PanelActions";
-
-function browserTimeZone() {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai"; }
-  catch { return "Asia/Shanghai"; }
-}
 
 /** The record overview lives beside the conversation; the page is one click away. */
 export function RecordsPanel({ onClose }: { onClose(): void }) {
@@ -16,6 +12,7 @@ export function RecordsPanel({ onClose }: { onClose(): void }) {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const timeZone = browserTimeZone();
+  const location=useLocation();
 
   useEffect(() => {
     let live = true;
@@ -46,7 +43,8 @@ export function RecordsPanel({ onClose }: { onClose(): void }) {
       {data?.events.length ? <ul className="ef-rec-panel-list">
         {data.events.map((event) => <li key={event.id}>
           <span className="ef-object-kicker">{RECORD_TYPE_LABELS[event.type]}</span>
-          <strong>{event.title}</strong>
+          <strong>{event.links[0]?<Link to={event.links[0].to} state={{...event.links[0].state,returnTo:location.pathname+location.search}}>{event.title}</Link>:event.title}</strong>
+          <small>{[event.courseTitle,event.meta.className].filter(Boolean).join(" · ")}</small>
           <small><Clock size={11} aria-hidden="true" />{formatRecordTimestamp(event.occurredAt, timeZone)} · {recordStatusLabel(event)}</small>
         </li>)}
       </ul> : null}

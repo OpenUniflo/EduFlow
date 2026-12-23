@@ -14,6 +14,7 @@ export type MyCourseOverview = {
   learned: number;
   total: number;
   updatedAt: string;
+  revision?:string;
   nextStep?: MyCourseNextStep;
 };
 
@@ -85,6 +86,7 @@ export function buildMyCourses(input: {
       const nextStep = input.nextStepByCourse?.get(runtime.course.id);
       return [{
         id: runtime.course.id,
+        ...(runtime.revision?{revision:runtime.revision}:{}),
         title: runtime.course.title,
         learned: progress.completedIds.size,
         total: progress.requiredNodeIds.length,

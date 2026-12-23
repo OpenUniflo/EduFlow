@@ -13,6 +13,8 @@ export type PracticeSubmissionContent = {
 export type MyPracticeSubmission = {
   courseId: string;
   assignmentId: string;
+  attemptId?:string;
+  courseRevision?:string;
   courseTitle: string;
   assignmentTitle: string;
   status: PracticeSubmissionStatus;
