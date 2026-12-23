@@ -10,7 +10,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createOptionalUserSupabase, createServerSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { allRows, dataOrThrow } from "../_lib/query.js";
-import { requireCourseKnowledge, requireMicroTeachingEligibility } from "../_lib/courseMembership.js";
+import { requireCourseKnowledge, requireMicroTeachingEligibility, requirePersonalCourseRouteKnowledge } from "../_lib/courseMembership.js";
 import { h5pRevision, matchesH5pRevision, h5pCompletionPasses, nativeInteractionCorrect, parseH5PCompletion, type NativeAnswer } from "../_lib/microInteraction.js";
 
 type Row = Record<string, unknown>;
@@ -42,7 +42,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(issued && planCPreview()) return issuedMicroAccess(createServerSupabase(),user.id,course,point,path);
     try {
       if(observation) {
-        await requireCourseKnowledge(client,course,point);
+        if(planCPreview())await requirePersonalCourseRouteKnowledge(client,user.id,course,point);
+        else await requireCourseKnowledge(client,course,point);
         return null;
       }
       return await requireMicroTeachingEligibility(client,user.id,course,point);
@@ -59,7 +60,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       kind:z.enum(["enter","hidden","resume","explanation","leave"])}).parse(request.body);
     if (event.expectedUserId && event.expectedUserId !== user.id) throw new ApiError(403,"observation_owner_changed","学习账号已切换");
     if (event.activeMs !== undefined && event.activeMs > event.visibleMs) throw new ApiError(400,"invalid_active_time","活跃时长超出可见时长");
-    const path = await client.from("micro_learning_paths").select("course_id,knowledge_id,class_edition").eq("status","published")
+    const path = await client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths").select("course_id,knowledge_id,class_edition").eq("status","published")
       .eq("id",event.pathId).eq("revision",event.revision).maybeSingle();
     const source = dataOrThrow(path.data,path.error,"Observation resource");
     if (!source) throw new ApiError(404,"path_unavailable","Unavailable activity");
@@ -101,7 +102,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
   if (request.method === "GET") {
     const [paths, units, steps, pathProgress, unitProgress, refs] = await Promise.all([
-      allRows(client.from("micro_learning_paths").select("*").eq("status","published").order("id"), "Micro paths query"),
+      allRows(client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths").select("*").eq("status","published").order("id"), "Micro paths query"),
       allRows(client.from("micro_units").select("*").order("path_id").order("position").order("id"), "Micro units query"),
       allRows(client.from("micro_steps").select("*").order("unit_id").order("position").order("id"), "Micro steps query"),
       user ? allRows(client.from("user_micro_path_progress").select("*").eq("user_id",user.id).order("path_id"), "Micro path progress query") : [],
@@ -141,7 +142,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     json(response,200,{id:text(content,"id"),title:text(content,"title"),contentType:text(content,"content_type"),libraryName:text(content,"library_name"),libraryVersion:`${text(content,"library_major")}.${text(content,"library_minor")}`,contentUrl:publicAsset.publicUrl,completionPolicy:text(content,"completion_policy")});return;
   }
   if (!body.pathId) throw new ApiError(400, "invalid_micro_action", "pathId is required");
-  const pathResult = await client.from("micro_learning_paths").select("*").eq("id", body.pathId).eq("status", "published").maybeSingle();
+  const pathResult = await client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths").select("*").eq("id", body.pathId).eq("status", "published").maybeSingle();
   const path = dataOrThrow(pathResult.data as Row | null, pathResult.error, "Micro path lookup");
   if (!path) throw new ApiError(404, "micro_path_not_found", "Micro Learning path is unavailable");
   if(body.expectedRevision!==undefined && body.expectedRevision!==Number(path.revision))

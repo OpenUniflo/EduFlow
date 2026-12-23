@@ -9,6 +9,7 @@ export type ClassroomCourseCount = {
   chapterCount: number;
   knowledgeCount: number;
   learnedCount: number;
+  sections?:{id:string;title:string;chapter:string}[];
   points?: import("@/features/course/classroom/courseRelease").ClassPointSummary;
 };
 
@@ -33,6 +34,7 @@ export function classroomArchiveCourses(
       nextLabel:"班级课程 · "+group.className+" · 进度暂不可用",updatedAt:group.deliveredAt,
       classroom:{classId:group.classId,courseId:group.courseId,deliveryId:group.deliveryId,className:group.className,revision:group.revision}
     }];
+    const next=count.sections?.find(s=>s.id===count.points?.nextPointId);
     const progress = count.knowledgeCount
       ? Math.round(100 * count.learnedCount / count.knowledgeCount)
       : 0;
@@ -47,7 +49,7 @@ export function classroomArchiveCourses(
       knowledgeCount: count.knowledgeCount,
       assignmentCount: group.taskCount,
       coveredKnowledgeIds: [],
-      nextLabel: [`班级课程 · ${group.className}`,count.knowledgeCount ? `已学 ${count.learnedCount}/${count.knowledgeCount}` : "",
+      nextLabel: [`班级课程 · ${group.className}`,next?"下一步「"+next.title+"」":"",count.knowledgeCount ? `已学 ${count.learnedCount}/${count.knowledgeCount}` : "",
         group.taskCount ? `${group.taskCount} 项任务` : ""].filter(Boolean).join(" · "),
       updatedAt: group.deliveredAt,
       classroom: {

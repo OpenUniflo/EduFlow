@@ -1,3 +1,4 @@
+import {planCPreview} from "./planCPreview.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {selectCourseLearnPath,type CourseLearnPath} from "../../src/shared/learning/courseLearnPaths.js";
 import type {FirstSegmentMicroAsset} from "../../src/shared/learning/firstSegment.js";
@@ -9,7 +10,7 @@ import {createServerSupabase} from "./supabase.js";
  * The service role checks revision gaps only for the already readable progress. */
 export async function readSegmentMicro(client:SupabaseClient,userId:string,courseId:string,nodeIds:string[]) {
   const [paths,references]=await Promise.all([
-    fetchNavigationRowsByChunks(nodeIds,ids=>client.from("micro_learning_paths")
+    fetchNavigationRowsByChunks(nodeIds,ids=>client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths")
       .select("id,knowledge_id,course_id,scope,required,title,estimated_minutes")
       .eq("status","published").eq("mode","learn").eq("class_edition",false)
       .in("knowledge_id",ids).order("id"),"Route learning paths"),

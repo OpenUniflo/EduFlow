@@ -163,7 +163,7 @@ it("shares course-scoped counts across Atlas, My and route without changing glob
     state:{userId:"student",courseId:completionCriterion,isActive:true,updatedAt:"2026-01-02",materialStates:{},
       assignmentStates:{task:{assignmentId:"task",status:"submitted" as const}}}
   }));
-  const input={graph,governance,runtimes:courses.map(c=>c.runtime),records,
+  const input={graph:{...graph,edges:[]},governance,runtimes:courses.map(c=>c.runtime),records,
     courseStates:new Map(courses.map(c=>[c.state.courseId,c.state]))};
   const atlas=buildArchiveModel(input);
   const home=buildMyCourses({courses,records});
@@ -175,6 +175,14 @@ it("shares course-scoped counts across Atlas, My and route without changing glob
     expect(atlas.courses.find(c=>c.id===state.courseId)?.progress).toBe(50*done);
   }
   expect(atlas.nodeById.get("G2")?.status).toBe("mastered");
+  // A hard factual prerequisite is a separate gate. Compare the same input
+  // across all surfaces both with and without that gate.
+  const gated=buildArchiveModel({...input,graph});
+  expect(gated.courses.every(course=>course.progress===0)).toBe(true);
+  expect(gated.nodeById.get("G2")?.status).toBe("mastered");
+  expect(buildMyCourses({courses,records,graph}).every(course=>!course.learned)).toBe(true);
+  for(const {runtime, state} of courses)expect(buildHomeCourseProjection({runtime,courseState:state,graph,records,
+    microFor:()=>undefined}).chapters[0].learnedCount).toBe(0);
   const microFor=()=>({pathId:"additional",title:"Review",pendingRequired:true});
   expect(buildMyCourses({courses,records,microFor}).every(c=>c.learned===0)).toBe(true);
   expect(buildArchiveModel({...input,microFor}).courses.every(c=>c.progress===0)).toBe(true);

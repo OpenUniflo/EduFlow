@@ -118,35 +118,15 @@ function practiceMap(): ClassCourseMap {
   };
 }
 
-it("uses the same unique task stop after its last coverage for every role", () => {
+it("keeps shared tasks inside the same ordered points for every role", () => {
   const course = practiceMap();
   for (const role of ["design", "preview", "learner"] as const) {
-    const { steps } = courseStops(course, new Set(["z"]), role);
-    expect(steps.map((s) => s.id)).toEqual([
-      "z",
-      "a",
-      "c",
-      "b",
-      "assignment:shared",
-    ]);
-    expect(steps.at(-1)).toMatchObject({
-      chapterId: "second",
-      nodeId: "b",
-      kind: "practice",
-    });
+    const {steps}=courseStops(course,new Set(["z"]),role);
+    expect(steps.map(step=>step.id)).toEqual(["z","a","c","b"]);
+    expect(steps.every(step=>step.kind==="micro" && !step.taskId)).toBe(true);
+    expect(steps.at(-1)).toMatchObject({chapterId:"second",nodeId:"b"});
   }
-  const learned = new Set(["z", "a", "c", "b"]);
-  expect(
-    courseStops(course, learned, "learner", new Map()).steps.at(-1)?.status,
-  ).toBe("locked");
-  expect(
-    courseStops(course, learned, "learner", new Map([["shared", "已通过"]]))
-      .current,
-  ).toBeUndefined();
-  expect(
-    courseStops(course, learned, "learner", new Map([["shared", "需修改"]]))
-      .current?.taskId,
-  ).toBe("shared");
+  expect(courseStops(course,new Set(["z","a","c","b"]),"learner").current).toBeUndefined();
 });
 
 it("keeps the edition and position but never carries a detail pane across views", () => {

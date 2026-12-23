@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { classRequest } from "./client";
 
-type ReadingProps = {accessId:string; pointId:string; minimum:number; locked:boolean; done:boolean};
+type ReadingProps = ({accessId:string;courseId?:never;revision?:never}|{accessId?:never;courseId:string;revision:string}) &
+  {onConfirmed?:()=>Promise<void>; pointId:string; minimum:number; locked:boolean; done:boolean};
 type Observation = {token:string|null; elapsed:number; required:number};
 
-export function ReadingConfirmation({accessId,pointId,minimum,locked,done}:ReadingProps) {
+export function ReadingConfirmation({onConfirmed,courseId,revision,accessId,pointId,minimum,locked,done}:ReadingProps) {
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [elapsed,setElapsed]=useState(0);
@@ -37,7 +38,7 @@ export function ReadingConfirmation({accessId,pointId,minimum,locked,done}:Readi
       const request=epoch;
       pending=true;
       try {
-        const result=await classRequest<Observation>("reading-tick",{},{accessId,pointId,token});
+        const result=await classRequest<Observation>("reading-tick",{},{accessId,courseId,revision,pointId,token});
         if(!live || request!==epoch) return;
         token=result.token??undefined;
         setNotice("");
@@ -72,14 +73,15 @@ export function ReadingConfirmation({accessId,pointId,minimum,locked,done}:Readi
       window.removeEventListener("offline",pause);
       document.removeEventListener("visibilitychange",resume);
     };
-  },[accessId,pointId,timed]);
+  },[accessId,courseId,revision,pointId,timed]);
   return <>
     {timed && <p>已核验阅读 {elapsed} / {minimum} 秒。{notice || "切换页面或超过一分钟无操作将暂停计时。"}</p>}
     <button disabled={locked || saving || done || timed} onClick={async()=>{
       setSaving(true);
       setError("");
       try {
-        await classRequest("complete-reading",{},{accessId,pointId});
+        await classRequest("complete-reading",{},{accessId,courseId,revision,pointId});
+        await onConfirmed?.();
       } catch(reason) {
         setError((reason as Error).message);
       } finally {setSaving(false);}

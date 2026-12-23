@@ -12,7 +12,7 @@ export function generateCandidates(input: NavigationEngineInput, criterionIdsByP
   const courseNodes = new Set(input.nodes.map(node => node.id));
   return baseline.path.flatMap(node => {
     if (node.state !== 'eligible' && node.state !== 'underway') return [];
-    if (input.prerequisiteEdges.some(edge => edge.strength !== 'soft' && edge.target === node.nodeId && courseNodes.has(edge.source)
+    if (!input.coursePoints?.[node.nodeId] && input.prerequisiteEdges.some(edge => edge.strength !== 'soft' && edge.target === node.nodeId && courseNodes.has(edge.source)
       && !satisfiesTeachingPrerequisite(input.knowledgeStatuses[edge.source]))) return [];
     const matching = input.microPaths.filter(path => path.nodeId === node.nodeId);
     const required = matching.filter(path => path.required);

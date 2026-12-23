@@ -1,3 +1,4 @@
+import {editionReadings} from "./platformReading.js";
 import {learnerEdition} from "./platformEdition.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {coursePositions} from "../../src/features/learning/state/pointProgress.js";
@@ -27,7 +28,7 @@ export async function routePointAccess(client:SupabaseClient,userId:string,cours
       .eq("course_id",courseId).eq("user_id",userId).order("assignment_id"),"Practice results"),
     readSegmentMicro(client,userId,courseId,ids),
   ]);
-  return coursePositions({
+  return coursePositions({ readings:await editionReadings(userId,edition),
     ids, edges:route.prerequisiteEdges, micro,
     knowledge:new Map(states.map(row=>[String(row.node_id),String(row.status)])),
     statuses:new Map(statuses.map(row=>[String(row.assignment_id),String(row.status)])),

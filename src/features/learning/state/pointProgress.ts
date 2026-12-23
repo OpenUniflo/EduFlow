@@ -156,9 +156,18 @@ function summarizeRequirements(input: {total:number; missing:boolean; participat
   return { complete, optional, inProgress, state };
 }
 
+export function positionReadings(map:{chapters:{nodes:{id:string;readingRequired?:boolean}[]}[]}|null|undefined,
+  revision:string,verified?:{revision:string;points:Record<string,string>}) {
+  const readings=new Map<string,boolean>();
+  for(const chapter of map?.chapters??[])for(const node of chapter.nodes)if(node.readingRequired)
+    readings.set(node.id,verified?.revision===revision && Object.prototype.hasOwnProperty.call(verified.points,node.id));
+  return readings;
+}
+
 /** An assignment has a single state but may be required at only some
  * placements. Assessment coverage never substitutes for a practice placement. */
 export function coursePositions(input: {
+  readings?: ReadonlyMap<string,boolean>;
   ids: readonly string[];
   knowledge: ReadonlyMap<string,string>;
   assignments: readonly { id:string; pointPlacement?:{nodeId:string;required:boolean};
@@ -198,6 +207,7 @@ export function coursePositions(input: {
     if (knowledge === "mastered") mastered.add(id);
     const path = input.micro.get(id);
     const result = positionProgress({
+      reading:input.readings?.has(id)?{complete:!!input.readings.get(id)}:undefined,
       knowledge, legacyKnowledge:true, tasks:tasks.get(id) ?? [],
       micro:path && {
         required:path.required !== false,

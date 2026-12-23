@@ -1,4 +1,4 @@
-import { coursePositions } from "@/features/learning/state/pointProgress";
+import { coursePositions,positionReadings } from "@/features/learning/state/pointProgress";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import { assignmentEligibility } from '@/shared/learning/assignmentEligibility';
 import { editionGraph, type CourseRuntimeData } from './runtime/courseRuntime';
@@ -15,6 +15,7 @@ export function courseAssignmentEligibility(runtime: CourseRuntimeData, assignme
   const point=runtime.assignments.find(a=>a.id===assignmentId)?.pointPlacement;
   const edges = graph?.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(runtime.course.id)?[e]:[]) ?? [];
   const scope = graph && coursePositions({
+    readings:positionReadings(runtime.editionMap,runtime.revision,courseState?.readingResults),
     ids:[...nodes],knowledge:statuses,assignments:runtime.assignments,coverages:runtime.assignmentCoverages,
     statuses:new Map(Object.entries(courseState?.assignmentStates ?? {}).map(([id,row])=>[id,row.status])),
     edges, micro,

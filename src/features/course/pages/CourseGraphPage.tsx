@@ -25,6 +25,7 @@ export type CourseGraphPageProps = {
 
 // The learner scene must not pull React Flow into its chunk, and the studio may
 // not pull three.js into its chunk. Both are route-level async boundaries.
+const PlatformCourse=lazy(()=>import("../classroom/PlatformCourse"));
 const LearnerCourseImmersivePage = lazy(() => import("../immersive/CourseImmersivePage"));
 const CourseStudioPage = lazy(() => import("./CourseStudioPage").then((module) => ({ default: module.CourseStudioPage })));
 
@@ -76,7 +77,21 @@ function CourseRouteLoading({ courseId }: { courseId: string }) {
  * Both learner views share the one CoursePageHeader mounted here. Changing
  * `?view=course` therefore swaps only the body underneath it.
  */
-export function CourseGraphPage(props: CourseGraphPageProps) {
+export function CourseGraphPage(props:CourseGraphPageProps){
+  const {courseId=""}=useParams();
+  const [params]=useSearchParams();
+  const runtime=applicationServices.courseRepository.getCourse(courseId);
+  const design=params.get("experience")==="design" && canDesignCourse(props.session);
+  if(coursePreviewEnabled && !design && runtime?.course.lifecycle==="published" && !runtime.course.classScoped &&
+    runtime.course.courseType!=="personal")return <Suspense fallback={<CourseRouteLoading courseId={courseId}/>}>
+      <PlatformCourse runtime={runtime} session={props.session} key={JSON.stringify([courseId,runtime.revision,props.session?.userId])}/>
+    </Suspense>;
+  return <LegacyCoursePage {...props}/>;
+}
+
+// Personal project routes, authoring and the flag-off renderer retain their
+// own presentation controls. They do not select a second platform viewer.
+function LegacyCoursePage(props: CourseGraphPageProps) {
   const { courseId = "", chapterId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();

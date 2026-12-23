@@ -1,3 +1,4 @@
+import {courseSelection,PointConnections,OutputViewButton} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classPointLabel, pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
@@ -144,8 +145,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const showPoints = !!grant;
   const taskStates=showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined;
   const outputView=showPoints && params.get("connections")==="output" && view==="tree";
-  const taskNames=new Map(data.map.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>[t.id,t.title] as const))));
-  const point = showPoints ? data.map.chapters.flatMap(ch => ch.nodes).find(n => n.id === (params.get("point")??params.get("focus"))) : undefined;
+  const point=showPoints?courseSelection(data.map,params):undefined;
   const prerequisiteBlocked=!!point && data.blocked?.includes(point.id);
   function inspectPoint(id?: string) {
     setParams(previous => {
@@ -153,6 +153,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
       if (id) next.set("point", id);
       else next.delete("point");
       next.delete("focus");
+      next.delete("station");
+      next.delete("node");
       return next;
     }, { state: location.state });
   }
@@ -195,7 +197,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
           <ClassCourseCanvas
             courseId={here.courseId}
             key={here.id}
-            studentView={showPoints}
+            studentView={showPoints} waits={data.waits??{}}
             receiptCounts={showPoints && practice.steps.length ? {
               submitted:practice.submitted,accepted:practice.accepted,total:practice.steps.length,
             } : undefined}
@@ -208,9 +210,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             nodeDetail={point && <CourseNodeReading map={data.map} node={point} openNode={inspectPoint}
               taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
-              {outputView && data.connections?.filter(link=>link.source===point.id || link.target===point.id).map(link=>
-                <p key={JSON.stringify(link)}>{taskNames.get(link.sourceTask)} → {taskNames.get(link.targetTask)} · {
-                  link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</p>)}
+              {outputView && <PointConnections map={data.map} id={point.id} links={data.connections}/>}
               {prerequisiteBlocked && <p>{grant?.externalBlocks?.includes(point.id)
                 ? "请先在地图中完成本课程以外的必修前置学习。"
                 : "请先完成课程中要求的前置学习点。"}</p>}
@@ -243,12 +243,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             back={() => navigate(entry.returnTo)}
             tools={
               <div className="cw-header-actions cw-class-actions">
-                {showPoints && view==="tree" && <button type="button" aria-pressed={outputView} onClick={()=>{
-                  const next=new URLSearchParams(params);
-                  if(outputView) next.delete("connections"); else next.set("connections","output");
-                  setParams(next,{replace:true,state:location.state});
-                }}>{outputView ? "返回学习关系" : "查看成果关系"}</button>}
-                {outputView && <small role="status">{data.connections?.length ? data.connections.length+" 项成果引用" : "暂无已保存的成果引用"}</small>}
+                {showPoints && <OutputViewButton links={data.connections}/>}
                 <label className="cw-class-version">
                   课程版本{" "}
                   <select

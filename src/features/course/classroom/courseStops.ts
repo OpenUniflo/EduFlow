@@ -1,3 +1,4 @@
+import {courseFrontier,waitLabel,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import type { WindingStepInput } from "../immersive/courseTreeLayout";
 import type { ClassCourseMap } from "./courseMap";
 
@@ -27,66 +28,37 @@ export function orderedCoverage(map: ClassCourseMap) {
   return { sequence, last };
 }
 
-// Presentation only. Eligibility, knowledge acquisition and submissions remain
-// owned by the corresponding services. A shared task appears at its last coverage.
+// The tree and the trail share this model. Tasks are actions inside a
+// point, including when inspecting a draft or opening an old task bookmark.
 export function courseStops(
   map: ClassCourseMap,
   learned: ReadonlySet<string>,
   role: "design" | "preview" | "learner",
   taskStates?: ReadonlyMap<string, string>,
   learning?: ReadonlySet<string>,
-  pointsOnly = false,
+  _legacyPointsOnly = true,
   optional?: ReadonlySet<string>,
+  waits?: Readonly<Record<string,CourseWait>>,
 ) {
-  const { sequence, last } = orderedCoverage(map);
-  const steps: CourseStop[] = [];
-  for (const { node, ...chapter } of sequence) {
-    const done = learned.has(node.id);
-    steps.push({
-      ...chapter,
-      id: node.id,
-      nodeId: node.id,
-      title: node.title,
-      kind: "micro",
-      status: done ? "done" : "ready",
-      learned: done,
-      stateLabel:
-        role === "design"
-          ? "知识点"
-          : optional?.has(node.id) ? "选学" : done
-            ? "已学"
-            : learning?.has(node.id)
-              ? "学习中"
-              : "未开始",
-      meta: node.materials.length
-        ? node.materials.length + " 份材料"
-        : undefined,
-    });
-    if (pointsOnly) continue;
-    for (const task of node.tasks) {
-      if (last.get(task.id) !== node.id) continue;
-      last.delete(task.id);
-      const label = taskStates?.get(task.id);
-      const locked = !!taskStates && !label;
-      steps.push({
-        ...chapter,
-        id: "assignment:" + task.id,
-        taskId: task.id,
-        nodeId: node.id,
-        title: task.title,
-        kind: "practice",
-        status: locked ? "locked" : label === "已通过" ? "done" : "ready",
-        stateLabel:
-          label ??
-          (locked ? "尚未布置" : role === "design" ? "编辑任务" : "预览任务"),
-        meta: "动手任务",
-      });
-    }
-  }
-  const current =
-    role === "design"
-      ? undefined
-      : steps.find((s) => s.status === "ready" && !optional?.has(s.nodeId) && s.stateLabel !== "待评价");
-  if (current) current.status = "current";
-  return { steps, current };
+  const {sequence}=orderedCoverage(map);
+  const points=sequence.map(({node})=>{
+    const required=node.tasks.filter(task=>task.required);
+    const missing=!waits && role!=="design" && taskStates && required.length>0 &&
+      !node.readingRequired && !node.requiredBaseMicro && !map.courseMicro?.some(p=>p.pointId===node.id) &&
+      required.every(task=>!taskStates.has(task.id));
+    const wait:CourseWait|undefined=waits?.[node.id]??(missing?"issue":undefined);
+    return {id:node.id,complete:learned.has(node.id),optional:optional?.has(node.id),wait};
+  });
+  const frontier=courseFrontier(points);
+  const steps=sequence.map(({node,...chapter},i):CourseStop=>{
+    const {complete,optional,wait}=points[i];
+    const current=role!=="design" && frontier.current?.id===node.id;
+    return {...chapter,id:node.id,nodeId:node.id,title:node.title,kind:"micro",learned:complete,
+      status:complete?"done":current?"current":wait?"locked":"ready",
+      stateLabel:role==="design"?"学习点":optional?"选学":complete?"已完成":wait?waitLabel[wait]:
+        learning?.has(node.id)?"学习中":"未开始",
+      meta:node.materials.length?node.materials.length+" 份材料":undefined};
+  });
+  const current=steps.find(s=>s.status==="current");
+  return {steps,current,waiting:frontier.waiting};
 }

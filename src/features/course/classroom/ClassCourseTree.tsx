@@ -69,6 +69,7 @@ type TreeProps = {
   connections?:OutputConnection[];
   practicePlan?: StudentPractice;
   pointsOnly?: boolean;
+  route:ReturnType<typeof import("./courseStops").courseStops>;
   optional?: ReadonlySet<string>;
   courseId: string;
   memory: EditorView;
@@ -80,7 +81,6 @@ type TreeProps = {
   anchor: string;
   choose: (id: string, practice: boolean, locateOnly?: boolean) => void;
   close: () => void;
-  learning: ReadonlySet<string>;
   learned: ReadonlySet<string>;
   addTask?: (id: string) => void;
   chapterActions?: ChapterActions;
@@ -89,6 +89,7 @@ function TreeScene({
   connections,
   optional,
   pointsOnly,
+  route:trail,
   practicePlan,
   memory,
   detailOpen,
@@ -98,7 +99,6 @@ function TreeScene({
   anchor,
   choose,
   close,
-  learning,
   learned,
   taskStates,
   addTask,
@@ -114,7 +114,9 @@ function TreeScene({
       ),
     [map, practicePlan],
   );
-  const editorPath = [...new Map(knowledge.map(n => [n.id, n] as const)).values()];
+  const firstPosition=new Map<string,(typeof knowledge)[number]>();
+  for(const point of knowledge)if(!firstPosition.has(point.id))firstPosition.set(point.id,point);
+  const editorPath=[...firstPosition.values()];
   const path = practicePlan?.steps.map(step => ({ id: step.taskId, title: step.title })) ?? editorPath;
   const kIds = new Set(path.map((n) => n.id));
   const frames: StageChapter[] = layout.frames.map((frame, i) => {
@@ -124,7 +126,9 @@ function TreeScene({
       meta: section.completed + "/" + section.items.length,
     };
     const chapter = map.chapters.find((c) => c.id === frame.id);
-    const rows = chapter?.nodes.filter(n=>!optional?.has(n.id)) ?? [];
+    const unique = editorPath.filter(n=>n.chapterId===chapter?.id);
+    const positions = pointsOnly ? unique : chapter?.nodes??[];
+    const rows = positions.filter(n=>!optional?.has(n.id));
     return {
       ...frame,
       tone: 1,
@@ -132,7 +136,8 @@ function TreeScene({
       title: chapter?.title ?? "",
       meta: chapterActions
         ? rows.length + ` 个${pointLabel}`
-        : rows.filter((n) => learned.has(n.id)).length + "/" + rows.length,
+        : rows.length ? rows.filter((n) => learned.has(n.id)).length + "/" + rows.length
+        : positions.length ? "选学" : chapter?.nodes.length ? "重复引用" : "",
     };
   });
   const geometry = { frames, points: layout.points };
@@ -238,9 +243,8 @@ function TreeScene({
       practice={practice}
     />
   );
-  const current = chapterActions
-    ? undefined
-    : path.find((n) => !learned.has(n.id) && !optional?.has(n.id));
+  const current=trail.current;
+  const labels=new Map(trail.steps.map(step=>[step.id,step.stateLabel]));
   const active = detailOpen && anchor ? anchor : "";
   // The panel mounts after a selection. Reveal against its measured bounds.
   useLayoutEffect(() => {
@@ -275,13 +279,7 @@ function TreeScene({
     const n = knowledge.find((n) => n.id === p.id);
     if (!n) return [];
     const tasks = n.tasks;
-    const stateLabel = chapterActions
-      ? pointLabel
-      : optional?.has(n.id) ? "选学" : learned.has(n.id)
-        ? "已学"
-        : learning.has(n.id)
-          ? "学习中"
-          : "未开始";
+    const stateLabel=labels.get(n.id)??pointLabel;
     const base = {
       x: p.x,
       y: p.y,
@@ -309,10 +307,10 @@ function TreeScene({
         actions: tasks.length ? [`${practiceLabel} · ` + tasks.length + " 项"] : [],
         selected: !practice && active === n.id,
       },
-      {
+      ...pointsOnly?[]:[{
         ...base,
         id: "mirror-" + n.id,
-        kind: "assignment",
+        kind: "assignment" as const,
         chapterId: n.id,
         title:
           tasks.length > 1
@@ -330,7 +328,7 @@ function TreeScene({
                 ? "无任务"
                 : "待关联",
         selected: practice && active === n.id,
-      },
+      }],
     ];
   });
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -343,7 +341,7 @@ function TreeScene({
     .map((n) => byId.get((practice ? "mirror-" : "") + n.id)!);
   const label = practice ? practiceLabel : pointLabel;
   function pick(k: string) {
-    const isMirror = k.startsWith("mirror-");
+    const isMirror = !pointsOnly && k.startsWith("mirror-");
     choose(isMirror ? k.slice(7) : k, isMirror || practice);
   }
   return (

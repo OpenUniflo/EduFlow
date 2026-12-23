@@ -1,6 +1,7 @@
+import {courseFrontier,operationWait} from "@/shared/learning/courseFrontier";
 import {classPointLabel} from "../classroom/courseRelease";
 import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
-import {coursePositions} from "@/features/learning/state/pointProgress";
+import {coursePositions,positionReadings} from "@/features/learning/state/pointProgress";
 import { editionGraph, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
@@ -84,14 +85,15 @@ export function projectCourseProgress(input: {
     if (asset) microByNode.set(nodeId, asset);
   }
   const scope = coursePositions({
+    readings:positionReadings(input.runtime.editionMap,input.runtime.revision,input.courseState?.readingResults),
     ids:orderedNodeIds, knowledge:statusByNode, micro:microByNode, statuses:assignmentStatus,
     assignments:input.runtime.assignments, coverages:input.runtime.assignmentCoverages,
-    edges:(input.graph && editionGraph(input.runtime,input.graph))?.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(input.runtime.course.id)?[e]:[]) ?? [],
+    edges:(input.graph && editionGraph(input.runtime,input.graph))?.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(input.runtime.course.id)?[e]:[]) ?? input.runtime.editionMap?.relations ?? [],
   });
   const assignments = projectRouteAssignments({
     orderedNodeIds,
     pendingMicroNodes:new Set([...microByNode].filter(([,m])=>m.pendingRequired).map(([id])=>id)),
-    accessiblePoints: input.graph && scope.accessible,
+    accessiblePoints:scope.accessible,
     assignments: input.runtime.assignments.map((assignment) => ({
       assignmentId: assignment.id, title: assignment.title, order: assignment.order,
       estimatedMinutes: assignment.estimatedMinutes, pointPlacement:assignment.pointPlacement, completionCriterion:assignment.completionCriterion, assignment
@@ -124,12 +126,15 @@ export function projectCourseProgress(input: {
       practiceDue:position.practiceDue?[id]:[],
       learning:inProgress?[id]:[],
     },id);
-    return [id,{complete,optional,label,inProgress}] as const;
+    const wait=scope.blocked.has(id)?"prerequisite":operationWait(position,task=>
+      assignments.some(item=>item.assignmentId===task && item.eligibility.canStart));
+    return [id,{complete,optional,label,inProgress,wait}] as const;
   }));
   const complete = (started || completedIds.size>0) && requiredNodeIds.length>0 && completedIds.size===requiredNodeIds.length
     && assignments.every(a=>done(a) || (!a.required && !!(a.pointPlacement || a.completionCriterion)));
 
-  return { orderedNodeIds, requiredNodeIds, pointStates, completedIds, assignments, microByNode, assignmentStatus, statusByNode, started, complete };
+  const frontier=courseFrontier(orderedNodeIds.map(id=>({id,...pointStates.get(id)!})));
+  return { frontier, orderedNodeIds, requiredNodeIds, pointStates, completedIds, assignments, microByNode, assignmentStatus, statusByNode, started, complete };
 }
 
 export function buildHomeCourseProjection(input: {
@@ -141,7 +146,7 @@ export function buildHomeCourseProjection(input: {
   titleFor?(nodeId: string): string | undefined;
   graph?: KnowledgeGraph;
 }): HomeCourseProjection {
-  const {orderedNodeIds,pointStates,completedIds,assignments,microByNode,assignmentStatus,statusByNode,started,complete}=projectCourseProgress(input);
+  const {frontier,orderedNodeIds,pointStates,completedIds,assignments,microByNode,assignmentStatus,statusByNode,started,complete}=projectCourseProgress(input);
   const segment = buildFirstSegment({
     orderedNodeIds,
     microByNode,
@@ -170,8 +175,9 @@ export function buildHomeCourseProjection(input: {
       learnedCount: nodeIds.filter(id=>completedIds.has(id)).length
     };
   });
-  const nextNodeId = input.decision?.nextAction.nodeId;
-  const current = nextNodeId ? chapterForNode(input.runtime, nextNodeId) : chapters.find(chapter=>chapter.nodeIds.some(id=>!pointStates.get(id)?.optional && !completedIds.has(id)));
+  const suggested=input.decision?.nextAction.nodeId;
+  const nextNodeId=suggested && !pointStates.get(suggested)?.wait ? suggested : frontier.current?.id;
+  const current=nextNodeId ? chapterForNode(input.runtime,nextNodeId) : undefined;
   const titleByNode = new Map(orderedNodeIds.map((nodeId) => [nodeId, microByNode.get(nodeId)?.title ?? input.titleFor?.(nodeId) ?? nodeId]));
   const prerequisitesByNode = new Map<string, string[]>();
   for (const edge of input.graph?.edges ?? []) {

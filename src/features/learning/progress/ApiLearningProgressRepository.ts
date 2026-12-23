@@ -24,10 +24,10 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     if (this.session===session && this.browserAccount === userId) this.hydrate(userId, courseIds, Object.values(saved ?? {}));
   }
 
-  mergeBrowserReviews(userId: string, reviews: Record<string, Record<string, UserAssignmentState>>) {
+  mergeBrowserReviews(userId: string, reviews: Record<string, Record<string, UserAssignmentState>>,readings?:Record<string,UserCourseState["readingResults"]>) {
     if (this.browserAccount !== userId) return;
     this.states.forEach((state, courseId) => {
-      this.states.set(courseId, { ...state, assignmentStates: reviews[courseId] ?? {} });
+      this.states.set(courseId, { ...state, readingResults:readings?.[courseId], assignmentStates: reviews[courseId] ?? {} });
     });
     this.emit();
   }
@@ -119,7 +119,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     if (owner) {
       const current = this.getCourseState(owner, courseId);
       const updated = await updateAccountData<Record<string, UserCourseState>>(owner, "learning-progress", (states) => ({
-        ...states, [courseId]: { ...(states?.[courseId] ?? current), isActive: action === "activate-course", updatedAt: now() },
+        ...states, [courseId]: { ...(states?.[courseId] ?? current), readingResults:current.readingResults, assignmentStates:current.assignmentStates, isActive: action === "activate-course", updatedAt: now() },
       }));
       if (this.session===session && this.browserAccount === owner) {
         this.states.set(courseId, updated[courseId]);

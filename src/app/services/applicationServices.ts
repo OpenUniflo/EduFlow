@@ -1,3 +1,4 @@
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import { hydrateFeatures, type DeploymentFeatures } from "@/shared/browser/deploymentFeatures";
 import { computeNavigationPlan } from "@/shared/learning/navigationEngine";
 import type { NavigationDecision, NavigationEngineInput } from "@/shared/learning/navigation";
@@ -214,6 +215,10 @@ export async function hydrateApplicationServices(userId: string) {
     const identity = await apiRequest<(Profile | Pick<KnowledgeHydration, "profile">) & { features?: DeploymentFeatures }>("/api/knowledge?view=profile");
     assertSession();
     hydrateFeatures(identity.features);
+    if(coursePreviewEnabled){
+      await refreshLearnerState(userId);
+      assertSession();
+    }
     const profile = "profile" in identity ? identity.profile : identity;
     if (!profile) throw new Error("Authenticated profile hydration returned no profile");
     await updateAccountData<Profile>(userId, "browser-profile", () => profile).catch(() => undefined);
@@ -247,8 +252,8 @@ export async function refreshLearnerState(userId: string) {
   const session=learnerSession;
   if(session?.userId!==userId) return;
   if (browserFirstRelease) {
-    const { reviews } = await apiRequest<{ reviews?: Record<string, Record<string, UserAssignmentState>> }>("/api/progress?view=reviews");
-    if (session===learnerSession && reviews) learningProgressRepository.mergeBrowserReviews(userId, reviews);
+    const { reviews,readings } = await apiRequest<{ readings?:Record<string,UserCourseState["readingResults"]>;reviews?: Record<string, Record<string, UserAssignmentState>> }>("/api/progress?view=reviews");
+    if (session===learnerSession && reviews) learningProgressRepository.mergeBrowserReviews(userId, reviews,readings);
     return;
   }
   const progress = await apiRequest<{ userKnowledge: UserKnowledgeRecord[]; courseStates: UserCourseState[] }>("/api/progress");

@@ -58,6 +58,7 @@ async function call(
   }
   let status, result;
   const endpoint=action==="micro" ? (await import("../../../api/_handlers/micro")).default
+    : action==="progress" ? (await import("../../../api/_handlers/progress")).default
     : action==="learning" ? (await import("../../../api/_handlers/learning")).default
     : action==="copy-course" || action==="catalog-course" || action==="catalog-lifecycle" ? (await import("../../../api/_handlers/courses")).default
     : action === "save" || action === "publish-platform" ? save : handler;
@@ -2151,6 +2152,59 @@ async function run() {
     await checkReferenceUpgrade(call,query,data);
     const {checkCopyMicro}=await import("./copy-micro");
     await checkCopyMicro(call,query,data,createMapReading);
+    {
+      // Retire an optional addition after the learner has started the
+      // course, but before their first visit to this particular step.
+      const old=crypto.randomUUID(),latest=crypto.randomUUID();
+      const insertPath=(id:string)=>`
+        insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision)
+          values('${id}','${source}','${platform}','course','Edition','learn',false,1,'published',1);
+        insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values('${id}','${id}','Unit',1,true,1);
+        insert into public.micro_steps(id,unit_id,position,kind,title,content) values('${id}','${id}',1,'explanation','Step','${id}');`;
+      query(`begin; ${insertPath(old)}
+        insert into private.platform_editions(course_id,revision,content,review_tasks)
+          select id,revision,private.platform_content(id),'[]' from public.courses where id='${platform}';
+        insert into private.platform_enrollments select '${student}',id,revision from public.courses where id='${platform}';
+        update public.micro_learning_paths set status='archived' where id='${old}';
+        ${insertPath(latest)}
+        update public.courses set revision='${crypto.randomUUID()}' where id='${platform}';
+        commit;`);
+      const compare=async(actor,id)=>{
+        const catalog=await call(actor,"micro");
+        const paths=catalog.paths.filter(p=>[old,latest].includes(p.id));
+        assert.deepEqual(paths.map(p=>p.id),[id]);
+        assert.equal(paths[0].units[0].steps[0].id,id);
+      };
+      await compare("second-login",old);
+      await compare(stranger,latest);
+      const read={action:"start",contextCourseId:platform,expectedRevision:1,pathId:old};
+      await call(stranger,"micro",null,read,404);
+      await call(student,"micro",null,{...read,pathId:latest},404);
+      await call(student,"micro",null,read);
+      await call("second-login","micro",null,{...read,action:"complete-step",unitId:old,stepId:old,idempotencyKey:crypto.randomUUID()});
+      assert.equal(query(`select status from public.user_micro_path_progress where path_id='${old}' and user_id='${student}'`),"completed");
+      const revision=query(`select revision from private.platform_enrollments where course_id='${platform}' and student_id='${student}'`);
+      const reading={courseId:platform,pointId:source,revision};
+      const frozen={title:"Sample",relations:[],chapters:[{id:"chapter",nodes:[{id:source,content:"Body",tasks:[],materials:[],
+        title:"Original",revisionId:source+":r1",readingRequired:true,minimumReadingSeconds:1}]}]};
+      query(`update private.platform_editions set course_map='${JSON.stringify(frozen)}' where course_id='${platform}' and revision='${revision}'`);
+      await call(student,"complete-reading",null,{...reading,revision:"stale"},404);
+      await call(stranger,"complete-reading",null,reading,404);
+      await call(student,"complete-reading",null,reading,409);
+      const tick=await call(student,"reading-tick",null,reading);
+      assert.equal(tick.elapsed,0);
+      await new Promise(resolve=>setTimeout(resolve,1100));
+      const observed=await call(student,"reading-tick",null,{...reading,token:tick.token});
+      assert.ok(observed.elapsed>=1);
+      const confirmed=await call(student,"complete-reading",null,reading);
+      assert.ok(confirmed.completedAt);
+      assert.deepEqual(await call("second-login","complete-reading",null,reading),confirmed);
+      const serverState=await call("second-login","progress");
+      assert.equal(serverState.courseStates.find(s=>s.courseId===platform).readingResults.points[source],confirmed.completedAt);
+      assert.equal((await call("second-login","progress",{view:"reviews"})).readings[platform].revision,revision);
+      console.log("PASS A54 platform reading duration, scope, idempotent confirmation and both progress modes");
+      console.log("PASS A54 original and replacement course Micro isolated, authorized retired step completed across sessions");
+    }
     console.log("PASS A47 optional original plus required task, skipped point, deferred release and zero shared credit");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }

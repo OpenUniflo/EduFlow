@@ -65,7 +65,8 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
     if(!count || count.revision!==entry.revision)throw missing();
     const point=classPointId ? count.sections?.find(s=>s.id===classPointId) : undefined;
     if(classPointId && !point)throw missing();
-    return {...course,requiredPoints:count.knowledgeCount,learned:count.learnedCount,
+    const next=count.sections?.find(item=>item.id===count.points?.nextPointId);
+    return {...course,...(next?{nextPoint:{title:next.title,chapter:next.chapter}}:{}),requiredPoints:count.knowledgeCount,learned:count.learnedCount,
       ...(point?{point:{title:point.title,chapter:point.chapter,completed:count.points?.learned.includes(point.id),
         status:classPointLabel(count.points,point.id),baseMastered:count.points?.baseMastered?.includes(point.id)??false,
         times:count.points?.times?.[point.id],

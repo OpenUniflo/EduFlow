@@ -1,3 +1,5 @@
+import {courseStops} from "./courseStops";
+import type {CourseWait} from "@/shared/learning/courseFrontier";
 import { practiceLabel, pointLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
@@ -62,6 +64,8 @@ export function ClassCourseCanvas({
   practicePlan,
   receiptCounts,
   studentView = false,
+  signedIn=true,
+  waits,
   pending,
   nodeDetail,
   initialTaskLayer = false,
@@ -93,11 +97,15 @@ export function ClassCourseCanvas({
   practicePlan?: StudentPractice;
   receiptCounts?: {submitted:number;accepted:number;total:number};
   studentView?: boolean;
+  signedIn?:boolean;
+  waits?: Readonly<Record<string,CourseWait>>;
   nodeDetail?: ReactNode;
   initialTaskLayer?: boolean;
 }) {
   const navigate = useNavigate();
   const learner = studentView || !!practicePlan;
+  const pointsOnly=!edit && !practicePlan;
+  const route=courseStops(map,learned,edit?"design":learner?"learner":"preview",taskStates,learning,true,optional,waits);
   const closeRef = useRef(close);
   closeRef.current = close;
   const opened = Boolean(nodeDetail);
@@ -110,14 +118,14 @@ export function ClassCourseCanvas({
     params,
     !learner && params.has("resume") ? (memory.view ?? "tree") : "tree",
   );
-  const practice = studentView ? false : !!practicePlan || (params.has("layer")
+  const practice = pointsOnly ? false : !!practicePlan || (params.has("layer")
     ? params.get("layer") === "practice"
     : params.has("resume")
       ? (memory.practice ?? initialTaskLayer)
       : initialTaskLayer);
   const anchor = practicePlan ? params.get("station") ?? "" : selected || params.get("anchor") || "";
   const taskAnchor = selectedTask || params.get("station");
-  const focus = taskAnchor ? "assignment:" + taskAnchor : anchor;
+  const focus = !pointsOnly && taskAnchor ? "assignment:" + taskAnchor : anchor;
   useLayoutEffect(() => {
     memory.view = view;
     memory.practice = practice;
@@ -195,7 +203,7 @@ export function ClassCourseCanvas({
     };
   }, [opened, cancelConnection]);
   const nodes = map.chapters.flatMap((ch) => ch.nodes);
-  const counted = studentView ? [...new Map(nodes.filter(node=>!optional.has(node.id)).map(node=>[node.id,node])).values()] : nodes;
+  const counted = pointsOnly ? [...new Map(nodes.filter(node=>!optional.has(node.id)).map(node=>[node.id,node])).values()] : nodes;
   const total = practicePlan?.steps.length ?? counted.length;
   const completed = practicePlan?.completed ?? counted.filter(node => learned.has(node.id)).length;
   const choose = (id: string, practice: boolean) => {
@@ -238,8 +246,8 @@ export function ClassCourseCanvas({
             progress: total ? Math.round(100 * completed / total) : 0,
             currentChapter: null,
           }}
-          authenticated
-          taskProgress={!!practicePlan}
+          authenticated={signedIn}
+          taskProgress={!!practicePlan || pointsOnly}
           receiptCounts={receiptCounts}
           designStatus={designStatus}
           actions={
@@ -320,10 +328,9 @@ export function ClassCourseCanvas({
                 courseId={courseId}
                 practicePlan={practicePlan}
                 optional={optional}
-                pointsOnly={studentView}
+                pointsOnly={pointsOnly} route={route}
                 map={map}
                 taskStates={taskStates}
-                learning={learning}
                 learned={learned}
                 anchor={anchor}
                 practice={practice}
@@ -342,17 +349,14 @@ export function ClassCourseCanvas({
             <ClassTrail
               practicePlan={practicePlan}
               optional={optional}
-              pointsOnly={studentView}
+              pointsOnly={pointsOnly} route={route}
               map={map}
               actions={actions}
-              learning={learning}
               learned={learned}
               memory={memory}
               selected={selected}
               selectedTask={selectedTask}
-              taskStates={taskStates}
               inspect={inspect}
-              preview={!edit && !learner}
               close={close}
               detail={nodeDetail}
               focus={focus}

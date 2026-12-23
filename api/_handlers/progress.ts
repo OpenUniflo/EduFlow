@@ -1,3 +1,4 @@
+import {readingResults} from "../_lib/platformReading.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
@@ -28,7 +29,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const course = reviews[row.course_id] ??= Object.create(null);
       course[row.assignment_id] = assignmentState(row);
     }
-    return json(response, 200, { reviews });
+    return json(response, 200, { reviews, readings:await readingResults(user.id) });
   }
   if (request.method === "GET") {
     const [knowledgeResult, coursesResult, assignmentsResult, materialsResult, evidenceResult] = await Promise.all([
@@ -48,6 +49,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     }));
     const assignmentRows = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "UserAssignmentState query");
     const materialRows = dataOrThrow(materialsResult.data as Row[] | null, materialsResult.error, "UserMaterialState query");
+    const readings=await readingResults(user.id);
     const courseStates = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "UserCourseState query").map((course) => {
       const courseId = String(course.course_id);
       const assignmentStates = Object.fromEntries(assignmentRows.filter((row) => row.course_id === courseId).map((row) => [String(row.assignment_id), assignmentState(row)]));
@@ -56,7 +58,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         viewedSegmentIds: row.viewed_segment_ids, completedSegmentIds: row.completed_segment_ids,
         progress: row.progress == null ? undefined : Number(row.progress), updatedAt: String(row.updated_at)
       }]));
-      return { userId: user.id, courseId, isActive: Boolean(course.is_active), assignmentStates, materialStates, recentLessonId: course.recent_lesson_id ?? undefined, updatedAt: String(course.updated_at) };
+      return { userId: user.id, courseId, readingResults:readings[courseId], isActive: Boolean(course.is_active), assignmentStates, materialStates, recentLessonId: course.recent_lesson_id ?? undefined, updatedAt: String(course.updated_at) };
     });
     json(response, 200, { userKnowledge: knowledge, courseStates });
     return;
@@ -97,7 +99,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const savedResult=await client.from("user_assignment_states").select("assignment_id,status,progress,updated_at,started_at,submitted_at,accepted_at").eq("user_id",user.id).eq("course_id",state.courseId);
     const savedAssignments=dataOrThrow(savedResult.data as Row[]|null,savedResult.error,"Saved Assignment state lookup");
     const assignmentStates=Object.fromEntries(savedAssignments.map(row=>[String(row.assignment_id),assignmentState(row)]));
-    json(response, 200, { state: { ...state, assignmentStates, userId: user.id, isActive: true, updatedAt } });
+    const verified=await readingResults(user.id,state.courseId);
+    json(response, 200, { state: { userId:user.id, courseId:state.courseId, recentLessonId:state.recentLessonId,
+      materialStates:state.materialStates,readingResults:verified[state.courseId],assignmentStates,isActive:true,updatedAt } });
     return;
   }
   return methodNotAllowed(response, ["GET", "POST", "PUT"]);

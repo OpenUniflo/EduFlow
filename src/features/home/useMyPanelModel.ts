@@ -1,3 +1,4 @@
+import {userKnowledgeAccess} from "@/features/knowledge/repository/KnowledgeRepository";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { useEffect, useMemo, useState } from "react";
 import { applicationServices } from "@/app/services/applicationServices";
@@ -24,9 +25,9 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
     state: applicationServices.learningProgressRepository.getCourseState(session.userId, runtime.course.id)
   })), [runtimes, revision, session.userId]);
   const summaries = useMemo(() => buildMyCourses({
-    courses: courseEntries, records,
+    courses: courseEntries, records,graph:applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId)),
     microFor:(courseId,id)=>courseMicroAsset(applicationServices.microLearningRepository,courseId,id)
-  }),[courseEntries,records]);
+  }),[courseEntries,records,session.userId]);
   const courseIds = useMemo(() => summaries.map(course=>course.id), [summaries]);
   const learningCourses = useMemo(() => {
     const active=new Set(courseIds);

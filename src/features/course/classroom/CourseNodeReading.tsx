@@ -22,6 +22,7 @@ export function CourseNodeReading({
   notices,
   activities,
   simulateReading,
+  openMaterial,
 }: DetailProps & {
   openTask(id: string): void;
   openNode(id: string): void;
@@ -30,6 +31,7 @@ export function CourseNodeReading({
   notices?:ReactNode;
   activities?:ReactNode;
   simulateReading?:boolean;
+  openMaterial?(id:string):void;
 }) {
   const chapter = map.chapters.findIndex((c) =>
     c.nodes.some((n) => n.id === node.id),
@@ -66,6 +68,7 @@ export function CourseNodeReading({
                   <FileText size={15} /> {m.title} · v{m.version ?? 1}
                 </summary>
                 <p>{m.content}</p>
+                {openMaterial && <button type="button" onClick={()=>openMaterial(m.id)}>打开材料</button>}
               </details>
             ))}
             {!node.materials.length && <p>暂无关联材料</p>}

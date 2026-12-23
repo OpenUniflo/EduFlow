@@ -14,7 +14,7 @@ type Row = Record<string, unknown>;
 const tableRows: Record<string, Row[]> = {
   profiles: [{ id: "learner", role: "student" }],
   courses: [
-    { id: "route-only-course", title: "Route-only Course", description: "A valid Course without optional assets", generation_status: "ready", lifecycle: "published", revision: "route-only-v1" },
+    { id: "route-only-course", course_type:"standard", title: "Route-only Course", description: "A valid Course without optional assets", generation_status: "ready", lifecycle: "published", revision: "route-only-v1" },
     { id: "empty-draft", title: "Empty Draft", description: "A legitimate authoring container", generation_status: "draft", lifecycle: "draft", revision: "draft-1", target_outcome: null }
   ],
   course_curricula: [
@@ -96,6 +96,7 @@ describe("GET /api/courses", () => {
     createServerSupabase.mockReset();
     serverRpc.mockReset();
     serverRpc.mockImplementation((name: string) => {
+      if (name === "platform_course_editions") return queryResult([]);
       if (name === "course_assessment_readiness") return queryResult([{node_id:"route-knowledge",id:"criterion",version:1,title:"Goal",teaching:true,independent_check:true,work:[]}]);
       throw new Error("Unexpected RPC: " + name);
     });
@@ -122,6 +123,9 @@ describe("GET /api/courses", () => {
       const catalog = await get({});
       expect(catalog).toMatchObject({status:200,body:{courses:[{course:{id:"route-only-course"}}]}});
       expect(JSON.stringify(catalog)).not.toContain("Unusable");
+      expect(serverRpc).toHaveBeenCalledWith("platform_course_editions",{
+        p_actor:"learner",p_courses:["route-only-course","missing"],
+      });
       expect(warning).toHaveBeenCalledWith("course_catalog_missing_curriculum",{courseId:"missing"});
       const invalid = {status:409, body:{error:{code:"course_structure_invalid"}}};
       expect(await get({id:"missing"})).toMatchObject(invalid);

@@ -27,5 +27,5 @@ export function selectCourseLearnPath<T extends CourseLearnPath>(
     pathId:selected.id,title:selected.title,estimatedMinutes:selected.estimatedMinutes,
     pendingRequired:!!pending, required:required.length>0
   };
-  return {pending,asset};
+  return {pending,asset,visible};
 }

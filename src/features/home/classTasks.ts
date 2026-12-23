@@ -7,9 +7,10 @@ import { TASK_URGENCY, type MyTaskOverview } from "./myPanelProjection";
 export function panelTasks(tasks:MyTaskOverview[], groups:StudentCourseGroup[],counts:ClassCourseCount[]) {
   const rows:Array<MyTaskOverview & {deliveryId?:string}> = tasks.filter(t=>!groups.some(g=>g.courseId===t.courseId && g.deliveries.some(d=>d.taskId===t.assignmentId)));
   for(const group of groups){
-    const plan=counts.find(c=>c.classId===group.classId && c.courseId===group.courseId && c.revision===group.revision)?.tasks??[];
+    const count=counts.find(c=>c.classId===group.classId && c.courseId===group.courseId && c.revision===group.revision);
+    const plan=count?.tasks??[];
     const current=currentTasks(group.deliveries);
-    const next=plan.find(t=>t.required!==false && current.some(d=>d.taskId===t.id && !satisfiesReceipt(
+    const next=count?.points ? plan.find(t=>t.id===count.points?.nextTaskId) : plan.find(t=>t.required!==false && current.some(d=>d.taskId===t.id && !satisfiesReceipt(
       d.latest?.status,!!d.latest?.withdrawn_at,t.completionCriterion??"submitted")));
     for(const d of current){
       const status=(d.latest?.withdrawn_at ? undefined : d.latest?.status)??(d.started?"started":"not_started");

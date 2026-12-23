@@ -70,6 +70,7 @@ export function isMyCourseInProgress(runtime: CourseRuntimeData, state: UserCour
  * derives a second teaching order.
  */
 export function buildMyCourses(input: {
+  graph?:import("@/features/knowledge/types").KnowledgeGraph;
   courses: ReadonlyArray<{ runtime: CourseRuntimeData; state: UserCourseState }>;
   records: readonly UserKnowledgeRecord[];
   microFor?(courseId:string,nodeId:string): HomeMicroAsset | undefined;
@@ -78,7 +79,7 @@ export function buildMyCourses(input: {
   return input.courses
     .flatMap(({ runtime, state }) => {
       if (!state.isActive || runtime.course.classScoped) return [];
-      const progress = projectCourseProgress({runtime,courseState:state,records:input.records,
+      const progress = projectCourseProgress({runtime,courseState:state,records:input.records,graph:input.graph,
         microFor:id=>input.microFor?.(runtime.course.id,id)});
       if (progress.complete) return [];
       const nextStep = input.nextStepByCourse?.get(runtime.course.id);

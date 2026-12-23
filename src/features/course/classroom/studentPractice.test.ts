@@ -71,7 +71,8 @@ it("does not mark a submitted instruction complete before required approval",()=
   const d=row("a",{latest:receipt("submitted")});
   const plan=studentPractice(issued,d,[d],2);
   expect(plan.completed).toBe(0);
-  expect(plan.current).toMatchObject({taskId:"a",meta:"一般实践",stateLabel:"待评价"});
+  expect(plan.current).toBeUndefined();
+  expect(plan.steps[0]).toMatchObject({taskId:"a",meta:"一般实践",stateLabel:"待评价"});
   expect(studentPractice(issued,d,[{...d,latest:receipt("accepted")}],2).completed).toBe(1);
 });
 

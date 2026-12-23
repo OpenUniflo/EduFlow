@@ -1,3 +1,6 @@
+import {editionReadings} from "./platformReading.js";
+import {learnerEdition} from "./platformEdition.js";
+import {operationWait} from "../../src/shared/learning/courseFrontier.js";
 import { planCPreview } from "./planCPreview.js";
 import { currentMicroProgress } from "./currentMicro.js";
 import {coursePositions} from "../../src/features/learning/state/pointProgress.js";
@@ -52,17 +55,18 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   await requirePublishedCourse(client, courseId);
   const server = createServerSupabase();
   const enforceRequiredMicro=planCPreview();
-  const paths=client.from("micro_learning_paths").select("id,knowledge_id,required")
+  const edition=await learnerEdition(client,userId,courseId);
+  const paths=client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths").select("id,knowledge_id,required")
     .eq("course_id", courseId).eq("status", "published").eq("mode", "learn");
   if(enforceRequiredMicro)paths.eq("class_edition",false);
   const [personal, courseMicro, assignmentRows, assignmentCoverageRows, materialsRows, materialCoverageRows, dependencyRows, assignmentStateRows] = await Promise.all([
     readPersonalCourseRoute(client, userId, courseId),
     fetchAllNavigationRows(paths.order("knowledge_id").order("id"), "Course Micro navigation lookup"),
-    fetchAllNavigationRows(client.from("course_assignments").select(assignmentFields("id,display_order")).eq("course_id", courseId).order("display_order").order("id"), "Navigation Assignment lookup"),
-    fetchAllNavigationRows(client.from("assignment_coverages").select("id,assignment_id,node_id,required").eq("course_id", courseId).order("assignment_id").order("node_id").order("id"), "Navigation Assignment coverage lookup"),
-    fetchAllNavigationRows(client.from("materials").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Navigation Materials order lookup"),
-    fetchAllNavigationRows(client.from("material_knowledge_coverages").select("id,material_id,node_id").eq("course_id", courseId).order("material_id").order("node_id").order("id"), "Navigation Material lookup"),
-    fetchAllNavigationRows(client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId).order("id"), "Navigation Assignment dependencies"),
+    edition ? edition.content.course_assignments : fetchAllNavigationRows(client.from("course_assignments").select(assignmentFields("id,display_order")).eq("course_id", courseId).order("display_order").order("id"), "Navigation Assignment lookup"),
+    edition ? edition.content.assignment_coverages : fetchAllNavigationRows(client.from("assignment_coverages").select("id,assignment_id,node_id,required").eq("course_id", courseId).order("assignment_id").order("node_id").order("id"), "Navigation Assignment coverage lookup"),
+    edition ? edition.content.materials : fetchAllNavigationRows(client.from("materials").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Navigation Materials order lookup"),
+    edition ? edition.content.material_knowledge_coverages : fetchAllNavigationRows(client.from("material_knowledge_coverages").select("id,material_id,node_id").eq("course_id", courseId).order("material_id").order("node_id").order("id"), "Navigation Material lookup"),
+    edition ? edition.content.assignment_dependencies : fetchAllNavigationRows(client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId).order("id"), "Navigation Assignment dependencies"),
     fetchAllNavigationRows(client.from("user_assignment_states").select("assignment_id,status").eq("course_id", courseId).eq("user_id", userId).order("assignment_id"), "Navigation learner Assignment states")
   ]);
   const referenced = await fetchAllNavigationRows(client.from("personal_course_micro_references")
@@ -73,7 +77,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   const nodeIds = route.orderedNodeIds;
   const assignmentIds = assignmentRows.map((row) => text(row, "id"));
   const [globalMicro, allResultHistory, withdrawnAttemptRows] = await Promise.all([
-    fetchNavigationRowsByChunks(nodeIds, (chunk) => client.from("micro_learning_paths").select("id,knowledge_id,required").is("course_id", null).eq("scope", "global").eq("status", "published").eq("mode", "learn").in("knowledge_id", chunk).order("knowledge_id").order("id"), "Global Micro navigation lookup"),
+    fetchNavigationRowsByChunks(nodeIds, (chunk) => client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths").select("id,knowledge_id,required").is("course_id", null).eq("scope", "global").eq("status", "published").eq("mode", "learn").in("knowledge_id", chunk).order("knowledge_id").order("id"), "Global Micro navigation lookup"),
     fetchNavigationRowsByChunks(assignmentIds, (chunk) => client.from("performance_results").select("id,attempt_id,assignment_id,outcome,evaluated_at,version").eq("user_id", userId).eq("course_id", courseId).in("assignment_id", chunk).order("evaluated_at", { ascending: false }).order("version", { ascending: false }).order("id", { ascending: false }), "Navigation PerformanceResult lookup"),
     fetchNavigationRowsByChunks(assignmentIds, (chunk) => client.from("learning_attempts").select("id,assignment_id").eq("user_id", userId).eq("course_id", courseId).in("assignment_id", chunk).not("withdrawn_at", "is", null).order("id"), "Navigation withdrawn Attempt lookup")
   ]);
@@ -134,8 +138,19 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   }));
   const coverages = assignments.map(item=>({...item,assignmentId:item.id}));
   const knowledge = new Map(states.map(row=>[text(row,"node_id"),text(row,"status")]));
-  const scope = coursePositions({ ids:nodeIds, edges:route.prerequisiteEdges, knowledge, micro,
+  const scope = coursePositions({ readings:await editionReadings(userId,edition), ids:nodeIds, edges:route.prerequisiteEdges, knowledge, micro,
     assignments:tasks, coverages, statuses:assignmentStatuses });
+  const routeAssignments = projectRouteAssignments({
+    orderedNodeIds: nodeIds,
+    pendingMicroNodes:enforceRequiredMicro?new Set(microPaths.filter(p=>p.required && !completedPaths.has(p.id)).map(p=>p.nodeId)):undefined,
+    accessiblePoints:scope.accessible,
+    assignments: tasks.map(task=>({...task, assignmentId:task.id, title:task.id})),
+    coverages,
+    dependencies: dependencyRows.map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
+    knowledgeStatuses: knowledge,
+    assignmentStatuses,
+    published: true
+  });
   const input: NavigationEngineInput = {
     courseId,
     targetNodeIds: route.effectiveTargetNodeIds,
@@ -146,6 +161,9 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     microPaths,enforceRequiredMicro,
     completedMicroPathIds: [...completedPaths],
     ...(enforceRequiredMicro ? { coursePoints:Object.fromEntries(nodeIds.map(id=>[id,{
+      readingDue:scope.positions.get(id)?.readingDue,
+      wait:scope.blocked.has(id)?"prerequisite":operationWait(scope.positions.get(id)!,task=>
+        routeAssignments.some(item=>item.assignmentId===task && item.eligibility.canStart)),
       completed:scope.completed.has(id), optional:scope.positions.get(id)!.optional, blockedBy:[...scope.sources.get(id)??[]].sort(),
     }])) } : {}),
     assignments,
@@ -165,18 +183,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
       ? { ...selection.selectedAction.navigationAction, reasonCode: selection.reasonCode, reason: selection.reason }
       : recommendation.baseline.nextAction
   };
-  const routeAssignments = projectRouteAssignments({
-    orderedNodeIds: nodeIds,
-    pendingMicroNodes:enforceRequiredMicro?new Set(microPaths.filter(p=>p.required && !input.completedMicroPathIds.includes(p.id)).map(p=>p.nodeId)):undefined,
-    accessiblePoints:scope.accessible,
-    assignments: tasks.map(task=>({...task, assignmentId:task.id, title:task.id})),
-    coverages,
-    dependencies: dependencyRows.map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
-    knowledgeStatuses: knowledge,
-    assignmentStatuses,
-    published: true
-  });
-  const assignmentAction = recommendRouteAssignment(routeAssignments, nodeIds, basePlan.nextAction);
+  const assignmentAction = enforceRequiredMicro && basePlan.nextAction.kind==="remediation" ? undefined : recommendRouteAssignment(routeAssignments, nodeIds, basePlan.nextAction);
   const plan = assignmentAction ? { ...basePlan, nextAction: assignmentAction } : basePlan;
   const nextActionSource = assignmentAction ? "first_segment" as const : "navigation" as const;
   const canonicalInput = {

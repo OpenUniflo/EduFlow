@@ -1,3 +1,4 @@
+import {courseFrontier} from "@/shared/learning/courseFrontier";
 import { satisfiesReceipt } from "@/features/learning/state/pointProgress";
 import { deliveriesForEdition } from "@/shared/learning/deliveryVersion";
 import type { ClassCourseMap } from "./courseMap";
@@ -21,6 +22,7 @@ export function studentPractice(
   const selected = deliveriesForEdition(scoped, revision, grantedRevision);
   const { sequence, last } = orderedCoverage(map);
   const steps: PracticeStop[] = [];
+  const waiting=new Set<string>();
   let submitted = 0;
   let accepted = 0;
   let awaitingReview = false;
@@ -54,11 +56,13 @@ export function studentPractice(
         stateLabel: studentTaskStatus(row),
       };
       chapter.items.push(step);
+      if(!done && !receipt?.withdrawn_at && receipt?.status==="submitted")waiting.add(step.id);
       steps.push(step);
       byId.set(task.id, step);
     }
   }
-  const current = steps.find(step => step.status === "ready");
+  const current=courseFrontier(steps.map(step=>({id:step.id,complete:step.status==="done",
+    wait:waiting.has(step.id)?"review" as const:undefined,step}))).current?.step;
   if (current) current.status = "current";
   const completed = chapters.reduce((count, chapter) => count + chapter.completed, 0);
   return { chapters, steps, current, completed, submitted, accepted, awaitingReview, byId, byTask, onMap, scoped };

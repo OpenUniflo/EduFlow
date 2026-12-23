@@ -1,3 +1,4 @@
+import {courseFrontier,operationWait,type CourseWait} from "../../src/shared/learning/courseFrontier.js";
 import { teachingGaps } from "../../src/shared/learning/teachingPrerequisites.js";
 import { positionProgress, pointProgress, type Requirement, type VerifiedFact } from "../../src/features/learning/state/pointProgress.js";
 import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap.js";
@@ -17,6 +18,8 @@ export function classPointProgress(
   actor:string, grant:CourseAccess, snapshot:ClassCourseMap, rows:readonly PointDelivery[],
   currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
 ) {
+  const readyTasks=new Map<string,string>();
+  const waits=new Map<string,CourseWait>();
   const selected=deliveriesForEdition(rows,grant.revision,currentRevision);
   const learned=new Set<string>();
   const learning=new Set<string>();
@@ -117,6 +120,19 @@ export function classPointProgress(
       if (!position.legacy && result.completedAt!==undefined)
         times.set(pointId,{baseCompletedAt,completedAt:result.completedAt,recognizedAt:result.recognizedAt});
     }
+    const available=position.missingTasks.find(id=>{
+      const item=issued.find(t=>t.id===id);
+      return !!item && !item.pending && (item.withdrawn || item.status!=="submitted") &&
+        (snapshot.teaching?.assignmentDependencies??[]).filter(d=>d.targetAssignmentId===id && d.strength==="hard").every(d=>{
+          const row=selected.get(d.sourceAssignmentId);
+          return row?.revision===grant.revision && row.latest?.status==="accepted" && !row.latest.withdrawn_at;
+        });
+    });
+    if(available && !position.microDue && !position.readingDue)readyTasks.set(pointId,available);
+    const wait=operationWait(position,id=>id===available);
+    if(position.microDue && !requiredPaths.some(p=>p.available && p.completedAt===undefined) && !position.readingDue)
+      waits.set(pointId,"unavailable");
+    else if(wait)waits.set(pointId,wait);
     if (position.pending) pending.add(pointId);
     if (position.returned) returned.push(pointId);
     if (shared && position.originalComplete) {
@@ -131,11 +147,16 @@ export function classPointProgress(
     completed:learned,mastered,accepted,external:grant.externalBlocks,
   });
   for (const id of blocked) {
+    waits.set(id,"prerequisite");
     learned.delete(id);
     const baseCompletedAt=times.get(id)?.baseCompletedAt;
     if (baseCompletedAt===undefined) times.delete(id);
     else times.set(id,{baseCompletedAt});
   }
-  return {...(microDue.length?{microDue}:{}),...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
+  const nextPointId=courseFrontier([...points.keys()].map(id=>({
+    id,complete:learned.has(id),optional:optional.has(id),wait:waits.get(id),
+  }))).current?.id;
+  const nextTaskId=nextPointId && readyTasks.get(nextPointId);
+  return {...(nextPointId?{nextPointId}:{}),...(nextTaskId?{nextTaskId}:{}),...(waits.size?{waits:Object.fromEntries(waits)}:{}),...(microDue.length?{microDue}:{}),...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
     ...(returned.length?{returned}:{}),...(times.size?{times:Object.fromEntries(times)}:{}),...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }

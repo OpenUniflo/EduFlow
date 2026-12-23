@@ -1,3 +1,5 @@
+import {allowedPracticePoints} from "../_lib/practicePlacement.js";
+import {learnerEdition} from "../_lib/platformEdition.js";
 import {checkOutputUse} from "../_lib/outputOperation.js";
 import {practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
@@ -196,6 +198,19 @@ export default handleApi(async (req, res) => {
   }
   if (op==="complete-reading" || op==="reading-tick") {
     if (!preview) throw missing();
+    if("courseId" in Object(b)) {
+      const input=parse(z.object({courseId:text,revision:text,pointId:text,
+        token:op==="reading-tick"?uuid.optional():z.never().optional()}).strict(),b);
+      const edition=await learnerEdition(client,actor,input.courseId);
+      if(!edition || edition.revision!==input.revision ||
+        !edition.course_map?.chapters.some(ch=>ch.nodes.some(n=>n.id===input.pointId && n.readingRequired)))throw missing();
+      if(!(await allowedPracticePoints(client,actor,input.courseId)).has(input.pointId))
+        throw new ApiError(409,"reading_locked","请先满足学习点的前置要求。");
+      const result=await db.rpc("platform_reading",{p_actor:actor,p_course:input.courseId,p_revision:edition.revision,
+        p_point:input.pointId,p_token:input.token??null,p_confirm:op==="complete-reading"});
+      if(result.error?.code==="PT409") throw new ApiError(409,"reading_time","请达到最低阅读时长后再确认。");
+      json(res,200,data(result));return;
+    }
     const input=parse(z.object({accessId:z.string().startsWith("access-"),pointId:text,token:op==="reading-tick"?uuid.optional():z.never().optional()}).strict(),b);
     const accessId=parse(uuid,input.accessId.slice(7));
     const grant=await readCourseAccess(db,actor,accessId);

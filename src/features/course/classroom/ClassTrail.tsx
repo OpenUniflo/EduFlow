@@ -15,40 +15,36 @@ import { buildWindingRoute } from "../immersive/courseTreeLayout";
 import type { ClassCourseMap } from "./courseMap";
 import { ChapterAdd, RouteTools } from "./ClassRouteTools";
 import type { ChapterActions } from "./ClassChapterTools";
-import { courseStops } from "./courseStops";
+import type { courseStops } from "./courseStops";
 import type { EditorView } from "./editorView";
 import "./trail.css";
 
 export function ClassTrail({
   optional,
   pointsOnly,
+  route,
   practicePlan,
   map,
-  learning,
   learned,
   actions,
-  taskStates,
   inspect,
   selected,
   selectedTask,
   memory,
-  preview,
   detail,
   close,
   focus,
 }: {
   practicePlan?: StudentPractice;
   pointsOnly?: boolean;
+  route: ReturnType<typeof courseStops>;
   optional?: ReadonlySet<string>;
   map: ClassCourseMap;
-  learning: ReadonlySet<string>;
   learned: ReadonlySet<string>;
   actions?: ChapterActions;
-  taskStates?: ReadonlyMap<string, string>;
   inspect: (id: string, task?: string) => void;
   memory: EditorView;
   focus?: string;
-  preview: boolean;
   selected: string;
   selectedTask?: string;
   detail?: ReactNode;
@@ -76,15 +72,7 @@ export function ClassTrail({
   }));
   const positions = map.chapters.flatMap((c) => c.nodes);
   const nodes = pointsOnly ? [...new Map(positions.filter(n=>!optional?.has(n.id)).map(n=>[n.id,n])).values()] : positions;
-  const { steps, current } = practicePlan ?? courseStops(
-    map,
-    learned,
-    actions ? "design" : preview ? "preview" : "learner",
-    taskStates,
-    learning,
-    pointsOnly,
-    optional,
-  );
+  const {steps,current}=practicePlan??route;
   const layout = buildWindingRoute(steps, width, chapters, true);
   const selectedId = selectedTask ? "assignment:" + selectedTask : selected;
   const go = (id: string) => {
@@ -284,12 +272,18 @@ export function ClassTrail({
                     new Set(nodes.flatMap((n) => n.tasks.map((t) => t.id)))
                       .size +
                     ` ${practiceLabel}`
+                  : !nodes.length ? "没有必修学习点"
                   : nodes.filter((n) => learned.has(n.id)).length +
                     " / " +
                     nodes.length +
                     " 已学"}
               </small>
             </section>
+            {!actions && !current && !practicePlan && route.waiting.length>0 &&
+              <section><h3>暂时没有可执行的步骤</h3>
+                {route.steps.filter(s=>s.status==="locked").map(step=>
+                  <p key={step.id}>{step.title} · {step.stateLabel}</p>)}
+              </section>}
             {!actions && current && (
               <section>
                 <h3>
