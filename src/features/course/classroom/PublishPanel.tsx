@@ -1,3 +1,4 @@
+import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
 import {learnerPracticeBrief} from "../practice/practiceModel";
 import {releaseIssueMessage} from "../learningPoints/dependencies";
 import { pointLabel } from "./labels";
@@ -72,11 +73,16 @@ export function TaskBrief({
 }
 export function PublishPanel({
   courseId,
-  close, onPublished, editTask, taskId, pendingDraft=false, generalIds,
+  catalog, close, onPublished, editTask, taskId, pendingDraft=false, generalIds,
 }: {
   courseId: string; generalIds?: readonly string[]; pendingDraft?:boolean; taskId?: string; editTask?(item:TaskExclusion):void;
-  close(): void; onPublished?():void;
+  catalog?:{revision:number;copies:{id:string;title:string;body:string}[];publish(digest:string,confirmCopies:boolean):Promise<unknown>};
+  close(): void; onPublished?(scope:"platform"|"class"):void;
 }) {
+  const [toPlatform,selectPlatform]=useState(false);
+  const [digest,reviewCatalog]=useState("");
+  const [copies,confirmCopies]=useState("");
+  const publicTarget=toPlatform && catalog;
   const preview = useClassData<{
     canPublishReading?: boolean;
     emptyPoints?: string[];
@@ -87,9 +93,9 @@ export function PublishPanel({
     revision: number;
     digest?:string;
     issues?:string[];
-  }>("preview", { course: courseId });
-  const classes = useClassData<{ classes: PracticeClass[] }>("classes", {});
-  const groups = useClassData<{groups:PracticeGroup[]}>("groups",{});
+  }>("preview", { course: courseId },0,!publicTarget);
+  const classes = useClassData<{ classes: PracticeClass[] }>("classes", {},0,!publicTarget);
+  const groups = useClassData<{groups:PracticeGroup[]}>("groups",{},0,!publicTarget);
   const [snapshot, confirm] = useState<{groups:PracticeGroup[];digest?:string}>();
   const [selection, selectTasks] = useState<string[]|null>(null);
   const review = !!snapshot;
@@ -124,10 +130,20 @@ export function PublishPanel({
   const ready = !outdated && !issues.length && !emptyPoints.length && (tasks.length > 0 || reading);
   const excluded = preview.data?.excluded.filter(t => !taskId || t.id === taskId) ?? [];
   const {draftOnly, incomplete} = publicationGroups(excluded, generalIds);
-  const title = taskId ? "布置任务给班级" : "发布课程到班级";
+  const title = publicTarget ? "发布课程到平台" : taskId ? "布置任务给班级" : "发布课程到班级";
   const audience = preview.data?.audience;
   const targets = classes.data?.classes.filter(c=>choices.includes(c.id)) ?? [];
   async function publish() {
+    if(publicTarget){
+      if(busy || pendingDraft || !publicTarget.revision || !digest || (publicTarget.copies.length && copies!==digest))return;
+      setBusy(true);setError("");
+      try{
+        await publicTarget.publish(digest,!!publicTarget.copies.length && copies===digest);
+        setSent(true);onPublished?.("platform");
+      }catch(e){setError((e as Error).message);}
+      finally{setBusy(false);}
+      return;
+    }
     if (!review || !ready || pendingDraft || !targets.length || !preview.data || busy) return;
     setBusy(true);
     setError("");
@@ -150,7 +166,7 @@ export function PublishPanel({
       );
       markCompleted(ids=>[...ids,target.id]);
       }
-      setSent(true);onPublished?.();
+      setSent(true);onPublished?.("class");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -176,7 +192,29 @@ export function PublishPanel({
             关闭
           </button>
         </header>
-        {sent ? (
+        {catalog && !sent && <label>发布范围
+          <select value={toPlatform?"platform":"class"} disabled={busy || completed.length>0} onChange={e=>{
+            selectPlatform(e.target.value==="platform");
+            confirm(undefined);reviewCatalog("");confirmCopies("");setError("");setChoices([]);selectTasks(null);
+          }}>
+            <option value="class">仅指定班级</option><option value="platform">公开到平台</option>
+          </select>
+        </label>}
+        {publicTarget ? sent ? <p role="status">已发布到平台。</p> : <>
+          <p>本次将公开第 {publicTarget.revision} 版草稿中的所有章节。班级提交和私人作品不会公开。</p>
+          {pendingDraft || !publicTarget.revision ? <p role="alert">请先保存全部草稿修改。</p> :
+            <CourseReadinessPanel key={publicTarget.revision} courseId={courseId} draft onReview={reviewCatalog}/>}
+          {publicTarget.copies.length>0 && <>
+            <h3>以下副本将创建新的公开学习点</h3>
+            {publicTarget.copies.map(c=><details key={c.id}><summary>{c.title}</summary><p>{c.body}</p></details>)}
+            <label><input type="checkbox" disabled={!digest || busy} checked={!!digest && copies===digest}
+              onChange={e=>confirmCopies(e.target.checked?digest:"")}/>确认公开以上内容，原件及历史记录仍留在原范围。</label>
+          </>}
+          {error && <p role="alert">{error}</p>}
+          <footer><button onClick={close} disabled={busy}>返回修改</button>
+            <button className="cw-primary" disabled={busy || pendingDraft || !digest || !publicTarget.revision ||
+              (!!publicTarget.copies.length && copies!==digest)} onClick={()=>void publish()}>确认发布到平台</button></footer>
+        </> : sent ? (
           <>
             <p>{targets.map(c=>c.name).join("、")} 的学生可以从“我的课程”进入学习。</p>
             {tasks.length > 0 && <Link

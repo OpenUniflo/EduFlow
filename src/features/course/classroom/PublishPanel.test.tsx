@@ -50,3 +50,36 @@ it("renders publication checks, blocks unreachable requirements and binds review
     vi.unstubAllGlobals();
   }
 });
+
+it("A53 starts private, clears confirmation on a scope change and publishes the reviewed copy only",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  Object.assign(HTMLDialogElement.prototype,{showModal(this:HTMLDialogElement){this.open=true;},close(this:HTMLDialogElement){this.open=false;}});
+  const host=document.createElement("div");
+  document.body.append(host);
+  const root=createRoot(host);
+  const publish=vi.fn().mockResolvedValue({revision:"new"});
+  const toggle=async(value:string)=>act(async()=>{
+    const select=host.querySelector("select")!;
+    select.value=value;select.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  const confirm=()=>host.querySelector<HTMLButtonElement>("button.cw-primary")!;
+  try{
+    api.mockResolvedValue({total:0,gaps:[],digest:"first",releaseReviewed:true});
+    await act(async()=>root.render(<MemoryRouter><PublishPanel close={()=>{}} courseId="course"
+      catalog={{revision:3,publish,copies:[{id:"copy",body:"Text",title:"Sample"}]}}/></MemoryRouter>));
+    expect(host.querySelector("select")?.value).toBe("class");
+    await toggle("platform");
+    expect(confirm().disabled).toBe(true);
+    const agree=()=>act(async()=>host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await agree();
+    expect(confirm().disabled).toBe(false);
+    await toggle("class");
+    api.mockResolvedValue({total:0,gaps:[],digest:"next",releaseReviewed:true});
+    await toggle("platform");
+    expect(confirm().disabled).toBe(true);
+    expect(publish).not.toHaveBeenCalled();
+    await agree();
+    await act(async()=>confirm().click());
+    expect(publish).toHaveBeenCalledExactlyOnceWith("next",true);
+  }finally{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();}
+});

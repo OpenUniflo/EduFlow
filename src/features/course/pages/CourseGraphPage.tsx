@@ -23,8 +23,9 @@ export type CourseGraphPageProps = {
   microLearningProvider?: MicroLearningProvider;
 };
 
-// The learner scene must not pull React Flow into its chunk, and the studio may
-// not pull three.js into its chunk. Both are route-level async boundaries.
+// One standard course editor for both authoring routes. Keep the personal
+// project workspace and flag-off viewer behind separate lazy boundaries.
+const CourseEditor=lazy(()=>import("../classroom/ClassCourseEditor").then(m=>({default:m.ClassCourseEditor})));
 const PlatformCourse=lazy(()=>import("../classroom/PlatformCourse"));
 const LearnerCourseImmersivePage = lazy(() => import("../immersive/CourseImmersivePage"));
 const CourseStudioPage = lazy(() => import("./CourseStudioPage").then((module) => ({ default: module.CourseStudioPage })));
@@ -82,6 +83,10 @@ export function CourseGraphPage(props:CourseGraphPageProps){
   const [params]=useSearchParams();
   const runtime=applicationServices.courseRepository.getCourse(courseId);
   const design=params.get("experience")==="design" && canDesignCourse(props.session);
+  if(coursePreviewEnabled && design && props.session && runtime?.course.courseType!=="personal")
+    return <Suspense fallback={<CourseRouteLoading courseId={courseId}/>}>
+      <CourseEditor key={JSON.stringify([courseId,props.session.userId])} owner={props.session.userId}/>
+    </Suspense>;
   if(coursePreviewEnabled && !design && runtime?.course.lifecycle==="published" && !runtime.course.classScoped &&
     runtime.course.courseType!=="personal")return <Suspense fallback={<CourseRouteLoading courseId={courseId}/>}>
       <PlatformCourse runtime={runtime} session={props.session} key={JSON.stringify([courseId,runtime.revision,props.session?.userId])}/>

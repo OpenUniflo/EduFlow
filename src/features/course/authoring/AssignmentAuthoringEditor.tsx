@@ -112,7 +112,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const placement = dialog?.allowPracticeOnly && !linkedElsewhere && <label><input type="checkbox" checked={practiceOnly}
       onChange={event=>setPracticeOnly(event.target.checked)}/>只安排实践，不考核知识掌握</label>;
   const requirementsFields = <div className="course-authoring-inline-actions">
-        {!practiceOnly && <label>与知识点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}
+        {!practiceOnly && <label>与学习点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}
         <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
         {dialog?.allowCriterion && required && <label>完成条件
           <select value={needsReview?"accepted":"submitted"} onChange={event=>setNeedsReview(event.target.value==="accepted")}>
@@ -141,7 +141,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   </select>;
   const fields = <section className={dialog ? "cw-practice-fields" : "atlas-drawer-section"}
     onChangeCapture={()=>{markDirty(true);setError("");}}>
-    {!dialog && <><h3>动手任务</h3>{openTask ? <button className="atlas-secondary" onClick={()=>openTask()}>新建任务</button> : <label>任务类型{taskType}</label>}</>}
+    {!dialog && <><h3>实践任务</h3>{openTask ? <button className="atlas-secondary" onClick={()=>openTask()}>新建任务</button> : <label>任务类型{taskType}</label>}</>}
     {dialog && !workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
     <div className="course-authoring-field">
       {!openTask && <><label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>
@@ -160,7 +160,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
       const coverage = coverages.find((item) => item.assignmentId === assignment.id && item.nodeId === knowledgeId);
       const legacy = assignment.experience?.type;
       return <div className="atlas-assignment-row" key={assignment.id}><span>{assignment.order + 1}</span><strong>{assignment.title}<small>统一实践 · {coverage?.role ?? "仅实践"} · {(coverage?.required ?? assignment.pointPlacement?.required) ? "必修" : "选修"}{legacy ? " · 含历史记录（只读）" : ""}</small></strong><button onClick={() => openTask ? openTask(assignment.id) : edit(assignment)}>编辑</button><button disabled={assignment.order === 0} onClick={() => move(assignment, -1)}>↑</button><button disabled={assignment.order === assignments.length - 1} onClick={() => move(assignment, 1)}>↓</button><button className="danger" onClick={() => remove(assignment.id)}>解除关联</button></div>;
-    })}</div> : <p>本知识点尚未关联动手任务。</p>)}
+    })}</div> : <p>本学习点尚未关联实践任务。</p>)}
   </section>;
   if(!dialog)return fields;
   return <dialog ref={modal} className="cw-task-dialog rf-dialog" aria-label={focus?"编辑任务":"新建任务"} onKeyDown={e=>{

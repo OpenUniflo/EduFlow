@@ -1,16 +1,19 @@
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import {editCourseMicro,resumeCourseMicro} from "../authoring/microEdits";
+import {editPlatformPoint} from "../learningPoints/platformReferences";
 import { attachCopyPaths } from "../authoring/copyMicro";
 import { setReadingRequirement } from "../authoring/readingRequirement";
 import { PointCopyEditor } from "../authoring/PointCopyEditor";
 import {MicroAuthoringEditor} from "../authoring/MicroAuthoringEditor";
-import {DraftMicroPreview} from "../authoring/DraftMicroPreview";
+import {TeacherCoursePreview} from "./TeacherCoursePreview";
 import type {IssuedMicroVersion} from "../authoring/previewMicroChoices";
 import {linkAssignment,planAssignmentUnlink} from "../authoring/assignmentEdit";
 import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
 import { chapterScope } from "./chapterScope";
 import { pointLabel, practiceLabel } from "./labels";
-import {planPointRemoval} from "../authoring/pointRemoval";
-import { copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
+import {planCoursePointRemoval} from "../authoring/pointRemoval";
+import { upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
 import {Eye,Send,ArrowLeft,Workflow,FilePenLine,Info,Undo2,ClipboardCheck} from "lucide-react"
 import {Modal} from "./RatingStudio"
@@ -35,12 +38,12 @@ import {
 } from "../authoring/courseAuthoringDraft";
 import { AssignmentAuthoringEditor } from "../authoring/AssignmentAuthoringEditor";
 import type { CourseRuntimeData } from "../runtime/courseRuntime";
-import { courseMap, type ClassCourseMap } from "./courseMap";
+import { courseMap,teachingOrder, type ClassCourseMap } from "./courseMap";
 import { ClassCourseCanvas } from "./ClassCourseCanvas";
-import { TeacherTaskPreview } from "./TeacherTaskPreview";
+import {draftTask} from "./courseSimulation";
 import type { PracticeTask } from "./model";
 import {classRequest,useClassData} from "./client";
-import {CourseNodeReading,CourseTaskStop} from "./CourseNodeReading";
+
 import { PublishPanel } from "./PublishPanel";
 import "./classroom.css";
 
@@ -57,16 +60,19 @@ export function ClassCourseEditor({owner}:{owner:string}) {
     let live = true;
     Promise.all([
       apiRequest<{ course: CourseRuntimeData }>(
-        "/api/courses?id=" + encodeURIComponent(courseId),
+        "/api/courses?id=" + encodeURIComponent(courseId)+(coursePreviewEnabled?"&view=authoring":""),
       ),
       repo.getDraft(courseId),
     ])
       .then(([x, d]) => {
         if (!x.course) throw Error("没有找到课程。");
+        const platform=coursePreviewEnabled && !x.course.course.classScoped;
+        const state=d.draft?.state??emptyCourseAuthoringDraft(courseId);
+        const snapshot=platform ? d.draft?.previewRuntime : undefined;
         if (live)
           load({
-            base: x.course,
-            state: d.draft?.state ?? emptyCourseAuthoringDraft(courseId),
+            base: snapshot ? {...snapshot,course:x.course.course,editionMap:x.course.editionMap,revision:x.course.revision} : x.course,
+            state: platform ? resumeCourseMicro(state,d.baseMicroPaths??[]) : state,
             revision: d.draft?.revision ?? 0,
           });
       })
@@ -96,6 +102,8 @@ function Editor({
   revision: number;
 }) {
   const [params, setParams] = useSearchParams();
+  const platform=coursePreviewEnabled && !base.course.classScoped;
+  const backTo=params.get("creator")==="teacher"?"/teaching/create?courseId="+encodeURIComponent(base.course.id):"/teaching";
   const navigate=useNavigate();
   const viewKey="class-editor:"+owner+":"+base.course.id
   const [memory]=useState<ReturnType<typeof storedView>>(()=>params.has("resume")?storedView(viewKey):{})
@@ -110,11 +118,12 @@ function Editor({
   const [scopeChoice,chooseScope]=useState<string[]>();
   const [chooseKind,askKind]=useState(false)
   const [newName,setNewName]=useState<{after:string;title:string}>()
-  const preview=params.has("student");
-  const past=preview?Number(params.get("revision"))||0:0;
+  const preview=params.has("student") || params.has("preview");
+  const catalog=preview && platform && params.has("catalog") && !!base.editionMap;
+  const past=preview&&!catalog?Number(params.get("revision"))||0:0;
   const classId=past?params.get("classId")??"":"";
   const history=useClassData<{
-    map:ClassCourseMap; micro?:IssuedMicroVersion[]; tasks:(PracticeTask & {releaseId:string})[];
+    map:ClassCourseMap; requirements?:ClassCourseMap; micro?:IssuedMicroVersion[]; tasks:(PracticeTask & {releaseId:string})[];
     versions:number[]; classId:string; classes:{id:string;name:string}[];
   }>("teaching-edition",{scope:"class",course:base.course.id,revision:String(past),classId},0,!!past,owner);
   const issued=history.data;
@@ -132,7 +141,7 @@ function Editor({
   const selectedClass=issued?.classes.find(c=>c.id===issued.classId);
   // Explicit class changes are encoded in the query. The latest published
   // class is the server default until the teacher chooses another one.
-  const issuedStates=issued && new Map(issued.tasks.map(task=>[task.id,"已布置"]));
+
   const [undo, remember] = useState<CourseAuthoringDraftState[]>([]);
   const [draft, setDraft] = useState(initial),
     [revision, setRevision] = useState(initialRevision),
@@ -140,7 +149,7 @@ function Editor({
     [error, fail] = useState("");
   const [taskForm, setTaskForm] = useState<{id?:string; field?:string;kind?:"workflow"|"instruction"}>();
   const [linkPicker, setLinkPicker] = useState(false);
-  const [publish, setPublish] = useState<string | boolean>(false),
+  const [publish, setPublish] = useState<string | boolean>(platform && params.has("publish")),
     [panel, open] = useState(params.get("task") ? "task" : params.get("node") ? (params.has("tasks")?"tasks":"node") : ""),
     [node, select] = useState(params.get("node") ?? ""),
     [taskId, selectTask] = useState(params.get("task") ?? ""),
@@ -175,26 +184,29 @@ function Editor({
         runtime,
         new Map(knowledge.nodes.map((n) => [n.id, draft.pointReferences?.[n.id] ?? n])),
         {...draft.learningNotes,...Object.fromEntries(Object.entries(draft.pointReferences??{}).map(([id,ref])=>[id,referenceBody(ref)]))},
-        draft.knowledgeOrder, knowledge.edges.filter(e=>e.relation==="prerequisite"), draft.materialVersions,
+        draft.knowledgeOrder, knowledge.edges.filter(e=>e.relation==="prerequisite").filter(e=>!e.teachingExcludedCourseIds?.includes(base.course.id)), draft.materialVersions,
       );
       const required=new Set(draft.requiredReadings);
       for(const chapter of projection.chapters) for(const point of chapter.nodes) {
+        const ref=draft.pointReferences?.[point.id];
+        if(ref)point.revisionId=ref.revisionId;
         if(!required.has(point.id)) continue;
         point.readingRequired=true;
         point.minimumReadingSeconds=draft.readingSeconds?.[point.id];
       }
-      return projection;
+      return {...projection,teaching:teachingOrder(runtime)};
     },
-    [runtime, knowledge, draft],
+    [runtime, knowledge, draft,base.course.id],
   );
   const studentMap=useMemo(()=>chapterScope(liveMap,draft.openChapterIds).map,[liveMap,draft.openChapterIds]);
-  const map:ClassCourseMap=past ? issued?.map??{title:base.course.title,chapters:[]} : preview ? studentMap : liveMap;
+  const map:ClassCourseMap=catalog?base.editionMap! : past ? issued?.map??{title:base.course.title,chapters:[]} : preview ? studentMap : liveMap;
   const nodes = map.chapters.flatMap((c) => c.nodes),
     selected = nodes.find((n) => n.id === node);
   const [reviewSource,setReviewSource]=useState<{point:string;source:PointReference}>();
   const [copySource,setCopySource]=useState<string>();
   const reference=draft.pointReferences?.[node];
-  const legacy=!!owned.data?.learningPoints && !reference && draft.addedKnowledgeNodeIds.some(n=>n.nodeId===node);
+  const legacy=!!owned.data?.learningPoints && !reference && !draft.addedKnowledgeCandidates.some(c=>c.id===node) &&
+    runtime.curriculumCoverages.some(n=>n.nodeId===node);
   const current=reviewSource?.point===node ? reviewSource.source : undefined;
   const needsCopy=legacy && draft.learningNotes?.[node]!==undefined && draft.learningNotes[node]!==current?.description;
   async function checkSource(){
@@ -211,7 +223,12 @@ function Editor({
     if(!current || busy || unsaved) return;
     const copyId=needsCopy ? "draft-knowledge-"+crypto.randomUUID() : undefined;
     try{
-      const next=updateReferencedPoint(draft,node,current,copyId);
+      const notes={...draft.learningNotes};
+      delete notes[node];
+      const bound={...draft,learningNotes:notes,pointReferences:{...draft.pointReferences,[node]:current}};
+      const next=!platform?updateReferencedPoint(draft,node,current,copyId)
+        : reference ? upgradePinnedReference(draft,node,current)
+        : copyId ? editPlatformPoint(bound,runtime,node,draft.learningNotes?.[node]??"",copyId) : bound;
       if(await commit(next)){
         setReviewSource(undefined);
         if(copyId) inspect(copyId);
@@ -227,7 +244,8 @@ function Editor({
       if (pointReferences[id]) pointReferences[id]={...pointReferences[id],supplement:value};
       else learningNotes[id]=value;
     }
-    return {...draft,learningNotes,pointReferences};
+    return {...draft,learningNotes,pointReferences,addedKnowledgeCandidates:draft.addedKnowledgeCandidates.map(c=>
+      changes[c.id]!==undefined ? {...c,description:changes[c.id]} : c)};
   }
   function saveReading(seconds:number|null) {
     try {
@@ -238,8 +256,9 @@ function Editor({
   }
   async function forkPoint(text:string,id:string,seconds:number|null,paths:NonNullable<CourseAuthoringDraftState["microPaths"]>){
     if (!reference || busy || copySource!==node) return false;
-    const next=setReadingRequirement(copyReferencedPoint(draft,node,id,text),id,seconds);
-    if(!await commit(attachCopyPaths(next,id,paths))) return false;
+    const next=setReadingRequirement(platform?editPlatformPoint(draft,runtime,node,text,id):copyReferencedPoint(draft,node,id,text),id,seconds);
+    const copied=attachCopyPaths(next,id,paths);
+    if(!await commit(platform && paths.length?editCourseMicro(next,id,copied.microPaths!):copied))return false;
     setCopySource(undefined);
     dropBuffer(node);
     inspect(id);
@@ -259,9 +278,11 @@ function Editor({
     window.addEventListener("beforeunload",protect);window.addEventListener("pagehide",record)
     return()=>{window.removeEventListener("beforeunload",protect);window.removeEventListener("pagehide",record)}
   },[memory,viewKey,unsaved,busy,preview])
-  function exit(){rememberView(viewKey,memory);navigate("/teaching")}
+  function exit(){rememberView(viewKey,memory);navigate(backTo)}
+  const writing=useRef(false);
   async function commit(next: CourseAuthoringDraftState, undoing = false) {
-    if (busy) return;
+    if (busy || writing.current || preview) return;
+    writing.current=true;
     setBusy(true);
     fail("");
     try {
@@ -274,16 +295,17 @@ function Editor({
       fail((e as Error).message);
       return false;
     } finally {
+      writing.current=false;
       setBusy(false);
     }
   }
   async function saveMicro(paths:NonNullable<CourseAuthoringDraftState["microPaths"]>) {
     setPendingMicro(paths);
-    if(await commit({...draft,microPaths:paths,microPathsEdited:true}))setPendingMicro(undefined);
+    if(await commit(platform?editCourseMicro(draft,node,paths):{...draft,microPaths:paths,microPathsEdited:true}))setPendingMicro(undefined);
   }
   async function removePoint(id:string) {
     try {
-      const plan=planPointRemoval(draft,runtime,map,id);
+      const plan=planCoursePointRemoval(draft,runtime,id,nodes.find(n=>n.id===id)?.title??id,map.relations??[]);
       if(!window.confirm(plan.details.join("\n"))) return;
       if(await commit(plan.draft)) {
         dropBuffer(id);
@@ -304,14 +326,14 @@ function Editor({
     lastRoute.current=panelRoute;
     const route=new URLSearchParams(panelRoute)
     if(!route.has("student")&&route.has("info")){open("info");return}
-    if(!route.has("student")&&route.has("resume")&&resume.node&&nodes.some(n=>n.id===resume.node)){
+    if(!route.has("student")&&!platform&&route.has("resume")&&resume.node&&nodes.some(n=>n.id===resume.node)){
       setParams({view:resume.view==="route"?"route":"course",layer:resume.practice?"practice":"knowledge",node:resume.node,...(resume.task?{task:resume.task}:resume.panel==="tasks"?{tasks:"1"}:{})},{replace:true});return
     }
     const next=new URLSearchParams(panelRoute), id=next.get("node") ?? "", task=next.get("task") ?? "";
     select(id);selectTask(task);
     open(task ? "task" : id ? (next.has("tasks") ? "tasks" : "node") : "");
 
-  },[panelRoute,map,resume,setParams,nodes]);
+  },[panelRoute,map,resume,setParams,nodes,platform]);
   function inspect(id: string, task = "", taskLayer=false) {
     if(!preview && connecting && id){addConnection(connecting,id);return;}
     const next=panelParams(params);
@@ -376,22 +398,17 @@ function Editor({
   );
   const activeTask = runtime.assignments.find(a=>a.id===taskId);
   const covered = nodes.filter(n=>n.tasks.some(t=>t.id===taskId));
-  const a = activeTask;
-  const settings = owned.data?.learningPoints && a?.mode==="instruction"
-    ? {minimumRuns:0,cases:[]} : a?.classPractice;
-  const practice: PracticeTask | undefined = preview&&past ? history.data?.tasks.find(t=>t.id===taskId) : a && settings ? {
-    ...a, ...settings, courseTitle:runtime.course.title, workflowTemplateId:a.workflowTemplateId ?? "",
-    knowledge:a.pointPlacement ? [] : covered.map(n=>({id:n.id,title:n.title})), prerequisites:[], materials:[...new Map(covered.flatMap(n=>n.materials.map(m=>[m.id,m] as const))).values()]
-  } : undefined;
+  const practice=activeTask && draftTask(runtime,map,activeTask.id);
   function linkDraft(id:string, target:string) {
     const task=orphan.find(a=>a.id===id);
     if (!task || !nodes.some(n=>n.id===target)) return;
     void commit({...draft,assignmentCoverages:linkAssignment(runtime.assignmentCoverages,task,target,crypto.randomUUID())});
   }
-  function switchEdition(revision:number,group?:string){
+  function switchEdition(revision:number,group?:string,publicVersion=false){
     const next=panelParams(params);
     next.set("student","1");
     next.delete("anchor");
+    if(publicVersion)next.set("catalog","1");else next.delete("catalog");
     if(revision)next.set("revision",String(revision));else next.delete("revision");
     if(group)next.set("classId",group);else next.delete("classId");
     setStudentView({view:studentView.view,practice:studentView.practice,route:studentView.route});
@@ -400,35 +417,42 @@ function Editor({
   }
   function previewTask(){
     const next=new URLSearchParams(params);
-    next.set("preview","1");next.set("task",taskId);
+    saved.current={query:params.toString(),panel,node,task:taskId};
+    next.set("student","1");next.set("task",taskId);
     if(node)next.set("node",node);
     setParams(next);
+  }
+  function backToEditor(){
+    const prev=saved.current;
+    const next=new URLSearchParams(prev.query||params);
+    for(const key of ["student","catalog","classId","revision","preview"])next.delete(key);
+    if(params.get("experience")==="design")next.set("experience","design");
+    setParams(next,{replace:true});
+    select(prev.node);selectTask(prev.task);open(prev.panel);
+    lastRoute.current=prev.query;
   }
   const tools = (
     <>
       {preview ? (<>
-        {(published||past>0)&&<select aria-label="预览课程版本" value={past} onChange={e=>switchEdition(Number(e.target.value))}>
+        {(published||past>0||platform&&base.editionMap)&&<select aria-label="预览课程版本" value={catalog?"public":past}
+          onChange={e=>switchEdition(Number(e.target.value)||0,undefined,e.target.value==="public")}>
+          {platform&&base.editionMap&&<option value="public">平台已发布版</option>}
           <option value={0}>当前草稿</option>
           {[...new Set([published,past,...(issued?.versions??[])])].filter(Boolean).map(v=><option key={v} value={v}>已发布 v{v}</option>)}
         </select>}
         {issued&&<select aria-label="预览班级" value={issued.classId} onChange={e=>switchEdition(past,e.target.value)}>
           {issued.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
         </select>}
-        <button className="cw-primary" onClick={()=>{
-          const prev=saved.current
-          setParams(new URLSearchParams(prev.query),{replace:true})
-          select(prev.node);selectTask(prev.task);open(prev.panel)
-          lastRoute.current=prev.query
-        }}><ArrowLeft size={16}/>返回编辑</button>
+        <button className="cw-primary" onClick={backToEditor}><ArrowLeft size={16}/>返回编辑</button>
       </>) : (
         <>
-          <button disabled={busy} onClick={()=>{
+          <button disabled={busy||unsaved} onClick={()=>{
             saved.current={query:params.toString(),panel,node,task:taskId}
             // The mounted tree keeps its live pose. Its cleanup captures the
             // editor camera after this click, so an earlier snapshot is stale.
             setStudentView({...memory,camera:memory.view === "route" ? memory.camera : undefined})
             const next=changeSurface(params,memory.view??"tree",!!memory.practice,node||params.get("anchor")||"",taskId);
-            next.set("student","1");
+            next.set("student","1");if(node)next.set("node",node);
             connect("");open("");select("");selectTask("");
             setParams(next)
           }}><Eye size={16}/>预览学生视角</button>
@@ -443,6 +467,20 @@ function Editor({
       )}
     </>
   );
+  if(preview){
+    if(past && !issued)return <main className="cw-page">{tools}<p role={history.error?"alert":"status"}>
+      {history.error||"正在读取班级发布版本…"}</p></main>;
+    const snapshot=issued?.requirements??map;
+    const paths=[...new Set(snapshot.chapters.flatMap(c=>c.nodes.map(n=>n.id)))].flatMap(id=>
+      applicationServices.microLearningRepository.listPathsForKnowledge(id,{mode:"learn"})
+        .filter(p=>p.status==="published" && (!p.courseId && p.scope==="global" ||
+          ((past || catalog) && p.courseId===base.course.id && (!catalog || !p.classEdition)))));
+    if(!past && !catalog)paths.push(...(draft.microPaths??[]).filter(p=>p.mode==="learn" && p.status!=="archived"));
+    return <TeacherCoursePreview key={JSON.stringify([revision,past,issued?.classId,catalog])}
+      runtime={catalog?base:runtime} snapshot={snapshot} memory={studentView} paths={paths}
+      issued={issued} version={past||revision||1} className={selectedClass?.name}
+      tools={tools} back={backToEditor}/>;
+  }
   const taskActions = selected && <div className="cw-task-actions">
     <button onClick={()=>setLinkPicker(!linkPicker)} aria-expanded={linkPicker}>关联已有任务</button>
     <button onClick={()=>askKind(true)}>新建任务</button>
@@ -619,11 +657,11 @@ function Editor({
             <button type="submit" disabled={busy}>保存阅读时长</button>
           </form>}</>
         )}
-        {owned.data?.learningPoints && base.course.classScoped && !preview &&
+        {owned.data?.learningPoints && !preview &&
           <details key={node+"-micro"}>
             <summary>本课微学习</summary>
             <fieldset disabled={busy}>
-              <MicroAuthoringEditor issuedOnly courseId={base.course.id} knowledgeId={node}
+              <MicroAuthoringEditor versioned={platform} issuedOnly={!platform || !!draft.addedKnowledgeCandidates.find(c=>c.id===node)?.copiedFrom} courseId={base.course.id} knowledgeId={node}
                 paths={pendingMicro??draft.microPaths??[]} onPathsChange={paths=>void saveMicro(paths)}/>
               {pendingMicro && !busy && <>
                 <button onClick={()=>void saveMicro(pendingMicro)}>重试保存微学习</button>
@@ -690,29 +728,36 @@ function Editor({
       </>
     );
   if(panel==="node" && selected){
-    if(preview){
-      const publishedPaths=owned.data?.learningPoints ? applicationServices.microLearningRepository.listPathsForKnowledge(node,{mode:"learn"})
-        .filter(path=>path.status==="published" && (path.scope==="global" || path.courseId===base.course.id)) : [];
-      const paths=base.course.classScoped && !past
-        ? [...publishedPaths.filter(p=>p.scope==="global"),...(draft.microPaths??[]).filter(p=>p.knowledgeId===node && p.mode==="learn" && p.status!=="archived")]
-        : publishedPaths;
-      const showMicro=past ? issued?.micro?.some(row=>row.pointId===node) : paths.length>0;
-      detail=<CourseNodeReading map={map} node={selected} taskStates={issuedStates}
-        openNode={id=>inspect(id)} openTask={id=>inspect(node,id)}
-        activities={showMicro ? <DraftMicroPreview key={JSON.stringify([node,past,classId])} knowledgeId={node}
-          issued={past ? issued?.micro : undefined} paths={paths}/> : undefined} simulateReading/>;
-    }
-    else detail=<>{detail}<section className="cw-relations"><h3>知识先修</h3>{map.relations?.filter(r=>r.source===node||r.target===node).map(r=><p key={r.id}>{nodes.find(n=>n.id===r.source)?.title} → {nodes.find(n=>n.id===r.target)?.title} {owned.data?.learningPoints && !draft.addedDependencies.some(edge=>edge.id===r.id)
-        ? <small>原有先修关系 · 创建副本后可修改</small>
-        : <button disabled={busy} onClick={()=>void commit(removeDraftDependency(draft,r.id))}>解除</button>}</p>)}
+    detail=<>{detail}<section className="cw-relations"><h3>学习前置</h3>
+    {map.relations?.filter(r=>r.source===node||r.target===node).map(r=>{
+      const edge=draft.addedDependencies.find(e=>e.id===r.id);
+      const source=nodes.find(n=>n.id===r.source);
+      const target=nodes.find(n=>n.id===r.target);
+      const condition=r.strength==="soft"?"soft":r.condition?.kind==="accepted"?"task:"+r.condition.taskId:r.condition?.kind??"completed";
+      return <div key={r.id}>{source?.title} → {target?.title}
+        {edge?.relation!=="prerequisite" ?
+          <small>{r.strength==="soft"?"建议先学":"原有前置关系"} · 创建副本后可修改</small> :
+          <><label>达成条件<select value={condition} disabled={busy} onChange={event=>{
+            const value=event.target.value;
+            void commit(addDraftDependency(draft,{...edge,strength:value==="soft"?"soft":"hard",
+              condition:value==="soft"?undefined:value.startsWith("task:")?{kind:"accepted",taskId:value.slice(5)}:
+              {kind:value==="mastered"?"mastered":"completed"}}));
+          }}>
+            <option value="completed">完成前置学习点</option>
+            <option value="mastered">掌握前置学习点</option>
+            {source?.tasks.map(t=><option key={t.id} value={"task:"+t.id}>实践通过 · {t.title}</option>)}
+            <option value="soft">建议先学，不限制进入</option>
+          </select></label>
+          <button disabled={busy} onClick={()=>void commit(removeDraftDependency(draft,r.id))}>解除</button></>}
+      </div>;
+    })}
     <button onClick={()=>{connect(node);open("");}}>连接后续学习点</button>
-    {owned.data?.learningPoints && (draft.addedKnowledgeNodeIds.some(item=>item.nodeId===node) ||
+    {owned.data?.learningPoints && (platform || draft.addedKnowledgeNodeIds.some(item=>item.nodeId===node) ||
       draft.addedKnowledgeCandidates.some(item=>item.id===node)) &&
       <button disabled={busy || unsaved} onClick={()=>void removePoint(node)}>从课程移除学习点</button>}
     </section></>;
   }
   if(panel==="tasks"&&selected)detail=<><h2>{selected.title}的{practiceLabel}</h2>{selected.tasks.map(t=><button key={t.id} onClick={()=>inspect(node,t.id)}>{t.title} ›</button>)}{!selected.tasks.length&&<p>暂无对应{practiceLabel}</p>}{!preview&&taskActions}</>;
-  if(preview && panel==="tasks" && selected)detail=<CourseNodeReading map={map} node={selected} tasksOnly taskStates={issuedStates} openNode={id=>inspect(id)} openTask={id=>inspect(node,id,true)}/>;
   if (panel === "task" && activeTask && !past) detail=<>
     <small>{practiceLabel}{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
     <p>{activeTask.description}</p><h3>预期产出</h3><p>{activeTask.expectedOutput}</p>
@@ -723,7 +768,7 @@ function Editor({
       !practice && <p>请先补全工作流实训设置，再布置给班级。</p>}
     {!preview && <>
       {(activeTask.mode === "workflow" || owned.data?.learningPoints) && <>
-        {practice && <button onClick={previewTask}>预览学生任务</button>}
+        {practice && <button disabled={unsaved||busy || !covered.length} onClick={previewTask}>预览学生任务</button>}
         {practice && <button disabled={busy} onClick={()=>setPublish(activeTask.id)}>布置给班级</button>}
         <Link className="cw-back" to={"/teaching/submissions?" + new URLSearchParams({course:base.course.id,task:taskId,node})}>查看班级提交</Link>
       </>}
@@ -736,31 +781,19 @@ function Editor({
       {!covered.length && <label>关联{pointLabel}<select value="" onChange={e=>linkDraft(taskId,e.target.value)}><option value="">选择{pointLabel}</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>}
     </>}
   </>;
-  const frozenTask=issued?.tasks.find(t=>t.id===taskId);
-  if (preview && panel==="task" && selected && (past||practice)) {
-    detail=<CourseTaskStop node={selected} map={map} taskId={taskId} taskStates={issuedStates} preview openNode={id=>inspect(id)} openTask={previewTask}/>;
-  }
-  if (params.has("preview") && practice && (!past || (selectedClass && frozenTask))) {
-    return <TeacherTaskPreview draft={practice} initialRelease={past||undefined} initialClassId={selectedClass?.id}
-      frozen={selectedClass && frozenTask ? {id:frozenTask.releaseId,className:selectedClass.name}:undefined}
-      close={()=>{const next=new URLSearchParams(params);next.delete("preview");setParams(next,{replace:true})}}/>;
-  }
-  if(preview && !["node","task","tasks"].includes(panel))detail=undefined;
   return (
     <main className="cw-page cw-course">
       {error && <p role="alert">{error}</p>}
-      <ClassCourseCanvas courseId={base.course.id} memory={preview?studentView:memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(""):undefined}
-        backLabel="课程列表" backTo="/teaching"
-        map={map} designStatus={preview ? "学生视角 · 只读预览" : busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":published ? (published===revision ? "已发布 · v"+published : "草稿 v"+revision+" · 班级 v"+published) : "课程草稿"}
+      <ClassCourseCanvas courseId={base.course.id} memory={memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(""):undefined}
+        backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}
+        map={map} designStatus={busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":published ? (published===revision ? "已发布 · v"+published : "草稿 v"+revision+" · 班级 v"+published) : "课程草稿"}
         initialTaskLayer={params.get("view")!=="route" && (panel==="task" || panel==="tasks")}
         edit={
-          preview
-            ? undefined
-            : {
+          {
                 saving: busy, draftCount:orphan.length,
                 options:<>
           <button onClick={()=>{name(runtime.course.title);open("info");}}><Info size={16}/>课程信息</button>
-          {owned.data?.learningPoints && <button disabled={busy || unsaved || !liveMap.chapters.length}
+          {owned.data?.learningPoints && !platform && <button disabled={busy || unsaved || !liveMap.chapters.length}
             onClick={()=>chooseScope(liveMap.chapters.filter(c=>!draft.openChapterIds || draft.openChapterIds.includes(c.id)).map(c=>c.id))}>开放章节</button>}
           <button disabled={busy || !undo.length} onClick={()=>{ const prev=undo[undo.length-1]; if(prev) void commit(prev,true); }}><Undo2 size={16}/>撤销</button>
           <Link to={"/teaching/submissions?course=" + base.course.id}>
@@ -795,11 +828,6 @@ function Editor({
         }
         tools={<>{connecting&&<span role="status">选择后续{pointLabel} <button onClick={()=>connect("")}>取消连线</button></span>}{tools}</>}
         selected={node} selectedTask={taskId}
-        taskStates={issuedStates}
-        pending={!!past && !issued && <div className="cw-course-empty" role={history.error?"alert":"status"}>
-          {history.error || "正在读取班级发布版本…"}
-          {history.error && <button onClick={()=>switchEdition(0)}>返回当前草稿</button>}
-        </div>}
         inspect={inspect}
         close={() => {
           const next=panelParams(params);
@@ -812,7 +840,7 @@ function Editor({
         nodeDetail={detail}
       />
       {copySource===node && reference && <Modal title="创建独立副本" close={()=>{if(!busy)setCopySource(undefined);}}>
-        <PointCopyEditor key={JSON.stringify([node,reference.revisionId])} source={base.course.classScoped ? node : undefined} course={base.course.id} reference={reference} supplement={notes} disabled={busy}
+        <PointCopyEditor key={JSON.stringify([node,reference.revisionId])} source={node} course={base.course.id} reference={reference} supplement={notes} disabled={busy}
           cancel={()=>setCopySource(undefined)} save={forkPoint} saveError={error}/>
       </Modal>}
       {current && <Modal title="核对学习点修订" close={()=>{if(!busy)setReviewSource(undefined);}} footer={<>
@@ -855,16 +883,19 @@ function Editor({
       <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"workflow"})}}><Workflow/><strong>工作流实训</strong>配置测试案例和任务要求，可布置给班级。</button>
       <button className="rf-option" onClick={()=>{askKind(false);setTaskForm({kind:"instruction"})}}><FilePenLine/><strong>一般实践</strong>{owned.data?.learningPoints ? "学生提交文字或链接，教师批阅。" : "仅供教师备课，发布后班级学生看不到这项任务。"}</button></Modal>}
       {taskForm && <AssignmentAuthoringEditor key={taskForm.id ?? "new-task"} focus={runtime.assignments.find(a=>a.id===taskForm.id)}
-        courseId={base.course.id} knowledgeId={node} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}
+        courseId={base.course.id} knowledgeId={node} dependencies={runtime.assignmentDependencies} assignments={runtime.assignments} coverages={runtime.assignmentCoverages}
         dialog={{allowCriterion:!!owned.data?.learningPoints,allowPracticeOnly:!!owned.data?.learningPoints,kind:taskForm.kind,close:()=>setTaskForm(undefined),field:taskForm.field,nodeTitle:selected?.title,error}}
         onChange={(assignments,assignmentCoverages)=>commit({...draft,assignments,assignmentCoverages})}/>}
       {publish && (
-        <PublishPanel pendingDraft={unsaved} generalIds={owned.data?.learningPoints ? [] : runtime.assignments.filter(a => a.mode !== "workflow").map(a => a.id)}
+        <PublishPanel catalog={platform && typeof publish!=="string" ? {
+            copies:draft.addedKnowledgeCandidates.filter(c=>c.copiedFrom).map(c=>({id:c.id,title:c.title,body:draft.learningNotes?.[c.id]??c.description})),
+            revision, publish:(digest,copies)=>repo.publish(base.course.id,revision,digest,copies),
+          } : undefined} pendingDraft={unsaved} generalIds={owned.data?.learningPoints ? [] : runtime.assignments.filter(a => a.mode !== "workflow").map(a => a.id)}
           courseId={base.course.id} taskId={typeof publish === "string" ? publish : undefined} editTask={item=>{
             setPublish(false);inspect(item.node,item.id);
             if(item.field!=="knowledge")setTaskForm({id:item.id,field:item.field});
           }}
-          close={() => setPublish(false)} onPublished={()=>setEdition(revision)}
+          close={() => setPublish(false)} onPublished={target=>{if(target==="platform")window.location.assign("/courses/"+encodeURIComponent(base.course.id)+"?experience=design&published=1");else setEdition(revision);}}
         />
       )}
     </main>

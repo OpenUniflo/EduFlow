@@ -57,7 +57,7 @@ export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,o
     <p>{[!gap.id && "缺少已确认的学习标准",!gap.teaching && "缺少对应教学活动",!gap.independent_check && !gap.work?.length && "缺少独立检查或可评分作品"].filter(Boolean).join(" · ")}</p>
     <button type="button" disabled={busy} onClick={()=>void advise()}>{busy?"正在生成…":"请模型建议补充方案"}</button>
     {suggestion && <dl>{!gap.teaching && <><dt>教学活动</dt><dd>{suggestion.lesson}</dd></>}{!gap.independent_check && !gap.work?.length && <><dt>考核方式</dt><dd>{suggestion.assessment}</dd><dt>验收依据</dt><dd>{suggestion.passCondition}</dd></>}</dl>}
-    {gap.id && <button type="button" disabled={busy} onClick={()=>void repair(false)}>生成此知识点的资源草稿</button>}
+    {gap.id && <button type="button" disabled={busy} onClick={()=>void repair(false)}>生成此学习点的资源草稿</button>}
     {resources && <section><h4>待审核的课程资源</h4>{resources.items.map(item=><article key={item.id}><strong>{item.title}</strong>
       {item.needsTeaching && <><p>{item.lesson}</p><p>练习 · {item.practice.prompt}</p><ol>{item.practice.options.map((v,i)=><li key={v}>{v}{i===item.practice.correct?"（正确）":""}</li>)}</ol><p>{item.practice.reason}</p></>}
       {item.needsCheck && (!privateCourse && item.check ? <><p>独立检查 · {item.check.prompt}</p><ol>{item.check.options.map((v,i)=><li key={v}>{v}{i===item.check!.correct?"（正确）":""}</li>)}</ol><p>{item.check.reason}</p><label><input type="checkbox" checked={checks.includes(item.id)} onChange={e=>setChecks(e.target.checked?[...checks,item.id]:checks.filter(id=>id!==item.id))}/>此题能独立证明整项标准，采用作正式检查</label></>:

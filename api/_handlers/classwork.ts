@@ -799,7 +799,9 @@ export default handleApi(async (req, res) => {
       const micro=preview ? (await allRows(db.rpc("teacher_issued_micro",{
         p_teacher:actor,p_class:classId,p_course:course,p_revision:revision
       }).order("node_id").order("path_id"),"Read issued lesson versions")).map(issuedMicroVersion) : undefined;
-      json(res,200,{map, graph, classes, classId, revision, micro,
+      // The owning teacher may simulate withheld work. Never include the
+      // unfiltered requirements in course-map or the student catalog.
+      json(res,200,{map, ...(preview?{requirements:snapshot}:{}), graph, classes, classId, revision, micro,
         versions:[...new Set(rows.map(row=>row.draft_revision))].sort((a,b)=>b-a),
         tasks:[...latest.values()].map(row=>({...brief(row.requirements),releaseId:row.id}))});
       return;

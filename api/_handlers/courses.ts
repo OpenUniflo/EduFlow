@@ -307,7 +307,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const canManage = profile && ["teacher", "admin"].includes(text(profile, "role"));
   const visible = courseRows.filter(row=>text(row,"course_type")==="standard" && !row.class_scoped &&
     text(row,"lifecycle")==="published" && (!courseId || text(row,"id")===courseId));
-  const editions = planCPreview() && visible.length ? await platformEditions(createServerSupabase(),user?.id,
+  const editing=planCPreview() && courseId && request.query.view==="authoring";
+  if(editing && (!canManage || !user || !courseRows.some(c=>c.id===courseId &&
+    c.course_type==="standard" && (!c.author_user_id || c.author_user_id===user.id))))
+    throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
+  const editions = planCPreview() && visible.length ? await platformEditions(createServerSupabase(),editing?undefined:user?.id,
     visible.map(row=>text(row,"id"))) : new Map<string,import("../_lib/platformEdition.js").PlatformEdition>();
   const readableCourseRows = courseRows.filter((row) => {
     if (courseId && text(row, "id") !== courseId) return false;

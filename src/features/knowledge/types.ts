@@ -73,6 +73,7 @@ type KnowledgeRelationBase = {
 export type PrerequisiteKnowledgeRelation = KnowledgeRelationBase & {
   relation: "prerequisite";
   strength: "hard" | "soft";
+  condition?:import("../../shared/learning/teachingPrerequisites").TeachingCondition;
   teachingExcludedCourseIds?: string[];
 };
 

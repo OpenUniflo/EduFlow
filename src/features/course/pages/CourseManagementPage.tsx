@@ -88,8 +88,8 @@ function TeachingTools({ session }: { session: MockSession }) {
           <h2>{runtime.course.title}</h2>
           <p>{runtime.course.description}</p>
           <dl className="ef-teach-meta">
-            <div><dt>知识点</dt><dd>{new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId)).size}</dd></div>
-            <div><dt>动手任务</dt><dd>{runtime.assignments.length}</dd></div>
+            <div><dt>学习点</dt><dd>{new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId)).size}</dd></div>
+            <div><dt>实践任务</dt><dd>{runtime.assignments.length}</dd></div>
           </dl>
           <button type="button" onClick={()=>{setReadinessDigest("");setReviewCourse(reviewCourse===runtime.course.id?"":runtime.course.id);}}>核对教学与独立检查</button>
           {reviewCourse===runtime.course.id && <CourseReadinessPanel courseId={runtime.course.id} onReview={setReadinessDigest}/>}

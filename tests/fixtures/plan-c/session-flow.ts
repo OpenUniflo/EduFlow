@@ -61,7 +61,7 @@ async function call(
     : action==="progress" ? (await import("../../../api/_handlers/progress")).default
     : action==="learning" ? (await import("../../../api/_handlers/learning")).default
     : action==="copy-course" || action==="catalog-course" || action==="catalog-lifecycle" ? (await import("../../../api/_handlers/courses")).default
-    : action === "save" || action === "publish-platform" ? save : handler;
+    : action === "save" || action === "author-draft" || action === "publish-platform" ? save : handler;
   await endpoint(
     {
       headers: {
@@ -1041,6 +1041,16 @@ async function run() {
     await call(other, "save", null, baseDraft, 404, platform);
     await call(teacher,"save",null,{...baseDraft,state:{...platformState,openChapterIds:["base-chapter"]}},422,platform);
     await call(teacher, "save", null, baseDraft, 200, platform);
+    const authorRequest={view:"authoring",id:platform};
+    const design=await call(teacher,"catalog-course",authorRequest);
+    assert.equal(design.course.course.id,platform);
+    await call(other,"catalog-course",authorRequest,undefined,404);
+    await call(student,"catalog-course",authorRequest,undefined,404);
+    const firstOpen=await call(teacher,"author-draft",null,undefined,200,platform);
+    assert.equal(firstOpen.draft.revision,1);
+    await call(teacher,"save",null,baseDraft,409,platform);
+    assert.deepEqual((await call(teacher,"author-draft",null,undefined,200,platform)).draft,firstOpen.draft);
+    console.log("PASS A53 shared authoring input, teacher ownership and conflict leave saved revision intact");
     await call(teacher, "preview", null, undefined, 409, platform);
     const ref = {
       title: "Original",
@@ -2122,10 +2132,31 @@ async function run() {
     const optionalDelivery=before.deliveries.find(d=>d.courseId===localOnly);
     assert.ok(optionalDelivery);
     assert.ok(!before.deliveries.some(d=>d.courseId===deferred));
+    const {simulateCourse}=await import("../../../src/features/course/classroom/courseSimulation");
+    const proofCount=()=>query(`select (select count(*) from public.user_micro_path_progress),
+      (select count(*) from public.class_task_submissions),(select count(*) from public.knowledge_evidence),
+      (select count(*) from public.user_knowledge_states),(select count(*) from public.learning_attempts)`);
     const checkBoundaries=async(done:boolean)=>{
       const mine=await call("second-login","mine");
       const local=mine.counts.find(c=>c.courseId===localOnly);
       const delayed=mine.counts.find(c=>c.courseId===deferred);
+      const prior=proofCount();
+      for(const target of [localOnly,deferred]){
+        const access=mine.access.find(g=>g.courseId===target);
+        const q={scope:"class",classId:access.classId,revision:1};
+        const published=await call(teacher,"teaching-edition",q,undefined,200,target);
+        const actual=await call(student,"course-map",access.id);
+        assert.equal(actual.requirements,undefined);
+        const simulated=simulateCourse(published.requirements,published.tasks,target,1,published.micro,
+          done && target===localOnly?{tasks:{repeat:"submitted"}}:{});
+        assert.deepEqual(simulated.map.chapters,actual.map.chapters);
+        for(const key of ["pending","optional","learned","awaitingReview","nextPointId","nextTaskId"]){
+          assert.deepEqual(simulated.progress[key]??[],actual[key]??[],key);
+        }
+        assert.equal(simulated.practice.steps.length,Number(target===localOnly));
+        assert.equal(simulated.practice.submitted,Number(done && target===localOnly));
+      }
+      assert.equal(proofCount(),prior);
       assert.equal(local.knowledgeCount,1);
       assert.equal(local.learnedCount,Number(done));
       const openMap=await call("second-login","course-map",optionalDelivery.id);
@@ -2205,6 +2236,7 @@ async function run() {
       console.log("PASS A54 platform reading duration, scope, idempotent confirmation and both progress modes");
       console.log("PASS A54 original and replacement course Micro isolated, authorized retired step completed across sessions");
     }
+    console.log("PASS A55 teacher simulation and issued learner agree before/after submission with no evidence writes");
     console.log("PASS A47 optional original plus required task, skipped point, deferred release and zero shared credit");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }
