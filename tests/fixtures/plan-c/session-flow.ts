@@ -125,9 +125,22 @@ async function run() {
     const original = (await call(student,"my-receipts")).receipts;
     assert.ok(original.length >= 5);
     assert.equal(original.length,history.receipts.filter(row=>row.owner===student).length);
+    assert.equal(history.receipts.filter(row=>row.runs.length>0).length,1);
     for (const before of history.receipts) {
       const {submission} = await call(before.owner===student?"second-login":before.owner,"own-submission",before.id);
-      if (before.artifact) {
+      if (before.runs.length) {
+        assert.deepEqual(submission.runs,before.runs);
+        assert.deepEqual((await call(teacher,"submission",before.id)).submission.runs,before.runs);
+        const [run]=before.runs;
+        const workflowId=run.document.definition.workflowId;
+        const saved=await call("second-login","own-workflow",workflowId);
+        assert.deepEqual(saved.document,run.document);
+        assert.equal(saved.updatedAt,run.finishedAt);
+        await call(process.env.stranger,"own-workflow",workflowId,undefined,404);
+        const summary=original.find(row=>row.id===before.id);
+        assert.equal(summary.workflows[0].runId,run.runId);
+        assert.equal(summary.workflows[0].caseId,run.caseId);
+      } else if (before.artifact) {
         assert.deepEqual(submission.artifact,before.artifact);
         assert.equal(submission.response,undefined);
         assert.equal(before.response,null);
@@ -364,6 +377,18 @@ async function run() {
         [view.steps.length, view.submitted, view.accepted],
         [3, submitted, accepted],
       );
+      const {groups} = await call(teacher, "groups");
+      const issued = groups.filter(group => group.classId === room && group.courseId === course);
+      assert.equal(issued.length, 3);
+      for (const delivery of current) {
+        const group = issued.find(item => item.roundId === delivery.roundId);
+        const status = delivery.latest?.status;
+        assert.deepEqual(
+          [group.submitted, group.accepted, group.pending],
+          [Number(status === "submitted" || status === "accepted"), Number(status === "accepted"), Number(status === "submitted")],
+          "Teacher totals must match the latest effective submission for this round",
+        );
+      }
     }
     await checkCounts(0, 0);
     const d = await call(student, "delivery", id);

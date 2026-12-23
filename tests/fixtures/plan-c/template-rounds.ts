@@ -91,5 +91,33 @@ export async function checkTemplateRounds(call, query, base) {
     assert.deepEqual(frozen.submission.artifact,artifact);
     await call(student,"own-submission",receipt.submission.id,undefined,404);
   }
+  // Reproduce a pre-artifact receipt only in the generated session database.
+  // The current application must never be able to write the old runs format.
+  if (process.env.PLAN_C_RESTORE_SESSIONS === "1") {
+    const [prior] = old.filter(entry=>entry.actor===student);
+    const workflowId = crypto.randomUUID();
+    const document = {...prior.artifact.pack.root, definition:{...prior.artifact.pack.root.definition,workflowId}};
+    document.editor = createEditorV2(document.definition);
+    const run = {caseId:"case",runId:crypto.randomUUID(),document,references:[],steps:[],
+      startedAt:"2026-01-01T12:00:00.000Z",finishedAt:"2026-01-01T12:00:01.000Z",
+      input:{},output:{answer:"Legacy sample"}};
+    const receipt = crypto.randomUUID();
+    const encoded = Buffer.from(JSON.stringify([run])).toString("base64");
+    query(`begin;
+      do $$ begin
+        if current_database() !~ '^eduflow_session_[a-f0-9]{32}$' then
+          raise exception 'Expected disposable session database';
+        end if;
+      end $$;
+      alter table public.class_task_submissions disable trigger classwork_frozen_review;
+      insert into public.class_task_submissions(id,delivery_id,request_id,runs,metrics)
+        values('${receipt}','${prior.row.id}',gen_random_uuid(),
+          convert_from(decode('${encoded}','base64'),'UTF8')::jsonb,'{"runs":1,"cases":1}');
+      alter table public.class_task_submissions enable trigger classwork_frozen_review;
+      commit;`);
+    assert.deepEqual((await call(student,"own-submission",receipt)).submission.runs,[run]);
+    assert.equal((await call(student,"own-workflow",workflowId)).document.definition.workflowId,workflowId);
+    console.log("PASS A06 historical run and workflow readable before backup");
+  }
   console.log("PASS A05 four learners, pinned starter v3, fresh v4, old submission and revision isolated");
 }

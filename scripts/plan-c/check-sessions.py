@@ -198,7 +198,7 @@ order by schemaname,tablename
       select json_agg(json_build_object('id',s.id,'owner',d.student_id,'created_at',s.created_at,'status',s.status,
         'feedback',s.feedback,'review',to_jsonb(l),'release',d.release_id,
         'reviewed',s.reviewed_at,'withdrawn_at',withdrawn_at,'response',artifact->'response',
-        'artifact',case when artifact->>'version'='1' then artifact end)
+        'runs',s.runs,'artifact',case when artifact->>'version'='1' then artifact end)
         order by s.created_at,s.id) from public.class_task_submissions s
         join public.class_task_deliveries d on d.id=s.delivery_id
         left join private.class_review_log l on l.submission_id=s.id;

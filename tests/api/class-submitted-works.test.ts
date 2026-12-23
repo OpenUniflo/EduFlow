@@ -86,3 +86,34 @@ describe("class submission work projections", () => {
     expect((await read("own-workflow", [], "missing")).status).toBe(404);
   });
 });
+
+it("counts only pending and accepted work in each teacher publication round", async () => {
+  const rounds = ["old", "current"];
+  const states = ["submitted", "accepted", "needs_revision", undefined, "needs_revision"];
+  const tables = {
+    profiles: [{role: "teacher"}],
+    teaching_classes: [{id: "class", name: "Class"}],
+    class_task_releases: rounds.map(round_id => ({
+      id: round_id, round_id, class_id: "class", course_id: "course", task_id: "task", draft_revision: 1,
+    })),
+    class_task_rounds: rounds.map((round_id, index) => ({round_id, ordinal: index + 1})),
+    class_task_deliveries: states.map((_, index) => ({
+      id: String(index), round_id: index === 4 ? "current" : "old", class_task_releases: {draft_revision: 1},
+    })),
+    classwork_latest_receipts: states.flatMap((status, index) =>
+      status ? [{delivery_id: String(index), status}] : []),
+  };
+  server.mockReturnValue(createClient("https://example.invalid", "test", {global: {
+    fetch: async input => {
+      const table = new URL(String(input)).pathname.split("/").pop() as keyof typeof tables;
+      return Response.json(tables[table]);
+    },
+  }}));
+  const res = {status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn()};
+  await handler({method: "GET", query: {action: "groups"}} as unknown as VercelRequest, res as unknown as VercelResponse);
+  expect(res.status).toHaveBeenCalledWith(200);
+  expect(res.json.mock.calls[0][0].groups).toMatchObject([
+    {roundId: "old", submitted: 2, pending: 1, accepted: 1},
+    {roundId: "current", submitted: 0, pending: 0, accepted: 0},
+  ]);
+});

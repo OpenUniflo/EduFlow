@@ -15,6 +15,7 @@ import { releaseContent, releaseIssues } from "../../src/features/course/classro
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
+import { satisfiesReceipt } from "../../src/shared/learning/assignmentCompletion.js";
 import {classRounds} from "../_lib/classRounds.js";
 import {allRows} from "../_lib/query.js";
 import {createHash} from 'node:crypto';
@@ -859,14 +860,14 @@ export default handleApi(async (req, res) => {
     // One batched lookup per page for the whole teacher workspace, not per course/round.
     const rounds=Array.from(new Set(releases.map(r=>r.round_id)));
     const round=await classRounds(db,rounds);
-    const summaries=new Map<string,{version:number;pending:boolean;status?:string}[]>();
+    const summaries=new Map<string,{version:number;status?:string}[]>();
     for(let start=0;start<rounds.length;start+=60){
       for(let offset=0;;offset+=500){
         const page=data(await db.from("class_task_deliveries").select("id,round_id,class_task_releases!inner(draft_revision)").in("round_id",rounds.slice(start,start+60)).order("id").range(offset,offset+499))??[];
         const receipts=await latestReceipts(db,page.map(d=>d.id));
         for(const d of page){
           const list=summaries.get(d.round_id)??[];
-          list.push({version:(d.class_task_releases as unknown as {draft_revision:number}).draft_revision,status:receipts.get(d.id)?.status,pending:receipts.get(d.id)?.status==="submitted"});
+          list.push({version:(d.class_task_releases as unknown as {draft_revision:number}).draft_revision,status:receipts.get(d.id)?.status});
           summaries.set(d.round_id,list);
         }
         if(page.length<500)break;
@@ -880,8 +881,9 @@ export default handleApi(async (req, res) => {
       const rows = summaries.get(r.round_id)??[];
       groups.push({
         ...round(r.round_id),
-        submitted: rows.filter(row=>row.status).length,
-        accepted: rows.filter(row=>row.status==="accepted").length,
+        // latestReceipts already resolves the latest non-withdrawn row in this round.
+        submitted: rows.filter(row=>satisfiesReceipt(row.status,false,"submitted")).length,
+        accepted: rows.filter(row=>satisfiesReceipt(row.status,false,"accepted")).length,
         id: r.id,
         classId: r.class_id,
         className: classes.find((c) => c.id === r.class_id)!.name,
@@ -892,7 +894,7 @@ export default handleApi(async (req, res) => {
         publishedAt: r.published_at,
         revision: r.draft_revision,
         deliveredVersions: [...new Set(rows.map(row => row.version))].sort((a, b) => a - b),
-        pending: rows.filter((s) => s.pending).length,
+        pending: rows.filter(row=>row.status==="submitted").length,
       });
     }
     json(res, 200, { groups });
