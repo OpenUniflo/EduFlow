@@ -4,9 +4,10 @@ instance=${PLAN_C_LOCAL_INSTANCE:-}
 case "$1" in bootstrap|upgrade) ;; *) exit 1 ;; esac
 project=eduflow-plan-c-$1${instance:+-$instance}
 container=supabase_db_$project
+candidate_database=postgres
 precheck() {
   docker exec -i "$container" env PGUSER=supabase_admin PGHOST=/var/run/postgresql \
-    psql -d postgres -X -qAt -v ON_ERROR_STOP=1 "$@"
+    psql -d "$candidate_database" -X -qAt -v ON_ERROR_STOP=1 "$@"
 }
 check_local_candidate() {
   local isolation mismatches

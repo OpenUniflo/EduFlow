@@ -56,6 +56,39 @@ export function inspect(file, text, files) {
     }
     return node.text;
   }
+  function targets(node) {
+    const options = new Set();
+    function visitOption(value) {
+      if (!value) return false;
+      if (ts.isStringLiteralLike(value)) { options.add(value.text); return true; }
+      if (ts.isParenthesizedExpression(value) || ts.isAsExpression(value)) return visitOption(value.expression);
+      if (!ts.isConditionalExpression(value)) return false;
+      const yes=visitOption(value.whenTrue);
+      const no=visitOption(value.whenFalse);
+      return yes && no;
+    }
+    const unresolved=!visitOption(node);
+    const alternatives=[...options].sort();
+    return {value:!unresolved && alternatives.length===1?alternatives[0]:null,alternatives,unresolved};
+  }
+  // Identify wrappers forwarding a parameter to a database operation. A
+  // computed name stays unresolved unless all its choices can be enumerated.
+  function targetIndex(expr,op) {
+    if (!ts.isIdentifier(expr)) return 0;
+    const fn=checker.getSymbolAtLocation(expr)?.declarations?.[0];
+    if (!fn || !ts.isFunctionDeclaration(fn) || !fn.body) return 0;
+    const indexes=new Set();
+    function inspectInner(node) {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && callee(node.expression)===op && node.arguments.length) {
+        const arg=checker.getSymbolAtLocation(node.arguments[0]);
+        indexes.add(arg ? fn.parameters.findIndex(p=>checker.getSymbolAtLocation(p.name)===arg) : -1);
+      }
+      ts.forEachChild(node,inspectInner);
+    }
+    inspectInner(fn.body);
+    return indexes.size===1?[...indexes][0]:-1;
+  }
   const location = node => source.getLineAndCharacterOfPosition(node.getStart(source)).line+1;
   function visit(node, owner) {
     if (ts.isFunctionLike(node)) owner = node.name?.getText(source) ?? node.parent?.name?.getText(source) ?? owner;
@@ -81,7 +114,12 @@ export function inspect(file, text, files) {
       const name=resolve(node.expression);
       const first=node.arguments[0];
       if (node.expression.kind===ts.SyntaxKind.ImportKeyword || name==="require") link("dynamic",first);
-      if (actions.has(name)) add("access",name,["from","rpc","invoke","fetch"].includes(name)?literal(first):null);
+      if (actions.has(name)) {
+        const receiver=ts.isPropertyAccessExpression(node.expression)?callee(node.expression.expression):null;
+        const access=["from","rpc","invoke","fetch"].includes(name)
+          ? targets(node.arguments[targetIndex(node.expression,name)]) : {value:null};
+        add("access",name,access.value,{...access,receiver});
+      }
       if (name && /(?:Request|Navigate|navigate|redirect|createTool|^tool$|^fetch$|^request$|enqueue|registerTool)/.test(name))
         add("entries",name,literal(first));
     }

@@ -74,6 +74,34 @@ def catalog(raw):
     return result
 
 
+def rpc_links(access, objects):
+    """Cross-check literal RPC branches. One overload match cannot verify argument types."""
+    definitions = {}
+    for row in objects:
+        if row['kind']=='routine':
+            name = (row['schema'],row['name'].split('(',1)[0])
+            definitions.setdefault(name,[]).append(row['name'])
+    for row in access:
+        file,kind = row['file'],row['kind']
+        if file.startswith('api/') and kind=='rpc':
+            schema = 'public'
+            choices = row['alternatives']
+            unknown = row['unresolved']
+        elif file.startswith('services/workflow/src/') and kind=='call':
+            schema = 'workflow_private'
+            choices = [row['value']] if row['value'] else []
+            unknown = not choices
+        elif file.startswith('services/parser/src/') and kind=='json_request':
+            schema = 'public'
+            choices = [row['value'].split('/')[-1]] if (row['value'] or '').startswith('/rest/v1/rpc/') else []
+            unknown = not choices
+        else:
+            continue
+        for target in choices + ([None] if unknown else []):
+            yield dict(file=file,line=row['line'],owner=row['owner'],fingerprint=row['fingerprint'],
+                       schema=schema,target=target,signatures=sorted(definitions.get((schema,target),[])))
+
+
 def collect(raw):
     identity = candidate()
     require(identity['clean'], 'dirty candidate')
@@ -97,6 +125,7 @@ def collect(raw):
         else:
             for group,row in service(file,content.decode()):
                 src[group].append(row)
+    src['rpcLinks'] = list(rpc_links(src['access'],src['catalog']))
     require(identity==candidate(),'source changed')
     return dict(candidate=identity,groups=src)
 

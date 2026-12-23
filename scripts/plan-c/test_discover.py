@@ -1,7 +1,7 @@
 from copy import deepcopy
 import unittest
 
-from discover import catalog, compare, service, sql_hints
+from discover import catalog, compare, service, sql_hints, rpc_links
 
 
 class DiscoveryTest(unittest.TestCase):
@@ -29,6 +29,15 @@ async def start(ctx):
             catalog(line+'\n'+line)
         with self.assertRaisesRegex(ValueError,'incomplete'):
             catalog(line+'\n'+base+'two|'+'1'*64)
+
+    def test_catalog_join_retains_unknowns_and_wrong_schema(self):
+        record = dict(file='api/access.ts',line=2,owner='write',kind='rpc',fingerprint='entry',
+                      alternatives=['save','privateOnly'],unresolved=True)
+        procedures = [dict(schema=schema,kind='routine',name=name) for schema,name in
+                      [('public','save(text)'), ('public','save(uuid)'), ('private','privateOnly()')]]
+        rows = list(rpc_links([record],procedures))
+        self.assertEqual([(r['target'],r['signatures']) for r in rows],
+                         [('save',['save(text)','save(uuid)']), ('privateOnly',[]), (None,[])])
 
     def test_omissions_and_extras(self):
         baseline = dict(candidate='pinned',groups={

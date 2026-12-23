@@ -49,3 +49,19 @@ test("a read of historical records does not become a write",()=>{
   const rows=scan('store.from("old").select("status").order("version");',"access");
   assert.deepEqual(rows.map(x=>x.kind),["from"]);
 });
+
+test("catalog checks include both arms of nested dispatch and forwarded RPC names",()=>{
+  const access=scan(`
+    function rpc(db, target, args) { return db.rpc(target, args); }
+    rpc(db, "save", data);
+    db.rpc(visible ? (fresh ? "publish" : "retain") : "deny", data);
+    db.rpc(ok ? "read" : name, data);
+    Array.from(rows);
+  `,"access");
+  assert.deepEqual(access.map(x=>[x.kind,x.value,x.alternatives,x.unresolved]),[
+    ["rpc",null,[],true],["rpc","save",["save"],false],
+    ["rpc",null,["deny","publish","retain"],false],["rpc",null,["read"],true],
+    ["from",null,[],true]
+  ]);
+  assert.equal(access[4].receiver,"Array");
+});

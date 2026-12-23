@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
 # From the repository root, pass the temporary bootstrap directory after starting
 # only migrations 1..220 under project_id eduflow-plan-c-upgrade. Never a URL.
+# Or use --sibling with a numbered, empty bootstrap at 127.0.0.1:57322.
 set -euo pipefail
+[[ $# == 1 ]] || exit 1
 dir=${1:?Provide the isolated legacy project directory}
-config="$dir/supabase/config.toml"
-source scripts/plan-c/local-candidate.sh upgrade
-grep -Fxq "project_id = \"$project\"" "$config"
-! grep -q '^\[remotes\.' "$config" || exit 1
-[[ ! -e "$dir/supabase/.temp/project-ref" ]]
+if [[ "$dir" == --sibling ]]; then
+  source scripts/plan-c/local-candidate.sh bootstrap
+  source scripts/plan-c/sibling-upgrade.sh
+  prepare_sibling
+else
+  source scripts/plan-c/local-candidate.sh upgrade
+  grep -Fxq "project_id = \"$project\"" "$dir/supabase/config.toml"
+  ! grep -q '^\[remotes\.' "$dir/supabase/config.toml" || exit 1
+  [[ ! -e "$dir/supabase/.temp/project-ref" ]]
+  migrate(){ pnpm exec supabase migration up --local --workdir "$dir"; }
+fi
 sql(){
-  docker exec -i "$container" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres "$@"
+  docker exec -i "$container" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d "$candidate_database" "$@"
 }
 [[ $(sql -c 'select count(*) from supabase_migrations.schema_migrations') == 220 ]]
 if [[ $(sql -c 'select count(*) from auth.users') == 0 ]]; then
@@ -28,7 +36,7 @@ SQL
 before=$(fingerprint)
 cp "$dir"/candidate/*.sql "$dir/supabase/migrations/"
 for run in 1 2;do
-  pnpm exec supabase migration up --local --workdir "$dir"
+  migrate
   check_local_candidate
   [[ $(fingerprint) == "$before" ]]
   sql <<'SQL'
@@ -61,3 +69,12 @@ sql <tests/fixtures/plan-c/legacy-archive.sql
 [[ $(fingerprint) == "$before" ]]
 sql <tests/fixtures/plan-c/platform-publish.sql
 sql <tests/fixtures/plan-c/micro-publication.sql
+
+if [[ "$candidate_database" != postgres ]]; then
+  upgraded=$(precheck <scripts/plan-c/catalog.sql)
+  [[ -n $upgraded && "$upgraded" == "$baseline_catalog" ]] || {
+    echo "Catalog differs from the clean bootstrap" >&2
+    exit 1
+  }
+  echo "Matched $(wc -l <<<"$upgraded") catalog objects after legacy upgrade"
+fi
