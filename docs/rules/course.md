@@ -202,3 +202,8 @@
 - Generic Assignment UI MUST NOT branch on concrete Course or Assignment identities.
 - Generic Lesson and Workflow UI consume provider/result contracts. Lesson scripts and assessment content are database content; no concrete lesson script or assessment content lives in the repository.
 - Workflow assessment resolution MUST use the complete explicit `(courseId, assignmentId, workflowTemplateId)` launch context; template identity alone MUST NOT select Course-specific feedback.
+
+## Learning point reuse in Plan C
+
+- Reuse pins a stable node and a specific revision. Authors may select their own private revisions in their other courses. Another teacher needs a published revision visible on their map and explicit reuse rights. Membership or a URL alone grants no reuse. There is no direct private teacher sharing.
+- A reference accepts additions only. Replacement, weakening or deletion requires an independent copy. Copies start private. Public release requires an explicit action by an authorized platform publisher after source, material, template and audience checks. Validate permissions at selection, save, upgrade, import and release. Preview and confirm the audience before release.
