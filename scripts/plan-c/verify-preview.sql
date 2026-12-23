@@ -10,6 +10,9 @@ declare
   fn regprocedure;
   name text;
 begin
+  if exists(select from public.courses c where c.lifecycle='published' and not c.class_scoped
+    and not exists(select from public.course_curricula m where m.course_id=c.id))
+    then raise exception 'Published course has no curriculum'; end if;
   if not exists(select from pg_policy where polrelid='public.course_authoring_drafts'::regclass
     and polname='course_draft_author_read' and not polpermissive and polcmd='r')
     or not exists(select from pg_class where oid='public.course_authoring_drafts'::regclass and relrowsecurity)

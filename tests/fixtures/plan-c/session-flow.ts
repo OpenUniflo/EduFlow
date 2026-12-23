@@ -920,6 +920,7 @@ async function run() {
     query(`begin;
       insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
         values('${platform}','Public sample','','1','${teacher}',false,'draft');
+      insert into public.course_curricula(course_id,id,generation_mode) values('${platform}','root','manual');
       insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
         values('${source}','Original','Body','conceptual','[]','global','[]','${source}:r1','active');
       insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
@@ -1199,7 +1200,8 @@ async function run() {
     // placement does not itself authorize assessment of the new point.
     const standalone=crypto.randomUUID(), practicePoint=crypto.randomUUID(), practiceId=crypto.randomUUID();
     query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
-      values('${standalone}','Practice','','1','${teacher}',false,'draft')`);
+      values('${standalone}','Practice','','1','${teacher}',false,'draft');
+      insert into public.course_curricula(course_id,id,generation_mode) values('${standalone}','practice','manual')`);
     const runtime={
       ...data,course:{id:standalone,title:"Practice"},curriculum:{id:"practice",courseId:standalone},
       chapters:[{id:"ch",courseId:standalone,title:"Chapter",order:0}],
@@ -1367,10 +1369,13 @@ async function run() {
       const denied=await call("second-login","learning",null,startNext,403);
       assert.equal(denied.error.code,"assignment_prerequisite_required");
       assert.match(denied.error.message,reason);
+      const assistant=await call(student,"platform-context",{task:successor},undefined,200,platform);
+      assert.match(assistant.prerequisiteBlock,reason);
     }
     await platformLocked(/通过前置/);
     await call(teacher,"learning",null,evaluate(thirdPractice.attemptId,true));
     await call("second-login","learning",null,startNext);
+    assert.equal((await call(student,"platform-context",{task:successor},undefined,200,platform)).prerequisiteBlock,null);
     assert.equal((await check()).previous.status,"accepted");
     assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}' and node_id='${source}'`),"0");
     assert.equal(query(`select count(*) from public.knowledge_evidence where user_id='${student}' and node_id='${source}'`),"0");

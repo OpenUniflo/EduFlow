@@ -320,7 +320,17 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const runtimes = readableCourseRows.map((courseRow) => {
     const id = text(courseRow, "id");
     const curriculumRow = curriculumRows.find((row) => text(row, "course_id") === id);
-    if (!curriculumRow) throw new Error(`Course ${id} has no curriculum`);
+    if (!curriculumRow) {
+      if (!planCPreview()) throw new Error(`Course ${id} has no curriculum`);
+      // Keep other courses usable during a partial import. A direct lookup
+      // must fail explicitly so resuming a brief never creates a duplicate.
+      if (courseId || (creationBriefMessageId && optionalText(courseRow, "creation_brief_message_id") === creationBriefMessageId &&
+          optionalText(courseRow, "owner_user_id") === user?.id)) {
+        throw new ApiError(409, "course_structure_invalid", "课程结构尚不完整，暂时无法打开。");
+      }
+      console.warn("course_catalog_missing_curriculum", { courseId: id });
+      return null;
+    }
     const materials = materialRows.filter((row) => text(row, "course_id") === id).map((row) => {
       const materialId = text(row, "id");
       const path = optionalText(row, "storage_path");
@@ -358,7 +368,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       targetKnowledge: targetKnowledgeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ courseId: id, nodeId: text(row, "knowledge_id"), required: Boolean(row.required) })),
       revision: text(courseRow, "revision")
     };
-  });
+  }).filter(runtime => runtime !== null);
   if (courseId) {
     const runtime = runtimes.find((item) => item.course.id === courseId);
     if (!runtime) throw new ApiError(404, "course_not_found", "Course not found");

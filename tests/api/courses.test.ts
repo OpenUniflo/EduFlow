@@ -103,6 +103,39 @@ describe("GET /api/courses", () => {
     createServerSupabase.mockReturnValue({ from: (table: string) => queryResult(tableRows[table] ?? []), rpc: serverRpc });
   });
 
+  it("isolates incomplete preview courses without losing owner resume or disclosing private rows", async () => {
+    vi.stubEnv("EDUFLOW_PLAN_C_PREVIEW", "local");
+    vi.stubEnv("VERCEL", "");
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("VITE_SUPABASE_URL", "http://127.0.0.1:54321");
+    const warning = vi.spyOn(console,"warn").mockImplementation(() => {});
+    const broken = { id:"missing", title:"Unusable", lifecycle:"published", course_type:"standard" };
+    tableRows.courses.push(broken, {...broken, id:"private-missing", course_type:"personal",
+      owner_user_id:"learner", creation_brief_message_id:"resume-incomplete"});
+    const get = async (query: Record<string,string>) => {
+      const recorder = responseRecorder();
+      await handler({method:"GET", query, headers:{}} as unknown as VercelRequest,recorder.response);
+      return {status:recorder.statusCode(), body:recorder.body()};
+    };
+    try {
+      const catalog = await get({});
+      expect(catalog).toMatchObject({status:200,body:{courses:[{course:{id:"route-only-course"}}]}});
+      expect(JSON.stringify(catalog)).not.toContain("Unusable");
+      expect(warning).toHaveBeenCalledWith("course_catalog_missing_curriculum",{courseId:"missing"});
+      const invalid = {status:409, body:{error:{code:"course_structure_invalid"}}};
+      expect(await get({id:"missing"})).toMatchObject(invalid);
+      expect(await get({creationBriefMessageId:"resume-incomplete"})).toMatchObject(invalid);
+      createOptionalUserSupabase.mockResolvedValue({...await createUserSupabase(),user:null});
+      expect(await get({id:"private-missing"})).toMatchObject({status:404});
+      expect(await get({})).toMatchObject({status:200,body:{courses:[{course:{id:"route-only-course"}}]}});
+    } finally {
+      tableRows.courses.splice(-2);
+      warning.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("hydrates managed PDF metadata without creating or returning a signed URL", async () => {
     tableRows.materials.push({ course_id: "route-only-course", id: "managed-pdf", lesson_id: "route-only-lesson", display_order: 0, title: "Managed PDF", material_type: "pdf", storage_path: "shared/route-only-course/managed.pdf", page_count: 2 });
     tableRows.material_segments.push(
