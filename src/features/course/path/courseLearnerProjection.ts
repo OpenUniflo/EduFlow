@@ -109,7 +109,10 @@ export function projectCourseProgress(input: {
   const byPoint=new Map<string,typeof assignments>();
   for(const task of assignments) for(const id of task.nodeIds) {
     const list=byPoint.get(id)??[];
-    list.push(task);
+    // The course needs the task once, but only its required placements gate a point.
+    const required=task.pointPlacement?.required ?? input.runtime.assignmentCoverages.some(
+      link=>link.assignmentId===task.assignmentId && link.nodeId===id && link.required);
+    list.push({...task,required});
     byPoint.set(id,list);
   }
   const done=(a:typeof assignments[number])=>meetsAssignmentRequirement(a.status,a.completionCriterion);

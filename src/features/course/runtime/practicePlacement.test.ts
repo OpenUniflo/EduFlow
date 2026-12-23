@@ -113,3 +113,16 @@ it("does not show another course or its frozen class edition as a platform learn
   expect(selectCourseLearnPath(paths,courseId,id=>id==="base").pending).toBe(referenced);
   expect(selectCourseLearnPath(paths,courseId,()=>true).asset).toMatchObject({pendingRequired:false,required:true});
 });
+
+it.each([true,false])("keeps the optional point complete for one cross-point task, required first=%s",async first=>{
+  const {projectCourseProgress}=await import("../path/courseLearnerProjection");
+  const nodes=[nodeId,"second"];
+  const course={...base,assignments:[{...task,pointPlacement:undefined,completionCriterion:"accepted" as const}],
+    curriculumCoverages:nodes.map((id,order)=>({...base.curriculumCoverages[0],id,nodeId:id,order})),
+    assignmentCoverages:nodes.map((id,i)=>({id,nodeId:id,assignmentId:task.id,role:"practice" as const,required:i===0?first:!first}))};
+  const result=projectCourseProgress({runtime:course,records:nodes.map(nodeId=>({nodeId,status:"mastered" as const})),courseState:state});
+  expect(result.assignments).toHaveLength(1);
+  expect(result.assignments[0].required).toBe(true);
+  expect([...result.completedIds]).toEqual([nodes[first?1:0]]);
+  expect(result.complete).toBe(false);
+});

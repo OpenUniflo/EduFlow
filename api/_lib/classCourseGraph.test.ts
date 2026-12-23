@@ -65,3 +65,21 @@ it("restores repeated lesson placements and strips private assignment metadata b
   expect(restored.assignmentDependencies[0]).toMatchObject({sourceAssignmentId:"a",targetAssignmentId:"b",strength:"hard"});
   expect(restored.assignments[0].estimatedMinutes).toBe(35);
 });
+
+it.each([true,false])("counts a shared delivery once, required first=%s",async first=>{
+  const nodes=[first,!first].map((required,i)=>({
+    ...map.chapters[0].nodes[0],id:String(i),
+    tasks:[{id:"a",title:"shared",required,completionCriterion:"accepted" as const}],
+  }));
+  const snapshot={...map,chapters:[{...map.chapters[0],nodes}]};
+  const db={from(table:string){
+    return {select(){return this;},eq(){return this;},in(){
+      return {data:table==="class_course_editions"?[{revision:1,course_map:snapshot}]:[],error:null};
+    }};
+  }};
+  const [summary]=await readClassCourseCounts(db as unknown as Parameters<typeof readClassCourseCounts>[0],
+    "user",[{...old,courseId:"course",classId:"class"}]);
+  expect(summary.tasks).toEqual([{id:"a",required:true,completionCriterion:"accepted"}]);
+  const issued=issuedCourseMap(snapshot,[old],1);
+  expect(issued.chapters[0].nodes.map(node=>node.tasks[0].required)).toEqual([first,!first]);
+});

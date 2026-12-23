@@ -3,7 +3,7 @@ import { classPointProgress, type PointDelivery } from "./classPointProgress.js"
 import type { CourseAccess } from "../../src/features/course/classroom/courseRelease.js";
 import { deliveriesForEdition, newestFirst } from "../../src/shared/learning/deliveryVersion.js";
 import type { UserKnowledgeStatus } from "../../src/features/profile/types.js";
-import {filterTeachingOrder,type ClassCourseMap,type CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
+import {filterTeachingOrder,type ClassCourseMap,type CourseMapNode,type CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
 import type { KnowledgeEdge, KnowledgeGraph, KnowledgeNode } from "../../src/features/knowledge/types.js";
 import type { createServerSupabase } from "./supabase.js";
 import { allRows, dataOrThrow } from "./query.js";
@@ -175,9 +175,16 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     const result = await db.from("class_course_editions").select("revision,course_map").eq("course_id", courseId).in("revision", [...revisions]);
     for (const row of dataOrThrow(result.data, result.error, "Issued course counts") ?? []) {
       const chapters = (row.course_map as ClassCourseMap).chapters;
+      // A single delivery can be required at one point and optional at another.
+      // Merge only for the course summary. Point progress uses the original map.
+      const tasks = new Map<string, CourseMapNode["tasks"][number]>();
+      for (const chapter of chapters) for (const node of chapter.nodes) for (const task of node.tasks ?? []) {
+        const previous = tasks.get(task.id);
+        if (!previous || task.required) tasks.set(task.id, task);
+      }
       editions.set(JSON.stringify([courseId, row.revision]), {
         snapshot:row.course_map as ClassCourseMap, chapters: chapters.length,
-        tasks: Array.from(new Map(chapters.flatMap(ch=>ch.nodes.flatMap(n=>(n.tasks??[]).map(t=>[t.id,{id:t.id,required:t.required,completionCriterion:t.completionCriterion}] as const)))).values()),
+        tasks: [...tasks.values()],
         knowledge: new Set(chapters.flatMap(ch => ch.nodes.map(n => n.id))),
       });
     }
