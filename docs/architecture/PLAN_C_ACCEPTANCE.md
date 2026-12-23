@@ -15,7 +15,7 @@
 | A07 | check-sessions.py、check-ledger.sql，第 112 批，托管双会话重试、批阅与撤回两种时序 | 平台课程托管重复相同故障并核对证据 |
 | A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | 在同一候选版组合改版和撤权并复查请求标识 |
 | A09 | receiptLinks、classSearch、classTasks，第 115 批，托管记录与作品逐份打开两班回执并返回 | 对比首页、搜索、助手、课程、教师入口及长列表滚动位置 |
-| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | 在同一批恢复点组合文件、数据库、构建，测量托管切换窗口 |
+| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122、127 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | 在同一批恢复点组合文件、数据库、构建，测量托管切换窗口 |
 | A11 | classPlacement、studentPractice，第 60、64、108、109 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
 | A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | 托管复核真实改版前后旧链接与失效位置 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 从只读版本升级到混合版本并核对多位置计数 |
@@ -43,7 +43,7 @@
 | A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化，第 120 批计时组件失焦、离线、重连、换版与无时长确认，托管 238e95f 双登录、提高时长、正文改变及无时长 | 在浏览器组合后台、改版和新增必做步骤 |
 | A36 | outputContract、dependencies | 781180e 托管强制引用选做来源拒绝，自行输入后提交、通过与刷新，来源未开始 |
 | A37 | outputSnapshot、classPractice，第 68、80、93 批 | 第 125 批托管两次真实运行、模拟保存被拒、重试到新登录会话，第 126 批记录隔离浏览器上下文读回，未测两台物理设备 |
-| A38 | outputConnections、outputContract、session-flow 第 93 批，runSources 第 126 批 | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |
+| A38 | outputConnections、outputContract、session-flow 第 93 批，runSources 第 126 批 | 3753426 托管点内传值、跨点两输入、改选后保存原版本、单独取消、双下游追溯和独立撤销，待复查两字段合并值 |
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 接管、到期、撤权、重加及大图筛选，检查审计链与布局 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器托管保存补充 | 本课追加再移除，导入伪造覆盖与降级均拒绝，原摘要不变 |

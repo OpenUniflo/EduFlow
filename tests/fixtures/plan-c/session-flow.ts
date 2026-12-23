@@ -30,11 +30,11 @@ globalThis.fetch = async (input, init) => {
     url.startsWith(base + "/rest/v1/") || url === base + "/auth/v1/user",
   );
   if (url.includes("/auth/v1/user"))
-    return original("http://127.0.0.1:55467/user", {
+    return original("http://127.0.0.1:25467/user", {
       ...init,
       redirect: "error",
     });
-  return original(url.replace(base + "/rest/v1/", "http://127.0.0.1:55468/"), {
+  return original(url.replace(base + "/rest/v1/", "http://127.0.0.1:25468/"), {
     ...init,
     redirect: "error",
   });

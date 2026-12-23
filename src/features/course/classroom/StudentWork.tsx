@@ -302,6 +302,7 @@ function TaskWorkspace({
     }
   }
   async function run(caseId: string,confirmed=false) {
+    if(linked.missing.length) return;
     if(!confirmed&&uploadKeys(d.task.cases.find(c=>c.id===caseId)?.input).length){ask(caseId);return}
     if(uploading)return;
     try{checkCase(task.cases.find(c=>c.id===caseId)?.input)}catch(e){setError((e as Error).message);return}
@@ -592,6 +593,7 @@ function TaskWorkspace({
                 task={task}
                 counts={counts}
                 open={run}
+                missingInputs={linked.missing.map(link=>link.input)}
                 disabled={!draft || busy || !!d.blocked}
                 suppressPrimary
               />

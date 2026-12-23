@@ -31,6 +31,17 @@ describe("case progress primary action", () => {
     expect(html).toContain("查看起步工作流");
   });
 
+  it("waits for required upstream fields before opening any case", () => {
+    const render = (fields: string[]) => renderToStaticMarkup(
+      <CaseProgress suppressPrimary task={task} counts={[1, 0]} open={() => undefined} missingInputs={fields} />,
+    );
+    const pending = render(["left", "right"]);
+    expect(pending).toContain("left、right");
+    expect(pending.match(/disabled=""/g)).toHaveLength(2);
+    expect(render(["right"])).not.toContain("left");
+    expect(render([])).not.toContain("disabled");
+  });
+
   it("drops the duplicate open-workflow action but keeps per-case runs", () => {
     const html = renderToStaticMarkup(
       <CaseProgress

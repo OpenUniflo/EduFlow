@@ -19,8 +19,11 @@ DATABASE = "eduflow_session_" + uuid.uuid4().hex
 FIRST_RESTORE = "eduflow_session_" + uuid.uuid4().hex
 SECOND_RESTORE = "eduflow_session_" + uuid.uuid4().hex
 SECRET = secrets.token_hex(48)
-AUTH = "http://127.0.0.1:55467"
-REST = "http://127.0.0.1:55468"
+# Keep the loopback services outside Linux's default ephemeral range.
+# A PostgreSQL client connection can otherwise occupy a server port
+# during the interval between two restore checks.
+AUTH = "http://127.0.0.1:25467"
+REST = "http://127.0.0.1:25468"
 
 
 class LocalOnly(HTTPRedirectHandler):
@@ -104,12 +107,12 @@ def run(postgrest, database, check):
     image = os.environ.get("PLAN_C_AUTH_IMAGE", "supabase/gotrue:v2.195.0")
     container = subprocess.check_output(
         ["docker", "run", "--pull=never", "--rm", "-d", "--network", NETWORK,
-         "-p", "127.0.0.1:55467:9999", *[v for key in env for v in ("-e", key)], image],
+         "-p", "127.0.0.1:25467:9999", *[v for key in env for v in ("-e", key)], image],
         env={**os.environ, **env}, text=True).strip()
     try:
         rest_env = dict(PGRST_DB_URI=f"postgres://authenticator:{pw}@127.0.0.1:54322/{database}",
                         PGRST_DB_SCHEMAS="public", PGRST_DB_ANON_ROLE="anon", PGRST_JWT_SECRET=SECRET,
-                        PGRST_SERVER_HOST="127.0.0.1", PGRST_SERVER_PORT="55468")
+                        PGRST_SERVER_HOST="127.0.0.1", PGRST_SERVER_PORT="25468")
         rest = subprocess.Popen([postgrest], env=rest_env, stderr=subprocess.DEVNULL)
         try:
             for _ in range(40):
