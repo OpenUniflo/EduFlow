@@ -4,12 +4,12 @@ import {ApiError} from "./http.js";
 import {assertSubmissionSafe} from "../../src/shared/learning/submissionPrivacy.js";
 import {withoutScores} from "../../src/features/course/classroom/assessment.js";
 import {compileOutputBindings,outputContractSchema} from "../../src/features/course/learningPoints/outputContract.js";
-import {taskOperations,taskPrerequisite,validateReleasePlan} from "../../src/features/course/learningPoints/dependencies.js";
+import {releaseIssueMessage,taskOperations,taskPrerequisite,validateReleasePlan} from "../../src/features/course/learningPoints/dependencies.js";
 
 const id=z.string().min(1);
 const schema=z.object({
   assignments:z.array(z.object({
-    id,mode:z.enum(["workflow","instruction"]),workflowTemplateId:id.nullish(),
+    id,title:z.string().optional().catch(undefined),mode:z.enum(["workflow","instruction"]),workflowTemplateId:id.nullish(),
     pointPlacement:z.strictObject({nodeId:id,required:z.boolean()}).optional(),
     completionCriterion:z.enum(["submitted","accepted"]).optional(),
     classPractice:settingsSchema.optional(),outputContract:outputContractSchema.optional(),
@@ -44,8 +44,8 @@ export function platformTasks(runtime:unknown) {
     taskPrerequisite(edge.sourceAssignmentId,edge.targetAssignmentId,edge.strength==="hard"));
   const ports=compileOutputBindings(assignments.map(t=>({...t,...t.classPractice})));
   const issues=validateReleasePlan({...ports,operations,prerequisites});
-  if (issues.some(issue=>issue.startsWith("unreachable:")))
-    throw new ApiError(422,"invalid_task_settings","任务无法按当前顺序完成。请检查前置任务和必需的输出引用是否互相等待。");
+  const message=releaseIssueMessage([...ports.issues,...issues],assignments);
+  if(message)throw new ApiError(422,"invalid_task_settings",message);
   if(ports.issues.size || issues.length) throw invalid();
   const rows=assignments.map(({id,completionCriterion,outputContract,pointPlacement,classPractice})=>{
     const settings=classPractice && withoutScores(classPractice);

@@ -11,6 +11,7 @@ import { assertSharedEdgesIntact, resolveReferences } from "../_lib/courseRefere
 import { planCPreview } from "../_lib/planCPreview.js";
 import { issuedMicroVersion, courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
 import { chapterScope } from "../../src/features/course/classroom/chapterScope.js";
+import { releaseIssueMessage } from "../../src/features/course/learningPoints/dependencies.js";
 import { releaseContent, releaseIssues } from "../../src/features/course/classroom/courseRelease.js";
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
@@ -532,8 +533,11 @@ export default handleApi(async (req, res) => {
     if((p.taskIds || preview) && !p.expectedRounds)throw new ApiError(409,"missing_preview","请重新核对任务轮次。");
     if (source.emptyPoints.length)
       throw new ApiError(422,"empty_learning_point","请为缺少学习内容的学习点补充正文、微学习或可发布的实践任务。");
-    if (preview && releaseIssues(source.map,source.tasks).length)
-      throw new ApiError(422,"invalid_learning_route","请检查空章节、未安排的任务和无法满足的前置条件。");
+    if (preview) {
+      const issues = releaseIssues(source.map, source.tasks);
+      if (issues.length) throw new ApiError(422, "invalid_learning_route",
+        releaseIssueMessage(issues, source.tasks) ?? "请检查空章节、未安排的任务和无法满足的前置条件。");
+    }
     for (const task of tasks) for(const sample of task.cases) {
       if (deploymentFeatures().workflowFileMode === "local" && refs(sample.input).length)
         throw new ApiError(422, "local_files_only", "案例文件须由学生在本机选择。");

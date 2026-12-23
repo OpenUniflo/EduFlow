@@ -54,3 +54,14 @@ it("validates platform prerequisites and retained outputs together without makin
   expect(()=>release([edge("a","absent")])).toThrow();
   expect(()=>release([edge("absent","b")])).toThrow();
 });
+
+it("explains a required reference to an optional source and allows independent input",()=>{
+  const source={...task,title:"Draft notes",pointPlacement:{nodeId:"p",required:false}};
+  const publish=(required:boolean)=>platformTasks({...base,assignments:[source,{
+    ...task,id:"target",outputContract:{outputs:[],references:[
+      {taskId:"a",outputId:"x",input:"answer",required},
+    ]},
+  }]});
+  expect(()=>publish(true)).toThrow(/选做任务“Draft notes”.*取消“必须引用此成果”/);
+  expect(publish(false)[1].outputContract?.references[0].required).toBe(false);
+});

@@ -130,3 +130,25 @@ export function operationGaps(plan:ReleasePlan, target:string, satisfied:Readonl
   const waiting=operation.after.filter(id=>!satisfied.has(id));
   return {prerequisites,missing,waiting,allowed:!prerequisites.length && !missing.length && !waiting.length};
 }
+
+/** Both publishing endpoints use the same advice. Only name tasks in the author's draft. */
+export function releaseIssueMessage(issues: readonly string[], tasks: readonly {
+  id: string; title?: string; outputContract?: {outputs: readonly {id: string}[]};
+}[]) {
+  const optional = issues.find(issue => issue.startsWith("optional:["));
+  if (optional) {
+    const source = tasks.find(task => task.outputContract?.outputs?.some(output =>
+      optional === "optional:" + JSON.stringify([task.id, output.id])));
+    const name = source?.title?.trim();
+    return `必做任务不能强制引用选做任务${name ? "“" + name + "”" : ""}的成果。请取消“必须引用此成果”，允许学生自行输入，或将来源任务设为必做。`;
+  }
+  if (issues.some(issue => issue.startsWith("optional:complete:")))
+    return "前置学习点没有必学内容。请补充必学要求，或取消强制前置关系。";
+  if (issues.some(issue => /^(input|output|type|port|binding|workflow|contract):/.test(issue)))
+    return "请检查来源任务是否仍有该输出、输出与输入字段的类型是否一致，以及同一输入是否重复绑定。";
+  if (issues.some(issue => /^(unknown|prerequisite|unplaced):/.test(issue)))
+    return "请检查前置任务和学习点是否仍在课程中，并为每项任务安排学习点。";
+  if (issues.some(issue => issue.startsWith("unreachable:")))
+    return "任务无法按当前顺序完成。请检查前置任务和必需的输出引用是否互相等待。";
+  return undefined;
+}
