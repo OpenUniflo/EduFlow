@@ -109,3 +109,49 @@ describe("shared article authoring",()=>{
     expect(()=>saveArticleDraft(emptyCourseAuthoringDraft("other"),runtime,{title:"Sample",body:"Edit"})).toThrow();
   });
 });
+
+describe("chapter changes preserve learning point identity",()=>{
+  const ref={revisionId:"r-a",title:"Original",description:"Original body",supplement:"Local addition"};
+  const draft={...emptyCourseAuthoringDraft("course"),pointReferences:{a:ref},openChapterIds:["chapter-a"]};
+  const chapter={...runtime.chapters[0],id:"second",title:"Second",order:1};
+  const repeated={...runtime,chapters:[...runtime.chapters,chapter],
+    lessons:[...runtime.lessons,{...runtime.lessons[0],id:"other",chapterId:chapter.id,order:1}],
+    curriculumCoverages:[{...runtime.curriculumCoverages[0],id:"again",lessonId:"other",role:"reinforce" as const},...runtime.curriculumCoverages]};
+  const positions=(course:CourseRuntimeData)=>course.curriculumCoverages.map(c=>[
+    c.nodeId,c.id,course.lessons.find(l=>l.id===c.lessonId)?.chapterId,c.role]);
+  it("moves a removed primary chapter into staging without dropping a repeated lesson or opening staging",()=>{
+    const removed=removeDraftChapter(draft,"chapter-a",["a"]);
+    const result=applyCourseAuthoringDraft(repeated,removed);
+    expect(positions(result)).toEqual(expect.arrayContaining([
+      ["a","coverage-a","authoring-unassigned","introduce"],["a","again","second","reinforce"]]));
+    expect(removed.pointReferences).toEqual({a:ref});
+    expect(removed.addedKnowledgeCandidates).toEqual([]);
+    expect(removed.openChapterIds).toEqual([]);
+    expect(result.assignmentCoverages).toEqual(runtime.assignmentCoverages);
+    expect(result.materialKnowledgeCoverages).toEqual(runtime.materialKnowledgeCoverages);
+    expect(positions(applyCourseAuthoringDraft(result,removed))).toEqual(positions(result));
+    expect(repeated.lessons).toHaveLength(2);
+  });
+  it("keeps a secondary position even if the graph only selected the primary",()=>{
+    const result=applyCourseAuthoringDraft(repeated,removeDraftChapter(draft,"second"));
+    expect(positions(result)).toContainEqual(["a","again","authoring-unassigned","reinforce"]);
+    expect(positions(result)).toContainEqual(["a","coverage-a","chapter-a","introduce"]);
+  });
+  it("moves references and private drafts without copying, including previously saved overlays",()=>{
+    const next=addKnowledgeCandidate(addExistingKnowledge(addDraftChapter(draft,chapter),"b","second"),
+      {id:"draft-local",title:"Local",description:"Body",chapterId:"second"});
+    const before={...moveCourseKnowledge(next,"a","second"),pointReferences:{a:ref,b:{...ref,revisionId:"r-b"}}};
+    const removed=removeDraftChapter(before,"second",["a","b","draft-local"]);
+    expect(removed.pointReferences).toEqual(before.pointReferences);
+    expect(removed.addedKnowledgeCandidates).toEqual([{...next.addedKnowledgeCandidates[0],chapterId:"authoring-unassigned"}]);
+    const legacy={...removed,addedKnowledgeCandidates:before.addedKnowledgeCandidates,addedKnowledgeNodeIds:before.addedKnowledgeNodeIds};
+    for(const state of [removed,legacy]){
+      const staged=applyCourseAuthoringDraft(runtime,state);
+      expect(positions(staged).map(([node,,chapter])=>[node,chapter]).sort()).toEqual(
+        ["a","b","draft-local"].map(id=>[id,"authoring-unassigned"]));
+      const assigned=applyCourseAuthoringDraft(runtime,moveCourseKnowledge(state,"b","chapter-a"));
+      expect(positions(assigned)).toContainEqual(["b","authoring-coverage:b","chapter-a","introduce"]);
+      expect(assigned.curriculumCoverages).toHaveLength(3);
+    }
+  });
+});

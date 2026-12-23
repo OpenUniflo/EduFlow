@@ -1,3 +1,4 @@
+import { sortCurriculumCoverages } from "../curriculum/curriculumOrdering.js";
 import type { PointReference } from "../learningPoints/reference";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { CurriculumChapter, Material, MaterialKnowledgeCoverage, CourseAssignment, AssignmentCoverage } from "@/features/course/types";
@@ -116,7 +117,26 @@ export function addDraftChapter(state: CourseAuthoringDraftState, chapter: Curri
 export function updateDraftChapter(state: CourseAuthoringDraftState, chapterId: string, changes: CourseAuthoringDraftState["chapterUpdates"][string]) { return { ...state, chapterUpdates: { ...state.chapterUpdates, [chapterId]: { ...state.chapterUpdates[chapterId], ...changes } } }; }
 export function reorderDraftChapter(state: CourseAuthoringDraftState, orderedIds: string[]) { return { ...state, chapterOrder: unique(orderedIds) }; }
 export function removeDraftChapter(state: CourseAuthoringDraftState, chapterId: string, nodeIds: string[] = []) {
-  return { ...state, addedChapters: state.addedChapters.filter((chapter) => chapter.id !== chapterId), removedChapterIds: state.addedChapters.some((chapter) => chapter.id === chapterId) ? state.removedChapterIds : unique([...state.removedChapterIds, chapterId]), chapterOrder: state.chapterOrder.filter((id) => id !== chapterId), knowledgeChapterOverrides: { ...state.knowledgeChapterOverrides, ...Object.fromEntries(nodeIds.map((nodeId) => [nodeId, UNASSIGNED_CHAPTER_ID])) } };
+  const displaced = new Set([
+    ...nodeIds,
+    ...state.addedKnowledgeCandidates.filter(item=>item.chapterId===chapterId).map(item=>item.id),
+    ...state.addedKnowledgeNodeIds.filter(item=>item.chapterId===chapterId).map(item=>item.nodeId),
+    ...Object.entries(state.knowledgeChapterOverrides).filter(([,id])=>id===chapterId).map(([node])=>node),
+  ]);
+  return {
+    ...state,
+    addedChapters:state.addedChapters.filter(chapter=>chapter.id!==chapterId),
+    removedChapterIds:state.addedChapters.some(chapter=>chapter.id===chapterId)
+      ? state.removedChapterIds : unique([...state.removedChapterIds,chapterId]),
+    chapterOrder:state.chapterOrder.filter(id=>id!==chapterId),
+    openChapterIds:state.openChapterIds?.filter(id=>id!==chapterId),
+    addedKnowledgeCandidates:state.addedKnowledgeCandidates.map(item=>displaced.has(item.id)
+      ? {...item,chapterId:UNASSIGNED_CHAPTER_ID} : item),
+    addedKnowledgeNodeIds:state.addedKnowledgeNodeIds.map(item=>displaced.has(item.nodeId)
+      ? {...item,chapterId:UNASSIGNED_CHAPTER_ID} : item),
+    knowledgeChapterOverrides:{...state.knowledgeChapterOverrides,
+      ...Object.fromEntries([...displaced].map(id=>[id,UNASSIGNED_CHAPTER_ID]))},
+  };
 }
 export function addExistingKnowledge(state: CourseAuthoringDraftState, nodeId: string, chapterId: string) {
   if (state.addedKnowledgeNodeIds.some((item) => item.nodeId === nodeId) && !state.removedKnowledgeNodeIds.includes(nodeId)) return state;
@@ -164,7 +184,27 @@ export function applyCourseAuthoringDraft(runtime: CourseRuntimeData, state: Cou
   }
   const removedChapterIds = new Set(state.removedChapterIds);
   let chapters = [...runtime.chapters.filter((chapter) => !removedChapterIds.has(chapter.id)), ...state.addedChapters.filter((chapter) => !removedChapterIds.has(chapter.id) && !runtime.chapters.some((base) => base.id === chapter.id))].map((chapter) => ({ ...chapter, ...state.chapterUpdates[chapter.id] }));
-  const needsUnassigned = [...Object.values(state.knowledgeChapterOverrides), ...state.addedKnowledgeNodeIds.map((item) => item.chapterId), ...state.addedKnowledgeCandidates.map((item) => item.chapterId)].includes(UNASSIGNED_CHAPTER_ID);
+  const removedNodes = new Set(state.removedKnowledgeNodeIds);
+  const removedLessons = new Set(runtime.lessons.filter(l=>removedChapterIds.has(l.chapterId)).map(l=>l.id));
+  // Resolve moves against the original lessons before dropping a deleted chapter.
+  // Only the point's primary position moves. Other teaching contexts retain their
+  // own coverage IDs and roles, including when a secondary chapter is removed.
+  type Position = CourseRuntimeData["curriculumCoverages"][number];
+  const primary = new Map<string,Position>();
+  const moving=runtime.curriculumCoverages.filter(c=>Object.prototype.hasOwnProperty.call(state.knowledgeChapterOverrides,c.nodeId));
+  for (const row of sortCurriculumCoverages(moving,runtime.lessons)) {
+    const prior=primary.get(row.nodeId);
+    if (!prior || (row.role==="introduce" && prior.role!=="introduce")) primary.set(row.nodeId,row);
+  }
+  const targetChapter = (row:Position) =>
+    (primary.get(row.nodeId)===row && state.knowledgeChapterOverrides[row.nodeId]) ||
+    (removedLessons.has(row.lessonId) ? UNASSIGNED_CHAPTER_ID : undefined);
+  const additionsByPoint = [...state.addedKnowledgeNodeIds, ...state.addedKnowledgeCandidates.map(
+    candidate=>({nodeId:candidate.id,chapterId:candidate.chapterId}))].map(item=>({...item,
+      chapterId:Object.prototype.hasOwnProperty.call(state.knowledgeChapterOverrides,item.nodeId)
+        ? state.knowledgeChapterOverrides[item.nodeId] : item.chapterId}));
+  const needsUnassigned = additionsByPoint.some(p=>!removedNodes.has(p.nodeId) && p.chapterId===UNASSIGNED_CHAPTER_ID)
+    || runtime.curriculumCoverages.some(c=>!removedNodes.has(c.nodeId) && targetChapter(c)===UNASSIGNED_CHAPTER_ID);
   if (needsUnassigned && !chapters.some((chapter) => chapter.id === UNASSIGNED_CHAPTER_ID)) chapters.push({ id: UNASSIGNED_CHAPTER_ID, courseId: runtime.course.id, title: "未分组", description: "课程设计暂存区", order: Number.MAX_SAFE_INTEGER, color: "#9aa4b7", outcome: "待整理" });
   const orderedIds = [...state.chapterOrder, ...chapters.slice().sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).map((chapter) => chapter.id)]; const orderIndex = new Map(unique(orderedIds).map((id, index) => [id, index + 1]));
   chapters = chapters.map((chapter) => ({ ...chapter, order: orderIndex.get(chapter.id) ?? chapter.order })).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
@@ -175,11 +215,15 @@ export function applyCourseAuthoringDraft(runtime: CourseRuntimeData, state: Cou
   const lessons = [...baseLessons, ...missingLessonChapterIds.map((chapterId, index) => ({ id: chapterLessonId(chapterId), courseId: runtime.course.id, chapterId, title: chapters.find((chapter) => chapter.id === chapterId)?.title ?? "课程设计课", order: maxLessonOrder + index + 1 }))];
   const activeLessonIds = new Set(lessons.map((lesson) => lesson.id));
   const primaryLessonByChapter = new Map(chapters.map((chapter) => [chapter.id, lessons.filter((lesson) => lesson.chapterId === chapter.id).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))[0]?.id])); const chapterByLesson = new Map(lessons.map((lesson) => [lesson.id, lesson.chapterId]));
-  const removedNodes = new Set(state.removedKnowledgeNodeIds); const movedNodes = new Set(Object.keys(state.knowledgeChapterOverrides));
-  let curriculumCoverages = runtime.curriculumCoverages.filter((coverage) => !removedNodes.has(coverage.nodeId) && activeChapterIds.has(chapterByLesson.get(coverage.lessonId) ?? ""));
-  curriculumCoverages = curriculumCoverages.filter((coverage, index, items) => !movedNodes.has(coverage.nodeId) || items.findIndex((item) => item.nodeId === coverage.nodeId) === index).map((coverage) => { const chapterId = state.knowledgeChapterOverrides[coverage.nodeId]; return chapterId ? { ...coverage, lessonId: primaryLessonByChapter.get(chapterId) ?? coverage.lessonId } : coverage; });
+  let curriculumCoverages = runtime.curriculumCoverages.flatMap(coverage=>{
+    if(removedNodes.has(coverage.nodeId)) return [];
+    const target=targetChapter(coverage);
+    const lessonId=target && primaryLessonByChapter.get(target);
+    if(lessonId) return [{...coverage,lessonId}];
+    return activeChapterIds.has(chapterByLesson.get(coverage.lessonId) ?? "") ? [coverage] : [];
+  });
   const coveredNodeIds = new Set(curriculumCoverages.map((coverage) => coverage.nodeId));
-  const additions = [...state.addedKnowledgeNodeIds, ...state.addedKnowledgeCandidates.map((candidate) => ({ nodeId: candidate.id, chapterId: candidate.chapterId }))].filter((item) => !removedNodes.has(item.nodeId) && !coveredNodeIds.has(item.nodeId) && activeChapterIds.has(item.chapterId)).map((item) => ({ id: `authoring-coverage:${item.nodeId}`, courseId: runtime.course.id, lessonId: primaryLessonByChapter.get(item.chapterId)!, nodeId: item.nodeId, role: "introduce" as const, order: 0 }));
+  const additions = additionsByPoint.filter((item) => !removedNodes.has(item.nodeId) && !coveredNodeIds.has(item.nodeId) && activeChapterIds.has(item.chapterId)).map((item) => ({ id: `authoring-coverage:${item.nodeId}`, courseId: runtime.course.id, lessonId: primaryLessonByChapter.get(item.chapterId)!, nodeId: item.nodeId, role: "introduce" as const, order: 0 }));
   curriculumCoverages = [...curriculumCoverages, ...additions]; const grouped = new Map<string, typeof curriculumCoverages>(); curriculumCoverages.forEach((coverage) => grouped.set(coverage.lessonId, [...(grouped.get(coverage.lessonId) ?? []), coverage])); curriculumCoverages = Array.from(grouped.values()).flatMap((items) => items.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).map((coverage, order) => ({ ...coverage, order })));
   const removedMaterialLink = (nodeId: string, materialId: string) => state.removedLinks.some((link) => link.nodeId === nodeId && link.materialId === materialId);
   const materials = [...runtime.materials, ...state.generatedMaterials.filter((draft) => !runtime.materials.some((material) => material.id === draft.id))]
