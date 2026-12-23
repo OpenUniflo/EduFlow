@@ -6,7 +6,7 @@ import "./microImmersive.css";
 export function MicroUnitRail({ path, currentUnitId, repository }: {
   path: MicroLearningPath;
   currentUnitId?: string;
-  repository: MicroLearningRepository;
+  repository: Pick<MicroLearningRepository, "getUnitProgress">;
 }) {
   return (
     <nav className="ef-micro-rail" aria-label="单元路径">
@@ -15,13 +15,13 @@ export function MicroUnitRail({ path, currentUnitId, repository }: {
         <small>{path.units.length} 个单元 · 约 {path.estimatedMinutes} 分钟</small>
       </div>
       <ol>
-        {path.units.map((unit) => {
+        {path.units.map((unit, index) => {
           const progress = repository.getUnitProgress(unit.id);
           const complete = progress?.status === "completed";
           const current = unit.id === currentUnitId;
           return (
             <li key={unit.id} className={current ? "is-current" : complete ? "is-done" : ""}>
-              <span className="ef-micro-rail-index" aria-hidden="true">{complete ? <Check size={13} /> : unit.position + 1}</span>
+              <span className="ef-micro-rail-index" aria-hidden="true">{complete ? <Check size={13} /> : index + 1}</span>
               <span className="ef-micro-rail-copy">
                 <strong>{unit.title}</strong>
                 <small>{complete ? "已完成" : current ? "进行中" : "未开始"} · {unit.estimatedMinutes} 分钟</small>

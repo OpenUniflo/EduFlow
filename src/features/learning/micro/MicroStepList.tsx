@@ -18,7 +18,7 @@ const kindLabel: Record<MicroStep["kind"], string> = {
  */
 export function MicroStepList({ path, repository, onSelect, title = "学习步骤", completedStepIds }: {
   path: MicroLearningPath;
-  repository: MicroLearningRepository;
+  repository: Pick<MicroLearningRepository, "getUnitProgress">;
   onSelect(unitId: string, stepId: string): void;
   title?: string;
   /** Action-run progress lives outside the formal repository cursor. */
@@ -31,11 +31,11 @@ export function MicroStepList({ path, repository, onSelect, title = "学习步�
       <span>{total} 步 · 已完成</span>
     </header>
     <div className="ef-micro-step-units">
-      {path.units.map((unit) => {
+      {path.units.map((unit, index) => {
         const progress = repository.getUnitProgress(unit.id);
         const unitDone = progress?.status === "completed";
         return <section className="ef-micro-step-unit" key={unit.id}>
-          <h3><span>第 {unit.position + 1} 单元</span>{unit.title}</h3>
+          <h3><span>第 {index + 1} 单元</span>{unit.title}</h3>
           <ol>
             {unit.steps.map((step) => {
               const learned = completedStepIds ? completedStepIds.has(step.id) : (unitDone || Boolean(progress?.completedStepIds.includes(step.id)));

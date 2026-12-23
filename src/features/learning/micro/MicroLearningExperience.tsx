@@ -134,7 +134,6 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   if(!path)return <MicroShellFallback title="该知识暂不支持小练习" body="当前还没有已发布的 MicroLearningPath。你仍然可以返回来源，或继续查看关联课件。" onBack={()=>navigate(returnTarget)}/>;
   if(!unit||!step||!formalUnit||!formalStep)return <MicroShellFallback title="该小练习内容尚未完整发布" body="这条学习内容还没有完整发布。" onBack={()=>navigate(returnTarget)}/>;
   const total=path.units.reduce((sum,item)=>sum+item.steps.length,0);
-  const currentIndex=path.units.filter((item)=>item.position<unit.position).reduce((sum,item)=>sum+item.steps.length,0)+unit.steps.findIndex((item)=>item.id===step.id)+1;
   const formalCompleted=actionRunId?Boolean(actionProgress?.complete):progress?.status==="completed";
   const completedCount=actionRunId?(actionProgress?.stepIds.length??0):formalCompleted?total:path.units.reduce((sum,item)=>sum+(repository.getUnitProgress(item.id)?.completedStepIds.length??0),0);
   const showCompleted=formalCompleted&&!pinned&&!reviewCursor;
@@ -159,7 +158,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
       const unitProgress = repository.getUnitProgress(item.id)?.status;
       return <i key={item.id} data-state={unitProgress === "completed" ? "done" : item.id === unit.id ? "now" : "todo"} />;
     })}</span>
-    <span>{currentStepPosition ? microStepPositionLabel(currentStepPosition) : `第 ${(path.units.find((item) => item.id === unit.id)?.position ?? 0) + 1} / ${path.units.length} 单元`}</span>
+    <span>{currentStepPosition ? microStepPositionLabel(currentStepPosition) : `共 ${path.units.length} 个单元`}</span>
     {actionRunId ? <span>本次行动 · {completedCount} / {total}</span> : null}
   </div>;
   const stage = <div className="ef-micro-stage">
