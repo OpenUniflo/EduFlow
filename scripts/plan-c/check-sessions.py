@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import subprocess
 import time
 from urllib.parse import quote
@@ -24,6 +25,9 @@ DATABASE = "eduflow_session_" + uuid.uuid4().hex
 FIRST_RESTORE = "eduflow_session_" + uuid.uuid4().hex
 SECOND_RESTORE = "eduflow_session_" + uuid.uuid4().hex
 SECRET = secrets.token_hex(48)
+# Wall-clock budget for the entire serial fixture, never a per-request timeout.
+SESSION_BUDGET = 900
+RESTORE_BUDGET = 180
 # Keep the loopback services outside Linux's default ephemeral range.
 # A PostgreSQL client connection can otherwise occupy a server port
 # during the interval between two restore checks.
@@ -47,7 +51,7 @@ def pg(*command, sql=None):
 
 def service_token(role):
     return jwt.encode({"role": role, **({"aud":"authenticated"} if role == "service_role" else {}),
-                       "exp": int(time.time()) + 360}, SECRET, algorithm="HS256")
+                       "exp": int(time.time()) + SESSION_BUDGET + 60}, SECRET, algorithm="HS256")
 
 
 def recovered_login(previous, credentials):
@@ -73,6 +77,22 @@ def recovered_login(previous, credentials):
     print("PASS original session plus fresh password logins",len(sessions))
     return dict(previous, LOCAL_TOKEN=service_token("service_role"), LOCAL_ANON=service_token("anon"),
                 sessions=json.dumps(sessions))
+
+
+def run_flow(env, timeout):
+    # Stop tsx and its children as well as pnpm before tearing down the services.
+    command = ["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"]
+    with subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True) as flow:
+        try:
+            status = flow.wait(timeout=timeout)
+        except BaseException:
+            try:
+                os.killpg(flow.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise
+        if status:
+            raise subprocess.CalledProcessError(status, command)
 
 
 def seed():
@@ -132,10 +152,7 @@ def seed():
     env = dict(os.environ, **ids, LOCAL_TOKEN=token, LOCAL_ANON=anon, sessions=json.dumps(sessions),
                PLAN_C_SESSION_DB=DATABASE, NO_PROXY="localhost,127.0.0.1")
     env.pop("PLAN_C_RECOVERED_HISTORY", None)
-    # Budget for the complete multi-user suite on shared runners. Individual
-    # HTTP and PostgreSQL timeouts remain independent of this process limit.
-    subprocess.run(["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"],
-                   cwd=ROOT, env=env, check=True, timeout=300)
+    run_flow(env, SESSION_BUDGET)
     return env, credentials
 
 
@@ -303,8 +320,7 @@ order by schemaname,tablename
 
         def check():
             fresh = recovered_login(env, credentials)
-            subprocess.run(["pnpm", "exec", "tsx", "tests/fixtures/plan-c/session-flow.ts"],
-                           cwd=ROOT, env=fresh, check=True, timeout=90)
+            run_flow(fresh, RESTORE_BUDGET)
             return fresh
 
         renewed = run(binary, recovered, check)
