@@ -1,3 +1,4 @@
+import {planCPreview} from "./planCPreview.js";
 import {editionEdges} from "../../src/features/course/learningPoints/editionEdges.js";
 import {learnerEdition} from "./platformEdition.js";
 import { createHash } from 'node:crypto';
@@ -95,6 +96,19 @@ function resolveVersionPlan(data:Awaited<ReturnType<typeof readRouteInput>>,acti
     plan = valid ? {valid:true,route:snapshot,conflicts:[]} : {valid:false,route:null,conflicts:snapshot.conflicts};
   }
   return plan;
+}
+
+/** A capability path stops at previously acquired points. A new course task there
+ * still depends on the issued teaching conditions. Preserve the adopted membership,
+ * order and execution snapshot. Never persist this projection as a new route. */
+export function teachingRoute(input: RoutePlanningInput, route: SelectedRoute): SelectedRoute {
+  if (!planCPreview()) return route;
+  const selected = new Set(route.selectedNodeIds);
+  return {
+    ...route,
+    prerequisiteEdges: input.prerequisiteEdges.filter(edge =>
+      selected.has(edge.source) && selected.has(edge.target)),
+  };
 }
 
 /** Catalog and eligibility reads must not initialize a route or adopt a new version. */

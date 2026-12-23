@@ -147,6 +147,38 @@ describe("Navigation authority pagination", () => {
     expect(requirePublishedCourse).toHaveBeenCalledWith(userClient, "course");
   });
 
+  it.each(["hard", "soft"])("keeps the %s course condition when a learned target has new practice", async strength => {
+    const ids = ["source", "target"];
+    const tables: Record<string, Row[]> = {
+      curriculum_coverages: ids.map((node_id,display_order)=>({course_id:"course",node_id,display_order})),
+      knowledge_nodes: ids.map(id=>({id,current_revision_id:id+"-revision"})),
+      knowledge_node_revisions: ids.map(id=>({id:id+"-revision",title:id+" title"})),
+      knowledge_edges:[{id:"instruction",source_node_id:"source",target_node_id:"target",
+        prerequisite_strength:strength,relation:"prerequisite",lifecycle_status:"active"}],
+      user_knowledge_states:[{user_id:"learner",node_id:"target",status:"learned"}],
+      course_assignments:[{id:"new-task",course_id:"course",display_order:0}],
+      assignment_coverages:[{id:"link",course_id:"course",assignment_id:"new-task",node_id:"target",required:true}],
+    };
+    clients(tables);
+    const read = async () => {
+      const recorder=responseRecorder();
+      await handler({method:"GET",query:{courseId:"course"},headers:{authorization:"Bearer valid"}} as unknown as VercelRequest,recorder.response);
+      expect(recorder.statusCode()).toBe(200);
+      return recorder.body() as {path:Row[];nextAction:Row};
+    };
+    const before=await read();
+    const target=before.path.find(row=>row.nodeId==="target");
+    if(process.env.EDUFLOW_PLAN_C_PREVIEW && strength==="hard") {
+      expect(target).toMatchObject({state:"blocked",blockedBy:["source title"]});
+      expect(before.nextAction.resourceId).not.toBe("new-task");
+    } else expect(target?.blockedBy).toEqual([]);
+    tables.user_knowledge_states.push({user_id:"learner",node_id:"source",status:"learned"});
+    const after=await read();
+    expect(after.path.find(row=>row.nodeId==="target")?.blockedBy).toEqual([]);
+    if(process.env.EDUFLOW_PLAN_C_PREVIEW)
+      expect(after.nextAction).toMatchObject({kind:"practice",nodeId:"target",resourceId:"new-task"});
+  });
+
   it("surfaces the first segment's real Assignment before a later Micro", async () => {
     const tableRows: Record<string, Row[]> = {
       curriculum_coverages: [

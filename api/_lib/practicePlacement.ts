@@ -6,6 +6,7 @@ import {completionCriterion} from "../../src/shared/learning/assignmentCompletio
 import {fetchAllNavigationRows as allRows} from "./rowChunks.js";
 import {readSegmentMicro} from "./segmentMicro.js";
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
+import type {SelectedRoute} from "../../src/shared/learning/routePlanning.js";
 import {planCPreview} from "./planCPreview.js";
 import {dataOrThrow} from "./query.js";
 
@@ -15,7 +16,7 @@ export function assignmentFields(fields:string) {
 
 /** Scope comes from the selected server route. Only read facts visible to the learner. */
 export async function routePointAccess(client:SupabaseClient,userId:string,courseId:string,
-  route:{selectedNodeIds:readonly string[];prerequisiteEdges: readonly {source:string;target:string;strength:string}[]},
+  route: Pick<SelectedRoute,"selectedNodeIds"|"prerequisiteEdges">,
   states: readonly Record<string,unknown>[]) {
   const edition=await learnerEdition(client,userId,courseId);
   const ids = [...route.selectedNodeIds];
@@ -39,10 +40,10 @@ export async function routePointAccess(client:SupabaseClient,userId:string,cours
 }
 
 export async function selectedCoursePoints(client:SupabaseClient,userId:string,courseId:string) {
-  const {inspectCourseRoute}=await import("./routePlanning.js");
-  const {plan,data:{states}}=await inspectCourseRoute(client,userId,courseId);
+  const {inspectCourseRoute,teachingRoute}=await import("./routePlanning.js");
+  const {plan,data:{input,states}}=await inspectCourseRoute(client,userId,courseId);
   if (!plan.valid) return;
-  return routePointAccess(client,userId,courseId,plan.route,states);
+  return routePointAccess(client,userId,courseId,teachingRoute(input,plan.route),states);
 }
 
 export async function allowedPracticePoints(client:SupabaseClient,userId:string,courseId:string) {

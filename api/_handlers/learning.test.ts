@@ -8,6 +8,7 @@ vi.mock('../_lib/routePlanning.js',async importOriginal=>({
   readActiveVersion:vi.fn(async()=>({id:'version'}))
 }));
 import handler from './learning';
+import {requireMicroTeachingEligibility} from '../_lib/courseMembership.js';
 type Row = Record<string, unknown>;
 let tables: Record<string,Row[]>; let writes: string[];
 const preview = process.env.EDUFLOW_PLAN_C_PREVIEW === 'local';
@@ -20,6 +21,7 @@ function actionStart(name:string) {
 function query(table:string, source?: Row[]) {
   let rows = source ?? tables[table] ?? []; let single = false; let limitCount: number | undefined;
   const read = (row:Row,key:string) => {
+    if (key.startsWith("version.")) return (row.version as Row)?.[key.slice(8)];
     if (key.includes("->>")) {
       const [column,field] = key.split("->>");
       return (row[column] as Row | undefined)?.[field];
@@ -69,6 +71,10 @@ describe('Assignment API guard before all mutations', () => {
     writes=[]; tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}]};
     mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
     mocks.server.mockReturnValue({from:query,rpc:vi.fn((name:string,args:Row)=>{
+      if(name==='platform_course_editions' && tables.edition){
+        expect(args).toEqual({p_actor:'learner',p_courses:['course']});
+        return Promise.resolve({data:tables.edition,error:null});
+      }
       if(name==='start_practice'){
         expect(args).toEqual({p_actor:'learner',p_course:'course',p_task:'task',p_repeat:null});
         writes.push('rpc:start_practice');
@@ -109,6 +115,53 @@ describe('Assignment API guard before all mutations', () => {
       expect(result.status).toBe(403);
       expect(writes).toEqual([]);
     } else expect(result.status).toBe(state==='new'?403:200);
+  });
+  it.each([
+    ['completed','missing','none',false],
+    ['completed','learned','none',false],
+    ['completed','learned','submitted',true],
+    ['mastered','learned','none',false],
+    ['mastered','mastered','none',true],
+    ['accepted','mastered','submitted',false],
+    ['accepted','learned','accepted',true],
+    ['soft','missing','none',true],
+  ] as const)('checks issued %s before starting practice and Micro (prior %s, task %s)', async (kind,knowledge,status,ready)=>{
+    const course={...tables.courses[0],course_type:'standard',revision:'v1'};
+    tables.courses=[course];
+    const ids=['prior','node'];
+    tables.knowledge_nodes=ids.map(id=>({id,status:'active'}));
+    tables.curriculum_coverages=ids.map((node_id,display_order)=>({node_id,display_order,course_id:'course'}));
+    const identity={user_id:'learner',course_id:'course'};
+    const snapshot={valid:true,executionSteps:[],selectedNodeIds:ids,orderedNodeIds:ids,prerequisiteEdges:[]};
+    tables.personal_course_routes=[{...identity,active_version_id:'r1',version:{...identity,id:'r1',
+      include_node_ids:[],exclude_node_ids:[],snapshot}}];
+    if(knowledge!=='missing') tables.user_knowledge_states.push({...identity,node_id:'prior',status:knowledge});
+    if(status!=='none') tables.user_assignment_states=[{...identity,assignment_id:'assessment',status}];
+    const condition=kind==='accepted'?{kind,taskId:'assessment'}:{kind:kind==='soft'?'completed':kind};
+    tables.edition=[{course_id:'course',revision:'v1',content:{courses:course,
+      curriculum_coverages:tables.curriculum_coverages,curriculum_lessons:[],
+      course_assignments:[...tables.course_assignments,{id:'assessment',course_id:'course',
+        completion_criterion:'submitted',point_placement:{nodeId:'prior',required:true}}],
+      assignment_coverages:tables.assignment_coverages,assignment_dependencies:[]},
+      course_map:{chapters:[{nodes:ids.map(id=>({id}))}],relations:[{
+        id:'prior-node',source:'prior',target:'node',strength:kind==='soft'?'soft':'hard',condition,
+      }]}}];
+    const eligible=!preview || ready;
+    const result=await call('start-assignment');
+    expect.soft(result.status).toBe(eligible?200:403);
+    if(!eligible) {
+      expect.soft(writes).toEqual([]);
+      expect.soft(result.body).toMatchObject({error:{code:'assignment_prerequisite_required'}});
+      tables.user_assignment_states=[...tables.user_assignment_states??[],
+        {...identity,assignment_id:'task',status:'started'}];
+      const submit=await call('submit-assignment',{idempotencyKey:'gated-attempt',response:{kind:'answer',text:'Response'}});
+      expect(submit).toMatchObject({status:403,body:{error:{code:'assignment_prerequisite_required'}}});
+      expect(writes).toEqual([]);
+    }
+    const micro=requireMicroTeachingEligibility({from:query} as never,'learner','course','node');
+    if(eligible)await expect(micro).resolves.toMatchObject({activeVersionId:'r1'});
+    else await expect(micro).rejects.toMatchObject({code:'teaching_prerequisite_required'});
+    expect(snapshot.prerequisiteEdges).toEqual([]);
   });
   it('blocks hard dependencies', async () => {
     tables.assignment_dependencies=[{course_id:'course',source_assignment_id:'prior',target_assignment_id:'task',strength:'hard'}];
