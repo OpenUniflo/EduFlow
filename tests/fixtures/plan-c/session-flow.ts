@@ -143,6 +143,29 @@ async function run() {
     assert.deepEqual((await call("second-login","my-receipts")).receipts,original);
     assert.deepEqual((await call(process.env.stranger,"my-receipts")).receipts,[]);
     console.log("PASS restored receipt authorization and frozen input after revocation");
+    const recoveredTasks=(await call(student,"mine")).deliveries.filter(d=>d.courseId===process.env.recovery_course);
+    assert.equal(recoveredTasks.length,1);
+    const task=recoveredTasks[0];
+    if(history.resume){
+      const {releaseId}=await call(student,"delivery",task.id);
+      await call(student,"start",task.id,{releaseId});
+      async function submit(text:string){
+        const payload={releaseId,requestId:crypto.randomUUID(),artifact:{version:2,response:{kind:"answer",text}}};
+        const result=await call(student,"submit",task.id,payload);
+        assert.equal((await call("second-login","submit",task.id,payload)).id,result.id);
+        return result.id;
+      }
+      const first=await submit("After recovery");
+      await call(teacher,"review",first,{status:"needs_revision",feedback:"Please revise"});
+      const second=await submit("After revision");
+      assert.notEqual(first,second);
+      await call(teacher,"review",second,{status:"accepted",feedback:"Reviewed again"});
+      assert.equal((await call("second-login","withdraw",undefined,{id:second})).withdrawn,true);
+    }else{
+      assert.equal(task.latest.status,"needs_revision");
+      assert.equal(task.latest.feedback,"Please revise");
+      assert.equal(history.receipts.find(row=>row.id===task.latest.id).response.text,"After recovery");
+    }
     return;
   }
   const { course, room, point, shared_point } = process.env;
@@ -1702,8 +1725,7 @@ async function run() {
     const originalState=baseRecord();
     assert.equal(JSON.parse(originalState).status,"learned");
     const baseTime=Date.parse((await call(student,"micro")).pathProgress.find(p=>p.pathId===mapReading).completedAt);
-    async function assignPoint(pointId:string,criterion:"submitted"|"accepted",issue=true) {
-      const id=crypto.randomUUID();
+    async function assignPoint(pointId:string,criterion:"submitted"|"accepted",issue=true,id:string=crypto.randomUUID()) {
       query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
         values('${id}','${criterion}','','1','${teacher}',true,'draft')`);
       const state=emptyCourseAuthoringDraft(id);
@@ -1787,6 +1809,9 @@ async function run() {
     await checkBoundaries(false);
     await handIn(optionalDelivery);
     await checkBoundaries(true);
+    if(process.env.PLAN_C_RESTORE_SESSIONS==="1"){
+      await assignPoint(independentPoint,"accepted",true,process.env.recovery_course);
+    }
     const {checkTemplateRounds} = await import("./template-rounds");
     await checkTemplateRounds(call, query, data);
     const {checkCopyIsolation}=await import("./copy-isolation");

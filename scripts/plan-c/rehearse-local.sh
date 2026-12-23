@@ -83,10 +83,11 @@ dump(){
   pg_dump -Fc --no-publications --no-subscriptions "$1" >"$2"
 }
 fingerprint(){
-  sql "$1" <<'SQL' | sha256sum
+  sql "$1" -v ignore_ledger="${2:-false}" <<'SQL' | sha256sum
 select format('select %L, count(*), md5(coalesce(string_agg(to_jsonb(r)::text, '''' order by to_jsonb(r)::text),'''')) from %I.%I r',
   schemaname||'.'||tablename,schemaname,tablename)
 from pg_tables where schemaname in ('auth','public','private','supabase_migrations')
+  and not (:'ignore_ledger'::boolean and schemaname='private' and tablename='learning_point_migration_ledger')
 order by schemaname,tablename
 \gexec
 SQL
@@ -260,7 +261,10 @@ $1
 commit;
 SQL
 }
+# A mapping decision alone may never grant access or change identities, progress or evidence.
+before_mapping=$(fingerprint "$name" true)
 stage ""
+[[ $before_mapping == "$(fingerprint "$name" true)" ]]
 [[ $(sql "$name" -c "select count(*) from private.learning_point_migration_ledger where
  (decision='reference' and position_key like 'added:%') or (decision='copy' and position_key like 'edited:%')
  or (decision='review' and reason='unverified-source' and position_key like 'unknown:%')

@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTAINER = "supabase_db_eduflow-plan-c-bootstrap"
 NETWORK = "supabase_network_eduflow-plan-c-bootstrap"
 DATABASE = "eduflow_session_" + uuid.uuid4().hex
+FIRST_RESTORE = "eduflow_session_" + uuid.uuid4().hex
+SECOND_RESTORE = "eduflow_session_" + uuid.uuid4().hex
 SECRET = secrets.token_hex(48)
 AUTH = "http://127.0.0.1:55467"
 REST = "http://127.0.0.1:55468"
@@ -46,7 +48,7 @@ def seed():
         with client.open(req, timeout=10) as response:
             return json.load(response)
 
-    ids = {key: str(uuid.uuid4()) for key in ("course", "room", "point", "shared_point")}
+    ids = {key: str(uuid.uuid4()) for key in ("course", "room", "point", "shared_point", "recovery_course")}
     sessions = {}
     for role in ("teacher", "student", "other", "stranger", "untouched", "submitted", "returned"):
         payload = {"email": f"sample-{uuid.uuid4()}@example.invalid",
@@ -133,7 +135,7 @@ def run(postgrest, database, check):
 
 def copy_database(source, target):
     # Local synthetic databases only. No URL or database name is accepted from the caller's environment.
-    if source not in ("postgres", DATABASE) or not target.startswith("eduflow_session_"):
+    if (source, target) not in {("postgres", DATABASE), (DATABASE, FIRST_RESTORE), (FIRST_RESTORE, SECOND_RESTORE)}:
         raise ValueError("Unexpected database")
     if read(source, "select string_agg(queue_name,',') from pgmq.list_queues()") != "workflow_v2":
         raise RuntimeError("Unexpected queue inventory")
@@ -155,7 +157,7 @@ def read(database, sql):
     return pg("psql", "-XqAt", "-d", database, "-v", "ON_ERROR_STOP=1", sql=sql).strip()
 
 
-def verify_restore(binary, session):
+def verify_restore(binary, session, source=DATABASE, previous=None):
     # Both HTTP services have stopped. Compare the full logical contents before
     # reopening Auth, which can legitimately update session metadata.
     fingerprint = r"""
@@ -167,17 +169,17 @@ order by schemaname,tablename
 """
     report = (ROOT / "scripts/plan-c/reconcile.sql").read_text()
     micro = (ROOT / "scripts/plan-c/check-micro.sql").read_text()
-    micro_before = read(DATABASE, micro)
+    micro_before = read(source, micro)
     # Every generated class path has a frozen position. Several editions
     # deliberately reuse a path, so counting pinned steps would overstate it.
-    class_count = int(read(DATABASE, """
+    class_count = int(read(source, """
       select count(*) from public.micro_learning_paths
       where class_edition and status='published' and mode='learn' and scope='course';
     """))
     if (class_count < 3 or f"class-position|{class_count}" not in micro_before.splitlines()
             or "review-class-location|" in micro_before):
         raise RuntimeError("Issued Micro path placement mismatch")
-    baseline = read(DATABASE, fingerprint), read(DATABASE, report)
+    baseline = read(source, fingerprint), read(source, report)
     if not all(baseline):
         raise RuntimeError("Missing source inventory")
     counts = json.loads(baseline[1])
@@ -192,18 +194,36 @@ order by schemaname,tablename
           counts["platform"]["attempts"], "attempts,", counts["outputs"]["versions"], "outputs,",
           counts["references"], "pinned inputs")
     # Only generated session fixtures are read. Never print receipt bodies or login tokens.
-    receipts = read(DATABASE, """
+    receipts = read(source, """
       select json_agg(json_build_object('id',s.id,'owner',d.student_id,'created_at',s.created_at,'status',s.status,
-        'feedback',feedback,'withdrawn_at',withdrawn_at,'response',artifact->'response',
+        'feedback',s.feedback,'review',to_jsonb(l),'release',d.release_id,
+        'reviewed',s.reviewed_at,'withdrawn_at',withdrawn_at,'response',artifact->'response',
         'artifact',case when artifact->>'version'='1' then artifact end)
         order by s.created_at,s.id) from public.class_task_submissions s
-        join public.class_task_deliveries d on d.id=s.delivery_id;
+        join public.class_task_deliveries d on d.id=s.delivery_id
+        left join private.class_review_log l on l.submission_id=s.id;
     """)
-    recovered = "eduflow_session_" + uuid.uuid4().hex
+    inventory = json.loads(receipts)
+    if previous is not None:
+        old = {row["id"]: row for row in previous}
+        if {row["id"]: row for row in inventory if row["id"] in old} != old:
+            raise RuntimeError("Earlier receipts changed during resumed writes")
+        added = [row for row in inventory if row["id"] not in old]
+        if len(added) != 2 or {(r["status"], r["feedback"], bool(r["withdrawn_at"])) for r in added} != {
+            ("needs_revision", "Please revise", False), ("accepted", "Reviewed again", True)
+        }:
+            raise RuntimeError("Unexpected receipt delta after reopening")
+        for row in added:
+            review = row["review"] or {}
+            if (row["owner"] != session["student"] or review.get("reviewer_id") != session["teacher"]
+                    or review.get("release_id") != row["release"] or review.get("decision") != row["status"]
+                    or review.get("feedback") != row["feedback"] or review.get("reviewed_at") != row["reviewed"]):
+                raise RuntimeError("Review attribution differs from the resumed submission")
+    recovered = FIRST_RESTORE if previous is None else SECOND_RESTORE
     pg("createdb", "-T", "template0", recovered)
     try:
         started = time.monotonic()
-        copy_database(DATABASE, recovered)
+        copy_database(source, recovered)
         elapsed = round((time.monotonic() - started) * 1000)
         if (read(recovered, fingerprint), read(recovered, report)) != baseline:
             raise RuntimeError("Restored session database differs from the source")
@@ -219,7 +239,7 @@ order by schemaname,tablename
           from private.platform_submission_inputs i join public.learning_attempts a on a.id=i.attempt_id
           where i.input='joined';
         """)
-        restored = dict(json.loads(history), receipts=json.loads(receipts))
+        restored = dict(json.loads(history), receipts=inventory, resume=previous is None)
         env = dict(session, PLAN_C_SESSION_DB=recovered, PLAN_C_RECOVERED_HISTORY=json.dumps(restored))
 
         def check():
@@ -229,6 +249,10 @@ order by schemaname,tablename
         run(binary, recovered, check)
         print("PASS recovered login and history", "dump_restore_ms=", elapsed,
               "through_api_check_ms=", round((time.monotonic() - started) * 1000))
+        if previous is None:
+            verify_restore(binary, session, recovered, inventory)
+        else:
+            print("PASS A10 second recovery preserved earlier receipts, two new writes, reviews and withdrawal")
     finally:
         pg("dropdb", "--if-exists", recovered)
 
