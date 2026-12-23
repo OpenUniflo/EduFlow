@@ -23,15 +23,21 @@ def replay_mode(path, mode, identity, run, attempt, files, history):
     return result['inventory']
 
 
+def verify_pair(default, preview, expected):
+    require(default == preview, 'different inventory across modes')
+    require(default == expected, f'unreviewed inventory drift: {default}')
+
+
 def main(directory):
     identity = candidate()
     require(identity['commit'] == os.environ['GITHUB_SHA'], 'stale checkout')
     files, history = expected_files(), inventory(PLAN.read_text())
     run, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
-    fingerprints = {replay_mode(directory/f'plan-c-{mode}-{attempt}', mode, identity, run, attempt,
-                                files, history) for mode in ('default','preview')}
-    require(len(fingerprints) == 1, 'different suites across modes')
-    print('Recomputed both full suites:', identity['commit'], fingerprints.pop())
+    fingerprints = [replay_mode(directory/f'plan-c-{mode}-{attempt}', mode, identity, run, attempt,
+                                files, history) for mode in ('default','preview')]
+    pin = Path(__file__).with_name('suite-inventory.sha256').read_text().strip()
+    verify_pair(*fingerprints, pin)
+    print('Recomputed both full suites:', identity['commit'], fingerprints[0])
 
 
 if __name__ == '__main__':

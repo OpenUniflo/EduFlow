@@ -71,3 +71,52 @@ class ReworkTests(unittest.TestCase):
         self.ledger['attempts'][-1]['manifest'] = self.save(folder,'manifest.json',spec)['sha256']
         with self.assertRaisesRegex(ValueError,'requirements changed'):
             self.check()
+
+    def test_interrupt_never_passes_but_does_not_erase_a_later_run(self):
+        def interrupt(n):
+            folder=self.root/str(n)
+            index=read(folder/'index.json')
+            index['finished']=False
+            self.save(folder,'index.json',index)
+        interrupt(1)
+        result=self.check()
+        self.assertEqual(result['rounds'][1]['counts'],{'interrupted':3})
+        self.assertTrue(result['scopedPass'])
+        interrupt(2)
+        self.assertFalse(self.check()['scopedPass'])
+
+    def test_context_cannot_quietly_change_to_default(self):
+        folder = self.root/'2'
+        spec = read(folder/'manifest.json')
+        spec['contexts']['local']['mode']='default'
+        self.ledger['attempts'][-1]['manifest'] = self.save(folder,'manifest.json',spec)['sha256']
+        index = read(folder/'index.json')
+        index.update(manifest=self.ledger['attempts'][-1]['manifest'],observations=[])
+        self.save(folder,'index.json',index)
+        with self.assertRaisesRegex(ValueError,'context changed'):
+            self.check()
+
+    def test_add_discovered_dependency_without_rewriting_old_evidence(self):
+        folder=self.root/'0'
+        spec=read(folder/'manifest.json')
+        del spec['steps']['records']
+        pin=self.save(folder,'manifest.json',spec)['sha256']
+        index=read(folder/'index.json')
+        index.update(manifest=pin,observations=index['observations'][:2])
+        self.save(folder,'index.json',index)
+        self.ledger['attempts'][0]['manifest']=pin
+        self.ledger['attempts'][1]['additionReason']='Found an extra consumer'
+        result=self.check()
+        self.assertEqual(result['rounds'][1]['added'],['records'])
+        self.assertTrue(result['scopedPass'])
+        del self.ledger['attempts'][1]['additionReason']
+        with self.assertRaisesRegex(ValueError,'addition'):
+            self.check()
+
+    def test_no_retroactive_omission_even_when_latest_is_complete(self):
+        folder=self.root/'1'
+        spec=read(folder/'manifest.json')
+        del spec['steps']['attempt']
+        self.ledger['attempts'][1]['manifest']=self.save(folder,'manifest.json',spec)['sha256']
+        with self.assertRaisesRegex(ValueError,'requirements changed'):
+            self.check()

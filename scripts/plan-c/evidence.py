@@ -177,18 +177,43 @@ def recheck(root, ledger, pinned):
     require(expected and ledger['issue'] and ledger['origin'] >= ledger['responsible'] >= 0,
             'missing impact analysis')
     seen, rounds = set(), []
+    previous, contexts = set(), {}
     for entry in ledger['attempts']:
         folder = (root / entry['folder']).resolve()
         require(folder.is_relative_to(root.resolve()), 'outside evidence root')
         spec, index = read(folder/'manifest.json'), read(folder/'index.json')
         require(spec['run'] not in seen, 'run already used')
         seen.add(spec['run'])
-        # A new attempt cannot omit a downstream consumer or replace its test oracle.
-        require(encode(spec['steps']) == encode(expected), 'affected steps or requirements changed')
+        # Preserve the original manifests. A discovery may add a test, never
+        # replace its oracle or remove a consumer from any subsequent run.
+        steps = set(spec['steps'])
+        require(previous <= steps <= expected.keys() and
+                all(encode(spec['steps'][k]) == encode(expected[k]) for k in steps),
+                'affected steps or requirements changed')
+        added = sorted(steps - previous) if previous else []
+        require(not added or entry.get('additionReason'), 'unexplained scope addition')
+        previous = steps
+        verify_plan(spec)
+        for key, value in spec['contexts'].items():
+            # Builds change with the candidate. Modes, environment and feature
+            # configuration are distinct obligations and cannot trade places.
+            scope = encode({k:v for k,v in value.items() if k != 'build'})
+            require(contexts.setdefault(key,scope)==scope, 'context changed between attempts')
         require(entry['reason'] and entry['reviewer'], 'missing reason or review')
-        result = replay(spec, index, folder, entry['manifest'])
+        if index.get('finished') is False:
+            require(digest(encode(spec))==entry['manifest']==index['manifest'] and
+                    spec['run']==index['run'] and spec['candidate']==index['before'],
+                    'unidentified interruption')
+            interrupted = [dict(step=k,scope=s,status='interrupted') for k in sorted(steps)
+                           for s in sorted(expected[k]['expected'])]
+            result = dict(run=spec['run'],manifest=entry['manifest'],exit=None,scopedPass=False,
+                          counts=dict(interrupted=len(interrupted)),steps=interrupted)
+        else:
+            result = replay(spec, index, folder, entry['manifest'])
         rounds.append(dict(result, candidate=spec['candidate'], reason=entry['reason'],
+                           added=added, additionReason=entry.get('additionReason'),
                            reviewer=entry['reviewer']))
+    require(previous == expected.keys(), 'affected steps or requirements changed')
     require(rounds[-1]['candidate'] == ledger['target'], 'stale final attempt')
     return dict(issue=ledger['issue'], rounds=rounds, scopedPass=rounds[-1]['scopedPass'])
 

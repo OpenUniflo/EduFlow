@@ -102,3 +102,27 @@ class ReplayControls(unittest.TestCase):
         self.save('observations',self.raw)
         with self.assertRaisesRegex(ValueError,'failed'):
             self.check()
+
+    def test_same_deletion_in_both_modes_is_not_consensus(self):
+        from ci_gate import verify_pair
+        from suite import evaluate
+        # A new checkout could lose the same test on both sides. The remaining
+        # tests still agree with git and both reports still show success.
+        base=self.check()
+        self.raw['testResults'][0]['assertionResults'].append(
+            dict(title="enforces authorization",ancestorTitles=["guard"],status="passed"))
+        self.raw.update(numPassedTests=2,numTotalTests=6)
+        original=evaluate(self.process,self.raw,self.files,self.history,False)['inventory']
+        verify_pair(original,original,original)
+        for left,right in [(base,base),(base,original),(original,base)]:
+            with self.assertRaisesRegex(ValueError,'inventory'):
+                verify_pair(left,right,original)
+
+    def test_gate_invokes_inventory_check(self):
+        from unittest.mock import patch
+        from ci_gate import main
+        with patch.dict('os.environ',GITHUB_SHA=self.identity['commit'],GITHUB_RUN_ID='one',GITHUB_RUN_ATTEMPT='1'), \
+             patch('ci_gate.candidate',return_value=self.identity), \
+             patch('ci_gate.replay_mode',return_value=self.check()), \
+             self.assertRaisesRegex(ValueError,'inventory'):
+            main(self.path)

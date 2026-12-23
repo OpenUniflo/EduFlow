@@ -1431,13 +1431,18 @@ async function run() {
     const standaloneState={...authoring,addedKnowledgeCandidates:[...authoring.addedKnowledgeCandidates,
       {id:following,title:"Follow",description:"",chapterId:"ch"}],
       addedDependencies:[{id:followEdge,source:practicePoint,target:following,relation:"prerequisite",strength:"hard",reason:"Required"}]};
-    await call(teacher,"save",null,{expectedRevision:2,state:standaloneState,previewRuntime:standaloneRuntime},200,standalone);
+    // The full A11 case adds a dependent point. The separate parity run
+    // publishes the same one-point curriculum on all three scopes.
+    const compareScopesOnly=process.env.PLAN_C_THREE_SCOPES==="1";
+    const lesson=compareScopesOnly ? {state:authoring,previewRuntime:runtime}
+      : {state:standaloneState,previewRuntime:standaloneRuntime};
+    await call(teacher,"save",null,{expectedRevision:2,...lesson},200,standalone);
     await call(teacher,"publish-platform",null,{expectedRevision:1},409,standalone);
     const publish={expectedRevision:3};
     await call(other,"publish-platform",null,publish,404,standalone);
     await call(teacher,"publish-platform",null,publish,409,standalone);
     const report=await courseReadiness(client,standalone,true);
-    assert.equal(report.total,2);
+    assert.equal(report.total,compareScopesOnly?1:2);
     assert.equal(query(`select lifecycle from public.courses where id='${standalone}'`),"draft");
     const released=await call(teacher,"publish-platform",null,{...publish,readinessDigest:report.digest},200,standalone);
     assert.equal(released.published,true);
@@ -1465,6 +1470,14 @@ async function run() {
     const recordCount=()=>query(`select (select count(*) from public.user_knowledge_states where node_id='${practicePoint}') +
       (select count(*) from public.knowledge_evidence where node_id='${practicePoint}')`);
     assert.equal(recordCount(),"0");
+    if (compareScopesOnly) {
+      const {observeThreeScopes}=await import("./three-scopes");
+      const pin={revisionId:practicePoint+":r1",title:"Practice",description:"",supplement:""};
+      await observeThreeScopes({call,query,student,teacher,course:standalone,task:practiceId,
+        point:practicePoint,state:{...emptyCourseAuthoringDraft(standalone),pointReferences:{[practicePoint]:pin}},
+        runtime,route:standaloneRoute,recordCount});
+      return;
+    }
     await call(student,"learning",null,{...publicPractice,action:"start-assignment"});
     const savedScope=await call(student,"open-platform-outputs",null,{course:standalone,task:practiceId});
     const retainedOutput=await call(student,"save-output",{id:savedScope.id,platform:"1",releaseId:savedScope.releaseId},
