@@ -1,3 +1,4 @@
+import { setReadingRequirement } from "../authoring/readingRequirement";
 import { PointCopyEditor } from "../authoring/PointCopyEditor";
 import {MicroAuthoringEditor} from "../authoring/MicroAuthoringEditor";
 import {DraftMicroPreview} from "../authoring/DraftMicroPreview";
@@ -227,9 +228,16 @@ function Editor({
     }
     return {...draft,learningNotes,pointReferences};
   }
-  async function forkPoint(text:string,id:string){
+  function saveReading(seconds:number|null) {
+    try {
+      void commit(setReadingRequirement(draft,node,seconds));
+    } catch (error) {
+      fail((error as Error).message);
+    }
+  }
+  async function forkPoint(text:string,id:string,seconds:number|null){
     if (!reference || busy || copySource!==node) return false;
-    const next=copyReferencedPoint(draft,node,id,text);
+    const next=setReadingRequirement(copyReferencedPoint(draft,node,id,text),id,seconds);
     if(!await commit(next)) return false;
     setCopySource(undefined);
     dropBuffer(node);
@@ -595,14 +603,13 @@ function Editor({
         {owned.data?.learningPoints && !preview && draft.addedKnowledgeCandidates.some(c=>c.id===node) && (
           <><label><input type="checkbox" checked={draft.requiredReadings?.includes(node)??false}
             disabled={busy || (!selected.content.trim() && !draft.requiredReadings?.includes(node))}
-            onChange={event=>void commit({...draft,requiredReadings:event.target.checked
-              ? [...(draft.requiredReadings??[]),node] : draft.requiredReadings?.filter(id=>id!==node)})}/>
+            onChange={event=>saveReading(event.target.checked ? 0 : null)}/>
             要求学生确认读完本点正文</label>
           {draft.requiredReadings?.includes(node) && <form key={node+"-"+(draft.readingSeconds?.[node]??0)}
             onSubmit={event=>{
               event.preventDefault();
               const seconds=Number(new FormData(event.currentTarget).get("seconds"));
-              void commit({...draft,readingSeconds:{...draft.readingSeconds,[node]:seconds}});
+              saveReading(seconds);
             }}>
             <label>最低阅读秒数（0 表示不限）
               <input name="seconds" type="number" min={0} max={86400} step={1} required

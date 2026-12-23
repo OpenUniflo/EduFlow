@@ -1,3 +1,5 @@
+import { ReadingFields } from "./ReadingFields";
+import { validReading } from "./readingRequirement";
 import { useEffect, useRef, useState } from "react";
 import { referenceBody, type PointReference } from "../learningPoints/reference";
 
@@ -7,13 +9,14 @@ type Props = {
   disabled: boolean;
   saveError?: string;
   cancel: () => void;
-  save: (text: string, copyId: string) => Promise<boolean>;
+  save: (text: string, copyId: string, seconds: number | null) => Promise<boolean>;
 };
 
 export function PointCopyEditor({ reference, supplement, disabled, cancel, save, saveError }: Props) {
   // One identity per editing session, including retries after an uncertain save.
   const [id] = useState(() => "draft-knowledge-" + crypto.randomUUID());
   const [text, setText] = useState(() => referenceBody({...reference, supplement}));
+  const [seconds, setSeconds] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
@@ -24,12 +27,12 @@ export function PointCopyEditor({ reference, supplement, disabled, cancel, save,
     return () => window.removeEventListener("beforeunload", protect);
   }, []);
   async function confirm() {
-    if (disabled || saving.current) return;
+    if (disabled || saving.current || !validReading(text, seconds)) return;
     saving.current = true;
     setPending(true);
     setError("");
     try {
-      if (!await save(text, id)) setError("未保存。请核对草稿版本后重试。");
+      if (!await save(text, id, seconds)) setError("未保存。请核对草稿版本后重试。");
     } catch (e) {
       setError(e instanceof Error ? e.message : "无法创建副本。");
     } finally {
@@ -42,8 +45,9 @@ export function PointCopyEditor({ reference, supplement, disabled, cancel, save,
     <label className="course-authoring-field"><span>副本正文</span>
       <textarea aria-label="副本正文" disabled={locked} rows={6} value={text} onChange={e => setText(e.target.value)}/>
     </label>
+    <ReadingFields body={text} disabled={locked} seconds={seconds} change={setSeconds}/>
     {(saveError || error) && <p role="alert">{saveError || error}</p>}
     <button type="button" className="atlas-secondary" disabled={locked} onClick={cancel}>取消</button>
-    <button type="button" className="atlas-secondary" disabled={locked} onClick={() => void confirm()}>确认创建副本并保存</button>
+    <button type="button" className="atlas-secondary" disabled={locked || !validReading(text, seconds)} onClick={() => void confirm()}>确认创建副本并保存</button>
   </>;
 }

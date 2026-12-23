@@ -1,3 +1,5 @@
+import { ReadingFields } from "./ReadingFields";
+import { validReading } from "./readingRequirement";
 import { useEffect, useRef, useState } from "react";
 import { classRequest } from "../classroom/client";
 import { PointCopyEditor } from "./PointCopyEditor";
@@ -8,12 +10,15 @@ type Props = {
   reference?: PointReference;
   body: string;
   disabled: boolean;
-  save: (text: string, copyId?: string, upgrade?: PointReference) => Promise<boolean>;
+  reading?: number | null;
+  save: (text: string, copyId?: string, upgrade?: PointReference, seconds?: number | null) => Promise<boolean>;
 };
 
-export function PlatformPointBody({ node, reference, body, disabled, save }: Props) {
+export function PlatformPointBody({ node, reference, body, disabled, reading = null, save }: Props) {
   const original = reference?.supplement ?? body;
   const [notes, setNotes] = useState(original);
+  const [seconds, setSeconds] = useState(reading);
+  const unchanged = notes === original && seconds === reading;
   const [copying, setCopying] = useState(false);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
@@ -32,18 +37,18 @@ export function PlatformPointBody({ node, reference, body, disabled, save }: Pro
     }
   }
   useEffect(() => {
-    if (copying || notes === original) return;
+    if (copying || unchanged) return;
     const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
-  }, [copying, notes, original]);
+  }, [copying, unchanged]);
   const saving = useRef(false);
   async function submit(upgrade?: PointReference) {
     if (disabled || saving.current) return;
     saving.current = true;
     setError("");
     try {
-      if (!await save(notes, undefined, upgrade))
+      if (!await save(notes, undefined, upgrade, reference ? undefined : seconds))
         setError("未保存。请核对草稿版本后重试。");
     } catch (e) {
       setError(e instanceof Error ? e.message : "无法保存学习点。");
@@ -66,13 +71,14 @@ export function PlatformPointBody({ node, reference, body, disabled, save }: Pro
       <button className="atlas-secondary" disabled={disabled} onClick={() => void submit(latest)}>升级本课引用</button>
     </> : copying && reference ?
       <PointCopyEditor reference={reference} supplement={notes} disabled={disabled}
-        cancel={() => setCopying(false)} save={save}/>
+        cancel={() => setCopying(false)} save={(text, id, value) => save(text, id, undefined, value)}/>
       : <>
       <label className="course-authoring-field"><span>{reference ? "本课补充" : "副本正文"}</span>
         <textarea aria-label={reference ? "本课补充" : "副本正文"} disabled={disabled || checking} rows={5} value={notes} onChange={e => setNotes(e.target.value)}/>
       </label>
-      <button className="atlas-secondary" disabled={disabled || notes === original} onClick={() => void submit()}>
-        {reference ? "保存本课补充" : "保存副本正文"}
+      {!reference && <ReadingFields body={notes} seconds={seconds} disabled={disabled} change={setSeconds}/>}
+      <button className="atlas-secondary" disabled={disabled || unchanged || !validReading(notes, seconds)} onClick={() => void submit()}>
+        {reference ? "保存本课补充" : "保存副本正文和阅读要求"}
       </button>
       {reference && <button className="atlas-secondary" disabled={disabled || checking || notes !== original}
         onClick={() => void checkSource()}>{checking ? "正在核对…" : "检查原点更新"}</button>}

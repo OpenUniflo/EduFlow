@@ -15,7 +15,7 @@
 | A07 | check-sessions.py、check-ledger.sql，第 112 批，托管双会话重试、批阅与撤回两种时序 | c741a4e 托管平台三次响应丢弃与新会话重试、两种时序和并发均通过，撤回后有效证据为零 |
 | A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | c741a4e 同设备改版、退班、换号与重连，三次请求同一标识，无越权、无误完成 |
 | A09 | receiptLinks、classSearch、classTasks，第 115 批，托管记录与作品逐份打开两班回执并返回 | b4c2f0d 两班 12 份回答，记录、作品、首页、搜索、任务、教师批阅和助手接口核对通过，返回位置偏差为零 |
-| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122、127 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | 1594e32 本机连续两轮、四个恢复点通过。尚无托管切换窗口实测 |
+| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122、127 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | ec3d3f5 本机连续两轮、四个恢复点通过。尚无托管切换窗口实测 |
 | A11 | classPlacement、studentPractice，第 60、64、108、109 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
 | A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | dd02e19 托管三轮移除再恢复关联，两份提交详情、知识和证据不变。失效位置和显式依赖为隔离结果 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 6f1abef 托管阅读升级到混合学习点通过。dd02e19 托管跨章混合必做选做、退回重交和通过只计一次。平台两种顺序有回归用例 |
@@ -47,7 +47,7 @@
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 第 128 批隔离接管、授权移除、重加、千点分页撤权和筛选坐标核对，待同版助手联验 |
 | A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器托管保存补充 | 第 132 批托管移除课程补充，隔离库拒绝冒用原修订，导入降级另见单测 |
-| A42 | courseReferences、platformReferences，第 118 批平台正文副本取消、失败重试、二次编辑，托管验证副本绑定 | 138b5a0 两个托管入口取消、保存失败和重试后只建一个副本。第 140 批 courseAuthoringDraft 覆盖移除和移动篇章、重复课时。仍需分别对照选做、时长和必修 |
+| A42 | courseReferences、platformReferences，第 118 批平台正文副本取消与重试，第 140 批 courseAuthoringDraft 移动位置，第 141 批 readingRequirement、PointCopyEditor 副本必读与时长 | 138b5a0 两个托管入口正文转副本重试仅建一份。ec3d3f5 托管移除、暂存、重载、重新安排均不建副本。仍需分别对照选做、时长和必修 |
 | A43 | pointProgress、classPointProgress、session-flow，第 113 批，助手路线校验新旧修订 | 4bb3c5a 追加题获通过，公共记录仍为空，原要求完成后立即已学。待评价与已通过的区别见第 131 批 |
 | A44 | pointProgress、courseReferences，第 120 批隔离双班同名、同材料、同模板，反向完成与第三班再次发放 | 4bb3c5a 托管双向完成、第三班再发放、原点证据和六份回执核对通过 |
 | A45 | courseReferences、outputContract，第 118 批模拟平台保留旧版与升级，托管转副本后已发课程快照不变 | 第 132 批 reference-upgrade，隔离库主动升级、转副本、缺字段和回执通过。托管只读原点，复核其余步骤 |

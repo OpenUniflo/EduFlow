@@ -1,3 +1,4 @@
+import { readingRequirement, setReadingRequirement } from "../authoring/readingRequirement";
 import {editCourseMicro,resumeCourseMicro} from "../authoring/microEdits";
 import {planCoursePointRemoval} from "../authoring/pointRemoval";
 import { ArticleDraftForm } from "../authoring/ArticleDraftForm";
@@ -374,11 +375,12 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
     return true;
   }
 
-  async function savePointBody(node: string, text: string, copyId?: string, upgrade?: PointReference) {
+  async function savePointBody(node: string, text: string, copyId?: string, upgrade?: PointReference, seconds?: number | null) {
     const current = draftRef.current;
     if (!current || current !== draftState || !effectiveBaseRuntime || !runtime || pendingSave) return false;
-    const next = upgrade ? upgradePinnedReference(current,node,upgrade)
+    const edited = upgrade ? upgradePinnedReference(current,node,upgrade)
       : editPlatformPoint(current, runtime, node, text, copyId);
+    const next = seconds === undefined ? edited : setReadingRequirement(edited,copyId ?? node,seconds);
     if (!await commitStaged(current,next,true)) return false;
     if (copyId) selectAnchor({kind:"knowledge",id:copyId});
     return true;
@@ -643,9 +645,10 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
     const copy = draftState?.addedKnowledgeCandidates.find(c => c.id === node.id && c.copiedFrom);
     if (experience === "design") return <>
       {coursePreviewEnabled && designEnabled && draftState && (reference || copy)
-        ? <PlatformPointBody node={node.id} key={JSON.stringify([node.id,reference,copy?.description])}
+        ? <PlatformPointBody node={node.id} key={JSON.stringify([node.id,reference,copy?.description,readingRequirement(draftState,node.id)])}
             reference={reference} body={copy?.description ?? ""} disabled={pendingSave}
-            save={(text,id,upgrade) => savePointBody(node.id,text,id,upgrade)}/>
+            reading={copy ? readingRequirement(draftState,node.id) : null}
+            save={(text,id,upgrade,seconds) => savePointBody(node.id,text,id,upgrade,seconds)}/>
         : <section className="atlas-drawer-section"><h3>Knowledge Metadata</h3><p><strong>{node.id}</strong> · {node.knowledge.type} · {node.knowledge.scope}</p><p>{node.description}</p></section>}
       <section className="atlas-drawer-section"><h3>所属 Chapter / CurriculumCoverage</h3><label className="course-authoring-field"><span>移动到篇章</span><select value={node.chapterId} onChange={(event)=>updateAuthoringDraft((state)=>moveCourseKnowledge(state,node.id,event.target.value))}>{runtime!.chapters.map((chapter)=><option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label><div className="atlas-requirement-list">{node.curriculumContexts.map((context) => <div className="atlas-requirement" key={context.id}><span className="atlas-requirement-icon ready">{context.lessonOrder}</span><span>{courseChapters.find((chapter) => chapter.id === context.chapterId)?.title}<small>{context.role} · order {context.order}</small></span></div>)}</div></section>
       <section className="atlas-drawer-section"><h3>前置 / 后继</h3><p>{courseSkillTreeEdges.filter((edge) => edge.target === node.id).length} 前置 · {courseSkillTreeEdges.filter((edge) => edge.source === node.id).length} 后继</p></section>
