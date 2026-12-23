@@ -13,8 +13,13 @@ import uuid
 import jwt
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTAINER = "supabase_db_eduflow-plan-c-bootstrap"
-NETWORK = "supabase_network_eduflow-plan-c-bootstrap"
+INSTANCE = os.getenv("PLAN_C_LOCAL_INSTANCE", "")
+if INSTANCE and not (INSTANCE.isascii() and INSTANCE.isdigit() and len(INSTANCE) <= 8):
+    raise ValueError("Invalid local instance")
+PROJECT = "eduflow-plan-c-bootstrap" + ("-" + INSTANCE if INSTANCE else "")
+CONTAINER = "supabase_db_" + PROJECT
+NETWORK = "supabase_network_" + PROJECT
+DB_PORT = "57322" if INSTANCE else "54322"
 DATABASE = "eduflow_session_" + uuid.uuid4().hex
 FIRST_RESTORE = "eduflow_session_" + uuid.uuid4().hex
 SECOND_RESTORE = "eduflow_session_" + uuid.uuid4().hex
@@ -98,8 +103,8 @@ def seed():
 def run(postgrest, database, check):
     info = json.loads(subprocess.check_output(["docker", "inspect", CONTAINER]))[0]
     pw = quote(dict(pair.split("=", 1) for pair in info["Config"]["Env"])["POSTGRES_PASSWORD"], safe="")
-    if not any(port["HostPort"] == "54322" for port in info["NetworkSettings"]["Ports"]["5432/tcp"]):
-        raise RuntimeError("Expected bootstrap on port 54322")
+    if not any(port["HostPort"] == DB_PORT for port in info["NetworkSettings"]["Ports"]["5432/tcp"]):
+        raise RuntimeError(f"Expected bootstrap on port {DB_PORT}")
     env = dict(GOTRUE_API_HOST="0.0.0.0", GOTRUE_API_PORT="9999", API_EXTERNAL_URL=AUTH,
                GOTRUE_SITE_URL="http://127.0.0.1:5158", GOTRUE_DB_DRIVER="postgres",
                GOTRUE_DB_DATABASE_URL=f"postgres://supabase_auth_admin:{pw}@{CONTAINER}:5432/{database}?sslmode=disable",
@@ -112,7 +117,7 @@ def run(postgrest, database, check):
          "-p", "127.0.0.1:25467:9999", *[v for key in env for v in ("-e", key)], image],
         env={**os.environ, **env}, text=True).strip()
     try:
-        rest_env = dict(PGRST_DB_URI=f"postgres://authenticator:{pw}@127.0.0.1:54322/{database}",
+        rest_env = dict(PGRST_DB_URI=f"postgres://authenticator:{pw}@127.0.0.1:{DB_PORT}/{database}",
                         PGRST_DB_SCHEMAS="public", PGRST_DB_ANON_ROLE="anon", PGRST_JWT_SECRET=SECRET,
                         PGRST_SERVER_HOST="127.0.0.1", PGRST_SERVER_PORT="25468")
         rest = subprocess.Popen([postgrest], env=rest_env, stderr=subprocess.DEVNULL)

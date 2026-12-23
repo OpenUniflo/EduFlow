@@ -44,3 +44,24 @@ it("separates the previous schema from the upgrade without any linked project",a
     await rm(project,{recursive:true,force:true});
   }
 });
+
+it.each([
+  [false, "bootstrap", "57322"],
+  [true, "upgrade", "58322"],
+] as const)("prepares a separate local instance for upgrade=%s", async (upgrade, name, port) => {
+  const project = await prepareLocalBootstrap({ upgrade, instance: "42" });
+  try {
+    const config = await readFile(join(project, "supabase/config.toml"), "utf8");
+    expect(config).toContain(`project_id = "eduflow-plan-c-${name}-42"`);
+    expect(config).toContain(`port = ${port}`);
+    expect(config).not.toContain("[remotes.");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+it("rejects arbitrary local targets", async () => {
+  for (const instance of ["../example", "remote", "123456789", "1\n", "1:54322"]) {
+    await expect(prepareLocalBootstrap({ instance })).rejects.toThrow("Invalid local instance");
+  }
+});

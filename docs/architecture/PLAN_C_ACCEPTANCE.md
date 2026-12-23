@@ -15,7 +15,7 @@
 | A07 | check-sessions.py、check-ledger.sql，第 112 批，托管双会话重试、批阅与撤回两种时序 | c741a4e 托管平台三次响应丢弃与新会话重试、两种时序和并发均通过，撤回后有效证据为零 |
 | A08 | microOutbox，第 63、90、91、103–105 批，托管退班、换账号、换版 | c741a4e 同设备改版、退班、换号与重连，三次请求同一标识，无越权、无误完成 |
 | A09 | receiptLinks、classSearch、classTasks，第 115 批，托管记录与作品逐份打开两班回执并返回 | b4c2f0d 两班 12 份回答，记录、作品、首页、搜索、任务、教师批阅和助手接口核对通过，返回位置偏差为零 |
-| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122、127 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | ad7b52e 本机连续两轮、四个恢复点通过。尚无托管切换窗口实测 |
+| A10 | rehearse-local.sh、replay-ledger.sql、check-sessions.py，第 88、89、94、102、106、122、127 批，隔离库二次恢复核对新增提交、退回、通过及撤回 | 第 145 批 272 份迁移，空库与升级库逐项对齐。两轮回退及旧发放恢复通过，真实登录恢复后回执 24→26。未切换托管库 |
 | A11 | classPlacement、studentPractice，第 60、64、108、109 批，隔离库同点双发布、双轮批阅、零证据 | 托管复核首页、路线、搜索、助手及作品入口 |
 | A12 | 第 65、110 批，隔离库关联增删、旧证据、附件和依赖对照 | dd02e19 托管三轮移除再恢复关联，两份提交详情、知识和证据不变。失效位置和显式依赖为隔离结果 |
 | A13 | chapterScope、studentPractice，第 70、83 批 | 6f1abef 托管阅读升级到混合学习点通过。dd02e19 托管跨章混合必做选做、退回重交和通过只计一次。平台两种顺序有回归用例 |
@@ -45,7 +45,7 @@
 | A37 | outputSnapshot、classPractice，第 68、80、93 批 | 1594e32 托管真实双案例、单字段同步、另一会话选用提交和教师审阅，未测两台物理设备 |
 | A38 | outputConnections、outputContract、session-flow 第 93 批，runSources 第 126 批 | 246f7c3 托管双字段合并、改选后保存原版本、双下游运行及独立撤销。第 128 批隔离平台浏览器复核原输入及提交计数 |
 | A39 | classMapPoints、atlasVisibility，第 78、88、92 批 | 第 128 批隔离接管、重加与筛选坐标；第 144 批千点分页撤权、双登录助手和计数同版核验 |
-| A40 | bootstrap、check-upgrade.sh、rehearse-local.sh | 隔离空库与存量库同版重跑，不引入任何开发账号至生产 |
+| A40 | bootstrap、check-upgrade.sh、rehearse-local.sh、check-isolation.sql | 第 145 批按迁移编号逐项复核，拒绝旧模板。托管旧工作流关闭、私有文件隔离通过。未向生产写入 |
 | A41 | courseReferences、platformReferences，第 107 批，双教师与引用保存，第 118 批平台编辑器托管保存补充 | 第 132 批托管移除课程补充，隔离库拒绝冒用原修订，导入降级另见单测 |
 | A42 | courseReferences、platformReferences，第 118 批平台正文副本取消与重试，第 140 批 courseAuthoringDraft 移动位置，第 141 批 readingRequirement、PointCopyEditor 副本必读与时长，第 142 批 microEdits 删减单元和步骤，第 143 批 session-flow 平台副本发放权限 | 第 142、143 批托管两个编辑器使用合成来源发班并读回。第 144 批 copy-micro 在隔离库真实读取非空公开路径，双入口删减、发布及独立完成 |
 | A43 | pointProgress、classPointProgress、session-flow，第 113 批，助手路线校验新旧修订 | 4bb3c5a 追加题获通过，公共记录仍为空，原要求完成后立即已学。待评价与已通过的区别见第 131 批 |

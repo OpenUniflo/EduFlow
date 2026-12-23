@@ -2,6 +2,8 @@
 # Local synthetic bootstrap only. No linked project, DB URL, host dump or credentials.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source scripts/plan-c/local-candidate.sh bootstrap
+check_local_candidate
 fixture=tests/fixtures/plan-c/course-release.sql
 [[ $(tail -1 "$fixture") == "rollback;" ]]
 # Commit only in the scratch database. The database and archive never leave Docker.
@@ -22,7 +24,7 @@ fixture=tests/fixtures/plan-c/course-release.sql
   cat scripts/plan-c/verify-preview.sql
   echo "-- end verification"
   cat scripts/plan-c/reconcile.sql
-} | docker exec -i -e "REHEARSAL_MODE=${1:-}" supabase_db_eduflow-plan-c-bootstrap bash -c "$(cat <<'INNER'
+} | docker exec -i -e "REHEARSAL_MODE=${1:-}" "$container" bash -c "$(cat <<'INNER'
 set -euo pipefail
 export PGUSER=supabase_admin PGHOST=/var/run/postgresql
 export PGOPTIONS="-c lock_timeout=3s -c statement_timeout=60s"

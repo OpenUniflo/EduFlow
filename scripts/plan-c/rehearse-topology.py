@@ -1,10 +1,15 @@
 """Pipe the JSON array returned by legacy-topology.sql on stdin. Local rollback only."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 here = Path(__file__).parent
+instance = os.getenv("PLAN_C_LOCAL_INSTANCE", "")
+if instance and not (instance.isascii() and instance.isdigit() and len(instance) <= 8):
+    raise ValueError("Invalid local instance")
+container = "supabase_db_eduflow-plan-c-bootstrap" + ("-" + instance if instance else "")
 rows = json.load(sys.stdin)
 fields = {"cohort", "course", "edition", "chapter", "point", "tasks"}
 if not isinstance(rows, list) or not rows or any(
@@ -56,7 +61,7 @@ end $$;
 rollback;
 """
 subprocess.run(
-    ["docker", "exec", "-i", "supabase_db_eduflow-plan-c-bootstrap",
+    ["docker", "exec", "-i", container,
      "psql", "-U", "postgres", "-XqAt", "-v", "ON_ERROR_STOP=1"],
     input=sql, text=True, check=True,
 )

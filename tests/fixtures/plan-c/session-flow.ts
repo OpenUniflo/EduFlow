@@ -9,6 +9,9 @@ import assert from "node:assert/strict";
 // Run exclusively through scripts/plan-c/check-sessions.py against its disposable database.
 const { PLAN_C_SESSION_DB: database } = process.env;
 assert.match(database ?? "", /^eduflow_session_[0-9a-f]{32}$/);
+const instance = process.env.PLAN_C_LOCAL_INSTANCE ?? "";
+assert.match(instance, /^[0-9]{0,8}$/);
+const localContainer = "supabase_db_eduflow-plan-c-bootstrap" + (instance ? `-${instance}` : "");
 const { student, teacher, LOCAL_TOKEN } = process.env;
 const base = "http://127.0.0.1:54321";
 Object.assign(process.env, {
@@ -518,7 +521,7 @@ async function run() {
         [
           "exec",
           "-i",
-          "supabase_db_eduflow-plan-c-bootstrap",
+          localContainer,
           "psql",
           "-X",
           "-U",

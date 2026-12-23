@@ -23,7 +23,10 @@ then return; end if;
 ${guard}`);
 }
 
-export async function prepareLocalBootstrap({ upgrade = false } = {}) {
+export async function prepareLocalBootstrap({ upgrade = false, instance = "" } = {}) {
+  if (typeof instance !== "string" || (instance && !/^[0-9]{1,8}$/.test(instance))) {
+    throw new Error("Invalid local instance");
+  }
   const workdir = await mkdtemp(join(tmpdir(), "eduflow-local-"));
   const dest = join(workdir, "supabase");
   await mkdir(join(dest, "migrations"), { recursive: true });
@@ -39,6 +42,11 @@ export async function prepareLocalBootstrap({ upgrade = false } = {}) {
       .replace(/^(\w*port = )5432(\d)$/gm, (_, prefix, digit) => prefix + "5632" + digit);
     await mkdir(candidate);
   }
+  if (instance) {
+    config = config.replace(/^(project_id = "eduflow-plan-c-\w+)"/m, `$1-${instance}"`)
+      .replace(/^(\w*port = )5[46]32(\d)$/gm,
+        (_, prefix, digit) => prefix + (upgrade ? "5832" : "5732") + digit);
+  }
   await writeFile(join(dest, "config.toml"), config);
   await writeFile(join(dest, "seed.sql"), "-- No bootstrap data.\n");
   const files = await readdir(new URL("migrations/", source));
@@ -53,5 +61,7 @@ export async function prepareLocalBootstrap({ upgrade = false } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(await prepareLocalBootstrap({ upgrade: process.argv.includes("--upgrade") }));
+  console.log(await prepareLocalBootstrap({
+    upgrade: process.argv.includes("--upgrade"), instance: process.env.PLAN_C_LOCAL_INSTANCE,
+  }));
 }

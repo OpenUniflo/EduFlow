@@ -4,11 +4,12 @@
 set -euo pipefail
 dir=${1:?Provide the isolated legacy project directory}
 config="$dir/supabase/config.toml"
-grep -qx 'project_id = "eduflow-plan-c-upgrade"' "$config"
+source scripts/plan-c/local-candidate.sh upgrade
+grep -Fxq "project_id = \"$project\"" "$config"
 ! grep -q '^\[remotes\.' "$config" || exit 1
 [[ ! -e "$dir/supabase/.temp/project-ref" ]]
 sql(){
-  docker exec -i supabase_db_eduflow-plan-c-upgrade psql -X -qAt -v ON_ERROR_STOP=1 -U postgres "$@"
+  docker exec -i "$container" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres "$@"
 }
 [[ $(sql -c 'select count(*) from supabase_migrations.schema_migrations') == 220 ]]
 if [[ $(sql -c 'select count(*) from auth.users') == 0 ]]; then
@@ -28,6 +29,7 @@ before=$(fingerprint)
 cp "$dir"/candidate/*.sql "$dir/supabase/migrations/"
 for run in 1 2;do
   pnpm exec supabase migration up --local --workdir "$dir"
+  check_local_candidate
   [[ $(fingerprint) == "$before" ]]
   sql <<'SQL'
 do $$
