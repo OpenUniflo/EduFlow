@@ -9,7 +9,7 @@
 | A01 | 第 82–85、95、98 批，托管文章、微学习、零任务，两个独立登录 | 同一候选版本跨物理设备复核 |
 | A02 | studentPractice，托管三项实践与五份回执 | 逐项对比退回和重交前后的提交数、通过数 |
 | A03 | 第 99–101 批，平台和班级必学改版、直接开始请求、教师批阅和第二会话解锁 | 同版平台课复查前项待批的学生页面 |
-| A04 | 第 112、114 批，托管同版 v16 与 v20 首页、全局搜索、助手、师生题面、记录和作品、无权教师，隔离库六条搜索直链 | 换无权账号后复查前端缓存与标题 |
+| A04 | 第 112、114 批，托管同版 v16 与 v20 首页、全局搜索、助手、师生题面、记录和作品、无权教师，隔离库六条搜索直链，托管 238e95f 首页、搜索、v16 与 v20 真实助手、撤权 | 换无权账号后复查前端缓存与标题 |
 | A05 | template-rounds、BrowserWorkflowApi.portfolio，第 55、116 批，隔离库四名学生、模板升级和旧轮补交 | 托管版复核教师操作和本机编辑 |
 | A06 | receiptLinks、class-submitted-works，第 28、78、96、98、116 批，恢复后按所有者核验文字和工作流包 | 同版打开退回、撤回、通过的旧链接及运行详情 |
 | A07 | check-sessions.py、check-ledger.sql，第 112 批，托管双会话重试、批阅与撤回两种时序 | 平台课程托管重复相同故障并核对证据 |
@@ -23,7 +23,7 @@
 | A15 | workArtifact，第 79、87 批 | 无输出工作流执行后重新打开个人作品，确认无可引用项 |
 | A16 | dependencies、outputContract、platformTasks，第 110、117 批，隔离班级四种依赖、共享面板来源，第 117 批托管班级五种配置含可选输入 | 托管复核两端实际提交及来源提示 |
 | A17 | dependencies、outputContract、platformTasks，第 110 批 | 反向关系可执行时完成一次运行，错型、真死锁均拦截 |
-| A18 | studentWorkDraft、workflowReferenceUpgrade、BrowserWorkflowApi.portfolio，第 81、116 批 | 主动升级后再打开旧草稿、旧提交和新编辑版 |
+| A18 | studentWorkDraft、workflowReferenceUpgrade、BrowserWorkflowApi.portfolio，第 81、116 批，第 121 批两版对比、取消、重新核验与刷新 | 主动升级后再打开旧草稿、旧提交和新编辑版 |
 | A19 | outputSnapshot、workArtifact，第 66 批，第 117 批托管跨班和跨账号读取指定版本均拒绝 | 换班换人读取指定字段与未选字段，核对权限 |
 | A20 | outputConnections，第 116 批，模拟引用接口下三选二及三维坐标对照，第 117 批托管班级三选二、切换后位置不变 | 托管真实引用下再次对比两种入口 |
 | A21 | 第 26、68 批，跨会话输出恢复，第 117 批托管新会话验证撤销后下游输出和历史仍可读 | 撤回来源再从另一设备核对待恢复、可用与历史版本 |
@@ -40,7 +40,7 @@
 | A32 | pointRemoval、classCourseDraftHydration，第 74、83 批，托管 9e4112d 空课、旧修订冲突、重试及移出后来源核对 | 空课建点、保存失败、重新保存、移出后核对来源 |
 | A33 | platformReferences、courseReferences，第 119 批托管班外引用和深链均拒绝 | 第二位教师引用、建副本、发布前撤权，直链同样拒绝 |
 | A34 | session-flow、myPanelProjection、atlasModel，第 111–114 批，托管双课五次状态变化、本地平台页头与三维图例 | 在已完成基础微学习的托管账号上逐次复核四入口时间 |
-| A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化，第 120 批计时组件失焦、离线、重连、换版与无时长确认 | 在浏览器组合后台、改版和新增必做步骤 |
+| A35 | pointProgress、course-release.sql，第 62、70、112 批，过期、重叠、重放、提高时长、正文变化，第 120 批计时组件失焦、离线、重连、换版与无时长确认，托管 238e95f 双登录、提高时长、正文改变及无时长 | 在浏览器组合后台、改版和新增必做步骤 |
 | A36 | outputContract、dependencies | 选做来源设为必需时拒绝，允许改用独立输入时实际完成目标任务 |
 | A37 | outputSnapshot、classPractice，第 68、80、93 批 | 多案例挑选一项后换设备，追溯教师权限及同步拒绝后的草稿 |
 | A38 | outputConnections、outputContract、session-flow 第 93 批 | 一次完整运行涵盖点内传值、跨点合并、分发及删除单条引用 |

@@ -1,5 +1,6 @@
+import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
-import {useRef,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import type {OutputDeclaration} from "../learningPoints/outputContract";
 import {workflowCopyId,readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
 import type {PracticeRun} from "./model";
@@ -33,6 +34,12 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
   const [message,report]=useState("");
   const [error,fail]=useState("");
   const [preview,show]=useState<{body:OutputSnapshot;sources?:Record<string,string>;trace?:TraceRow[];version?:OutputVersion;output?:OutputDeclaration;requestId?:string}>();
+  const [change,compare]=useState<OutputChange>();
+  const mounted=useRef(true);
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
   const active=useRef(false);
   async function perform(action:()=>Promise<void>) {
     if(active.current) return;
@@ -90,16 +97,35 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     if (!row?.body) throw Error("该版本已失效，请重新选择。");
     return {body:row.body,trace:result.trace};
   }
+  async function selectVersion(input:string,item:OutputVersion) {
+    compare(undefined);
+    const {body}=await read(item);
+    if (!mounted.current || !onSelect) return;
+    await onSelect(input,item,body);
+    report("已选用 v"+item.version+"，后续新版本不会自动替换。");
+  }
   function row(item:OutputVersion,input?:string) {
+    const selected=input && linked && Object.prototype.hasOwnProperty.call(linked.selected,input)
+      ? linked.selected[input].version : undefined;
+    const replacing=selected && selected.id!==item.id;
+    const reviewing=change && selected && change.input===input && change.current.version.id===selected.id &&
+      change.current.version.digest===selected.digest &&
+      change.candidate.version.id===item.id && change.candidate.version.digest===item.digest;
     return <div key={item.id}>
       <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
         show(undefined);show({version:item,...await read(item)});
       })}>查看 v{item.version} · {new Date(item.created_at).toLocaleString()}</button>
       {input && onSelect && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
-        const {body}=await read(item);
-        await onSelect(input,item,body);
-        report("已选用 v"+item.version+"，后续新版本不会自动替换。");
-      })}>选用此版</button>}
+        if(!replacing) return selectVersion(input,item);
+        compare(undefined);
+        const [current,candidate]=await Promise.all([
+          read(selected).catch(()=>{throw Error("原引用暂不可读，请重试或取消原引用后重新选择。");}),
+          read(item),
+        ]);
+        compare({input,current:{version:selected,body:current.body},candidate:{version:item,body:candidate.body}});
+      })}>{replacing ? "对比 v"+selected.version+" 与 v"+item.version : "选用此版"}</button>}
+      {input && onSelect && reviewing && <OutputComparison change={change} pending={pending}
+        cancel={()=>compare(undefined)} confirm={()=>void perform(()=>selectVersion(input,item))}/>}
       {!input && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
         if(!window.confirm("撤销此版本后，后续实践不能再选用。已提交的记录将保留。")) return;
         await classRequest("revoke-output",scope,{releaseId,snapshot:item.id});
@@ -129,7 +155,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       return <div key={link.input}><h3>引用成果 · {link.input} · {link.required?"必需":"可选"}</h3>
         {title && <p>来源实践 · {title}</p>}
         {linked && Object.prototype.hasOwnProperty.call(linked.selected,link.input) && <p>已选 v{linked.selected[link.input].version.version}
-          <button type="button" disabled={pending} onClick={()=>linked.clear(link.input)}>取消引用</button></p>}
+          <button type="button" disabled={pending} onClick={()=>{compare(undefined);linked.clear(link.input);}}>取消引用</button></p>}
         {items.map(o=>row(o,link.input))}
         {versions.data && !items.length && <p>{link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
       </div>;
