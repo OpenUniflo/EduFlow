@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { submitAssignmentFromAssistant } from "./assistantSubmission.js";
 
 type Row = Record<string, unknown>;
-function fakeClient(tables: Record<string, Row[]>, rpc: (name: string, args: Row) => unknown = () => ({ data: null, error: null })) {
+function unexpected(name: string): never { throw new Error("Unexpected RPC " + name); }
+function fakeClient(tables: Record<string, Row[]>, rpc: (name: string, args: Row) => unknown = (name) => { throw new Error("Unexpected RPC " + name); }) {
   function from(table: string) {
     let rows = [...(tables[table] ?? [])];
     const query = {
@@ -10,6 +11,7 @@ function fakeClient(tables: Record<string, Row[]>, rpc: (name: string, args: Row
       eq: (key: string, value: unknown) => { rows = rows.filter((row) => row[key] === value); return query; },
       in: (key: string, values: unknown[]) => { rows = rows.filter((row) => values.includes(row[key])); return query; },
       is: (key: string, value: unknown) => { rows = rows.filter((row) => (value === null ? row[key] == null : row[key] === value)); return query; },
+      range: async (start: number, end: number) => ({ data: rows.slice(start, end + 1), error: null }),
       limit: () => query,
       order: () => query,
       maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
@@ -52,7 +54,7 @@ describe("assistant submission boundary", () => {
   it("writes a text-only Attempt even when the account owns evidence", async () => {
     const rpc = vi.fn((name: string) => name === "record_conversation_assignment_attempt"
       ? { data: [{ attempt_id: "attempt", result_id: "result", outcome: "pending", duplicate: false }], error: null }
-      : { data: [], error: null });
+      : unexpected(name));
     const tables = baseTables();
     tables.user_evidence_sources = [{ id: "11111111-1111-4111-8111-111111111111", user_id: "learner", parse_status: "ready", archived_at: null, source_sha256: "hash" }];
     const client = fakeClient(tables, rpc);

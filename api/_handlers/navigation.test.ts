@@ -174,7 +174,7 @@ describe("Navigation authority pagination", () => {
     expect(recorder.statusCode()).toBe(200);
     expect(recorder.body()).toMatchObject({
       nextAction: { kind: "practice", nodeId: "R10", resourceKind: "assignment", resourceId: "task-r10", reasonCode: "complete_required_assignment" },
-      nextActionSource: "first_segment"
+      nextActionSource: process.env.EDUFLOW_PLAN_C_PREVIEW ? "navigation" : "first_segment"
     });
   });
 

@@ -30,6 +30,7 @@ function serverFor(options: {
   const rows: Record<string, Row | null | undefined> = {
     class_task_submissions: options.submission,
     class_task_deliveries: options.delivery,
+    visible_class_deliveries: options.delivery,
     class_task_releases: options.release,
     teaching_class_members: options.member,
     teaching_classes: options.teacher,
@@ -39,10 +40,14 @@ function serverFor(options: {
   return {
     rpc,
     from(table: string) {
-      const value = () => ({ data: rows[table] ?? null, error: null });
+      let selected = rows[table] ?? null;
+      const value = () => ({ data: selected, error: null });
       const builder = {
         select: () => builder,
-        eq: () => builder,
+        eq: (key: string, expected: unknown) => {
+          if (selected && (key in selected || table === "teaching_class_members") && selected[key] !== expected) selected = null;
+          return builder;
+        },
         in: () => builder,
         order: () => builder,
         update: () => builder,
@@ -63,7 +68,7 @@ const release = { id: "release-1", class_id: "class-1", course_id: "course-1", r
 
 async function withdraw(body: Row, options: Parameters<typeof serverFor>[0] = {}) {
   const rpc = options.rpc ?? vi.fn().mockResolvedValue({ data: [{ already_withdrawn: false, restored_status: "needs_revision" }], error: null });
-  createServerSupabase.mockReturnValue(serverFor({ submission, delivery, release, member: { class_id: "class-1" }, ...options, rpc }));
+  createServerSupabase.mockReturnValue(serverFor({ submission, delivery, release, member: { class_id: "class-1", student_id: "student" }, ...options, rpc }));
   const recorder = responseRecorder();
   await handler({ method: "POST", query: { action: "withdraw" }, body } as unknown as VercelRequest, recorder.response);
   return { ...recorder, rpc };
@@ -107,6 +112,12 @@ describe("classwork submission withdrawal", () => {
     const result = await withdraw({ id: submissionId }, { delivery: { ...delivery, student_id: "other" }, rpc });
     expect(result.statusCode()).toBe(404);
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects another student's membership for the same class", async () => {
+    const result = await withdraw({ id: submissionId }, { member: { class_id: "class-1", student_id: "other" } });
+    expect(result.statusCode()).toBe(404);
+    expect(result.rpc).not.toHaveBeenCalled();
   });
 
   it("rejects withdrawal without current class membership", async () => {

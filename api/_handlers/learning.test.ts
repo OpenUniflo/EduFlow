@@ -3,12 +3,22 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 const mocks = vi.hoisted(() => ({ user: vi.fn(), server: vi.fn(), actionRun: vi.fn() }));
 vi.mock('../_lib/supabase.js', () => ({ createUserSupabase: mocks.user, createServerSupabase: mocks.server }));
 vi.mock('../_lib/edgeActionRuns.js', () => ({ requireAssignmentActionRun: mocks.actionRun }));
-vi.mock('../_lib/routePlanning.js',()=>({readActiveVersion:vi.fn(async()=>({id:'version'}))}));
+vi.mock('../_lib/routePlanning.js',async importOriginal=>({
+  ...await importOriginal<typeof import('../_lib/routePlanning.js')>(),
+  readActiveVersion:vi.fn(async()=>({id:'version'}))
+}));
 import handler from './learning';
 type Row = Record<string, unknown>;
 let tables: Record<string,Row[]>; let writes: string[];
-function query(table:string) {
-  let rows = tables[table] ?? []; let single = false; let limitCount: number | undefined;
+const preview = process.env.EDUFLOW_PLAN_C_PREVIEW === 'local';
+function unexpected(name: string): never { throw new Error('Unexpected RPC: ' + name); }
+function actionStart(name:string) {
+  if (name==='transition_route_action_v3') return {data:{id:'run',status:'in_progress'},error:null};
+  if (name==='start_assignment_learning_state') return {data:[],error:null};
+  return unexpected(name);
+}
+function query(table:string, source?: Row[]) {
+  let rows = source ?? tables[table] ?? []; let single = false; let limitCount: number | undefined;
   const read = (row:Row,key:string) => {
     if (key.includes("->>")) {
       const [column,field] = key.split("->>");
@@ -56,9 +66,14 @@ async function callGet(queryParams:Row={}) {
 }
 describe('Assignment API guard before all mutations', () => {
   beforeEach(() => {
-    writes=[]; tables={courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}]};
+    writes=[]; tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}]};
     mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
-    mocks.server.mockReturnValue({from:query,rpc:vi.fn((name:string)=>{
+    mocks.server.mockReturnValue({from:query,rpc:vi.fn((name:string,args:Row)=>{
+      if(name==='start_practice'){
+        expect(args).toEqual({p_actor:'learner',p_course:'course',p_task:'task',p_repeat:null});
+        writes.push('rpc:start_practice');
+        return Promise.resolve({data:null,error:null});
+      }
       if(name==='start_assignment_learning_state'){writes.push('rpc:start_assignment_learning_state');return Promise.resolve({data:[],error:null});}
       if(name==='transition_route_action_v3'){writes.push('rpc:transition_route_action_v3');return Promise.resolve({data:{id:'run'},error:null});}
       throw Error('Unexpected submission');
@@ -66,7 +81,9 @@ describe('Assignment API guard before all mutations', () => {
   });
   it.each(['not_started','started','needs_revision'])('allows ready %s', async status => {
     tables.user_assignment_states=[{user_id:'learner',course_id:'course',assignment_id:'task',status}];
-    expect((await call('start-assignment')).status).toBe(200);
+    expect(await call('start-assignment')).toMatchObject({status:200,body:{status:'started'}});
+    expect(writes).toEqual(preview ? ['user_course_states','rpc:start_practice']
+      : ['user_course_states',...(status==='started'?[]:['user_assignment_states']),'rpc:start_assignment_learning_state']);
   });
   it.each(['submitted','accepted','completed'])('rejects %s restart without writes', async status => {
     tables.user_assignment_states=[{user_id:'learner',course_id:'course',assignment_id:'task',status}];
@@ -75,6 +92,23 @@ describe('Assignment API guard before all mutations', () => {
   it.each(['start-assignment','submit-assignment'])('blocks unlearned %s without membership, state, attempt or result writes', async action => {
     tables.user_knowledge_states=[];
     expect((await call(action)).status).toBe(403);expect(writes).toEqual([]);
+  });
+  it.each(['learned','new'])('blocks practice behind an unmet prerequisite on the course route (%s)', async state => {
+    if(state==='new'){
+      tables.user_knowledge_states=[];
+      tables.assignment_coverages=[];
+      tables.course_assignments[0].point_placement={nodeId:'node',required:true};
+    }
+    tables.knowledge_nodes.push({id:'prior',status:'active'});
+    tables.knowledge_edges=[{id:'edge',source_node_id:'prior',target_node_id:'node',
+      prerequisite_strength:'hard',relation:'prerequisite',lifecycle_status:'active'}];
+    tables.curriculum_coverages.unshift({course_id:'course',node_id:'prior',display_order:0});
+    tables.curriculum_coverages[1].display_order=1;
+    const result=await call('start-assignment');
+    if(preview) {
+      expect(result.status).toBe(403);
+      expect(writes).toEqual([]);
+    } else expect(result.status).toBe(state==='new'?403:200);
   });
   it('blocks hard dependencies', async () => {
     tables.assignment_dependencies=[{course_id:'course',source_assignment_id:'prior',target_assignment_id:'task',strength:'hard'}];
@@ -125,7 +159,7 @@ describe('Assignment API guard before all mutations', () => {
     tables.performance_results = [{ id: 'result', attempt_id: 'attempt', outcome: 'pending', feedback: { code: 'manual_review_required' } }];
     const rpc = vi.fn(async (name: string, args: Row) => name === 'record_conversation_assignment_attempt'
       ? { data: [{ attempt_id: 'attempt', result_id: 'result', outcome: 'pending', duplicate: false }], error: null, args }
-      : { data: [], error: null, args });
+      : unexpected(name));
     mocks.server.mockReturnValue({ from: query, rpc });
 
     const result = await call('submit-assignment', { idempotencyKey: 'workflow-attempt', response: { kind: 'workflow', runId } });
@@ -179,7 +213,8 @@ describe('Assignment API guard before all mutations', () => {
     if(invalid==='unpublished')tables.courses[0].lifecycle='draft';
     if(invalid==='foreign assignment')tables.course_assignments[0].course_id='other';
     if(invalid==='foreign coverage')tables.curriculum_coverages=[];
-    expect((await call('start-assignment')).status).toBeGreaterThanOrEqual(400);expect(writes).toEqual([]);
+    expect((await call('start-assignment')).status).toBe(invalid==='foreign coverage'?403:404);
+    expect(writes).toEqual([]);
   });
   it('returns an exact saved conversation submission before checking an archived attachment without ActionRun',async()=>{
     tables.learning_attempts=[{id:'attempt',user_id:'learner',course_id:'course',assignment_id:'task',action_run_id:null,idempotency_key:'saved-key',response:{kind:'answer',text:'Response',attachmentSourceIds:['10000000-0000-4000-8000-000000000002'],submissionMode:'conversation'}}];
@@ -203,7 +238,7 @@ describe('Assignment API guard before all mutations', () => {
     tables.knowledge_nodes = [{ id: 'node', status: 'active' }];
     tables.user_assignment_states = [{ user_id: 'learner', course_id: 'course', assignment_id: 'task', status: 'accepted' }];
     mocks.actionRun.mockResolvedValue({ id: 'run', status: 'in_progress', execution_snapshot: { targetId: 'node' } });
-    const rpc = vi.fn(async () => ({ data: { id: 'run', status: 'in_progress' }, error: null }));
+    const rpc = vi.fn(actionStart);
     mocks.server.mockReturnValue({ from: query, rpc });
     expect((await call('start-assignment', { actionRunId: 'run' })).status).toBe(200);
     expect(rpc).toHaveBeenCalledWith('transition_route_action_v3', { p_user_id: 'learner', p_run_id: 'run', p_operation: 'start',p_expected_version_id:'version' });
@@ -216,7 +251,7 @@ describe('Assignment API guard before all mutations', () => {
     tables.assignment_coverages.push({course_id:'course',assignment_id:'task',node_id:'B'});
     tables.knowledge_nodes=[{id:'node',status:'active'},{id:'B',status:'active'}];tables.user_knowledge_states=[];
     mocks.actionRun.mockResolvedValue({id:'run',status:'in_progress',execution_snapshot:{targetId:'node'},executionReachableNodeIds:['B']});
-    const rpc=vi.fn(async()=>({data:{id:'run'},error:null}));
+    const rpc=vi.fn(actionStart);
     mocks.server.mockReturnValue({from:query,rpc});
     expect((await call('start-assignment',{actionRunId:'run'})).status).toBe(200);
     expect(tables.user_knowledge_states).toEqual([]);expect(writes).not.toContain('user_knowledge_states');
@@ -224,7 +259,7 @@ describe('Assignment API guard before all mutations', () => {
   });
   it('records an AI-addressed pending result and ignores browser-supplied outcome fields', async () => {
     writes=[];
-    tables={courses:[{id:'course',lifecycle:'published'}],
+    tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],
       course_assignments:[{id:'task',course_id:'course',mode:'instruction',experience:{type:'answer'},acceptance_criteria:['有证据']}],
       assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],
       curriculum_coverages:[{course_id:'course',node_id:'node'}],
@@ -235,7 +270,7 @@ describe('Assignment API guard before all mutations', () => {
     mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
     const rpc=vi.fn(async (name:string,args:Row)=>name==='record_conversation_assignment_attempt'
       ? {data:[{attempt_id:'attempt',result_id:'result',outcome:'pending',duplicate:false}],error:null,args}
-      : {data:[],error:null,args});
+      : unexpected(name));
     mocks.server.mockReturnValue({from:query,rpc});
     const result=await call('submit-assignment',{idempotencyKey:'abcdefgh',evaluator:'ai',outcome:'passed',accepted:true,
       feedback:{code:'ai_evaluation_passed'},response:{kind:'answer',text:'只写了一半'}});
@@ -256,16 +291,28 @@ describe('Assignment API guard before all mutations', () => {
 });
 
 it.each(['failed','pending','passed'])('a completed %s ActionRun does not report acceptance from execution alone',async()=>{
-  tables={courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[],assignment_dependencies:[]};
+  tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[],assignment_dependencies:[]};
   mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});mocks.server.mockReturnValue({from:query});
   mocks.actionRun.mockResolvedValue({id:'run',status:'completed',execution_snapshot:{targetId:'node'}});
   expect(await call('start-assignment',{actionRunId:'run'})).toMatchObject({status:200,body:{status:'completed'}});
 });
 it('explicitly repeats the latest standalone attempt without a fake Run or capability write',async()=>{
-  writes=[];tables={courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}],user_assignment_states:[{user_id:'learner',course_id:'course',assignment_id:'task',status:'accepted'}],learning_attempts:[{id:'old',user_id:'learner',course_id:'course',assignment_id:'task',action_run_id:null}]};
-  mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});mocks.server.mockReturnValue({from:query,rpc:vi.fn(async()=>({data:[],error:null}))});
+  writes=[];tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}],user_assignment_states:[{user_id:'learner',course_id:'course',assignment_id:'task',status:'accepted'}],learning_attempts:[{id:'old',user_id:'learner',course_id:'course',assignment_id:'task',action_run_id:null}]};
+  mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
+  const rpc=vi.fn(async(name:string,args:Row)=>{
+    if(preview) {
+      expect(name).toBe('start_practice');
+      expect(args).toEqual({p_actor:'learner',p_course:'course',p_task:'task',p_repeat:'old'});
+    } else {
+      expect(name).toBe('start_assignment_learning_state');
+      expect(args).toEqual({p_user_id:'learner',p_course_id:'course',p_assignment_id:'task'});
+    }
+    return {data:[],error:null};
+  });
+  mocks.server.mockReturnValue({from:query,rpc});
   expect(await call('start-assignment',{repeatAttemptId:'old'})).toMatchObject({status:200,body:{status:'started'}});
-  expect(writes).toEqual(['user_course_states','user_assignment_states']);expect(tables.learning_attempts[0].id).toBe('old');
+  expect(rpc).toHaveBeenCalledOnce();
+  expect(writes).toEqual(preview?['user_course_states']:['user_course_states','user_assignment_states']);expect(tables.learning_attempts[0].id).toBe('old');
   expect((await call('start-assignment',{repeatAttemptId:'foreign'})).status).toBe(409);
 });
 
@@ -278,7 +325,7 @@ it('opening Material records activity membership without writing formal capabili
 describe('Assignment Attempt withdrawal endpoint', () => {
   beforeEach(() => {
     writes=[];
-    tables={courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],user_assignment_states:[{user_id:'learner',course_id:'course',assignment_id:'task',status:'needs_revision'}]};
+    tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],user_assignment_states:[{user_id:'learner',course_id:'course',assignment_id:'task',status:'needs_revision'}]};
     mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
   });
   it('rejects another learner\'s Attempt before calling the withdrawal RPC', async () => {
@@ -293,7 +340,7 @@ describe('Assignment Attempt withdrawal endpoint', () => {
     tables.learning_attempts=[{id:'attempt',user_id:'learner',course_id:'course',assignment_id:'task'}];
     const rpc=vi.fn(async(name:string,args:Row)=>name==='withdraw_learning_attempt'
       ? {data:[{attempt_id:'attempt',course_id:'course',assignment_id:'task',already_withdrawn:false,restored_status:'started'}],error:null,args}
-      : {data:null,error:null});
+      : unexpected(name));
     mocks.server.mockReturnValue({from:query,rpc});
     const result=await call('withdraw-attempt',{attemptId:'attempt',source:'panel'});
     expect(result).toMatchObject({status:200,body:{withdrawn:true,alreadyWithdrawn:false,restoredStatus:'started'}});
@@ -302,7 +349,9 @@ describe('Assignment Attempt withdrawal endpoint', () => {
   });
   it('is idempotent for the same Attempt and never withdraws twice', async () => {
     tables.learning_attempts=[{id:'attempt',user_id:'learner',course_id:'course',assignment_id:'task'}];
-    const rpc=vi.fn(async()=>({data:[{attempt_id:'attempt',course_id:'course',assignment_id:'task',already_withdrawn:true,restored_status:null}],error:null}));
+    const rpc=vi.fn(async(name:string)=>name==='withdraw_learning_attempt'
+      ? {data:[{attempt_id:'attempt',course_id:'course',assignment_id:'task',already_withdrawn:true,restored_status:null}],error:null}
+      : unexpected(name));
     mocks.server.mockReturnValue({from:query,rpc});
     expect(await call('withdraw-attempt',{attemptId:'attempt',source:'assistant'})).toMatchObject({status:200,body:{alreadyWithdrawn:true}});
     expect(rpc).toHaveBeenCalledTimes(1);
@@ -347,7 +396,22 @@ describe('Teacher review queue frozen snapshots', () => {
       learning_attempts: [workflowAttempt()],
     };
     mocks.user.mockResolvedValue({ user: { id: 'teacher' }, client: { from: query } });
-    mocks.server.mockReturnValue({ from: query });
+    tables.reviewable = [{course_id:'course'}];
+    mocks.server.mockReturnValue({ from: query, rpc(name:string,args:Row) {
+      if(name==='practice_review_courses'){
+        expect(args).toEqual({p_reviewer:'teacher'});
+        return query('reviewable');
+      }
+      if(name==='review_submission_basis'){
+        expect(args).toEqual({p_reviewer:'teacher',p_attempts:expect.any(Array)});
+        const ids=args.p_attempts as string[];
+        const basis=tables.learning_attempts.filter(row=>ids.includes(String(row.id)) && !row.withdrawn_at &&
+          tables.reviewable.some(scope=>scope.course_id===row.course_id));
+        return query(name,basis.map(row=>({attempt_id:row.id,title:'Frozen practice',criteria:[],
+          changed:false,available:true,revision:'release-1',brief:'Original brief'})));
+      }
+      return unexpected(name);
+    } });
   });
 
   it('keeps the queue bounded to identity metadata instead of frozen definitions or output', async () => {
@@ -413,6 +477,17 @@ describe('Teacher review queue frozen snapshots', () => {
     expect((await callGet({ reviewAttemptId: attemptId })).status).toBe(200);
   });
 
+  it.each(['teacher','admin'])('honors removal from the review scope for %s', async role => {
+    tables.profiles = [{ id: 'teacher', role }];
+    tables.reviewable = [];
+    const detail = await callGet({reviewAttemptId:attemptId});
+    expect(detail.status).toBe(preview?404:200);
+    const queue=await callGet();
+    expect(queue.status).toBe(200);
+    expect((queue.body as {submissions:Row[]}).submissions).toHaveLength(preview?0:1);
+    expect(writes).toEqual([]);
+  });
+
   it('rejects a non-teacher before reading any Attempt', async () => {
     tables.profiles = [{ id: 'teacher', role: 'student' }];
     mocks.server.mockClear();
@@ -428,14 +503,32 @@ describe('Teacher review queue frozen snapshots', () => {
   });
 
   it('rejects withdrawn, non-queue-visible, and failed review Attempts', async () => {
+    const read=()=>callGet({reviewAttemptId:attemptId});
     tables.learning_attempts[0].withdrawn_at = submittedAt;
-    expect((await callGet({ reviewAttemptId: attemptId })).status).toBe(404);
+    const audit=await read();
+    if(preview) {
+      expect(audit).toEqual({status:200,body:{submission:{attemptId,submittedAt,withdrawnAt:submittedAt}}});
+      tables.reviewable=[];
+      expect((await read()).status).toBe(404);
+      tables.reviewable=[{course_id:'course'}];
+    } else expect(audit.status).toBe(404);
     tables.learning_attempts[0].withdrawn_at = null;
     tables.user_assignment_states = [];
-    expect((await callGet({ reviewAttemptId: attemptId })).status).toBe(404);
+    const verifyHistory=async()=>{
+      const result=await read();
+      if(preview) {
+        expect(result).toMatchObject({status:200,body:{submission:{
+          attemptId,courseRevision:'release-1',readOnlyReason:'此版本仅供查阅。'
+        }}});
+        tables.reviewable=[];
+        expect((await read()).status).toBe(404);
+        tables.reviewable=[{course_id:'course'}];
+      } else expect(result.status).toBe(404);
+    };
+    await verifyHistory();
     tables.user_assignment_states = [{ user_id: 'learner', course_id: 'course', assignment_id: 'task', status: 'submitted', submitted_at: submittedAt }];
     tables.learning_attempts.push({ ...workflowAttempt(), id: newerAttemptId, attempt_number: 2 });
-    expect((await callGet({ reviewAttemptId: attemptId })).status).toBe(404);
+    await verifyHistory();
     tables.learning_attempts = [{ ...workflowAttempt(), id: actionAttemptId, action_run_id: 'run-action', response: { kind: 'workflow', runId: 'run' } }];
     tables.performance_results = [{ attempt_id: actionAttemptId, outcome: 'failed', version: 2 }, { attempt_id: actionAttemptId, outcome: 'pending', version: 1 }];
     expect((await callGet({ reviewAttemptId: actionAttemptId })).status).toBe(404);

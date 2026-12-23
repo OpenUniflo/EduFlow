@@ -47,6 +47,8 @@ describe("learning session isolation",()=>{
     let resolve!:(value:unknown)=>void;
     apiRequest.mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
     const done=repository.completeStep("path","unit","step","A");
+    // Preview consults the account outbox before dispatching the request.
+    await vi.waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
     expect(JSON.parse(apiRequest.mock.calls[1][1].body)).toMatchObject({expectedUserId:"a",expectedRevision:3});
     await repository.hydrate("b");
     resolve({correct:true,completed:true,pathProgress:{pathId:"path",status:"completed"}});

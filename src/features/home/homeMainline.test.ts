@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { describe, expect, it } from "vitest";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { NavigationDecision } from "@/shared/learning/navigation";
@@ -34,11 +35,11 @@ describe("home two states", () => {
 
 describe("fixed navigation", () => {
   it("always shows the learner set in a fixed order, independent of learning state", () => {
-    expect(deriveHomeNavigation({ isTeacher: false, isAdmin: false })).toEqual(["home", "works", "records"]);
+    expect(deriveHomeNavigation({ isTeacher: false, isAdmin: false })).toEqual(["home", "works", "records", ...(atlasEnabled ? ["archive"] : [])]);
   });
   it("keeps the learner set and appends role workspaces for teachers and admins", () => {
-    expect(deriveHomeNavigation({ isTeacher: true, isAdmin: false })).toEqual(["home", "works", "records", "teaching"]);
-    expect(deriveHomeNavigation({ isTeacher: false, isAdmin: true })).toEqual(["home", "works", "records", "teaching", "admin"]);
+    expect(deriveHomeNavigation({ isTeacher: true, isAdmin: false })).toEqual(["home", "works", "records", ...(atlasEnabled ? ["archive"] : []), "teaching"]);
+    expect(deriveHomeNavigation({ isTeacher: false, isAdmin: true })).toEqual(["home", "works", "records", ...(atlasEnabled ? ["archive"] : []), "teaching", "admin"]);
   });
 });
 

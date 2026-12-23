@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { rightPanelFromParams } from "@/features/home/panelParams";
-import { knowledgePanelHref } from "@/shared/atlasVisibility";
+import { atlasEnabled, coursePreviewEnabled, knowledgePanelHref } from "@/shared/atlasVisibility";
 import { changeSurface, courseViewState } from "@/features/course/classroom/editorView";
+
+it("uses the requested course and map switches in the actual compiled bundle", () => {
+  const preview = Boolean(process.env.EDUFLOW_PLAN_C_PREVIEW);
+  expect(coursePreviewEnabled).toBe(preview);
+  expect(atlasEnabled).toBe(preview && process.env.EDUFLOW_PLAN_C_DISABLE_ATLAS !== "1");
+});
 
 describe("Course navigation with the standalone map closed", () => {
   it("still opens knowledge details for IDs with query delimiters", () => {
@@ -26,7 +32,7 @@ describe("Course navigation with the standalone map closed", () => {
     vi.stubEnv("VITE_EDUFLOW_SOCIAL_PREVIEW", "true");
     try {
       const { showSocialPreview } = await import("@/shared/browser/socialPreview");
-      expect(showSocialPreview()).toBe(false);
+      expect(showSocialPreview()).toBe(atlasEnabled);
     } finally {
       vi.unstubAllEnvs();
     }

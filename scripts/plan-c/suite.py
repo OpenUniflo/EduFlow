@@ -70,6 +70,26 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def observations(report, root):
+    """Remove captured stdout, absolute paths, stack traces and assertion values."""
+    fields = ('success', 'numFailedTestSuites', 'numTotalTests', 'numPassedTests',
+              'numFailedTests', 'numPendingTests', 'numTodoTests')
+    clean = {k:report[k] for k in fields}
+    clean['testResults'] = [
+        dict(name=Path(suite['name']).relative_to(root).as_posix(),
+             assertionResults=[{k:test[k] for k in ('ancestorTitles','title','status')}
+                               for test in suite['assertionResults']])
+        for suite in report['testResults']]
+    return clean
+
+
+def evaluate(meta, results, files, history, snapshot):
+    summary = summarize(results, Path('.'), files, history, snapshot)
+    ok = summary['passed'] and meta['exit'] == 0 and meta['before'] == meta['after']
+    return dict(summary, mode=meta['mode'], passed=ok, observations=digest(encode(results)),
+                process=digest(encode(meta)))
+
+
 def run(mode, out):
     before = candidate()
     require(before['clean'], 'commit the candidate before running the full suite')
@@ -83,16 +103,17 @@ def run(mode, out):
     out.mkdir(parents=True,exist_ok=False)
     raw = out/'vitest.json'
     args = ['pnpm','run','test','--reporter=default','--reporter=json',f'--outputFile.json={raw}']
-    meta = dict(started=now(), before=before, config=config, mode=mode, command=args,
+    meta = dict(run=os.getenv('GITHUB_RUN_ID'), attempt=os.getenv('GITHUB_RUN_ATTEMPT'), started=now(), before=before, config=config, mode=mode, command=args,
                 node=subprocess.check_output(['node','--version'], text=True).strip(),
                 pnpm=subprocess.check_output(['pnpm','--version'], text=True).strip())
     (out/'started.json').write_bytes(encode(meta))
     code = subprocess.run(args, cwd=ROOT, env=env, check=False).returncode
     meta.update(exit=code, after=candidate(), ended=now())
     (out/'process.json').write_bytes(encode(meta))
-    result = summarize(read(raw), ROOT, expected_files(), inventory(PLAN.read_text()), PRIVATE.exists())
-    ok = result['passed'] and code == 0 and meta['before'] == meta['after']
-    result.update(mode=mode, passed=ok, raw=digest(raw.read_bytes()), process=digest(encode(meta)))
+    results = observations(read(raw), ROOT)
+    (out/'observations.json').write_bytes(encode(results))
+    result = evaluate(meta, results, expected_files(), inventory(PLAN.read_text()), PRIVATE.exists())
+    ok = result['passed']
     (out/'result.json').write_bytes(encode(result))
     print(mode, result['counts'], 'passed:',ok)
     return 0 if ok else 1

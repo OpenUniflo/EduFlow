@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "../_lib/http.js";
 import { parseRecordsQuery, readRecords } from "./records";
@@ -27,6 +27,22 @@ function fakeClient(tables: Record<string, Row[]>): SupabaseClient {
   }
   return { from } as unknown as SupabaseClient;
 }
+
+vi.mock("../_lib/supabase.js", () => ({
+  createServerSupabase: () => ({
+    rpc(name: string, args: Row) {
+      if (name === "owner_attempt_locations") {
+        expect(args).toEqual({ p_actor: "student", p_attempts: ["student-attempt"] });
+        return fakeClient({ locations: [{ attempt_id: "student-attempt", revision: "release-1", assignment_title: "Frozen practice" }] }).from("locations");
+      }
+      if (name === "platform_reading_results" || name === "platform_grant_times") {
+        expect(args).toEqual({ p_actor: expect.stringMatching(/^(admin|student)$/), p_course: null });
+        return fakeClient({}).from(name);
+      }
+      throw new Error("Unexpected records RPC " + name);
+    }
+  })
+}));
 
 const NOW = "2026-11-02T12:00:00.000Z";
 
@@ -69,7 +85,8 @@ function classReceipt(
 
 function legacyClassClient(rows: Row[]): SupabaseClient {
   return {
-    from() {
+    from(table: string) {
+      if (table !== "class_task_submissions") return fakeClient({}).from(table);
       let selection = "";
       let filtered = [...rows];
       const builder = {
@@ -297,12 +314,37 @@ describe("records class submission projection", () => {
   });
 
   it("keeps ordinary records available when class tables are absent", async () => {
-    const unavailable = { from: () => { throw new ApiError(500, "PGRST205", "Class table missing"); } } as unknown as SupabaseClient;
-    const result = await readRecords(fakeClient(fixture()), "student", {
-      types: [], courseId: null, range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW
-    }, undefined, unavailable);
-    expect(result.resultTotal).toBe(4);
-    expect(result.events.some((event) => event.id.startsWith("classwork:"))).toBe(false);
+    vi.stubEnv("EDUFLOW_PLAN_C_PREVIEW", "");
+    try {
+      for (const code of ["42P01", "PGRST205"]) {
+        const unavailable = { from: () => { throw new ApiError(500, code, "Class table missing"); } } as unknown as SupabaseClient;
+        const result = await readRecords(fakeClient(fixture()), "student", {
+          types: [], courseId: null, range: "all", limit: 20, cursor: null, timeZone: "Asia/Shanghai", now: NOW
+        }, undefined, unavailable);
+        expect(result.resultTotal).toBe(4);
+        expect(result.events.some((event) => event.id.startsWith("classwork:"))).toBe(false);
+      }
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it.each(["42P01", "PGRST205", "42501", "57014"])("propagates %s for required classroom sources", async code => {
+    const preview = !!process.env.EDUFLOW_PLAN_C_PREVIEW;
+
+    for (const source of preview ? ["visible_class_readings", "class_task_submissions"] : ["class_task_submissions"]) {
+      const error = new ApiError(500, code, "Failed " + source);
+      const unavailable = { from(table: string) {
+        if (table === source) throw error;
+        return fakeClient({}).from(table);
+      }} as unknown as SupabaseClient;
+      const records = readRecords(fakeClient(fixture()), "student", {
+        types: [], courseId: null, range: "all", limit: 20, cursor: null, timeZone: "UTC", now: NOW
+      }, undefined, unavailable);
+      if (!preview && ["42P01", "PGRST205"].includes(code)) {
+        await expect(records).resolves.toMatchObject({ resultTotal: 4 });
+      } else {
+        await expect(records).rejects.toBe(error);
+      }
+    }
   });
 
   it("reports a failed class source rather than showing an incomplete history", async () => {

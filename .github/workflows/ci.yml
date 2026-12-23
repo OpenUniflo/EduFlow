@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - main
+      - prototype
       - feat/workflow
 
 permissions:
@@ -56,14 +57,72 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Test
-        run: pnpm test
+      - name: Check acceptance evidence and rejection controls
+        run: python3 -m unittest discover -s scripts/plan-c -v
 
       - name: Build
         run: pnpm build
 
       - name: Audit client secrets
         run: pnpm audit:client-secrets
+
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, preview]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - run: pnpm install --frozen-lockfile
+      - name: Run and account for the complete suite
+        run: python3 scripts/plan-c/suite.py "${{ matrix.mode }}" "$RUNNER_TEMP/plan-c"
+      - name: Keep the candidate and failure inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-c-${{ matrix.mode }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/plan-c/started.json
+            ${{ runner.temp }}/plan-c/process.json
+            ${{ runner.temp }}/plan-c/result.json
+            ${{ runner.temp }}/plan-c/observations.json
+          if-no-files-found: error
+
+  plan-c-gate:
+    if: always()
+    needs: [suite, verify, parser, workflow-worker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject failed, missing or cancelled prerequisites
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          jobs = json.loads(os.environ['NEEDS'])
+          if set(jobs) != {'suite','verify','parser','workflow-worker'} or any(v['result'] != 'success' for v in jobs.values()):
+              raise SystemExit('Incomplete CI')
+          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/evidence
+          pattern: plan-c-*-${{ github.run_attempt }}
+      - name: Recompute each suite and check candidate and inventory
+        run: python3 scripts/plan-c/ci_gate.py "$RUNNER_TEMP/evidence"
 
   parser:
     runs-on: ubuntu-latest

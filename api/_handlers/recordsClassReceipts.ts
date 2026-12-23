@@ -63,7 +63,7 @@ export function mapClassSubmissionEvents(receipts: readonly ClassReceiptSummary[
   return events.sort(compareRecordEventsDesc);
 }
 
-/** Reads only the token owner's receipts; class-table absence is an empty source. */
+/** Reads only the token owner's receipts; only legacy deployments support missing classroom tables. */
 export async function readClassSubmissionEvents(
   client: SupabaseClient,
   userId: string
@@ -73,7 +73,7 @@ export async function readClassSubmissionEvents(
     receipts = await listOwnClassReceipts(client, userId);
   } catch (error) {
     // Some installations predate classroom tables. Never turn an outage or permission error into a zero count.
-    if (error instanceof ApiError && ["42P01", "PGRST205"].includes(error.code)) return [];
+    if (!planCPreview() && error instanceof ApiError && ["42P01", "PGRST205"].includes(error.code)) return [];
     throw error;
   }
   return mapClassSubmissionEvents(planCPreview()?await receiptRounds(client,receipts):receipts);

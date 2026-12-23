@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { VercelRequest } from "@vercel/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const createUserSupabase = vi.hoisted(() => vi.fn());
@@ -7,6 +7,7 @@ const createServerSupabase = vi.hoisted(() => vi.fn());
 const serverRpc = vi.hoisted(() => vi.fn());
 vi.mock("../../api/_lib/supabase.js", () => ({ createUserSupabase, createOptionalUserSupabase, createServerSupabase }));
 
+import { publishedPoint, preview, queryResult, responseRecorder, resolvePoint } from "../fixtures/plan-c/publication";
 import handler from "../../api/_handlers/courses";
 
 type Row = Record<string, unknown>;
@@ -15,7 +16,7 @@ const tableRows: Record<string, Row[]> = {
   profiles: [{ id: "learner", role: "student" }],
   courses: [
     { id: "route-only-course", course_type:"standard", title: "Route-only Course", description: "A valid Course without optional assets", generation_status: "ready", lifecycle: "published", revision: "route-only-v1" },
-    { id: "empty-draft", title: "Empty Draft", description: "A legitimate authoring container", generation_status: "draft", lifecycle: "draft", revision: "draft-1", target_outcome: null }
+    { id: "empty-draft", course_type:"standard", title: "Empty Draft", description: "A legitimate authoring container", generation_status: "draft", lifecycle: "draft", revision: "draft-1", target_outcome: null }
   ],
   course_curricula: [
     { course_id: "route-only-course", id: "route-only-curriculum", generation_mode: "manual" },
@@ -30,7 +31,7 @@ const tableRows: Record<string, Row[]> = {
     { course_id: "empty-draft", id: "empty-draft-lesson", chapter_id: "empty-draft-chapter", title: "Draft lesson", display_order: 0 }
   ],
   curriculum_coverages: [{ course_id: "route-only-course", id: "route-only-coverage", lesson_id: "route-only-lesson", node_id: "route-knowledge", role: "introduce", display_order: 0 }],
-  knowledge_nodes: [{ id: "route-knowledge", status: "active" }],
+  knowledge_nodes: [publishedPoint("route-knowledge")],
   curriculum_sequences: [],
   course_assignments: [],
   assignment_coverages: [],
@@ -47,35 +48,6 @@ const tableRows: Record<string, Row[]> = {
   assistant_messages: [],
   assistant_sessions: []
 };
-
-function queryResult(rows: Row[]) {
-  let selected = [...rows];
-  let patch: Row | null = null;
-  const result = (from = 0, to = 999) => Promise.resolve({ data: selected.slice(from, to + 1).map((row) => patch ? { ...row, ...patch } : row), error: null });
-  const builder = {
-    select: () => builder,
-    insert: (value: Row) => { selected = [value]; return builder; },
-    update: (value: Row) => { patch = value; return builder; },
-    eq: (key: string, value: unknown) => { selected = selected.filter((row) => row[key] === value); return builder; },
-    in: (key: string, values: unknown[]) => { selected = selected.filter((row) => values.includes(row[key])); return builder; },
-    order: () => builder,
-    range: (from: number, to: number) => result(from, to),
-    maybeSingle: () => result().then(({ data, error }) => ({ data: data[0] ?? null, error })),
-    then: <TResult1 = { data: Row[]; error: null }, TResult2 = never>(onfulfilled?: ((value: { data: Row[]; error: null }) => TResult1 | PromiseLike<TResult1>) | null, onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null) => result().then(onfulfilled, onrejected)
-  };
-  return builder;
-}
-
-function responseRecorder() {
-  let statusCode = 0;
-  let body: unknown;
-  const response = {
-    status(code: number) { statusCode = code; return response; },
-    json(value: unknown) { body = value; return response; },
-    setHeader: vi.fn()
-  } as unknown as VercelResponse;
-  return { response, statusCode: () => statusCode, body: () => body };
-}
 
 describe("GET /api/courses", () => {
   const createSignedUrl = vi.fn();
@@ -95,7 +67,19 @@ describe("GET /api/courses", () => {
     createOptionalUserSupabase.mockImplementation((request) => createUserSupabase(request));
     createServerSupabase.mockReset();
     serverRpc.mockReset();
-    serverRpc.mockImplementation((name: string) => {
+    serverRpc.mockImplementation((name: string, args: Row) => {
+      if (name === "persisted_release_source") {
+        expect(args).toEqual({ p_actor: "learner", p_course: expect.stringMatching(/^(route-only-course|empty-draft)$/) });
+        const content = Object.fromEntries(Object.entries(tableRows).filter(([key]) => key !== "profiles")
+          .map(([key, rows]) => [key, key === "courses" ? rows.find(row=>row.id===args.p_course) : rows.filter(row=>row.course_id===args.p_course)]));
+        return { data: {stamp: "frozen-source", map: null, content}, error: null };
+      }
+      if (name === "reusable_point_revisions") return resolvePoint("learner","route-knowledge",args);
+      if (name === "publish_persisted_edition") {
+        expect(args).toEqual({p_actor:"learner",p_course:"route-only-course",p_stamp:"frozen-source",
+          p_tasks:[],p_map:expect.objectContaining({chapters:[expect.objectContaining({nodes:[expect.objectContaining({id:"route-knowledge",revisionId:"revision-1"})]})]})});
+        return {data:"published-2",error:null};
+      }
       if (name === "platform_course_editions") return queryResult([]);
       if (name === "course_assessment_readiness") return queryResult([{node_id:"route-knowledge",id:"criterion",version:1,title:"Goal",teaching:true,independent_check:true,work:[]}]);
       throw new Error("Unexpected RPC: " + name);
@@ -222,14 +206,24 @@ describe("GET /api/courses", () => {
     await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "empty-draft", lifecycle: "published" } } as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(422);
-    expect(recorder.body()).toMatchObject({ error: { code: "course_structure_invalid" } });
+    expect(recorder.body()).toMatchObject({ error: { code: preview ? "missing_content" : "course_structure_invalid" } });
     tableRows.profiles[0].role = "student";
   });
 
   it("allows a route-only Course to pass the direct publication gate", async () => {
     tableRows.profiles[0].role = "admin";
     const recorder = responseRecorder();
-    await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "route-only-course", lifecycle: "published" } } as VercelRequest, recorder.response);
+    let readinessDigest;
+    if (preview) {
+      const report = responseRecorder();
+      await handler({method:"GET",query:{readinessCourseId:"route-only-course"},headers:{}} as unknown as VercelRequest,report.response);
+      expect(report.statusCode()).toBe(200);
+      expect(report.body()).toMatchObject({releaseReviewed:true,total:1,gaps:[]});
+      readinessDigest=(report.body() as {digest:string}).digest;
+      expect(readinessDigest).toMatch(/^[0-9a-f]{64}$/);
+    }
+    await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "route-only-course", lifecycle: "published", readinessDigest } } as VercelRequest, recorder.response);
+    if(preview) expect(serverRpc.mock.calls.filter(([name])=>name==="publish_persisted_edition")).toHaveLength(1);
 
     expect(recorder.statusCode()).toBe(200);
     expect(recorder.body()).toMatchObject({ courseId: "route-only-course", lifecycle: "published" });
@@ -253,7 +247,11 @@ describe("GET /api/courses", () => {
     await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "route-only-course", lifecycle: "published" } } as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(422);
-    expect(recorder.body()).toMatchObject({ error: { code: "course_material_invalid" } });
+    expect(recorder.body()).toMatchObject({ error: { code: preview?"invalid_task_settings":"course_material_invalid" } });
+    if(preview) {
+      expect(JSON.stringify(recorder.body())).toContain("material:mapping-1000");
+      expect(serverRpc.mock.calls.some(([name])=>name==="publish_persisted_edition")).toBe(false);
+    }
     tableRows.material_knowledge_coverages.splice(-mappings.length);
     tableRows.material_segments.splice(-segments.length);
     tableRows.materials.pop();

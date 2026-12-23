@@ -1,3 +1,4 @@
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
@@ -32,7 +33,7 @@ it("shows only current courses, keeping the class link and ordinary course next 
   vi.mocked(useStudentCourseCatalog).mockReturnValue({ groups: groupStudentDeliveries(deliveries), deliveries, counts: [] });
   const course = { id: "personal", title: "Personal course", learned: 1, total: 4, updatedAt: "2026-01-01" };
   vi.mocked(useMyPanelModel).mockReturnValue({ courses: [
-    { ...course, id: "shared", title: "Duplicate" },
+    { ...course, id: "shared", title: "Self-study edition" },
     { ...course, nextStep: { kind: "assignment", title: "Next assignment" } }
   ] });
 
@@ -43,8 +44,12 @@ it("shows only current courses, keeping the class link and ordinary course next 
   expect(html).toContain('href="/classwork/delivery/course"');
   expect(html).toContain("班级课程 · Sample · v2");
   expect(html).toContain("下一步 · 实践任务：Next assignment");
-  expect(html).toContain("已学 1 / 4 个学习点");
-  expect(html).not.toMatch(/Duplicate|Active task|任务状态|最近(知识)?学习/);
+  expect(html).toContain(coursePreviewEnabled ? "已完成 1 / 4 个学习点" : "已学 1 / 4 个学习点");
+  // A66 keeps both grants inside a single course group in Preview.
+  expect(html.match(/role="group"/g)).toHaveLength(2);
+  expect(html.match(/Self-study edition/g) ?? []).toHaveLength(coursePreviewEnabled ? 1 : 0);
+  expect(html.includes("自主学习")).toBe(coursePreviewEnabled);
+  expect(html).not.toMatch(/Active task|任务状态|最近(知识)?学习/);
 });
 
 it("shows just the course empty state when there are no courses", () => {

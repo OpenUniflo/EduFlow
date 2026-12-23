@@ -44,3 +44,61 @@ class SuiteControls(unittest.TestCase):
         self.assertEqual(settings('preview')['VITE_SUPABASE_URL'], 'http://127.0.0.1:54321')
         with self.assertRaises(ValueError):
             settings('unknown')
+
+class ReplayControls(unittest.TestCase):
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        from suite import evaluate
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name)
+        self.identity = dict(clean=True,commit='a'*40)
+        self.files = {'test.ts', SNAPSHOT}
+        first = SuiteControls()
+        first.setUp()
+        self.history = first.history
+        self.raw = first.doc
+        for row in self.raw['testResults']:
+            row['name'] = row['name'].removeprefix('/repo/')
+        self.process = dict(run='one',attempt='1',started='2026-01-01T01:00:00Z',before=self.identity,
+                            mode='preview',config=settings('preview'))
+        self.save('started', self.process)
+        self.process.update(after=self.identity,ended='2026-01-01T01:01:00Z',exit=0)
+        self.save('process',self.process)
+        self.save('observations',self.raw)
+        self.save('result',evaluate(self.process,self.raw,self.files,self.history,False))
+
+    def save(self, name, obj):
+        from evidence import encode
+        (self.path/(name+'.json')).write_bytes(encode(obj))
+
+    def check(self):
+        from ci_gate import replay_mode
+        return replay_mode(self.path,'preview',self.identity,'one','1',self.files,self.history)
+
+    def test_replay(self):
+        self.assertEqual(len(self.check()),64)
+
+    def test_stale_commit(self):
+        self.identity['commit'] = 'b'*40
+        with self.assertRaisesRegex(ValueError,'candidate'):
+            self.check()
+
+    def test_old_attempt_or_cancelled(self):
+        for fields in [dict(attempt='0'),dict(exit=130)]:
+            self.save('process',dict(self.process,**fields))
+            with self.assertRaises(ValueError):
+                self.check()
+
+    def test_drop_file(self):
+        self.raw['testResults'].pop()
+        self.save('observations',self.raw)
+        with self.assertRaisesRegex(ValueError,'inventory'):
+            self.check()
+
+    def test_green_report_over_failed_raw(self):
+        self.raw['testResults'][0]['assertionResults'][0]['status'] = 'failed'
+        self.raw.update(numFailedTests=1,numPassedTests=0,success=False)
+        self.save('observations',self.raw)
+        with self.assertRaisesRegex(ValueError,'failed'):
+            self.check()

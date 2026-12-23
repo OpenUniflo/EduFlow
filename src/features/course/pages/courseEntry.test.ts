@@ -1,3 +1,4 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { describe, expect, it } from "vitest";
 import { archiveHref } from "@/features/archive/model/atlasParams";
 import {
@@ -9,13 +10,12 @@ import {
 } from "./courseEntry";
 
 describe("Course entry return target", () => {
+  const fallback = atlasEnabled
+    ? { source: "archive", label: "档案", returnTo: "/archive?focus=course%3Acourse-a" }
+    : { source: "home", label: "首页", returnTo: "/" };
   it("falls back to Home when no source is known", () => {
     const entry = resolveCourseEntry(null, "course-a");
-    expect(entry).toEqual({
-      source: "home",
-      label: "首页",
-      returnTo: "/"
-    });
+    expect(entry).toEqual(fallback);
   });
 
   it("uses the explicit source and return path carried by the route state", () => {
@@ -26,19 +26,15 @@ describe("Course entry return target", () => {
   });
 
   it("infers the source from the existing returnTo state for legacy entries", () => {
-    expect(resolveCourseEntry({ returnTo: archiveHref({ focus: "course:course-a" }) }, "course-a")).toMatchObject({ source: "home", label: "首页", returnTo: "/" });
+    expect(resolveCourseEntry({ returnTo: archiveHref({ focus: "course:course-a" }) }, "course-a")).toMatchObject(fallback);
     expect(resolveCourseEntry({ returnTo: "/works?filter=practice" }, "course-a")).toMatchObject({ source: "works", label: "作品", returnTo: "/works?filter=practice" });
     expect(resolveCourseEntry({ returnTo: "/records" }, "course-a")).toMatchObject({ source: "records", label: "记录" });
   });
 
   it("rejects foreign or unsafe return paths", () => {
-    expect(resolveCourseEntry(courseEntryState("home", "https://example.com"), "course-a")).toMatchObject({
-      source: "home",
-      label: "首页",
-      returnTo: "/"
-    });
-    expect(resolveCourseEntry({ returnTo: "//example.com" }, "course-a")).toMatchObject({ source: "home", label: "首页", returnTo: "/" });
-    expect(resolveCourseEntry({ returnTo: "/\\example.com" }, "course-a")).toMatchObject({ source: "home", label: "首页", returnTo: "/" });
+    expect(resolveCourseEntry(courseEntryState("home", "https://example.com"), "course-a")).toMatchObject(fallback);
+    expect(resolveCourseEntry({ returnTo: "//example.com" }, "course-a")).toMatchObject(fallback);
+    expect(resolveCourseEntry({ returnTo: "/\\example.com" }, "course-a")).toMatchObject(fallback);
   });
 
   it("has one label for every source", () => {

@@ -1,14 +1,15 @@
+import { atlasEnabled } from "@/shared/atlasVisibility";
 import { describe, expect, it } from "vitest";
 import { resolveLegacyRoute } from "./legacyRoutes";
 
 describe("P1 route redirect table", () => {
   it("returns old Explore links to Home", () => {
-    expect(resolveLegacyRoute("/explore", "")).toBe("/");
-    expect(resolveLegacyRoute("/explore", "?focus=k1")).toBe("/");
+    expect(resolveLegacyRoute("/explore", "")).toBe(atlasEnabled ? "/archive" : "/");
+    expect(resolveLegacyRoute("/explore", "?focus=k1")).toBe(atlasEnabled ? "/archive?focus=k1" : "/");
   });
   it("moves the Course Center list to My courses and keeps course subroutes untouched", () => {
-    expect(resolveLegacyRoute("/courses", "")).toBe("/?panel=1");
-    expect(resolveLegacyRoute("/courses/", "?query=rag")).toBe("/?panel=1");
+    expect(resolveLegacyRoute("/courses", "")).toBe(atlasEnabled ? "/archive?panel=courses" : "/?panel=1");
+    expect(resolveLegacyRoute("/courses/", "?query=rag")).toBe(atlasEnabled ? "/archive?query=rag&panel=courses" : "/?panel=1");
     expect(resolveLegacyRoute("/courses/c1", "")).toBe("/");
     expect(resolveLegacyRoute("/courses/c1/assignments/a1", "")).toBe("/");
   });
