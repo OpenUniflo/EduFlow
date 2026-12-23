@@ -40,3 +40,33 @@ it("distinguishes optional sources, broken links and deadlocks without printing 
   expect(releaseIssueMessage(['optional:["private-id","other"]'],tasks)).not.toContain("private-id");
   expect(releaseIssueMessage([],tasks)).toBeUndefined();
 });
+
+it("A36 authorizes one compatible alternative while checking each advertised port",()=>{
+  const map=course(false);
+  map.chapters[0].nodes[0].tasks.push({id:"second",title:"Second",required:true});
+  const consumer={...target,outputContract:{outputs:[],references:[{...references[0],alternatives:[{taskId:"second",outputId:"note"}]}]}};
+  const second={...source,id:"second"};
+  expect(releaseIssues(map,[source,second,consumer])).toEqual([]);
+  expect(releaseIssues(map,[source,consumer])).toContain('binding:["b","answer"]');
+  expect(releaseIssues(map,[source,second,target])).toContain('optional:["a","note"]');
+  expect(releaseIssues(map,[source,second,{...target,outputContract:{outputs:[],references:[{...references[0],allowSelf:true}]}}])).toEqual([]);
+  expect(releaseIssues(map,[source,second,{...consumer,outputContract:{outputs:[],references:[
+    {...references[0],alternatives:[{taskId:"a",outputId:"note"}]}]}}])).toContain('binding:["b","answer"]');
+});
+
+it("A73 limits learner-provided values to the explicitly authorized field, type and delivery",async()=>{
+  const {selfInputSnapshot}=await import("./outputSnapshot");
+  const {matchesSource}=await import("./outputContract");
+  const link={...references[0],allowSelf:true};
+  const candidate={...target,outputContract:{outputs:[],references:[link]}} as unknown as Parameters<typeof selfInputSnapshot>[0];
+  const text={type:"text",value:"My input",generatedAt:new Date(0).toISOString()};
+  expect(selfInputSnapshot(candidate,"answer",text)).toEqual(text);
+  for(const body of [{...text,value:""},{...text,value:"https://user:pass@example.com"},
+    {...text,type:"workflow"},{...text,type:"json",value:{}},{...text,caseId:"a"}])
+    expect(()=>selfInputSnapshot(candidate,"answer",body)).toThrow();
+  const snapshot={task_id:"b",output_id:"@input/answer",delivery_id:"authorized"};
+  expect(matchesSource(link,snapshot,"authorized")).toBe(true);
+  expect(matchesSource(link,snapshot,"other")).toBe(false);
+  expect(matchesSource(references[0],snapshot,"authorized")).toBe(false);
+  expect(matchesSource({...link,input:"workflow"},{...snapshot,output_id:"@input/workflow"},"authorized")).toBe(false);
+});

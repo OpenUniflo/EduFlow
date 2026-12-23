@@ -1,3 +1,4 @@
+import {inputOrigin} from "../learningPoints/outputContract";
 import {useState,useEffect,type SyntheticEvent} from "react";
 import {useSearchParams} from "react-router-dom";
 import {BrowserEvaluation} from "@/features/learning/BrowserEvaluation";
@@ -86,7 +87,7 @@ function ReviewSubmissionDetails({ submission, load, accountId, version }: {
       <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void loadDetail()}>重试</button>
     </div> : null}
     {detail?.inputs?.map(item=><details key={item.input} className="ef-teach-attachment">
-      <summary>提交时引用 · {item.input} · v{item.version}</summary>
+      <summary>提交时引用 · {item.input} · {inputOrigin(item)} · v{item.version}</summary>
       <pre>{formatReviewValue(item.body.value)}</pre>
     </details>)}
     {detail?.attachments?.map(file => <details key={file.id} className="ef-teach-attachment">

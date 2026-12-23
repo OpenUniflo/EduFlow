@@ -45,14 +45,25 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
       return <fieldset key={i}>
         <label>来源实践及输出<select value={key} onChange={e=>{
           const selected=sources.find(s=>s.key===e.target.value);
-          if(selected) update({taskId:selected.task.id,outputId:selected.output.id,
+          if(selected) update({taskId:selected.task.id,outputId:selected.output.id,alternatives:[],allowSelf:false,
             input:workflow ? selected.output.type==="workflow"?"workflow":"" : "answer"});
         }}>
           {!current && <option value={key}>请选择有效来源</option>}
           {sources.map(s=><option key={s.key} value={s.key}>{s.task.title} · {s.output.name}</option>)}
         </select></label>
         {workflow && current?.output.type!=="workflow" && <label>目标输入字段<input value={link.input} onChange={e=>update({input:e.target.value})}/></label>}
-        <label><input type="checkbox" checked={link.required} onChange={e=>update({required:e.target.checked})}/>必须引用此成果</label>
+        {current && <details><summary>其他可选来源 · {link.alternatives?.length??0}</summary>
+          {sources.filter(s=>s.key!==key && s.output.type===current.output.type).map(s=>{
+            const others=link.alternatives??[];
+            const selected=others.find(o=>o.taskId===s.task.id && o.outputId===s.output.id);
+            return <label key={s.key}><input type="checkbox" checked={!!selected}
+              onChange={e=>update({alternatives:e.target.checked?[...others,{taskId:s.task.id,outputId:s.output.id}]:others.filter(o=>o!==selected)})}/>
+              {s.task.title} · {s.output.name}</label>;
+          })}
+        </details>}
+        {current && current.output.type!=="workflow" && <label><input type="checkbox" checked={!!link.allowSelf}
+          onChange={e=>update({allowSelf:e.target.checked})}/>允许学生自行提供{current.output.type==="text"?"文本":" JSON"}</label>}
+        <label><input type="checkbox" checked={link.required} onChange={e=>update({required:e.target.checked})}/>必须提供此输入（任选一个来源）</label>
         <button type="button" onClick={()=>change({...value,references:references.filter((_,j)=>i!==j)})}>移除引用</button>
       </fieldset>;
     })}

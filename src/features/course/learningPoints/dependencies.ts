@@ -19,8 +19,8 @@ export type OutputBinding = {
   output:string;
   input:string;
   required:boolean;
-  // Resolved from the target input policy, never from a learner assertion.
-  authorizedAlternative?:boolean;
+  alternatives?:readonly string[];
+  allowSelf?:boolean;
 };
 export type ReleasePlan = {
   operations:readonly Operation[];
@@ -82,39 +82,63 @@ export function validateReleasePlan(plan:ReleasePlan) {
     }
   }
   const bound=new Set<string>();
+  // A required input needs one reachable producer. Different inputs are
+  // independent requirements. Validate every advertised port, even optional ones.
+  const choices=new Map<string,Set<string>[]>();
   for(const link of plan.bindings) {
-    const output=outputs.get(link.output), input=inputs.get(link.input);
-    if(!input || !output || bound.has(link.input)) {
+    const input=inputs.get(link.input);
+    const ids=[link.output,...link.alternatives??[]];
+    if(!input || bound.has(link.input) || new Set(ids).size!==ids.length) {
       issues.add("binding:"+link.input);
       continue;
     }
     bound.add(link.input);
-    if(input.type!==output.type || input.schemaVersion!==output.schemaVersion) issues.add("type:"+link.input);
-    if(!link.required || link.authorizedAlternative) continue;
-    const producer=ops.get(output.operation);
     const consumer=ops.get(input.operation);
-    if(!producer || !consumer) continue;
-    if(!producer.required && consumer.required) issues.add("optional:"+output.id);
-    needs.get(consumer.id)!.add(producer.id);
+    if(!consumer)continue;
+    if(input.type==="workflow" && link.allowSelf)issues.add("workflow:"+link.input);
+    const producers=new Set<string>();
+    for(const id of ids) {
+      const output=outputs.get(id);
+      if(!output){issues.add("binding:"+link.input); continue;}
+      if(input.type!==output.type || input.schemaVersion!==output.schemaVersion)issues.add("type:"+link.input);
+      const producer=ops.get(output.operation);
+      if(producer && (!consumer.required || producer.required))producers.add(producer.id);
+    }
+    if(!link.required || (link.allowSelf && input.type!=="workflow"))continue;
+    if(!producers.size)issues.add("optional:"+link.output);
+    const group=choices.get(consumer.id)??[];
+    group.push(producers);
+    choices.set(consumer.id,group);
   }
-  // Only hard operation constraints participate. A point-level cycle may be
-  // executable when it produces an intermediate result before submission.
-  const outgoing=new Map<string,string[]>();
+  // Treat each group as one dependency. The first available member releases
+  // that dependency exactly once, even when multiple alternatives are reachable.
+  const remaining=new Map<string,number>();
+  const outgoing=new Map<string,Set<()=>void>>();
   const ready:string[]=[];
   for(const [id,parents] of needs) {
-    if(!parents.size) ready.push(id);
-    for(const parent of parents){
-      const children=outgoing.get(parent)??[];
-      children.push(id);
-      outgoing.set(parent,children);
-    }
+    const groups=choices.get(id)??[];
+    remaining.set(id,parents.size+groups.length);
+    if(!remaining.get(id))ready.push(id);
+    const waitFor=(sources:Iterable<string>)=>{
+      let done=false;
+      const release=()=>{
+        if(done)return;
+        done=true;
+        const count=remaining.get(id)!-1;
+        remaining.set(id,count);
+        if(!count)ready.push(id);
+      };
+      for(const source of sources){
+        const children=outgoing.get(source)??new Set();
+        children.add(release);
+        outgoing.set(source,children);
+      }
+    };
+    for(const source of parents)waitFor([source]);
+    for(const group of groups)waitFor(group);
   }
-  for(const parent of ready) for(const child of outgoing.get(parent)??[]) {
-    const waiting=needs.get(child)!;
-    waiting.delete(parent);
-    if(!waiting.size) ready.push(child);
-  }
-  for(const [id,parents] of needs) if(parents.size) issues.add("unreachable:"+id);
+  for(const id of ready)for(const notify of outgoing.get(id)??[])notify();
+  for(const [id,count] of remaining)if(count>0)issues.add("unreachable:"+id);
   return [...issues];
 }
 

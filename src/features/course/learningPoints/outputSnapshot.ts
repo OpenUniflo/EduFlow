@@ -68,3 +68,16 @@ export function compatibleInput(task:PracticeTask,key:string,body:OutputSnapshot
   return !!spec && (spec.type==="string")===(body.type==="text") &&
     validateSchemaValue(spec,body.value).valid;
 }
+
+/** User-provided values have no run or workflow identity. The owning learner
+ * and delivery come from the same authenticated scope as any saved output. */
+export function selfInputSnapshot(task:PracticeTask,input:string,raw:unknown) {
+  const ref=task.outputContract?.references.find(r=>r.input===input);
+  const body=valueShape.parse(raw);
+  if(!ref?.allowSelf || input==="workflow" || body.type==="workflow" || body.runId || body.caseId ||
+    (body.type==="text" && (typeof body.value!=="string" || !body.value.trim() || (task.mode==="instruction" && body.value.length>12000))) ||
+    !compatibleInput(task,input,body))throw Error("此项不允许自行提供或输入格式不符合要求。");
+  assertSubmissionSafe(body,1024*1024);
+  safeData(body.value);
+  return body;
+}

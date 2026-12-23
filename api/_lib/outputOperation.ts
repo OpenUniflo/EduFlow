@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {inputOperation,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
+import {matchesSource,inputOperation,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
 import {compatibleInput,workflowCopyId,type OutputVersion} from "../../src/features/course/learningPoints/outputSnapshot.js";
 import {inputDigest} from "../../src/features/course/learningPoints/runBinding.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
@@ -63,7 +63,7 @@ export async function checkOutputUse(db:SupabaseClient,actor:string,d:Target,inp
     }
     const source=seen.get(id)!;
     const body=source.body;
-    if(!body || !compatibleInput(d.task,key,body) || !link || source.task_id!==link.taskId || source.output_id!==link.outputId ||
+    if(!body || !compatibleInput(d.task,key,body) || !link || !matchesSource(link,source,d.id) ||
        (binding && binding.fields[key]?.snapshot!==id))throw invalid();
     if(body.type==="workflow"){
       const workflowId=use.kind==="copy"?use.workflowId:binding?.workflowId;

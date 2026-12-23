@@ -4,9 +4,9 @@ import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
 import {useEffect,useRef,useState} from "react";
 import {resolveRunSources} from "../learningPoints/runSources";
-import type {OutputDeclaration} from "../learningPoints/outputContract";
-import {workflowCopyId,readOutputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
-import {sameInput,type PracticeRun} from "./model";
+import {fieldSchema,inputOrigin,matchesSource,selfPort,type OutputDeclaration} from "../learningPoints/outputContract";
+import {workflowCopyId,readOutputSnapshot,selfInputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
+import {sameInput,type PracticeRun,type PracticeTask} from "./model";
 import {classRequest,useClassData} from "./client";
 import {outputParams,type OutputContext,type SelectedOutputs,type usePracticeInputs} from "./usePracticeInputs";
 import {freezeWork} from "./WorkPreview";
@@ -74,7 +74,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       const links=await resolveRunSources(run,contract.references,async snapshot=>{
         const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot});
         return result.outputs.find(item=>item.id===snapshot);
-      });
+      },d.id);
       const execution=await bindRun(run,links.sources);
       if(mounted.current) show({output,body,run:execution,sources:links.sources,sourceVersions:links.versions,requestId:crypto.randomUUID()});
       return;
@@ -139,7 +139,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       })}>{replacing ? "对比 v"+selected.version+" 与 v"+item.version : "选用此版"}</button>}
       {input && onSelect && reviewing && <OutputComparison change={change} pending={pending}
         cancel={()=>compare(undefined)} confirm={()=>void perform(()=>selectVersion(input,item))}/>}
-      {!input && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
+      {(!input || item.output_id===selfPort(input)) && <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
         if(!window.confirm("撤销此版本后，后续实践不能再选用。已提交的记录将保留。")) return;
         await classRequest("revoke-output",scope,{releaseId,snapshot:item.id});
         versions.reload();show(undefined);
@@ -160,8 +160,8 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     !list.some(item=>item.delivery_id===d.id && item.output_id===output.id) &&
     (output.type==="workflow" ? !workflowId : task.mode==="instruction" ? !answer :
       !runs.some(item=>item.output && Object.prototype.hasOwnProperty.call(item.output,output.field))));
-  const missingSource=contract.references.some(link=>!Object.prototype.hasOwnProperty.call(linked?.selected??{},link.input) && !list.some(item=>
-    item.task_id===link.taskId && item.output_id===link.outputId));
+  const missingSource=contract.references.some(link=>!link.allowSelf && !Object.prototype.hasOwnProperty.call(linked?.selected??{},link.input) && !list.some(item=>
+    matchesSource(link,item,d.id)));
   return <section className="cw-card">
     {!!(contract.references.length || contract.outputs.length) && <button type="button" disabled={pending || (!versions.data && !versions.error)} onClick={()=>{
       compare(undefined);
@@ -188,18 +188,25 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       </div>)}
     </section>}
     {contract.references.map(link=>{
-      const title=sources?.find(source=>source.id===link.taskId)?.title;
-      const items=list.filter(o=>o.task_id===link.taskId && o.output_id===link.outputId);
+      const items=list.filter(o=>matchesSource(link,o,d.id));
       const selected=linked && Object.prototype.hasOwnProperty.call(linked.selected,link.input)
         ? linked.selected[link.input].version : undefined;
       const unavailable=selected && versions.data && !items.some(item=>item.id===selected.id && item.digest===selected.digest);
       return <div key={link.input}><h3>引用成果 · {link.input} · {link.required?"必需":"可选"}</h3>
-        {title && <p>来源实践 · {title}</p>}
+        {link.allowSelf && link.input!=="workflow" && onSelect && <ProvideInput task={task} name={link.input} pending={pending}
+          save={(body,requestId,done)=>void perform(async()=>{
+            if(!d.started&&!d.platform)await startDelivery(d);
+            await classRequest("save-input",scope,{releaseId,input:link.input,requestId,body,confirmed:true});
+            done();versions.reload();report("已保存自行提供的版本，请核对后选用。");
+          })}/>}
         {unavailable && <p role="alert">原引用 v{selected.version} 已不在可用版本中，请取消引用后重新选择。</p>}
-        {linked && selected && <p>已选 v{selected.version}
+        {linked && selected && <p>已选 {inputOrigin(selected)} · v{selected.version}
           <button type="button" disabled={pending} onClick={()=>{compare(undefined);linked.clear(link.input);}}>取消引用</button></p>}
-        {items.map(o=>row(o,link.input))}
-        {versions.data && !selected && !items.length && <p>{link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
+        {items.map(o=><div key={o.id}>
+          <strong>{o.output_id===selfPort(link.input)?"自行提供":(sources?.find(s=>s.id===o.task_id)?.title??o.task_id)+" · "+o.output_id}</strong>
+          {row(o,link.input)}
+        </div>)}
+        {versions.data && !selected && !items.length && <p>{link.allowSelf?"可自行提供，也可以从来源实践保存成果。":link.required?"请回到来源实践生成并保存成果。":"暂无可用版本，可以跳过。"}</p>}
       </div>;
     })}
     {!!contract.outputs.length && <h3>保留输出</h3>}
@@ -235,7 +242,7 @@ export function SelectedInputs({selected}:{selected:SelectedOutputs}) {
   if(!Object.keys(selected).length) return null;
   return <section><h3>以下引用内容也将提交给教师</h3>
     {Object.entries(selected).map(([field,item])=><details key={field}>
-      <summary>{field} · v{item.version.version}</summary>
+      <summary>{field} · {inputOrigin(item.version)} · v{item.version.version}</summary>
       <pre className="cw-answer-text">{JSON.stringify(item.body.value,null,2)}</pre>
     </details>)}
   </section>;
@@ -254,4 +261,32 @@ function OutputHistory({trace}:{trace:TraceRow[]}) {
       })}
     </li>)}</ol>
   </section>;
+}
+
+function ProvideInput({task,name,pending,save}:{task:PracticeTask;name:string;pending:boolean;
+  save:(body:OutputSnapshot,requestId:string,done:()=>void)=>void}){
+  const [text,setText]=useState("");
+  const [checked,preview]=useState<{body:OutputSnapshot;requestId:string}>();
+  const [error,fail]=useState("");
+  const type=fieldSchema(task,"input",name)?.type==="string"?"text":"json";
+  function check(){
+    try {
+      const body=selfInputSnapshot(task,name,{type,value:type==="text"?text:JSON.parse(text),generatedAt:new Date().toISOString()});
+      preview({body,requestId:crypto.randomUUID()});fail("");
+    }catch{fail("输入不符合字段要求，或包含不宜提交的内容。");}
+  }
+  return <details><summary>自行提供{type==="text"?"文本":" JSON"}</summary>
+    <label>{name}<textarea value={text} disabled={pending} onChange={event=>{
+      setText(event.target.value);preview(undefined);fail("");
+    }}/></label>
+    {error && <p role="alert">{error}</p>}
+    {checked ? <>
+      <p>以下内容将保存为本任务的个人输入。选用并提交后教师可查看。</p>
+      <pre>{type==="text"?String(checked.body.value):JSON.stringify(checked.body.value,null,2)}</pre>
+      <button type="button" disabled={pending} onClick={()=>save(checked.body,checked.requestId,()=>{
+        preview(undefined);setText("");
+      })}>确认保存输入</button>
+      <button type="button" disabled={pending} onClick={()=>preview(undefined)}>取消</button>
+    </> : <button type="button" disabled={pending || !text.trim()} onClick={check}>检查并预览</button>}
+  </details>;
 }

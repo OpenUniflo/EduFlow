@@ -1,4 +1,4 @@
-import {courseFrontier,operationWait,type CourseWait} from "../../../shared/learning/courseFrontier.js";
+import {courseFrontier,nextRequiredTask,operationWait,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import { teachingGaps } from "../../../shared/learning/teachingPrerequisites.js";
 import { evaluateCoursePoint } from "../../learning/state/pointProgress.js";
 import type { ClassCourseMap } from "./courseMap.js";
@@ -77,15 +77,14 @@ export function classPointProgress(
     });
     if(position.times)times.set(pointId,position.times);
     if(position.complete)learned.add(pointId);
-    const available=position.missingTasks.find(id=>{
-      const item=issued.find(t=>t.id===id);
-      return !!item && !item.pending && (item.withdrawn || item.status!=="submitted") &&
-        (snapshot.teaching?.assignmentDependencies??[]).filter(d=>d.targetAssignmentId===id && d.strength==="hard").every(d=>{
+    const available=nextRequiredTask(position,issued.map(item=>({
+      assignmentId:item.id, eligibility:{canStart:!item.pending && (item.withdrawn || item.status!=="submitted") &&
+        (snapshot.teaching?.assignmentDependencies??[]).filter(d=>d.targetAssignmentId===item.id && d.strength==="hard").every(d=>{
           const row=selected.get(d.sourceAssignmentId);
           return row?.revision===grant.revision && row.latest?.status==="accepted" && !row.latest.withdrawn_at;
-        });
-    });
-    if(available && !position.microDue && !position.readingDue)readyTasks.set(pointId,available);
+        })},
+    })));
+    if(available)readyTasks.set(pointId,available);
     const wait=operationWait(position,id=>id===available);
     if(position.microDue && !requiredPaths.some(p=>p.available && p.completedAt===undefined) && !position.readingDue)
       waits.set(pointId,"unavailable");

@@ -1,3 +1,4 @@
+import {inputOrigin} from "../learningPoints/outputContract";
 import { useMemo } from "react";
 import type { OutputSnapshot, OutputVersion } from "../learningPoints/outputSnapshot";
 
@@ -39,7 +40,7 @@ export function OutputComparison({change, pending, cancel, confirm}:{
       {changes.length>limit && <p>这里只列出前 {limit} 处变化，请展开两版核对完整内容。</p>}
     </> : <p>两版内容一致，引用的版本记录不同。</p>}
     {[current,candidate].map((item,i)=><details key={item.version.id} open={item.body.type==="text"}>
-      <summary>{i ? "准备选用" : "当前引用"} v{item.version.version} · {new Date(item.version.created_at).toLocaleString()}</summary>
+      <summary>{i ? "准备选用" : "当前引用"} · {inputOrigin(item.version)} · v{item.version.version} · {new Date(item.version.created_at).toLocaleString()}</summary>
       <pre className="cw-answer-text">{typeof item.body.value==="string" ? item.body.value : JSON.stringify(item.body.value,null,2)}</pre>
     </details>)}
     <p>切换仅影响当前编辑中的引用，已提交的作品保持原版。{candidate.body.type==="text" && "已写入答案的文字会保留，请核对后再提交。"}</p>

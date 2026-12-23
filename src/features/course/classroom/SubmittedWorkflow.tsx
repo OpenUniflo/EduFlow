@@ -1,3 +1,4 @@
+import {inputOrigin} from "../learningPoints/outputContract";
 import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
 import { ArtifactTrial } from "./ArtifactTrial";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -19,7 +20,7 @@ export type ClassReview = ClassSubmission | {audit:{id:string;createdAt:string;w
 export type ClassSubmission = {
   readOnly?:boolean;
   historyOnly?: boolean;
-  inputs?: {input:string;version:number;body:import("../learningPoints/outputSnapshot").OutputSnapshot}[];
+  inputs?: {input:string;output_id?:string;task_id?:string;version:number;body:import("../learningPoints/outputSnapshot").OutputSnapshot}[];
   roundNumber?:number;
   versions: { id: string; created_at: string; status: string; withdrawn_at?: string | null; withdrawal_source?: PracticeReceipt["withdrawal_source"] }[];
   roundId: string; studentId: string; student: string;
@@ -37,7 +38,7 @@ export function SubmittedInputs({entry}:{entry:ClassSubmission}) {
   if(!entry.inputs?.length) return null;
   return <section><h3>随提交保留的引用</h3>
     {entry.inputs.map(item=><details key={item.input}>
-      <summary>{item.input} · v{item.version}</summary>
+      <summary>{item.input} · {inputOrigin(item)} · v{item.version}</summary>
       <pre className="cw-answer-text">{JSON.stringify(item.body.value,null,2)}</pre>
     </details>)}
   </section>;

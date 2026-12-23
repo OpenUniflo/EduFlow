@@ -1,3 +1,4 @@
+set local lock_timeout='2s';
 -- Earlier enrollment rows do not carry an authoritative join time.
 alter table private.platform_enrollments add column granted_at timestamptz;
 alter table private.platform_enrollments alter column granted_at set default now();

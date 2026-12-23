@@ -1,7 +1,7 @@
 import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {compatibleInput,workflowCopyId,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
-import {inputOperation} from "../learningPoints/outputContract";
+import {inputOperation,matchesSource} from "../learningPoints/outputContract";
 import type {PracticeDelivery} from "./model";
 import {classRequest} from "./client";
 
@@ -37,7 +37,7 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
         if(typeof snapshot!=="string") continue;
         try {
           const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot});
-          const row=result.outputs.find(o=>o.id===snapshot && o.task_id===link.taskId && o.output_id===link.outputId);
+          const row=result.outputs.find(o=>o.id===snapshot && matchesSource(link,o,d?.id));
           if(!row?.body || !d || !compatibleInput(d.task,link.input,row.body)) throw Error();
           restored[link.input]={version:row,body:row.body};
         } catch {if(current())fail("原引用版本已失效或暂时无法读取，请重新选择。");}
@@ -59,7 +59,7 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
     });
   }
   function select(input:string,version:OutputVersion,body:OutputSnapshot) {
-    const link=links?.find(l=>l.input===input && l.taskId===version.task_id && l.outputId===version.output_id);
+    const link=links?.find(l=>l.input===input && matchesSource(l,version,d?.id));
     if(!d || !link) throw Error("来源与当前任务配置不一致。");
     if(!compatibleInput(d.task,input,body))throw Error("版本内容与输入格式不符。");
     store({...selected,[input]:{version,body}});

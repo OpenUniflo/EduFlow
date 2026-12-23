@@ -33,7 +33,7 @@ it("rejects stale ports, incompatible types and mandatory consumption of optiona
   expect(validateReleasePlan({...plan,inputs:[{...plan.inputs[0],type:"json"}]})).toContain("type:in");
   const optional={...plan,operations:plan.operations.map(op=>op.id==="a/out"?{...op,required:false}:op)};
   expect(validateReleasePlan(optional)).toContain("optional:out");
-  expect(validateReleasePlan({...optional,bindings:[{...plan.bindings[0],authorizedAlternative:true}]})).toEqual([]);
+  expect(validateReleasePlan({...optional,bindings:[{...plan.bindings[0],allowSelf:true}]})).toEqual([]);
   expect(operationGaps({...plan,bindings:[{...plan.bindings[0],required:false}]},"b/run",new Set(["b/start"]),new Set()).allowed).toBe(true);
 });
 
@@ -76,4 +76,16 @@ it("counts new access per class and rejects bare attachments as standalone learn
   expect(check([node,{...node,id:"read",content:"Text"}])).toEqual({canPublishReading:true,emptyPoints:["Point"]});
   expect(check([{...node,revisionId:"pinned"}])).toEqual({canPublishReading:true,emptyPoints:[]});
   expect(check([{...node,tasks:[{id:"t",title:"Task"}]}])).toEqual({canPublishReading:false,emptyPoints:[]});
+});
+
+it("A36 resolves an OR within each required input without bypassing other inputs or hard prerequisites",()=>{
+  const alternate={...plan.outputs[0],id:"choice",operation:"a/start"};
+  const cyclic={...plan.outputs[0],operation:"a/submit"};
+  const binding={...plan.bindings[0],alternatives:["choice"]};
+  const choices={...plan,outputs:[cyclic,alternate],bindings:[binding]};
+  expect(validateReleasePlan(choices)).toEqual([]);
+  expect(validateReleasePlan({...choices,outputs:[cyclic,{...alternate,operation:"b/pass"}]})).toContain("unreachable:b/run");
+  expect(validateReleasePlan({...choices,outputs:[cyclic,{...alternate,type:"json"}]})).toContain("type:in");
+  expect(validateReleasePlan({...choices,inputs:[{...plan.inputs[0],type:"workflow"}],
+    bindings:[{...binding,allowSelf:true}]})).toContain("workflow:in");
 });

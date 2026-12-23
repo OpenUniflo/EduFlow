@@ -6,14 +6,17 @@ import { operationGaps,taskOperations,type OutputBinding,type OutputPort } from 
 
 const id = z.string().trim().min(1).max(180);
 const field = id.refine(name => !["__proto__", "prototype", "constructor"].includes(name));
-const shared = {id, name:id};
+const portId=id.refine(value=>!value.startsWith("@input/"));
+const shared = {id:portId, name:id};
 const output = z.discriminatedUnion("type",[
   z.strictObject({...shared,type:z.literal("workflow")}),
   z.strictObject({...shared,type:z.literal("text"),field}),
   z.strictObject({...shared,type:z.literal("json"),field}),
 ]);
 const reference = z.strictObject({
-  taskId:id, outputId:id, input:field, required:z.boolean(),
+  taskId:id, outputId:portId, input:field, required:z.boolean(),
+  alternatives:z.array(z.strictObject({taskId:id,outputId:portId})).max(31).optional(),
+  allowSelf:z.boolean().optional(),
 });
 export const outputContractSchema = z.strictObject({
   outputs:z.array(output).max(32),
@@ -22,6 +25,16 @@ export const outputContractSchema = z.strictObject({
 export type OutputContract = z.infer<typeof outputContractSchema>;
 export type OutputDeclaration = OutputContract["outputs"][number];
 export type OutputReference = OutputContract["references"][number];
+export function candidates(link:OutputReference) {
+  return [{taskId:link.taskId,outputId:link.outputId},...link.alternatives??[]];
+}
+export const selfPort=(input:string)=>"@input/"+input;
+export function matchesSource(link:OutputReference,row:{task_id:string;output_id:string;delivery_id?:string},delivery?:string){
+  if(row.output_id.startsWith("@input/"))return !!delivery && row.delivery_id===delivery &&
+    !!link.allowSelf && link.input!=="workflow" && row.output_id===selfPort(link.input);
+  return (!delivery || delivery!==row.delivery_id) &&
+    candidates(link).some(c=>c.taskId===row.task_id && c.outputId===row.output_id);
+}
 type Task = Pick<PracticeTask,"id"> & Partial<Pick<PracticeTask,"inputSchema"|"outputSchema"|"mode"|"starter"|"outputContract">>;
 
 function property(schema:JsonSchema|undefined, name:string) {
@@ -75,7 +88,7 @@ export function compileOutputBindings(tasks:readonly Task[]) {
       const spec=fieldSchema(task,"input",link.input);
       const workflow=source?.type==="workflow" && task.mode!=="instruction" && link.input==="workflow";
       const type=workflow ? "workflow" : kind(spec);
-      if (!source || !type || source.type!==type || task.id===link.taskId) {
+      if (!source || !type || source.type!==type || candidates(link).some(c=>c.taskId===task.id) || (link.allowSelf && link.input==="workflow")) {
         issues.add("input:"+input);
         continue;
       }
@@ -89,7 +102,8 @@ export function compileOutputBindings(tasks:readonly Task[]) {
 // Publication has both contracts. At execution the release has already frozen
 // and type-checked them, and only the consuming task is exposed to the learner.
 function referenceBinding(taskId:string,link:OutputReference):OutputBinding{
-  return {input:JSON.stringify([taskId,link.input]),output:JSON.stringify([link.taskId,link.outputId]),required:link.required};
+  return {input:JSON.stringify([taskId,link.input]),output:JSON.stringify([link.taskId,link.outputId]),required:link.required,
+    alternatives:link.alternatives?.map(c=>JSON.stringify([c.taskId,c.outputId])),allowSelf:link.allowSelf};
 }
 
 export function inputOperation(links:readonly OutputReference[],selected:Record<string,unknown>){
@@ -111,4 +125,9 @@ export function inputOperation(links:readonly OutputReference[],selected:Record<
 
 export function inputStatus(links:readonly OutputReference[],available?:ReadonlySet<string>){
   return links.map(({input,required})=>({input,required,available:available?.has(input)??null}));
+}
+
+export function inputOrigin(source:{output_id?:string;task_id?:string}) {
+  return source.output_id?.startsWith("@input/") ? "自行提供"
+    : [source.task_id,source.output_id].filter(Boolean).join(" · ") || "引用成果";
 }

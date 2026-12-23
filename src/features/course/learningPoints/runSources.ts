@@ -1,6 +1,6 @@
 import {stableJson} from "../classroom/assessment.js";
 import type {PracticeRun} from "../classroom/model.js";
-import type {OutputReference} from "./outputContract.js";
+import {matchesSource,type OutputReference} from "./outputContract.js";
 import type {OutputVersion} from "./outputSnapshot.js";
 
 /** Only the snapshots recorded at launch can explain an earlier run. The
@@ -10,6 +10,7 @@ export async function resolveRunSources(
   run: Pick<PracticeRun,"input"|"outputInputs">,
   references: readonly OutputReference[],
   read: (id:string)=>Promise<OutputVersion | undefined>,
+  delivery?:string,
 ) {
   const originals=run.outputInputs ?? {};
   const input=run.input;
@@ -26,7 +27,7 @@ export async function resolveRunSources(
     const lookup=reads.get(id) ?? read(id);
     reads.set(id,lookup);
     const row=await lookup;
-    if(!row?.body || row.id!==id || row.task_id!==link.taskId || row.output_id!==link.outputId)throw invalid();
+    if(!row?.body || row.id!==id || !matchesSource(link,row,delivery))throw invalid();
     // A workflow copy supplies the execution definition, not a data field.
     // The server checks the exact copy ID against the consuming delivery.
     if(row.body.type==="workflow"){

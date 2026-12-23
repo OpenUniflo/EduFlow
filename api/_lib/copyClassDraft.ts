@@ -111,7 +111,10 @@ export function copyClassDraft(
     row.courseId = course(row.courseId);
     if (row.pointPlacement) row.pointPlacement.nodeId = point(row.pointPlacement.nodeId);
     if (row.routePresentation) linkMaterial(row.routePresentation);
-    for (const link of row.outputContract?.references ?? []) link.taskId = task(link.taskId);
+    for (const link of row.outputContract?.references ?? []) {
+      link.taskId = task(link.taskId);
+      for(const candidate of link.alternatives??[])candidate.taskId=task(candidate.taskId);
+    }
   }
   for (const row of [...(state.assignmentCoverages ?? []),...runtime.assignmentCoverages]) {
     row.id = coverage(row.id);

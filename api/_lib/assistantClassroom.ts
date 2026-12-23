@@ -1,4 +1,4 @@
-import {inputStatus,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
+import {matchesSource,inputStatus,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
 import {classPointLabel} from "../../src/features/course/classroom/courseRelease.js";
 import { z } from "zod";
 import { data, deliveryFor, missing, studentCatalog, type DB } from "./classStudent.js";
@@ -13,9 +13,9 @@ export const classSelection = z.object({
 });
 type Selection=z.infer<typeof classSelection>;
 
-export function inputAvailability(links:OutputReference[], rows:OutputVersion[]|undefined) {
+export function inputAvailability(links:OutputReference[], rows:OutputVersion[]|undefined,delivery?:string) {
   return inputStatus(links,rows && new Set(links.filter(link=>rows.some(row=>
-    row.task_id===link.taskId && row.output_id===link.outputId)).map(link=>link.input)));
+    matchesSource(link,row,delivery))).map(link=>link.input)));
 }
 
 /** Re-resolve every identity on this turn. Only the selected receipt is eligible
@@ -62,7 +62,7 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
   })) as OutputVersion[] : undefined;
   return {className:d.className,course:d.task.courseTitle,revision:d.revision,round:d.roundNumber,
     task:d.task.title,description:d.task.description?.slice(0,3000),criteria:d.task.acceptanceCriteria?.slice(0,20).map(text=>text.slice(0,500)),
-    prerequisiteBlock:d.blocked??null,inputs:inputAvailability(links,outputs),
+    prerequisiteBlock:d.blocked??null,inputs:inputAvailability(links,outputs,d.id),
     receipt:receipt ? {submittedAt:receipt.created_at,status:receipt.withdrawn_at?"withdrawn":receipt.status,
       feedback:receipt.withdrawn_at?null:receipt.feedback?.slice(0,3000),path:receiptUrl(row.id,receipt.id)} : null};
 }

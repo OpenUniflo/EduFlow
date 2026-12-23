@@ -1,3 +1,4 @@
+import {inputOrigin} from "../learningPoints/outputContract";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
@@ -51,7 +52,9 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
     assertSubmissionSafe(response);
     await linked.verify();
     if(Object.values(linked.selected).some(v=>!response.text.includes(String(v.body.value)))) throw Error("回答中缺少所选成果，请重新载入或取消引用。");
-    if (!window.confirm("确认提交这份回答给教师批阅？\n\n"+response.text)) return;
+    const references=Object.entries(linked.selected).map(([field,item])=>
+      field+" · "+inputOrigin(item.version)+" · v"+item.version.version);
+    if (!window.confirm(["确认提交这份回答给教师批阅？",response.text,...references].join("\n\n"))) return;
     await submitDelivery(owner,d,{version:2,response},linked.inputs);
     edit({note:"",link:""});
   }

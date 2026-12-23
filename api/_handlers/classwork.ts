@@ -12,7 +12,8 @@ import { directoryContext } from "../_lib/directoryContext.js";
 import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
 import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
-import { readOutputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
+import { selfPort } from "../../src/features/course/learningPoints/outputContract.js";
+import { readOutputSnapshot,selfInputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
 import { readClassMapPage } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
 import { reusablePoints } from "../_lib/courseReferences.js";
@@ -164,7 +165,7 @@ export default handleApi(async (req, res) => {
     actor = user.id;
   const op = req.query.action,
     b = req.body ?? {};
-  const writes = ["open-platform-outputs","save-output","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
+  const writes = ["open-platform-outputs","save-output","save-input","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
   if (req.method !== (writes.includes(String(op)) ? "POST" : "GET"))
     return methodNotAllowed(
       res,
@@ -184,7 +185,7 @@ export default handleApi(async (req, res) => {
       "submit",
       "withdraw",
       "own-submission",
-      "open-platform-outputs","outputs","save-output","revoke-output",
+      "open-platform-outputs","outputs","save-output","save-input","revoke-output",
     "check-case",
     ].includes(String(op))
   ) {
@@ -627,7 +628,7 @@ export default handleApi(async (req, res) => {
     json(res,200,await platformOutputTask(client,db,actor,scope));
     return;
   }
-  if (op==="outputs" || op==="save-output" || op==="revoke-output") {
+  if (op==="outputs" || op==="save-output" || op==="save-input" || op==="revoke-output") {
     if (!preview) throw missing();
     const outputScopeId=parse(uuid,req.query.id);
     const d=req.query.platform==="1"
@@ -648,6 +649,15 @@ export default handleApi(async (req, res) => {
       if(snapshot && !rows?.length) throw missing();
       const trace=snapshot ? data(await db.rpc("practice_output_trace",{...scope,p_snapshot:snapshot})) : undefined;
       json(res,200,{outputs:rows,trace});
+      return;
+    }
+    if(op==="save-input"){
+      const input=parse(z.strictObject({releaseId:uuid,input:text,requestId:uuid,confirmed:z.literal(true),body:z.unknown()}),b);
+      let body;
+      try{body=selfInputSnapshot(d.task,input.input,input.body);}
+      catch{throw new ApiError(422,"invalid_self_input","请核对该输入的自行提供权限、格式和隐私信息。");}
+      const id=data(await db.rpc("save_practice_output",{...scope,p_request:input.requestId,p_output:selfPort(input.input),p_body:body}));
+      json(res,200,{id});
       return;
     }
     const input=parse(z.strictObject({releaseId:uuid,outputId:text,requestId:uuid,confirmed:z.literal(true),run:z.unknown().optional(),sources:z.record(text,uuid).optional(),body:z.unknown()}),b);

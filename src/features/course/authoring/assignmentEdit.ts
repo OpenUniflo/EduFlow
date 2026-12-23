@@ -35,7 +35,7 @@ export function linkAssignment(coverages: AssignmentCoverage[], task: CourseAssi
 
 export function affectedTasks(assignments: CourseAssignment[], dependencies: AssignmentDependency[], detached: Set<string>) {
   return assignments.filter(task=>!detached.has(task.id) && (
-    task.outputContract?.references.some(link=>detached.has(link.taskId)) ||
+    task.outputContract?.references.some(link=>detached.has(link.taskId) || link.alternatives?.some(c=>detached.has(c.taskId))) ||
     dependencies.some(edge=>edge.targetAssignmentId===task.id && detached.has(edge.sourceAssignmentId))));
 }
 

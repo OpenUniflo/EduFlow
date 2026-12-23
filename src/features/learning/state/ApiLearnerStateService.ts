@@ -32,7 +32,7 @@ export type AssignmentSubmissionReview = {
 export type ReviewDetail=AssignmentSubmissionDetail | {attemptId:string;submittedAt:string;withdrawnAt:string};
 /** Frozen content requires a fresh authorization for this exact attempt. */
 export type AssignmentSubmissionDetail = Pick<AssignmentSubmissionReview,"brief"|"feedback"|"readOnlyReason"|"criteria"|"assignmentTitle"|"courseRevision"> & {
-  inputs?:Array<{input:string;version:number;body:{value:unknown}}>;
+  inputs?:Array<{input:string;output_id?:string;task_id?:string;version:number;body:{value:unknown}}>;
   attemptId: string;
   attemptNumber: number;
   submittedAt: string;

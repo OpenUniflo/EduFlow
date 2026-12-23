@@ -65,9 +65,9 @@ export function issuedOutputSources(
   rows: readonly (DeliveryVersion & { taskId: string; title: string })[],
   revision: number,
   round: number,
-  references: readonly { taskId: string }[],
+  references: readonly { taskId: string;alternatives?:readonly {taskId:string}[] }[],
 ) {
-  const sources = new Set(references.map(ref => ref.taskId));
+  const sources = new Set(references.flatMap(ref => [ref.taskId,...ref.alternatives?.map(a=>a.taskId)??[]]));
   return rows.filter(row => row.revision === revision && row.roundNumber === round && sources.has(row.taskId))
     .map(row => ({ id: row.taskId, title: row.title }));
 }

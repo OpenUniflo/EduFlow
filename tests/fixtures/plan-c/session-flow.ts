@@ -949,9 +949,10 @@ async function run() {
     // A16: no relation, prerequisite only, required input only, and both.
     const reference={taskId:"stage-0",outputId:"note",input:"answer",required:true};
     staged.assignments=[0,1,2,3].map(index=>({...state.assignments[0],id:"stage-"+index,
-      order:index,title:"Stage "+index,...(index===1?{}:{outputContract:index===0
+      order:index,title:"Stage "+index,...({outputContract:index<=1
         ? {outputs:[{id:"note",name:"Note",type:"text",field:"answer"}],references:[]}
-        : {outputs:[],references:[reference]}})}));
+        : {outputs:[],references:[index===2?{...reference,allowSelf:true}:
+          {...reference,alternatives:[{taskId:"stage-1",outputId:"note"}]}]}})}));
     const dependencies=[1,3].map(index=>({id:"stage-order-"+index,courseId:course,
       sourceAssignmentId:"stage-0",targetAssignmentId:"stage-"+index,strength:"hard"}));
     const previewRuntime=applyCourseAuthoringDraft({...data,assignmentDependencies:dependencies},staged);
@@ -991,7 +992,7 @@ async function run() {
     async function requiresOutput(index) {
       const task=await detail(index);
       assert.equal(task.blocked,null);
-      assert.deepEqual(task.outputSources,[{id:"stage-0",title:"Stage 0"}]);
+      assert.deepEqual(task.outputSources.map(row=>row.id).sort(),index===3?["stage-0","stage-1"]:["stage-0"]);
       await call(student,"start",task.id,{releaseId:task.releaseId});
       const failure=await call(student,"submit",task.id,{...payload,releaseId:task.releaseId,requestId:crypto.randomUUID()},409);
       assert.equal(failure.error.code,"missing_required_output");
@@ -1003,6 +1004,33 @@ async function run() {
     assert.equal(unlocked.blocked,null);
     await call("second-login","start",unlocked.id,{releaseId:unlocked.releaseId});
     await requiresOutput(3);
+    const entryFor=task=>({id:task.id,releaseId:task.releaseId});
+    const own=await detail(2),multiple=await detail(3);
+    const savedInput={releaseId:own.releaseId,requestId:crypto.randomUUID(),confirmed:true,input:"answer",
+      body:{type:"text",value:"Sample answer",generatedAt:new Date().toISOString()}};
+    await call(student,"save-input",entryFor(multiple),{...savedInput,releaseId:multiple.releaseId},422);
+    await call(student,"save-input",entryFor(own),{...savedInput,body:{...savedInput.body,type:"json",value:{}}},422);
+    const local=await call(student,"save-input",entryFor(own),savedInput);
+    assert.equal((await call("second-login","save-input",entryFor(own),savedInput)).id,local.id);
+    await call(student,"outputs",{...entryFor(multiple),snapshot:local.id},undefined,404);
+    const withOwn=await call(student,"submit",own.id,{...payload,releaseId:own.releaseId,requestId:crypto.randomUUID(),inputs:{answer:local.id}});
+    const frozen=await call(teacher,"submission",withOwn.id);
+    assert.equal(frozen.inputs[0].output_id,"@input/answer");
+    assert.equal(frozen.inputs[0].body.value,"Sample answer");
+    await call(student,"withdraw",undefined,{id:withOwn.id});
+    assert.ok((await call(teacher,"submission",withOwn.id)).audit);
+    assert.equal(query(`select count(*) from public.submitted_practice_outputs('${teacher}','${withOwn.id}')`).trim(),"0");
+    const saveAlt=()=>call(student,"save-output",entryFor(unlocked),{releaseId:unlocked.releaseId,outputId:"note",
+      requestId:crypto.randomUUID(),confirmed:true,body:savedInput.body});
+    const alt=await saveAlt();
+    const submitAlt=(id,code)=>call(student,"submit",multiple.id,{...payload,releaseId:multiple.releaseId,
+      requestId:crypto.randomUUID(),inputs:{answer:id}},code);
+    assert.ok((await call(student,"outputs",entryFor(multiple))).outputs.some(row=>row.id===alt.id));
+    await call(student,"revoke-output",entryFor(unlocked),{releaseId:unlocked.releaseId,snapshot:alt.id});
+    await submitAlt(alt.id,409);
+    const withAlt=await submitAlt((await saveAlt()).id,200);
+    assert.equal((await call(teacher,"submission",withAlt.id)).inputs[0].task_id,"stage-1");
+    console.log("PASS A36/A73 class permitted self text, private scope, selected alternate, revocation, frozen source and withdrawn teacher payload");
     console.log("PASS A16 no dependency, prerequisite, output, both and source labels");
     console.log("PASS A03 required Micro gates practice, pending review blocks successor until accepted");
   }
@@ -1971,8 +1999,9 @@ async function run() {
           joined:{source:"input",pointer:index===0?"":"/joined",onMissing:{mode:"error"}},
           ...(index===0?{privateNote:{source:"literal",value:"unsaved-field"}}:{}),
         }});
-        const references=index===0?[{...reference,taskId:targetTask,input:"left"},{...reference,taskId:side,input:"right"}]:
-          [{...reference,taskId:merge,outputId:"joined",input:"joined"}];
+        const references=index===0?[{...reference,taskId:targetTask,input:"left"},
+          {...reference,taskId:sourceTask,input:"right",alternatives:[{taskId:side,outputId:output.id}]}]:
+          [{...reference,taskId:merge,outputId:"joined",input:"joined",allowSelf:index===2}];
         const contract={outputs:[merged],references};
         const settings={cases,minimumRuns:2,inputSchema,outputSchema};
         query(`insert into public.workflow_templates(id,name,description,definition,purpose)
@@ -1981,6 +2010,18 @@ async function run() {
           values('${platform}','${task}',${index+5},'Combine','','[]','','[]','workflow','{"nodeId":"${source}","required":true}','${JSON.stringify(contract)}','${template}','${JSON.stringify(settings)}')`);
         await call(student,"learning",null,{...start,assignmentId:task});
         const current=scope(await openOutputs(task));
+        if(index>0){
+          const self={input:"joined",releaseId:current.releaseId,requestId:crypto.randomUUID(),confirmed:true,
+            body:{type:"json",value:{left:"Left",right:"Right"},generatedAt:new Date().toISOString()}};
+          await call(student,"save-input",current,{...self,body:{...self.body,value:{left:"Left"}}},422);
+          if(index===1)await call(student,"save-input",current,self,422);
+          else{
+            const own=await call(student,"save-input",current,self);
+            assert.deepEqual(await selected(current,own.id),self.body.value);
+            await call(stranger,"outputs",{...current,snapshot:own.id},undefined,404);
+            console.log("PASS A73 platform self JSON scope and schema validation");
+          }
+        }
         const sources=index===0?{left:combined.id,right:extra.id}:{joined:runs[0].snapshot};
         const inputs=Object.fromEntries(await Promise.all(Object.entries(sources).map(async ([field,id])=>[field,await selected(current,id)])));
         const results=[];
