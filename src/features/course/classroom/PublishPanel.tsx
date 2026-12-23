@@ -1,3 +1,4 @@
+import {learnerPracticeBrief} from "../practice/practiceModel";
 import {releaseIssueMessage} from "../learningPoints/dependencies";
 import { pointLabel } from "./labels";
 import {newPointAudience,type ClassPointAudience} from "./courseRelease";
@@ -37,27 +38,16 @@ export function TaskBrief({
     | "minimumRuns" | "rubric" | "resource"
   >;
 }) {
+  const brief=learnerPracticeBrief(task);
   return (
     <>
-      {showDescription && <p>{task.description}</p>}
-      {task.requirements.length > 0 && (
-        <>
-          <h3>作业要求</h3>
-          <ul>
-            {task.requirements.map((v, i) => (
-              <li key={i}>{v}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {task.resource&&<><h3>参考资料</h3><p>{task.resource}</p></>}<h3>预期产出</h3>
-      <p>{task.expectedOutput}</p>
-      <h3>任务要求</h3>
-      <ul>
-        {task.acceptanceCriteria.map((v, i) => (
-          <li key={i}>{v}</li>
-        ))}
-      </ul>
+      {showDescription && <p>{brief.description}</p>}
+      {!!brief.requirements.length && <><h3>任务要求</h3>
+        <ul>{brief.requirements.map((v,i)=><li key={i}>{v}</li>)}</ul></>}
+      {task.resource&&<><h3>参考资料</h3><p>{task.resource}</p></>}
+      {brief.expectedOutput&&<><h3>预期输出</h3><p>{brief.expectedOutput}</p></>}
+      <h3>验收标准</h3>
+      {brief.criteria.length?<ul>{brief.criteria.map((v,i)=><li key={i}>{v}</li>)}</ul>:<p>由评估者依据任务要求评价</p>}
       {task.mode==="instruction" ? <p>学生提交文字或链接，教师批阅。</p> : <>
       <h3>测试案例</h3>
       <p>

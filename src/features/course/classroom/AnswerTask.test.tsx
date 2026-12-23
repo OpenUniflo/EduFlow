@@ -44,15 +44,47 @@ it("isolates drafts and retries the exact answer with one request ID until the l
     expect(send).not.toHaveBeenCalled();
     send.mockRejectedValue(new Error("Timeout"));
     await submit();
+    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
+    await render("two");
+    await render("one");
     await submit();
+    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
     expect(send.mock.calls[0][2]).toMatchObject({releaseId:"v1",artifact:{version:2,response:{kind:"answer",text:"Draft"}}});
     expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
     await edit("Changed");
     await submit();
+    await vi.waitFor(()=>expect(send).toHaveBeenCalledTimes(3));
     expect(send.mock.calls[2][2].requestId).not.toBe(send.mock.calls[0][2].requestId);
   } finally {
     await act(async()=>root.unmount());
     sessionStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps withdrawn receipts readable and withdraws the selected older receipt, not the accepted one",async()=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  vi.stubGlobal("confirm",vi.fn(()=>true));
+  send.mockReset().mockResolvedValue({withdrawn:true});
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const history=[
+    {id:"accepted",status:"accepted"},{id:"previous",status:"needs_revision"},
+    {id:"gone",status:"submitted",withdrawn_at:"2026-01-01"},
+  ].map(row=>({...row,created_at:"2026-01-01",metrics:{}}));
+  const delivery={id:"d",releaseId:"r",started:true,history,latest:history[0],
+    task:{id:"t",title:"Sample",mode:"instruction",courseId:"c"}} as unknown as PracticeDelivery;
+  try {
+    await act(async()=>root.render(<MemoryRouter><AnswerTask owner="owner" d={delivery} close={()=>{}}/></MemoryRouter>));
+    expect(host.querySelector("textarea")).toBeNull();
+    expect(host.querySelectorAll("a")).toHaveLength(3);
+    const actions=Array.from(host.querySelectorAll("button")).filter(b=>b.textContent==="撤回提交");
+    expect(actions).toHaveLength(2);
+    await act(async()=>actions[1].click());
+    expect(send).toHaveBeenCalledExactlyOnceWith("withdraw",{},{id:"previous",source:"panel"});
+    expect(vi.mocked(window.confirm).mock.calls[0][0]).toContain("下游作品");
+  } finally {
+    await act(async()=>root.unmount());
     vi.unstubAllGlobals();
   }
 });

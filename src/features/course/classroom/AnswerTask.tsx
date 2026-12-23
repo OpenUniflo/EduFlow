@@ -1,3 +1,4 @@
+import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { useRef, useState } from "react";
@@ -10,13 +11,13 @@ import { TaskBrief } from "./PublishPanel";
 import { receiptUrl } from "./receiptLinks";
 import type { ClassSubmission } from "./SubmittedWorkflow";
 
-type Draft = {note:string;link:string;requestId:string};
+type Draft = {note:string;link:string};
 function readDraft(key:string):Draft {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
-    if (saved && typeof saved.note==="string" && typeof saved.link==="string" && typeof saved.requestId==="string") return saved;
+    if (saved && typeof saved.note==="string" && typeof saved.link==="string") return saved;
   } catch { /* A private tab may disallow storage. */ }
-  return {note:"",link:"",requestId:crypto.randomUUID()};
+  return {note:"",link:""};
 }
 
 export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;close():void}) {
@@ -27,10 +28,10 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
   const pending = useRef(false);
   const {latest,task} = d;
   const linked=usePracticeInputs(owner,d);
-  const editable = !d.blocked && (!latest || latest.status==="needs_revision");
+  const editable = deliveryActions(d).canStart;
   const response = buildPracticeResponse("unified",{...draft,attachmentIds:[],attachmentNames:[]});
   function edit(value:Pick<Draft,"note"|"link">) {
-    const next = {...value,requestId:crypto.randomUUID()};
+    const next = value;
     setDraft(next);
     setError("");
     try { sessionStorage.setItem(key,JSON.stringify(next)); }
@@ -51,7 +52,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
     await linked.verify();
     if(Object.values(linked.selected).some(v=>!response.text.includes(String(v.body.value)))) throw Error("回答中缺少所选成果，请重新载入或取消引用。");
     if (!window.confirm("确认提交这份回答给教师批阅？\n\n"+response.text)) return;
-    await classRequest("submit",{id:d.id},{releaseId:d.releaseId,requestId:draft.requestId,inputs:linked.inputs,artifact:{version:2,response}});
+    await submitDelivery(owner,d,{version:2,response},linked.inputs);
     edit({note:"",link:""});
   }
   async function restore(id:string) {
@@ -78,7 +79,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
     {latest?.feedback && <p>教师评语 · {latest.feedback}</p>}
     {editable && (!d.started
       ? <button className="cw-primary" disabled={busy} onClick={()=>void act(async()=>{
-          await classRequest("start",{id:d.id},{releaseId:d.releaseId});
+          await startDelivery(d);
         })}>开始作答</button>
       : <form className="cw-card" onSubmit={event=>{event.preventDefault();void act(submit);}}>
         <h2>我的回答</h2>
@@ -97,9 +98,9 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
         {new Date(item.created_at).toLocaleString()} · {item.withdrawn_at ? "已撤回" : statusText(item.status)} · 查看提交
       </Link>
       {editable && d.started && <button disabled={busy} onClick={()=>void act(()=>restore(item.id))}>载入回答</button>}
-      {latest?.id===item.id && !item.withdrawn_at && <button disabled={busy} onClick={()=>void act(async()=>{
+      {deliveryActions(d).canWithdraw(item) && <button disabled={busy} onClick={()=>void act(async()=>{
         const prompt=practiceWithdrawConfirmation();
-        if (window.confirm(prompt.title+"\n"+prompt.description)) await classRequest("withdraw",{},{id:item.id});
+        if (window.confirm(prompt.title+"\n"+prompt.description)) await withdrawDelivery(d,item.id);
       })}>撤回提交</button>}
     </section>)}
   </article></main>;

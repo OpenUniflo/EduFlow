@@ -1,3 +1,4 @@
+import {learnerPracticeBrief} from "../practice/practiceModel";
 import { resourceList } from "@/features/workflow/domain/v2/teachingPack";
 import type { ReactNode } from "react";
 import { BookOpen, ChevronDown, Pencil, Workflow } from "lucide-react";
@@ -164,13 +165,13 @@ export function AssessedBody({
 }
 
 function TaskInstructions({task}:{task:PracticeTask}) {
+  const brief=learnerPracticeBrief(task);
   return (
       <section className="rf-card">
         <h3>任务说明</h3>
-        <p>{task.description}</p>
-        <h4>输出要求</h4>
-        <p>{task.expectedOutput}</p>
-        {task.requirements.map((x) => (
+        <p>{brief.description}</p>
+        {brief.expectedOutput&&<><h4>预期输出</h4><p>{brief.expectedOutput}</p></>}
+        {brief.requirements.map((x) => (
           <p key={x}>{x}</p>
         ))}
         {(task.resource || task.materials.length > 0) && (
@@ -193,9 +194,10 @@ function TaskInstructions({task}:{task:PracticeTask}) {
   );
 }
 function TaskCriteria({task}:{task:PracticeTask}) {
-  return task.acceptanceCriteria?.length ? <section className="rf-card">
-    <h3>任务要求</h3>
-    <ul>{task.acceptanceCriteria.map((criterion,i)=><li key={i}>{criterion}</li>)}</ul>
+  const {criteria}=learnerPracticeBrief(task);
+  return criteria.length ? <section className="rf-card">
+    <h3>验收标准</h3>
+    <ul>{criteria.map((criterion,i)=><li key={i}>{criterion}</li>)}</ul>
   </section> : null;
 }
 

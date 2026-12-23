@@ -437,7 +437,11 @@ async function run() {
       422,
     );
     // Drop the first response and resume from an independent login with the original key.
-    await call(student, "submit", id, payload);
+    const twins=await Promise.all([call(student,"submit",id,payload),call("second-login","submit",id,payload)]);
+    assert.equal(twins[0].id,twins[1].id);
+    const mismatch=await call(student,"submit",id,{...payload,artifact:{version:2,response:{kind:"answer",text:"Changed"}}},409);
+    assert.equal(mismatch.error.code,"assignment_idempotency_conflict");
+    await call(student,"start",id,{releaseId:payload.releaseId},409);
     const receipt = await call("second-login", "submit", id, payload);
     assert.deepEqual(await call(student, "submit", id, payload), receipt);
     await call(
@@ -910,8 +914,8 @@ async function run() {
     async function assertLocked(index,reason) {
       const task=await detail(index);
       assert.match(task.blocked,reason);
-      const denied=await call(student,"start",task.id,{releaseId:task.releaseId},409);
-      assert.equal(denied.error.code,"class_task_locked");
+      const denied=await call(student,"start",task.id,{releaseId:task.releaseId},403);
+      assert.equal(denied.error.code,"assignment_prerequisite_required");
     }
     await assertLocked(0,/微学习/);
     const accessId=issuedStage.access.find(a=>a.courseId===course && a.revision===6).id;
@@ -1284,13 +1288,21 @@ async function run() {
     assert.equal(deadlock.error.code,"invalid_task_settings");
     assert.equal(query(`select count(*) from public.knowledge_nodes where id='${practicePoint}'`),"0");
     console.log("PASS A17 blocking task prerequisite plus reverse output rejected before publishing any point");
-    await call(teacher,"save",null,{expectedRevision:2,state:authoring,previewRuntime:runtime},200,standalone);
+    const following=crypto.randomUUID(),followTask=crypto.randomUUID(),followEdge=crypto.randomUUID();
+    const standaloneRuntime={...runtime,
+      curriculumCoverages:[...runtime.curriculumCoverages,{...runtime.curriculumCoverages[0],id:following,nodeId:following,order:1}],
+      assignments:[...runtime.assignments,{...runtime.assignments[0],id:followTask,order:1,title:"Follow",
+        outputContract:undefined,pointPlacement:{nodeId:following,required:true}}]};
+    const standaloneState={...authoring,addedKnowledgeCandidates:[...authoring.addedKnowledgeCandidates,
+      {id:following,title:"Follow",description:"",chapterId:"ch"}],
+      addedDependencies:[{id:followEdge,source:practicePoint,target:following,relation:"prerequisite",strength:"hard",reason:"Required"}]};
+    await call(teacher,"save",null,{expectedRevision:2,state:standaloneState,previewRuntime:standaloneRuntime},200,standalone);
     await call(teacher,"publish-platform",null,{expectedRevision:1},409,standalone);
     const publish={expectedRevision:3};
     await call(other,"publish-platform",null,publish,404,standalone);
     await call(teacher,"publish-platform",null,publish,409,standalone);
     const report=await courseReadiness(client,standalone,true);
-    assert.equal(report.total,1);
+    assert.equal(report.total,2);
     assert.equal(query(`select lifecycle from public.courses where id='${standalone}'`),"draft");
     const released=await call(teacher,"publish-platform",null,{...publish,readinessDigest:report.digest},200,standalone);
     assert.equal(released.published,true);
@@ -1376,21 +1388,8 @@ async function run() {
     const afterClass=await call("second-login","learning",{assignmentId:practiceId},undefined,200,standalone);
     assert.deepEqual(afterClass.history,onPlatform.history);
     console.log("PASS A11 same public and class practice, two review cycles and separate histories without knowledge credit");
-    // A49: add a second position to this isolated curriculum. The accepted
-    // practice authorizes a course operation, without any knowledge evidence.
-    const following = crypto.randomUUID(), followTask = crypto.randomUUID();
-    createMapReading(following,crypto.randomUUID(),false);
-    query(`begin;
-      insert into public.curriculum_coverages(course_id,id,lesson_id,node_id,role,display_order)
-        select '${standalone}','${following}',lesson_id,'${following}',role,display_order+1
-        from public.curriculum_coverages where course_id='${standalone}' and node_id='${practicePoint}';
-      insert into public.knowledge_edges(id,source_node_id,target_node_id,relation,reason,prerequisite_strength)
-        values('${followTask}','${practicePoint}','${following}','prerequisite','Sample','hard');
-      insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement)
-        select course_id,'${followTask}',display_order+1,'Follow',description,requirements,expected_output,acceptance_criteria,mode,
-          jsonb_build_object('nodeId','${following}'::text,'required',true)
-        from public.course_assignments where course_id='${standalone}' and id='${practiceId}';
-      commit;`);
+    // A49. The prerequisite is local to the frozen course, never a global edge.
+    assert.equal(query(`select count(*) from public.knowledge_edges where id='${followEdge}'`),"0");
     const {requireMicroTeachingEligibility}=await import("../../../api/_lib/courseMembership");
     const canLearn=()=>requireMicroTeachingEligibility(learnerClient,student!,standalone,following);
     const canPractice=async()=>(await readAssignmentEligibility(learnerClient,student!,standalone,followTask)).eligibility.canStart;
@@ -1438,6 +1437,21 @@ async function run() {
     assert.equal(current.editionMap.relations[0].id,localEdge);
     assert.equal(query(`select count(*) from public.knowledge_edges where id='${localEdge}'`),"0");
     assert.equal(query(`select count(*) from public.course_assignments where course_id='${standalone}'`),"0");
+    await call(stranger,"learning",null,{...publicPractice,action:"start-assignment"},404);
+    await call("second-login","learning",null,lifted,403);
+    await call("second-login","learning",null,{...publicPractice,action:"start-assignment"});
+    const resubmit={...publicPractice,action:"submit-assignment",response:{kind:"answer",text:"Frozen"},idempotencyKey:crypto.randomUUID()};
+    const historicalSubmission=await call(student,"learning",null,resubmit);
+    const replay=await call("second-login","learning",null,resubmit);
+    assert.equal(replay.attemptId,historicalSubmission.attemptId);
+    assert.equal(replay.attemptNumber,3);
+    assert.ok(Date.parse(replay.submittedAt)&&Date.parse(replay.evaluatedAt));
+    assert.equal(replay.submittedAt,historicalSubmission.submittedAt);
+    assert.equal(replay.evaluatedAt,historicalSubmission.evaluatedAt);
+    await call(student,"learning",null,{...resubmit,response:{kind:"answer",text:"Conflict"}},409);
+    await call(student,"learning",null,{...publicPractice,action:"withdraw-attempt",attemptId:historicalSubmission.attemptId,source:"panel"});
+    const afterHistoricalSubmission=historyFacts();
+    console.log("PASS A56 existing learner can start, submit, replay and withdraw in a removed position, new learner denied");
     console.log("PASS A59/A72 remove whole position, keep original output, attempts, evaluations, class receipts and frozen course, isolate prerequisite");
     await (await import("./release-parity")).releaseParity({call,query,teacher,student,room:publication.classId,first:firstRead,last:lastRead,base:replacement,task:runtime.assignments[0]});
     const copyId="draft-"+crypto.randomUUID();
@@ -1462,7 +1476,7 @@ async function run() {
     assert.notEqual(publicCopy.id,copyId);
     assert.equal(query(`select scope from public.knowledge_nodes where id='${copyId}'`),"user");
     assert.equal(query(`select scope from public.knowledge_nodes where id='${publicCopy.id}'`),"global");
-    assert.equal(historyFacts(),oldFacts);
+    assert.equal(historyFacts(),afterHistoricalSubmission);
     console.log("PASS A58 explicit public copy, denied stale source grant and private version history retained");
     const editState=emptyCourseAuthoringDraft(standalone);
     editState.pointReferences={[firstRead]:{revisionId:firstRead+":r1",title:"Reading",description:"Body",supplement:"Course supplement"}};
@@ -1513,7 +1527,14 @@ async function run() {
     await call(student,"learning",null,start);
     const submit={...platformContext,action:"submit-assignment",response:{kind:"answer",text:"Sample work"},idempotencyKey:crypto.randomUUID()};
     query(`update public.course_assignments set acceptance_criteria='["Sample rubric"]' where course_id='${platform}' and id='${exercise}'`);
-    const platformReceipt=await call(student,"learning",null,submit);
+    const [platformReceipt,twin]=await Promise.all([call(student,"learning",null,submit),call("second-login","learning",null,submit)]);
+    assert.equal(twin.attemptId,platformReceipt.attemptId);
+    await call(student,"learning",null,{...start,repeatAttemptId:platformReceipt.attemptId},409);
+    const mismatchPlatform=await call(student,"learning",null,{...submit,response:{kind:"answer",text:"Changed"}},409);
+    assert.equal(mismatchPlatform.error.code,mismatch.error.code);
+    assert.equal(mismatchPlatform.error.message,mismatch.error.message);
+    assert.equal(query("select has_table_privilege('authenticated','public.user_assignment_states','UPDATE')"),"f");
+    console.log("PASS A56 class and platform double submit, same-key conflict and pending receipt protection");
     assert.equal(platformReceipt.status,"submitted");
     assert.equal((await call(student,"learning",null,submit)).attemptId,platformReceipt.attemptId);
     const withdraw={...platformContext,action:"withdraw-attempt",attemptId:platformReceipt.attemptId,source:"panel"};

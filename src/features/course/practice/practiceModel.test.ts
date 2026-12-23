@@ -101,7 +101,7 @@ describe("practice attempt and result actions", () => {
 describe("practice withdrawal confirmation", () => {
   it("uses the same confirmation for every attempt and states that the record is kept", () => {
     expect(practiceWithdrawConfirmation(1)).toMatchObject({ kicker: "撤回确认 · 第 1 次提交", title: "确认撤回这次提交？" });
-    expect(practiceWithdrawConfirmation(3).description).toBe("这次提交会保留在记录里并标为已撤回，不再计入完成和评价。");
+    expect(practiceWithdrawConfirmation(3).description).toBe("这次提交会保留在历史中，不再计入完成和评价。系统会按其余有效提交重新判断进度，可能锁定后续任务。已提交的下游作品保持原样。");
     expect(practiceWithdrawConfirmation().kicker).toContain("?");
   });
 });

@@ -1,3 +1,4 @@
+import {practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
@@ -620,7 +621,12 @@ export default handleApi(async (req, res) => {
       json(res, 200, {...d,task:publicTask(d.task)});
       return;
     }
-    if (d.blocked) throw new ApiError(409, "class_task_locked", d.blocked);
+    const lifecycle=practiceLifecycle(d.latest?.status??(d.started?"started":"not_started"),d.blocked);
+    function requireAction() {
+      if (d.blocked) throw new ApiError(403,"assignment_prerequisite_required",d.blocked);
+      if(lifecycle.viewOnly)throw new ApiError(409,"assignment_state_conflict",practiceConflict.submitted);
+    }
+    if(op!=="submit")requireAction();
     if (d.releaseId !== parse(uuid, b.releaseId))
       throw new ApiError(409, "task_updated", "题面已更新，请刷新再开始。");
     if (op === "start") {
@@ -637,6 +643,15 @@ export default handleApi(async (req, res) => {
     if(op==="check-case") throw new ApiError(410,"local_only","运行结果仅保留在本机，请刷新页面。");
     const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown(),
       inputs:z.record(text,uuid).optional()}).strict(),b);
+    // Authorized replays may recover a lost receipt after a later gate change.
+    // The same locked RPC still compares the complete frozen work and inputs.
+    const replay=data(await db.from("class_task_submissions").select("id,withdrawn_at")
+      .eq("delivery_id",d.id).eq("request_id",body.requestId).maybeSingle());
+    if(replay?.withdrawn_at)throw new ApiError(409,"attempt_withdrawn",practiceConflict.withdrawn);
+    if(!replay){
+      requireAction();
+      if(!lifecycle.canSubmit)throw new ApiError(409,"assignment_not_started",practiceConflict.start);
+    }
     const linked=preview && !!d.task.outputContract?.references.length;
     if (linked && d.task.outputContract?.references.some(ref =>
       ref.required && !Object.prototype.hasOwnProperty.call(body.inputs ?? {}, ref.input))) {
@@ -651,10 +666,14 @@ export default handleApi(async (req, res) => {
     } catch {
       throw new ApiError(422,"invalid_artifact","请检查作品结构、资源需求、隐私信息和任务输入输出格式。");
     }
-    const id = data(await db.rpc(linked ? "submit_with_practice_outputs" : "submit_class_artifact",{
+    const result = await db.rpc(linked ? "submit_with_practice_outputs" : "submit_class_artifact",{
       ...(linked ? {p_inputs:body.inputs ?? {}} : {}),
       p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_request:body.requestId,p_artifact:artifact
-    }));
+    });
+    if(result.error?.code==="23505" || (replay && result.error?.code==="40001"))
+      throw new ApiError(409,"assignment_idempotency_conflict",practiceConflict.key);
+    if(!linked && result.error?.code==="40001")throw new ApiError(409,"assignment_state_conflict",practiceConflict.submitted);
+    const id=data(result);
     json(res, 200, { id });
     return;
   }

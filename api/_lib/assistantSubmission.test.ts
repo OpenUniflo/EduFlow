@@ -31,6 +31,7 @@ const baseTables = (): Record<string, Row[]> => ({
   curriculum_coverages: [{ course_id: "course", node_id: "node" }],
   knowledge_nodes: [{ id: "node", status: "active" }],
   user_knowledge_states: [{ user_id: "learner", node_id: "node", status: "learned" }],
+  learning_attempts:[{id:"attempt",user_id:"learner",attempt_number:1,submitted_at:"2026-01-01T00:00:00Z"}],
   performance_results: [{ id: "result", outcome: "pending", feedback: {}, evaluator_kind: "manual" }]
 });
 

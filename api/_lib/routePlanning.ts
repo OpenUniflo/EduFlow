@@ -1,3 +1,5 @@
+import {editionEdges} from "../../src/features/course/learningPoints/editionEdges.js";
+import {learnerEdition} from "./platformEdition.js";
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildCapabilityModel, planCourseRoute, routeStructure, PrerequisiteCycleError, type RoutePlanningInput, type RouteConstraints, type SelectedRoute, type RouteConflict } from '../../src/shared/learning/routePlanning.js';
@@ -18,12 +20,13 @@ export function mapRouteVersion(row: Row): RouteVersion {
 }
 /** Authenticated RLS reads only; no service catalog substitution. */
 export async function readRouteInput(client: SupabaseClient, userId: string, courseId: string) {
+  const edition=await learnerEdition(client,userId,courseId);
   const [nodes, edges, states, coverages, lessons] = await Promise.all([
     allRows(client.from('knowledge_nodes').select('id,current_revision_id,title').eq('status', 'active').order('id'), 'Route visible Knowledge'),
     allRows(client.from('knowledge_edges').select('id,source_node_id,target_node_id,relation,prerequisite_strength,associative_strength,teaching_excluded_course_ids').in('relation', ['prerequisite', 'enables']).eq('lifecycle_status', 'active').order('id'), 'Route factual prerequisites'),
     allRows(client.from('user_knowledge_states').select('node_id,status').eq('user_id', userId).order('node_id'), 'Route current capabilities'),
-    allRows(client.from('curriculum_coverages').select('id,node_id,lesson_id,display_order').eq('course_id', courseId).order('id'), 'Route Course coverage'),
-    allRows(client.from('curriculum_lessons').select('id,display_order').eq('course_id', courseId).order('id'), 'Route Course order'),
+    edition?.content.curriculum_coverages ?? allRows(client.from('curriculum_coverages').select('id,node_id,lesson_id,display_order').eq('course_id', courseId).order('id'), 'Route Course coverage'),
+    edition?.content.curriculum_lessons ?? allRows(client.from('curriculum_lessons').select('id,display_order').eq('course_id', courseId).order('id'), 'Route Course order'),
   ]);
   const lessonOrder = new Map(lessons.map(row => [String(row.id), Number(row.display_order)]));
   const input: RoutePlanningInput = {
@@ -41,6 +44,14 @@ export async function readRouteInput(client: SupabaseClient, userId: string, cou
     currentNodeIds: states.filter(row => nodes.some(node=>node.id===row.node_id) && satisfiesTeachingPrerequisite(String(row.status))).map(row => String(row.node_id)),
     courseOrder: coverages.map(row => ({ nodeId: String(row.node_id), lessonOrder: lessonOrder.get(String(row.lesson_id)) ?? Number.MAX_SAFE_INTEGER, coverageOrder: Number(row.display_order) })),
   };
+  if(edition?.course_map){
+    const {positions,external,local}=editionEdges(edition.course_map);
+    input.prerequisiteEdges=[...input.prerequisiteEdges.filter(external),...local];
+    for(const node of nodes) {
+      const pin=positions.get(String(node.id));
+      if(pin?.revisionId)Object.assign(node,{current_revision_id:pin.revisionId,title:pin.title});
+    }
+  }
   return { input, nodes, states };
 }
 export const fingerprint = (input: RoutePlanningInput, constraints: RouteConstraints) => createHash('sha256').update(JSON.stringify(routeStructure(input, constraints))).digest('hex');

@@ -191,6 +191,9 @@ export type UserAssignmentStatus = "not_started" | "started" | "submitted" | "ac
 export type UserAssignmentState = {
   assignmentId: string;
   status: UserAssignmentStatus;
+  startedAt?:string;
+  submittedAt?:string;
+  acceptedAt?:string;
   progress?: number;
   /** Durable row timestamp used to order actionable tasks without inventing recency. */
   updatedAt?: string;

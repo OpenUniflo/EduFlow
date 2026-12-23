@@ -1,3 +1,4 @@
+import {learnerEdition} from "./platformEdition.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {coursePositions} from "../../src/features/learning/state/pointProgress.js";
 import {completionCriterion} from "../../src/shared/learning/assignmentCompletion.js";
@@ -15,11 +16,12 @@ export function assignmentFields(fields:string) {
 export async function routePointAccess(client:SupabaseClient,userId:string,courseId:string,
   route:{selectedNodeIds:readonly string[];prerequisiteEdges: readonly {source:string;target:string;strength:string}[]},
   states: readonly Record<string,unknown>[]) {
+  const edition=await learnerEdition(client,userId,courseId);
   const ids = [...route.selectedNodeIds];
   const [tasks,coverages,statuses,micro] = await Promise.all([
-    allRows(client.from("course_assignments").select(assignmentFields("id"))
+    edition?.content.course_assignments ?? allRows(client.from("course_assignments").select(assignmentFields("id"))
       .eq("course_id",courseId).order("id"),"Practice positions"),
-    allRows(client.from("assignment_coverages").select("assignment_id,node_id,required")
+    edition?.content.assignment_coverages ?? allRows(client.from("assignment_coverages").select("assignment_id,node_id,required")
       .eq("course_id",courseId).order("id"),"Practice coverage"),
     allRows(client.from("user_assignment_states").select("assignment_id,status")
       .eq("course_id",courseId).eq("user_id",userId).order("assignment_id"),"Practice results"),
@@ -51,21 +53,22 @@ export async function allowedPracticePoints(client:SupabaseClient,userId:string,
 export async function assignmentPointGate(client:SupabaseClient,userId:string,courseId:string,
   assignmentId:string, covered:readonly string[]) {
   if (!planCPreview()) return;
-  const result=await client.from("course_assignments").select("point_placement")
+  const edition=await learnerEdition(client,userId,courseId);
+  const result=edition ? {data:edition.content.course_assignments.find(row=>row.id===assignmentId)??null,error:null} : await client.from("course_assignments").select("point_placement")
     .eq("course_id",courseId).eq("id",assignmentId).maybeSingle();
   const row=dataOrThrow(result.data,result.error,"Practice placement");
   const point=practicePlacement(row?.point_placement);
-  const denied = {placed:false, blocked:true, pendingMicro:false};
+  const denied = {placed:false, blocked:true, pendingMicro:false,positionIssue:"damaged" as const};
   if (row?.point_placement != null && (!point || covered.length)) return denied;
   if (point) {
-    const coverage=await client.from("curriculum_coverages").select("node_id")
+    const coverage=edition ? {data:edition.content.curriculum_coverages.find(c=>c.node_id===point.nodeId)??null,error:null} : await client.from("curriculum_coverages").select("node_id")
       .eq("course_id",courseId).eq("node_id",point.nodeId).limit(1).maybeSingle();
     if (!dataOrThrow(coverage.data,coverage.error,"Practice point position")) return denied;
   }
   const ids = point ? [point.nodeId] : covered;
-  if (!ids.length) return denied;
+  if (!ids.length) return {...denied,positionIssue:"missing" as const};
   const scope = await selectedCoursePoints(client,userId,courseId);
   if (!scope) return denied;
-  return {placed:!!point, blocked:ids.some(id=>!scope.accessible.has(id)),
+  return {placed:!!point, positionIssue:undefined, blocked:ids.some(id=>!scope.accessible.has(id)),
     pendingMicro:ids.some(id=>scope.positions.get(id)?.microDue)};
 }

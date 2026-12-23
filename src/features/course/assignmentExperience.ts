@@ -1,13 +1,14 @@
 import { coursePositions } from "@/features/learning/state/pointProgress";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import { assignmentEligibility } from '@/shared/learning/assignmentEligibility';
-import type { CourseRuntimeData } from './runtime/courseRuntime';
+import { editionGraph, type CourseRuntimeData } from './runtime/courseRuntime';
 import type { UserKnowledgeRecord } from '@/features/profile/types';
 import type { UserCourseState } from './types';
 
 /** Adapt persisted course definitions and learner state to the shared eligibility rule. */
 export function courseAssignmentEligibility(runtime: CourseRuntimeData, assignmentId: string, knowledge: UserKnowledgeRecord[], courseState?: UserCourseState, graph?:KnowledgeGraph, pendingMicro=false,
   micro:Parameters<typeof coursePositions>[0]["micro"]=new Map()) {
+  if(graph)graph=editionGraph(runtime,graph);
   const coverage = runtime.assignmentCoverages.filter(item => item.assignmentId === assignmentId);
   const nodes = new Set(runtime.curriculumCoverages.map(item => item.nodeId));
   const statuses = new Map(knowledge.map(item => [item.nodeId, item.status]));
@@ -23,6 +24,8 @@ export function courseAssignmentEligibility(runtime: CourseRuntimeData, assignme
   const unresolved = edges.some(edge=>edge.strength==="hard" && !nodes.has(edge.source) &&
     !graph?.nodes.some(n=>n.id===edge.source) && edge.target===point?.nodeId);
   return assignmentEligibility({
+    positionIssue:!point&&!coverage.length?"missing":(point && (coverage.length||!nodes.has(point.nodeId)) ||
+      coverage.some(c=>!nodes.has(c.nodeId)))?"damaged":undefined,
     pendingMicro,
     blocked:unresolved || (point ? scope?.blocked.has(point.nodeId) : coverage.some(c=>scope?.blocked.has(c.nodeId))),
     verifiedPracticePoint:!!point && !unresolved && reachable?.has(point.nodeId) && graph?.nodes.some(n=>n.id===point.nodeId && n.status==="active"),

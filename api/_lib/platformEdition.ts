@@ -75,3 +75,14 @@ export function projectPlatformCourse(courseRow:Row,queries:Row[][],editionMap?:
       revision: text(courseRow, "revision")
     };
 }
+
+/** Only pin after checking the live audience with this request's RLS client.
+ * Service-only callers must already have verified the learner and publication. */
+export async function learnerEdition(client:SupabaseClient,userId:string,courseId:string) {
+  if(!planCPreview()) return;
+  const result=await client.from("courses").select("id,lifecycle,course_type,class_scoped").eq("id",courseId).maybeSingle();
+  const course=dataOrThrow(result.data,result.error,"Course edition audience");
+  if(!course||course.lifecycle!=="published"||course.class_scoped||course.course_type!=="standard")return;
+  const {createServerSupabase}=await import("./supabase.js");
+  return (await platformEditions(createServerSupabase(),userId,[courseId])).get(courseId);
+}

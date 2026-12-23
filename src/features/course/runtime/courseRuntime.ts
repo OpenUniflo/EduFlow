@@ -1,3 +1,4 @@
+import {editionEdges} from "../learningPoints/editionEdges";
 import { meetsAssignmentRequirement } from "@/shared/learning/assignmentCompletion";
 import { assertDirectedAcyclic, transitiveReduction } from "../../knowledge/graphAlgorithms";
 import type { KnowledgeGraph } from "../../knowledge/types";
@@ -249,14 +250,13 @@ function summarizeAssignmentIds(assignmentIds: string[], assignmentStateById: Ma
 export function editionGraph(runtime:CourseRuntimeData,graph:KnowledgeGraph):KnowledgeGraph {
   const edition=runtime.editionMap;
   if(!edition)return graph;
-  const points=new Map(edition.chapters.flatMap(ch=>ch.nodes.map(point=>[point.id,point] as const)));
+  const {positions:points,external,local}=editionEdges(edition);
   const nodes=graph.nodes.map(node=>{
     const pin=points.get(node.id);
     return !pin?.revisionId ? node : {...node,title:pin.title,description:pin.content,currentRevisionId:pin.revisionId};
   });
-  const edges=graph.edges.filter(edge=>edge.relation!=="prerequisite" || !points.has(edge.source) || !points.has(edge.target));
-  for(const relation of edition.relations??[]) if(relation.strength) edges.push({...relation,
-    reason:relation.reason??"",relation:"prerequisite",strength:relation.strength});
+  const edges=graph.edges.filter(edge=>edge.relation!=="prerequisite" || external(edge));
+  for(const edge of local) edges.push({...edge,relation:"prerequisite"});
   return {...graph,nodes,edges};
 }
 

@@ -1,6 +1,6 @@
 /** Pure capability model and Personal Route planning. Adapters supply authenticated visible identities and facts. */
 import { anchoredCapabilityPaths } from './anchoredCapabilityPaths.js';
-export type RoutePrerequisite = { id: string; source: string; target: string; strength: 'hard' | 'soft' };
+export type RoutePrerequisite = { condition?:import("./teachingPrerequisites.js").TeachingCondition; id: string; source: string; target: string; strength: 'hard' | 'soft' };
 export type CapabilityEnable = { id: string; source: string; target: string; relation: 'enables'; strength: number };
 export type CapabilityRelation = (RoutePrerequisite & { relation: 'prerequisite' }) | CapabilityEnable;
 export type CourseKnowledgeOrder = { nodeId: string; lessonOrder: number; coverageOrder: number };

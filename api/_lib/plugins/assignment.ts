@@ -1,3 +1,4 @@
+import {withdrawPractice} from "../practiceCommand.js";
 import { tool } from "ai";
 import { z } from "zod";
 import { getAssignmentContext } from "../assistantData.js";
@@ -80,45 +81,11 @@ export const assignmentPlugin: AssistantPlugin = {
       execute: ({ attemptId }: { attemptId: string }) => safeTool(() => readPracticeReview(client, user.id, attemptId))
     }),
     withdrawAssignmentSubmission: tool({
-      description: "Withdraw one of the authenticated learner's own Assignment Attempts. Learner-owned and reversible, so do not ask for a confirmation card. Every call revalidates ownership, Course, Assignment and Attempt server-side. Call getAssignmentContext first and identify the exact Attempt from submissionSummary/mySubmissions; pass that attemptId. Omitting attemptId is only a fallback for the latest counting Attempt.",
-      inputSchema: z.object({ courseId: assistantToolId.optional(), assignmentId: assistantToolId.optional(), attemptId: z.string().uuid().optional() }),
-      execute: ({ courseId, assignmentId, attemptId }: { courseId?: string; assignmentId?: string; attemptId?: string }) => safeTool(async () => {
-        let resolvedCourseId = courseId ?? context.courseId;
-        let resolvedAssignmentId = assignmentId;
-        let found: Row | null = null;
-        if (attemptId) {
-          // An explicit attempt is the target; resolve its Course/Assignment
-          // from the owned row instead of requiring the model to repeat them.
-          const target = await client.from("learning_attempts")
-            .select("id,attempt_number,withdrawn_at,course_id,assignment_id")
-            .eq("user_id", user.id).eq("id", attemptId).maybeSingle();
-          found = dataOrThrow(target.data as Row | null, target.error, "Assistant withdrawal target Attempt");
-          if (!found) return { status: "attempt_not_found" };
-          resolvedCourseId = text(found, "course_id");
-          resolvedAssignmentId = text(found, "assignment_id");
-        } else {
-          if (!resolvedCourseId) return { status: "attempt_not_found" };
-          if (!resolvedAssignmentId) {
-            const latestOpen = await client.from("learning_attempts")
-              .select("assignment_id").eq("user_id", user.id).eq("course_id", resolvedCourseId)
-              .is("withdrawn_at", null).order("submitted_at", { ascending: false }).limit(1).maybeSingle();
-            const row = dataOrThrow(latestOpen.data as Row | null, latestOpen.error, "Assistant latest open Attempt");
-            if (row) resolvedAssignmentId = text(row, "assignment_id");
-          }
-          if (!resolvedAssignmentId) return { status: "attempt_not_found" };
-          const latest = await client.from("learning_attempts")
-            .select("id,attempt_number,withdrawn_at")
-            .eq("user_id", user.id).eq("course_id", resolvedCourseId).eq("assignment_id", resolvedAssignmentId)
-            .is("withdrawn_at", null).order("attempt_number", { ascending: false }).limit(1).maybeSingle();
-          found = dataOrThrow(latest.data as Row | null, latest.error, "Assistant withdrawal Attempt");
-          if (!found) return { status: "attempt_not_found" };
-        }
-        if (found.withdrawn_at != null) return { status: "already_withdrawn", attemptId: text(found, "id"), attemptNumber: Number(found.attempt_number) };
-        const withdrawal = await createServerSupabase().rpc("withdraw_learning_attempt", { p_user_id: user.id, p_attempt_id: text(found, "id"), p_source: "assistant" });
-        if (withdrawal.error) return { status: "withdraw_failed", code: withdrawal.error.code ?? "unknown" };
-        const row = (withdrawal.data as Row[] | null)?.[0] ?? {};
-        console.info(`assistant_withdraw attempt=${text(found, "id")} number=${Number(found.attempt_number)}`);
-        return { status: "withdrawn", courseId: resolvedCourseId, assignmentId: resolvedAssignmentId, attemptId: text(found, "id"), attemptNumber: Number(found.attempt_number), restoredStatus: row.restored_status ?? null, countedAsEvidence: false };
+      description: "Withdraw one of the authenticated learner's own Assignment Attempts. Learner-owned and reversible, so do not ask for a confirmation card. Every call revalidates ownership, Course, Assignment and Attempt server-side. Call getAssignmentContext first and identify the exact Attempt from submissionSummary/mySubmissions; pass that attemptId. Never infer the receipt from recency.",
+      inputSchema:z.object({courseId:assistantToolId.optional(),assignmentId:assistantToolId.optional(),attemptId:z.string().uuid()}),
+      execute:({courseId,assignmentId,attemptId}:{courseId?:string;assignmentId?:string;attemptId:string})=>safeTool(async()=>{
+        const receipt=await withdrawPractice(client,user.id,{courseId,assignmentId,attemptId,source:"assistant"});
+        return {...receipt,status:receipt.alreadyWithdrawn?"already_withdrawn":"withdrawn",countedAsEvidence:false};
       })
     }),
     submitAssignment: tool({

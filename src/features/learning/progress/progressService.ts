@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { UserAssignmentState, UserCourseState, UserMaterialState, WorkflowLaunchContext } from "@/features/course/types";
+import type { UserCourseState, UserMaterialState, WorkflowLaunchContext } from "@/features/course/types";
 import { applicationServices } from "@/app/services/applicationServices";
 
 const learningProgressRepository = applicationServices.learningProgressRepository;
@@ -22,14 +22,6 @@ export function useOptionalUserCourseState(userId: string | undefined, courseId:
     () => userId ? learningProgressRepository.getCourseState(userId, courseId) : undefined,
     () => userId ? learningProgressRepository.getCourseState(userId, courseId) : undefined
   );
-}
-
-export function updateAssignmentState(userId: string, courseId: string, assignmentId: string, state: UserAssignmentState) {
-  learningProgressRepository.updateAssignmentState(userId, courseId, assignmentId, state);
-}
-
-export function completeAssignment(context: Pick<WorkflowLaunchContext, "courseId" | "assignmentId"> & { userId: string }) {
-  updateAssignmentState(context.userId, context.courseId, context.assignmentId, { assignmentId: context.assignmentId, status: "completed", progress: 100 });
 }
 
 export function updateMaterialState(userId: string, courseId: string, materialId: string, state: Partial<UserMaterialState>) {

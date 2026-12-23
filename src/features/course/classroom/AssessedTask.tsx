@@ -1,3 +1,5 @@
+import {practiceWithdrawConfirmation} from "../practice/practiceModel";
+import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import { practiceLabel } from "./labels";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
@@ -32,7 +34,7 @@ import {
   type Attempt,
   type Progress,
 } from "./taskReview";
-import { classRequest, statusText } from "./client";
+import { statusText } from "./client";
 import { sameInput, type PracticeDelivery, type PracticeCase } from "./model";
 import type { WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
 
@@ -127,7 +129,7 @@ export function AssessedTask({
         const loaded = await inspectWork(task, data.workflowId);
         if (alive) {
           setWork(loaded);
-          if (canvas && !d.started) await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
+          if (canvas && !d.started) await startDelivery(d);
         }
       }
     })().catch((e) => {
@@ -170,7 +172,7 @@ export function AssessedTask({
   }
   async function edit(node?: string) {
     await busy("打开工作流", async () => {
-      await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
+      await startDelivery(d);
       if (node && dirty) throw Error("请先保存工作流再定位节点。");
       if (selected) choose(selected.caseId);
       report(undefined);
@@ -193,7 +195,6 @@ export function AssessedTask({
     return save((p) => ({
       ...p,
       lastFailure:p.lastFailure?.caseId===row.caseId?undefined:p.lastFailure,
-      requestId: undefined,
       history: [row, ...p.history.filter((a) => a.runId !== row.runId)].sort((a, b) =>
         b.finishedAt.localeCompare(a.finishedAt)
       ),
@@ -218,7 +219,7 @@ export function AssessedTask({
     }
     await busy("准备运行", async () => {
       cases?.forEach(c=>checkCase(c.input));
-      if (cases) await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
+      if (cases) await startDelivery(d);
       if (!cases?.length || !wid) return;
       if (!canvas) setWork(await inspectWork(task, wid));
       stopAfterCase.current = false;
@@ -274,19 +275,8 @@ export function AssessedTask({
         if (!wid || !artifact || artifact.workflowId!==wid || d.blocked) return;
         await linked.verify(wid);
         await verifyPreview(d.task,artifact);
-        if(!d.started) await classRequest("start",{id:d.id},{releaseId:d.releaseId});
-        const p = await save((x) => ({ ...x, requestId: x.requestId ?? crypto.randomUUID() }));
-        await classRequest(
-          "submit",
-          { id: d.id },
-          {
-            releaseId: d.releaseId,
-            requestId: p.requestId, inputs:linked.inputs,
-            artifact,
-          }
-        );
-      } else await classRequest("withdraw", {}, { id: confirm, source: "panel" });
-      await save((p) => ({ ...p, requestId: undefined }));
+        await submitDelivery(owner,d,artifact,linked.inputs);
+      } else await withdrawDelivery(d,confirm);
       confirming(undefined);
       refresh();
     });
@@ -383,7 +373,7 @@ export function AssessedTask({
       )}
       {confirm && (
         <Modal
-          title={confirm === "submit" ? "提交给老师" : "撤回本次提交"}
+          title={confirm === "submit" ? "提交给老师" : practiceWithdrawConfirmation().title}
           close={() => confirming(undefined)}
           footer={
             <button className="rf-primary" disabled={pending || (confirm==="submit" && !artifact)} onClick={submit}>
@@ -397,7 +387,7 @@ export function AssessedTask({
               {wid&&<WorkPreview id={wid} task={d.task} onReady={setArtifact}/>}
             </>
           ) : (
-            <p>保留已提交的版本，撤回后可以修改并重新提交。</p>
+            <p>{practiceWithdrawConfirmation().description}</p>
           )}
           {message}
         </Modal>
@@ -515,7 +505,7 @@ export function AssessedTask({
                   </span>
                   <div className="rf-row">
                     <button onClick={() => nav(receiptUrl(d.id, x.id), {state:{fromReceiptButton:true}})}>查看提交</button>
-                    {!x.withdrawn_at && x.status === "submitted" && (
+                    {deliveryActions(d).canWithdraw(x) && (
                       <button onClick={() => confirming(x.id)}>撤回</button>
                     )}
                   </div>
@@ -530,7 +520,7 @@ export function AssessedTask({
           <b>{loading || (work ? "当前作品 · "+work.definition.name+" v"+work.definition.revision : "请选择工作流")}</b>
           <p>仅提交已保存的工作流版本。</p>
         </div>
-        {d.latest && d.latest.status !== "needs_revision" ? (
+        {d.latest && deliveryActions(d).viewOnly ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看提交</button>
         ) : (
           <button className="rf-primary" disabled={blocked || !wid || !!linked.missing.length} onClick={() => {setArtifact(undefined);confirming("submit")}}>

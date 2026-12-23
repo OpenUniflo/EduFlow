@@ -1,10 +1,12 @@
+import {practiceWithdrawConfirmation} from "../practice/practiceModel";
+import {deliveryActions,withdrawDelivery} from "./practiceCommands";
 import { practiceLabel } from "./labels";
 import {PracticeOutputs} from "./PracticeOutputs";
 import { TaskRound } from "./TaskRound";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Clock } from "lucide-react";
-import { classRequest, statusText, useClassData } from "./client";
+import { statusText, useClassData } from "./client";
 import { AssessedBody, PublicTaskContent } from "./AssessedBody";
 import { createEditorV2 } from "@/features/workflow/domain/v2/factory";
 import { submittedWorkUrl, receiptUrl } from "./receiptLinks";
@@ -28,7 +30,7 @@ export function ResultTask({
   const nav = useNavigate(),
     latest = d.latest!,
     passed = latest.status === "accepted";
-  const [confirm, setConfirm] = useState(false),
+  const [confirm, setConfirm] = useState<string>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const receipt = useClassData<ClassSubmission>(
@@ -68,7 +70,7 @@ export function ResultTask({
     setBusy(true);
     setError("");
     try {
-      if (passed) {
+      if (!confirm && passed) {
         const doc = artifact?.pack.root ?? runs?.[0]?.document;
         if (!doc) throw Error("未能读取提交版本，请刷新重试。");
         const copy = await browserApi().openClassStarter(
@@ -87,13 +89,14 @@ export function ResultTask({
         );
         nav("/works/" + copy.workflowId);
       } else {
-        await classRequest("withdraw", {}, { id: latest.id, source: "panel" });
+        if(!confirm)return;
+        await withdrawDelivery(d,confirm);
         refresh();
       }
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setConfirm(false);
+      setConfirm(undefined);
       setBusy(false);
     }
   }
@@ -203,6 +206,8 @@ export function ResultTask({
                 ) : (
                   <button onClick={() => view(h.id)}>查看提交</button>
                 )}
+                {(passed || h.id!==latest.id) && deliveryActions(d).canWithdraw(h) &&
+                  <button disabled={busy} onClick={()=>setConfirm(h.id)}>撤回提交</button>}
               </div>
             ))}
           </section>
@@ -211,7 +216,7 @@ export function ResultTask({
       <footer className="rf-line">
         <button
           disabled={busy || (passed && !artifact && !runs?.length)}
-          onClick={() => (passed ? void act() : setConfirm(true))}
+          onClick={() => (passed ? void act() : setConfirm(latest.id))}
         >
           {passed ? "再次练习" : "撤回"}
         </button>
@@ -221,15 +226,15 @@ export function ResultTask({
       </footer>
       {confirm && (
         <Modal
-          title="撤回本次提交"
-          close={() => setConfirm(false)}
+          title={practiceWithdrawConfirmation().title}
+          close={() => setConfirm(undefined)}
           footer={
             <button disabled={busy} onClick={() => void act()}>
               确认撤回
             </button>
           }
         >
-          保留已提交的版本，撤回后可修改并重新提交。
+          第 {d.history.length-d.history.findIndex(h=>h.id===confirm)} 次 · {practiceWithdrawConfirmation().description}
         </Modal>
       )}
     </main>

@@ -1,3 +1,5 @@
+import {practiceWithdrawConfirmation} from "../practice/practiceModel";
+import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
 import { practiceLabel } from "./labels";
 import {inspectWork,openOutputWorkflow} from "./taskReview";
@@ -15,7 +17,7 @@ import { WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspa
 import {AssessedTask} from "./AssessedTask";
 import { receiptUrl, submittedWorkUrl } from "./receiptLinks";
 import { useEffect, useRef, useState } from "react";
-import { classRequest, useClassData, statusText } from "./client";
+import { useClassData, statusText } from "./client";
 import {
   sameInput,
   type PracticeDelivery,
@@ -72,7 +74,7 @@ export function StudentTask({ owner, deliveryId, close }: { owner: string; deliv
     if (receipt) return <SubmittedWorkRoute key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
     return <AnswerTask key={[owner,deliveryId,result.data.releaseId].join(":")} d={result.data} owner={owner} close={close}/>;
   }
-  if(!params.has("receipt")&&!params.has("canvas")&&result.data.latest&&result.data.latest.status!=="needs_revision")
+  if(!params.has("receipt")&&!params.has("canvas")&&result.data.latest&&deliveryActions(result.data).viewOnly)
     return <ResultTask key={result.data.latest.id} d={result.data} owner={owner} close={close} refresh={()=>reload(n=>n+1)}/>;
   if((result.data.task.guidance??result.data.task.rubric)&&!params.get("receipt"))return <AssessedTask key={owner+deliveryId+result.data.releaseId} owner={owner} d={result.data} close={close} refresh={()=>reload(n=>n+1)}/>
   return (
@@ -103,8 +105,6 @@ function TaskWorkspace({
   const [artifact,setArtifact]=useState<WorkArtifact>();
   const linked=usePracticeInputs(owner,d);
   const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,linked.effective);
-  // One stable per-learner, per-delivery draft. The request key lives only for
-  // an in-flight submit, so every acknowledged resubmission is a new Attempt.
   const category = practiceDraftCategory(d.id);
   const [draft, setDraft] = useState<StoredPracticeDraft>(),
     [active, setActive] = useState<Selection>(),
@@ -127,9 +127,6 @@ function TaskWorkspace({
     [withdrawingId, setWithdrawingId] = useState<string>();
   const detailTrigger = useRef<HTMLElement | null>(null);
   const detailRef = useRef<HTMLElement>(null);
-  // Kept only while a submit request is in flight or unacknowledged, so a retry
-  // is idempotent while the next submission is always a new history row.
-  const submitRequest = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (inspect) detailRef.current?.scrollIntoView({ block: "start" });
   }, [inspect]);
@@ -141,7 +138,6 @@ function TaskWorkspace({
     void readOrMigratePracticeDraft(owner, d)
       .then((stored) => {
         if (!live) return;
-        if (stored.requestId) submitRequest.current = stored.requestId;
         const resumed = resumeWorkflowId(d);
         setDraft(
           stored.workflowId || !resumed
@@ -229,8 +225,8 @@ function TaskWorkspace({
   }, [draft?.workflowId, currentWorkRefresh]);
   const runs = draft?.runs ?? [],
     history = d.history ?? [];
-  const canSubmit = !uploading && !!draft && !d.blocked && !linked.missing.length;
-  const mutable = !d.latest || d.latest.status === "needs_revision";
+  const canSubmit = !uploading && !!draft && deliveryActions(d).canStart && !linked.missing.length;
+  const mutable = !deliveryActions(d).viewOnly;
   const withdrawCandidate = history.find(
     (item) => item.id === withdrawCandidateId,
   );
@@ -293,7 +289,7 @@ function TaskWorkspace({
     setBusy(true);
     setError("");
     try {
-      await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
+      await startDelivery(d);
       setActive({ workflowId: await ensureWorkflowId() });
     } catch (e) {
       setError((e as Error).message);
@@ -312,7 +308,7 @@ function TaskWorkspace({
     try {
       const workflowId=await ensureWorkflowId();
       await linked.verify(workflowId);
-      await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
+      await startDelivery(d);
       setActive({workflowId, caseId,outputInputs:linked.inputs});
     } catch (e) {
       setError((e as Error).message);
@@ -328,7 +324,6 @@ function TaskWorkspace({
       await save((current) =>
         switchPracticeWorkflow(current, item.workflowId),
       );
-      submitRequest.current = undefined;
       setCurrentWork(item);
       setCurrentWorkError("");
       setCurrentWorkRefresh((value) => value + 1);
@@ -399,21 +394,7 @@ function TaskWorkspace({
     try {
       await linked.verify(artifact.workflowId);
       await verifyPreview(d.task,artifact);
-      if(!d.started) await classRequest("start",{id:d.id},{releaseId:d.releaseId});
-      const requestId = submitRequest.current ?? crypto.randomUUID();
-      submitRequest.current = requestId;
-      await classRequest(
-        "submit",
-        { id: d.id },
-        { releaseId: d.releaseId, requestId, artifact, inputs:linked.inputs },
-      );
-      // A committed request identity must never authorize a later Attempt.
-      submitRequest.current = undefined;
-      await save((current) => {
-        const next = { ...current };
-        delete next.requestId;
-        return next;
-      }).catch(() => undefined);
+      await submitDelivery(owner,d,artifact,linked.inputs);
       setConfirm(false);
       refresh();
     } catch (e) {
@@ -426,17 +407,7 @@ function TaskWorkspace({
     setWithdrawingId(submissionId);
     setError("");
     try {
-      await classRequest(
-        "withdraw",
-        {},
-        { id: submissionId, source: "panel" },
-      );
-      submitRequest.current = undefined;
-      await save((current) => {
-        const next = { ...current };
-        delete next.requestId;
-        return next;
-      }).catch(() => undefined);
+      await withdrawDelivery(d,submissionId);
       setWithdrawCandidateId(undefined);
       openRun(undefined);
       refresh();
@@ -525,7 +496,7 @@ function TaskWorkspace({
                     </span>
                     <span className="cw-submission-actions">
                       <button onClick={() => navigate(receiptUrl(d.id, item.id), {state:{receiptOrigin:"task",fromReceiptButton:true}})}>查看</button>
-                      {!item.withdrawn_at && (
+                      {deliveryActions(d).canWithdraw(item) && (
                         <button
                           className="cw-danger"
                           disabled={Boolean(withdrawingId)}
@@ -743,8 +714,8 @@ function TaskWorkspace({
       {withdrawCandidate && (
         <div className="cw-overlay">
           <section role="dialog" aria-modal="true" aria-label="确认撤回提交" className="cw-card cw-dialog">
-            <h2>确认撤回这次提交？</h2>
-            <p>第 {history.findIndex((item) => item.id === withdrawCandidate.id) >= 0 ? history.length - history.findIndex((item) => item.id === withdrawCandidate.id) : ""} 次提交会被标记为已撤回。评分结果与提交版本会保留在历史中，不会删除；撤回后可以修改并重新提交。</p>
+            <h2>{practiceWithdrawConfirmation().title}</h2>
+            <p>第 {history.length-history.indexOf(withdrawCandidate)} 次 · {practiceWithdrawConfirmation().description}</p>
             {error && <p role="alert">{error}</p>}
             <footer>
               <button onClick={() => setWithdrawCandidateId(undefined)}>保留提交</button>

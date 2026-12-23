@@ -44,8 +44,8 @@ export async function checkCopyIsolation(call, query, base, source:string, path:
   for (const actor of students) {
     const row = await delivery(actor,1);
     const view = await call(actor,"delivery",row.id);
-    const blocked = await call(actor,"start",row.id,{releaseId:view.releaseId},409);
-    assert.equal(blocked.error.code,"class_task_locked");
+    const blocked = await call(actor,"start",row.id,{releaseId:view.releaseId},403);
+    assert.equal(blocked.error.code,"assignment_prerequisite_required");
   }
   const read = async (actor,revision) => call(actor,"course-map",(await delivery(actor,revision)).id);
   const record = actor => query(`select jsonb_build_array(

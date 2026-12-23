@@ -172,6 +172,8 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   const ready=gate?.ready===true;
   const eligibility = assignmentEligibility({
     published: true,
+    positionIssue:preview&&!validPlacement?(task.practicePointId?"damaged":"missing"):undefined,
+    status:previous.get(id)?.status??(d.started_at?"started":"not_started"),
     pendingMicro:gate?.pendingMicro,
     coverageValid: !scoped || ready,
     verifiedPracticePoint: !!task.practicePointId && ready,

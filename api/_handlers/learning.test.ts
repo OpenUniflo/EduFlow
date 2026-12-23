@@ -121,6 +121,7 @@ describe('Assignment API guard before all mutations', () => {
       } },
     }];
     tables.workflow_revisions = [{ owner_user_id: 'learner', workflow_id: 'shared-template', revision: 1, definition_hash: hash, definition: root }];
+    tables.learning_attempts=[{id:'attempt',user_id:'learner',attempt_number:2,submitted_at:'2026-01-01T00:00:00Z'}];
     tables.performance_results = [{ id: 'result', attempt_id: 'attempt', outcome: 'pending', feedback: { code: 'manual_review_required' } }];
     const rpc = vi.fn(async (name: string, args: Row) => name === 'record_conversation_assignment_attempt'
       ? { data: [{ attempt_id: 'attempt', result_id: 'result', outcome: 'pending', duplicate: false }], error: null, args }
@@ -229,6 +230,7 @@ describe('Assignment API guard before all mutations', () => {
       curriculum_coverages:[{course_id:'course',node_id:'node'}],
       user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}],
       user_assignment_states:[{user_id:'learner',course_id:'course',assignment_id:'task',status:'started'}],
+      learning_attempts:[{id:'attempt',user_id:'learner',attempt_number:1,submitted_at:'2026-01-01T00:00:00Z'}],
       performance_results:[{id:'result',outcome:'pending',feedback:{code:'ai_evaluation_pending',requestedEvaluator:'ai'},evaluator_kind:'ai'}]};
     mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
     const rpc=vi.fn(async (name:string,args:Row)=>name==='record_conversation_assignment_attempt'

@@ -1,3 +1,4 @@
+import {deliveryActions,startDelivery} from "./practiceCommands";
 import { practiceLabel } from "./labels";
 import { WorkflowWorkspace } from "@/features/workflow/editor/v2/WorkflowWorkspace";
 import { useEffect, useState, type ReactNode } from "react";
@@ -70,7 +71,7 @@ export function TaskLink({
     lock(true);
     try {
       const d = await classRequest<PracticeDelivery>("delivery", { id: delivery });
-      if (d.latest && d.latest.status !== "needs_revision") {
+      if (deliveryActions(d).viewOnly) {
         show(undefined);
         nav("/classwork/"+d.id+"/course?task="+d.id);
         return;
@@ -85,7 +86,7 @@ export function TaskLink({
           !window.confirm("更换本任务的工作流？原报告仍可在历史中查看。")
         )
           return;
-        await classRequest("start", { id: d.id }, { releaseId: d.releaseId });
+        await startDelivery(d);
       }
       await linkWork(owner, d, unlink ? undefined : id);
       if (unlink) {

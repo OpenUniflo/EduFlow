@@ -25,7 +25,7 @@ export type ClassSubmission = {
   submission: PracticeReceipt & { delivery_id: string; response?: {kind:"answer";text:string}; artifact?: import("./workArtifact").WorkArtifact; runs: PracticeRun[] };
 };
 type Props = {
-  showResult?: boolean;
+  showResult?: boolean; withdrawal?: ReactNode;
   entry: ClassSubmission; run?: PracticeRun; grade?: ReactNode; onRun(id: string): void;
   taskVersions?: ClassReceiptSummary[]; onVersion(id: string): void; backLabel: string; onBack(): void;
 };
@@ -42,7 +42,7 @@ export function SubmittedInputs({entry}:{entry:ClassSubmission}) {
 }
 
 /** Supply a frozen document and optional review tools to the work editor. */
-export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVersion, taskVersions, backLabel, onBack }: Props) {
+export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, onRun, onVersion, taskVersions, backLabel, onBack }: Props) {
   const [panel, setPanel] = useState<Panel | null>(grade || showResult ? "result" : null);
   const [playback, setPlayback] = useState(false);
   const [trial, setTrial] = useState(false);
@@ -92,6 +92,7 @@ export function SubmittedWorkflow({ showResult, entry, run, grade, onRun, onVers
     <header><div><small>{entry.student} · {entry.roundNumber && <>第 {entry.roundNumber} 轮 · </>} {entry.submission.withdrawn_at ? "已撤回" : statusText(entry.submission.status)}</small><h2>{entry.task.title}</h2></div>
       <button type="button" aria-label="收起面板" onClick={closePanel}><X size={16}/></button></header>
     <div className="cw-work-fields">
+      {withdrawal}
       <SubmissionVersionSelect entry={entry} taskVersions={taskVersions} onVersion={onVersion}/>
       {run&&<label>案例<select aria-label="提交的运行" value={run.runId} onChange={e => {
         setTrial(false); setTrialTrace(undefined); setPlayback(false); setPanel("result"); onRun(e.target.value);

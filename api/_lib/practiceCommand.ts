@@ -1,0 +1,224 @@
+import type {SupabaseClient} from "@supabase/supabase-js";
+import {createServerSupabase} from "./supabase.js";
+import {dataOrThrow} from "./query.js";
+import {ApiError} from "./http.js";
+import {activateCourse,requirePublishedCourse} from "./courseMembership.js";
+import {freezeAssignmentWorkflow,freezeBrowserReferences} from "./assignmentWorkflowSnapshot.js";
+import {workflowDigest,workflowSecretProjection} from "./workflowV2Protocol.js";
+import {practiceConflict} from "../../src/shared/learning/practiceLifecycle.js";
+import {learnerEdition} from "./platformEdition.js";
+import { validatePlatformCases } from "./platformCaseResults.js";
+import {inputSelection} from "./platformOutputs.js";
+import {planCPreview} from "./planCPreview.js";
+import { requireSafeSubmission } from "./submissionPrivacy.js";
+import { usesBrowserAI } from "./runtime.js";
+import { readActiveVersion } from './routePlanning.js';
+import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
+import { isDeepStrictEqual } from "node:util";
+import { evaluateAssignmentResponse, parseAssignmentResponse } from "./assignmentEvaluator.js";
+import { readAssignmentEligibility } from "./assignmentEligibility.js";
+import { requireAssignmentActionRun } from "./edgeActionRuns.js";
+type Row=Record<string,unknown>;
+const text=(row:Row,key:string)=>String(row[key]);
+const REVIEW_ATTEMPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Command={
+  courseId:string;assignmentId:string;action:"start-assignment"|"submit-assignment";
+  actionRunId?:string;repeatAttemptId?:string;idempotencyKey?:string;
+  response?:unknown;evaluator?:unknown;practiceInputs?:unknown;
+};
+
+/** Panel and assistant share authorization, replay, start and the final write.
+ * The adapter may format a text response only after resolving the real task. */
+export async function executePractice(client:SupabaseClient,actor:string,body:Command,
+  supplied?:SupabaseClient,assistant?:(assignment:Row)=>unknown):Promise<Record<string,unknown>> {
+  const liveCourse=await requirePublishedCourse(client, body.courseId);
+  const edition=await learnerEdition(client,actor,body.courseId);
+  const publishedCourse=edition?.content.courses??liveCourse;
+  const assignmentResult = edition ? {data:edition.content.course_assignments.find(row=>row.id===body.assignmentId)??null,error:null}
+    : await client.from("course_assignments").select("*").eq("course_id", body.courseId).eq("id", body.assignmentId).maybeSingle();
+  const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assignment lookup");
+  if (!assignment) throw new ApiError(404, "assignment_not_found", "Assignment is unavailable");
+
+  if(assistant) {
+    if(assignment.mode==="workflow"||(assignment.experience as Row|null)?.type==="workflow")
+      throw new ApiError(422,"workflow_submission_required","请在作品画布中提交工作流。");
+    body={...body,response:assistant(assignment)};
+  }
+  const selected=inputSelection.safeParse(planCPreview() ? body.practiceInputs??{} : {});
+  if(!selected.success || Object.keys(selected.data).length>32)throw new ApiError(400,"invalid_practice_inputs","请选择有效的成果版本。");
+  const practiceInputs=selected.data;
+  // Recover an acknowledged submission before checking today's mutable execution conditions.
+  if (body.action === 'submit-assignment' && body.idempotencyKey) {
+    const savedResult = await client.from('learning_attempts').select('id,response,action_run_id,withdrawn_at,attempt_number,submitted_at').eq('user_id', actor).eq('course_id', body.courseId).eq('assignment_id', body.assignmentId).eq('idempotency_key', body.idempotencyKey).maybeSingle();
+    const saved = dataOrThrow(savedResult.data, savedResult.error, 'Saved Action submission');
+    if (saved) {
+      if (saved.withdrawn_at != null) throw new ApiError(409, 'attempt_withdrawn', practiceConflict.withdrawn);
+      const replay = parseAssignmentResponse(body.response);
+      if (!replay || !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) || !isDeepStrictEqual(parseAssignmentResponse(saved.response), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', practiceConflict.key);
+      const result = await client.from('performance_results').select('id,outcome,feedback,evaluated_at,evaluator_kind').eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).single();
+      const persisted = dataOrThrow(result.data, result.error, 'Saved Action result');
+      return { status: persisted.outcome === 'passed' ? 'accepted' : persisted.outcome === 'failed' ? 'needs_revision' : 'submitted', accepted: persisted.outcome === 'passed', attemptId: saved.id, attemptNumber:saved.attempt_number,submittedAt:saved.submitted_at,evaluatedAt:persisted.evaluated_at,evaluatorKind:persisted.evaluator_kind, resultId: persisted.id, outcome: persisted.outcome, duplicate: true, feedback: persisted.feedback, ...(saved.response?.kind === "workflow" ? { response: saved.response } : {}) };
+    }
+  }
+  if (!isArtifactPracticeExecutor(assignment) && (assignment.experience as {type?:string}|null)?.type !== 'workflow' && assignment.mode !== 'workflow') throw new ApiError(422, 'practice_executor_unavailable', '理解检查不属于成果实践，请使用小练习。');
+  const actionRun = body.actionRunId ? await requireAssignmentActionRun(client, actor, body.courseId, body.assignmentId, body.actionRunId) : null;
+  let repeatAssignment=false;
+  if(body.action==='start-assignment' && body.repeatAttemptId && !actionRun) {
+    const latest=await client.from('learning_attempts').select('id,action_run_id').eq('user_id',actor).eq('course_id',body.courseId).eq('assignment_id',body.assignmentId).order('attempt_number',{ascending:false}).limit(1).maybeSingle();
+    const previousAttempt=dataOrThrow(latest.data,latest.error,'Repeated Assignment');
+    repeatAssignment=previousAttempt?.id===body.repeatAttemptId && !previousAttempt.action_run_id;
+    if(!repeatAssignment) throw new ApiError(409,'repeat_attempt_conflict','This attempt is no longer the latest standalone practice. Read its saved result.');
+  }
+  // The teacher receives learner-provided work. The API checks the course,
+  // assignment and official dependencies without receiving local Micro progress.
+  const browserReview = process.env.EDUFLOW_BROWSER_RUNTIME === "1" && !actionRun;
+  const { previous, eligibility } = await readAssignmentEligibility(client, actor, body.courseId, body.assignmentId, actionRun ? {
+    targetId: actionRun.execution_snapshot.targetId,
+    reachableNodeIds:actionRun.executionReachableNodeIds,
+    status: actionRun.status === 'in_progress' ? 'started' : actionRun.status === 'completed' ? 'completed' : 'not_started',
+  } : undefined, repeatAssignment ? 'started' : undefined, browserReview);
+  if (body.action === 'start-assignment' && actionRun?.status === 'completed') { return { status: 'completed' }; }
+  if (eligibility.reason) throw new ApiError(403, "assignment_prerequisite_required", eligibility.reason);
+  if(assistant && !browserReview && eligibility.canStart && !eligibility.canSubmit) {
+    await executePractice(client,actor,{courseId:body.courseId,assignmentId:body.assignmentId,action:"start-assignment"},supplied);
+    return executePractice(client,actor,body,supplied);
+  }
+  const now = new Date().toISOString();
+  if (body.action === "start-assignment") {
+    if (!eligibility.canStart) throw new ApiError(409, "assignment_state_conflict", practiceConflict.submitted);
+    if (browserReview&&!planCPreview()) { return { status: "started" }; }
+    await activateCourse(client, actor, body.courseId);
+    if (actionRun) {
+      const server = supplied??createServerSupabase();
+      const started = await server.rpc('transition_route_action_v3', { p_user_id: actor, p_run_id: actionRun.id, p_operation: 'start',p_expected_version_id:(await readActiveVersion(client,actor,body.courseId))?.id??null });
+      dataOrThrow(started.data, started.error, 'Start Assignment Action');
+      const raised = await server.rpc('start_assignment_learning_state', { p_user_id: actor, p_course_id: body.courseId, p_assignment_id: body.assignmentId });
+      dataOrThrow(raised.data, raised.error, 'Start Assignment Knowledge state');
+      return { status: 'started' };
+    }
+    if(planCPreview()) {
+      const start=await (supplied??createServerSupabase()).rpc("start_practice",{
+        p_actor:actor,p_course:body.courseId,p_task:body.assignmentId,p_repeat:body.repeatAttemptId??null,
+      });
+      if(start.error?.message==="assignment_review_already_submitted")
+        throw new ApiError(409,"assignment_state_conflict",practiceConflict.submitted);
+      dataOrThrow(start.data,start.error,"Start practice");
+      return {status:"started"};
+    }
+    if (repeatAssignment || !previous || ["not_started", "needs_revision"].includes(text(previous, "status"))) {
+      const write = await (supplied??createServerSupabase()).from("user_assignment_states").upsert({ user_id: actor, course_id: body.courseId, assignment_id: body.assignmentId, status: "started", progress: 1, started_at: previous?.started_at ?? now, updated_at: now });
+      dataOrThrow(write.data, write.error, "Assignment start");
+    }
+    const raised = await (supplied??createServerSupabase()).rpc('start_assignment_learning_state', { p_user_id: actor, p_course_id: body.courseId, p_assignment_id: body.assignmentId });
+    dataOrThrow(raised.data, raised.error, 'Start Assignment Knowledge state');
+
+    return { status: "started" };
+  }
+  requireSafeSubmission(body.response);
+  const submission = parseAssignmentResponse(body.response);
+  if (!submission || !body.idempotencyKey) throw new ApiError(400, "invalid_assignment_response", "A valid response and idempotency key are required");
+  const workflowAssignment = assignment.mode === "workflow" || (assignment.experience as Row | null)?.type === "workflow";
+  if (workflowAssignment !== (submission.kind === "workflow")) throw new ApiError(422, "assignment_response_kind_mismatch", "提交类型与本次动手任务不符。");
+  // A retry of a saved attempt remains idempotent, even after its state became submitted/accepted.
+  // The existing RPC checks response equality and does not create another attempt for that key.
+  if (!eligibility.canSubmit && !(browserReview && eligibility.canStart)) {
+    const retryResult = await client.from("learning_attempts").select("id").eq("user_id", actor).eq("course_id", body.courseId).eq("assignment_id", body.assignmentId).eq("idempotency_key", body.idempotencyKey).maybeSingle();
+    const retry = dataOrThrow(retryResult.data as Row | null, retryResult.error, "Assignment retry lookup");
+    if(!retry)throw eligibility.viewOnly
+      ? new ApiError(409,"assignment_state_conflict",practiceConflict.submitted)
+      : new ApiError(409,"assignment_not_started",practiceConflict.start);
+  }
+  if (submission.kind === "code" && !submission.code?.trim()) throw new ApiError(400, "file_content_required", "请提交实际代码。");
+  if(usesBrowserAI()&&body.evaluator==="ai")
+    throw new ApiError(410,"CLOUD_EVALUATION_DISABLED","私人模型仅提供建议，请提交给教师批阅。");
+  const evaluator: "teacher" | "ai" = body.evaluator === "ai" ? "ai" : "teacher";
+  if (evaluator === "ai") {
+    if (workflowAssignment) throw new ApiError(422, "ai_evaluation_unsupported_submission", "工作流提交需要老师验收，不能使用 AI 评估者。");
+    const criteria = Array.isArray(assignment.acceptance_criteria)
+      ? assignment.acceptance_criteria.filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+      : [];
+    if (!criteria.length) throw new ApiError(422, "ai_evaluation_criteria_unavailable", "这个实践没有可用的验收标准，请改交老师验收。");
+  }
+  const ruleEvaluation = evaluateAssignmentResponse(assignment, submission);
+  const evaluation = evaluator === "ai" && ruleEvaluation.outcome === "pending"
+    ? { outcome: "pending" as const, score: undefined, evaluatorKind: "ai" as const, feedback: { code: "ai_evaluation_pending", message: "提交已保存，AI 评估者正在逐条核对。", requestedEvaluator: "ai", evaluator: "ai" } }
+    : ruleEvaluation;
+  const server = supplied??createServerSupabase();
+  let persistedSubmission = submission;
+  if (submission.kind === "workflow") {
+    const { browserArtifact, ...response } = submission;
+    const templateId = text(assignment, "workflow_template_id");
+    if (planCPreview() && !actionRun) {
+      validatePlatformCases(assignment.practice_settings, response.runId, browserArtifact);
+    } else if (browserArtifact?.caseResults) {
+      throw new ApiError(422, "unexpected_cases", "当前入口不接收课程案例。");
+    }
+    if (browserArtifact) {
+      if (planCPreview() && (!browserArtifact.courseRevision || browserArtifact.courseRevision !== publishedCourse.revision ||
+          browserArtifact.actionRunId !== (body.actionRunId || undefined))) {
+        throw new ApiError(409, "workflow_launch_changed", "课程版本或行动记录已变化，请刷新任务并重新运行。");
+      }
+      const serialized = JSON.stringify(browserArtifact);
+      if (!REVIEW_ATTEMPT_ID.test(response.runId) || browserArtifact.templateId !== templateId ||
+          browserArtifact.definition.schemaVersion !== "2.0" || Buffer.byteLength(serialized) > 512 * 1024 ||
+          serialized !== JSON.stringify(workflowSecretProjection(browserArtifact))) {
+        throw new ApiError(400, "invalid_browser_artifact", "本机工作流提交与作业不匹配，或包含不可提交的数据。");
+      }
+      const references = planCPreview() ? await freezeBrowserReferences(browserArtifact) : undefined;
+      persistedSubmission = { ...response, workflowSnapshot: { ...browserArtifact, references, origin: "browser", definitionHash: await workflowDigest(browserArtifact.definition) } };
+    } else {
+      persistedSubmission = { ...response, workflowSnapshot: await freezeAssignmentWorkflow(server, actor, body.courseId, body.assignmentId, templateId, response.runId) };
+    }
+  }
+  const responseFields = { p_idempotency_key: body.idempotencyKey, p_response: { ...persistedSubmission,...(Object.keys(practiceInputs).length?{practiceInputs}:{}), submissionMode: "conversation" } };
+  const assignmentIdentity = { p_learner_user_id: actor, p_course_id: body.courseId, p_assignment_id: body.assignmentId };
+  const recorded = browserReview
+    ? await server.rpc("record_browser_assignment_review", { ...assignmentIdentity, ...responseFields })
+    : await server.rpc(actionRun ? 'record_conversation_action_assignment_attempt' : 'record_conversation_assignment_attempt', {
+        ...(actionRun ? { p_user_id: actor, p_run_id: actionRun.id } : assignmentIdentity), ...responseFields,
+        p_outcome: evaluation.outcome, p_score: evaluation.score ?? null,
+        p_feedback: evaluation.feedback, p_evaluator_kind: evaluation.evaluatorKind,
+      });
+  if(planCPreview() && !actionRun && recorded.error?.code==="PT409")
+    throw new ApiError(409,"practice_input_changed","必需的成果未选择、已撤销或与回答不一致，请重新核对。");
+  if (recorded.error?.message === "assignment_review_already_submitted") {
+    throw new ApiError(409, "assignment_state_conflict", practiceConflict.submitted);
+  }
+  if (recorded.error?.code === "23505") throw new ApiError(409, "assignment_idempotency_conflict", practiceConflict.key);
+  if (actionRun && ['23514', 'PT409'].includes(recorded.error?.code ?? '')) throw new ApiError(409, 'assignment_action_changed', '行动条件或本次提交状态已变化，请刷新执行记录。');
+  const result = dataOrThrow(recorded.data as Row[] | null, recorded.error, "Assignment Attempt and PerformanceResult write")[0];
+  if (!result) throw new Error("Assignment result write returned no result");
+  // Submissions update the real Assignment/Attempt state only. The next
+  // Assistant turn reads that state from server-validated context; it never
+  // receives a template operation message.
+  const [persistedResult,attemptRow]=await Promise.all([
+    server.from("performance_results").select("outcome,feedback,evaluator_kind,evaluated_at").eq("id",text(result,"result_id")).single(),
+    server.from("learning_attempts").select("attempt_number,submitted_at").eq("user_id",actor).eq("id",text(result,"attempt_id")).single(),
+  ]);
+  const attempt=dataOrThrow(attemptRow.data as Row|null,attemptRow.error,"Submission receipt clock");
+  const persisted = dataOrThrow(persistedResult.data as Row | null, persistedResult.error, "Persisted PerformanceResult lookup");
+  const outcome = text(persisted,"outcome");
+  return { status: outcome === "passed" ? "accepted" : outcome === "failed" ? "needs_revision" : "submitted", accepted: outcome === "passed", attemptId: text(result, "attempt_id"), attemptNumber:attempt.attempt_number,submittedAt:attempt.submitted_at,evaluatedAt:persisted.evaluated_at, resultId: text(result, "result_id"), outcome, evaluatorKind: text(persisted,"evaluator_kind"), duplicate: Boolean(result.duplicate), feedback: persisted.feedback, ...(persistedSubmission.kind === "workflow" ? { response: persistedSubmission } : {}) };
+}
+
+/** A withdrawal always names an owned receipt. Never guess the latest task. */
+export async function withdrawPractice(client:SupabaseClient,actor:string,target:{
+  courseId?:string;assignmentId?:string;attemptId:string;source:"panel"|"assistant";
+}) {
+  const query=client.from("learning_attempts").select("id,attempt_number,course_id,assignment_id")
+    .eq("id",target.attemptId).eq("user_id",actor);
+  if(target.courseId)query.eq("course_id",target.courseId);
+  if(target.assignmentId)query.eq("assignment_id",target.assignmentId);
+  const result=await query.maybeSingle();
+  const attempt=dataOrThrow(result.data as Row|null,result.error,"Withdrawal Attempt ownership");
+  if(!attempt)throw new ApiError(404,"attempt_not_found","找不到这份提交或已无查看权限。");
+  const courseId=String(attempt.course_id);
+  await requirePublishedCourse(client,courseId);
+  const withdrawal=await createServerSupabase().rpc("withdraw_learning_attempt",{
+    p_user_id:actor,p_attempt_id:target.attemptId,p_source:target.source,
+  });
+  const row=dataOrThrow(withdrawal.data as Row[]|null,withdrawal.error,"Assignment Attempt withdrawal")[0];
+  return {withdrawn:true,courseId,assignmentId:String(attempt.assignment_id),
+    attemptId:target.attemptId,attemptNumber:Number(attempt.attempt_number),
+    alreadyWithdrawn:Boolean(row?.already_withdrawn),restoredStatus:row?.restored_status??null};
+}

@@ -30,7 +30,7 @@ export function practiceWithdrawConfirmation(attemptNumber?: number) {
   return {
     kicker: `撤回确认 · 第 ${attemptNumber ?? "?"} 次提交`,
     title: "确认撤回这次提交？",
-    description: "这次提交会保留在记录里并标为已撤回，不再计入完成和评价。",
+    description: "这次提交会保留在历史中，不再计入完成和评价。系统会按其余有效提交重新判断进度，可能锁定后续任务。已提交的下游作品保持原样。",
   };
 }
 
@@ -295,4 +295,15 @@ export function practiceOutcomeView(input: {
     return { tone: "evaluating", label: "评价中", detail: "AI 评估者正在逐条核对验收标准，你可以先离开，结果会保存在这次提交里。" };
   }
   return { tone: "pending", label: "待教师评价", detail: practiceFeedbackText(input.feedbackCode, input.outcome) };
+}
+
+/** Task surfaces use the same public description. Never present evaluator
+ * configuration or internal delivery codes as instructions. */
+export function learnerPracticeBrief(
+  task:Pick<CourseAssignment,"description"|"requirements"|"expectedOutput"|"acceptanceCriteria">,
+  knowledge:Parameters<typeof learnerAcceptanceCriteria>[1]=[],
+) {
+  return {description:task.description,requirements:task.requirements,
+    expectedOutput:isLearnerFacingExpectedOutput(task.expectedOutput)?task.expectedOutput.trim():undefined,
+    criteria:learnerAcceptanceCriteria(task.acceptanceCriteria,knowledge)};
 }

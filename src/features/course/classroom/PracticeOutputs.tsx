@@ -1,3 +1,4 @@
+import {startDelivery} from "./practiceCommands";
 import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
 import {useEffect,useRef,useState} from "react";
@@ -95,7 +96,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     if(!preview?.output || !preview.requestId) return;
     await retry.change(preview.requestId,{requestId:preview.requestId,outputId:preview.output.id,
       body:preview.body,sources:preview.sources??{},sourceVersions:preview.sourceVersions});
-    if(!d.started) await classRequest("start",{id:d.id},{releaseId});
+    if(!d.started&&!d.platform) await startDelivery(d);
     await classRequest("save-output",scope,{releaseId,requestId:preview.requestId,
       outputId:preview.output.id,body:preview.body,sources:preview.sources,confirmed:true});
     await retry.change(preview.requestId);

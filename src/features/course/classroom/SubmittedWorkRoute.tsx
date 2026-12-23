@@ -1,3 +1,6 @@
+import {practiceLifecycle} from "@/shared/learning/practiceLifecycle";
+import {withdrawReceipt} from "./practiceCommands";
+import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { TaskBrief } from "./PublishPanel";
@@ -25,6 +28,8 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const navigate = useNavigate();
   const [query] = useSearchParams();
   const [graded, setGraded] = useState<ClassSubmission>();
+  const [busy,setBusy]=useState(false);
+  const [problem,setProblem]=useState("");
   const result = useClassData<ClassSubmission>(teacher ? "submission" : "own-submission", {id: submissionId}, 0, true, owner);
   const entry = teacher && graded?.submission.id === submissionId ? graded : result.data;
   const receipts = useClassData<{receipts: ClassReceiptSummary[]}>("my-receipts", {}, 0, !teacher && !!entry, owner).data?.receipts;
@@ -68,6 +73,16 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
     navigate(path, {replace:true, state:location.state});
   }
 
+  const withdrawal=!teacher && entry && !entry.historyOnly && practiceLifecycle().canWithdraw(entry.submission) ?
+    <div><button type="button" disabled={busy} onClick={async()=>{
+      const message=practiceWithdrawConfirmation();
+      if(busy||!window.confirm(message.title+"\n"+message.description))return;
+      setBusy(true);
+      setProblem("");
+      try { await withdrawReceipt(entry.submission); }
+      catch(e){setProblem(e instanceof Error?e.message:"撤回失败，请刷新核对。");}
+      finally {setBusy(false);}
+    }}>撤回提交</button>{problem&&<p role="alert">{problem}</p>}</div>:null;
   const submittedRuns = entry?.submission.runs;
   const requestedRun = query.get("run");
   const run = submittedRuns?.find(item => item.runId === requestedRun) ?? submittedRuns?.[0];
@@ -81,6 +96,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       <p>{student} · 题面 v{revision} · {new Date(submission.created_at).toLocaleString()}</p>
       <h1>{task.title}</h1>{entry.historyOnly ? <p>课程访问权限已到期，仅显示个人提交和评价。</p> : <TaskBrief task={task}/>}
       <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : statusText(submission.status)}</h2>
+      {withdrawal}
       <SubmittedInputs entry={entry}/>
       <p className="cw-answer-text">{entry.submission.response.text}</p>
       {teacher && !submission.withdrawn_at
@@ -109,7 +125,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
 
   // Only the explicit canvas action opts out of opening submission details.
   return <SubmittedWorkflow showResult={location.state?.showResult !== false} key={submissionId} entry={entry} run={run} backLabel={backLabel} onBack={back}
-    taskVersions={versions}
+    withdrawal={withdrawal} taskVersions={versions}
     onRun={id => {
       const selected = entry.submission.runs.find(item => item.runId === id);
       if (selected) navigate(target(selected.document.definition.workflowId, submissionId, id), {replace:true, state:location.state});

@@ -1,7 +1,7 @@
 import {classPointLabel} from "../classroom/courseRelease";
 import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
 import {coursePositions} from "@/features/learning/state/pointProgress";
-import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
+import { editionGraph, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
 import type { NavigationDecision } from "@/shared/learning/navigation";
@@ -86,7 +86,7 @@ export function projectCourseProgress(input: {
   const scope = coursePositions({
     ids:orderedNodeIds, knowledge:statusByNode, micro:microByNode, statuses:assignmentStatus,
     assignments:input.runtime.assignments, coverages:input.runtime.assignmentCoverages,
-    edges:input.graph?.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(input.runtime.course.id)?[e]:[]) ?? [],
+    edges:(input.graph && editionGraph(input.runtime,input.graph))?.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(input.runtime.course.id)?[e]:[]) ?? [],
   });
   const assignments = projectRouteAssignments({
     orderedNodeIds,
