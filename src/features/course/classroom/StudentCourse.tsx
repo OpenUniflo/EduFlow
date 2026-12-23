@@ -218,8 +218,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {data.awaitingReview?.includes(point.id) && <p>已提交实践，需评价通过后才能完成本学习点。</p>}
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
               </>}
-              activities={<>
-              {grant?.micro?.filter(path=>path.pointId===point.id).map(path=>{
+              activities={grant?.micro?.filter(path=>path.pointId===point.id).map(path=>{
                 const action=path.completedAt!==undefined ? "已完成" : path.started ? "继续学习" : "开始学习";
                 return <div key={path.id}>
                   <button disabled={prerequisiteBlocked || !path.available} onClick={()=>{
@@ -229,10 +228,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
                   {!path.available && <p>课程固定的小练习版本暂不可用，请联系教师核对。</p>}
                 </div>;
               })}
-              {point.readingRequired && grant && <ReadingConfirmation key={JSON.stringify([grant.id,point.id])}
+              readingConfirmation={grant ? <ReadingConfirmation key={JSON.stringify([grant.id,point.id])}
                 accessId={grant.id} pointId={point.id} minimum={point.minimumReadingSeconds??0}
-                locked={!!prerequisiteBlocked} done={grant.readings?.[point.id]!==undefined}/>}
-              </>}/> }
+                locked={!!prerequisiteBlocked} done={grant.readings?.[point.id]!==undefined}/> : undefined}/> }
             memory={memory}
             map={data.map}
             selected={point?.id ?? ""}

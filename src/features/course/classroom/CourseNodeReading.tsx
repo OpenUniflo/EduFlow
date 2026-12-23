@@ -21,7 +21,7 @@ export function CourseNodeReading({
   progress,
   notices,
   activities,
-  simulateReading,
+  readingConfirmation,
   openMaterial,
 }: DetailProps & {
   openTask(id: string): void;
@@ -30,7 +30,7 @@ export function CourseNodeReading({
   progress?: string;
   notices?:ReactNode;
   activities?:ReactNode;
-  simulateReading?:boolean;
+  readingConfirmation?:ReactNode;
   openMaterial?(id:string):void;
 }) {
   const chapter = map.chapters.findIndex((c) =>
@@ -55,12 +55,15 @@ export function CourseNodeReading({
       {notices}
       {!tasksOnly && (
         <>
-          <section>
+          {node.content?.trim() && <section>
             <h3>学习内容</h3>
-            {node.content ? <p className="ct-read">{node.content}</p> : !node.tasks.length && !activities && <p>尚无学习内容。</p>}
-            {activities}{(!activities || simulateReading) && (node.readingRequired && <p>需确认读完正文{node.minimumReadingSeconds ? "，最低阅读 "+node.minimumReadingSeconds+" 秒" : ""}。</p>)}
-          </section>
-          <section>
+            <p className="ct-read">{node.content}</p>
+            {node.readingRequired && (readingConfirmation ?? (
+              <p>需确认读完正文{node.minimumReadingSeconds ? "，最低阅读 "+node.minimumReadingSeconds+" 秒" : ""}。</p>
+            ))}
+          </section>}
+          {activities}
+          {node.materials.length > 0 && <section>
             <h3>关联材料</h3>
             {node.materials.map((m) => (
               <details key={m.id}>
@@ -71,11 +74,10 @@ export function CourseNodeReading({
                 {openMaterial && <button type="button" onClick={()=>openMaterial(m.id)}>打开材料</button>}
               </details>
             ))}
-            {!node.materials.length && <p>暂无关联材料</p>}
-          </section>
+          </section>}
         </>
       )}
-      <section>
+      {node.tasks.length > 0 && <section>
         <h3>{practiceLabel} · {node.tasks.length}</h3>
         {node.tasks.map((t) => (
           <button
@@ -93,26 +95,21 @@ export function CourseNodeReading({
             <ChevronRight size={14} />
           </button>
         ))}
-        {previousTasks}
-        {!node.tasks.length && <p>暂无对应{practiceLabel}</p>}
-      </section>
-      {!tasksOnly && (
+      </section>}
+      {previousTasks}
+      {!tasksOnly && related.length > 0 && (
         <section>
           <h3>前置{pointLabel}</h3>
-          {related.length ? (
-            related.map((n) => (
-              <button
-                className="cr-link"
-                key={n.id}
-                onClick={() => openNode(n.id)}
-              >
-                {n.title} · {map.relations?.some(edge=>edge.target===node.id && edge.source===n.id && edge.strength!=="soft")?"必修":"建议"}
-                <ChevronRight size={14} />
-              </button>
-            ))
-          ) : (
-            <p>没有前置要求。</p>
-          )}
+          {related.map((n) => (
+            <button
+              className="cr-link"
+              key={n.id}
+              onClick={() => openNode(n.id)}
+            >
+              {n.title} · {map.relations?.some(edge=>edge.target===node.id && edge.source===n.id && edge.strength!=="soft")?"必修":"建议"}
+              <ChevronRight size={14} />
+            </button>
+          ))}
         </section>
       )}
     </article>

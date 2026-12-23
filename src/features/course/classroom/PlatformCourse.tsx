@@ -116,13 +116,13 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       tools={owner && <OutputViewButton links={links} loading={!output.data} error={output.error}/>}
       nodeDetail={point && <CourseNodeReading map={map} node={point} taskStates={taskStates}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={state?.label}
-        notices={<>
-          {showOutputs && <PointConnections map={map} id={point.id} links={links}/>}
-          {point.readingRequired && (owner?<ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
+        readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
             courseId={courseId} revision={runtime.revision} pointId={point.id} minimum={point.minimumReadingSeconds??0}
             locked={state?.wait==="prerequisite"} onConfirmed={()=>refreshLearnerState(owner)}
             done={courseState?.readingResults?.revision===runtime.revision && Object.prototype.hasOwnProperty.call(courseState.readingResults.points,point.id)}/>:
-            <button onClick={login}>登录后确认阅读</button>)}
+            <button onClick={login}>登录后确认阅读</button>}
+        notices={<>
+          {showOutputs && <PointConnections map={map} id={point.id} links={links}/>}
           {failure?.id===point.id && <p role="alert">{failure.message}</p>}
           {state?.wait && <p>{waitLabel[state.wait]}</p>}
         </>} activities={visible.map(path=>{

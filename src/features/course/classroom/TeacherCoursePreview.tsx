@@ -73,6 +73,6 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
                 onChange={e=>set({...facts,inputs:{...facts.inputs,[t.id]:e.target.checked}})}/>模拟已选用全部所需输出</label>}
             </div>)}
           </details>
-        </>} simulateReading activities={<DraftMicroPreview key={key} knowledgeId={key} issued={issued?.micro} paths={paths}/>}/>}/>
+        </>} activities={<DraftMicroPreview key={key} knowledgeId={key} issued={issued?.micro} paths={paths}/>}/>}/>
   </main>;
 }
