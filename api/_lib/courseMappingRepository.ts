@@ -4,6 +4,9 @@ import type { CourseMappingPlan } from "../../src/features/course/mapping/mappin
 import type { CourseRuntimeData } from "../../src/features/course/runtime/courseRuntime.js";
 import type { KnowledgeEdge, KnowledgeNode } from "../../src/features/knowledge/types.js";
 
+import { fetchAllNavigationRows } from "./rowChunks.js";
+import { projectRetainedOutcomes } from "./platformEdition.js";
+
 type Row = Record<string, unknown>;
 const rows = (result: { data: unknown; error: { code?: string } | null }, label: string) => {
   if (result.error || !Array.isArray(result.data)) throw new Error(`${label} failed: ${result.error?.code ?? "missing-data"}`);
@@ -47,9 +50,15 @@ export class SupabaseCourseMappingRepository implements CourseMappingRepository 
     const segments = rows(segmentResult, "MaterialSegment query");
     const nodeIds = Array.from(new Set(coverages.map((row) => text(row, "node_id"))));
     if (!nodeIds.length) throw new Error("Course mapping requires curriculum Knowledge coverage");
-    const [nodeResult, edgeResult] = await Promise.all([
+    // persist_course_mapping replaces whole collections. A partial or failed
+    // read must never be treated as an instruction to remove older projects.
+    const retained = (table: string) => fetchAllNavigationRows(
+      this.server.from(table).select("*").eq("course_id", input.courseId).order("id"), table,
+    );
+    const [nodeResult, edgeResult, outcomes, projects, links] = await Promise.all([
       this.server.from("knowledge_nodes").select("*").in("id", nodeIds),
-      this.server.from("knowledge_edges").select("*").eq("lifecycle_status", "active").in("source_node_id", nodeIds)
+      this.server.from("knowledge_edges").select("*").eq("lifecycle_status", "active").in("source_node_id", nodeIds),
+      retained("chapter_outcomes"), retained("final_projects"), retained("final_project_outcome_compositions")
     ]);
     const knowledgeNodes = rows(nodeResult, "KnowledgeNode query").map((row): KnowledgeNode => ({ id: text(row, "id"), title: text(row, "title"), description: text(row, "description"), type: text(row, "node_type") as KnowledgeNode["type"], masteryCriteria: row.mastery_criteria as string[], scope: text(row, "scope") as KnowledgeNode["scope"], ownerId: optionalText(row, "owner_id"), provenance: row.provenance as KnowledgeNode["provenance"], currentRevisionId: text(row, "current_revision_id"), status: text(row, "status") as KnowledgeNode["status"], metadata: row.metadata as Record<string, unknown> | undefined }));
     const nodeSet = new Set(nodeIds);
@@ -62,7 +71,8 @@ export class SupabaseCourseMappingRepository implements CourseMappingRepository 
       lessons: lessons.map((row) => ({ id: text(row, "id"), courseId, chapterId: text(row, "chapter_id"), title: text(row, "title"), order: number(row, "display_order") })),
       curriculumCoverages: coverages.map((row) => ({ id: text(row, "id"), courseId, lessonId: text(row, "lesson_id"), nodeId: text(row, "node_id"), role: text(row, "role") as CourseRuntimeData["curriculumCoverages"][number]["role"], order: number(row, "display_order") })),
       curriculumSequences: sequences.map((row) => ({ id: text(row, "id"), courseId, sourceLessonId: text(row, "source_lesson_id"), targetLessonId: text(row, "target_lesson_id") })),
-      assignments: [], assignmentCoverages: [], assignmentDependencies: [], chapterOutcomes: [], assignmentOutcomeCompositions: [], finalProjects: [], finalProjectOutcomeCompositions: [],
+      assignments: [], assignmentCoverages: [], assignmentDependencies: [], assignmentOutcomeCompositions: [],
+      ...projectRetainedOutcomes(courseId, outcomes, projects, links),
       materials: materials.map((row) => { const materialId = text(row, "id"); const type = text(row, "material_type"); return { id: materialId, courseId, order: number(row, "display_order"), title: text(row, "title"), type: (["pptx", "docx"].includes(type) ? "document" : type) as CourseRuntimeData["materials"][number]["type"], segments: segments.filter((segment) => text(segment, "material_id") === materialId).map((segment) => ({ id: text(segment, "id"), order: number(segment, "display_order"), page: segment.page == null ? undefined : number(segment, "page"), title: optionalText(segment, "title"), section: optionalText(segment, "section") })) }; }),
       materialKnowledgeCoverages: [], revision: text(courseResult.data, "revision")
     };

@@ -32,8 +32,20 @@ export function buildCourseMappingPlan(runtime: CourseRuntimeData, generation: C
     const targetAssignmentId = assignmentIdByKey.get(dependency.targetSemanticKey) as string;
     return { id: deterministicMappingId("ad", runtime.course.id, sourceAssignmentId, targetAssignmentId), courseId: runtime.course.id, sourceAssignmentId, targetAssignmentId, strength: dependency.strength };
   });
-  const chapterOutcomes = runtime.chapters.map((chapter): ChapterOutcome => ({ id: deterministicMappingId("co", runtime.course.id, chapter.id), courseId: runtime.course.id, chapterId: chapter.id, title: chapter.outcome }));
+  // Reuse the stored chapter outcome even if its ID predates deterministic
+  // generation. Replacing it would also drop its historical project links.
+  const existing = new Map(runtime.chapterOutcomes.map(outcome => [outcome.chapterId, outcome]));
+  const chapterOutcomes = runtime.chapters.map((chapter): ChapterOutcome => existing.get(chapter.id) ?? ({
+    id: deterministicMappingId("co", runtime.course.id, chapter.id),
+    courseId: runtime.course.id, chapterId: chapter.id, title: chapter.outcome,
+  }));
   const outcomeByChapter = new Map(chapterOutcomes.map((outcome) => [outcome.chapterId, outcome]));
+  const retainedIds = new Set(chapterOutcomes.map(outcome => outcome.id));
+  const projects = new Set(runtime.finalProjects.map(project => project.id));
+  if (runtime.chapterOutcomes.some(outcome => !retainedIds.has(outcome.id)) ||
+      runtime.finalProjectOutcomeCompositions.some(link => !retainedIds.has(link.outcomeId) || !projects.has(link.finalProjectId))) {
+    throw new Error("旧项目与章节成果的关联不完整，请核对后再重新生成。");
+  }
   const primaryChapterByNode = new Map(runtime.curriculumCoverages.map((coverage) => coverage.nodeId).map((nodeId) => {
     const primary = selectPrimaryCurriculumCoverage(runtime.curriculumCoverages.filter((coverage) => coverage.nodeId === nodeId), runtime.lessons);
     return [nodeId, runtime.lessons.find((lesson) => lesson.id === primary?.lessonId)?.chapterId] as const;

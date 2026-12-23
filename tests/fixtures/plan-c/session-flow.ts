@@ -2455,6 +2455,8 @@ async function run() {
     console.log("PASS A55 teacher simulation and issued learner agree before/after submission with no evidence writes");
     console.log("PASS A47 optional original plus required task, skipped point, deferred release and zero shared credit");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
+    const {checkLegacyMapping}=await import("./legacy-mapping");
+    await checkLegacyMapping(query,teacher!,independentPoint);
   }
   console.log(
     "PASS real chapter scope at preview, publish, student catalog, map, details and direct access",

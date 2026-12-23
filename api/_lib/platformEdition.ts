@@ -31,6 +31,15 @@ const text = (row: Row, key: string) => String(row[key]);
 const optionalText = (row: Row, key: string) => row[key] == null ? undefined : String(row[key]);
 const number = (row: Row, key: string) => Number(row[key]);
 export const releaseTables=['course_curricula', 'curriculum_chapters', 'curriculum_lessons', 'curriculum_coverages', 'curriculum_sequences', 'course_assignments', 'assignment_coverages', 'assignment_dependencies', 'chapter_outcomes', 'assignment_outcome_compositions', 'final_projects', 'final_project_outcome_compositions', 'materials', 'material_segments', 'material_knowledge_coverages', 'course_target_knowledge'];
+/** A remap and a published edition must carry exactly the same legacy identities. */
+export function projectRetainedOutcomes(id:string, chapterOutcomeRows:Row[], finalProjectRows:Row[], finalProjectOutcomeRows:Row[]) {
+  return {
+    chapterOutcomes: chapterOutcomeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, chapterId: text(row, "chapter_id"), title: text(row, "title") })),
+    finalProjects: finalProjectRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, title: text(row, "title"), description: text(row, "description") })),
+    finalProjectOutcomeCompositions: finalProjectOutcomeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), finalProjectId: text(row, "final_project_id"), outcomeId: text(row, "outcome_id") })),
+  };
+}
+
 export function projectPlatformCourse(courseRow:Row,queries:Row[][],editionMap?:ClassCourseMap|null,includeSettings=planCPreview()) {
   const [curriculumRows, chapterRows, lessonRows, coverageRows, sequenceRows, assignmentRows, assignmentCoverageRows, assignmentDependencyRows, chapterOutcomeRows, assignmentOutcomeRows, finalProjectRows, finalProjectOutcomeRows, materialRows, segmentRows, materialCoverageRows, targetKnowledgeRows] = queries;
     const id = text(courseRow, "id");
@@ -64,10 +73,8 @@ export function projectPlatformCourse(courseRow:Row,queries:Row[][],editionMap?:
         workflowTemplateId: optionalText(row, "workflow_template_id"), workflowInput: row.workflow_input ?? undefined, estimatedMinutes: row.estimated_minutes == null ? undefined : number(row, "estimated_minutes"), projectContribution: optionalText(row, "project_contribution"), experience: row.experience ?? undefined, routePresentation: row.route_presentation ?? undefined, inheritedOutputs: row.inherited_outputs ?? [], dependencyRationale: optionalText(row, "dependency_rationale") })),
       assignmentCoverages: assignmentCoverageRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), assignmentId: text(row, "assignment_id"), nodeId: text(row, "node_id"), role: text(row, "role"), required: Boolean(row.required) })),
       assignmentDependencies: assignmentDependencyRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
-      chapterOutcomes: chapterOutcomeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, chapterId: text(row, "chapter_id"), title: text(row, "title") })),
+      ...projectRetainedOutcomes(id,chapterOutcomeRows,finalProjectRows,finalProjectOutcomeRows),
       assignmentOutcomeCompositions: assignmentOutcomeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), assignmentId: text(row, "assignment_id"), outcomeId: text(row, "outcome_id") })),
-      finalProjects: finalProjectRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, title: text(row, "title"), description: text(row, "description") })),
-      finalProjectOutcomeCompositions: finalProjectOutcomeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), finalProjectId: text(row, "final_project_id"), outcomeId: text(row, "outcome_id") })),
       materials,
       materialKnowledgeCoverages: materialCoverageRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), materialId: text(row, "material_id"), segmentId: text(row, "segment_id"), nodeId: text(row, "node_id"), role: text(row, "role") })),
       targetKnowledge: targetKnowledgeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ courseId: id, nodeId: text(row, "knowledge_id"), required: Boolean(row.required) })),

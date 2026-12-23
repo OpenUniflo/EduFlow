@@ -103,6 +103,17 @@ describe("Phase 4.3 course mapping core", () => {
     expect(first.assignmentOutcomeCompositions).toHaveLength(1);
     expect(first.finalProjectOutcomeCompositions).toEqual([]);
     expect(first.finalProjects).toEqual([]);
+    const legacy = {...runtime,
+      chapterOutcomes:[{id:"earlier",chapterId:"chapter-1",courseId:runtime.course.id,title:"Original"}],
+      finalProjects:[{id:"project",courseId:runtime.course.id,title:"Prior",description:"Historical"}],
+      finalProjectOutcomeCompositions:[{id:"link",outcomeId:"earlier",finalProjectId:"project"}],
+    };
+    const mapped = buildCourseMappingPlan(legacy,generation);
+    expect(mapped.chapterOutcomes).toEqual(legacy.chapterOutcomes);
+    expect(mapped.assignmentOutcomeCompositions[0].outcomeId).toBe("earlier");
+    expect(mapped.finalProjects).toEqual(legacy.finalProjects);
+    expect(mapped.finalProjectOutcomeCompositions).toEqual(legacy.finalProjectOutcomeCompositions);
+    expect(() => buildCourseMappingPlan({...legacy,chapterOutcomes:[]},generation)).toThrow("关联不完整");
     expect(buildCourseMappingPlan({...runtime,course:{...runtime.course,targetOutcome:undefined}},generation)).toEqual(first);
   });
 });
