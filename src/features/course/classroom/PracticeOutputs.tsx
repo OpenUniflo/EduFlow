@@ -79,6 +79,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     const output=contract.outputs.find(o=>o.id===item.outputId);
     if(!output)throw Error("此输出已不再可用，请核对任务版本。");
     const body=readOutputSnapshot(task,output.id,item.body);
+    if(body.runId) chooseRun(body.runId);
     show({output,body,requestId:item.requestId,sources:item.sources});
   }
   async function save() {
@@ -133,6 +134,12 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       })}>撤销版本</button>}
     </div>;
   }
+  // A queued snapshot can outlive its local practice run. Never label it as the first remaining run.
+  const savingRun=preview?.output && preview.body.runId ? preview.body : undefined;
+  const missingRun=savingRun && !runs.some(r=>r.runId===savingRun.runId);
+  function caseName(id?:string) {
+    return task.cases?.find(c=>c.id===id)?.name;
+  }
   const list=versions.data?.outputs ?? [];
   return <section className="cw-card">
     {retry.warning && <p role="alert">{retry.warning}</p>}
@@ -140,7 +147,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       <h3>待确认同步结果</h3>
       <p>可按原请求重试，已保存的版本不会重复创建。</p>
       {retry.items.map(item=><div key={item.requestId}>
-        <span>{contract.outputs.find(o=>o.id===item.outputId)?.name} · {new Date(item.body.generatedAt).toLocaleString()}</span>
+        <span>{contract.outputs.find(o=>o.id===item.outputId)?.name}{item.body.caseId && <> · {caseName(item.body.caseId)}</>} · {new Date(item.body.generatedAt).toLocaleString()}</span>
         <button type="button" disabled={pending} onClick={()=>void perform(async()=>resume(item))}>核对并重试</button>
         <button type="button" disabled={pending} onClick={()=>void perform(async()=>{
           if(!window.confirm("移除此设备上的重试记录？尚未同步的内容可能丢失，云端已保存的版本会保留。"))return;
@@ -162,8 +169,9 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     })}
     {!!contract.outputs.length && <h3>保留输出</h3>}
     {runs.length>0 && contract.outputs.some(o=>o.type!=="workflow") && <label>选择运行
-      <select value={run?.runId} disabled={pending} onChange={e=>{chooseRun(e.target.value);show(undefined);}}>
-        {runs.map(r=><option key={r.runId} value={r.runId}>{task.cases.find(c=>c.id===r.caseId)?.name} · {new Date(r.finishedAt).toLocaleString()}</option>)}
+      <select value={savingRun?.runId ?? run?.runId} disabled={pending} onChange={e=>{chooseRun(e.target.value);show(undefined);}}>
+        {missingRun && <option value={savingRun.runId} disabled>{caseName(savingRun.caseId)} · 待同步快照</option>}
+        {runs.map(r=><option key={r.runId} value={r.runId}>{caseName(r.caseId)} · {new Date(r.finishedAt).toLocaleString()}</option>)}
       </select></label>}
     {contract.outputs.map(output=><div key={output.id}>
       <button type="button" disabled={pending} onClick={()=>void perform(()=>prepare(output))}>预览并保存 · {output.name}</button>
@@ -171,6 +179,8 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     </div>)}
     {preview && <div>
       <h3>{preview.output?.name ?? "已保存成果 v"+preview.version?.version}</h3>
+      {savingRun && <p>来源案例 · {caseName(savingRun.caseId)} · {new Date(savingRun.generatedAt).toLocaleString()}
+        {missingRun && " · 本机练习记录已移除，确认后将保存上次选定的内容。"}</p>}
       <pre className="cw-answer-text">{JSON.stringify(preview.body.value,null,2)}</pre>
       {preview.sources && Object.keys(preview.sources).length>0 && <p>同时记录来源字段 · {Object.keys(preview.sources).join("、")}</p>}
       {preview.trace && <OutputHistory trace={preview.trace}/>}

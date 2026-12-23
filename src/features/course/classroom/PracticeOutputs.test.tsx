@@ -8,7 +8,8 @@ import type {OutputVersion} from "../learningPoints/outputSnapshot";
 const {request,list}=vi.hoisted(()=>({request:vi.fn(),list:vi.fn()}));
 vi.mock("./client",()=>({classRequest:request,useClassData:list}));
 vi.mock("./WorkPreview",()=>({freezeWork:vi.fn()}));
-vi.mock("./usePendingOutputs",()=>({usePendingOutputs:()=>({items:[]})}));
+const pendingOutputs=vi.hoisted(()=>vi.fn().mockReturnValue({items:[]}));
+vi.mock("./usePendingOutputs",()=>({usePendingOutputs:pendingOutputs}));
 
 function snapshot(version:number):OutputVersion {
   const time="2026-01-01T00:00:00Z";
@@ -58,6 +59,44 @@ it.each([true,false])("compares, cancels and rechecks a pinned input before swit
     expect(current).toEqual(snapshot(3));
   } finally {
     await act(async()=>root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([2,1,0])("identifies the original case on retry with %i remaining local runs",async count=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  const runId=crypto.randomUUID(),generatedAt="2026-01-01T00:00:00Z";
+  const body={type:"text",runId,caseId:"b",value:"Selected value",generatedAt};
+  const change=vi.fn();
+  pendingOutputs.mockImplementation(()=>({items:[{body,outputId:"out",requestId:"original",sources:{}}],change}));
+  list.mockReturnValue({data:{outputs:[]},reload:vi.fn()});
+  request.mockReset().mockResolvedValue({id:"saved"});
+  const host=document.createElement("div");
+  const root=createRoot(host);
+  const runs=[{runId:crypto.randomUUID(),caseId:"a",finishedAt:generatedAt},
+    {runId,caseId:"b",finishedAt:generatedAt}].slice(0,count);
+  const props={owner:"student",runs,d:{id:"task",releaseId:"edition",started:true,
+    task:{mode:"workflow",cases:[{id:"a",name:"First case"},{id:"b",name:"Second case"}],
+      outputSchema:{type:"object",properties:{answer:{type:"string"}}},
+      outputContract:{outputs:[{id:"out",name:"Answer",type:"text",field:"answer"}],references:[]}}}
+  } as unknown as ComponentProps<typeof PracticeOutputs>;
+  const click=async(label:string)=>act(async()=>{
+    [...host.querySelectorAll("button")].find(button=>button.textContent===label)!.click();
+  });
+  try {
+    await act(async()=>root.render(<PracticeOutputs {...props}/>));
+    await click("核对并重试");
+    if(count) expect(host.querySelector("select")!.selectedOptions[0].textContent).toContain("Second case");
+    expect(host.textContent).toContain("来源案例 · Second case");
+    expect(host.textContent?.includes("本机练习记录已移除")).toBe(count<2);
+    expect(host.querySelector("pre")!.textContent).toContain("Selected value");
+    expect(request).not.toHaveBeenCalled();
+    await click("确认保存到云端");
+    expect(request).toHaveBeenCalledWith("save-output",expect.anything(),
+      expect.objectContaining({requestId:"original",body,confirmed:true}));
+  } finally {
+    await act(async()=>root.unmount());
+    pendingOutputs.mockImplementation(()=>({items:[]}));
     vi.unstubAllGlobals();
   }
 });
