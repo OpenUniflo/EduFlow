@@ -1846,6 +1846,8 @@ async function run() {
     await checkTemplateRounds(call, query, data);
     const {checkCopyIsolation}=await import("./copy-isolation");
     await checkCopyIsolation(call,query,data,independentPoint,mapReading);
+    const {checkReferenceUpgrade}=await import("./reference-upgrade");
+    await checkReferenceUpgrade(call,query,data);
     console.log("PASS A47 optional original plus required task, deferred release and zero shared credit");
     console.log("PASS platform Micro issued to class, learned in course, old scope isolated and stale revision blocked");
   }

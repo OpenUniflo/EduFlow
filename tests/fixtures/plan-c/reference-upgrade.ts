@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { applyCourseAuthoringDraft, emptyCourseAuthoringDraft, saveArticleDraft, type CourseAuthoringDraftState } from "../../../src/features/course/authoring/courseAuthoringDraft";
+import { copyReferencedPoint, referenceBody, upgradePinnedReference } from "../../../src/features/course/learningPoints/reference";
+
+// A45. Run only inside the disposable session harness. Change the source between
+// editions while retaining the same two task identifiers and the same article.
+export async function checkReferenceUpgrade(call, query, base) {
+  const { teacher, student, stranger } = process.env;
+  const course = crypto.randomUUID(), source = crypto.randomUUID(), copy = "draft-" + crypto.randomUUID();
+  const rooms = Array.from({length:3}, () => crypto.randomUUID());
+  const runtime = {...base, course:{id:course,title:"Upgrade"}, curriculum:{id:"test",courseId:course}};
+  query(`begin;
+    insert into public.teaching_classes(id,teacher_id,name) values
+      ${rooms.map((id,i) => `('${id}','${teacher}','Upgrade ${i}')`).join(",")};
+    insert into public.teaching_class_members(class_id,student_id) values
+      ${rooms.map(id => `('${id}','${student}')`).join(",")};
+    insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+      values('${course}','Upgrade','','1','${teacher}',true,'draft');
+    insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
+      values('${source}','Original','First','conceptual','[]','global','[]','${source}:1','active');
+    insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+      values('${source}:1','${source}',1,'Original','First','conceptual','[]','${teacher}','Sample');
+    commit;`);
+  const draft = emptyCourseAuthoringDraft(course);
+  draft.addedChapters = [{id:"open",courseId:course,order:0,title:"Open",description:""}];
+  draft.addedKnowledgeNodeIds = [{nodeId:source,chapterId:"open"}];
+  draft.pointReferences = {[source]:{revisionId:source+":1",title:"Original",description:"First",supplement:"Extra"}};
+  const ids = ["produce","combine"];
+  draft.assignments = ids.map((id,order) => ({
+    id,courseId:course,order,title:id,mode:"instruction",description:"Answer",
+    requirements:[],expectedOutput:"Text",acceptanceCriteria:["Complete"],pointPlacement:{nodeId:source,required:true},
+    outputContract:order
+      ? {outputs:[],references:[{input:"answer",taskId:"produce",outputId:"note",required:true}]}
+      : {outputs:[{id:"note",name:"Note",field:"answer",type:"text"}],references:[]},
+  }));
+  const original = saveArticleDraft(draft,runtime,{nodeId:source,title:"Reading",body:"Sample article"});
+  async function save(state:CourseAuthoringDraftState, expectedRevision:number) {
+    await call(teacher,"save",null,{state,expectedRevision,classPointVersion:1,
+      previewRuntime:applyCourseAuthoringDraft(runtime,state)},200,course);
+  }
+  async function issue(revision:number, index:number, expected=200) {
+    await call(teacher,"publish",null,{course,revision,classId:rooms[index],students:[student],
+      mode:"update",taskIds:ids,expectedRounds:{produce:null,combine:null},requestId:crypto.randomUUID()},expected,course);
+  }
+  async function edition(index:number) {
+    const catalog = await call("second-login","mine");
+    const tasks = catalog.deliveries.filter(d=>d.classId===rooms[index]);
+    assert.equal(tasks.length,2);
+    const [from,to] = await Promise.all(ids.map(id=>call(student,"delivery",tasks.find(d=>d.taskId===id).id)));
+    const point = (await call(student,"course-map",from.id)).map.chapters[0].nodes[0];
+    return {point,from,to};
+  }
+  await save(original,0);
+  await issue(1,0);
+  const first = await edition(0);
+  assert.equal(first.point.content,"First\n\nExtra");
+  assert.equal(first.point.materials.length,1);
+  assert.deepEqual(first.to.outputSources,[{id:"produce",title:"produce"}]);
+  assert.equal(first.from.task.outputContract.outputs[0].id,"note");
+  assert.equal(first.to.task.outputContract.references[0].input,"answer");
+  for(const item of [first.from,first.to]) await call(student,"start",item.id,{releaseId:item.releaseId});
+  const saved = await call(student,"save-output",first.from.id,{releaseId:first.from.releaseId,
+    outputId:"note",confirmed:true,requestId:crypto.randomUUID(),
+    body:{type:"text",value:"Earlier",generatedAt:new Date().toISOString()}});
+  const receipt = await call(student,"submit",first.to.id,{releaseId:first.to.releaseId,
+    requestId:crypto.randomUUID(),inputs:{answer:saved.id},artifact:{version:2,response:{kind:"answer",text:"Earlier result"}}});
+  const history = await call(student,"own-submission",receipt.id);
+  assert.equal(history.inputs[0].body.value,"Earlier");
+
+  query(`begin;
+    insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+      values('${source}:2','${source}',2,'Original','Second','conceptual','[]','${teacher}','Change');
+    update public.knowledge_nodes set current_revision_id='${source}:2',description='Second' where id='${source}';
+    commit;`);
+  const tampered = structuredClone(original);
+  tampered.pointReferences![source].description = "Changed under same revision";
+  await call(teacher,"save",null,{state:tampered,expectedRevision:1,classPointVersion:1,
+    previewRuntime:applyCourseAuthoringDraft(runtime,tampered)},409,course);
+  const preview = await call(teacher,"preview",null,undefined,200,course);
+  assert.equal(preview.map.chapters[0].nodes[0].content,first.point.content);
+  const withoutExtra = structuredClone(original);
+  withoutExtra.pointReferences![source].supplement = "";
+  await save(withoutExtra,1);
+  const stripped = await call(teacher,"preview",null,undefined,200,course);
+  assert.equal(stripped.map.chapters[0].nodes[0].content,"First");
+  assert.equal((await edition(0)).point.content,"First\n\nExtra");
+  assert.equal(query(`select description from public.knowledge_node_revisions where id='${source}:1'`),"First");
+  const next = upgradePinnedReference(original,source,{revisionId:source+":2",title:"Original",description:"Second",supplement:""});
+  await save(next,2);
+  await issue(3,1);
+  const upgraded = await edition(1);
+  assert.equal(upgraded.point.content,"Second\n\nExtra");
+  assert.equal(upgraded.point.revisionId,source+":2");
+  const fork = copyReferencedPoint(next,source,copy,referenceBody(next.pointReferences[source]).replace("Second","Edited"));
+  const broken = structuredClone(fork);
+  broken.assignments![0].outputContract!.outputs = [];
+  await save(broken,3);
+  await issue(4,2,422);
+  assert.ok(!(await call(student,"mine")).access.some(a=>a.classId===rooms[2]));
+  await save(fork,4);
+  await issue(5,2);
+  const copied = await edition(2);
+  assert.equal(copied.point.id,copy);
+  assert.equal(copied.point.content,"Edited\n\nExtra");
+  for (const {point,from,to} of [upgraded,copied]) {
+    assert.deepEqual(point.materials,first.point.materials);
+    assert.deepEqual(to.outputSources,first.to.outputSources);
+    assert.deepEqual(to.task.outputContract,first.to.task.outputContract);
+    assert.deepEqual(from.task.outputContract,first.from.task.outputContract);
+    assert.ok(!to.latest);
+    await call(student,"outputs",{id:to.id,releaseId:to.releaseId,snapshot:saved.id},undefined,404);
+  }
+  assert.deepEqual((await edition(0)).point,first.point);
+  assert.deepEqual(await call("second-login","own-submission",receipt.id),history);
+  await call(stranger,"own-submission",receipt.id,undefined,404);
+  console.log("PASS A45 pinned text, upgrade and fork, missing output blocked, retained inputs and receipt");
+}
