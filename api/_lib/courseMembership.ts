@@ -1,3 +1,5 @@
+import { routePointAccess } from "./practicePlacement.js";
+import { planCPreview } from "./planCPreview.js";
 import { readPersonalCourseRoute } from "./personalCourseRoute.js";
 import { hasUnmetHardPrerequisite, satisfiesTeachingPrerequisite } from "../../src/shared/learning/teachingPrerequisites.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -40,7 +42,9 @@ export async function requirePersonalCourseRouteKnowledge(client: SupabaseClient
 export async function requireMicroTeachingEligibility(client: SupabaseClient, userId: string, courseId: string, nodeId: string) {
   const personal = await requirePersonalCourseRouteKnowledge(client, userId, courseId, nodeId);
   const acquired = new Set(personal.states.filter(row => satisfiesTeachingPrerequisite(String(row.status))).map(row => String(row.node_id)));
-  const unmet = hasUnmetHardPrerequisite(nodeId, acquired, personal.route.prerequisiteEdges);
+  const unmet = planCPreview()
+    ? (await routePointAccess(client,userId,courseId,personal.route,personal.states)).blocked.has(nodeId)
+    : hasUnmetHardPrerequisite(nodeId, acquired, personal.route.prerequisiteEdges);
   if (unmet) throw new ApiError(403, 'teaching_prerequisite_required', 'Complete the hard prerequisites before starting this Micro');
   return { ...personal.route, activeVersionId: personal.activeVersionId };
 }

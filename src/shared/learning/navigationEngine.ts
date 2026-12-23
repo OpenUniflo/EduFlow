@@ -19,6 +19,17 @@ export function computeNavigationPlan(input: NavigationEngineInput): NavigationP
   const targets=(input.targetNodeIds.length?input.targetNodeIds:ordered.filter((node)=>!outgoing.has(node.id)).map((node)=>node.id)).filter((id)=>courseNodeIds.has(id));
   const relevant=new Set<string>(); const visit=(id:string)=>{if(relevant.has(id)||!courseNodeIds.has(id))return;relevant.add(id);(prerequisiteIds.get(id)??[]).forEach(visit);};targets.forEach(visit);
   const path = ordered.filter((node)=>input.personalRoute || relevant.has(node.id)).map((node): NavigationPathItem => {
+    const scoped = input.coursePoints?.[node.id];
+    if (scoped) {
+      if (scoped.blockedBy.length) {
+        const sources = scoped.blockedBy;
+        return {nodeId:node.id,title:node.title,state:"blocked",blockedBy:sources.map(id=>titleById.get(id)??id)};
+      }
+      if (scoped.optional || scoped.completed) {
+        return {nodeId:node.id,title:node.title,state:scoped.optional || input.knowledgeStatuses[node.id]==="mastered" ? "skipped":"learned",blockedBy:[]};
+      }
+      return {nodeId:node.id,title:node.title,state:input.knowledgeStatuses[node.id] && input.knowledgeStatuses[node.id]!=="explore" ? "underway":"eligible",blockedBy:[]};
+    }
     const incompleteMicro = assetsForNode(input.microPaths, node.id).some((asset) => asset.required && !input.completedMicroPathIds.includes(asset.id));
     if (input.knowledgeStatuses[node.id] === "mastered" && !(input.enforceRequiredMicro && incompleteMicro)) return { nodeId: node.id, title: node.title, state: "skipped", blockedBy: [] };
     if (satisfiesTeachingPrerequisite(input.knowledgeStatuses[node.id]) && !incompleteMicro) return { nodeId: node.id, title: node.title, state: "learned", blockedBy: [] };

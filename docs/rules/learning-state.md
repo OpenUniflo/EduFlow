@@ -102,3 +102,9 @@
 - Course policy is server configuration. Browsers and learners MUST NOT select production policy, write authoritative criterion state, or provide authoritative evaluations. Review remains presentation-local.
 
 - Browser-first personal learning uses account-scoped progress. The on-device Knowledge projection follows the learner-state policy and does not enter formal evidence. Explicit stand-alone teacher review verifies assignment visibility, coverage, ownership, and official hard Assignment dependencies. It records a pending review without uploading local Micro progress or recording an AI result.
+
+## Plan C point progress and prerequisites
+
+- Mastery still follows the centralized evidence policy above. Course completion checks all required base steps plus every required course addition. The course-path fallback for mastery never allows a course addition to replace a required base step in this calculation.
+- Use positionProgress for the required denominator and the current state. Keep step and time proofs in pointProgress. Optional-only practice contributes no required point. Legacy knowledge-only positions retain their existing evidence. A receipt fulfilling a course placement never confers mastery by itself.
+- teachingGaps evaluates completion, mastery or an explicitly named accepted task against the actor's authorized scope and current round. Only completion propagates blocked prerequisites. A soft edge cannot block. Output references gate the operation using them, independently of permission to learn.

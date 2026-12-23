@@ -1,4 +1,5 @@
-import { pointProgress, type Requirement, type VerifiedFact } from "../../src/features/learning/state/pointProgress.js";
+import { teachingGaps } from "../../src/shared/learning/teachingPrerequisites.js";
+import { positionProgress, pointProgress, type Requirement, type VerifiedFact } from "../../src/features/learning/state/pointProgress.js";
 import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap.js";
 import type { PracticeReceipt } from "../../src/features/course/classroom/model.js";
 import type { CourseAccess, PointTimes } from "../../src/features/course/classroom/courseRelease.js";
@@ -17,7 +18,7 @@ export function classPointProgress(
   currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
 ) {
   const selected=deliveriesForEdition(rows,grant.revision,currentRevision);
-  const learned=new Set(acquired);
+  const learned=new Set<string>();
   const learning=new Set<string>();
   const optional=new Set<string>();
   const pending=new Set<string>();
@@ -25,6 +26,7 @@ export function classPointProgress(
   const references:string[]=[];
   const baseMastered:string[]=[],microDue:string[]=[],practiceDue:string[]=[],returned:string[]=[];
   const times=new Map<string,PointTimes>();
+  const accepted = new Map<string,Set<string>>();
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
     const group=points.get(node.id)??[];
@@ -39,15 +41,26 @@ export function classPointProgress(
     if(shared && mastered.has(pointId) && acquired.has(pointId)) baseMastered.push(pointId);
     const paths=grant.micro?.filter(path=>path.pointId===pointId &&
       (path.sourceCourseId ? path.sourceCourseId===grant.courseId : shared))??[];
-    const hasRequiredTask=tasks.some(task=>task.required);
-    const practiceOnly=tasks.length>0 && tasks.every(task=>task.practiceOnly);
-    if (!reading && !shared && !tasks.length && !paths.length) {
-      learned.delete(pointId);
-      optional.add(pointId);
-      continue;
+    // A repeated placement cannot count twice or weaken a stricter criterion.
+    const taskById = new Map<string,typeof tasks[number]>();
+    for (const task of tasks) {
+      const prior = taskById.get(task.id);
+      if (!prior || (task.required && (!prior.required || task.completionCriterion==="accepted"))) taskById.set(task.id,task);
     }
-    if (!paths.length && !reading && !practiceOnly && !hasRequiredTask) continue;
-    learned.delete(pointId);
+    const issued = [...taskById.values()].map(task => {
+      const delivery = selected.get(task.id);
+      const row = delivery?.revision === grant.revision ? delivery : undefined;
+      const receipt = row?.latest;
+      const reviewed = !!receipt?.reviewed_at && Number.isFinite(Date.parse(receipt.reviewed_at));
+      if (receipt?.status === "accepted" && !receipt.withdrawn_at && reviewed) {
+        const passes = accepted.get(pointId) ?? new Set<string>();
+        passes.add(task.id);
+        accepted.set(pointId,passes);
+      }
+      return { row, id:task.id, practiceOnly:!!task.practiceOnly, required:!!task.required,
+        pending:!row, status:receipt?.status, withdrawn:!!receipt?.withdrawn_at,
+        criterion:task.completionCriterion ?? "submitted" as const };
+    });
     const additions:Requirement[]=[];
     const facts:VerifiedFact[]=[];
     const original:Requirement[]=[];
@@ -65,19 +78,15 @@ export function classPointProgress(
       const completedAt=grant.readings?.[pointId];
       if(completedAt!==undefined) facts.push({...step,userId:actor,completedAt});
     }
-    const required=new Set(tasks.filter(task=>task.required).map(task=>task.id));
-    for(const stepId of required) {
-      const delivery=selected.get(stepId);
-      const row=delivery?.revision===grant.revision ? delivery : undefined;
-      const criterion=tasks.some(t=>t.id===stepId && t.required && t.completionCriterion==="accepted") ? "accepted" : "submitted";
+    for(const {id:stepId,required,criterion,row} of issued) {
+      if (!required) continue;
       const requirement:Requirement={
         pointId,stepId:"task:"+stepId,release:grant.id,revision:String(grant.revision),
         contentVersion:row?.id ?? "pending",ruleVersion:criterion,criterion,
         required:true,availability:row?"open":"pending",
       };
       additions.push(requirement);
-      if(!row) pending.add(pointId);
-      else if(row.latest) facts.push({...requirement,userId:actor,receipt:{
+      if(row?.latest) facts.push({...requirement,userId:actor,receipt:{
         status:row.latest.status,acceptedAt:row.latest.reviewed_at ? Date.parse(row.latest.reviewed_at) : undefined,
         submittedAt:Date.parse(row.latest.created_at),withdrawn:!!row.latest.withdrawn_at,
       }});
@@ -85,42 +94,47 @@ export function classPointProgress(
     const progress=pointProgress({pointId,userId:actor,original,facts,
       course:{release:grant.id,grantedAt:Date.parse(grant.publishedAt),additions}});
     const result=progress.course!;
-    const legacyBase=shared && !practiceOnly && !original.length && !paths.some(path=>path.sourceCourseId && path.required);
     const baseCompletedAt=progress.base.completedAt;
-    if(baseCompletedAt!==undefined) times.set(pointId,{baseCompletedAt});
-    if(result.state==="completed" && (!legacyBase || acquired.has(pointId))) {
+    const missing = new Map(result.pending.map(item=>[item.stepId,item.reason]));
+    const requiredPaths = paths.filter(path=>path.required);
+    const position = positionProgress({
+      legacyKnowledge:shared || (tasks.length>0 && tasks.every(t=>!t.required && !t.practiceOnly)),
+      knowledge:acquired.has(pointId) ? mastered.has(pointId) ? "mastered" : "learned" : undefined,
+      tasks:issued.map(task=>{
+        const gap = missing.get("task:"+task.id);
+        return gap==="missing" ? {...task,status:undefined} : task;
+      }),
+      micro:paths.length ? {
+        required:requiredPaths.length>0, started:paths.some(path=>path.started),
+        complete:requiredPaths.length>0 && requiredPaths.every(path=>result.satisfied.some(s=>s.stepId==="micro:"+path.id)),
+        originalComplete:original.length ? baseCompletedAt!==undefined : acquired.has(pointId),
+      } : undefined,
+      reading:reading ? {complete:result.satisfied.some(item=>item.stepId==="reading")} : undefined,
+    });
+    if (baseCompletedAt!==undefined) times.set(pointId,{baseCompletedAt});
+    if (position.complete) {
       learned.add(pointId);
-      // Legacy status has no reliable completion date. Do not substitute a later task date.
-      if(!legacyBase) times.set(pointId,{baseCompletedAt,completedAt:result.completedAt,recognizedAt:result.recognizedAt});
+      if (!position.legacy && result.completedAt!==undefined)
+        times.set(pointId,{baseCompletedAt,completedAt:result.completedAt,recognizedAt:result.recognizedAt});
     }
-    else if(legacyBase && (acquired.has(pointId) || result.state==="completed")) learning.add(pointId);
-    if(result.pending.some(step=>step.reason==="returned")) returned.push(pointId);
-    if(shared && (original.length ? baseCompletedAt!==undefined : acquired.has(pointId))) {
-      const missing=result.pending.filter(step=>step.release===grant.id && step.reason==="missing");
-      if(missing.some(step=>step.stepId.startsWith("micro:"))) microDue.push(pointId);
-      if(missing.some(step=>step.stepId.startsWith("task:"))) practiceDue.push(pointId);
+    if (position.pending) pending.add(pointId);
+    if (position.returned) returned.push(pointId);
+    if (shared && position.originalComplete) {
+      if (position.microDue && result.pending.some(s=>s.release===grant.id && s.stepId.startsWith("micro:"))) microDue.push(pointId);
+      if (position.practiceDue && result.pending.some(s=>s.reason==="missing" && s.stepId.startsWith("task:"))) practiceDue.push(pointId);
     }
-    if(result.pending.some(step=>step.reason==="review")) awaitingReview.add(pointId);
-    if(result.state==="learning") learning.add(pointId);
-    if(result.state==="optional") optional.add(pointId);
+    if (position.review) awaitingReview.add(pointId);
+    if (position.inProgress || (!position.complete && result.state==="learning")) learning.add(pointId);
+    if (position.optional) optional.add(pointId);
   }
-  // Course requirements may still be pending after independent map study.
-  // Propagate missing mandatory inputs to learning only along prerequisite edges.
-  const blocked=new Set(grant.externalBlocks??[]);
-  const successors=new Map<string,string[]>();
-  for(const edge of snapshot.relations??[]) {
-    if(edge.strength==="soft")continue;
-    const list=successors.get(edge.source)??[];
-    list.push(edge.target);
-    successors.set(edge.source,list);
-    if(edge.strength!=="hard" || !learned.has(edge.source))blocked.add(edge.target);
-  }
-  for(const id of blocked){
+  const {blocked}=teachingGaps(snapshot.relations??[],{
+    completed:learned,mastered,accepted,external:grant.externalBlocks,
+  });
+  for (const id of blocked) {
     learned.delete(id);
     const baseCompletedAt=times.get(id)?.baseCompletedAt;
-    if(baseCompletedAt===undefined) times.delete(id);
+    if (baseCompletedAt===undefined) times.delete(id);
     else times.set(id,{baseCompletedAt});
-    for(const next of successors.get(id)??[])blocked.add(next);
   }
   return {...(microDue.length?{microDue}:{}),...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
     ...(returned.length?{returned}:{}),...(times.size?{times:Object.fromEntries(times)}:{}),...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};

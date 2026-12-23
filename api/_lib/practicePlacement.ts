@@ -1,5 +1,9 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {accessiblePracticePoints,practicePlacement} from "../../src/shared/learning/practicePlacement.js";
+import {coursePositions} from "../../src/features/learning/state/pointProgress.js";
+import {completionCriterion} from "../../src/shared/learning/assignmentCompletion.js";
+import {fetchAllNavigationRows as allRows} from "./rowChunks.js";
+import {readSegmentMicro} from "./segmentMicro.js";
+import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
 import {planCPreview} from "./planCPreview.js";
 import {dataOrThrow} from "./query.js";
 
@@ -7,24 +11,61 @@ export function assignmentFields(fields:string) {
   return planCPreview() ? fields+",point_placement,completion_criterion" : fields;
 }
 
-export async function allowedPracticePoints(client:SupabaseClient,userId:string,courseId:string) {
-  const {inspectCourseRoute}=await import("./routePlanning.js");
-  const {plan,data:{states}}=await inspectCourseRoute(client,userId,courseId);
-  if(!plan.valid)return new Set<string>();
-  const route=plan.route;
-  return accessiblePracticePoints(route.selectedNodeIds,
-    new Map(states.map(row=>[String(row.node_id),String(row.status)])),route.prerequisiteEdges);
+/** Scope comes from the selected server route. Only read facts visible to the learner. */
+export async function routePointAccess(client:SupabaseClient,userId:string,courseId:string,
+  route:{selectedNodeIds:readonly string[];prerequisiteEdges: readonly {source:string;target:string;strength:string}[]},
+  states: readonly Record<string,unknown>[]) {
+  const ids = [...route.selectedNodeIds];
+  const [tasks,coverages,statuses,micro] = await Promise.all([
+    allRows(client.from("course_assignments").select(assignmentFields("id"))
+      .eq("course_id",courseId).order("id"),"Practice positions"),
+    allRows(client.from("assignment_coverages").select("assignment_id,node_id,required")
+      .eq("course_id",courseId).order("id"),"Practice coverage"),
+    allRows(client.from("user_assignment_states").select("assignment_id,status")
+      .eq("course_id",courseId).eq("user_id",userId).order("assignment_id"),"Practice results"),
+    readSegmentMicro(client,userId,courseId,ids),
+  ]);
+  return coursePositions({
+    ids, edges:route.prerequisiteEdges, micro,
+    knowledge:new Map(states.map(row=>[String(row.node_id),String(row.status)])),
+    statuses:new Map(statuses.map(row=>[String(row.assignment_id),String(row.status)])),
+    assignments:tasks.map(row=>({id:String(row.id),pointPlacement:practicePlacement(row.point_placement),
+      completionCriterion:completionCriterion(row.completion_criterion)})),
+    coverages:coverages.map(row=>({assignmentId:String(row.assignment_id),nodeId:String(row.node_id),required:row.required===true})),
+  });
 }
 
-export async function verifiedPracticePoint(client:SupabaseClient,userId:string,courseId:string,assignmentId:string) {
-  if(!planCPreview())return false;
+async function selectedCoursePoints(client:SupabaseClient,userId:string,courseId:string) {
+  const {inspectCourseRoute}=await import("./routePlanning.js");
+  const {plan,data:{states}}=await inspectCourseRoute(client,userId,courseId);
+  if (!plan.valid) return;
+  return routePointAccess(client,userId,courseId,plan.route,states);
+}
+
+export async function allowedPracticePoints(client:SupabaseClient,userId:string,courseId:string) {
+  return (await selectedCoursePoints(client,userId,courseId))?.accessible ?? new Set<string>();
+}
+
+/** A single snapshot for all positions of the requested task. A malformed
+ * placement or a conflicting assessment mapping never makes a task eligible. */
+export async function assignmentPointGate(client:SupabaseClient,userId:string,courseId:string,
+  assignmentId:string, covered:readonly string[]) {
+  if (!planCPreview()) return;
   const result=await client.from("course_assignments").select("point_placement")
     .eq("course_id",courseId).eq("id",assignmentId).maybeSingle();
   const row=dataOrThrow(result.data,result.error,"Practice placement");
   const point=practicePlacement(row?.point_placement);
-  if(!point)return false;
-  const coverage=await client.from("curriculum_coverages").select("node_id")
-    .eq("course_id",courseId).eq("node_id",point.nodeId).limit(1).maybeSingle();
-  return dataOrThrow(coverage.data,coverage.error,"Practice point position")
-    && (await allowedPracticePoints(client,userId,courseId)).has(point.nodeId) ? point : false;
+  const denied = {placed:false, blocked:true, pendingMicro:false};
+  if (row?.point_placement != null && (!point || covered.length)) return denied;
+  if (point) {
+    const coverage=await client.from("curriculum_coverages").select("node_id")
+      .eq("course_id",courseId).eq("node_id",point.nodeId).limit(1).maybeSingle();
+    if (!dataOrThrow(coverage.data,coverage.error,"Practice point position")) return denied;
+  }
+  const ids = point ? [point.nodeId] : covered;
+  if (!ids.length) return denied;
+  const scope = await selectedCoursePoints(client,userId,courseId);
+  if (!scope) return denied;
+  return {placed:!!point, blocked:ids.some(id=>!scope.accessible.has(id)),
+    pendingMicro:ids.some(id=>scope.positions.get(id)?.microDue)};
 }

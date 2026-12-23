@@ -22,6 +22,7 @@ export function projectRouteAssignments<T extends FirstSegmentPracticeAsset & { 
     const status = input.assignmentStatuses.get(assignment.assignmentId);
     const eligibility = assignmentEligibility({
       published: input.published,
+      blocked:!!input.accessiblePoints && nodeIds.some(id=>!input.accessiblePoints?.has(id)),
       pendingMicro:nodeIds.some(id=>input.pendingMicroNodes?.has(id)),
       verifiedPracticePoint:!!placement && input.accessiblePoints?.has(placement.nodeId),
       coverageValid: (!placement || !coverage.length) && nodeIds.every((id) => order.has(id)),
@@ -68,7 +69,8 @@ export function recommendRouteAssignment(
   next: import("./navigation.js").NavigationNextAction
 ): import("./navigation.js").NavigationNextAction | undefined {
   const frontier = next.nodeId ? orderedNodeIds.indexOf(next.nodeId) : orderedNodeIds.length;
-  const ready = assignments.filter((item) => item.eligibility.canStart && item.nodeId && orderedNodeIds.indexOf(item.nodeId) < frontier);
+  const ready = assignments.filter((item) => item.eligibility.canStart && item.nodeId && (orderedNodeIds.indexOf(item.nodeId) < frontier ||
+    (next.reasonCode==="learning_content_unavailable" && item.required && item.nodeId===next.nodeId)));
   // Started knowledge takes precedence over a suggested, skippable task.
   const assignment = ready.find((item) => item.required)
     ?? (next.kind === "review" ? undefined : ready.find((item) => item.nodeId === orderedNodeIds[frontier - 1]))

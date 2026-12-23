@@ -1,6 +1,8 @@
 import { planCPreview } from "./planCPreview.js";
 import { currentMicroProgress } from "./currentMicro.js";
-import {accessiblePracticePoints,practicePlacement} from "../../src/shared/learning/practicePlacement.js";
+import {coursePositions} from "../../src/features/learning/state/pointProgress.js";
+import {completionCriterion} from "../../src/shared/learning/assignmentCompletion.js";
+import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
 import {assignmentFields} from "./practicePlacement.js";
 import { readPersonalLearning } from "./personalLearning.js";
 import { readPersonalCourseRoute } from "./personalCourseRoute.js";
@@ -111,6 +113,29 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     }));
   const outcomes: NavigationEngineInput["assignmentOutcomes"] = {};
   resultHistory.forEach((row) => { const id = text(row, "assignment_id"); if (!outcomes[id]) outcomes[id] = text(row, "outcome") as "passed" | "failed" | "pending"; });
+  const assignmentStatuses = new Map(assignmentStateRows.map((row) => [text(row, "assignment_id"), text(row, "status")]));
+  for (const [id, outcome] of Object.entries(outcomes)) {
+    if (!assignmentStatuses.has(id) && outcome) {
+      assignmentStatuses.set(id, outcome === "passed" ? "accepted" : outcome === "failed" ? "needs_revision" : "submitted");
+    }
+  }
+  const completedPaths = new Set(completedMicroRows.filter(row=>row.status==="completed").map(row => text(row,"path_id")));
+  const micro = new Map<string,{required:boolean;pendingRequired:boolean}>();
+  for (const path of microPaths) {
+    const prior = micro.get(path.nodeId);
+    micro.set(path.nodeId, {
+      required:!!prior?.required || !!path.required,
+      pendingRequired:!!prior?.pendingRequired || (!!path.required && !completedPaths.has(path.id)),
+    });
+  }
+  const tasks = assignmentRows.map(row=>({
+    id:text(row,"id"), pointPlacement:practicePlacement(row.point_placement),
+    completionCriterion:completionCriterion(row.completion_criterion), order:Number(row.display_order),
+  }));
+  const coverages = assignments.map(item=>({...item,assignmentId:item.id}));
+  const knowledge = new Map(states.map(row=>[text(row,"node_id"),text(row,"status")]));
+  const scope = coursePositions({ ids:nodeIds, edges:route.prerequisiteEdges, knowledge, micro,
+    assignments:tasks, coverages, statuses:assignmentStatuses });
   const input: NavigationEngineInput = {
     courseId,
     targetNodeIds: route.effectiveTargetNodeIds,
@@ -119,7 +144,10 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     prerequisiteEdges: route.prerequisiteEdges,
     knowledgeStatuses: Object.fromEntries(states.map((row) => [text(row, "node_id"), text(row, "status") as NavigationKnowledgeStatus])),
     microPaths,enforceRequiredMicro,
-    completedMicroPathIds: completedMicroRows.filter(row=>row.status==="completed").map((row) => text(row, "path_id")),
+    completedMicroPathIds: [...completedPaths],
+    ...(enforceRequiredMicro ? { coursePoints:Object.fromEntries(nodeIds.map(id=>[id,{
+      completed:scope.completed.has(id), optional:scope.positions.get(id)!.optional, blockedBy:[...scope.sources.get(id)??[]].sort(),
+    }])) } : {}),
     assignments,
     assignmentOutcomes: outcomes,
     materials: (() => { const order = new Map(materialsRows.map((row) => [text(row, "id"), Number(row.display_order)])); return materialCoverageRows.map((row) => ({ id: text(row, "material_id"), nodeId: text(row, "node_id"), order: order.get(text(row, "material_id")) ?? 0 })); })()
@@ -137,20 +165,14 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
       ? { ...selection.selectedAction.navigationAction, reasonCode: selection.reasonCode, reason: selection.reason }
       : recommendation.baseline.nextAction
   };
-  const assignmentStatuses = new Map(assignmentStateRows.map((row) => [text(row, "assignment_id"), text(row, "status")]));
-  for (const [id, outcome] of Object.entries(outcomes)) {
-    if (!assignmentStatuses.has(id) && outcome) {
-      assignmentStatuses.set(id, outcome === "passed" ? "accepted" : outcome === "failed" ? "needs_revision" : "submitted");
-    }
-  }
   const routeAssignments = projectRouteAssignments({
     orderedNodeIds: nodeIds,
     pendingMicroNodes:enforceRequiredMicro?new Set(microPaths.filter(p=>p.required && !input.completedMicroPathIds.includes(p.id)).map(p=>p.nodeId)):undefined,
-    accessiblePoints:accessiblePracticePoints(nodeIds,new Map(states.map(row=>[text(row,"node_id"),text(row,"status")])),route.prerequisiteEdges),
-    assignments: assignmentRows.map((row) => ({ pointPlacement:practicePlacement(row.point_placement),assignmentId: text(row, "id"), title: text(row, "id"), order: Number(row.display_order) })),
-    coverages: assignments.map((item) => ({ ...item, assignmentId: item.id })),
+    accessiblePoints:scope.accessible,
+    assignments: tasks.map(task=>({...task, assignmentId:task.id, title:task.id})),
+    coverages,
     dependencies: dependencyRows.map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
-    knowledgeStatuses: new Map(states.map((row) => [text(row, "node_id"), text(row, "status")])),
+    knowledgeStatuses: knowledge,
     assignmentStatuses,
     published: true
   });

@@ -1,4 +1,4 @@
-import { satisfiesTeachingPrerequisite } from "../../src/shared/learning/teachingPrerequisites.js";
+import { teachingGaps, satisfiesTeachingPrerequisite } from "../../src/shared/learning/teachingPrerequisites.js";
 import { classPointProgress, type PointDelivery } from "./classPointProgress.js";
 import type { CourseAccess } from "../../src/features/course/classroom/courseRelease.js";
 import { deliveriesForEdition, newestFirst } from "../../src/shared/learning/deliveryVersion.js";
@@ -226,13 +226,16 @@ export function reviewOnlyTargets(ids: string[], graph: KnowledgeGraph, acquired
 /** The target's own task cannot be a precondition of starting that task.
  * Its source points, however, must satisfy their full issued requirements. */
 export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:ClassCourseMap,
-  acquired:ReadonlySet<string>,completed:ReadonlySet<string>,requiredPaths:ReadonlySet<string>) {
+  acquired:ReadonlySet<string>,completed:ReadonlySet<string>,requiredPaths:ReadonlySet<string>,blocks?:ReadonlySet<string>) {
   const active=new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
+  const blocked = blocks ?? teachingGaps(map.relations??[],{
+    completed, mastered:new Set(), accepted:new Map(),
+  }).blocked;
   return ids.length>0 && ids.every(id=>{
     const target=active.get(id);
     if(!target || (!acquired.has(id) && (target.scope!=="user" || requiredPaths.has(id)))) return false;
-    return !(map.relations??[]).some(edge=>edge.target===id && edge.strength!=="soft" &&
-      (edge.strength!=="hard" || !active.has(edge.source) || !completed.has(edge.source)));
+    return !blocked.has(id) && !(map.relations??[]).some(edge=>
+      edge.target===id && edge.strength!=="soft" && !active.has(edge.source));
   });
 }
 
@@ -260,14 +263,15 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
   if (context) {
     const {grant, rows, currentRevision} = context;
     if (grant.courseId!==courseId || grant.revision!==revision) return false;
-    const progress=classPointProgress(actor,grant,map,rows,currentRevision,acquired);
-    if(ids.some(id=>progress.blocked?.includes(id)))return false;
+    const progress=classPointProgress(actor,grant,map,rows,currentRevision,acquired,masteredClassKnowledge(statuses));
+    const blocks=new Set(progress.blocked);
+    if(ids.some(id=>blocks.has(id)))return false;
     const completed = new Set(progress.learned);
     if(context.operation==="reading") {
       // Reading the point and completing its Micro are parallel learning steps.
       // Only practice requires completing the point's required Micro first.
       if(!ids.every(id=>map.chapters.some(ch=>ch.nodes.some(n=>n.id===id && n.readingRequired && !n.revisionId)))) return false;
-      return issuedPointReady(ids,graph,map,new Set(),completed,new Set());
+      return issuedPointReady(ids,graph,map,new Set(),completed,new Set(),blocks);
     }
     const baseline=new Set(acquired);
     for(const id of ids) {
@@ -282,7 +286,7 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
       if(paths.every(path=>!path.required || path.completedAt!==undefined)) baseline.add(id);
       else baseline.delete(id);
     }
-    return issuedPointReady(ids,graph,map,baseline,completed,new Set(required));
+    return issuedPointReady(ids,graph,map,baseline,completed,new Set(required),blocks);
   }
   return reviewOnlyTargets(ids, graph, acquired, new Set(required));
 }

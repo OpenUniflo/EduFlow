@@ -14,6 +14,7 @@ export type CourseMapRelation = {
   source: string;
   target: string;
   strength?: "hard" | "soft";
+  condition?: import("../../../shared/learning/teachingPrerequisites").TeachingCondition;
   reason?: string;
 };
 export type TeachingOrder = Pick<CourseRuntimeData,"lessons"|"curriculumCoverages"|"curriculumSequences"|"assignmentDependencies"> & {

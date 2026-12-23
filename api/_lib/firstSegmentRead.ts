@@ -68,8 +68,3 @@ export async function readCourseSegment(client: SupabaseClient, userId: string, 
   const chapterOneNodeIds = orderedNodeIds.filter((nodeId) => coverages.some((coverage) => text(coverage, "node_id") === nodeId && chapterLessonIds.has(text(coverage, "lesson_id"))));
   return { segment, orderedNodeIds, chapterOneNodeIds, knowledgeStatusByNode: statusByNode };
 }
-
-export function firstChapterFinished(read: CourseSegmentRead) {
-  const learned = new Set(["learned", "practicing", "mastered"]);
-  return read.chapterOneNodeIds.length > 0 && read.chapterOneNodeIds.every((nodeId) => learned.has(read.knowledgeStatusByNode.get(nodeId) ?? ""));
-}

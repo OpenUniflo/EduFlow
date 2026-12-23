@@ -7,7 +7,6 @@ import { platformTasks } from "../../../api/_lib/platformTasks";
 import { projectCourseProgress } from "@/features/course/path/courseLearnerProjection";
 import { courseStops } from "@/features/course/classroom/courseStops";
 import { releaseIssues } from "@/features/course/classroom/courseRelease";
-import { accessiblePracticePoints } from "@/shared/learning/practicePlacement";
 import { mapRecordEvents } from "@/shared/learning/records";
 
 const grant = { id: "g", courseId: "c", classId: "class-a", revision: 1, publishedAt: "2026-01-01" };
@@ -37,7 +36,10 @@ test("A49 acceptance unlocks a completion prerequisite without mastery", () => {
   for (const status of ["submitted","accepted"]) {
     const progress = classPointProgress("s", grant, map, [{ ...rows[0], latest: {...latest,status} },rows[1]],1,new Set());
     assert.equal(progress.blocked?.includes("b") ?? false, status !== "accepted");
-    assert.equal(accessiblePracticePoints(["a","b"], new Map(), relations).has("b"), status === "accepted");
+    const projection = projectCourseProgress({runtime,records:[],graph:{edges:relations},
+      courseState:{assignmentStates:{a:{status}}}});
+    assert.equal(projection.assignments.find(t=>t.assignmentId==="b")?.eligibility.canStart, status === "accepted");
+    assert.equal(projection.statusByNode.size,0);
   }
 });
 test("A50 both publishers reject a mixed dependency deadlock", () => {

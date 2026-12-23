@@ -1,4 +1,5 @@
-import {satisfiesReceipt} from "../../../shared/learning/assignmentCompletion.js";
+import {satisfiesTeachingPrerequisite, teachingGaps, type TeachingEdge} from "../../../shared/learning/teachingPrerequisites.js";
+import {meetsAssignmentRequirement,satisfiesReceipt} from "../../../shared/learning/assignmentCompletion.js";
 export {satisfiesReceipt};
 import type { UserKnowledgeStatus } from "./learningState";
 
@@ -86,8 +87,10 @@ export function pointProgress(input: {
   function summarize(items: ReturnType<typeof requirements>) {
     const missing = items.filter(i=>i.reason);
     const completedAt = items.length && !missing.length ? Math.max(...items.map(i=>i.completedAt!)) : undefined;
-    const state = !items.length ? "optional" : completedAt !== undefined ? mastered ? "mastered" : "completed"
-      : items.some(i=>i.participated) || (input.knowledge && input.knowledge !== "explore") ? "learning" : "not_started";
+    const {state} = summarizeRequirements({
+      total:items.length, missing:missing.length>0, mastered,
+      participated:items.some(i=>i.participated) || (!!input.knowledge && input.knowledge !== "explore"),
+    });
     const visible = items.filter(i=>i.reason !== "closed");
     return {state, mastered, completedAt, total:visible.length, satisfied:visible.filter(i=>!i.reason),
       pending:visible.filter(i=>i.reason), blocked:visible.length !== items.length,
@@ -101,4 +104,114 @@ export function pointProgress(input: {
   const scoped = summarize([...original,...requirements(grant.additions,grant.release)]);
   return {base, course:{...scoped, recognizedAt: scoped.completedAt === undefined ? undefined
     : Math.max(grant.grantedAt,scoped.completedAt)}};
+}
+
+/** Monotonic knowledge facts are independent of the requirements of this
+ * course. Older knowledge-only positions have no activity inventory. */
+export type PositionFacts = {
+  legacyKnowledge: boolean;
+  knowledge?: string;
+  micro?: { required: boolean; complete: boolean; started?: boolean; originalComplete?: boolean };
+  reading?: { complete: boolean; started?: boolean };
+  tasks: readonly {
+    id: string; required: boolean; practiceOnly: boolean;
+    criterion?: "accepted" | "submitted"; status?: string;
+    pending?: boolean; withdrawn?: boolean;
+  }[];
+};
+
+export function positionProgress(facts: PositionFacts) {
+  const { micro, reading, tasks, knowledge } = facts;
+  const acquired = satisfiesTeachingPrerequisite(knowledge);
+  const practiceOnly = tasks.length > 0 && tasks.every(task => task.practiceOnly);
+  const legacy = facts.legacyKnowledge && !micro && !reading && !practiceOnly;
+  const required = tasks.filter(task => task.required);
+  const gaps = required.filter(t => t.pending || t.withdrawn || !meetsAssignmentRequirement(t.status, t.criterion));
+  const pending = gaps.some(t => t.pending);
+  const missing = gaps.filter(t => !t.pending);
+  const returned = missing.some(t => !t.withdrawn && t.status === "needs_revision");
+  const review = missing.some(t => !t.withdrawn && t.status === "submitted");
+  const microDue = !!micro?.required && !micro.complete;
+  const readingDue = !!reading && !reading.complete;
+  const originalComplete = micro?.originalComplete ?? acquired;
+  const participated = Boolean((!practiceOnly && knowledge && knowledge !== "explore") ||
+    micro?.started || micro?.complete || reading?.started || reading?.complete ||
+    required.some(t => !t.withdrawn && t.status && !["not_started","not-started"].includes(t.status)));
+  const summary = summarizeRequirements({
+    total: Number(legacy) + Number(!!micro?.required) + Number(!!reading) + required.length,
+    missing: (legacy && !acquired) || microDue || readingDue || gaps.length > 0,
+    participated, mastered: knowledge === "mastered",
+  });
+  return { ...summary, legacy, pending, returned, review, microDue, readingDue,
+    practiceDue: originalComplete && missing.length > 0,
+    missingTasks: missing.map(t => t.id), originalComplete };
+}
+
+function summarizeRequirements(input: {total:number; missing:boolean; participated:boolean; mastered:boolean}) {
+  const optional = input.total === 0;
+  const complete = !optional && !input.missing;
+  const inProgress = !optional && !complete && input.participated;
+  const state = optional ? "optional" : complete ? input.mastered ? "mastered" : "completed"
+    : inProgress ? "learning" : "not_started";
+  return { complete, optional, inProgress, state };
+}
+
+/** An assignment has a single state but may be required at only some
+ * placements. Assessment coverage never substitutes for a practice placement. */
+export function coursePositions(input: {
+  ids: readonly string[];
+  knowledge: ReadonlyMap<string,string>;
+  assignments: readonly { id:string; pointPlacement?:{nodeId:string;required:boolean};
+    completionCriterion?:"submitted"|"accepted" }[];
+  statuses: ReadonlyMap<string,string>;
+  coverages: readonly { nodeId:string; assignmentId:string; required?:boolean }[];
+  micro: ReadonlyMap<string,{required?:boolean;pendingRequired?:boolean}>;
+  edges: readonly TeachingEdge[];
+}) {
+  const tasks = new Map<string,PositionFacts["tasks"][number][]>();
+  const accepted = new Map<string,Set<string>>();
+  const byId = new Map(input.assignments.map(a=>[a.id,a]));
+  function add(id:string, taskId:string, required:boolean, practiceOnly:boolean) {
+    const task = byId.get(taskId);
+    if (!task) return;
+    const status = input.statuses.get(taskId);
+    const entries = tasks.get(id) ?? [];
+    entries.push({id:taskId, status, required, practiceOnly, criterion:task.completionCriterion});
+    tasks.set(id,entries);
+    if (status === "accepted") {
+      const passes = accepted.get(id) ?? new Set<string>();
+      passes.add(taskId);
+      accepted.set(id,passes);
+    }
+  }
+  for (const task of input.assignments) {
+    const point = task.pointPlacement;
+    if (point) add(point.nodeId,task.id,point.required,true);
+  }
+  for (const link of input.coverages) {
+    if (!byId.get(link.assignmentId)?.pointPlacement) add(link.nodeId,link.assignmentId,!!link.required,false);
+  }
+  const completed = new Set<string>();
+  const mastered = new Set<string>();
+  const positions = new Map(input.ids.map(id => {
+    const knowledge = input.knowledge.get(id);
+    if (knowledge === "mastered") mastered.add(id);
+    const path = input.micro.get(id);
+    const result = positionProgress({
+      knowledge, legacyKnowledge:true, tasks:tasks.get(id) ?? [],
+      micro:path && {
+        required:path.required !== false,
+        complete:path.pendingRequired === false || (path.pendingRequired === undefined && satisfiesTeachingPrerequisite(knowledge)),
+      },
+    });
+    if (result.complete) completed.add(id);
+    return [id,result] as const;
+  }));
+  // External graph edges do not create a hidden requirement. The server
+  // passes only explicitly authorized external prerequisites when applicable.
+  const edges = input.edges.filter(edge => positions.has(edge.source) && positions.has(edge.target));
+  const {blocked,sources} = teachingGaps(edges, {completed,mastered,accepted});
+  for (const id of blocked) completed.delete(id);
+  const accessible = new Set(input.ids.filter(id=>!blocked.has(id)));
+  return {positions, completed, blocked, accessible, sources};
 }

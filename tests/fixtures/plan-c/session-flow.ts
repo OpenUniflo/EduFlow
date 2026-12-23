@@ -1365,6 +1365,34 @@ async function run() {
     const afterClass=await call("second-login","learning",{assignmentId:practiceId},undefined,200,standalone);
     assert.deepEqual(afterClass.history,onPlatform.history);
     console.log("PASS A11 same public and class practice, two review cycles and separate histories without knowledge credit");
+    // A49: add a second position to this isolated curriculum. The accepted
+    // practice authorizes a course operation, without any knowledge evidence.
+    const following = crypto.randomUUID(), followTask = crypto.randomUUID();
+    createMapReading(following,crypto.randomUUID(),false);
+    query(`begin;
+      insert into public.curriculum_coverages(course_id,id,lesson_id,node_id,role,display_order)
+        select '${standalone}','${following}',lesson_id,'${following}',role,display_order+1
+        from public.curriculum_coverages where course_id='${standalone}' and node_id='${practicePoint}';
+      insert into public.knowledge_edges(id,source_node_id,target_node_id,relation,reason,prerequisite_strength)
+        values('${followTask}','${practicePoint}','${following}','prerequisite','Sample','hard');
+      insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement)
+        select course_id,'${followTask}',display_order+1,'Follow',description,requirements,expected_output,acceptance_criteria,mode,
+          jsonb_build_object('nodeId','${following}'::text,'required',true)
+        from public.course_assignments where course_id='${standalone}' and id='${practiceId}';
+      commit;`);
+    const {requireMicroTeachingEligibility}=await import("../../../api/_lib/courseMembership");
+    const canLearn=()=>requireMicroTeachingEligibility(learnerClient,student!,standalone,following);
+    const canPractice=async()=>(await readAssignmentEligibility(learnerClient,student!,standalone,followTask)).eligibility.canStart;
+    await canLearn();
+    assert.equal(await canPractice(),true);
+    const lifted={action:"start-assignment",courseId:standalone,assignmentId:followTask};
+    await call(student,"learning",null,lifted);
+    await call(student,"learning",null,{...publicPractice,action:"withdraw-attempt",attemptId:onPlatform.result.attemptId,source:"panel"});
+    await assert.rejects(canLearn,{code:"teaching_prerequisite_required"});
+    assert.equal(await canPractice(),false);
+    await call("second-login","learning",null,lifted,403);
+    assert.equal(recordCount(),"0");
+    console.log("PASS A49 practice unlocks subsequent Micro and practice until withdrawal with no knowledge credit");
     const check=()=>readAssignmentEligibility(client,student,platform,exercise);
     const ready=await check();
     assert.equal(ready.eligibility.canStart,true);

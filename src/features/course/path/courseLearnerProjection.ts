@@ -1,6 +1,6 @@
 import {classPointLabel} from "../classroom/courseRelease";
 import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
-import {accessiblePracticePoints} from "@/shared/learning/practicePlacement";
+import {coursePositions} from "@/features/learning/state/pointProgress";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
@@ -11,7 +11,6 @@ import { firstPracticeByNode, projectRouteAssignments } from "@/shared/learning/
 import type { CourseAssignment } from "../types";
 import type { KnowledgeGraph, KnowledgeNode } from "@/features/knowledge/types";
 import { chapterDisplayNumbers } from "@/shared/learning/chapterNumbering";
-import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 
 export type HomeMicroAsset = FirstSegmentMicroAsset;
 
@@ -84,11 +83,15 @@ export function projectCourseProgress(input: {
     const asset = input.microFor?.(nodeId);
     if (asset) microByNode.set(nodeId, asset);
   }
+  const scope = coursePositions({
+    ids:orderedNodeIds, knowledge:statusByNode, micro:microByNode, statuses:assignmentStatus,
+    assignments:input.runtime.assignments, coverages:input.runtime.assignmentCoverages,
+    edges:input.graph?.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(input.runtime.course.id)?[e]:[]) ?? [],
+  });
   const assignments = projectRouteAssignments({
     orderedNodeIds,
     pendingMicroNodes:new Set([...microByNode].filter(([,m])=>m.pendingRequired).map(([id])=>id)),
-    accessiblePoints: input.graph && accessiblePracticePoints(orderedNodeIds,statusByNode,
-      input.graph.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(input.runtime.course.id)?[e]:[])),
+    accessiblePoints: input.graph && scope.accessible,
     assignments: input.runtime.assignments.map((assignment) => ({
       assignmentId: assignment.id, title: assignment.title, order: assignment.order,
       estimatedMinutes: assignment.estimatedMinutes, pointPlacement:assignment.pointPlacement, completionCriterion:assignment.completionCriterion, assignment
@@ -104,49 +107,23 @@ export function projectCourseProgress(input: {
     const status = statusByNode.get(id);
     return status !== undefined && status !== "explore";
   }) || assignments.some(({ status }) => hasStartedAssignment(status));
-  // Practice-only completion belongs to this course. Do not fabricate a learned
-  // status on the shared graph, or count it as a substitute for a required Micro.
-  const byPoint=new Map<string,typeof assignments>();
-  for(const task of assignments) for(const id of task.nodeIds) {
-    const list=byPoint.get(id)??[];
-    // The course needs the task once, but only its required placements gate a point.
-    const required=task.pointPlacement?.required ?? input.runtime.assignmentCoverages.some(
-      link=>link.assignmentId===task.assignmentId && link.nodeId===id && link.required);
-    list.push({...task,required});
-    byPoint.set(id,list);
-  }
   const done=(a:typeof assignments[number])=>meetsAssignmentRequirement(a.status,a.completionCriterion);
-  const requiredNodeIds=orderedNodeIds.filter(id=>
-    microByNode.get(id)?.required!==false || byPoint.get(id)?.some(a=>a.required));
-  const pointComplete=(id:string)=>{
-    const micro=microByNode.get(id);
-    if(micro?.pendingRequired)return false;
-    const items=byPoint.get(id)??[];
-    const practiceOnly=items.length>0 && items.every(a=>a.pointPlacement?.nodeId===id) && (!micro || micro.required===false);
-    const learned=(micro?.required===true && micro.pendingRequired===false) || satisfiesTeachingPrerequisite(statusByNode.get(id));
-    return (learned || (practiceOnly && items.some(done))) && items.every(a=>!a.required || done(a));
-  };
-  const completedIds=new Set(requiredNodeIds.filter(pointComplete));
-  const requiredSet=new Set(requiredNodeIds);
+  const requiredNodeIds=orderedNodeIds.filter(id=>!scope.positions.get(id)?.optional);
+  const completedIds=scope.completed;
   const pointStates=new Map(orderedNodeIds.map(id=>{
-    const status=statusByNode.get(id);
+    const position=scope.positions.get(id)!;
+    const {optional,inProgress}=position;
     const complete=completedIds.has(id);
-    const optional=!requiredSet.has(id);
-    const micro=microByNode.get(id);
-    const acquired=satisfiesTeachingPrerequisite(status);
-    const items=byPoint.get(id)??[];
-    const missing=items.filter(task=>task.required && !done(task));
     const label=classPointLabel({
       learned:complete?[id]:[],optional:optional?[id]:[],
-      baseMastered:status==="mastered"?[id]:[],
-      returned:missing.some(task=>task.status==="needs_revision")?[id]:[],
-      awaitingReview:missing.some(task=>task.status==="submitted")?[id]:[],
-      microDue:acquired && micro?.pendingRequired?[id]:[],
-      practiceDue:missing.length && (acquired || (micro?.required && micro.pendingRequired===false))?[id]:[],
-      learning:status==="learning" || items.some(task=>hasStartedAssignment(task.status))?[id]:[],
+      blocked:scope.blocked.has(id)?[id]:[],
+      baseMastered:statusByNode.get(id)==="mastered"?[id]:[],
+      returned:position.returned?[id]:[],
+      awaitingReview:position.review?[id]:[],
+      microDue:position.originalComplete && position.microDue?[id]:[],
+      practiceDue:position.practiceDue?[id]:[],
+      learning:inProgress?[id]:[],
     },id);
-    const inProgress=!optional && !complete && (acquired || status==="learning"
-      || (micro?.required && micro.pendingRequired===false) || items.some(task=>hasStartedAssignment(task.status)));
     return [id,{complete,optional,label,inProgress}] as const;
   }));
   const complete = (started || completedIds.size>0) && requiredNodeIds.length>0 && completedIds.size===requiredNodeIds.length

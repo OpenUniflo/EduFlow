@@ -1,5 +1,5 @@
 import { courseAccessForStudent } from "./classCourseAccess.js";
-import { acquiredClassKnowledge, readClassKnowledgeStatuses } from "./classCourseGraph.js";
+import { acquiredClassKnowledge, masteredClassKnowledge, readClassKnowledgeStatuses } from "./classCourseGraph.js";
 import { classPointProgress } from "./classPointProgress.js";
 import { issuedTasks, latestReceipts, type DB } from "./classStudent.js";
 import { dataOrThrow } from "./query.js";
@@ -26,7 +26,7 @@ export async function issuedMicroAccess(db:DB,actor:string,course:string,point:s
     const receipts=await latestReceipts(db,rows.map(row=>row.id));
     const current=Math.max(...all.filter(g=>g.courseId===course && g.classId===grant.classId).map(g=>g.revision));
     const progress=classPointProgress(actor,grant,map,rows.map(row=>({...row,latest:receipts.get(row.id)})),
-      current,new Set(acquiredClassKnowledge(statuses)));
+      current,new Set(acquiredClassKnowledge(statuses)),masteredClassKnowledge(statuses));
     if(!progress.blocked?.includes(point))return {activeVersionId:grant.id.slice("access-".length),selectedNodeIds:[point]};
   }
   throw new ApiError(403,"class_micro_unavailable","请检查班级发放范围和前置学习要求。");
