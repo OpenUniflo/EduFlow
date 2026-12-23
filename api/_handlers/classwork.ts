@@ -1,5 +1,7 @@
+import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
+import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
-import { issuedPlatformMicro, readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
+import { readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
 import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { classMentions, classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
@@ -7,12 +9,10 @@ import { outputConnections,type OutputUse } from "../../src/features/course/lear
 import { readOutputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
 import { readClassMapPage } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
-import { assertSharedEdgesIntact, reusablePoints, resolveReferences } from "../_lib/courseReferences.js";
+import { reusablePoints } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { issuedMicroVersion, courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
-import { chapterScope } from "../../src/features/course/classroom/chapterScope.js";
 import { releaseIssueMessage } from "../../src/features/course/learningPoints/dependencies.js";
-import { releaseContent, releaseIssues } from "../../src/features/course/classroom/courseRelease.js";
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
@@ -20,21 +20,11 @@ import { satisfiesReceipt } from "../../src/shared/learning/assignmentCompletion
 import {classRounds} from "../_lib/classRounds.js";
 import {allRows} from "../_lib/query.js";
 import {createHash} from 'node:crypto';
-import {teachingPack,type TeachingPack} from '../../src/features/workflow/domain/v2/teachingPack.js';
-import {workflowSecretProjection} from '../_lib/workflowV2Protocol.js';
 import {checkFiles} from "./workflowFiles.js";
-import {caseSchema,refs} from "../../src/features/workflow/domain/v2/files.js";
+import {refs} from "../../src/features/workflow/domain/v2/files.js";
 import {publicTask} from "../../src/features/course/classroom/assessment.js";
 import { listOwnClassReceipts, receiptRounds } from "../_lib/classReceipts.js";
-import { loadTemplatePackage } from "../_lib/workflowTemplatePackage.js";
-import { createEditorV2 } from "../../src/features/workflow/domain/v2/factory.js";
-import { schemaDiagnostics,validateSchemaValue } from "../../src/features/workflow/domain/v2/validation.js";
-import type {
-  WorkflowDefinitionV2,
-  WorkflowDocumentV2,
-} from "../../src/features/workflow/domain/v2/types.js";
-import { readClassPrerequisites, readPointBatches, issuedCourseMap, masteredClassKnowledge, acquiredClassKnowledge, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
-import { courseMap, teachingOrder, filterTeachingOrder } from "../../src/features/course/classroom/courseMap.js";
+import { issuedCourseMap, masteredClassKnowledge, acquiredClassKnowledge, readClassCourseGraph, readClassKnowledgeStatuses } from "../_lib/classCourseGraph.js";
 import { z } from "zod";
 import { handleApi, ApiError, json, methodNotAllowed } from "../_lib/http.js";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
@@ -80,183 +70,6 @@ function selectedRun(runs: PracticeRun[], workflowId: string) {
 }
 async function ownedClasses(db: DB, actor: string): Promise<PracticeClass[]> {
   return data(await db.rpc("classwork_teacher_classes", { p_actor: actor }));
-}
-function templateIssue(task: PracticeTask, definition?: {schemaVersion:string;inputSchema:NonNullable<PracticeTask["inputSchema"]>}) {
-  if (task.mode === "instruction") return;
-  if((task.guidance??task.rubric)?.source==="choose" && task.inputSchema)definition={schemaVersion:"2.0",inputSchema:task.inputSchema}
-  if (definition?.schemaVersion !== "2.0") return {field:"template" as const,reason:"所选工作流不可用，请重新选择"};
-  if((task.guidance??task.rubric) && (schemaDiagnostics(definition.inputSchema).length||task.outputSchema&&schemaDiagnostics(task.outputSchema).length))return {field:"template" as const,reason:"请检查任务输入及输出结构"}
-  const invalid = task.cases.find(c => !validateSchemaValue(caseSchema(definition.inputSchema,c.input),c.input).valid);
-  return invalid ? {field:"cases" as const,reason:"请补全「"+invalid.name+"」的案例输入"} : undefined;
-}
-function safePack(input:unknown){
-  try {
-    const raw=input as TeachingPack;
-    if(!Array.isArray(raw.children)||raw.children.length>32)throw Error();
-    const doc=teachingPack(raw);
-    const serialized=JSON.stringify(doc);
-    if(Buffer.byteLength(serialized)>524288||JSON.stringify(workflowSecretProjection(doc))!==serialized||
-      /"(?:password|authorization|headers|cookie|credentials|connections|runs|secrets|environmentVariables|apiKey)"\s*:/i.test(serialized))throw Error();
-    return doc;
-  } catch {throw new ApiError(422,"invalid_teaching_version","请检查工作流结构、子流程及私密配置，教学版本不能超过 512 KB。")}
-}
-async function ownPack(db:DB,actor:string,id:string){
-  const row=data(await db.from("teaching_workflow_versions").select("document").eq("owner_user_id",actor).eq("id",parse(uuid,id.slice(6))).maybeSingle());
-  if(!row)throw missing();
-  return safePack(row.document);
-}
-
-async function draft(db: DB, actor: string, courseId: string) {
-  const course = data(
-    await db
-      .from("courses")
-      .select("id,author_user_id,lifecycle,class_scoped,course_type")
-      .eq("id", courseId)
-      .maybeSingle(),
-  );
-  if (course?.author_user_id !== actor) throw missing();
-  if (planCPreview() && course.lifecycle==="archived")
-    throw new ApiError(409,"course_archived","课程已归档，请先恢复为草稿后再发布。");
-  const row = data(
-    await db
-      .from("course_authoring_drafts")
-      .select("author_user_id,revision,payload")
-      .eq("course_id", courseId)
-      .maybeSingle(),
-  );
-  if (!row || row.author_user_id !== actor)
-    throw new ApiError(422, "save_course_first", "请先保存自己的课程草稿。");
-  const { previewRuntime: runtime, state } = row.payload as SavedCourseDraft;
-  if (!planCPreview() && (row.payload.classPointVersion===1 || state.openChapterIds!==undefined))
-    throw new ApiError(409,"preview_draft","此草稿包含预览版学习点，请在预览版中核对发布范围。");
-  const covered = [
-    ...new Set(runtime.curriculumCoverages.map((c) => c.nodeId)),
-  ];
-  const candidates = state.addedKnowledgeCandidates.filter(
-    (n) => covered.includes(n.id) && n.id.startsWith("draft-"),
-  );
-  const preview = planCPreview();
-  const sharedIds = covered.filter(id => !candidates.some(n => n.id === id));
-  if (preview && sharedIds.some(id => !state.pointReferences?.[id]))
-    throw new ApiError(409,"reference_review_required","请先在课程中核对旧版学习点来源，再发布。");
-  const { nodes, notes } = preview
-    ? await resolveReferences(db, actor, "class", state, sharedIds, state)
-    : {
-        nodes: await readPointBatches(covered, async batch => data(await db.from("knowledge_nodes")
-          .select("id,title,description,current_revision_id").eq("status","active").eq("scope","global")
-          .in("id",batch)) ?? []),
-        notes: state.learningNotes,
-      };
-  const facts = new Map(
-    [...candidates, ...nodes].map((n) => [
-      n.id,
-      { title: n.title, description: n.description },
-    ]),
-  );
-  const source = buildClassTasks(
-    runtime,
-    new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
-    preview ? new Set(facts.keys()) : undefined, preview,
-  );
-  const sharedEdges=await readClassPrerequisites(db,covered);
-  if(preview) assertSharedEdgesIntact(state,sharedEdges);
-  const projection = courseMap(
-    runtime,
-    facts,
-    notes,
-    state.knowledgeOrder,
-    [...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...state.addedDependencies.filter(e=>e.relation==="prerequisite")].filter(e=>!state.removedDependencyIds.includes(e.id)),state.materialVersions,
-  );
-  const open=preview && state.openChapterIds!==undefined ? parse(z.array(text),state.openChapterIds) : undefined;
-  if(open) projection.teaching=teachingOrder(runtime);
-  const {map,tasks:inScope,valid}=chapterScope(projection,open);
-  if(open && !valid)
-    throw new ApiError(422,"invalid_chapter_scope","请核对开放章节，确保包含必修前置学习点和同一任务关联的所有学习点。");
-  const candidatesForRelease = open ? source.tasks.filter(t=>inScope.has(t.id)) : source.tasks;
-  if(open) source.excluded=source.excluded.filter(t=>inScope.has(t.id));
-  source.tasks = [];
-  for (const task of candidatesForRelease) {
-    if (task.mode === "instruction") { source.tasks.push(task); continue; }
-    if((task.guidance??task.rubric)?.source==="choose"){
-      const issue=templateIssue(task)
-      if(issue)source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...issue})
-      else source.tasks.push(task)
-      continue
-    }
-    if(task.workflowTemplateId.startsWith("teach:")){
-      const starter=await ownPack(db,actor,task.workflowTemplateId);
-      const def=starter.root.definition;
-      const issue=templateIssue({...task,outputSchema:def.outputSchema},def);
-      const mismatch=task.cases.find(c=>c.expected!==undefined&&!validateSchemaValue({...def.outputSchema,required:[]},c.expected).valid);
-      if(issue||mismatch)source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...(issue??{field:"cases" as const,reason:"请核对「"+mismatch?.name+"」的预期输出"})});
-      else source.tasks.push({...task,starter,inputSchema:def.inputSchema,outputSchema:def.outputSchema});
-      continue;
-    }
-    const tpl = data(await db.from("workflow_templates")
-      .select("id,definition,editor_document,dependency_manifest").eq("id",task.workflowTemplateId).maybeSingle());
-    const issue = templateIssue(task,tpl?.definition);
-    if (issue) {
-      source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...issue});
-      continue;
-    }
-    if (!tpl) continue;
-    task.inputSchema = tpl.definition.inputSchema;
-    if((task.guidance??task.rubric))task.outputSchema=tpl.definition.outputSchema;
-    source.tasks.push(task);
-    const pack = await loadTemplatePackage(db, tpl);
-    function doc(
-      definition: WorkflowDefinitionV2,
-      editor: WorkflowDocumentV2["editor"] | undefined,
-    ) {
-      return {
-        definition,
-        editor: editor?.nodes ? editor : createEditorV2(definition),
-      };
-    }
-    task.starter = {
-      root: doc(tpl.definition, tpl.editor_document),
-      children:
-        pack?.children.map((c) =>
-          doc(
-            {
-              ...c.definition,
-              workflowId: c.id,
-              revision: c.revision,
-            } as WorkflowDefinitionV2,
-            c.editor as WorkflowDocumentV2["editor"],
-          ),
-        ) ?? [],
-    };
-  }
-  const included = new Set(source.tasks.map((t) => t.id));
-  if(preview) map.teaching=filterTeachingOrder(map.teaching??teachingOrder(runtime),included);
-  for (const ch of map.chapters)
-    for (const n of ch.nodes) {
-      n.tasks = n.tasks.filter((t) => included.has(t.id));
-      if (preview && state.requiredReadings?.includes(n.id)) {
-        if (!candidates.some(c=>c.id===n.id) || !n.content.trim())
-          throw new ApiError(422,"invalid_reading","必读正文必须是当前课程自建学习点的非空内容。");
-        const seconds=state.readingSeconds?.[n.id]??0;
-        if(!Number.isSafeInteger(seconds) || seconds<0 || seconds>86400)
-          throw new ApiError(422,"invalid_duration","最低阅读时长须为 0 至 86400 之间的整数秒。");
-        if(seconds) n.minimumReadingSeconds=seconds;
-        n.readingRequired=true;
-      }
-      const shared = nodes.find(row=>row.id===n.id);
-      if (preview && shared) n.revisionId = state.pointReferences?.[n.id]?.revisionId ?? shared.current_revision_id;
-    }
-  const courseMicro = preview ? await issuedPlatformMicro(db,course,map,state) : [];
-  if(courseMicro.length) map.courseMicro=courseMicro;
-  const blankReferences = preview ? map.chapters.flatMap(ch => ch.nodes
-    .filter(n => n.revisionId && !n.content.trim()).map(n => n.id)) : [];
-  const paths = await readPointBatches(blankReferences,batch=>allRows(db.from("micro_learning_paths")
-    .select("id,knowledge_id,micro_units!inner(id,micro_steps!inner(id))")
-    .eq("scope","global").is("course_id",null).eq("mode","learn").eq("status","published")
-    .eq("micro_units.required",true).in("knowledge_id",batch).order("id"),
-    "Check published learning steps"));
-  const content = preview ? releaseContent(map,new Set([...paths.map(path=>String(path.knowledge_id)),...courseMicro.map(path=>path.pointId)]))
-    : {canPublishReading:false,emptyPoints:[]};
-  return { ...source, ...content, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
 }
 function brief(requirements: PracticeTask) {
   const { starter, ...task } = publicTask(requirements);
@@ -522,12 +335,13 @@ export default handleApi(async (req, res) => {
         taskIds: z.array(text).optional(),
         // Legacy rounds use md5(...)::uuid, with no RFC version or variant bits.
         expectedRounds: z.record(z.string(), z.guid().nullable()).optional(),
+        digest:z.string().optional(),
         requestId: uuid,
       }),
       b,
     );
     const source = await draft(db, actor, p.course);
-    if (p.revision !== source.revision)
+    if (p.revision !== source.revision || (preview && p.digest!==source.digest))
       throw new ApiError(409, "draft_changed", "草稿已更新，请重新预览。");
     const selected = p.taskIds ?? (p.taskId ? [p.taskId] : undefined);
     const tasks = selected ? source.tasks.filter(task => selected.includes(task.id)) : source.tasks;
@@ -537,9 +351,9 @@ export default handleApi(async (req, res) => {
     if (source.emptyPoints.length)
       throw new ApiError(422,"empty_learning_point","请为缺少学习内容的学习点补充正文、微学习或可发布的实践任务。");
     if (preview) {
-      const issues = releaseIssues(source.map, source.tasks);
+      const issues = source.issues ?? [];
       if (issues.length) throw new ApiError(422, "invalid_learning_route",
-        releaseIssueMessage(issues, source.tasks) ?? "请检查空章节、未安排的任务和无法满足的前置条件。");
+        releaseIssueMessage(issues, source.tasks) ?? "请检查空章节、未安排的任务和无法满足的前置条件。",{issues});
     }
     for (const task of tasks) for(const sample of task.cases) {
       if (deploymentFeatures().workflowFileMode === "local" && refs(sample.input).length)

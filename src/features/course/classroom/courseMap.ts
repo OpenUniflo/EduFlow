@@ -1,13 +1,17 @@
+import {releaseMaterials,type IssuedMaterial} from "./releaseMaterials.js";
 import type { CourseRuntimeData } from "../runtime/courseRuntime";
 export type CourseMapNode = {
   revisionId?: string;
+  supplement?:string;
+  requiredBaseMicro?: boolean;
+  legacyKnowledge?: boolean;
   minimumReadingSeconds?: number;
   readingRequired?: boolean;
   id: string;
   title: string;
   content: string;
   tasks: { id: string; title: string; required?:boolean; mode?:"instruction"; practiceOnly?:boolean; completionCriterion?:"submitted"|"accepted" }[];
-  materials: { id: string; title: string; content: string; version?:number }[];
+  materials: IssuedMaterial[];
 };
 export type CourseMapRelation = {
   id: string;
@@ -60,7 +64,7 @@ export function courseMap(
   const rank = new Map(order.map((id, i) => [id, i]));
   return {
     title: runtime.course.title, goal:runtime.course.targetOutcome,
-    relations:edges.filter(e=>runtime.curriculumCoverages.some(k=>k.nodeId===e.source)&&runtime.curriculumCoverages.some(k=>k.nodeId===e.target)).map(({id,source,target,strength,reason})=>({id,source,target,strength,reason})),
+    relations:edges.filter(e=>runtime.curriculumCoverages.some(k=>k.nodeId===e.source)&&runtime.curriculumCoverages.some(k=>k.nodeId===e.target)).map(({id,source,target,strength,reason,condition})=>({id,source,target,strength,reason,condition})),
     chapters: [...runtime.chapters]
       .sort((a, b) => a.order - b.order)
       .map((ch) => {
@@ -95,26 +99,7 @@ export function courseMap(
                 required:task.pointPlacement?.required ?? runtime.assignmentCoverages.some(item=>
                   item.assignmentId===task.id && item.nodeId===id && item.required),
               }));
-            const materials = runtime.materials
-              .filter((m) =>
-                runtime.materialKnowledgeCoverages.some(
-                  (c) => c.nodeId === id && c.materialId === m.id,
-                ),
-              )
-              .map((m) => ({
-                id: m.id,
-                title: m.title, version:versions[m.id]??1,
-                content: m.segments
-                  .flatMap((s) => [
-                    s.title,
-                    s.content?.lead,
-                    ...(s.content?.paragraphs ?? []),
-                    ...(s.content?.bullets ?? []),
-                    s.content?.code,
-                  ])
-                  .filter(Boolean)
-                  .join("\n"),
-              }));
+            const materials=releaseMaterials(runtime,[id],versions);
             return [
               {
                 id,

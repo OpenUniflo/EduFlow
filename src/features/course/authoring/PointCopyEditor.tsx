@@ -76,7 +76,7 @@ export function PointCopyEditor({ source, course, reference, supplement, disable
     }
   }
   return <>
-    <p>将创建独立副本，学习进度不与原点互认。副本用于班级发放，公开发布前需移除或重新引用。</p>
+    <p>将创建独立副本，学习进度不与原点互认。副本默认私有。公开发布需要另行核对并确认。</p>
     <label className="course-authoring-field"><span>副本正文</span>
       <textarea aria-label="副本正文" disabled={locked} rows={6} value={text} onChange={e => setText(e.target.value)}/>
     </label>

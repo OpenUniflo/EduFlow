@@ -46,7 +46,10 @@ test("A50 both publishers reject a mixed dependency deadlock", () => {
   const mixed = [{...assignments[0],outputContract:{outputs:[],references:[{taskId:"b",outputId:"x",input:"answer",required:true}]}},
     {...assignments[1],outputContract:{outputs:[{id:"x",name:"text",field:"answer",type:"text"}],references:[]}}];
   assert.ok(releaseIssues(map,mixed).includes("unreachable:complete:a"));
-  assert.throws(() => platformTasks({...runtime, assignments: mixed}), /unreachable:complete:a/);
+  assert.throws(() => platformTasks({...runtime, assignments: mixed}), error => {
+    assert.deepEqual(error.details.issues, releaseIssues(map,mixed));
+    return true;
+  });
 });
 test("A51 a revision alone does not make an optional point completable", () => {
   const progress = classPointProgress("s",grant,optionalMap,[{...rows[0],latest},rows[1]],1,new Set(["a"]));

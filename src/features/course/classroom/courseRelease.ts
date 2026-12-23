@@ -1,7 +1,7 @@
 import { compileOutputBindings } from "../learningPoints/outputContract.js";
 import { taskOperations, taskPrerequisite, validateReleasePlan, type Operation, type Prerequisite } from "../learningPoints/dependencies.js";
 import type { ClassCourseMap } from "./courseMap";
-import type { PracticeTask, StudentDelivery } from "./model";
+import type { StudentDelivery } from "./model";
 
 export type IssuedMicro = {
   sourceCourseId?:string;
@@ -42,37 +42,65 @@ export function newPointAudience(audience:ClassPointAudience,classId:string,size
 
 /** Compile factual hard gates only. A point's own work can run before the point
  * is complete. No chapter order or recommended route becomes a prerequisite. */
-export function releaseIssues(map:ClassCourseMap,tasks:readonly (Pick<PracticeTask,"id"|"prerequisites"> & Partial<PracticeTask>)[]) {
+type ReleaseTask = Parameters<typeof compileOutputBindings>[0][number] & {prerequisites:readonly string[]};
+export function releaseIssues(map:ClassCourseMap,tasks:readonly ReleaseTask[]) {
+  const structural:string[]=[];
+  const chapters=new Set<string>();
+  if(!map.chapters.length) structural.push("empty-course");
+  for(const chapter of map.chapters){
+    if(!chapter.nodes.length || !chapter.id || chapters.has(chapter.id)) structural.push("chapter:"+chapter.id);
+    chapters.add(chapter.id);
+    for (const point of chapter.nodes)
+      if(!point.id || !point.title.trim()) structural.push("point:"+point.id);
+  }
+  const positions = map.chapters.flatMap(chapter=>chapter.nodes.map(point=>({
+    ...point, requiredPath:point.requiredBaseMicro || map.courseMicro?.some(p=>p.pointId===point.id && p.required),
+  })));
+  return [...new Set([...structural,...positionIssues(positions,map.relations??[],tasks)])];
+}
+
+type ReleasePoint = {
+  id:string; requiredPath?:boolean; readingRequired?:boolean; legacyKnowledge?:boolean;
+  tasks:readonly {id:string;required?:boolean;practiceOnly?:boolean;completionCriterion?:"submitted"|"accepted"}[];
+};
+
+/** Called by both public and classroom adapters, after resolving the same revision. */
+export function positionIssues(points:readonly ReleasePoint[], relations:readonly import("./courseMap").CourseMapRelation[],
+  tasks:readonly ReleaseTask[]) {
   const operations:Operation[]=[];
   const prerequisites:Prerequisite[]=[];
   const positions=new Map<string,Set<string>>();
   const requiredTasks=new Set<string>();
   const hasBase=new Set<string>();
+  const assessable=new Map<string,Set<string>>();
   const requirements=new Map<string,Set<string>>();
   const issues=new Set<string>();
-  const chapters=new Set<string>();
-  if(!map.chapters.length) issues.add("empty-course");
-  for(const chapter of map.chapters){
-    if(!chapter.nodes.length || !chapter.id || chapters.has(chapter.id)) issues.add("chapter:"+chapter.id);
-    chapters.add(chapter.id);
-    for(const point of chapter.nodes){
-      if(!point.id || !point.title.trim()) issues.add("point:"+point.id);
-      if(point.revisionId || point.readingRequired || map.courseMicro?.some(p=>p.pointId===point.id && p.required)) hasBase.add(point.id);
-      const required=requirements.get(point.id)??new Set<string>();
-      for(const task of point.tasks){
-        const linked=positions.get(task.id)??new Set<string>();
-        linked.add(point.id);
-        positions.set(task.id,linked);
-        if(task.completionCriterion!==undefined && !["submitted","accepted"].includes(task.completionCriterion))
-          issues.add("criterion:"+task.id);
-        if(task.required) requiredTasks.add(task.id);
-        if(task.required) required.add((task.completionCriterion==="accepted"?"pass:":"submit:")+task.id);
-      }
-      requirements.set(point.id,required);
+  for(const point of points) {
+    const requiredPath=point.requiredPath;
+    if(point.readingRequired || requiredPath || point.legacyKnowledge) hasBase.add(point.id);
+    if(requiredPath) for(const task of point.tasks) if(task.required && !task.practiceOnly) {
+      const ids=assessable.get(point.id)??new Set<string>();
+      ids.add(task.id);
+      assessable.set(point.id,ids);
     }
+    const required=requirements.get(point.id)??new Set<string>();
+    for(const task of point.tasks){
+      const linked=positions.get(task.id)??new Set<string>();
+      linked.add(point.id);
+      positions.set(task.id,linked);
+      if(task.completionCriterion!==undefined && !["submitted","accepted"].includes(task.completionCriterion))
+        issues.add("criterion:"+task.id);
+      if(task.required) requiredTasks.add(task.id);
+      if(task.required) required.add((task.completionCriterion==="accepted"?"pass:":"submit:")+task.id);
+    }
+    requirements.set(point.id,required);
   }
   for(const [pointId,required] of requirements){
     const start="start:"+pointId;
+    if (assessable.has(pointId)) {
+      const passes=[...assessable.get(pointId)!].map(id=>"pass:"+id);
+      operations.push({id:"master:"+pointId,pointId,kind:"master",required:true,after:[start,...passes]});
+    }
     operations.push({id:start,pointId,kind:"start",required:true,after:[]},
       {id:"complete:"+pointId,pointId,kind:"complete",required:hasBase.has(pointId) || required.size>0,after:[start,...required]});
   }
@@ -82,8 +110,13 @@ export function releaseIssues(map:ClassCourseMap,tasks:readonly (Pick<PracticeTa
     operations.push(...taskOperations(task.id,linked[0],requiredTasks.has(task.id),linked.map(id=>"start:"+id)));
     for(const source of task.prerequisites) prerequisites.push(taskPrerequisite(source,task.id));
   }
-  for(const edge of map.relations??[]) if(edge.strength==="hard") {
-    prerequisites.push({source:"complete:"+edge.source,target:"start:"+edge.target,hard:true});
+  for(const edge of relations) if(edge.strength==="hard") {
+    const condition=edge.condition ?? {kind:"completed"};
+    if (condition.kind==="accepted" && !positions.get(condition.taskId)?.has(edge.source))
+      issues.add("prerequisite:pass:"+condition.taskId);
+    const source = condition.kind==="accepted" ? "pass:"+condition.taskId :
+      (condition.kind==="mastered" ? "master:" : "complete:")+edge.source;
+    prerequisites.push({source,target:"start:"+edge.target,hard:true});
   }
   const ports=compileOutputBindings(tasks);
   for(const issue of ports.issues) issues.add(issue);

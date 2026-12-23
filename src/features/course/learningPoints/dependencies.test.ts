@@ -59,7 +59,8 @@ it("rejects a required prerequisite with only optional exercises or untracked te
   expect(check(source)).toContain("optional:complete:a");
   expect(check({...source,tasks:[{id:"extra",title:"Extra",required:false}]})).toContain("optional:complete:a");
   expect(check({...source,readingRequired:true})).toEqual([]);
-  expect(check({...source,revisionId:"original"})).toEqual([]);
+  expect(check({...source,revisionId:"original"})).toContain("optional:complete:a");
+  expect(check({...source,revisionId:"original",requiredBaseMicro:true})).toEqual([]);
 });
 
 it("counts new access per class and rejects bare attachments as standalone learning",async()=>{

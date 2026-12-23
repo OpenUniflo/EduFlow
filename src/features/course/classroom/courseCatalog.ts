@@ -222,6 +222,21 @@ export function classroomCourseRuntime(
         }
       });
       node.materials.forEach((material) => {
+        if(material.links && material.segments){
+          const current=materials.get(material.id);
+          const segments=new Map((current?.segments??[]).map(s=>[s.id,s]));
+          for(const segment of material.segments)segments.set(segment.id,segment);
+          materials.set(material.id,{id:material.id,courseId,order:current?.order??materials.size,
+            title:material.title,type:"document",segments:[...segments.values()].sort((a,b)=>a.order-b.order)});
+          for(const link of material.links){
+            const key=JSON.stringify([material.id,node.id,link.segmentId,link.role]);
+            if(link.nodeId!==node.id || link.materialId!==material.id || !segments.has(link.segmentId) || coveredMaterialPairs.has(key))continue;
+            coveredMaterialPairs.add(key);
+            materialCoverages.push(link);
+          }
+          return;
+        }
+        // Historical flat-text editions lacked segment locations.
         if (!materials.has(material.id)) {
           materials.set(material.id, {
             id: material.id,

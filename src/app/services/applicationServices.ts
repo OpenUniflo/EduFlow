@@ -177,7 +177,7 @@ async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<
   domainGovernanceRepository.hydrate(knowledge.governance);
   domainGovernanceService.reloadFromRepository();
   await Promise.all([
-    courseRepository.hydrate(userId, publishedCourses && { courses: [...publishedCourses.courses, ...privateCourses] }),
+    courseRepository.hydrate(userId, publishedCourses && { courses: [...new Map([...publishedCourses.courses, ...privateCourses].map(course=>[course.course.id,course])).values()] }),
     microLearningRepository.hydrate(userId, snapshot?.micro as { paths: MicroLearningPath[] } | undefined),
   ]);
   if(session!==learnerSession) return null;

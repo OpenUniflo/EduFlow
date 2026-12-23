@@ -142,6 +142,10 @@ export function releaseIssueMessage(issues: readonly string[], tasks: readonly {
     const name = source?.title?.trim();
     return `必做任务不能强制引用选做任务${name ? "“" + name + "”" : ""}的成果。请取消“必须引用此成果”，允许学生自行输入，或将来源任务设为必做。`;
   }
+  if (issues.some(issue => issue.startsWith("material:")))
+    return "材料或分段已失效，请重新选择关联内容。";
+  if (issues.some(issue=>issue.startsWith("prerequisite:master:")))
+    return "前置学习点缺少可认定掌握的学习和评价要求，请核对后再发布。";
   if (issues.some(issue => issue.startsWith("optional:complete:")))
     return "前置学习点没有必学内容。请补充必学要求，或取消强制前置关系。";
   if (issues.some(issue => /^(input|output|type|port|binding|workflow|contract):/.test(issue)))

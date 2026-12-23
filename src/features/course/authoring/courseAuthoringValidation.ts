@@ -99,12 +99,8 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
   const assignmentOrders = editable.assignments.map((assignment) => assignment.order);
   if (new Set(assignmentOrders).size !== assignmentOrders.length) fatal.push({ code: "duplicate-assignment-order", message: "Assignment 顺序必须在课程范围唯一。" });
   const assetAudit = auditCourseAssetCoverage(editable);
-  if (assetAudit.assignments.missingKnowledgeCount) warnings.push({ code: "missing-assignment", message: `${assetAudit.assignments.missingKnowledgeCount} 个 Knowledge 尚无 Assignment 覆盖。` });
-  if (assetAudit.materials.missingKnowledgeCount) warnings.push({ code: "missing-material", message: `${assetAudit.materials.missingKnowledgeCount} 个 Knowledge 尚无课件覆盖。` });
   const candidates = state.addedKnowledgeCandidates.filter((candidate) => courseNodeIds.has(candidate.id));
   if (candidates.length) warnings.push({ code: "draft-candidate", message: `${candidates.length} 个课程草稿知识点尚未进入全局治理。` });
-  if (assetAudit.chapterOutcomes.missingChapterCount) warnings.push({ code: "missing-chapter-outcome", message: `${assetAudit.chapterOutcomes.missingChapterCount} 个篇章没有正式 ChapterOutcome。` });
-  if (assetAudit.finalProjects.missing) warnings.push({ code: "missing-final-project", message: "课程尚未配置 FinalProject。" });
   const misplaced=state.microPaths?.filter(path=>path.status==="published" && !courseNodeIds.has(path.knowledgeId)
     && path.courseId===runtime.course.id && path.scope==="course" && !state.microEdits?.some(row=>row.id===path.id)) ?? [];
   if(misplaced.length)warnings.push({code:"micro-location-review",message:

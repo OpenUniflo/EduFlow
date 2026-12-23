@@ -1,3 +1,4 @@
+import {releaseIssueMessage} from "../learningPoints/dependencies";
 import { pointLabel } from "./labels";
 import {newPointAudience,type ClassPointAudience} from "./courseRelease";
 import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
@@ -94,14 +95,16 @@ export function PublishPanel({
     tasks: PracticeTask[];
     excluded: TaskExclusion[];
     revision: number;
+    digest?:string;
+    issues?:string[];
   }>("preview", { course: courseId });
   const classes = useClassData<{ classes: PracticeClass[] }>("classes", {});
   const groups = useClassData<{groups:PracticeGroup[]}>("groups",{});
-  const [snapshot, confirm] = useState<PracticeGroup[]>();
+  const [snapshot, confirm] = useState<{groups:PracticeGroup[];digest?:string}>();
   const [selection, selectTasks] = useState<string[]|null>(null);
   const review = !!snapshot;
   function groupFor(classId:string, id:string){
-    return (snapshot ?? groups.data?.groups ?? []).filter(g => g.courseId===courseId && g.taskId===id && g.classId===classId)
+    return (snapshot?.groups ?? groups.data?.groups ?? []).filter(g => g.courseId===courseId && g.taskId===id && g.classId===classId)
       .sort((a,b)=>(b.roundNumber??0)-(a.roundNumber??0))[0];
   }
   const [choices, setChoices] = useState<string[]>([]),
@@ -126,7 +129,9 @@ export function PublishPanel({
   const tasks = available.filter(t => !selection || selection.includes(t.id));
   const reading = !taskId && !!preview.data?.canPublishReading && mode === "update";
   const emptyPoints = preview.data?.emptyPoints ?? [];
-  const ready = !emptyPoints.length && (tasks.length > 0 || reading);
+  const issues=preview.data?.issues??[];
+  const outdated=review && snapshot.digest!==preview.data?.digest;
+  const ready = !outdated && !issues.length && !emptyPoints.length && (tasks.length > 0 || reading);
   const excluded = preview.data?.excluded.filter(t => !taskId || t.id === taskId) ?? [];
   const {draftOnly, incomplete} = publicationGroups(excluded, generalIds);
   const title = taskId ? "布置任务给班级" : "发布课程到班级";
@@ -146,6 +151,7 @@ export function PublishPanel({
           taskIds: tasks.map(t=>t.id),
           expectedRounds: Object.fromEntries(tasks.map(t=>[t.id, groupFor(target.id,t.id)?.roundId??null])),
           revision: preview.data.revision,
+          digest:snapshot.digest,
           classId: target.id,
           students: target.students.map((s) => s.id),
           mode,
@@ -196,6 +202,8 @@ export function PublishPanel({
             {(preview.error || classes.error) && (
               <p role="alert">{preview.error || classes.error}</p>
             )}
+            {outdated && <p role="alert">发布内容已有变化，请返回重新核对。</p>}
+            {!!issues.length && <p role="alert">{releaseIssueMessage(issues,available)??"请检查课程结构和学习要求。"}</p>}
             {!!emptyPoints.length && <p role="alert">以下学习点缺少学习内容，请补充正文或可发布的实践任务后再发布。{emptyPoints.join("、")}</p>}
             {pendingDraft&&<p role="alert">请先保存本页修改，再发布课程。</p>}
             {preview.data && (
@@ -297,7 +305,7 @@ export function PublishPanel({
               <button
                 disabled={(!review && !groups.data) || pendingDraft || !ready || !targets.length || busy}
                 className="cw-primary"
-                onClick={()=>{if(review) void publish(); else {confirm(groups.data?.groups); dialogRef.current?.scrollTo({top:0}); dialogRef.current?.focus({preventScroll:true});}}}
+                onClick={()=>{if(review) void publish(); else {confirm({groups:groups.data?.groups??[],digest:preview.data?.digest}); dialogRef.current?.scrollTo?.({top:0}); dialogRef.current?.focus({preventScroll:true});}}}
               >
                 {!review?"核对投递信息":busy ? "正在发布…" : completed.length ? "继续发布剩余班级" : taskId ? "确认布置" : "确认发布"}
               </button>

@@ -1,3 +1,4 @@
+import {assertSameMaterials} from "./assert-materials";
 import { classroomArchiveCourses, classroomPointEntries } from "../../../src/features/archive/model/classroomCourses";
 import { groupStudentDeliveries } from "../../../src/features/course/classroom/courseCatalog";
 import assert from "node:assert/strict";
@@ -142,7 +143,7 @@ export async function checkReferenceUpgrade(call, query, base) {
   assert.equal(copied.point.id,copy);
   assert.equal(copied.point.content,"Edited\n\nExtra");
   for (const {point,from,to} of [upgraded,copied]) {
-    assert.deepEqual(point.materials,first.point.materials);
+    assertSameMaterials(first.point,point);
     assert.deepEqual(to.outputSources,first.to.outputSources);
     assert.deepEqual(to.task.outputContract,first.to.task.outputContract);
     assert.deepEqual(from.task.outputContract,first.from.task.outputContract);
@@ -180,6 +181,11 @@ export async function checkReferenceUpgrade(call, query, base) {
   assert.equal((await call(teacher,"reusable-knowledge",copy)).title,null);
   await saveSecondary(1,409);
   query(`update private.point_reuse_rights set allow_class=true,expires_at=null where revision_id='${source}:2'`);
+  await call(teacher,"publish",null,{course:second,revision:1,classId:rooms[0],students:[student],
+    mode:"update",taskIds:[],expectedRounds:{},requestId:crypto.randomUUID()},200,second);
+  const granted=(await call("second-login","mine")).access.find(a=>a.courseId===second);
+  assert.ok(granted);
+  assert.equal(query(`select node_revision_id from public.class_course_point_positions where course_id='${second}'`),privatePin.reference.revisionId);
   console.log("PASS A61 private cross-course pin, unauthorized teacher, target audience and expired permission");
   // A whole-course copy must retain the local output field, never the student's
   // previous work. Source lesson, task and point identities belong to the old course.

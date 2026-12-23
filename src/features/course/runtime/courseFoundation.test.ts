@@ -42,16 +42,22 @@ describe("Course foundation contract", () => {
       micro: { status: "unavailable", coveredKnowledgeCount: null, missingKnowledgeCount: null },
       actionability: { actionableKnowledgeCount: null, noExecutableActivities: false },
       chapterOutcomes: { coveredChapterCount: 0, missingChapterCount: 1 },
-      finalProjects: { count: 0, missing: true }
+      finalProjects: { count: 0 }
     });
-    expect(audit.issues.map((issue) => issue.code)).toEqual([
-      "missing-assignment-coverage",
-      "missing-material-coverage",
-      "micro-coverage-unavailable",
-      "missing-chapter-outcome",
-      "missing-final-project"
-    ]);
-    expect(courseAssetCoverageLabel(audit)).toBe("学习资产待补充");
+    expect(audit.issues).toEqual([]);
+    expect(courseAssetCoverageLabel(audit)).toBe("学习内容待核对");
+  });
+
+  it("counts practice-only placement and never treats an attachment as a separate activity",()=>{
+    const point=routeOnlyRuntime.curriculumCoverages[0].nodeId;
+    const materialKnowledgeCoverages=[{id:"link",nodeId:point,materialId:"file",segmentId:"part",role:"example" as const}];
+    const bare=auditCourseAssetCoverage({...routeOnlyRuntime,materialKnowledgeCoverages},{microKnowledgeIds:[]});
+    expect(bare.issues.map(issue=>issue.code)).toEqual(["missing-activity"]);
+    const assignments=[{id:"practice",courseId:routeOnlyRuntime.course.id,order:1,title:"Task",description:"Do",requirements:[],
+      expectedOutput:"Answer",acceptanceCriteria:["Complete"],mode:"instruction" as const,pointPlacement:{nodeId:point,required:true}}];
+    const practice=auditCourseAssetCoverage({...routeOnlyRuntime,assignments},{microKnowledgeIds:[]});
+    expect(practice.actionability.actionableKnowledgeNodeIds).toEqual([point]);
+    expect(practice.issues).toEqual([]);
   });
 
   it("distinguishes a valid route from an executable Course and reports a structured practice gap", () => {

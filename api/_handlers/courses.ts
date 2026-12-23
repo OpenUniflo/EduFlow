@@ -1,3 +1,5 @@
+import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
+import {platformEditions,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
 import { assertPublicPoints, validateReferenceEdits } from "../_lib/courseReferences.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
@@ -16,7 +18,6 @@ import { parseBrowserCourseDraft, saveConfirmedBrowserBrief } from "../_lib/brow
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
 const optionalText = (row: Row, key: string) => row[key] == null ? undefined : String(row[key]);
-const number = (row: Row, key: string) => Number(row[key]);
 type RangeQuery = { range(from: number, to: number): PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> };
 async function fetchAll(query: RangeQuery, label: string) {
   const output: Row[] = [];
@@ -95,7 +96,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       throw new ApiError(403,"course_edit_required","须由课程维护者查看发布检查。");
     const server=createServerSupabase();
     const draft=courseRow.course_type==="standard" && request.query.draft==="1";
-    if (request.method === "GET") json(response,200,await courseReadiness(server,id,draft));
+    if (request.method === "GET") {
+      const catalog=planCPreview() && !draft && courseRow.course_type==="standard"
+        ? await prepareCatalogPublication(server,user.id,id) : undefined;
+      json(response,200,await courseReadiness(server,id,draft,undefined,catalog?.prepared));
+    }
     else if(request.body?.action==="draft-resources")json(response,200,await proposeNodeResources(server,user.id,id,request.body.node,draft));
     else if(request.body?.action==="apply-resource-draft"){
       const applied=await server.rpc("publish_course_resource_draft",{p_actor:user.id,p_course:id,p_id:request.body.proposalId,p_checks:Array.isArray(request.body.checks)?request.body.checks:[]});
@@ -253,6 +258,17 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const personalOwner = courseType === "personal" && optionalText(courseRow, "owner_user_id") === user.id;
     if (!(manager && courseType === "standard") && !personalOwner) throw new ApiError(403, "course_lifecycle_forbidden", "Course lifecycle permission is required");
     const server = createServerSupabase();
+    if (body.lifecycle === "published" && courseType==="standard" && planCPreview()) {
+      const {prepared,stamp}=await prepareCatalogPublication(server,user.id,body.courseId);
+      requireReviewedReadiness(await courseReadiness(server,body.courseId,false,undefined,prepared),body.readinessDigest);
+      const result=await server.rpc("publish_persisted_edition",{p_course:body.courseId,p_actor:user.id,
+        p_stamp:stamp,p_map:prepared.map,p_tasks:prepared.tasks});
+      if(result.error?.code==="40001")throw new ApiError(409,"course_changed","课程或使用许可已变化，请重新核对。");
+      dataOrThrow(result.data,result.error,"Publish catalog edition");
+      schedulePublishedCatalogRefresh();
+      json(response,200,{courseId:body.courseId,lifecycle:"published",revision:result.data});
+      return;
+    }
     if (body.lifecycle === "published") {
       await validatePersistedCourseForPublish(server, body.courseId);
       requireReviewedReadiness(await courseReadiness(server,body.courseId,false),body.readinessDigest);
@@ -289,10 +305,14 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   ]);
   const profile = dataOrThrow(profileResult.data as Row | null, profileResult.error, "Course role lookup");
   const canManage = profile && ["teacher", "admin"].includes(text(profile, "role"));
+  const visible = courseRows.filter(row=>text(row,"course_type")==="standard" && !row.class_scoped &&
+    text(row,"lifecycle")==="published" && (!courseId || text(row,"id")===courseId));
+  const editions = planCPreview() && visible.length ? await platformEditions(createServerSupabase(),user?.id,
+    visible.map(row=>text(row,"id"))) : new Map<string,import("../_lib/platformEdition.js").PlatformEdition>();
   const readableCourseRows = courseRows.filter((row) => {
     if (courseId && text(row, "id") !== courseId) return false;
     if (text(row, "course_type") === "personal") return Boolean(user && optionalText(row, "owner_user_id") === user.id);
-    return text(row, "lifecycle") === "published" ? !onlyPrivate : Boolean(canManage);
+    return text(row, "lifecycle") === "published" ? !onlyPrivate || editions.has(text(row,"id")) : Boolean(canManage);
   });
   if (courseId && !readableCourseRows.length) throw new ApiError(404, "course_not_found", "Course not found");
   if (onlyPrivate && !readableCourseRows.length) return json(response, 200, { courses: [] });
@@ -319,58 +339,18 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     fetchAll(selectCourseRows("material_knowledge_coverages").order("course_id").order("id"),"Material coverages"),
     fetchAll(selectCourseRows("course_target_knowledge").order("course_id").order("knowledge_id"),"Course targets")
   ]);
-  const [curriculumRows, chapterRows, lessonRows, coverageRows, sequenceRows, assignmentRows, assignmentCoverageRows, assignmentDependencyRows, chapterOutcomeRows, assignmentOutcomeRows, finalProjectRows, finalProjectOutcomeRows, materialRows, segmentRows, materialCoverageRows, targetKnowledgeRows] = queries;
-  const runtimes = readableCourseRows.map((courseRow) => {
-    const id = text(courseRow, "id");
-    const curriculumRow = curriculumRows.find((row) => text(row, "course_id") === id);
-    if (!curriculumRow) {
-      if (!planCPreview()) throw new Error(`Course ${id} has no curriculum`);
-      // Keep other courses usable during a partial import. A direct lookup
-      // must fail explicitly so resuming a brief never creates a duplicate.
-      if (courseId || (creationBriefMessageId && optionalText(courseRow, "creation_brief_message_id") === creationBriefMessageId &&
-          optionalText(courseRow, "owner_user_id") === user?.id)) {
-        throw new ApiError(409, "course_structure_invalid", "课程结构尚不完整，暂时无法打开。");
-      }
-      console.warn("course_catalog_missing_curriculum", { courseId: id });
-      return null;
-    }
-    const materials = materialRows.filter((row) => text(row, "course_id") === id).map((row) => {
-      const materialId = text(row, "id");
-      const path = optionalText(row, "storage_path");
-      const pageCount = row.page_count == null ? undefined : number(row, "page_count");
-      return {
-        id: materialId, courseId: id, order: number(row, "display_order"),
-        title: text(row, "title"), description: optionalText(row, "description"), type: ["pptx", "docx"].includes(text(row, "material_type")) ? "document" : text(row, "material_type"),
-        source: path && pageCount ? { kind: "pdf", pageCount } : undefined,
-        duration: optionalText(row, "duration"),
-        segments: segmentRows.filter((segment) => text(segment, "course_id") === id && text(segment, "material_id") === materialId).map((segment) => ({
-          id: text(segment, "id"), order: number(segment, "display_order"), page: segment.page == null ? undefined : number(segment, "page"),
-          title: optionalText(segment, "title"), section: optionalText(segment, "section"), content: segment.content ?? undefined
-        }))
-      };
-    });
-    return {
-      course: { id, classScoped: courseRow.class_scoped === true, authorUserId: optionalText(courseRow,"author_user_id"), title: text(courseRow, "title"), subtitle: optionalText(courseRow, "subtitle"), description: text(courseRow, "description"), targetOutcome: optionalText(courseRow, "target_outcome"), accentColor: optionalText(courseRow, "accent_color"), generationStatus: text(courseRow, "generation_status"), lifecycle: text(courseRow, "lifecycle"), courseType: (optionalText(courseRow, "course_type") ?? "standard"), ownerUserId: optionalText(courseRow, "owner_user_id"), sourceCourseId: optionalText(courseRow, "source_course_id"), creationBriefMessageId: optionalText(courseRow, "creation_brief_message_id"), creatorMetadata: courseRow.creator_metadata ?? undefined, createdAt: optionalText(courseRow, "created_at"), updatedAt: optionalText(courseRow, "updated_at") },
-      curriculum: { id: text(curriculumRow, "id"), courseId: id, generationMode: text(curriculumRow, "generation_mode"), requestedChapterCount: curriculumRow.requested_chapter_count == null ? undefined : number(curriculumRow, "requested_chapter_count"), sourceStructureId: optionalText(curriculumRow, "source_structure_id") },
-      chapters: chapterRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, title: text(row, "title"), description: text(row, "description"), order: number(row, "display_order"), color: text(row, "color"), outcome: text(row, "outcome") })),
-      lessons: lessonRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, chapterId: text(row, "chapter_id"), title: text(row, "title"), order: number(row, "display_order") })),
-      curriculumCoverages: coverageRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, lessonId: text(row, "lesson_id"), nodeId: text(row, "node_id"), role: text(row, "role"), order: number(row, "display_order") })),
-      curriculumSequences: sequenceRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, sourceLessonId: text(row, "source_lesson_id"), targetLessonId: text(row, "target_lesson_id") })),
-      assignments: assignmentRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, order: number(row, "display_order"), title: text(row, "title"), description: text(row, "description"), requirements: row.requirements, expectedOutput: text(row, "expected_output"), acceptanceCriteria: row.acceptance_criteria, mode: text(row, "mode"),
-        ...(planCPreview() ? {completionCriterion:row.completion_criterion ?? undefined,pointPlacement:row.point_placement ?? undefined,
-          outputContract:row.output_contract ?? undefined,classPractice:row.practice_settings ?? undefined} : {}),
-        workflowTemplateId: optionalText(row, "workflow_template_id"), workflowInput: row.workflow_input ?? undefined, estimatedMinutes: row.estimated_minutes == null ? undefined : number(row, "estimated_minutes"), projectContribution: optionalText(row, "project_contribution"), experience: row.experience ?? undefined, routePresentation: row.route_presentation ?? undefined, inheritedOutputs: row.inherited_outputs ?? [], dependencyRationale: optionalText(row, "dependency_rationale") })),
-      assignmentCoverages: assignmentCoverageRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), assignmentId: text(row, "assignment_id"), nodeId: text(row, "node_id"), role: text(row, "role"), required: Boolean(row.required) })),
-      assignmentDependencies: assignmentDependencyRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
-      chapterOutcomes: chapterOutcomeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, chapterId: text(row, "chapter_id"), title: text(row, "title") })),
-      assignmentOutcomeCompositions: assignmentOutcomeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), assignmentId: text(row, "assignment_id"), outcomeId: text(row, "outcome_id") })),
-      finalProjects: finalProjectRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, title: text(row, "title"), description: text(row, "description") })),
-      finalProjectOutcomeCompositions: finalProjectOutcomeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), finalProjectId: text(row, "final_project_id"), outcomeId: text(row, "outcome_id") })),
-      materials,
-      materialKnowledgeCoverages: materialCoverageRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), materialId: text(row, "material_id"), segmentId: text(row, "segment_id"), nodeId: text(row, "node_id"), role: text(row, "role") })),
-      targetKnowledge: targetKnowledgeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ courseId: id, nodeId: text(row, "knowledge_id"), required: Boolean(row.required) })),
-      revision: text(courseRow, "revision")
-    };
+  const runtimes = readableCourseRows.map((liveRow) => {
+    const id=text(liveRow,"id");
+    const edition=editions.get(id);
+    const runtime=projectPlatformCourse(edition?.content.courses??liveRow,
+      edition ? releaseTables.map(key=>edition.content[key]) : queries,edition?.course_map);
+    if(runtime)return runtime;
+    if (!planCPreview()) throw new Error(`Course ${id} has no curriculum`);
+    if (courseId || (creationBriefMessageId && optionalText(liveRow,"creation_brief_message_id")===creationBriefMessageId &&
+        optionalText(liveRow,"owner_user_id")===user?.id))
+      throw new ApiError(409,"course_structure_invalid","课程结构尚不完整，暂时无法打开。");
+    console.warn("course_catalog_missing_curriculum",{courseId:id});
+    return null;
   }).filter(runtime => runtime !== null);
   if (courseId) {
     const runtime = runtimes.find((item) => item.course.id === courseId);

@@ -5,14 +5,14 @@ export type MappingGold = {
   knowledgePracticeLinks: Array<{ knowledgeNodeId: string; practiceId: string }>;
   practiceDependencies: Array<{ from: string; to: string }>;
   chapterOutcomes: Array<{ id: string; practiceIds: string[] }>;
-  finalProject: { id: string; chapterOutcomeIds: string[] };
+  finalProject?: { id: string; chapterOutcomeIds: string[] };
 };
 
 export type MappingIdentityMatches = {
   knowledgeNodeIdByGold: ReadonlyMap<string, string>;
   assignmentIdByGoldPractice: ReadonlyMap<string, string>;
   outcomeIdByGold: ReadonlyMap<string, string>;
-  finalProjectIdByGold: ReadonlyMap<string, string>;
+  finalProjectIdByGold?: ReadonlyMap<string, string>;
 };
 
 export type PracticeKnowledgeMatchDecision = {
@@ -124,9 +124,9 @@ export function evaluateCourseMapping(runtime: CourseRuntimeData, gold: MappingG
     const assignmentId = matches.assignmentIdByGoldPractice.get(practiceId); const outcomeId = matches.outcomeIdByGold.get(outcome.id);
     return { practiceId, goldOutcomeId: outcome.id, assignmentId, outcomeId, covered: Boolean(assignmentId && outcomeId && assignmentOutcomePairs.has(`${assignmentId}:${outcomeId}`)) };
   }));
-  const finalProjectId = matches.finalProjectIdByGold.get(gold.finalProject.id);
+  const finalProjectId = gold.finalProject && matches.finalProjectIdByGold?.get(gold.finalProject.id);
   const finalPairs = new Set(runtime.finalProjectOutcomeCompositions.map((item) => `${item.finalProjectId}:${item.outcomeId}`));
-  const finalProjectChecks = gold.finalProject.chapterOutcomeIds.map((goldOutcomeId) => { const outcomeId = matches.outcomeIdByGold.get(goldOutcomeId); return { goldOutcomeId, outcomeId, covered: Boolean(finalProjectId && outcomeId && finalPairs.has(`${finalProjectId}:${outcomeId}`)) }; });
+  const finalProjectChecks = (gold.finalProject?.chapterOutcomeIds??[]).map((goldOutcomeId) => { const outcomeId = matches.outcomeIdByGold.get(goldOutcomeId); return { goldOutcomeId, outcomeId, covered: Boolean(finalProjectId && outcomeId && finalPairs.has(`${finalProjectId}:${outcomeId}`)) }; });
   return {
     knowledgeMaterial: { sampled: materialChecks.length, eligible: materialChecks.filter((item) => Boolean(item.nodeId)).length, resolved: materialChecks.filter((item) => item.resolved).length, upstreamBlocked: materialChecks.filter((item) => !item.nodeId).map((item) => item.knowledgeNodeId), recall: ratio(materialChecks.filter((item) => item.resolved).length, materialChecks.filter((item) => Boolean(item.nodeId)).length), checks: materialChecks },
     knowledgeAssignment: { sampledKnowledge: new Set(gold.knowledgePracticeLinks.map((link) => link.knowledgeNodeId)).size, coveredKnowledge: coveredGoldKnowledge.size, coverage: ratio(coveredGoldKnowledge.size, new Set(gold.knowledgePracticeLinks.map((link) => link.knowledgeNodeId)).size), missingLinks: missingAssignmentLinks, extraLinks: extraAssignmentLinks },

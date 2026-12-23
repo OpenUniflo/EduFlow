@@ -94,14 +94,15 @@ describe("Phase 4.3 course mapping core", () => {
     expect(result.upstreamBlocked).toEqual([{ practiceId: "P1", missingGoldKnowledgeIds: ["K21"] }]);
   });
 
-  it("builds stable Assignment, Outcome, and FinalProject composition identities", () => {
+  it("builds stable tasks and outcomes without inventing a final project", () => {
     const generation = { materialCoverage: resolveMaterialCoverage(runtime, [node("node-1", [1]), node("node-2", [2])]), steps: [{ semanticKey: "integrated", title: "Integrated", objective: "Apply", knowledgeNodeIds: ["node-1", "node-2"] }], assignments: [{ semanticKey: "integrated", title: "Integrated", description: "Apply", requirements: ["r"], expectedOutput: "artifact", acceptanceCriteria: ["works"], mode: "instruction" as const, knowledgeNodeIds: ["node-1", "node-2"] }], dependencies: [], executions: [] };
     const first = buildCourseMappingPlan(runtime, generation);
     const second = buildCourseMappingPlan(runtime, generation);
     expect(second).toEqual(first);
     expect(first.assignmentCoverages).toHaveLength(2);
     expect(first.assignmentOutcomeCompositions).toHaveLength(1);
-    expect(first.finalProjectOutcomeCompositions).toHaveLength(1);
-    expect(first.finalProjects[0].description).toContain("Build a reliable Agent");
+    expect(first.finalProjectOutcomeCompositions).toEqual([]);
+    expect(first.finalProjects).toEqual([]);
+    expect(buildCourseMappingPlan({...runtime,course:{...runtime.course,targetOutcome:undefined}},generation)).toEqual(first);
   });
 });

@@ -55,6 +55,8 @@ begin
   insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
     values(shared_point||':r1',shared_point,1,'Sample shared','Original','conceptual','[]',teacher::text,'Sample'),
           (shared_point||':r2',shared_point,2,'Sample shared','New','conceptual','[]',teacher::text,'Sample');
+  -- Both released library versions were licensed before this transaction.
+  insert into private.point_reuse_rights(revision_id) values(shared_point||':r1'),(shared_point||':r2');
   candidate:=jsonb_build_object('id',copied,'title','Sample copy','description','My version',
     'copiedFrom',jsonb_build_object('nodeId',shared_point,'revisionId',shared_point||':r1'));
   begin
@@ -183,6 +185,7 @@ begin
   begin
     insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
       values(shared_point||':empty',shared_point,3,'Sample shared','','conceptual','[]',teacher::text,'Sample');
+    insert into private.point_reuse_rights(revision_id) values(shared_point||':empty');
     only_micro:=jsonb_set(only_micro,'{chapters,0,nodes,0,revisionId}',to_jsonb(shared_point||':empty'));
     begin
       update public.micro_learning_paths set status='draft' where id=path;

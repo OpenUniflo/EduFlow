@@ -77,6 +77,13 @@ def seed():
     print("PASS seven local accounts including a second learner session", flush=True)
     pg("psql", "-X", "-d", DATABASE, "-v", "ON_ERROR_STOP=1", sql=f"""
       begin;
+      -- Fresh historical migrations contain an ownerless H5P example but
+      -- no Storage objects. Keep it out of this disposable catalog rehearsal.
+      update public.courses set lifecycle='draft' where author_user_id is null and id in (
+        select p.course_id from public.micro_learning_paths p
+        join public.micro_units u on u.path_id=p.id join public.micro_steps s on s.unit_id=u.id
+        where s.interaction->>'type'='h5p' and not exists(select from storage.objects)
+      );
       insert into public.profiles(id,role) values
         ('{ids["teacher"]}','teacher'),('{ids["other"]}','teacher'),
         ('{ids["student"]}','student'),('{ids["stranger"]}','student'),
@@ -90,7 +97,8 @@ def seed():
         values('{ids["course"]}','Sample course','','1','{ids["teacher"]}',true,'draft');
       commit;
     """)
-    env = dict(os.environ, **ids, LOCAL_TOKEN=token, sessions=json.dumps(sessions),
+    anon = jwt.encode({"role": "anon", "exp": int(time.time()) + 360}, SECRET, algorithm="HS256")
+    env = dict(os.environ, **ids, LOCAL_TOKEN=token, LOCAL_ANON=anon, sessions=json.dumps(sessions),
                PLAN_C_SESSION_DB=DATABASE, NO_PROXY="localhost,127.0.0.1")
     env.pop("PLAN_C_RECOVERED_HISTORY", None)
     # Budget for the complete multi-user suite on shared runners. Individual

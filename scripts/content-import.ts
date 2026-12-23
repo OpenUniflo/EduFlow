@@ -1,3 +1,4 @@
+import {importRelease} from "./plan-c/import-release";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,16 +40,19 @@ export function readContentSnapshot(path: string): ContentSnapshot {
   return { path, sql, bytes: Buffer.byteLength(sql) };
 }
 
-function dockerRunner(sql: string, target: { url: string; container: string }) {
+function dockerRunner(snapshot: string, target: { url: string; container: string }) {
+  importRelease(snapshot,sql=>{
   const result = spawnSync(
     "docker",
-    ["exec", "-i", target.container, "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+    ["exec", "-i", target.container, "psql", "-XqAt", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
     { input: sql, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }
   );
   if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new Error(`Local content import failed (exit ${result.status}): ${result.stderr || result.stdout}`);
   }
+  return result.stdout;
+  });
 }
 
 export function importContentSnapshot(options: {

@@ -1,3 +1,4 @@
+import {releaseMaterials} from "../../src/features/course/classroom/releaseMaterials.js";
 import { outputContractSchema } from "../../src/features/course/learningPoints/outputContract.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
 import { submissionRun } from "../../src/features/course/classroom/submission.js";
@@ -78,9 +79,6 @@ export function buildClassTasks(
     }
     const contract = allowGeneral && a.outputContract!==undefined ? outputContractSchema.safeParse(a.outputContract) : undefined;
     if (contract && !contract.success) { exclude("output","请核对保留输出及引用设置"); continue; }
-    const linked = runtime.materialKnowledgeCoverages
-      .filter((c) => ids.includes(c.nodeId) || c.nodeId === point)
-      .map((c) => c.materialId);
     tasks.push({
       ...settings.data,
       ...(contract ? {outputContract:contract.data} : {}),
@@ -96,21 +94,8 @@ export function buildClassTasks(
       workflowTemplateId: general ? "" : a.workflowTemplateId || "contract-"+a.id,
       ...(point ? {practicePointId:point} : {}),
       knowledge: ids.map((id) => ({ id, title: titles.get(id)! })),
-      materials: runtime.materials
-        .filter((m) => linked.includes(m.id))
-        .map((m) => ({
-          title: m.title, version:materialVersions[m.id]??1,
-          content: m.segments
-            .flatMap((s) => [
-              s.title,
-              s.content?.lead,
-              ...(s.content?.paragraphs ?? []),
-              ...(s.content?.bullets ?? []),
-              s.content?.code,
-            ])
-            .filter(Boolean)
-            .join("\n"),
-        })),
+      materials: releaseMaterials(runtime,point?[point]:ids,materialVersions)
+        .map(({title,version,content})=>({title,version,content})),
       prerequisites: runtime.assignmentDependencies
         .filter((d) => d.targetAssignmentId === a.id && d.strength === "hard")
         .map((d) => d.sourceAssignmentId),

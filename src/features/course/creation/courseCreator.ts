@@ -256,9 +256,6 @@ export function validateCourseCreatorDesign(design: CourseCreatorDesign, graph: 
   const outOfScope = placements.filter((id) => !included.includes(id));
   if (unplaced.length) { fatal.push("部分学习内容尚未进入课程结构。"); technicalDetails.push(`Unplaced Knowledge: ${unplaced.join(", ")}`); }
   if (outOfScope.length) { fatal.push("课程结构包含范围外的学习内容。"); technicalDetails.push(`Out-of-scope Knowledge: ${outOfScope.join(", ")}`); }
-  if (!design.assets.materialKnowledgeIds.length) warnings.push("当前 Course 没有 Material；可以继续创建。");
-  if (!design.assets.microKnowledgeIds.length) warnings.push("当前 Course 没有 Micro；可以继续创建。");
-  if (!design.assets.assignmentKnowledgeIds.length) warnings.push("当前 Course 没有 Assignment；可以继续创建。");
   return { fatal: unique(fatal), warnings, technicalDetails, valid: fatal.length === 0 };
 }
 

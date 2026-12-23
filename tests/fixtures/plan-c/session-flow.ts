@@ -17,7 +17,7 @@ const base = "http://127.0.0.1:54321";
 Object.assign(process.env, {
   SUPABASE_URL: base,
   VITE_SUPABASE_URL: base,
-  VITE_SUPABASE_PUBLISHABLE_KEY: "test",
+  VITE_SUPABASE_PUBLISHABLE_KEY: process.env.LOCAL_ANON,
   SUPABASE_SECRET_KEY: LOCAL_TOKEN,
   EDUFLOW_PLAN_C_PREVIEW: "local",
   // Hosted browser AI, with server-owned learning records and eligibility.
@@ -50,10 +50,15 @@ async function call(
   expected: number | number[] = 200,
   course = process.env.course,
 ) {
+  // Simulate the teacher panel: preview before sending a confirmation.
+  if(action==="publish" && body && body.digest===undefined){
+    const draft=await call(actor,"preview",null,undefined,[200,403,404,409,422],body.course);
+    if(draft.status===200)body={...body,digest:draft.result.digest};
+  }
   let status, result;
   const endpoint=action==="micro" ? (await import("../../../api/_handlers/micro")).default
     : action==="learning" ? (await import("../../../api/_handlers/learning")).default
-    : action==="copy-course" ? (await import("../../../api/_handlers/courses")).default
+    : action==="copy-course" || action==="catalog-course" || action==="catalog-lifecycle" ? (await import("../../../api/_handlers/courses")).default
     : action === "save" || action === "publish-platform" ? save : handler;
   await endpoint(
     {
@@ -69,7 +74,7 @@ async function call(
         course,
         courseId: course,
       },
-      method: action === "save" ? "PUT" : body ? "POST" : "GET",
+      method: action === "save" ? "PUT" : action==="catalog-lifecycle" ? "PATCH" : body ? "POST" : "GET",
       body,
     } as any,
     {
@@ -297,7 +302,8 @@ async function run() {
     ),
     requestId: crypto.randomUUID(),
   };
-  await call(teacher, "publish", null, publication);
+  await call(teacher,"publish",null,{...publication,digest:"obsolete"},409);
+  await call(teacher, "publish", null, {...publication,digest:preview.digest});
   if (largeMap) {
     const expected = state.addedKnowledgeCandidates.filter(p => p.chapterId === "Open").map(p => p.id).sort();
     const timings: number[] = [];
@@ -1254,7 +1260,8 @@ async function run() {
       curriculumCoverages:[{id:"cc",courseId:standalone,lessonId:"l",nodeId:practicePoint,role:"introduce",order:0}],
       assignments:[{id:practiceId,courseId:standalone,title:"Practice",order:0,mode:"instruction",
         description:"Answer",requirements:[],expectedOutput:"Text",acceptanceCriteria:["Complete"],
-        completionCriterion:"accepted",pointPlacement:{nodeId:practicePoint,required:true}}],
+        completionCriterion:"accepted",pointPlacement:{nodeId:practicePoint,required:true},
+        outputContract:{outputs:[{id:"note",name:"Note",type:"text",field:"answer"}],references:[]}}],
     };
     const authoring={...emptyCourseAuthoringDraft(standalone),addedKnowledgeCandidates:[
       {id:practicePoint,title:"Practice",description:"",chapterId:"ch"},
@@ -1312,6 +1319,10 @@ async function run() {
       (select count(*) from public.knowledge_evidence where node_id='${practicePoint}')`);
     assert.equal(recordCount(),"0");
     await call(student,"learning",null,{...publicPractice,action:"start-assignment"});
+    const savedScope=await call(student,"open-platform-outputs",null,{course:standalone,task:practiceId});
+    const retainedOutput=await call(student,"save-output",{id:savedScope.id,platform:"1",releaseId:savedScope.releaseId},
+      {releaseId:savedScope.releaseId,outputId:"note",requestId:crypto.randomUUID(),confirmed:true,
+       body:{type:"text",value:"Keep this version",generatedAt:new Date().toISOString()}});
     for(const passed of [false,true]) {
       if(passed) await call(student,"learning",null,{...publicPractice,action:"start-assignment"});
       const answer=await call(student,"learning",null,{...publicPractice,action:"submit-assignment",
@@ -1393,6 +1404,93 @@ async function run() {
     await call("second-login","learning",null,lifted,403);
     assert.equal(recordCount(),"0");
     console.log("PASS A49 practice unlocks subsequent Micro and practice until withdrawal with no knowledge credit");
+    // Remove an entire position and its submitted task. The exact catalog
+    // revision is selected from the second session, never a query-string pin.
+    const historyFacts=()=>query(`select jsonb_build_object(
+      'attempts',(select jsonb_agg(to_jsonb(a) order by a.id) from public.learning_attempts a where course_id='${standalone}'),
+      'reviews',(select jsonb_agg(to_jsonb(r) order by r.id) from public.performance_results r where course_id='${standalone}'),
+      'output',(select jsonb_agg(to_jsonb(o)) from private.practice_outputs o where o.id='${retainedOutput.id}'),
+      'states',(select jsonb_agg(to_jsonb(s) order by s.assignment_id) from public.user_assignment_states s where course_id='${standalone}'),
+      'class',(select jsonb_agg(to_jsonb(s) order by s.id) from public.class_task_submissions s where delivery_id='${placement.id}'))`);
+    const oldFacts=historyFacts();
+    for(const key of ["attempts","reviews","states","class","output"])assert.ok(JSON.parse(oldFacts)[key]?.length,key);
+    const byViewer=async actor=>(await call(actor,"catalog-course",standalone,undefined,200,standalone)).course;
+    const oldEdition=await byViewer("second-login");
+    assert.equal(oldEdition.revision,released.revision);
+    assert.equal(oldEdition.editionMap.chapters[0].nodes[0].revisionId,pin.revisionId);
+    const [firstRead,lastRead,localEdge]=[crypto.randomUUID(),crypto.randomUUID(),crypto.randomUUID()];
+    const replacement={...runtime,assignments:[],curriculumCoverages:[firstRead,lastRead].map((nodeId,order)=>({
+      ...runtime.curriculumCoverages[0],nodeId,order,id:nodeId}))};
+    const readState={...emptyCourseAuthoringDraft(standalone),requiredReadings:[firstRead,lastRead],
+      addedKnowledgeCandidates:[firstRead,lastRead].map(id=>({id,title:"Reading",description:"Body",chapterId:"ch"})),
+      addedDependencies:[{id:localEdge,source:firstRead,target:lastRead,relation:"prerequisite",strength:"hard",reason:"Required"}]};
+    const stage=await call(teacher,"save",null,{expectedRevision:stagedPractice.revision,state:readState,previewRuntime:replacement},200,standalone);
+    const reviewed=await courseReadiness(client,standalone,true);
+    await call(teacher,"publish-platform",null,{expectedRevision:stage.revision,readinessDigest:report.digest},409,standalone);
+    assert.equal(historyFacts(),oldFacts);
+    const nextEdition=await call(teacher,"publish-platform",null,{expectedRevision:stage.revision,readinessDigest:reviewed.digest},200,standalone);
+    assert.notEqual(nextEdition.revision,released.revision);
+    assert.equal(historyFacts(),oldFacts);
+    assert.deepEqual(await byViewer("second-login"),oldEdition);
+    const current=await byViewer(stranger);
+    assert.equal(current.revision,nextEdition.revision);
+    assert.equal(current.assignments.length,0);
+    assert.equal(current.editionMap.relations[0].id,localEdge);
+    assert.equal(query(`select count(*) from public.knowledge_edges where id='${localEdge}'`),"0");
+    assert.equal(query(`select count(*) from public.course_assignments where course_id='${standalone}'`),"0");
+    console.log("PASS A59/A72 remove whole position, keep original output, attempts, evaluations, class receipts and frozen course, isolate prerequisite");
+    await (await import("./release-parity")).releaseParity({call,query,teacher,student,room:publication.classId,first:firstRead,last:lastRead,base:replacement,task:runtime.assignments[0]});
+    const copyId="draft-"+crypto.randomUUID();
+    const independent=acceptPlatformReferences(platformReferences({
+        ...emptyCourseAuthoringDraft(standalone),learningNotes:{[firstRead]:"A shorter explanation"},
+      },[firstRead],{nodes:[{id:firstRead,title:"Reading",description:"Body",scope:"global",type:"conceptual",status:"active",
+        currentRevisionId:firstRead+":r1",masteryCriteria:[],provenance:[]}],edges:[],revisions:[]},
+      {...replacement,curriculumCoverages:replacement.curriculumCoverages.slice(0,1)}),
+      {...replacement,curriculumCoverages:replacement.curriculumCoverages.slice(0,1)},()=>copyId);
+    const forkRuntime=applyCourseAuthoringDraft({...replacement,curriculumCoverages:replacement.curriculumCoverages.slice(0,1)},independent);
+    const savedCopy=await call(teacher,"save",null,{expectedRevision:0,state:independent,previewRuntime:forkRuntime},200,standalone);
+    const publicReview=await courseReadiness(client,standalone,true);
+    assert.equal(query(`select scope from public.knowledge_nodes where id='${copyId}'`),"user");
+    const confirmation={expectedRevision:savedCopy.revision,readinessDigest:publicReview.digest};
+    await call(teacher,"publish-platform",null,confirmation,409,standalone);
+    query(`update private.point_reuse_rights set allow_public=false where revision_id='${firstRead}:r1'`);
+    await call(teacher,"publish-platform",null,{...confirmation,confirmPublicCopies:true},409,standalone);
+    query(`update private.point_reuse_rights set allow_public=true where revision_id='${firstRead}:r1'`);
+    await call(teacher,"publish-platform",null,{...confirmation,confirmPublicCopies:true},200,standalone);
+    const publicCopy=(await byViewer(stranger)).editionMap.chapters[0].nodes[0];
+    assert.equal(publicCopy.content,"A shorter explanation");
+    assert.notEqual(publicCopy.id,copyId);
+    assert.equal(query(`select scope from public.knowledge_nodes where id='${copyId}'`),"user");
+    assert.equal(query(`select scope from public.knowledge_nodes where id='${publicCopy.id}'`),"global");
+    assert.equal(historyFacts(),oldFacts);
+    console.log("PASS A58 explicit public copy, denied stale source grant and private version history retained");
+    const editState=emptyCourseAuthoringDraft(standalone);
+    editState.pointReferences={[firstRead]:{revisionId:firstRead+":r1",title:"Reading",description:"Body",supplement:"Course supplement"}};
+    const editRuntime={...replacement,curriculumCoverages:replacement.curriculumCoverages.slice(0,1)};
+    const edit=await call(teacher,"save",null,{expectedRevision:0,state:editState,previewRuntime:editRuntime},200,standalone);
+    await call(teacher,"publish",null,{...publication,course:standalone,revision:edit.revision,taskIds:[],expectedRounds:{},
+      requestId:crypto.randomUUID()},200,standalone);
+    const reviewEdit=await courseReadiness(client,standalone,true);
+    await call(teacher,"publish-platform",null,{expectedRevision:edit.revision,readinessDigest:reviewEdit.digest},200,standalone);
+    query(`begin;
+      insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+        values('${firstRead}:r2','${firstRead}',2,'Reading','Next','conceptual','[]','${teacher}','Next');
+      update public.knowledge_nodes set current_revision_id='${firstRead}:r2',description='Next' where id='${firstRead}';
+      commit;`);
+    const pinnedContent=async()=> (await byViewer(stranger)).editionMap.chapters[0].nodes[0].content;
+    assert.equal(await pinnedContent(),"Body\n\nCourse supplement");
+    const reissued=(await call(student,"mine")).access.find(r=>r.courseId===standalone && r.revision===edit.revision);
+    assert.equal((await call(student,"course-map",reissued.id)).map.chapters[0].nodes[0].content,await pinnedContent());
+    const lifecycle=(status,readinessDigest?,expected=200)=>call(teacher,"catalog-lifecycle",null,
+      {courseId:standalone,lifecycle:status,readinessDigest},expected,standalone);
+    await lifecycle("draft");
+    const reactivation=await call(teacher,"catalog-course",{readinessCourseId:standalone},undefined,200,standalone);
+    await lifecycle("published",reviewEdit.digest,409);
+    await lifecycle("published",reactivation.digest);
+    assert.equal(await pinnedContent(),"Body\n\nCourse supplement");
+    assert.deepEqual(await byViewer("second-login"),oldEdition);
+    await (await import("./refresh-catalog")).refreshCatalog(standalone,await pinnedContent(),copyId);
+    console.log("PASS A58 pinned original and supplement across class, public, source upgrade and catalog reactivation");
     const check=()=>readAssignmentEligibility(client,student,platform,exercise);
     const ready=await check();
     assert.equal(ready.eligibility.canStart,true);

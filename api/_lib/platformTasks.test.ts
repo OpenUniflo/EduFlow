@@ -17,7 +17,7 @@ it("rejects ambiguous positions, missing inputs and cycles",()=>{
   expect(platformTasks({...base,assignments:[task,link("b","a")]})).toHaveLength(2);
 });
 it("omits grading-only values and disallows private inputs in the published projection",()=>{
-  const publish=(input:unknown)=>platformTasks({...base,assignments:[{id:"a",mode:"workflow",workflowTemplateId:"template",
+  const publish=(input:unknown)=>platformTasks({...base,assignments:[{id:"a",mode:"workflow",workflowTemplateId:"template",pointPlacement:task.pointPlacement,
     classPractice:{cases:[{id:"c",name:"case",input,expected:"private"}],minimumRuns:1}}]});
   expect(publish({example:true})[0].practice?.cases).toEqual([{id:"c",name:"case",input:{example:true}}]);
   expect(()=>publish({password:"private"})).toThrow();

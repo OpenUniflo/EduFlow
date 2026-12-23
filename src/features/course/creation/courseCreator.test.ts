@@ -21,7 +21,7 @@ describe("fixed Course Creator pipeline contracts", () => {
     expect(design.scope).toMatchObject({ targetKnowledgeIds: ["target"], prerequisiteKnowledgeIds: ["foundation"] });
     expect(design.assets).toMatchObject({ materialKnowledgeIds: [], microKnowledgeIds: [], assignmentKnowledgeIds: [] });
     expect(result).toMatchObject({ valid: true, fatal: [] });
-    expect(result.warnings).toHaveLength(3);
+    expect(result.warnings).toEqual([]);
   });
 
   it("reports isolated covered capabilities without fabricating same-course relations", () => {

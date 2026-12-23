@@ -16,6 +16,7 @@ import { MATERIAL_COVERAGE_ROLE_PRIORITY } from "../../material/materialCoverage
 import { chapterDisplayNumbers } from "@/shared/learning/chapterNumbering";
 
 export type CourseRuntimeData = {
+  editionMap?:import("../classroom/courseMap").ClassCourseMap;
   course: Course;
   curriculum: CourseCurriculum;
   chapters: CurriculumChapter[];
@@ -243,7 +244,24 @@ function summarizeAssignmentIds(assignmentIds: string[], assignmentStateById: Ma
   return { assignmentIds: uniqueIds, assignmentCount: uniqueIds.length, completedCount, inProgressCount, notStartedCount: uniqueIds.length - completedCount - inProgressCount, progress };
 }
 
+/** Only overlay verified identities within this course. Shared knowledge,
+ * revisions and the learner's independent map remain untouched. */
+export function editionGraph(runtime:CourseRuntimeData,graph:KnowledgeGraph):KnowledgeGraph {
+  const edition=runtime.editionMap;
+  if(!edition)return graph;
+  const points=new Map(edition.chapters.flatMap(ch=>ch.nodes.map(point=>[point.id,point] as const)));
+  const nodes=graph.nodes.map(node=>{
+    const pin=points.get(node.id);
+    return !pin?.revisionId ? node : {...node,title:pin.title,description:pin.content,currentRevisionId:pin.revisionId};
+  });
+  const edges=graph.edges.filter(edge=>edge.relation!=="prerequisite" || !points.has(edge.source) || !points.has(edge.target));
+  for(const relation of edition.relations??[]) if(relation.strength) edges.push({...relation,
+    reason:relation.reason??"",relation:"prerequisite",strength:relation.strength});
+  return {...graph,nodes,edges};
+}
+
 export function buildCourseGraphData(runtime: CourseRuntimeData, userState: UserCourseState | undefined, graph: KnowledgeGraph, userKnowledge: UserKnowledgeRecord[] = [], unlockPolicy: CourseUnlockPolicy = defaultCourseUnlockPolicy): CourseGraphData {
+  graph=editionGraph(runtime,graph);
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
   runtime.curriculumCoverages.forEach((coverage) => {
     if (!nodeById.has(coverage.nodeId)) throw new Error(`Course ${runtime.course.id} cannot resolve visible KnowledgeNode ${coverage.nodeId}`);

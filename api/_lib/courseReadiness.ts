@@ -1,5 +1,4 @@
-import { platformTasks } from "./platformTasks.js";
-import { assertPublicPoints } from "./courseReferences.js";
+import {buildCourseRelease} from "./courseRelease.js";
 import { planCPreview } from "./planCPreview.js";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -17,11 +16,12 @@ export function microEditConflict(message:string) {
   return new ApiError(409,"micro_edit_conflict",reason);
 }
 
-export async function courseReadiness(client: SupabaseClient, courseId: string, draft: boolean, expectedRevision?: number) {
+export async function courseReadiness(client: SupabaseClient, courseId: string, draft: boolean, expectedRevision?: number, prepared?:Awaited<ReturnType<typeof buildCourseRelease>>) {
+  let author:string|undefined;
   let replacementRevision: number | undefined;
   let nodes: string[] | null = null;
   if (draft) {
-    const saved = await client.from("course_authoring_drafts").select("revision,payload").eq("course_id", courseId).maybeSingle();
+    const saved = await client.from("course_authoring_drafts").select("revision,payload,author_user_id").eq("course_id", courseId).maybeSingle();
     if (saved.error) throw saved.error;
     if (expectedRevision !== undefined && saved.data?.revision !== expectedRevision)
       throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请刷新后重新检查。");
@@ -32,14 +32,8 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
       const course = await client.from("courses").select("course_type,class_scoped").eq("id",courseId).single();
       const row = dataOrThrow(course.data,course.error,"Course publication scope");
       if (row?.course_type === "standard" && !row.class_scoped) {
-        const {state,previewRuntime} = saved.data!.payload;
-        // Publication already checked this exact revision. Standalone
-        // readiness requests must reject deadlocks before the SQL preview.
-        if (expectedRevision === undefined) platformTasks(previewRuntime);
-        const links = [...(previewRuntime.assignmentCoverages ?? []), ...(previewRuntime.materialKnowledgeCoverages ?? [])];
-        const paths = state?.microPathsEdited ? state.microPaths ?? [] : [];
-        await assertPublicPoints(client, [...nodes,...links.map(link=>link.nodeId),...paths.map((path:{knowledgeId:string})=>path.knowledgeId)],
-          (state?.addedKnowledgeCandidates ?? []).map((point:{id:string})=>point.id));
+        author=saved.data!.author_user_id;
+        prepared ??= await buildCourseRelease(client,saved.data!.author_user_id,courseId,"public",saved.data!.revision);
       }
     }
   }
@@ -48,8 +42,10 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
   for (let offset=0; ; offset+=500) {
     const query = replacementRevision === undefined
       ? client.rpc("course_assessment_readiness",{p_course:courseId,p_nodes:nodes})
+      : prepared?.publicCopy ? client.rpc("preview_public_copies",{p_course:courseId,p_revision:replacementRevision,p_actor:author,p_copy:prepared.publicCopy})
       : client.rpc("preview_course_assessment_readiness",{p_course:courseId,p_revision:replacementRevision});
     const result = await query.order("node_id").order("id").range(offset,offset+499);
+    if(result.error?.code==="40001")throw new ApiError(409,"copy_changed","副本、来源许可或受众已变更，请重新核对。");
     if (replacementRevision !== undefined && result.error?.code === "PT409")
       throw microEditConflict(result.error.message);
     if (replacementRevision !== undefined && result.error?.code === "23503")
@@ -58,15 +54,16 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
     rows.push(...page);
     if (page.length < 500) break;
   }
+  const scope=prepared?.digest;
   const gaps = rows.filter(row => !row.teaching || (!row.independent_check && !row.work.length));
-  const digest = createHash("sha256").update(JSON.stringify([courseId, rows])).digest("hex");
-  return {total:rows.length, gaps, digest, teaching:rows.filter(row => row.teaching).length,
+  const digest = createHash("sha256").update(JSON.stringify(scope ? [courseId,scope,rows] : [courseId,rows])).digest("hex");
+  return {...(scope?{releaseReviewed:true}:{}),total:rows.length, gaps, digest, teaching:rows.filter(row => row.teaching).length,
     independentChecks:rows.filter(row => row.independent_check).length, works:rows.filter(row => row.work.length).length};
 }
 
-export function requireReviewedReadiness(report: {total:number; gaps:readonly unknown[]; digest:string}, digest: unknown) {
-  if (!report.total) throw new ApiError(422,"course_standards_missing","请先确定课程目标与学习标准。");
-  if (report.gaps.length && report.digest !== digest)
+export function requireReviewedReadiness(report: {total:number; gaps:readonly unknown[]; digest:string;releaseReviewed?:boolean}, digest: unknown) {
+  if (!report.total && !report.releaseReviewed) throw new ApiError(422,"course_standards_missing","请先确定课程目标与学习标准。");
+  if ((report.gaps.length || report.releaseReviewed) && report.digest !== digest)
     throw new ApiError(409,"course_resource_gaps","课程资源尚未齐备，请查看最新缺口，补充资源或明确确认仅启用已有内容。");
 }
 

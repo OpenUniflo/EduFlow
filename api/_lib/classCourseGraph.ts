@@ -91,7 +91,7 @@ export async function readClassCourseGraph(db: ClassDB, courseId: string, map: C
       const text = issued.get(row.id);
       const ownedByCourse = Array.isArray(row.provenance)
         && row.provenance.some((p: {source?: string; courseId?: string} | null) => p?.source === "class-course" && p.courseId === courseId);
-      if (!text || !(row.scope === "global" || (row.scope === "user" && ownedByCourse))) continue;
+      if (!text || !(row.scope === "global" || (row.scope === "user" && (ownedByCourse || pinned.has(row.id) && pinned.get(row.id)===text.revisionId)))) continue;
       nodes.push({
         id: row.id, type: row.node_type, scope: row.scope, ownerId: row.owner_id ?? undefined,
         currentRevisionId: pinned.get(row.id) ?? text.revisionId ?? row.current_revision_id, status: row.status,

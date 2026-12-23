@@ -9,12 +9,7 @@ export type CourseKnowledgeAssetCoverage = {
 };
 
 export type CourseAssetCoverageIssue = {
-  code:
-    | "missing-assignment-coverage"
-    | "missing-material-coverage"
-    | "micro-coverage-unavailable"
-    | "missing-chapter-outcome"
-    | "missing-final-project";
+  code:"missing-activity"|"missing-assignment-coverage";
   severity: "warning" | "information";
   message: string;
 };
@@ -49,12 +44,12 @@ export type CourseAssetCoverageAudit = {
   };
   finalProjects: {
     count: number;
-    missing: boolean;
   };
   issues: CourseAssetCoverageIssue[];
 };
 
 export function courseAssetCoverageLabel(audit: CourseAssetCoverageAudit) {
+  if (audit.actionability.actionableKnowledgeCount===null) return "学习内容待核对";
   return audit.issues.some((issue) => issue.severity === "warning")
     ? "学习资产待补充"
     : "已配置学习资产";
@@ -74,43 +69,24 @@ function knowledgeCoverage(courseKnowledgeNodeIds: readonly string[], coveredNod
 
 export function auditCourseAssetCoverage(runtime: CourseRuntimeData, options: { microKnowledgeIds?: readonly string[]; practiceEmphasis?: boolean } = {}): CourseAssetCoverageAudit {
   const courseKnowledgeNodeIds = Array.from(new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId))).sort();
-  const assignments = knowledgeCoverage(courseKnowledgeNodeIds, new Set(runtime.assignmentCoverages.map((coverage) => coverage.nodeId)));
+  const assignments = knowledgeCoverage(courseKnowledgeNodeIds, new Set([...runtime.assignmentCoverages.map(coverage=>coverage.nodeId),...runtime.assignments.flatMap(a=>a.pointPlacement?[a.pointPlacement.nodeId]:[])]));
   const materials = knowledgeCoverage(courseKnowledgeNodeIds, new Set(runtime.materialKnowledgeCoverages.map((coverage) => coverage.nodeId)));
   const micro = options.microKnowledgeIds ? knowledgeCoverage(courseKnowledgeNodeIds, new Set(options.microKnowledgeIds)) : null;
-  const actionableKnowledgeNodeIds = micro ? courseKnowledgeNodeIds.filter((nodeId) =>
-    materials.coveredKnowledgeNodeIds.includes(nodeId)
+  const bodies = new Set(runtime.editionMap?.chapters.flatMap(ch=>ch.nodes.filter(p=>p.content.trim()).map(p=>p.id)));
+  const actionableKnowledgeNodeIds = courseKnowledgeNodeIds.filter((nodeId) =>
+    bodies.has(nodeId)
     || assignments.coveredKnowledgeNodeIds.includes(nodeId)
-    || micro.coveredKnowledgeNodeIds.includes(nodeId)
-  ) : [];
+    || micro?.coveredKnowledgeNodeIds.includes(nodeId)
+  );
+  const known = !!micro || courseKnowledgeNodeIds.length===actionableKnowledgeNodeIds.length;
   const outcomeChapterIds = new Set(runtime.chapterOutcomes.map((outcome) => outcome.chapterId));
   const missingChapterIds = runtime.chapters.map((chapter) => chapter.id).filter((chapterId) => !outcomeChapterIds.has(chapterId)).sort();
   const issues: CourseAssetCoverageIssue[] = [];
 
-  if (assignments.missingKnowledgeCount) issues.push({
-    code: "missing-assignment-coverage",
-    severity: "warning",
-    message: `${assignments.missingKnowledgeCount} 个课程学习内容尚无动手任务覆盖`
-  });
-  if (materials.missingKnowledgeCount) issues.push({
-    code: "missing-material-coverage",
-    severity: "warning",
-    message: `${materials.missingKnowledgeCount} 个课程学习内容尚无学习资料覆盖`
-  });
-  issues.push({
-    code: "micro-coverage-unavailable",
-    severity: "information",
-    message: "Micro coverage is not represented by CourseRuntimeData and must be audited through the Micro boundary"
-  });
-  if (missingChapterIds.length) issues.push({
-    code: "missing-chapter-outcome",
-    severity: "warning",
-    message: `${missingChapterIds.length} 个篇章尚未配置篇章成果`
-  });
-  if (!runtime.finalProjects.length) issues.push({
-    code: "missing-final-project",
-    severity: "warning",
-    message: "课程尚未配置最终项目"
-  });
+  if (known && actionableKnowledgeNodeIds.length<courseKnowledgeNodeIds.length)
+    issues.push({code:"missing-activity",severity:"warning",message:"请为缺少内容的学习点补充正文、微学习或实践。"});
+  if (options.practiceEmphasis && assignments.missingKnowledgeCount)
+    issues.push({code:"missing-assignment-coverage",severity:"information",message:"部分学习点未安排实践。"});
 
   return {
     courseId: runtime.course.id,
@@ -133,7 +109,7 @@ export function auditCourseAssetCoverage(runtime: CourseRuntimeData, options: { 
       reason: "CourseRuntimeData has no Micro ownership or coverage relation"
     },
     actionability: {
-      actionableKnowledgeCount: micro ? actionableKnowledgeNodeIds.length : null,
+      actionableKnowledgeCount: known ? actionableKnowledgeNodeIds.length : null,
       actionableKnowledgeNodeIds,
       noExecutableActivities: Boolean(micro && !actionableKnowledgeNodeIds.length)
     },
@@ -148,8 +124,7 @@ export function auditCourseAssetCoverage(runtime: CourseRuntimeData, options: { 
       missingChapterIds
     },
     finalProjects: {
-      count: runtime.finalProjects.length,
-      missing: runtime.finalProjects.length === 0
+      count: runtime.finalProjects.length
     },
     issues
   };

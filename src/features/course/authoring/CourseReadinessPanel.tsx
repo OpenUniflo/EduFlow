@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 
 type Gap={node_id:string;id:string|null;version:number|null;title:string;teaching:boolean;independent_check:boolean;work?:AssessmentWork[]};
-type Report={total:number;digest:string;gaps:Gap[];teaching?:number;independentChecks?:number;works?:number};
+type Report={total:number;releaseReviewed?:boolean;digest:string;gaps:Gap[];teaching?:number;independentChecks?:number;works?:number};
 type Question={prompt:string;options:string[];correct:number;reason:string};
 type ResourceDraft={id:string;items:Array<{id:string;title:string;lesson:string;practice:Question;check:Question|null;work:string;needsTeaching:boolean;needsCheck:boolean}>};
 type Suggestion={lesson:string;assessment:string;passCondition:string};
@@ -25,7 +25,7 @@ export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,o
     void apiRequest<Report>(url).then(value=>{
       if(!active)return;
       setReport(value);
-      if(value.total && !value.gaps.length)onReview(value.digest);
+      if((value.total || value.releaseReviewed) && !value.gaps.length)onReview(value.digest);
     }).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"读取资源失败");});
     return ()=>{active=false;};
   },[url,attempt,onReview]);
@@ -49,7 +49,7 @@ export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,o
   }
   return <section aria-label="个性化学习资源检查">
     <h3>个性化学习资源检查</h3>
-    {report ? <p role="status">{report.total ? `已检查 ${report.total} 项，${report.gaps.length} 项待补。` : "课程尚无可检查的目标。"}</p> : !error && <p role="status">正在核对教学活动、自测与作品评分…</p>}
+    {report ? <p role="status">{report.total ? `已检查 ${report.total} 项，${report.gaps.length} 项待补。` : report.releaseReviewed?"已核对本次发布的学习要求。":"课程尚无可检查的目标。"}</p> : !error && <p role="status">正在核对教学活动、自测与作品评分…</p>}
     {report?.teaching !== undefined && <p>有教学活动 {report.teaching} 项，支持独立自测 {report.independentChecks} 项，可提交作品评分 {report.works} 项。同一标准可以有两种考核方式。</p>}
     {gap && <><label>待补项目<select value={index} disabled={busy} onChange={e=>{setResources(undefined);setIndex(Number(e.target.value));setSuggestion(undefined);}}>
       {report?.gaps.map((item,i)=><option key={JSON.stringify([item.node_id,item.id,item.version])} value={i}>{item.title}</option>)}

@@ -1,3 +1,4 @@
+import {assertSameMaterials} from "./assert-materials";
 import assert from "node:assert/strict";
 import { emptyCourseAuthoringDraft, applyCourseAuthoringDraft, saveArticleDraft } from "../../../src/features/course/authoring/courseAuthoringDraft";
 import { copyReferencedPoint } from "../../../src/features/course/learningPoints/reference";
@@ -75,7 +76,7 @@ export async function checkCopyIsolation(call, query, base, source:string, path:
     assert.equal(next.id,copy);
     assert.equal(next.title,old.title);
     assert.equal(old.materials.length,1);
-    assert.deepEqual(next.materials,old.materials);
+    assertSameMaterials(old,next);
     const order=actor===untouched?[1,2]:[2,1];
     for (const [i,revision] of order.entries()) {
       const before=record(actor);

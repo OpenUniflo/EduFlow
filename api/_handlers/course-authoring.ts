@@ -1,7 +1,8 @@
 import { readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
+import {buildCourseRelease} from "../_lib/courseRelease.js";
 import { platformTasks } from "../_lib/platformTasks.js";
 import { planCPreview } from "../_lib/planCPreview.js";
-import { validateReferenceEdits, resolveReferences } from "../_lib/courseReferences.js";
+import { validateReferenceEdits } from "../_lib/courseReferences.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { microEditConflict, courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
@@ -169,19 +170,18 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const expectedRevision = Number((request.body as { expectedRevision?: unknown }).expectedRevision);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 1) throw new ApiError(400, "invalid_authoring_revision", "A saved draft revision is required");
     const payload=await readAuthoringDraftPayload(server,courseId,expectedRevision);
-    if((payload.state as CourseAuthoringDraftState)?.addedKnowledgeCandidates?.some(c=>c.replacedCoverageIds?.length || c.copiedFrom))
-      throw new ApiError(409,"private_class_copy","本课包含班级专用副本，请在发布到班级时使用。公开发布前请移除副本或重新引用公开学习点。");
-    if (planCPreview()) {
-      const state = payload.state as CourseAuthoringDraftState;
-      await resolveReferences(server, user.id, "public", state, Object.keys(state.pointReferences ?? {}), state);
-    }
+    if((payload.state as CourseAuthoringDraftState)?.addedKnowledgeCandidates?.some(c=>c.replacedCoverageIds?.length || c.copiedFrom)
+        && !(planCPreview() && author.course_type==="standard" && author.author_user_id===user.id && request.body.confirmPublicCopies===true))
+      throw new ApiError(409,"private_class_copy","本课含私有副本，请核对并确认是否将当前内容作为新的公开学习点发布。");
     assertPublishablePreview(payload);
-    const tasks = planCPreview() ? platformTasks(payload.previewRuntime) : undefined;
+    const prepared = planCPreview() && author.course_type==="standard"
+      ? await buildCourseRelease(server,user.id,courseId,"public",expectedRevision) : undefined;
+    const tasks = planCPreview() ? prepared?.projectionTasks ?? platformTasks(payload.previewRuntime) : undefined;
     await assertPublishedH5PReferences(server,payload);
-    requireReviewedReadiness(await courseReadiness(server,courseId,true,planCPreview()?expectedRevision:undefined),request.body.readinessDigest);
+    requireReviewedReadiness(await courseReadiness(server,courseId,true,planCPreview()?expectedRevision:undefined,prepared),request.body.readinessDigest);
     const args={p_course_id:courseId,p_expected_revision:expectedRevision};
     const result = planCPreview()
-      ? await server.rpc("publish_platform_tasks",{...args,p_actor:user.id,p_tasks:tasks})
+      ? await server.rpc(prepared?.publicCopy?"publish_public_copies":"publish_platform_tasks",{...args,...(prepared?.publicCopy?{p_copy:prepared.publicCopy}:{}),p_actor:user.id,p_tasks:tasks,...(prepared?{p_map:prepared.map,p_review_tasks:prepared.tasks}:{})})
       : await server.rpc("publish_course_authoring_draft",args);
     const rows = rpcRows(result, "Course publish");
     if (!rows[0]) throw new ApiError(500, "course_publish_failed", "Course was not published");
