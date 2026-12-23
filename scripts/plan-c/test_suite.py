@@ -126,3 +126,22 @@ class ReplayControls(unittest.TestCase):
              patch('ci_gate.replay_mode',return_value=self.check()), \
              self.assertRaisesRegex(ValueError,'inventory'):
             main(self.path)
+
+    def test_pair_from_old_checkout_and_edited_start_are_rejected(self):
+        from suite import verify_process
+        with self.assertRaisesRegex(ValueError,'candidate'):
+            verify_process(self.path,'preview',dict(self.identity,commit='b'*40))
+        self.save('started',dict(self.process,mode='default'))
+        with self.assertRaisesRegex(ValueError,'metadata'):
+            verify_process(self.path,'preview',self.identity)
+
+    def test_failure_is_traceable_but_not_accepted_by_ci(self):
+        from suite import verify_process
+        self.save('process',dict(self.process,exit=1))
+        self.assertEqual(verify_process(self.path,'preview',self.identity)['exit'],1)
+        with self.assertRaisesRegex(ValueError,'job failed'):
+            self.check()
+        for fields in (dict(exit=False),dict(ended='2026-01-01T00:59:59Z')):
+            self.save('process',dict(self.process,**fields))
+            with self.assertRaisesRegex(ValueError,'interrupted'):
+                self.check()

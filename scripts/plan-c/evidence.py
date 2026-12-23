@@ -99,7 +99,9 @@ def inventory(plan):
 
 
 def freeze():
-    return {'candidate':candidate(), 'obligations':inventory(PLAN.read_text()),
+    from obligations import register
+    cases = inventory(PLAN.read_text())
+    return {'candidate':candidate(), 'obligations':cases, 'verification':register(cases),
             'devices_due_before_production':DEVICES}
 
 
@@ -233,11 +235,15 @@ def main():
         result = freeze()
         ok = result['candidate']['clean']
     elif args.cmd == 'recheck':
-        result = recheck(args.directory, read(args.directory/'ledger.json'), args.ledger_sha256)
+        ledger = read(args.directory/'ledger.json')
+        require(ledger['target'] == candidate(), 'wrong candidate')
+        result = recheck(args.directory, ledger, args.ledger_sha256)
         ok = result['scopedPass']
     else:
         root = args.directory
-        result = replay(read(root/'manifest.json'), read(root/'index.json'), root, args.manifest_sha256)
+        spec = read(root/'manifest.json')
+        require(spec['candidate'] == candidate(), 'wrong candidate')
+        result = replay(spec, read(root/'index.json'), root, args.manifest_sha256)
         ok = result['scopedPass']
     print(encode(result).decode())
     return 0 if ok else 1

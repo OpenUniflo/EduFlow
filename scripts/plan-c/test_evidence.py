@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from evidence import DEVICES, PLAN, SCOPES, digest, encode, inventory, read, replay
+from evidence import candidate, DEVICES, PLAN, SCOPES, digest, encode, inventory, read, replay
 
 HERE = Path(__file__).parent
 
@@ -115,10 +115,27 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn(b'unrecognized arguments', result.stderr)
 
     def test_replay_clean_process(self):
+        # The command-line boundary also compares against the actual checkout.
         self.save('manifest.json', self.spec)
         self.save('index.json', self.index)
         args = [sys.executable,str(HERE.resolve()/'evidence.py'),'replay',str(self.root),
                 '--manifest-sha256',self.pin]
+        stale = subprocess.run(args, cwd=self.root, capture_output=True)
+        self.assertEqual(stale.returncode,2)
+        self.assertIn(b'wrong candidate',stale.stderr)
+        self.identity = candidate()
+        if not self.identity['clean']:
+            # Development trees must reject even correctly pinned, matching evidence.
+            self.spec['candidate']=self.identity
+            with self.assertRaisesRegex(ValueError,'dirty'):
+                self.check()
+            return
+        self.spec['candidate']=self.identity
+        self.pin=args[-1]=self.save('manifest.json',self.spec)['sha256']
+        self.index.update(before=self.identity,after=self.identity,manifest=self.pin)
+        for scope in SCOPES:
+            self.capture(scope,self.expected)
+        self.save('index.json',self.index)
         one = subprocess.check_output(args, cwd=self.root)
         two = subprocess.check_output(args, cwd=self.root)
         self.assertEqual(one,two)

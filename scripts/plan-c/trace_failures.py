@@ -3,8 +3,8 @@ import argparse
 from pathlib import Path
 import sys
 
-from evidence import git, digest, encode, inventory, PLAN, read, require
-from suite import observations, evaluate, expected_files, summarize, settings
+from evidence import candidate, git, digest, encode, inventory, PLAN, read, require
+from suite import observations, evaluate, expected_files, summarize, verify_process
 
 # The full test identity is retained verbatim. These notes explain which contract it now reaches.
 TRACKS = [
@@ -39,6 +39,7 @@ TRACKS = [
 
 
 def trace(baseline, output):
+    identity = candidate()
     files = expected_files()
     cases = inventory(PLAN.read_text())
     results, evidence = {}, {}
@@ -56,9 +57,7 @@ def trace(baseline, output):
                   for file in old['testResults'] for t in file['assertionResults'] if t['status']=='failed'}
         results['old-'+mode]['firstError'] = errors
         folder = output/mode
-        meta = read(folder/'process.json')
-        require(meta['mode'] == mode and meta['config'] == settings(mode), 'incorrect configuration')
-        require(meta['before'] == meta['after'] and meta['before']['clean'], 'dirty candidate')
+        meta = verify_process(folder, mode, identity)
         raw = read(folder/'vitest.json')
         observed = observations(raw,output/'tree')
         require(observed == read(folder/'observations.json'), 'raw test records changed')
@@ -78,6 +77,7 @@ def trace(baseline, output):
         failure = results['old-preview']['firstError'].get((case['title'],case['expected']))
         rows[key] = dict(file=case['title'],name=case['expected'],review=owner,contract=reason,firstError=failure,
                          results={mode:r['historical'][key] for mode,r in results.items()})
+    require(identity == candidate(), 'checkout changed during replay')
     return dict(baseline=original_id,evidence=evidence,history=rows,additionalFailures={
         mode:result['failures'] for mode,result in results.items() if not mode.startswith('old-')},
         suitesPassed=all(results[m]['passed'] for m in ('default','preview')))

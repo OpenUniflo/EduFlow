@@ -90,6 +90,20 @@ def evaluate(meta, results, files, history, snapshot):
                 process=digest(encode(meta)))
 
 
+def verify_process(folder, mode, identity):
+    started = read(folder/'started.json')
+    process = read(folder/'process.json')
+    require(process['before'] == process['after'] == identity and identity['clean'] is True,
+            'wrong candidate')
+    require(process['mode'] == mode and process['config'] == settings(mode), 'wrong configuration')
+    start, end = (datetime.fromisoformat(process[k]) for k in ('started','ended'))
+    require(type(process['exit']) is int and start.tzinfo and end.tzinfo and end >= start,
+            'job interrupted')
+    require(encode({k:v for k,v in process.items() if k not in ('exit','after','ended')}) == encode(started),
+            'job metadata changed')
+    return process
+
+
 def run(mode, out):
     before = candidate()
     require(before['clean'], 'commit the candidate before running the full suite')

@@ -121,7 +121,7 @@ pnpm --version'''
 def replay(folder,pin):
     meta=read(folder/'process.json')
     require(digest(encode(meta))==pin,'untrusted capture index')
-    require(meta['before']==meta['after'] and meta['before']['clean'] is True,'source changed')
+    require(meta['before']==meta['after']==candidate() and meta['before']['clean'] is True,'source changed')
     require(meta['mode']=='local-three-scopes' and meta['target']==meta['targetAfter'],'target changed')
     require(meta['oracle']==digest(Path(__file__).read_bytes()),'wrong verification rules')
     require(meta['exit']==0 and datetime.fromisoformat(meta['ended'])>=datetime.fromisoformat(meta['started']),
