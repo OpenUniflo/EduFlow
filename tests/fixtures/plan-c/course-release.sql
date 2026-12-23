@@ -293,16 +293,32 @@ begin
       perform public.complete_class_point_reading(student,access_id,point);
       raise exception 'Earlier confirmation bypassed a higher threshold';
     exception when sqlstate 'PT409' then null; end;
-    update public.course_authoring_drafts set revision=3,
+    if exists(select from public.effective_class_readings(student) where revision=2)
+       or exists(select from public.effective_class_readings(outsider))
+       or has_function_privilege('authenticated','public.effective_class_readings(uuid)','execute')
+       or has_function_privilege('anon','public.effective_class_readings(uuid)','execute')
+       then raise exception 'Reading credit crossed a threshold, user or role'; end if;
+    update public.course_authoring_drafts set revision=3 where course_id=course;
+    perform public.publish_class_course(teacher,room,course,3,timed,'[]','update',array[student],gen_random_uuid(),'{}');
+    if not exists(select from public.effective_class_readings(student)
+        where revision=3 and node_id=point and completed_at=first_read)
+       or exists(select from public.class_point_readings where student_id=student and revision=3)
+       then raise exception 'Matching reading lost its timestamp or minted a new event'; end if;
+    update public.course_authoring_drafts set revision=4,
       payload=jsonb_set(payload,'{state,learningNotes}',jsonb_build_object(point,'Changed reading')) where course_id=course;
-    perform public.publish_class_course(teacher,room,course,3,
+    perform public.publish_class_course(teacher,room,course,4,
       jsonb_set(timed,'{chapters,0,nodes,0,content}','"Changed reading"'),
       '[]','update',array[student],gen_random_uuid(),'{}');
-    select id into strict access_id from public.class_course_access where class_id=room and student_id=student and revision=3;
+    select id into strict access_id from public.class_course_access where class_id=room and student_id=student and revision=4;
     tick:=public.observe_class_reading(student,access_id,point,(tick->>'token')::uuid);
     if tick->>'elapsed'<>'0' or exists(select from public.class_point_readings where student_id=student and revision>1)
       or not exists(select from public.class_point_readings where student_id=student and revision=1 and completed_at=first_read)
       then raise exception 'Changed reading inherited time or rewrote the original confirmation'; end if;
+    if exists(select from public.effective_class_readings(student) where revision=4)
+       then raise exception 'Changed text inherited a confirmation'; end if;
+    delete from public.teaching_class_members where class_id=room and student_id=student;
+    if exists(select from public.effective_class_readings(student) where class_id=room)
+       then raise exception 'Reading remained visible after withdrawal'; end if;
     raise sqlstate 'ZX002';
   exception when sqlstate 'ZX002' then null;
   end;
