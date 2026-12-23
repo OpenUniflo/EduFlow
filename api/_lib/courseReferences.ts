@@ -20,31 +20,64 @@ export function verifyReference(
   return referenceBody(ref);
 }
 
-/** Only active global points selected by the server may be shared. Never use
- * the draft's cached body, candidate list or provenance as a permission. */
-export async function resolveReferences(db:SupabaseClient, state:CourseAuthoringDraftState,
-  nodes: {id:string;title:string;description:string;current_revision_id:string}[]) {
+type ReusablePoint = {
+  id: string; title: string; description: string; current_revision_id: string;
+  revision_id: string; authored: boolean;
+};
+type Audience = "draft" | "class" | "public";
+
+/** Only the authenticated teacher identity reaches this service-role RPC.
+ * A selected revision is distinct from the current library head. */
+type PinRequest = { nodeId:string; revisionId?:string };
+
+async function readAllowedRevisions(db: SupabaseClient, actor: string, audience: Audience,
+  requests: readonly PinRequest[]) {
+  const pins = new Map(requests.map(pin => [JSON.stringify([pin.nodeId, pin.revisionId]), pin]));
+  return readPointBatches([...pins.keys()], async batch => {
+    const result = await db.rpc("reusable_point_revisions", {
+      p_actor: actor, p_audience: audience,
+      p_points: batch.map(key => {
+        const pin = pins.get(key)!;
+        return { node_id: pin.nodeId, revision_id: pin.revisionId ?? null };
+      }),
+    });
+    return (dataOrThrow(result.data, result.error, "Resolve learning point reuse") ?? []) as ReusablePoint[];
+  });
+}
+
+export function reusablePoints(db: SupabaseClient, actor: string, audience: Audience,
+  ids: readonly string[], pins: CourseAuthoringDraftState["pointReferences"] = {}) {
+  return readAllowedRevisions(db, actor, audience, ids.map(nodeId => ({nodeId, revisionId:pins[nodeId]?.revisionId})));
+}
+
+/** Copies do not carry their source as a placement. Check each original
+ * revision separately, including when duplicating a whole course. */
+async function checkCopySources(db: SupabaseClient, actor: string, audience: Audience, state: CourseAuthoringDraftState) {
+  const copies = state.addedKnowledgeCandidates.flatMap(c => c.copiedFrom ? [c.copiedFrom] : []);
+  if (!copies.length) return;
+  if (copies.some(pin => !pin.nodeId || !pin.revisionId)) throw invalid();
+  const resolved = await readAllowedRevisions(db, actor, audience, copies);
+  const allowed = new Set(resolved.map(row => JSON.stringify([row.id,row.revision_id])));
+  if (copies.some(pin => !allowed.has(JSON.stringify([pin.nodeId,pin.revisionId])))) throw invalid();
+}
+
+export async function resolveReferences(db: SupabaseClient, actor: string, audience: Audience,
+  state: CourseAuthoringDraftState, ids: readonly string[], previous?: CourseAuthoringDraftState) {
+  await checkCopySources(db, actor, audience, state);
   const notes = {...state.learningNotes};
   const references = state.pointReferences ?? {};
-  const global = new Map(nodes.map(node=>[node.id,node]));
-  const ids = Object.keys(references);
-  for (let start=0; start<ids.length; start+=50) {
-    const batch = ids.slice(start,start+50);
-    if (batch.some(id=>!global.has(id) || !references[id]?.revisionId || notes[id]!==undefined)) throw invalid();
-    const result = await db.from("knowledge_node_revisions").select("id,node_id,title,description")
-      .in("id",batch.map(id=>references[id].revisionId));
-    const rows = dataOrThrow(result.data,result.error,"Read pinned point revisions") ?? [];
-    for (const id of batch) {
-      const ref = references[id];
-      notes[id]=verifyReference(ref,rows.find(row=>row.id===ref.revisionId),id);
-      global.get(id)!.title=ref.title;
-    }
-  }
+  if (Object.keys(references).some(id => !ids.includes(id))) throw invalid();
+  const nodes = await reusablePoints(db, actor, audience, ids, references);
+  if (nodes.length !== new Set(ids).size) throw invalid();
   for (const node of nodes) {
-    if (!Object.prototype.hasOwnProperty.call(references,node.id) && notes[node.id]!==undefined && notes[node.id]!==node.description)
-      throw invalid();
+    const ref = references[node.id];
+    if (!ref || notes[node.id] !== undefined) throw invalid();
+    // Only a retained pin may refer to an older edition of another author's work.
+    if (!node.authored && ref.revisionId !== node.current_revision_id &&
+        ref.revisionId !== previous?.pointReferences?.[node.id]?.revisionId) throw invalid();
+    notes[node.id] = verifyReference(ref, { ...node, id: node.revision_id, node_id: node.id }, node.id);
   }
-  return notes;
+  return { nodes, notes };
 }
 
 export function assertSharedEdgesIntact(state:CourseAuthoringDraftState, shared:readonly {id:string}[]) {
@@ -65,13 +98,13 @@ async function checkSharedEdges(db:SupabaseClient,state:CourseAuthoringDraftStat
   }
 }
 
-export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuthoringDraftState,
+export async function validateReferenceEdits(db:SupabaseClient, actor:string, state:CourseAuthoringDraftState,
   previous:CourseAuthoringDraftState | undefined, platformCoverage?:ReadonlySet<string>) {
   const refs=state.pointReferences ?? {};
   const before=previous?.pointReferences ?? {};
   const keys=Object.keys(refs);
   // Platform placements include the published base. The coverage set locates
-  // references, never authorizes them. Active global revisions are checked below.
+  // references, never authorizes them. The server checks source rights below.
   const positioned=(id:string)=>platformCoverage?.has(id) ?? state.addedKnowledgeNodeIds.some(item=>item.nodeId===id);
   const existing=new Set(previous?.addedKnowledgeNodeIds.map(item=>item.nodeId));
   if(!platformCoverage) for(const {nodeId} of state.addedKnowledgeNodeIds) {
@@ -81,20 +114,9 @@ export async function validateReferenceEdits(db:SupabaseClient, state:CourseAuth
   for(const id of Object.keys(before)) {
     if(!Object.prototype.hasOwnProperty.call(refs,id) && positioned(id)) throw invalid();
   }
-  if (!keys.length) return;
-  const nodes = [];
-  for(let i=0;i<keys.length;i+=50) {
-    const batch=keys.slice(i,i+50);
-    const result=await db.from("knowledge_nodes").select("id,title,description,current_revision_id")
-      .eq("scope","global").eq("status","active").in("id",batch);
-    for(const node of dataOrThrow(result.data,result.error,"Verify shared point visibility") ?? []) {
-      const ref=refs[node.id];
-      if(!ref || !positioned(node.id)
-        || (ref.revisionId!==before[node.id]?.revisionId && ref.revisionId!==node.current_revision_id)) throw invalid();
-      nodes.push(node);
-    }
-  }
-  await resolveReferences(db,state,nodes);
+
+  if (keys.some(id => !positioned(id))) throw invalid();
+  await resolveReferences(db, actor, "draft", state, keys, previous);
 }
 
 // A draft candidate can introduce a new identity. It cannot relabel a

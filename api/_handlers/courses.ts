@@ -1,4 +1,4 @@
-import { assertPublicPoints } from "../_lib/courseReferences.js";
+import { assertPublicPoints, validateReferenceEdits } from "../_lib/courseReferences.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
 import {copyClassDraft} from "../_lib/copyClassDraft.js";
@@ -212,6 +212,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const draft=await server.from("course_authoring_drafts").select("payload").eq("course_id",body.copyFrom).eq("author_user_id",user.id).maybeSingle();
       dataOrThrow(draft.data,draft.error,"Copy course draft");
       if (draft.data) cloned=copyClassDraft(draft.data.payload as unknown as Parameters<typeof copyClassDraft>[0],id,title);
+      if (planCPreview() && cloned) {
+        await validateReferenceEdits(server, user.id, cloned.state, cloned.state);
+      }
     }
     const createdAt = new Date().toISOString();
     const courseWrite = await server.from("courses").insert({ id, title, class_scoped:body.classScoped===true, description: body.description?.trim() || title, target_outcome: targetOutcome || null, accent_color: body.accentColor?.trim() || "#7d6ee7", generation_status: "draft", lifecycle: "draft", author_user_id: user.id, revision: "draft-1", created_at: createdAt, updated_at: createdAt }).select("id").maybeSingle();

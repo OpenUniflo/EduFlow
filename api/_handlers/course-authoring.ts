@@ -1,7 +1,7 @@
 import { readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
 import { platformTasks } from "../_lib/platformTasks.js";
 import { planCPreview } from "../_lib/planCPreview.js";
-import { validateReferenceEdits } from "../_lib/courseReferences.js";
+import { validateReferenceEdits, resolveReferences } from "../_lib/courseReferences.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { microEditConflict, courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
@@ -144,10 +144,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       if(author.author_user_id!==user.id) throw new ApiError(403,"reference_owner","仅课程作者可确认班级引用。");
       const positions=(body.previewRuntime as {curriculumCoverages?:{nodeId:string}[]}).curriculumCoverages;
       if(!Array.isArray(positions))throw new ApiError(400,"invalid_positions","课程位置不完整。");
-      await validateReferenceEdits(server,body.state as CourseAuthoringDraftState,
+      await validateReferenceEdits(server,user.id,body.state as CourseAuthoringDraftState,
         previous,new Set(positions.map(c=>c.nodeId)));
     }
-    if (checkRefs) await validateReferenceEdits(server,body.state as CourseAuthoringDraftState,
+    if (checkRefs) await validateReferenceEdits(server,user.id,body.state as CourseAuthoringDraftState,
       previous);
     if (!current) {
       if (expectedRevision !== 0) throw new ApiError(409, "authoring_draft_conflict", "The draft changed in another session. Reload before saving again.");
@@ -171,6 +171,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const payload=await readAuthoringDraftPayload(server,courseId,expectedRevision);
     if((payload.state as CourseAuthoringDraftState)?.addedKnowledgeCandidates?.some(c=>c.replacedCoverageIds?.length || c.copiedFrom))
       throw new ApiError(409,"private_class_copy","本课包含班级专用副本，请在发布到班级时使用。公开发布前请移除副本或重新引用公开学习点。");
+    if (planCPreview()) {
+      const state = payload.state as CourseAuthoringDraftState;
+      await resolveReferences(server, user.id, "public", state, Object.keys(state.pointReferences ?? {}), state);
+    }
     assertPublishablePreview(payload);
     const tasks = planCPreview() ? platformTasks(payload.previewRuntime) : undefined;
     await assertPublishedH5PReferences(server,payload);

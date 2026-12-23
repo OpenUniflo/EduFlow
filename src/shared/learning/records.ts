@@ -1,5 +1,5 @@
 import { atlasEnabled, knowledgePanelHref } from "../atlasVisibility.js";
-import { practiceHref } from "./practiceLink.js";
+import { practiceHref, practiceDestination } from "./practiceLink.js";
 /**
  * Learning records projection.
  *
@@ -527,10 +527,6 @@ function coursePath(courseId: string): string {
   return `/courses/${encodeURIComponent(courseId)}`;
 }
 
-function practicePath(courseId: string, assignmentId: string): string {
-  return `${coursePath(courseId)}/assignments/${encodeURIComponent(assignmentId)}`;
-}
-
 function knowledgePath(courseId: string | undefined, nodeId: string): string {
   return courseId
     ? `${coursePath(courseId)}?focus=knowledge:${encodeURIComponent(nodeId)}`
@@ -912,7 +908,7 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const firstKnowledge = primaryKnowledge.get(assignmentKey);
     const links: RecordLink[] = [];
     const seen = new Set<string>();
-    if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practicePath(courseId, assignmentId) });
+    if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId }) });
     if (courseTitle.has(courseId)) addLink(links, seen, { kind: "course", label: "打开课程", to: coursePath(courseId) });
     if (firstKnowledge && knowledgeTitle.has(firstKnowledge)) addLink(links, seen, { kind: "knowledge", label: "查看知识", to: knowledgePath(courseId, firstKnowledge) });
     if (response && text(response, "kind") === "workflow") {
@@ -974,7 +970,7 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const basisCount = (feedback?.comment ? 1 : 0) + (feedback?.items.length ?? 0);
     const links: RecordLink[] = [];
     const seen = new Set<string>();
-    if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practicePath(courseId, assignmentId) });
+    if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId }) });
     if (courseTitle.has(courseId)) addLink(links, seen, { kind: "course", label: "打开课程", to: coursePath(courseId) });
     if (firstKnowledge && knowledgeTitle.has(firstKnowledge)) addLink(links, seen, { kind: "knowledge", label: "查看知识", to: knowledgePath(courseId, firstKnowledge) });
     if (response && text(response, "kind") === "workflow") {

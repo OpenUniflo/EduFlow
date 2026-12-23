@@ -31,3 +31,13 @@
 - P6a 保留 workflow 的运行与任务身份，输出不等于前置。P3、P4 在 frontend-ui 下合并展示，P9 修订 assistant 的旧术语，保留服务端导航和权限。platform 的 RLS、匿名与密钥边界始终有效。
 
 P0 本地基线通过。typecheck、lint、build、rehearse-local 通过，含恢复、故障回滚和重复回放。只读复查 Vercel Preview 为 prototype 同提交 READY。EduFlow Preview 连接器返回健康状态，272 个迁移版本顺序完全一致，check-isolation 的 11 项偏差为零。未据此推断回调、部署变量和授权行为已验。P1 起逐阶段补验，七项基线反例仍开放。
+
+## P1 身份与授权
+
+- 保留 Course、课程位置、授权、轮次、Attempt 和回执的原身份。按课程 ID 归组，班级范围再按班级 ID 分开。studentPractice、courseCatalog、currentTasks 和 classPointProgress 使用 deliveryVersion 选择轮次。指定历史仅在已授权范围查精确任务和发放。practiceDestination 对平台带 attemptId，对班级带发放及 receipt。记录和评价共享链接构造。A62 的跳转参数已修正，页面刷新与失权留给 P8。
+- 选点、保存、升级、整课复制、班级预检及公开发布对原件调用 reusable_point_revisions。仅服务端可调用。公共库的当前修订与可证明已发班的历史修订按原可复用权限登记，未证明的历史版本不自动授权。后续公共库发布登记对应修订，不重置过期或撤销的许可。教师私有点需有效作者身份和原课程维护权。副本仍须检查来源许可，私有版本不直接允许公开。
+- A61 运行 tests/fixtures/plan-c/reuse-rights.sql（隔离库事务回滚）以及 check-sessions.py 内 reference-upgrade.ts。前者核对角色、私有、未发布历史、受众、到期、撤销、归档和数据库权限。后者以真实会话在另一门课保存私有引用，核对原修订、补充、无意外学生授权、他人不可引用和过期拒绝。P2 补发班落库、公开副本、导入和资源许可，P4a 补地图与缓存联验。
+- A22、46、71 通过 check-mappings.sh 对照原始修订、位置、来源和副本谱系，逐项检查仅追加、确认副本、缺修订、伪造原件、降低条件无副本和错误副本。仅建议复制时结论仍待核。reconcilePointMappings 比较精确目标版本。账本旧格式 1.6 保持兼容，重复回放不创建任何新身份。
+- 恢复方式为撤回应用候选并保留新表与授权记录。旧客户端无法直接操作新权限表。只能在隔离数据库恢复原备份，不删除已落地身份。预览部署时须先应用增量迁移，再切换调用该 RPC 的应用。
+
+P1 本层通过。隔离库 273 项迁移，A61 SQL 事务和 A71 跨语言脚本通过。相关单测 53 个文件 341 项通过，增加复制和发布负例后重跑 3 个文件 34 项通过。最终 typecheck、lint、build 和本地七账号 API 会话均成功（55 条 PASS），构建保留分块体积提醒。该轮未改页面。未执行远端迁移，未据此签收发布与跨端界面。

@@ -1,5 +1,5 @@
 import { satisfiesReceipt } from "@/features/learning/state/pointProgress";
-import { deliveryAt, groupStudentDeliveries } from "./courseCatalog";
+import { deliveriesForEdition } from "@/shared/learning/deliveryVersion";
 import type { ClassCourseMap } from "./courseMap";
 import { orderedCoverage, type CourseStop } from "./courseStops";
 import type { StudentDelivery } from "./model";
@@ -18,7 +18,7 @@ export function studentPractice(
 ) {
   const byTask = courseTaskDeliveries(rows, course);
   const scoped = [...byTask.values()].flat();
-  const latestRevision = Math.max(grantedRevision, groupStudentDeliveries(scoped)[0]?.revision ?? 0);
+  const selected = deliveriesForEdition(scoped, revision, grantedRevision);
   const { sequence, last } = orderedCoverage(map);
   const steps: PracticeStop[] = [];
   let submitted = 0;
@@ -31,7 +31,7 @@ export function studentPractice(
     for (const task of node.tasks) {
       if (last.get(task.id) !== node.id) continue;
       last.delete(task.id);
-      const row = deliveryAt(byTask.get(task.id) ?? [], revision, latestRevision);
+      const row = selected.get(task.id);
       if (!row) continue;
       const receipt = row.latest;
       if (!receipt?.withdrawn_at && (receipt?.status === "submitted" || receipt?.status === "needs_revision")) {

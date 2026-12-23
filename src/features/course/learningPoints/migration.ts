@@ -8,26 +8,66 @@ type Source =
   | { kind: "platform"; runtime: CourseRuntimeData }
   | { kind: "class"; classId: string; courseId: string; revision: number; map: ClassCourseMap; releasedTaskIds: readonly string[] };
 
-/** Only populated from audited source revisions, never from a title or current node. */
+/** Proofs come from audited exports joined to the revision and copy lineage
+ * tables. A changed digest alone is a recommendation, never proof of a copy. */
+type RevisionProof = {
+  nodeId: string;
+  revisionId: string;
+  base: Record<string, unknown>;
+};
+
 export type SourceProof = {
   positionKey: string;
   nodeId: string;
-  revisionId: string;
-  originalDigest: string;
-  // Digest over the retained original steps and rules only. Exclude proven additions.
-  retainedDigest: string;
+  revisionId: string | null;
+  original: unknown;
+  retained: unknown;
+  source?: RevisionProof | null;
+  copyRevisionId?: string | null;
+  copy?: (RevisionProof & { sourceRevisionId: string | null }) | null;
 };
 
-function decision(proofs: readonly SourceProof[], nodeId: string) {
-  const proof = proofs[0];
-  if (proofs.length !== 1 || proof.nodeId !== nodeId || !proof.revisionId.trim() ||
-    ![proof.originalDigest, proof.retainedDigest].every(value => /^[a-f0-9]{64}$/.test(value))) {
-    return { action: "review" as const, reason: "unverified-source" };
+function object(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// PostgreSQL jsonb ignores object key order, but activity and rule order matters.
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, i) => sameJson(item, b[i]));
   }
-  return {
-    action: proof.originalDigest === proof.retainedDigest ? "reference" as const : "copy" as const,
-    sourceRevision: proof.revisionId,
-  };
+  return object(a) && object(b) && Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(k => Object.prototype.hasOwnProperty.call(b, k) && sameJson(a[k], b[k]));
+}
+
+function matchesRevision(base: unknown, revision: RevisionProof) {
+  if (!object(base)) return false;
+  const { activities, requirements, ...metadata } = base;
+  return Array.isArray(activities) && Array.isArray(requirements) &&
+    ["title", "description", "type", "criteria"].every(key => Object.prototype.hasOwnProperty.call(metadata, key)) &&
+    sameJson(metadata, revision.base);
+}
+
+export function decidePointMapping(proofs: readonly SourceProof[], nodeId: string) {
+  const proof = proofs[0];
+  if (proofs.length !== 1 || proof.nodeId !== nodeId || !proof.revisionId?.trim() ||
+      proof.source?.nodeId !== nodeId || proof.source.revisionId !== proof.revisionId ||
+      !matchesRevision(proof.original, proof.source) || !object(proof.retained)) {
+    return { action: "review" as const, reason: "unverified-source", targetRevisionId: null };
+  }
+  const sourceRevision = proof.revisionId;
+  if (sameJson(proof.original, proof.retained)) {
+    return { action: "reference" as const, sourceRevision, targetRevisionId: sourceRevision };
+  }
+  const copy = proof.copy;
+  if (!copy?.nodeId.trim() || copy.nodeId === nodeId || !copy.revisionId.trim() ||
+      copy.revisionId === sourceRevision || copy.revisionId !== proof.copyRevisionId ||
+      copy.sourceRevisionId !== sourceRevision || !matchesRevision(proof.retained, copy)) {
+    return { action: "review" as const, reason: "unverified-copy", recommendation: "copy" as const,
+      sourceRevision, targetRevisionId: null };
+  }
+  return { action: "copy" as const, sourceRevision, targetRevisionId: copy.revisionId };
 }
 
 /** Dry run only. The result cannot confer visibility, record completion or allocate graph nodes. */
@@ -70,12 +110,12 @@ export function planPointMigration(source: Source, proofs: readonly SourceProof[
     const chapterId = lessons.get(row.lessonId)?.chapterId;
     const position = { key, chapterId, lessonId: row.lessonId, nodeId: row.nodeId };
     if (row.courseId !== courseId || !chapterId || !chapters.has(chapterId)) {
-      return { ...position, action: "review" as const, reason: "invalid-position" };
+      return { ...position, action: "review" as const, reason: "invalid-position", targetRevisionId: null };
     }
     const links = byNode.get(row.nodeId) ?? [];
     links.push(key);
     byNode.set(row.nodeId, links);
-    return { ...position, ...decision(evidence.get(key) ?? [], row.nodeId) };
+    return { ...position, ...decidePointMapping(evidence.get(key) ?? [], row.nodeId) };
   });
 
   const released = source.kind === "class" ? new Set(source.releasedTaskIds) : undefined;
@@ -137,8 +177,7 @@ export function reconcilePointMappings(
       review.push(key);
     } else if (previous && (previous.ruleVersion !== "1.6" || previous.sourceDigest !== digest ||
       previous.decision !== position.action ||
-      (position.action === "reference" && previous.targetRevisionId !== position.sourceRevision) ||
-      (position.action === "copy" && (!previous.targetRevisionId || previous.targetRevisionId === position.sourceRevision)))) {
+      previous.targetRevisionId !== position.targetRevisionId)) {
       conflicts.add(key);
     } else if (position.action === "review") {
       review.push(key);

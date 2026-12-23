@@ -9,7 +9,7 @@ import type { UserKnowledgeStatus } from "@/features/profile/types";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { CourseMapNode, ClassCourseMap } from "./courseMap";
 import type { StudentDelivery } from "./model";
-import { deliveryAt, newestFirst } from "@/shared/learning/deliveryVersion";
+import { deliveriesForEdition, selectDelivery, newestFirst } from "@/shared/learning/deliveryVersion";
 export { deliveryAt } from "@/shared/learning/deliveryVersion";
 import { studentTaskStatus } from "./studentCourseTasks";
 
@@ -295,10 +295,10 @@ export function classroomCourseState(
 ): UserCourseState {
   const assignmentStates: Record<string, UserAssignmentState> = {};
   const ordered = [...deliveries].sort(newestFirst);
+  const selected = deliveriesForEdition(ordered, revision, context?.currentRevision);
   for (const task of map.chapters.flatMap((chapter) => chapter.nodes.flatMap((node) => node.tasks))) {
     if (assignmentStates[task.id]) continue;
-    const rows = ordered.filter((delivery) => delivery.taskId === task.id);
-    const current = deliveryAt(rows, revision, context?.currentRevision ?? ordered[0]?.revision);
+    const current = selected.get(task.id);
     if (!current) continue;
     assignmentStates[task.id] = {
       assignmentId: task.id,
@@ -362,10 +362,8 @@ export function buildClassroomCourseSource(input: {
     chapter.nodes.map((node) => [node.id, node.materials] as const)
   ));
   const deliveriesForTask = (taskId: string) => ordered.filter((delivery) => delivery.taskId === taskId);
-  const currentDelivery = (taskId: string) => {
-    const rows = deliveriesForTask(taskId);
-    return deliveryAt(rows, input.revision, ordered[0]?.revision);
-  };
+  const currentDelivery = (taskId: string, deliveryId?: string) =>
+    selectDelivery(ordered, input, input.revision, taskId, deliveryId);
   return {
     courseId: input.courseId,
     deliveryId: input.deliveryId,
@@ -385,7 +383,7 @@ export function buildClassroomCourseSource(input: {
     currentDelivery,
     materialsForNode: (nodeId) => nodeMaterials.get(nodeId) ?? [],
     openTask: (taskId, deliveryId) => {
-      const target = deliveryId ? ordered.find((delivery) => delivery.id === deliveryId && delivery.taskId === taskId) : currentDelivery(taskId);
+      const target = currentDelivery(taskId, deliveryId);
       if (target) input.openDelivery(target.id);
     }
   };

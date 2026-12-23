@@ -1,7 +1,7 @@
 import {expect,it} from "vitest";
 import {emptyCourseAuthoringDraft,addExistingKnowledge} from "../../src/features/course/authoring/courseAuthoringDraft";
 import {copyReferencedPoint,updateReferencedPoint} from "../../src/features/course/learningPoints/reference";
-import {assertPublicPoints,assertSharedEdgesIntact,verifyReference,validateReferenceEdits} from "./courseReferences";
+import {resolveReferences,assertPublicPoints,assertSharedEdgesIntact,verifyReference,validateReferenceEdits} from "./courseReferences";
 
 const source={node_id:"p",id:"rev",title:"Point",description:"Original"};
 const ref={revisionId:"rev",title:"Point",description:"Original",supplement:"Addition"};
@@ -25,11 +25,11 @@ it("creates an independent draft identity with course additions and no inherited
   expect(()=>copyReferencedPoint(copy,"p","draft-next","")).toThrow();
 });
 it("rejects attempts to unpin an existing position",async()=>{
-  await expect(validateReferenceEdits({} as never,{...draft,pointReferences:{}},draft)).rejects.toThrow();
+  await expect(validateReferenceEdits({} as never,"teacher",{...draft,pointReferences:{}},draft)).rejects.toThrow();
 });
 
 it("does not accept a new shared position without a pinned revision",async()=>{
-  await expect(validateReferenceEdits({} as never,{...draft,pointReferences:{}},undefined))
+  await expect(validateReferenceEdits({} as never,"teacher",{...draft,pointReferences:{}},undefined))
     .rejects.toMatchObject({code:"reference_changed"});
 });
 it("protects original prerequisites from deletion and same-id overrides, allowing course additions",()=>{
@@ -77,9 +77,9 @@ it("moves only local, unpublished supplements when copying a class point",()=>{
 it("keeps platform pins until the last position goes away",async()=>{
   for(const pointReferences of [undefined,{}]) {
     const next={...draft,pointReferences};
-    await expect(validateReferenceEdits({} as never,next,draft,new Set(["p"])))
+    await expect(validateReferenceEdits({} as never,"teacher",next,draft,new Set(["p"])))
       .rejects.toMatchObject({code:"reference_changed"});
-    await expect(validateReferenceEdits({} as never,next,draft,new Set())).resolves.toBeUndefined();
+    await expect(validateReferenceEdits({} as never,"teacher",next,draft,new Set())).resolves.toBeUndefined();
   }
 });
 
@@ -97,4 +97,25 @@ it("keeps private and retired identities out of public placements and candidate 
     await expect(assertPublicPoints(db,[id],[id])).rejects.toMatchObject({code:"course_knowledge_invalid"});
   }
   await expect(assertPublicPoints(db,["open","open","new"],["new"])).resolves.toBeUndefined();
+});
+
+it("A61 rechecks every copied revision even after the source position was removed", async () => {
+  const copy = copyReferencedPoint(draft,"p","draft-copy","Edited");
+  const calls: unknown[] = [];
+  const db = { rpc: (name:string,args:unknown) => {
+    calls.push([name,args]);
+    return {data:[]};
+  }} as never;
+  await expect(validateReferenceEdits(db,"teacher",copy,draft)).rejects.toMatchObject({code:"reference_changed"});
+  expect(calls).toEqual([["reusable_point_revisions",{
+    p_actor:"teacher",p_audience:"draft",p_points:[{node_id:"p",revision_id:"rev"}],
+  }]]);
+});
+
+it("A61 checks a fixed revision independently for public and classroom audiences", async () => {
+  const row={id:"p",title:source.title,description:source.description,current_revision_id:"new",revision_id:"rev",authored:false};
+  const db={rpc:(_:string,args:{p_audience:string})=>({data:args.p_audience==="class"?[row]:[]})} as never;
+  await expect(resolveReferences(db,"teacher","class",draft,["p"],draft)).resolves.toMatchObject({notes:{p:"Original\n\nAddition"}});
+  await expect(resolveReferences(db,"teacher","public",draft,["p"],draft)).rejects.toMatchObject({code:"reference_changed"});
+  await expect(resolveReferences(db,"teacher","class",draft,["p"])).rejects.toMatchObject({code:"reference_changed"});
 });

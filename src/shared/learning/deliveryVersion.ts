@@ -71,3 +71,37 @@ export function issuedOutputSources(
   return rows.filter(row => row.revision === revision && row.roundNumber === round && sources.has(row.taskId))
     .map(row => ({ id: row.taskId, title: row.title }));
 }
+
+type CourseScope = { classId: string; courseId: string };
+type IssuedTask = DeliveryVersion & CourseScope & { taskId: string };
+
+export function issuedTaskKey(d: CourseScope & { taskId: string }) {
+  return JSON.stringify([d.classId, d.courseId, d.taskId]);
+}
+
+export function currentDeliveries<T extends IssuedTask>(rows: readonly T[]) {
+  const scopes = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.classId, row.courseId]);
+    const scoped = scopes.get(key);
+    if (scoped) scoped.push(row);
+    else scopes.set(key, [row]);
+  }
+  return [...scopes.values()].flatMap(scoped => {
+    const revision = [...scoped].sort(newestFirst)[0].revision;
+    return [...deliveriesForEdition(scoped, revision).values()];
+  });
+}
+
+/** Resolve only within the authorized course. Never substitute a newer
+ * delivery for a missing explicit selection, including on a stale bookmark. */
+export function selectDelivery<T extends IssuedTask>(
+  rows: readonly T[], scope: CourseScope, revision: number, taskId: string,
+  deliveryId?: string, grantedRevision = 0,
+) {
+  const scoped = rows.filter(row => row.classId === scope.classId && row.courseId === scope.courseId);
+  if (deliveryId !== undefined) {
+    return scoped.find(row => row.taskId === taskId && row.id === deliveryId);
+  }
+  return deliveriesForEdition(scoped, revision, grantedRevision).get(taskId);
+}

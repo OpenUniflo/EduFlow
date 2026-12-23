@@ -39,3 +39,19 @@ export function decodePracticeLink(value: string | null | undefined): PracticeLi
 export function practiceHref(courseId: string, assignmentId: string): string {
   return `/?practice=${encodeURIComponent(encodePracticeLink(courseId, assignmentId))}`;
 }
+
+/** The platform keeps its real assignment/attempt identity. Only classroom
+ * deliveries have a round and a receipt, resolved on the server at open. */
+export type PracticeDestination =
+  | { kind: "platform"; courseId: string; assignmentId: string; attemptId?: string }
+  | { kind: "class"; deliveryId: string; receiptId?: string };
+
+export function practiceDestination(target: PracticeDestination) {
+  if (target.kind === "class") {
+    const query = new URLSearchParams({ task: target.deliveryId });
+    if (target.receiptId !== undefined) query.set("receipt", target.receiptId);
+    return "/classwork/" + encodeURIComponent(target.deliveryId) + "/course?" + query;
+  }
+  const path = "/courses/" + encodeURIComponent(target.courseId) + "/assignments/" + encodeURIComponent(target.assignmentId);
+  return target.attemptId === undefined ? path : path + "?attemptId=" + encodeURIComponent(target.attemptId);
+}

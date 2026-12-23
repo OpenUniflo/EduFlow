@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { issuedOutputSources, prerequisiteDeliveries } from "./deliveryVersion";
+import { currentDeliveries, selectDelivery, issuedOutputSources, prerequisiteDeliveries } from "./deliveryVersion";
 
 describe("class prerequisite identity", () => {
   const old = { taskId: "a", revision: 2, id: "old", publishedAt: "2026-01-02", roundNumber: 1 };
@@ -30,4 +30,17 @@ describe("class prerequisite identity", () => {
     expect(prerequisiteDeliveries([old, next], 2, ["b", "a"])).toEqual([undefined, "old"]);
     expect(prerequisiteDeliveries([old, next], 1, ["a"])).toEqual([undefined]);
   });
+});
+
+it("isolates two classes and keeps an explicit historic delivery or fails closed", () => {
+  const base = { classId:"a", courseId:"c", taskId:"t", revision:1, publishedAt:"2026-01-01" };
+  const first = {...base, id:"first", roundNumber:1};
+  const second = {...base, id:"second", roundNumber:2};
+  const other = {...first, id:"other", classId:"b"};
+  const rows = [first, other, second];
+  expect(currentDeliveries(rows)).toEqual([second, other]);
+  expect(selectDelivery(rows, base, 1, "t")).toEqual(second);
+  expect(selectDelivery(rows, base, 1, "t", "first")).toEqual(first);
+  for (const id of ["", "missing", "other"]) expect(selectDelivery(rows, base, 1, "t", id)).toBeUndefined();
+  expect(selectDelivery(rows, base, 1, "different", "first")).toBeUndefined();
 });

@@ -171,6 +171,17 @@ describe("records row mapping", () => {
     liveWorkflows: [{ runId: "run1", workflowId: "w1" }]
   };
 
+  it("A62 keeps distinct attempts on both submission and evaluation links", () => {
+    const events = mapRecordEvents({ ...base, attempts: [
+      ...base.attempts, { ...base.attempts[0], id: "first:1", attempt_number: 1 },
+    ]});
+    const links = events.filter(e => ["practice","evaluation"].includes(e.type))
+      .map(e => [e.id, new URL(e.links[0].to, "http://localhost").searchParams.get("attemptId")]);
+    expect(links).toHaveLength(3);
+    expect(links).toContainEqual(["practice:first:1", "first:1"]);
+    expect(links.filter(([,id]) => id === "at1")).toHaveLength(2);
+  });
+
   it("maps four real event types, skips pending evaluations and keeps only available links", () => {
     const events = mapRecordEvents(base);
     expect(events.map((item) => item.type).sort()).toEqual(["evaluation", "micro", "practice", "route"]);

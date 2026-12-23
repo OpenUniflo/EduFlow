@@ -4,20 +4,48 @@ import { planPointMigration, reconcilePointMappings } from "./migration";
 
 const platform = { kind: "platform" as const, runtime };
 const coverage = runtime.curriculumCoverages[0];
+const base = { title: "Sample", description: "", type: "concept", criteria: [] };
+const original = { ...base, activities: ["activity"], requirements: [30] };
 const proof = {
   positionKey: planPointMigration(platform).positions[0].key,
-  nodeId: coverage.nodeId, revisionId: "original", originalDigest: "a".repeat(64), retainedDigest: "a".repeat(64),
+  nodeId: coverage.nodeId, revisionId: "original", original, retained: original,
+  source: { nodeId: coverage.nodeId, revisionId: "original", base },
 };
 
 describe("P1 learning point dry run", () => {
   it("A46 preserves verified additions, separates changed content and quarantines missing evidence", () => {
     expect(planPointMigration(platform).positions[0].action).toBe("review");
     expect(planPointMigration(platform, [proof])).toMatchObject({ unresolved: 0, positions: [{ action: "reference" }] });
-    const changed = { ...proof, retainedDigest: "b".repeat(64) };
-    expect(planPointMigration(platform, [changed]).positions[0].action).toBe("copy");
+    const changed = { ...proof, retained: { ...original, requirements: [1] } };
+    expect(planPointMigration(platform, [changed]).positions[0]).toMatchObject({
+      action: "review", reason: "unverified-copy", recommendation: "copy", targetRevisionId: null,
+    });
     expect(planPointMigration(platform, [proof, changed]).positions[0].action).toBe("review");
     expect(planPointMigration(platform, [{ ...proof, nodeId: "another" }]).unresolved).toBe(1);
-    expect(planPointMigration(platform, [{ ...proof, retainedDigest: "" }]).unresolved).toBe(1);
+    expect(planPointMigration(platform, [{ ...proof, retained: null }]).unresolved).toBe(1);
+  });
+
+  it("A71 requires independent copy lineage, exact metadata and the same ledger target", () => {
+    const copy = { nodeId: "new", revisionId: "target", sourceRevisionId: "original", base };
+    const edited = { ...proof, retained: { ...original, activities: [] }, copy, copyRevisionId: "target" };
+    const plan = planPointMigration(platform, [edited]);
+    expect(plan).toMatchObject({ unresolved: 0, positions: [{ action: "copy", targetRevisionId: "target" }] });
+    for (const patch of [{ nodeId: proof.nodeId }, { revisionId: "different" }, { sourceRevisionId: null },
+        { base: { ...base, description: "different" } }]) {
+      expect(planPointMigration(platform, [{ ...edited, copy: { ...copy, ...patch } }]).positions[0])
+        .toMatchObject({ action: "review", reason: "unverified-copy" });
+    }
+    const key = proof.positionKey;
+    const sourceDigest = "a".repeat(64);
+    const record = { sourceEnvironment: "local", positionKey: key, ruleVersion: "1.6",
+      sourceDigest, decision: "copy" as const, targetRevisionId: "target" };
+    const digests = new Map([[key, sourceDigest]]);
+    expect(reconcilePointMappings("local", plan, digests, [record])).toMatchObject({ skip: [key], ready: true });
+    expect(reconcilePointMappings("local", plan, digests, [{...record, targetRevisionId: "other"}]))
+      .toMatchObject({ conflicts: [key], ready: false });
+    const forged = { ...original, criteria: ["forged"] };
+    expect(planPointMigration(platform, [{ ...proof, original: forged, retained: forged }]).positions[0])
+      .toMatchObject({ action: "review", reason: "unverified-source" });
   });
 
   it("never applies another course revision's evidence", () => {
@@ -61,9 +89,9 @@ describe("P1 learning point dry run", () => {
 describe("migration ledger reconciliation", () => {
   const plan = planPointMigration(platform, [proof]);
   const key = proof.positionKey;
-  const digests = new Map([[key, proof.originalDigest]]);
+  const digests = new Map([[key, "a".repeat(64)]]);
   const record = { sourceEnvironment: "isolated", positionKey: key, ruleVersion: "1.6",
-    sourceDigest: proof.originalDigest, decision: "reference" as const, targetRevisionId: proof.revisionId };
+    sourceDigest: "a".repeat(64), decision: "reference" as const, targetRevisionId: proof.revisionId };
   it("isolates environments and skips exactly verified replays", () => {
     expect(reconcilePointMappings("other", plan, digests, [record])).toMatchObject({ insert: [key], ready: true });
     expect(reconcilePointMappings("isolated", plan, digests, [record])).toMatchObject({ skip: [key], insert: [], ready: true });

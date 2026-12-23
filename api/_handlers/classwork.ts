@@ -7,7 +7,7 @@ import { outputConnections,type OutputUse } from "../../src/features/course/lear
 import { readOutputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
 import { readClassMapPage } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
-import { assertSharedEdgesIntact, resolveReferences } from "../_lib/courseReferences.js";
+import { assertSharedEdgesIntact, reusablePoints, resolveReferences } from "../_lib/courseReferences.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { issuedMicroVersion, courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
 import { chapterScope } from "../../src/features/course/classroom/chapterScope.js";
@@ -132,24 +132,21 @@ async function draft(db: DB, actor: string, courseId: string) {
   const covered = [
     ...new Set(runtime.curriculumCoverages.map((c) => c.nodeId)),
   ];
-  const nodes = await readPointBatches(covered,async batch=>
-    data(
-      await db
-        .from("knowledge_nodes")
-        .select("id,title,description,current_revision_id")
-        .eq("status", "active")
-        .eq("scope", "global")
-        .in("id", batch),
-    ) ?? []);
   const candidates = state.addedKnowledgeCandidates.filter(
     (n) => covered.includes(n.id) && n.id.startsWith("draft-"),
   );
   const preview = planCPreview();
-  if(preview && nodes.some(n=>!state.pointReferences?.[n.id]))
+  const sharedIds = covered.filter(id => !candidates.some(n => n.id === id));
+  if (preview && sharedIds.some(id => !state.pointReferences?.[id]))
     throw new ApiError(409,"reference_review_required","请先在课程中核对旧版学习点来源，再发布。");
-  const notes = preview ? await resolveReferences(db,state,nodes) : state.learningNotes;
-  if (preview && covered.some(id=>!nodes.some(n=>n.id===id) && !candidates.some(n=>n.id===id)))
-    throw new ApiError(409,"point_unavailable","课程包含已不可用的学习点，请先核对。");
+  const { nodes, notes } = preview
+    ? await resolveReferences(db, actor, "class", state, sharedIds, state)
+    : {
+        nodes: await readPointBatches(covered, async batch => data(await db.from("knowledge_nodes")
+          .select("id,title,description,current_revision_id").eq("status","active").eq("scope","global")
+          .in("id",batch)) ?? []),
+        notes: state.learningNotes,
+      };
   const facts = new Map(
     [...candidates, ...nodes].map((n) => [
       n.id,
@@ -422,7 +419,7 @@ export default handleApi(async (req, res) => {
   }
   if (op === "reusable-knowledge") {
     const id=parse(z.string().min(1).max(256),req.query.id);
-    const node=data(await db.from("knowledge_nodes").select("id,title,description,current_revision_id").eq("id",id)
+    const node=preview ? (await reusablePoints(db, actor, "draft", [id]))[0] : data(await db.from("knowledge_nodes").select("id,title,description,current_revision_id").eq("id",id)
       .eq("status","active").eq("scope","global").maybeSingle());
     if (req.query.copyRevision !== undefined) {
       if (!preview || !node || !node.current_revision_id || node.current_revision_id !== req.query.copyRevision)

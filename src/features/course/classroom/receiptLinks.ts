@@ -1,3 +1,5 @@
+import { practiceDestination } from "../../../shared/learning/practiceLink.js";
+import { issuedTaskKey } from "../../../shared/learning/deliveryVersion.js";
 import type { PracticeReceipt } from "./model";
 import type { WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
 
@@ -24,11 +26,11 @@ export function receiptWorkflowSummaries(receipts: ClassReceiptSummary[]): Workf
 
 export function receiptTaskKey(receipt: ClassReceiptSummary) {
   if (!receipt.classId || !receipt.courseId || !receipt.taskId) return receipt.delivery;
-  return JSON.stringify([receipt.classId, receipt.courseId, receipt.taskId]);
+  return issuedTaskKey(receipt);
 }
 
 export function receiptUrl(delivery: string, id: string) {
-  return "/classwork/" + encodeURIComponent(delivery) + "/course?" + new URLSearchParams({task: delivery, receipt: id});
+  return practiceDestination({ kind: "class", deliveryId: delivery, receiptId: id });
 }
 
 /** A submission selects a frozen revision of a real workflow in the standard work route. */

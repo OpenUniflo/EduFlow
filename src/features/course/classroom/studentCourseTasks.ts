@@ -1,4 +1,4 @@
-import { roundOrder } from "@/shared/learning/deliveryVersion";
+export { currentDeliveries as currentTasks, issuedTaskKey as deliveryKey } from "@/shared/learning/deliveryVersion";
 export { roundOrder } from "@/shared/learning/deliveryVersion";
 import type { StudentDelivery } from "./model";
 
@@ -32,18 +32,6 @@ export function courseTaskDeliveries(
   return byTask;
 }
 
-export function deliveryKey(d: StudentDelivery) {
-  return JSON.stringify([d.classId, d.courseId, d.taskId]);
-}
-export function currentTasks(rows: readonly StudentDelivery[]) {
-  const groups = new Map<string, StudentDelivery>();
-  for (const row of rows) {
-    const key = deliveryKey(row),
-      previous = groups.get(key);
-    if (!previous || roundOrder(row, previous) < 0) groups.set(key, row);
-  }
-  return [...groups.values()];
-}
 export function roundLabel(d: StudentDelivery) {
   return "第 " + (d.roundNumber ?? 1) + " 轮 · 题面 v" + d.revision;
 }

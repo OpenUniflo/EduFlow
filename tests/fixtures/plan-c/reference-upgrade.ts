@@ -152,6 +152,35 @@ export async function checkReferenceUpgrade(call, query, base) {
   assert.deepEqual((await edition(0)).point,first.point);
   assert.deepEqual(await call("second-login","own-submission",receipt.id),history);
   await call(stranger,"own-submission",receipt.id,undefined,404);
+  // Q3: saving a reference in another owned draft keeps both identities.
+  // The original is a private copy, so the source license still matters.
+  const privatePin = await call(teacher,"reusable-knowledge",copy);
+  assert.equal(privatePin.reference.description,copied.point.content);
+  assert.equal((await call(other,"reusable-knowledge",copy)).title,null);
+  const second = crypto.randomUUID();
+  query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+    values('${second}','Second','','1','${teacher}',true,'draft')`);
+  const secondary = emptyCourseAuthoringDraft(second);
+  secondary.addedChapters = [{id:"new",courseId:second,order:0,title:"Chapter",description:""}];
+  secondary.addedKnowledgeNodeIds = [{nodeId:copy,chapterId:"new"}];
+  secondary.pointReferences = {[copy]:{...privatePin.reference,supplement:"Another addition"}};
+  const secondaryRuntime = {...runtime,course:{...runtime.course,id:second},curriculum:{...runtime.curriculum,courseId:second}};
+  const saveSecondary = (expectedRevision:number,expected:number) => call(teacher,"save",null,{
+    state:secondary,expectedRevision,previewRuntime:applyCourseAuthoringDraft(secondaryRuntime,secondary)
+  },expected,second);
+  await saveSecondary(0,200);
+  const another = (await call(teacher,"preview",null,undefined,200,second)).map.chapters[0].nodes[0];
+  assert.equal(another.id,copy);
+  assert.equal(another.revisionId,privatePin.reference.revisionId);
+  assert.equal(another.content,copied.point.content+"\n\nAnother addition");
+  assert.ok(!(await call(student,"mine")).access.some(a=>a.courseId===second));
+  query(`update private.point_reuse_rights set allow_class=false where revision_id='${source}:2'`);
+  await call(teacher,"preview",null,undefined,409,second);
+  query(`update private.point_reuse_rights set expires_at=now()-interval '1 day' where revision_id='${source}:2'`);
+  assert.equal((await call(teacher,"reusable-knowledge",copy)).title,null);
+  await saveSecondary(1,409);
+  query(`update private.point_reuse_rights set allow_class=true,expires_at=null where revision_id='${source}:2'`);
+  console.log("PASS A61 private cross-course pin, unauthorized teacher, target audience and expired permission");
   // A whole-course copy must retain the local output field, never the student's
   // previous work. Source lesson, task and point identities belong to the old course.
   const request = {classScoped:true,copyFrom:course,title:"New draft"};
