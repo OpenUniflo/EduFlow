@@ -42,6 +42,7 @@ class IntegrationGate(TestCase):
 
     def test_both_browsers_must_observe_independent_accounts_even_with_a_new_index(self):
         for edit in [lambda r:r.pop(),
+                     lambda r:r[0].update(comment='extra'),
                      lambda r:r[0].update(engine='firefox'),
                      lambda r:r[0]['before'].update(commit='b'*40),
                      lambda r:r[1]['bundles'].update(Micro='a'*64),

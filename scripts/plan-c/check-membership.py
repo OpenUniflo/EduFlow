@@ -136,7 +136,9 @@ def check(browser, bundle, micro):
 def verify(rows, identity):
     require([row['engine'] for row in rows] == ['chromium', 'firefox'], 'missing browser run')
     for row in rows:
-        require(row['before'] == identity and row['version'], 'wrong browser candidate')
+        require(set(row) == {'before','engine','version','bundles','observations'}, 'unknown browser fields')
+        require(row['before'] == identity and re.fullmatch(r'[0-9]+(?:\.[0-9]+)*',row['version']),
+                'wrong browser candidate')
         require(row['bundles'] == rows[0]['bundles'] and set(row['bundles']) == {'Progress','Micro'}
                 and all(re.fullmatch('[0-9a-f]{64}', pin) for pin in row['bundles'].values()), 'different browser bundles')
         require(encode(row['observations']) == encode(dict(membership=EXPECTED, micro=MICRO_EXPECTED)),

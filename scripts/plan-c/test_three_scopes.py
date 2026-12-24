@@ -2,7 +2,8 @@
 import unittest
 from copy import deepcopy
 from evidence import SCOPES, digest
-from three_scopes import verify, EVENTS
+from three_scopes import verify, EVENTS, export_rows
+from evidence import encode
 
 
 def example():
@@ -29,6 +30,20 @@ def example():
 
 
 class ThreeScopeControls(unittest.TestCase):
+    def test_export_omits_console_and_rejects_extra_fields(self):
+        rows=example()
+        def lines():
+            return b'PASS private sample\n'+b'\n'.join(b'PLAN_C_SCOPE '+encode(r) for r in rows)
+        self.assertEqual(export_rows(lines()),encode(rows))
+        rows[0]['comment']='private'
+        with self.assertRaisesRegex(ValueError,'measurement fields'):
+            export_rows(lines())
+        del rows[0]['comment']
+        rows[6]['history'][0]['account']='private'
+        with self.assertRaisesRegex(ValueError,'receipt fields'):
+            export_rows(lines())
+
+
     def test_measured_clocks_are_independent(self):
         self.assertEqual(verify(example())['observations'],27)
 

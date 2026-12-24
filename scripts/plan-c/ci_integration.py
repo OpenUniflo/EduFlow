@@ -43,16 +43,15 @@ def collect(folder, expected):
         subprocess.run(['bash','scripts/plan-c/check-access.sh'], cwd=ROOT, check=True)
         with (stage/'browser.jsonl').open('xb') as report:
             subprocess.run([sys.executable, str(BROWSER)], cwd=ROOT, stdout=report, check=True)
-        pin = capture(stage/'scopes')
+        pin = capture(stage/'scopes', observations_only=True)
         report = dict(context=expected, scopes=pin, browser=digest((stage/'browser.jsonl').read_bytes()))
         (stage/'index.json').write_bytes(encode(report))
         checksum = digest(encode(report))
         check(stage, checksum, expected)
         require(context() == expected, 'integration candidate changed')
-        trace = (stage/'scopes'/'trace.log').read_bytes()
-        require(all(line.startswith((b'PLAN_C_SCOPE ',b'PASS ')) for line in trace.splitlines()),
-                'unexpected session output, omit raw trace')
-        shutil.copytree(stage, folder)
+        (folder/'scopes').mkdir(parents=True,mode=0o700,exist_ok=False)
+        for name in ('browser.jsonl','index.json','scopes/started.json','scopes/process.json','scopes/observations.json'):
+            shutil.copyfile(stage/name,folder/name)
         return checksum
 
 

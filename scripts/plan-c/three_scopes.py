@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import uuid
+from tempfile import TemporaryFile
 import re
 import sys
 
@@ -23,6 +24,9 @@ def verify(rows):
     require([(r['event'],r['scope']) for r in rows] == expected, 'incomplete, duplicate or reordered capture')
     receipts, clocks, revisions = {}, {}, {}
     for row in rows:
+        require(set(row)=={'event','scope','revision','round','denominator','completed','completedAt',
+                           'recognizedAt','action','started','history','active','evidence'},
+                'unexpected measurement fields')
         event, scope = row['event'], row['scope']
         label = f'{event}/{scope}'
         platform = scope=='platform'
@@ -48,6 +52,7 @@ def verify(rows):
         history=row['history']
         require([r['status'] for r in history]==statuses,label+' history')
         for i,r in enumerate(history):
+            require(set(r)=={'receipt','submittedAt','status','withdrawn'}, 'unexpected receipt fields')
             revision=len(history)-i
             require(r['withdrawn'] is (event=='withdrawn' and i==0),label+' withdrawal')
             require(type(r['submittedAt']) is int and r['submittedAt']>0,label+' submission time')
@@ -79,7 +84,7 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def capture(folder):
+def capture(folder, *, observations_only=False):
     identity=candidate()
     require(identity['clean'] and not folder.resolve().is_relative_to(ROOT),'use clean checkout and external folder')
     instance=os.environ.get('PLAN_C_LOCAL_INSTANCE','')
@@ -104,18 +109,30 @@ pnpm --version'''
         return digest(subprocess.check_output(['bash','-c',command],env=env,cwd=ROOT))
     folder.mkdir(mode=0o700,parents=True,exist_ok=False)
     start=dict(run=uuid.uuid4().hex,before=identity,mode='local-three-scopes',target=preflight(),
+               observationsOnly=observations_only,
                started=now(),oracle=digest(Path(__file__).read_bytes()))
     (folder/'started.json').write_bytes(encode(start))
     cmd=[sys.executable,'-u','scripts/plan-c/check-sessions.py']
-    with (folder/'trace.log').open('xb') as trace:
+    # Console output is local diagnostics, never a CI artifact.
+    with (TemporaryFile() if observations_only else (folder/'trace.log').open('x+b')) as trace:
         result=subprocess.run(cmd,env=env,cwd=ROOT,stdout=trace,stderr=subprocess.STDOUT,check=False)
-    raw=(folder/'trace.log').read_bytes()
+        trace.seek(0)
+        raw=trace.read()
+    if observations_only:
+        raw=export_rows(raw)
+        (folder/'observations.json').write_bytes(raw)
     index=dict(**start,ended=now(),exit=result.returncode,after=candidate(),
                targetAfter=preflight(),trace=digest(raw))
     (folder/'process.json').write_bytes(encode(index))
     pin=digest(encode(index))
     print('process-sha256',pin,flush=True)
     return pin
+
+
+def export_rows(raw):
+    rows=extract(raw.decode().splitlines())
+    verify(rows)
+    return encode(rows)
 
 
 def replay(folder,pin):
@@ -128,9 +145,11 @@ def replay(folder,pin):
             'incomplete session')
     start={k:v for k,v in meta.items() if k not in ('after','ended','exit','targetAfter','trace')}
     require(encode(read(folder/'started.json'))==encode(start),'altered session metadata')
-    raw=(folder/'trace.log').read_bytes()
+    reduced=meta['observationsOnly']
+    require(type(reduced) is bool,'unknown trace format')
+    raw=(folder/('observations.json' if reduced else 'trace.log')).read_bytes()
     require(digest(raw)==meta['trace'],'corrupt trace')
-    rows=extract(raw.decode().splitlines())
+    rows=json.loads(raw,object_pairs_hook=unique) if reduced else extract(raw.decode().splitlines())
     return dict(run=meta['run'],candidate=meta['before'],measurement=verify(rows))
 
 
