@@ -14,6 +14,8 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
   private readonly states = new Map<string, UserCourseState>();
   private readonly listeners = new Set<() => void>();
   private readonly writes = new RecoverableWriteQueue();
+  // A delayed membership response must not replace newer, optimistic learning.
+  private readonly progressVersion = new Map<string, number>();
 
   async hydrateBrowserAccount(userId: string, courseIds: string[]) {
     if(this.owner!==userId) this.resetAuthenticatedState();
@@ -90,6 +92,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     this.session++;
     this.browserAccount = undefined;
     this.writes.cancel();
+    this.progressVersion.clear();
     this.states.clear();
     this.emit();
   }
@@ -98,6 +101,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     if(this.owner && state.userId!==this.owner) return;
     if(!this.owner && this.session>0) return;
     this.owner=state.userId;
+    this.progressVersion.set(state.courseId, (this.progressVersion.get(state.courseId) ?? 0) + 1);
     const activeState = { ...state, isActive: true };
     this.states.set(state.courseId, structuredClone(activeState));
     const owner = this.browserAccount;
@@ -114,24 +118,40 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
   }
 
   private async setMembership(courseId: string, action: "activate-course" | "deactivate-course") {
-    const session=this.session;
-    const owner = this.browserAccount;
-    if (owner) {
-      const current = this.getCourseState(owner, courseId);
-      const updated = await updateAccountData<Record<string, UserCourseState>>(owner, "learning-progress", (states) => ({
-        ...states, [courseId]: { ...(states?.[courseId] ?? current), readingResults:current.readingResults, assignmentStates:current.assignmentStates, isActive: action === "activate-course", updatedAt: now() },
-      }));
-      if (this.session===session && this.browserAccount === owner) {
-        this.states.set(courseId, updated[courseId]);
-        this.emit();
+    const session = this.session;
+    const version = this.progressVersion.get(courseId);
+    const browser = this.browserAccount;
+    const userId = this.owner;
+    const state = await this.writes.run(async () => {
+      if (browser) {
+        const current = this.getCourseState(browser, courseId);
+        const updated = await updateAccountData<Record<string, UserCourseState>>(browser, "learning-progress", (states) => ({
+          ...states,
+          [courseId]: {
+            ...(states?.[courseId] ?? current),
+            readingResults: current.readingResults,
+            assignmentStates: current.assignmentStates,
+            isActive: action === "activate-course",
+            updatedAt: now(),
+          },
+        }));
+        return updated[courseId];
       }
-      return updated[courseId];
-    }
-    const result = await apiRequest<{ state: UserCourseState }>("/api/progress", { method: "POST", body: JSON.stringify({ action, courseId,expectedUserId:this.owner }) });
-    if(this.session!==session || (this.owner && result.state.userId!==this.owner))
+      const result = await apiRequest<{ state: UserCourseState }>("/api/progress", {
+        method: "POST", body: JSON.stringify({ action, courseId, expectedUserId: userId }),
+      });
+      return result.state;
+    });
+    if (!state || this.session !== session || (this.owner && state.userId !== this.owner))
       throw new Error("账号已切换，请重新打开课程。");
+    if (state.courseId !== courseId) throw new Error("课程与请求不匹配，请重新打开课程。");
     const current = this.states.get(courseId);
-    const merged = { ...current, ...result.state, assignmentStates: current?.assignmentStates ?? result.state.assignmentStates, materialStates: current?.materialStates ?? result.state.materialStates };
+    if (current && this.progressVersion.get(courseId) !== version) return structuredClone(current);
+    const merged = {
+      ...current, ...state,
+      assignmentStates: current?.assignmentStates ?? state.assignmentStates,
+      materialStates: current?.materialStates ?? state.materialStates,
+    };
     this.states.set(courseId, structuredClone(merged));
     this.emit();
     return merged;

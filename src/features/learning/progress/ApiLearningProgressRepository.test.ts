@@ -77,6 +77,7 @@ it("keeps late membership responses and stale material updates out of another ac
   let resolve!:(value:unknown)=>void;
   apiRequestMock.mockReset().mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
   const response=repository.activateCourse("c");
+  await vi.waitFor(() => expect(apiRequestMock).toHaveBeenCalledTimes(1));
   repository.hydrate("two",["c"],[one]);
   expect(repository.getCourseState("two","c")).toMatchObject({isActive:false,userId:"two"});
   resolve({state:one});
@@ -85,4 +86,101 @@ it("keeps late membership responses and stale material updates out of another ac
   await repository.flush();
   expect(apiRequestMock).toHaveBeenCalledTimes(1);
   expect(repository.getCourseState("two","c").materialStates).toEqual({});
+});
+
+describe("course membership and learning in a single session", () => {
+  function fixture() {
+    apiRequestMock.mockReset();
+    const repository = new ApiLearningProgressRepository();
+    const initial = { userId: "one", courseId: "c", isActive: true, assignmentStates: {}, materialStates: {}, updatedAt: "before" };
+    repository.hydrate("one", ["c"], [initial]);
+    const order: string[] = [];
+    let release!: () => void;
+    const first = new Promise<void>(done => { release = done; });
+    let stored = true;
+    apiRequestMock.mockImplementation(async (_url, request) => {
+      order.push(request.method);
+      if (order.length === 1) await first;
+      stored = request.method === "PUT" || JSON.parse(request.body).action === "activate-course";
+      return { state: { ...initial, isActive: stored } };
+    });
+    return { repository, order, release, active: () => stored };
+  }
+
+  it("finishes prior material writes before leaving the course", async () => {
+    const { repository, order, release, active } = fixture();
+    repository.updateMaterialState("one", "c", "chapter", { progress: 20 });
+    await Promise.resolve();
+    const leaving = repository.deactivateCourse("c");
+    await Promise.resolve();
+    expect(order).toEqual(["PUT"]);
+    release();
+    await leaving;
+    await repository.flush();
+    expect(order).toEqual(["PUT", "POST"]);
+    expect(active()).toBe(false);
+    expect(repository.getCourseState("one", "c")).toMatchObject({
+      isActive: false, materialStates: { chapter: { progress: 20 } },
+    });
+  });
+
+  it("keeps later learning active even when a previous removal response is delayed", async () => {
+    const { repository, order, release, active } = fixture();
+    const leaving = repository.deactivateCourse("c");
+    await Promise.resolve();
+    repository.updateMaterialReadingState("one", "c", "recent", "chapter", { progress: 30 });
+    await Promise.resolve();
+    expect(order).toEqual(["POST"]);
+    release();
+    expect((await leaving).isActive).toBe(true);
+    await repository.flush();
+    expect(order).toEqual(["POST", "PUT"]);
+    expect(active()).toBe(true);
+    expect(repository.getCourseState("one", "c")).toMatchObject({
+      isActive: true, recentLessonId: "recent", materialStates: { chapter: { progress: 30 } },
+    });
+  });
+
+  it("does not issue an old membership change when the account switches behind a pending write", async () => {
+    const { repository, order, release } = fixture();
+    repository.updateMaterialState("one","c","chapter",{progress: 50});
+    await Promise.resolve();
+    const leaving = repository.deactivateCourse("c");
+    repository.hydrate("two",["c"],[]);
+    release();
+    await expect(leaving).rejects.toThrow("账号已切换");
+    expect(order).toEqual(["PUT"]);
+    await repository.flush();
+    expect(repository.getCourseState("two","c").isActive).toBe(false);
+  });
+
+  it("reports a failed membership request to its caller once and permits a retry", async () => {
+    const { repository } = fixture();
+    const failure = new Error("membership unavailable");
+    apiRequestMock.mockRejectedValueOnce(failure).mockResolvedValueOnce({
+      state: { userId: "one", courseId: "c", isActive: false, assignmentStates: {}, materialStates: {} },
+    });
+    await expect(repository.deactivateCourse("c")).rejects.toBe(failure);
+    expect(repository.getCourseState("one", "c").isActive).toBe(true);
+    await expect(repository.deactivateCourse("c")).resolves.toMatchObject({ isActive: false });
+    await expect(repository.flush()).resolves.toBeUndefined();
+  });
+
+  it("does not acknowledge an earlier material failure by changing membership", async () => {
+    const { repository } = fixture();
+    apiRequestMock.mockRejectedValueOnce(new Error("material unavailable")).mockResolvedValueOnce({
+      state: { userId: "one", courseId: "c", isActive: false, assignmentStates: {}, materialStates: {} },
+    });
+    repository.updateMaterialState("one", "c", "chapter", { progress: 20 });
+    await expect(repository.deactivateCourse("c")).resolves.toMatchObject({ isActive: false });
+    await expect(repository.flush()).rejects.toThrow("material unavailable");
+    await expect(repository.flush()).resolves.toBeUndefined();
+  });
+
+  it("rejects a response for a different course before replacing local progress", async () => {
+    const { repository } = fixture();
+    apiRequestMock.mockResolvedValueOnce({ state: { userId: "one", courseId: "other", isActive: false } });
+    await expect(repository.deactivateCourse("c")).rejects.toThrow("课程与请求不匹配");
+    expect(repository.getCourseState("one","c")).toMatchObject({ courseId: "c", isActive: true });
+  });
 });
