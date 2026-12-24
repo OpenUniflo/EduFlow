@@ -48,7 +48,8 @@ export async function releaseParity({call,query,teacher,student,room,first,last,
     for(const rejected of [classIssue,publicIssue,readinessIssue])assert.deepEqual(rejected.error.details.issues,preview.issues);
     if(kind==="cycle"){
       const imported=crypto.randomUUID();
-      const sql=`-- EduFlow content snapshot
+      for(const assignment of runtime.assignments)assert.equal(assignment.completionCriterion,"accepted");
+      const snapshot=(pinned:boolean)=>`-- EduFlow content snapshot
 begin;
 insert into public.courses (id,title,revision,description,lifecycle) values ('${imported}','Import','sample','','published');
 insert into public.course_curricula(course_id,id,generation_mode) values('${imported}','root','manual');
@@ -59,11 +60,16 @@ insert into public.knowledge_edges(id,source_node_id,target_node_id,relation,rea
  values('${imported}','${first}','${last}','prerequisite','Teaching','hard');
 ${ids.map((id,order)=>`insert into public.curriculum_coverages(course_id,id,lesson_id,node_id,role,display_order)
  values('${imported}','${id}','l','${id}','introduce',${order});
-insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement,output_contract)
+insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement,output_contract${pinned ? ",completion_criterion" : ""})
  values('${imported}','${id}',${order},'Do','Do','[]','Answer','["Done"]','instruction',
- '${JSON.stringify(runtime.assignments[order].pointPlacement)}','${JSON.stringify(runtime.assignments[order].outputContract)}');`).join("\n")}
+ '${JSON.stringify(runtime.assignments[order].pointPlacement)}','${JSON.stringify(runtime.assignments[order].outputContract)}'${pinned ? ",'accepted'" : ""});`).join("\n")}
 commit;`;
       const execute=(input:string)=>query("\\set QUIET 1\n"+input);
+      // Preserve the pre-fix input as its own rollback case. The cycle
+      // comparison requires the same completion terms as both drafts.
+      assert.throws(()=>importRelease(snapshot(false),execute),{code:"draft_practice_criterion",status:422});
+      assert.equal(query(`select count(*) from public.courses where id='${imported}'`),"0");
+      const sql=snapshot(true);
       assert.throws(()=>importRelease(sql,execute),error=>{
         assert.deepEqual(error.details.issues,preview.issues);
         return true;
@@ -72,6 +78,8 @@ commit;`;
       importRelease(sql.replace("'Teaching','hard'","'Teaching','soft'"),execute);
       assert.equal(query(`select lifecycle from public.courses where id='${imported}'`),"draft");
       query(`delete from public.knowledge_edges where id='${imported}'`);
+      assert.equal(query(`select count(*) from public.course_assignments where course_id='${imported}' and completion_criterion='accepted'`),"2");
+      console.log("PASS missing import criterion rolled back, two approved-only criteria retained");
       console.log("PASS A50 import same unreachable operations, rollback then stage the reachable variant");
     }
     assert.equal(query(`select count(*) from private.platform_editions where course_id='${course}'`),"0");
