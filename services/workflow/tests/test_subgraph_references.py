@@ -3,6 +3,7 @@ import asyncio
 import copy
 import time
 import uuid
+from types import SimpleNamespace
 import pytest
 from eduflow_workflow.compiler import compile_definition, validate_structure, CHILD_BUDGETS_METADATA_KEY
 from eduflow_workflow.contracts import ExecutionError, DEFAULT_POLICY
@@ -342,32 +343,32 @@ def nested_references(reg, tree):
     return frozen(reg, [tree[0], tree[1], tree[2]], root="parent")
 
 
-def delayed(run, delays):
+def delayed(run, delays, sleep=asyncio.sleep):
     original = run.execute
 
     async def execute(node, state):
         delay = delays.get((run.definition.get("workflowId"), node["id"]), 0)
         if delay:
-            await asyncio.sleep(delay)
+            await sleep(delay)
         return await original(node, state)
 
     run.execute = execute
     return run
 
 
-async def pause_nested(monkeypatch, tree, delays=None):
+async def pause_nested(monkeypatch, tree, delays=None, *, sleep=asyncio.sleep):
     reg = registry()
     references = nested_references(reg, tree)
     shared = shared_memory_saver(monkeypatch)
-    run = delayed(execution_with_references(tree[3], references, reg), delays or {})
+    run = delayed(execution_with_references(tree[3], references, reg), delays or {}, sleep)
     run.run["thread_id"] = str(uuid.uuid4())
     with pytest.raises(RunPaused) as waiting:
         await run.run_graph()
     return shared, run, references, waiting.value.interrupts
 
 
-def resume_nested(first, references, responses, delays=None, reg=None):
-    resume = delayed(execution_with_references(first.root_definition, references, reg), delays or {})
+def resume_nested(first, references, responses, delays=None, reg=None, *, sleep=asyncio.sleep):
+    resume = delayed(execution_with_references(first.root_definition, references, reg), delays or {}, sleep)
     resume.run.update(run_id=str(uuid.uuid4()), thread_id=first.run["thread_id"], resume_of_run_id=first.run["run_id"], resume_values=responses)
     return resume
 
@@ -527,25 +528,56 @@ async def test_child_budget_excludes_human_wait_on_resume(monkeypatch):
     assert await resume.run_graph() == {"answer": 42}
 
 
-async def test_nested_resume_recovers_descendant_usage_and_times_out(monkeypatch):
-    """Codex exact case: 800ms middle, 300+300ms before wait and 300ms after.
+@pytest.fixture
+async def timed_nested_resume(monkeypatch):
+    """Meter only the three specified node durations in the 800 ms example."""
+    from eduflow_workflow import runtime
 
-    The middle has no own superstep checkpoint while the leaf is waiting, so the
-    resumed middle must recover the ancestor snapshot written by the leaf.
-    """
-    tree = nested_tree()
+    # Keep the SDK's asyncio deadlines and the executor's elapsed time on
+    # one clock, local to this test. The real-time timeout tests stay separate.
+    loop = asyncio.get_running_loop()
+    now = loop.time()
+
+    async def advance(seconds):
+        nonlocal now
+        now += seconds
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(loop, "time", lambda: now)
+    monkeypatch.setattr(runtime, "time", SimpleNamespace(monotonic=loop.time))
     shared, first, references, interrupts = await pause_nested(
-        monkeypatch, tree, {("plain", "s"): .3, ("leaf", "s"): .3},
+        monkeypatch, nested_tree(), {("plain", "s"): .3, ("leaf", "s"): .3}, sleep=advance,
     )
     assert len(interrupts) == 1
-    resume = resume_nested(first, references, {interrupts[0]["id"]: {"answer": 42}}, {("leaf", "e"): .3})
-    assert resume.run["run_id"] != first.run["run_id"]
-    with pytest.raises(ExecutionError) as error:
-        await resume.run_graph()
-    assert error.value.code == "RUN_TIMEOUT"
+    # While waiting, the middle graph has no checkpoint of its own for
+    # the leaf's work. Its last 300 ms must be saved by the leaf.
     snapshot = middle_snapshot(persisted_budgets(shared, first.run["thread_id"]))
-    assert snapshot["usedMs"] >= 500, snapshot
+    assert snapshot["usedMs"] == 600, snapshot
     assert snapshot["nodeExecutions"] >= 6, snapshot
+
+    async def resume_after(seconds):
+        resume = resume_nested(first, references, {interrupts[0]["id"]: {"answer": 42}},
+                               {("leaf", "e"): seconds}, sleep=advance)
+        assert resume.run["run_id"] != first.run["run_id"]
+        return await resume.run_graph()
+
+    return resume_after
+
+
+async def test_nested_resume_recovers_descendant_usage_and_times_out(timed_nested_resume):
+    with pytest.raises(ExecutionError) as error:
+        await timed_nested_resume(.3)
+    assert error.value.code == "RUN_TIMEOUT"
+
+
+async def test_nested_resume_completes_just_under_budget(timed_nested_resume):
+    assert await timed_nested_resume(.199) == {"answer": 42}
+
+
+async def test_nested_resume_stops_just_over_budget(timed_nested_resume):
+    with pytest.raises(ExecutionError) as error:
+        await timed_nested_resume(.201)
+    assert error.value.code == "RUN_TIMEOUT"
 
 
 async def test_nested_resume_preserves_ancestor_node_budget(monkeypatch):
