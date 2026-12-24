@@ -7,6 +7,10 @@ import { readAccountData, updateAccountData } from "@/shared/browser/accountStor
 
 const now = () => new Date().toISOString();
 
+// A material write also activates the course. A membership action alone
+// should still accept material updates from the server.
+type LocalChange = { readonly material?: symbol; readonly membership?: symbol };
+
 export class ApiLearningProgressRepository implements LearningProgressRepository {
   private owner?:string;
   private session=0;
@@ -14,16 +18,26 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
   private readonly states = new Map<string, UserCourseState>();
   private readonly listeners = new Set<() => void>();
   private readonly writes = new RecoverableWriteQueue();
-  // A delayed membership response must not replace newer, optimistic learning.
-  private readonly progressVersion = new Map<string, number>();
+  // Only local edits invalidate fields of an outstanding read. Merely
+  // materializing an empty state for a new course is not a write.
+  private readonly localChanges = new Map<string, LocalChange>();
+
+  async prepareRefresh() {
+    const before = new Map(this.localChanges);
+    // Wait for previously queued writes without consuming their flush errors.
+    await this.writes.run(async () => undefined);
+    return before;
+  }
 
   async hydrateBrowserAccount(userId: string, courseIds: string[]) {
     if(this.owner!==userId) this.resetAuthenticatedState();
     this.owner=userId;
     const session=this.session;
     this.browserAccount = userId;
+    const before = await this.prepareRefresh();
+    if (this.session!==session || this.browserAccount!==userId) return;
     const saved = await readAccountData<Record<string, UserCourseState>>(userId, "learning-progress");
-    if (this.session===session && this.browserAccount === userId) this.hydrate(userId, courseIds, Object.values(saved ?? {}));
+    if (this.session===session && this.browserAccount === userId) this.hydrate(userId, courseIds, Object.values(saved ?? {}), before);
   }
 
   mergeBrowserReviews(userId: string, reviews: Record<string, Record<string, UserAssignmentState>>,readings?:Record<string,UserCourseState["readingResults"]>) {
@@ -34,13 +48,29 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     this.emit();
   }
 
-  hydrate(userId: string, courseIds: string[], states: UserCourseState[]) {
+  hydrate(userId: string, courseIds: string[], states: UserCourseState[], before?: ReadonlyMap<string, LocalChange>) {
     if(this.owner && this.owner!==userId) this.resetAuthenticatedState();
     this.owner=userId;
+    const incoming = new Map(states.filter(state => state.userId === userId).map(state => [state.courseId,state]));
+    const previous = new Map(this.states);
     this.states.clear();
-    courseIds.forEach((courseId) => this.states.set(courseId, structuredClone(states.find((state) => state.courseId === courseId && state.userId===userId) ?? {
-      userId, courseId, isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: now()
-    })));
+    for (const courseId of courseIds) {
+      const state = incoming.get(courseId) ?? {
+        userId, courseId, isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: now()
+      };
+      const local = previous.get(courseId);
+      const change = this.localChanges.get(courseId);
+      if (before && local?.userId === userId && before.get(courseId) !== change) {
+        // Membership and material edits are local. Reviews and verified reading
+        // results always come from the server response.
+        const material = before.get(courseId)?.material !== change?.material
+          ? { recentLessonId: local.recentLessonId, materialStates: local.materialStates } : {};
+        this.states.set(courseId, structuredClone({ ...state, ...material,
+          isActive: local.isActive, updatedAt: local.updatedAt }));
+      } else {
+        this.states.set(courseId, structuredClone(state));
+      }
+    }
     this.emit();
   }
 
@@ -60,22 +90,35 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     return this.setMembership(courseId, "deactivate-course");
   }
 
-  updateAssignmentState(userId: string, courseId: string, assignmentId: string, assignment: UserAssignmentState) {
-    const current = this.getCourseState(userId, courseId);
-    const updatedAt = assignment.updatedAt ?? now();
-    this.persist({ ...current, assignmentStates: { ...current.assignmentStates, [assignmentId]: { ...assignment, assignmentId, updatedAt } }, updatedAt });
-  }
-
   updateMaterialState(userId: string, courseId: string, materialId: string, update: Partial<UserMaterialState>) {
-    const current = this.getCourseState(userId, courseId);
-    const previous = current.materialStates[materialId] ?? { materialId, updatedAt: now() };
-    this.persist({ ...current, materialStates: { ...current.materialStates, [materialId]: { ...previous, ...update, materialId, updatedAt: update.updatedAt ?? now() } }, updatedAt: now() });
+    this.updateMaterialReadingState(userId, courseId, undefined, materialId, update);
   }
 
   updateMaterialReadingState(userId: string, courseId: string, lessonId: string | undefined, materialId: string, update: Partial<UserMaterialState>) {
+    if (this.owner ? userId !== this.owner : this.session > 0) return;
+    this.owner = userId;
     const current = this.getCourseState(userId, courseId);
-    const previous = current.materialStates[materialId] ?? { materialId, updatedAt: now() };
-    this.persist({ ...current, ...(lessonId ? { recentLessonId: lessonId } : {}), materialStates: { ...current.materialStates, [materialId]: { ...previous, ...update, materialId, updatedAt: update.updatedAt ?? now() } }, updatedAt: now() });
+    const updatedAt = now();
+    const patch = structuredClone({ ...update, materialId, updatedAt: update.updatedAt ?? updatedAt });
+    const apply = (base: UserCourseState): UserCourseState => ({
+      ...base, isActive: true, updatedAt, ...(lessonId ? { recentLessonId: lessonId } : {}),
+      materialStates: { ...base.materialStates, [materialId]: { ...base.materialStates[materialId], ...patch } },
+    });
+    const active = apply(current);
+    this.localChanges.set(courseId, { material: Symbol() });
+    this.states.set(courseId, structuredClone(active));
+    const owner = this.browserAccount;
+    // Merge into the latest account row inside the IndexedDB transaction.
+    // The API also upserts only the material actually changed by this reader.
+    this.writes.enqueue(() => owner
+      ? updateAccountData<Record<string, UserCourseState>>(owner, "learning-progress", states => ({
+          ...states, [courseId]: apply(states?.[courseId] ?? current),
+        }))
+      : apiRequest("/api/progress", { method: "PUT", body: JSON.stringify({
+          userId, courseId, isActive: true, updatedAt, recentLessonId: active.recentLessonId,
+          assignmentStates: {}, materialStates: { [materialId]: active.materialStates[materialId] },
+        }) }));
+    this.emit();
   }
 
   subscribe(listener: () => void) {
@@ -92,34 +135,14 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     this.session++;
     this.browserAccount = undefined;
     this.writes.cancel();
-    this.progressVersion.clear();
+    this.localChanges.clear();
     this.states.clear();
-    this.emit();
-  }
-
-  private persist(state: UserCourseState) {
-    if(this.owner && state.userId!==this.owner) return;
-    if(!this.owner && this.session>0) return;
-    this.owner=state.userId;
-    this.progressVersion.set(state.courseId, (this.progressVersion.get(state.courseId) ?? 0) + 1);
-    const activeState = { ...state, isActive: true };
-    this.states.set(state.courseId, structuredClone(activeState));
-    const owner = this.browserAccount;
-    this.writes.enqueue(() => owner
-      ? updateAccountData<Record<string, UserCourseState>>(owner, "learning-progress", (states) => ({
-          ...states, [state.courseId]: {
-            ...activeState,
-            assignmentStates: { ...states?.[state.courseId]?.assignmentStates, ...activeState.assignmentStates },
-            materialStates: { ...states?.[state.courseId]?.materialStates, ...activeState.materialStates },
-          },
-        }))
-      : apiRequest("/api/progress", { method: "PUT", body: JSON.stringify(activeState) }));
     this.emit();
   }
 
   private async setMembership(courseId: string, action: "activate-course" | "deactivate-course") {
     const session = this.session;
-    const version = this.progressVersion.get(courseId);
+    const version = this.localChanges.get(courseId)?.material;
     const browser = this.browserAccount;
     const userId = this.owner;
     const state = await this.writes.run(async () => {
@@ -146,12 +169,13 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
       throw new Error("账号已切换，请重新打开课程。");
     if (state.courseId !== courseId) throw new Error("课程与请求不匹配，请重新打开课程。");
     const current = this.states.get(courseId);
-    if (current && this.progressVersion.get(courseId) !== version) return structuredClone(current);
+    if (current && this.localChanges.get(courseId)?.material !== version) return structuredClone(current);
     const merged = {
       ...current, ...state,
       assignmentStates: current?.assignmentStates ?? state.assignmentStates,
       materialStates: current?.materialStates ?? state.materialStates,
     };
+    this.localChanges.set(courseId, { material: version, membership: Symbol() });
     this.states.set(courseId, structuredClone(merged));
     this.emit();
     return merged;

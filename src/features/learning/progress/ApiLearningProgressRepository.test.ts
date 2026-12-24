@@ -35,6 +35,9 @@ describe("ApiLearningProgressRepository write queue", () => {
     expect(apiRequestMock).toHaveBeenCalledTimes(2);
     expect(JSON.parse(apiRequestMock.mock.calls[0][1].body).materialStates).toHaveProperty("material-a");
     expect(JSON.parse(apiRequestMock.mock.calls[1][1].body).materialStates).toHaveProperty("material-b");
+    expect(Object.keys(JSON.parse(apiRequestMock.mock.calls[1][1].body).materialStates)).toEqual(["material-b"]);
+    expect(Object.keys(repository.getCourseState("user-1", "course-1").materialStates).sort()).toEqual(["material-a","material-b"]);
+    expect(repository).not.toHaveProperty("updateAssignmentState");
     expect(JSON.parse(apiRequestMock.mock.calls[1][1].body).isActive).toBe(true);
   });
 

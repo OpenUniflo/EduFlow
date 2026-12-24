@@ -51,7 +51,7 @@ SCENARIO = """async () => {
   const other=repository.getCourseState('second','course');
   return [removed,removedReloaded,resumed,resumedReloaded,[other.isActive,Object.keys(other.materialStates).length]];
 }"""
-EXPECTED = [[False,20,'lesson']]*2 + [[True,60,'later']]*2 + [[False,0]]
+EXPECTED = [[False,20,'lesson']]*2 + [[True,60,'later']]*2 + [[False,0]] + [[82,27,"chapter-2"]]*2
 
 
 def check(browser, bundle):
@@ -69,6 +69,31 @@ def check(browser, bundle):
     page.goto(ORIGIN)
     page.add_script_tag(path=str(bundle))
     actual = page.evaluate(SCENARIO)
+    # Both tabs start from the same saved position. The later tab edits a
+    # different article, so it must not replace the first tab's newer progress.
+    peer = context.new_page()
+    peer.on('pageerror',lambda error: unexpected.append(type(error).__name__))
+    peer.goto(ORIGIN)
+    peer.add_script_tag(path=str(bundle))
+    for tab in (page,peer):
+        tab.evaluate("""async () => {
+          window.repo = new Progress.ApiLearningProgressRepository();
+          await repo.hydrateBrowserAccount('first',['course']);
+        }""")
+    page.evaluate("""async () => {
+      repo.updateMaterialReadingState('first','course','chapter-1','article',{progress:82});
+      await repo.flush();
+    }""")
+    peer.evaluate("""async () => {
+      repo.updateMaterialReadingState('first','course','chapter-2','other',{progress:27});
+      await repo.flush();
+    }""")
+    for tab in (page,peer):
+        actual.append(tab.evaluate("""async () => {
+          await repo.hydrateBrowserAccount('first',['course']);
+          const row = repo.getCourseState('first','course');
+          return [row.materialStates.article?.progress,row.materialStates.other?.progress,row.recentLessonId];
+        }"""))
     context.close()
     require(not unexpected, f'page error or unexpected request: {unexpected}')
     return actual

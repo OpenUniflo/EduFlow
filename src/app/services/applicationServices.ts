@@ -56,7 +56,7 @@ const userKnowledgeRepository = new ApiUserKnowledgeRepository();
 const learningProgressRepository = new ApiLearningProgressRepository();
 const microLearningRepository = new ApiMicroLearningRepository();
 let browserAccount: string | undefined;
-let learnerSession:{userId:string}|undefined;
+let learnerSession:{userId:string; refresh?:symbol}|undefined;
 if (browserFirstRelease) microLearningRepository.subscribe(() => {
   if (browserAccount) userKnowledgeRepository.hydrate(microLearningRepository.browserKnowledgeProjection());
 });
@@ -230,10 +230,8 @@ export async function hydrateApplicationServices(userId: string) {
   }
   const profile = catalogProfile;
   if (!profile) throw new Error("Authenticated profile hydration returned no profile");
-  const progress = await apiRequest<{ userKnowledge: UserKnowledgeRecord[]; courseStates: UserCourseState[] }>("/api/progress");
+  await refreshLearnerState(userId);
   assertSession();
-  userKnowledgeRepository.hydrate(progress.userKnowledge);
-  learningProgressRepository.hydrate(userId, courseRepository.listCourseRuntimes().map((runtime) => runtime.course.id), progress.courseStates);
   return profile;
 }
 
@@ -254,15 +252,20 @@ export async function retryBrowserPrivateCourses(userId: string) {
 export async function refreshLearnerState(userId: string) {
   const session=learnerSession;
   if(session?.userId!==userId) return;
+  const refresh = Symbol();
+  session.refresh = refresh;
+  const current = () => session === learnerSession && session.refresh === refresh;
   if (browserFirstRelease) {
     const { reviews,readings } = await apiRequest<{ readings?:Record<string,UserCourseState["readingResults"]>;reviews?: Record<string, Record<string, UserAssignmentState>> }>("/api/progress?view=reviews");
-    if (session===learnerSession && reviews) learningProgressRepository.mergeBrowserReviews(userId, reviews,readings);
+    if (current() && reviews) learningProgressRepository.mergeBrowserReviews(userId, reviews,readings);
     return;
   }
+  const before = await learningProgressRepository.prepareRefresh();
+  if (!current()) return;
   const progress = await apiRequest<{ userKnowledge: UserKnowledgeRecord[]; courseStates: UserCourseState[] }>("/api/progress");
-  if(session!==learnerSession) return;
+  if (!current()) return;
   userKnowledgeRepository.hydrate(progress.userKnowledge);
-  learningProgressRepository.hydrate(userId, courseRepository.listCourseRuntimes().map((runtime) => runtime.course.id), progress.courseStates);
+  learningProgressRepository.hydrate(userId, courseRepository.listCourseRuntimes().map((runtime) => runtime.course.id), progress.courseStates, before);
 }
 
 /** Synchronously drops every user-scoped projection before another identity can hydrate. */
