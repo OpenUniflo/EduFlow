@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const createUserSupabase = vi.hoisted(() => vi.fn());
 const planLearningGoal = vi.hoisted(() => vi.fn());
@@ -81,11 +81,25 @@ function structuredCards(db: ReturnType<typeof database>) {
 }
 
 describe("Assistant structured Goal actions", () => {
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
+    vi.stubEnv("VITE_EDUFLOW_BROWSER_RUNTIME","false");
+    vi.stubEnv("EDUFLOW_BROWSER_RUNTIME","0");
     vi.clearAllMocks();
     resolveGoalLanguage.mockImplementation(async (_client, input: { goalText: string }) => ({ status: "ready", intentSummary: "Build an agent", primaryOutcome: input.goalText, refinementIntent: "preserve_outcome", practiceEmphasis: false, candidateKnowledgeIds: ["A"], targetReasons: [{ knowledgeId: "A", reason: "Direct outcome" }] }));
     planLearningGoal.mockResolvedValue(plan);
     useExistingCourse.mockResolvedValue({ courseId: "standard-course", match: { courseTitle: "Standard Course" } });
+  });
+
+  it("rejects cloud goal planning in browser execution before any provider or write", async () => {
+    vi.stubEnv("VITE_EDUFLOW_BROWSER_RUNTIME","true");
+    const db = database();
+    const result = await request(db, { action: "plan-goal", goalText: "Build an image model" });
+    expect(result.status()).toBe(410);
+    expect(result.body()).toMatchObject({ error: { code: "CLOUD_ASSISTANT_DISABLED" } });
+    expect(resolveGoalLanguage).not.toHaveBeenCalled();
+    expect(planLearningGoal).not.toHaveBeenCalled();
+    expect(db.writes).toEqual([]);
   });
 
   it("uses LLM candidates only as input to product-owned revalidation and persists a Course Search card", async () => {

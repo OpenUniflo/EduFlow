@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { tool } from 'ai';
 import { MockLanguageModelV4, simulateReadableStream } from 'ai/test';
 import { z } from 'zod';
@@ -11,6 +11,14 @@ vi.mock('../../api/_lib/supabase.js', () => ({ createUserSupabase: mocks.client,
 vi.mock('../../api/_lib/env.js', () => ({ readLlmEnvironment: () => ({ llmModel: 'test-model', llmBaseUrl: 'https://test.invalid', llmApiKey: 'test-only' }) }));
 vi.mock('../../api/_lib/assistantTools.js', () => ({ createAssistantTools: mocks.tools, assistantPlugins: [], assistantWriteTools: {} }));
 import handler from '../../api/assistant';
+
+// This contract exercises hosted streaming, including when the surrounding
+// suite also checks that browser-only deployments reject cloud execution.
+beforeEach(() => {
+  vi.stubEnv("VITE_EDUFLOW_BROWSER_RUNTIME","false");
+  vi.stubEnv("EDUFLOW_BROWSER_RUNTIME","0");
+});
+afterEach(() => vi.unstubAllEnvs());
 
 type Mode = 'tool-once' | 'multi-tool' | 'natural-text' | 'leak-final' | 'empty-final' | 'comma-final' | 'length-final' | 'tool-loop-ten' | 'hang-empty' | 'hang-text' | 'discard-text';
 

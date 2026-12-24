@@ -39,6 +39,32 @@ class SuiteControls(unittest.TestCase):
         self.doc.update(numFailedTests=1,numPassedTests=0)
         self.assertFalse(self.check()['passed'])
 
+    def test_daily_matrix_covers_both_map_switches_and_storage_modes(self):
+        from suite import DAILY, runtime_matches
+        seen=set()
+        for mode in DAILY:
+            config=settings(mode)
+            browser=config['VITE_EDUFLOW_BROWSER_FIRST']=='true'
+            atlas=config['EDUFLOW_PLAN_C_DISABLE_ATLAS']!='1'
+            self.assertEqual(config['EDUFLOW_PLAN_C_PREVIEW'],'local')
+            seen.add((browser,atlas))
+            receipt=dict(id='c'*32,server=True,courses=True,atlas=atlas,browser=browser)
+            meta=dict(mode=mode,probe='c'*32,runtime=receipt)
+            self.assertTrue(runtime_matches(meta))
+            receipt['browser']=not browser
+            self.assertFalse(runtime_matches(meta))
+        self.assertEqual(seen,{(False,False),(True,False),(False,True),(True,True)})
+
+    def test_schedule_binds_to_prototype_without_changing_push_or_pr_candidates(self):
+        from ci_gate import target
+        event=dict(GITHUB_SHA='a'*40, GITHUB_EVENT_NAME='schedule', PLAN_C_CANDIDATE='b'*40,
+                   PLAN_C_SOURCE='refs/heads/prototype')
+        self.assertEqual(target(event),'b'*40)
+        for key,value in [('PLAN_C_CANDIDATE',''),('PLAN_C_SOURCE','refs/heads/main'),
+                          ('GITHUB_EVENT_NAME','push'),('GITHUB_EVENT_NAME','pull_request')]:
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                target(dict(event,**{key:value}))
+
     def test_settings(self):
         self.assertFalse(settings('default')['EDUFLOW_PLAN_C_PREVIEW'])
         self.assertEqual(settings('preview')['VITE_SUPABASE_URL'], 'http://127.0.0.1:54321')
@@ -63,7 +89,7 @@ class ReplayControls(unittest.TestCase):
         self.process = dict(run='one',attempt='1',started='2026-01-01T01:00:00Z',before=self.identity,
                             mode='preview',config=settings('preview'),probe='a'*32)
         self.save('started', self.process)
-        self.process.update(runtime=dict(id='a'*32, server=True, courses=True, atlas=True))
+        self.process.update(runtime=dict(id='a'*32, server=True, courses=True, atlas=True, browser=False))
         self.process.update(after=self.identity,ended='2026-01-01T01:01:00Z',exit=0)
         self.save('process',self.process)
         self.save('observations',self.raw)
@@ -135,11 +161,30 @@ class ReplayControls(unittest.TestCase):
     def test_gate_invokes_inventory_check(self):
         from unittest.mock import patch
         from ci_gate import main
-        with patch.dict('os.environ',GITHUB_SHA=self.identity['commit'],GITHUB_RUN_ID='one',GITHUB_RUN_ATTEMPT='1'), \
+        with patch.dict('os.environ',GITHUB_SHA=self.identity['commit'],GITHUB_RUN_ID='one',GITHUB_RUN_ATTEMPT='1',
+                        GITHUB_EVENT_NAME='push',PLAN_C_CANDIDATE=self.identity['commit']), \
              patch('ci_gate.candidate',return_value=self.identity), \
              patch('ci_gate.replay_mode',return_value=self.check()), \
              self.assertRaisesRegex(ValueError,'inventory'):
             main(self.path)
+
+    def test_daily_gate_requires_all_five_suites(self):
+        from unittest.mock import patch
+        from ci_gate import main
+        called = []
+        def replay(path, mode, *args):
+            called.append(mode)
+            return 'other' if mode == 'browser-no-map' else 'known'
+        with patch.dict('os.environ',GITHUB_SHA='d'*40,GITHUB_RUN_ID='one',GITHUB_RUN_ATTEMPT='1',
+                        GITHUB_EVENT_NAME='schedule',PLAN_C_SOURCE='refs/heads/prototype',
+                        PLAN_C_CANDIDATE=self.identity['commit']), \
+             patch('ci_gate.candidate',return_value=self.identity), \
+             patch('ci_gate.replay_mode',side_effect=replay), \
+             patch('ci_gate.Path.read_text',return_value='known'), \
+             patch('ci_gate.inventory',return_value={}), \
+             self.assertRaisesRegex(ValueError,'different inventory'):
+            main(self.path)
+        self.assertCountEqual(called,['default','preview','browser','preview-no-map','browser-no-map'])
 
     def test_pair_from_old_checkout_and_edited_start_are_rejected(self):
         from suite import verify_process

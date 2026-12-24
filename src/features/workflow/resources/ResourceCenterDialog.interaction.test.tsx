@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResourceCenterProps } from "./resourceTypes";
 
+// These edit/delete interactions drive the hosted extensions API.
+vi.mock("@/shared/browser/release", async importOriginal => ({
+  ...await importOriginal<typeof import("@/shared/browser/release")>(), browserWorkflow: false,
+}));
+
 const host = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => void)[] }));
 const api = vi.hoisted(() => ({ configuration: vi.fn(), extension: vi.fn(), extensionReferences: vi.fn(), testExtension: vi.fn() }));
 const catalog = vi.hoisted(() => ({

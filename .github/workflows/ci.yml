@@ -1,6 +1,10 @@
 name: CI
 
 on:
+  # GitHub reads schedules from the default branch. The candidate job
+  # resolves prototype once so even a concurrent push cannot split the run.
+  schedule:
+    - cron: '37 18 * * *'
   pull_request:
     branches:
       - main
@@ -16,17 +20,47 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+      source: ${{ steps.pin.outputs.source }}
+      modes: ${{ steps.pin.outputs.modes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'refs/heads/prototype' || github.sha }}
+          persist-credentials: false
+      - id: pin
+        name: Record the candidate and required suites
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          source="$GITHUB_REF"
+          modes='["default","preview"]'
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            source=refs/heads/prototype
+            modes='["default","preview","preview-no-map","browser","browser-no-map"]'
+          else
+            test "$sha" = "$GITHUB_SHA"
+          fi
+          printf 'source=%s\nsha=%s\nmodes=%s\n' "$source" "$sha" "$modes" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
   verify:
+    needs: candidate
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+          persist-credentials: false
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -70,14 +104,18 @@ jobs:
         run: pnpm audit:client-secrets
 
   suite:
+    needs: candidate
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        mode: [default, preview]
+        mode: ${{ fromJSON(needs.candidate.outputs.modes) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 9.15.0
@@ -104,7 +142,7 @@ jobs:
 
   plan-c-gate:
     if: always()
-    needs: [suite, verify, parser, workflow-worker]
+    needs: [candidate, suite, verify, parser, workflow-worker]
     runs-on: ubuntu-latest
     steps:
       - name: Reject failed, missing or cancelled prerequisites
@@ -114,26 +152,34 @@ jobs:
           python3 - <<'PY'
           import json, os
           jobs = json.loads(os.environ['NEEDS'])
-          if set(jobs) != {'suite','verify','parser','workflow-worker'} or any(v['result'] != 'success' for v in jobs.values()):
+          if set(jobs) != {'candidate','suite','verify','parser','workflow-worker'} or any(v['result'] != 'success' for v in jobs.values()):
               raise SystemExit('Incomplete CI')
           PY
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.candidate.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/evidence
           pattern: plan-c-*-${{ github.run_attempt }}
       - name: Recompute each suite and check candidate and inventory
+        env:
+          PLAN_C_CANDIDATE: ${{ needs.candidate.outputs.sha }}
+          PLAN_C_SOURCE: ${{ needs.candidate.outputs.source }}
         run: python3 scripts/plan-c/ci_gate.py "$RUNNER_TEMP/evidence"
 
   parser:
+    needs: candidate
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+          persist-credentials: false
 
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@v6
@@ -152,11 +198,15 @@ jobs:
         run: uv run pytest -q
 
   workflow-worker:
+    needs: candidate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+          persist-credentials: false
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@v6
         with:

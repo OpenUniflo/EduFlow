@@ -16,13 +16,25 @@ PRIVATE = ROOT/'data/gold-courses/ai-agents-in-depth-rich-content.json'
 LOCAL = 'http://127.0.0.1:54321'
 
 
+# The daily job always runs default and the normal preview too.
+# Values give (Plan C, standalone map, browser-first storage).
+MODES = {
+    'default': (False,False,False),
+    'preview': (True,True,False),
+    'preview-no-map': (True,False,False),
+    'browser': (True,True,True),
+    'browser-no-map': (True,False,True),
+}
+DAILY = tuple(mode for mode in MODES if mode != 'default')
+
+
 def settings(mode):
-    require(mode in ('default', 'preview'), 'unsupported mode')
-    values = {'EDUFLOW_SUITE_MODE':mode, 'EDUFLOW_PLAN_C_PREVIEW':'', 'SUPABASE_URL':'', 'VITE_SUPABASE_URL':'',
-              'EDUFLOW_PLAN_C_DISABLE_ATLAS':'', 'VITE_EDUFLOW_BROWSER_RUNTIME':'false'}
-    if mode == 'preview':
-        values.update(EDUFLOW_PLAN_C_PREVIEW='local', SUPABASE_URL=LOCAL, VITE_SUPABASE_URL=LOCAL)
-    return values
+    require(mode in MODES, 'unsupported mode')
+    preview, atlas, browser = MODES[mode]
+    return dict(EDUFLOW_SUITE_MODE=mode, EDUFLOW_PLAN_C_PREVIEW='local' if preview else '',
+                SUPABASE_URL=LOCAL if preview else '', VITE_SUPABASE_URL=LOCAL if preview else '',
+                EDUFLOW_PLAN_C_DISABLE_ATLAS='1' if preview and not atlas else '',
+                VITE_EDUFLOW_BROWSER_RUNTIME=str(browser).lower(), VITE_EDUFLOW_BROWSER_FIRST=str(browser).lower())
 
 
 def expected_files(tracked=None):
@@ -85,10 +97,10 @@ def observations(report, root):
 
 
 def runtime_matches(meta):
-    enabled = meta['mode'] == 'preview'
+    enabled, atlas, browser = MODES[meta['mode']]
     probe = meta.get('probe')
     return bool(isinstance(probe,str) and re.fullmatch('[0-9a-f]{32}',probe) and
-                encode(meta.get('runtime')) == encode(dict(id=probe, server=enabled, courses=enabled, atlas=enabled)))
+                encode(meta.get('runtime')) == encode(dict(id=probe, server=enabled, courses=enabled, atlas=atlas, browser=browser)))
 
 
 def evaluate(meta, results, files, history, snapshot):
@@ -129,6 +141,9 @@ def run(mode, out):
     probe = uuid4().hex
     env.update(EDUFLOW_SUITE_RECEIPT=str(receipt), EDUFLOW_SUITE_ID=probe)
     args = ['pnpm','run','test','--reporter=default','--reporter=json',f'--outputFile.json={raw}']
+    if os.getenv('GITHUB_EVENT_NAME') == 'schedule':
+        seed = int(os.environ['GITHUB_RUN_ID']) % (2**31)
+        args.extend(['--sequence.shuffle.files',f'--sequence.seed={seed}'])
     meta = dict(probe=probe, run=os.getenv('GITHUB_RUN_ID'), attempt=os.getenv('GITHUB_RUN_ATTEMPT'), started=now(), before=before, config=config, mode=mode, command=args,
                 node=subprocess.check_output(['node','--version'], text=True).strip(),
                 pnpm=subprocess.check_output(['pnpm','--version'], text=True).strip())
@@ -148,7 +163,7 @@ def run(mode, out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument('mode', choices=['default','preview'])
+    parser.add_argument('mode', choices=list(MODES))
     parser.add_argument('directory', type=Path)
     opts = parser.parse_args()
     sys.exit(run(opts.mode, opts.directory.resolve()))

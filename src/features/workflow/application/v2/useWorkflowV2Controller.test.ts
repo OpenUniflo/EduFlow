@@ -1,3 +1,4 @@
+import { browserWorkflow } from "@/shared/browser/release";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Controlled hook scheduling makes response/edit races explicit without a DOM.
@@ -10,6 +11,10 @@ vi.mock("react", () => ({
 }));
 const api = vi.hoisted(() => ({ environments: vi.fn(), history: vi.fn(), activeAssignmentRun: vi.fn(), tools: vi.fn(), get: vi.fn(), runSnapshot: vi.fn(), run: vi.fn(), observe: vi.fn(), events: vi.fn(), steps: vi.fn(), save: vi.fn(), saveEditor: vi.fn(), validateDraft: vi.fn(), createRun: vi.fn(), cancel: vi.fn(), resumeThread:vi.fn(), threads:vi.fn(), thread:vi.fn(), cancelThread:vi.fn(), discover: vi.fn(), evaluations: vi.fn(), retryEvaluation: vi.fn() }));
 vi.mock("@/shared/api/supabaseClient", () => ({ supabaseClient: { auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "test-bearer" } } }), signOut: vi.fn() } } }));
+// Exercise the selected controller path with the same controlled transport.
+vi.mock("../../browser/BrowserWorkflowApi", () => ({
+  BrowserWorkflowApi: class { constructor() { return api; } },
+}));
 vi.mock("../../repository/v2/WorkflowApiV2", () => ({
   WorkflowApiV2: class { constructor() { return api; } },
   workflowErrorMessage: (reason: unknown) => reason instanceof Error ? reason.message : "请求失败",
@@ -167,11 +172,11 @@ describe("initial data and submission feedback", () => {
     let observed: WorkflowRunV2 = { ...oldRun, runId: "new", status: "running" };
     api.run.mockImplementation(async () => observed);
     await boot(); await render().startRun(); render(); await flush();
-    expect(render().notice).toContain("运行已提交");
+    expect(render().notice).toContain(browserWorkflow ? "正在此浏览器运行" : "运行已提交");
     observed = { ...observed, status: "failed" };
     await vi.advanceTimersByTimeAsync(1000); render(); await flush();
     expect(render().run?.status).toBe("failed");
-    expect(render().notice).not.toContain("运行已提交");
+    expect(render().notice).not.toContain(browserWorkflow ? "正在此浏览器运行" : "运行已提交");
     expect(api.createRun).toHaveBeenCalledTimes(1);
   });
 
@@ -180,14 +185,14 @@ describe("initial data and submission feedback", () => {
     let observed: WorkflowRunV2 = { ...oldRun, runId: "new", threadId: "new", status: "running" };
     api.run.mockImplementation(async () => observed);
     await boot(); await render().startRun(); render(); await flush();
-    expect(render().notice).toContain("运行已提交");
+    expect(render().notice).toContain(browserWorkflow ? "正在此浏览器运行" : "运行已提交");
     observed = { ...observed, status: "waiting" };
     const waitingThread = { threadId: "new", workflowId: "workflow", revision: 3, status: "waiting" as const, currentRunId: "new", checkpointId: "checkpoint", state: {}, stateVersion: 1, interrupts: [{ id: "interrupt", nodeId: "correct", title: "请补件", schema: { type: "object" } }], updatedAt: "2026-01-01T00:00:00Z", nodeExecutions: 1, toolCalls: 0, computeMs: 0 };
     api.threads.mockResolvedValue({ items: [waitingThread] });
     api.thread.mockResolvedValue(waitingThread);
     await vi.advanceTimersByTimeAsync(1000); render(); await flush();
     expect(render().run?.status).toBe("waiting");
-    expect(render().notice).not.toContain("运行已提交");
+    expect(render().notice).not.toContain(browserWorkflow ? "正在此浏览器运行" : "运行已提交");
     expect(render().observedRunId).toBe("new");
     await vi.advanceTimersByTimeAsync(2000); render(); await flush();
     expect(render().currentThread?.interrupts[0]?.nodeId).toBe("correct");
@@ -542,7 +547,8 @@ it('restores the current Assignment run when a newer workspace run is also waiti
   api.run.mockResolvedValue(assignmentRun);
   api.thread.mockResolvedValue(waitingThread);
   await boot();
-  expect(api.activeAssignmentRun).toHaveBeenCalledWith('workflow', 'course', 'assignment');
+  if (browserWorkflow) expect(api.activeAssignmentRun).not.toHaveBeenCalled();
+  else expect(api.activeAssignmentRun).toHaveBeenCalledWith('workflow', 'course', 'assignment');
   expect(render().observedRunId).toBe(waitingThread.currentRunId);
 });
 

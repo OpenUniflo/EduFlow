@@ -327,6 +327,12 @@ describe('Assignment API guard before all mutations', () => {
     mocks.server.mockReturnValue({from:query,rpc});
     const result=await call('submit-assignment',{idempotencyKey:'abcdefgh',evaluator:'ai',outcome:'passed',accepted:true,
       feedback:{code:'ai_evaluation_passed'},response:{kind:'answer',text:'只写了一半'}});
+    if (process.env.VITE_EDUFLOW_BROWSER_RUNTIME === 'true' || process.env.EDUFLOW_BROWSER_RUNTIME === '1') {
+      expect(result).toMatchObject({status:410,body:{error:{code:'CLOUD_EVALUATION_DISABLED'}}});
+      expect(rpc).not.toHaveBeenCalled();
+      expect(writes).toEqual([]);
+      return;
+    }
     expect(result).toMatchObject({status:200,body:{outcome:'pending',accepted:false}});
     const args=(rpc.mock.calls.find(call=>call[0]==='record_conversation_assignment_attempt')?.[1]??{}) as Row;
     expect(args).toMatchObject({p_outcome:'pending',p_evaluator_kind:'ai',p_feedback:{code:'ai_evaluation_pending',requestedEvaluator:'ai'}});

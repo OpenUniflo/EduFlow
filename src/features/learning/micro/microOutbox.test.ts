@@ -1,4 +1,8 @@
 import {ApiMicroLearningRepository} from "./ApiMicroLearningRepository";
+// The versioned outbox is exclusively the hosted progress transport.
+vi.mock("@/shared/browser/release",async importOriginal=>({
+  ...await importOriginal<typeof import("@/shared/browser/release")>(),browserFirstRelease:false,
+}));
 vi.mock("@/shared/atlasVisibility",()=>({coursePreviewEnabled:true}));
 import {beforeEach,expect,it,vi} from "vitest";
 import {ApiRequestError} from "@/shared/api/apiClient";

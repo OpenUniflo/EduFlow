@@ -110,6 +110,7 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
   }
 
   async start(pathId: string, contextCourseId?: string) {
+    const session=this.sessionGeneration;
     if (!this.userId || browserFirstRelease) {
       const owner = this.userId;
       const path = this.paths.find((item) => item.id === pathId);
@@ -117,10 +118,10 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       const firstUnit = path.units[0]; const firstStep = firstUnit?.steps[0]; const now = new Date().toISOString();
       this.pathProgress.set(pathId, { pathId, status: "in_progress", currentUnitId: firstUnit?.id, currentStepId: firstStep?.id, startedAt: now, updatedAt: now });
       await this.saveBrowserProgress(owner, pathId);
+      if (session !== this.sessionGeneration) return;
       this.emit();
       return;
     }
-    const session=this.sessionGeneration;
     const expectedRevision=this.paths.find(path=>path.id===pathId)?.revision;
     const result = await apiRequest<{ progress: MicroPathProgress }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "start", pathId, contextCourseId, expectedRevision, expectedUserId:this.userId }) });
     if(session!==this.sessionGeneration) return;
@@ -185,6 +186,7 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       const nextUnit = path.units.find((item) => !completedUnitIds.has(item.id));
       this.pathProgress.set(pathId, { pathId, status: pathCompleted ? "completed" : "in_progress", currentUnitId: pathCompleted ? undefined : (unitCompleted ? nextUnit?.id : unitId), currentStepId: pathCompleted ? undefined : (unitCompleted ? nextUnit?.steps[0]?.id : nextStep?.id), startedAt: previous?.startedAt ?? now, completedAt: pathCompleted ? now : undefined, updatedAt: now });
       await this.saveBrowserProgress(owner, pathId);
+      if (session !== this.sessionGeneration) return { correct: false, completed: false };
       this.emit();
       return { correct: true, completed: pathCompleted };
     }

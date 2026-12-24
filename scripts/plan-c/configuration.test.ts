@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { atlasEnabled, coursePreviewEnabled } from "../../src/shared/atlasVisibility";
+import { browserFirstRelease } from "../../src/shared/browser/release";
 import { planCPreview } from "../../api/_lib/planCPreview";
 import { expect,it } from "vitest";
 import { previewConfiguration } from "./configuration";
@@ -17,15 +18,16 @@ it("checks preview scope without requiring a real model or leaking configuration
 
 it("matches the effective course, atlas and server switches to the suite mode", () => {
   const mode = process.env.EDUFLOW_SUITE_MODE;
-  const actual = { server: planCPreview(), courses: coursePreviewEnabled, atlas: atlasEnabled };
+  const actual = { server: planCPreview(), courses: coursePreviewEnabled, atlas: atlasEnabled, browser: browserFirstRelease };
   if (process.env.EDUFLOW_SUITE_RECEIPT) {
     writeFileSync(process.env.EDUFLOW_SUITE_RECEIPT,
       JSON.stringify({ id: process.env.EDUFLOW_SUITE_ID, ...actual }), { flag: "wx" });
   }
   if (mode) {
-    expect(["default", "preview"]).toContain(mode);
-    const enabled = mode === "preview";
-    expect(actual).toEqual({ server: enabled, courses: enabled, atlas: enabled });
+    expect(["default", "preview", "preview-no-map", "browser", "browser-no-map"]).toContain(mode);
+    const enabled = mode !== "default";
+    expect(actual).toEqual({ server: enabled, courses: enabled,
+      atlas: enabled && !mode.endsWith("-no-map"), browser: mode.startsWith("browser") });
   } else {
     // Targeted tests outside the two frozen full suites may disable the map.
     expect(actual.courses).toBe(actual.server);

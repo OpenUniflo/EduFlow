@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { MemoryRouter } from "react-router-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MockSession } from "@/features/auth/types";
@@ -30,7 +32,7 @@ const preview: SettingsPreview = {
 function render() {
   return renderToStaticMarkup(
     <AuthProvider value={{ session, signIn: vi.fn(), signUp: vi.fn(), logout: vi.fn(), changePassword: vi.fn(), requestPasswordReset: vi.fn(), updatePassword: vi.fn() }}>
-      <SettingsPage session={session} preview={preview} />
+      <MemoryRouter><SettingsPage session={session} preview={preview} /></MemoryRouter>
     </AuthProvider>
   );
 }
