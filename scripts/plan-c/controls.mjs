@@ -130,6 +130,9 @@ test("only the membership command may write course state and transactional facts
   assert.equal(verifyWriters([write,{...write,file:"api/other.ts",operation:"select"}]),1);
   for(const row of [{...write,file:"api/other.ts"},{...write,operation:"delete"}])
     assert.throws(()=>verifyWriters([row]),/outside membership command/);
+  const draft={...write,file:"api/_lib/courseDraftWrite.ts",tables:["course_authoring_drafts"]};
+  assert.equal(verifyWriters([draft,{...draft,operation:"insert"}]),2);
+  assert.throws(()=>verifyWriters([{...draft,file:"api/_handlers/courses.ts"}]),/outside course draft command/);
   assert.throws(()=>verifyWriters([{...write,tables:["user_knowledge_states"]}]),/direct write/);
   for (const row of [{...write,unresolved:true},{...write,tables:[]}])
     assert.throws(()=>verifyWriters([row]),/unresolved target/);

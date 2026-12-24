@@ -20,3 +20,16 @@ it("A58 refuses inconsistent source proofs",()=>{
   const invalid={...node,content:"Unrelated"};
   expect(()=>editionDraft("c",{...map,chapters:[{...map.chapters[0],nodes:[invalid]}]})).toThrow();
 });
+
+it("A58 restores the selected edition or matching saved draft and rejects stale or foreign data",async()=>{
+  const {restoreDraft}=await import("./restoreDraft");
+  const {routeOnlyRuntime:runtime}=await import("../runtime/courseFoundation.fixture");
+  const course={...runtime,editionMap:map,revision:"r1"};
+  const restored=restoreDraft(course,{draft:null,baseMicroPaths:[]},true);
+  expect(restored.state.pointReferences?.a.supplement).toBe("Extra");
+  const draft={state:restored.state,previewRuntime:course,revision:3,updatedAt:"2026-01-01"};
+  const read={draft,baseMicroPaths:[]};
+  expect(restoreDraft(course,read,true).revision).toBe(3);
+  expect(()=>restoreDraft({...course,revision:"r2"},read,true)).toThrow(/基版/);
+  expect(()=>restoreDraft({...course,course:{...course.course,id:"other"}},read,true)).toThrow(/不匹配/);
+});

@@ -22,6 +22,9 @@ export function verifyWriters(rows) {
     if(unresolved || !tables.length) violations.push(location+" unresolved target");
     for (const table of tables) {
       if(transactional.has(table)) violations.push(location+" direct write to "+table);
+      if(table==="course_authoring_drafts" &&
+        (file!=="api/_lib/courseDraftWrite.ts" || !["insert","update"].includes(operation)))
+        violations.push(location+" outside course draft command");
       if(table==="user_course_states" &&
         (file!==membership || !["upsert","update"].includes(operation)))
         violations.push(location+" outside membership command");

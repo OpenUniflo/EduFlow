@@ -1,3 +1,4 @@
+import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
 import { readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
 import {buildCourseRelease} from "../_lib/courseRelease.js";
 import { pinDraftCriteria, platformTasks } from "../_lib/platformTasks.js";
@@ -146,29 +147,23 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const previous = (current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state ?? base?.state;
     if(previous?.baseRevision && requested.baseRevision && requested.baseRevision!==previous.baseRevision)
       throw new ApiError(409,"authoring_draft_conflict","草稿基版已变化，请重新核对。");
-    // Older clients may omit the entire field. A saved pin still protects every retained placement.
-    if (platformPreview && ((body.state as CourseAuthoringDraftState).pointReferences !== undefined ||
-        Object.keys(previous?.pointReferences ?? {}).length > 0)) {
-      if(author.author_user_id!==user.id) throw new ApiError(403,"reference_owner","仅课程作者可确认班级引用。");
-      const positions=(body.previewRuntime as {curriculumCoverages?:{nodeId:string}[]}).curriculumCoverages;
-      if(!Array.isArray(positions))throw new ApiError(400,"invalid_positions","课程位置不完整。");
-      await validateReferenceEdits(server,user.id,body.state as CourseAuthoringDraftState,
-        previous,new Set(positions.map(c=>c.nodeId)));
+    if (Number(current?.revision ?? 0) !== expectedRevision)
+      throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请重新打开后再保存。");
+    if (checkRefs || platformPreview) {
+      const hasSources = requested.pointReferences !== undefined ||
+        Object.keys(previous?.pointReferences ?? {}).length > 0 ||
+        requested.addedKnowledgeCandidates?.some(candidate => candidate.copiedFrom);
+      if (platformPreview && hasSources && author.author_user_id !== user.id)
+        throw new ApiError(403,"reference_owner","仅课程作者可确认学习点引用。");
+      if (checkRefs || hasSources || requested.addedKnowledgeNodeIds?.length) {
+        const positions = (body.previewRuntime as {curriculumCoverages?:{nodeId:string}[]}).curriculumCoverages;
+        if (!Array.isArray(positions)) throw new ApiError(400,"invalid_positions","课程位置不完整。");
+        await validateReferenceEdits(server,user.id,requested,previous,
+          platformPreview ? new Set(positions.map(c=>c.nodeId)) : undefined,
+          checkRefs ? "class" : "draft");
+      }
     }
-    if (checkRefs) await validateReferenceEdits(server,user.id,body.state as CourseAuthoringDraftState,
-      previous);
-    if (!current) {
-      if (expectedRevision !== 0) throw new ApiError(409, "authoring_draft_conflict", "The draft changed in another session. Reload before saving again.");
-      const inserted = await server.from("course_authoring_drafts").insert({ course_id: courseId, author_user_id: user.id, schema_version: 2, payload, revision: 1 }).select("revision,updated_at").maybeSingle();
-      const row = dataOrThrow(inserted.data as Row | null, inserted.error, "Authoring draft create");
-      if (!row) throw new ApiError(500, "authoring_draft_save_failed", "Draft was not saved");
-      json(response, 200, { revision: Number(row.revision), updatedAt: text(row, "updated_at") }); return;
-    }
-    if (Number(current.revision) !== expectedRevision) throw new ApiError(409, "authoring_draft_conflict", "The draft changed in another session. Reload before saving again.");
-    const updated = await server.from("course_authoring_drafts").update({ author_user_id: user.id, payload, revision: expectedRevision + 1, updated_at: new Date().toISOString() }).eq("course_id", courseId).eq("revision", expectedRevision).select("revision,updated_at").maybeSingle();
-    const row = dataOrThrow(updated.data as Row | null, updated.error, "Authoring draft update");
-    if (!row) throw new ApiError(409, "authoring_draft_conflict", "The draft changed in another session. Reload before saving again.");
-    json(response, 200, { revision: Number(row.revision), updatedAt: text(row, "updated_at") });
+    json(response, 200, await writeCourseDraft(server,courseId,user.id,payload,expectedRevision));
     return;
   }
 

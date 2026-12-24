@@ -1,6 +1,7 @@
+import { restoreDraft } from "../authoring/restoreDraft";
 import { attachCopyPaths } from "../authoring/copyMicro";
 import { readingRequirement, setReadingRequirement } from "../authoring/readingRequirement";
-import {editCourseMicro,resumeCourseMicro} from "../authoring/microEdits";
+import {editCourseMicro} from "../authoring/microEdits";
 import {planCoursePointRemoval} from "../authoring/pointRemoval";
 import { ArticleDraftForm } from "../authoring/ArticleDraftForm";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
@@ -41,7 +42,7 @@ import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
 import { sortMaterials } from "@/features/material/materialOrdering";
 import { canDesignCourse, canUseCourseDesignFeatures } from "@/features/auth/capabilities";
 import { ExperienceModeToggle } from "@/shared/components/ExperienceModeToggle";
-import { addDraftChapter, addDraftDependency, addExistingKnowledge, addGeneratedMaterial, addKnowledgeCandidate, addMaterialLink, applyCourseAuthoringDraft, clearManualNodePositions, createEditableKnowledgeGraph, createGeneratedArticleDraft, emptyCourseAuthoringDraft, moveCourseKnowledge, removeCourseKnowledge, removeDraftChapter, removeDraftDependency, removeMaterialLink, reorderDraftChapter, setManualNodePosition, updateDraftChapter, validateDependencyAddition, type CourseAuthoringDraftState } from "@/features/course/authoring/courseAuthoringDraft";
+import { addDraftChapter, addDraftDependency, addExistingKnowledge, addGeneratedMaterial, addKnowledgeCandidate, addMaterialLink, applyCourseAuthoringDraft, clearManualNodePositions, createEditableKnowledgeGraph, createGeneratedArticleDraft, moveCourseKnowledge, removeCourseKnowledge, removeDraftChapter, removeDraftDependency, removeMaterialLink, reorderDraftChapter, setManualNodePosition, updateDraftChapter, validateDependencyAddition, type CourseAuthoringDraftState } from "@/features/course/authoring/courseAuthoringDraft";
 import { isDraftCompletenessIssue, validateCourseAuthoring } from "@/features/course/authoring/courseAuthoringValidation";
 import { validateCourseAuthoringProposal } from "@/features/course/authoring/courseAuthoringProposal";
 import { shouldReserveCourseDrawer } from "@/features/course/graph/courseGraphInteraction";
@@ -222,13 +223,12 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
     let active = true; setDraftLoading(true); setHistory({ past: [], future: [] });
     void courseAuthoringDraftRepository.getDraft(baseRuntime.course.id).then((result) => {
       if (!active) return;
-      const saved = result.draft;
-      setAuthoringBaseRuntime(saved?.previewRuntime ?? baseRuntime);
-      const state = coursePreviewEnabled ? resumeCourseMicro(saved?.state ?? emptyCourseAuthoringDraft(baseRuntime.course.id), result.baseMicroPaths) : !saved?.state.microPathsEdited ? { ...(saved?.state ?? emptyCourseAuthoringDraft(baseRuntime.course.id)), microPaths: result.baseMicroPaths } : saved.state;
+      const {base,state,revision} = restoreDraft(baseRuntime,result,coursePreviewEnabled);
+      setAuthoringBaseRuntime(base);
       draftRef.current = state;
-      writer.current=createDraftWriter(courseAuthoringDraftRepository,saved?.previewRuntime ?? baseRuntime,saved?.revision ?? 0);
+      writer.current=createDraftWriter(courseAuthoringDraftRepository,base,revision);
       setSaveStatus("saved");
-      setDraftState(state); setDraftRevision(saved?.revision ?? 0); setDraftLoading(false);
+      setDraftState(state); setDraftRevision(revision); setDraftLoading(false);
     }).catch(() => { if (active) { setAuthoringBaseRuntime(baseRuntime); setDraftLoading(false); setDesignActionNotice("无法读取服务端课程草稿，请检查权限或网络。"); } });
     return () => { active = false; writer.current?.close(); writer.current=null; };
   }, [authoringRoute, baseRuntime]);

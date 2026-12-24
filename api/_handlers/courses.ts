@@ -1,3 +1,4 @@
+import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
 import { activateCourse } from "../_lib/courseMembership.js";
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
 import {platformEditions,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
@@ -219,7 +220,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       dataOrThrow(draft.data,draft.error,"Copy course draft");
       if (draft.data) cloned=copyClassDraft(draft.data.payload as unknown as Parameters<typeof copyClassDraft>[0],id,title);
       if (planCPreview() && cloned) {
-        await validateReferenceEdits(server, user.id, cloned.state, cloned.state);
+        await validateReferenceEdits(server, user.id, cloned.state, cloned.state, undefined, "class");
       }
     }
     const createdAt = new Date().toISOString();
@@ -228,8 +229,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const curriculumWrite = await server.from("course_curricula").insert({ course_id: id, id: `${id}:curriculum`, generation_mode: "manual" }); dataOrThrow(curriculumWrite.data, curriculumWrite.error, "Curriculum creation write");
     if (body.classScoped === true) {
       if (cloned) {
-        const copy=await server.from("course_authoring_drafts").insert({course_id:id,author_user_id:user.id,schema_version:2,payload:cloned,revision:1});
-        if(copy.error){
+        try {
+          await writeCourseDraft(server,id,user.id,cloned,0);
+        } catch {
           await server.from("courses").delete().eq("id",id).eq("author_user_id",user.id).eq("lifecycle","draft");
           throw new ApiError(409,"copy_failed","无法复制课程草稿，请刷新后重试。");
         }

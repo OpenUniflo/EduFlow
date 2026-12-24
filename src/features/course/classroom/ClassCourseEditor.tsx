@@ -1,6 +1,7 @@
-import {editionDraft,editionRelations} from "../authoring/editionDraft";
+import { restoreDraft } from "../authoring/restoreDraft";
+import {editionRelations} from "../authoring/editionDraft";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
-import {editCourseMicro,resumeCourseMicro} from "../authoring/microEdits";
+import {editCourseMicro} from "../authoring/microEdits";
 import {editPlatformPoint} from "../learningPoints/platformReferences";
 import { attachCopyPaths } from "../authoring/copyMicro";
 import { setReadingRequirement } from "../authoring/readingRequirement";
@@ -14,7 +15,7 @@ import {saveCourseDraft} from "../authoring/draftWriter";
 import { chapterScope } from "./chapterScope";
 import { pointLabel, practiceLabel } from "./labels";
 import {planCoursePointRemoval} from "../authoring/pointRemoval";
-import { upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
+import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
 import {Eye,Send,ArrowLeft,Workflow,FilePenLine,Info,Undo2,ClipboardCheck} from "lucide-react"
 import {Modal} from "./RatingStudio"
@@ -32,7 +33,6 @@ import {
   addMaterialLink,
   applyCourseAuthoringDraft,
   createEditableKnowledgeGraph,
-  emptyCourseAuthoringDraft,
   moveCourseKnowledge,
   removeMaterialLink,
   type CourseAuthoringDraftState,
@@ -67,18 +67,7 @@ export function ClassCourseEditor({owner}:{owner:string}) {
     ])
       .then(([x, d]) => {
         if (!x.course) throw Error("没有找到课程。");
-        const platform=coursePreviewEnabled && !x.course.course.classScoped;
-        const state=d.draft?.state??(platform
-          ? editionDraft(courseId,x.course.editionMap,x.course.revision) : emptyCourseAuthoringDraft(courseId));
-        if(platform && state.baseRevision && state.baseRevision!==x.course.revision)
-          throw Error("已发布版本有更新，请核对草稿基版。");
-        const snapshot=platform ? d.draft?.previewRuntime : undefined;
-        if (live)
-          load({
-            base: snapshot ? {...snapshot,course:x.course.course,editionMap:x.course.editionMap,revision:x.course.revision} : x.course,
-            state: platform ? resumeCourseMicro(state,d.baseMicroPaths??[]) : state,
-            revision: d.draft?.revision ?? 0,
-          });
+        if (live) load(restoreDraft(x.course,d,coursePreviewEnabled));
       })
       .catch((e) => {
         if (live) fail(e.message);
@@ -249,16 +238,6 @@ function Editor({
   }
   const savedNotes=reference?.supplement??selected?.content??"";
   const notes=buffers[node]??savedNotes;
-  function withNotes(changes:Record<string,string>){
-    const learningNotes={...draft.learningNotes};
-    const pointReferences={...draft.pointReferences};
-    for (const [id,value] of Object.entries(changes)){
-      if (pointReferences[id]) pointReferences[id]={...pointReferences[id],supplement:value};
-      else learningNotes[id]=value;
-    }
-    return {...draft,learningNotes,pointReferences,addedKnowledgeCandidates:draft.addedKnowledgeCandidates.map(c=>
-      changes[c.id]!==undefined ? {...c,description:changes[c.id]} : c)};
-  }
   function saveReading(seconds:number|null) {
     try {
       void commit(setReadingRequirement(draft,node,seconds));
@@ -678,7 +657,7 @@ function Editor({
           {legacy?"核对旧版来源":"检查原点更新"}</button>}
         {legacy ? <p>此位置尚未固定来源。请先核对原文，再追加内容或创建副本。</p> :
         <details key={selected.id+"-content"} open={buffers[node]!==undefined||undefined}><summary>{reference?"编辑本课补充":"编辑学习内容"}</summary><label>{reference?"本课补充":"学习内容"}<textarea value={notes} onChange={e=>{const value=e.target.value;if(value===savedNotes)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
-        <button disabled={busy || notes===savedNotes} onClick={e=>{const form=e.currentTarget.closest("details");void commit(withNotes({[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>}
+        <button disabled={busy || notes===savedNotes} onClick={e=>{const form=e.currentTarget.closest("details");void commit(editPointBodies(draft,{[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>}
         {owned.data?.learningPoints && !preview && draft.addedKnowledgeCandidates.some(c=>c.id===node) && (
           <><label><input type="checkbox" checked={draft.requiredReadings?.includes(node)??false}
             disabled={busy || (!selected.content.trim() && !draft.requiredReadings?.includes(node))}
@@ -899,7 +878,7 @@ function Editor({
        <button onClick={()=>leaving(false)}>继续编辑</button>
        <button onClick={exit} disabled={busy}>放弃修改</button>
        <button className="rf-primary" disabled={busy||!infoValue.title.trim()} onClick={async()=>{
-        if(await commit({...withNotes(buffers),...(info?{courseInfo:info}:{})}))exit()
+        if(await commit({...editPointBodies(draft,buffers),...(info?{courseInfo:info}:{})}))exit()
        }}>保存草稿并离开</button></>}><p>课程信息和学习内容暂存在本页，保存后才能用于发布。</p>{error&&<p role="alert">{error}</p>}</Modal>}
       {scopeChoice && <Modal title="开放章节" close={()=>chooseScope(undefined)}>
         <p>本版只发布勾选的章节。修改范围后需重新发布，不改变学生已获得的旧版本。</p>

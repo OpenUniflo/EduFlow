@@ -190,6 +190,12 @@ export async function checkReferenceUpgrade(call, query, base) {
   assert.equal(another.content,copied.point.content+"\n\nAnother addition");
   assert.ok(!(await call(student,"mine")).access.some(a=>a.courseId===second));
   query(`update private.point_reuse_rights set allow_class=false where revision_id='${source}:2'`);
+  const persisted = () => query(`select jsonb_build_array(revision,payload)::text
+    from public.course_authoring_drafts where course_id='${second}'`);
+  const beforeDenial = persisted();
+  assert.equal(JSON.parse(beforeDenial)[0],1);
+  await saveSecondary(1,409);
+  assert.equal(persisted(),beforeDenial);
   await call(teacher,"preview",null,undefined,409,second);
   query(`update private.point_reuse_rights set expires_at=now()-interval '1 day' where revision_id='${source}:2'`);
   assert.equal((await call(teacher,"reusable-knowledge",copy)).title,null);

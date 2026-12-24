@@ -119,3 +119,13 @@ it("A61 checks a fixed revision independently for public and classroom audiences
   await expect(resolveReferences(db,"teacher","public",draft,["p"],draft)).rejects.toMatchObject({code:"reference_changed"});
   await expect(resolveReferences(db,"teacher","class",draft,["p"])).rejects.toMatchObject({code:"reference_changed"});
 });
+
+it("A61 checks class rights at save even while a public grant is still active",async()=>{
+  const db={rpc:(_:string,args:{p_audience:string})=>({data:args.p_audience==="class"?[]:
+    [{id:"p",title:source.title,description:source.description,current_revision_id:"rev",revision_id:"rev",authored:false}]})} as never;
+  await expect(validateReferenceEdits(db,"teacher",draft,undefined,undefined,"class"))
+    .rejects.toMatchObject({code:"reference_changed"});
+  await expect(validateReferenceEdits(db,"teacher",draft,undefined,new Set(["p"]))).resolves.toBeUndefined();
+  await expect(validateReferenceEdits(db,"teacher",{...draft,pointReferences:{}},undefined,new Set(["p"])))
+    .rejects.toMatchObject({code:"reference_changed"});
+});

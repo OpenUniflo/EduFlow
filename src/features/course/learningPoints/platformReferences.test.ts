@@ -149,3 +149,11 @@ it("explicit upgrade keeps course additions and does not change the pinned origi
   expect(()=>upgradePinnedReference(state,id,latest)).toThrow();
   expect(()=>upgradePinnedReference({...appended,learningNotes:{[id]:"replacement"}},id,latest)).toThrow();
 });
+
+it("A42 moves the reading requirement to a fork without retaining a dangling original",()=>{
+  const {next}=platformReferences({...state,requiredReadings:[id],readingSeconds:{[id]:45}},[id],graph,runtime);
+  const copy=editPlatformPoint(next,runtime,id,"Independent","draft-fork");
+  expect(copy.requiredReadings).toEqual(["draft-fork"]);
+  expect(copy.readingSeconds).toEqual({"draft-fork":45});
+  expect(next.readingSeconds).toEqual({[id]:45});
+});

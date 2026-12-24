@@ -11,6 +11,21 @@ export function referenceBody(ref:PointReference) {
   return [ref.description,ref.supplement].filter(Boolean).join("\n\n");
 }
 
+/** Editor buffers and the studio use the same overlay. Never turn a
+ * supplement into replacement text for a shared learning point. */
+export function editPointBodies(state:CourseAuthoringDraftState, changes:Record<string,string>) {
+  const learningNotes={...state.learningNotes};
+  const pointReferences={...state.pointReferences};
+  for (const [id,value] of Object.entries(changes)) {
+    if (Object.prototype.hasOwnProperty.call(pointReferences,id)) {
+      pointReferences[id]={...pointReferences[id],supplement:value};
+    } else learningNotes[id]=value;
+  }
+  return {...state,learningNotes,pointReferences,
+    addedKnowledgeCandidates:state.addedKnowledgeCandidates.map(c=>
+      Object.prototype.hasOwnProperty.call(changes,c.id) ? {...c,description:changes[c.id]} : c)};
+}
+
 function hasUnverifiedMicro(state:CourseAuthoringDraftState,node:string) {
   return state.microPaths?.some(path=>path.knowledgeId===node &&
     !(state.microPathsEdited && path.scope==="course" && path.courseId===state.courseId &&
@@ -44,6 +59,8 @@ export function copyReferencedPoint(state: CourseAuthoringDraftState, source:str
       id,chapterId:state.knowledgeChapterOverrides[source] ?? positions[0].chapterId,
       title:ref.title,description:body,copiedFrom:{nodeId:source,revisionId:ref.revisionId},
     }],
+    requiredReadings:state.requiredReadings?.map(replace),
+    readingSeconds:state.readingSeconds && rekey(state.readingSeconds),
     knowledgeOrder:state.knowledgeOrder?.map(replace),
     knowledgeChapterOverrides:rekey(state.knowledgeChapterOverrides),
     manualNodePositions:rekey(state.manualNodePositions),

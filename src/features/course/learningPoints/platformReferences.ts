@@ -1,7 +1,7 @@
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import type { CourseAuthoringDraftState } from "../authoring/courseAuthoringDraft";
 import type { CourseRuntimeData } from "../runtime/courseRuntime";
-import { copyReferencedPoint, type PointReference } from "./reference";
+import { copyReferencedPoint, editPointBodies, type PointReference } from "./reference";
 
 // Review existing placements without adding positions or changing their order.
 // This proposes a new binding for future class editions only.
@@ -124,7 +124,7 @@ export function editPlatformPoint(
     throw Error("学习点位置已改变，请重新核对。");
   const ref = state.pointReferences?.[node];
   if (ref && !copyId) {
-    return {...state, pointReferences: {...state.pointReferences, [node]: {...ref, supplement: text}}};
+    return editPointBodies(state,{[node]:text});
   }
   if (ref && copyId) {
     if (runtime.curriculumCoverages.some(c => c.nodeId === copyId))
@@ -136,10 +136,5 @@ export function editPlatformPoint(
   }
   if (copyId || !state.addedKnowledgeCandidates.some(c => c.id === node && c.copiedFrom))
     throw Error("请先核对学习点来源。");
-  return {
-    ...state,
-    learningNotes: {...state.learningNotes, [node]: text},
-    addedKnowledgeCandidates: state.addedKnowledgeCandidates.map(c =>
-      c.id === node ? {...c, description: text} : c),
-  };
+  return editPointBodies(state,{[node]:text});
 }

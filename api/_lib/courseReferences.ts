@@ -101,15 +101,19 @@ async function checkSharedEdges(db:SupabaseClient,state:CourseAuthoringDraftStat
 }
 
 export async function validateReferenceEdits(db:SupabaseClient, actor:string, state:CourseAuthoringDraftState,
-  previous:CourseAuthoringDraftState | undefined, platformCoverage?:ReadonlySet<string>) {
+  previous:CourseAuthoringDraftState | undefined, platformCoverage?:ReadonlySet<string>,
+  audience:Audience="draft") {
   const refs=state.pointReferences ?? {};
   const before=previous?.pointReferences ?? {};
   const keys=Object.keys(refs);
   // Platform placements include the published base. The coverage set locates
   // references, never authorizes them. The server checks source rights below.
   const positioned=(id:string)=>platformCoverage?.has(id) ?? state.addedKnowledgeNodeIds.some(item=>item.nodeId===id);
-  const existing=new Set(previous?.addedKnowledgeNodeIds.map(item=>item.nodeId));
-  if(!platformCoverage) for(const {nodeId} of state.addedKnowledgeNodeIds) {
+  const existing=new Set(previous?.addedKnowledgeNodeIds?.map(item=>item.nodeId));
+  // New overlay positions require a pin in either editor. Published positions
+  // without a pin remain subject to explicit legacy review before release.
+  for(const {nodeId} of state.addedKnowledgeNodeIds ?? []) {
+    if (platformCoverage && !positioned(nodeId)) continue;
     if(!existing.has(nodeId) && !Object.prototype.hasOwnProperty.call(refs,nodeId)) throw invalid();
   }
   await checkSharedEdges(db,state,platformCoverage);
@@ -118,7 +122,7 @@ export async function validateReferenceEdits(db:SupabaseClient, actor:string, st
   }
 
   if (keys.some(id => !positioned(id))) throw invalid();
-  await resolveReferences(db, actor, "draft", state, keys, previous);
+  await resolveReferences(db, actor, audience, state, keys, previous);
 }
 
 // A draft candidate can introduce a new identity. It cannot relabel a
