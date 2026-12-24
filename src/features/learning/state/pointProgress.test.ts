@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {pointProgress, type Requirement, type VerifiedFact} from "./pointProgress";
+import {coursePositions, evaluateCoursePoint, pointProgress, type Requirement, type VerifiedFact} from "./pointProgress";
 
 const original:Requirement = {pointId:"p",release:null,stepId:"micro",revision:"1",contentVersion:"a",ruleVersion:"read",required:true,availability:"open",criterion:"step"};
 const done:VerifiedFact = {...original,userId:"s",completedAt:50};
@@ -48,5 +48,37 @@ describe("learning point completion",()=>{
   it("rejects overwritten originals and duplicated steps",()=>{
     expect(()=>pointProgress({...input,original:[original,original]})).toThrow();
     expect(()=>pointProgress({...input,course:{...input.course,additions:[original]}})).toThrow();
+  });
+});
+
+describe("course projections use one set of requirements for status and time",()=>{
+  const identity={actor:"s",pointId:"p",release:"release",revision:"1",grantedAt:100,legacyKnowledge:false};
+  const task={id:"t",required:true,practiceOnly:true,criterion:"accepted" as const};
+  it("distinguishes missing timestamps from zero, and never fills missing time from another step",()=>{
+    const evaluate=(completedAt?:number)=>evaluateCoursePoint({...identity,
+      paths:[{id:"m",required:true,complete:true,completedAt}],
+      tasks:[{...task,status:"accepted",submittedAt:20,acceptedAt:30}]});
+    expect(evaluate()).toMatchObject({complete:true,state:"completed",times:undefined});
+    expect(evaluate(0).times).toEqual({baseCompletedAt:0,completedAt:30,recognizedAt:100});
+    const historical=pointProgress({...input,original:[{...original,minimumMs:5}],
+      facts:[{...done,completedAt:undefined,completedWithoutTime:true}]});
+    expect(historical.base.pending[0].reason).toBe("duration");
+  });
+  it("reopens on return or withdrawal and retains independent start and base time",()=>{
+    const evaluate=(status?:string,withdrawn=false)=>evaluateCoursePoint({...identity,
+      paths:[{id:"m",required:true,completedAt:10}],
+      tasks:[{...task,started:true,status,withdrawn,submittedAt:20,acceptedAt:30}]});
+    expect(evaluate().inProgress).toBe(true);
+    expect(evaluate("submitted")).toMatchObject({review:true,missingTasks:["t"],complete:false});
+    expect(evaluate("needs_revision")).toMatchObject({returned:true,complete:false});
+    expect(evaluate("accepted")).toMatchObject({complete:true,times:{completedAt:30,recognizedAt:100}});
+    expect(evaluate("accepted",true)).toMatchObject({complete:false,times:{baseCompletedAt:10}});
+    expect(evaluateCoursePoint({...identity,paths:[],tasks:[{...task,started:true}]}).inProgress).toBe(true);
+  });
+  it("combines repeated task positions before deciding required work",()=>{
+    const result=coursePositions({ids:["p"],knowledge:new Map([["p","learned"]]),
+      assignments:[{id:"t",completionCriterion:"submitted"}],statuses:new Map(),micro:new Map(),edges:[],
+      coverages:[false,true].map(required=>({nodeId:"p",assignmentId:"t",required}))});
+    expect(result.positions.get("p")).toMatchObject({missingTasks:["t"],complete:false});
   });
 });

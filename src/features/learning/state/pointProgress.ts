@@ -24,8 +24,10 @@ export type Requirement = Identity & {
 export type VerifiedFact = Identity & {
   userId: string;
   completedAt?: number;
+  /** A verified historical status with no timestamp. Never waives a time minimum. */
+  completedWithoutTime?: boolean;
   windows?: readonly (readonly [number, number])[];
-  receipt?: { status: "submitted" | "accepted" | "needs_revision"; submittedAt: number; acceptedAt?: number; withdrawn?: boolean };
+  receipt?: { status: "submitted" | "accepted" | "needs_revision"; submittedAt?: number; acceptedAt?: number; withdrawn?: boolean };
 };
 
 function validTime(n: number | undefined): n is number {
@@ -57,20 +59,23 @@ function evaluate(item: Requirement, facts: VerifiedFact[]) {
     if (!r || !satisfiesReceipt(r.status, !!r.withdrawn, item.criterion)) return;
     return item.criterion === "submitted" ? r.submittedAt : r.acceptedAt;
   }).filter(validTime);
+  const satisfied=times.length>0 || matches.some(f=>item.criterion==="step"
+    ? f.completedWithoutTime
+    : f.receipt && satisfiesReceipt(f.receipt.status,!!f.receipt.withdrawn,item.criterion));
   const reason = item.availability !== "open" ? item.availability
-    : !times.length ? matches.some(f=>f.receipt && !f.receipt.withdrawn && f.receipt.status==="needs_revision") ? "returned"
+    : !satisfied ? matches.some(f=>f.receipt && !f.receipt.withdrawn && f.receipt.status==="needs_revision") ? "returned"
       : item.criterion === "accepted" && matches.some(f=>f.receipt && !f.receipt.withdrawn && f.receipt.status==="submitted") ? "review"
       : "missing"
     : reached === undefined ? "duration" : undefined;
-  return {stepId:item.stepId, release:item.release, elapsed, reason, participated:matches.length>0,
-    completedAt:reason === undefined ? Math.max(Math.min(...times), reached!) : undefined};
+  return {stepId:item.stepId, release:item.release, elapsed, reason, participated:matches.some(f=>!f.receipt?.withdrawn),
+    completedAt:reason === undefined && times.length ? Math.max(Math.min(...times), reached!) : undefined};
 }
 
 /** Pure projection. Completion and course recognition never write mastery. */
 export function pointProgress(input: {
   userId:string; pointId:string; knowledge?:UserKnowledgeStatus;
   facts: readonly VerifiedFact[]; original:readonly Requirement[];
-  course?: { release:string; additions:readonly Requirement[]; grantedAt?:number };
+  course?: { release:string; additions:readonly Requirement[]; grantedAt?:number; started?:boolean };
 }) {
   const facts = input.facts.filter(f => f.userId === input.userId && f.pointId === input.pointId);
   function requirements(items: readonly Requirement[], release:string|null) {
@@ -84,15 +89,15 @@ export function pointProgress(input: {
     });
   }
   const mastered = input.knowledge === "mastered";
-  function summarize(items: ReturnType<typeof requirements>) {
+  function summarize(items: ReturnType<typeof requirements>,started=false) {
     const missing = items.filter(i=>i.reason);
-    const completedAt = items.length && !missing.length ? Math.max(...items.map(i=>i.completedAt!)) : undefined;
-    const {state} = summarizeRequirements({
+    const completedAt = items.length && !missing.length && items.every(i=>validTime(i.completedAt)) ? Math.max(...items.map(i=>i.completedAt!)) : undefined;
+    const summary = positionProgress({
       total:items.length, missing:missing.length>0, mastered,
-      participated:items.some(i=>i.participated) || (!!input.knowledge && input.knowledge !== "explore"),
+      participated:started || items.some(i=>i.participated) || (!!input.knowledge && input.knowledge !== "explore"),
     });
     const visible = items.filter(i=>i.reason !== "closed");
-    return {state, mastered, completedAt, total:visible.length, satisfied:visible.filter(i=>!i.reason),
+    return {...summary, mastered, completedAt, total:visible.length, satisfied:visible.filter(i=>!i.reason),
       pending:visible.filter(i=>i.reason), blocked:visible.length !== items.length,
       next:visible.find(i=>i.reason && i.reason !== "pending" && i.reason !== "review")};
   }
@@ -101,53 +106,13 @@ export function pointProgress(input: {
   const grant = input.course;
   if (!grant) return {base};
   if (!grant.release || (grant.grantedAt!==undefined && !validTime(grant.grantedAt))) throw new Error("Invalid course grant");
-  const scoped = summarize([...original,...requirements(grant.additions,grant.release)]);
+  const scoped = summarize([...original,...requirements(grant.additions,grant.release)],grant.started);
   return {base, course:{...scoped, recognizedAt: scoped.completedAt === undefined || grant.grantedAt===undefined ? undefined
     : Math.max(grant.grantedAt,scoped.completedAt)}};
 }
 
-/** Monotonic knowledge facts are independent of the requirements of this
- * course. Older knowledge-only positions have no activity inventory. */
-export type PositionFacts = {
-  legacyKnowledge: boolean;
-  knowledge?: string;
-  micro?: { required: boolean; complete: boolean; started?: boolean; originalComplete?: boolean };
-  reading?: { complete: boolean; started?: boolean };
-  tasks: readonly {
-    id: string; required: boolean; practiceOnly: boolean;
-    criterion?: "accepted" | "submitted"; status?: string;
-    pending?: boolean; withdrawn?: boolean;
-  }[];
-};
-
-export function positionProgress(facts: PositionFacts) {
-  const { micro, reading, tasks, knowledge } = facts;
-  const acquired = satisfiesTeachingPrerequisite(knowledge);
-  const practiceOnly = tasks.length > 0 && tasks.every(task => task.practiceOnly);
-  const legacy = facts.legacyKnowledge && !micro && !reading && !practiceOnly;
-  const required = tasks.filter(task => task.required);
-  const gaps = required.filter(t => t.pending || t.withdrawn || !meetsAssignmentRequirement(t.status, t.criterion));
-  const pending = gaps.some(t => t.pending);
-  const missing = gaps.filter(t => !t.pending);
-  const returned = missing.some(t => !t.withdrawn && t.status === "needs_revision");
-  const review = missing.some(t => !t.withdrawn && t.status === "submitted");
-  const microDue = !!micro?.required && !micro.complete;
-  const readingDue = !!reading && !reading.complete;
-  const originalComplete = micro?.originalComplete ?? acquired;
-  const participated = Boolean((!practiceOnly && knowledge && knowledge !== "explore") ||
-    micro?.started || micro?.complete || reading?.started || reading?.complete ||
-    required.some(t => !t.withdrawn && t.status && !["not_started","not-started"].includes(t.status)));
-  const summary = summarizeRequirements({
-    total: Number(legacy) + Number(!!micro?.required) + Number(!!reading) + required.length,
-    missing: (legacy && !acquired) || microDue || readingDue || gaps.length > 0,
-    participated, mastered: knowledge === "mastered",
-  });
-  return { ...summary, legacy, pending, returned, review, microDue, readingDue,
-    practiceDue: originalComplete && missing.length > 0,
-    missingTasks: missing.map(t => t.id), originalComplete };
-}
-
-function summarizeRequirements(input: {total:number; missing:boolean; participated:boolean; mastered:boolean}) {
+/** State and completion time use the same set of satisfied requirements. */
+function positionProgress(input: {total:number; missing:boolean; participated:boolean; mastered:boolean}) {
   const optional = input.total === 0;
   const complete = !optional && !input.missing;
   const inProgress = !optional && !complete && input.participated;
@@ -160,7 +125,9 @@ export type PathFact={
   id:string; revision?:number; sourceCourseId?:string; required:boolean;
   available?:boolean; started?:boolean; completedAt?:number; complete?:boolean;
 };
-type TaskFact=PositionFacts["tasks"][number] & {
+type TaskFact={
+  id:string; required:boolean; practiceOnly:boolean; criterion?:"accepted"|"submitted";
+  status?:string; pending?:boolean; withdrawn?:boolean;
   deliveryId?:string; submittedAt?:number; acceptedAt?:number; started?:boolean;
 };
 
@@ -173,49 +140,69 @@ export function evaluateCoursePoint(input:{
 }) {
   const {actor,pointId,release,revision,knowledge,paths,reading}=input;
   const original:Requirement[]=[], additions:Requirement[]=[], facts:VerifiedFact[]=[];
+  const practiceOnly=input.tasks.length>0 && input.tasks.every(task=>task.practiceOnly);
+  const legacy=input.legacyKnowledge && !paths.length && !reading && !practiceOnly;
+  const acquired=satisfiesTeachingPrerequisite(knowledge);
+  if(legacy){
+    const step:Requirement={pointId,stepId:"legacy-knowledge",release:null,revision,contentVersion:revision,
+      ruleVersion:"legacy",criterion:"step",required:true,availability:"open"};
+    original.push(step);
+    if(acquired)facts.push({...step,userId:actor,completedWithoutTime:true});
+  }
   for(const path of paths) {
     const step:Requirement={pointId,stepId:"micro:"+path.id,release:path.sourceCourseId?release:null,
       revision:String(path.revision??revision),contentVersion:String(path.revision??revision),
       ruleVersion:"issued-learn",criterion:"step",required:path.required,
       availability:path.available===false && !path.complete && path.completedAt===undefined?"closed":"open"};
     (path.sourceCourseId?additions:original).push(step);
-    if(path.started || path.completedAt!==undefined)facts.push({...step,userId:actor,completedAt:path.completedAt});
+    if(path.started || path.complete || validTime(path.completedAt))facts.push({...step,userId:actor,
+      completedAt:path.complete===false ? undefined : path.completedAt,
+      completedWithoutTime:path.complete===true && !validTime(path.completedAt)});
   }
   if(reading) {
     const step:Requirement={pointId,stepId:"reading",release,revision,contentVersion:revision,
       ruleVersion:"reading-v1",criterion:"step",required:true,availability:"open"};
     additions.push(step);
-    if(reading.complete)facts.push({...step,userId:actor,completedAt:reading.completedAt});
+    if(reading.complete)facts.push({...step,userId:actor,completedAt:reading.completedAt,completedWithoutTime:!validTime(reading.completedAt)});
   }
-  const tasks=input.tasks.map(task=>{
-    const criterion=task.criterion??"accepted";
+  for(const task of input.tasks){
+    // Older records may prove completion but never a named acceptance.
+    const historical=!task.criterion && task.status==="completed" &&
+      !task.withdrawn && meetsAssignmentRequirement(task.status,task.criterion);
+    const criterion=historical?"step":task.criterion??"accepted";
     const step:Requirement={pointId,stepId:"task:"+task.id,release,revision,
       contentVersion:task.deliveryId??task.id,ruleVersion:criterion,criterion,
       required:task.required,availability:task.pending?"pending":"open"};
     additions.push(step);
-    const status=task.status??(task.started?"started":undefined);
-    if(status==="submitted" || status==="accepted" || status==="needs_revision"){
+    const status=task.status;
+    if(historical)facts.push({...step,userId:actor,completedWithoutTime:true});
+    else if(status==="submitted" || status==="accepted" || status==="needs_revision"){
       facts.push({...step,userId:actor,receipt:{status,withdrawn:task.withdrawn,
-        submittedAt:task.submittedAt??NaN,acceptedAt:task.acceptedAt}});
-    }else if(task.started)facts.push({...step,userId:actor});
-    return {...task,status};
-  });
-  const progress=pointProgress({pointId,userId:actor,original,facts,course:{release,grantedAt:input.grantedAt,additions}});
+        submittedAt:task.submittedAt,acceptedAt:task.acceptedAt}});
+    }else if(task.started || (status && !["not_started","not-started"].includes(status)))
+      facts.push({...step,userId:actor});
+  }
+  const progress=pointProgress({pointId,userId:actor,original,facts,
+    knowledge:!practiceOnly && (knowledge==="learning" || knowledge==="learned" ||
+      knowledge==="practicing" || knowledge==="mastered") ? knowledge : undefined,
+    course:{release,grantedAt:input.grantedAt,additions,
+      started:paths.some(p=>!p.required && (p.started || p.complete || validTime(p.completedAt)))}});
   const result=progress.course!;
-  const required=paths.filter(path=>path.required);
-  const base=required.filter(path=>!path.sourceCourseId);
-  const done=(path:PathFact)=>path.complete??validTime(path.completedAt);
-  const position=positionProgress({
-    knowledge,legacyKnowledge:input.legacyKnowledge,tasks,reading,
-    micro:paths.length?{required:!!required.length,started:paths.some(p=>p.started || done(p)),
-      complete:!!required.length && required.every(done),
-      originalComplete:base.length && !input.aggregateOnly?base.every(done):satisfiesTeachingPrerequisite(knowledge)}:undefined,
-  });
+  const taskGaps=result.pending.filter(step=>step.stepId.startsWith("task:"));
+  const missingTasks=taskGaps.filter(step=>step.reason!=="pending").map(step=>step.stepId.slice(5));
+  const originalComplete=original.length && !input.aggregateOnly ? progress.base.complete : acquired;
   const baseCompletedAt=progress.base.completedAt;
-  const times=position.complete && !position.legacy && result.completedAt!==undefined
+  const times=result.completedAt!==undefined
     ? {baseCompletedAt,completedAt:result.completedAt,recognizedAt:result.recognizedAt}
     : baseCompletedAt!==undefined ? {baseCompletedAt} : undefined;
-  return {...position,times};
+  const {complete,optional,inProgress,state}=result;
+  return {complete,optional,inProgress,state,legacy,times,originalComplete,missingTasks,
+    pending:taskGaps.some(step=>step.reason==="pending"),
+    returned:taskGaps.some(step=>step.reason==="returned"),
+    review:taskGaps.some(step=>step.reason==="review"),
+    microDue:result.blocked || result.pending.some(step=>step.stepId.startsWith("micro:")),
+    readingDue:result.pending.some(step=>step.stepId==="reading"),
+    practiceDue:originalComplete && missingTasks.length>0};
 }
 
 export function positionReadings(map:{chapters:{nodes:{id:string;readingRequired?:boolean}[]}[]}|null|undefined,
@@ -250,6 +237,8 @@ export function coursePositions(input: {
     if (!task) return;
     const status = input.statuses.get(taskId);
     const entries = tasks.get(id) ?? [];
+    const prior=entries.find(entry=>entry.id===taskId);
+    if(prior){prior.required ||= required;return;}
     const dates=input.taskFacts?.[taskId];
     entries.push({id:taskId,status,required,practiceOnly,criterion:task.completionCriterion,
       submittedAt:dates?.submittedAt?Date.parse(dates.submittedAt):undefined,
