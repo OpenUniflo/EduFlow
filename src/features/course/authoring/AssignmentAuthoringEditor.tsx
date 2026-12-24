@@ -1,3 +1,4 @@
+import { DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
 import "../classroom/classroom.css";
 import {applyAssignmentEdit,linkAssignment,planAssignmentUnlink} from "./assignmentEdit";
 import {OutputContractEditor} from "./OutputContractEditor";
@@ -77,7 +78,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
       requirements: splitLines(requirements),
       expectedOutput: expectedOutput.trim(),
       acceptanceCriteria: studio?settings.guidance!.criteria.map(c=>[c.name.trim(),c.description.trim()].filter(Boolean).join(" · ")):splitLines(criteria),
-      completionCriterion:dialog?.allowCriterion ? (needsReview ? "accepted" : "submitted") : focus?.completionCriterion,
+      completionCriterion:dialog?.allowCriterion ? (needsReview ? "accepted" : DEFAULT_PRACTICE_CRITERION) : focus?.completionCriterion,
       ...(practiceOnly ? {pointPlacement:{nodeId:knowledgeId, required}} : {}),
       mode: workflow?"workflow":"instruction",
       ...(workflow?{workflowTemplateId:template,classPractice:settings}:{}),

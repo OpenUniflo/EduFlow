@@ -1,5 +1,9 @@
 export type CompletionCriterion="submitted"|"accepted";
 
+// Freeze the default on new draft tasks. Old platform records without
+// a criterion retain their historical acceptance rule on read.
+export const DEFAULT_PRACTICE_CRITERION = "submitted" as const;
+
 export function completionCriterion(value:unknown):CompletionCriterion|undefined {
   return value==="submitted" || value==="accepted" ? value : undefined;
 }

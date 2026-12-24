@@ -1,6 +1,6 @@
 import { readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
 import {buildCourseRelease} from "../_lib/courseRelease.js";
-import { platformTasks } from "../_lib/platformTasks.js";
+import { pinDraftCriteria, platformTasks } from "../_lib/platformTasks.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { publishedBase, validateReferenceEdits } from "../_lib/courseReferences.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
@@ -131,7 +131,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const platformPreview = !author.class_scoped && planCPreview();
     if (platformPreview && (body.state as CourseAuthoringDraftState).openChapterIds !== undefined)
       throw new ApiError(422,"class_chapter_scope","仅班级课程可以设置开放章节，请在平台课程中移除该配置后再保存。");
-    const payload = { state: body.state, previewRuntime: body.previewRuntime, ...(checkRefs ? {classPointVersion:1} : platformPreview && author.course_type==="standard" && author.author_user_id===user.id ? {platformPointVersion:1} : {}) };
+    const raw = { state: body.state, previewRuntime: body.previewRuntime, ...(checkRefs ? {classPointVersion:1} : platformPreview && author.course_type==="standard" && author.author_user_id===user.id ? {platformPointVersion:1} : {}) };
     const currentResult = await server.from("course_authoring_drafts").select(author.class_scoped || platformPreview ? "revision,payload" : "revision").eq("course_id", courseId).maybeSingle();
     const current = dataOrThrow(currentResult.data as Row | null, currentResult.error, "Authoring draft revision lookup");
     if (author.class_scoped && !checkRefs &&
@@ -141,6 +141,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const requested=body.state as CourseAuthoringDraftState;
     const base=platformPreview && author.course_type==="standard" && author.lifecycle==="published"
       ? await publishedBase(server,courseId,requested.baseRevision) : undefined;
+    const firstDraft = !current && author.lifecycle==="draft" && !requested.baseRevision;
+    const payload = checkRefs || platformPreview ? pinDraftCriteria(raw,current?.payload,base?.map,firstDraft) : raw;
     const previous = (current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state ?? base?.state;
     if(previous?.baseRevision && requested.baseRevision && requested.baseRevision!==previous.baseRevision)
       throw new ApiError(409,"authoring_draft_conflict","草稿基版已变化，请重新核对。");

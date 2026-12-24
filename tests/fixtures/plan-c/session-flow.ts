@@ -1452,6 +1452,8 @@ async function run() {
       const reset=emptyCourseAuthoringDraft(sample);
       const initial={...reset,addedKnowledgeCandidates:[{id,title:"Recovery lesson",chapterId:"ch",description:"Body"}]};
       const rt=JSON.parse(JSON.stringify(runtime).replaceAll(standalone,sample).replaceAll(practicePoint,id));
+      // New placement from a client that did not supply a completion rule.
+      delete rt.assignments[0].completionCriterion;
       const save=(expectedRevision:number,state=initial)=>call(teacher,"save",null,{expectedRevision,state,previewRuntime:rt},200,sample);
       await save(0);
       const find=async actor=>(await call(actor,"map-points")).points.find(p=>p.id===id);
@@ -1478,6 +1480,8 @@ async function run() {
       assert.equal(query(`select count(*) from public.curriculum_coverages c join public.knowledge_nodes n on n.id=c.node_id
         where c.course_id='${sample}' and c.node_id<>'${id}' and n.scope='global'`),"1");
       assert.equal(await find(student),undefined);
+      assert.equal(query(`select completion_criterion from public.course_assignments where course_id='${sample}' and id='${practiceId}'`),"submitted");
+      console.log("PASS new placement without criterion frozen on publish as submitted");
       console.log("PASS A74 recover original identity, authorize picker, separate public and private revisions");
     }
     const hidden={...runtime,assignments:[{...runtime.assignments[0],pointPlacement:{nodeId:forkId,required:true}}],
@@ -1510,7 +1514,10 @@ async function run() {
     const compareScopesOnly=process.env.PLAN_C_THREE_SCOPES==="1";
     const lesson=compareScopesOnly ? {state:authoring,previewRuntime:runtime}
       : {state:standaloneState,previewRuntime:standaloneRuntime};
-    await call(teacher,"save",null,{expectedRevision:2,...lesson},200,standalone);
+    // Omitting the same field when editing must retain the earlier, stricter rule.
+    const omitted=structuredClone(lesson);
+    Reflect.deleteProperty(omitted.previewRuntime.assignments[0],"completionCriterion");
+    await call(teacher,"save",null,{expectedRevision:2,...omitted},200,standalone);
     await call(teacher,"publish-platform",null,{expectedRevision:1},409,standalone);
     const publish={expectedRevision:3};
     await call(other,"publish-platform",null,publish,404,standalone);

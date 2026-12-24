@@ -1,3 +1,4 @@
+import { DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
 import {courseFrontier,nextRequiredTask,operationWait,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import { teachingGaps } from "../../../shared/learning/teachingPrerequisites.js";
 import { evaluateCoursePoint } from "../../learning/state/pointProgress.js";
@@ -65,7 +66,7 @@ export function classPointProgress(
         status:receipt?.status==="accepted" && task.completionCriterion==="accepted" && !reviewed ? undefined : receipt?.status,
         submittedAt:receipt?.created_at?Date.parse(receipt.created_at):undefined,
         acceptedAt:receipt?.reviewed_at?Date.parse(receipt.reviewed_at):undefined,withdrawn:!!receipt?.withdrawn_at,
-        criterion:task.completionCriterion ?? "submitted" as const };
+        criterion:task.completionCriterion ?? DEFAULT_PRACTICE_CRITERION };
     });
     const requiredPaths=paths.filter(path=>path.required);
     const completedAt=grant.readings?.[pointId];

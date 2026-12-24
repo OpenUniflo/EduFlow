@@ -1,3 +1,6 @@
+import { coursePositions } from "../../src/features/learning/state/pointProgress";
+import { classPointProgress } from "../../api/_lib/classPointProgress";
+import { platformTasks } from "../../api/_lib/platformTasks";
 import type { VercelRequest } from "@vercel/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -44,6 +47,8 @@ function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", own
       if(table === "knowledge_edges" || table === "micro_learning_paths") return queryResult([]);
       if(table !== "course_authoring_drafts") throw Error("Unexpected table " + table);
       const builder = queryResult(draftRow?[{course_id:"course",author_user_id:owner,revision:1,...draftRow}]:[]);
+      const update = builder.update;
+      builder.update=(row: Row)=>{ writes(row);return update(row); };
       const insert = builder.insert;
       builder.insert=(row: Row)=>{ writes(row);return insert({...row,updated_at:"2026-08-25T00:00:00.000Z"}); };
       return builder;
@@ -87,6 +92,54 @@ describe("course authoring lifecycle validation", () => {
     createUserSupabase.mockReset();
     createServerSupabase.mockReset();
 
+  });
+
+  it("pins new practice criteria on save and preserves stricter terms on an older client resave", async () => {
+    const pointPlacement = {nodeId:"p",required:true};
+    const task = {id:"a",title:"Exercise",mode:"instruction" as const,pointPlacement};
+    const runtime = {...previewRuntime,curriculumCoverages:[{nodeId:"p"}],assignments:[task]};
+    const draft = {...state,pointReferences:{},assignments:[task]};
+    const date = "2026-01-01T00:00:00Z";
+    for (const prior of [undefined,"accepted","submitted"] as const) {
+      const saved = prior ? {...runtime, assignments:[{...task,completionCriterion:prior}]} : undefined;
+      const server = serverFor(saved ? {payload:{previewRuntime:saved}} : null);
+      createServerSupabase.mockReturnValue(server);
+      const recorder = responseRecorder();
+      await handler({method:"PUT",query:{courseId:"course"},headers:{},body:{
+        state:draft,previewRuntime:runtime,expectedRevision:saved ? 1 : 0,
+      }} as unknown as VercelRequest,recorder.response);
+      expect(recorder.statusCode()).toBe(200);
+      const payload = server.writes.mock.calls[0][0].payload;
+      if (!preview) {
+        expect(payload.previewRuntime).toEqual(runtime);
+        expect(payload.state).toEqual(draft);
+        continue;
+      }
+      const expected = prior ?? "submitted";
+      for (const copy of [payload.state,payload.previewRuntime]) {
+        expect(copy.assignments[0].completionCriterion).toBe(expected);
+      }
+      const assignments = platformTasks(payload.previewRuntime);
+      for (const status of ["submitted","accepted","needs_revision"] as const) {
+        const done = status==="accepted" || (status==="submitted" && expected==="submitted");
+        const reviewed = status==="submitted" ? undefined : date;
+        const progress = coursePositions({ids:["p"],assignments,knowledge:new Map(),edges:[],coverages:[],micro:new Map(),
+          taskFacts:{a:{submittedAt:date,acceptedAt:reviewed}},statuses:new Map([["a",status]])});
+        expect(progress.completed.has("p")).toBe(done);
+        const nodes = [{id:"p",title:"Sample",content:"",materials:[],tasks:[{
+          id:"a",title:"Exercise",required:true,practiceOnly:true,completionCriterion:payload.state.assignments[0].completionCriterion,
+        }]}];
+        for (const classId of ["one","two"]) {
+          const group = classPointProgress("student",{classId,id:classId,courseId:"course",courseTitle:"Sample",
+            className:classId,revision:1,publishedAt:date},
+            {title:"Sample",chapters:[{id:"ch",title:"Chapter",nodes}],relations:[]},
+            [{id:"issued",taskId:"a",publishedAt:date,revision:1,
+              latest:{status,created_at:date,reviewed_at:reviewed??null,withdrawn_at:null}}],1,new Set());
+          expect(group.learned.includes("p")).toBe(done);
+        }
+      }
+    }
+    expect(task).not.toHaveProperty("completionCriterion");
   });
 
   it("checks the administrator against ownership before accepting a draft", async () => {

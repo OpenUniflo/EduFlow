@@ -1,3 +1,4 @@
+import { DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
 import {courseFrontier} from "@/shared/learning/courseFrontier";
 import { satisfiesReceipt } from "@/features/learning/state/pointProgress";
 import { deliveriesForEdition } from "@/shared/learning/deliveryVersion";
@@ -41,7 +42,7 @@ export function studentPractice(
       }
       if (satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, "submitted")) submitted++;
       if (satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, "accepted")) accepted++;
-      const done = satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, task.completionCriterion??"submitted");
+      const done = satisfiesReceipt(receipt?.status, !!receipt?.withdrawn_at, task.completionCriterion??DEFAULT_PRACTICE_CRITERION);
       let chapter = chapters[chapters.length - 1];
       if (chapter?.id !== chapterId) {
         chapter = { id: chapterId, title: chapterTitle, items: [], completed: 0 };

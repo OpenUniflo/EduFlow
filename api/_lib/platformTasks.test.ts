@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {platformTasks} from "./platformTasks";
+import {pinDraftCriteria,platformTasks} from "./platformTasks";
 
 const base={curriculumCoverages:[{nodeId:"p"}]};
 const task={id:"a",mode:"instruction",pointPlacement:{nodeId:"p",required:true},completionCriterion:"accepted",
@@ -17,7 +17,7 @@ it("rejects ambiguous positions, missing inputs and cycles",()=>{
   expect(platformTasks({...base,assignments:[task,link("b","a")]})).toHaveLength(2);
 });
 it("omits grading-only values and disallows private inputs in the published projection",()=>{
-  const publish=(input:unknown)=>platformTasks({...base,assignments:[{id:"a",mode:"workflow",workflowTemplateId:"template",pointPlacement:task.pointPlacement,
+  const publish=(input:unknown)=>platformTasks({...base,assignments:[{id:"a",mode:"workflow",workflowTemplateId:"template",pointPlacement:task.pointPlacement,completionCriterion:"submitted",
     classPractice:{cases:[{id:"c",name:"case",input,expected:"private"}],minimumRuns:1}}]});
   expect(publish({example:true})[0].practice?.cases).toEqual([{id:"c",name:"case",input:{example:true}}]);
   expect(()=>publish({password:"private"})).toThrow();
@@ -85,4 +85,24 @@ it("allows an output to travel out and an approval to gate a different task back
   expect(check("c")).toEqual([]);
   expect(check("a")).toContain("unreachable:run:a");
   expect(()=>publish("a")).toThrow(/互相等待/);
+});
+
+it("rejects ambiguous imports and preserves legacy settings when pinning a draft",()=>{
+  const unmarked={...task,completionCriterion:undefined};
+  const previewRuntime={...base,assignments:[unmarked]};
+  expect(()=>platformTasks(previewRuntime)).toThrow(/完成标准/);
+  const save=(state:unknown,previous?:unknown)=>pinDraftCriteria({state,previewRuntime},previous);
+  expect(save({})).toMatchObject({previewRuntime:{assignments:[{completionCriterion:"submitted"}]}});
+  expect(save({assignments:[task]})).toMatchObject({previewRuntime:{assignments:[{completionCriterion:"accepted"}]}});
+  expect(()=>pinDraftCriteria({state:{assignments:[task]},previewRuntime:{assignments:[
+    {...task,completionCriterion:"submitted"}]}},undefined)).toThrow(/完成标准/);
+  const legacy={id:"prior",mode:"instruction"};
+  const next={id:"new",mode:"instruction"};
+  const both={assignments:[legacy,next]};
+  const pinned=pinDraftCriteria({state:both,previewRuntime:both},{previewRuntime:{assignments:[legacy]}});
+  expect(pinned.state).toEqual({assignments:[legacy,{...next,completionCriterion:"submitted"}]});
+  expect(pinned.previewRuntime).toEqual(pinned.state);
+  const first={state:{assignments:[next]},previewRuntime:both};
+  expect(pinDraftCriteria(first,undefined,undefined,true).previewRuntime).toEqual(pinned.state);
+  expect(pinDraftCriteria(first,undefined).previewRuntime).toEqual(both);
 });
