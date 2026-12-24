@@ -33,8 +33,38 @@ class ReworkTests(unittest.TestCase):
                 raw = self.save(folder,key+'.json',dict(fields,actual={'eligible':key in broken}))
                 row = dict(fields,raw=raw,observedAt='2026-01-01T00:00:00Z',reviewer='fixture')
                 observations.append(self.save(folder,key+'.obs',row))
-            self.save(folder,'index.json',dict(observations=observations,run=run,manifest=pin,before=identity,
+            self.seal(folder,dict(observations=observations,run=run,manifest=pin,before=identity,
                                                after=identity,finished=True,exit=0))
+
+    def seal(self,folder,index):
+        self.ledger['attempts'][int(folder.name)]['indexSha256'] = self.save(folder,'index.json',index)['sha256']
+
+    def test_preserve_finished_failed_and_interrupted_indexes(self):
+        for n in range(3):
+            folder = self.root/str(n)
+            index = read(folder/'index.json')
+            # The runner has already recorded its output. Changes require a
+            # fresh attempt, even for a non-final round.
+            with self.subTest(n=n), self.assertRaisesRegex(ValueError,'index'):
+                self.save(folder,'index.json',dict(index,exit=1))
+                self.check()
+            self.save(folder,'index.json',index)
+        self.assertTrue(self.check()['scopedPass'])
+        del self.ledger['attempts'][1]['indexSha256']
+        with self.assertRaisesRegex(ValueError,'index'):
+            self.check()
+
+    def test_interruption_cannot_replace_a_completed_run(self):
+        folder = self.root/'1'
+        original = read(folder/'index.json')
+        self.save(folder,'index.json',dict(original,finished=False))
+        with self.assertRaisesRegex(ValueError,'index'):
+            self.check()
+        self.seal(folder,dict(original,finished=False))
+        self.assertEqual(self.check()['rounds'][1]['counts'],{'interrupted':3})
+        self.save(folder,'index.json',original)
+        with self.assertRaisesRegex(ValueError,'index'):
+            self.check()
 
     @staticmethod
     def save(folder,name,value):
@@ -61,7 +91,7 @@ class ReworkTests(unittest.TestCase):
         folder = self.root/'2'
         index = read(folder/'index.json')
         index['observations'].pop()
-        self.save(folder,'index.json',index)
+        self.seal(folder,index)
         self.assertFalse(self.check()['scopedPass'])
 
     def test_reduced_manifest(self):
@@ -77,7 +107,7 @@ class ReworkTests(unittest.TestCase):
             folder=self.root/str(n)
             index=read(folder/'index.json')
             index['finished']=False
-            self.save(folder,'index.json',index)
+            self.seal(folder,index)
         interrupt(1)
         result=self.check()
         self.assertEqual(result['rounds'][1]['counts'],{'interrupted':3})
@@ -92,7 +122,7 @@ class ReworkTests(unittest.TestCase):
         self.ledger['attempts'][-1]['manifest'] = self.save(folder,'manifest.json',spec)['sha256']
         index = read(folder/'index.json')
         index.update(manifest=self.ledger['attempts'][-1]['manifest'],observations=[])
-        self.save(folder,'index.json',index)
+        self.seal(folder,index)
         with self.assertRaisesRegex(ValueError,'context changed'):
             self.check()
 
@@ -103,7 +133,7 @@ class ReworkTests(unittest.TestCase):
         pin=self.save(folder,'manifest.json',spec)['sha256']
         index=read(folder/'index.json')
         index.update(manifest=pin,observations=index['observations'][:2])
-        self.save(folder,'index.json',index)
+        self.seal(folder,index)
         self.ledger['attempts'][0]['manifest']=pin
         self.ledger['attempts'][1]['additionReason']='Found an extra consumer'
         result=self.check()

@@ -7,7 +7,7 @@
 所有命令从仓库根目录执行，整套用例需要干净检出、锁定依赖、无本地 dotenv。每次运行创建新的输出目录，证据保存在检出目录之外。不得上传原始控制台输出、未脱敏的测试详情、私有内容或凭据。
 
 - 用 `python3 scripts/plan-c/evidence.py freeze` 冻结 186 项义务，包括 76 项业务、11 组统一检查、12 组复验、10 项遗漏风险、9 项决定、64 个历史失败和 4 项私有内容检查。各项预登记角色、范围、模式、动作顺序及分阶段证据要求。verification.routes 和 stages 双向索引共 875 个检查点，只是待验清单。阶段 5、6、7 另有跨阶段回验。单独标注 A01、A21、A37、A76 的上线前设备子步骤。
-- 用 `python3 -m unittest discover -s scripts/plan-c -v` 执行反例。单轮复算用 `evidence.py replay 目录 --manifest-sha256 摘要`，多轮打回用 `evidence.py recheck 目录 --ledger-sha256 摘要`。预期、影响面及摘要必须在相应验证前由验证方固定，复算通过仅对应登记范围。例子见 [test_recheck.py](../../scripts/plan-c/test_recheck.py)。
+- 用 `python3 -m unittest discover -s scripts/plan-c -v` 执行反例。单轮复算用 `evidence.py replay 目录 --manifest-sha256 事前清单摘要 --index-sha256 事后索引摘要`，多轮打回用 `evidence.py recheck 目录 --ledger-sha256 摘要`。验证方事前固定预期、影响面及清单摘要。每轮执行结束或中断后，收集方保存原始 index.json 的 SHA-256，记录在该轮 indexSha256。复核方从独立保存的记录取索引或总账摘要，不得从待验目录临时生成。缺少索引凭据的旧记录不能用于签收。复算通过仅对应登记范围。例子见 [test_recheck.py](../../scripts/plan-c/test_recheck.py)。
 - 对相同候选分别执行 `python3 scripts/plan-c/suite.py default 运行目录/default` 和 `python3 scripts/plan-c/suite.py preview 运行目录/preview`。保留启动参数、进程结果、原始 JSON、逐项名称与状态、汇总，失败时照常退出非零。CI 从脱敏逐项记录和当前检出复算，校验运行编号、尝试次数和提交。并列工程检查还包括 parser 和 workflow-worker。
 - 使用 `python3 scripts/plan-c/trace_failures.py 基线目录 运行目录` 比较基线与候选的每个 F 编号、文件、完整测试名、首个报错、四个结果、修改原因和责任阶段。基线目录的 baseline 是 59fa69d 干净检出，run-default 和 run-preview 的 .info 与 .json 分别保留执行前后指纹和原始结果。候选检出位于运行目录下的 tree。历史测试保持原名，切换策略的用例仍核验默认行为，另验 Preview 契约。新增失败单列。
 - 本轮本机证据根目录为 `/workspace/scratch/v20`，仅此执行环境可用。子目录名为提交短 SHA。基线旧报告生成时源码可能变化，仅采用本轮重新执行的结果。手工报告不替代原始产物或独立复核。
@@ -53,6 +53,7 @@
 | N15 | 1 → 5、7，A08 | membership-red.log 中的三项失败分别为保存后退出、退出后继续学习、排队中换号。修复后，membership-stale-result.log 又发现调用者拿到旧状态。加入与退出使用进度写入队列，迟到的响应不得覆盖或返回旧状态。另测失败后重试、保留前一次进度错误、错课响应。两配置各 17 项通过。浏览器本地存储为对照组，修前也通过 |
 | N16 | 2 → 3、5 | writers-red.log 识别出进度路由、个人课程发布和目标选课的五处独立写入。由 courseMembership.ts 统一处理，verify-writers.mjs 校验识别到的直接 SDK 写入，限制十张事务表，拒绝未知目标。合并后 99 处通过。尚需核对数据库内写入、动态调用和实际运行 |
 | N17 | 1 → 5 | membership-service-first.log 中个人课程发布后重读得到 404。改正替身只返回写入结果却未保存的问题。membership-scope-red.log 的样本违反 class_courses_use_private_editions，且错误排除其他低相关课程。改为可共存的班级草稿和平台课程，明确断言不推荐该草稿。两个模式各 117 项通过 |
+| N18 | 0 → 0 | ledger-drift-red.log 中五个反例未拦截。原先只有事前清单固定，无法判断复算时读取的退出状态及附件清单是否仍是原件。单轮复算和每轮打回都要核对事后索引，含中断和历次失败。仍需独立保存和核对摘要，不授予阶段签收 |
 
 ### 隔离复验
 

@@ -117,9 +117,9 @@ class EvidenceTests(unittest.TestCase):
     def test_replay_clean_process(self):
         # The command-line boundary also compares against the actual checkout.
         self.save('manifest.json', self.spec)
-        self.save('index.json', self.index)
+        index_pin = self.save('index.json', self.index)['sha256']
         args = [sys.executable,str(HERE.resolve()/'evidence.py'),'replay',str(self.root),
-                '--manifest-sha256',self.pin]
+                '--index-sha256',index_pin,'--manifest-sha256',self.pin]
         stale = subprocess.run(args, cwd=self.root, capture_output=True)
         self.assertEqual(stale.returncode,2)
         self.assertIn(b'wrong candidate',stale.stderr)
@@ -135,11 +135,18 @@ class EvidenceTests(unittest.TestCase):
         self.index.update(before=self.identity,after=self.identity,manifest=self.pin)
         for scope in SCOPES:
             self.capture(scope,self.expected)
-        self.save('index.json',self.index)
+        args[-3]=self.save('index.json',self.index)['sha256']
         one = subprocess.check_output(args, cwd=self.root)
         two = subprocess.check_output(args, cwd=self.root)
         self.assertEqual(one,two)
         self.assertEqual(one.strip(),encode(self.check()))
+        self.save('index.json',dict(self.index,exit=1))
+        changed = subprocess.run(args,cwd=self.root,capture_output=True)
+        self.assertEqual(changed.returncode,2)
+        self.assertIn(b'untrusted run index',changed.stderr)
+        missing = subprocess.run(args[:4]+args[-2:],cwd=self.root,capture_output=True)
+        self.assertEqual(missing.returncode,2)
+        self.assertIn(b'--index-sha256',missing.stderr)
 
 
 if __name__ == '__main__':

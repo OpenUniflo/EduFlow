@@ -113,6 +113,16 @@ def artifact(root, ref):
     return json.loads(data, object_pairs_hook=unique)
 
 
+def read_index(folder, pinned):
+    # The runner seals the exact bytes after exit or interruption. Parse those
+    # same bytes so that the observed process result is part of the replay.
+    path = (folder/'index.json').resolve()
+    require(path.is_relative_to(folder.resolve()) and path.is_file(), 'missing or external run index')
+    data = path.read_bytes()
+    require(digest(data) == pinned, 'untrusted run index')
+    return json.loads(data, object_pairs_hook=unique)
+
+
 def verify_plan(spec):
     require(spec['candidate']['clean'] is True and spec['steps'], 'dirty candidate or empty steps')
     require(set(spec['contexts']) and spec['run'], 'missing run identity')
@@ -183,7 +193,7 @@ def recheck(root, ledger, pinned):
     for entry in ledger['attempts']:
         folder = (root / entry['folder']).resolve()
         require(folder.is_relative_to(root.resolve()), 'outside evidence root')
-        spec, index = read(folder/'manifest.json'), read(folder/'index.json')
+        spec = read(folder/'manifest.json')
         require(spec['run'] not in seen, 'run already used')
         seen.add(spec['run'])
         # Preserve the original manifests. A discovery may add a test, never
@@ -202,6 +212,7 @@ def recheck(root, ledger, pinned):
             scope = encode({k:v for k,v in value.items() if k != 'build'})
             require(contexts.setdefault(key,scope)==scope, 'context changed between attempts')
         require(entry['reason'] and entry['reviewer'], 'missing reason or review')
+        index = read_index(folder, entry.get('indexSha256'))
         if index.get('finished') is False:
             require(digest(encode(spec))==entry['manifest']==index['manifest'] and
                     spec['run']==index['run'] and spec['candidate']==index['before'],
@@ -230,6 +241,7 @@ def main():
     audit = commands.add_parser('replay')
     audit.add_argument('directory', type=Path)
     audit.add_argument('--manifest-sha256', required=True)
+    audit.add_argument('--index-sha256', required=True)
     args = parser.parse_args()
     if args.cmd == 'freeze':
         result = freeze()
@@ -243,7 +255,7 @@ def main():
         root = args.directory
         spec = read(root/'manifest.json')
         require(spec['candidate'] == candidate(), 'wrong candidate')
-        result = replay(spec, read(root/'index.json'), root, args.manifest_sha256)
+        result = replay(spec, read_index(root, args.index_sha256), root, args.manifest_sha256)
         ok = result['scopedPass']
     print(encode(result).decode())
     return 0 if ok else 1
