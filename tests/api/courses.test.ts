@@ -325,10 +325,11 @@ describe("GET /api/courses", () => {
     tableRows.curriculum_coverages.push({ course_id: "personal-publish", id: "personal-publish:coverage", lesson_id: "personal-publish:lesson", node_id: "route-knowledge", role: "assess", display_order: 0 });
     tableRows.course_target_knowledge.push({ course_id: "personal-publish", knowledge_id: "route-knowledge", required: true });
     const membershipUpsert = vi.fn().mockResolvedValue({ data: null, error: null });
-    createServerSupabase.mockReturnValue({ from: (table: string) => table === "user_course_states" ? { upsert: membershipUpsert } : queryResult(tableRows[table] ?? []), rpc: serverRpc });
+    createServerSupabase.mockReturnValue({ from: (table: string) => table === "user_course_states" ? { upsert: membershipUpsert } : queryResult(tableRows[table] ?? [], table === "courses"), rpc: serverRpc });
     const recorder = responseRecorder();
     await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "personal-publish", lifecycle: "published" } } as VercelRequest, recorder.response);
     expect(recorder.statusCode()).toBe(200);
+    expect(tableRows.courses.find(row => row.id === "personal-publish")?.lifecycle).toBe("published");
     expect(membershipUpsert).toHaveBeenCalledWith(expect.objectContaining({ user_id: "learner", course_id: "personal-publish", is_active: true }));
     [tableRows.courses, tableRows.course_curricula, tableRows.curriculum_chapters, tableRows.curriculum_lessons, tableRows.curriculum_coverages, tableRows.course_target_knowledge].forEach((rows) => rows.pop());
   });

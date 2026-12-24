@@ -1,3 +1,4 @@
+import { writeCourseMembership } from "./courseMembership.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { computePrerequisiteClosure, matchCoursesToGoal, resolveGoalToKnowledge, type GoalPlan } from "../../src/features/course/goal/goalPlanning.js";
 import type { KnowledgeEdge } from "../../src/features/knowledge/types.js";
@@ -46,17 +47,7 @@ export async function useExistingCourse(client: SupabaseClient, user: User, inpu
   if (plan.resolution.status !== "ready" || plan.prerequisiteCycleDetected) throw new ApiError(409, "goal_not_ready", "The learning goal is not ready for Course selection");
   const match = plan.matches.find((candidate) => candidate.courseId === input.courseId);
   if (!match) throw new ApiError(404, "course_not_available", "The selected Course is unavailable");
-  const membership = { user_id: user.id, course_id: input.courseId };
-  const activation = { is_active: true, updated_at: new Date().toISOString() };
-  const inserted = await client.from("user_course_states").upsert({ ...membership, ...activation }, {
-    onConflict: "user_id,course_id", ignoreDuplicates: true
-  }).select("course_id");
-  let changed = Boolean(dataOrThrow(inserted.data, inserted.error, "Join existing course")?.length);
-  if (!changed) {
-    const resumed = await client.from("user_course_states").update(activation)
-      .match(membership).eq("is_active", false).select("course_id");
-    changed = Boolean(dataOrThrow(resumed.data, resumed.error, "Reactivate existing course")?.length);
-  }
+  const changed = await writeCourseMembership(client, user.id, input.courseId, "select");
   return { courseId: input.courseId, match, changed };
 }
 

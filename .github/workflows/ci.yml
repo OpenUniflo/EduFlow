@@ -61,6 +61,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/plan-c -v
           node --test scripts/plan-c/controls.mjs
+          node scripts/plan-c/verify-writers.mjs
 
       - name: Build
         run: pnpm build

@@ -3,7 +3,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { dataOrThrow } from "../_lib/query.js";
-import { activateCourse, requirePublishedCourse } from "../_lib/courseMembership.js";
+import { activateCourse, writeCourseMembership } from "../_lib/courseMembership.js";
 
 type Row = Record<string, unknown>;
 
@@ -68,9 +68,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (!body.courseId || !body.action) throw new ApiError(400, "invalid_membership_action", "courseId and action are required");
     if (body.action === "activate-course") await activateCourse(client, user.id, body.courseId);
     else if (body.action === "deactivate-course") {
-      await requirePublishedCourse(client, body.courseId);
-      const result = await client.from("user_course_states").update({ is_active: false, updated_at: new Date().toISOString() }).eq("user_id", user.id).eq("course_id", body.courseId);
-      dataOrThrow(result.data, result.error, "Course membership deactivation");
+      await writeCourseMembership(client, user.id, body.courseId, "deactivate");
     } else throw new ApiError(400, "invalid_membership_action", "Unsupported membership action");
     const stateResult = await client.from("user_course_states").select("*").eq("user_id", user.id).eq("course_id", body.courseId).maybeSingle();
     const row = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Course membership readback");
@@ -81,10 +79,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (request.method === "PUT") {
     const state = request.body as { userId?: string; courseId?: string; assignmentStates?: Record<string, Row>; materialStates?: Record<string, Row>; recentLessonId?: string; updatedAt?: string };
     if (!state?.courseId || !state.assignmentStates || !state.materialStates) throw new ApiError(400, "invalid_progress", "A complete course progress state is required");
-    const updatedAt = state.updatedAt ?? new Date().toISOString();
-    await requirePublishedCourse(client, state.courseId);
-    const courseResult = await client.from("user_course_states").upsert({ user_id: user.id, course_id: state.courseId, is_active: true, recent_lesson_id: state.recentLessonId ?? null, updated_at: updatedAt });
-    dataOrThrow(courseResult.data, courseResult.error, "UserCourseState update");
+    const updatedAt = await writeCourseMembership(client, user.id, state.courseId, {
+      action: "material", recentLessonId: state.recentLessonId, updatedAt: state.updatedAt
+    });
     // The exercise transaction owns every practice transition. Ignore stale
     // assignment snapshots included in the old material progress envelope.
     const materialRows = Object.values(state.materialStates).map((item) => ({

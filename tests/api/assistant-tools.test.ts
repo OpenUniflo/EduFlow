@@ -12,8 +12,8 @@ const rows: Record<string, Row[]> = {
   ],
   knowledge_edges: [{ id: "edge-1", source_node_id: "K-visible", target_node_id: "K-neighbor", relation: "prerequisite", reason: "A factual prerequisite", prerequisite_strength: "hard", associative_strength: null, lifecycle_status: "active" }],
   courses: [
-    { id: "route-only", title: "Route-only Course", description: "No optional assets", lifecycle: "published", generation_status: "ready", target_outcome: "Understand the route" },
-    { id: "other-course", title: "Other Course", description: "Other", lifecycle: "published", generation_status: "ready" }
+    { id: "route-only", class_scoped: false, title: "Route-only Course", description: "No optional assets", lifecycle: "published", generation_status: "ready", target_outcome: "Understand the route" },
+    { id: "other-course", class_scoped: false, title: "Other Course", description: "Other", lifecycle: "published", generation_status: "ready" }
   ],
   curriculum_chapters: [{ course_id: "route-only", id: "chapter-1", title: "Route", description: "Route", display_order: 0, outcome: "Understand" }],
   curriculum_lessons: [{ course_id: "route-only", id: "lesson-1", chapter_id: "chapter-1", title: "Lesson", display_order: 0 }],
@@ -38,9 +38,9 @@ const rows: Record<string, Row[]> = {
   ]
 };
 
-function clientFor(errorTable?: string) {
+function clientFor(errorTable?: string, data = rows) {
   return { from(table: string) {
-    let selected = [...(rows[table] ?? [])];
+    let selected = [...(data[table] ?? [])];
     const result = () => Promise.resolve({ data: errorTable === table ? null : selected, error: errorTable === table ? { code: "forced_failure", message: "forced failure" } : null });
     const builder = {
       select: () => builder,
@@ -72,6 +72,13 @@ describe("Assistant read tool boundaries", () => {
   });
 
   it("plans a Goal through product logic and rejects an invented candidate identity", async () => {
+    const mixed = clientFor(undefined, { ...rows,
+      courses: [...rows.courses, { ...rows.courses[0], id: "class-only", lifecycle: "draft", class_scoped: true, author_user_id: "teacher" }],
+      curriculum_coverages: [...rows.curriculum_coverages, { ...rows.curriculum_coverages[0], course_id: "class-only" }]
+    });
+    const plan = await execute(mixed, "planLearningGoal", { goalText: "Understand visible Knowledge", candidateKnowledgeIds: ["K-visible"] });
+    expect(plan).toMatchObject({ matches: expect.arrayContaining([expect.objectContaining({ courseId: "route-only" })]) });
+    expect(plan).not.toMatchObject({ matches: expect.arrayContaining([expect.objectContaining({ courseId: "class-only" })]) });
     expect(await execute(clientFor(), "planLearningGoal", { goalText: "Understand visible Knowledge", candidateKnowledgeIds: ["K-visible"] })).toMatchObject({
       status: "ready",
       resolution: { status: "ready", targetKnowledge: [{ id: "K-visible" }] },

@@ -26,8 +26,10 @@ describe("Course-scoped learner action membership", () => {
   it("activates Course Material progress and Assignment start while deactivation remains non-destructive", () => {
     const progress = source("api/_handlers/progress.ts");
     const learning = source("api/_handlers/learning.ts");
-    expect(progress).toContain("is_active: true, recent_lesson_id");
-    expect(progress).toContain("update({ is_active: false");
+    expect(progress).toContain('action: "material", recentLessonId: state.recentLessonId');
+    expect(progress).toContain('writeCourseMembership(client, user.id, body.courseId, "deactivate")');
+    const membership = source("api/_lib/courseMembership.ts");
+    expect(membership).not.toMatch(/\.delete\(/);
     expect(progress).not.toMatch(/deactivate-course[\s\S]{0,500}\.delete\(/);
     expect(learning).toContain("await activateCourse(client, user.id, body.courseId)");
   });

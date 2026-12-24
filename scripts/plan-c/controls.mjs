@@ -121,3 +121,16 @@ test("typed relations distinguish writes, projections, arrays and forwarding acr
     ["delete",["optional"],false],["delete",[],true],
   ]);
 });
+
+import { verifyWriters } from "./verify-writers.mjs";
+
+test("only the membership command may write course state and transactional facts stay in RPCs",()=>{
+  const write={operation:"update",file:"api/_lib/courseMembership.ts",line:4,
+    tables:["user_course_states"],unresolved:false};
+  assert.equal(verifyWriters([write,{...write,file:"api/other.ts",operation:"select"}]),1);
+  for(const row of [{...write,file:"api/other.ts"},{...write,operation:"delete"}])
+    assert.throws(()=>verifyWriters([row]),/outside membership command/);
+  assert.throws(()=>verifyWriters([{...write,tables:["user_knowledge_states"]}]),/direct write/);
+  for (const row of [{...write,unresolved:true},{...write,tables:[]}])
+    assert.throws(()=>verifyWriters([row]),/unresolved target/);
+});

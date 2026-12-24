@@ -1,3 +1,4 @@
+import { activateCourse } from "../_lib/courseMembership.js";
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
 import {platformEditions,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
 import { assertPublicPoints, validateReferenceEdits } from "../_lib/courseReferences.js";
@@ -277,8 +278,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const row = dataOrThrow(write.data as Row | null, write.error, "Course lifecycle update");
     if (!row) throw new ApiError(404, "course_not_found", "Course not found");
     if (body.lifecycle === "published" && personalOwner) {
-      const membership = await server.from("user_course_states").upsert({ user_id: user.id, course_id: body.courseId, is_active: true, updated_at: new Date().toISOString() });
-      dataOrThrow(membership.data, membership.error, "Personal Course membership activation");
+      await activateCourse(server, user.id, body.courseId);
     }
     if (courseType === "standard") schedulePublishedCatalogRefresh();
     json(response, 200, { courseId: text(row, "id"), lifecycle: text(row, "lifecycle") }); return;

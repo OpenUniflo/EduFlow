@@ -16,10 +16,10 @@ export function resolvePoint(actor: string, id: string, args: Row) {
   return {data:[publishedPoint(id)], error:null};
 }
 
-export function queryResult(rows: Row[]) {
+export function queryResult(rows: Row[], persistUpdates = false) {
   let selected = [...rows];
   let patch: Row | null = null;
-  const result = (from = 0, to = 999) => Promise.resolve({ data: selected.slice(from, to + 1).map((row) => patch ? { ...row, ...patch } : row), error: null });
+  const result = (from = 0, to = 999) => Promise.resolve({ data: selected.slice(from, to + 1).map((row) => patch ? Object.assign(persistUpdates ? row : { ...row }, patch) : row), error: null });
   const builder = {
     select: () => builder,
     insert: (value: Row) => { selected = [value]; return builder; },

@@ -22,12 +22,39 @@ export async function requireCourseKnowledge(client: SupabaseClient, courseId: s
   if (!coverage) throw new ApiError(400, "knowledge_not_in_course", "Knowledge is not covered by this Course");
 }
 
-export async function activateCourse(client: SupabaseClient, userId: string, courseId: string) {
+type MembershipAction = "activate" | "deactivate" | { action: "material"; recentLessonId?: string; updatedAt?: string };
+
+// Goal selection reports whether it joined or resumed. Re-selecting an
+// active course must not refresh the activity timestamp.
+export function writeCourseMembership(client: SupabaseClient, userId: string, courseId: string, action: "select"): Promise<boolean>;
+export function writeCourseMembership(client: SupabaseClient, userId: string, courseId: string, action: MembershipAction): Promise<string>;
+export async function writeCourseMembership(client: SupabaseClient, userId: string, courseId: string, action: MembershipAction | "select") {
   await requirePublishedCourse(client, courseId);
-  const updatedAt = new Date().toISOString();
-  const result = await client.from("user_course_states").upsert({ user_id: userId, course_id: courseId, is_active: true, updated_at: updatedAt });
-  dataOrThrow(result.data, result.error, "Course membership activation");
+  const updatedAt = (typeof action === "object" ? action.updatedAt : undefined) ?? new Date().toISOString();
+  const membership = { user_id: userId, course_id: courseId };
+  const activation = { is_active: true, updated_at: updatedAt };
+  const states = client.from("user_course_states");
+  if (action === "deactivate") {
+    const result = await states.update({ is_active: false, updated_at: updatedAt }).eq("user_id", userId).eq("course_id", courseId);
+    dataOrThrow(result.data, result.error, "Course membership deactivation");
+  } else if (action === "select") {
+    const inserted = await states.upsert({ ...membership, ...activation }, {
+      onConflict: "user_id,course_id", ignoreDuplicates: true
+    }).select("course_id");
+    if (dataOrThrow(inserted.data, inserted.error, "Join existing course")?.length) return true;
+    const resumed = await client.from("user_course_states").update(activation)
+      .match(membership).eq("is_active", false).select("course_id");
+    return Boolean(dataOrThrow(resumed.data, resumed.error, "Reactivate existing course")?.length);
+  } else {
+    const lesson = typeof action === "object" ? { recent_lesson_id: action.recentLessonId ?? null } : {};
+    const result = await states.upsert({ ...membership, ...activation, ...lesson });
+    dataOrThrow(result.data, result.error, "Course membership activation");
+  }
   return updatedAt;
+}
+
+export function activateCourse(client: SupabaseClient, userId: string, courseId: string) {
+  return writeCourseMembership(client, userId, courseId, "activate");
 }
 
 /** Course-context learning is authorized only by the current selected route. */
