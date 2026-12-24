@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
+import { programFor, relations } from "./relations.mjs";
 
 const hash = text => createHash("sha256").update(text).digest("hex");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 8 << 20 }).trim();
@@ -171,6 +172,8 @@ export function inventory() {
   }
   for (const row of JSON.parse(readFileSync("vercel.json","utf8")).rewrites)
     groups.entries.push({file:"vercel.json",kind:"rewrite",value:row.source,target:row.destination});
+  const runtime=modules.filter(m=>m.usage==="unreviewed" && /\.tsx?$/.test(m.file)).map(m=>m.file);
+  groups.relations=relations(programFor(runtime),runtime);
   return {commit:git("rev-parse","HEAD"),clean:!git("status","--porcelain"),modules,...groups};
 }
 

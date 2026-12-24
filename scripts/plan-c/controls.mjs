@@ -65,3 +65,59 @@ test("catalog checks include both arms of nested dispatch and forwarded RPC name
   ]);
   assert.equal(access[4].receiver,"Array");
 });
+
+import { programFor, relations } from "./relations.mjs";
+import { resolve } from "node:path";
+import ts from "typescript";
+
+test("typed relations distinguish writes, projections, arrays and forwarding across imports",()=>{
+  const sources=new Map([
+    [resolve("api/relation-test-provider.ts"),`
+      import type {SupabaseClient} from '@supabase/supabase-js';
+      export declare const db:SupabaseClient;
+      export function table(active:boolean){ return active ? "fresh" : "prior"; }
+      export function lookup(name:string){ return db.from(name).select("*"); }
+    `],
+    [resolve("api/relation-test-caller.ts"),`
+      import {db,table as choose,lookup as find} from './relation-test-provider.js';
+      declare const visible:boolean;
+      const name="sample";
+      const builder=db.from(name);
+      builder.insert({}).select("id");
+      db.from(choose(visible)).select("*");
+      find("archive");
+      const privateQuery = (table:string)=>db.from(table).select("*");
+      privateQuery("first");
+      privateQuery("second");
+      function escaped(table:string){ return db.from(table).select("*"); }
+      escaped("known");
+      export const dynamic={escaped};
+      Array.from([1,2]);
+      const {update:change} = db.from("other");
+      change({});
+      declare const uncertain:ReturnType<typeof db.from>;
+      (visible?db.from("optional"):uncertain).delete();
+    `],
+  ]);
+  const files=[...sources.keys()];
+  const program=programFor(files,options=>{
+    const host=ts.createCompilerHost(options);
+    const {fileExists,readFile}=host;
+    host.fileExists=path=>sources.has(resolve(path))||fileExists(path);
+    host.readFile=path=>sources.get(resolve(path))??readFile(path);
+    return host;
+  });
+  for (const file of files) {
+    const diagnostics=program.getSemanticDiagnostics(program.getSourceFile(file));
+    assert.deepEqual(diagnostics.map(d=>d.messageText),[]);
+  }
+  const rows=relations(program,files);
+  assert.equal(rows.filter(r=>r.operation==="from").length,7);
+  assert.deepEqual(rows.filter(r=>r.operation!=="from").map(row=>
+    [row.operation,row.tables,row.unresolved]),[
+    ["select",["archive"],true],["insert",["sample"],false],
+    ["select",["fresh","prior"],false],
+    ["select",["first","second"],false],["select",["known"],true],["update",["other"],false],
+    ["delete",["optional"],false],["delete",[],true],
+  ]);
+});

@@ -1,7 +1,7 @@
 from copy import deepcopy
 import unittest
 
-from discover import catalog, compare, service, sql_hints, rpc_links
+from discover import catalog, compare, service, sql_hints, rpc_links, relation_links
 
 
 class DiscoveryTest(unittest.TestCase):
@@ -57,3 +57,14 @@ async def start(ctx):
                     compare(baseline,report)
                 report['groups'][group].pop()
                 compare(baseline,report)
+
+    def test_relation_names_do_not_hide_unresolved_branches(self):
+        reads = [dict(file='example.ts',line=1,operation='select',fingerprint='op',
+                      tables=['current','history','missing'],unresolved=True)]
+        objects = [dict(schema=schema,kind=kind,name=name,fingerprint=name+'-definition')
+                   for schema,kind,name in [('public','table','current'),('public','view','history'),
+                                            ('public','routine','missing'),('private','table','missing')]]
+        rows = list(relation_links(reads,objects))
+        self.assertEqual([(r['target'],r['kind']) for r in rows],
+                         [('current','table'),('history','view'),('missing',None),(None,None)])
+        self.assertEqual(rows[1]['definition'],'history-definition')

@@ -102,6 +102,18 @@ def rpc_links(access, objects):
                        schema=schema,target=target,signatures=sorted(definitions.get((schema,target),[])))
 
 
+def relation_links(operations, objects):
+    """Check candidate names against the client-facing schema, never assume reachability."""
+    relations = {row['name']:row for row in objects if row['schema']=='public'
+                 and row['kind'] in ('table','view','materialized','foreign')}
+    for row in operations:
+        for name in row['tables'] + ([None] if row['unresolved'] else []):
+            match = relations.get(name, {})
+            yield dict(file=row['file'],line=row['line'],operation=row['operation'],
+                       fingerprint=row['fingerprint'],target=name,kind=match.get('kind'),
+                       definition=match.get('fingerprint'))
+
+
 def collect(raw):
     identity = candidate()
     require(identity['clean'], 'dirty candidate')
@@ -125,6 +137,7 @@ def collect(raw):
         else:
             for group,row in service(file,content.decode()):
                 src[group].append(row)
+    src['relationLinks'] = list(relation_links(src['relations'],src['catalog']))
     src['rpcLinks'] = list(rpc_links(src['access'],src['catalog']))
     require(identity==candidate(),'source changed')
     return dict(candidate=identity,groups=src)
