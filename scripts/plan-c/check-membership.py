@@ -1,14 +1,13 @@
-"""Isolated browser storage check for progress queue ordering. Requires Python Playwright."""
+"""Isolated browser checks for progress ordering and late Micro responses. Requires Python Playwright."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import sync_playwright
-
-from evidence import ROOT, candidate, digest, require
+from evidence import ROOT, candidate, digest, require, encode
 
 # Import the real repository and account store in a test-only bundle. No dotenv,
 # app shell, service credentials, persisted browser profile or external requests.
@@ -19,8 +18,8 @@ await build({
   configFile:false, envDir:false, mode:'test', publicDir:false, logLevel:'error',
   resolve:{alias:{'@':resolve('src')}},
   build:{outDir:process.argv[2],emptyOutDir:false,lib:{
-    entry:resolve('src/features/learning/progress/ApiLearningProgressRepository.ts'),
-    name:'Progress',formats:['iife'],fileName:()=> 'repo.js'
+    entry:resolve(process.argv[3]),
+    name:process.argv[4],formats:['iife'],fileName:()=> 'repo.js'
   }}
 });
 """
@@ -54,7 +53,40 @@ SCENARIO = """async () => {
 EXPECTED = [[False,20,'lesson']]*2 + [[True,60,'later']]*2 + [[False,0]] + [[82,27,"chapter-2"]]*2
 
 
-def check(browser, bundle):
+MICRO = """async () => {
+  const repo=new Micro.ApiMicroLearningRepository();
+  const path={id:'p',revision:1,knowledgeId:'k',scope:'global',mode:'learn',title:'Sample',required:true,status:'published',
+    units:[{id:'u',pathId:'p',required:true,steps:[{id:'s',kind:'check',interaction:{type:'choice',options:['A','B'],correctIndex:0}}]}]};
+  const load=user=>repo.hydrate(user,{paths:[path]});
+  await load('first');
+  const start=repo.start('p');
+  repo.resetAuthenticatedState();
+  let notifications=0;
+  const unsubscribe=repo.subscribe(()=>notifications++);
+  await start;
+  const lateStart=notifications;
+  unsubscribe();
+  await load('first');
+  const started=repo.getPathProgress('p')?.status;
+  const save=repo.completeStep('p','u','s','A');
+  repo.resetAuthenticatedState();
+  let changes=0;
+  const end=repo.subscribe(()=>changes++);
+  const result=await save;
+  end();
+  await load('second');
+  const empty=repo.getPathProgress('p')===undefined && repo.browserKnowledgeProjection().length===0;
+  await load('first');
+  const saved=repo.getPathProgress('p')?.status;
+  await load('second');
+  await repo.start('p');
+  const current=await repo.completeStep('p','u','s','A');
+  return [lateStart,started,result,changes,empty,saved,current];
+}"""
+MICRO_EXPECTED = [0,'in_progress',{'correct':False,'completed':False},0,True,'completed',{'correct':True,'completed':True}]
+
+
+def check(browser, bundle, micro):
     context = browser.new_context(service_workers='block')
     unexpected = []
     def intercept(route):
@@ -94,27 +126,47 @@ def check(browser, bundle):
           const row = repo.getCourseState('first','course');
           return [row.materialStates.article?.progress,row.materialStates.other?.progress,row.recentLessonId];
         }"""))
+    page.add_script_tag(path=str(micro))
+    micro_facts = page.evaluate(MICRO)
     context.close()
     require(not unexpected, f'page error or unexpected request: {unexpected}')
-    return actual
+    return dict(membership=actual, micro=micro_facts)
+
+
+def verify(rows, identity):
+    require([row['engine'] for row in rows] == ['chromium', 'firefox'], 'missing browser run')
+    for row in rows:
+        require(row['before'] == identity and row['version'], 'wrong browser candidate')
+        require(row['bundles'] == rows[0]['bundles'] and set(row['bundles']) == {'Progress','Micro'}
+                and all(re.fullmatch('[0-9a-f]{64}', pin) for pin in row['bundles'].values()), 'different browser bundles')
+        require(encode(row['observations']) == encode(dict(membership=EXPECTED, micro=MICRO_EXPECTED)),
+                'membership or micro response drift')
 
 
 if __name__ == '__main__':
+    from playwright.sync_api import sync_playwright
     identity = candidate()
     require(identity["clean"],"clean checkout required")
     env = {k:v for k,v in os.environ.items() if k in ('PATH','HOME','TMPDIR','LANG')}
     with TemporaryDirectory() as temp:
-        subprocess.run(['node','--input-type=module','-',temp],input=BUILD,text=True,
-                       check=True,cwd=ROOT,env=env)
-        bundle=Path(temp)/'repo.js'
+        entries = {'Progress':'progress/ApiLearningProgressRepository.ts', 'Micro':'micro/ApiMicroLearningRepository.ts'}
+        bundles, rows = {}, []
+        for name, entry in entries.items():
+            dest = Path(temp)/name
+            subprocess.run(['node','--input-type=module','-',str(dest),'src/features/learning/'+entry,name],
+                           input=BUILD,text=True,check=True,cwd=ROOT,
+                           env={**env,'VITE_EDUFLOW_BROWSER_FIRST':'true','VITE_EDUFLOW_BROWSER_RUNTIME':'true'})
+            bundles[name] = dest/'repo.js'
+        pins = {key:digest(file.read_bytes()) for key,file in bundles.items()}
         with sync_playwright() as p:
             for engine,options in [(p.chromium,dict(executable_path=shutil.which('chromium'))),(p.firefox,{})]:
                 browser=engine.launch(headless=True,env=env,**options)
                 try:
-                    facts=check(browser, bundle)
-                    print(json.dumps(dict(before=identity,engine=engine.name,version=browser.version,
-                                          bundle=digest(bundle.read_bytes()),observations=facts)),flush=True)
-                    require(facts==EXPECTED,'membership drift across reload')
+                    facts=check(browser, bundles['Progress'], bundles['Micro'])
+                    rows.append(dict(before=identity,engine=engine.name,version=browser.version,
+                                     bundles=pins,observations=facts))
+                    print(json.dumps(rows[-1]),flush=True)
                 finally:
                     browser.close()
+        verify(rows, identity)
         require(identity==candidate(),'source changed during check')

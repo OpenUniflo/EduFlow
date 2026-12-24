@@ -140,9 +140,71 @@ jobs:
             ${{ runner.temp }}/plan-c/observations.json
           if-no-files-found: error
 
+  integration:
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      pin: ${{ steps.observe.outputs.pin }}
+    env:
+      PLAN_C_CANDIDATE: ${{ needs.candidate.outputs.sha }}
+      PLAN_C_LOCAL_INSTANCE: '2001'
+      PLAN_C_AUTH_IMAGE: supabase/gotrue:v2.195.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.26"
+          python-version: "3.12"
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare local test services and two browsers
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          uv venv --python 3.12 checks
+          uv pip install --python checks/bin/python PyJWT==2.13.0 playwright==1.62.0
+          checks/bin/python -m playwright install --with-deps chromium firefox
+          curl --fail --location --retry 3 -o pg.tar.xz https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz
+          echo 'b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac  pg.tar.xz' | sha256sum -c -
+          tar -xJf pg.tar.xz -C checks/bin postgrest
+          echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
+          docker pull "$PLAN_C_AUTH_IMAGE"
+      - name: Start an empty loopback database on the disposable runner
+        run: |
+          set -euo pipefail
+          source scripts/plan-c/local-candidate.sh bootstrap
+          dir=$(node scripts/plan-c/bootstrap.mjs)
+          network="supabase_network_$project"
+          docker network create --opt com.docker.network.bridge.host_binding_ipv4=127.0.0.1 "$network"
+          pnpm exec supabase db start --network-id "$network" --workdir "$dir"
+          [[ $(docker port "$container" 5432/tcp) == 127.0.0.1:57322 ]]
+          check_local_candidate
+      - id: observe
+        name: Check access, account changes, platform and two classes
+        run: |
+          set -euo pipefail
+          python3 scripts/plan-c/ci_integration.py capture "$RUNNER_TEMP/integration"
+          echo "pin=$(sha256sum "$RUNNER_TEMP/integration/index.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plan-c-integration-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/integration
+          if-no-files-found: error
+
   plan-c-gate:
     if: always()
-    needs: [candidate, suite, verify, parser, workflow-worker]
+    needs: [candidate, suite, verify, integration, parser, workflow-worker]
     runs-on: ubuntu-latest
     steps:
       - name: Reject failed, missing or cancelled prerequisites
@@ -152,7 +214,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           jobs = json.loads(os.environ['NEEDS'])
-          if set(jobs) != {'candidate','suite','verify','parser','workflow-worker'} or any(v['result'] != 'success' for v in jobs.values()):
+          if set(jobs) != {'candidate','suite','verify','integration','parser','workflow-worker'} or any(v['result'] != 'success' for v in jobs.values()):
               raise SystemExit('Incomplete CI')
           PY
       - uses: actions/checkout@v4
@@ -168,6 +230,12 @@ jobs:
           PLAN_C_CANDIDATE: ${{ needs.candidate.outputs.sha }}
           PLAN_C_SOURCE: ${{ needs.candidate.outputs.source }}
         run: python3 scripts/plan-c/ci_gate.py "$RUNNER_TEMP/evidence"
+
+      - name: Recompute browser and three-scope observations
+        env:
+          PLAN_C_CANDIDATE: ${{ needs.candidate.outputs.sha }}
+          PLAN_C_INTEGRATION_INDEX: ${{ needs.integration.outputs.pin }}
+        run: python3 scripts/plan-c/ci_integration.py replay "$RUNNER_TEMP/evidence/plan-c-integration-$GITHUB_RUN_ATTEMPT"
 
   parser:
     needs: candidate
