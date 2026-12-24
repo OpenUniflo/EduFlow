@@ -77,7 +77,11 @@ describe("Course Creator persistence and authority boundaries", () => {
     expect(page).toContain("teacherCreatorPreview");
     expect(page).toContain("/teaching/create?courseId=");
     expect(page).toContain('"返回教学管理"');
-    expect(page).toContain("setAuthoringBaseRuntime(saved?.previewRuntime ?? baseRuntime)");
+    for (const file of ["pages/CourseStudioPage", "classroom/ClassCourseEditor", "pages/CourseCreationWorkspacePage"]) {
+      const editor = read("src/features/course/"+file+".tsx");
+      expect(editor).toMatch(/import\s*\{\s*restoreDraft\s*\}\s*from\s*["'][^"']*authoring\/restoreDraft["']/);
+      expect(editor).toMatch(/\brestoreDraft\s*\(/);
+    }
     expect(page).toContain("applyCourseAuthoringDraft(effectiveBaseRuntime");
   });
 
@@ -99,7 +103,8 @@ describe("Course Creator persistence and authority boundaries", () => {
     for(const path of ["/courses/create","/teaching/create"]) expect(routes.find(line=>line.includes('path="'+path+'"'))).toContain("<CourseCreationWorkspacePage");
     expect(routes.find(line=>line.includes('path="/teaching/create/blank"'))).toContain("<ManualCourseCreationPage");
     expect(workspace).toContain('profile:{courseType:"standard",authoringRole:"teacher"');
-    expect(workspace).toContain("courseAuthoringDraftRepository.saveDraft");
+    expect(workspace).toMatch(/saveCourseDraft\s*\(\s*applicationServices\.courseAuthoringDraftRepository/);
+    expect(workspace).not.toMatch(/courseAuthoringDraftRepository\.saveDraft\s*\(/);
     expect(workspace).toContain("courseAuthoringDraftRepository.publish");
   });
 });

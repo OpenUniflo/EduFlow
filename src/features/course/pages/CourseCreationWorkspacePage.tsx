@@ -1,4 +1,4 @@
-import { atlasEnabled } from "@/shared/atlasVisibility";
+import { atlasEnabled, coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { ArrowLeft, Bot, Check, ChevronRight, FileText, GitCompare, Network, Rocket, Sparkles, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -8,7 +8,10 @@ import type { MockSession } from "@/features/auth/types";
 import { getAssistantTimelineMessage, proposeCourseCreatorAdjustment } from "@/features/assistant/assistantClient";
 import type { CourseCreationScenario, CourseCreationScenarioResolver } from "@/features/course/creation/demoScenario";
 import { applyCourseCreatorProposal, courseCreatorMetadata, courseCreatorStages, createCoursePreviewRuntime, createInitialCourseDesign, includedCourseKnowledgeIds, invalidateConfirmedThrough, restoreCourseCreatorDesign, validateCourseCreatorDesign, type CourseCreatorDesign, type CourseCreatorInput, type CourseCreatorOperation, type CourseCreatorProposal, type CourseCreatorStage } from "@/features/course/creation/courseCreator";
-import { emptyCourseAuthoringDraft } from "@/features/course/authoring/courseAuthoringDraft";
+import { teacherDraft } from "../creation/teacherDraft";
+import { restoreDraft } from "../authoring/restoreDraft";
+import { saveCourseDraft } from "../authoring/draftWriter";
+import { emptyCourseAuthoringDraft, type CourseAuthoringDraftState } from "@/features/course/authoring/courseAuthoringDraft";
 import { buildCourseGraphData, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import { CourseGraph } from "@/features/course/graph/CourseGraph";
 import { auditCourseAssetCoverage } from "@/features/course/runtime/courseAssetCoverage";
@@ -64,6 +67,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
   const [persistedRuntime, setPersistedRuntime] = useState<CourseRuntimeData | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState(false);
+  const [teacherState,setTeacherState]=useState<CourseAuthoringDraftState>();
   const [draftRevision,setDraftRevision]=useState(0);
   type Checkpoint={stage:number;confirmed:number;design:Pick<CourseCreatorDesign,"requirements"|"scope"|"curriculum"> & {assets:Partial<CourseCreatorDesign["assets"]>}};
   const checkpointKey = localBriefId ? `course-creator:${localBriefId}` : null;
@@ -110,8 +114,12 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
     let alive = true;
     if(isTeacher){
       if(!teacherCourseId){setRecoveryChecked(true);return;}
-      void Promise.all([apiRequest<{course:CourseRuntimeData}>(`/api/courses?id=${encodeURIComponent(teacherCourseId)}`),applicationServices.courseAuthoringDraftRepository.getDraft(teacherCourseId)]).then(([loaded,authoring])=>{
-        if(!alive)return; const runtime=authoring.draft?.previewRuntime??loaded.course; setDraftCourseId(teacherCourseId);setPersistedRuntime(runtime);setDraftRevision(authoring.draft?.revision??0);
+      void Promise.all([apiRequest<{course:CourseRuntimeData}>(`/api/courses?id=${encodeURIComponent(teacherCourseId)}${coursePreviewEnabled?"&view=authoring":""}`),applicationServices.courseAuthoringDraftRepository.getDraft(teacherCourseId)]).then(([loaded,authoring])=>{
+        if(!alive)return;
+        const {base,state,revision}=restoreDraft(loaded.course,authoring,coursePreviewEnabled);
+        const runtime=authoring.draft?.previewRuntime??base;
+        setTeacherState(state);
+        setDraftCourseId(teacherCourseId);setPersistedRuntime(runtime);setDraftRevision(revision);
         if(loaded.course.course.lifecycle==="published"){setPublished(true);setConfirmedThrough(5);setStageIndex(5);}else{setConfirmedThrough(3);setStageIndex(4);}setRecoveryChecked(true);
       }).catch((error)=>{if(alive){setBriefError(error instanceof Error?error.message:"教师课程草稿恢复失败");setRecoveryChecked(true);}});return()=>{alive=false;};
     }
@@ -249,8 +257,12 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
       if(isTeacher){
         const courseId=draftCourseId??(await apiRequest<{courseId:string}>("/api/courses",{method:"POST",body:JSON.stringify({title:design.requirements.goal,description:design.requirements.goal,targetOutcome:design.requirements.goal})})).courseId;
         if(!draftCourseId)setDraftCourseId(courseId);
-        const runtime=createCoursePreviewRuntime(design,courseId); const state=emptyCourseAuthoringDraft(courseId);
-        const saved=await applicationServices.courseAuthoringDraftRepository.saveDraft(courseId,{state,previewRuntime:runtime,revision:draftRevision,expectedRevision:draftRevision});
+        const outline=createCoursePreviewRuntime(design,courseId);
+        const {runtime,state}=coursePreviewEnabled
+          ? teacherDraft(outline,graph,persistedRuntime && teacherState ? {runtime:persistedRuntime,state:teacherState} : undefined)
+          : {runtime:outline,state:emptyCourseAuthoringDraft(courseId)};
+        const saved=await saveCourseDraft(applicationServices.courseAuthoringDraftRepository,runtime,state,draftRevision);
+        setTeacherState(state);
         setDraftCourseId(courseId);setPersistedRuntime(runtime);setDraftRevision(saved.revision);setPublishValidation(creatorPublishValidation(runtime));setConfirmedThrough(3);setStageIndex(4);
         if(!draftCourseId)navigate(`/teaching/create?courseId=${encodeURIComponent(courseId)}`,{replace:true});return;
       }

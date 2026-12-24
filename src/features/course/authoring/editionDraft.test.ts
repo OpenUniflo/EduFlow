@@ -27,9 +27,15 @@ it("A58 restores the selected edition or matching saved draft and rejects stale 
   const course={...runtime,editionMap:map,revision:"r1"};
   const restored=restoreDraft(course,{draft:null,baseMicroPaths:[]},true);
   expect(restored.state.pointReferences?.a.supplement).toBe("Extra");
-  const draft={state:restored.state,previewRuntime:course,revision:3,updatedAt:"2026-01-01"};
+  const previewRuntime={...course,chapters:course.chapters.map(c=>({...c,title:"Edited chapter"}))};
+  const draft={state:restored.state,previewRuntime,revision:3,updatedAt:"2026-01-01"};
   const read={draft,baseMicroPaths:[]};
-  expect(restoreDraft(course,read,true).revision).toBe(3);
+  for(const preview of [true,false]){
+    const reopened=restoreDraft(course,read,preview);
+    expect(reopened.revision).toBe(3);
+    expect(reopened.base.chapters[0].title).toBe("Edited chapter");
+    expect(reopened.base.course).toBe(course.course);
+  }
   expect(()=>restoreDraft({...course,revision:"r2"},read,true)).toThrow(/基版/);
   expect(()=>restoreDraft({...course,course:{...course.course,id:"other"}},read,true)).toThrow(/不匹配/);
 });
