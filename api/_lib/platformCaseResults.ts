@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from "node:util";
 import type {BrowserSubmissionArtifact} from "../../src/shared/learning/assignmentAttempt.js";
-import {settingsSchema} from "./classPractice.js";
+import {settingsSchema} from "../../src/features/course/classroom/practiceSettings.js";
 import {ApiError} from "./http.js";
 
 // Verify coverage against published requirements, never a learner's count or grade.

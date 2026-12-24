@@ -6,6 +6,7 @@ import {type DB,data,missing} from "./classStudent.js";
 import {ApiError} from "./http.js";
 import {planCPreview} from "./planCPreview.js";
 import {readClassPrerequisites,readPointBatches} from "./classCourseGraph.js";
+import {releaseIssueMessage} from "../../src/features/course/learningPoints/dependencies.js";
 import {buildClassTasks,type SavedCourseDraft} from "./classPractice.js";
 import {issuedPlatformMicro,readCourseMicroPaths} from "./issuedPlatformMicro.js";
 import {assertPublicPoints,assertSharedEdgesIntact,publishedBase,resolveReferences} from "./courseReferences.js";
@@ -120,7 +121,7 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   const source = buildClassTasks(
     runtime,
     new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
-    preview ? new Set(facts.keys()) : undefined, preview,
+    preview ? new Set(facts.keys()) : undefined, preview, platform,
   );
   const baseMap=catalog?.map??(!course.class_scoped && course.course_type==="standard" && preview && course.lifecycle==="published"
     ? (await publishedBase(db,courseId,state.baseRevision))?.map : undefined);
@@ -242,7 +243,16 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   }
   const content = preview ? releaseContent(map,new Set([...paths.map(path=>String(path.knowledge_id)),...courseMicro.map(path=>path.pointId)]))
     : {canPublishReading:false,emptyPoints:[]};
-  const issues=preview ? [...materialReferenceIssues(runtime),...releaseIssues(map,source.tasks)] : [];
+  // Only unplaced draft work can be left out. A broken placed task must not
+  // disappear when the projection filters unavailable tasks from the map.
+  const assigned=new Set(runtime.assignmentCoverages.map(link=>link.assignmentId));
+  for(const task of runtime.assignments)if(task.pointPlacement)assigned.add(task.id);
+  const blocked=source.excluded.filter(t=>assigned.has(t.id));
+  const issues=preview ? [
+    ...blocked.map(t=>"task:"+t.id),...materialReferenceIssues(runtime),...releaseIssues(map,source.tasks),
+  ] : [];
+  if(platform && blocked.length)
+    throw new ApiError(422,"invalid_course_resources",releaseIssueMessage(issues,blocked)!,{issues});
   const projectionTasks=platform ? platformTasks(runtime,{map,issues}) : undefined;
   if(platform && (source.excluded.length || content.emptyPoints.length || !map.chapters.some(c=>c.nodes.length)))
     throw new ApiError(422,"invalid_course_resources",source.excluded[0]?.reason ?? "请为学习点补充正文、小练习或可发布的实践。");

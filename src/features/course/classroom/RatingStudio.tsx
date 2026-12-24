@@ -1,3 +1,4 @@
+import { RunThreshold } from "./RunThreshold";
 import {TeachingSource} from "./TeachingSources";
 import {caseSchema,isValueSlot,isSlot,isLocalFileUsed,refs} from "@/features/workflow/domain/v2/files";
 import {FieldEditor} from "./FieldEditor";
@@ -317,6 +318,7 @@ export function RatingStudio({
           </button>
         </div>
         <small>每个案例使用同一版工作流。预期值仅用于服务端核对。</small>
+        <RunThreshold settings={s} change={change}/>
         <div className="rf-table">
           <div className="rf-case cap">
             <span>案例名称</span>

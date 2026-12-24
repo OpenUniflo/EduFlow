@@ -159,8 +159,14 @@ export function operationGaps(plan:Pick<ReleasePlan,"operations"|"bindings"|"pre
 
 /** Both publishing endpoints use the same advice. Only name tasks in the author's draft. */
 export function releaseIssueMessage(issues: readonly string[], tasks: readonly {
-  id: string; title?: string; outputContract?: {outputs: readonly {id: string}[]};
+  id: string; title?: string; reason?:string; outputContract?: {outputs: readonly {id: string}[]};
 }[]) {
+  const blocked=issues.find(issue=>issue.startsWith("task:"));
+  if(blocked){
+    const id=blocked.slice(5);
+    const task=tasks.find(t=>t.id===id);
+    return "请修正已安排的任务“"+(task?.title?.trim()||id)+"”。"+(task?.reason??"请检查任务设置。");
+  }
   const optional = issues.find(issue => issue.startsWith("optional:["));
   if (optional) {
     const source = tasks.find(task => task.outputContract?.outputs?.some(output =>

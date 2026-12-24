@@ -377,6 +377,11 @@ export default handleApi(async (req, res) => {
     const source = await draft(db, actor, p.course);
     if (p.revision !== source.revision || (preview && p.digest!==source.digest))
       throw new ApiError(409, "draft_changed", "草稿已更新，请重新预览。");
+    if (preview) {
+      const issues = source.issues ?? [];
+      if (issues.length) throw new ApiError(422, "invalid_learning_route",
+        releaseIssueMessage(issues, [...source.tasks,...source.excluded]) ?? "请检查空章节、未安排的任务和无法满足的前置条件。",{issues});
+    }
     const selected = p.taskIds ?? (p.taskId ? [p.taskId] : undefined);
     const tasks = selected ? source.tasks.filter(task => selected.includes(task.id)) : source.tasks;
     if (selected && (tasks.length !== selected.length || (p.taskId && (selected.length !== 1 || selected[0] !== p.taskId))))
@@ -384,11 +389,6 @@ export default handleApi(async (req, res) => {
     if((p.taskIds || preview) && !p.expectedRounds)throw new ApiError(409,"missing_preview","请重新核对任务轮次。");
     if (source.emptyPoints.length)
       throw new ApiError(422,"empty_learning_point","请为缺少学习内容的学习点补充正文、小练习或可发布的实践任务。");
-    if (preview) {
-      const issues = source.issues ?? [];
-      if (issues.length) throw new ApiError(422, "invalid_learning_route",
-        releaseIssueMessage(issues, source.tasks) ?? "请检查空章节、未安排的任务和无法满足的前置条件。",{issues});
-    }
     for (const task of tasks) for(const sample of task.cases) {
       if (deploymentFeatures().workflowFileMode === "local" && refs(sample.input).length)
         throw new ApiError(422, "local_files_only", "案例文件须由学生在本机选择。");

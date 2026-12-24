@@ -129,7 +129,7 @@ export function PublishPanel({
   const outdated=review && snapshot.digest!==preview.data?.digest;
   const ready = !outdated && !issues.length && !emptyPoints.length && (tasks.length > 0 || reading);
   const excluded = preview.data?.excluded.filter(t => !taskId || t.id === taskId) ?? [];
-  const {draftOnly, incomplete} = publicationGroups(excluded, generalIds);
+  const {draftOnly, incomplete} = publicationGroups(excluded, preview.data?.issues ? [] : generalIds);
   const title = publicTarget ? "发布课程到平台" : taskId ? "布置任务给班级" : "发布课程到班级";
   const audience = preview.data?.audience;
   const targets = classes.data?.classes.filter(c=>choices.includes(c.id)) ?? [];
@@ -231,7 +231,7 @@ export function PublishPanel({
               <p role="alert">{preview.error || classes.error}</p>
             )}
             {outdated && <p role="alert">发布内容已有变化，请返回重新核对。</p>}
-            {!!issues.length && <p role="alert">{releaseIssueMessage(issues,available)??"请检查课程结构和学习要求。"}</p>}
+            {!!issues.length && <p role="alert">{releaseIssueMessage(issues,[...available,...(preview.data?.excluded??[])])??"请检查课程结构和学习要求。"}</p>}
             {!!emptyPoints.length && <p role="alert">以下学习点缺少学习内容，请补充正文或可发布的实践任务后再发布。{emptyPoints.join("、")}</p>}
             {pendingDraft&&<p role="alert">请先保存本页修改，再发布课程。</p>}
             {preview.data && (
@@ -305,7 +305,7 @@ export function PublishPanel({
                 </section>}
                 {incomplete.length > 0 && <section className="cw-release-group">
                   <h3>尚未满足发布条件 · {incomplete.length} 项</h3>
-                  <p>以下任务本次不会发给学生。完善后可再发布。</p>
+                  <p>{issues.some(issue=>issue.startsWith("task:")) ? "请先完善已安排的任务，再发布课程。" : "以下任务本次不会发给学生。完善后可再发布。"}</p>
                   <ul>{incomplete.map(item => <li key={item.id}>
                     <div><strong>{item.title}</strong><small>{item.reason}</small></div>
                     {!review && editTask && <button onClick={()=>editTask(item)}>{item.field==="knowledge"?`关联${pointLabel}`:"去完善"}</button>}

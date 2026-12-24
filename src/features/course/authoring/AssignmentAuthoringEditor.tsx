@@ -124,7 +124,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
       </div>;
   const content = studio ? <div onChangeCapture={()=>{markDirty(true);setError("")}}>
   <RatingStudio settings={settings} template={template} setTemplate={setTemplate}
-    change={v=>{markDirty(true);setError("");setSettings({...v,minimumRuns:Math.max(1,v.cases.length),...(v.guidance?.source==="choose"&&!template?{inputSchema:v.inputSchema??{type:"object"},outputSchema:v.outputSchema??{type:"object"}}:{})})}}
+    change={v=>{markDirty(true);setError("");setSettings({...v,...(v.guidance?.source==="choose"&&!template?{inputSchema:v.inputSchema??{type:"object"},outputSchema:v.outputSchema??{type:"object"}}:{})})}}
     basics={<label>任务名称<input data-field="title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="实践标题" /></label>} body={<>
       <label>任务说明<textarea data-field="description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="问题描述 / 实现方式" /></label>
     <label>输出要求<textarea data-field="output" value={expectedOutput} onChange={e=>setExpectedOutput(e.target.value)} placeholder="列出学生应输出的内容和格式" /></label>

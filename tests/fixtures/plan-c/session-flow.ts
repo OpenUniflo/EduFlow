@@ -1484,6 +1484,36 @@ async function run() {
       console.log("PASS new placement without criterion frozen on publish as submitted");
       console.log("PASS A74 recover original identity, authorize picker, separate public and private revisions");
     }
+    {
+      const sample=crypto.randomUUID(), point=crypto.randomUUID(), template=crypto.randomUUID();
+      const {createWorkflowV2}=await import("../../../src/features/workflow/domain/v2/factory");
+      const definition={...createWorkflowV2("Run minimum"),workflowId:template,revision:1};
+      query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+        values('${sample}','Run minimum','','1','${teacher}',false,'draft');
+        insert into public.course_curricula(course_id,id,generation_mode) values('${sample}','practice','manual');
+        insert into public.workflow_templates(id,name,description,definition,purpose)
+          values('${template}','Starter','','${JSON.stringify(definition)}','course');`);
+      const rt=JSON.parse(JSON.stringify(runtime).replaceAll(standalone,sample).replaceAll(practicePoint,point));
+      const assignment=rt.assignments[0];
+      Object.assign(assignment,{mode:"workflow",workflowTemplateId:template,outputContract:undefined,
+        classPractice:{minimumRuns:3,cases:["a","b"].map(id=>({id,name:id,input:{}})),
+          guidance:{source:"preset",criteria:[{id:"one",name:"Complete",description:""}]}}});
+      const state={...emptyCourseAuthoringDraft(sample),addedKnowledgeCandidates:[
+        {id:point,title:"Run minimum",description:"Body",chapterId:"ch"}]};
+      assignment.expectedOutput="";
+      await call(teacher,"save",null,{expectedRevision:0,state,previewRuntime:rt},200,sample);
+      const blocked=await call(teacher,"publish-platform",null,{expectedRevision:1},422,sample);
+      assert.match(blocked.error.message,/Practice.*预期产出/);
+      assert.equal(query(`select count(*) from public.course_assignments where course_id='${sample}'`),"0");
+      assignment.expectedOutput="Sample";
+      await call(teacher,"save",null,{expectedRevision:1,state,previewRuntime:rt},200,sample);
+      const readiness=await courseReadiness(client,sample,true);
+      await call(teacher,"publish-platform",null,{expectedRevision:2,readinessDigest:readiness.digest},200,sample);
+      const settings=JSON.parse(query(`select practice_settings from public.course_assignments where course_id='${sample}'`));
+      assert.equal(settings.minimumRuns,3);
+      assert.equal(settings.cases.length,2);
+      console.log("PASS R09 platform release persists 2 cases / 3 runs, invalid placement refused before writes");
+    }
     const hidden={...runtime,assignments:[{...runtime.assignments[0],pointPlacement:{nodeId:forkId,required:true}}],
       curriculumCoverages:[{...runtime.curriculumCoverages[0],nodeId:forkId}]};
     await call(teacher,"save",null,{expectedRevision:0,state:emptyCourseAuthoringDraft(standalone),previewRuntime:hidden},200,standalone);

@@ -1,9 +1,9 @@
 import {releaseMaterials} from "../../src/features/course/classroom/releaseMaterials.js";
-import { outputContractSchema } from "../../src/features/course/learningPoints/outputContract.js";
+import { practiceSettings } from "../../src/features/course/classroom/practiceSettings.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
 import { submissionRun } from "../../src/features/course/classroom/submission.js";
 import {sameCaseInput} from "../../src/features/workflow/domain/v2/files.js";
-import { checkMarks, calculate, withoutScores, executionShape, ruleMarks, reportSchema, rubricSchema } from "../../src/features/course/classroom/assessment.js";
+import { checkMarks, calculate, executionShape, ruleMarks, reportSchema } from "../../src/features/course/classroom/assessment.js";
 import { z } from "zod";
 import { ApiError } from "./http.js";
 import { workflowSecretProjection } from "./workflowV2Protocol.js";
@@ -18,32 +18,13 @@ import {
 import type { CourseRuntimeData } from "../../src/features/course/runtime/courseRuntime.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 
-export const settingsSchema = z.object({
-  guidance:z.object({
-    source:z.enum(["preset","choose"]),
-    criteria:z.array(z.object({id:z.string().min(1).max(150),name:z.string().trim().min(1).max(150),description:z.string().trim().max(1500)})).min(1).max(100)
-      .refine(list=>new Set(list.map(x=>x.id)).size===list.length)
-  }).optional(),rubric:rubricSchema.optional(),resource:z.string().max(12000).optional(),
-  inputSchema:z.record(z.string(),z.json()).optional(),outputSchema:z.record(z.string(),z.json()).optional(),
-  minimumRuns: z.number().int().min(1).max(12),
-  cases: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(100),
-        name: z.string().trim().min(1).max(120),
-        description: z.string().max(1200).optional(),
-        input: z.json(),expected:z.json().optional(),
-      }),
-    )
-    .min(1)
-    .max(12),
-});
 export function buildClassTasks(
   runtime: CourseRuntimeData,
   titles: Map<string, string>,
   materialVersions:Record<string,number>={},
   placementPoints: ReadonlySet<string> = new Set(),
   allowGeneral = false,
+  publicTemplate = false,
 ) {
   const tasks: PracticeTask[] = [];
   const excluded: TaskExclusion[] = [];
@@ -65,23 +46,11 @@ export function buildClassTasks(
     if (!a.description.trim()) { exclude("description", "缺少任务说明"); continue; }
     if (!a.expectedOutput.trim()) { exclude("output", "缺少预期产出"); continue; }
     if (!a.acceptanceCriteria.some(c => c.trim())) { exclude("criteria", "缺少任务要求"); continue; }
-    if (!general && !a.workflowTemplateId && (a.classPractice?.guidance??a.classPractice?.rubric)?.source!=="choose") { exclude("template", "尚未选择起步工作流"); continue; }
-    const settings: ReturnType<typeof settingsSchema.safeParse> = general
-      ? {success:true, data:{minimumRuns:0,cases:[]}}
-      : settingsSchema.safeParse(a.classPractice);
-    if (!settings.success || new Set(settings.data.cases.map(c => c.id)).size !== settings.data.cases.length) {
-      exclude("cases", "请补全案例名称，并设置 1 至 12 次运行"); continue;
-    }
-    if(settings.data.guidance || settings.data.rubric) {
-      const options=withoutScores(settings.data);
-      if(!options.guidance?.criteria.length){exclude("criteria","请填写任务要求");continue}
-      settings.data={...options,minimumRuns:options.cases.length}
-    }
-    const contract = allowGeneral && a.outputContract!==undefined ? outputContractSchema.safeParse(a.outputContract) : undefined;
-    if (contract && !contract.success) { exclude("output","请核对保留输出及引用设置"); continue; }
+    const compiled=practiceSettings(allowGeneral ? a : {...a,outputContract:undefined},{publicTemplate});
+    if (!compiled.valid) { exclude(compiled.field, compiled.reason); continue; }
     tasks.push({
-      ...settings.data,
-      ...(contract ? {outputContract:contract.data} : {}),
+      ...compiled.settings,
+      ...(compiled.outputContract ? {outputContract:compiled.outputContract} : {}),
       id: a.id,
       courseId: runtime.course.id,
       courseTitle: runtime.course.title,

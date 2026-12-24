@@ -93,7 +93,7 @@ export function withoutScores<T extends PracticeSettings>(value:T):T {
     criteria:rubric.criteria.map(({id,name,description})=>({id,name,description})),
   }} as T;
 }
-export function publicTask(t: PracticeTask): PracticeTask {
+export function publicTask<T extends PracticeSettings>(t:T):T {
   return {
     ...withoutScores(t),
     cases: t.cases.map(({ id, name, description, input }) => ({ id, name, description, input })),

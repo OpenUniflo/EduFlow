@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { classroomCourseRuntime } from "../../src/features/course/classroom/courseCatalog";
 import { courseMap, type ClassCourseMap } from "../../src/features/course/classroom/courseMap";
+import { platformTasks } from "./platformTasks";
 import { buildClassTasks, readAnswerArtifact } from "./classPractice";
 
 const map:ClassCourseMap = {
@@ -58,4 +59,21 @@ it("validates the frozen answer and rejects credentials, attachments, unsafe lin
   }
   expect(()=>readAnswerArtifact({...valid,pack:{}})).toThrow();
   expect(()=>readAnswerArtifact({...valid,response:{...valid.response,attachments:[]}})).toThrow();
+});
+
+it("keeps the independent run minimum on both audiences without exposing expected answers",()=>{
+  const runtime=sample(), task=runtime.assignments[0];
+  task.completionCriterion="submitted";
+  const cases=["first","second"].map(id=>({id,name:id,input:{},expected:{private:true}}));
+  task.classPractice={minimumRuns:3,cases,guidance:{source:"preset",criteria:[{id:"one",name:"Result",description:""}]}};
+  const generate=()=>buildClassTasks(runtime,titles,{},privatePoints,true);
+  expect(generate().tasks[0]).toMatchObject({minimumRuns:3,cases});
+  const projected=platformTasks(runtime)[0];
+  expect(projected.practice).toMatchObject({minimumRuns:3,cases:[{id:"first"},{id:"second"}]});
+  expect(projected.practice?.cases[0]).not.toHaveProperty("expected");
+  for(const invalid of [[],[cases[0],cases[0]]]){
+    task.classPractice.cases=invalid;
+    expect(generate().excluded[0]).toMatchObject({field:"cases",id:task.id});
+    expect(()=>platformTasks(runtime)).toThrow(/案例/);
+  }
 });

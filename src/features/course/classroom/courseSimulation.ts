@@ -1,6 +1,7 @@
 import {assignmentEligibility} from "@/shared/learning/assignmentEligibility";
 import {inputOperation} from "../learningPoints/outputContract";
 import type {CourseRuntimeData} from "../runtime/courseRuntime";
+import {practiceSettings} from "./practiceSettings";
 import {classPointProgress} from "./classPointProgress";
 import {issuedCourseMap} from "./issuedCourseMap";
 import {studentPractice} from "./studentPractice";
@@ -21,8 +22,9 @@ export type SimulationFacts={
 export function draftTask(runtime:CourseRuntimeData,map:ClassCourseMap,id:string):PracticeTask|undefined {
   const a=runtime.assignments.find(t=>t.id===id);
   if(!a)return;
-  const settings=a.mode==="instruction"?{minimumRuns:0,cases:[]}:a.classPractice;
-  if(!settings)return;
+  const compiled=practiceSettings(a);
+  if(!compiled.valid)return;
+  const {settings}=compiled;
   const covered=map.chapters.flatMap(c=>c.nodes).filter(n=>n.tasks.some(t=>t.id===id));
   return {...a,...settings,courseTitle:map.title,workflowTemplateId:a.workflowTemplateId??"",
     practicePointId:a.pointPlacement?.nodeId,

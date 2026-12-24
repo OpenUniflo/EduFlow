@@ -27,7 +27,9 @@ export async function checkTemplateRounds(call, query, base) {
     state.assignments = [{id:task,courseId:course,order:0,title:"Practice",mode:"workflow",
       description:"Instructions "+revision,requirements:[],expectedOutput:"Sample",acceptanceCriteria:["Complete"],
       workflowTemplateId:template,pointPlacement:{nodeId:point,required:true},
-      classPractice:{minimumRuns:1,cases:[{id:"case",name:"Sample",input:{}}]}}];
+      classPractice:revision===1 ? {minimumRuns:1,cases:[{id:"case",name:"Sample",input:{}}]}
+        : {minimumRuns:3,cases:["a","b"].map(id=>({id,name:id,input:{}})),
+          guidance:{source:"preset",criteria:[{id:"one",name:"Complete",description:""}]}}}];
     await call(teacher,"save",null,{state,expectedRevision:revision-1,classPointVersion:1,
       previewRuntime:applyCourseAuthoringDraft(runtime,state)},200,course);
     await call(teacher,"publish",null,{course,revision,classId:room,students,mode:prior?"new-round":"update",
@@ -73,6 +75,9 @@ export async function checkTemplateRounds(call, query, base) {
     assert.notEqual(after.releaseId,view.releaseId);
     assert.equal(after.task.starter.root.definition.revision,4);
     assert.equal(after.task.description,"Instructions 2");
+    assert.equal(before.task.minimumRuns,1);
+    assert.equal(after.task.minimumRuns,3);
+    assert.equal(after.task.cases.length,2);
     if (actor===student) {
       const draft = {releaseId:view.releaseId,workflowId:artifact.workflowId,runs:[]};
       assert.equal(readPracticeDraft(draft,before.releaseId)?.workflowId,row.id);
@@ -91,6 +96,17 @@ export async function checkTemplateRounds(call, query, base) {
     assert.deepEqual(frozen.submission.artifact,artifact);
     await call(student,"own-submission",receipt.submission.id,undefined,404);
   }
+  // A damaged, already positioned task must not disappear into a reading-only release.
+  const invalid={...state,assignments:[{...state.assignments[0],expectedOutput:""}]};
+  await call(teacher,"save",null,{state:invalid,expectedRevision:2,classPointVersion:1,
+    previewRuntime:applyCourseAuthoringDraft(runtime,invalid)},200,course);
+  const blocked=await call(teacher,"preview",null,undefined,200,course);
+  assert.ok(blocked.issues.includes("task:"+task));
+  const denied=await call(teacher,"publish",null,{course,revision:3,classId:room,students,mode:"update",
+    taskIds:[],expectedRounds:{},requestId:crypto.randomUUID()},422,course);
+  assert.match(denied.error.message,/Practice.*预期产出/);
+  assert.equal((await rows(student)).length,2);
+  console.log("PASS R09 class release preserves 2 cases / 3 runs, old round and invalid placement rejection");
   // Reproduce a pre-artifact receipt only in the generated session database.
   // The current application must never be able to write the old runs format.
   if (process.env.PLAN_C_RESTORE_SESSIONS === "1") {

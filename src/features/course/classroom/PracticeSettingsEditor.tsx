@@ -1,3 +1,4 @@
+import { RunThreshold } from "./RunThreshold";
 import { useEffect, useState } from "react";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import { SchemaForm } from "@/features/workflow/editor/v2/SchemaForm";
@@ -83,7 +84,7 @@ export function PracticeSettingsEditor({
           ))}
         </select>
       </label>
-      {template && <><h3>学生要运行的案例</h3><p>学生需要为每个案例至少选入一次运行。</p>
+      {template && <><h3>学生要运行的案例</h3><RunThreshold settings={settings} change={change}/>
       {settings.cases.map((c, index) => (
         <fieldset key={c.id}>
           <legend>案例 {index + 1}</legend>
@@ -150,7 +151,7 @@ export function PracticeSettingsEditor({
       >
         添加案例
       </button>
-      <p>学生直接提交工作流作品，案例用于本机练习和教师独立复跑。</p>
+
       </>}
       {error && <p role="alert">{error}</p>}
     </div>

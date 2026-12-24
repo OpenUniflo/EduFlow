@@ -10,7 +10,7 @@ import {readAssignmentEligibility} from "./assignmentEligibility.js";
 import {ApiError} from "./http.js";
 import {dataOrThrow} from "./query.js";
 import {outputContractSchema,inputStatus} from "../../src/features/course/learningPoints/outputContract.js";
-import {settingsSchema} from "./classPractice.js";
+import {settingsSchema} from "../../src/features/course/classroom/practiceSettings.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
 
 const missing=()=>new ApiError(404,"output_not_found","没有可访问的课程成果。");
