@@ -122,7 +122,7 @@ test("typed relations distinguish writes, projections, arrays and forwarding acr
   ]);
 });
 
-import { verifyWriters } from "./verify-writers.mjs";
+import { verifyInventory, verifyWriters } from "./verify-writers.mjs";
 
 test("only the membership command may write course state and transactional facts stay in RPCs",()=>{
   const write={operation:"update",file:"api/_lib/courseMembership.ts",line:4,
@@ -133,4 +133,21 @@ test("only the membership command may write course state and transactional facts
   assert.throws(()=>verifyWriters([{...write,tables:["user_knowledge_states"]}]),/direct write/);
   for (const row of [{...write,unresolved:true},{...write,tables:[]}])
     assert.throws(()=>verifyWriters([row]),/unresolved target/);
+});
+
+test("moving, editing, duplicating or losing a known write requires a new review",()=>{
+  const file="api/_lib/practiceCommand.ts";
+  const row={file,line:42,tables:["user_assignment_states"],operation:"upsert",
+    fingerprint:"a".repeat(64),unresolved:false};
+  const entry=["P6",file,"user_assignment_states","upsert",row.fingerprint].join(" ");
+  assert.equal(verifyInventory([{...row,line:77}],entry),1);
+  for(const change of [{}, {file:"api/other.ts"}, {fingerprint:"b".repeat(64)},
+                       {operation:"update"}, {tables:["other"]}])
+    assert.throws(()=>verifyInventory([row,{...row,...change}],entry),/Unreviewed write/);
+  assert.throws(()=>verifyInventory([],entry),/Missing 1/);
+  assert.throws(()=>verifyInventory([row],entry+"\n"+entry),/Missing 1/);
+  assert.throws(()=>verifyInventory([row],entry+" extra"),/Invalid SDK/);
+  const membership={...row,file:"api/_lib/courseMembership.ts",tables:["user_course_states"]};
+  const approved=["P5",membership.file,"user_course_states","upsert",row.fingerprint].join(" ");
+  assert.throws(()=>verifyInventory([membership,membership],approved),/Unreviewed write/);
 });
