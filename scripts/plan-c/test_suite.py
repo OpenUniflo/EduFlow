@@ -61,8 +61,9 @@ class ReplayControls(unittest.TestCase):
         for row in self.raw['testResults']:
             row['name'] = row['name'].removeprefix('/repo/')
         self.process = dict(run='one',attempt='1',started='2026-01-01T01:00:00Z',before=self.identity,
-                            mode='preview',config=settings('preview'))
+                            mode='preview',config=settings('preview'),probe='a'*32)
         self.save('started', self.process)
+        self.process.update(runtime=dict(id='a'*32, server=True, courses=True, atlas=True))
         self.process.update(after=self.identity,ended='2026-01-01T01:01:00Z',exit=0)
         self.save('process',self.process)
         self.save('observations',self.raw)
@@ -78,6 +79,19 @@ class ReplayControls(unittest.TestCase):
 
     def test_replay(self):
         self.assertEqual(len(self.check()),64)
+
+    def test_effective_switches_and_current_process_required(self):
+        from suite import verify_process
+        for key, value in [('server',False),('atlas',False),('courses',False),('id','b'*32),('server',1)]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError,'runtime'):
+                runtime = dict(self.process['runtime'], **{key:value})
+                self.save('process',dict(self.process,runtime=runtime))
+                verify_process(self.path,'preview',self.identity)
+        missing = dict(self.process)
+        del missing['runtime']
+        self.save('process',missing)
+        with self.assertRaisesRegex(ValueError,'runtime'):
+            verify_process(self.path,'preview',self.identity)
 
     def test_stale_commit(self):
         self.identity['commit'] = 'b'*40

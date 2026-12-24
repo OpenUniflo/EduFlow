@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from uuid import uuid4
 
 from evidence import SKIPS, ROOT, PLAN, candidate, digest, encode, git, inventory, read, require
 
@@ -17,7 +18,7 @@ LOCAL = 'http://127.0.0.1:54321'
 
 def settings(mode):
     require(mode in ('default', 'preview'), 'unsupported mode')
-    values = {'EDUFLOW_PLAN_C_PREVIEW':'', 'SUPABASE_URL':'', 'VITE_SUPABASE_URL':'',
+    values = {'EDUFLOW_SUITE_MODE':mode, 'EDUFLOW_PLAN_C_PREVIEW':'', 'SUPABASE_URL':'', 'VITE_SUPABASE_URL':'',
               'EDUFLOW_PLAN_C_DISABLE_ATLAS':'', 'VITE_EDUFLOW_BROWSER_RUNTIME':'false'}
     if mode == 'preview':
         values.update(EDUFLOW_PLAN_C_PREVIEW='local', SUPABASE_URL=LOCAL, VITE_SUPABASE_URL=LOCAL)
@@ -83,9 +84,16 @@ def observations(report, root):
     return clean
 
 
+def runtime_matches(meta):
+    enabled = meta['mode'] == 'preview'
+    probe = meta.get('probe')
+    return bool(isinstance(probe,str) and re.fullmatch('[0-9a-f]{32}',probe) and
+                encode(meta.get('runtime')) == encode(dict(id=probe, server=enabled, courses=enabled, atlas=enabled)))
+
+
 def evaluate(meta, results, files, history, snapshot):
     summary = summarize(results, Path('.'), files, history, snapshot)
-    ok = summary['passed'] and meta['exit'] == 0 and meta['before'] == meta['after']
+    ok = runtime_matches(meta) and summary['passed'] and meta['exit'] == 0 and meta['before'] == meta['after']
     return dict(summary, mode=meta['mode'], passed=ok, observations=digest(encode(results)),
                 process=digest(encode(meta)))
 
@@ -99,7 +107,8 @@ def verify_process(folder, mode, identity):
     start, end = (datetime.fromisoformat(process[k]) for k in ('started','ended'))
     require(type(process['exit']) is int and start.tzinfo and end.tzinfo and end >= start,
             'job interrupted')
-    require(encode({k:v for k,v in process.items() if k not in ('exit','after','ended')}) == encode(started),
+    require(runtime_matches(process), 'missing or mismatched runtime switches')
+    require(encode({k:v for k,v in process.items() if k not in ('exit','after','ended','runtime')}) == encode(started),
             'job metadata changed')
     return process
 
@@ -116,13 +125,17 @@ def run(mode, out):
     env.setdefault('VITEST_MAX_WORKERS','3')
     out.mkdir(parents=True,exist_ok=False)
     raw = out/'vitest.json'
+    receipt = out/'runtime.json'
+    probe = uuid4().hex
+    env.update(EDUFLOW_SUITE_RECEIPT=str(receipt), EDUFLOW_SUITE_ID=probe)
     args = ['pnpm','run','test','--reporter=default','--reporter=json',f'--outputFile.json={raw}']
-    meta = dict(run=os.getenv('GITHUB_RUN_ID'), attempt=os.getenv('GITHUB_RUN_ATTEMPT'), started=now(), before=before, config=config, mode=mode, command=args,
+    meta = dict(probe=probe, run=os.getenv('GITHUB_RUN_ID'), attempt=os.getenv('GITHUB_RUN_ATTEMPT'), started=now(), before=before, config=config, mode=mode, command=args,
                 node=subprocess.check_output(['node','--version'], text=True).strip(),
                 pnpm=subprocess.check_output(['pnpm','--version'], text=True).strip())
     (out/'started.json').write_bytes(encode(meta))
     code = subprocess.run(args, cwd=ROOT, env=env, check=False).returncode
-    meta.update(exit=code, after=candidate(), ended=now())
+    meta.update(exit=code, after=candidate(), ended=now(),
+                runtime=read(receipt) if receipt.is_file() else None)
     (out/'process.json').write_bytes(encode(meta))
     results = observations(read(raw), ROOT)
     (out/'observations.json').write_bytes(encode(results))
