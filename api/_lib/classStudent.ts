@@ -1,10 +1,11 @@
+import {issuedEligibility} from "../../src/features/course/classroom/issuedPractice.js";
 import type { createServerSupabase } from "./supabase.js";
 import { ApiError } from "./http.js";
 import { planCPreview } from "./planCPreview.js";
 import { classRounds } from "./classRounds.js";
 import { allRows } from "./query.js";
 import { courseAccessForStudent } from "./classCourseAccess.js";
-import { issuedReviewOnly,readClassCourseCounts } from "./classCourseGraph.js";
+import { issuedReviewOnly, resolveIssuedGate,readClassCourseCounts } from "./classCourseGraph.js";
 import { issuedOutputSources, prerequisiteDeliveries } from "../../src/shared/learning/deliveryVersion.js";
 import { assignmentEligibility } from "../../src/shared/learning/assignmentEligibility.js";
 import type { PracticeReceipt,PracticeTask } from "../../src/features/course/classroom/model.js";
@@ -129,13 +130,11 @@ async function issuedGate(db:DB,actor:string,release:IssuedRelease,pointIds:stri
   const grant=grants.find(g=>g.revision===release.draft_revision);
   // Only the membership-filtered delivery view can supply legacy tasks.
   if(!grant)return undefined;
-  if(operation==="practice" && grant.micro?.some(path=>pointIds.includes(path.pointId) && path.required && path.completedAt===undefined))
-    return {ready:false,pendingMicro:true};
-  const ready=await issuedReviewOnly(db,actor,grant.courseId,grant.revision,pointIds,{
+  return resolveIssuedGate(db,actor,grant.courseId,grant.revision,pointIds,{
     grant,operation,practiceTaskId,rows:rows.map(row=>({...row,latest:receipts.get(row.id)})),
     currentRevision:Math.max(...grants.map(g=>g.revision)),
   });
-  return {ready,pendingMicro:false};
+
 }
 export async function canStartIssuedPoints(db: DB,actor:string,release:IssuedRelease,pointIds:string[]) {
   return (await issuedGate(db,actor,release,pointIds,issuedContext(db,actor,release),"reading"))?.ready;
@@ -169,22 +168,18 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
     return latest && !latest.withdrawn_at && latest.status==="accepted" ? "accepted":"not_started";
   });
   const scoped=preview && (gate!==undefined || !!task.practicePointId);
-  const ready=gate?.ready===true;
-  const eligibility = assignmentEligibility({
-    published: true,
-    positionIssue:preview&&!validPlacement?(task.practicePointId?"damaged":"missing"):undefined,
-    status:previous.get(id)?.status??(d.started_at?"started":"not_started"),
-    pendingMicro:gate?.pendingMicro,
-    coverageValid: !scoped || ready,
-    verifiedPracticePoint: !!task.practicePointId && ready,
-    knowledgeStatuses: task.knowledge.map(
-      (n) => knowledge.find((k) => k.node_id === n.id)?.status,
-    ),
-    hardDependencyStatuses: dependencies,
-    browserReview: scoped ? ready : process.env.EDUFLOW_BROWSER_RUNTIME === "1" ||
-      (process.env.VITE_EDUFLOW_BROWSER_RUNTIME === "true" && task.knowledge.length > 0 &&
-       await issuedReviewOnly(db, actor, r.course_id, r.draft_revision, task.knowledge.map(n => n.id))),
-  });
+  const request={published:true,status:previous.get(id)?.status??(d.started_at?"started":"not_started"),
+    hardDependencyStatuses:dependencies};
+  const eligibility = scoped && validPlacement
+    ? issuedEligibility(gate??{ready:false},request)
+    : assignmentEligibility({
+      ...request,positionIssue:preview&&!validPlacement?(task.practicePointId?"damaged":"missing"):undefined,
+      coverageValid:validPlacement,
+      knowledgeStatuses: task.knowledge.map(n=>knowledge.find(k=>k.node_id===n.id)?.status),
+      browserReview:process.env.EDUFLOW_BROWSER_RUNTIME==="1" ||
+        (process.env.VITE_EDUFLOW_BROWSER_RUNTIME==="true" && task.knowledge.length>0 &&
+          await issuedReviewOnly(db,actor,r.course_id,r.draft_revision,ids)),
+    });
   const currentRound = round(r.round_id);
   const pending = new Set(keys.filter((_, index) => dependencies[index] !== "accepted"));
   const titles = scoped && eligibility.knowledgeReady && !gate?.pendingMicro && pending.size

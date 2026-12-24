@@ -15,6 +15,9 @@ export type OutputPort = {
   type:"workflow" | "text" | "json";
   schemaVersion:string;
 };
+export function compatiblePorts(input:OutputPort,output:OutputPort) {
+  return input.type===output.type && input.schemaVersion===output.schemaVersion;
+}
 export type OutputBinding = {
   output:string;
   input:string;
@@ -100,7 +103,7 @@ export function validateReleasePlan(plan:ReleasePlan) {
     for(const id of ids) {
       const output=outputs.get(id);
       if(!output){issues.add("binding:"+link.input); continue;}
-      if(input.type!==output.type || input.schemaVersion!==output.schemaVersion)issues.add("type:"+link.input);
+      if(!compatiblePorts(input,output))issues.add("type:"+link.input);
       const producer=ops.get(output.operation);
       if(producer && (!consumer.required || producer.required))producers.add(producer.id);
     }

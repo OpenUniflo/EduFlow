@@ -1,4 +1,6 @@
-import { teachingGaps, satisfiesTeachingPrerequisite } from "../../src/shared/learning/teachingPrerequisites.js";
+import {issuedPracticeRules,issuedPointReady} from "../../src/features/course/classroom/issuedPractice.js";
+export {issuedPointReady};
+import { satisfiesTeachingPrerequisite } from "../../src/shared/learning/teachingPrerequisites.js";
 import { classPointProgress, type PointDelivery } from "./classPointProgress.js";
 import type { CourseAccess } from "../../src/features/course/classroom/courseRelease.js";
 import { deliveriesForEdition, newestFirst } from "../../src/shared/learning/deliveryVersion.js";
@@ -207,24 +209,8 @@ export function reviewOnlyTargets(ids: string[], graph: KnowledgeGraph, acquired
   });
 }
 
-/** The target's own task cannot be a precondition of starting that task.
- * Its source points, however, must satisfy their full issued requirements. */
-export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:ClassCourseMap,
-  acquired:ReadonlySet<string>,completed:ReadonlySet<string>,requiredPaths:ReadonlySet<string>,blocks?:ReadonlySet<string>) {
-  const active=new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
-  const blocked = blocks ?? teachingGaps(map.relations??[],{
-    completed, mastered:new Set(), accepted:new Map(),
-  }).blocked;
-  return ids.length>0 && ids.every(id=>{
-    const target=active.get(id);
-    if(!target || (!acquired.has(id) && (target.scope!=="user" || requiredPaths.has(id)))) return false;
-    return !blocked.has(id) && !(map.relations??[]).some(edge=>
-      edge.target===id && edge.strength!=="soft" && !active.has(edge.source));
-  });
-}
-
-export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
-  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number; operation?:"reading"|"practice"; practiceTaskId?:string }) {
+export async function resolveIssuedGate(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
+  context?: { grant:CourseAccess; rows:PointDelivery[]; currentRevision:number; operation?:"reading"|"practice"; practiceTaskId?:string }):Promise<{ready:boolean;pendingMicro?:boolean;blocked?:boolean}> {
   const [course,result,paths]=await Promise.all([
     db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle(),
     db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle(),
@@ -232,9 +218,9 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
       .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published")
   ]);
   const source=dataOrThrow(course.data,course.error,"Class course scope");
-  if (!source || (!source.class_scoped && !context)) return false;
+  if (!source || (!source.class_scoped && !context)) return {ready:false};
   const map = dataOrThrow(result.data,result.error,"Class edition")?.course_map as ClassCourseMap | undefined;
-  if (!map || map.relations?.some(edge => !edge.strength && ids.includes(edge.target))) return false;
+  if (!map || map.relations?.some(edge => !edge.strength && ids.includes(edge.target))) return {ready:false};
   const [graph,visibleStatuses]=await Promise.all([
     readClassCourseGraph(db,courseId,map,context?.grant.revision),
     readClassKnowledgeStatuses(db,actor,[...new Set(map.chapters.flatMap(ch=>ch.nodes.map(n=>n.id)))])
@@ -249,31 +235,23 @@ export async function issuedReviewOnly(db: ClassDB, actor: string, courseId: str
   const acquired = new Set(acquiredClassKnowledge(statuses));
   if (context) {
     const {grant, rows, currentRevision} = context;
-    if (grant.courseId!==courseId || grant.revision!==revision) return false;
+    if (grant.courseId!==courseId || grant.revision!==revision) return {ready:false};
     const progress=classPointProgress(actor,grant,map,rows,currentRevision,acquired,masteredClassKnowledge(statuses));
     const blocks=new Set(progress.blocked);
-    if(ids.some(id=>blocks.has(id)))return false;
+    if(ids.some(id=>blocks.has(id)))return {ready:false,blocked:true};
     const completed = new Set(progress.learned);
     if(context.operation==="reading") {
       // Reading the point and completing its Micro are parallel learning steps.
       // Only practice requires completing the point's required Micro first.
-      if(!ids.every(id=>map.chapters.some(ch=>ch.nodes.some(n=>n.id===id && n.readingRequired && !n.revisionId)))) return false;
-      return issuedPointReady(ids,graph,map,new Set(),completed,new Set(),blocks);
+      if(!ids.every(id=>map.chapters.some(ch=>ch.nodes.some(n=>n.id===id && n.readingRequired && !n.revisionId)))) return {ready:false};
+      return {ready:issuedPointReady(ids,graph,map,new Set(),completed,new Set(),blocks)};
     }
-    const baseline=new Set(acquired);
-    for(const id of ids) {
-      const paths=grant.micro?.filter(path=>path.pointId===id)??[];
-      // The frozen task placement authorizes practice only. It cannot grant
-      // credit, satisfy another task, or replace a required learning path.
-      if(!paths.length) {
-        if (context.practiceTaskId && !required.includes(id) && map.chapters.some(ch=>ch.nodes.some(n=>
-          n.id===id && n.tasks.some(t=>t.id===context.practiceTaskId && t.practiceOnly)))) baseline.add(id);
-        continue;
-      }
-      if(paths.every(path=>!path.required || path.completedAt!==undefined)) baseline.add(id);
-      else baseline.delete(id);
-    }
-    return issuedPointReady(ids,graph,map,baseline,completed,new Set(required),blocks);
+    const scope=new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
+    return issuedPracticeRules(map,grant,acquired,scope)(ids,blocks,context.practiceTaskId);
   }
-  return reviewOnlyTargets(ids, graph, acquired, new Set(required));
+  return {ready:reviewOnlyTargets(ids,graph,acquired,new Set(required))};
+}
+
+export async function issuedReviewOnly(...args:Parameters<typeof resolveIssuedGate>){
+  return (await resolveIssuedGate(...args)).ready;
 }

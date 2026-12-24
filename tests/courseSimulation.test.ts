@@ -42,9 +42,12 @@ describe("A52/A55 read-only preview",()=>{
     expect(ready.practice.submitted).toBe(0);
   });
   it("A73 one selected input cannot stand in for a second",()=>{
-    const task={...tasks[1],outputContract:{outputs:[],references:["x","y"].map(input=>({taskId:"a",outputId:input,input,required:true}))}};
+    const properties={x:{type:"string"},y:{type:"string"}};
+    const source={...tasks[0],mode:"workflow" as const,outputSchema:{properties},
+      outputContract:{outputs:["x","y"].map(id=>({id,name:id,type:"text" as const,field:id})),references:[]}};
+    const task={...tasks[1],mode:"workflow" as const,inputSchema:{properties},outputContract:{outputs:[],references:["x","y"].map(input=>({taskId:"a",outputId:input,input,required:true}))}};
     for(const y of ["missing","expired","revoked","wrongType","valid"] as const){
-      const view=simulateCourse(snapshot,[task],"c",1,[],{inputs:{b:{x:"valid",y}}});
+      const view=simulateCourse(snapshot,[source,task],"c",1,[],{inputs:{b:{x:"valid",y}}});
       expect(view.eligibility(task).missingInputs).toEqual(y==="valid"?[]:["y"]);
     }
   });
@@ -53,8 +56,28 @@ describe("A52/A55 read-only preview",()=>{
     const before=simulateCourse(snapshot,[task],"c",1,[],{});
     expect(before.eligibility(task)).toMatchObject({canStart:true,missingInputs:["answer"]});
     expect(before.progress.nextPointId).toBe("b");
-    const after=simulateCourse(snapshot,[task],"c",1,[],{inputs:{b:{answer:"valid"}}});
+    const choice={inputs:{b:{answer:"valid" as const}}};
+    const unknown=simulateCourse(snapshot,[task],"c",1,[],choice);
+    expect(unknown.eligibility(task).missingInputs).toEqual(["answer"]);
+    const source={...tasks[0],outputContract:{outputs:[{id:"note",name:"Note",type:"text" as const,field:"answer"}],references:[]}};
+    const withheld=simulateCourse(snapshot,[source,task],"c",1,[],{...choice,tasks:{a:"pending"}});
+    expect(withheld.eligibility(task).missingInputs).toEqual(["answer"]);
+    const after=simulateCourse(snapshot,[source,task],"c",1,[],choice);
     expect(after.eligibility(task)).toMatchObject({canStart:true,missingInputs:[]});
-    expect(after.progress).toEqual(before.progress);
+    expect(after.progress).toEqual(simulateCourse(snapshot,[source,task],"c",1,[],{}).progress);
+  });
+  it("uses issued external blocks and rejects unverified shared practice",()=>{
+    const denied=simulateCourse(snapshot,tasks,"c",1,[],{}, {externalBlocks:["b"]});
+    expect(denied.eligibility(tasks[1]).canStart).toBe(false);
+    expect(denied.progress.nextTaskId).not.toBe("b");
+    const study={...snapshot,chapters:[{...snapshot.chapters[0],nodes:[
+      {...points[1],revisionId:"v1",tasks:[{...points[1].tasks[0],practiceOnly:false}]}]}]};
+    const linked={...tasks[1],practicePointId:undefined,knowledge:[{id:"b",title:"B"}]};
+    const pending=simulateCourse(study,[linked],"c",1,[],{});
+    expect(pending.eligibility(linked).canStart).toBe(false);
+    expect(pending.progress.nextTaskId).toBeUndefined();
+    const learned=simulateCourse(study,[linked],"c",1,[],{points:{b:"learned"}});
+    expect(learned.eligibility(linked).canStart).toBe(true);
+    expect(learned.progress.nextTaskId).toBe("b");
   });
 });

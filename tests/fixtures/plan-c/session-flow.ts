@@ -2545,7 +2545,7 @@ async function run() {
         const actual=await call(student,"course-map",access.id);
         assert.equal(actual.requirements,undefined);
         const simulated=simulateCourse(published.requirements,published.tasks,target,1,published.micro,
-          done && target===localOnly?{tasks:{repeat:"submitted"}}:{});
+          done && target===localOnly?{tasks:{repeat:"submitted"}}:{},published);
         assert.deepEqual(simulated.map.chapters,actual.map.chapters);
         for(const key of ["pending","optional","learned","awaitingReview","nextPointId","nextTaskId"]){
           assert.deepEqual(simulated.progress[key]??[],actual[key]??[],key);
@@ -2567,6 +2567,27 @@ async function run() {
         and node_id in ('${optionalPoint}','${requiredPoint}') and status in ('learned','mastered')`),"0");
     };
     await checkBoundaries(false);
+    {
+      const {classId,id}=optionalDelivery;
+      const q={scope:"class",classId,revision:1};
+      const prior=proofCount();
+      query(`insert into private.class_external_prerequisites(course_id,revision,target_id,source_id)
+        values('${localOnly}',1,'${optionalPoint}','${requiredPoint}')`);
+      const published=await call(teacher,"teaching-edition",q,undefined,200,localOnly);
+      await call(other,"teaching-edition",q,undefined,404,localOnly);
+      assert.deepEqual(published.externalBlocks,[optionalPoint]);
+      const simulation=simulateCourse(published.requirements,published.tasks,localOnly,1,published.micro,{},published);
+      assert.equal(simulation.eligibility(published.tasks[0]).canStart,false);
+      const delivery=await call(student,"delivery",id);
+      assert.ok(delivery.blocked);
+      assert.deepEqual((await call(student,"course-map",id)).blocked,simulation.progress.blocked);
+      await call(student,"start",id,{releaseId:delivery.releaseId},403);
+      assert.equal(proofCount(),prior);
+      query(`delete from private.class_external_prerequisites where course_id='${localOnly}'
+        and revision=1 and target_id='${optionalPoint}' and source_id='${requiredPoint}'`);
+      assert.ok(!(await call(student,"delivery",id)).blocked);
+      console.log("PASS R05/R08 external prerequisite blocks simulation, student map and direct start without evidence");
+    }
     await handIn(optionalDelivery);
     await checkBoundaries(true);
     if(process.env.PLAN_C_RESTORE_SESSIONS==="1"){

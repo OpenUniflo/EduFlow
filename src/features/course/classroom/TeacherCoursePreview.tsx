@@ -16,7 +16,7 @@ import {TeacherTaskPreview} from "./TeacherTaskPreview";
 
 export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tools,memory,back,className}:{
   snapshot:ClassCourseMap;runtime:CourseRuntimeData;paths:MicroLearningPath[];version:number;
-  issued?:{tasks:(PracticeTask & {releaseId:string})[];micro?:IssuedMicroVersion[]};
+  issued?:{externalBlocks?:string[];tasks:(PracticeTask & {releaseId:string})[];micro?:IssuedMicroVersion[]};
   className?:string;tools:ReactNode;memory:EditorView;back():void;
 }){
   const [params,setParams]=useSearchParams();
@@ -33,7 +33,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
         required:frozen?.required??path?.required??false,revision:frozen?.revision??path?.revision??1,
         available:!!path,steps:path?microReviewSteps(path).map(s=>JSON.stringify([s.unitId,s.stepId])):[]};
     }));
-  const {progress,map,practice,taskStates,eligibility}=simulateCourse(snapshot,tasks,id,version,activity,facts);
+  const {progress,map,practice,taskStates,eligibility}=simulateCourse(snapshot,tasks,id,version,activity,facts,issued);
   const query=new URLSearchParams(params);
   if(query.has("task") && !query.has("point") && !query.has("node"))query.set("station",query.get("task")!);
   const selection=courseLocation(map,query);

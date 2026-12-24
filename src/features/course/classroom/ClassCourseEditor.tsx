@@ -116,7 +116,7 @@ function Editor({
   const past=preview&&!catalog?Number(params.get("revision"))||0:0;
   const classId=past?params.get("classId")??"":"";
   const history=useClassData<{
-    map:ClassCourseMap; requirements?:ClassCourseMap; micro?:IssuedMicroVersion[]; tasks:(PracticeTask & {releaseId:string})[];
+    map:ClassCourseMap; requirements?:ClassCourseMap; externalBlocks?:string[]; micro?:IssuedMicroVersion[]; tasks:(PracticeTask & {releaseId:string})[];
     versions:number[]; classId:string; classes:{id:string;name:string}[];
   }>("teaching-edition",{scope:"class",course:base.course.id,revision:String(past),classId},0,!!past,owner);
   const issued=history.data;

@@ -1,3 +1,4 @@
+import {issuedEligibility,issuedPracticeRules} from "./issuedPractice.js";
 import { DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
 import {courseFrontier,nextRequiredTask,operationWait,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import { teachingGaps } from "../../../shared/learning/teachingPrerequisites.js";
@@ -20,6 +21,7 @@ export function classPointProgress(
   currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
 ) {
   const readyTasks=new Map<string,string>();
+  const resolveActions:((blocked:ReadonlySet<string>)=>void)[]=[];
   const waits=new Map<string,CourseWait>();
   const selected=deliveriesForEdition(rows,grant.revision,currentRevision);
   const learned=new Set<string>();
@@ -31,11 +33,19 @@ export function classPointProgress(
   const baseMastered:string[]=[],microDue:string[]=[],practiceDue:string[]=[],returned:string[]=[];
   const times=new Map<string,PointTimes>();
   const accepted = new Map<string,Set<string>>();
+  const targets=new Map<string,Set<string>>();
+  const check=issuedPracticeRules(snapshot,grant,acquired);
+  const dependencies=snapshot.teaching?.assignmentDependencies??[];
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
     const group=points.get(node.id)??[];
     group.push(node);
     points.set(node.id,group);
+    for(const task of node.tasks){
+      const ids=targets.get(task.id)??new Set<string>();
+      ids.add(node.id);
+      targets.set(task.id,ids);
+    }
   }
   for(const [pointId,nodes] of points) {
     const tasks=nodes.flatMap(node=>node.tasks);
@@ -78,18 +88,26 @@ export function classPointProgress(
     });
     if(position.times)times.set(pointId,position.times);
     if(position.complete)learned.add(pointId);
-    const available=nextRequiredTask(position,issued.map(item=>({
-      assignmentId:item.id, eligibility:{canStart:!item.pending && (item.withdrawn || item.status!=="submitted") &&
-        (snapshot.teaching?.assignmentDependencies??[]).filter(d=>d.targetAssignmentId===item.id && d.strength==="hard").every(d=>{
-          const row=selected.get(d.sourceAssignmentId);
-          return row?.revision===grant.revision && row.latest?.status==="accepted" && !row.latest.withdrawn_at;
-        })},
-    })));
-    if(available)readyTasks.set(pointId,available);
-    const wait=operationWait(position,id=>id===available);
-    if(position.microDue && !requiredPaths.some(p=>p.available && p.completedAt===undefined) && !position.readingDue)
-      waits.set(pointId,"unavailable");
-    else if(wait)waits.set(pointId,wait);
+    resolveActions.push(blocked=>{
+      if(blocked.has(pointId))return;
+      const available=nextRequiredTask(position,issued.map(item=>{
+        const ids=[...(targets.get(item.id)??[])];
+        const gate=check(ids,blocked,item.practiceOnly?item.id:undefined);
+        const prerequisites=dependencies.filter(d=>d.targetAssignmentId===item.id && d.strength==="hard");
+        return {assignmentId:item.id,eligibility:issuedEligibility(gate,{
+          published:!item.pending,status:item.withdrawn ? undefined : item.status,
+          hardDependencyStatuses:prerequisites.map(d=>{
+            const latest=selected.get(d.sourceAssignmentId)?.latest;
+            return latest?.withdrawn_at ? undefined : latest?.status;
+          }),
+        })};
+      }));
+      if(available)readyTasks.set(pointId,available);
+      const wait=operationWait(position,id=>id===available);
+      if(position.microDue && !requiredPaths.some(p=>p.available && p.completedAt===undefined) && !position.readingDue)
+        waits.set(pointId,"unavailable");
+      else if(wait)waits.set(pointId,wait);
+    });
     if (position.pending) pending.add(pointId);
     if (position.returned) returned.push(pointId);
     if (shared && position.originalComplete) {
@@ -103,6 +121,7 @@ export function classPointProgress(
   const {blocked}=teachingGaps(snapshot.relations??[],{
     completed:learned,mastered,accepted,external:grant.externalBlocks,
   });
+  for (const resolve of resolveActions)resolve(blocked);
   for (const id of blocked) {
     waits.set(id,"prerequisite");
     learned.delete(id);

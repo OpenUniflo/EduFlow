@@ -1,5 +1,6 @@
-import {assignmentEligibility} from "@/shared/learning/assignmentEligibility";
-import {inputOperation} from "../learningPoints/outputContract";
+import {issuedPracticeRules,issuedEligibility} from "./issuedPractice";
+import {compatiblePorts} from "../learningPoints/dependencies";
+import {compileOutputBindings,inputOperation} from "../learningPoints/outputContract";
 import type {CourseRuntimeData} from "../runtime/courseRuntime";
 import {practiceSettings} from "./practiceSettings";
 import {classPointProgress} from "./classPointProgress";
@@ -36,9 +37,9 @@ export function draftTask(runtime:CourseRuntimeData,map:ClassCourseMap,id:string
 // The only synthetic facts are supplied here. No actor, clock, receipt,
 // learner repository, workflow runner or write client from the real account.
 export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],courseId:string,revision:number,
-  paths:SimulationPath[],facts:SimulationFacts) {
+  paths:SimulationPath[],facts:SimulationFacts,scope?:Pick<CourseAccess,"externalBlocks">) {
   const publishedAt=new Date(0).toISOString();
-  const grant:CourseAccess={id:"preview",classId:"preview",className:"只读预览",revision,publishedAt,courseId,courseTitle:snapshot.title,
+  const grant:CourseAccess={externalBlocks:scope?.externalBlocks,id:"preview",classId:"preview",className:"只读预览",revision,publishedAt,courseId,courseTitle:snapshot.title,
     readings:Object.fromEntries(Object.entries(facts.readings??{}).filter(([,done])=>done).map(([key])=>[key,1])),
     micro:paths.map(({steps,...p})=>{
       const selected=new Set(facts.steps?.[p.id]);
@@ -59,22 +60,35 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
   const map=issuedCourseMap(snapshot,rows,revision,revision);
   const practice=studentPractice(map,grant,rows,revision,revision);
   const taskStates=new Map(practice.steps.map(t=>[t.taskId,t.stateLabel??"待完成"]));
+  const check=issuedPracticeRules(snapshot,grant,acquired);
+  const blocked=new Set(progress.blocked);
+  const assigned=new Set(rows.map(r=>r.taskId));
+  const ports=compileOutputBindings(available.filter(task=>assigned.has(task.id)));
+  const outputs=new Map(ports.outputs.map(p=>[p.id,p]));
+  const validInputs=new Set(ports.bindings.flatMap(binding=>{
+    const input=ports.inputs.find(port=>port.id===binding.input);
+    const compatible=input && [binding.output,...binding.alternatives??[]].some(id=>{
+      const output=outputs.get(id);
+      return output && compatiblePorts(input,output);
+    });
+    return compatible?[binding.input]:[];
+  }));
   function eligibility(task:PracticeTask) {
     const ids=task.practicePointId?[task.practicePointId]:task.knowledge.map(p=>p.id);
     const row=rows.find(r=>r.taskId===task.id);
-    const access=assignmentEligibility({
-      published:!!row, coverageValid:!!ids.length, verifiedPracticePoint:!!task.practicePointId,
-      blocked:ids.some(id=>progress.blocked?.includes(id)),
-      status:row?.latest?.status??(row?.started?"started":undefined),knowledgeStatuses:task.knowledge.map(p=>facts.points?.[p.id]),
-      browserReview:!!ids.length && ids.every(id=>grant.micro?.some(m=>m.pointId===id) || acquired.has(id)),
-      pendingMicro:grant.micro?.some(p=>ids.includes(p.pointId) && p.required && p.completedAt===undefined),
+    const access=issuedEligibility(check(ids,blocked,task.practicePointId),{
+      published:!!row,status:row?.latest?.status??(row?.started?"started":undefined),
       hardDependencyStatuses:task.prerequisites.map(id=>rows.find(r=>r.taskId===id)?.latest?.status),
     });
     const links=task.outputContract?.references??[];
     const states=facts.inputs?.[task.id];
-    const operation=inputOperation(links,Object.fromEntries(links.filter(l=>states?.[l.input]==="valid").map(l=>[l.input,true])));
+    // The selected simulation state cannot make an unissued or incompatible
+    // source available. Never treat these examples as real learner bindings.
+    const operation=inputOperation(links,Object.fromEntries(links.filter(link=>
+      states?.[link.input]==="valid" && validInputs.has(JSON.stringify([task.id,link.input])))
+      .map(link=>[link.input,true])));
     return {...access,missingInputs:operation.missing.map(link=>link.input),
-      inputReasons:operation.missing.map(link=>link.input+" · "+inputExamples[states?.[link.input]??"missing"])};
+      inputReasons:operation.missing.map(link=>link.input+" · "+(states?.[link.input]==="valid"?"来源或字段不可用":inputExamples[states?.[link.input]??"missing"]))};
 
   }
   return {map,progress,practice,taskStates,eligibility};
