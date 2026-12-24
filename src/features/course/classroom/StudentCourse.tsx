@@ -18,7 +18,7 @@ import {
 } from "react-router-dom";
 import type { MockSession } from "@/features/auth/types";
 import { ClassCourseCanvas } from "./ClassCourseCanvas";
-import { courseViewState, panelParams, type EditorView } from "./editorView";
+import { courseViewState, type EditorView } from "./editorView";
 import { studentPractice } from "./studentPractice";
 import { resolveCourseEntry } from "../pages/courseEntry";
 
@@ -42,6 +42,14 @@ const StudentTask = lazy(() =>
 );
 
 type ClassroomEntry = { label: string; returnTo: string };
+
+// Keep the originating edition in the path and the exact placement in the
+// query, including on refresh and when switching rounds inside the task.
+function courseParams(params:URLSearchParams) {
+  const next=new URLSearchParams(params);
+  for(const key of ["item","task","receipt"])next.delete(key);
+  return next;
+}
 
 function classroomEntry(state: unknown): ClassroomEntry {
   const resolved = resolveCourseEntry(state, "");
@@ -86,9 +94,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     (id: string) => {
       setParams(
         (previous) => {
-          const next = panelParams(previous);
-          next.delete("anchor");
-          next.delete("layer");
+          const next = courseParams(previous);
           next.set("task", id);
           return next;
         },
@@ -126,9 +132,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
   if (receipt && activeId === deliveryId && mine.data && !here) {
     return <ReceiptHistory key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
   }
-  if (!here || !data?.map || !practice) {
+  if (!here || !data?.map || !practice || data.revision!==here.revision) {
     const error = mapQuery.error || mine.error ||
-      (mine.data && !here ? "这门班级课程已不可访问。" : "");
+      (mine.data && !here ? "这门班级课程已不可访问。" :
+        here && data && here.revision!==data.revision ? "此课程版本已不可访问。" : "");
     return (
       <main className="cw-page">
         <button onClick={() => navigate(entry.returnTo)}>
@@ -182,13 +189,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     );
   }
   function closeTask() {
-    const next = panelParams(params);
-    next.delete("layer");
-    next.delete("anchor");
-    if (active && byId.has(active.taskId)) next.set("station", active.taskId);
-    const target = versions[0]?.deliveryId ?? deliveryId;
-    navigate({ pathname: "/classwork/" + target + "/course", search: next.toString() },
-      { replace: true, state: location.state });
+    setParams(courseParams(params),{replace:true,state:location.state});
   }
 
   return (

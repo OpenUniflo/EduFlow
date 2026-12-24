@@ -67,3 +67,36 @@ it("keeps old knowledge links closed, refreshes reviews and only opens assigned 
     vi.useRealTimers();
   }
 });
+
+it.each(["before", "during"])("keeps the original chapter and point when v2 arrives %s practice",async timing=>{
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  vi.stubGlobal("ResizeObserver",class {observe(){} disconnect(){}});
+  const origin="/classwork/issued/course?view=route&chapter=ch&point=secret&anchor=chapter%3Ach";
+  const newer={...mine.deliveries[0],id:"second",revision:2,publishedAt:"2026-02-01"};
+  const session:MockSession={userId:"student",role:"student",name:"Sample",email:"student@example.test",capabilities:[],createdAt:"2026-01-01"};
+  const router=createMemoryRouter([{path:"/classwork/:deliveryId/course",element:<StudentCourse session={session}/>}],
+    {initialEntries:[origin,origin+"&task=issued"]});
+  const host=document.createElement("div"),root=createRoot(host);
+  try{
+    if(timing==="before")mine.deliveries.push(newer);
+    await act(async()=>root.render(<RouterProvider router={router}/>));
+    if(timing==="during"){
+      mine.deliveries.push(newer);
+      await act(async()=>{await router.navigate(origin+"&task=issued",{replace:true});});
+    }
+    expect(host.textContent).toContain("返回任务列表 issued");
+    await act(async()=>host.querySelector("button")!.click());
+    const address=()=>router.state.location.pathname+router.state.location.search;
+    expect(address()).toBe(origin);
+    await act(async()=>{await router.navigate(-1);});
+    expect(address()).toBe(origin);
+    await act(async()=>{await router.navigate("/classwork/second/course?task=second");});
+    expect(host.textContent).toContain("此课程版本已不可访问");
+    expect(host.textContent).not.toContain("返回任务列表");
+  }finally{
+    mine.deliveries=mine.deliveries.filter(d=>d.id!==newer.id);
+    await act(async()=>root.unmount());
+    router.dispose();
+    vi.unstubAllGlobals();
+  }
+});
