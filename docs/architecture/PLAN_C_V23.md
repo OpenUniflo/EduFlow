@@ -1,6 +1,8 @@
 # 方案 C v2.3 实施进展
 
-[主方案与放行条件](../EduFlow-Plan-C.md) · 本地 prototype · 托管 Preview 待验收
+[v2.4 交接状态](../EduFlow-Plan-C.md#resume24) · [四智能体分工](../EduFlow-Plan-C.md#agents24) · [下一段 R03](../EduFlow-Plan-C.md#r03-plan)
+
+本页保留 v2.3 的分段结果与验证边界。记录已随 `prototype` 的 `b8bb0b5` 推送。托管 Preview 尚未签收。
 
 以 v2.2 的 `648a374` 为起点。按已经落到用户操作、后端决策和实际数据的变化记录。各行只覆盖所述行为，不代表整个领域签收。
 
