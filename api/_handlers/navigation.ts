@@ -96,6 +96,6 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
   json(response, 200, request.query.view==="summary"
-    ? await inspectNavigation(client,user.id,courseId)
-    : await readNavigationDecision(client,user.id,courseId));
+    ? await inspectNavigation(client, user.id, courseId)
+    : await readNavigationDecision(client, user.id, courseId));
 });
