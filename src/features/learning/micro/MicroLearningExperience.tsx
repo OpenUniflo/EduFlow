@@ -46,20 +46,12 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const [actionProgress, setActionProgress] = useState<{ stepIds: string[]; complete: boolean } | null>(null);
   const [footerMount,setFooterMount]=useState<HTMLDivElement|null>(null);
   const [actionError, setActionError] = useState("");
-  useEffect(() => {
-    let live = true; setActionProgress(null); setActionError("");
-    if (actionRunId && courseId) void apiRequest<{ run: ActionRun; microStepIds: string[] }>(`/api/edge-actions?courseId=${encodeURIComponent(courseId)}&runId=${encodeURIComponent(actionRunId)}`).then(async value => {
-      if (value.run.micro_path_id !== requestedPathId || value.run.execution_snapshot.targetId !== knowledgeId || value.run.status === 'cancelled') throw new Error('该小练习与行动执行记录不匹配。');
-      if (value.run.status !== 'completed') await apiRequest('/api/edge-actions', { method: 'POST', body: JSON.stringify({ action: 'transition', runId: actionRunId, operation: 'start' }) });
-      if (live) setActionProgress({ stepIds: value.microStepIds, complete: value.run.status === 'completed' });
-    }).catch(error => { if (live) setActionError(error instanceof Error ? error.message : '无法读取行动执行记录'); });
-    return () => { live = false; };
-  }, [actionRunId, courseId, requestedPathId, knowledgeId]);
   const recommendationDecisionId = typeof location.state?.recommendationDecisionId === "string" ? location.state.recommendationDecisionId : undefined;
   const [revision,setRevision]=useState(0),[navigationAttempt,setNavigationAttempt]=useState(0),[pinned,setPinned]=useState<MicroReviewCursor|null>(null),[reviewCursor,setReviewCursor]=useState<MicroReviewCursor|null>(null),[busy,setBusy]=useState(false),[navigationDecision,setNavigationDecision]=useState<NavigationDecision|null>(null),[navigationError,setNavigationError]=useState(false),[navigationLoading,setNavigationLoading]=useState(false),[startError,setStartError]=useState(false);
   useEffect(()=>repository.subscribe(()=>setRevision((value)=>value+1)),[repository]);
   const pathCandidates=useMemo(()=>repository.listPathsForKnowledge(knowledgeId,{mode:"learn"}).filter(candidate=>!candidate.classEdition),[knowledgeId,repository,revision]);
   const path=useMemo(()=>{
+    if(actionRunId && (!courseId || !requestedPathId))return null;
     if(standalone) {
       const item=pathCandidates.find(p=>p.id===requestedPathId && !p.courseId && p.scope==="global" && p.status==="published");
       return item && (pinnedRevision===null || String(item.revision)===pinnedRevision) ? item : null;
@@ -67,9 +59,11 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     if(requestedPathId) {
       // Action eligibility and its pinned path are verified against the run.
       // A course selected for that Action may have a different Learn segment.
-      const item=actionRunId ? pathCandidates.find(p=>p.id===requestedPathId &&
-        (p.courseId===courseId || (!p.courseId && p.scope==="global") || !!courseId && p.referenceCourseIds?.includes(courseId)))
-        : repository.getPath(knowledgeId,{courseId,mode:"learn",pathId:requestedPathId});
+      const item=repository.getPath(knowledgeId,{courseId:actionRunId?undefined:courseId,mode:"learn",pathId:requestedPathId});
+      if(actionRunId && (!courseId || !item || item.classEdition || item.status!=="published" ||
+        item.id!==requestedPathId || item.knowledgeId!==knowledgeId ||
+        !(item.courseId===courseId && item.scope==="course" || !item.courseId && item.scope==="global" ||
+          item.referenceCourseIds?.includes(courseId))))return null;
       if(pinnedRevision===null)return item;
       const member=item && ((item.courseId===courseId && item.scope==="course") ||
         (!!courseId && !item.courseId && item.scope==="global" && !item.classEdition));
@@ -81,6 +75,17 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     // the page asks which real 小练习 the learner means.
     return pathCandidates.length===1?pathCandidates[0]:null;
   },[actionRunId,courseId,knowledgeId,pathCandidates,repository,requestedPathId,standalone,pinnedRevision]);
+  const runPathId=path?.id;
+  useEffect(() => {
+    let live = true; setActionProgress(null); setActionError("");
+    if (actionRunId && courseId && runPathId) void apiRequest<{ run: ActionRun; microStepIds: string[] }>(`/api/edge-actions?courseId=${encodeURIComponent(courseId)}&runId=${encodeURIComponent(actionRunId)}`).then(async value => {
+      if(!live)return;
+      if (value.run.micro_path_id !== runPathId || value.run.execution_snapshot.targetId !== knowledgeId || value.run.status === 'cancelled') throw new Error('该小练习与行动执行记录不匹配。');
+      if (value.run.status !== 'completed') await apiRequest('/api/edge-actions', { method: 'POST', body: JSON.stringify({ action: 'transition', runId: actionRunId, operation: 'start' }) });
+      if (live) setActionProgress({ stepIds: value.microStepIds, complete: value.run.status === 'completed' });
+    }).catch(error => { if (live) setActionError(error instanceof Error ? error.message : '无法读取行动执行记录'); });
+    return () => { live = false; };
+  }, [actionRunId, courseId, runPathId, knowledgeId]);
   const launched = location.state?.activityChoice as ActivityChoice | undefined;
   const choice = launched?.pathId === path?.id && launched?.decisionId === recommendationDecisionId ? launched : undefined;
   const owningCourse=useMemo(()=>{
@@ -131,6 +136,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     try { const result=await repository.completeStep(path.id,unitId,stepId,submission,courseId,{decisionId:recommendationDecisionId,clientDurationMs,actionRunId,choiceId:choice?.eventId,...visit});if(actionRunId)setActionProgress({stepIds:result.actionStepIds??[],complete:result.completed});if(result.correct&&session&&(!browserFirstRelease||actionRunId))await refreshLearnerState(session.userId);return result.correct; }
     finally { setBusy(false); }
   },[courseId,path,repository,session,recommendationDecisionId,actionRunId,choice?.eventId]);
+  if(actionRunId&&!path)return <MicroShellFallback title="无法继续本次行动" body="这份小练习与当前行动不匹配，请返回行动核对。" onBack={()=>navigate(returnTarget)}/>;
   if(actionRunId&&!actionProgress)return <MicroShellFallback title={actionError?'无法继续本次行动':'正在读取本次行动…'} body={actionError||'正在核对执行资源和起点能力。'} onBack={()=>navigate(returnTarget)}/>;
   if(!path&&(standalone || pinnedRevision!==null || courseId && repository.issuedPoint?.(courseId,knowledgeId)))return <MicroShellFallback title="小练习版本不可用" body="请返回学习点，核对当前可学习的版本。" onBack={()=>navigate(returnTarget)}/>;
   if(!path&&pathCandidates.length>1)return <MicroShellFallback title="选择一个小练习" body={`这个学习点有 ${pathCandidates.length} 份已发布的小练习，请选择一份继续。`} note="请选择一份小练习；选择前不会记录进度。" onBack={()=>navigate(returnTarget)}>
