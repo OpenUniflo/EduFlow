@@ -4,8 +4,8 @@ import {receiptReview} from "@/shared/learning/practiceLifecycle";
 import {reviewText} from "@/shared/learning/reviewDecision";
 import type {KnowledgeGraph} from "@/features/knowledge/types";
 import {activePointScope,issuedPracticeRules,issuedEligibility,reviewOnlyTargets} from "./issuedPractice";
-import {compatiblePorts} from "../learningPoints/dependencies";
-import {compileOutputBindings,fieldSchema,practiceOperations} from "../learningPoints/outputContract";
+import {practiceOperations} from "../learningPoints/outputContract";
+import {previewSources,inspectExample,type InputAssumptions} from "./simulationInputs";
 import type {CourseRuntimeData} from "../runtime/courseRuntime";
 import {practiceSettings} from "./practiceSettings";
 import {classPointProgress} from "./classPointProgress";
@@ -15,7 +15,7 @@ import type {ClassCourseMap} from "./courseMap";
 import type {CourseAccess,IssuedMicro} from "./courseRelease";
 import type {PracticeSubmissionStatus,PracticeTask,StudentDelivery} from "./model";
 
-export const inputExamples={missing:"未选择",valid:"已选可用版本",provided:"已按要求自行提供",expired:"版本过期",revoked:"已撤销",wrongType:"类型不符"};
+export {inputExamples} from "./simulationInputs";
 export type SimulationPath=Omit<IssuedMicro,"started"|"completedAt"> & {steps?:readonly string[]};
 export type SimulationScope=Pick<CourseAccess,"externalBlocks"|"knowledgeRequirements"> & {
   graph?:KnowledgeGraph;
@@ -23,6 +23,7 @@ export type SimulationScope=Pick<CourseAccess,"externalBlocks"|"knowledgeRequire
   completion?:Record<string,StudentDelivery["completion"]>;
   incomplete?:readonly string[];
   platform?:boolean;
+  revision?:number|string;
   unknownMicro?:readonly string[];
   legacyReview?:{policy:"enabled"|"point"|"none";required:string[]};
 };
@@ -32,7 +33,7 @@ export type SimulationFacts={
   points?:Record<string,"learned"|"mastered"|undefined>;
   readings?:Record<string,boolean>;
   steps?:Record<string,readonly string[]>;
-  inputs?:Record<string,Record<string,keyof typeof inputExamples>>;
+  inputs?:InputAssumptions;
 };
 
 export function draftTask(runtime:CourseRuntimeData,map:ClassCourseMap,id:string):PracticeTask|undefined {
@@ -86,16 +87,7 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
   const check=issuedPracticeRules(snapshot,grant,acquired,active,scope);
   const blocked=new Set(progress.blocked);
   const assigned=new Set(rows.map(r=>r.taskId));
-  const ports=compileOutputBindings(available.filter(task=>assigned.has(task.id)));
-  const outputs=new Map(ports.outputs.map(p=>[p.id,p]));
-  const validInputs=new Set(ports.bindings.flatMap(binding=>{
-    const input=ports.inputs.find(port=>port.id===binding.input);
-    const compatible=input && [binding.output,...binding.alternatives??[]].some(id=>{
-      const output=outputs.get(id);
-      return output && compatiblePorts(input,output);
-    });
-    return compatible?[binding.input]:[];
-  }));
+  const originals=available.filter(task=>task.courseId===courseId && assigned.has(task.id));
   function eligibility(task:PracticeTask) {
     const ids=task.practicePointId?[task.practicePointId]:task.knowledge.map(p=>p.id);
     const row=rows.find(r=>r.taskId===task.id);
@@ -118,18 +110,17 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
     const states=facts.inputs?.[task.id];
     // The selected simulation state cannot make an unissued or incompatible
     // source available. Never treat these examples as real learner bindings.
-    const selected=Object.fromEntries(links.filter(link=>states?.[link.input]==="provided" ?
-      link.allowSelf && link.input!=="workflow" && fieldSchema(task,"input",link.input) :
-      states?.[link.input]==="valid" && validInputs.has(JSON.stringify([task.id,link.input])))
-      .map(link=>[link.input,true]));
+    const inputChecks=links.map(link=>{
+      const sources=previewSources(task,link,originals,scope?.revision??revision);
+      return {link,sources,reason:inspectExample(task,link,sources,states?.[link.input])};
+    });
+    const selected=Object.fromEntries(inputChecks.filter(row=>!row.reason).map(row=>[row.link.input,true]));
     const operation=practiceOperations(access,links,task.submissionMode,selected);
-    return {...access,canReview:canReview(task),canRun:operation.canRun,canPrepareSubmit:operation.canPrepareSubmit,canSubmit:operation.canSubmit,
+    return {...access,inputChecks,canReview:canReview(task),canRun:operation.canRun,canPrepareSubmit:operation.canPrepareSubmit,canSubmit:operation.canSubmit,
       missingInputs:operation.run.missing.map(link=>link.input),
       missingSubmissionInputs:operation.receipt.missing.map(link=>link.input),
-      inputReasons:operation.run.missing.map(link=>{
-        const state=states?.[link.input]??"missing";
-        return link.input+" · "+(state==="valid"||state==="provided"?"来源或字段不可用":inputExamples[state]);
-      })};
+      inputReasons:inputChecks.filter(item=>operation.run.missing.includes(item.link))
+        .map(item=>item.link.input+" · "+item.reason)};
 
   }
   return {map,progress,practice,taskStates,eligibility,canReview};

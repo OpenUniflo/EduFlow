@@ -5,6 +5,8 @@ import { FrozenRunViewer } from "./FrozenRunViewer";
 import { templateDocuments } from "@/features/workflow/domain/v2/templateResources";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import {simulateCourse} from "./courseSimulation";
+import {SimulationInputFields} from "./SimulationInputFields";
+import type {InputAssumptions} from "./simulationInputs";
 import {simulationActivities,type TeachingEdition} from "./simulationActivities";
 import { classRequest,useClassData } from "./client";
 import { CaseProgress, TaskFooter, TaskScreen } from "./TaskScreen";
@@ -18,13 +20,14 @@ export function IssuedTaskPreview({owner,course,task,roundId,revision,close}:{
   owner:string;course:string;task:string;roundId:string;revision:number;close():void;
 }){
   const [edition,choose]=useState<string>();
+  const [inputs,provide]=useState<InputAssumptions>();
   const versions=useClassData<{editions:TaskVersion[]}>("task-editions",{course,task},0,true,owner);
   const selected=versions.data?.editions.find(e=>edition===undefined ? e.revision===revision && e.roundId===roundId : e.id===edition);
   const query=useClassData<TeachingEdition>("teaching-edition",{course,scope:"class",classId:selected?.classId??"",
     revision:String(selected?.revision),release:selected?.id??""},0,!!selected,owner);
   const scope=query.data;
   const source=scope?.tasks.find(item=>item.id===task && item.releaseId===selected?.id);
-  const picker=versions.data && <label>题面版本 <select value={selected?.id??""} onChange={e=>choose(e.target.value)}>
+  const picker=versions.data && <label>题面版本 <select value={selected?.id??""} onChange={e=>{provide(undefined);choose(e.target.value);}}>
     {!selected && <option value="" disabled>请选择发放版本</option>}
     {versions.data.editions.map(v=><option key={v.id} value={v.id}>{v.className} · 第 {v.roundNumber} 轮 · v{v.revision}</option>)}
   </select></label>;
@@ -35,9 +38,11 @@ export function IssuedTaskPreview({owner,course,task,roundId,revision,close}:{
       <button onClick={close}>返回班级提交</button></main>;
   }
   const {requirements,paths,micro,tasks}=scope;
-  const simulation=simulateCourse(requirements,tasks,course,selected.revision,simulationActivities(requirements,paths,micro),{},scope);
-  return <TeacherTaskPreview key={selected.id} draft={source} close={close} picker={picker}
-    initialRelease={selected.revision} frozen={{id:selected.id,className:selected.className}} simulation={simulation.eligibility(source)}/>;
+  const simulation=simulateCourse(requirements,tasks,course,selected.revision,simulationActivities(requirements,paths,micro),{inputs},scope);
+  const decision=simulation.eligibility(source);
+  return <TeacherTaskPreview key={JSON.stringify([selected.id,decision.inputChecks.map(check=>!check.reason)])} draft={source} close={close}
+    picker={<>{picker}<SimulationInputFields task={source} checks={decision.inputChecks} inputs={inputs} change={provide}/></>}
+    initialRelease={selected.revision} frozen={{id:selected.id,className:selected.className}} simulation={decision}/>;
 }
 
 export function TeacherTaskPreview({draft:task,close,initialRelease,frozen,simulation,picker,catalogVersion}: {

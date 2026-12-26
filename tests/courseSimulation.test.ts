@@ -1,5 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {draftTask,simulateCourse} from "@/features/course/classroom/courseSimulation";
+import {previewSources,inputConfirmation,type ExampleInput} from "@/features/course/classroom/simulationInputs";
 import {courseStops} from "@/features/course/classroom/courseStops";
 import {runtime,nodes} from "./fixtures/plan-c/learnerSurface";
 
@@ -59,13 +60,27 @@ describe("A52/A55 read-only preview",()=>{
     expect(ready.eligibility(tasks[1]).canStart).toBe(true);
     expect(ready.practice.submitted).toBe(0);
   });
+  function select(task:typeof tasks[number],originals:typeof tasks,input:string,self=false) {
+    const link=task.outputContract!.references.find(r=>r.input===input)!;
+    const source=previewSources(task,link,originals,1).find(o=>o.self===self)!;
+    const choice:ExampleInput={state:self?"provided":"valid",origin:source.key,version:1,value:"Sample "+input};
+    return {...choice,confirmation:inputConfirmation(choice)};
+  }
   it("A73 one selected input cannot stand in for a second",()=>{
     const properties={x:{type:"string"},y:{type:"string"}};
-    const source={...tasks[0],mode:"workflow" as const,outputSchema:{properties},
+    const source={...tasks[0],courseId:"c",mode:"workflow" as const,outputSchema:{properties},
       outputContract:{outputs:["x","y"].map(id=>({id,name:id,type:"text" as const,field:id})),references:[]}};
-    const task={...tasks[1],mode:"workflow" as const,inputSchema:{properties},outputContract:{outputs:[],references:["x","y"].map(input=>({taskId:"a",outputId:input,input,required:true}))}};
+    const task={...tasks[1],courseId:"c",mode:"workflow" as const,inputSchema:{properties},outputContract:{outputs:[],references:["x","y"].map(input=>({taskId:"a",outputId:input,input,required:true}))}};
+    const originals=[source,task];
+    const x=select(task,originals,"x"),selectedY=select(task,originals,"y");
+    const input=(a:ExampleInput|"valid",b:ExampleInput|"valid")=>
+      simulateCourse(snapshot,originals,"c",1,[],{inputs:{b:{x:a,y:b}}}).eligibility(task).missingInputs;
+    expect(input("valid","valid")).toEqual(["x","y"]);
+    expect(input({...x,version:2},selectedY)).toEqual(["x"]);
+    expect(input({...x,state:"denied"},selectedY)).toEqual(["x"]);
+    expect(input(x,x)).toEqual(["y"]);
     for(const y of ["missing","expired","revoked","wrongType","valid"] as const){
-      const view=simulateCourse(snapshot,[source,task],"c",1,[],{inputs:{b:{x:"valid",y}}});
+      const view=simulateCourse(snapshot,originals,"c",1,[],{inputs:{b:{x,y:{...selectedY,state:y}}}});
       expect(view.eligibility(task).missingInputs).toEqual(y==="valid"?[]:["y"]);
       expect(view.eligibility({...task,submissionMode:"definition"})).toMatchObject({
         canRun:y==="valid",canPrepareSubmit:true,missingSubmissionInputs:[],
@@ -73,20 +88,23 @@ describe("A52/A55 read-only preview",()=>{
     }
   });
   it("A73 a missing output restricts the consuming operation only",()=>{
-    const task={...tasks[1],outputContract:{outputs:[],references:[{taskId:"a",outputId:"note",input:"answer",required:true}]}};
+    const task={...tasks[1],courseId:"c",outputContract:{outputs:[],references:[{taskId:"a",outputId:"note",input:"answer",required:true}]}};
     const before=simulateCourse(snapshot,[task],"c",1,[],{});
     expect(before.eligibility(task)).toMatchObject({canStart:true,missingInputs:["answer"]});
     expect(before.progress.nextPointId).toBe("b");
     expect(before.eligibility(task)).toMatchObject({canRun:false,canPrepareSubmit:false});
     const supplied={...task,outputContract:{...task.outputContract,
       references:task.outputContract.references.map(r=>({...r,allowSelf:true}))}};
-    const own={inputs:{b:{answer:"provided" as const}}};
+    const value=select(supplied,[supplied],"answer",true);
+    const own={inputs:{b:{answer:value}}};
+    for(const answer of ["provided" as const,{...value,value:"Edited"}, {...value,confirmation:undefined}])
+      expect(simulateCourse(snapshot,[supplied],"c",1,[],{inputs:{b:{answer}}}).eligibility(supplied).canPrepareSubmit).toBe(false);
     expect(simulateCourse(snapshot,[supplied],"c",1,[],own).eligibility(supplied).canPrepareSubmit).toBe(true);
     expect(simulateCourse(snapshot,[task],"c",1,[],own).eligibility(task).canPrepareSubmit).toBe(false);
-    const choice={inputs:{b:{answer:"valid" as const}}};
+    const source={...tasks[0],courseId:"c",outputContract:{outputs:[{id:"note",name:"Note",type:"text" as const,field:"answer"}],references:[]}};
+    const choice={inputs:{b:{answer:select(task,[source,task],"answer")}}};
     const unknown=simulateCourse(snapshot,[task],"c",1,[],choice);
     expect(unknown.eligibility(task).missingInputs).toEqual(["answer"]);
-    const source={...tasks[0],outputContract:{outputs:[{id:"note",name:"Note",type:"text" as const,field:"answer"}],references:[]}};
     const withheld=simulateCourse(snapshot,[source,task],"c",1,[],{...choice,tasks:{a:"pending"}});
     expect(withheld.eligibility(task).missingInputs).toEqual(["answer"]);
     const after=simulateCourse(snapshot,[source,task],"c",1,[],choice);

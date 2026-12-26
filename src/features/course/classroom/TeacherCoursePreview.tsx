@@ -10,7 +10,8 @@ import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
 import {courseLocation,PlacementChoice,selectPlacement} from "./courseSurface";
 import {panelParams,type EditorView} from "./editorView";
-import {draftTask,inputExamples,simulateCourse,type SimulationFacts} from "./courseSimulation";
+import {SimulationInputFields} from "./SimulationInputFields";
+import {draftTask,simulateCourse,type SimulationFacts} from "./courseSimulation";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
 
 export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version,tools,memory,back,className}:{
@@ -43,6 +44,24 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     snapshot.chapters.some(ch=>ch.nodes.some(node=>node.id===key && node.tasks.some(item=>item.id===t.id))));
   const task=choices.find(t=>t.id===params.get("task") && taskStates.has(t.id));
   const frozen=issued?.tasks.find(t=>t.id===task?.id);
+  function setPractice(id:string,status:NonNullable<SimulationFacts["tasks"]>[string]){
+    const inputs={...facts.inputs};
+    if(status==="pending"){
+      // A later issue needs a fresh choice. Do not clear unrelated inputs.
+      delete inputs[id];
+      for(const consumer of tasks){
+        if(!inputs[consumer.id])continue;
+        const vals={...inputs[consumer.id]};
+        for(const check of eligibility(consumer).inputChecks){
+          const selected=vals[check.link.input];
+          if(typeof selected==="object" && check.sources.some(s=>s.key===selected.origin && s.taskId===id))
+            delete vals[check.link.input];
+        }
+        inputs[consumer.id]=vals;
+      }
+    }
+    set({...facts,inputs,tasks:{...facts.tasks,[id]:status}});
+  }
   function inspect(node?:string,task?:string){
     const next=panelParams(params);
     selectPlacement(next,map,node);
@@ -89,15 +108,11 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
               </fieldset>;
             })}
             {choices.map(t=><div key={t.id}><label>{t.title}<select value={facts.tasks?.[t.id]??"ready"}
-              onChange={e=>set({...facts,tasks:{...facts.tasks,[t.id]:e.target.value as NonNullable<SimulationFacts["tasks"]>[string]}})}>
+              onChange={e=>setPractice(t.id,e.target.value as NonNullable<SimulationFacts["tasks"]>[string])}>
               {pendingAllowed && <option value="pending">待发放</option>}<option value="ready">未开始</option><option value="started">已开始</option><option value="submitted">待评价</option>
               <option disabled={!canReview(t)} value="needs_revision">需修改</option><option disabled={!canReview(t)} value="accepted">已通过</option></select></label>
               {!canReview(t) && <small>无法确认本版评阅权限或验收标准，暂不能模拟评价。</small>}
-              {t.outputContract?.references?.map(r=><label key={r.input}>{r.input} · {r.required?"必需":"可选"}
-                <select value={facts.inputs?.[t.id]?.[r.input]??"missing"} onChange={e=>set({...facts,inputs:{...facts.inputs,
-                  [t.id]:{...facts.inputs?.[t.id],[r.input]:e.target.value as keyof typeof inputExamples}}})}>
-                  {Object.entries(inputExamples).filter(([value])=>value!=="provided"||r.allowSelf).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-                </select></label>)}
+              <SimulationInputFields task={t} checks={eligibility(t).inputChecks} inputs={facts.inputs} change={inputs=>set({...facts,inputs})}/>
             </div>)}
           </details>
         </>} activities={<DraftMicroPreview key={key} knowledgeId={key} issued={source?.micro} paths={paths}/>}/>}/>
