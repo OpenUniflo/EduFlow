@@ -1,3 +1,4 @@
+import {ReviewState} from "../review/ReviewControls";
 import {SubmittedCases} from "../practice/SubmittedCases";
 import {inputOrigin} from "../learningPoints/outputContract";
 import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
@@ -19,6 +20,7 @@ import "./submittedWorkflow.css";
 
 export type ClassReview = ClassSubmission | {audit:{id:string;createdAt:string;withdrawnAt:string}};
 export type ClassSubmission = {
+  review?:import("@/shared/learning/practiceLifecycle").ReceiptReview;
   readOnly?:boolean;
   historyOnly?: boolean;
   inputs?: {input:string;output_id?:string;task_id?:string;version:number;body:import("../learningPoints/outputSnapshot").OutputSnapshot}[];
@@ -97,6 +99,7 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
       <button type="button" aria-label="收起面板" onClick={closePanel}><X size={16}/></button></header>
     <div className="cw-work-fields">
       {withdrawal}
+      {teacher && panel!=="grade" && <ReviewState review={entry.review}/>}
       <SubmissionVersionSelect entry={entry} taskVersions={taskVersions} onVersion={onVersion}/>
       {run&&<label>案例<select aria-label="提交的运行" value={run.runId} onChange={e => {
         setTrial(false); setTrialTrace(undefined); setPlayback(false); setPanel("result"); onRun(e.target.value);
@@ -119,7 +122,7 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
       </> : <p>作品包含工作流定义和资源需求。个人输入及运行结果未提交。</p>}
       <details><summary>查看作品定义</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(artifact.pack,null,2)}</pre></details>
       {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
-      {teacher&&!entry.submission.withdrawn_at&&<button onClick={()=>setPanel("grade")}>填写教师反馈</button>}
+      {teacher&&entry.review?.canGrade&&!entry.submission.withdrawn_at&&<button onClick={()=>setPanel("grade")}>填写教师反馈</button>}
     </div>}
     {panel === "result" && run && <RunSummary run={run}
       source="提交快照" playback={()=>{setPlayback(true);closePanel()}}
@@ -127,7 +130,7 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
       review={<>
         <h3>教师反馈</h3><p>{entry.submission.withdrawn_at?"已撤回":statusText(entry.submission.status)}</p>
         {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
-        {teacher&& !entry.submission.withdrawn_at&&<button type="button" onClick={()=>setPanel("grade")}>填写教师反馈</button>}
+        {teacher&&entry.review?.canGrade&&!entry.submission.withdrawn_at&&<button type="button" onClick={()=>setPanel("grade")}>填写教师反馈</button>}
       </>}/>}
     {!entry.historyOnly && panel === "materials" && (artifact ? <PublicTaskContent task={entry.task}/> : <TaskBrief task={entry.task}/>)}
     {panel === "grade" && (entry.submission.withdrawn_at ? <div className="cw-grade-form"><strong>已撤回 · 撤回前{statusText(entry.submission.status)}</strong>

@@ -11,7 +11,8 @@ export function PersonalGoalReview({ submission, onSaved,actor }: {actor:string;
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(busy||submission.readOnlyReason||!submission.attemptId)return;
+    if(busy||submission.readOnlyReason||!submission.attemptId||
+      (submission.status==="submitted"?!submission.review?.canGrade:!submission.review?.canSupplement))return;
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     setSaved(false);

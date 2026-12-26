@@ -1,4 +1,4 @@
-import {useGradeDraft,ReviewCriteria} from "../review/ReviewControls";
+import {useGradeDraft,ReviewCriteria,ReviewRecord} from "../review/ReviewControls";
 import {AdvicePanel} from "@/features/workflow/editor/v2/AdvicePanel";
 import {TrialContext} from "./trialContext";
 import { useContext, useState } from "react";
@@ -38,9 +38,14 @@ export function SubmissionGrade({entry, actor, onSaved}: Props) {
     }
   }
 
-  if(entry.readOnly && submission.status==="submitted")return <p>历史提交仅供查阅。{submission.feedback}</p>;
-  if(!task.acceptanceCriteria?.length)return <p>缺少原验收标准，暂时只能查看。{submission.feedback}</p>;
+  const record=<ReviewRecord review={entry.review} title={task.title} version={entry.revision}
+    submittedAt={submission.created_at} criteria={task.acceptanceCriteria}>
+    <p>{task.description}</p>{task.requirements?.map((r,i)=><p key={i}>{r}</p>)}<p>{task.expectedOutput}</p>
+  </ReviewRecord>;
+  if(entry.readOnly || !entry.review?.canGrade || !task.acceptanceCriteria?.length)
+    return <div className="cw-grade-form">{record}<p>{statusText(submission.status)} · {submission.feedback}</p></div>;
   return <div className="cw-grade-form">
+    {record}
     {error && <p role="alert">{error}</p>}
     <ReviewCriteria criteria={task.acceptanceCriteria} form={form} editable={submission.status==="submitted"}/>
     {submission.status === "submitted" ? <>

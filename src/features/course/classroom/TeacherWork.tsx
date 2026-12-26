@@ -1,5 +1,5 @@
 import {SelectedResults} from "../practice/SelectedResults";
-import {ReviewCounts,ReviewStatus} from "../review/ReviewControls";
+import {ReviewQueueControls} from "../review/ReviewControls";
 import {filterReviews} from "../review/reviewQueue";
 import {PlatformReviews} from "../review/PlatformReviews";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
@@ -27,22 +27,23 @@ export function SubmissionsPage({owner}:{owner:string}) {
   const [query, setQuery] = useSearchParams();
   const [preview, setPreview] = useState<{ task: PracticeTask; version: number; classId: string }>();
   const { data, error } = useClassData<{ groups: PracticeGroup[] }>(
-    "groups",
-    {},
+    "groups",{},0,query.get("source")!=="platform",owner,
   );
   const groups = data?.groups.filter(
     (g) =>
-      (!query.get("course") || g.courseId === query.get("course")) &&
-      (!query.get("task") || g.taskId === query.get("task")),
+      (!query.has("course") || g.courseId === query.get("course")) &&
+      (!query.has("task") || g.taskId === query.get("task")),
   );
-  const group = groups?.find((g) => g.id === query.get("group") || g.roundId === query.get("group")) ?? (query.has("pending")?groups?.find(g=>g.pending):undefined) ?? groups?.[0];
+  const group=query.has("group")
+    ? groups?.find(g=>g.id===query.get("group") || g.roundId===query.get("group"))
+    : (query.has("pending")?groups?.find(g=>g.pending):undefined)??groups?.[0];
   function chooseGroup(id:string){
-    const next=new URLSearchParams(query);next.set("group",id);next.delete("version");next.delete("pick");setQuery(next);
+    const next=new URLSearchParams(query);next.set("group",id);next.delete("version");next.delete("pick");next.delete("receipt");setQuery(next);
   }
   const inCourse=groups?.filter(g=>g.courseId===group?.courseId)??[];
   const inClass=inCourse.filter(g=>g.classId===group?.classId);
 
-  if (preview) return <TeacherTaskPreview draft={preview.task} initialClassId={preview.classId} initialRelease={preview.version} close={()=>setPreview(undefined)} />;
+  if (preview && group && preview.classId===group.classId && preview.task.courseId===group.courseId && preview.task.id===group.taskId) return <TeacherTaskPreview draft={preview.task} initialClassId={preview.classId} initialRelease={preview.version} close={()=>setPreview(undefined)} />;
   return (
     <main className="cw-page cw-roster">
       <Link className="cw-back" to={query.get("course") ? "/teaching/courses/"+query.get("course")+"?"+new URLSearchParams({task:query.get("task") ?? "",node:query.get("node") ?? ""}) : "/teaching"}>
@@ -61,8 +62,9 @@ export function SubmissionsPage({owner}:{owner:string}) {
         <Notice error={error} />
       ) : !group ? (
         <section className="cw-card">
-          <h2>还没有已发布的任务</h2>
-          <p>向班级发布课程后，这里会显示每位学生的提交情况。</p>
+          {query.has("group")?<p role="alert">指定班级或轮次不存在，或已失去管理权限。</p>:<>
+            <h2>还没有已发布的任务</h2><p>向班级发布课程后，这里会显示每位学生的提交情况。</p>
+          </>}
         </section>
       ) : (
         <>
@@ -70,7 +72,7 @@ export function SubmissionsPage({owner}:{owner:string}) {
             {([["课程",groups,g=>g.courseId,g=>g.courseTitle],["班级",inCourse,g=>g.classId,g=>g.className],["任务",inClass,g=>g.taskId,g=>g.taskTitle]] as [string,PracticeGroup[],(g:PracticeGroup)=>string,(g:PracticeGroup)=>string][]).map(([name,options,id,label])=>
               <label key={name}>{name}<select aria-label={name} value={id(group)} onChange={e=>chooseGroup(options.find(g=>id(g)===e.target.value)!.id)}>{[...new Map(options.map(g=>[id(g),label(g)])).entries()].map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>)}
             </div></details>}
-          <Roster key={group.id} group={group} onPreview={(task, version) => setPreview({ task, version, classId: group.classId })} />
+          <Roster key={owner+group.id} group={group} onPreview={(task, version) => setPreview({ task, version, classId: group.classId })} />
         </>
       )}</>}
     </main>
@@ -99,7 +101,13 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
   const versions = [...new Set(data.rows.map((r) => r.version))].sort(
     (a, b) => b - a,
   );
-  const queue=filterReviews(data.rows.map(row=>({row,id:row.latest?.id??"",status:row.latest?.status??"none",revision:row.version})),query);
+  const queue=filterReviews(data.rows.flatMap(row=>{
+    const item=(submission:PracticeRow["latest"]|NonNullable<PracticeRow["versions"]>[number])=>({
+      row:{...row,latest:submission},id:submission?.id??"",status:submission?.status??"none",
+      review:submission?.review,revision:row.version,
+    });
+    return [item(row.latest),...(row.versions??[]).map(item)];
+  }),query);
   const visible=queue.visible.map(item=>item.row);
   const selected = picks.filter(id=>visible.some(row=>row.latest?.id===id)).slice(0,2);
   const url =
@@ -111,7 +119,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
       group: group.id,
     });
   return (
-    <><ReviewCounts queue={queue}/><section className="cw-card">
+    <><section className="cw-card">
       <header><h2>学生提交</h2>
         {selected.length === 2 ? (
           <Link className="cw-primary" to={url}>
@@ -122,7 +130,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
         )}
       </header>
 
-      <ReviewStatus value={queue.status} includeMissing/>{!visible.length&&<p role="status">当前筛选下没有提交。</p>}
+      <ReviewQueueControls queue={queue} includeMissing>
       {versions.length > 1 && (
         <label>
           筛选任务版本
@@ -130,7 +138,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
             aria-label="筛选任务版本"
             value={version}
             onChange={(e) => {
-              const next=new URLSearchParams(query); next.set("version",e.target.value); next.delete("pick"); setPicks([]); setQuery(next,{replace:true});
+              const next=new URLSearchParams(query); next.set("version",e.target.value); next.delete("pick"); next.delete("receipt"); setPicks([]); setQuery(next,{replace:true});
             }}
           >
             <option value="">全部版本</option>
@@ -142,6 +150,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
           </select>
         </label>
       )}
+      </ReviewQueueControls>
       {(version ? [Number(version)] : versions.length ? versions : [group.revision]).map(v => <details key={v}>
         <summary>查看任务要求 · v{v}</summary>
         {data.requirements[v] ? <><TaskBrief task={data.requirements[v]} /><button onClick={()=>onPreview(data.requirements[v], v)}>预览该版学生任务</button></> : <p>未找到这一版题面。</p>}
@@ -166,7 +175,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
               .map((r) => {
                 const s = r.latest;
                 return (
-                  <tr key={r.id}>
+                  <tr key={s?.id??r.id}>
                     <td>
                       <input
                         type="checkbox"
@@ -197,6 +206,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
                       ) : (
                         r.student
                       )}
+                    {s?.review?.readOnlyReason && <small>{s.review.readOnlyReason}</small>}
                     {s && <small className="cw-mobile-usage">{data.requirements[r.version]?.mode==="instruction" ? "文字或链接" : s.work?.revision?"作品 v"+s.work.revision:"历史提交"}</small>}
                     </th>
                     <td><span className="ct-stage" data-state={s?.status}>{statusText(s?.status, r.started)}</span></td>
@@ -220,14 +230,19 @@ export function ComparePage() {
     right = useClassData<ClassReview>("submission", {
       id: query.get("right") ?? "",
     });
+  const scope=useClassData<{groups:PracticeGroup[]}>("groups",{},0,query.has("group"));
   const caseId = query.get("case");
   const a = left.data && !("audit" in left.data) ? left.data : undefined,
     b = right.data && !("audit" in right.data) ? right.data : undefined;
   if ((left.data && "audit" in left.data)||(right.data && "audit" in right.data))
     return <main className="cw-page"><Link to="/teaching/submissions">返回班级提交</Link><p>提交已撤回，无法对比。</p></main>;
+  if(query.has("group") && !scope.data)return <Notice error={scope.error}/>;
   const comparable =
     a &&
     b &&
+    (!query.has("group") || scope.data?.groups.some(g=>(g.id===group || g.roundId===group) && g.roundId===a.roundId)) &&
+    (!query.has("course") || a.task.courseId===query.get("course")) &&
+    (!query.has("task") || a.task.id===query.get("task")) &&
     a.roundId === b.roundId &&
     a.studentId !== b.studentId &&
     a.task.id === b.task.id &&
@@ -241,7 +256,7 @@ export function ComparePage() {
           ),
         )
       : [];
-  const sample = samples.find((c) => c.id === caseId) ?? samples[0];
+  const sample=caseId===null?samples[0]:samples.find(c=>c.id===caseId);
   const rosterQuery = new URLSearchParams(query);
   for(const key of ["left","right","case","run"]) rosterQuery.delete(key);
   return (
@@ -253,7 +268,9 @@ export function ComparePage() {
       <h1>对比学生提交</h1>
       {!a || !b ? (
         <Notice error={left.error || right.error} />
-      ) : comparable && (a.submission.response || b.submission.response || a.submission.artifact || b.submission.artifact || a.submission.selectedResults || b.submission.selectedResults) ? (
+      ) : !comparable || (caseId!==null && !sample) ? (
+        <p role="alert">指定轮次、回执或测试案例不可对比。</p>
+      ) : (a.submission.response || b.submission.response || a.submission.artifact || b.submission.artifact || a.submission.selectedResults || b.submission.selectedResults) ? (
         <section className="cw-card"><h2>作品对比</h2>{[a,b].map(item=>{
           const doc=item.submission.artifact?.pack.root ?? item.submission.runs[0]?.document;
           return <article key={item.submission.id}><h3>{item.student} · 题面 v{item.revision}</h3>

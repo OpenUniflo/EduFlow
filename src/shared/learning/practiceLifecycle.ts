@@ -28,3 +28,35 @@ export function reviewAccess(withdrawnAt: unknown, current: boolean, submitted: 
 export function submittedRun<T extends {runId:string}>(runs:readonly T[]|undefined, requested:string|null) {
   return requested === null ? runs?.[0] : runs?.find(item=>item.runId===requested);
 }
+
+export type ReviewScope="platform"|"action"|"invitation"|"class";
+export type ReceiptReview=ReturnType<typeof receiptReview>;
+
+/** Only call after checking access to the original scope. A missing rubric
+ * prevents a decision, not an authorized historical read. Supplemental proof
+ * is a separate operation on the current, already decided result. */
+export function receiptReview(input:{
+  scope:ReviewScope;current:boolean;withdrawnAt?:unknown;status:string;
+  hasQuestion:boolean;criteria:unknown;resultAvailable:boolean;
+  standardsAvailable?:boolean;termsChanged?:boolean;
+}){
+  const current=input.current && !input.withdrawnAt;
+  const access=reviewAccess(input.withdrawnAt,current,input.status==="submitted");
+  const labels=Array.isArray(input.criteria)?input.criteria.map(item=>
+    typeof item==="string"?item:item?.rubric):[];
+  const missing:string[]=[];
+  if(!input.hasQuestion)missing.push("原题面");
+  if(!labels.length || labels.some(label=>typeof label!=="string" || !label.trim()))missing.push("原验收标准");
+  if(!input.resultAvailable)missing.push("评价版本");
+  const canGrade=access==="grade" && !missing.length;
+  const canSupplement=current && !missing.length && !input.termsChanged && !!input.standardsAvailable &&
+    (input.scope==="platform" || input.scope==="action") &&
+    (input.status==="accepted" || input.status==="needs_revision");
+  const readOnlyReason=canGrade || canSupplement?undefined:[
+    missing.length?"缺少"+missing.join("、")+"。":"",
+    access==="audit"?"此提交已撤回。":!current?"此版本仅供查阅。":
+      input.status!=="submitted"?"本次提交已评价，不可再次批阅。":"暂时只能查看。",
+  ].join("");
+  return {scope:input.scope,current,access:access==="audit"?"audit" as const:canGrade?"grade" as const:"history" as const,
+    canGrade,canSupplement,missing,readOnlyReason};
+}

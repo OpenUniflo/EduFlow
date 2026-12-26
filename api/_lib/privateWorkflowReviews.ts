@@ -15,7 +15,5 @@ export async function invitedWorkflowReviews(db: SupabaseClient, reviewer: strin
   let query = db.from("pending_private_workflow_reviews").select("*").eq("reviewer_id",reviewer);
   if (course) query=query.eq("course_id",course);
   const rows=await allRows(query.order("submitted_at",{ascending:false}).order("attempt_id"),"受邀评审");
-  return rows.map(r=>({learnerUserId:r.user_id,learnerName:r.display_name || "学习者",courseId:r.course_id,assignmentId:r.assignment_id,
-    assignmentTitle:r.assignment_title,courseTitle:"私有课 · 学习者邀请",status:"submitted",attemptId:r.attempt_id,
-    attemptNumber:r.attempt_number,submittedAt:r.submitted_at,response:r.response,criteria:r.criteria,standards:r.standards}));
+  return rows;
 }

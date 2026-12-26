@@ -1,10 +1,13 @@
+import type { ReceiptReview } from "@/shared/learning/practiceLifecycle";
 import { apiRequest } from "@/shared/api/apiClient";
 import type { AssignmentAttemptHistoryItem, AssignmentAttemptResult, AssignmentEvaluationResponse, AssignmentFeedback, AssignmentResponse, AssignmentResult, AssignmentSubmissionSummary } from "@/shared/learning/assignmentAttempt";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import type { MyPracticeSubmission } from "@/shared/learning/practiceSubmission";
 
 export type AssignmentSubmissionReview = {
-  versions?:Array<{attemptId:string;attemptNumber:number;submittedAt:string}>;
+  review?:ReceiptReview;
+  versions?:Array<{attemptId:string;attemptNumber:number;submittedAt:string;assignmentTitle?:string;
+    status:"submitted"|"accepted"|"needs_revision";courseRevision?:string;review:ReceiptReview}>;
   termsChanged?: boolean;
   courseRevision?:string;
   brief?:{description:string;requirements?:string[];expectedOutput:string};
@@ -31,7 +34,8 @@ export type AssignmentSubmissionReview = {
 
 export type ReviewDetail=AssignmentSubmissionDetail | {attemptId:string;submittedAt:string;withdrawnAt:string};
 /** Frozen content requires a fresh authorization for this exact attempt. */
-export type AssignmentSubmissionDetail = Pick<AssignmentSubmissionReview,"brief"|"feedback"|"readOnlyReason"|"criteria"|"assignmentTitle"|"courseRevision"> & {
+export type AssignmentSubmissionDetail = Pick<AssignmentSubmissionReview,"review"|"status"|"resultId"|"actionRunId"|"standards"|"termsChanged"|"brief"|"feedback"|"readOnlyReason"|"criteria"|"assignmentTitle"|"courseRevision"> & {
+  inputsUnavailableReason?:string;
   inputs?:Array<{input:string;output_id?:string;task_id?:string;version:number;body:{value:unknown}}>;
   attemptId: string;
   attemptNumber: number;
@@ -75,6 +79,5 @@ export class ApiLearnerStateService {
   listAssignmentSubmissions(courseId?: string, owned = false) { return apiRequest<{ submissions: AssignmentSubmissionReview[] }>(`/api/learning?includeInvitations=1${owned ? "&scope=owned" : ""}${courseId ? `&courseId=${encodeURIComponent(courseId)}` : ""}`); }
   getAssignmentSubmissionReview(attemptId: string) { return apiRequest<{ submission: ReviewDetail }>(`/api/learning?reviewAttemptId=${encodeURIComponent(attemptId)}`); }
   listMyPracticeSubmissions() { return apiRequest<{ items: MyPracticeSubmission[] }>("/api/learner?resource=practice-submissions"); }
-  acceptAssignment(courseId: string, assignmentId: string, learnerUserId: string, attemptId?: string) { return apiRequest<{ status: "accepted"; accepted: true }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "accept-assignment", courseId, assignmentId, learnerUserId, attemptId }) }); }
   getNavigation(courseId: string) { return this.browser?.getNavigation(courseId) ?? apiRequest<NavigationDecision>(`/api/navigation?courseId=${encodeURIComponent(courseId)}`); }
 }

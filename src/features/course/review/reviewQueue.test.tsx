@@ -3,6 +3,7 @@ import {act} from "react";
 import {createRoot} from "react-dom/client";
 import {MemoryRouter,useSearchParams} from "react-router-dom";
 import {expect,it,vi} from "vitest";
+import {receiptReview} from "@/shared/learning/practiceLifecycle";
 import {filterReviews} from "./reviewQueue";
 import {ReviewCounts,ReviewStatus} from "./ReviewControls";
 import {PersonalGoalReview} from "../pages/PersonalGoalReview";
@@ -41,16 +42,29 @@ it("A57 keeps queue counts equal to visible original receipts after version, sta
   expect(filterReviews(rows,new URLSearchParams("receipt=receipt-0&version=2")).total).toBe(0);
 }));
 
+it("keeps historical receipts addressable without increasing the current counts or falling back",()=>{
+  const review=receiptReview({scope:"action",current:false,status:"submitted",hasQuestion:true,criteria:["Original"],resultAvailable:true});
+  const history={id:"previous",status:"submitted",revision:1,review};
+  const filter=(selection:string)=>filterReviews([...rows,history],new URLSearchParams(selection));
+  expect(filter("receipt=previous")).toMatchObject({visible:[history],total:1,submitted:0,accepted:0,pending:0});
+  expect(filter("").visible).not.toContain(history);
+  expect(filter("receipt=").visible).toHaveLength(0);
+  expect(filter("receipt=unknown").visible).toHaveLength(0);
+  expect(filter("receipt=previous&version=2").visible).toHaveLength(0);
+});
+
 it.each(["platform","class"])("A57 binds feedback to the exact %s task and original criterion",source=>page(async(host,render)=>{
   const id="receipt";
   const status="submitted";
+  const review=receiptReview({scope:source==="platform"?"platform":"class",current:true,status,
+    hasQuestion:true,criteria:["Original"],resultAvailable:true});
   const saved=vi.fn(async()=>{});
   send.mockResolvedValue({receipt:{id,status:"needs_revision",feedback:"Retry"}});
   api.mockResolvedValue({});
   const form=(actor:string)=>source==="platform"
-    ? <PersonalGoalReview key={actor} actor={actor} submission={{attemptId:id,learnerUserId:"learner",learnerName:"L",courseId:"c",
+    ? <PersonalGoalReview key={actor} actor={actor} submission={{review,attemptId:id,learnerUserId:"learner",learnerName:"L",courseId:"c",
       assignmentId:"a",status,criteria:[{rubric:"Original"}]}} onSaved={saved}/>
-    : <SubmissionGrade key={actor} actor={actor} entry={{submission:{id,status,runs:[]},versions:[],task:{acceptanceCriteria:["Original"]}} as unknown as ClassSubmission} onSaved={saved}/>;
+    : <SubmissionGrade key={actor} actor={actor} entry={{review,submission:{id,status,runs:[]},versions:[],task:{acceptanceCriteria:["Original"]}} as unknown as ClassSubmission} onSaved={saved}/>;
   await render(form("teacher"));
   const change=async(el:HTMLSelectElement|HTMLTextAreaElement,value:string)=>act(async()=>{
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value")!.set!.call(el,value);

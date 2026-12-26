@@ -58,13 +58,13 @@ export function useClassData<T>(
   const [changes, refresh] = useState(0);
   const reload = useCallback(() => refresh(n => n + 1), []);
   useEffect(() => {
-    if (!enabled || !["counts","mine","delivery","groups","course-map","map-points","course-directory","platform-connections","recover-point","reusable-points"].includes(action)) return;
+    if (!enabled || !["counts","mine","delivery","groups","submission","roster","course-map","map-points","course-directory","platform-connections","recover-point","reusable-points"].includes(action)) return;
     return observeClasswork(reload);
   }, [enabled, action, reload]);
   const keepEditor=retainWhileChecking && action==="mine" && !query && !!identity;
   const key =
     identity + ":" + action + "?" + query + "#" + generation +
-    (!keepEditor && ["map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
+    (!keepEditor && ["submission","roster","groups","map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
   const [result, setResult] = useState<{
     key: string;
     changes:number;

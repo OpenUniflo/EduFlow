@@ -68,3 +68,41 @@ export function ReviewCriteria({criteria,form,required=false,editable=true}:{
     </li>;
   })}</ul>;
 }
+
+export function ReviewQueueControls({queue,includeMissing=false,children}:{
+  queue:ReturnType<typeof import("./reviewQueue").filterReviews>;includeMissing?:boolean;children?:React.ReactNode;
+}){
+  const [query,setQuery]=useSearchParams();
+  return <>
+    <div className="cw-roster-filters">
+      {children}
+      <ReviewStatus value={queue.status} includeMissing={includeMissing}/>
+      {queue.receipt!==null && <button type="button" onClick={()=>{
+        const next=new URLSearchParams(query);next.delete("receipt");next.delete("pick");setQuery(next,{replace:true});
+      }}>清除指定回执</button>}
+    </div>
+    <ReviewCounts queue={queue}/>
+    {!queue.total&&<p role="status">{queue.receipt!==null?"未找到符合当前范围的指定回执。":"当前筛选下没有提交。"}</p>}
+  </>;
+}
+
+/** Permissions and history are determined for this receipt by the API. */
+export function ReviewState({review}:{review?:ReviewItem["review"]}){
+  if(!review)return <p role="alert">未能核对批阅权限，请重新读取。</p>;
+  return <>
+    <p>{review.current?"当前有效":"历史提交"} · {review.canGrade?"可批阅":review.canSupplement?"可补充证明":"只读"}</p>
+    {review.readOnlyReason && <p>{review.readOnlyReason}</p>}
+  </>;
+}
+
+export function ReviewRecord({review,title,version,submittedAt,criteria,children}:{
+  review?:ReviewItem["review"];title?:string;version?:string|number;submittedAt?:string;criteria?:string[];children?:React.ReactNode;
+}){
+  return <section aria-label="原题面与批阅状态">
+    <h3>{title||"未记录原题面"}{version!=null && " · 题面 "+version}</h3>
+    {submittedAt && <time dateTime={submittedAt}>{new Date(submittedAt).toLocaleString()}</time>}
+    <ReviewState review={review}/>
+    {children}
+    {!!criteria?.length && <><h4>提交时的验收标准</h4><ol>{criteria.map((line,i)=><li key={i}>{line}</li>)}</ol></>}
+  </section>;
+}

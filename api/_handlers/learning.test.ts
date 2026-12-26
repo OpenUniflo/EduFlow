@@ -453,6 +453,7 @@ describe('Teacher review queue frozen snapshots', () => {
       courses: [{id:'course',course_type:'standard',lifecycle:'published'}],
       user_assignment_states: [{ user_id: 'learner', course_id: 'course', assignment_id: 'task', status: 'submitted', submitted_at: submittedAt }],
       learning_attempts: [workflowAttempt()],
+      performance_results:[{id:'selected-result',attempt_id:attemptId,outcome:'pending',version:1}],
     };
     mocks.user.mockResolvedValue({ user: { id: 'teacher' }, client: { from: query } });
     tables.reviewable = [{course_id:'course'}];
@@ -466,8 +467,8 @@ describe('Teacher review queue frozen snapshots', () => {
         const ids=args.p_attempts as string[];
         const basis=tables.learning_attempts.filter(row=>ids.includes(String(row.id)) && !row.withdrawn_at &&
           tables.reviewable.some(scope=>scope.course_id===row.course_id));
-        return query(name,basis.map(row=>({attempt_id:row.id,title:'Frozen practice',criteria:[],
-          changed:false,available:true,revision:'release-1',brief:'Original brief'})));
+        return query(name,basis.map(row=>({attempt_id:row.id,title:'Frozen practice',criteria:row.missingTerms?[]:[{rubric:"Original"}],
+          changed:false,available:!row.missingTerms,revision:'release-1',brief:{description:'Original brief'}})));
       }
       return unexpected(name);
     } });
@@ -500,11 +501,13 @@ describe('Teacher review queue frozen snapshots', () => {
     ];
     const result = await callGet();
     expect(result.status).toBe(200);
-    const responses = (result.body as { submissions: Array<{ response: Row }> }).submissions.map((submission) => submission.response);
-    expect(responses).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'answer', text: 'Legacy answer' }),
-      expect.objectContaining({ kind: 'workflow', runId: 'run-without-snapshot' }),
+    const submissions=(result.body as {submissions:Row[]}).submissions;
+    expect(submissions).toEqual(expect.arrayContaining([
+      expect.objectContaining({attemptId:actionAnswerId,actionRunId:'run-answer',resultId:'result-answer'}),
+      expect.objectContaining({response:{kind:'workflow',runId:'run-without-snapshot'}}),
     ]));
+    expect(JSON.stringify(submissions)).not.toContain('Legacy answer');
+    expect((await callGet({reviewAttemptId:actionAnswerId})).body).toMatchObject({submission:{response:{kind:'answer',text:'Legacy answer'}}});
   });
 
   it('returns the complete frozen definition and output for one queue-visible Attempt', async () => {
@@ -531,6 +534,34 @@ describe('Teacher review queue frozen snapshots', () => {
     expect(JSON.stringify(result.body)).not.toContain('SHOULD_NOT_LEAK');
   });
 
+  it('keeps incomplete original terms readable and blocks a decision with no basis',async()=>{
+    tables.learning_attempts[0].missingTerms=true;
+    const unavailable={current:true,canGrade:false,canSupplement:false,missing:['原验收标准']};
+    expect(await callGet()).toMatchObject({status:200,body:{submissions:[{review:unavailable}]}});
+    expect(await callGet({reviewAttemptId:attemptId})).toMatchObject({status:200,body:{submission:{
+      review:unavailable,response:{kind:'workflow'},criteria:[],
+    }}});
+    expect((await call('review-personal-goal',{attemptId,judgments:[{rubric:'Replacement',passed:true,evidence:'Changed'}]})).status).toBe(409);
+    expect(writes).toEqual([]);
+  });
+
+  it('grants just the frozen private attempt and removes it from both views on reassignment',async()=>{
+    tables.reviewable=[];
+    tables.pending_private_workflow_reviews=[{reviewer_id:'teacher',attempt_id:attemptId,user_id:'learner',course_id:'course',
+      assignment_id:'task',attempt_number:1,submitted_at:submittedAt,assignment_title:'Frozen invite',
+      criteria:[{rubric:'Original'}],standards:[]}];
+    const entry={attemptId,assignmentTitle:'Frozen invite',review:{scope:'invitation',current:true,canGrade:true}};
+    expect(await callGet()).toMatchObject({status:200,body:{submissions:[]}});
+    expect(await callGet({scope:'invited'})).toMatchObject({status:200,body:{submissions:[entry]}});
+    const read=await callGet({reviewAttemptId:attemptId});
+    expect(read).toMatchObject({status:200,body:{submission:entry}});
+    expect((read.body as {submission:Row}).submission).not.toHaveProperty('brief');
+    tables.pending_private_workflow_reviews[0].reviewer_id='another';
+    expect(await callGet({scope:'invited'})).toMatchObject({status:200,body:{submissions:[]}});
+    expect((await callGet({reviewAttemptId:attemptId})).status).toBe(404);
+    expect(writes).toEqual([]);
+  });
+
   it('allows admins to read the same queue-visible Attempt', async () => {
     tables.profiles = [{ id: 'teacher', role: 'admin' }];
     expect((await callGet({ reviewAttemptId: attemptId })).status).toBe(200);
@@ -540,10 +571,10 @@ describe('Teacher review queue frozen snapshots', () => {
     tables.profiles = [{ id: 'teacher', role }];
     tables.reviewable = [];
     const detail = await callGet({reviewAttemptId:attemptId});
-    expect(detail.status).toBe(preview?404:200);
+    expect(detail.status).toBe(404);
     const queue=await callGet();
     expect(queue.status).toBe(200);
-    expect((queue.body as {submissions:Row[]}).submissions).toHaveLength(preview?0:1);
+    expect((queue.body as {submissions:Row[]}).submissions).toHaveLength(0);
     expect(writes).toEqual([]);
   });
 
@@ -565,24 +596,21 @@ describe('Teacher review queue frozen snapshots', () => {
     const read=()=>callGet({reviewAttemptId:attemptId});
     tables.learning_attempts[0].withdrawn_at = submittedAt;
     const audit=await read();
-    if(preview) {
-      expect(audit).toEqual({status:200,body:{submission:{attemptId,submittedAt,withdrawnAt:submittedAt}}});
-      tables.reviewable=[];
-      expect((await read()).status).toBe(404);
-      tables.reviewable=[{course_id:'course'}];
-    } else expect(audit.status).toBe(404);
+    expect(audit).toEqual({status:200,body:{submission:{attemptId,submittedAt,withdrawnAt:submittedAt}}});
+    tables.reviewable=[];
+    expect((await read()).status).toBe(404);
+    tables.reviewable=[{course_id:'course'}];
     tables.learning_attempts[0].withdrawn_at = null;
     tables.user_assignment_states = [];
     const verifyHistory=async()=>{
       const result=await read();
-      if(preview) {
-        expect(result).toMatchObject({status:200,body:{submission:{
-          attemptId,courseRevision:'release-1',readOnlyReason:'此版本仅供查阅。'
-        }}});
-        tables.reviewable=[];
-        expect((await read()).status).toBe(404);
-        tables.reviewable=[{course_id:'course'}];
-      } else expect(result.status).toBe(404);
+      expect(result).toMatchObject({status:200,body:{submission:{
+        attemptId,courseRevision:'release-1',readOnlyReason:'此版本仅供查阅。',
+        review:{current:false,canGrade:false,canSupplement:false}
+      }}});
+      tables.reviewable=[];
+      expect((await read()).status).toBe(404);
+      tables.reviewable=[{course_id:'course'}];
     };
     await verifyHistory();
     tables.user_assignment_states = [{ user_id: 'learner', course_id: 'course', assignment_id: 'task', status: 'submitted', submitted_at: submittedAt }];
@@ -590,7 +618,12 @@ describe('Teacher review queue frozen snapshots', () => {
     await verifyHistory();
     tables.learning_attempts = [{ ...workflowAttempt(), id: actionAttemptId, action_run_id: 'run-action', response: { kind: 'workflow', runId: 'run' } }];
     tables.performance_results = [{ attempt_id: actionAttemptId, outcome: 'failed', version: 2 }, { attempt_id: actionAttemptId, outcome: 'pending', version: 1 }];
-    expect((await callGet({ reviewAttemptId: actionAttemptId })).status).toBe(404);
+    expect(await callGet({ reviewAttemptId: actionAttemptId })).toMatchObject({status:200,body:{submission:{
+      status:'needs_revision',actionRunId:'run-action',review:{scope:'action',canGrade:false,canSupplement:false}
+    }}});
+    tables.reviewable=[];
+    expect((await callGet({reviewAttemptId:actionAttemptId})).status).toBe(404);
+    expect(writes).toEqual([]);
   });
 
   it('keeps legacy Action answer submissions readable through the on-demand endpoint', async () => {

@@ -68,6 +68,7 @@ export type PracticeStudent = { id: string; name: string; number: string };
 export type PracticeSubmissionStatus = "submitted" | "accepted" | "needs_revision";
 export type PracticeWithdrawalSource = "panel" | "assistant";
 export type PracticeReceipt = {
+  review?:import("@/shared/learning/practiceLifecycle").ReceiptReview;
   reviewed_at?: string | null;
   work?: { workflowId: string; runId?: string; revision?:number };
   id: string;
@@ -121,6 +122,7 @@ export type PracticeRow = {
   student: string;
   version: number;
   latest: PracticeReceipt | null;
+  versions?:Pick<PracticeReceipt,"id"|"created_at"|"status"|"review"|"work">[];
   started: boolean;
 };
 export function sameInput(a: unknown, b: unknown): boolean {

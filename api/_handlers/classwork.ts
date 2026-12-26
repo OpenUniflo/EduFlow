@@ -1,7 +1,8 @@
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
 import {learnerEdition} from "../_lib/platformEdition.js";
 import {checkOutputUse,submittedBindings} from "../_lib/outputOperation.js";
-import {reviewAccess,practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
+import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
+import {receiptReview,practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
@@ -82,23 +83,34 @@ async function ownedClasses(db: DB, actor: string): Promise<PracticeClass[]> {
   return data(await db.rpc("classwork_teacher_classes", { p_actor: actor }));
 }
 function brief(requirements: PracticeTask) {
-  const { starter, ...task } = publicTask(requirements);
-  void starter;
-  return {...task,inputSchema:task.inputSchema ?? starter?.root.definition.inputSchema};
+  const { starter, ...task } = publicTask({...requirements,cases:requirements.cases??[]});
+  // Missing fields on old releases stay absent from the evaluation basis.
+  // A safe display shape must not fill them in from the current draft.
+  return {...task,inputSchema:task.inputSchema ?? starter?.root.definition.inputSchema,
+    materials:task.materials??[],requirements:task.requirements??[],
+    acceptanceCriteria:Array.isArray(task.acceptanceCriteria)
+      ?task.acceptanceCriteria.filter(c=>typeof c==="string"):[]};
 }
-async function ownedRelease(db: DB, actor: string, id: string) {
-  const r = await releaseFor(db, id);
+async function requireTeacher(db:DB,actor:string){
+  const role=data(await db.from("profiles").select("role").eq("id",actor).maybeSingle())?.role;
+  if(role!=="teacher" && role!=="admin")throw missing();
+}
+async function requireClassOwner(db:DB,actor:string,classId:string){
   if (
     !data(
       await db
         .from("teaching_classes")
         .select("id")
-        .eq("id", r.class_id)
+        .eq("id", classId)
         .eq("teacher_id", actor)
         .maybeSingle(),
     )
   )
     throw missing();
+}
+async function ownedRelease(db: DB, actor: string, id: string) {
+  const r = await releaseFor(db, id);
+  await requireClassOwner(db,actor,r.class_id);
   return r;
 }
 async function ownedClassSubmission(db: DB, actor: string, id: string) {
@@ -137,28 +149,47 @@ async function ownedClassSubmission(db: DB, actor: string, id: string) {
   if (!member) throw missing();
   return { submissionId: submission.id, deliveryId: submission.delivery_id };
 }
-async function rowsFor(db: DB, round: string, withWorkflow = false) {
-  const ds =
-    data(
-      await db
-        .from("class_task_deliveries")
-        .select(
-          "id,release_id,started_at,profiles!inner(display_name),class_task_releases!inner(draft_revision)",
-        )
-        .eq("round_id", round),
-    ) ?? [];
-  const receipts = await latestReceipts(
-    db,
-    ds.map((d) => d.id), withWorkflow,
-  );
-  return ds.map((d) => ({
-    id: d.id,
-    student: (d.profiles as unknown as { display_name: string }).display_name,
-    version: (d.class_task_releases as unknown as { draft_revision: number })
-      .draft_revision,
-    started: !!d.started_at,
-    latest: receipts.get(d.id) ?? null,
-  }));
+function classReview(task:PracticeTask|undefined,current:boolean,submission:{withdrawn_at?:unknown;status:unknown}){
+  return receiptReview({scope:"class",current,withdrawnAt:submission.withdrawn_at,status:String(submission.status),
+    hasQuestion:typeof task?.title==="string" && !!task.title.trim(),
+    criteria:task?.acceptanceCriteria,resultAvailable:["submitted","needs_revision","accepted"].includes(String(submission.status))});
+}
+
+function receiptHistory(db:DB,delivery:string){
+  return allRows(db.from("class_task_submissions")
+    .select("id,created_at,status,withdrawn_at,withdrawal_source")
+    .eq("delivery_id",delivery).order("created_at",{ascending:false}).order("id",{ascending:false}),
+    "Receipt history");
+}
+async function rowsFor(db: DB, round: string, releases: Map<string,PracticeTask>) {
+  const ds=await allRows(db.from("class_task_deliveries")
+    .select("id,release_id,started_at,profiles!inner(display_name),class_task_releases!inner(draft_revision)")
+    .eq("round_id",round).order("id"),"Class roster");
+  const ids=ds.map(d=>String(d.id));
+  const [receipts,versions]=await Promise.all([
+    latestReceipts(db,ids,true),
+    fetchNavigationRowsByChunks(ids,part=>db.from("class_task_submissions")
+      .select("id,delivery_id,created_at,status").in("delivery_id",part).is("withdrawn_at",null)
+      .order("created_at",{ascending:false}).order("id",{ascending:false}),"Class receipt history"),
+  ]);
+  const byDelivery=new Map<string,ReceiptRow[]>();
+  for(const row of versions){
+    const delivery=String(row.delivery_id);
+    if(!byDelivery.has(delivery))byDelivery.set(delivery,[]);
+    byDelivery.get(delivery)!.push(row);
+  }
+  return ds.map(d=>{
+    const task=releases.get(String(d.release_id));
+    const [current,...history]=byDelivery.get(String(d.id))??[];
+    const latest=receipts.get(String(d.id));
+    if(latest?.id!==current?.id)throw new ApiError(409,"class_roster_changed","提交已更新，请重新读取名单。");
+    return {
+      id:d.id,student:(d.profiles as {display_name:string}).display_name,
+      version:(d.class_task_releases as {draft_revision:number}).draft_revision,started:!!d.started_at,
+      latest:latest?{...latest,review:classReview(task,true,latest)}:null,
+      versions:history.map(row=>({...row,review:classReview(task,false,{status:row.status})})),
+    };
+  });
 }
 export default handleApi(async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
@@ -192,10 +223,7 @@ export default handleApi(async (req, res) => {
     "check-case",
     ].includes(String(op))
   ) {
-    const role = data(
-      await db.from("profiles").select("role").eq("id", actor).maybeSingle(),
-    )?.role;
-    if (role !== "teacher" && role !== "admin") throw missing();
+    await requireTeacher(db,actor);
   }
   if (op==="map-points") {
     const offset=parse(z.coerce.number().int().min(0).max(2147483500),req.query.offset??0);
@@ -889,11 +917,13 @@ export default handleApi(async (req, res) => {
   }
   if (op === "roster") {
     const r = await ownedRelease(db, actor, parse(uuid, req.query.id));
-    const releases = data(await db.from("class_task_releases").select("draft_revision,requirements")
+    const releases = data(await db.from("class_task_releases").select("id,draft_revision,requirements")
       .eq("round_id", r.round_id).eq("class_id", r.class_id).eq("course_id", r.course_id).eq("task_id", r.task_id));
+    const rows=await rowsFor(db,r.round_id,new Map((releases??[]).map(v=>[v.id,v.requirements])));
+    await Promise.all([requireTeacher(db,actor),requireClassOwner(db,actor,r.class_id)]);
     json(res, 200, {
       requirements: Object.fromEntries((releases ?? []).map(v => [v.draft_revision, brief(v.requirements)])),
-      rows: await rowsFor(db, r.round_id, true),
+      rows,
       task: brief(r.requirements),
     });
     return;
@@ -921,6 +951,11 @@ export default handleApi(async (req, res) => {
       op === "own-submission"
         ? await releaseFor(db, d.release_id)
         : await ownedRelease(db, actor, d.release_id);
+    const versions=await receiptHistory(db,s.delivery_id);
+    const selected=versions.find(v=>v.id===id);
+    if(!selected)throw missing();
+    const review=classReview(r.requirements,versions.find(v=>!v.withdrawn_at)?.id===id,
+      {status:selected.status,withdrawn_at:selected.withdrawn_at});
     if (op === "review") {
       const p = parse(
         z.object({
@@ -930,6 +965,8 @@ export default handleApi(async (req, res) => {
         }),
         b,
       );
+      if(!review.canGrade)throw new ApiError(409,review.access==="audit"?"submission_withdrawn":review.missing.length?"missing_review_basis":
+        review.current?"already_reviewed":"review_conflict",review.readOnlyReason??"请选择当前待评提交。");
       const criteria=(r.requirements as PracticeTask).acceptanceCriteria;
       if(!Array.isArray(criteria)||!criteria.length)throw new ApiError(409,"missing_review_basis","缺少原验收标准，暂时只能查看。");
       if(p.criteria && (new Set(p.criteria.map(j=>j.index)).size!==p.criteria.length ||
@@ -980,17 +1017,7 @@ export default handleApi(async (req, res) => {
     const historyOnly = op === "own-submission" && !data(await db
       .from("visible_class_deliveries").select("id").eq("id",s.delivery_id)
       .eq("student_id",actor).maybeSingle());
-    const versions = data(
-      await db
-        .from("class_task_submissions")
-        .select("id,created_at,status,withdrawn_at,withdrawal_source")
-        .eq("delivery_id", s.delivery_id)
-        .order("created_at", { ascending: false }),
-    ) ?? [];
-    const selected=versions.find(v=>v.id===id);
-    if (!selected) throw missing();
-    const access=reviewAccess(selected.withdrawn_at, versions.find(v=>!v.withdrawn_at)?.id===id,selected.status==="submitted");
-    if(op==="submission" && access==="audit"){
+    if(op==="submission" && review.access==="audit"){
       json(res,200,{audit:{id,createdAt:selected.created_at,withdrawnAt:selected.withdrawn_at}});
       return;
     }
@@ -1005,8 +1032,17 @@ export default handleApi(async (req, res) => {
     const results=receipt.artifact?.version===3?selectedReceipt(receipt.artifact):undefined;
     const inputs=!results && r.requirements.submissionMode!=="definition" && r.requirements.outputContract?.references?.length
       ? data(await db.rpc("submitted_practice_outputs",{p_actor:actor,p_submission:id})) : undefined;
+    const round=await classRounds(db,[r.round_id]);
+    if(op==="submission"){
+      // Long artifact reads may overlap withdrawal, reassignment or grading.
+      const [confirmed]=await Promise.all([receiptHistory(db,s.delivery_id),
+        requireTeacher(db,actor),requireClassOwner(db,actor,r.class_id)]);
+      if(confirmed.length!==versions.length || confirmed.some((row,i)=>row.id!==versions[i].id ||
+        row.status!==versions[i].status || row.withdrawn_at!==versions[i].withdrawn_at))
+        throw new ApiError(409,"class_receipt_changed","提交已更新，请重新读取原件。");
+    }
     json(res, 200, {
-      versions,inputs,...(op==="submission" && access==="history"?{readOnly:true}:{}),
+      versions,inputs,...(op==="submission"?{review,readOnly:!review.canGrade}:{}),
       submission: results ? {...receipt,artifact:undefined,selectedResults:results} : receipt.artifact?.version === 2
         ? {...receipt, response:receipt.artifact.response, artifact:undefined}
         : receipt,
@@ -1015,9 +1051,9 @@ export default handleApi(async (req, res) => {
         description:"",requirements:[],acceptanceCriteria:[],materials:[],knowledge:[],prerequisites:[],
         expectedOutput:"",workflowTemplateId:"",minimumRuns:0,cases:[],
       }}
-        : {task:op==="submission" ? {...brief(r.requirements),cases:r.requirements.cases} : brief(r.requirements)}),
+        : {task:op==="submission" ? {...brief(r.requirements),cases:r.requirements.cases??[]} : brief(r.requirements)}),
       revision: r.draft_revision,
-      ...(await classRounds(db,[r.round_id]))(r.round_id),
+      ...round(r.round_id),
       studentId: d.student_id,
       student: (d.profiles as unknown as { display_name: string }).display_name,
     });

@@ -415,7 +415,7 @@ export default function App() {
               <RouterRoute path="/archive" element={!atlasEnabled ? <Navigate to="/" replace /> : <KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><ArchivePage session={session} onRetry={reloadArchiveData} /></KnowledgeCompatibilityRoute>} />
               <RouterRoute path="/learn/micro/:knowledgeId" element={<KnowledgeCompatibilityRoute nodes={compatibilityKnowledgeNodes}><MicroLearningExperience session={session} onLogout={logout} repository={applicationServices.microLearningRepository} /></KnowledgeCompatibilityRoute>} />
               <RouterRoute path="/works" element={protectedElement(session ? <WorkflowLibraryPage key={session.userId} userId={session.userId} learnerStateService={applicationServices.learnerStateService} onOpenWorkflow={(id, returnTo, focus) => navigate(`/works/${id}`, { state: { workflowLibraryReturn: returnTo, ...(focus ? { workflowFocus: focus } : {}) } })} versionPreviews={applicationServices.preview?.workflowVersions ?? []} /> : null)} />
-              <RouterRoute path="/works/:workflowId" element={protectedElement(session && submissionId
+              <RouterRoute path="/works/:workflowId" element={protectedElement(session && submissionId!==null
                 ? <SubmittedWorkRoute key={session.userId+submissionId} owner={session.userId} submissionId={submissionId} teacher={review}/>
                 : editor)} />
               <RouterRoute path="/courses" element={<LegacyRedirect />} />
@@ -428,7 +428,7 @@ export default function App() {
               <RouterRoute path="/teaching/classes" element={!session ? protectedElement(null) : canManageCourses(session) ? <ClassesPage/> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/submissions" element={!session ? protectedElement(null) : canManageCourses(session) ? <SubmissionsPage key={session.userId} owner={session.userId}/> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/submissions/:submissionId" element={!session ? protectedElement(null) : canManageCourses(session) ? <LegacyTeacherSubmission owner={session.userId}/> : <Navigate to="/" replace />} />
-              <RouterRoute path="/teaching/compare" element={!session ? protectedElement(null) : canManageCourses(session) ? <ComparePage/> : <Navigate to="/" replace />} />
+              <RouterRoute path="/teaching/compare" element={!session ? protectedElement(null) : canManageCourses(session) ? <ComparePage key={session.userId}/> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/create/blank" element={!session ? protectedElement(null) : canManageCourses(session) ? <ManualCourseCreationPage session={session} onLogout={logout}/> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching" element={!session ? protectedElement(null) : canManageCourses(session) ? <CourseManagementPage session={session} onLogout={logout} /> : <Navigate to="/" replace />} />
               <RouterRoute path="/teaching/create" element={!session ? protectedElement(null) : canManageCourses(session) ? <CourseCreationWorkspacePage session={session} onLogout={logout} entryMode="teacher" /> : <Navigate to="/" replace />} />

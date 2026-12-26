@@ -50,6 +50,7 @@ function serverFor(options: {
         },
         in: () => builder,
         order: () => builder,
+        range: async (from:number,to:number) => ({data:(selected?[selected]:[]).slice(from,to+1),error:null}),
         update: () => builder,
         insert: () => builder,
         maybeSingle: async () => value(),
@@ -62,9 +63,9 @@ function serverFor(options: {
 
 const submissionId = "11111111-1111-4111-8111-111111111111";
 const deliveryId = "22222222-2222-4222-8222-222222222222";
-const submission = { id: submissionId, delivery_id: deliveryId };
+const submission = { id: submissionId, delivery_id: deliveryId, status:"submitted" };
 const delivery = { id: deliveryId, student_id: "student", release_id: "release-1", started_at: "2026-12-10T00:00:00Z", profiles: { display_name: "Student" } };
-const release = { id: "release-1", class_id: "class-1", course_id: "course-1", round_id: "round-1", draft_revision: 2, requirements: { acceptanceCriteria: ["Criterion"] } };
+const release = { id: "release-1", class_id: "class-1", course_id: "course-1", round_id: "round-1", draft_revision: 2, requirements: { title:"Original", acceptanceCriteria: ["Criterion"] } };
 
 async function withdraw(body: Row, options: Parameters<typeof serverFor>[0] = {}) {
   const rpc = options.rpc ?? vi.fn().mockResolvedValue({ data: [{ already_withdrawn: false, restored_status: "needs_revision" }], error: null });
@@ -148,6 +149,15 @@ describe("classwork review versus withdrawal", () => {
     const result = await review({ status: "accepted", feedback: "Review", criteria: [] }, { teacher: null, rpc });
     expect(result.statusCode()).toBe(404);
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("keeps a submission with no original criterion read-only", async () => {
+    const result=await review({ status:"accepted",feedback:"Review",criteria:[] },{
+      release:{...release,requirements:{title:"Original"}},
+    });
+    expect(result.statusCode()).toBe(409);
+    expect(result.body()).toMatchObject({error:{code:"missing_review_basis"}});
+    expect(result.rpc).not.toHaveBeenCalled();
   });
 
   it("returns the saved receipt after a successful review", async () => {

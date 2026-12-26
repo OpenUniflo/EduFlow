@@ -8,7 +8,7 @@ import { TaskBrief } from "./PublishPanel";
 import { statusText, useClassData } from "./client";
 import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
 import { receiptUrl, teacherSubmissionUrl, receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
-import { SubmittedInputs, SubmittedWorkflow, type ClassSubmission, type ClassReview } from "./SubmittedWorkflow";
+import { SubmittedInputs, SubmittedWorkflow, type ClassReview } from "./SubmittedWorkflow";
 import { SubmissionGrade } from "./SubmissionGrade";
 
 type Props = {
@@ -28,13 +28,12 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const location = useLocation();
   const navigate = useNavigate();
   const [query] = useSearchParams();
-  const [graded, setGraded] = useState<ClassSubmission>();
   const [busy,setBusy]=useState(false);
   const [problem,setProblem]=useState("");
   const result = useClassData<ClassReview>(teacher ? "submission" : "own-submission", {id: submissionId}, 0, true, owner);
   const audit=result.data && "audit" in result.data ? result.data.audit : undefined;
   const entry = result.data && !("audit" in result.data)
-    ? teacher && graded?.submission.id===submissionId ? graded : result.data : undefined;
+    ? result.data : undefined;
   const receipts = useClassData<{receipts: ClassReceiptSummary[]}>("my-receipts", {}, 0, !teacher && !!entry, owner).data?.receipts;
   const current = receipts?.find(item => item.id === submissionId);
   const versions = current && receipts?.filter(item => receiptTaskKey(item) === receiptTaskKey(current));
@@ -107,7 +106,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       <SubmittedInputs entry={entry}/>
       {submission.selectedResults?<SelectedResults receipt={submission.selectedResults}/>:<p className="cw-answer-text">{submission.response?.text}</p>}
       {teacher && !submission.withdrawn_at
-        ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={setGraded}/>
+        ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={result.reload}/>
         : submission.feedback && <p>教师评语 · {submission.feedback}</p>}
     </article></main>;
   }
@@ -138,5 +137,5 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       if (selected) navigate(target(selected.document.definition.workflowId, submissionId, id), {replace:true, state:location.state});
     }}
     onVersion={openVersion}
-    grade={teacher ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={setGraded}/> : undefined}/>;
+    grade={teacher ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={result.reload}/> : undefined}/>;
 }
