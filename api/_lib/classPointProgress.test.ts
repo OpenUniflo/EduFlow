@@ -1,4 +1,5 @@
 import {expect,it} from "vitest";
+import {createEditorV2,createWorkflowV2} from "../../src/features/workflow/domain/v2/factory";
 import {frozenPracticeEdition,releasedRule} from "./classPracticeTerms";
 import {classDependencyStatus} from "../../src/features/course/classroom/classPracticeFacts";
 import {classPointProgress,type PointDelivery} from "./classPointProgress";
@@ -24,6 +25,30 @@ it("recognizes original classroom terms only for the matching frozen release and
   expect(releasedRule(issued,frozenPracticeEdition(grant.courseId,2,old),false)).toEqual({source:"unknown"});
   expect(releasedRule({...issued,round_id:"other"},earlier,false)).toEqual({source:"unknown"});
   expect(releasedRule({...issued,class_task_releases:{...release,taskKey:"another"}},earlier,false)).toEqual({source:"unknown"});
+  const saved={...release,courseKey:grant.courseId,knowledge:[{id:point.id,title:point.title}]};
+  const linked={...issued,class_task_releases:saved};
+  const placement={id:task.id,title:task.title,required:true};
+  const snapshot={...old,goal:"Earlier",relations:[],chapters:[{...old.chapters[0],nodes:[{...point,tasks:[placement]}]}]};
+  const edition=frozenPracticeEdition(grant.courseId,1,snapshot);
+  const definition={...createWorkflowV2(),workflowId:"starter",revision:1};
+  const original={id:task.id,title:task.title,courseId:grant.courseId,courseTitle:snapshot.title,
+    description:"Try",expectedOutput:"Result",requirements:[],acceptanceCriteria:["Complete"],knowledge:saved.knowledge,
+    materials:[],prerequisites:[],workflowTemplateId:"starter",starter:{root:{definition,editor:createEditorV2(definition)},children:[]},
+    inputSchema:definition.inputSchema,outputSchema:definition.outputSchema,minimumRuns:1,cases:[{id:"case",name:"First",input:{}}],
+    guidance:{source:"preset",criteria:[{id:"item",name:"Complete",description:""}]}};
+  for(const prompt of [original,{...original,resource:"Tutorial"}]){
+    expect(releasedRule(linked,edition,false,prompt)).toEqual(rule);
+    expect(releasedRule(linked,edition,true,prompt)).toEqual({source:"unknown"});
+  }
+  for(const defect of [{mode:null},{completionCriterion:null},{cases:[]},{minimumRuns:2},{courseId:"other"},
+    {title:"Updated"},{knowledge:[]},{starter:null},{cases:[...original.cases,...original.cases],minimumRuns:2}]){
+    expect(releasedRule(linked,edition,false,{...original,...defect})).toEqual({source:"unknown"});
+  }
+  expect(releasedRule(linked,edition,false)).toEqual({source:"unknown"});
+  for(const node of [{...point,tasks:[placement],revisionId:"new"},{...point,tasks:[placement,{id:task.id,title:task.title}]}]){
+    const changed=frozenPracticeEdition(grant.courseId,1,{...snapshot,chapters:[{...snapshot.chapters[0],nodes:[node]}]});
+    expect(releasedRule(linked,changed,false,original)).toEqual({source:"unknown"});
+  }
   const current=frozenPracticeEdition(grant.courseId,1,map);
   expect(releasedRule({...issued,class_task_releases:{...release,term:"accepted"}},current,true)).toEqual({source:"conflict"});
   const reviewed={...row,completion:rule,latest:{...row.latest!,status:"accepted" as const,reviewed_at:"2026-01-04"}};

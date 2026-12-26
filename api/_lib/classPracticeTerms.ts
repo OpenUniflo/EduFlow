@@ -2,6 +2,7 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import type {CompletionRule} from "../../src/shared/learning/assignmentCompletion.js";
 import type {ClassCourseMap} from "../../src/features/course/classroom/courseMap.js";
 import {positionRule,practicePositions} from "../../src/features/course/classroom/classPracticeFacts.js";
+import {originalWorkflowMatches} from "./legacyClassWorkflow.js";
 import {dataOrThrow} from "./query.js";
 
 // These fields are read only through a membership-checked delivery. Never
@@ -18,7 +19,7 @@ export function frozenPracticeEdition(course:string,revision:number,map:ClassCou
   return {course,revision,map,positions:practicePositions(map)};
 }
 
-export function releasedRule(row:IssuedRow,edition:ReturnType<typeof frozenPracticeEdition>|undefined,publication:boolean):CompletionRule {
+export function releasedRule(row:IssuedRow,edition:ReturnType<typeof frozenPracticeEdition>|undefined,publication:boolean,requirements?:unknown):CompletionRule {
   const r=row.class_task_releases;
   if(!edition || edition.course!==r.course_id || edition.revision!==r.draft_revision || !r.task_id || !r.class_id || !r.course_id ||
      !r.id || r.id!==row.release_id || !r.round_id || r.round_id!==row.round_id ||
@@ -32,10 +33,11 @@ export function releasedRule(row:IssuedRow,edition:ReturnType<typeof frozenPract
 
   // The old class protocol froze the original delivery and the two-field
   // placement together, before course-level publication grants existed.
-  const original=!publication && !map.teaching && !map.courseMicro &&
+  const base=!publication && !map.teaching && !map.courseMicro &&
     typeof r.courseTitle==="string" && !!r.courseTitle && r.courseTitle===map.title &&
-    typeof r.title==="string" && !!r.title && Array.isArray(r.knowledge) && Array.isArray(r.prerequisites) &&
-    placements.every(items=>items.every(item=>item.title===r.title && Object.keys(item).length===2));
+    typeof r.title==="string" && !!r.title && Array.isArray(r.knowledge) && Array.isArray(r.prerequisites);
+  const original=base && (placements.every(items=>items.every(item=>item.title===r.title && Object.keys(item).length===2)) ||
+    (r.courseKey===r.course_id && requirements!==undefined && originalWorkflowMatches(map,r,requirements)));
   return original ? {source:"legacy-class",criterion:"submitted"} : {source:"unknown"};
 }
 
@@ -65,9 +67,32 @@ export async function readClassRules(db:SupabaseClient,rows:IssuedRow[]) {
         .map(item=>[Number(item.revision),item.course_map ? frozenPracticeEdition(course_id,Number(item.revision),item.course_map as ClassCourseMap) : undefined]));
       const current=new Set((dataOrThrow(published.data,published.error,"Read class publication scope")??[])
         .map(item=>Number(item.revision)));
+      const candidates:IssuedRow[]=[];
       for(const row of group){
-        const revision=row.class_task_releases.draft_revision;
-        if(batch.includes(revision))rules.set(row.id,releasedRule(row,editions.get(revision),current.has(revision)));
+        const r=row.class_task_releases;
+        if(!batch.includes(r.draft_revision))continue;
+        const edition=editions.get(r.draft_revision),publication=current.has(r.draft_revision);
+        const rule=releasedRule(row,edition,publication);
+        rules.set(row.id,rule);
+        const points=edition?.positions.get(r.task_id);
+        if(rule.source==="unknown" && !publication && r.term==null && r.courseKey===course_id &&
+          !edition?.map.teaching && !edition?.map.courseMicro && points?.size &&
+          [...points.values()].every(items=>items.every(item=>typeof item.required==="boolean" &&
+            Object.keys(item).length===3 && item.title===r.title)))candidates.push(row);
+      }
+      // The small delivery projection cannot distinguish an omitted key
+      // from a present JSON null. Inspect only the candidate originals.
+      for(let j=0;j<candidates.length;j+=40){
+        const page=candidates.slice(j,j+40);
+        const result=await db.from("class_task_releases").select("id,task_id,round_id,draft_revision,requirements")
+          .eq("class_id",class_id).eq("course_id",course_id).in("id",page.map(row=>row.release_id));
+        const originals=dataOrThrow(result.data,result.error,"Read original practice contract");
+        for(const row of page){
+          const r=row.class_task_releases;
+          const original=originals?.find(item=>item.id===r.id && item.task_id===r.task_id &&
+            item.round_id===r.round_id && item.draft_revision===r.draft_revision);
+          if(original)rules.set(row.id,releasedRule(row,editions.get(r.draft_revision),false,original.requirements));
+        }
       }
     }
   }
