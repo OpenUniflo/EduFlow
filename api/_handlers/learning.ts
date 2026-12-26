@@ -118,7 +118,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const raw=await server.from("learning_attempts").select("response,user_id")
       .eq("id",reviewAttemptId).eq("user_id",entry.learnerUserId).is("withdrawn_at",null).maybeSingle();
     const attempt=dataOrThrow(raw.data as Row|null,raw.error,"Authorized receipt");
-    if(!attempt)throw new ApiError(404,"review_attempt_not_found","此提交已不可用。");
+    if(!attempt){
+      const {audit}=await resolveReview(server,user.id,reviewAttemptId);
+      if(audit){json(response,200,{submission:audit});return;}
+      throw new ApiError(404,"review_attempt_not_found","此提交已不可用。");
+    }
     const restricted=objectRow(objectRow(attempt.response)?.workflowSnapshot)?.delivery;
     const definitionOnly=restricted==="definition" || projectedDelivery(restricted);
     const selectedFiles = definitionOnly?undefined:objectRow(attempt.response)?.attachmentSourceIds;

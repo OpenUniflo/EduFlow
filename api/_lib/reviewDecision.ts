@@ -51,6 +51,7 @@ export async function savePlatformReview(db:SupabaseClient,actor:string,input:un
       throw conflict();
     const result=await db.rpc("supplement_work_proofs",args);
     if(result.error?.code==="42501")throw denied();
+    if(result.error?.code==="P0002" && result.error.message.includes("formal_attempt_not_found"))throw missing();
     if(result.error)throw conflict();
     return {count:result.data};
   }

@@ -171,25 +171,40 @@ export async function reviewQueue(db:SupabaseClient,actor:string,options:{course
   return [...invited,...queue].sort((a,b)=>String(b.submittedAt).localeCompare(String(a.submittedAt)));
 }
 
-/** Resolve the exact receipt. A failed Action remains reviewable as history.
- * Currentness is local to one standalone task or one Action Run. */
-export async function resolveReview(db:SupabaseClient,actor:string,id:string){
+async function selectedReceipt(db:SupabaseClient,actor:string,id:string){
   const lookup=await db.from("learning_attempts").select(metadata).eq("id",id).maybeSingle();
   const attempt=dataOrThrow(lookup.data as Row|null,lookup.error,"Selected receipt");
   if(!attempt || attempt.user_id===actor)throw unavailable();
+  return attempt;
+}
+
+/** A withdrawal can commit between the permission, status and evidence reads.
+ * Only the same receipt, checked again after those reads, can supply its body. */
+export async function resolveReview(db:SupabaseClient,actor:string,id:string){
+  const original=await selectedReceipt(db,actor,id);
+  const resolved=original.withdrawn_at?undefined:await resolveEntry(db,actor,id,original);
+  const attempt=original.withdrawn_at?original:await selectedReceipt(db,actor,id);
+  if(key(attempt)!==key(original) || attempt.submitted_at!==original.submitted_at)throw unavailable();
   if(attempt.withdrawn_at){
     const grant=await db.rpc("practice_review_courses",{p_reviewer:actor}).eq("course_id",attempt.course_id).maybeSingle();
     if(!dataOrThrow(grant.data,grant.error,"Withdrawn review scope"))throw unavailable();
     return {audit:{attemptId:id,submittedAt:attempt.submitted_at,withdrawnAt:attempt.withdrawn_at}};
   }
+  if(!resolved)throw unavailable();
+  return resolved;
+}
+
+/** A failed Action remains reviewable as history. Currentness is local to
+ * one standalone task or one Action Run. */
+async function resolveEntry(db:SupabaseClient,actor:string,id:string,attempt:Row){
   const basis=(await reviewBasis(db,actor,[id])).get(id);
   if(!basis){
     const permission=await db.from("pending_private_workflow_reviews").select("*").eq("attempt_id",id)
       .eq("reviewer_id",actor).maybeSingle();
     const granted=dataOrThrow(permission.data as Row|null,permission.error,"Private review permission");
-    if(!granted || granted.user_id!==attempt.user_id || granted.course_id!==attempt.course_id || granted.assignment_id!==attempt.assignment_id)throw unavailable();
+    if(!granted || granted.user_id!==attempt.user_id || granted.course_id!==attempt.course_id || granted.assignment_id!==attempt.assignment_id)return;
     const result=(await results(db,[id])).get(id);
-    if(result?.outcome!=="pending")throw unavailable();
+    if(result?.outcome!=="pending")return;
     return {entry:invitation(granted,result)};
   }
   const course=String(attempt.course_id),assignment=String(attempt.assignment_id);
