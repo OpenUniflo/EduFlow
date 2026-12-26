@@ -374,8 +374,10 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
                     onClick={() => activate(entry)}
                   >
                     <span className="ef-cmdk-icon"><Icon size={14} aria-hidden /></span>
-                    <span className="ef-cmdk-copy"><b title={entry.title}>{entry.title}</b></span>
-                    {entry.meta ? <span className="ef-cmdk-meta">{entry.meta}</span> : null}
+                    <span className="ef-cmdk-copy" data-group={entry.group}>
+                      <b>{entry.title}</b>
+                      {entry.meta ? <span className="ef-cmdk-meta">{entry.meta}</span> : null}
+                    </span>
                     <ChevronRight size={14} aria-hidden="true" className="ef-cmdk-arrow" />
                   </button>
                 );

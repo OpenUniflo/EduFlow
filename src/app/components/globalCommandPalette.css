@@ -154,27 +154,32 @@
 }
 
 .ef-cmdk-copy {
-  min-width: 0;
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--sp-8);
+  min-width: 0;
+  padding-block: var(--sp-4);
+  overflow-wrap: anywhere;
 }
 
 .ef-cmdk-copy b {
-  display: block;
-  overflow: hidden;
   color: var(--ink);
   font-size: var(--fs-13);
   line-height: var(--lh-13);
   font-weight: var(--fw-600);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ef-cmdk-meta {
-  flex: 0 0 auto;
+  margin-left: auto;
   color: var(--muted);
   font-size: var(--fs-12);
   line-height: var(--lh-12);
-  white-space: nowrap;
+}
+
+.ef-cmdk-copy[data-group="courses"] .ef-cmdk-meta {
+  flex-basis: 100%;
 }
 
 .ef-cmdk-arrow {

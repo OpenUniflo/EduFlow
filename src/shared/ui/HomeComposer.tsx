@@ -11,10 +11,14 @@ export type ComposerContext = { id: string; label: string };
 export type ComposerAttachment = { id: string; name: string; uploading?: boolean; localText?: string };
 export type ComposerMention = { id: string; kind: "task" | "course" | "knowledge" | "material"; label: string; value: string };
 export type ComposerExtras = { mentions: ComposerMention[]; links: string[] };
-type MentionCandidate = { id: string; kind: ComposerMention["kind"]; label: string; meta?: string; value: string };
+type MentionCandidate = ComposerMention & { meta?: string };
 export type ComposerMentionPage = { items: MentionCandidate[]; total: number; hasMore: boolean; nextCursor: string | null };
 type SlashCommand = { id: string; label: string; detail: string; prompt: string };
 type Menu = { kind: "at" | "slash"; query: string; start: number } | null;
+
+function MentionCopy({ label, meta }: { label: string; meta?: string }) {
+  return <span className="ef-ui-mention-copy"><strong>{label}</strong>{meta && <small>{meta}</small>}</span>;
+}
 
 const SLASH_COMMANDS: SlashCommand[] = [
   { id: "progress", label: "看我学到哪了", detail: "读真实学习进度", prompt: "我学到哪了？给我看看真实的学习进度。" },
@@ -79,7 +83,9 @@ export function HomeComposer({
   loadMentions = fetchMentions
 }: HomeComposerProps) {
   const [draft, setDraft] = useState(defaultValue);
-  const [mentions, setMentions] = useState<ComposerMention[]>([]);
+  const [selectedMentions, setMentions] = useState<MentionCandidate[]>([]);
+  // The directory caption identifies a location on screen. Submit the existing reference only.
+  const mentions = selectedMentions.map(({ id, kind, label, value }) => ({ id, kind, label, value }));
   const [links, setLinks] = useState<string[]>([]);
   const [menu, setMenu] = useState<Menu>(null);
   const [candidates, setCandidates] = useState<MentionCandidate[]>([]);
@@ -176,7 +182,7 @@ export function HomeComposer({
     const next = current.slice(0, menu.start) + current.slice(menu.start + menu.query.length + 1);
     update(next, menu.start);
     if (value === undefined) setDraft(next);
-    setMentions((items) => items.some((item) => item.value === candidate.value) ? items : [...items, { id: candidate.value, kind: candidate.kind, label: candidate.label, value: candidate.value }]);
+    setMentions((items) => items.some((item) => item.value === candidate.value) ? items : [...items, { ...candidate, id: candidate.value }]);
     setMenu(null);
     window.requestAnimationFrame(() => inputRef.current?.focus());
   }
@@ -264,13 +270,13 @@ export function HomeComposer({
     >
       <GlassSurface tone="regular" radius={24} className="ef-ui-composer">
         {contexts.length || mentions.length || links.length ? (
-          <div className="ef-ui-composer-contexts" aria-label="对话上下文">
+          <div className="ef-ui-composer-contexts" aria-label="对话上下文" data-mentions={mentions.length || undefined}>
             {contexts.map((context) => (
               <ContextPill key={context.id} label={context.label} onRemove={onRemoveContext ? () => onRemoveContext(context.id) : undefined} />
             ))}
-            {mentions.map((mention) => <span key={mention.id} className="ef-ui-composer-chip" data-kind={mention.kind}>
-              <span aria-hidden="true">@</span>{mention.label}
-              <button type="button" aria-label={`移除 ${mention.label}`} onClick={() => setMentions((items) => items.filter((item) => item.id !== mention.id))}><X size={11} /></button>
+            {selectedMentions.map((mention) => <span key={mention.id} className="ef-ui-composer-chip" data-kind={mention.kind}>
+              <span aria-hidden="true">@</span><MentionCopy label={mention.label} meta={mention.meta} />
+              <button type="button" aria-label={[`移除 ${mention.label}`, mention.meta].filter(Boolean).join(" · ")} onClick={() => setMentions((items) => items.filter((item) => item.id !== mention.id))}><X size={11} /></button>
             </span>)}
             {links.map((link) => <span key={link} className="ef-ui-composer-chip" data-kind="link">
               <Link2 size={12} aria-hidden="true" />{hostOf(link)}
@@ -289,7 +295,7 @@ export function HomeComposer({
           {menu?.kind === "at" ? (candidates.length ? <>
             {candidates.map((candidate) => <button key={candidate.value} type="button" role="option" aria-selected={false} onClick={() => selectMention(candidate)}>
               <span className="ef-ui-composer-menu-icon" aria-hidden="true">{candidate.kind === "task" ? <FileText size={13} /> : <Search size={13} />}</span>
-              <span><strong>{candidate.label}</strong><small>{candidate.meta ?? kindLabel(candidate.kind)}</small></span>
+              <MentionCopy label={candidate.label} meta={candidate.meta ?? kindLabel(candidate.kind)} />
             </button>)}
             <div className="ef-ui-composer-menu-foot">
               <span>共 {mentionTotal} 项 · 已显示 {candidates.length} 项</span>

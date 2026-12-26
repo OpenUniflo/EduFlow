@@ -1417,6 +1417,25 @@
 .ef-ui-composer-chip[data-kind="link"] { color: var(--brand-ink); }
 .ef-ui-composer-chip > span:not([aria-hidden]),
 .ef-ui-composer-file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ef-ui-composer-contexts[data-mentions] {
+  flex-wrap: wrap;
+  max-height: min(32dvh, 240px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.ef-ui-composer-chip:has(.ef-ui-mention-copy) {
+  max-width: 100%;
+  border-radius: var(--r-12);
+}
+.ef-ui-composer-menu .ef-ui-mention-copy,
+.ef-ui-composer-chip > .ef-ui-mention-copy:not([aria-hidden]) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ef-ui-mention-copy strong { display: block; font-weight: var(--fw-600); }
+.ef-ui-mention-copy small { display: block; color: var(--muted); font-size: var(--fs-12); }
+.ef-ui-composer-chip:has(.ef-ui-mention-copy) > button { flex: none; min-width: 24px; min-height: 24px; }
 .ef-ui-composer-chip > button,
 .ef-ui-composer-file > button {
   display: inline-grid;
