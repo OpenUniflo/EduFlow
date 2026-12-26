@@ -10,7 +10,7 @@ import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from ".
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
 import { readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
-import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
+import {missingPlatformOutput,platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { courseDirectory,classMentions } from "../_lib/courseDirectory.js";
 import { directoryContext } from "../_lib/directoryContext.js";
 import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
@@ -675,7 +675,8 @@ export default handleApi(async (req, res) => {
   if (op==="outputs" || op==="save-output" || op==="save-input" || op==="revoke-output") {
     if (!preview) throw missing();
     const outputScopeId=parse(uuid,req.query.id);
-    const d=req.query.platform==="1"
+    const platform=req.query.platform==="1";
+    const d=platform
       ? await platformOutputTask(client,db,actor,{id:outputScopeId})
       : await deliveryFor(db,actor,outputScopeId);
     if (parse(uuid,op==="outputs" ? req.query.releaseId : b.releaseId)!==d.releaseId)
@@ -692,18 +693,19 @@ export default handleApi(async (req, res) => {
     const historyOnly=!!snapshot && !!d.blocked;
     if (d.blocked && !historyOnly) throw new ApiError(409,"class_task_locked",d.blocked);
     if (op==="outputs") {
+      const missingOutput=platform ? missingPlatformOutput : missing;
       // This RPC also serves selectable upstream versions and self inputs.
       // A locked task can only replay an explicitly declared output of its own.
       const query=db.rpc("practice_outputs_for",{...scope,p_snapshot:snapshot});
       if(historyOnly){
         const declared=d.task.outputContract?.outputs.map(output=>output.id);
-        if(!declared?.length)throw missing();
+        if(!declared?.length)throw missingOutput();
         query.eq("delivery_id",d.id).eq("task_id",d.task.id).in("output_id",declared);
       }
       const rows=data(await query);
-      if(snapshot && !rows?.length) throw missing();
+      if(snapshot && !rows?.length) throw missingOutput();
       const trace=snapshot ? data(await db.rpc("practice_output_trace",{...scope,p_snapshot:snapshot})) : undefined;
-      if(snapshot && !trace?.some((item:{id:string})=>item.id===snapshot.toLowerCase()))throw missing();
+      if(snapshot && !trace?.some((item:{id:string})=>item.id===snapshot.toLowerCase()))throw missingOutput();
       json(res,200,{outputs:rows,trace});
       return;
     }
