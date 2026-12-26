@@ -1,7 +1,8 @@
 import {expect,it} from "vitest";
 import {chapterScope} from "./chapterScope";
 import {classroomCourseRuntime} from "./courseCatalog";
-import {teachingOrder,type ClassCourseMap} from "./courseMap";
+import {linkedPractices,teachingOrder,type ClassCourseMap} from "./courseMap";
+import {issuedCourseMap} from "./issuedCourseMap";
 import {releaseIssues} from "./courseRelease";
 
 function sample():ClassCourseMap {
@@ -21,6 +22,16 @@ it("removes closed chapters from the entire edition including materials, teachin
   expect(JSON.stringify(scoped.map)).not.toContain("private");
   expect(chapterScope(map,undefined).map).toBe(map);
   expect(map.chapters).toHaveLength(2);
+  const source=map.chapters[0].nodes[0];
+  source.practiceLinks=["private"];
+  map.chapters[1].nodes[0].tasks[0].practiceOnly=true;
+  expect(linkedPractices(map,source)).toEqual([{id:"private",title:"private",point:"private"}]);
+  expect(JSON.stringify(chapterScope(map,["visible"]).map)).not.toContain("private");
+  const issue={taskId:"private",title:"Task",revision:1,id:"delivery",publishedAt:"2026-01-01"};
+  expect(issuedCourseMap(map,[issue],2).chapters[0].nodes[0].practiceLinks).toBeUndefined();
+  const visible=issuedCourseMap(map,[issue],1);
+  expect(linkedPractices(visible,visible.chapters[0].nodes[0])).toEqual([{id:"private",title:"Task",point:"private"}]);
+  expect(source.practiceLinks).toEqual(["private"]);
 });
 it("fails closed for stale scope and hard prerequisites in hidden chapters",()=>{
   const map=sample();

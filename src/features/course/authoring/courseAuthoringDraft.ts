@@ -44,6 +44,7 @@ export type CourseAuthoringDraftState = {
   /** Full course Assignment projection, retained only after an author edit. */
   assignments?: CourseAssignment[];
   assignmentCoverages?: AssignmentCoverage[];
+  practiceLinks?:import("./practiceLinks").PracticeLink[];
 };
 type CourseAuthoringEnvelope = { schemaVersion: 2; present: CourseAuthoringDraftState; past: CourseAuthoringDraftState[]; future: CourseAuthoringDraftState[] };
 

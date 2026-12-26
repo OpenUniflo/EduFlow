@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {changedPractice} from "./practiceLinks.js";
 import { planCPreview } from "./planCPreview.js";
 import { ApiError } from "./http.js";
 import { dataOrThrow } from "./query.js";
@@ -20,6 +21,7 @@ export async function writeCourseDraft(db: SupabaseClient, courseId: string, act
     p_actor:actor,p_course:courseId,p_expected:expectedRevision,p_change:payload,
   });
   if(result.error?.code==="PT409"){
+    if(result.error.message==="practice_location_changed")throw changedPractice();
     if(result.error.message==="practice_source_changed")
       throw new ApiError(409,"practice_source_changed","未安排任务与当前课程不一致，请重新打开课程后核对。");
     if(result.error.message==="preview_draft")throw previewDraft();

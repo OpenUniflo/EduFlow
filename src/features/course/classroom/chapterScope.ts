@@ -1,4 +1,4 @@
-import {filterTeachingOrder,type ClassCourseMap} from "./courseMap.js";
+import {filterTeachingOrder,visiblePracticeLinks,type ClassCourseMap} from "./courseMap.js";
 
 /** One explicit scope per draft revision. Omitted means the original full
  * course. With a selection, new chapters stay private until explicitly added. */
@@ -23,7 +23,8 @@ export function chapterScope(map:ClassCourseMap,open:readonly string[]|undefined
   const order=map.teaching && filterTeachingOrder(map.teaching,tasks);
   const lessons=order?.lessons.filter(l=>ids.has(l.chapterId))??[];
   const available=new Set(lessons.map(l=>l.id));
-  const scoped:ClassCourseMap={title:map.title,goal:map.goal,chapters,
+  const scoped:ClassCourseMap={title:map.title,goal:map.goal,
+    chapters:chapters.map(ch=>({...ch,nodes:ch.nodes.map(n=>visiblePracticeLinks(n,tasks))})),
     relations:map.relations?.filter(e=>visible.has(e.source) && visible.has(e.target)),
     ...(order ? {teaching:{...order,lessons,
       curriculumCoverages:order.curriculumCoverages.filter(c=>available.has(c.lessonId) && visible.has(c.nodeId)),

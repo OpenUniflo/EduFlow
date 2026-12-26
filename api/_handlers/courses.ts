@@ -216,12 +216,14 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (!profileRow || !["teacher", "admin"].includes(text(profileRow, "role"))) throw new ApiError(403, "course_creation_forbidden", "Only teachers may create courses");
     const id = `course-${crypto.randomUUID()}`; const chapterId = `${id}:chapter:1`; const lessonId = `${id}:lesson:1`; const server = createServerSupabase();
     let cloned: ReturnType<typeof copyClassDraft> | undefined;
+    let practiceCopy:{courseId:string;revision:number}|undefined;
     if (body.copyFrom && body.classScoped===true) {
       const source=await server.from("courses").select("id").eq("id",body.copyFrom).eq("author_user_id",user.id).eq("class_scoped",true).maybeSingle();
       if (!source.data || source.error) throw new ApiError(404,"not_found","找不到可复制的课程");
-      const draft=await server.from("course_authoring_drafts").select("payload").eq("course_id",body.copyFrom).eq("author_user_id",user.id).maybeSingle();
+      const draft=await server.from("course_authoring_drafts").select("revision,payload").eq("course_id",body.copyFrom).eq("author_user_id",user.id).maybeSingle();
       dataOrThrow(draft.data,draft.error,"Copy course draft");
       if (draft.data) cloned=copyClassDraft(draft.data.payload as unknown as Parameters<typeof copyClassDraft>[0],id,title);
+      if(cloned?.state.practiceLinks?.length && draft.data)practiceCopy={courseId:body.copyFrom,revision:Number(draft.data.revision)};
       if (planCPreview() && cloned) {
         await validateReferenceEdits(server, user.id, cloned.state, cloned.state, undefined, "class");
       }
@@ -233,7 +235,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (body.classScoped === true) {
       if (cloned) {
         try {
-          await writeCourseDraft(server,id,user.id,cloned,0);
+          const payload=practiceCopy ? {...cloned,practiceCopy} : cloned;
+          await writeCourseDraft(server,id,user.id,payload,0);
         } catch {
           await server.from("courses").delete().eq("id",id).eq("author_user_id",user.id).eq("lifecycle","draft");
           throw new ApiError(409,"copy_failed","无法复制课程草稿，请刷新后重试。");

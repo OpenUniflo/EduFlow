@@ -48,6 +48,10 @@ export function copyClassDraft(
     row.materialId = material(row.materialId);
   }
 
+  for(const link of state.practiceLinks??[]){
+    link.pointId=point(link.pointId);
+    link.taskId=task(link.taskId);
+  }
   state.courseId = courseId;
   state.chapterOrder = state.chapterOrder.map(chapter);
   state.removedChapterIds = state.removedChapterIds.map(chapter);

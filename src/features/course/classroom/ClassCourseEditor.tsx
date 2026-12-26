@@ -1,3 +1,5 @@
+import {IndependentPractice} from "./IndependentPractice";
+import type {PracticeMove} from "../authoring/practiceLinks";
 import { restoreDraft } from "../authoring/restoreDraft";
 import {editionRelations} from "../authoring/editionDraft";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
@@ -205,7 +207,7 @@ function Editor({
         runtime,
         new Map([...knowledge.nodes.map(n=>[n.id,n] as const),...Object.entries(draft.pointReferences??{})] as [string,{title:string;description:string}][]),
         {...draft.learningNotes,...Object.fromEntries(Object.entries(draft.pointReferences??{}).map(([id,ref])=>[id,referenceBody(ref)]))},
-        draft.knowledgeOrder, editionRelations(base.editionMap,draft,knowledge.edges.filter(e=>e.relation==="prerequisite").filter(e=>!e.teachingExcludedCourseIds?.includes(base.course.id))), draft.materialVersions,
+        draft.knowledgeOrder, editionRelations(base.editionMap,draft,knowledge.edges.filter(e=>e.relation==="prerequisite").filter(e=>!e.teachingExcludedCourseIds?.includes(base.course.id))), draft.materialVersions,draft.practiceLinks,
       );
       const required=new Set(draft.requiredReadings);
       for(const chapter of projection.chapters) for(const point of chapter.nodes) {
@@ -295,13 +297,13 @@ function Editor({
   },[memory,viewKey,unsaved,busy,preview])
   function exit(){rememberView(viewKey,memory);navigate(backTo)}
   const writing=useRef(false);
-  async function commit(next: CourseAuthoringDraftState, undoing = false) {
+  async function commit(next: CourseAuthoringDraftState, undoing = false, move?:PracticeMove) {
     if (busy || writing.current || preview) return;
     writing.current=true;
     setBusy(true);
     fail("");
     try {
-      const saved = await saveCourseDraft(repo,base,next,revision);
+      const saved = await saveCourseDraft(repo,base,next,revision,move);
       remember(stack => undoing ? stack.slice(0,-1) : [...stack.slice(-19), draft]);
       setRevision(saved.revision);
       setDraft(next);
@@ -811,6 +813,15 @@ function Editor({
     <h3>{activeTask.mode==="workflow"?"任务要求":"评价标准"}</h3><ul>{activeTask.acceptanceCriteria.map((x,i)=><li key={i}>{x}</li>)}</ul>
     <p>{activeTask.pointPlacement ? "所在学习点" : `关联${pointLabel}`} · {covered.map(n=>n.title).join("、") || "尚未关联"}</p>
     {!preview&&<button className="cw-primary" onClick={()=>setTaskForm({id:taskId})}>编辑任务</button>}
+    {!preview && owned.data?.learningPoints && <IndependentPractice key={taskId} taskId={taskId}
+      map={liveMap} runtime={runtime} draft={draft} saved={revision>0} disabled={busy||unsaved}
+      commit={async(next,move)=>{
+        if(await commit(next,false,move)){
+          if(move)inspect(move.pointId,taskId);
+          return true;
+        }
+        return false;
+      }}/>}
     {activeTask.mode !== "workflow" ? !owned.data?.learningPoints && <p className="cw-practice-notice">{draftPracticeNotice}</p> :
       !practice && <p>请先补全工作流实践设置，再布置给班级。</p>}
     {!preview && <>

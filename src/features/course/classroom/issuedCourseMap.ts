@@ -1,7 +1,7 @@
 import {resolveCompletionCriterion,type CompletionRule} from "../../../shared/learning/assignmentCompletion.js";
 import {classPracticeRule} from "./classPracticeFacts.js";
 import {deliveriesForEdition} from "../../../shared/learning/deliveryVersion.js";
-import {filterTeachingOrder,type ClassCourseMap} from "./courseMap.js";
+import {filterTeachingOrder,visiblePracticeLinks,type ClassCourseMap} from "./courseMap.js";
 
 export type IssuedTask = { completion?:CompletionRule; id: string; taskId: string; title: string; revision: number; publishedAt: string; roundNumber?: number };
 export function taskProjection(selected: Map<string, IssuedTask>, revision: number, task: { id: string; required?: boolean; mode?:"instruction"; practiceOnly?: boolean; completionCriterion?:"submitted"|"accepted" }) {
@@ -19,7 +19,7 @@ export function issuedCourseMap(snapshot: ClassCourseMap, rows: IssuedTask[], re
   const current=new Set([...selected].filter(([,row])=>row.revision===revision).map(([id])=>id));
   return { ...snapshot, ...(snapshot.teaching ? {teaching:filterTeachingOrder(snapshot.teaching,current)} : {}), chapters: snapshot.chapters.map(chapter => ({
     ...chapter, nodes: chapter.nodes.map(node => ({
-      ...node, tasks: (node.tasks ?? []).flatMap(task => taskProjection(selected, revision, task)),
+      ...visiblePracticeLinks(node,current), tasks: (node.tasks ?? []).flatMap(task => taskProjection(selected, revision, task)),
     })),
   })) };
 }

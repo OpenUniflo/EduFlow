@@ -22,6 +22,7 @@ export function publicCopyProjection(draft:SavedCourseDraft,revision:number) {
     delete next.replacedCoverageIds;
     return next;
   });
+  for(const link of state.practiceLinks??[])link.pointId=id(link.pointId);
   for(const point of state.addedKnowledgeNodeIds)point.nodeId=id(point.nodeId);
   for(const edge of state.addedDependencies){
     edge.source=id(edge.source);

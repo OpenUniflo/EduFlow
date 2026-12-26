@@ -1,7 +1,10 @@
+import {activePracticeLinks,type PracticeLink} from "../authoring/practiceLinks.js";
 import {releaseMaterials,type IssuedMaterial} from "./releaseMaterials.js";
 import type { CourseRuntimeData } from "../runtime/courseRuntime";
 export type CourseMapNode = {
   revisionId?: string;
+  /** Navigation only. Resolve names and access against the issued task list. */
+  practiceLinks?:string[];
   supplement?:string;
   requiredBaseMicro?: boolean;
   legacyKnowledge?: boolean;
@@ -54,13 +57,30 @@ export type ClassCourseMap = {
   relations?: CourseMapRelation[];
   chapters: { id: string; title: string; nodes: CourseMapNode[] }[];
 };
+/** Link targets never create grants. Keep only tasks actually in this version
+ * and assignment scope, including when an older round remains in history. */
+export function visiblePracticeLinks(node:CourseMapNode,visible:ReadonlySet<string>){
+  if(!node.practiceLinks)return node;
+  const {practiceLinks,...point}=node;
+  const links=practiceLinks.filter(task=>visible.has(task));
+  return links.length ? {...point,practiceLinks:links} : point;
+}
+export function linkedPractices(map:ClassCourseMap,node:CourseMapNode){
+  const ids=new Set(node.practiceLinks);
+  if(!ids.size)return [];
+  return map.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.flatMap(t=>
+    t.practiceOnly && n.id!==node.id && ids.delete(t.id)?[{id:t.id,title:t.title,point:n.title}]:[])));
+}
+
 export function courseMap(
   runtime: CourseRuntimeData,
   knowledge: Map<string, { title: string; description: string }>,
   notes: Record<string, string> = {},
   order: string[] = [],
   edges: readonly CourseMapRelation[] = [], versions:Record<string,number>={},
+  practiceLinks?:readonly PracticeLink[],
 ): ClassCourseMap {
+  const links=practiceLinks?.length ? activePracticeLinks(runtime,practiceLinks) : [];
   const rank = new Map(order.map((id, i) => [id, i]));
   return {
     title: runtime.course.title, goal:runtime.course.targetOutcome,
@@ -99,6 +119,7 @@ export function courseMap(
                 required:task.pointPlacement?.required ?? runtime.assignmentCoverages.some(item=>
                   item.assignmentId===task.id && item.nodeId===id && item.required),
               }));
+            const related=links.filter(link=>link.pointId===id).map(link=>link.taskId);
             const materials=releaseMaterials(runtime,[id],versions);
             return [
               {
@@ -106,6 +127,7 @@ export function courseMap(
                 title: n.title,
                 content: notes[id] ?? n.description,
                 tasks,
+                ...(related.length?{practiceLinks:related}:{}),
                 materials,
               },
             ];

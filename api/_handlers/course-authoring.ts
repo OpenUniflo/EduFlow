@@ -1,3 +1,5 @@
+import {checkedPracticeLinks} from "../_lib/practiceLinks.js";
+import type {SavedCourseDraft} from "../_lib/classPractice.js";
 import {authorPracticeSource} from "../_lib/editionPractice.js";
 import {courseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
 import {maintainedText,textEdit,unavailableMaintenance} from "../_lib/classTextMaintenance.js";
@@ -208,7 +210,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
           await checkPinnedCourseMicro(server,requested,previous);
       }
     }
-    json(response, 200, await writeCourseDraft(server,courseId,user.id,payload,expectedRevision));
+    const move=checkedPracticeLinks(payload as SavedCourseDraft,current?.payload as SavedCourseDraft|undefined,
+      base?.state,request.body.practiceMove,checkRefs || platformPreview && author.course_type==="standard" &&
+      author.author_user_id===user.id && !archived);
+    const saved=move ? {...payload,practiceMove:move} : payload;
+    json(response, 200, await writeCourseDraft(server,courseId,user.id,saved,expectedRevision));
     return;
   }
 

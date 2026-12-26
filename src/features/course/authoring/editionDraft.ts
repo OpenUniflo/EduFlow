@@ -1,3 +1,4 @@
+import {editionLinks} from "./practiceLinks.js";
 import {emptyCourseAuthoringDraft, type CourseAuthoringDraftState} from "./courseAuthoringDraft.js";
 import type {ClassCourseMap, CourseMapRelation} from "../classroom/courseMap.js";
 import {referenceBody, type PointReference} from "../learningPoints/reference.js";
@@ -23,7 +24,8 @@ export function editionDraft(courseId:string, map:ClassCourseMap, revision?:stri
     if(point.readingRequired)readings.set(point.id,point.minimumReadingSeconds??0);
     for(const m of point.materials??[])if(m.version!==undefined)materials.set(m.id,m.version);
   }
-  return {...state,baseRevision:revision,pointReferences:Object.fromEntries(pins),
+  const practiceLinks=editionLinks(map);
+  return {...state,baseRevision:revision,pointReferences:Object.fromEntries(pins),...(practiceLinks.length?{practiceLinks}:{}),
     requiredReadings:[...readings.keys()],readingSeconds:Object.fromEntries(readings),
     materialVersions:Object.fromEntries(materials)};
 }

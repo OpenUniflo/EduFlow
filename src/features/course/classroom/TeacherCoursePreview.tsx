@@ -4,7 +4,7 @@ import type {CourseRuntimeData} from "../runtime/courseRuntime";
 import {microReviewSteps,type MicroLearningPath} from "@/features/learning/micro/microLearning";
 import {DraftMicroPreview} from "../authoring/DraftMicroPreview";
 import {previewMicroChoices,type IssuedMicroVersion} from "../authoring/previewMicroChoices";
-import type {ClassCourseMap} from "./courseMap";
+import {linkedPractices,type ClassCourseMap} from "./courseMap";
 import {classPointLabel} from "./courseRelease";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
@@ -39,7 +39,8 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
   const selection=courseLocation(map,query);
   const point=selection.point;
   const key=point?.id??"";
-  const choices=tasks.filter(t=>snapshot.chapters.some(c=>c.nodes.some(n=>n.id===key && n.tasks.some(item=>item.id===t.id))));
+  const available=point ? [...point.tasks,...linkedPractices(map,point)] : [];
+  const choices=tasks.filter(t=>available.some(item=>item.id===t.id));
   const task=choices.find(t=>t.id===params.get("task") && taskStates.has(t.id));
   const frozen=issued?.tasks.find(t=>t.id===task?.id);
   function inspect(node?:string,task?:string){

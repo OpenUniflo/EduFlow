@@ -27,7 +27,7 @@ import type {
   WorkflowDefinitionV2,
   WorkflowDocumentV2,
 } from "../../src/features/workflow/domain/v2/types.js";
-import { courseMap, teachingOrder, filterTeachingOrder } from "../../src/features/course/classroom/courseMap.js";
+import { courseMap, teachingOrder, filterTeachingOrder, visiblePracticeLinks } from "../../src/features/course/classroom/courseMap.js";
 import {createHash} from 'node:crypto';
 
 const missingTemplate={field:"template" as const,reason:"所选工作流不可用，请重新选择"};
@@ -186,7 +186,7 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     facts,
     notes,
     state.knowledgeOrder,
-    editionRelations(baseMap,state,[...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...local.data.map(e=>({...e,id:e.id!}))]),state.materialVersions,
+    editionRelations(baseMap,state,[...sharedEdges.map(e=>({id:e.id,source:e.source_node_id,target:e.target_node_id,strength:e.prerequisite_strength,reason:e.reason})),...local.data.map(e=>({...e,id:e.id!}))]),state.materialVersions,state.practiceLinks,
   );
   const open=preview && state.openChapterIds!==undefined ? z.array(z.string().trim().min(1).max(180)).parse(state.openChapterIds) : undefined;
   if(open) projection.teaching=teachingOrder(runtime);
@@ -270,6 +270,7 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   }
   const included = new Set(source.tasks.map((t) => t.id));
   if(preview) map.teaching=filterTeachingOrder(map.teaching??teachingOrder(runtime),included);
+  for(const ch of map.chapters)ch.nodes=ch.nodes.map(node=>visiblePracticeLinks(node,included));
   for (const ch of map.chapters)
     for (const n of ch.nodes) {
       n.tasks = n.tasks.filter((t) => included.has(t.id));

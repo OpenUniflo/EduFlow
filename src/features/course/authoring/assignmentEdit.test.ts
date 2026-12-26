@@ -1,4 +1,7 @@
 import {expect,it} from "vitest";
+import {emptyCourseAuthoringDraft,UNASSIGNED_CHAPTER_ID} from "./courseAuthoringDraft";
+import {classroomCourseRuntime} from "../classroom/courseCatalog";
+import {activePracticeLinks,movePractice} from "./practiceLinks";
 import {applyAssignmentEdit,linkAssignment,planAssignmentUnlink} from "./assignmentEdit";
 import type {CourseAssignment,AssignmentCoverage} from "../types";
 
@@ -23,6 +26,28 @@ it("does not silently unlink a second point or restore a removed task",()=>{
   expect(()=>applyAssignmentEdit([original],[other],patch,position,true,true)).toThrow();
   expect(applyAssignmentEdit([original],[link],solo,position,true,true).coverages).toEqual([]);
   expect(applyAssignmentEdit([solo],[],patch,position,true,true).coverages).toEqual([position]);
+  const runtime=classroomCourseRuntime({title:"Course",chapters:["first","second","independent"].map(id=>({
+    id,title:id,nodes:[{id:id==="first"?"p":id==="second"?"other":"practice",title:id,content:"",materials:[],tasks:[]}],
+  }))},"group","c",1);
+  runtime.assignments=[original];
+  runtime.assignmentCoverages=[link,other];
+  const draft=emptyCourseAuthoringDraft("c");
+  draft.addedKnowledgeCandidates.push({id:"practice",title:"Independent",description:"",chapterId:runtime.chapters[2].id});
+  const move={taskId:"task",pointId:"practice",required:true,confirmed:true} as const;
+  expect(movePractice(runtime,draft,{...move,pointId:"p"})).toBeUndefined();
+  expect(movePractice(runtime,{...draft,openChapterIds:[runtime.chapters[0].id]},move)).toBeUndefined();
+  const temporary={...runtime,chapters:runtime.chapters.map(c=>({...c,id:UNASSIGNED_CHAPTER_ID})),
+    lessons:runtime.lessons.map(l=>({...l,chapterId:UNASSIGNED_CHAPTER_ID}))};
+  expect(movePractice(temporary,draft,move)).toBeUndefined();
+  const moved=movePractice(runtime,draft,move)!;
+  expect(moved.assignments).toEqual([{...original,pointPlacement:{nodeId:"practice",required:true}}]);
+  expect(moved.assignmentCoverages).toEqual([]);
+  expect(moved.practiceLinks).toEqual([{taskId:"task",pointId:"p"},{taskId:"task",pointId:"other"}]);
+  expect(runtime.assignmentCoverages).toEqual([link,other]);
+  const shared={...runtime.curriculumCoverages[0],lessonId:runtime.lessons[1].id,id:"other-chapter"};
+  const edited={...runtime,assignments:moved.assignments,curriculumCoverages:[shared,...runtime.curriculumCoverages.slice(1)]};
+  expect(activePracticeLinks(edited,moved.practiceLinks)).toEqual(moved.practiceLinks);
+  expect(activePracticeLinks({...edited,assignments:[original]},moved.practiceLinks)).toEqual([]);
 });
 
 it("warns about affected consumers only when removing the final position",()=>{

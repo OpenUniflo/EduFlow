@@ -28,7 +28,7 @@ export type CourseAuthoringDraftRead = {
 /** Server-backed authority for unpublished Course edits. */
 export interface CourseAuthoringDraftRepository {
   getDraft(courseId: string): Promise<CourseAuthoringDraftRead>;
-  saveDraft(courseId: string, input: Omit<PersistedCourseAuthoringDraft, "updatedAt"> & { expectedRevision: number }): Promise<{ revision: number; updatedAt: string }>;
+  saveDraft(courseId: string, input: Omit<PersistedCourseAuthoringDraft, "updatedAt"> & { expectedRevision: number;practiceMove?:import("./practiceLinks").PracticeMove }): Promise<{ revision: number; updatedAt: string }>;
   saveDraftText(courseId:string,change:ClassTextChange):Promise<{revision:number;updatedAt:string}>;
   publish(courseId: string, expectedRevision: number, readinessDigest?: string, confirmPublicCopies?:boolean): Promise<{ revision: string }>;
 }

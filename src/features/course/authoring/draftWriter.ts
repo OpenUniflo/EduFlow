@@ -4,10 +4,10 @@ import { applyCourseAuthoringDraft, type CourseAuthoringDraftState } from "./cou
 
 type Store = Pick<CourseAuthoringDraftRepository,"saveDraft">;
 
-export function saveCourseDraft(store:Store,base:CourseRuntimeData,state:CourseAuthoringDraftState,revision:number) {
+export function saveCourseDraft(store:Store,base:CourseRuntimeData,state:CourseAuthoringDraftState,revision:number,practiceMove?:import("./practiceLinks").PracticeMove) {
   if(state.courseId!==base.course.id) throw Error("课程已切换，请重新打开草稿。");
   return store.saveDraft(base.course.id,{
-    state,previewRuntime:applyCourseAuthoringDraft(base,state),revision,expectedRevision:revision,
+    state,previewRuntime:applyCourseAuthoringDraft(base,state),revision,expectedRevision:revision,...(practiceMove?{practiceMove}:{}),
   });
 }
 

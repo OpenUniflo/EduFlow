@@ -1,7 +1,7 @@
 import { practiceLabel, pointLabel } from "./labels";
 import type { ReactNode } from "react";
 import { BookOpen, ChevronRight, FileText, Workflow } from "lucide-react";
-import type { ClassCourseMap, CourseMapNode } from "./courseMap";
+import { linkedPractices,type ClassCourseMap,type CourseMapNode } from "./courseMap";
 
 type DetailProps = {
   chapterId?:string;
@@ -43,6 +43,7 @@ export function CourseNodeReading({
       ?.filter((edge) => edge.target === node.id)
       .map((edge) => edge.source),
   );
+  const linked=linkedPractices(map,node).filter(task=>!taskStates || taskStates.has(task.id));
   const related = map.chapters
     .flatMap((c) => c.nodes)
     .filter((n) => prior.delete(n.id));
@@ -97,6 +98,12 @@ export function CourseNodeReading({
             <ChevronRight size={14} />
           </button>
         ))}
+      </section>}
+      {linked.length>0 && <section>
+        <h3>相关实践</h3>
+        {linked.map(task=><button className="cr-link" key={task.id} onClick={()=>openTask(task.id)}>
+          <Workflow size={16}/><span>{task.title} · 位于「{task.point}」</span><ChevronRight size={14}/>
+        </button>)}
       </section>}
       {previousTasks}
       {!tasksOnly && related.length > 0 && (
