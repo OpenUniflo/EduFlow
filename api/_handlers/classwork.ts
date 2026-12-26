@@ -583,7 +583,15 @@ export default handleApi(async (req, res) => {
         .order("created_at", { ascending: false }),
     ) ?? [];
     const ids = courses.map(c => c.id);
-    if (!ids.length) { json(res, 200, { courses: [] }); return; }
+    // Keep unassigned standard maintenance separate from the owned shelf.
+    // The optional management list only narrows an existing reading projection.
+    const management=req.query.scope==="management" ? {actor,standardIds:[
+      ...courses.filter(c=>!c.class_scoped).map(c=>c.id),
+      ...(await allRows(db.from("courses").select("id").eq("course_type","standard").eq("class_scoped",false)
+        .or(preview?"author_user_id.is.null":"author_user_id.is.null,lifecycle.eq.published").order("id"),
+        "Readable standard courses")).map(c=>String(c.id)),
+    ]} : {};
+    if (!ids.length) { json(res, 200, { ...management,courses: [] }); return; }
     const [drafts, editions] = await Promise.all([
       db.from("course_authoring_drafts")
         .select("course_id,revision,updated_at,runtime:payload->previewRuntime")
@@ -607,7 +615,7 @@ export default handleApi(async (req, res) => {
       .map(row=>[String(row.course_id),Number(row.revision)])) : undefined;
     const published = new Map<string,number>();
     for (const e of data(editions) ?? []) published.set(e.course_id, Math.max(e.revision, published.get(e.course_id) ?? 0));
-    json(res, 200, { learningPoints:preview, courses: courses.map(c => {
+    json(res, 200, { ...management,learningPoints:preview, courses: courses.map(c => {
       const d = byCourse.get(c.id);
       const rt = d?.runtime as SavedCourseDraft["previewRuntime"] | undefined;
       const historical=published.get(c.id);

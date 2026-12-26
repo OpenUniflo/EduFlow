@@ -1,6 +1,7 @@
 import {completionLabel,type CompletionCriterion} from "@/shared/learning/assignmentCompletion";
 import type { AssessmentWork } from "@/shared/learning/assessmentResources";
 import { useEffect, useState } from "react";
+import {useAuthoringAccess} from "./AuthoringAccess";
 import { apiRequest } from "@/shared/api/apiClient";
 
 type Gap={node_id:string;id:string|null;version:number|null;title:string;teaching:boolean;independent_check:boolean;work?:AssessmentWork[]};
@@ -11,6 +12,7 @@ type ResourceDraft={id:string;items:Array<{id:string;title:string;lesson:string;
 type Suggestion={lesson:string;assessment:string;passCondition:string};
 
 export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,onReview}:{courseId:string;draft?:boolean;privateCourse?:boolean;onReview:(digest:string)=>void}) {
+  const authority=useAuthoringAccess();
   const url="/api/courses?readinessCourseId="+encodeURIComponent(courseId)+(draft ? "&draft=1" : "");
   const [report,setReport]=useState<Report>();
   const [index,setIndex]=useState(0);
@@ -24,18 +26,18 @@ export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,o
   useEffect(()=>{
     let active=true;
     setResources(undefined);setReport(undefined);setSuggestion(undefined);setPartial(false);setIndex(0);setError("");onReview("");
-    void apiRequest<Report>(url).then(value=>{
+    void authority.run(()=>apiRequest<Report>(url)).then(value=>{
       if(!active)return;
       setReport(value);
       if((value.total || value.releaseReviewed) && !value.gaps.length)onReview(value.digest);
     }).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"读取资源失败");});
     return ()=>{active=false;};
-  },[url,attempt,onReview]);
+  },[url,attempt,onReview,authority]);
   const gap=report?.gaps[index];
   async function advise() {
     if(!gap)return;
     setBusy(true);setError("");setSuggestion(undefined);
-    try {setSuggestion(await apiRequest<Suggestion>(url,{method:"POST",body:JSON.stringify({node:gap.node_id,standard:gap.id})}));}
+    try {setSuggestion(await authority.run(()=>apiRequest<Suggestion>(url,{method:"POST",body:JSON.stringify({node:gap.node_id,standard:gap.id})}),"write"));}
     catch(reason){setError(reason instanceof Error?reason.message:"生成建议失败，请重试。");}
     finally{setBusy(false);}
   }
@@ -44,8 +46,8 @@ export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,o
     setBusy(true);setError("");
     try{
       if(adopt && resources){
-        await apiRequest(url,{method:"POST",body:JSON.stringify({action:"apply-resource-draft",proposalId:resources.id,checks})});setAttempt(n=>n+1);
-      } else {setChecks([]);setResources(await apiRequest<ResourceDraft>(url,{method:"POST",body:JSON.stringify({action:"draft-resources",node:gap.node_id})}));}
+        await authority.run(()=>apiRequest(url,{method:"POST",body:JSON.stringify({action:"apply-resource-draft",proposalId:resources.id,checks})}),"write");setAttempt(n=>n+1);
+      } else {setChecks([]);setResources(await authority.run(()=>apiRequest<ResourceDraft>(url,{method:"POST",body:JSON.stringify({action:"draft-resources",node:gap.node_id})}),"write"));}
     }catch(reason){setError(reason instanceof Error?reason.message:"未能补充资源，请重试。");}
     finally{setBusy(false);}
   }

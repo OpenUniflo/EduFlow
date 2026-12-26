@@ -1,5 +1,8 @@
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import { TeachingCatalog } from "./TeachingCatalog";
+import {useClassData} from "../classroom/client";
+import {AuthoringClosed} from "../authoring/AuthoringAccess";
+import type {CatalogCourse} from "./TeachingShelf";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { CourseActivitySuggestions } from "./CourseActivitySuggestions";
 import { CourseStandardBindings } from "./CourseStandardBindings";
@@ -26,14 +29,18 @@ function TeachingTools({ session }: { session: MockSession }) {
   const [readinessDigest,setReadinessDigest]=useState("");
   const [lifecycleBusy, setLifecycleBusy] = useState("");
   const [lifecycleError, setLifecycleError] = useState<{ courseId: string; lifecycle: CourseLifecycle; message: string } | null>(null);
+  const shelf=useClassData<{courses:CatalogCourse[];actor?:string;standardIds?:string[];learningPoints?:boolean}>(
+    "owned-courses",{scope:"management"},revision,true,session.userId);
   const repository = applicationServices.courseRepository;
   const snapshot = repository.catalogSource === "snapshot";
   // Class drafts and editions are owned by the teaching catalog, not the learner projection.
-  const courses = useMemo(() => snapshot ? [] : repository.listCourseRuntimes()
+  const courses = useMemo(() => {
+    const managed=new Set(shelf.data?.standardIds??shelf.data?.courses.map(c=>c.id));
+    return snapshot ? [] : repository.listCourseRuntimes().filter(({course})=>managed.has(course.id))
     .filter(({ course }) => !course.classScoped && course.courseType !== "personal" &&
       (!coursePreviewEnabled || !course.authorUserId || course.authorUserId===session.userId))
-    .map((runtime) => ({ runtime, lifecycle: runtime.course.lifecycle ?? "published" })),
-    [repository, revision, snapshot, session.userId]);
+    .map((runtime) => ({ runtime, lifecycle: runtime.course.lifecycle ?? "published" }));
+    },[repository, shelf.data, snapshot, session.userId]);
   const labels: Record<CourseLifecycle, string> = { draft: "草稿", published: "已发布", archived: "已归档" };
 
   function reflectLifecycle(courseId: string, lifecycle: CourseLifecycle) {
@@ -65,7 +72,9 @@ function TeachingTools({ session }: { session: MockSession }) {
   }
 
   const visible = courses.filter((item) => filter === "all" || item.lifecycle === filter);
-  return <TeachingCatalog session={session} revision={revision} onLifecycle={reflectLifecycle}>
+  if(shelf.status===403 || shelf.status===404 || (shelf.data?.actor && shelf.data.actor!==session.userId))
+    return <AuthoringClosed roleLost/>;
+  return <TeachingCatalog session={session} result={shelf} onLifecycle={reflectLifecycle}>
     {courses.length > 0 && <details className="ef-teach-review" onToggle={event => setStandardOpen(event.currentTarget.open)}>
       <summary>标准课程管理（{courses.length}）</summary>
       {standardOpen && <>

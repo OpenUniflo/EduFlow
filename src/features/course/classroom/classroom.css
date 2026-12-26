@@ -204,6 +204,20 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
   overflow: auto;
   box-shadow: var(--sh-2);
 }
+.cw-author-check[open] {
+  margin: auto;
+}
+.cw-author-check::backdrop {
+  background: var(--surface);
+}
+.cw-author-warning {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  background: var(--surface);
+  padding: 12px 20px;
+  text-align: center;
+}
 .cw-dialog footer,
 .cw-form footer {
   justify-content: flex-end;

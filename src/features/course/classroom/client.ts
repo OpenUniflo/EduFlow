@@ -1,6 +1,6 @@
 import { readMapPages } from "../learningPoints/mapPages";
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "@/shared/api/apiClient";
+import { apiRequest,ApiRequestError } from "@/shared/api/apiClient";
 export async function classRequest<T>(
   action: string,
   params: Record<string, string> = {},
@@ -53,23 +53,25 @@ export function useClassData<T>(
   enabled = true,
   identity = "",
   retainWhileChecking = false,
-): { data?: T; error?: string; checking?:boolean; reload(): void } {
+ ): { data?: T; error?: string; status?:number; checking?:boolean; reload(): void } {
   const query = new URLSearchParams(params).toString();
+  const management=action==="owned-courses" && !!identity;
   const [changes, refresh] = useState(0);
   const reload = useCallback(() => refresh(n => n + 1), []);
   useEffect(() => {
-    if (!enabled || !["counts","mine","delivery","groups","submission","roster","course-map","map-points","course-directory","platform-connections","recover-point","reusable-points"].includes(action)) return;
+    if (!enabled || (!management && !["counts","mine","delivery","groups","submission","roster","course-map","map-points","course-directory","platform-connections","recover-point","reusable-points"].includes(action))) return;
     return observeClasswork(reload);
-  }, [enabled, action, reload]);
+  }, [enabled, action, reload,management]);
   const keepEditor=retainWhileChecking && action==="mine" && !query && !!identity;
   const key =
     identity + ":" + action + "?" + query + "#" + generation +
-    (!keepEditor && ["submission","roster","groups","map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
+    (management || !keepEditor && ["submission","roster","groups","map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
   const [result, setResult] = useState<{
     key: string;
     changes:number;
     data?: T;
     error?: string;
+    status?:number;
   }>();
   useEffect(() => {
     let live = true;
@@ -83,7 +85,7 @@ export function useClassData<T>(
         .catch((e) => {
           if (live)
             setResult({
-              key,changes,
+              key,changes,status:e instanceof ApiRequestError?e.status:undefined,
               error: e instanceof Error ? e.message : "读取失败，请重试。",
             });
         });
@@ -91,7 +93,7 @@ export function useClassData<T>(
       live = false;
     };
   }, [action, key, query, enabled, changes, identity]);
-  return enabled && result?.key === key ? { data:result.data,error:result.error,checking:result.changes!==changes,reload } : { reload };
+  return enabled && result?.key === key ? { data:result.data,error:result.error,status:result.status,checking:result.changes!==changes,reload } : { reload };
 }
 export const statusText = (status?: string, started = false) =>
   status === "accepted"

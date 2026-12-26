@@ -1,3 +1,4 @@
+import {AuthoringAccess,useAuthoringAccess} from "../authoring/AuthoringAccess";
 import { restoreDraft } from "../authoring/restoreDraft";
 import { attachCopyPaths } from "../authoring/copyMicro";
 import { readingRequirement, setReadingRequirement } from "../authoring/readingRequirement";
@@ -53,7 +54,7 @@ import { DraftMicroPreview } from "@/features/course/authoring/DraftMicroPreview
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 
-const { courseRepository, knowledgeRepository, userKnowledgeRepository, courseAuthoringDraftRepository } = applicationServices;
+const { courseRepository, knowledgeRepository, userKnowledgeRepository } = applicationServices;
 
 
 const knowledgeStatusLabel = { completed: "已掌握", learning: "学习中", available: "已解锁", locked: "前置未满足" } as const;
@@ -66,12 +67,17 @@ function lessonsForChapter(runtime: NonNullable<ReturnType<typeof courseReposito
 export type CourseGraphPageProps = { session: MockSession | null; onLogout: () => void; courseDesignAssistantProvider?:CourseDesignAssistantProvider; microLearningProvider?:MicroLearningProvider };
 export function CourseStudioPage(props: CourseGraphPageProps) {
   const { courseId = '' } = useParams();
-  return <CourseGraphWorkspace key={`${courseId}:${props.session?.userId ?? 'anonymous'}`} {...props}/>;
+  const location=useLocation();
+  const workspace=<CourseGraphWorkspace key={JSON.stringify([courseId,props.session?.userId])} {...props}/>;
+  return props.session && canDesignCourse(props.session) && new URLSearchParams(location.search).get("experience")==="design"
+    ? <AuthoringAccess actor={props.session.userId} courseId={courseId}>{workspace}</AuthoringAccess> : workspace;
 }
 function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider, microLearningProvider }: CourseGraphPageProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { courseId = "", chapterId: routeChapterId } = useParams();
+  const authority=useAuthoringAccess();
+  const courseAuthoringDraftRepository=useMemo(()=>authority.draftStore(applicationServices.courseAuthoringDraftRepository),[authority]);
   const storedRuntime = courseRepository.getCourse(courseId);
   const canEdit=canDesignCourse(session) && (!coursePreviewEnabled || !storedRuntime?.course.authorUserId || storedRuntime.course.authorUserId===session?.userId);
   const baseRuntime = storedRuntime && isCourseVisibleToViewer(storedRuntime.course, session?.userId, canEdit) ? storedRuntime : null;
@@ -231,7 +237,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
       setDraftState(state); setDraftRevision(revision); setDraftLoading(false);
     }).catch(() => { if (active) { setAuthoringBaseRuntime(baseRuntime); setDraftLoading(false); setDesignActionNotice("无法读取服务端课程草稿，请检查权限或网络。"); } });
     return () => { active = false; writer.current?.close(); writer.current=null; };
-  }, [authoringRoute, baseRuntime]);
+  }, [authoringRoute, baseRuntime,courseAuthoringDraftRepository]);
 
   useEffect(() => {
     if (!routeChapterId || !routeChapter) return;

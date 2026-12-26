@@ -28,7 +28,7 @@ async function requireTeacher(request: VercelRequest) {
   const server = createServerSupabase();
   const result = await server.from("profiles").select("role").eq("id", user.id).maybeSingle();
   const profile = dataOrThrow(result.data as Row | null, result.error, "Authoring role lookup");
-  if (!profile || !["teacher", "admin"].includes(text(profile, "role"))) throw new ApiError(403, "authoring_forbidden", "Teacher or admin permission is required");
+  if (!profile || !["teacher", "admin"].includes(text(profile, "role"))) throw new ApiError(403, "authoring_forbidden", "你已没有课程管理权限，请返回首页。");
   return { user, server };
 }
 
@@ -72,14 +72,23 @@ async function assertPublishedH5PReferences(server:ReturnType<typeof createServe
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
   const courseId = typeof request.query.courseId === "string" ? request.query.courseId : undefined;
   if (!courseId) throw new ApiError(400, "course_id_required", "courseId is required");
+  response.setHeader("Cache-Control","private, no-store");
   const { user, server } = await requireTeacher(request);
-  const owned = await server.from("courses").select("author_user_id,lifecycle,class_scoped,course_type,owner_user_id").eq("id",courseId).maybeSingle();
+  const owned = await server.from("courses").select("author_user_id,lifecycle,class_scoped,course_type,owner_user_id,revision").eq("id",courseId).maybeSingle();
   const author = dataOrThrow(owned.data as Row | null,owned.error,"Course author lookup");
   const owner=author?.course_type==="personal" ? author.owner_user_id : author?.author_user_id;
   if (!author || ((author.class_scoped || (planCPreview() && (owner || author.course_type==="personal"))) && owner!==user.id)) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
 
 
-  if (author.class_scoped && author.lifecycle==="archived" && request.method!=="GET" && planCPreview())
+  const archived=author.lifecycle==="archived" && planCPreview();
+  const authority={actor:user.id,courseId,courseRevision:author.revision,canEdit:!(archived && author.class_scoped),canPublish:!archived};
+  if (request.method==="GET" && request.query.view==="access"){
+    const current=await server.from("course_authoring_drafts").select("revision").eq("course_id",courseId).maybeSingle();
+    const row=dataOrThrow(current.data,current.error,"Authoring draft revision lookup");
+    json(response,200,{...authority,draftRevision:row?.revision??0});
+    return;
+  }
+  if (!authority.canEdit && request.method!=="GET")
     throw new ApiError(409,"course_archived","课程已归档，请先恢复为草稿后再编辑。");
 
   if (request.method === "POST" && ["bound-rubric","reword-rubric"].includes(request.body?.action)) {
@@ -117,10 +126,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       readCourseMicroPaths(server, courseId).then(paths=>planCPreview() ? paths.filter(path=>path.status!=="archived") : paths)
     ]);
     const row = dataOrThrow(result.data as Row | null, result.error, "Authoring draft read");
-    if (!row) { json(response, 200, { draft: null, baseMicroPaths }); return; }
+    if (!row) { json(response, 200, { draft: null, baseMicroPaths, authority }); return; }
     const stored=row.payload as Record<string,unknown>;
     const payload=author.class_scoped || planCPreview()?readDraftCriteria(stored):stored;
-    json(response, 200, { draft: { state: payload.state, previewRuntime: payload.previewRuntime, revision: Number(row.revision), updatedAt: text(row, "updated_at") }, baseMicroPaths });
+    json(response, 200, { draft: { state: payload.state, previewRuntime: payload.previewRuntime, revision: Number(row.revision), updatedAt: text(row, "updated_at") }, baseMicroPaths, authority });
     return;
   }
 

@@ -1,3 +1,4 @@
+import {useAuthoringAccess} from "../authoring/AuthoringAccess";
 import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
 import {learnerPracticeBrief} from "../practice/practiceModel";
 import {completionLabel} from "@/shared/learning/assignmentCompletion";
@@ -8,7 +9,7 @@ import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
 import {FileList} from "@/features/workflow/editor/v2/FileInput";
 import { draftPracticeNotice, publicationGroups } from "./practicePresentation";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { classRequest, useClassData } from "./client";
 import "./taskRound.css";
@@ -79,6 +80,7 @@ export function PublishPanel({
   catalog?:{revision:number;copies:{id:string;title:string;body:string}[];publish(digest:string,confirmCopies:boolean):Promise<unknown>};
   close(): void; onPublished?(scope:"platform"|"class"):void;
 }) {
+  const authority=useAuthoringAccess();
   const [toPlatform,selectPlatform]=useState(false);
   const [digest,reviewCatalog]=useState("");
   const [copies,confirmCopies]=useState("");
@@ -94,6 +96,7 @@ export function PublishPanel({
     digest?:string;
     issues?:string[];
   }>("preview", { course: courseId },0,!publicTarget);
+  useEffect(()=>{if(preview.error)void authority.check();},[authority,preview.error]);
   const classes = useClassData<{ classes: PracticeClass[] }>("classes", {},0,!publicTarget);
   const groups = useClassData<{groups:PracticeGroup[]}>("groups",{},0,!publicTarget);
   const [snapshot, confirm] = useState<{groups:PracticeGroup[];digest?:string}>();
@@ -148,22 +151,23 @@ export function PublishPanel({
     setBusy(true);
     setError("");
     try {
+      const revision=preview.data.revision;
       for (const target of targets.filter(c=>!completed.includes(c.id))) {
-      await classRequest(
+      await authority.run(()=>classRequest(
         "publish",
         {},
         {
           course: courseId, taskId,
           taskIds: tasks.map(t=>t.id),
           expectedRounds: Object.fromEntries(tasks.map(t=>[t.id, groupFor(target.id,t.id)?.roundId??null])),
-          revision: preview.data.revision,
+          revision,
           digest:snapshot.digest,
           classId: target.id,
           students: target.students.map((s) => s.id),
           mode,
           requestId,
         },
-      );
+      ),"publish");
       markCompleted(ids=>[...ids,target.id]);
       }
       setSent(true);onPublished?.("class");

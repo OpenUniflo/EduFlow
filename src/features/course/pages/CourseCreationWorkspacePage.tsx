@@ -9,6 +9,7 @@ import { getAssistantTimelineMessage, proposeCourseCreatorAdjustment } from "@/f
 import type { CourseCreationScenario, CourseCreationScenarioResolver } from "@/features/course/creation/demoScenario";
 import { applyCourseCreatorProposal, courseCreatorMetadata, courseCreatorStages, createCoursePreviewRuntime, createInitialCourseDesign, includedCourseKnowledgeIds, invalidateConfirmedThrough, restoreCourseCreatorDesign, validateCourseCreatorDesign, type CourseCreatorDesign, type CourseCreatorInput, type CourseCreatorOperation, type CourseCreatorProposal, type CourseCreatorStage } from "@/features/course/creation/courseCreator";
 import { teacherDraft } from "../creation/teacherDraft";
+import {AuthoringAccess,useAuthoringAccess} from "../authoring/AuthoringAccess";
 import { restoreDraft } from "../authoring/restoreDraft";
 import { saveCourseDraft } from "../authoring/draftWriter";
 import { emptyCourseAuthoringDraft, type CourseAuthoringDraftState } from "@/features/course/authoring/courseAuthoringDraft";
@@ -44,7 +45,16 @@ function operationLabel(operation: CourseCreatorOperation, titleById: Map<string
 const graphCallbacks = { onChapterClick: () => {}, onChapterDoubleClick: () => {}, onKnowledgeClick: () => {}, onAssignmentClick: () => {} };
 function creatorPublishValidation(runtime:CourseRuntimeData) { const knowledgeCount=new Set(runtime.curriculumCoverages.map((item)=>item.nodeId)).size; const materialCovered=new Set(runtime.materialKnowledgeCoverages.map((item)=>item.nodeId)).size; const assignmentCovered=new Set(runtime.assignmentCoverages.map((item)=>item.nodeId)).size; return {valid:Boolean(runtime.chapters.length&&runtime.lessons.length&&knowledgeCount),knowledgeCount,materialCovered,assignmentCovered,warnings:{missingMaterial:knowledgeCount-materialCovered,missingAssignment:knowledgeCount-assignmentCovered,microCoverageAvailable:false}}; }
 
-export function CourseCreationWorkspacePage({ session, onLogout, resolver, entryMode="learner" }: { session: MockSession; onLogout(): void; resolver?: CourseCreationScenarioResolver; entryMode?:"learner"|"teacher" }) {
+type CreationProps={ session: MockSession; onLogout(): void; resolver?: CourseCreationScenarioResolver; entryMode?:"learner"|"teacher" };
+export function CourseCreationWorkspacePage(props:CreationProps){
+  const courseId=new URLSearchParams(useLocation().search).get("courseId");
+  const workspace=<CreationWorkspace key={props.session.userId} {...props}/>;
+  return courseId && props.entryMode==="teacher"
+    ? <AuthoringAccess actor={props.session.userId} courseId={courseId}>{workspace}</AuthoringAccess> : workspace;
+}
+function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:CreationProps){
+  const authority=useAuthoringAccess();
+  const authoringStore=useMemo(()=>authority.draftStore(applicationServices.courseAuthoringDraftRepository),[authority]);
   const navigate = useNavigate();
   const location = useLocation();
   const routeParams = new URLSearchParams(location.search); const briefMessageId = routeParams.get("briefId"); const teacherCourseId=routeParams.get("courseId"); const isTeacher=entryMode==="teacher";
@@ -114,7 +124,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
     let alive = true;
     if(isTeacher){
       if(!teacherCourseId){setRecoveryChecked(true);return;}
-      void Promise.all([apiRequest<{course:CourseRuntimeData}>(`/api/courses?id=${encodeURIComponent(teacherCourseId)}${coursePreviewEnabled?"&view=authoring":""}`),applicationServices.courseAuthoringDraftRepository.getDraft(teacherCourseId)]).then(([loaded,authoring])=>{
+      void Promise.all([apiRequest<{course:CourseRuntimeData}>(`/api/courses?id=${encodeURIComponent(teacherCourseId)}${coursePreviewEnabled?"&view=authoring":""}`),authoringStore.getDraft(teacherCourseId)]).then(([loaded,authoring])=>{
         if(!alive)return;
         const {base,state,revision}=restoreDraft(loaded.course,authoring,coursePreviewEnabled);
         const runtime=authoring.draft?.previewRuntime??base;
@@ -154,7 +164,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
       setRecoveryChecked(true);
     });
     return () => { alive = false; };
-  }, [briefMessageId,isTeacher,teacherCourseId,checkpointKey,session.userId]);
+  }, [briefMessageId,isTeacher,teacherCourseId,checkpointKey,session.userId,authoringStore]);
   useEffect(() => {
     let alive = true;
     if (!resolver) { setGoldenReference(null); return () => { alive = false; }; }
@@ -261,7 +271,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
         const {runtime,state}=coursePreviewEnabled
           ? teacherDraft(outline,graph,persistedRuntime && teacherState ? {runtime:persistedRuntime,state:teacherState} : undefined)
           : {runtime:outline,state:emptyCourseAuthoringDraft(courseId)};
-        const saved=await saveCourseDraft(applicationServices.courseAuthoringDraftRepository,runtime,state,draftRevision);
+        const saved=await authority.save(()=>saveCourseDraft(applicationServices.courseAuthoringDraftRepository,runtime,state,draftRevision));
         setTeacherState(state);
         setDraftCourseId(courseId);setPersistedRuntime(runtime);setDraftRevision(saved.revision);setPublishValidation(creatorPublishValidation(runtime));setConfirmedThrough(3);setStageIndex(4);
         if(!draftCourseId)navigate(`/teaching/create?courseId=${encodeURIComponent(courseId)}`,{replace:true});return;
@@ -302,7 +312,7 @@ export function CourseCreationWorkspacePage({ session, onLogout, resolver, entry
     if (!draftCourseId || published) return;
     setPublishing(true); setAssistantError("");
     try {
-      if(isTeacher)await applicationServices.courseAuthoringDraftRepository.publish(draftCourseId,draftRevision,readinessDigest);
+      if(isTeacher)await authority.run(()=>applicationServices.courseAuthoringDraftRepository.publish(draftCourseId,draftRevision,readinessDigest),"publish");
       else await apiRequest("/api/courses", { method: "PATCH", body: JSON.stringify({ courseId: draftCourseId, lifecycle: "published", readinessDigest }) });
       const loaded = await apiRequest<{ course: CourseRuntimeData }>(`/api/courses?id=${encodeURIComponent(draftCourseId)}`);
       setPersistedRuntime(loaded.course); setPublished(true); setConfirmedThrough(5);

@@ -43,15 +43,24 @@ import { courseMap,teachingOrder, type ClassCourseMap } from "./courseMap";
 import { ClassCourseCanvas } from "./ClassCourseCanvas";
 import {draftTask} from "./courseSimulation";
 import type { PracticeTask } from "./model";
+import {AuthoringAccess,useAuthoringAccess} from "../authoring/AuthoringAccess";
 import {classRequest,useClassData} from "./client";
 
 import { PublishPanel } from "./PublishPanel";
 import "./classroom.css";
 
-const repo = applicationServices.courseAuthoringDraftRepository;
 export function ClassCourseEditor({owner}:{owner:string}) {
-  const { courseId = "" } = useParams(),
-    [data, load] = useState<{
+  const {courseId=""}=useParams();
+  const [params]=useSearchParams();
+  return <AuthoringAccess actor={owner} courseId={courseId} preview={params.has("student") || params.has("preview")}>
+    <OpenCourse owner={owner} courseId={courseId}/>
+  </AuthoringAccess>;
+}
+
+function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
+  const scope=useAuthoringAccess();
+  const repo=useMemo(()=>scope.draftStore(applicationServices.courseAuthoringDraftRepository),[scope]);
+  const [data, load] = useState<{
       base: CourseRuntimeData;
       state: CourseAuthoringDraftState;
       revision: number;
@@ -75,9 +84,9 @@ export function ClassCourseEditor({owner}:{owner:string}) {
     return () => {
       live = false;
     };
-  }, [courseId]);
+  }, [courseId,repo]);
   return data && data.base.course.id === courseId ? (
-    <Editor owner={owner} key={courseId} {...data} />
+    <Editor owner={owner} repo={repo} {...data} />
   ) : (
     <main className="cw-page">
       <Link to="/teaching">教学管理</Link>
@@ -86,11 +95,11 @@ export function ClassCourseEditor({owner}:{owner:string}) {
   );
 }
 function Editor({
-  owner,base,
+  owner,base,repo,
   state: initial,
   revision: initialRevision,
 }: {
-  owner:string; base: CourseRuntimeData;
+  owner:string; base: CourseRuntimeData; repo:typeof applicationServices.courseAuthoringDraftRepository;
   state: CourseAuthoringDraftState;
   revision: number;
 }) {

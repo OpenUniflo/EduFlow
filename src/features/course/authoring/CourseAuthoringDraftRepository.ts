@@ -9,7 +9,11 @@ export type PersistedCourseAuthoringDraft = {
   updatedAt: string;
 };
 
+export type CourseAuthoringAccess = {
+  actor:string; courseId:string; courseRevision:string; canEdit:boolean; canPublish:boolean;
+};
 export type CourseAuthoringDraftRead = {
+  authority?:CourseAuthoringAccess;
   draft: PersistedCourseAuthoringDraft | null;
   /** Published paths used as the complete base for a course-scoped Micro edit. */
   baseMicroPaths: MicroLearningPath[];

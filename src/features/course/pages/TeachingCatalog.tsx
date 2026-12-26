@@ -1,10 +1,10 @@
 import { pointLabel } from "../classroom/labels";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLayoutEffect,useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TeachingShelf, type CatalogCourse } from "./TeachingShelf";
 import { Link, useNavigate } from "react-router-dom";
 
-import { apiRequest } from "@/shared/api/apiClient";
-import { useClassData } from "../classroom/client";
+import { apiRequest,ApiRequestError } from "@/shared/api/apiClient";
+import type {useClassData} from "../classroom/client";
 import type { MockSession } from "@/features/auth/types";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import "./courseManagement.css";
@@ -12,22 +12,15 @@ import "./courseManagement.css";
 export function TeachingCatalog({
   session,
   children,
-  revision,
+  result,
   onLifecycle,
 }: {
   session: MockSession;
   children: ReactNode;
-  revision: number;
+  result:ReturnType<typeof useClassData<{courses:CatalogCourse[];learningPoints?:boolean}>>;
   onLifecycle(id: string, lifecycle: CatalogCourse["lifecycle"]): void;
 }) {
   const [filter, setFilter] = useState("全部");
-  const result = useClassData<{ courses: CatalogCourse[];learningPoints?:boolean }>(
-    "owned-courses",
-    {},
-    revision,
-    true,
-    session.userId,
-  );
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -37,6 +30,11 @@ export function TeachingCatalog({
     kind: "copy" | "archive" | "restore";
     course: CatalogCourse;
   }>();
+  const current=pending && result.data?.courses.find(c=>c.id===pending.course.id &&
+    c.lifecycle===pending.course.lifecycle && c.revision===pending.course.revision);
+  useLayoutEffect(()=>{
+    if(pending && !current && result.data)confirmDialog.current?.close();
+  },[pending,current,result.data]);
   function ask(
     course: CatalogCourse,
     kind: NonNullable<typeof pending>["kind"],
@@ -53,8 +51,9 @@ export function TeachingCatalog({
         : "归档课程";
   async function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!pending || busy) return;
-    const { course, kind } = pending;
+    if (!pending || busy || !current) return;
+    const {kind}=pending;
+    const course=current;
     setBusy(true);
     setError("");
     try {
@@ -85,6 +84,7 @@ export function TeachingCatalog({
         onLifecycle(course.id, result.lifecycle);
       }
     } catch (e) {
+      if(e instanceof ApiRequestError && (e.status===403 || e.status===404))result.reload();
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -146,7 +146,7 @@ export function TeachingCatalog({
         >
           <form onSubmit={apply}>
             <h2 id="course-action">{action}</h2>
-            <strong>{pending?.course.title}</strong>
+            <strong>{current?.title ?? "正在核对课程权限…"}</strong>
             <p>
               {pending?.kind === "copy"
                 ? `复制章节、${pointLabel}和任务，生成独立草稿。班级关联和学生记录仅保留在原课程中。`
@@ -168,7 +168,7 @@ export function TeachingCatalog({
               >
                 取消
               </button>
-              <button disabled={busy} className="ef-ui-btn ef-ui-btn--primary">
+              <button disabled={busy || !current} className="ef-ui-btn ef-ui-btn--primary">
                 {busy ? "处理中…" : action}
               </button>
             </footer>
