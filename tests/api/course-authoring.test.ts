@@ -44,8 +44,8 @@ function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", own
         writes(args);
         return {data:{revision:(draft?.revision??0)+1,updatedAt:"2026-08-25T00:00:00.000Z"},error:null};
       }
-      if(name === "preview_course_assessment_readiness") {
-        expect(args).toEqual({p_course:"course",p_revision:1});
+      if(name === "preview_owned_course_readiness") {
+        expect(args).toEqual({p_course:"course",p_revision:1,p_actor:actor});
         return queryResult([{node_id:"knowledge",id:"criterion",version:1,title:"Goal",teaching:true,independent_check:true,work:[]}]);
       }
       if(name === "reusable_point_revisions") return resolvePoint(actor,"knowledge",args);

@@ -320,4 +320,53 @@ revoke all on function public.publish_owned_course_draft(text,integer,uuid),
   public.publish_platform_tasks(text,integer,uuid,jsonb,jsonb,jsonb) from public,anon,authenticated;
 grant execute on function public.publish_owned_course_draft(text,integer,uuid),
   public.publish_platform_tasks(text,integer,uuid,jsonb,jsonb,jsonb) to service_role;
+-- The ordinary report and copy report both simulate publication in a
+-- rollback block. Only this actor-bound entry may invoke those blocks.
+create function public.preview_owned_course_readiness(p_course text,p_revision integer,p_actor uuid,
+  p_copy jsonb default null)
+returns table(node_id text,id text,version integer,title text,teaching boolean,independent_check boolean,work jsonb)
+language plpgsql security definer set search_path='' as $$
+begin
+  perform private.lock_owned_course_draft(p_actor,p_course,p_revision);
+  if p_copy is null then
+    return query select r.* from public.preview_course_assessment_readiness(p_course,p_revision) r;
+  else
+    return query select r.* from public.preview_public_copies(p_course,p_revision,p_actor,p_copy) r;
+  end if;
+end $$;
+revoke all on function public.preview_owned_course_readiness(text,integer,uuid,jsonb)
+  from public,anon,authenticated;
+grant execute on function public.preview_owned_course_readiness(text,integer,uuid,jsonb) to service_role;
+-- A row lock requires UPDATE privilege even for SELECT ... FOR SHARE.
+-- Preserve the existing invoker publication and its membership, version and
+-- task checks. Acquire only the original teacher's draft lock as the owner.
+create function public.lock_class_publication_draft(p_actor uuid,p_class uuid,p_course text,p_revision integer)
+returns void language plpgsql security definer set search_path='' as $$
+begin
+  -- The parent command already holds the classroom lock. From here use the
+  -- same order as a save or a transfer: profile, then course, then draft.
+  perform from public.teaching_classes where id=p_class and teacher_id=p_actor for share;
+  if not found then raise insufficient_privilege; end if;
+  perform from public.profiles where id=p_actor and role in ('teacher','admin') for share;
+  if not found then raise insufficient_privilege; end if;
+  perform from public.courses where id=p_course and author_user_id=p_actor and lifecycle<>'archived' for share;
+  if not found then raise insufficient_privilege; end if;
+  perform from public.course_authoring_drafts where course_id=p_course and author_user_id=p_actor
+    and revision=p_revision for share;
+  if not found then raise serialization_failure; end if;
+end $$;
+revoke all on function public.lock_class_publication_draft(uuid,uuid,text,integer) from public,anon,authenticated;
+grant execute on function public.lock_class_publication_draft(uuid,uuid,text,integer) to service_role;
+
+do $locks$
+declare
+  body text:=pg_get_functiondef('public.publish_class_tasks(uuid,uuid,text,integer,jsonb,jsonb,text,uuid[],uuid)'::regprocedure);
+  scope constant text:='perform 1 from public.courses where id=p_course and author_user_id=p_actor for share;';
+  draft constant text:='select payload into locked_draft from public.course_authoring_drafts where course_id=p_course and revision=p_revision and author_user_id=p_actor';
+begin
+  if position(scope in body)=0 or position(draft||' for share;' in body)=0 then
+    raise exception 'Unexpected class publication lock sequence'; end if;
+  body:=replace(body,scope,'perform public.lock_class_publication_draft(p_actor,p_class,p_course,p_revision);');
+  execute replace(body,draft||' for share;',draft||';');
+end $locks$;
 notify pgrst,'reload schema';

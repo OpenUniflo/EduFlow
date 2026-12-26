@@ -18,13 +18,13 @@ export function microEditConflict(message:string) {
 }
 
 export async function courseReadiness(client: SupabaseClient, courseId: string, draft: boolean, expectedRevision?: number, prepared?:Awaited<ReturnType<typeof buildCourseRelease>>,actor?:string) {
-  let author:string|undefined;
   let replacementRevision: number | undefined;
   let nodes: string[] | null = null;
   if (draft) {
+    if(!actor) throw new ApiError(403,"course_edit_required","请登录后重新核对课程。");
     const saved = await client.from("course_authoring_drafts").select("revision,payload,author_user_id").eq("course_id", courseId).maybeSingle();
     if (saved.error) throw saved.error;
-    if (actor && saved.data && saved.data.author_user_id!==actor) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
+    if (saved.data && saved.data.author_user_id!==actor) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
     if (expectedRevision !== undefined && saved.data?.revision !== expectedRevision)
       throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请刷新后重新检查。");
     if (saved.data?.payload?.previewRuntime || saved.data?.payload?.state?.microPathsEdited === true) replacementRevision = saved.data.revision;
@@ -34,8 +34,7 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
       const course = await client.from("courses").select("course_type,class_scoped").eq("id",courseId).single();
       const row = dataOrThrow(course.data,course.error,"Course publication scope");
       if (row?.course_type === "standard" && !row.class_scoped) {
-        author=saved.data!.author_user_id;
-        prepared ??= await buildCourseRelease(client,saved.data!.author_user_id,courseId,"public",saved.data!.revision);
+        prepared ??= await buildCourseRelease(client,actor,courseId,"public",saved.data!.revision);
       }
     }
   }
@@ -44,9 +43,10 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
   for (let offset=0; ; offset+=500) {
     const query = replacementRevision === undefined
       ? client.rpc("course_assessment_readiness",{p_course:courseId,p_nodes:nodes})
-      : prepared?.publicCopy ? client.rpc("preview_public_copies",{p_course:courseId,p_revision:replacementRevision,p_actor:author,p_copy:prepared.publicCopy})
-      : client.rpc("preview_course_assessment_readiness",{p_course:courseId,p_revision:replacementRevision});
+      : client.rpc("preview_owned_course_readiness",{p_course:courseId,p_revision:replacementRevision,
+          p_actor:actor,...(prepared?.publicCopy?{p_copy:prepared.publicCopy}:{})});
     const result = await query.order("node_id").order("id").range(offset,offset+499);
+    if(result.error?.code==="42501")throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
     if(result.error?.code==="40001")throw new ApiError(409,"copy_changed","副本、来源许可或受众已变更，请重新核对。");
     if (replacementRevision !== undefined && result.error?.code === "PT409")
       throw microEditConflict(result.error.message);

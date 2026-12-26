@@ -1485,7 +1485,7 @@ async function run() {
       await save(2);
       await call(teacher,"recover-point",id,undefined,404,sample);
       assert.equal((await find(teacher)).revisionId,restored.revisionId);
-      const readiness=await courseReadiness(client,sample,true);
+      const readiness=await courseReadiness(client,sample,true,undefined,undefined,teacher);
       await call(teacher,"publish-platform",null,{expectedRevision:3,readinessDigest:readiness.digest},200,sample);
       assert.equal(query(`select scope from public.knowledge_nodes where id='${id}'`),"user");
       assert.equal(query(`select count(*) from public.curriculum_coverages c join public.knowledge_nodes n on n.id=c.node_id
@@ -1518,7 +1518,7 @@ async function run() {
       assert.equal(query(`select count(*) from public.course_assignments where course_id='${sample}'`),"0");
       assignment.expectedOutput="Sample";
       await call(teacher,"save",null,{expectedRevision:1,state,previewRuntime:rt},200,sample);
-      const readiness=await courseReadiness(client,sample,true);
+      const readiness=await courseReadiness(client,sample,true,undefined,undefined,teacher);
       await call(teacher,"publish-platform",null,{expectedRevision:2,readinessDigest:readiness.digest},200,sample);
       const settings=JSON.parse(query(`select practice_settings from public.course_assignments where course_id='${sample}'`));
       assert.equal(settings.minimumRuns,3);
@@ -1537,7 +1537,7 @@ async function run() {
         {taskId:practiceId,outputId:"answer",input:"answer",required:true}]}}],
       assignmentDependencies:[{id:crypto.randomUUID(),courseId:standalone,sourceAssignmentId:needsOutput,targetAssignmentId:practiceId,strength:"hard"}]};
     await call(teacher,"save",null,{expectedRevision:1,state:authoring,previewRuntime:cycle},200,standalone);
-    await assert.rejects(courseReadiness(client,standalone,true),/互相等待/);
+    await assert.rejects(courseReadiness(client,standalone,true,undefined,undefined,teacher),/互相等待/);
     const deadlock=await call(teacher,"publish-platform",null,{expectedRevision:2},422,standalone);
     assert.equal(deadlock.error.code,"invalid_task_settings");
     assert.equal(query(`select count(*) from public.knowledge_nodes where id='${practicePoint}'`),"0");
@@ -1563,7 +1563,7 @@ async function run() {
     const publish={expectedRevision:3};
     await call(other,"publish-platform",null,publish,404,standalone);
     await call(teacher,"publish-platform",null,publish,409,standalone);
-    const report=await courseReadiness(client,standalone,true);
+    const report=await courseReadiness(client,standalone,true,undefined,undefined,teacher);
     assert.equal(report.total,compareScopesOnly?1:2);
     assert.equal(query(`select lifecycle from public.courses where id='${standalone}'`),"draft");
     const released=await call(teacher,"publish-platform",null,{...publish,readinessDigest:report.digest},200,standalone);
@@ -1710,7 +1710,7 @@ async function run() {
       addedKnowledgeCandidates:[firstRead,lastRead].map(id=>({id,title:"Reading",description:"Body",chapterId:"ch"})),
       addedDependencies:[{id:localEdge,source:firstRead,target:lastRead,relation:"prerequisite",strength:"hard",reason:"Required"}]};
     const stage=await call(teacher,"save",null,{expectedRevision:stagedPractice.revision,state:readState,previewRuntime:replacement},200,standalone);
-    const reviewed=await courseReadiness(client,standalone,true);
+    const reviewed=await courseReadiness(client,standalone,true,undefined,undefined,teacher);
     await call(teacher,"publish-platform",null,{expectedRevision:stage.revision,readinessDigest:report.digest},409,standalone);
     assert.equal(historyFacts(),oldFacts);
     const nextEdition=await call(teacher,"publish-platform",null,{expectedRevision:stage.revision,readinessDigest:reviewed.digest},200,standalone);
@@ -1837,7 +1837,7 @@ async function run() {
       {...replacement,curriculumCoverages:replacement.curriculumCoverages.slice(0,1)},()=>copyId);
     const forkRuntime=applyCourseAuthoringDraft({...replacement,curriculumCoverages:replacement.curriculumCoverages.slice(0,1)},independent);
     const savedCopy=await call(teacher,"save",null,{expectedRevision:0,state:independent,previewRuntime:forkRuntime},200,standalone);
-    const publicReview=await courseReadiness(client,standalone,true);
+    const publicReview=await courseReadiness(client,standalone,true,undefined,undefined,teacher);
     assert.equal(query(`select scope from public.knowledge_nodes where id='${copyId}'`),"user");
     const confirmation={expectedRevision:savedCopy.revision,readinessDigest:publicReview.digest};
     await call(teacher,"publish-platform",null,confirmation,409,standalone);
@@ -1858,7 +1858,7 @@ async function run() {
     const edit=await call(teacher,"save",null,{expectedRevision:0,state:editState,previewRuntime:editRuntime},200,standalone);
     await call(teacher,"publish",null,{...publication,course:standalone,revision:edit.revision,taskIds:[],expectedRounds:{},
       requestId:crypto.randomUUID()},200,standalone);
-    const reviewEdit=await courseReadiness(client,standalone,true);
+    const reviewEdit=await courseReadiness(client,standalone,true,undefined,undefined,teacher);
     await call(teacher,"publish-platform",null,{expectedRevision:edit.revision,readinessDigest:reviewEdit.digest},200,standalone);
     query(`begin;
       insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
