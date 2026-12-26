@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { expect, it, vi } from "vitest";
+import type { CompletionRule } from "@/shared/learning/assignmentCompletion";
 import type { MockSession } from "@/features/auth/types";
 import { StudentCourse } from "./StudentCourse";
 
@@ -10,9 +11,10 @@ const { reload, mine } = vi.hoisted(() => ({
   reload: vi.fn(),
   mine: { deliveries: [
     { classId: "a", courseId: "c", id: "issued", taskId: "t", title: "检查输入", revision: 1,
-      publishedAt: "2026-01-01", latest: { status: "submitted" } },
+      publishedAt: "2026-01-01", latest: { status: "submitted",created_at:"2026-01-02" },
+      completion: { source:"legacy-class",criterion:"submitted" } as CompletionRule },
     { classId: "b", courseId: "c", id: "other", taskId: "hidden", title: "其他班", revision: 1,
-      publishedAt: "2026-01-01", latest: null },
+      publishedAt: "2026-01-01", latest: null, completion:{source:"unknown"} as CompletionRule },
   ] },
 }));
 vi.mock("./client", () => ({
@@ -42,6 +44,9 @@ it("keeps old knowledge links closed, refreshes reviews and only opens assigned 
   ], { initialEntries: [base] });
   const host = document.createElement("div");
   const root = createRoot(host);
+  const original=mine.deliveries[0];
+  vi.spyOn(Element.prototype,"clientWidth","get").mockReturnValue(720);
+  vi.stubGlobal("matchMedia",()=>({matches:false,addEventListener() {},removeEventListener() {}}));
   try {
     await act(async () => root.render(<RouterProvider router={router} />));
     expect(host.textContent).toContain("已完成 1 / 1");
@@ -59,7 +64,12 @@ it("keeps old knowledge links closed, refreshes reviews and only opens assigned 
     expect(host.textContent).toContain("已完成 1 / 1");
     await act(async () => { await router.navigate(base + "&task=other"); });
     expect(host.textContent).toContain("此任务不属于当前班级课程");
+    mine.deliveries[0]={...original,completion:{source:"unknown"}};
+    await act(async () => { await router.navigate(base); });
+    expect(host.textContent).toContain("已完成 0 / 1");
+    expect(host.textContent).toContain("完成条件待核对");
   } finally {
+    mine.deliveries[0]=original;
     await act(async () => root.unmount());
     router.dispose();
     vi.restoreAllMocks();

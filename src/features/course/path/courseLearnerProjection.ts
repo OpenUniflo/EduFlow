@@ -77,7 +77,8 @@ export function projectCourseProgress(input: {
   const statusByNode = new Map(input.records.map((record) => [record.nodeId, record.status as LearnerEvidenceStatus]));
   const assignmentStatus = new Map<string, AssignmentProgressStatus>();
   const defined=new Map(input.runtime.assignments.map(task=>[task.id,task.completionCriterion]));
-  for (const [assignmentId, state] of Object.entries(input.courseState?.assignmentStates ?? {})) {
+  const assignmentStates=input.courseState?.assignmentStates ?? {};
+  for (const [assignmentId, state] of Object.entries(assignmentStates)) {
     const status = practiceStatus(state,input.runtime.revision,defined.get(assignmentId));
     if (status) assignmentStatus.set(assignmentId, status as AssignmentProgressStatus);
   }
@@ -90,7 +91,7 @@ export function projectCourseProgress(input: {
   const scope = coursePositions({
     grantedAt:grant?.grantedAt && grant.revision===input.runtime.revision?Date.parse(grant.grantedAt):undefined,
     actor:input.courseState?.userId,release:input.runtime.course.id,revision:input.runtime.revision,
-    taskFacts:input.courseState?.assignmentStates,readingDates:input.courseState?.readingResults?.points,
+    taskFacts:assignmentStates,readingDates:input.courseState?.readingResults?.points,
     readings:positionReadings(input.runtime.editionMap,input.runtime.revision,input.courseState?.readingResults),
     ids:orderedNodeIds, knowledge:statusByNode, micro:microByNode, statuses:assignmentStatus,
     assignments:input.runtime.assignments, coverages:input.runtime.assignmentCoverages,
@@ -102,7 +103,7 @@ export function projectCourseProgress(input: {
     accessiblePoints:scope.accessible,
     assignments: input.runtime.assignments.map((assignment) => ({
       assignmentId: assignment.id, title: assignment.title, order: assignment.order,
-      estimatedMinutes: assignment.estimatedMinutes, pointPlacement:assignment.pointPlacement, completionCriterion:practiceCriterion(assignment.completionCriterion,input.courseState?.assignmentStates[assignment.id]), assignment
+      estimatedMinutes: assignment.estimatedMinutes, pointPlacement:assignment.pointPlacement, completionCriterion:practiceCriterion(assignment.completionCriterion,assignmentStates[assignment.id]), assignment
     })),
     coverages: input.runtime.assignmentCoverages,
     dependencies: input.runtime.assignmentDependencies,

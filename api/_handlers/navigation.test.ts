@@ -68,14 +68,14 @@ function responseRecorder() {
   return { response, statusCode: () => statusCode, body: () => body };
 }
 
-function clients(tableRows: Record<string, Row[]>) {
+function clients(tableRows: Record<string, Row[]>,rpc?:(name:string,args:Row)=>ReturnType<typeof query>) {
   tableRows.courses ??= [{ id:"course", title:"测试课程", course_type:"standard" }];
   tableRows.personal_course_route_versions = [{ id: 'version-1', user_id: 'learner', course_id: 'course', route_id: 'route', version_number: 1, source: 'initial', include_node_ids: [], exclude_node_ids: [], snapshot: {}, structure_fingerprint: 'fixture', created_at: '2026-10-02' }];
   const active = tableRows.personal_course_route_versions[0];
   tableRows.personal_course_routes = [{ user_id: active.user_id, course_id: active.course_id, active_version_id: active.id, version: active }];
   const navigationDecisions: Row[] = [];
   const userClient = { from: (table: string) => query((tableRows[table] ?? []).map(row => table === "knowledge_nodes" ? { status: "active", ...row } : row)) };
-  const serverClient = { from: (table: string) => query(table === "navigation_decisions" ? navigationDecisions : (tableRows[table] ?? []), navigationDecisions) };
+  const serverClient = { rpc, from: (table: string) => query(table === "navigation_decisions" ? navigationDecisions : (tableRows[table] ?? []), navigationDecisions) };
   createUserSupabase.mockResolvedValue({ client: userClient, user: { id: "learner" }, token: "bearer" });
   createServerSupabase.mockReturnValue(serverClient);
   return { userClient };
@@ -229,10 +229,39 @@ describe("Navigation authority pagination", () => {
         { id: "zz-other-course", user_id: "learner", course_id: "other", assignment_id: "practice", outcome: "failed", evaluated_at: evaluatedAt, version: 1 }
       ]
     };
-    clients(tableRows);
-    const recorder = responseRecorder();
-    await handler({ method: "GET", query: { courseId: "course" }, headers: { authorization: "Bearer valid" } } as unknown as VercelRequest, recorder.response);
-    expect(recorder.statusCode()).toBe(200);
-    expect(recorder.body()).toMatchObject({ nextAction: { kind: "next", reasonCode: "course_route_complete" } });
+    const rpc=vi.fn((name:string,args:Row)=>{
+      expect(args).toEqual({p_actor:"learner",p_courses:["course"]});
+      if(name==="platform_course_editions")return query([]);
+      if(name==="issued_platform_micro")return query([{course_id:"course",course_revision:"v1",point_id:"target",binding:"legacy"}]);
+      if(name==="learner_practice_facts")return query(tableRows.practiceFacts??[]);
+      throw Error(name);
+    });
+    clients(tableRows,rpc);
+    async function read(){
+      const recorder=responseRecorder();
+      await handler({ method: "GET", query: { courseId: "course" }, headers: { authorization: "Bearer valid" } } as unknown as VercelRequest, recorder.response);
+      expect(recorder.statusCode()).toBe(200);
+      return recorder.body();
+    }
+    // Unattached results, including the highest id at this instant, cannot finish a task.
+    expect(await read()).toMatchObject({nextAction:{kind:"practice",resourceId:"practice"}});
+    tableRows.courses=[{...tableRows.courses[0],revision:"v1",lifecycle:"published",class_scoped:false}];
+    Object.assign(tableRows.course_assignments[0],{completion_criterion:"accepted",title:"Exercise",acceptance_criteria:["Original"]});
+    const scoped={user_id:"learner",course_id:"course",assignment_id:"practice"};
+    tableRows.learning_attempts=[{...scoped,id:"previous",attempt_number:1},{...scoped,id:"current",attempt_number:2}];
+    const [old,first]=tableRows.performance_results;
+    old.attempt_id="previous";
+    first.attempt_id="current";
+    tableRows.user_assignment_states=[{...scoped,status:"accepted",updated_at:evaluatedAt}];
+    const fact={course_id:"course",assignment_id:"practice",revision:"v1",task_term:"accepted",attempt_term:"accepted",
+      matched:true,attempt_present:true,state_status:"accepted",state_updated_at:evaluatedAt,submitted_at:evaluatedAt,reviewed_at:evaluatedAt};
+    // Even an accepted state needs the matching current result from the scoped reader.
+    tableRows.practiceFacts=[{...fact,result_outcome:first.outcome}];
+    expect(await read()).toMatchObject({nextAction:{kind:"remediation",reasonCode:"course_waiting"}});
+    const current={...first,id:"0-current",outcome:"passed",version:2};
+    tableRows.performance_results.push(current);
+    tableRows.practiceFacts=[{...fact,result_outcome:current.outcome}];
+    expect(await read()).toMatchObject({ nextAction: { kind: "next", reasonCode: "course_route_complete" } });
+    expect(rpc).toHaveBeenCalledWith("learner_practice_facts",{p_actor:"learner",p_courses:["course"]});
   });
 });

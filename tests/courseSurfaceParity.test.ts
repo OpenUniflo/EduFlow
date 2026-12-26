@@ -43,7 +43,8 @@ it("A54 reading counts only in the assigned edition and unlocks the next point",
   const course={...runtime,editionMap,assignments:runtime.assignments.slice(1)};
   for(const revision of ["old",runtime.revision]){
     const current=revision===runtime.revision;
-    const courseState={readingResults:{revision,points:{a:"2026-01-01"}}} as never;
+    const courseState={userId:"sample",courseId:course.course.id,isActive:true,updatedAt:"2026-01-01",
+      assignmentStates:{},materialStates:{},readingResults:{revision,points:{a:"2026-01-01"}}};
     const progress=projectCourseProgress({runtime:course,records:[],courseState});
     expect(progress.requiredNodeIds).toEqual(["a","b"]);
     expect(progress.completedIds.has("a")).toBe(current);

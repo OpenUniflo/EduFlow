@@ -114,6 +114,9 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     assignmentStatuses,
     published: true
   });
+  // A learner can have a learned knowledge node and a receipt whose basis
+  // is still unknown. The legacy navigation path must also honor that wait.
+  const scopedNodeIds=enforceRequiredMicro ? nodeIds : nodeIds.filter(id=>scope.positions.get(id)?.unverified);
   const input: NavigationEngineInput = {
     courseId,
     targetNodeIds: route.effectiveTargetNodeIds,
@@ -123,7 +126,7 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     knowledgeStatuses: Object.fromEntries(states.map((row) => [text(row, "node_id"), text(row, "status") as NavigationKnowledgeStatus])),
     microPaths,enforceRequiredMicro,
     completedMicroPathIds: [...completedPaths],
-    ...(enforceRequiredMicro ? { coursePoints:Object.fromEntries(nodeIds.map(id=>[id,{
+    ...(scopedNodeIds.length ? { coursePoints:Object.fromEntries(scopedNodeIds.map(id=>[id,{
       inProgress:scope.positions.get(id)?.inProgress,readingDue:scope.positions.get(id)?.readingDue,
       nextTaskId:nextRequiredTask(scope.positions.get(id)!,routeAssignments),
       wait:scope.blocked.has(id)?"prerequisite":operationWait(scope.positions.get(id)!,task=>
