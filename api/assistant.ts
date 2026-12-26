@@ -165,9 +165,11 @@ async function mayReplay(rows: Row[], sessionId: string, sources?: ReplaySources
 async function persistAssistantExchange(client: Awaited<ReturnType<typeof createUserSupabase>>["client"], sessionId: string, turnId: string, userContent: string, assistantContent: string, context: AssistantContextSnapshot, structuredContent?: AssistantStructuredContent, userMessageKind: "utterance" | "action" = "utterance", assistantMessageKind: "utterance" | "goal_clarification" = "utterance", assistantParts?: TimelinePart[]) {
   const userParts: TimelinePart[] = [{ type: "text", text: userContent }];
   const parts = assistantParts ?? [{ type: "text" as const, text: assistantContent }];
+  // PostgREST fills absent keys with null when rows of one batch differ.
+  // Give both messages an ID and keep the learner's turn ID for retries.
   const write = await client.from("assistant_messages").insert([
     { id: turnId, session_id: sessionId, role: "user", content: userContent, message_kind: userMessageKind, parts: userParts, context_snapshot: context },
-    { session_id: sessionId, role: "assistant", content: assistantContent, message_kind: assistantMessageKind, parts, structured_content: structuredContent ?? null, context_snapshot: context }
+    { id: crypto.randomUUID(), session_id: sessionId, role: "assistant", content: assistantContent, message_kind: assistantMessageKind, parts, structured_content: structuredContent ?? null, context_snapshot: context }
   ]).select("*");
   const rows = dataOrThrow(write.data as Row[] | null, write.error, "Assistant structured exchange write");
   const assistantMessage = rows.find((row) => row.role === "assistant");
