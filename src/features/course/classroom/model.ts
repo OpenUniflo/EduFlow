@@ -167,13 +167,29 @@ export function practiceMetrics(runs: PracticeRun[]): PracticeMetrics {
       : 0,
   };
 }
-export function missingPracticeCases(
-  task: PracticeSettings,
-  runs: PracticeRun[],
+/** Coverage and the minimum number of distinct runs are independent.
+ * Adapters also verify the launch context or compare the historical case input. */
+export function caseSelectionComplete<T extends {caseId:string;runId:string}>(
+  task:PracticeSettings, runs:readonly T[], matches:(run:T,sample:PracticeCase)=>boolean,
 ) {
-  return task.cases.filter(
-    (c) => !runs.some((r) => r.caseId === c.id && sameCaseInput(c.input,r.input,sameInput)),
-  );
+  if(runs.length<task.minimumRuns || runs.length>12)return false;
+  const byId=new Map(task.cases.map(sample=>[sample.id,sample]));
+  if(byId.size!==task.cases.length)return false;
+  const seen=new Set<string>();
+  const covered=new Set<string>();
+  for(const run of runs){
+    const sample=byId.get(run.caseId);
+    if(!run.runId || seen.has(run.runId) || !sample || !matches(run,sample))return false;
+    seen.add(run.runId);
+    covered.add(run.caseId);
+  }
+  return covered.size===byId.size;
+}
+
+export function selectedPracticeRuns(task:PracticeSettings,runs:readonly PracticeRun[],revision?:number) {
+  return caseSelectionComplete(task,runs,(run,sample)=>
+    (revision===undefined || run.document.definition.revision===revision) &&
+    sameCaseInput(sample.input,run.input,sameInput));
 }
 
 export type StudentDelivery = RoundInfo & {

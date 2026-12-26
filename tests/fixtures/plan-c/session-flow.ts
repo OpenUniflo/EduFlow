@@ -2195,6 +2195,9 @@ async function run() {
           const earlier=await bindRun({...results[0],input:inputs,outputInputs:sources,document:{definition}},sources);
           await call(student,"learning",null,{...operation,practiceRun:[run]},409);
           await call(student,"learning",null,{...operation,practiceRun:[{...earlier,fields:corrupted.fields},run]},409);
+          const mixed={...browserArtifact,caseResults:[{...results[0],revision:2},results[1]]};
+          await call(student,"learning",null,{...operation,response:{...operation.response,browserArtifact:mixed},
+            practiceRun:[{...earlier,revision:2},run]},409);
           const receipt=await call(student,"learning",null,{...operation,practiceRun:[earlier,run]});
           console.log("PASS A73 verify selected execution and submitted case independently, reject mismatched fingerprints");
           const review=await call(teacher,"learning",{reviewAttemptId:receipt.attemptId},undefined,200,platform);

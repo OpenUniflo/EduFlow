@@ -8,7 +8,7 @@ import { z } from "zod";
 import { ApiError } from "./http.js";
 import { workflowSecretProjection } from "./workflowV2Protocol.js";
 import {
-  missingPracticeCases,
+  selectedPracticeRuns,
   practiceMetrics,
   sameInput,
   type PracticeRun,
@@ -163,11 +163,7 @@ export function validateClassRuns(task: PracticeTask, value: unknown, releaseId?
   const runs = (parsed.data as unknown as PracticeRun[]).map(submissionRun);
   if (runs.some(run => run.document.definition.workflowId !== runs[0].document.definition.workflowId))
     throw new ApiError(422, "mixed_workflows", "请选择同一个工作流的案例运行。");
-  if (
-    new Set(runs.map((r) => r.runId)).size !== runs.length ||
-    runs.length < task.minimumRuns ||
-    missingPracticeCases(task, runs).length
-  )
+  if (!selectedPracticeRuns(task,runs))
     throw new ApiError(
       422,
       "incomplete_cases",

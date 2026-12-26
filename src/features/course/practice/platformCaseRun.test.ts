@@ -80,3 +80,10 @@ it("drops retired runs from both input groups only within the refreshed scope",(
     .toEqual({current:[],outputs:[newer.row]});
   expect(refresh([])).toEqual([other,previous]);
 });
+
+it("does not carry a prior case across a revision with the same execution shape",()=>{
+  const first=choice("one","v1"), second=choice("two","v1","two");
+  first.row.document.definition.revision=1;
+  second.row.document.definition.revision=2;
+  expect(addCaseSelection([first],second,true)).toEqual([second]);
+});

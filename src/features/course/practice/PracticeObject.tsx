@@ -9,7 +9,7 @@ import {addCaseSelection,localPlatformCases,platformRunLists,reconcileCaseHistor
 import {PlatformCases} from "./PlatformCases";
 import {openOutputWorkflow} from "../classroom/taskReview";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
-import {missingPracticeCases} from "../classroom/model";
+import {selectedPracticeRuns} from "../classroom/model";
 import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
 import {usePracticeInputs,type OutputContext} from "../classroom/usePracticeInputs";
 import {classRequest} from "../classroom/client";
@@ -576,8 +576,8 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const {current:matches,outputs:outputRuns}=platformRunLists(choices,scopeKey,activeWork,caseScope?.releaseId,linked.inputs);
   const matchingRun=matches[matches.length-1];
   const rows=matches.map(item=>item.row);
-  const completeCases=!scopedCases || (caseScope && rows.length>=caseScope.task.minimumRuns && rows.length<=12 &&
-    !missingPracticeCases(caseScope.task,rows).length);
+  const completeCases=!scopedCases || (caseScope && matchingRun &&
+    selectedPracticeRuns(caseScope.task,rows,matchingRun.row.document.definition.revision));
   const caseResults=scopedCases && caseScope ? rows.map(row=>({
     caseId:row.caseId,runId:row.runId,revision:row.document.definition.revision,
     name:caseScope.task.cases.find(c=>c.id===row.caseId)?.name??"",output:row.output,

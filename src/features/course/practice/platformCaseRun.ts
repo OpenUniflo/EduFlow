@@ -67,6 +67,7 @@ export function addCaseSelection(selected: CaseSelection[], next: CaseSelection,
     item.run.workflowId === next.run.workflowId &&
     item.run.launchContext?.releaseId === next.run.launchContext?.releaseId &&
     (additional || item.row.caseId !== next.row.caseId || !sameInput(item.row.outputInputs, next.row.outputInputs)) &&
+    item.row.document.definition.revision===next.row.document.definition.revision &&
     sameInput(shape(item), definition)
   );
   return [...retained, next];

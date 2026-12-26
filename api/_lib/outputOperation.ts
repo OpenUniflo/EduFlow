@@ -26,7 +26,7 @@ export function submittedBindings(raw:unknown,work:{workflowId:string;revision:n
   const cases=work.caseResults;
   if(!parsed.success || !cases || parsed.data.length!==cases.length)throw invalid();
   const last=parsed.data[parsed.data.length-1];
-  if(parsed.data.some((row,i)=>row.workflowId!==work.workflowId ||
+  if(parsed.data.some((row,i)=>row.workflowId!==work.workflowId || row.revision!==work.revision ||
     row.revision!==cases[i].revision || row.runId!==cases[i].runId ||
     row.caseId!==cases[i].caseId || !isDeepStrictEqual(row.fields,last.fields)))throw invalid();
   return last;

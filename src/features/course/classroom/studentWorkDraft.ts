@@ -1,6 +1,6 @@
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import {
-  missingPracticeCases,
+  selectedPracticeRuns,
   type PracticeDelivery,
   type PracticeDraft,
   type PracticeRun,
@@ -187,8 +187,7 @@ export function removePracticeRun(draft: PracticeDraft, runId: string): Practice
 
 export function practiceDraftReady(task: PracticeTask, draft?: PracticeDraft | null) {
   if (!draft?.workflowId) return false;
-  if (draft.runs.length < task.minimumRuns) return false;
-  if (missingPracticeCases(task, draft.runs).length) return false;
+  if (!selectedPracticeRuns(task,draft.runs)) return false;
   return draft.runs.every(
     (run) => run.document.definition.workflowId === draft.workflowId,
   );
