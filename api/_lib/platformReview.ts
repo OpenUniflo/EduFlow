@@ -191,7 +191,7 @@ export async function resolveReview(db:SupabaseClient,actor:string,id:string){
     return {audit:{attemptId:id,submittedAt:attempt.submitted_at,withdrawnAt:attempt.withdrawn_at}};
   }
   if(!resolved)throw unavailable();
-  return resolved;
+  return {entry:resolved};
 }
 
 /** A failed Action remains reviewable as history. Currentness is local to
@@ -205,7 +205,7 @@ async function resolveEntry(db:SupabaseClient,actor:string,id:string,attempt:Row
     if(!granted || granted.user_id!==attempt.user_id || granted.course_id!==attempt.course_id || granted.assignment_id!==attempt.assignment_id)return;
     const result=(await results(db,[id])).get(id);
     if(result?.outcome!=="pending")return;
-    return {entry:invitation(granted,result)};
+    return invitation(granted,result);
   }
   const course=String(attempt.course_id),assignment=String(attempt.assignment_id);
   let currentQuery=db.from("learning_attempts").select("id").eq("user_id",attempt.user_id)
@@ -222,5 +222,5 @@ async function resolveEntry(db:SupabaseClient,actor:string,id:string,attempt:Row
     (!state || dataOrThrow(state.data,state.error,"Current assignment")?.submitted_at===attempt.submitted_at);
   const result=latest.get(id);
   const {available,recorded}=(await proofAvailability(db,latest,true))(result,standards(attempt));
-  return {entry:describe(attempt,current,result,basis,available,false,recorded)};
+  return describe(attempt,current,result,basis,available,false,recorded);
 }
