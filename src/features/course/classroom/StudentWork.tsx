@@ -54,7 +54,6 @@ import {
 import "./classroom.css";
 type Selection = { outputInputs?:Record<string,string>;workflowId: string; caseId?: string };
 export function StudentTask({ owner, deliveryId, close }: { owner: string; deliveryId: string; close(): void }) {
-  const [params]=useSearchParams()
   const [refresh, reload] = useState(0);
   const result = useClassData<PracticeDelivery>(
     "delivery",
@@ -70,21 +69,32 @@ export function StudentTask({ owner, deliveryId, close }: { owner: string; deliv
         </p>
       </main>
     );
-  if (result.data.task.mode === "instruction") {
+  return <>
+    {result.checking && <p role="status">正在核对本轮任务…</p>}
+    <div hidden={result.checking} inert={result.checking} style={{display:result.checking?"none":"contents"}}>
+      <DeliveryTask key={JSON.stringify([owner,deliveryId,result.data.releaseId,!!result.data.blocked])}
+        owner={owner} deliveryId={deliveryId} close={close} delivery={result.data} refresh={()=>reload(n=>n+1)}/>
+    </div>
+  </>;
+}
+function DeliveryTask({owner,deliveryId,close,delivery,refresh}:{
+  owner:string;deliveryId:string;close():void;delivery:PracticeDelivery;refresh():void;
+}) {
+  const [params]=useSearchParams();
+  if (delivery.task.mode === "instruction") {
     const receipt = params.get("receipt");
     if (receipt) return <SubmittedWorkRoute key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
-    return <AnswerTask key={[owner,deliveryId,result.data.releaseId].join(":")} d={result.data} owner={owner} close={close}/>;
+    return <AnswerTask key={[owner,deliveryId,delivery.releaseId].join(":")} d={delivery} owner={owner} close={close}/>;
   }
-  if(!params.has("receipt")&&!params.has("canvas")&&result.data.latest&&deliveryActions(result.data).viewOnly)
-    return <ResultTask key={result.data.latest.id} d={result.data} owner={owner} close={close} refresh={()=>reload(n=>n+1)}/>;
-  if((result.data.task.guidance??result.data.task.rubric)&&!params.get("receipt"))return <AssessedTask key={owner+deliveryId+result.data.releaseId} owner={owner} d={result.data} close={close} refresh={()=>reload(n=>n+1)}/>
+  if(!params.has("receipt")&&delivery.latest&&deliveryActions(delivery).viewOnly)
+    return <ResultTask key={delivery.latest.id} d={delivery} owner={owner} close={close} refresh={refresh}/>;
+  if((delivery.task.guidance??delivery.task.rubric)&&!params.get("receipt"))return <AssessedTask owner={owner} d={delivery} close={close} refresh={refresh}/>
   return (
     <TaskWorkspace
-      key={[owner, deliveryId, result.data.releaseId].join(":")}
       owner={owner}
       close={close}
-      d={result.data}
-      refresh={() => reload((n) => n + 1)}
+      d={delivery}
+      refresh={refresh}
     />
   );
 }

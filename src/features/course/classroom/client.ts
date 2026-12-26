@@ -52,7 +52,8 @@ export function useClassData<T>(
   generation = 0,
   enabled = true,
   identity = "",
-): { data?: T; error?: string; reload(): void } {
+  retainWhileChecking = false,
+): { data?: T; error?: string; checking?:boolean; reload(): void } {
   const query = new URLSearchParams(params).toString();
   const [changes, refresh] = useState(0);
   const reload = useCallback(() => refresh(n => n + 1), []);
@@ -60,11 +61,13 @@ export function useClassData<T>(
     if (!enabled || !["counts","mine","delivery","groups","course-map","map-points","course-directory","platform-connections","recover-point","reusable-points"].includes(action)) return;
     return observeClasswork(reload);
   }, [enabled, action, reload]);
+  const keepEditor=retainWhileChecking && action==="mine" && !query && !!identity;
   const key =
     identity + ":" + action + "?" + query + "#" + generation +
-    (["map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
+    (!keepEditor && ["map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
   const [result, setResult] = useState<{
     key: string;
+    changes:number;
     data?: T;
     error?: string;
   }>();
@@ -75,12 +78,12 @@ export function useClassData<T>(
         ? readMapPages(identity,offset=>classRequest(action,{offset:String(offset)}),()=>live) as Promise<T>
         : classRequest<T>(action,Object.fromEntries(new URLSearchParams(query))))
         .then((data) => {
-          if (live) setResult({ key, data });
+          if (live) setResult({ key, changes, data });
         })
         .catch((e) => {
           if (live)
             setResult({
-              key,
+              key,changes,
               error: e instanceof Error ? e.message : "读取失败，请重试。",
             });
         });
@@ -88,7 +91,7 @@ export function useClassData<T>(
       live = false;
     };
   }, [action, key, query, enabled, changes, identity]);
-  return enabled && result?.key === key ? { ...result, reload } : { reload };
+  return enabled && result?.key === key ? { data:result.data,error:result.error,checking:result.changes!==changes,reload } : { reload };
 }
 export const statusText = (status?: string, started = false) =>
   status === "accepted"

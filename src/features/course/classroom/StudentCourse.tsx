@@ -47,7 +47,7 @@ type ClassroomEntry = { label: string; returnTo: string };
 // query, including on refresh and when switching rounds inside the task.
 function courseParams(params:URLSearchParams) {
   const next=new URLSearchParams(params);
-  for(const key of ["item","task","receipt"])next.delete(key);
+  for(const key of ["item","task","receipt","canvas"])next.delete(key);
   return next;
 }
 
@@ -75,12 +75,16 @@ export function StudentCourse({ session }: { session: MockSession }) {
     map: ClassCourseMap;
     revision: number;
   }>("course-map", { id: deliveryId }, 0, true, owner);
+  // A successful start also announces a roster refresh. Keep only this
+  // exact task mounted, inaccessible until both live checks return.
+  const taskRoute=activeId || params.get("item");
   const mine = useClassData<{ deliveries: StudentDelivery[]; access?: CourseAccess[] }>(
     "mine",
     {},
     0,
     true,
-    owner,
+    JSON.stringify([owner,deliveryId,taskRoute]),
+    !!taskRoute,
   );
   const rows = mine.data?.deliveries ?? [];
   const grants = mine.data?.access ?? [];
@@ -166,6 +170,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
       return next;
     }, { state: location.state });
   }
+  const checking=!!(mine.checking || mapQuery.checking);
   const active = scoped.find(row => row.id === requested);
   const earlier = [...byTask.values()]
     .filter((group) => !onMap.has(group[0].taskId))
@@ -289,12 +294,15 @@ export function StudentCourse({ session }: { session: MockSession }) {
         (active ? (
           <Suspense fallback={<p role="status">正在打开课程任务…</p>}>
             <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery}}>
+            {checking && <p role="status">正在核对班级与课程访问权限…</p>}
+            <div hidden={checking} inert={checking} style={{display:checking?"none":"contents"}}>
             <StudentTask
-              key={active.id}
+              key={JSON.stringify([owner,deliveryId,active.classId,active.courseId,active.taskId,active.id,active.roundId,active.revision])}
               owner={owner}
               deliveryId={active.id}
               close={closeTask}
             />
+            </div>
             </RoundContext.Provider>
           </Suspense>
         ) : (

@@ -77,7 +77,7 @@ export function AssessedTask({
   const active = useRef(false);
   const call = useRef(false);
   const launchInputs=useRef<Record<string,string>>({});
-  const canvas = params.get("canvas") === "1";
+  const canvas = params.get("canvas") === "1" && deliveryActions(d).canStart;
   const pending = loading !== "" || queue.length > 0;
   const blocked = uploading||pending || !progress || !!d.blocked;
   const historyRows = progress?.history ?? [];
