@@ -29,6 +29,8 @@ export function fallbackAssistantContext(pathname: string, search?:string): Assi
   if(entry && search!==undefined){
     const params=new URLSearchParams(search);
     const valid=(v:string|null)=>v && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,239}$/.test(v)?v:undefined;
+    if(["point","focus","chapter","lesson","position","task","receipt","station","nextRound","edition"]
+      .some(key=>params.getAll(key).length>1))return {workspace:"courses",experienceMode:"learn"};
     const delivery=valid(params.get("task"));
     if((!delivery && ["task","point","chapter","lesson","position"].some(key=>params.has(key) && !valid(params.get(key)))) ||
       (delivery && params.has("receipt") && !valid(params.get("receipt"))))return {workspace:"courses",experienceMode:"learn"};

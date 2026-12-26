@@ -3,6 +3,7 @@ import {assignedPracticePlaces,practiceAdvice,type PracticeAdvice} from "@/featu
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { readAccountData } from "@/shared/browser/accountStore";
+import { mentionDirectory } from "@/features/assistant/mentionDirectory";
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
 import { browserAI, browserFirstRelease } from "@/shared/browser/release";
 import { PanelRight } from "lucide-react";
@@ -837,6 +838,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   }
 
   const composer = <HomeComposer
+    key={session.userId} mentionDirectory={mentionDirectory}
     loadMentions={browserAI ? searchBrowserAssistantMentions : undefined}
     insertText={starter} insertKey={starter}
     contexts={contexts}

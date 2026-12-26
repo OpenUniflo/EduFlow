@@ -87,8 +87,10 @@ async function getContext(context: AssistantContextSnapshot, account: string) {
     return {classroom};
   }
   const selectedCourse = context.courseId ? applicationServices.courseRepository.getCourse(context.courseId) : null;
-  const positions=coursePreviewEnabled && selectedCourse && context.knowledgeId &&
-    (context.chapterId || context.lessonId || context.positionId) ?
+  if(coursePreviewEnabled && context.courseId && (!selectedCourse ||
+    context.chapterId && !selectedCourse.chapters.some(ch=>ch.id===context.chapterId) ||
+    !context.knowledgeId && (context.lessonId || context.positionId)))return {unavailable:true};
+  const positions=coursePreviewEnabled && selectedCourse && context.knowledgeId ?
     pointAddresses(selectedCourse).filter(p=>p.id===context.knowledgeId && matchesLocation(p,context)) : undefined;
   if(positions && !positions.length)return {unavailable:true};
   const selectedKnowledge = context.knowledgeId ? applicationServices.knowledgeRepository.getNode(context.knowledgeId, globalKnowledgeAccess) : null;

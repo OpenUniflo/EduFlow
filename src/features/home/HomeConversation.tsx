@@ -1,4 +1,5 @@
 import { showSocialPreview } from "@/shared/browser/socialPreview";
+import { mentionDirectory } from "@/features/assistant/mentionDirectory";
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
 import { browserAI } from "@/shared/browser/release";
 import { AlertTriangle, ArrowRight, PanelLeft, RefreshCw } from "lucide-react";
@@ -272,6 +273,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
           </div>
           {planningControl}
           <HomeComposer
+            key={session.userId} mentionDirectory={mentionDirectory}
             loadMentions={browserAI ? searchBrowserAssistantMentions : undefined}
             contexts={contexts}
             onRemoveContext={onRemoveContext}
@@ -338,7 +340,8 @@ export function HomeConversationSkeleton({ contexts, onRemoveContext, onSend, ti
         <div className="ef-home-skeleton-row"><span className="ef-home-skeleton-avatar" /><span className="ef-home-skeleton-line">正在准备回答…</span></div>
       </div>
       <div className="ef-home-composer">
-        <HomeComposer contexts={contexts} onRemoveContext={onRemoveContext} onSubmit={(value) => void onSend(value)} hint={<span>Enter 发送 · Shift + Enter 换行</span>} />
+        <HomeComposer mentionDirectory={mentionDirectory} loadMentions={browserAI ? searchBrowserAssistantMentions : undefined}
+          contexts={contexts} onRemoveContext={onRemoveContext} onSubmit={(value) => void onSend(value)} hint={<span>Enter 发送 · Shift + Enter 换行</span>} />
       </div>
     </div>
   </section>;

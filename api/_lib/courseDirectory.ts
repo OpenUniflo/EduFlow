@@ -59,10 +59,13 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
   for(const row of courses){
     const courseId=String(row.id), edition=editions.get(courseId);
     const course=String(edition?.content.courses.title??row.title);
-    const revision=String(edition?.revision??row.revision);
+    const revision=String(edition?.revision??row.revision??"");
     const base=entry({courseId,course,revision,title:course,kind:"course",path:"/courses/"+encodeURIComponent(courseId),
       meta:"自主学习 · "+courseEditionLabel(revision),updatedAt:String(row.updated_at)});
-    add(base);
+    // Keep stored mention keys stable. The address additionally pins the
+    // authorized version when followed from search or a tool result.
+    const link=(item:DirectoryItem)=>revision?{...item,path:item.path+"?"+new URLSearchParams({edition:revision})}:item;
+    add(link(base));
     const meta=base.meta+" · "+course;
     const point=({id:pointId,...place}:PointSection)=>add(entry({...base,kind:"knowledge",pointId,...place,
       meta:[meta,place.chapter,place.lesson].filter(Boolean).join(" · "),path:directoryPointPath(base.path,pointId,place,revision)}));
@@ -79,17 +82,16 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
     }
     for(const task of edition?.content.course_assignments??tasks.filter(t=>t.course_id===courseId)){
       const assignmentId=String(task.id);
-      add(entry({...base,kind:"task",title:String(task.title),meta,assignmentId,
-        path:practiceDestination({kind:"platform",courseId,assignmentId})}));
+      add(link(entry({...base,kind:"task",title:String(task.title),meta,assignmentId,
+        path:practiceDestination({kind:"platform",courseId,assignmentId})})));
     }
     for(const a of attempts.filter(r=>r.course_id===courseId)){
       const attemptId=String(a.id), assignmentId=String(a.assignment_id);
       const original=history.get(attemptId);
-      const title=original?.title??tasks.find(t=>t.course_id===courseId && t.id===assignmentId)?.title;
-      if(!title)continue;
-      const version=original?.revision??revision, name=original?.courseTitle??course;
+      const title=original?.title??"历史实践提交";
+      const version=original?.revision??"", name=original?.courseTitle??"原课程信息待核";
       add(entry({...base,kind:"task",title:String(title),course:name,revision:version,assignmentId,attemptId,
-        meta:"自主学习 · "+courseEditionLabel(version)+" · "+name+" · 第 "+a.attempt_number+" 次提交",updatedAt:String(a.submitted_at),
+        meta:"自主学习 · "+(courseEditionLabel(version)||"原版本待核")+" · "+name+" · 第 "+a.attempt_number+" 次提交",updatedAt:String(a.submitted_at),
         path:practiceDestination({kind:"platform",courseId,assignmentId,attemptId})}));
     }
   }

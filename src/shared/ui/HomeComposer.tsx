@@ -56,6 +56,11 @@ export type HomeComposerProps = {
   insertText?: string;
   insertKey?: string;
   loadMentions?: (query: string, cursor?: string | null) => Promise<ComposerMentionPage>;
+  mentionDirectory?: {
+    includes(value: string): boolean;
+    subscribe(refresh: () => void): () => void;
+    read(): Promise<MentionCandidate[]>;
+  };
 };
 
 /** Home conversation composer: context pills, attachments, @ mentions, / commands, one send/stop action. */
@@ -80,6 +85,7 @@ export function HomeComposer({
   uploadingAttachments = false,
   insertText,
   insertKey,
+  mentionDirectory,
   loadMentions = fetchMentions
 }: HomeComposerProps) {
   const [draft, setDraft] = useState(defaultValue);
@@ -105,7 +111,38 @@ export function HomeComposer({
   const fileRef = useRef<HTMLInputElement>(null);
   const current = value ?? draft;
   const readyAttachments = attachments.filter((attachment) => !attachment.uploading);
-  const canSend = !disabled && !replying && !uploadingAttachments && (current.trim().length > 0 || readyAttachments.length > 0 || links.length > 0);
+  const [directoryRevision, refreshDirectory] = useState(0);
+  const [verifiedRevision, verified] = useState(0);
+  const [failedRevision, failed] = useState(0);
+  const referencing = selectedMentions.some(item => mentionDirectory?.includes(item.value));
+  const checking = referencing && verifiedRevision !== directoryRevision;
+  const finding = menu?.kind === "at";
+  const canSend = !checking && !disabled && !replying && !uploadingAttachments && (current.trim().length > 0 || readyAttachments.length > 0 || links.length > 0);
+
+  // Never send or display an old scoped label during reauthorization. Keep
+  // the draft, attachments and independently authorized references intact.
+  useEffect(() => {
+    if (!mentionDirectory || (!referencing && !finding)) return;
+    return mentionDirectory.subscribe(() => {
+      ++mentionEpoch.current;
+      setCandidates([]);
+      refreshDirectory(value => value + 1);
+    });
+  }, [mentionDirectory, referencing, finding]);
+
+  useEffect(() => {
+    if (!mentionDirectory || !checking) return;
+    let live = true;
+    void mentionDirectory.read().then(rows => {
+      if (!live) return;
+      const current = new Map(rows.map(row => [row.value, row]));
+      const retained = selectedMentions.flatMap(item => !mentionDirectory.includes(item.value) ? [item] : current.get(item.value) ?? []);
+      if (retained.length < selectedMentions.length) setLocalError("已移除失效的课程引用，请核对后发送。");
+      setMentions(retained);
+      verified(directoryRevision);
+    }).catch(() => { if (live) failed(directoryRevision); });
+    return () => { live = false; };
+  }, [mentionDirectory, directoryRevision, checking, selectedMentions]);
 
   useEffect(() => {
     if (menu?.kind !== "at") return;
@@ -134,8 +171,8 @@ export function HomeComposer({
         })
         .finally(() => { if (epoch === mentionEpoch.current) setMenuLoading(false); });
     }, 140);
-    return () => { window.clearTimeout(timer); };
-  }, [menu?.kind, menu?.query, loadMentions]);
+    return () => { ++mentionEpoch.current; window.clearTimeout(timer); };
+  }, [menu?.kind, menu?.query, loadMentions, directoryRevision]);
 
   async function loadMoreMentions() {
     if (menu?.kind !== "at" || !mentionHasMore || mentionLoadingMore) return;
@@ -178,7 +215,7 @@ export function HomeComposer({
   }
 
   function selectMention(candidate: MentionCandidate) {
-    if (!menu) return;
+    if (!menu || checking) return;
     const next = current.slice(0, menu.start) + current.slice(menu.start + menu.query.length + 1);
     update(next, menu.start);
     if (value === undefined) setDraft(next);
@@ -188,6 +225,7 @@ export function HomeComposer({
   }
 
   function runCommand(command: SlashCommand) {
+    if (checking) return;
     if (value === undefined) setDraft("");
     onChange?.("");
     setMenu(null);
@@ -274,7 +312,12 @@ export function HomeComposer({
             {contexts.map((context) => (
               <ContextPill key={context.id} label={context.label} onRemove={onRemoveContext ? () => onRemoveContext(context.id) : undefined} />
             ))}
-            {selectedMentions.map((mention) => <span key={mention.id} className="ef-ui-composer-chip" data-kind={mention.kind}>
+            {checking && (failedRevision === directoryRevision ? <>
+              <span role="alert">暂时无法核对课程引用。</span>
+              <button type="button" onClick={() => refreshDirectory(value => value + 1)}>重试</button>
+              <button type="button" onClick={() => setMentions(items => items.filter(item => !mentionDirectory?.includes(item.value)))}>移除课程引用</button>
+            </> : <span role="status">正在核对课程引用…</span>)}
+            {selectedMentions.filter(item => !checking || !mentionDirectory?.includes(item.value)).map((mention) => <span key={mention.id} className="ef-ui-composer-chip" data-kind={mention.kind}>
               <span aria-hidden="true">@</span><MentionCopy label={mention.label} meta={mention.meta} />
               <button type="button" aria-label={[`移除 ${mention.label}`, mention.meta].filter(Boolean).join(" · ")} onClick={() => setMentions((items) => items.filter((item) => item.id !== mention.id))}><X size={11} /></button>
             </span>)}
@@ -293,7 +336,7 @@ export function HomeComposer({
         </div> : null}
         {showMenu ? <div className="ef-ui-composer-menu" role="listbox" aria-label={menu?.kind === "at" ? "提及对象" : "常用功能"}>
           {menu?.kind === "at" ? (candidates.length ? <>
-            {candidates.map((candidate) => <button key={candidate.value} type="button" role="option" aria-selected={false} onClick={() => selectMention(candidate)}>
+            {candidates.map((candidate) => <button key={candidate.value} type="button" role="option" aria-selected={false} disabled={checking} onClick={() => selectMention(candidate)}>
               <span className="ef-ui-composer-menu-icon" aria-hidden="true">{candidate.kind === "task" ? <FileText size={13} /> : <Search size={13} />}</span>
               <MentionCopy label={candidate.label} meta={candidate.meta ?? kindLabel(candidate.kind)} />
             </button>)}

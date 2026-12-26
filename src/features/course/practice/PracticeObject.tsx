@@ -163,6 +163,15 @@ export function PracticeObject(props:PracticeObjectProps){
     attemptId={selected} resultId={params.get("resultId")??undefined} actionRunId={params.get("actionRunId")??undefined}/>;
   if(params.has("actionRunId") && (origin || props.advice || params.getAll("actionRunId").length!==1 || !params.get("actionRunId")?.trim()))
     return <p className="ef-practice-empty" role="alert">行动执行记录不可用，请从原路线重新选择。</p>;
+  if(origin && !params.has("recommended") && !["point","chapter","lesson","position"].some(key=>params.has(key))){
+    const runtime=applicationServices.courseRepository.getCourse(props.courseId);
+    if(!origin.edition || runtime?.revision!==origin.edition || !runtime.assignments.some(task=>task.id===props.assignmentId))
+      return <main className="ef-practice-page"><section className="ef-practice-disabled">
+        <p role="alert">这份课程中的任务已不可访问，请重新查找。</p>
+        <Button size="32" variant="secondary" onClick={props.onReturn??props.onClose}>返回重新选择</Button>
+      </section></main>;
+    return <CurrentPractice {...props}/>;
+  }
   const address=coursePreviewEnabled && props.size==="panel"?props.advice:
     coursePreviewEnabled && params.has("recommended")?{
       edition:params.getAll("recommended").length===1 && params.get("recommended")==="1"?origin?.edition??"":"",

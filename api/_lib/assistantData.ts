@@ -43,7 +43,7 @@ export async function roleFor(client: SupabaseClient, user: User) {
 }
 
 export async function readableCourse(client: SupabaseClient, user: User, courseId: string) {
-  const result = await client.from("courses").select("id,title,subtitle,description,target_outcome,lifecycle,generation_status").eq("id", courseId).maybeSingle();
+  const result = await client.from("courses").select("id,title,subtitle,description,target_outcome,lifecycle,generation_status,revision").eq("id", courseId).maybeSingle();
   const course = dataOrThrow(result.data as Row | null, result.error, "Assistant Course lookup");
   if (!course) return null;
   if (text(course, "lifecycle") === "published" || ["teacher", "admin"].includes(await roleFor(client, user))) return course;
@@ -120,11 +120,13 @@ export async function searchCourses(client: SupabaseClient, user: User, query: s
 }
 
 export async function getCourseContext(client: SupabaseClient, user: User, courseId: string, knowledgeId?: string,
-  request?:Partial<ChapterLocation>) {
+  request?:Partial<ChapterLocation> & {revision?:string}) {
   const visible=await readableCourse(client,user,courseId);
   if (!visible) return null;
   const edition=await learnerEdition(client,user.id,courseId);
   const course=edition?.content.courses??visible;
+  const revision=edition?.revision??(planCPreview()?optionalText(visible,"revision"):undefined);
+  if(request?.revision!==undefined && request.revision!==revision || !knowledgeId && (request?.lessonId || request?.positionId))return null;
   const [chaptersResult, lessonsResult, coverageResult, sequenceResult, assignmentsResult] = await Promise.all([
     edition?{data:ordered(edition,"curriculum_chapters"),error:null}:client.from("curriculum_chapters").select("id,title,description,display_order,outcome").eq("course_id", courseId).order("display_order"),
     edition?{data:ordered(edition,"curriculum_lessons"),error:null}:client.from("curriculum_lessons").select("id,chapter_id,title,display_order").eq("course_id", courseId).order("display_order"),
@@ -138,7 +140,8 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
   const sequences = dataOrThrow(sequenceResult.data as Row[] | null, sequenceResult.error, "Assistant CurriculumSequence lookup");
   const assignments = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Assistant Course Assignment lookup");
   if (knowledgeId) coverages = coverages.filter((coverage) => text(coverage, "node_id") === knowledgeId);
-  const scoped=knowledgeId && request && (request.chapterId || request.lessonId || request.positionId);
+  if(request?.chapterId && !chapters.some(ch=>ch.id===request.chapterId))return null;
+  const scoped=knowledgeId && (planCPreview() || request && (request.chapterId || request.lessonId || request.positionId));
   const positions=scoped && (edition?.course_map ? pointSections(edition.course_map).filter(p=>p.id===knowledgeId) :
     coverages.flatMap(row=>{
       const lesson=lessons.find(l=>l.id===row.lesson_id);
@@ -146,7 +149,7 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
       if(!lesson || !chapter)return [];
       return [{chapterId:text(chapter,"id"),chapter:text(chapter,"title"),lessonId:text(lesson,"id"),
         lesson:text(lesson,"title"),positionId:text(row,"id")}];
-    })).filter(place=>matchesLocation(place,request));
+    })).filter(place=>matchesLocation(place,request??{}));
   if(scoped && !positions?.length)return null;
   if(positions)coverages=coverages.filter(row=>positions.some(place=>!place.positionId || row.id===place.positionId));
   const nodeIds = [...new Set(coverages.map((coverage) => text(coverage, "node_id")))].slice(0, 100);
@@ -154,7 +157,7 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, "Assistant Course Knowledge lookup");
   const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
   return {
-    revision:edition?.revision,
+    revision,
     ...(positions?positions.length===1?{selectedLocation:positions[0]}:{chooseChapter:positions}:{}),
     course: { id: text(course, "id"), title: text(course, "title"), description: limitText(course.description), targetOutcome: optionalText(course, "target_outcome"), lifecycle: text(course, "lifecycle") },
     chapters: chapters.map((row) => ({ id: text(row, "id"), title: text(row, "title"), order: Number(row.display_order), outcome: optionalText(row, "outcome") })),

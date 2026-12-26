@@ -26,18 +26,18 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
   const {classEntryId,classPointId,classChapterId,classLessonId,classPositionId,classDeliveryId,classReceiptId}=classSelection.parse(input);
   const {access,deliveries}=await studentCatalog(db,actor,false);
   const entry=[...access??[],...deliveries].find(r=>r.id===classEntryId);
-  if(!entry || (classPointId && classDeliveryId) || (!classPointId && (classLessonId || classPositionId)))throw missing();
+  if(!entry || (classDeliveryId && (classPointId || classChapterId)) || (!classPointId && (classLessonId || classPositionId)))throw missing();
   const same=(r:{courseId:string;classId:string})=>entry.courseId===r.courseId && entry.classId===r.classId;
   const course={className:entry.className,course:entry.courseTitle,revision:entry.revision};
   if(!classDeliveryId){
     if(classReceiptId)throw missing();
     const grant=access?.find(r=>same(r)&&r.revision===entry.revision);
     if(!grant) {
-      if(classPointId)throw missing();
+      if(classPointId || classChapterId)throw missing();
       return course;
     }
     const [count]=await readClassCourseCounts(db,actor,deliveries.filter(r=>same(r)&&r.revision<=grant.revision),[grant]);
-    if(!count || count.revision!==entry.revision)throw missing();
+    if(!count || count.revision!==entry.revision || classChapterId && !count.sections?.some(s=>s.chapterId===classChapterId))throw missing();
     const place={chapterId:classChapterId,lessonId:classLessonId,positionId:classPositionId};
     const matches=classPointId ? count.sections?.filter(s=>s.id===classPointId && matchesLocation(s,place))??[] : [];
     if(matches.length>1)return {...course,chooseChapter:matches.map(({chapterId,chapter,lessonId,lesson,positionId})=>
