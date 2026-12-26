@@ -2047,11 +2047,11 @@ async function run() {
         values('${platform}','${crypto.randomUUID()}','${exercise}','${successor}','hard');
       commit;`);
     const startNext={...start,assignmentId:successor};
-    async function platformLocked(reason) {
-      const denied=await call("second-login","learning",null,startNext,403);
+    async function platformLocked(reason,next=startNext) {
+      const denied=await call("second-login","learning",null,next,403);
       assert.equal(denied.error.code,"assignment_prerequisite_required");
       assert.match(denied.error.message,reason);
-      const assistant=await call(student,"platform-context",{task:successor},undefined,200,platform);
+      const assistant=await call(student,"platform-context",{task:next.assignmentId},undefined,200,next.courseId);
       assert.match(assistant.prerequisiteBlock,reason);
     }
     await platformLocked(/通过前置/);
@@ -2284,10 +2284,68 @@ async function run() {
         values('${stepId}','${unitId}',1,'interaction','Step','Sample','{"type":"h5p","contentRef":"${stepId}","completionPolicy":"passed"}');
       commit;`);
     query(`update public.course_assignments set point_placement='{"nodeId":"${source}","required":true}' where course_id='${platform}' and id='${exercise}'`);
-    assert.match((await check()).eligibility.reason,/必学小练习/);
-    await platformLocked(/必学小练习/);
-    const routeStep=async()=> (await readCourseSegment(learnerClient,student!,platform)).segment.steps
-      .find(step=>step.kind==="micro" && step.nodeId===source);
+    // These publications deliberately adopt the available package at different times.
+    // The earlier mutable course above remains a separate, never-frozen control.
+    async function publishMicroSample(addition?:string){
+      const id=crypto.randomUUID(),before=crypto.randomUUID(),after=crypto.randomUUID();
+      query(`insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
+        values('${id}','Micro practice','','1','${teacher}',false,'draft');
+        insert into public.course_curricula(course_id,id,generation_mode) values('${id}','practice','manual');`);
+      const state={...emptyCourseAuthoringDraft(id),pointReferences:{
+        [prior]:{revisionId:prior+":r1",title:"Prior",description:"Body",supplement:""},
+        [source]:{revisionId:source+":r2",title:"Original",description:"New version",supplement:""},
+      }};
+      const rt={...data,course:{id,title:"Micro practice"},curriculum:{id:"practice",courseId:id},
+        chapters:[{id:"ch",courseId:id,title:"Chapter",order:0}],
+        lessons:[{id:"l",courseId:id,chapterId:"ch",title:"Lesson",order:0}],
+        curriculumCoverages:[source,prior].map((nodeId,order)=>({id:"cc"+order,courseId:id,lessonId:"l",nodeId,role:"introduce",order})),
+        assignments:[before,after].map((task,order)=>({id:task,courseId:id,title:order?"Next":"Exercise",order,mode:"instruction",
+          description:"Answer",requirements:[],expectedOutput:"Text",acceptanceCriteria:["Sample rubric"],completionCriterion:"accepted",
+          pointPlacement:{nodeId:order?source:prior,required:true}})),
+        assignmentDependencies:[{id:crypto.randomUUID(),courseId:id,sourceAssignmentId:before,targetAssignmentId:after,strength:"hard"}]};
+      const save=()=>call(teacher,"save",null,{expectedRevision:0,state,previewRuntime:rt},200,id);
+      if(addition)addPath(id,addition);
+      await save();
+      const readiness=await courseReadiness(client,id,true,undefined,undefined,teacher);
+      assert.equal((await call(teacher,"publish-platform",null,{expectedRevision:1,readinessDigest:readiness.digest},200,id)).published,true);
+      if(addition){
+        const draft=await save();
+        await call(teacher,"publish",null,{...publication,course:id,revision:draft.revision,taskIds:[],expectedRounds:{},requestId:crypto.randomUUID()},200,id);
+      }
+      const practice={courseId:id,assignmentId:before};
+      await call(student,"learning",null,{...practice,action:"start-assignment"});
+      const attempt=await call(student,"learning",null,{...practice,action:"submit-assignment",
+        idempotencyKey:crypto.randomUUID(),response:{kind:"answer",text:"Sample work"}});
+      const review=await call(teacher,"learning",null,await platformDecision(teacher!,attempt.attemptId,"Sample rubric",true,"Complete"));
+      assert.equal(review.result.outcome,"passed");
+      const next={courseId:id,assignmentId:after,action:"start-assignment"};
+      const eligibility=async()=> (await readAssignmentEligibility(learnerClient,student!,id,after)).eligibility;
+      const steps=async()=> (await readCourseSegment(learnerClient,student!,id)).segment.steps
+        .filter(step=>step.kind==="micro" && step.nodeId===source);
+      return {id,next,eligibility,steps};
+    }
+    function addPath(id:string,path:string){
+      query(`begin;
+        insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision)
+          values('${path}','${source}','${id}','course','Supplement','learn',true,1,'published',1);
+        insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values('${path}','${path}','Extra',1,true,1);
+        insert into public.micro_steps(id,unit_id,position,kind,title,content)
+          values('${path}','${path}',1,'explanation','Read','Sample');
+        commit;`);
+    }
+    assert.equal((await check()).eligibility.reason,null);
+    assert.equal((await call(student,"platform-context",{task:successor},undefined,200,platform)).prerequisiteBlock,null);
+    const previousSteps=async()=> (await readCourseSegment(learnerClient,student!,platform)).segment.steps;
+    assert.ok(!(await previousSteps()).some(step=>step.kind==="micro" && step.pathId===pathId));
+    await call(student,"micro",null,{action:"start",pathId,expectedUserId:student,expectedRevision:1,contextCourseId:platform},409);
+    const firstPackage=await publishMicroSample();
+    let selectedPackage=firstPackage;
+    const routeStep=async()=>{
+      const steps=await selectedPackage.steps();
+      return steps.find(step=>step.status!=="done")??steps.at(-1);
+    };
+    assert.match((await firstPackage.eligibility()).reason,/必学小练习/);
+    await platformLocked(/必学小练习/,firstPackage.next);
     assert.notEqual((await routeStep())?.status,"done");
     assert.equal((await routeStep())?.pathId,pathId);
     const loc={pathId,unitId,stepId,expectedRevision:1,expectedUserId:student};
@@ -2301,6 +2359,8 @@ async function run() {
     assert.equal(credited.correct,true);
     assert.equal((await call(student,"micro",null,answer)).attemptId,credited.attemptId);
     assert.equal(query(`select decision from private.micro_progress_review where path_id='${pathId}'`),"exact");
+    assert.equal((await firstPackage.eligibility()).reason,null);
+    await call("second-login","learning",null,firstPackage.next);
     assert.equal((await check()).eligibility.reason,null);
     await call("second-login","learning",null,startNext);
     const readProgress=async()=>{
@@ -2311,22 +2371,27 @@ async function run() {
     assert.equal((await readProgress()).path.status,"completed");
     query(`update public.h5p_contents set storage_path=id::text||'/2',revision=2,package_sha256=repeat('c',64) where id='${stepId}'`);
     const cards=createDisplayCardTool(learnerClient,{id:student} as any,{workspace:"learning",experienceMode:"learn"},{accepted:0});
-    const microCard=(scope={courseId:platform})=>cards.execute!({cardType:"micro",knowledgeId:source,...scope},{} as any) as any;
+    assert.equal((await routeStep())?.status,"done");
+    assert.equal((await firstPackage.eligibility()).reason,null);
+    const secondPackage=await publishMicroSample();
+    selectedPackage=secondPackage;
+    const microCard=(scope={courseId:selectedPackage.id})=>cards.execute!({cardType:"micro",knowledgeId:source,...scope},{} as any) as any;
     assert.equal((await microCard()).display?.status.label,"进行中");
     assert.equal((await microCard()).display?.percent,0);
     const changedMicro=await readProgress();
     assert.notEqual((await routeStep())?.status,"done");
     assert.equal((await routeStep())?.pathId,pathId);
-    await platformLocked(/必学小练习/);
+    await platformLocked(/必学小练习/,secondPackage.next);
     console.log("PASS A03 platform browser AI retains server gates for review, required Micro and revised content");
-    assert.match((await check()).eligibility.reason,/必学小练习/);
+    assert.match((await secondPackage.eligibility()).reason,/必学小练习/);
     assert.equal(changedMicro.path.status,"in_progress");
     assert.equal(changedMicro.path.currentStepId,stepId);
     assert.deepEqual(changedMicro.unit.completedStepIds,[]);
     assert.equal(query(`select status from public.user_micro_path_progress where path_id='${pathId}'`),"completed");
     const freshMicro=await call(student,"micro",null,{...answer,expectedRevision:2,idempotencyKey:crypto.randomUUID(),
       submission:{...submission,contentRevision:2,packageHash:"c".repeat(64),eventId:"second"}});
-    assert.equal((await check()).eligibility.reason,null);
+    assert.equal((await secondPackage.eligibility()).reason,null);
+    await call("second-login","learning",null,secondPackage.next);
     assert.equal((await routeStep())?.status,"done");
     assert.ok(freshMicro.attemptId && freshMicro.attemptId!==credited.attemptId);
     assert.equal((await readProgress()).path.status,"completed");
@@ -2389,14 +2454,13 @@ async function run() {
     console.log("PASS current assessment plus valid Micro reaches mastery, changed Micro cannot confer it");
     console.log("PASS compatible progress, changed package reopens without writing, resubmit preserves history");
     console.log("PASS authenticated H5P descriptor, stale package rejection and single verified attempt");
-    const extra=crypto.randomUUID();
-    query(`begin;
-      insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision)
-        values('${extra}','${source}','${platform}','course','Supplement','learn',true,1,'published',1);
-      insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values('${extra}','${extra}','Extra',1,true,1);
-      insert into public.micro_steps(id,unit_id,position,kind,title,content)
-        values('${extra}','${extra}',1,'explanation','Read','Sample');
-      commit;`);
+    assert.equal((await firstPackage.steps())[0].status,"done");
+    assert.equal((await secondPackage.steps())[0].status,"done");
+    const extra=crypto.randomUUID(),classAddition=crypto.randomUUID();
+    const currentPackage=await publishMicroSample(extra);
+    selectedPackage=currentPackage;
+    assert.deepEqual((await selectedPackage.steps()).map(step=>step.pathId),[pathId,extra]);
+    addPath(platform,classAddition);
     ref.revisionId=source+":r2";ref.description="New version";
     await call(teacher,"save",null,{...baseDraft,expectedRevision:3},200,platform);
     const microPreview=await call(teacher,"preview",null,undefined,200,platform);
@@ -2409,7 +2473,7 @@ async function run() {
     assert.notEqual((await routeStep())?.status,"done");
     assert.equal((await microCard({})).skipped,"card_not_available");
     assert.equal((await microCard()).card.pathId,extra);
-    assert.deepEqual(microPreview.map.courseMicro,[{id:extra,revision:1,pointId:source}]);
+    assert.deepEqual(microPreview.map.courseMicro,[{id:classAddition,revision:1,pointId:source}]);
     const {readCourseMicroPaths,issuedPlatformMicro}=await import("../../../api/_lib/issuedPlatformMicro");
     const microPaths=JSON.parse(JSON.stringify(await readCourseMicroPaths(client,platform)));
     assert.equal(microPaths.length,1);
@@ -2421,11 +2485,20 @@ async function run() {
     await assert.rejects(scopedPaths(microPaths),{code:"micro_publication_required"});
     await call(teacher,"publish",null,{...publication,course:platform,revision:4,taskIds:[],expectedRounds:{},requestId:crypto.randomUUID()},200,platform);
     const issued=async()=> (await call(student,"mine")).access.filter(a=>a.courseId===platform);
-    const supplement=async()=> (await issued()).find(a=>a.revision===4).micro.find(p=>p.id===extra);
-    assert.ok((await issued()).filter(a=>a.revision<4).every(a=>!a.micro.some(p=>p.id===extra)));
-    assert.equal((await supplement()).sourceCourseId,platform);
+    const earlierEditions=(await issued()).filter(a=>a.revision<4);
+    assert.ok(earlierEditions.length && earlierEditions.every(a=>!a.micro.some(p=>p.id===classAddition)));
+    const oldScope=async()=> (await issued()).find(a=>a.revision===4).micro.find(p=>p.id===classAddition);
+    assert.equal((await oldScope()).sourceCourseId,platform);
+    assert.ok(!(await oldScope()).completedAt);
+    // Only the new class grant has adopted this unsigned course path. The
+    // never-frozen standard course cannot supply a missing publication.
+    await call(student,"micro",null,{action:"start",pathId:classAddition,contextCourseId:platform,
+      expectedRevision:1,expectedUserId:student},409);
+    const supplement=async()=> (await call(student,"mine")).access
+      .find(a=>a.courseId===currentPackage.id).micro.find(p=>p.id===extra);
+    assert.equal((await supplement()).sourceCourseId,currentPackage.id);
     assert.ok(!(await supplement()).completedAt);
-    const entry={pathId:extra,contextCourseId:platform,expectedRevision:1,expectedUserId:student};
+    const entry={pathId:extra,contextCourseId:currentPackage.id,expectedRevision:1,expectedUserId:student};
     const freshState=()=>query(`select status from public.user_knowledge_states where user_id='${stranger}' and node_id='${source}'`);
     assert.equal(freshState(),"");
     const freshEntry={...entry,expectedUserId:stranger};
@@ -2440,20 +2513,21 @@ async function run() {
     query(`begin;
       update public.micro_learning_paths set status='draft' where id='${pathId}';
       do $$ begin
-        if private.shared_micro_ready('${stranger}','${source}','${platform}')
+        if private.shared_micro_ready('${stranger}','${source}','${currentPackage.id}')
           then raise exception 'New course-only requirement granted global credit'; end if;
         insert into private.legacy_course_micro select * from private.course_micro_signatures where path_id='${extra}';
-        if not private.shared_micro_ready('${stranger}','${source}','${platform}')
+        if not private.shared_micro_ready('${stranger}','${source}','${currentPackage.id}')
           or private.shared_micro_ready('${stranger}','${source}',null)
           then raise exception 'Original legacy course scope lost'; end if;
         update public.micro_steps set content='Changed' where id='${extra}';
-        if private.shared_micro_ready('${stranger}','${source}','${platform}')
+        if private.shared_micro_ready('${stranger}','${source}','${currentPackage.id}')
           then raise exception 'Changed step kept legacy identity'; end if;
       end $$;
       rollback;`);
     await call(student,"micro",null,{...entry,action:"start"});
     await call(student,"micro",null,{...entry,action:"complete-step",unitId:extra,stepId:extra,idempotencyKey:crypto.randomUUID()});
     assert.ok((await supplement()).completedAt);
+    assert.ok(!(await oldScope()).completedAt);
     assert.equal((await routeStep())?.status,"done");
     assert.equal((await microCard()).display.status.label,"已完成");
     console.log("PASS A67 assistant cards honor revision gaps, ambiguous paths and pending course steps");
