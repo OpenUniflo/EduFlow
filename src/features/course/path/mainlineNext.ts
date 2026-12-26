@@ -1,5 +1,5 @@
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
-import type { NavigationDecision } from "@/shared/learning/navigation";
+import type { NavigationPlan } from "@/shared/learning/navigation";
 
 export type HomeNextStep = {
   courseId: string;
@@ -15,12 +15,12 @@ export type HomeNextStep = {
 
 /**
  * Presentation adapter for the one server-owned Next Action. The first-segment
- * placement is already applied by `readNavigationDecision`; this function only
+ * placement is already applied by the navigation policy; this function only
  * maps the action to the concrete Course title/duration. It never falls back to
  * the first active Knowledge or a guessed title: missing identities render none.
  */
 export function resolveHomeNextStep(input: {
-  decision?: NavigationDecision | null;
+  decision?: NavigationPlan | null;
   runtime?: CourseRuntimeData | null;
   microTitle?: string;
   microMinutes?: number;

@@ -1,11 +1,11 @@
-import {courseFrontier,pointAction} from "@/shared/learning/courseFrontier";
+import {courseFrontier,pointAction,courseStatus,type CourseStatus} from "@/shared/learning/courseFrontier";
 import {classPointLabel} from "../classroom/courseRelease";
 import {practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
 import {coursePositions,positionReadings,pointTimes} from "@/features/learning/state/pointProgress";
 import { editionGraph, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
-import type { NavigationDecision } from "@/shared/learning/navigation";
+import type { NavigationPlan } from "@/shared/learning/navigation";
 import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegmentMicroAsset, type FirstSegment, type LearnerEvidenceStatus } from "@/shared/learning/firstSegment";
 import { firstPracticeByNode, projectRouteAssignments } from "@/shared/learning/routeAssignments";
 import type { CourseAssignment } from "../types";
@@ -28,6 +28,7 @@ export type CourseChapterGroup = {
 export type HomeCourseProjection = {
   orderedNodeIds: string[];
   nextPoint?:{id:string;taskId?:string};
+  courseStatus?:CourseStatus;
   pointStates?:ReadonlyMap<string,{complete:boolean;optional:boolean;inProgress:boolean;label:string}>;
   segment: FirstSegment;
   routeStatus: "not_started" | "in_progress" | "completed";
@@ -140,7 +141,7 @@ export function buildHomeCourseProjection(input: {
   runtime: CourseRuntimeData;
   records: readonly UserKnowledgeRecord[];
   courseState: UserCourseState;
-  decision?: NavigationDecision | null;
+  decision?: NavigationPlan | null;
   microFor(nodeId: string): HomeMicroAsset | undefined;
   titleFor?(nodeId: string): string | undefined;
   graph?: KnowledgeGraph;
@@ -192,6 +193,7 @@ export function buildHomeCourseProjection(input: {
     orderedNodeIds,
     pointStates,
     nextPoint:frontier.current,
+    courseStatus:input.decision?.courseStatus??courseStatus(frontier),
     segment,
     routeStatus: complete ? "completed" : started ? "in_progress" : "not_started",
     chapters,

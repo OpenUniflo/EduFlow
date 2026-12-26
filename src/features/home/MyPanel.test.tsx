@@ -75,4 +75,11 @@ it("keeps two learning scopes for one course with separate completion and review
   expect(html).toContain("已完成 0 / 2 个学习点 · 有任务待发放");
   expect(html).toContain("已完成 1 / 2 个学习点 · 有实践待评价");
   for(const id of ["A","B"]) expect(html).toContain("/classwork/access-"+id+"/course");
+  vi.mocked(useMyPanelModel).mockReturnValue({courses:(["empty","elective","blocked"] as const).map(state=>({
+    id:state,title:state,learned:0,total:state==="blocked"?1:0,updatedAt:"2026-01-01",
+    courseStatus:{state,started:false,requiredCount:state==="blocked"?1:0,completedCount:0,reasons:state==="blocked"?["prerequisite"]:[]},
+  }))});
+  const mixed=renderPanel();
+  for(const label of ["暂无学习内容","仅选学","前置未完成"]) expect(mixed).toContain(label);
+  expect(mixed).not.toMatch(/0\s*\/\s*0/);
 });

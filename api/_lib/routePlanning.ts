@@ -115,7 +115,7 @@ export function teachingRoute(input: RoutePlanningInput, route: SelectedRoute): 
 export async function inspectCourseRoute(client:SupabaseClient,userId:string,courseId:string) {
   const [data,existing]=await Promise.all([readRouteInput(client,userId,courseId),readActiveVersion(client,userId,courseId)]);
   const plan=planCourseRoute(data.input,existing?.constraints??defaultConstraints);
-  return {data,plan:existing ? resolveVersionPlan(data,existing,plan) : plan};
+  return {data,activeVersion:existing,plan:existing ? resolveVersionPlan(data,existing,plan) : plan};
 }
 
 export async function readCurrentRoutePlan(client: SupabaseClient, userId: string, courseId: string) {

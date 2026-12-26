@@ -1,4 +1,5 @@
-import {readNavigationDecision} from "./navigationDecision.js";
+import {ApiError} from "./http.js";
+import {inspectNavigation} from "./navigationDecision.js";
 import {ownerAttemptLocations} from "./attemptLocations.js";
 import {assistantEvaluation} from "./assistantEvaluation.js";
 import {learnerEdition} from "./platformEdition.js";
@@ -79,12 +80,12 @@ function orderedNodeIds(course: NonNullable<Awaited<ReturnType<typeof getCourseC
     .filter((nodeId, index, values) => values.indexOf(nodeId) === index);
 }
 
-async function routeFirstSegment(client: SupabaseClient, user: User, courseId: string): Promise<{ courseTitle: string; next?:import("../../src/shared/learning/navigation.js").NavigationNextAction; segment: ReturnType<typeof buildFirstSegment> } | null> {
+async function routeFirstSegment(client: SupabaseClient, user: User, courseId: string): Promise<{ courseTitle: string; next?:import("../../src/shared/learning/navigation.js").NavigationNextAction; courseStatus?:import("../../src/shared/learning/courseFrontier.js").CourseStatus; segment: ReturnType<typeof buildFirstSegment> } | null> {
   const course = await getCourseContext(client, user, courseId);
   if (!course) return null;
   if(planCPreview()){
-    const [{segment},decision]=await Promise.all([readCourseSegment(client,user.id,courseId),readNavigationDecision(client,user.id,courseId)]);
-    return decision.path.length ? {courseTitle:course.course.title,segment,next:decision.nextAction} : null;
+    const [{segment},decision]=await Promise.all([readCourseSegment(client,user.id,courseId),inspectNavigation(client,user.id,courseId)]);
+    return {courseTitle:course.course.title,segment,next:decision.nextAction,courseStatus:decision.courseStatus};
   }
   const ordered = orderedNodeIds(course);
   if (!ordered.length) return null;
@@ -138,7 +139,7 @@ async function buildRouteCard(client: SupabaseClient, user: User, courseId: stri
   if (!route) return null;
   return {
     card: { cardType: "route", courseId },
-    display: routeCardDisplay({ courseId, courseTitle: route.courseTitle, segment: route.segment,next:route.next })
+    display: routeCardDisplay({ courseId, courseTitle: route.courseTitle, segment: route.segment,next:route.next,courseStatus:route.courseStatus })
   };
 }
 
@@ -300,7 +301,7 @@ async function buildChapterCard(client: SupabaseClient, user: User, input: Extra
       title: chapter.title,
       order: chapter.order,
       ...(chapter.outcome ? { outcome: chapter.outcome } : {}),
-      nodeCount: required.length,
+      nodeCount: required.length,electiveCount:nodeIds.filter(id=>scope?.positions.get(id)?.optional).length,
       learnedCount: required.filter(id=>(scope?.completed??learned).has(id)).length
     })
   };
@@ -380,12 +381,16 @@ async function buildProgressCard(client: SupabaseClient, user: User, courseId?: 
     const courses=[];
     for(const id of courseIds){
       const course=await readableCourse(client,user,id);
-      if(!course)continue;
-      const scope=await selectedCoursePoints(client,user.id,id);
-      if(!scope)continue;
-      const edition=await learnerEdition(client,user.id,id);
-      courses.push({id,title:text(edition?.content.courses??course,"title"),learnedNodeIds:scope.completed,
-        nodeIds:[...scope.positions].flatMap(([point,state])=>state.optional?[]:[point])});
+      if(!course || course.lifecycle!=="published")continue;
+      try{
+        const {courseStatus}=await inspectNavigation(client,user.id,id);
+        if(!courseStatus)continue;
+        const edition=await learnerEdition(client,user.id,id);
+        courses.push({id,title:text(edition?.content.courses??course,"title"),courseStatus});
+      }catch(error){
+        if(error instanceof ApiError && (error.status===404 || error.code==="route_constraints_conflict"))continue;
+        throw error;
+      }
     }
     const display=progressCardDisplay({courses});
     if(!display)return null;

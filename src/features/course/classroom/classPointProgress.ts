@@ -1,6 +1,6 @@
 import {issuedEligibility,issuedPracticeRules} from "./issuedPractice.js";
 import {classPracticeFacts,issuedDependencyStatus,positionRule,practicePositions,type ClassPracticeDelivery} from "./classPracticeFacts.js";
-import {courseFrontier,pointAction,type CourseWait} from "../../../shared/learning/courseFrontier.js";
+import {courseFrontier,courseStatus,pointAction,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import { applyCourseGates,evaluateCoursePoint,pointTimes,type CoursePosition } from "../../learning/state/pointProgress.js";
 import type { ClassCourseMap } from "./courseMap.js";
 import type { CourseAccess, PointTimes } from "./courseRelease.js";
@@ -121,10 +121,11 @@ export function classPointProgress(
   }
   for (const resolve of resolveActions)resolve(blocked);
   for (const id of blocked)waits.set(id,"prerequisite");
-  const nextPointId=courseFrontier([...points.keys()].map(id=>({
-    id,complete:learned.has(id),optional:optional.has(id),wait:waits.get(id),
-  }))).current?.id;
+  const frontier=courseFrontier([...points.keys()].map(id=>({
+    id,complete:learned.has(id),optional:optional.has(id),wait:waits.get(id),inProgress:learning.has(id),
+  })));
+  const nextPointId=frontier.current?.id;
   const nextTaskId=nextPointId && readyTasks.get(nextPointId);
-  return {...(nextPointId?{nextPointId}:{}),...(nextTaskId?{nextTaskId}:{}),...(waits.size?{waits:Object.fromEntries(waits)}:{}),...(microDue.length?{microDue}:{}),...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
+  return {courseStatus:courseStatus(frontier),...(nextPointId?{nextPointId}:{}),...(nextTaskId?{nextTaskId}:{}),...(waits.size?{waits:Object.fromEntries(waits)}:{}),...(microDue.length?{microDue}:{}),...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
     ...(returned.length?{returned}:{}),...(times.size?{times:Object.fromEntries(times)}:{}),...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }

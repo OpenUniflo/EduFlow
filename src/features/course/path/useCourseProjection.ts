@@ -27,11 +27,12 @@ export function useCourseProjection(session: MockSession, courseId: string | nul
   const graph = useMemo(() => applicationServices.knowledgeRepository.getVisibleGraph({ visibleScopes: ["global", "tenant", "user"], userId: session.userId }), [revision, session.userId]);
   const graphTitles = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node.title])), [graph.nodes]);
   useEffect(() => {
-    if (!courseId) { setDecision(null); return; }
+    setDecision(null);
+    if (!courseId || !runtime) return;
     let live = true;
     void applicationServices.learnerStateService.getNavigation(courseId).then((value) => { if (live) setDecision(value); }).catch(() => { if (live) setDecision(null); });
     return () => { live = false; };
-  }, [courseId, revision]);
+  }, [courseId, runtime,revision,session.userId]);
   const projection = useMemo(() => {
     if (!runtime || !courseState) return null;
     return buildHomeCourseProjection({

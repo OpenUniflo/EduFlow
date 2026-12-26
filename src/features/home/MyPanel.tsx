@@ -1,3 +1,4 @@
+import {courseStatusLabel} from "@/shared/learning/courseFrontier";
 import {courseGroups} from "@/shared/learning/courseGroups";
 import {classPointLabel,pointTimeLabel} from "@/features/course/classroom/courseRelease";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
@@ -63,9 +64,11 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
             : undefined;
           return <Link key={group.key} to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row">
             <span>{(!multiple||entry.title!==group.courseTitle) && <strong>{group.courseTitle}</strong>}<small>班级课程 · {group.className} · v{group.revision}</small>
-              {count?.points && <small>{count.knowledgeCount ? "已完成 "+count.learnedCount+" / "+count.knowledgeCount+" 个学习点" : "选学"}
-                {!pointSummary && count.points.pending.length ? " · 有任务待发放" : ""}
-                {!pointSummary && count.points.awaitingReview?.length ? " · 有实践待评价" : ""}</small>}
+              {count?.points && <small>{count.knowledgeCount ? "已完成 "+count.learnedCount+" / "+count.knowledgeCount+" 个学习点" :
+                  count.sections?.length ? "仅选学" : "暂无学习内容"}
+                {count.points.courseStatus?.reasons.length ? " · "+courseStatusLabel(count.points.courseStatus) : ""}
+                {!count.points.courseStatus && !pointSummary && count.points.pending.length ? " · 有任务待发放" : ""}
+                {!count.points.courseStatus && !pointSummary && count.points.awaitingReview?.length ? " · 有实践待评价" : ""}</small>}
             {next && <small>下一步 · {next.title}</small>}
             {pointSummary && <small>{pointSummary}</small>}
             </span><ChevronRight size={14}/>
@@ -76,10 +79,13 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
           <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
             {(!multiple||entry.title!==course.title) && <strong>{course.title}</strong>}
             {multiple && <small>自主学习{course.revision && " · 版本 "+course.revision}</small>}
+            {course.unavailable && <small>下一步暂时无法读取</small>}
             {course.nextStep ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}
-            <small>{coursePreviewEnabled && !course.total ? "选学" : <>{coursePreviewEnabled ? "已完成" : "已学"} {course.learned} / {course.total} 个学习点</>}</small>
+            <small>{course.total ? <>{coursePreviewEnabled ? "已完成" : "已学"} {course.learned} / {course.total} 个学习点</> : null}
+              {course.courseStatus && (!course.total || course.courseStatus.reasons.length>0 || course.courseStatus.started) &&
+                (course.total ? " · " : "")+courseStatusLabel(course.courseStatus)}</small>
           </span></span>
-          <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${course.total ? Math.round(course.learned / course.total * 100) : 0}%` }} /></span>
+          {course.total>0 && <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${Math.round(course.learned / course.total * 100)}%` }} /></span>}
           <ChevronRight size={14} aria-hidden="true" />
         </button>;
         })}</div>;

@@ -121,11 +121,18 @@ describe("GET /api/courses", () => {
       expect(warning).toHaveBeenCalledWith("course_catalog_missing_curriculum",{courseId:"missing"});
       const invalid = {status:409, body:{error:{code:"course_structure_invalid"}}};
       expect(await get({id:"missing"})).toMatchObject(invalid);
+      const probe=(id:string)=>get({id,view:"availability"});
+      expect(await probe("missing")).toMatchObject({status:409,body:{error:{details:{availability:"invalid"}}}});
+      expect(await probe("private-missing")).toMatchObject({status:404,body:{error:{code:"course_not_found"}}});
+      expect(await probe("route-only-course")).toEqual({status:200,body:{available:true}});
       for(const [table,reason] of [["course_curricula","chapters"],["curriculum_chapters","lessons"],["curriculum_lessons","coverage"]]){
         tableRows[table].push({...tableRows[table][0],course_id:"missing"});
         expect(await get({})).toMatchObject({status:200,body:{courses:[{course:{id:"route-only-course"}}]}});
         expect(warning).toHaveBeenCalledWith("course_catalog_missing_"+reason,{courseId:"missing"});
         expect(await get({id:"missing"})).toMatchObject(invalid);
+        const result=await probe("missing");
+        expect(result).toMatchObject({status:409,body:{error:{details:{availability:"empty"}}}});
+        expect(JSON.stringify(result)).not.toContain("Unusable");
       }
       const frozen={...tableRows.courses[0],revision:"pinned"};
       const content=Object.fromEntries(Object.entries(tableRows).map(([key,items])=>[

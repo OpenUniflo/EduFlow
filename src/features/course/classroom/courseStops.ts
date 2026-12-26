@@ -1,4 +1,4 @@
-import {courseFrontier,waitLabel,type CourseWait} from "../../../shared/learning/courseFrontier.js";
+import {courseFrontier,courseStatus,waitLabel,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import type { WindingStepInput } from "../immersive/courseTreeLayout";
 import type { ClassCourseMap } from "./courseMap";
 
@@ -47,7 +47,7 @@ export function courseStops(
       !node.readingRequired && !node.requiredBaseMicro && !map.courseMicro?.some(p=>p.pointId===node.id) &&
       required.every(task=>!taskStates.has(task.id));
     const wait:CourseWait|undefined=waits?.[node.id]??(missing?"issue":undefined);
-    return {id:node.id,complete:learned.has(node.id),optional:optional?.has(node.id),wait};
+    return {id:node.id,complete:learned.has(node.id),optional:optional?.has(node.id),inProgress:learning?.has(node.id),wait};
   });
   const frontier=courseFrontier(points);
   const steps=sequence.map(({node,...chapter},i):CourseStop=>{
@@ -60,5 +60,5 @@ export function courseStops(
       meta:node.materials.length?node.materials.length+" 份材料":undefined};
   });
   const current=steps.find(s=>s.status==="current");
-  return {steps,current,waiting:frontier.waiting};
+  return {steps,current,waiting:frontier.waiting,courseStatus:courseStatus(frontier)};
 }

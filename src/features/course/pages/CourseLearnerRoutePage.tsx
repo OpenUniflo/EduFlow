@@ -1,3 +1,4 @@
+import {apiRequest,ApiRequestError} from "@/shared/api/apiClient";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import "../classroom/trail.css";
 import { PersonalCourseWork } from "../path/PersonalCourseWork";
@@ -13,6 +14,44 @@ import type { NavigationDecision } from "@/shared/learning/navigation";
 import { buildCourseHeaderModel } from "./courseHeaderModel";
 import { buildHomeCourseProjection, type HomeMicroAsset } from "../path/courseLearnerProjection";
 import { CourseRoutePanel, type CourseRouteStepAction } from "../path/CourseRoutePanel";
+
+const unavailable={
+  loading:["正在核对课程…",""],
+  missing:["没有找到这门课程","课程可能已下架、无权访问或链接不完整。"],
+  empty:["当前范围暂无学习内容","请联系课程教师确认可学习的内容。"],
+  invalid:["课程结构尚不完整","请联系课程教师核对课程大纲。"],
+  stale:["课程目录已更新","请刷新页面重新打开课程。"],
+  failed:["课程暂时无法读取","请稍后重试。"],
+};
+
+function MissingRoute({courseId}:{courseId:string}){
+  const navigate=useNavigate();
+  const [state,setState]=useState<keyof typeof unavailable>(courseId?"loading":"missing");
+  useEffect(()=>{
+    if(!courseId)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    void apiRequest<{available:boolean}>("/api/courses?view=availability&id="+encodeURIComponent(courseId),{signal})
+      .then(result=>{if(!signal.aborted)setState(result.available?"stale":"missing");})
+      .catch((error:unknown)=>{
+        if(signal.aborted)return;
+        if(error instanceof ApiRequestError){
+          if([401,403,404].includes(error.status))return setState("missing");
+          if(error.status===409 && error.code==="course_structure_invalid"){
+            const details=error.details as {availability?:string}|undefined;
+            return setState(details?.availability==="empty"?"empty":"invalid");
+          }
+        }
+        setState("failed");
+      });
+    return ()=>controller.abort();
+  },[courseId]);
+  const [heading,reason]=unavailable[state];
+  return <section className="ef-course-route-missing" role="status"><h1>{heading}</h1>
+    {reason && <p>{reason}</p>}
+    <button type="button" className="ef-ui-btn ef-ui-btn--secondary" onClick={() => navigate("/")}><Home size={14} />回到首页</button>
+  </section>;
+}
 
 /**
  * The default learner Course page body: a normal route document. It reads the
@@ -40,14 +79,14 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
   useEffect(() => applicationServices.userKnowledgeRepository.subscribe(() => setRevision((value) => value + 1)), []);
   useEffect(() => applicationServices.microLearningRepository.subscribe(() => setRevision((value) => value + 1)), []);
   useEffect(() => {
-    if (!session) { setDecision(null); return; }
+    if (!session || !runtime) { setDecision(null); return; }
     let live = true;
     setDecisionError(false);
     void applicationServices.learnerStateService.getNavigation(courseId)
       .then((value) => { if (live) setDecision(value); })
       .catch(() => { if (live) { setDecision(null); setDecisionError(true); } });
     return () => { live = false; };
-  }, [courseId, revision, session]);
+  }, [courseId, revision, runtime, session]);
 
   const graph = useMemo(() => applicationServices.knowledgeRepository.getVisibleGraph(session ? userKnowledgeAccess(session.userId) : { visibleScopes: ["global"] }), [revision, session]);
   const records = useMemo(() => session ? applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId) : [], [revision, session]);
@@ -87,7 +126,7 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
     });
   }, [courseId, courseState, decision, graph, records, revision, runtime]);
 
-  if (!runtime) return <section className="ef-course-route-missing" role="status"><h1>没有找到这门课程</h1><p>课程可能已下架，或链接不完整。</p><button type="button" className="ef-ui-btn ef-ui-btn--secondary" onClick={() => navigate("/")}><Home size={14} />回到首页</button></section>;
+  if (!runtime) return <MissingRoute key={JSON.stringify([session?.userId,courseId])} courseId={courseId}/>;
 
   const courseTitle = runtime.course.title;
   const authenticated = Boolean(session);

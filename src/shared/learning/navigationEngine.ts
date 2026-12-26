@@ -1,4 +1,4 @@
-import {courseFrontier,waitLabel} from "./courseFrontier.js";
+import {courseFrontier,courseStatus,waitLabel} from "./courseFrontier.js";
 import { satisfiesTeachingPrerequisite } from "./teachingPrerequisites.js";
 import { NAVIGATION_POLICY_VERSION, type NavigationAsset, type NavigationEngineInput, type NavigationNode, type NavigationPathItem, type NavigationPlan } from "./navigation.js";
 export { NAVIGATION_POLICY_VERSION } from "./navigation.js";
@@ -27,10 +27,10 @@ export function computeNavigationPlan(input: NavigationEngineInput): NavigationP
         const sources = scoped.blockedBy;
         return {nodeId:node.id,title:node.title,state:"blocked",blockedBy:sources.map(id=>titleById.get(id)??id)};
       }
-      if(scoped.wait && !scoped.completed && !scoped.optional)
+      if(scoped.wait && !scoped.completed)
         return {nodeId:node.id,title:node.title,state:"blocked",blockedBy:[waitLabel[scoped.wait]]};
-      if (scoped.optional || scoped.completed) {
-        return {nodeId:node.id,title:node.title,state:scoped.optional || input.knowledgeStatuses[node.id]==="mastered" ? "skipped":"learned",blockedBy:[]};
+      if (scoped.completed) {
+        return {nodeId:node.id,title:node.title,state:input.knowledgeStatuses[node.id]==="mastered" ? "skipped":"learned",blockedBy:[]};
       }
       return {nodeId:node.id,title:node.title,state:(scoped.inProgress ?? (input.knowledgeStatuses[node.id] && input.knowledgeStatuses[node.id]!=="explore")) ? "underway":"eligible",blockedBy:[]};
     }
@@ -44,33 +44,45 @@ export function computeNavigationPlan(input: NavigationEngineInput): NavigationP
   const skippedNodeIds = path.filter((item) => item.state === "skipped").map((item) => item.nodeId);
   // Curriculum frontier wins over later historical underway state.
   const frontier=courseFrontier(path.map(item=>({id:item.nodeId,item,
+    optional:input.coursePoints?.[item.nodeId]?.optional,
+    inProgress:input.coursePoints?.[item.nodeId]?.inProgress ?? item.state==="underway",
     complete:item.state==="learned" || item.state==="skipped",
     wait:item.state==="blocked"?input.coursePoints?.[item.nodeId]?.wait??"prerequisite" as const:undefined})));
-  const current=input.coursePoints ? frontier.current?.item??path.find(item=>item.state==="blocked")
+  const plan={policyVersion:NAVIGATION_POLICY_VERSION,courseId:input.courseId,path,skippedNodeIds,
+    ...(input.coursePoints && path.every(item=>input.coursePoints?.[item.nodeId])
+      ? {courseStatus:courseStatus(frontier)} : {})};
+  const current=input.coursePoints ? frontier.current?.item
     : path.find(item=>item.state!=="learned" && item.state!=="skipped");
-  if (!current) return { policyVersion: NAVIGATION_POLICY_VERSION, courseId: input.courseId, path, skippedNodeIds, nextAction: { kind: "next", resourceKind: "course", reasonCode: path.length ? "course_route_complete" : "course_route_empty", reason: path.length ? "当前课程学习内容已完成。" : "当前路线没有待达成项目目标。" } };
-
-  if(current.state==="blocked" && input.coursePoints){
+  if(!current && frontier.waiting.length){
     const reasons=path.filter(item=>item.state==="blocked").map(item=>
       item.title+" · "+(input.coursePoints?.[item.nodeId]?.blockedBy.length?"需先完成"+item.blockedBy.join("、"):item.blockedBy.join("、")));
-    const waiting=input.coursePoints[current.nodeId]?.wait;
-    return {policyVersion:NAVIGATION_POLICY_VERSION,courseId:input.courseId,path,skippedNodeIds,
-      nextAction:{kind:"remediation",nodeId:current.nodeId,resourceKind:"course",
-        reasonCode:waiting && waiting!=="prerequisite"?"course_waiting":"teaching_prerequisite_required",reason:reasons.join("。")}};
+    const prerequisiteOnly=frontier.waiting.every(item=>item.reason==="prerequisite");
+    return {...plan,nextAction:{kind:"remediation",resourceKind:"course",
+      reasonCode:prerequisiteOnly?"teaching_prerequisite_required":"course_waiting",reason:reasons.join("。")}};
   }
-  if(current.state==="blocked")return {policyVersion:NAVIGATION_POLICY_VERSION,courseId:input.courseId,path,skippedNodeIds,nextAction:{kind:"remediation",nodeId:current.nodeId,resourceKind:"course",reasonCode:"teaching_prerequisite_required",reason:`先完成前置要点：${current.blockedBy.join("、")}。`}};
+  if (!current) {
+    const result=frontier.complete ? {reasonCode:"course_route_complete",reason:"当前课程学习内容已完成。"}
+      : frontier.state==="elective" ? {reasonCode:"course_route_elective",reason:"本课仅有选学内容，可自选感兴趣的学习点。"}
+      : {reasonCode:"course_route_empty",reason:plan.courseStatus?"当前范围暂无学习内容。":"当前路线没有待达成项目目标。"};
+    return {...plan,nextAction:{kind:"next",resourceKind:"course",...result}};
+  }
+
+  if(current.state==="blocked")return {...plan,nextAction:{kind:"remediation",nodeId:current.nodeId,resourceKind:"course",reasonCode:"teaching_prerequisite_required",reason:`先完成前置要点：${current.blockedBy.join("、")}。`}};
 
   const nodeId = current.nodeId;
-  if(input.coursePoints?.[nodeId]?.readingDue)return {policyVersion:NAVIGATION_POLICY_VERSION,courseId:input.courseId,path,skippedNodeIds,
+  if(input.coursePoints?.[nodeId]?.readingDue)return {...plan,
     nextAction:{kind:"next",nodeId,resourceKind:"course",reasonCode:"point_reading_required",reason:"请阅读并确认本学习点的正文。"}};
   const taskId=input.coursePoints?.[nodeId]?.nextTaskId;
-  if(taskId)return {policyVersion:NAVIGATION_POLICY_VERSION,courseId:input.courseId,path,skippedNodeIds,
-    nextAction:{kind:"practice",nodeId,resourceKind:"assignment",resourceId:taskId,reasonCode:"complete_required_assignment",reason:"已满足任务的学习条件，可以开始动手。"}};
+  if(taskId){
+    const cta=input.coursePoints?.[nodeId]?.nextTaskCta;
+    return {...plan,nextAction:{kind:"practice",nodeId,resourceKind:"assignment",resourceId:taskId,
+      reasonCode:"complete_required_assignment",cta,reason:"已满足任务的学习条件，可以"+(cta??"开始动手")+"。"}};
+  }
   const micro = assetsForNode(input.microPaths, nodeId).filter((asset) => !input.completedMicroPathIds.includes(asset.id)).sort((left, right) => left.order-right.order || left.id.localeCompare(right.id))[0];
 
   if (micro) {
-    const underway = input.knowledgeStatuses[nodeId] != null && input.knowledgeStatuses[nodeId] !== "explore";
-    return { policyVersion: NAVIGATION_POLICY_VERSION, courseId: input.courseId, path, skippedNodeIds, nextAction: { kind: underway ? "review" : "next", nodeId, resourceKind: "micro", resourceId: micro.id, reasonCode: underway ? "resume_required_micro" : "begin_required_micro", reason: underway ? "继续或复习还没完成的小练习。" : "先从这个要点的小练习开始。" } };
+    const underway = current.state==="underway";
+    return { ...plan, nextAction: { kind: underway ? "review" : "next", nodeId, resourceKind: "micro", resourceId: micro.id, reasonCode: underway ? "resume_required_micro" : "begin_required_micro", reason: underway ? "继续或复习还没完成的小练习。" : "先从这个要点的小练习开始。" } };
   }
-  return { policyVersion: NAVIGATION_POLICY_VERSION, courseId: input.courseId, path, skippedNodeIds, nextAction: { kind: "next", nodeId, resourceKind: "course", reasonCode: "learning_content_unavailable", reason: "这一学习节点尚未准备可执行学习内容。" } };
+  return { ...plan, nextAction: { kind: "next", nodeId, resourceKind: "course", reasonCode: "learning_content_unavailable", reason: "这一学习节点尚未准备可执行学习内容。" } };
 }

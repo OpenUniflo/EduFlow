@@ -1,3 +1,4 @@
+import {courseStatus,type CourseStatus} from "@/shared/learning/courseFrontier";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserAssignmentStatus, UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
@@ -15,6 +16,8 @@ export type MyCourseOverview = {
   total: number;
   updatedAt: string;
   revision?:string;
+  courseStatus?:CourseStatus;
+  unavailable?:boolean;
   nextStep?: MyCourseNextStep;
 };
 
@@ -88,6 +91,7 @@ export function buildMyCourses(input: {
         id: runtime.course.id,
         ...(runtime.revision?{revision:runtime.revision}:{}),
         title: runtime.course.title,
+        courseStatus:courseStatus(progress.frontier),
         learned: progress.completedIds.size,
         total: progress.requiredNodeIds.length,
         updatedAt: state.updatedAt,

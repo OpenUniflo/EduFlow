@@ -192,7 +192,8 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
       classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
       ...(progress ? {points:progress,sections:edition.snapshot.chapters.flatMap(ch=>
         ch.nodes.map(({id,title})=>({id,title,chapter:ch.title,chapterId:ch.id})))} : {}),
-      knowledgeCount: edition.knowledge.size - (progress?.optional.length ?? 0), learnedCount: progress?.learned.length ?? learned.size,
+      knowledgeCount:progress?.courseStatus.requiredCount ?? edition.knowledge.size,
+      learnedCount:progress?.courseStatus.completedCount ?? learned.size,
     }] : [];
   });
 }

@@ -9,7 +9,7 @@ import {practiceCriterion} from "../../src/shared/learning/assignmentCompletion.
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
 import {assignmentFields,originalKnowledgeTargets} from "./practicePlacement.js";
 import { readPersonalLearning } from "./personalLearning.js";
-import { readPersonalCourseRoute } from "./personalCourseRoute.js";
+import { inspectPersonalCourseRoute, readPersonalCourseRoute } from "./personalCourseRoute.js";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "./supabase.js";
@@ -52,13 +52,15 @@ export async function recordNavigationDecision(server: SupabaseClient, row: {
  * authenticated user; the published Course is revalidated here so no caller
  * can read an invisible Course's decision.
  */
-export async function readNavigationDecision(client: SupabaseClient, userId: string, courseId: string) {
+async function resolveNavigation<T extends Awaited<ReturnType<typeof inspectPersonalCourseRoute>>>(
+  client:SupabaseClient,userId:string,courseId:string,readRoute:(client:SupabaseClient,userId:string,courseId:string)=>Promise<T>,
+){
   await requirePublishedCourse(client, courseId);
   const server = createServerSupabase();
   const enforceRequiredMicro=planCPreview();
   const edition=await learnerEdition(client,userId,courseId);
   const [personal, assignmentRows, assignmentCoverageRows, materialsRows, materialCoverageRows, dependencyRows, assignmentStateRows] = await Promise.all([
-    readPersonalCourseRoute(client, userId, courseId),
+    readRoute(client, userId, courseId),
     edition ? edition.content.course_assignments : fetchAllNavigationRows(client.from("course_assignments").select(assignmentFields("id,display_order")).eq("course_id", courseId).order("display_order").order("id"), "Navigation Assignment lookup"),
     edition ? edition.content.assignment_coverages : fetchAllNavigationRows(client.from("assignment_coverages").select("id,assignment_id,node_id,required").eq("course_id", courseId).order("assignment_id").order("node_id").order("id"), "Navigation Assignment coverage lookup"),
     edition ? edition.content.materials : fetchAllNavigationRows(client.from("materials").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Navigation Materials order lookup"),
@@ -128,10 +130,11 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     knowledgeStatuses: Object.fromEntries(states.map((row) => [text(row, "node_id"), text(row, "status") as NavigationKnowledgeStatus])),
     microPaths,enforceRequiredMicro,
     completedMicroPathIds: [...completedPaths],
-    ...(scopedNodeIds.length ? { coursePoints:Object.fromEntries(scopedNodeIds.map(id=>{
+    ...(enforceRequiredMicro || scopedNodeIds.length ? { coursePoints:Object.fromEntries(scopedNodeIds.map(id=>{
       const point=scope.positions.get(id)!;
       const {taskId,wait}=pointAction(point,scope.blocked.has(id),routeAssignments);
-      return [id,{inProgress:point.inProgress,readingDue:point.readingDue,nextTaskId:taskId,wait,
+      const action=taskId ? routeAssignments.find(row=>row.assignmentId===taskId) : undefined;
+      return [id,{inProgress:point.inProgress,readingDue:point.readingDue,nextTaskId:taskId,nextTaskCta:action?.eligibility.cta,wait,
         completed:point.complete,optional:point.optional,blockedBy:[...scope.sources.get(id)??[]].sort()}];
     })) } : {}),
     assignments,
@@ -154,6 +157,18 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   const assignmentAction = enforceRequiredMicro ? undefined : recommendRouteAssignment(routeAssignments, nodeIds, basePlan.nextAction);
   const plan = assignmentAction ? { ...basePlan, nextAction: assignmentAction } : basePlan;
   const nextActionSource = assignmentAction ? "first_segment" as const : "navigation" as const;
+  return {server,personal,input,learningData,policy,candidates,selection,plan,nextActionSource,enforceRequiredMicro};
+}
+
+/** A card only previews a route. No initial version, decision or activity offer is issued. */
+export async function inspectNavigation(client:SupabaseClient,userId:string,courseId:string){
+  const {plan}=await resolveNavigation(client,userId,courseId,inspectPersonalCourseRoute);
+  return plan;
+}
+
+export async function readNavigationDecision(client:SupabaseClient,userId:string,courseId:string){
+  const {server,personal,input,learningData,policy,candidates,selection,plan,nextActionSource,enforceRequiredMicro}
+    =await resolveNavigation(client,userId,courseId,readPersonalCourseRoute);
   const canonicalInput = {
     ...input,
     targetNodeIds: [...input.targetNodeIds].sort(),

@@ -66,6 +66,7 @@ const learnerStateService = new ApiLearnerStateService(refreshLearnerState, brow
     if (browserAccount) await learningProgressRepository.activateCourse(courseId);
     return { status: "started" };
   },
+  inspectNavigation:coursePreviewEnabled ? undefined : async (courseId)=>getBrowserNavigation(courseId),
   async getNavigation(courseId) {
     if(coursePreviewEnabled)return apiRequest<NavigationDecision>("/api/navigation?courseId="+encodeURIComponent(courseId));
     return getBrowserNavigation(courseId);

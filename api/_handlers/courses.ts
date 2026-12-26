@@ -315,6 +315,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const canManage = profile && ["teacher", "admin"].includes(text(profile, "role"));
   const visible = courseRows.filter(row=>text(row,"course_type")==="standard" && !row.class_scoped &&
     text(row,"lifecycle")==="published" && (!courseId || text(row,"id")===courseId));
+  const availability=request.query.view==="availability";
+  if (availability && !courseId) throw new ApiError(400,"course_id_required","请选择课程。");
   const editing=courseId && request.query.view==="authoring";
   const editor=editing && courseId && canManage && user ? await courseAuthor(createServerSupabase(),user.id,courseId) : null;
   if(editing && !editor)throw unavailableDraft();
@@ -324,6 +326,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     editor.lifecycle==="draft" ? (await publishedBase(createServerSupabase(),editor.course_id,undefined,user.id))?.map:undefined;
   const readableCourseRows = courseRows.filter((row) => {
     if (courseId && text(row, "id") !== courseId) return false;
+    if (availability && !visible.includes(row)) return false;
     if (text(row, "course_type") === "personal") return Boolean(user && optionalText(row, "owner_user_id") === user.id);
     return text(row, "lifecycle") === "published" ? !onlyPrivate || editions.has(text(row,"id")) : Boolean(canManage);
   });
@@ -375,7 +378,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(onlyPrivate && edition)excluded.push(id);
     if (courseId || (creationBriefMessageId && optionalText(liveRow,"creation_brief_message_id")===creationBriefMessageId &&
         optionalText(liveRow,"owner_user_id")===user?.id))
-      throw new ApiError(409,"course_structure_invalid","课程结构尚不完整，暂时无法打开。");
+      throw new ApiError(409,"course_structure_invalid","课程结构尚不完整，暂时无法打开。",
+        platform ? {availability:issue==="curriculum"?"invalid":"empty"} : undefined);
     console.warn("course_catalog_missing_"+issue,{courseId:id});
     return null;
   }).filter(runtime => runtime !== null);
@@ -383,7 +387,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(draftBase)return json(response,200,{draftBase});
     const runtime = runtimes.find((item) => item.course.id === courseId);
     if (!runtime) throw new ApiError(404, "course_not_found", "Course not found");
-    json(response, 200, { course: runtime });
+    json(response, 200, availability ? {available:true} : { course: runtime });
     return;
   }
   if (creationBriefMessageId) {

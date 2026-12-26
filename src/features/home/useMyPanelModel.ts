@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
 import { resolveHomeNextStep } from "@/features/course/path/mainlineNext";
-import type { NavigationDecision } from "@/shared/learning/navigation";
+import type { NavigationPlan } from "@/shared/learning/navigation";
 import { buildMyCourses, type MyCourseNextStep, type MyCourseOverview } from "./myPanelProjection";
 
 export function useMyPanelModel(session: MockSession): { courses: MyCourseOverview[] } {
@@ -33,24 +33,25 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
     const active=new Set(courseIds);
     return courseEntries.filter(({runtime})=>active.has(runtime.course.id));
   },[courseIds,courseEntries]);
-  const courseIdsKey = courseIds.join("\u0000");
-  const [decisions, setDecisions] = useState<ReadonlyMap<string, NavigationDecision | null>>(() => new Map());
+  const key=JSON.stringify([session.userId,revision,courseIds]);
+  const [inspection,setInspection]=useState<{key:string;plans:ReadonlyMap<string,NavigationPlan|null>}>();
+  const decisions=inspection?.key===key ? inspection.plans : undefined;
 
   useEffect(() => {
-    if (!courseIds.length) { setDecisions(new Map()); return; }
+    if (!courseIds.length) return;
     let live = true;
     void Promise.all(courseIds.map(async (courseId) => {
-      const decision = await applicationServices.learnerStateService.getNavigation(courseId).catch(() => null);
+      const decision = await applicationServices.learnerStateService.inspectNavigation(courseId).catch(() => null);
       return [courseId, decision] as const;
-    })).then((entries) => { if (live) setDecisions(new Map(entries)); });
+    })).then((entries) => { if (live) setInspection({key,plans:new Map(entries)}); });
     return () => { live = false; };
-  }, [courseIdsKey, revision]);
+  }, [key]);
 
   const nextStepByCourse = useMemo(() => {
     const steps = new Map<string, MyCourseNextStep>();
     for (const { runtime } of learningCourses) {
       const courseId = runtime.course.id;
-      const decision = decisions.get(courseId) ?? null;
+      const decision = decisions?.get(courseId) ?? null;
       const validDecision = decision?.courseId === courseId ? decision : null;
       if (validDecision) {
         const action = validDecision.nextAction;
@@ -77,9 +78,12 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
     return steps;
   }, [decisions, learningCourses]);
 
-  const courses = useMemo(() => summaries.map(course=>({
-    ...course, nextStep:nextStepByCourse.get(course.id)
-  })),[summaries,nextStepByCourse]);
+  const courses = useMemo(() => summaries.map(course=>{
+    const state=decisions?.get(course.id)?.courseStatus ?? course.courseStatus;
+    return {...course,courseStatus:state,
+      learned:state?.completedCount??course.learned,total:state?.requiredCount??course.total,
+      nextStep:nextStepByCourse.get(course.id),unavailable:decisions?.get(course.id)===null};
+  }),[summaries,nextStepByCourse,decisions]);
 
   return { courses };
 }

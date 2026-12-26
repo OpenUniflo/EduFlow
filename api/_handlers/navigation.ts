@@ -4,7 +4,7 @@ import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { dataOrThrow } from "../_lib/query.js";
 import { requirePublishedCourse } from "../_lib/courseMembership.js";
 import { resolveRecommendationPolicy } from "../_lib/recommendation.js";
-import { readNavigationDecision } from "../_lib/navigationDecision.js";
+import { inspectNavigation, readNavigationDecision } from "../_lib/navigationDecision.js";
 
 type Row = Record<string, unknown>;
 
@@ -88,5 +88,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
 
-  json(response, 200, await readNavigationDecision(client, user.id, courseId));
+  json(response, 200, request.query.view==="summary"
+    ? await inspectNavigation(client,user.id,courseId)
+    : await readNavigationDecision(client,user.id,courseId));
 });

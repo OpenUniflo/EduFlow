@@ -203,9 +203,9 @@ export function ClassCourseCanvas({
     };
   }, [opened, cancelConnection]);
   const nodes = map.chapters.flatMap((ch) => ch.nodes);
-  const counted = pointsOnly ? [...new Map(nodes.filter(node=>!optional.has(node.id)).map(node=>[node.id,node])).values()] : nodes;
-  const total = practicePlan?.steps.length ?? counted.length;
-  const completed = practicePlan?.completed ?? counted.filter(node => learned.has(node.id)).length;
+  const status=pointsOnly ? route.courseStatus : undefined;
+  const total = practicePlan?.steps.length ?? status?.requiredCount ?? nodes.length;
+  const completed = practicePlan?.completed ?? status?.completedCount ?? nodes.filter(node => learned.has(node.id)).length;
   const choose = (id: string, practice: boolean) => {
     if (practicePlan) {
       const step = practicePlan.byId.get(id);
@@ -248,6 +248,7 @@ export function ClassCourseCanvas({
           }}
           authenticated={signedIn}
           taskProgress={!!practicePlan || pointsOnly}
+          courseStatus={status}
           receiptCounts={receiptCounts}
           designStatus={designStatus}
           actions={
@@ -301,6 +302,8 @@ export function ClassCourseCanvas({
         {pending ||
           (practicePlan && !total ? (
             <p className="cw-course-empty">暂无实践任务</p>
+          ) : status?.state==="empty" && !edit ? (
+            <p className="cw-course-empty" role="status">当前范围暂无学习内容。</p>
           ) : !map.chapters.length ? (
             <div className="cw-course-empty">
               {edit ? (
@@ -352,7 +355,6 @@ export function ClassCourseCanvas({
               pointsOnly={pointsOnly} route={route}
               map={map}
               actions={actions}
-              learned={learned}
               memory={memory}
               selected={selected}
               selectedTask={selectedTask}

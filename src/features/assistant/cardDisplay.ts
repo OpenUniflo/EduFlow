@@ -6,6 +6,7 @@ import {
   knowledgeStateTone,
   type KnowledgeState
 } from "../../shared/learning/knowledgePresentation.js";
+import {courseStatusBadge,courseStatusLabel,type CourseStatus} from "../../shared/learning/courseFrontier.js";
 import type { FirstSegment } from "../../shared/learning/firstSegment.js";
 
 /**
@@ -60,31 +61,30 @@ export type RouteCardSource = {
   courseTitle: string;
   segment: FirstSegment;
   next?:import("../../shared/learning/navigation.js").NavigationNextAction;
+  courseStatus?:CourseStatus;
 };
 
 export function routeCardDisplay(source: RouteCardSource): AssistantCardDisplay {
   const segment = source.segment;
   const steps = segment.steps;
   const next=source.next;
-  const current = next ? undefined : segment.currentStep;
+  const state=source.courseStatus;
   const action: NonNullable<AssistantCardDisplay["action"]> = next
     ? next.resourceKind==="micro" && next.resourceId && next.nodeId
       ? {kind:"micro",pathId:next.resourceId,knowledgeId:next.nodeId,courseId:source.courseId,label:"开始当前这一步"}
       : next.resourceKind==="assignment" && next.resourceId
-        ? {kind:"practice",courseId:source.courseId,assignmentId:next.resourceId,label:"打开实践任务"}
+        ? {kind:"practice",courseId:source.courseId,assignmentId:next.resourceId,label:next.cta??"打开实践任务"}
         : {kind:"course",courseId:source.courseId,nodeId:next.nodeId,label:next.reasonCode==="point_reading_required"?"阅读学习点":"查看完整路线"}
-    : current?.kind === "micro"
-    ? { kind: "micro", pathId: current.pathId, knowledgeId: current.nodeId, courseId: source.courseId, label: "开始当前这一步" }
-    : current?.kind === "practice"
-      ? { kind: "practice", courseId: source.courseId, assignmentId: current.assignmentId, label: "打开实践任务" }
-      : { kind: "course", courseId: source.courseId, label: "查看完整路线" };
+    : { kind: "course", courseId: source.courseId, label: "查看完整路线" };
   const microCount = steps.filter((step) => step.kind === "micro").length;
   const practiceCount = steps.filter((step) => step.kind === "practice").length;
-  const status: AssistantCardStatus = (next ? next.reasonCode==="course_route_complete" : segment.complete)
-    ? { label: "已完成", tone: "ok" }
-    : segment.started
-      ? { label: "进行中", tone: "brand" }
-      : { label: "未开始", tone: "quiet" };
+  const status: AssistantCardStatus = state
+    ? courseStatusBadge(state)
+    : next?.reasonCode==="course_route_complete" ? { label: "已完成", tone: "ok" }
+    : next?.reasonCode==="course_route_elective" ? {label:"仅选学",tone:"quiet"}
+    : next?.reasonCode==="course_route_empty" ? {label:"暂无学习内容",tone:"quiet"}
+    : !next ? {label:"首段摘要",tone:"quiet"}
+    : segment.started ? { label: "进行中", tone: "brand" } : { label: "未开始", tone: "quiet" };
   return {
     title: source.courseTitle,
     kicker: "课程路线",
@@ -100,7 +100,7 @@ export function routeCardDisplay(source: RouteCardSource): AssistantCardDisplay 
       id: step.id,
       title: step.title,
       state: step.status === "done" ? "done" as const : (next ? step.kind==="micro" ? next.resourceKind==="micro" && step.pathId===next.resourceId
-        : next.resourceKind==="assignment" && step.assignmentId===next.resourceId : step.status==="now") ? "now" as const : "quiet" as const,
+        : next.resourceKind==="assignment" && step.assignmentId===next.resourceId : false) ? "now" as const : "quiet" as const,
       meta: step.kind === "practice"
         ? `实践任务${step.minutes ? ` · 约 ${step.minutes} 分钟` : ""}`
         : `小练习${step.minutes ? ` · 约 ${step.minutes} 分钟` : ""}`
@@ -166,6 +166,7 @@ export type ChapterCardSource = {
   outcome?: string;
   nodeCount: number;
   learnedCount: number;
+  electiveCount?: number;
 };
 
 export function chapterCardDisplay(source: ChapterCardSource): AssistantCardDisplay {
@@ -175,9 +176,10 @@ export function chapterCardDisplay(source: ChapterCardSource): AssistantCardDisp
     title: source.title,
     kicker: `第 ${source.order} 章`,
     ...(source.outcome ? { description: source.outcome } : {}),
-    meta: [`${total} 个学习点`, `${done} 个已学`],
-    status: done >= total && total ? { label: "已学完", tone: "ok" } : done ? { label: "在学", tone: "brand" } : { label: "未开始", tone: "quiet" },
-    percent: total ? Math.round(done / total * 100) : 0,
+    meta: total ? [`${total} 个学习点`, `${done} 个已学`] : source.electiveCount ? [`${source.electiveCount} 个选学点`] : [],
+    status: !total ? {label:source.electiveCount?"仅选学":"暂无学习内容",tone:"quiet"}
+      : done >= total ? { label: "已学完", tone: "ok" } : done ? { label: "在学", tone: "brand" } : { label: "未开始", tone: "quiet" },
+    ...(total ? {percent:Math.round(done / total * 100)} : {}),
     actionLabel: "打开这一章"
   };
 }
@@ -248,21 +250,29 @@ export function miniMapCardDisplay(source: { title: string; edgeCount: number })
 }
 
 export type ProgressCardSource = {
-  courses: ReadonlyArray<{ id: string; title: string; nodeIds: readonly string[]; learnedNodeIds: ReadonlySet<string> }>;
+  courses: ReadonlyArray<{id:string;title:string} & (
+    {courseStatus:CourseStatus} | {nodeIds:readonly string[];learnedNodeIds:ReadonlySet<string>}
+  )>;
 };
 
 export function progressCardDisplay(source: ProgressCardSource): AssistantCardDisplay | null {
   const items = source.courses.flatMap((course) => {
+    if("courseStatus" in course){
+      const status=course.courseStatus;
+      const counts=status.requiredCount ? `${status.completedCount} / ${status.requiredCount} 个学习点 · ` : "";
+      return [{id:course.id,title:course.title,meta:counts+courseStatusLabel(status),
+        state:status.state==="complete"?"done" as const:status.started?"now" as const:"quiet" as const}];
+    }
     const done = course.nodeIds.filter((id) => course.learnedNodeIds.has(id)).length;
     return [{
       id: course.id,
       title: course.title,
-      meta: `${done} / ${course.nodeIds.length} 个学习点已学`,
+      meta: course.nodeIds.length ? `${done} / ${course.nodeIds.length} 个学习点已学` : "暂无学习内容",
       state: done >= course.nodeIds.length && course.nodeIds.length ? "done" as const : done ? "now" as const : "quiet" as const
     }];
   });
   if (!items.length) return null;
-  return { title: "学习进度", kicker: "我的课程", items, actionLabel: "继续学习" };
+  return { title: "学习进度", kicker: "我的课程", items, actionLabel: "查看课程" };
 }
 
 export type MaterialCardSource = {

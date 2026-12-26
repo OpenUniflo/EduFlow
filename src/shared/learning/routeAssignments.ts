@@ -63,7 +63,7 @@ export function recommendRouteAssignment(
     assignmentId: string;
     nodeId?: string;
     required: boolean;
-    eligibility: { canStart: boolean };
+    eligibility: { canStart: boolean;cta?:string };
   }[],
   orderedNodeIds: readonly string[],
   next: import("./navigation.js").NavigationNextAction
@@ -82,6 +82,7 @@ export function recommendRouteAssignment(
     resourceKind: "assignment",
     resourceId: assignment.assignmentId,
     reasonCode: assignment.required ? "complete_required_assignment" : "practice_after_learning",
-    reason: "已满足任务的学习条件，可以开始动手。"
+    cta:assignment.eligibility.cta,
+    reason: "已满足任务的学习条件，可以"+(assignment.eligibility.cta??"开始动手")+"。"
   };
 }

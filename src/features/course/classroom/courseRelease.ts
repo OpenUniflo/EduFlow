@@ -140,6 +140,7 @@ export function pointTimeLabel(times?:PointTimes) {
 }
 
 export type ClassPointSummary = {
+  courseStatus?:import("../../../shared/learning/courseFrontier").CourseStatus;
   nextPointId?:string;
   nextTaskId?:string;
   waits?:Record<string,import("../../../shared/learning/courseFrontier").CourseWait>;

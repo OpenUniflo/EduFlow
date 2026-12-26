@@ -11,6 +11,8 @@ import { PanelActions } from "./PanelActions";
 import { courseEntryState, type CourseEntrySource } from "@/features/course/pages/courseEntry";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { CourseRoutePanel, type CourseRouteMode, type CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
+import {courseStatusBadge} from "@/shared/learning/courseFrontier";
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import type { HomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
 import "./home.css";
 
@@ -50,7 +52,8 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
   onModeChange?(mode: CourseRouteMode): void;
 }) {
   const navigate = useNavigate();
-  const status = ROUTE_STATUS[projection.routeStatus];
+  const summary=coursePreviewEnabled ? projection.courseStatus : undefined;
+  const status = summary ? courseStatusBadge(summary) : ROUTE_STATUS[projection.routeStatus];
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [mode, setMode] = useState<CourseRouteMode>("side");
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 900px)").matches);
@@ -256,8 +259,10 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
           <button type="button" className="ef-home-icon" onClick={() => void closeWithMorph()} aria-label="关闭路线面板"><X size={16} /></button>
         </div>
       </header>
-      {!detailsOpen && continueAction && <div className="ef-route-continue">
-        <Button variant="primary" size="32" onClick={continueAction.run}>继续学习 · {continueAction.title}</Button>
+      {!detailsOpen && !!summary?.reasons.length && decision?.nextAction.reason &&
+        <div className="ef-route-continue"><small>{decision.nextAction.reason}</small></div>}
+      {!detailsOpen && continueAction && (!summary || summary.state==="open") && <div className="ef-route-continue">
+        <Button variant="primary" size="32" onClick={continueAction.run}>{decision?.nextAction.cta??"继续学习"} · {continueAction.title}</Button>
         {decision?.nextAction.reason && <small>{decision.nextAction.reason}</small>}
       </div>}
       {decision?.personalLearning?.length ? <div className="ef-route-tabs" aria-label="课程视图">

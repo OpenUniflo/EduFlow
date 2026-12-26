@@ -25,7 +25,6 @@ export function ClassTrail({
   route,
   practicePlan,
   map,
-  learned,
   actions,
   inspect,
   selected,
@@ -40,7 +39,6 @@ export function ClassTrail({
   route: ReturnType<typeof courseStops>;
   optional?: ReadonlySet<string>;
   map: ClassCourseMap;
-  learned: ReadonlySet<string>;
   actions?: ChapterActions;
   inspect: (id: string, task?: string) => void;
   memory: EditorView;
@@ -272,8 +270,8 @@ export function ClassTrail({
                     new Set(nodes.flatMap((n) => n.tasks.map((t) => t.id)))
                       .size +
                     ` ${practiceLabel}`
-                  : !nodes.length ? "没有必修学习点"
-                  : nodes.filter((n) => learned.has(n.id)).length +
+                  : !nodes.length ? "仅选学"
+                  : route.courseStatus.completedCount +
                     " / " +
                     nodes.length +
                     " 已学"}

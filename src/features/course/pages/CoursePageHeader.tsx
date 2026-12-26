@@ -1,3 +1,4 @@
+import {courseStatusLabel,type CourseStatus} from "@/shared/learning/courseFrontier";
 import type { ReactNode } from "react";
 import { ArrowLeft, Network, Route } from "lucide-react";
 import type { CourseHeaderModel } from "./courseHeaderModel";
@@ -7,6 +8,7 @@ export type CoursePageHeaderProps = {
   courseTitle: string;
   model: CourseHeaderModel;
   authenticated: boolean;
+  courseStatus?:CourseStatus;
   taskProgress?: boolean;
   receiptCounts?: {submitted:number;accepted:number;total:number};
   designStatus?: string;
@@ -24,7 +26,7 @@ export type CoursePageHeaderProps = {
 export function CoursePageHeader({
   courseTitle,
   model,
-  authenticated, taskProgress, receiptCounts, designStatus, actions,
+  authenticated, taskProgress, receiptCounts, courseStatus, designStatus, actions,
   view,
   backLabel,
   onBack,
@@ -50,7 +52,9 @@ export function CoursePageHeader({
           aria-valuemax={model.total}
           aria-valuenow={model.learned}
         ><i style={{ width: `${model.progress}%` }} /></span> : null}
-        {designStatus || !authenticated || model.total>0 ? <span>{designStatus || progressLabel}</span> : null}
+        {designStatus || model.total>0 || (!authenticated && !courseStatus) ? <span>{designStatus || progressLabel}</span> : null}
+        {!designStatus && courseStatus && (courseStatus.state!=="open" || courseStatus.started) &&
+          <span>{courseStatusLabel(courseStatus)}</span>}
         {authenticated && !designStatus && receiptCounts && receiptCounts.total>0 && <>
           <span>已提交 {receiptCounts.submitted} / {receiptCounts.total}</span>
           <span>已通过 {receiptCounts.accepted} / {receiptCounts.total}</span>

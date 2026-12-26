@@ -32,7 +32,7 @@ import type { AssistantObjectTarget } from "@/features/assistant/objectTarget";
 import { decodePracticeLink } from "@/shared/learning/practiceLink";
 import { useReducedMotion } from "motion/react";
 import { expandPanelFromRect, contractPanelToRect } from "@/shared/ui/panelMorph";
-import type { NavigationDecision } from "@/shared/learning/navigation";
+import type { NavigationDecision,NavigationPlan } from "@/shared/learning/navigation";
 import type { AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
 import { HomeComposer, type ComposerAttachment, type ComposerExtras } from "@/shared/ui/HomeComposer";
 import { uploadEvidence } from "@/features/evidence/evidenceClient";
@@ -80,7 +80,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const workspace: PracticeWorkspace | null = rightPanel.kind === "practice" ? rightPanel : null;
   const [config, setConfig] = useState<HomeMainlineConfig>(EMPTY_HOME_MAINLINE_CONFIG);
   const [revision, setRevision] = useState(0);
-  const [navigationDecision, setNavigationDecision] = useState<NavigationDecision | null>(null);
+  const [navigationDecision, setNavigationDecision] = useState<NavigationPlan | null>(null);
   const [routeDecision, setRouteDecision] = useState<NavigationDecision | null>(null);
   const narrow = useMediaQuery("(max-width: 900px)");
   const historyPreferenceKey = `eduflow:home:history:${session.userId}`;
@@ -244,9 +244,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const starterRuntime = config.starterCourseId ? applicationServices.courseRepository.getCourse(config.starterCourseId) : undefined;
   const focusRuntime = activeCourses[0]?.runtime ?? starterRuntime;
   const focusCourseId = focusRuntime?.course.id;
-  const focusCourseState = focusCourseId
-    ? applicationServices.learningProgressRepository.getCourseState(session.userId, focusCourseId)
-    : undefined;
   const routeRuntime = routeCourseId ? applicationServices.courseRepository.getCourse(routeCourseId) : undefined;
   const routeCourseState = routeCourseId
     ? applicationServices.learningProgressRepository.getCourseState(session.userId, routeCourseId)
@@ -255,14 +252,16 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   useEffect(() => {
     if (!focusCourseId) { setNavigationDecision(null); return; }
     let live = true;
-    void applicationServices.learnerStateService.getNavigation(focusCourseId)
+    setNavigationDecision(null);
+    void applicationServices.learnerStateService.inspectNavigation(focusCourseId)
       .then((decision) => { if (live) setNavigationDecision(decision); })
       .catch(() => { if (live) setNavigationDecision(null); });
     return () => { live = false; };
-  }, [focusCourseId, revision]);
+  }, [focusCourseId, revision,session.userId]);
 
   useEffect(() => {
-    if (!routePanelOpen || !routeCourseId) { setRouteDecision(null); return; }
+    setRouteDecision(null);
+    if (!routePanelOpen || !routeCourseId || !routeRuntime) return;
     let live = true;
     let request = 0;
     const refreshRoute = () => {
@@ -274,13 +273,9 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     refreshRoute();
     window.addEventListener("focus", refreshRoute);
     return () => { live = false; window.removeEventListener("focus", refreshRoute); };
-  }, [routePanelOpen, routeCourseId, revision]);
+  }, [routePanelOpen, routeCourseId,routeRuntime, revision,session.userId]);
 
   const graphTitles = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node.title])), [graph.nodes]);
-  const projection = useMemo(() => {
-    if (!focusRuntime || !focusCourseState) return null;
-    return projectHomeCourse(focusRuntime, focusCourseState, records, graphTitles, graph, navigationDecision);
-  }, [focusCourseState, focusRuntime, graph, graphTitles, navigationDecision, records]);
   const routeProjection = useMemo(() => {
     if (!routeRuntime || !routeCourseState) return null;
     return projectHomeCourse(routeRuntime, routeCourseState, records, graphTitles, graph, routeDecision);
@@ -1014,7 +1009,7 @@ function useMediaQuery(query: string) {
   return matches;
 }
 
-/** One projection for the focus Course and any Course opened in the route panel. */
+/** The full panel opens only after selecting a course. */
 function projectHomeCourse(
   runtime: NonNullable<ReturnType<typeof applicationServices.courseRepository.getCourse>>,
   courseState: ReturnType<typeof applicationServices.learningProgressRepository.getCourseState>,

@@ -78,7 +78,7 @@ function clients(tableRows: Record<string, Row[]>,rpc?:(name:string,args:Row)=>R
   const serverClient = { rpc, from: (table: string) => query(table === "navigation_decisions" ? navigationDecisions : (tableRows[table] ?? []), navigationDecisions) };
   createUserSupabase.mockResolvedValue({ client: userClient, user: { id: "learner" }, token: "bearer" });
   createServerSupabase.mockReturnValue(serverClient);
-  return { userClient };
+  return { userClient,navigationDecisions };
 }
 
 describe("Navigation authority pagination", () => {
@@ -205,10 +205,17 @@ describe("Navigation authority pagination", () => {
       assignment_coverages: [{ id: "coverage-task", course_id: "course", assignment_id: "task-r10", node_id: "R10", required: true }],
       performance_results: []
     };
-    clients(tableRows);
+    const {navigationDecisions}=clients(tableRows);
+    const summary=responseRecorder();
+    await handler({method:"GET",query:{courseId:"course",view:"summary"},headers:{authorization:"Bearer valid"}} as unknown as VercelRequest,summary.response);
+    expect(summary.statusCode()).toBe(200);
+    expect(summary.body()).not.toHaveProperty("decisionId");
+    expect(navigationDecisions).toHaveLength(0);
     const recorder = responseRecorder();
     await handler({ method: "GET", query: { courseId: "course" }, headers: { authorization: "Bearer valid" } } as unknown as VercelRequest, recorder.response);
     expect(recorder.statusCode()).toBe(200);
+    expect(navigationDecisions).toHaveLength(1);
+    expect(recorder.body()).toMatchObject(summary.body() as object);
     expect(recorder.body()).toMatchObject({
       nextAction: { kind: "practice", nodeId: "R10", resourceKind: "assignment", resourceId: "task-r10", reasonCode: "complete_required_assignment" },
       nextActionSource: process.env.EDUFLOW_PLAN_C_PREVIEW ? "navigation" : "first_segment"

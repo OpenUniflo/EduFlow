@@ -23,6 +23,7 @@ import {
   routeCardDisplay
 } from "../cardDisplay";
 import { MicroFormSwitch, MicroSlot, useMicroEntry, useMicroHost } from "@/features/home/MicroHost";
+import {courseStatus} from "@/shared/learning/courseFrontier";
 import { buildHomeCourseProjection, projectCourseProgress } from "@/features/course/path/courseLearnerProjection";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -426,7 +427,7 @@ export function CourseMatchCard({ card, display, actions }: CardProps) {
 
 function ProgressCard({ card, display, actions }: CardProps) {
   if (card.cardType !== "progress") return null;
-  return <div className="ef-assistant-card-frame" data-card-type="progress"><Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>只显示正在学的课程</span><button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "records" })}>查看记录</button>{card.courseIds[0] ? <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: card.courseIds[0] })}>继续学习</button> : null}</div>}>
+  return <div className="ef-assistant-card-frame" data-card-type="progress"><Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>只显示正在学的课程</span><button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "records" })}>查看记录</button></div>}>
     <div className="ef-assistant-card-choices">
       {(display.items ?? []).map((item) => <button key={item.id} type="button" className="ef-assistant-card-choice" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: item.id })}>
         <span><strong>{item.title}</strong>{item.meta ? <small>{item.meta}</small> : null}</span>
@@ -601,7 +602,7 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
         title: chapter.title,
         order: chapter.order,
         ...(chapter.outcome ? { outcome: chapter.outcome } : {}),
-        nodeCount: required.length,
+        nodeCount: required.length,electiveCount:nodeIds.filter(id=>progress?.pointStates.get(id)?.optional).length,
         learnedCount: required.filter(id=>progress?.completedIds.has(id)??satisfiesTeachingPrerequisite(statusByNode.get(id))).length
       });
     }
@@ -629,7 +630,7 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
     case "route": {
       const runtime = runtimeFor(card.courseId);
       if (!runtime) return null;
-      const decision = await applicationServices.learnerStateService.getNavigation(card.courseId);
+      const decision = await applicationServices.learnerStateService.inspectNavigation(card.courseId);
       const courseState = applicationServices.learningProgressRepository.getCourseState(session.userId, card.courseId);
       const projection = buildHomeCourseProjection({
         runtime,
@@ -641,7 +642,7 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
         },
         titleFor: (nodeId) => applicationServices.knowledgeRepository.getNode(nodeId, userKnowledgeAccess(session.userId))?.title
       });
-      return routeCardDisplay({ courseId: card.courseId, courseTitle: runtime.course.title, segment: projection.segment,next:decision.nextAction });
+      return routeCardDisplay({ courseId: card.courseId, courseTitle: runtime.course.title, segment: projection.segment,next:decision.nextAction,courseStatus:decision.courseStatus });
     }
     case "knowledge": {
       const node = applicationServices.knowledgeRepository.getNode(card.nodeId, userKnowledgeAccess(session.userId));
@@ -670,8 +671,8 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
           return [{
             id: courseId,
             title: runtime.course.title,
-            nodeIds: progress?.requiredNodeIds??[...new Set(runtime.curriculumCoverages.map((coverage) => coverage.nodeId))],
-            learnedNodeIds:progress?.completedIds??learnedNodeIds
+            ...(progress ? {courseStatus:courseStatus(progress.frontier)} :
+              {nodeIds:[...new Set(runtime.curriculumCoverages.map((coverage)=>coverage.nodeId))],learnedNodeIds})
           }];
         })
       });
