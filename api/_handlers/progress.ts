@@ -11,6 +11,7 @@ type Row = Record<string, unknown>;
 function assignmentState(row:Row) {
   return {
     assignmentId:String(row.assignment_id),status:String(row.status),
+    ...(row.unverifiedStart?{unverifiedStart:true}:{}),
     ...(row.completion?{completion:row.completion,revision:row.revision}:{}),
     progress:row.progress==null?undefined:Number(row.progress),
     updatedAt:row.updated_at==null?undefined:String(row.updated_at),

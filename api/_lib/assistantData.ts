@@ -241,7 +241,7 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, "Assistant Assignment Knowledge lookup");
   const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
   const [attempts, stateResult] = await Promise.all([
-    allRows(client.from("learning_attempts").select("id,attempt_number,submitted_at,withdrawn_at,withdrawal_source").eq("user_id", user.id).eq("course_id", courseId).eq("assignment_id", assignmentId).order("attempt_number", { ascending: false }), "Assistant Assignment Attempts"),
+    allRows(client.from("learning_attempts").select("id,attempt_number,submitted_at,withdrawn_at,withdrawal_source").eq("user_id", user.id).eq("course_id", courseId).eq("assignment_id", assignmentId).is("action_run_id",null).order("attempt_number", { ascending: false }), "Assistant Assignment Attempts"),
     practiceStates(client,user.id,courseId,edition)
   ]);
   const attemptIds = attempts.map((row) => text(row, "id"));

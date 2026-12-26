@@ -152,9 +152,11 @@ export function PracticeObject(props:PracticeObjectProps){
   const origin=coursePreviewEnabled && props.size==="immersive"?practiceOrigin(params):undefined;
   // Historical reads are independent of today's editable course, workflow
   // bindings, draft autosave, navigation and evaluation side effects.
-  if(coursePreviewEnabled && selected!=null) return <SelectedAttempt {...props}
+  if(selected!=null) return <SelectedAttempt {...props}
     key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,selected,origin,params.get("actionRunId"),params.get("resultId")])}
-    attemptId={selected} resultId={params.get("resultId")??undefined} actionRunId={params.get("actionRunId")||undefined}/>;
+    attemptId={selected} resultId={params.get("resultId")??undefined} actionRunId={params.get("actionRunId")??undefined}/>;
+  if(params.has("actionRunId") && (origin || params.getAll("actionRunId").length!==1 || !params.get("actionRunId")?.trim()))
+    return <p className="ef-practice-empty" role="alert">行动执行记录不可用，请从原路线重新选择。</p>;
   if(origin){
     const runtime=applicationServices.courseRepository.getCourse(props.courseId);
     const assignment=runtime?.assignments.find(a=>a.id===props.assignmentId);
@@ -167,7 +169,7 @@ export function PracticeObject(props:PracticeObjectProps){
       <Button size="32" variant="secondary" onClick={props.onReturn??props.onClose}>返回</Button>
     </section></main>;
   }
-  return <CurrentPractice {...props}/>;
+  return <CurrentPractice {...props} key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,params.get("actionRunId")])}/>;
 }
 
 function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,size,onClose,onReturn,returnLabel}:
@@ -176,9 +178,9 @@ function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,s
   const [params]=useSearchParams();
   const [data,setData]=useState<Awaited<ReturnType<typeof service.getAssignmentResult>>|null>();
   useEffect(()=>{
-    if(!attemptId){setData(null);return}
+    if(!attemptId || actionRunId==="" || resultId===""){setData(null);return}
     let live=true;
-    const origin=size==="immersive"?practiceOrigin(params):undefined;
+    const origin=coursePreviewEnabled && size==="immersive"?practiceOrigin(params):undefined;
     void service.getAssignmentResult(courseId,assignmentId,actionRunId,attemptId,resultId,origin)
       .then(value=>{if(live)setData(value)}).catch(()=>{if(live)setData(null)});
     return()=>{live=false};
@@ -202,7 +204,7 @@ function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,s
     </div>;
   const shell=<ObjectShell size={size} className="ef-practice-shell" title={location?.title||"历史提交"}
     context={[location?.courseTitle,courseEditionLabel(location?.revision),location?.chapterNumber && "第 "+location.chapterNumber+" 章",location?.positions?.[0]?.lessonTitle].filter(Boolean).join(" · ")}
-    kicker="历史提交 · 只读" tools={<Button size="32" variant="secondary" onClick={onReturn??onClose}>{returnLabel??"返回"}</Button>}
+    kicker={snapshot?.actionRunId?"行动提交 · 只读":"历史提交 · 只读"} tools={<Button size="32" variant="secondary" onClick={onReturn??onClose}>{returnLabel??"返回"}</Button>}
     stage={size==="immersive"?body:undefined}>{size==="panel"?body:null}</ObjectShell>;
   return size==="immersive"?<main className="ef-practice-page">{shell}</main>:shell;
 }
@@ -229,6 +231,17 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<LoadedResult | null>(null);
   const [attemptHistory, setAttemptHistory] = useState<AssignmentAttemptHistoryItem[]>([]);
+  type OwnedHistory=Awaited<ReturnType<typeof applicationServices.learnerStateService.getAssignmentResult>>;
+  const [actionExecution,setActionExecution]=useState<OwnedHistory["action"]>();
+  const [earlierCounts,setEarlierCounts]=useState({total:0,withdrawn:0});
+  function applyOwnedHistory(data:OwnedHistory){
+    const items=data.history??[];
+    const shown=summarizeAssignmentAttempts(items);
+    setAttemptHistory(items);
+    setActionExecution(data.action);
+    setEarlierCounts({total:(data.summary?.totalSubmissions??shown.totalSubmissions)-shown.totalSubmissions,
+      withdrawn:(data.summary?.withdrawnSubmissions??shown.withdrawnSubmissions)-shown.withdrawnSubmissions});
+  }
   const [withdrawingAttemptId, setWithdrawingAttemptId] = useState<string | null>(null);
   const [withdrawCandidateId, setWithdrawCandidateId] = useState<string | null>(null);
   const [latestAttemptNumber, setLatestAttemptNumber] = useState<number | undefined>(undefined);
@@ -311,10 +324,11 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     setEvaluationPhase("idle"); setEvaluationError(""); setEvaluationElapsed(0);
     evaluationStartedFor.current = null;
     void applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId)
-      .then(({ result: value, history }) => {
+      .then((data) => {
+        const {result:value,history}=data;
         if (!live) return;
         const historyItems = Array.isArray(history) ? history : [];
-        setAttemptHistory(historyItems);
+        applyOwnedHistory(data);
         const attemptNumber = typeof value?.attemptNumber === "number" ? value.attemptNumber : undefined;
         const historyNumber = historyItems.reduce((maximum, item) => Math.max(maximum, item.attemptNumber), 0);
         if (attemptNumber) setLatestAttemptNumber(attemptNumber);
@@ -342,7 +356,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       void applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId)
         .then((loaded) => {
           const historyItems = loaded.history ?? [];
-          setAttemptHistory(historyItems);
+          applyOwnedHistory(loaded);
           setResult((loaded.result as LoadedResult | null) ?? null);
           const historyNumber = historyItems.reduce((maximum, item) => Math.max(maximum, item.attemptNumber), 0);
           setLatestAttemptNumber(loaded.result?.attemptNumber ?? (historyNumber || undefined));
@@ -373,12 +387,13 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     const tick = async () => {
       if (!live) return;
       try {
-        const { result: latest, history: latestHistory } = await applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId);
+        const received = await applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId);
         if (!live) return;
+        const latest=received.result;
         if (latest && latest.attemptId === result.attemptId) {
           if (latest.outcome !== "pending") {
             setResult(latest);
-            setAttemptHistory(latestHistory);
+            applyOwnedHistory(received);
             setEvaluationPhase("done");
             await refreshLearnerState(session.userId).catch(() => undefined);
             return;
@@ -543,7 +558,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       if(path)pendingPaths.set(id,path.id);
     }
   }
-  const eligibility = runtime && assignment ? courseAssignmentEligibility(runtime, assignment.id, knowledge, courseState,visibleGraph,pendingPaths.size>0,
+  const eligibility = actionRunId ? actionExecution?.eligibility : runtime && assignment ? courseAssignmentEligibility(runtime, assignment.id, knowledge, courseState,visibleGraph,pendingPaths.size>0,
     new Map(runtime.curriculumCoverages.flatMap(({nodeId})=>{
       const asset=courseMicroAsset(applicationServices.microLearningRepository,courseId,nodeId);
       return asset ? [[nodeId,asset] as const] : [];
@@ -560,9 +575,9 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       runtime.assignments.find(task=>task.id===edge.sourceAssignmentId)?.completionCriterion) !== "accepted")
     .flatMap(edge => runtime.assignments.filter(item => item.id === edge.sourceAssignmentId)) ?? [];
   const practiceState=courseState.assignmentStates[assignmentId];
-  const assignmentStatus=actionRunId ? practiceState?.status : practiceStatus(practiceState,runtime?.revision,assignment?.completionCriterion);
+  const assignmentStatus=actionRunId ? actionExecution?.status : practiceStatus(practiceState,runtime?.revision,assignment?.completionCriterion);
   const unverified=!actionRunId && assignmentStatus==="unverified";
-  const blocked = Boolean(eligibility && !eligibility.canStart && !eligibility.viewOnly);
+  const blocked = Boolean(actionRunId && !actionExecution || eligibility && !eligibility.canStart && !eligibility.viewOnly);
 
   useEffect(() => {
     if (!runtime || unverified || !result || result.outcome !== "passed") { setNextStep(null); return; }
@@ -659,7 +674,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   }
 
   function beginPracticeOnInput() {
-    if (!browserFirstRelease) void ensurePracticeStarted().catch(()=>setError("任务启动失败，提交时将重试。"));
+    if (!browserFirstRelease || actionRunId || practiceState?.unverifiedStart) void ensurePracticeStarted().catch(()=>setError("任务启动失败，提交时将重试。"));
   }
 
   function pickWork(item: WorkflowSummaryV2) {
@@ -785,7 +800,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     if (requestedAttemptId || submitting || !ready) return;
     setBusy(true); setError("");
     try {
-      if (!browserFirstRelease || actionRunId) await ensurePracticeStarted();
+      if (!browserFirstRelease || actionRunId || practiceState?.unverifiedStart) await ensurePracticeStarted();
       if(outputScope)await linked.submission.verify(definitionOnly?activeWork:workflowRun?.workflowId);
       const current=await freezeSubmission();
       if(!frozen)throw Error("请先查看并确认提交内容。");
@@ -844,7 +859,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       await applicationServices.learnerStateService.withdrawAssignmentAttempt(courseId, assignmentId, attemptId, "panel");
       const loaded = await applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId);
       const historyItems = loaded.history ?? [];
-      setAttemptHistory(historyItems);
+      applyOwnedHistory(loaded);
       setResult((loaded.result as LoadedResult | null) ?? null);
       const historyNumber = historyItems.reduce((maximum, item) => Math.max(maximum, item.attemptNumber), 0);
       setLatestAttemptNumber(loaded.result?.attemptNumber ?? (historyNumber || undefined));
@@ -1149,7 +1164,9 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     <summary>要求与交付 <span>先看清要交什么，再开始写</span></summary>
     {requirements}
   </details>;
-  const historyDescription = `${historySummary.totalSubmissions} 次提交 · ${historySummary.withdrawnSubmissions} 次已撤回 · ${historySummary.countingSubmissions} 次计入`;
+  const total=historySummary.totalSubmissions+earlierCounts.total;
+  const withdrawnCount=historySummary.withdrawnSubmissions+earlierCounts.withdrawn;
+  const historyDescription = `${total} 次提交 · ${withdrawnCount} 次已撤回 · ${total-withdrawnCount} 次未撤回`;
   const historySection = attemptHistory.length ? <ObjectShellSection icon={<Clock size={15} />} title="提交记录" description={historyDescription}>
     <ul className="ef-practice-attempt-history">
       {attemptHistory.map((attempt) => {
@@ -1158,8 +1175,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
           <span className="ef-practice-attempt-number">第 {attempt.attemptNumber} 次</span>
           <span className="ef-practice-attempt-meta">{formatTime(attempt.submittedAt)}{withdrawn ? ` · 已撤回 · ${attempt.withdrawalSource === "assistant" ? "对话撤回" : "面板撤回"}` : attempt.outcome === "passed" ? " · 已通过" : attempt.outcome === "failed" ? " · 需要修改" : attempt.outcome === "pending" ? " · 待评价" : ""}</span>
           {requestedAttemptId!==attempt.attemptId && <button type="button" onClick={()=>{
-            const path=practiceDestination({kind:"platform",courseId,assignmentId,attemptId:attempt.attemptId});
-            navigate(actionRunId ? path+"&actionRunId="+encodeURIComponent(actionRunId) : path);
+            navigate(practiceDestination({kind:"platform",courseId,assignmentId,attemptId:attempt.attemptId,actionRunId}));
           }}>查看提交</button>}
           {withdrawn
             ? <Pill tone="quiet">已撤回</Pill>
@@ -1266,7 +1282,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     setSubmittedOpen(true);
     window.requestAnimationFrame(() => snapshotRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
   }
-  const attemptNumber = editingAttemptNumber ?? result?.attemptNumber ?? ((latestAttemptNumber ?? 0) + 1);
+  const attemptNumber = result?.attemptNumber ?? editingAttemptNumber ?? ((latestAttemptNumber ?? 0) + 1);
   const evaluatedLabel = result?.evaluatedAt ? new Date(result.evaluatedAt).toLocaleString("zh-CN") : undefined;
   const evaluatorLabel = practiceEvaluatorLabel(feedback);
 
@@ -1280,7 +1296,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
           <Pill tone={resultView.tone === "accepted" ? "ok" : resultView.tone === "revision" || resultView.tone === "unavailable" ? "warn" : "quiet"} dot>{resultView.label}</Pill>
           <span className="ef-practice-result-source">{evaluatorLabel}</span>
         </div>
-        <div className="ef-practice-result-meta">{evaluatedLabel ? <><span>{evaluatedLabel}</span><span aria-hidden="true">·</span></> : null}<span>当前计入：第 {attemptNumber} 次尝试</span></div>
+        <div className="ef-practice-result-meta">{evaluatedLabel ? <><span>{evaluatedLabel}</span><span aria-hidden="true">·</span></> : null}<span>第 {attemptNumber} 次提交{result?.attemptId===attemptHistory.find(item=>!item.withdrawn)?.attemptId?" · 最近未撤回":" · 历史评价"}</span></div>
       </div>
     </div>
     {historySection}
@@ -1363,11 +1379,13 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   })();
 
   const withdrawnResult=result&&attemptHistory.some(h=>h.attemptId===result.attemptId&&h.withdrawn);
-  const identityStatus = unverified?{label:"待核对",tone:"warn" as const}
+  const identityStatus = actionRunId && resultLoaded && !actionExecution && !result ? {label:"行动不可继续",tone:"quiet" as const}
+    : unverified?{label:"待核对",tone:"warn" as const}
     : !actionRunId && assignmentStatus==="completed" ? {label:"已完成",tone:"ok" as const}
     : withdrawnResult?{label:"已撤回",tone:"quiet" as const}:result?.outcome === "passed" ? { label: "已通过", tone: "ok" as const }
     : result?.outcome === "failed" ? { label: "需要修改", tone: "warn" as const }
     : result?.outcome === "pending" ? { label: "待评价", tone: "warn" as const }
+    : actionRunId && assignmentStatus==="completed" ? {label:"行动已提交",tone:"quiet" as const}
     : assignmentStatus === "accepted" || assignmentStatus === "completed" ? { label: "已通过", tone: "ok" as const }
     : assignmentStatus === "needs_revision" ? { label: "需要修改", tone: "warn" as const }
     : assignmentStatus === "submitted" ? { label: "待评价", tone: "warn" as const }
@@ -1380,10 +1398,11 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     {onClose ? <button type="button" className="ef-home-icon" onClick={onClose} aria-label="关闭实践任务面板"><X size={15} /></button> : null}
   </div>;
 
-  const kicker = <span>{result?.attemptNumber ? `实践任务 · ${withdrawnResult?"已撤回 · ":""}第 ${result.attemptNumber} 次尝试` : practiceAttemptKicker(attemptNumber)}</span>;
+  const kicker = <span>{result?.attemptNumber ? (withdrawnResult?"已撤回 · ":"")+practiceAttemptKicker(result.attemptNumber) :
+    actionRunId ? "本次行动 · 实践任务" : "实践任务"}</span>;
   const rule=practiceCriterion(assignment.completionCriterion,practiceState);
   const completion=!actionRunId && !runtime.course.classScoped && runtime.course.courseType!=="personal"
-    ? unverified ? "完成依据待核对，请联系教师确认" : assignmentStatus==="completed" ? "历史完成记录" : completionLabel(rule)
+    ? practiceState?.unverifiedStart ? "旧任务是否开始待核对，请重新开始这项实践。" : unverified ? "完成依据待核对，请联系教师确认" : assignmentStatus==="completed" ? "历史完成记录" : completionLabel(rule)
     : undefined;
   const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""} · 约 {assignment.estimatedMinutes ?? 25} 分钟{completion && ` · ${completion}`}</span>;
 

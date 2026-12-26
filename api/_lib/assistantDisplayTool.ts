@@ -256,17 +256,14 @@ async function buildSubmissionCard(client: SupabaseClient, user: User, input: Ex
 
 async function buildEvaluationCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "evaluation" }>): Promise<AssistantDisplayCardOutput | null> {
   if (!await readableCourse(client, user, input.courseId)) return null;
-  const attemptQuery = client.from("learning_attempts").select("id,attempt_number,course_id,assignment_id").eq("user_id", user.id).eq("course_id", input.courseId).eq("assignment_id", input.assignmentId).is("withdrawn_at", null);
+  const attemptQuery = client.from("learning_attempts").select("id,attempt_number,course_id,assignment_id,action_run_id").eq("user_id", user.id).eq("course_id", input.courseId).eq("assignment_id", input.assignmentId).is("withdrawn_at", null);
   const attemptResult = input.attemptId
     ? await attemptQuery.eq("id", input.attemptId).maybeSingle()
-    : await attemptQuery.order("attempt_number", { ascending: false }).limit(1).maybeSingle();
+    : await attemptQuery.is("action_run_id",null).order("attempt_number", { ascending: false }).limit(1).maybeSingle();
   const attempt = dataOrThrow(attemptResult.data as Row | null, attemptResult.error, "Display evaluation Attempt lookup");
   if (!attempt) return null;
   const location=(await ownerAttemptLocations(user.id,[attempt])).get(String(attempt.id));
-  const assignmentResult = location?.title?{data:{title:location.title},error:null}:await client.from("course_assignments").select("title")
-    .eq("course_id", input.courseId).eq("id", input.assignmentId).maybeSingle();
-  const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Display evaluation Assignment lookup");
-  if (!assignment) return null;
+  const assignment = {title:location?.title??(attempt.action_run_id?"行动提交":"历史提交")};
   const result=await assistantEvaluation(client,user.id,String(attempt.id));
   const outcome=result?.outcome??"pending";
   const criteria=result?.criteria??[];

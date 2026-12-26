@@ -11,8 +11,28 @@ import { ApiError, handleApi, json, methodNotAllowed } from '../_lib/http.js';
 import { allRows, dataOrThrow } from '../_lib/query.js';
 import { availableMicroPaths, executionScope, requireActionExecution } from '../_lib/edgeActionRuns.js';
 import { requirePublishedCourse } from '../_lib/courseMembership.js';
+import type {SupabaseClient} from "@supabase/supabase-js";
+import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
 import { readAssignmentEligibility } from '../_lib/assignmentEligibility.js';
 import { readRouteActionOptions } from '../_lib/routeExecution.js';
+// A stopped run need not have been cancelled by the learner. A withdrawal
+// reason must be proved by this learner's exact run and withdrawn receipt.
+async function readActionWithdrawals(client:SupabaseClient,actor:string,course:string,runs:Record<string,unknown>[]){
+  const stopped=new Map(runs.filter(run=>run.status==="cancelled" && run.assignment_id && run.user_id===actor &&
+    run.course_id===course).map(run=>[String(run.id),run]));
+  const events=await fetchNavigationRowsByChunks([...stopped.keys()],ids=>client.from("learning_events")
+    .select("attempt_id,assignment_id,payload,learning_attempts!inner(action_run_id,user_id,course_id,assignment_id,withdrawn_at)")
+    .eq("user_id",actor).eq("course_id",course).eq("event_type","assignment_withdrawn")
+    .eq("payload->>actionRecovery","slot_in_use").in("payload->>actionRunId",ids).order("id"),"Action withdrawals");
+  for(const event of events){
+    const runId=(event.payload as Record<string,string>).actionRunId;
+    const run=stopped.get(runId), attempt=event.learning_attempts as Record<string,unknown>;
+    if(run && event.assignment_id===run.assignment_id && attempt?.withdrawn_at &&
+      attempt.action_run_id===runId && attempt.user_id===actor && attempt.course_id===course &&
+      attempt.assignment_id===run.assignment_id) run.withdrawnAttemptId=event.attempt_id;
+  }
+}
+
 const id = z.string().min(1).max(512);
 const template = z.object({ id: z.uuid().optional(), edge_id: id.nullable().optional(), node_id:id.nullable().optional(), type: z.enum(['micro_learning', 'practice_task']), title: z.string().trim().min(1).max(240), description: z.string().max(12000), estimated_minutes: z.number().int().min(1).max(10080), difficulty: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]), resource_requirements: z.array(id).max(30), required_capability_ids: z.array(id).max(30), expected_evidence: z.string().trim().min(1).max(12000), status: z.enum(['active', 'archived']) }).strict().refine(value=>Boolean(value.edge_id)!==Boolean(value.node_id),'Exactly one Node or Edge scope is required');
 const binding = z.object({ course_id: id, action_id: z.uuid(), context: z.string().max(12000), contact: z.string().max(2000), instructions: z.string().max(12000), resources: z.array(z.object({ key: id, label: z.string().max(240), reference: z.string().max(4000), available: z.boolean() }).strict()).max(30), available: z.boolean(), micro_path_id: id.nullable().optional(), assignment_id: id.nullable().optional() }).strict();
@@ -28,14 +48,16 @@ export default handleApi(async (request, response) => {
       const found = await client.from('edge_action_runs').select('*').eq('id', request.query.runId).eq('course_id', courseId).eq('user_id', user.id).maybeSingle();
       const run = dataOrThrow(found.data, found.error, 'Action execution history');
       if (!run) throw new ApiError(404, 'run_not_found', '执行记录不存在。');
+      await readActionWithdrawals(client,user.id,courseId,[run]);
       const steps = run.micro_path_id ? await allRows(client.from('micro_step_attempts').select('step_id').eq('action_run_id', run.id).eq('completion_accepted', true).order('id'), 'Micro execution steps') : [];
       json(response, 200, { run, microStepIds: [...new Set(steps.map(row => row.step_id))] }); return;
     }
     const [routeData, runs, version] = await Promise.all([
       readRouteInput(client, user.id, courseId),
-      allRows(client.from('edge_action_runs').select('*').eq('course_id', courseId).order('created_at', { ascending: false }).order('id'), 'Action runs'),
+      allRows(client.from('edge_action_runs').select('*').eq('user_id',user.id).eq('course_id', courseId).order('created_at', { ascending: false }).order('id'), 'Action runs'),
       readActiveVersion(client, user.id, courseId),
     ]);
+    await readActionWithdrawals(client,user.id,courseId,runs);
     const courseNodes = new Set(routeData.input.courseOrder.map(item => item.nodeId));
     const courseEdges = [...routeData.input.prerequisiteEdges, ...(routeData.input.enablesEdges ?? [])].filter(edge => courseNodes.has(edge.source) && courseNodes.has(edge.target));
     const plan = version?.snapshot.executionSteps !== undefined && version.snapshot.valid ? {valid:true as const,route:version.snapshot,conflicts:[]} : planCourseRoute(routeData.input, version?.constraints ?? defaultConstraints);

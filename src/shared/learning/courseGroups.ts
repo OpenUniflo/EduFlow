@@ -10,7 +10,8 @@ export function courseGroups<T extends {courseId:string;courseTitle:string}>(ite
   return [...groups.values()];
 }
 
-export function activityScope(courseId:string,assignmentId:string,classId?:string) {
+export function activityScope(courseId:string,assignmentId:string,classId?:string,actionRunId?:string) {
+  if(actionRunId)return JSON.stringify([courseId,null,assignmentId,actionRunId]);
   return JSON.stringify([courseId,classId??null,assignmentId]);
 }
 

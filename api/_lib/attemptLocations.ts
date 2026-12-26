@@ -9,7 +9,7 @@ type Row=Record<string,unknown>;
 export async function ownerAttemptLocations(actor:string,attempts:Row[],editions?:ReadonlyMap<string,PlatformEdition>) {
   const issued=new Map<string,ReturnType<typeof issuedPositions>["byTask"]>();
   const result=new Map<string,AttemptLocation>();
-  if(!planCPreview() || !attempts.length)return result;
+  if(!attempts.length)return result;
   const byId=new Map(attempts.map(row=>[String(row.id),row]));
   const server=createServerSupabase();
   const rows=await fetchNavigationRowsByChunks([...byId.keys()],ids=>server.rpc("owner_attempt_locations",{
@@ -19,6 +19,11 @@ export async function ownerAttemptLocations(actor:string,attempts:Row[],editions
     const id=String(row.attempt_id);
     const attempt=byId.get(id);
     if(!attempt)continue;
+    if(!planCPreview() || attempt.action_run_id!=null){
+      result.set(id,{title:row.assignment_title?String(row.assignment_title):undefined,
+        courseTitle:row.course_title?String(row.course_title):undefined,revision:row.revision?String(row.revision):undefined});
+      continue;
+    }
     const course_id=String(attempt.course_id),assignment_id=String(attempt.assignment_id);
     const scoped=(items:unknown)=>Array.isArray(items)?items.map(item=>({...item,course_id})):[];
     const coverage=Array.isArray(row.coverage)?row.coverage.map(link=>({course_id,assignment_id,node_id:link[0]})):[];

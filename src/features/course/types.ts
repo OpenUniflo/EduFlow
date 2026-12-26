@@ -191,6 +191,7 @@ export type UserAssignmentStatus = "unverified" | "not_started" | "started" | "s
 export type UserAssignmentState = {
   assignmentId: string;
   status: UserAssignmentStatus;
+  unverifiedStart?:boolean;
   completion?:import("../../shared/learning/assignmentCompletion").CompletionRule;
   revision?:string;
   startedAt?:string;

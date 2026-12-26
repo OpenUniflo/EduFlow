@@ -43,7 +43,11 @@ export type ActionRun = {
   micro_path_id: string | null;
   assignment_id?: string | null;
   execution_version?: number;
+  withdrawnAttemptId?: string;
 };
+export function stoppedRunLabel(run:ActionRun){
+  return run.withdrawnAttemptId ? "提交已撤回，未恢复执行" : "已停止";
+}
 export type ActionReason = { code: 'time' | 'difficulty' | 'missing_resource' | 'missing_capability' | 'source_unacquired' | 'binding_unavailable' | 'archived' | 'micro_unavailable' | 'executor_unavailable'; message: string; cost: number };
 export type ActionCost = { available: boolean; weight: number; reasons: ActionReason[] };
 

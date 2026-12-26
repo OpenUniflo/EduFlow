@@ -76,6 +76,7 @@ export type RecordFeedback = {
 
 export type RecordEventMeta = {
   activity?:string;
+  actionPractice?:boolean;
   chapterNumber?: number;
   attemptNumber?: number;
   /** Displayable score; absent when the maximum is unknown. */
@@ -794,6 +795,7 @@ export type RecordMappingInput = {
 
 /** Maps only persisted facts to timeline events. Missing joins are omitted, not invented. */
 export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
+  const platformHistory=new Set(input.courses.filter(c=>c.course_type==="standard" && !c.class_scoped).map(c=>c.id));
   const courseTitle = new Map<string, string>(input.courses.map((course) => [text(course, "id"), text(course, "title")] as const).filter(([id]) => Boolean(id)));
   const knowledgeTitle = new Map<string, string>(input.knowledge.map((node) => [text(node, "id"), text(node, "title")] as const).filter(([id]) => Boolean(id)));
   const assignmentTitle = new Map<string, string>(input.assignments.map((assignment) => [key(text(assignment, "course_id"), text(assignment, "id")), text(assignment, "title")] as const).filter(([identity]) => !identity.startsWith(":")));
@@ -879,26 +881,27 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const courseId = text(attempt, "course_id");
     const assignmentId = text(attempt, "assignment_id");
     const assignmentKey = key(courseId, assignmentId);
-    const frozen=input.history?.get(attemptId);
+    const actionRunId=text(attempt,"action_run_id")||undefined;
+    const frozen:AttemptLocation|undefined=input.history?.get(attemptId)??(input.history&&platformHistory.has(courseId)?{title:"原任务名称待核对"}:undefined);
     const assignmentExists = !!frozen || assignmentTitle.has(assignmentKey);
     const withdrawnAt=text(attempt,"withdrawn_at");
-    const originalCourse=frozen?.courseTitle || courseTitle.get(courseId);
+    const originalCourse=frozen?.courseTitle || (input.history&&platformHistory.has(courseId)?"原课程名称待核对":courseTitle.get(courseId));
     const latest = latestResult.get(attemptId);
     const status = outcomeStatus(latest ? text(latest, "outcome") : "pending");
     const response = objectValue(attempt.response);
     const attemptNumber = numberValue(attempt, "attempt_number");
-    const placement=frozen??(input.issuedLinks?.has(courseId)?undefined:locations.get(assignmentKey));
+    const placement=actionRunId?undefined:frozen??(input.issuedLinks?.has(courseId)?undefined:locations.get(assignmentKey));
     const chapterNumber=placement?.chapterNumber;
     const links: RecordLink[] = [];
     const seen = new Set<string>();
-    if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId }) });
-    addPracticeLocations(links,seen,courseId,assignmentId,attemptId,placement);
+    if (assignmentExists) addLink(links, seen, { kind: "practice", label: actionRunId?"查看行动提交":"打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, actionRunId,attemptId }) });
+    if(!actionRunId)addPracticeLocations(links,seen,courseId,assignmentId,attemptId,placement);
     if (response && text(response, "kind") === "workflow") {
       const runId = text(response, "runId");
       const workflowId = runId ? liveWorkflow.get(runId) : undefined;
       if (workflowId) addLink(links, seen, { kind: "workflow", label: "打开工作流", to: `/works/${encodeURIComponent(workflowId)}` });
     }
-    if (response && text(response, "submissionMode") === "conversation" && assignmentExists) {
+    if (!actionRunId && response && text(response, "submissionMode") === "conversation" && assignmentExists) {
       addLink(links, seen, { kind: "conversation", label: "回到对话", to: conversationPath(courseId, assignmentId) });
     }
     events.push({
@@ -910,7 +913,8 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
       ...(originalCourse ? {courseTitle:originalCourse} : {}),
       status: withdrawnAt?"withdrawn":status,
       meta: {
-        activity:activityScope(courseId,assignmentId),
+        activity:activityScope(courseId,assignmentId,undefined,actionRunId),
+        ...(actionRunId?{actionPractice:true}:{}),
         ...(withdrawnAt?{withdrawnAt}:{}),
         ...(frozen?.revision?{courseRevision:frozen.revision}:{}),
         ...(chapterNumber === undefined ? {} : { chapterNumber }),
@@ -932,12 +936,13 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const assignmentId = text(result, "assignment_id") || text(attempt, "assignment_id");
     const assignmentKey = key(courseId, assignmentId);
     if(courseId!==text(attempt,"course_id") || assignmentId!==text(attempt,"assignment_id"))continue;
-    const frozen=input.history?.get(attemptId);
+    const actionRunId=text(attempt,"action_run_id")||undefined;
+    const frozen:AttemptLocation|undefined=input.history?.get(attemptId)??(input.history&&platformHistory.has(courseId)?{title:"原任务名称待核对"}:undefined);
     const assignmentExists = !!frozen || assignmentTitle.has(assignmentKey);
     const withdrawnAt=text(attempt,"withdrawn_at");
-    const originalCourse=frozen?.courseTitle || courseTitle.get(courseId);
+    const originalCourse=frozen?.courseTitle || (input.history&&platformHistory.has(courseId)?"原课程名称待核对":courseTitle.get(courseId));
     const response = objectValue(attempt.response);
-    const placement=frozen??(input.issuedLinks?.has(courseId)?undefined:locations.get(assignmentKey));
+    const placement=actionRunId?undefined:frozen??(input.issuedLinks?.has(courseId)?undefined:locations.get(assignmentKey));
     const chapterNumber=placement?.chapterNumber;
     const attemptNumber = numberValue(attempt, "attempt_number");
     const feedbackObject = objectValue(result.feedback);
@@ -959,14 +964,14 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const basisCount = (feedback?.comment ? 1 : 0) + (feedback?.items.length ?? 0);
     const links: RecordLink[] = [];
     const seen = new Set<string>();
-    if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId, resultId:text(result,"id") }) });
-    addPracticeLocations(links,seen,courseId,assignmentId,attemptId,placement,text(result,"id"));
+    if (assignmentExists) addLink(links, seen, { kind: "practice", label: actionRunId?"查看行动提交":"打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, actionRunId,attemptId, resultId:text(result,"id") }) });
+    if(!actionRunId)addPracticeLocations(links,seen,courseId,assignmentId,attemptId,placement,text(result,"id"));
     if (response && text(response, "kind") === "workflow") {
       const runId = text(response, "runId");
       const workflowId = runId ? liveWorkflow.get(runId) : undefined;
       if (workflowId) addLink(links, seen, { kind: "workflow", label: "打开工作流", to: `/works/${encodeURIComponent(workflowId)}` });
     }
-    if (response && text(response, "submissionMode") === "conversation" && assignmentExists) {
+    if (!actionRunId && response && text(response, "submissionMode") === "conversation" && assignmentExists) {
       addLink(links, seen, { kind: "conversation", label: "回到对话", to: conversationPath(courseId, assignmentId) });
     }
     events.push({
@@ -978,7 +983,8 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
       ...(originalCourse ? {courseTitle:originalCourse} : {}),
       status: withdrawnAt?"withdrawn":outcomeStatus(outcome),
       meta: {
-        activity:activityScope(courseId,assignmentId),
+        activity:activityScope(courseId,assignmentId,undefined,actionRunId),
+        ...(actionRunId?{actionPractice:true}:{}),
         ...(withdrawnAt?{withdrawnAt}:{}),
         ...(frozen?.revision?{courseRevision:frozen.revision}:{}),
         ...(chapterNumber === undefined ? {} : { chapterNumber }),

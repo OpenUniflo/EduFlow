@@ -87,6 +87,7 @@ export function recordMetaParts(event: RecordEvent): string[] {
   const parts: string[] = [];
   if (event.courseTitle) parts.push(event.courseTitle);
   if (event.meta.className) parts.push(event.meta.className);
+  if (event.meta.actionPractice) parts.push("行动实践");
   if (event.meta.chapterNumber) parts.push(`第 ${event.meta.chapterNumber} 章`);
   if (event.meta.courseRevision!==undefined) parts.push(typeof event.meta.courseRevision==="number"?`课程 v${event.meta.courseRevision}`:courseEditionLabel(event.meta.courseRevision));
   if (event.meta.roundNumber) parts.push(`第 ${event.meta.roundNumber} 轮`);
@@ -133,9 +134,9 @@ export function buildRecordsCsv(events: readonly RecordEvent[], timeZone: string
       [event.courseTitle ?? "", event.meta.className ?? ""].filter(Boolean).join(" · "),
       recordStatusLabel(event),
       event.meta.chapterNumber ? `第 ${event.meta.chapterNumber} 章` : "",
-      [event.meta.roundNumber ? `第 ${event.meta.roundNumber} 轮` : "",event.meta.attemptNumber ? `第 ${event.meta.attemptNumber} 次` : ""].filter(Boolean).join(" · "),
+      [event.meta.actionPractice?"行动实践":"",event.meta.roundNumber ? `第 ${event.meta.roundNumber} 轮` : "",event.meta.attemptNumber ? `第 ${event.meta.attemptNumber} 次` : ""].filter(Boolean).join(" · "),
       recordScoreText(event.meta),
-      event.meta.courseRevision!==undefined ? `课程 v${event.meta.courseRevision}` : event.versionNumber ? `v${event.versionNumber}` : event.meta.taskRevision !== undefined ? `题面 v${event.meta.taskRevision}` : "",
+      event.meta.courseRevision!==undefined ? (typeof event.meta.courseRevision==="number"?`课程 v${event.meta.courseRevision}`:courseEditionLabel(event.meta.courseRevision)) : event.versionNumber ? `v${event.versionNumber}` : event.meta.taskRevision !== undefined ? `题面 v${event.meta.taskRevision}` : "",
       feedback,
       event.links.map((link) => `${link.label} ${link.to}`).join(" | ")
     ];

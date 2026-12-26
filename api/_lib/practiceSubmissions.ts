@@ -2,7 +2,9 @@ import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {chapterNumbersByAssignment} from "../../src/shared/learning/records.js";
 import type {PracticeSubmissionContent,PracticeSubmissionStatus,MyPracticeSubmission as PracticeSubmissionItem} from "../../src/shared/learning/practiceSubmission.js";
-import {platformEditions} from "./platformEdition.js";
+import {selectedPlatformEditions} from "./platformEdition.js";
+import {effectivePracticeStates} from "./platformPractice.js";
+import {issuedPositions} from "../../src/features/course/classroom/coursePlacements.js";
 import {createServerSupabase} from "./supabase.js";
 import {planCPreview} from "./planCPreview.js";
 import {ownerAttemptLocations} from "./attemptLocations.js";
@@ -13,6 +15,7 @@ import { allRows, dataOrThrow } from "./query.js";
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
 export function practiceSubmissionStatus(status: string): PracticeSubmissionStatus | null {
+  if (status === "unverified" || status==="completed") return status;
   if (status === "started") return "draft";
   if (status === "submitted") return "submitted";
   if (status === "needs_revision") return "needs_revision";
@@ -21,13 +24,13 @@ export function practiceSubmissionStatus(status: string): PracticeSubmissionStat
 }
 
 export function latestAttemptNumbers(attempts: readonly Row[]) {
-  return new Map([...latestAttempts(attempts)].map(([id,attempt])=>[id,Number(attempt.attempt_number)]));
+  return new Map([...latestAttempts(attempts).values()].map(a=>[`${a.course_id}:${a.assignment_id}`,Number(a.attempt_number)]));
 }
 function latestAttempts(attempts:readonly Row[]) {
   const groups=new Map<string,Row[]>();
   for(const row of attempts){
     if(!Number.isInteger(Number(row.attempt_number)) || Number(row.attempt_number)<1)continue;
-    const key=text(row,"course_id")+":"+text(row,"assignment_id");
+    const key=JSON.stringify([row.course_id,row.assignment_id]);
     const group=groups.get(key)??[];
     group.push(row);groups.set(key,group);
   }
@@ -107,27 +110,33 @@ export function practiceSubmissionContent(value: unknown): PracticeSubmissionCon
  * joined through the same user client so private Courses stay private.
  */
 export async function readMyPracticeSubmissions(client: SupabaseClient, userId: string): Promise<{ items: PracticeSubmissionItem[] }> {
-  const states = await allRows(client
+  const raw = await allRows(client
     .from("user_assignment_states")
     .select("course_id,assignment_id,status,submitted_at,accepted_at,updated_at")
     .eq("user_id", userId)
-    .in("status", ["started", "submitted", "needs_revision", "accepted"])
+    .in("status", ["started", "submitted", "needs_revision", "accepted","completed"])
     .order("updated_at", { ascending: false }), "Practice submission states") as Row[];
+  const states=await effectivePracticeStates(client,userId,raw);
   if (!states.length) return { items: [] };
 
   const courseIds = [...new Set(states.map(state => text(state, "course_id")))];
   const assignmentIds = [...new Set(states.map(state => text(state, "assignment_id")))];
   const [attempts, coverages, coursesResult, assignmentsResult] = await Promise.all([
-    allRows(client.from("learning_attempts").select("id,course_id,assignment_id,attempt_number,response,submitted_at").eq("user_id", userId).in("course_id", courseIds).in("assignment_id", assignmentIds).is("withdrawn_at", null).order("attempt_number", { ascending: false }), "Practice submission attempts"),
+    allRows(client.from("learning_attempts").select("id,course_id,assignment_id,attempt_number,response,submitted_at,withdrawn_at").eq("user_id", userId).in("course_id", courseIds).in("assignment_id", assignmentIds).is("action_run_id",null).order("attempt_number", { ascending: false }).order("id"), "Practice submission attempts"),
     client.from("assignment_coverages").select("course_id,assignment_id,node_id").in("course_id", courseIds).in("assignment_id", assignmentIds),
     client.from("courses").select("id,title,lifecycle,course_type,class_scoped").in("id", courseIds),
     client.from("course_assignments").select("course_id,id,title,point_placement").in("course_id", courseIds).in("id", assignmentIds),
   ]);
   const latestAttempt = latestAttempts(attempts);
+  const withdrawn=new Map<string,string>();
+  for(const row of attempts){
+    const key=JSON.stringify([row.course_id,row.assignment_id]);
+    if(row.withdrawn_at!=null&&!latestAttempt.has(key)&&!withdrawn.has(key))withdrawn.set(key,text(row,"id"));
+  }
   const latestAttemptIds = [...latestAttempt.values()].map(attempt => text(attempt, "id"));
   const scores = new Map<string, number>();
   if (latestAttemptIds.length) {
-    const results = await allRows(client.from("performance_results").select("attempt_id,score,version").in("attempt_id", latestAttemptIds).order("version", { ascending: false }), "Practice submission scores");
+    const results = await allRows(client.from("performance_results").select("attempt_id,score,version").eq("user_id",userId).in("attempt_id", latestAttemptIds).order("version", { ascending: false }), "Practice submission scores");
     const seen = new Set<string>();
     for (const result of results) {
       const attemptId = text(result, "attempt_id");
@@ -142,7 +151,9 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
   const courses = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "Practice submission courses");
   const assignments = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Practice submission assignments");
   const published=courses.filter(c=>c.lifecycle==="published" && c.course_type==="standard" && !c.class_scoped);
-  const editions=planCPreview() && published.length?await platformEditions(createServerSupabase(),userId,published.map(c=>String(c.id))):undefined;
+  const editions=published.length?await selectedPlatformEditions(createServerSupabase(),userId,published.map(c=>String(c.id))):undefined;
+  const positions=new Map([...editions??[]].flatMap(([id,e])=>planCPreview() && e.course_map?
+    [[id,issuedPositions(e.course_map).byTask] as const]:[]));
   const historical=await ownerAttemptLocations(userId,[...latestAttempt.values()],editions);
   const placed=assignments.flatMap(a=>{
     const id=(a.point_placement as {nodeId?:string}|null)?.nodeId;
@@ -159,7 +170,7 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
     chapterNumbers = chapterNumbersByAssignment(assignmentCoverages, curriculumCoverages, lessons, chapters, assignments);
   }
   const courseTitle = new Map(courses.map(course => [text(course, "id"), text(course, "title")]));
-  const assignmentTitle = new Map(assignments.map(assignment => [`${text(assignment, "course_id")}:${text(assignment, "id")}`, text(assignment, "title")]));
+  const assignmentTitle = new Map(assignments.map(a => [JSON.stringify([a.course_id,a.id]),text(a,"title")]));
 
   return {
     items: states.flatMap(state => {
@@ -167,26 +178,31 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
       const assignmentId = text(state, "assignment_id");
       const status = practiceSubmissionStatus(text(state, "status"));
       if (!status) return [];
-      const key = `${courseId}:${assignmentId}`;
+      const key=JSON.stringify([courseId,assignmentId]);
+      const edition=editions?.get(courseId);
+      const task=edition?.content.course_assignments?.find(row=>row.course_id===courseId&&row.id===assignmentId);
       const attempt = latestAttempt.get(key);
       const attemptId = attempt ? text(attempt, "id") : undefined;
       const content = attempt ? practiceSubmissionContent(attempt.response) : undefined;
       const score = attemptId ? scores.get(attemptId) : undefined;
       const snapshot=attemptId?historical.get(attemptId):undefined;
-      const chapterNumber = snapshot ? snapshot.chapterNumber : chapterNumbers.get(key);
+      const chapterNumber = snapshot ? snapshot.chapterNumber : chapterNumbers.get(courseId+":"+assignmentId);
+      const original=attemptId?snapshot:!edition||!task?undefined:{
+        title:text(task,"title"),courseTitle:text(edition.content.courses,"title"),revision:edition.revision,
+        positions:positions.get(courseId)?.get(assignmentId),
+      };
       const submittedAt = attempt?.submitted_at == null ? state.submitted_at : attempt.submitted_at;
       return [{
         courseId,
         assignmentId,
         ...(attemptId ? {attemptId} : {}),
-        ...(snapshot?.revision ? {courseRevision:snapshot.revision} : {}),
-        ...(snapshot?.positions ? {positions:snapshot.positions} : {}),
-        courseTitle: snapshot?.courseTitle ?? courseTitle.get(courseId) ?? courseId,
-        assignmentTitle: snapshot?.title ?? assignmentTitle.get(key) ?? assignmentId,
+        ...(withdrawn.has(key)?{withdrawnAttemptId:withdrawn.get(key)}:{}),
+        ...(original?.revision ? {courseRevision:original.revision} : {}),
+        ...(original?.positions ? {positions:original.positions} : {}),
+        courseTitle: original?.courseTitle ?? (edition || attemptId && published.some(c=>c.id===courseId)?"原课程名称待核对":courseTitle.get(courseId) ?? "课程"),
+        assignmentTitle: original?.title ?? (edition || attemptId && published.some(c=>c.id===courseId)?"原任务名称待核对":assignmentTitle.get(key) ?? "实践任务"),
         status,
-        // A submitted/needs-revision/accepted state proves at least one submission even when legacy
-        // rows predate learning_attempts; drafts keep null so no attempt is invented.
-        attemptNumber: attempt ? Number(attempt.attempt_number) : status === "draft" ? null : 1,
+        attemptNumber: attempt ? Number(attempt.attempt_number) : null,
         updatedAt: text(state, "updated_at"),
         ...(submittedAt == null ? {} : { submittedAt: String(submittedAt) }),
         ...(state.accepted_at == null ? {} : { acceptedAt: text(state, "accepted_at") }),

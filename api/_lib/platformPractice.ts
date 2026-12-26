@@ -41,7 +41,7 @@ async function confirmedReturns(client:SupabaseClient,server:SupabaseClient,acto
  * cannot qualify a different receipt. Personal and Action work have their
  * own evaluator and are not interpreted as a platform course edition. */
 export async function effectivePracticeStates(client:SupabaseClient,actor:string,rows:Row[],edition?:PlatformEdition):Promise<PracticeState[]>{
-  const courses=rows.filter(row=>terminal.has(String(row.status))).map(row=>String(row.course_id));
+  const courses=rows.filter(row=>row.status==="started" || terminal.has(String(row.status))).map(row=>String(row.course_id));
   if(!courses.length)return rows;
   const audience=await chunks(courses,ids=>client.from("courses").select("id,revision,course_type,owner_user_id,class_scoped,lifecycle")
     .in("id",ids).order("id"),"Practice audience");
@@ -58,8 +58,10 @@ export async function effectivePracticeStates(client:SupabaseClient,actor:string
     returns=await confirmedReturns(client,db,actor,[...facts.values()],audience,edition);
   }
   return rows.map(row=>{
-    if(!terminal.has(String(row.status)) || personal.has(row.course_id))return row;
     const fact=facts.get(identity(row));
+    if(row.status==="started" && fact?.state_status==="unverified_start")
+      return {...row,status:"not_started",unverifiedStart:true,started_at:null,progress:null,updated_at:null};
+    if(!terminal.has(String(row.status)) || personal.has(row.course_id))return row;
     const decision=fact && fact.state_status===row.status && fact.state_updated_at===row.updated_at &&
       (!edition || edition.course_id===row.course_id && edition.revision===fact.revision)
       ? platformReceiptFacts(fact,returns.has(identity(row)))

@@ -1,5 +1,5 @@
 /** Read-only practice submission row used by the Works overview. */
-export type PracticeSubmissionStatus = "draft" | "submitted" | "needs_revision" | "accepted";
+export type PracticeSubmissionStatus = "draft" | "submitted" | "needs_revision" | "accepted" | "unverified" | "completed";
 
 /** Compact summary built only from the persisted Attempt payload. */
 export type PracticeSubmissionContent = {
@@ -14,6 +14,7 @@ export type MyPracticeSubmission = {
   courseId: string;
   assignmentId: string;
   attemptId?:string;
+  withdrawnAttemptId?:string;
   courseRevision?:string;
   courseTitle: string;
   assignmentTitle: string;

@@ -7,6 +7,14 @@ import { assignmentEligibility } from '../../src/shared/learning/assignmentEligi
 import { dataOrThrow } from './query.js';
 
 type Row = Record<string, unknown>;
+
+export function assignmentActionScope(run:Awaited<ReturnType<typeof import("./edgeActionRuns.js").requireAssignmentActionRun>>){
+  return {
+    targetId:run.execution_snapshot.targetId,
+    reachableNodeIds:run.executionReachableNodeIds,
+    status:run.status==="in_progress" ? "started" as const : run.status==="completed" ? "completed" as const : "not_started" as const,
+  };
+}
 export async function readAssignmentEligibility(client: SupabaseClient, userId: string, courseId: string, assignmentId: string, actionContext?: { targetId: string; status: string; reachableNodeIds?:readonly string[] }, statusOverride?: string, browserReview = false) {
   browserReview=browserReview && !planCPreview();
   const edition=await learnerEdition(client,userId,courseId);

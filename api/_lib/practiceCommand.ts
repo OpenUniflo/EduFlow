@@ -22,7 +22,7 @@ import { readActiveVersion } from './routePlanning.js';
 import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
 import { isDeepStrictEqual } from "node:util";
 import { evaluateAssignmentResponse, parseAssignmentResponse } from "./assignmentEvaluator.js";
-import { readAssignmentEligibility } from "./assignmentEligibility.js";
+import { assignmentActionScope, readAssignmentEligibility } from "./assignmentEligibility.js";
 import { requireAssignmentActionRun } from "./edgeActionRuns.js";
 type Row=Record<string,unknown>;
 const text=(row:Row,key:string)=>String(row[key]);
@@ -82,7 +82,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   const actionRun = body.actionRunId ? await requireAssignmentActionRun(client, actor, body.courseId, body.assignmentId, body.actionRunId) : null;
   let repeatAssignment=false;
   if(body.action==='start-assignment' && body.repeatAttemptId && !actionRun) {
-    const latest=await client.from('learning_attempts').select('id,action_run_id').eq('user_id',actor).eq('course_id',body.courseId).eq('assignment_id',body.assignmentId).order('attempt_number',{ascending:false}).limit(1).maybeSingle();
+    const latest=await client.from('learning_attempts').select('id,action_run_id').eq('user_id',actor).eq('course_id',body.courseId).eq('assignment_id',body.assignmentId).is('action_run_id',null).is('withdrawn_at',null).order('attempt_number',{ascending:false}).limit(1).maybeSingle();
     const previousAttempt=dataOrThrow(latest.data,latest.error,'Repeated Assignment');
     repeatAssignment=previousAttempt?.id===body.repeatAttemptId && !previousAttempt.action_run_id;
     if(!repeatAssignment) throw new ApiError(409,'repeat_attempt_conflict','This attempt is no longer the latest standalone practice. Read its saved result.');
@@ -90,11 +90,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   // The teacher receives learner-provided work. The API checks the course,
   // assignment and official dependencies without receiving local Micro progress.
   const browserReview = process.env.EDUFLOW_BROWSER_RUNTIME === "1" && !actionRun;
-  const { previous, eligibility } = await readAssignmentEligibility(client, actor, body.courseId, body.assignmentId, actionRun ? {
-    targetId: actionRun.execution_snapshot.targetId,
-    reachableNodeIds:actionRun.executionReachableNodeIds,
-    status: actionRun.status === 'in_progress' ? 'started' : actionRun.status === 'completed' ? 'completed' : 'not_started',
-  } : undefined, repeatAssignment ? 'started' : undefined, browserReview);
+  const { previous, eligibility } = await readAssignmentEligibility(client, actor, body.courseId, body.assignmentId, actionRun ? assignmentActionScope(actionRun) : undefined, repeatAssignment ? 'started' : undefined, browserReview);
   if (body.action === 'start-assignment' && actionRun?.status === 'completed') { return { status: 'completed' }; }
   if (eligibility.reason) throw new ApiError(403, "assignment_prerequisite_required", eligibility.reason);
   if(assistant && (!browserReview || planCPreview()) && eligibility.canStart && !eligibility.canSubmit) {
@@ -104,7 +100,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   const now = new Date().toISOString();
   if (body.action === "start-assignment") {
     if (!eligibility.canStart) throw new ApiError(409, "assignment_state_conflict", practiceConflict.submitted);
-    if (browserReview&&!planCPreview()) { return { status: "started" }; }
+    if (browserReview&&!planCPreview()&&!previous?.unverifiedStart) { return { status: "started" }; }
     await activateCourse(client, actor, body.courseId);
     if (actionRun) {
       const server = supplied??createServerSupabase();
@@ -114,7 +110,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
       dataOrThrow(raised.data, raised.error, 'Start Assignment Knowledge state');
       return { status: 'started' };
     }
-    if(planCPreview()) {
+    if(planCPreview() || previous?.unverifiedStart) {
       const start=await (supplied??createServerSupabase()).rpc("start_practice",{
         p_actor:actor,p_course:body.courseId,p_task:body.assignmentId,p_repeat:body.repeatAttemptId??null,
       });

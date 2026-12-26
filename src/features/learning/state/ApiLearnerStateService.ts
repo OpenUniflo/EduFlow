@@ -61,11 +61,14 @@ export class ApiLearnerStateService {
   submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey: string = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string, practiceInputs?:Record<string,string>,practiceRun?:unknown) { return apiRequest<AssignmentAttemptResult & { attemptNumber:number; submittedAt:string; evaluatedAt:string; status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", practiceInputs, practiceRun, courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
   getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string,resultId?:string,origin?:import("@/shared/learning/courseLocations").PracticeOrigin) {
     const params = new URLSearchParams({ ...origin,courseId, assignmentId });
-    if (actionRunId) params.set("actionRunId", actionRunId);
-    if (attemptId) params.set("attemptId", attemptId);
+    if (actionRunId!==undefined) params.set("actionRunId", actionRunId);
+    if (attemptId!==undefined) params.set("attemptId", attemptId);
     if (resultId!==undefined)params.set("resultId",resultId);
-    return apiRequest<{ snapshot?:{attemptId:string;attemptNumber:number;response:AssignmentResult["response"];submittedAt:string;
-      withdrawnAt?:string|null;location?:import("@/shared/learning/records").AttemptLocation};result: AssignmentResult | null; history: AssignmentAttemptHistoryItem[]; summary: AssignmentSubmissionSummary }>(`/api/learning?${params.toString()}`);
+    return apiRequest<{ action?:{
+      status:"not_started"|"started"|"completed";
+      eligibility:ReturnType<typeof import("@/shared/learning/assignmentEligibility").assignmentEligibility>;
+    };snapshot?:{attemptId:string;attemptNumber:number;response:AssignmentResult["response"];submittedAt:string;
+      withdrawnAt?:string|null;actionRunId?:string;location?:import("@/shared/learning/records").AttemptLocation};result: AssignmentResult | null; history: AssignmentAttemptHistoryItem[]; summary: AssignmentSubmissionSummary }>(`/api/learning?${params.toString()}`);
   }
   withdrawAssignmentAttempt(courseId: string, assignmentId: string, attemptId: string, source: "panel" | "assistant" = "panel") {
     return apiRequest<{ withdrawn: boolean; attemptId: string; alreadyWithdrawn: boolean; restoredStatus: string | null }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "withdraw-attempt", courseId, assignmentId, attemptId, source }) });

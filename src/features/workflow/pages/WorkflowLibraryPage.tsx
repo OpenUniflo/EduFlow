@@ -57,8 +57,9 @@ export function classPortfolioItems(receipts: readonly ClassReceiptSummary[]): P
   }
   return [...groups].map(([key, history]) => {
     const latest=history.sort((a,b)=>receiptTimestamp(b)-receiptTimestamp(a))[0];
-    const currentDelivery = history.filter(receipt => receipt.delivery === latest.delivery);
-    const receipt=selectedSubmission(currentDelivery,row=>row.id,row=>!!row.withdrawnAt)??latest;
+    const currentDelivery = history.filter(receipt => receipt.delivery === latest.delivery).sort((a,b)=>b.attempt-a.attempt);
+
+    const receipt=selectedSubmission(currentDelivery,row=>row.id,row=>!!row.withdrawnAt)??currentDelivery[0];
     const withdrawnAt=receipt.withdrawnAt??null;
     return {
       classTask: {key,classId:receipt.classId, receiptId:receipt.id, deliveryId: receipt.delivery, className: receipt.className, revision: receipt.revision, withdrawnAt},
@@ -92,7 +93,7 @@ export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassRecei
       courseId:d.courseId, assignmentId:d.taskId, courseTitle:d.courseTitle, assignmentTitle:d.title,
       positions:receiptId && receiptId===prior?.classTask?.receiptId && prior.classTask.revision===d.revision?
         prior.positions:undefined,
-      status:d.latest?.status??"draft", attemptNumber:prior?.attemptNumber??null,
+      status:d.latest?.status??"draft", attemptNumber:d.latest && d.latest.id===prior?.classTask?.receiptId ? prior.attemptNumber:null,
       updatedAt:d.latest?.created_at??prior?.updatedAt??d.publishedAt, submittedAt:d.latest?.created_at,
       content:{kind:d.mode==="instruction"?"answer":"workflow",attachmentCount:0},
     };
@@ -112,7 +113,7 @@ export function portfolioStatus(item: PortfolioTask): { label: string; tone: Pil
 
 export function portfolioSearchText(item: PortfolioTask) {
   const status = portfolioStatus(item).label;
-  const history = item.classTask?.delivery && item.classTask.withdrawnAt ? " 上次提交已撤回" : "";
+  const history = item.withdrawnAttemptId || item.classTask?.delivery && item.classTask.withdrawnAt ? " 上次提交已撤回" : "";
   const date = item.classTask ? `${item.classTask.delivery ? roundLabel(item.classTask.delivery) : ""} ${item.updatedAt} ${formatTime(item.updatedAt)}` : "";
   return `${item.courseTitle} ${item.assignmentTitle} ${item.classTask?.className ?? ""} ${status}${history}${date}`.toLocaleLowerCase();
 }
@@ -125,6 +126,8 @@ const scrollPositions = new Map<string, number>();
 const tabItems: { id: WorksTab; label: string }[] = [{ id: "all", label: "全部" }, { id: "workflow", label: "工作流" }, { id: "practice", label: "任务" }];
 const statusTone: Record<PracticeSubmissionStatus, { label: string; tone: PillTone }> = {
   draft: { label: "草稿", tone: "quiet" },
+  unverified: {label:"课程完成依据待核对",tone:"warn"},
+  completed: {label:"历史完成记录",tone:"quiet"},
   submitted: { label: "审核中", tone: "warn" },
   needs_revision: { label: "需修改", tone: "warn" },
   accepted: { label: "已通过", tone: "ok" },
@@ -593,6 +596,9 @@ function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;it
         {link.label}</Link>)}
     {coursePreviewEnabled && <Link className="ef-works-receipt" to={taskHistoryUrl(item.courseId,item.assignmentId,task?.classId)}
       state={{returnTo}} onClick={onReceipt}>全部提交与反馈</Link>}
+    {!task && item.withdrawnAttemptId && coursePreviewEnabled && <Link className="ef-works-receipt"
+      to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId,attemptId:item.withdrawnAttemptId})}
+      state={{returnTo}} onClick={onReceipt}>上次提交已撤回 · 查看原件</Link>}
     {!task && item.attemptId && coursePreviewEnabled && <Link className="ef-works-receipt"
       to={practiceDestination({kind:"platform",courseId:item.courseId,assignmentId:item.assignmentId})}
       state={{returnTo}} onClick={onReceipt}>进入当前任务</Link>}

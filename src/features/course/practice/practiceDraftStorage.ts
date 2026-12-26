@@ -12,7 +12,7 @@ export type PracticeAddress = {
 export function practiceDraftAddress(scope: PracticeAddress) {
   const { account, course, task, revision, action, versioned } = scope;
   const legacy = `eduflow.practice-draft:${account}:${course}:${task}`;
-  if (!versioned) return { key: legacy };
+  if (!versioned && !action) return { key: legacy };
   const prefix =
     JSON.stringify([
       "practice-draft-v2",

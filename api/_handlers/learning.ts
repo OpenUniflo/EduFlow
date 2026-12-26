@@ -6,6 +6,8 @@ import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js
 import {learnerEdition} from "../_lib/platformEdition.js";
 import {matchesOrigin,practiceOrigin} from "../../src/shared/learning/courseLocations.js";
 import {ownerAttemptLocations} from "../_lib/attemptLocations.js";
+import {requireAssignmentActionRun} from "../_lib/edgeActionRuns.js";
+import {assignmentActionScope,readAssignmentEligibility} from "../_lib/assignmentEligibility.js";
 import {executePractice,withdrawPractice} from "../_lib/practiceCommand.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
@@ -157,18 +159,42 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (assignmentId && learnerCourseId) {
       const actionRunId = typeof request.query.actionRunId === 'string' ? request.query.actionRunId : undefined;
       const attemptId = typeof request.query.attemptId === 'string' ? request.query.attemptId : undefined;
+      if([request.query.attemptId,request.query.actionRunId,request.query.resultId]
+        .some(value=>value!==undefined && (typeof value!=="string" || !value.trim())) ||
+        (actionRunId && !REVIEW_ATTEMPT_ID.test(actionRunId)) || (request.query.resultId!==undefined && !attemptId))
+        throw new ApiError(404,"attempt_not_found","找不到这份提交或已无查看权限。");
       // History keeps withdrawn Attempts visible; only a counting Attempt can
       // supply the current result. Counts come from the full owned set, never
       // from the truncated display slice.
       let historyQuery = client.from("learning_attempts").select("id,attempt_number,response,submitted_at,withdrawn_at,withdrawal_source,action_run_id").eq("user_id",user.id).eq("course_id",learnerCourseId).eq("assignment_id",assignmentId);
       if (actionRunId) historyQuery = historyQuery.eq('action_run_id', actionRunId);
-      const allAttempts = await allRows(historyQuery.order("attempt_number",{ascending:false}),"Assignment Attempt history lookup");
+      else if (!attemptId) historyQuery = historyQuery.is("action_run_id",null);
+      const attempts = await allRows(historyQuery.order("attempt_number",{ascending:false}),"Assignment Attempt history lookup");
+      // Old links can carry the receipt alone. Resolve its actual run without
+      // substituting a current ordinary answer or merging two executions.
+      const selectedScope=attemptId ? attempts.find(row=>row.id===attemptId) : undefined;
+      const allAttempts=attemptId ? attempts.filter(row=>selectedScope &&
+        (row.action_run_id??null)===(selectedScope.action_run_id??null)) : attempts;
+      let action;
+      if(actionRunId && !attemptId){
+        try{
+          const run=await requireAssignmentActionRun(client,user.id,learnerCourseId,assignmentId,actionRunId);
+          const scope=assignmentActionScope(run);
+          const {eligibility}=await readAssignmentEligibility(client,user.id,learnerCourseId,assignmentId,scope);
+          action={status:scope.status,eligibility};
+        }catch(error){
+          // Losing the execution slot does not erase owned historical work.
+          if(!allAttempts.length || !(error instanceof ApiError) || ![403,404,409].includes(error.status))throw error;
+        }
+      }
       const historyIds = allAttempts.map(row => text(row,"id"));
       const resultRows: Row[] = [];
       for (let index = 0; index < historyIds.length; index += 100) {
         const ids = historyIds.slice(index, index + 100);
-        const historyResults = await client.from("performance_results").select("id,attempt_id,outcome,feedback,evaluated_at,version,evaluator_kind").in("attempt_id",ids).order("version",{ascending:false});
-        resultRows.push(...dataOrThrow(historyResults.data as Row[] | null, historyResults.error, "Assignment Result history lookup"));
+        const historyResults=client.from("performance_results").select("id,attempt_id,outcome,feedback,evaluated_at,version,evaluator_kind")
+          .eq("user_id",user.id).eq("course_id",learnerCourseId).eq("assignment_id",assignmentId)
+          .in("attempt_id",ids).order("version",{ascending:false}).order("id");
+        resultRows.push(...await allRows(historyResults,"Assignment Result history lookup"));
       }
       const latestResultByAttempt = new Map<string, Row>();
       for (const row of resultRows) {
@@ -186,35 +212,39 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       });
       const summary = summarizeAssignmentAttempts(allHistory);
       const history = allHistory.slice(0, 50);
+      const current=allHistory.find(row=>!row.withdrawn);
+      if(current&&!history.includes(current))history.push(current);
       const selected=attemptId && allHistory.find(h=>h.attemptId===attemptId);
       if(selected&&!history.includes(selected))history.push(selected);
       const attempt=selectedSubmission(allAttempts,row=>text(row,"id"),row=>row.withdrawn_at!=null,attemptId);
-      if (!attempt) { json(response,200,{result:null,history,summary}); return; }
+      if (!attempt) { json(response,200,{result:null,history,summary,action}); return; }
       const resultId=typeof request.query.resultId==="string"?request.query.resultId:undefined;
       const performance=resultId===undefined ? latestResultByAttempt.get(text(attempt,"id")) :
         resultRows.find(row=>text(row,"attempt_id")===attemptId && text(row,"id")===resultId);
-      if(resultId!==undefined && !performance){json(response,200,{result:null,history,summary});return}
+      if(resultId!==undefined && !performance){json(response,200,{result:null,history,summary,action});return}
       let snapshot;
-      if(attemptId && planCPreview()){
+      if(attemptId){
         const address=new URLSearchParams();
         for(const key of ["edition","point","chapter","lesson","position"]){
           const value=request.query[key];
           if(value!==undefined)address.set(key,typeof value==="string"?value:"");
         }
         const origin=practiceOrigin(address);
+        if(origin && !planCPreview())throw new ApiError(404,"attempt_not_found","找不到这份提交或已无查看权限。");
         const edition=origin?await learnerEdition(client,user.id,learnerCourseId):undefined;
         const location=(await ownerAttemptLocations(user.id,[{...attempt,course_id:learnerCourseId,assignment_id:assignmentId}],
           edition?new Map([[learnerCourseId,edition]]):undefined)).get(attemptId);
         if(origin){
           const matches=location?.positions?.filter(place=>matchesOrigin(place,origin))??[];
-          if(!location || origin.edition!==location.revision || matches.length!==1)
+          if(attempt.action_run_id!=null || !location || origin.edition!==location.revision || matches.length!==1)
             throw new ApiError(404,"attempt_not_found","找不到这份提交或已无查看权限。");
           location.positions=matches;location.chapterNumber=matches[0].chapterNumber;
         }
         snapshot={attemptId,attemptNumber:Number(attempt.attempt_number),response:attempt.response,
-          submittedAt:text(attempt,"submitted_at"),withdrawnAt:attempt.withdrawn_at,location};
+          submittedAt:text(attempt,"submitted_at"),withdrawnAt:attempt.withdrawn_at,location,
+          ...(attempt.action_run_id?{actionRunId:attempt.action_run_id}:{})};
       }
-      if (!performance) { json(response,200,{result:null,history,summary,...(snapshot?{snapshot}:{})}); return; }
+      if (!performance) { json(response,200,{result:null,history,summary,action,...(snapshot?{snapshot}:{})}); return; }
       const attemptResponse = (attempt.response ?? {}) as Row;
       const attachmentIds = Array.isArray(attemptResponse.attachmentSourceIds)
         ? attemptResponse.attachmentSourceIds.filter((id): id is string => typeof id === "string")
@@ -224,7 +254,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         : { data: [], error: null };
       const attachments = dataOrThrow(attachmentsResult.data as Row[] | null, attachmentsResult.error, "Practice attachment names");
       const evaluation = await readAssignmentEvaluationStatus(createServerSupabase(), text(attempt,"id"));
-      json(response,200,{history,summary,...(snapshot?{snapshot}:{}),result:{
+      json(response,200,{history,summary,action,...(snapshot?{snapshot}:{}),result:{
         attemptId:text(attempt,"id"),attemptNumber:Number(attempt.attempt_number),resultId:text(performance,"id"),
         outcome:text(performance,"outcome"),accepted:text(performance,"outcome")==="passed",feedback:performance.feedback,
         evaluatorKind:text(performance,"evaluator_kind"),evaluatedAt:text(performance,"evaluated_at"),
