@@ -8,7 +8,8 @@ import {receiptReview} from "../../src/shared/learning/practiceLifecycle.js";
 import {reviewText} from "../../src/shared/learning/reviewDecision.js";
 import {issuedMicroVersion} from "./classCourseAccess.js";
 import {readPointBatches} from "./classCourseGraph.js";
-import {buildClassTasks} from "./classPractice.js";
+import {arrangedPracticeIds} from "../../src/features/course/authoring/editionPractice.js";
+import {buildClassTasks,type SavedCourseDraft} from "./classPractice.js";
 import {data,missing,type DB} from "./classStudent.js";
 import {courseAuthor} from "./courseAuthoringScope.js";
 import {prepareCourseRelease} from "./courseRelease.js";
@@ -22,10 +23,17 @@ const changed=()=>new ApiError(409,"preview_source_changed","课程版本已变�
 
 async function verify(db:DB,actor:string,course:string,source:PreviewSource) {
   const owner=await courseAuthor(db,actor,course);
-  if(!owner || owner.author_user_id!==actor || owner.course_type!=="standard" ||
+  if(!owner || owner.course_type!=="standard" ||
     (owner.class_scoped && (source.kind==="catalog" || source.audience==="public")))throw missing();
+  const unclaimed=owner.author_user_id===null && !owner.class_scoped;
+  // course_authoring_scope returns a positive revision only when the
+  // authenticated editor owns that saved draft. It grants no class rights.
+  if(owner.author_user_id!==actor && !(unclaimed && source.kind==="draft" && owner.draft_revision>0))throw missing();
   if(source.kind==="catalog" ? owner.lifecycle!=="published" || owner.revision!==source.revision :
     owner.draft_revision!==source.revision || owner.lifecycle==="archived")throw changed();
+  if(unclaimed && source.kind==="draft" && source.audience==="class")
+    throw new ApiError(409,"course_author_required","这门课尚未认领，只能查看本人的公开课草稿，暂不能模拟发给班级。");
+  return unclaimed;
 }
 
 // Class publication pins mandatory outside edges at issue. The public route
@@ -99,7 +107,25 @@ function question(task:PracticeTask) {
 }
 
 export async function teachingPreview(db:DB,actor:string,course:string,source:PreviewSource) {
-  await verify(db,actor,course,source);
+  const unclaimed=await verify(db,actor,course,source);
+  if(unclaimed && source.kind==="draft"){
+    const draft=data(await db.from("course_authoring_drafts").select("payload")
+      .eq("course_id",course).eq("author_user_id",actor).eq("revision",source.revision).maybeSingle())?.payload as SavedCourseDraft|undefined;
+    if(draft?.state?.courseId!==course || draft.previewRuntime?.course?.id!==course)throw changed();
+    const {previewRuntime:runtime,state}=draft;
+    if(!Array.isArray(runtime.curriculumCoverages) || !Array.isArray(runtime.chapters) ||
+       !Array.isArray(runtime.assignments) || !Array.isArray(runtime.assignmentCoverages))throw changed();
+    const own=new Set((state.addedKnowledgeCandidates??[]).map(n=>n.id));
+    if(runtime.curriculumCoverages.some(c=>!own.has(c.nodeId) && !state.pointReferences?.[c.nodeId])){
+      // An old public syllabus can be edited without claiming its points.
+      // Show only saved text, never import today's point bodies or paths.
+      const ids=arrangedPracticeIds(runtime);
+      const questions=runtime.assignments.filter(a=>ids.has(a.id)).map(({title,description})=>({title,description}));
+      if(!(await verify(db,actor,course,source)))throw changed();
+      return {source:"unverified",revision:source.revision,title:runtime.course.title,goal:runtime.course.targetOutcome,
+        chapters:runtime.chapters.map(ch=>ch.title),questions};
+    }
+  }
   const platform=source.kind==="catalog" || source.audience==="public";
   const {map:requirements,tasks,excluded,...activities}=source.kind==="catalog"
     ? await published(db,actor,course,source.revision) : await saved(db,actor,course,source);
@@ -118,7 +144,7 @@ export async function teachingPreview(db:DB,actor:string,course:string,source:Pr
     p.available=!!live;
     if(live)p.title=live.title;
   }
-  await verify(db,actor,course,source);
+  if((await verify(db,actor,course,source))!==unclaimed)throw changed();
   return {...activities,requirements,tasks:tasks.map(question),externalBlocks,reviewable,
     incomplete:excluded.map(item=>item.id),platform,source:source.kind,revision:source.revision};
 }

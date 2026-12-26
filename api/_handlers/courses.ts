@@ -360,7 +360,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const runtimes = readableCourseRows.map((liveRow) => {
     const id=text(liveRow,"id");
     const edition=editions.get(id);
-    const runtime=projectPlatformCourse(edition?.content.courses??liveRow,
+    // Frozen authorship is historical. Only the active editor decision
+    // can tell an author whether the current course has been claimed.
+    const original=edition?.content.courses??liveRow;
+    const selected:Row=editor?.course_id===id ? {...original,author_user_id:editor.author_user_id} : original;
+    const runtime=projectPlatformCourse(selected,
       edition ? releaseTables.map(key=>edition.content[key]) : queries,edition?.course_map??priorMap);
     const issue=runtime?publishedRouteIssue(runtime):"curriculum";
     if(!issue)return runtime;
@@ -368,7 +372,6 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(!platform && !planCPreview())throw new Error(`Course ${id} has no curriculum`);
     if(platform && editor && editor.course_id===id && editor.draft_revision>0 &&
        request.query.resumeRevision===String(editor.draft_revision)){
-      const selected=edition?.content.courses??liveRow;
       if(editor.revision!==selected.revision)throw new ApiError(409,"edition_changed","课程版本已更新，请重新打开。");
       // Restore only an already authorised draft. Never serve a broken
       // runtime or the teacher's draft to a learner as the public edition.

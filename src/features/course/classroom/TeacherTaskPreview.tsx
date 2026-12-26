@@ -53,7 +53,7 @@ export function TeacherTaskPreview({draft:task,close,initialRelease,frozen,simul
   const release=frozen?.id;
   const submitBlocked=!simulation.canPrepareSubmit;
   const runBlocked=!simulation.canRun;
-  const label=frozen?frozen.className+" · v"+initialRelease:catalogVersion?"平台发布版 "+catalogVersion:"当前草稿";
+  const label=frozen?frozen.className+" · v"+initialRelease:catalogVersion?"平台当前发布版":"当前草稿";
   const version = <>{picker}<small role="status">{label} · 只读模拟 · {simulation.reason||simulation.cta}
     {!simulation.canReview && " · 无法确认本版评阅权限或验收标准，暂不能模拟评价。"}
     {!!simulation.missingInputs.length && <>{task.mode==="instruction"?" · 提交前需选用成果 ":" · 运行前需选用成果 "}{simulation.inputReasons.join("、")}

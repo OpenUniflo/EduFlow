@@ -132,10 +132,12 @@ function Editor({
   const [scopeChoice,chooseScope]=useState<string[]>();
   const [chooseKind,askKind]=useState(false)
   const [newName,setNewName]=useState<{after:string;title:string}>()
-  const [draftAudience,chooseAudience]=useState<"public"|"class">("class");
+  const unclaimed=platform && !base.course.authorUserId;
+  const [revision,setRevision]=useState(initialRevision);
+  const [draftAudience,chooseAudience]=useState<"public"|"class">(unclaimed?"public":"class");
   const preview=params.has("student") || params.has("preview");
-  const catalog=preview && platform && !!base.editionMap &&
-    (params.has("catalog") || !initialRevision && !params.has("revision") && !params.has("classId"));
+  const catalog=preview && platform && !unclaimed && !!base.editionMap &&
+    (params.has("catalog") || !revision && !params.has("revision") && !params.has("classId"));
   const version=preview && params.has("revision")?params.get("revision"):null;
   const past=version && /^[1-9]\d*$/.test(version) && Number.isSafeInteger(Number(version))?Number(version):0;
   const invalid=preview && ((params.has("catalog") && !catalog) ||
@@ -150,11 +152,11 @@ function Editor({
 
   const [undo, remember] = useState<CourseAuthoringDraftState[]>([]);
   const [draft, setDraft] = useState(initial),
-    [revision, setRevision] = useState(initialRevision),
     [busy, setBusy] = useState(false),
     [error, fail] = useState("");
   const prepare=coursePreviewEnabled && preview && !past && !invalid;
-  const prepared=useClassData<TeachingPlan>("teaching-edition",catalog?
+  const prepared=useClassData<TeachingPlan|{source:"unverified";revision:number;title:string;goal?:string;
+    chapters:string[];questions:{title:string;description:string}[]}>("teaching-edition",catalog?
     {scope:"catalog",course:base.course.id,revision:base.revision??""}:
     {scope:"draft",course:base.course.id,revision:String(revision),audience:draftAudience},
     0,prepare && (catalog || revision>0),owner);
@@ -452,13 +454,14 @@ function Editor({
   const tools = (
     <>
       {preview ? (<>
-        {(published||past>0||platform&&base.editionMap)&&<select aria-label="预览课程版本" value={catalog?"public":past}
+        {(published||past>0||platform&&!unclaimed&&base.editionMap)&&<select aria-label="预览课程版本" value={catalog?"public":past}
           onChange={e=>switchEdition(Number(e.target.value)||0,undefined,e.target.value==="public")}>
-          {platform&&base.editionMap&&<option value="public">平台已发布版</option>}
+          {platform&&!unclaimed&&base.editionMap&&<option value="public">平台已发布版</option>}
           <option value={0} disabled={coursePreviewEnabled && !revision}>当前草稿</option>
           {[...new Set([published,past,...(issued?.versions??[])])].filter(Boolean).map(v=><option key={v} value={v}>已发布 v{v}</option>)}
         </select>}
-        {platform && prepare && !catalog && <label>草稿预览范围 <select value={draftAudience}
+        {unclaimed && prepare && <span>公开课草稿 · 课程未认领，暂不能模拟发给班级</span>}
+        {platform && !unclaimed && prepare && !catalog && <label>草稿预览范围 <select value={draftAudience}
           onChange={e=>chooseAudience(e.target.value==="public"?"public":"class")}>
           <option value="class">发给班级</option><option value="public">平台发布</option>
         </select></label>}
@@ -502,6 +505,14 @@ function Editor({
       const issue=prepared.error || (!catalog && !revision ? "请先保存本课草稿，再预览学习要求。" : "");
       return <main className="cw-page">{tools}<p role={issue?"alert":"status"}>{issue||"正在核对预览内容…"}</p></main>;
     }
+    if(plan?.source==="unverified")return <main className="cw-page">
+      <header>{tools}</header>
+      <article className="cw-card"><small>只读模拟 · 已保存草稿 v{plan.revision}</small>
+        <h1>{plan.title}</h1><p>{plan.goal}</p>
+        <p role="status">旧版学习点来源尚待核对。请由课程作者确认后再模拟学习、练习和评价。</p>
+        <ol>{plan.chapters.map((title,i)=><li key={i}>{title}</li>)}</ol>
+        {plan.questions.map((item,i)=><section key={i}><h2>{item.title}</h2><p>{item.description}</p></section>)}
+      </article></main>;
     const snapshot=issued?.requirements??plan?.requirements??map;
     // Legacy editing has no released activity set. It may preview only
     // explicitly authored paths and must not read the teacher's own progress.
