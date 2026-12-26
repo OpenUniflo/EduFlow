@@ -393,4 +393,7 @@ begin
   execute replace(body,old,old||' and not x.started_in_class');
 end $$;
 
+-- Progress belongs to the signed-in learner. Align installations where
+-- anonymous SELECT remained granted on these two RLS-protected tables.
+revoke select on public.user_micro_path_progress, public.user_micro_unit_progress from anon;
 notify pgrst,'reload schema';
