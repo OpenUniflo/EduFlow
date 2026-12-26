@@ -215,7 +215,11 @@ export function HomeComposer({
   }
 
   function selectMention(candidate: MentionCandidate) {
-    if (!menu || checking) return;
+    if (!menu || checking || disabled || replying) return;
+    if (mentionDirectory && selectedMentions.length >= 6 && !selectedMentions.some(item => item.value === candidate.value)) {
+      setLocalError("每次最多提及 6 项，请先移除一项。");
+      return;
+    }
     const next = current.slice(0, menu.start) + current.slice(menu.start + menu.query.length + 1);
     update(next, menu.start);
     if (value === undefined) setDraft(next);
@@ -225,7 +229,7 @@ export function HomeComposer({
   }
 
   function runCommand(command: SlashCommand) {
-    if (checking) return;
+    if (checking || disabled || replying) return;
     if (value === undefined) setDraft("");
     onChange?.("");
     setMenu(null);

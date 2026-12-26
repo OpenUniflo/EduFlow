@@ -12,6 +12,7 @@ vi.mock("../../api/_lib/goalPlanningService.js", () => ({
 vi.mock("../../api/_lib/goalLanguageAdapter.js", () => ({ resolveGoalLanguage, isGoalLanguageProviderUnavailable: (error: unknown) => error instanceof TypeError }));
 
 import handler from "../../api/assistant";
+import { planCPreview } from "../../api/_lib/planCPreview";
 
 const context = { workspace: "explore", experienceMode: "learn" };
 const plan = { resolution: { status: "ready", goalText: "Agent", targetKnowledge: [{ id: "A", title: "Agent", description: "Agent" }], candidates: [] }, prerequisiteKnowledge: [], prerequisiteCycleDetected: false, matches: [{ courseId: "standard-course", courseTitle: "Standard Course", courseType: "standard", targetCoverage: 1, requiredCoverage: 1, missingTargetKnowledgeIds: [], missingPrerequisiteKnowledgeIds: [], extraKnowledgeIds: [], level: "high", recommendation: "use_existing" }] };
@@ -220,7 +221,21 @@ describe("Assistant structured Goal actions", () => {
     const db = database();
     db.messages.set("goal-clarification", { id: "goal-clarification", session_id: "session-1", sequence: 2, role: "assistant", message_kind: "goal_clarification", content: "你想训练什么模型？" });
     db.messages.set("goal-user", { id: "goal-user", session_id: "session-1", sequence: 1, role: "user", message_kind: "utterance", content: "我想训练一个模型" });
-    const result = await request(db, { action: "plan-goal", sessionId: "session-1", clarificationMessageId: "goal-clarification", goalText: "猫狗分类模型" });
+    const followUp = { action: "plan-goal", sessionId: "session-1", clarificationMessageId: "goal-clarification", goalText: "猫狗分类模型" };
+    if (planCPreview()) {
+      const legacy = await request(db, { ...followUp, context: { ...context, replay: { version: 1, ids: [] } } });
+      expect(legacy.status()).toBe(200);
+      expect(resolveGoalLanguage).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ conversationContext: [] }));
+      const fresh = database();
+      resolveGoalLanguage.mockResolvedValueOnce({ status: "needs_clarification", intentSummary: "训练模型", clarificationQuestion: "你想训练什么模型？" });
+      const initial = await request(fresh, { action: "plan-goal", sessionId: "session-1", goalText: "我想训练一个模型" });
+      expect(initial.status()).toBe(200);
+      for (const row of fresh.messages.values()) {
+        expect(row.context_snapshot.replay).toEqual({ version: 1, ids: [] });
+        db.messages.get("goal-" + (row.role === "user" ? "user" : "clarification")).context_snapshot = row.context_snapshot;
+      }
+    }
+    const result = await request(db, followUp);
     expect(result.status()).toBe(200);
     expect(resolveGoalLanguage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ conversationContext: [
       { role: "user", content: "我想训练一个模型" },

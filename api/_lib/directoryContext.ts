@@ -8,8 +8,9 @@ import { courseDirectory } from "./courseDirectory.js";
 
 /** Resolve only the exact selections against this turn's reader. Never accept
  * embedded metadata, artefacts or a previous conversation as authority. */
-export async function directoryContext(client:SupabaseClient,db:SupabaseClient,actor:string,ids:string[]){
-  const entries=new Map((await courseDirectory(client,db,actor)).map(item=>[item.id,item]));
+export async function directoryContext(client:SupabaseClient,db:SupabaseClient,actor:string,ids:string[],
+  read:()=>Promise<readonly DirectoryItem[]> = ()=>courseDirectory(client,db,actor)){
+  const entries=new Map((await read()).map(item=>[item.id,item]));
   return Promise.all(ids.map(async id=>{
     const item=entries.get(id);
     if(!item)return {unavailable:true};

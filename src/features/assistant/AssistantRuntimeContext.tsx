@@ -22,6 +22,7 @@ type AssistantMetadata = {
   failedReason?: string;
   modelUsage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
   browserContext?: string;
+  replay?: import("./replayScope").ReplayScope;
   structuredContent?: AssistantStructuredContent;
   context?: AssistantContextSnapshot;
 };

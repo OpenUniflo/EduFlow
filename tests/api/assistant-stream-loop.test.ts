@@ -11,6 +11,7 @@ vi.mock('../../api/_lib/supabase.js', () => ({ createUserSupabase: mocks.client,
 vi.mock('../../api/_lib/env.js', () => ({ readLlmEnvironment: () => ({ llmModel: 'test-model', llmBaseUrl: 'https://test.invalid', llmApiKey: 'test-only' }) }));
 vi.mock('../../api/_lib/assistantTools.js', () => ({ createAssistantTools: mocks.tools, assistantPlugins: [], assistantWriteTools: {} }));
 import handler from '../../api/assistant';
+import { planCPreview } from '../../api/_lib/planCPreview';
 
 // This contract exercises hosted streaming, including when the surrounding
 // suite also checks that browser-only deployments reject cloud execution.
@@ -64,7 +65,7 @@ function usage() {
   return { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
 }
 
-function harness(mode: Mode, source = 'home') {
+function harness(mode: Mode, source = 'home', answer = 'Natural final answer.') {
   const records: Array<Record<string, any>> = [];
   const tables: string[] = [];
   const client = {
@@ -114,7 +115,7 @@ function harness(mode: Mode, source = 'home') {
       if (mode === 'empty-final') return simulatedText('');
       if (mode === 'hang-empty') return { stream: new ReadableStream({ start(controller) { controller.enqueue({ type: 'stream-start', warnings: [] }); }, cancel() {} }), warnings: [] };
       if (mode === 'hang-text') return { stream: new ReadableStream({ start(controller) { controller.enqueue({ type: 'stream-start', warnings: [] }); controller.enqueue({ type: 'text-start', id: 'answer' }); controller.enqueue({ type: 'text-delta', id: 'answer', delta: '已经生成的一段内容' }); }, cancel() {} }), warnings: [] };
-      if (mode === 'natural-text') return simulatedText('Natural final answer.');
+      if (mode === 'natural-text') return simulatedText(answer);
       if (mode === 'multi-tool') return phase1Calls <= 3 ? toolCallStream() : simulatedText('Natural final answer.');
       return phase1Calls === 1 ? toolCallStream() : simulatedText('Natural final answer.');
     }
@@ -332,8 +333,23 @@ it.each(['home', 'page:classwork:access-sample'])('preserves the transcript but 
   const recorder = responseRecorder();
   await call(recorder, { source });
   expect(recorder.status()).toBe(200);
-  const prompt = JSON.stringify((model.doStreamCalls[0] as any).prompt);
+  let prompt = JSON.stringify((model.doStreamCalls[0] as any).prompt);
   expect(prompt).toContain('Which course is available?');
-  expect(prompt.includes('PRIVATE-SAMPLE-REPLY')).toBe(source === 'home');
   expect(records[1].content).toBe('PRIVATE-SAMPLE-REPLY');
+  if (planCPreview()) {
+    expect(prompt).not.toContain('PRIVATE-SAMPLE-REPLY');
+    const current = harness('natural-text',source,'PRIVATE-SAMPLE-REPLY');
+    await call(responseRecorder(), { source, messages:[{ id:'original',role:'user',parts:[{ type:'text',text:'Previous question' }] }] });
+    const saved = structuredClone(current.records);
+    expect(saved.map(row=>row.content)).toEqual(['Previous question','PRIVATE-SAMPLE-REPLY']);
+    expect(saved.map(row=>row.context_snapshot.replay)).toEqual([{version:1,ids:[]},{version:1,ids:[]}]);
+    const next = responseRecorder();
+    await call(next, { source });
+    expect(next.status()).toBe(200);
+    prompt = JSON.stringify((current.model.doStreamCalls[1] as any).prompt);
+    expect(prompt).toContain('Which course is available?');
+    expect(prompt.includes('Previous question')).toBe(source === 'home');
+    expect(current.records.slice(0,2)).toEqual(saved);
+  }
+  expect(prompt.includes('PRIVATE-SAMPLE-REPLY')).toBe(source === 'home');
 });

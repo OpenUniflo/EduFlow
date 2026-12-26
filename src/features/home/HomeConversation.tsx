@@ -163,7 +163,6 @@ export function HomeConversation({ messages, session, cardActions, loading, send
   }, [cancelAnchorLock, captureAnchor, layoutEpoch, scrollerRef]);
   useEffect(() => cancelAnchorLock, [cancelAnchorLock]);
 
-  if (loading) return <HomeConversationSkeleton contexts={contexts} onRemoveContext={onRemoveContext} onSend={onSend} title={title} />;
   const lastMessage = messages[messages.length - 1];
   const lastStopped = Boolean(lastMessage?.metadata?.stopped);
   const awaitingReply = !sending && !lastStopped && messages.length > 0 && lastMessage?.role === "user";
@@ -204,6 +203,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
   }
 
   function send(value: string, extras: ComposerExtras) {
+    if (loading) return;
     const ready = attachments.filter((attachment) => !attachment.uploading);
     void Promise.resolve(onSend(value, { ...extras, attachments: ready })).then((ok) => {
       if (ok === false) return;
@@ -213,10 +213,10 @@ export function HomeConversation({ messages, session, cardActions, loading, send
   }
 
   return <section
-    className="ef-home-conversation"
-    aria-label="EduFlow 对话"
+    className={loading ? "ef-home-conversation ef-home-conversation-skeleton" : "ef-home-conversation"}
+    aria-label={loading ? "正在加载对话" : "EduFlow 对话"}
     onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
-    onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)); }}
+    onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); if (!loading) void addFiles(Array.from(event.dataTransfer.files)); }}
   >
       <div
         className="ef-home-scroller"
@@ -238,10 +238,10 @@ export function HomeConversation({ messages, session, cardActions, loading, send
         <header className="ef-home-titlebar" ref={titleBarRef}>
           <div className="ef-home-titlebar-inner">
             {onExpandHistory ? <button type="button" className="ef-home-icon ef-home-history-expand" onClick={onExpandHistory} aria-label="展开对话记录" title="展开对话记录"><PanelLeft size={16} aria-hidden="true" /></button> : null}
-            <h1>{title?.trim() || "新对话"}</h1>
+            <h1>{title?.trim() || (loading ? "正在加载对话" : "新对话")}</h1>
           </div>
         </header>
-        <div className="ef-home-timeline" aria-live="polite" aria-relevant="additions text" aria-busy={sending}>
+        {loading ? <ConversationLoading /> : <div className="ef-home-timeline" aria-live="polite" aria-relevant="additions text" aria-busy={sending}>
           {!messages.length ? <div className="ef-home-empty">
             <h2>{emptyTitle ?? "想聊点什么？"}</h2>
             <p>{emptyDescription ?? "可以问问题、说说想学什么，或者只是随便看看。"}</p>
@@ -263,8 +263,8 @@ export function HomeConversation({ messages, session, cardActions, loading, send
           />
           <HomeAssistantError message={visibleError} onRetry={onRetry} />
           <div className="ef-home-tail-space" ref={tailRef} aria-hidden="true" />
-        </div>
-        <div className="ef-home-composer" ref={composerRef}>
+        </div>}
+        <div className="ef-home-composer" ref={composerRef} inert={loading}>
           {/* The jump control has a permanent slot in the composer band, so
               showing it never changes the scroll range and it never sits over
               readable answer text. */}
@@ -279,7 +279,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
             onRemoveContext={onRemoveContext}
             onSubmit={send}
             onStop={() => void onStop()}
-            disabled={sending && !replying}
+            disabled={loading || (sending && !replying)}
             replying={replying}
             attachments={attachments}
             onAddFiles={(files) => void addFiles(files)}
@@ -329,20 +329,11 @@ function PreviewPersonCard({ person }: { person: FollowedPerson }) {
   </div>;
 }
 
-export function HomeConversationSkeleton({ contexts, onRemoveContext, onSend, title }: { contexts: ComposerContext[]; onRemoveContext: (id: string) => void; onSend: (message: string) => Promise<boolean> | boolean; title?: string }) {
-  return <section className="ef-home-conversation ef-home-conversation-skeleton" aria-label="正在加载对话">
-    <div className="ef-home-scroller">
-      <header className="ef-home-titlebar"><div className="ef-home-titlebar-inner"><h1>{title?.trim() || "正在加载对话"}</h1></div></header>
-      <div className="ef-home-timeline" role="status" aria-label="正在加载学习上下文">
+function ConversationLoading() {
+  return <div className="ef-home-timeline" role="status" aria-label="正在加载学习上下文">
         <div className="ef-home-skeleton-row"><span className="ef-home-skeleton-avatar" /><span className="ef-home-skeleton-bubble" /></div>
         <div className="ef-home-skeleton-row is-user"><span className="ef-home-skeleton-bubble short" /></div>
         <div className="ef-home-skeleton-row"><span className="ef-home-skeleton-avatar" /><span className="ef-home-skeleton-bubble tall" /></div>
         <div className="ef-home-skeleton-row"><span className="ef-home-skeleton-avatar" /><span className="ef-home-skeleton-line">正在准备回答…</span></div>
-      </div>
-      <div className="ef-home-composer">
-        <HomeComposer mentionDirectory={mentionDirectory} loadMentions={browserAI ? searchBrowserAssistantMentions : undefined}
-          contexts={contexts} onRemoveContext={onRemoveContext} onSubmit={(value) => void onSend(value)} hint={<span>Enter 发送 · Shift + Enter 换行</span>} />
-      </div>
-    </div>
-  </section>;
+  </div>;
 }
