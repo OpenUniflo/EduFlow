@@ -76,7 +76,7 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
   function eligibility(task:PracticeTask) {
     const ids=task.practicePointId?[task.practicePointId]:task.knowledge.map(p=>p.id);
     const row=rows.find(r=>r.taskId===task.id);
-    const access=issuedEligibility(check(ids,blocked,task.practicePointId),{
+    const access=issuedEligibility(check(ids,blocked,task.practicePointId?task.id:undefined),{
       published:!!row,status:row?.latest?.status??(row?.started?"started":undefined),
       hardDependencyStatuses:task.prerequisites.map(id=>rows.find(r=>r.taskId===id)?.latest?.status),
     });

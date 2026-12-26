@@ -8,6 +8,19 @@ describe("A52/A55 read-only preview",()=>{
   const snapshot={title:"Sample",chapters:[{id:"ch",title:"Sample",nodes:points}]};
   const tasks=points.map(({id})=>draftTask({...runtime,assignments:[{...runtime.assignments[0],id,
     pointPlacement:{nodeId:id,required:id!=="a"}}]},snapshot,id)!);
+  it("previews an assigned practice by task ID while keeping point prerequisites and required lessons",()=>{
+    const point={...nodes[0],id:"point",tasks:[{...nodes[0].tasks[0],id:"assignment",practiceOnly:true,required:true}]};
+    const map={...snapshot,chapters:[{...snapshot.chapters[0],nodes:[point]}]};
+    const task=draftTask({...runtime,assignments:[{...runtime.assignments[0],id:"assignment",
+      pointPlacement:{nodeId:point.id,required:true}}]},map,"assignment")!;
+    const ready=simulateCourse(map,[task],"c",1,[],{});
+    expect(ready.progress.nextTaskId).toBe(task.id);
+    expect(ready.eligibility(task).canStart).toBe(true);
+    expect(simulateCourse(map,[task],"c",1,[],{},
+      {externalBlocks:[point.id]}).eligibility(task).canStart).toBe(false);
+    expect(simulateCourse(map,[task],"c",1,[{pointId:point.id,id:"lesson",title:"Lesson",
+      available:true,required:true,revision:1,steps:["step"]}],{}).eligibility(task).canStart).toBe(false);
+  });
   it("keeps the denominator when a task is unissued, presents the actual student map and resets",()=>{
     const original=structuredClone(snapshot);
     const result=simulateCourse(snapshot,tasks,"c",1,[],{tasks:{b:"pending"}});
