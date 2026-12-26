@@ -84,12 +84,12 @@ describe("learning session isolation",()=>{
 
 it("loads exact issued paths, clears private bodies on failure and ignores previous viewers", async()=>{
   const repo=new ApiMicroLearningRepository();
-  const privatePath={...payload.paths[0],classEdition:true,scope:"course",courseId:"c",id:"private",title:"Private"};
+  const privatePath={...payload.paths[0],classEdition:true,scope:"course",courseId:"c",id:"private",revision:1,title:"Private"};
   const issued={...payload,viewer:"student",paths:[...payload.paths,privatePath]};
   apiRequest.mockReset().mockResolvedValueOnce(payload).mockResolvedValueOnce(issued)
     .mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(issued);
   await repo.hydrate("student");
-  await repo.refreshIssued("student",["private"]);
+  await repo.refreshIssued("student",[privatePath]);
   const read=()=>repo.getPath("knowledge",{courseId:"c",pathId:"private"});
   if (browserFirstRelease) {
     expect(read()).toBeNull();
@@ -105,7 +105,27 @@ it("loads exact issued paths, clears private bodies on failure and ignores previ
   expect(read()).toBeNull();
   expect(repo.listPathsForKnowledge("knowledge")).toEqual(payload.paths);
   await expect(repo.hydrate("other")).rejects.toThrow("学习账号");
-  await repo.refreshIssued("student",["private"]);
+  await repo.refreshIssued("student",[privatePath]);
+  expect(read()).toBeNull();
+  expect(apiRequest).toHaveBeenCalledTimes(4);
+
+  apiRequest.mockReset().mockResolvedValueOnce(issued);
+  await repo.hydrate("student");
+  await repo.refreshIssued("student",[privatePath]);
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  const revised={...privatePath,revision:2,title:"Updated"};
+  apiRequest.mockResolvedValueOnce({...issued,paths:[revised]});
+  await repo.refreshIssued("student",[revised]);
+  expect(read()).toEqual(revised);
+  await repo.refreshIssued("student",[revised]);
+  expect(apiRequest).toHaveBeenCalledTimes(2);
+
+  let finish!:(value:unknown)=>void;
+  apiRequest.mockImplementationOnce(()=>new Promise(done=>{finish=done;})).mockResolvedValueOnce({...payload,viewer:"other"});
+  const delayed=repo.refreshIssued("student",[{id:"private",revision:3}]);
+  await repo.hydrate("other");
+  finish(issued);
+  await delayed;
   expect(read()).toBeNull();
   expect(apiRequest).toHaveBeenCalledTimes(4);
 });

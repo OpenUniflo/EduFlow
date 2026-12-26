@@ -45,9 +45,9 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     this.emit();
   }
 
-  async refreshIssued(owner:string,expected?:readonly string[]) {
+  async refreshIssued(owner:string,expected?:readonly {id:string;revision:number}[]) {
     if(this.userId!==owner || browserFirstRelease)return;
-    if(expected ? expected.every(id=>this.paths.some(path=>path.id===id)) :
+    if(expected ? expected.every(({id,revision})=>this.paths.some(path=>path.id===id && path.revision===revision)) :
       !this.paths.some(path=>path.classEdition))return;
     const load=this.loadGeneration+1;
     try {

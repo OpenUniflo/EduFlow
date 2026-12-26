@@ -145,10 +145,10 @@ function Editor({
     if (!issued?.micro?.length) return;
     const repository=applicationServices.microLearningRepository;
     const unsubscribe=repository.subscribe(()=>refreshPreview(value=>value+1));
-    const paths=issued.micro.filter(path=>path.available).map(path=>path.id);
+    const paths=issued.micro.filter(path=>path.available);
     // The teacher may have just published these paths in the same session.
     // DraftMicroPreview shows unavailable versions without substituting another path.
-    void repository.refreshIssued?.(owner,paths).catch(()=>{});
+    void repository.refreshIssued?.(owner,paths.length?paths:undefined).catch(()=>{});
     return unsubscribe;
   },[owner,issued]);
   const selectedClass=issued?.classes.find(c=>c.id===issued.classId);

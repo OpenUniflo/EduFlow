@@ -89,8 +89,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const rows = mine.data?.deliveries ?? [];
   const grants = mine.data?.access ?? [];
   useEffect(()=>{
-    const paths=mine.data?.access?.flatMap(g=>g.micro?.filter(p=>p.available).map(p=>p.id)??[])??[];
-    if(paths.length)void applicationServices.microLearningRepository.refreshIssued?.(owner,paths).catch(()=>{});
+    if(!mine.data)return;
+    const paths=mine.data.access?.flatMap(g=>g.micro?.filter(p=>p.available)??[])??[];
+    void applicationServices.microLearningRepository.refreshIssued?.(owner,paths.length?paths:undefined).catch(()=>{});
   },[owner,mine.data]);
   const here = rows.find((delivery) => delivery.id === deliveryId) ?? grants.find(grant => grant.id === deliveryId);
   const entry = useMemo(() => classroomEntry(location.state), [location.state]);
