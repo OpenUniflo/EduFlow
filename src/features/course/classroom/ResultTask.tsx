@@ -1,3 +1,4 @@
+import {SubmittedCases} from "../practice/SubmittedCases";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery} from "./practiceCommands";
 import { practiceLabel } from "./labels";
@@ -128,6 +129,7 @@ export function ResultTask({
           {!artifact && !runs && !receipt.error && <p role="status">正在读取提交版本…</p>}
           {artifact ? <><PublicTaskContent task={task}/><section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
             <p>{artifact.pack.root.definition.nodes.length} 个节点 · 已冻结作品，未提交个人输入和运行结果。</p>
+            <SubmittedCases rows={artifact.caseResults}/>
             <button onClick={()=>view(latest.id)}>查看画布</button></section></> : (task.guidance??task.rubric) ? (
             runs?.length ? (
               <AssessedBody

@@ -39,7 +39,7 @@ export function readOutputSnapshot(task:PracticeTask,outputId:string,raw:unknown
   safeData(snapshot.value);
   if (output.type==="workflow") {
     if (task.mode==="instruction" || snapshot.runId || snapshot.caseId) throw Error("请选择工作流版本。");
-    readWorkArtifact(snapshot.value,task);
+    readWorkArtifact(snapshot.value,task,"output");
   } else {
     const spec=fieldSchema(task,"output",output.field);
     if(!spec || !validateSchemaValue(spec,snapshot.value).valid ||

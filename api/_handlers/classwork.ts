@@ -1,6 +1,6 @@
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
 import {learnerEdition} from "../_lib/platformEdition.js";
-import {checkOutputUse} from "../_lib/outputOperation.js";
+import {checkOutputUse,submittedBindings} from "../_lib/outputOperation.js";
 import {reviewAccess,practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
@@ -723,7 +723,9 @@ export default handleApi(async (req, res) => {
     }
     if(linked && !replay)await checkOutputUse(db,actor,d,body.inputs??{},artifact.version===2
       ? {kind:"text",value:artifact.response.text}
-      : {kind:"run",binding:body.run,workflowId:artifact.workflowId,revision:artifact.revision});
+      : {kind:"run",binding:artifact.caseResults && Object.keys(body.inputs??{}).length
+          ? submittedBindings(body.run,artifact) : body.run,
+        workflowId:artifact.workflowId,revision:artifact.revision});
     const result = await db.rpc(linked ? "submit_with_practice_outputs" : "submit_class_artifact",{
       ...(linked ? {p_inputs:body.inputs ?? {}} : {}),
       p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_request:body.requestId,p_artifact:artifact

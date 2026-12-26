@@ -4,6 +4,7 @@ import type { PracticeSettings, TaskExclusion } from "./model.js";
 import { outputContractSchema, type OutputContract } from "../learningPoints/outputContract.js";
 
 export const settingsSchema = z.object({
+  submissionMode:z.literal("runs").optional(),
   guidance:z.object({
     source:z.enum(["preset","choose"]),
     criteria:z.array(z.object({id:z.string().min(1).max(150),name:z.string().trim().min(1).max(150),description:z.string().trim().max(1500)})).min(1).max(100)

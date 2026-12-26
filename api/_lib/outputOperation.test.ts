@@ -3,7 +3,7 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import type {PracticeRun,PracticeTask} from "../../src/features/course/classroom/model";
 import {submissionRun} from "../../src/features/course/learningPoints/runBinding";
 import {inputOperation} from "../../src/features/course/learningPoints/outputContract";
-import {checkOutputUse} from "./outputOperation";
+import {checkOutputUse,submittedBindings} from "./outputOperation";
 
 const link={input:"data",taskId:"producer",outputId:"x",required:true};
 const task={id:"consumer",mode:"workflow",cases:[{id:"b"}],
@@ -42,4 +42,15 @@ it("A36 absent optional outputs allow independent work, supplied unknown fields 
   expect(inputOperation([link],{}).allowed).toBe(false);
   await expect(checkOutputUse(db,"actor",target,{},use)).rejects.toMatchObject({code:"missing_required_output"});
   await expect(checkOutputUse(db,"actor",alternative,{other:"x"},use)).rejects.toMatchObject({code:"practice_input_changed"});
+});
+
+it("checks the first proof binding even when the final case matches",async()=>{
+  const earlier={...run,caseId:"a",runId:crypto.randomUUID()};
+  const submitted={...work,caseResults:[earlier,run].map(({caseId,runId})=>({caseId,runId,revision:work.revision}))};
+  const bindings=await submissionRun([earlier,run],submitted,inputs);
+  if(!Array.isArray(bindings))throw Error("missing per-case bindings");
+  expect(submittedBindings(bindings,submitted)).toEqual(bindings[1]);
+  const changed=await submissionRun([{...earlier,input:{data:{n:4}}},run],submitted,inputs);
+  expect(()=>submittedBindings(changed,submitted)).toThrow();
+  expect(()=>submittedBindings([{...bindings[0],revision:1},bindings[1]],submitted)).toThrow();
 });

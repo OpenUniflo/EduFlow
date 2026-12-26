@@ -1,4 +1,4 @@
-import { practiceLabel } from "./labels";
+import { classroomSubmissionLabel, practiceLabel } from "./labels";
 import type { ReactNode } from "react";
 import { Wrench } from "lucide-react";
 import { ObjectShell, ObjectShellSection } from "@/shared/ui/ObjectShell";
@@ -18,10 +18,10 @@ export function TaskScreen({task, context, tools, work, receipt, footer, preview
 }
 export function CaseProgress({task, counts, open, disabled, preview, suppressPrimary, missingInputs=[]}: {missingInputs?:readonly string[]; preview?:boolean; task: PracticeTask; counts: number[]; open?(id:string):void; disabled?:boolean; suppressPrimary?:boolean}) {
   if((task.guidance??task.rubric))return <><h3>{(task.guidance??task.rubric)?.source==="preset"?"教师预设 · 个人副本":"学生自选兼容工作流"}</h3>
-    <p>共 {task.cases.length} 个练习案例，运行结果仅保留在本机。</p>
+    <p>共 {task.cases.length} 个练习案例，{classroomSubmissionLabel(task)}</p>
     <ul className="cw-list">{task.cases.map((c,i)=><li key={c.id}><span>{c.name} · {counts[i]?"已运行":"待运行"}</span><button disabled={!open||disabled} onClick={()=>open?.(c.id)}>预览此案例</button></li>)}</ul></>
   const next=task.cases.find((_,i)=>!counts[i])??task.cases[0];
-  return <><p>统一测试输入 · {task.cases.map(c=>c.name).join("、")} · 练习可选，仅提交作品</p>
+  return <><p>统一测试输入 · {task.cases.map(c=>c.name).join("、")} · {classroomSubmissionLabel(task)}</p>
     {next&&!suppressPrimary&&<button className="cw-primary" disabled={!open||disabled} onClick={()=>open?.(next.id)}>{preview?"查看起步工作流":"打开工作流"}</button>}
     <h3>本机练习</h3>
     {missingInputs.length>0 && <p role="status">运行前，请先为 {missingInputs.join("、")} 选用上游成果。</p>}
@@ -32,6 +32,6 @@ export function TaskFooter({task, counts, status, submit, disabled, submitted}: 
   submit?:()=>void; disabled?:boolean; submitted?:boolean }) {
   const covered=counts.filter(n=>n>0).length, total=counts.reduce((a,b)=>a+b,0);
   return <div className="cw-submit-foot"><div><strong>本机练习 · {covered}/{task.cases.length} 个案例 · {total} 次运行</strong>
-    <small>{status || "仅提交工作流作品，无需先运行。"}</small></div>
+    <small>{status || classroomSubmissionLabel(task)}</small></div>
     <button className="cw-primary" disabled={disabled || !submit} onClick={submit}>{submitted ? "已提交" : "提交作业"}</button></div>;
 }

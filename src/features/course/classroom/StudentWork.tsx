@@ -2,7 +2,7 @@ import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
-import { practiceLabel } from "./labels";
+import { classroomSubmissionLabel, practiceLabel } from "./labels";
 import {inspectWork,openOutputWorkflow} from "./taskReview";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
@@ -394,7 +394,7 @@ function TaskWorkspace({
     setError("");
     try {
       await linked.verify(artifact.workflowId);
-      await verifyPreview(d.task,artifact);
+      await verifyPreview(task,artifact,{runs:runs,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId});
       await submitDelivery(owner,d,artifact,linked.inputs,await submissionRun(runs,artifact,linked.inputs));
       setConfirm(false);
       refresh();
@@ -592,7 +592,7 @@ function TaskWorkspace({
             </>
           )}
         footer={<>{error && <p role="alert">{error}</p>}{mutable ?
-          <div className="cw-submit-foot"><strong>{d.blocked ?? (latestHistory?.withdrawn_at ? "已撤回，可重新提交作品" : "仅提交已保存的工作流，练习可选")}</strong>
+          <div className="cw-submit-foot"><strong>{d.blocked ?? (latestHistory?.withdrawn_at ? "已撤回，可重新提交作品" : classroomSubmissionLabel(task))}</strong>
           <button className="cw-primary" disabled={!canSubmit||busy} onClick={()=>void previewWork()}>{history.length?"重新提交":"提交作业"}</button></div> :
           <div className="cw-submit-foot"><strong>已提交作品</strong></div>}</>}
       />
@@ -622,7 +622,7 @@ function TaskWorkspace({
           >
             <h2>确认提交作业</h2>
             <SelectedInputs selected={linked.selected}/>
-            {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={d.task} onReady={setArtifact}/>}
+            {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{runs:runs,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
             {error && <p role="alert">{error}</p>}
             <footer>
               <button onClick={() => setConfirm(false)}>返回检查</button>
@@ -640,7 +640,7 @@ function TaskWorkspace({
               <h2>更换工作流</h2>
               <button onClick={() => setWorkPicker(false)}>关闭</button>
             </header>
-            <p>只显示你自己的工作流。更换后会移除其他作品的练习记录，案例输入规则不变；无需运行即可提交。</p>
+            <p>只显示你自己的工作流。更换后会移除其他作品的练习记录，案例输入规则不变。{classroomSubmissionLabel(task)}</p>
             <label className="cw-work-search">
               搜索作品
               <input value={workQuery} onChange={(event) => setWorkQuery(event.target.value)} placeholder="搜索全部个人作品" />

@@ -25,8 +25,15 @@ export async function bindRun(run:PracticeRun,inputs:Record<string,string>):Prom
   return {runId:run.runId,caseId:run.caseId,workflowId:definition.workflowId,revision:definition.revision,fields};
 }
 
-export function submissionRun(runs:readonly PracticeRun[],work:{workflowId:string;revision:number},inputs:Record<string,string>){
+export function submissionRun(runs:readonly PracticeRun[],work:{workflowId:string;revision:number;caseResults?:readonly {caseId:string;runId:string}[]},inputs:Record<string,string>){
   if(!Object.keys(inputs).length)return;
+  if(work.caseResults)return Promise.all(work.caseResults.map(async proof=>{
+    const run=runs.find(row=>row.runId===proof.runId && row.caseId===proof.caseId &&
+      row.document.definition.workflowId===work.workflowId && row.document.definition.revision===work.revision);
+    const binding=run && await bindRun(run,inputs);
+    if(!binding)throw Error("请使用当前作品和所选成果重新运行后提交。");
+    return binding;
+  }));
   const run=[...runs].reverse().find(row=>row.document.definition.workflowId===work.workflowId &&
     row.document.definition.revision===work.revision && sameInput(row.outputInputs,inputs));
   if(!run)throw Error("请使用当前作品和所选成果重新运行后提交。");

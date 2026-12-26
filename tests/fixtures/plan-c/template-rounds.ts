@@ -28,7 +28,7 @@ export async function checkTemplateRounds(call, query, base) {
       description:"Instructions "+revision,requirements:[],expectedOutput:"Sample",acceptanceCriteria:["Complete"],
       workflowTemplateId:template,pointPlacement:{nodeId:point,required:true},
       classPractice:revision===1 ? {minimumRuns:1,cases:[{id:"case",name:"Sample",input:{}}]}
-        : {minimumRuns:3,cases:["a","b"].map(id=>({id,name:id,input:{}})),
+        : {submissionMode:"runs",minimumRuns:3,cases:["a","b"].map(id=>({id,name:id,input:{}})),
           guidance:{source:"preset",criteria:[{id:"one",name:"Complete",description:""}]}}}];
     await call(teacher,"save",null,{state,expectedRevision:revision-1,classPointVersion:1,
       previewRuntime:applyCourseAuthoringDraft(runtime,state)},200,course);
@@ -79,6 +79,25 @@ export async function checkTemplateRounds(call, query, base) {
     assert.equal(after.task.minimumRuns,3);
     assert.equal(after.task.cases.length,2);
     if (actor===student) {
+      assert.equal(after.task.submissionMode,"runs");
+      await call(student,"start",second.id,{releaseId:after.releaseId});
+      const cases=["a","b","a"].map(caseId=>({caseId,name:caseId,revision:2,output:null,runId:crypto.randomUUID()}));
+      const handIn=(caseResults,expected=422,requestId=crypto.randomUUID())=>call(student,"submit",second.id,
+        {releaseId:after.releaseId,requestId,artifact:{...artifact,workflowId:second.id,caseResults}},expected);
+      await handIn(undefined);
+      await handIn(cases.slice(0,2));
+      await handIn([cases[0],cases[1],cases[0]]);
+      await handIn(cases.map(item=>({...item,caseId:"a",name:"a"})));
+      await handIn([{...cases[0],revision:1},...cases.slice(1)]);
+      await handIn([{...cases[0],output:"private"},...cases.slice(1)]);
+      const requestId=crypto.randomUUID();
+      const work=await handIn(cases,200,requestId);
+      assert.equal((await handIn(cases,200,requestId)).id,work.id);
+      const checked=(await call(teacher,"submission",work.id)).submission;
+      assert.deepEqual(checked.artifact.caseResults,cases);
+      assert.deepEqual(checked.runs,[]);
+      assert.equal(query(`select count(*) from public.class_task_submissions where delivery_id='${second.id}'`),"1");
+      console.log("PASS R03 three distinct declarations, no raw results, stale and missing cases rejected, replay and teacher read");
       const draft = {releaseId:view.releaseId,workflowId:artifact.workflowId,runs:[]};
       assert.equal(readPracticeDraft(draft,before.releaseId)?.workflowId,row.id);
       assert.equal(readPracticeDraft(draft,after.releaseId),null);

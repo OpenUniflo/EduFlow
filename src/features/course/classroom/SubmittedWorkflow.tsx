@@ -1,3 +1,4 @@
+import {SubmittedCases} from "../practice/SubmittedCases";
 import {inputOrigin} from "../learningPoints/outputContract";
 import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
 import { ArtifactTrial } from "./ArtifactTrial";
@@ -109,8 +110,9 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
     {panel==="result" && artifact && <div className="cw-grade-form">
       <SubmittedInputs entry={entry}/>
       <h3>{document.definition.name} · v{artifact.revision}</h3>
+      <SubmittedCases rows={artifact.caseResults}/>
       <p>{document.definition.nodes.length} 个节点 · {artifact.pack.children.length} 个子流程</p>
-      <p>学生提交的工作流作品，仅含定义和资源需求。个人输入及运行结果未提交。</p>
+      <p>作品包含工作流定义和资源需求。个人输入及运行结果未提交。</p>
       <details><summary>查看作品定义</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(artifact.pack,null,2)}</pre></details>
       {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
       {teacher&&!entry.submission.withdrawn_at&&<button onClick={()=>setPanel("grade")}>填写教师反馈</button>}

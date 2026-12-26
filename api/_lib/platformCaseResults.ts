@@ -14,6 +14,7 @@ export function validatePlatformCases(settings:unknown,runId:string,artifact?:Br
   if(!parsed.success || !rows || !last || !artifact || last.runId!==runId ||
     !isDeepStrictEqual(last.output,artifact.output) ||
     !caseSelectionComplete(parsed.data,rows,(row,sample)=>
-      row.revision===artifact.revision && row.name===sample.name))
+      row.revision===artifact.revision && row.name===sample.name &&
+      (parsed.data.submissionMode!=="runs" || row.output===null)))
     throw new ApiError(422,"incomplete_cases","请覆盖全部指定案例，并选够要求的不同运行。");
 }

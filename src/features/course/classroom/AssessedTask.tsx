@@ -1,7 +1,7 @@
 import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
-import { practiceLabel } from "./labels";
+import { classroomSubmissionLabel, practiceLabel } from "./labels";
 import {usePracticeInputs} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import {resumeWorkflowId} from "./studentWorkDraft";
@@ -275,8 +275,8 @@ export function AssessedTask({
       if (confirm === "submit") {
         if (!wid || !artifact || artifact.workflowId!==wid || d.blocked) return;
         await linked.verify(wid);
-        await verifyPreview(d.task,artifact);
-        await submitDelivery(owner,d,artifact,linked.inputs,await submissionRun(recent,artifact,linked.inputs));
+        await verifyPreview(task,artifact,{runs:historyRows,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId});
+        await submitDelivery(owner,d,artifact,linked.inputs,await submissionRun(artifact.caseResults ? historyRows : recent,artifact,linked.inputs));
       } else await withdrawDelivery(d,confirm);
       confirming(undefined);
       refresh();
@@ -385,7 +385,7 @@ export function AssessedTask({
           {confirm === "submit" ? (
             <>
               <SelectedInputs selected={linked.selected}/>
-              {wid&&<WorkPreview id={wid} task={d.task} onReady={setArtifact}/>}
+              {wid&&<WorkPreview id={wid} task={task} selection={{runs:historyRows,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
             </>
           ) : (
             <p>{practiceWithdrawConfirmation().description}</p>
@@ -519,7 +519,7 @@ export function AssessedTask({
       <footer className="rf-line">
         <div>
           <b>{loading || (work ? "当前作品 · "+work.definition.name+" v"+work.definition.revision : "请选择工作流")}</b>
-          <p>仅提交已保存的工作流版本。</p>
+          <p>{classroomSubmissionLabel(task)}</p>
         </div>
         {d.latest && deliveryActions(d).viewOnly ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看提交</button>

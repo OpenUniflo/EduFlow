@@ -35,3 +35,15 @@ it("requires both distinct runs and case coverage with one frozen revision",()=>
     {...another,caseId:"b",name:"b"},{...rows[1],runId:crypto.randomUUID()},rows[1],
   ]})).toThrow();
 });
+
+it("does not accept results on any case or the root of a proof-only submission",()=>{
+  const config={...settings,submissionMode:"runs"};
+  const proof={...artifact,output:null,caseResults:rows.map(row=>({...row,output:null}))};
+  const response={kind:"workflow",runId,browserArtifact:proof};
+  expect(parseAssignmentResponse(response)).toEqual(response);
+  expect(()=>validatePlatformCases(config,runId,proof)).not.toThrow();
+  for(const changed of [artifact,{...proof,output:artifact.output},
+      {...proof,caseResults:[rows[0],proof.caseResults[1]]}]){
+    expect(()=>validatePlatformCases(config,runId,changed)).toThrow();
+  }
+});
