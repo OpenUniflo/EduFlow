@@ -15,6 +15,7 @@ const unavailable="当前无法确认课程编辑权限，请重新核对。";
 function createScope(actor:string,courseId:string,display:(state:State)=>void){
   let state:State="ready",generation=0,disposed=false;
   let latest:AbortController|undefined;
+  let pending:Promise<void>|undefined;
   let base:Probe|undefined;
   let expiry:number|undefined;
   let advance=0;
@@ -42,7 +43,7 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
     if(base && (result.courseRevision!==base.courseRevision || result.draftRevision!==base.draftRevision)){
       show("changed");return;
     }
-    if(base)base=result;
+    base=result;
     show("ready");
   }
   function check(){
@@ -52,8 +53,11 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
     latest=controller;
     show("checking");
     const timer=window.setTimeout(()=>controller.abort(),12000);
-    return apiRequest<Probe>("/api/course-authoring?view=access&courseId="+encodeURIComponent(courseId),
-      {signal:controller.signal,cache:"no-store"}).then(result=>{
+    const aborted=new Promise<never>((_,reject)=>{
+      controller.signal.addEventListener("abort",()=>reject(Error(unavailable)),{once:true});
+    });
+    pending=Promise.race([aborted,apiRequest<Probe>("/api/course-authoring?view=access&courseId="+encodeURIComponent(courseId),
+      {signal:controller.signal,cache:"no-store"})]).then(result=>{
       if(controller!==latest)return;
       if(version!==advance){check();return;}
       verify(result,started);
@@ -64,12 +68,31 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
       else show("offline");
     }).finally(()=>{
       window.clearTimeout(timer);
-      if(controller===latest)latest=undefined;
+      if(controller===latest){latest=undefined;pending=undefined;}
     });
+    return pending;
   }
   async function run<T>(request:()=>Promise<T>,kind:Operation="read"):Promise<T>{
     const issued=generation;
-    if(kind==="publish" && state==="checking")await check();
+    if(kind==="publish"){
+      // A successful send can invalidate permissions twice (local event and
+      // BroadcastChannel). Join the latest check without starting a competing
+      // one. Bound the entire wait even if more events keep arriving.
+      const version=advance,original=base;
+      if(!base && state==="ready")check();
+      if(pending){
+        let timer:number|undefined;
+        const deadline=new Promise<never>((_,reject)=>{
+          timer=window.setTimeout(()=>reject(Error(unavailable)),12000);
+        });
+        try{
+          while(!disposed && issued===generation && pending)await Promise.race([pending,deadline]);
+        }finally{window.clearTimeout(timer);}
+      }
+      if(!base || base.actor!==actor || base.courseId!==courseId || version!==advance ||
+        (original && (base.courseRevision!==original.courseRevision || base.draftRevision!==original.draftRevision)))
+        throw Error(unavailable);
+    }
     if(disposed || issued!==generation || closed(state) || (kind!=="read" && state!=="ready"))
       throw Error(state==="changed"?"草稿已变化，请核对其他窗口的修改。":unavailable);
     if(kind!=="read" && base && !base.canEdit)throw Error("当前只允许查看课程文字。");
@@ -120,6 +143,7 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
       window.clearTimeout(expiry);
       latest?.abort();
       latest=undefined;
+      pending=undefined;
       unsubscribe();
     };
   }

@@ -42,6 +42,36 @@ it("preserves local input while checking and discards a late permission result a
     await act(async()=>{await current.check();});
     expect(host.querySelector("dialog")).toBeNull();
     expect(host.querySelector("input")?.value).toBe("Work in progress");
+    // A successful first class send fires a same-window notification; the
+    // channel copy can arrive after the next send starts waiting for access.
+    const second=vi.fn(async()=>"delivered");
+    let previousCheck!:(value:unknown)=>void,newest!:(value:unknown)=>void;
+    api.mockImplementationOnce(()=>new Promise(resolve=>{previousCheck=resolve;}))
+      .mockImplementationOnce(()=>new Promise(resolve=>{newest=resolve;}));
+    const before=api.mock.calls.length;
+    await act(async()=>{
+      await current.run(async()=>window.dispatchEvent(new Event("classwork-change")),"publish");
+      const send=current.run(second,"publish");
+      expect(api).toHaveBeenCalledTimes(before+1);
+      const latest=current.check();
+      previousCheck({...access,canPublish:false});
+      await Promise.resolve();
+      expect(second).not.toHaveBeenCalled();
+      newest(access);
+      await latest;
+      await expect(send).resolves.toBe("delivered");
+    });
+    expect(second).toHaveBeenCalledTimes(1);
+    for(const changed of [{...access,canPublish:false},{...access,draftRevision:2}]){
+      api.mockResolvedValueOnce(changed);
+      await act(async()=>{
+        window.dispatchEvent(new Event("classwork-change"));
+        await expect(current.run(second,"publish")).rejects.toThrow();
+      });
+      expect(second).toHaveBeenCalledTimes(1);
+      api.mockResolvedValueOnce(access);
+      await act(async()=>{await current.check();});
+    }
     let finish!:(access:unknown)=>void;
     api.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
     let late!:Promise<void>;
