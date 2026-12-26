@@ -1,3 +1,4 @@
+import {issuedNextPractice} from "./classNextPractice.js";
 import {issuedEligibility,issuedPracticeRules} from "./issuedPractice.js";
 import {classPracticeFacts,issuedDependencyStatus,positionRule,practicePositions,type ClassPracticeDelivery} from "./classPracticeFacts.js";
 import {courseFrontier,courseStatus,pointAction,type CourseWait} from "../../../shared/learning/courseFrontier.js";
@@ -7,7 +8,7 @@ import type { CourseAccess, PointTimes } from "./courseRelease.js";
 import { deliveriesForEdition,deliveriesForTask,type IssueScope } from "../../../shared/learning/deliveryVersion.js";
 
 export type PointDelivery = ClassPracticeDelivery & IssueScope & {
-  id:string; taskId:string; publishedAt:string; roundNumber?:number; started?:boolean;
+  id:string; taskId:string; publishedAt:string; roundNumber?:number; roundId?:string; title?:string; started?:boolean;
 };
 
 export function prerequisiteStatuses(rows:readonly PointDelivery[],target:PointDelivery|undefined,
@@ -30,7 +31,7 @@ export function classPointProgress(
 ) {
   const source=preview?.platform?"platform":"class";
   const positions=practicePositions(snapshot);
-  const readyTasks=new Map<string,string>();
+  const readyTasks=new Map<string,{id:string;action:string}>();
   const resolveActions:((blocked:ReadonlySet<string>)=>void)[]=[];
   const waits=new Map<string,CourseWait>();
   const selected=deliveriesForEdition(rows,grant.revision,currentRevision);
@@ -101,17 +102,19 @@ export function classPointProgress(
     raw.set(pointId,position);
     resolveActions.push(blocked=>{
       if(blocked.has(pointId))return;
-      const {taskId,wait}=pointAction(position,false,issued.map(item=>{
+      const actions=issued.map(item=>{
         const ids=[...(targets.get(item.id)??[])];
         const gate=check(ids,blocked,item.practiceOnly?item.id:undefined);
         const prerequisites=preview?.prerequisites?.get(item.id)??dependencies
           .filter(d=>d.targetAssignmentId===item.id && d.strength==="hard").map(d=>d.sourceAssignmentId);
         return {assignmentId:item.id,eligibility:issuedEligibility(gate,{
-          published:!item.pending,status:item.withdrawn ? undefined : item.status,
+          published:!item.pending,status:(!item.withdrawn?item.status:undefined)??(item.started?"started":undefined),
           hardDependencyStatuses:prerequisiteStatuses(preview?.evidence??rows,item.row,prerequisites,grant.revision,source,selected),
         })};
-      }));
-      if(taskId)readyTasks.set(pointId,taskId);
+      });
+      const {taskId,wait}=pointAction(position,false,actions);
+      const eligible=taskId && actions.find(row=>row.assignmentId===taskId);
+      if(eligible)readyTasks.set(pointId,{id:eligible.assignmentId,action:eligible.eligibility.cta});
       if(wait)waits.set(pointId,wait);
     });
     if (position.pending) pending.add(pointId);
@@ -137,7 +140,11 @@ export function classPointProgress(
     id,complete:learned.has(id),optional:optional.has(id),wait:waits.get(id),inProgress:learning.has(id),
   })));
   const nextPointId=frontier.current?.id;
-  const nextTaskId=nextPointId && readyTasks.get(nextPointId);
-  return {courseStatus:courseStatus(frontier),...(nextPointId?{nextPointId}:{}),...(nextTaskId?{nextTaskId}:{}),...(waits.size?{waits:Object.fromEntries(waits)}:{}),...(microDue.length?{microDue}:{}),...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
+  const nextTask=nextPointId?readyTasks.get(nextPointId):undefined;
+  const nextTaskId=nextTask?.id;
+  const delivery=nextTask && selected.get(nextTask.id);
+  const nextPractice=!preview && nextTask && nextPointId && delivery?
+    issuedNextPractice(snapshot,grant,nextPointId,delivery,nextTask.action):undefined;
+  return {courseStatus:courseStatus(frontier),...(nextPractice?{nextPractice}:{}),...(nextPointId?{nextPointId}:{}),...(nextTaskId?{nextTaskId}:{}),...(waits.size?{waits:Object.fromEntries(waits)}:{}),...(microDue.length?{microDue}:{}),...(baseMastered.length?{baseMastered}:{}),...(practiceDue.length?{practiceDue}:{}),
     ...(returned.length?{returned}:{}),...(times.size?{times:Object.fromEntries(times)}:{}),...(blocked.size?{blocked:[...blocked]}:{}),references,learned:[...learned],learning:[...learning],optional:[...optional],pending:[...pending],awaitingReview:[...awaitingReview]};
 }

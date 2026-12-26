@@ -59,6 +59,8 @@ export type ArchiveCourse = {
   updatedAt?: string;
   /** Set only for a class-issued Course card; ordinary Courses never carry it. */
   classroom?: {
+    summary?:string;
+    nextPractice?:import("@/features/course/classroom/classNextPractice").ClassNextPractice;
     deliveryId: string;
     classId: string;
     className: string;

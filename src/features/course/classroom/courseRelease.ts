@@ -143,6 +143,7 @@ export type ClassPointSummary = {
   courseStatus?:import("../../../shared/learning/courseFrontier").CourseStatus;
   nextPointId?:string;
   nextTaskId?:string;
+  nextPractice?:import("./classNextPractice").ClassNextPractice;
   waits?:Record<string,import("../../../shared/learning/courseFrontier").CourseWait>;
   baseMastered?:string[];
   microDue?:string[];

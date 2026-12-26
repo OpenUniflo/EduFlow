@@ -8,7 +8,7 @@ type Scope = ReadonlyMap<string, {scope?:string}>;
 export type TeachingProjection={platform?:boolean;unknownMicro?:readonly string[];
   finishedReadings?:Readonly<Record<string,boolean>>;finishedPaths?:ReadonlySet<string>};
 
-export function activePointScope(graph:KnowledgeGraph) {
+export function activePointScope(graph:Pick<KnowledgeGraph,"nodes">) {
   return new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
 }
 

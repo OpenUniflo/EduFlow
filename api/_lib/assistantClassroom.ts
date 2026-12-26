@@ -1,3 +1,5 @@
+import {courseStatusLabel} from "../../src/shared/learning/courseFrontier.js";
+import {classNextLinks} from "../../src/features/course/classroom/classNextPractice.js";
 import {matchesLocation} from "../../src/shared/learning/courseLocations.js";
 import {definitionContext} from "../../src/features/course/classroom/labels.js";
 import {practiceActionNote} from "../../src/features/course/learningPoints/outputContract.js";
@@ -42,12 +44,24 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
       ({chapterId,chapter,lessonId,lesson,positionId}))};
     const point=matches[0];
     if(classPointId && !point)throw missing();
-    const candidates=count.sections?.filter(item=>item.id===count.points?.nextPointId)??[];
+    const positions=count.sections?.filter(item=>item.id===count.points?.nextPointId)??[];
+    const inChapter=positions.filter(item=>item.chapterId===classChapterId);
+    const candidates=inChapter.length?inChapter:positions;
     const next=point && point.id===count.points?.nextPointId?point:candidates.length===1?candidates[0]:undefined;
     const nextPoint=next?{title:next.title,chapter:next.chapter,lesson:next.lesson}:candidates.length?
       {title:candidates[0].title,chooseChapter:candidates.map(({chapter,chapterId,lesson,lessonId,positionId})=>
         ({chapter,chapterId,lesson,lessonId,positionId}))}:undefined;
-    return {...course,nextPoint,requiredPoints:count.knowledgeCount,learned:count.learnedCount,
+    const historical=access?.some(g=>same(g) && g.revision>grant.revision);
+    const recommendation=!historical?count.points?.nextPractice:undefined;
+    const links=recommendation?classNextLinks(recommendation,point?.id===recommendation.pointId ? place :
+      classChapterId ? {chapterId:classChapterId} : undefined):[];
+    const nextTask=recommendation && links.length?{
+      title:recommendation.title,action:recommendation.action,round:recommendation.roundNumber,
+      ...(links.length===1?{path:links[0].path,position:links[0].label}:
+        {chooseChapter:links.map(link=>({position:link.label,path:link.path}))}),
+    }:undefined;
+    return {...course,nextPoint,...(nextTask?{nextTask}:{}),
+      ...(count.points?.courseStatus?{courseStatus:courseStatusLabel(count.points.courseStatus)}:{}),requiredPoints:count.knowledgeCount,learned:count.learnedCount,
       ...(point?{point:{title:point.title,chapter:point.chapter,lesson:point.lesson,completed:count.points?.learned.includes(point.id),
         status:classPointLabel(count.points,point.id),baseMastered:count.points?.baseMastered?.includes(point.id)??false,
         times:count.points?.times?.[point.id],

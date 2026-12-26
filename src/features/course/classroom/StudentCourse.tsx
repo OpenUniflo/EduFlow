@@ -1,3 +1,4 @@
+import {sameClassTarget,matchesRecommendation} from "./classNextPractice";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseLocation,PlacementChoice,selectPlacement,PointConnections,OutputViewButton} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
@@ -10,6 +11,8 @@ import {
   useMemo,
   useEffect,
   useRef,
+  useState,
+  type ReactNode,
 } from "react";
 import {
   useLocation,
@@ -48,8 +51,35 @@ type ClassroomEntry = { label: string; returnTo: string };
 // query, including on refresh and when switching rounds inside the task.
 function courseParams(params:URLSearchParams) {
   const next=new URLSearchParams(params);
+  if(next.has("nextRound"))clearAdvice(next);
   for(const key of ["item","task","receipt","canvas"])next.delete(key);
   return next;
+}
+
+function clearAdvice(params:URLSearchParams){
+  params.delete("nextRound");
+  params.delete("edition");
+}
+
+/** Validate a recommendation once opened, and again on every roster refresh.
+ * When this visit produces a new receipt, it becomes an ordinary task visit.
+ * The original round stays selected even if the frontier advances. */
+function PracticeEntry({advice,same,current,receipt,checking,recorded,reselect,children}:{
+  advice:boolean;same:boolean;current:boolean;receipt?:string;checking:boolean;
+  recorded:()=>void;reselect:()=>void;children:ReactNode;
+}){
+  const [previous]=useState(()=>advice && same && current ? receipt??"" : undefined);
+  const submitted=advice && same && previous!==undefined && !!receipt && receipt!==previous;
+  useEffect(()=>{
+    if(submitted && !checking)recorded();
+  },[submitted,checking,recorded]);
+  if(advice && (!same || !current && !submitted && (!checking || previous===undefined)))return <main className="cw-page">
+    {checking?<p role="status">正在核对学习位置和发放轮次…</p>:<>
+      <p role="alert">这条学习建议已失效，请回到课程核对当前任务。</p>
+      <button onClick={reselect}>返回课程重新选择</button>
+    </>}
+  </main>;
+  return children;
 }
 
 function classroomEntry(state: unknown): ClassroomEntry {
@@ -113,6 +143,11 @@ export function StudentCourse({ session }: { session: MockSession }) {
     },
     [location.state, setParams],
   );
+  const recorded=useCallback(()=>setParams(previous=>{
+    const next=new URLSearchParams(previous);
+    clearAdvice(next);
+    return next;
+  },{replace:true,state:location.state}),[setParams,location.state]);
   const data = mapQuery.data;
   const grantedRevision = grants.reduce((latest, grant) =>
     grant.classId === here?.classId && grant.courseId === here.courseId
@@ -172,6 +207,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
     (requested && (requested!==deliveryId || receipt!==originalReceipt))))
     return <main className="cw-page"><p role="alert">无法在当前位置查看指定提交。</p>
       <button onClick={()=>navigate(entry.returnTo)}>返回{entry.label}</button></main>;
+  const recommendation=data.nextPractice;
+  if(recommendation && grant && grant.revision===grantedRevision && recommendation.pointId===point?.id)
+    taskStates?.set(recommendation.taskId,"下一步 · "+recommendation.action);
   if(originalTask && originalReceipt)taskStates?.set(originalTask,"查看指定提交");
   const prerequisiteBlocked=!!point && data.blocked?.includes(point.id);
   const authorizedMap=data.map;
@@ -188,6 +226,11 @@ export function StudentCourse({ session }: { session: MockSession }) {
   }
   const checking=!!(mine.checking || mapQuery.checking);
   const active = scoped.find(row => row.id === requested);
+  const advice=params.has("nextRound");
+  const same=!!grant && grant.id===deliveryId && grant.revision===grantedRevision && !!active &&
+    byId.get(active.taskId)?.deliveryId===active.id && sameClassTarget(params,grant,active);
+  const current=same && matchesRecommendation(params,grant,active,data.nextPractice);
+  const reselect=()=>navigate("/classwork/"+encodeURIComponent(deliveryId)+"/course",{replace:true,state:location.state});
   const earlier = [...byTask.values()]
     .filter((group) => !onMap.has(group[0].taskId))
     .flatMap((group) =>
@@ -223,7 +266,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
 
   return (
     <>
-      {!requested && (
+      {!requested && !advice && (
         <main className="cw-page cw-course cw-class-course">
           <ClassCourseCanvas
             courseId={here.courseId}
@@ -314,8 +357,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
           />
         </main>
       )}
-      {requested &&
-        (active ? (
+      {(requested || advice) && <PracticeEntry key={JSON.stringify([owner,deliveryId,requested])}
+        advice={advice} same={same} current={current} receipt={active?.latest?.id} checking={checking}
+        recorded={recorded} reselect={reselect}>
+        {active ? (
           <Suspense fallback={<p role="status">正在打开课程任务…</p>}>
             <RoundContext.Provider value={{items:byTask.get(active.taskId)??[], open:openDelivery}}>
             {checking && <p role="status">正在核对班级与课程访问权限…</p>}
@@ -334,7 +379,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
             <p role="alert">此任务不属于当前班级课程。</p>
             <button onClick={closeTask}>返回课程</button>
           </main>
-        ))}
+        )}
+      </PracticeEntry>}
     </>
   );
 }

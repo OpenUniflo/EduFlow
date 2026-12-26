@@ -73,7 +73,7 @@ export function acquiredClassKnowledge(rows: readonly {nodeId: string; status: U
 
 // Inputs come only from an authorized class_course_edition. Course text is frozen
 // in the edition. Read the shared graph just for the identities on that edition.
-export async function readClassCourseGraph(db: ClassDB, courseId: string, map: ClassCourseMap, edition?:number): Promise<KnowledgeGraph> {
+async function readIssuedNodes(db:ClassDB,courseId:string,map:ClassCourseMap,edition?:number){
   const pinned=new Map<string,string>();
   if(edition!==undefined) {
     const positions=await allRows(db.from("class_course_point_positions")
@@ -105,6 +105,11 @@ export async function readClassCourseGraph(db: ClassDB, courseId: string, map: C
     }
   }
 
+  return nodes;
+}
+
+export async function readClassCourseGraph(db: ClassDB, courseId: string, map: ClassCourseMap, edition?:number): Promise<KnowledgeGraph> {
+  const nodes=await readIssuedNodes(db,courseId,map,edition);
   const present = new Set(nodes.map(n => n.id));
   const relations = (map.relations ?? []).filter(edge => present.has(edge.source) && present.has(edge.target));
   const legacy = new Map(relations.filter(edge => !edge.strength).map(edge => [edge.id, edge]));
@@ -178,6 +183,21 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
   }
   const ids = [...new Set([...editions.values()].flatMap(v => [...v.knowledge]))];
   const statuses=await readClassKnowledgeStatuses(db,actor,ids);
+  // A summary that offers an action must use the same active identities as
+  // opening that edition. Resolve them once even if two classes share it.
+  const active = new Map<string, ReturnType<typeof activePointScope>>();
+  for(const [key,row] of latest){
+    const id=JSON.stringify([row.courseId,row.revision]);
+    const edition=editions.get(id);
+    if(!edition || active.has(id) || !edition.tasks.length ||
+      !scoped.get(key)?.some(item=>item.revision===row.revision) ||
+      !access.some(g=>g.classId===row.classId && g.courseId===row.courseId && g.revision===row.revision))continue;
+    // Without a declared revision no private reference can match a pin.
+    // Original, course-owned nodes still require the course provenance check.
+    const hasReferences=edition.snapshot.chapters.some(ch=>ch.nodes.some(node=>node.revisionId));
+    const nodes=await readIssuedNodes(db,row.courseId,edition.snapshot,hasReferences?row.revision:undefined);
+    active.set(id,activePointScope({nodes}));
+  }
   const acquired = new Set(acquiredClassKnowledge(statuses));
   const mastered=masteredClassKnowledge(statuses);
   return [...latest].flatMap(([key, row]) => {
@@ -188,7 +208,7 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
     const grant=access.find(g=>g.classId===row.classId && g.courseId===row.courseId && g.revision===row.revision);
     const learned=new Set([...edition?.knowledge??[]].filter(id=>acquired.has(id)));
     const progress=grant && edition ? classPointProgress(actor,grant,edition.snapshot,
-      scoped.get(key)??[],row.revision,learned,mastered) : undefined;
+      scoped.get(key)??[],row.revision,learned,mastered,active.get(JSON.stringify([row.courseId,row.revision]))) : undefined;
     return edition ? [{
       classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
       ...(progress ? {points:progress,sections:pointSections(edition.snapshot)} : {}),

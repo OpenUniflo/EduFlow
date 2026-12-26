@@ -1,3 +1,5 @@
+import {Fragment} from "react";
+import {ClassPracticeNextLinks} from "@/features/course/PracticeNextLinks";
 import {courseStatusLabel} from "@/shared/learning/courseFrontier";
 import {courseGroups} from "@/shared/learning/courseGroups";
 import {classPointLabel,pointTimeLabel} from "@/features/course/classroom/courseRelease";
@@ -64,17 +66,20 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
           const pointSummary = single && count?.points
             ? [classPointLabel(count.points,single.id),pointTimeLabel(count.points.times?.[single.id])].filter(Boolean).join(" · ")
             : undefined;
-          return <Link key={group.key} to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row">
+          return <Fragment key={group.key}><Link to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row">
             <span>{(!multiple||entry.title!==group.courseTitle) && <strong>{group.courseTitle}</strong>}<small>班级课程 · {group.className} · v{group.revision}</small>
               {count?.points && <small>{count.knowledgeCount ? "已完成 "+count.learnedCount+" / "+count.knowledgeCount+" 个学习点" :
                   count.sections?.length ? "仅选学" : "暂无学习内容"}
                 {status && count.knowledgeCount && (status.state==="open" || !pointSummary && status.reasons.length) ? " · "+courseStatusLabel(status) : ""}
                 {gaps?.pending.length && (status ? !status.reasons.includes("issue") : !pointSummary) ? " · 有任务待发放" : ""}
                 {gaps?.awaitingReview?.length && (status ? !status.reasons.includes("review") : !pointSummary) ? " · 有实践待评价" : ""}</small>}
-            {next && <small>下一步 · {next.title}</small>}
+            {next && !count?.points?.nextPractice && <small>下一步 · {next.title}</small>}
             {pointSummary && <small>{pointSummary}</small>}
             </span><ChevronRight size={14}/>
-          </Link>;
+          </Link>
+          {count?.points?.nextPractice && <ClassPracticeNextLinks source="my" next={count.points.nextPractice}
+            scope={group.className+" · "+group.courseTitle}/>}
+          </Fragment>;
           }
           const course=item.course;
           return <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>

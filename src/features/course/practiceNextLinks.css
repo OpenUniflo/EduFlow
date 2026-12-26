@@ -1,0 +1,21 @@
+.ef-practice-next {
+  display: grid;
+  gap: var(--sp-4);
+  margin-block: var(--sp-4) var(--sp-8);
+  font-size: var(--fs-13);
+}
+.ef-practice-next > a {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-8);
+  padding: var(--sp-8);
+  border: 1px solid var(--line);
+  border-radius: var(--r-8);
+  color: var(--brand-ink);
+  font-weight: var(--fw-600);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.ef-practice-next > a:is(:hover, :focus-visible) { border-color: currentColor; }
+.ef-practice-next small { display: block; font-size: var(--fs-12); color: var(--ink-2); font-weight: var(--fw-400); }

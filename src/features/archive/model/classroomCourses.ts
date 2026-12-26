@@ -1,3 +1,5 @@
+import {classNextLinks} from "@/features/course/classroom/classNextPractice";
+import {courseStatusLabel} from "@/shared/learning/courseFrontier";
 import { classPointLabel, pointTimeLabel } from "@/features/course/classroom/courseRelease";
 import { classroomArchiveCourseId, type StudentCourseGroup } from "@/features/course/classroom/courseCatalog";
 import type { ArchiveCourse } from "./atlasModel";
@@ -26,7 +28,9 @@ export function classroomArchiveCourses(
       nextLabel:"班级课程 · "+group.className+" · 进度暂不可用",updatedAt:group.deliveredAt,
       classroom:{classId:group.classId,courseId:group.courseId,deliveryId:group.deliveryId,className:group.className,revision:group.revision}
     }];
-    const next=count.sections?.find(s=>s.id===count.points?.nextPointId);
+    const next=count.points?.nextPractice??count.sections?.find(s=>s.id===count.points?.nextPointId);
+    const status=count.points?.courseStatus;
+    const summary=next?"下一步「"+next.title+"」":status?courseStatusLabel(status):"";
     const progress = count.knowledgeCount
       ? Math.round(100 * count.learnedCount / count.knowledgeCount)
       : 0;
@@ -41,10 +45,11 @@ export function classroomArchiveCourses(
       knowledgeCount: count.knowledgeCount,
       assignmentCount: group.taskCount,
       coveredKnowledgeIds: [],
-      nextLabel: [`班级课程 · ${group.className}`,next?"下一步「"+next.title+"」":"",count.knowledgeCount ? `已学 ${count.learnedCount}/${count.knowledgeCount}` : "",
+      nextLabel: [`班级课程 · ${group.className}`,summary,count.knowledgeCount ? `已学 ${count.learnedCount}/${count.knowledgeCount}` : "",
         group.taskCount ? `${group.taskCount} 项任务` : ""].filter(Boolean).join(" · "),
       updatedAt: group.deliveredAt,
       classroom: {
+        nextPractice:count.points?.nextPractice,summary,
         deliveryId: group.deliveryId,
         classId: group.classId,
         className: group.className,
@@ -78,10 +83,15 @@ export function classroomPointEntries(
     const progress=count?.points;
     const status=classPointLabel(progress,point.id);
     const places=count?.sections?.filter(place=>place.id===point.id)??[undefined];
+    const next=progress?.nextPractice;
+    const actions=next && next.pointId===point.id ? classNextLinks(next).map(({label,path})=>({
+      label:[course.title,className,"v"+point.revision,next.action+"「"+next.title+"」","第 "+next.roundNumber+" 轮",label].join(" · "),
+      path,
+    })):[];
     return places.map(place=>({
       label:[course.title,className,"v"+point.revision,place?.chapter,place?.lesson,status,
         pointTimeLabel(progress?.times?.[point.id])].filter(Boolean).join(" · "),
       path:directoryPointPath("/classwork/"+encodeURIComponent(deliveryId)+"/course",point.id,place),
-    }));
+    })).concat(actions);
   });
 }
