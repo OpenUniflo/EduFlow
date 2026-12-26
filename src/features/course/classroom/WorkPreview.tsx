@@ -1,5 +1,5 @@
-import {versionProofs} from "../practice/resultDelivery";
-import {selectionKey,type FieldSelection} from "../practice/resultContract";
+import {inputVersions,versionProofs} from "../practice/resultDelivery";
+import {projectedDelivery,selectionKey,type FieldSelection} from "../practice/resultContract";
 import {ResultChoices,SelectedResults} from "../practice/SelectedResults";
 import {verifyCaseHistory} from "../practice/verifyCaseHistory";
 import {SubmittedCases} from "../practice/SubmittedCases";
@@ -15,7 +15,7 @@ export async function freezeWork(task:PracticeTask, id:string,selection?:Selecti
   const api=browserApi();
   if(selection && selection.owner!==await api.currentOwner())throw Error("账号已切换，请重新选择作品。");
   const {document,references}=await api.taskDefinition(id);
-  const pack=await api.packageSource(document,true,selection && (task.submissionMode==="definition" || task.submissionMode==="results")?"pinned":"component");
+  const pack=await api.packageSource(document,true,selection && (task.submissionMode==="definition" || projectedDelivery(task.submissionMode))?"pinned":"component");
   if(selection && selection.owner!==await api.currentOwner())throw Error("账号已切换，请重新选择作品。");
   const work={version:1,workflowId:id,revision:document.definition.revision,pack};
   const rows=selection && caseDeclarations(task,work,selection.runs,selection.inputs,selection.releaseId,selection.fields);
@@ -46,7 +46,7 @@ export function WorkPreview({task,id,onReady,selection}:{selection:Selection;tas
     onReady(undefined);
     fail("");
     void freezeWork(task,id,{...initial.current,fields}).then(async work=>{
-      const summary=task.submissionMode==="results"?await versionProofs(work):undefined;
+      const summary=projectedDelivery(task.submissionMode)?await versionProofs(work):undefined;
       if(active){record(summary);set(work);onReady(work)}
     }).catch(e=>{if(active)fail(e.message)});
     return ()=>{active=false};
@@ -54,11 +54,12 @@ export function WorkPreview({task,id,onReady,selection}:{selection:Selection;tas
   if(error)return <p role="alert">{error}</p>;
   if(!value)return <p role="status">正在检查作品…</p>;
   const {pack}=value;
-  if(task.submissionMode==="results" && proofs && value.caseResults){
+  if(projectedDelivery(task.submissionMode) && proofs && value.caseResults){
     const selected=initial.current.runs.filter(row=>value.caseResults?.some(proof=>proof.runId===row.runId));
     return <>
       <ResultChoices task={task} runs={selected} selected={fields} change={next=>{onReady(undefined);choose(next)}}/>
-      <SelectedResults receipt={{version:3,...proofs,caseResults:value.caseResults,...(task.includeDefinition?{pack}:{})}}/>
+      <SelectedResults receipt={{version:3,...proofs,caseResults:value.caseResults,
+        releaseId:initial.current.releaseId,inputVersions:inputVersions(value.caseResults,initial.current.inputs),...(task.includeDefinition?{pack}:{})}}/>
     </>;
   }
   return <section>

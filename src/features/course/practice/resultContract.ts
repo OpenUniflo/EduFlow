@@ -4,6 +4,10 @@ import type {JsonSchema,JsonValue} from "../../workflow/domain/v2/types.js";
 import type {PracticeCase,PracticeSettings} from "../classroom/model.js";
 
 const scalar=z.enum(["string","boolean","integer","number"]);
+/** v3 receipts disclose only explicitly selected outputs and provenance. */
+export function projectedDelivery(mode:unknown):mode is "proofs"|"results"{
+  return mode==="proofs" || mode==="results";
+}
 export const resultField=z.strictObject({
   caseId:z.string().min(1).max(100),field:z.string().min(1).max(240),
   type:z.union([scalar,z.literal("array")]),required:z.boolean(),

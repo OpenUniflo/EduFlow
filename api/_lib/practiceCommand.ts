@@ -11,6 +11,7 @@ import {practiceConflict} from "../../src/shared/learning/practiceLifecycle.js";
 import {learnerEdition} from "./platformEdition.js";
 import { validatePlatformCases } from "./platformCaseResults.js";
 import {checkSelectedSubmission,unchangedResults} from "../../src/features/course/practice/resultDelivery.js";
+import {projectedDelivery} from "../../src/features/course/practice/resultContract.js";
 import {settingsSchema} from "../../src/features/course/classroom/practiceSettings.js";
 import { definitionConfirmation } from "../../src/features/course/practice/definitionDelivery.js";
 import {inputSelection,platformOutputTask} from "./platformOutputs.js";
@@ -45,14 +46,15 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (!assignment) throw new ApiError(404, "assignment_not_found", "Assignment is unavailable");
   const definitionOnly=(assignment.practice_settings as Row|null)?.submissionMode==="definition";
 
-  const results=(assignment.practice_settings as Row|null)?.submissionMode==="results";
+  const mode=(assignment.practice_settings as Row|null)?.submissionMode;
+  const results=projectedDelivery(mode);
   const resultContext=(releaseId:string,templateId:string,inputs:Record<string,string>)=>({
     owner:actor,task:{courseId:body.courseId,id:body.assignmentId,workflowTemplateId:templateId},
     releaseId,inputs,bindings:body.practiceRun,
   });
   if(assistant) {
     if(assignment.mode==="workflow"||(assignment.experience as Row|null)?.type==="workflow")
-      throw new ApiError(422,"workflow_submission_required",results ? "请在实践任务中逐案例核对并提交选定结果。" : definitionOnly
+      throw new ApiError(422,"workflow_submission_required",mode==="proofs" ? "请在实践任务中核对并提交本机运行证明。" : results ? "请在实践任务中逐案例核对并提交选定结果。" : definitionOnly
         ? "请在实践任务中核对并提交已保存的工作流定义，无需运行。" : "请在作品画布中提交工作流。");
     body={...body,response:assistant(assignment)};
   }
@@ -214,7 +216,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if(submission.kind==="workflow" && submission.resultArtifact){
     const work=submission.resultArtifact;
     persistedSubmission={kind:"workflow",runId:submission.runId,workflowSnapshot:{
-      delivery:"results",origin:"browser",workflowId:work.workflowId,revision:work.revision,name:"工作流",
+      delivery:mode==="proofs"?"proofs":"results",origin:"browser",workflowId:work.workflowId,revision:work.revision,name:"工作流",
       definitionHash:work.definitionHash,selectedResults:work,
     }};
   }else if (submission.kind === "workflow") {

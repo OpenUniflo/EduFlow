@@ -64,3 +64,32 @@ it("accepts a result without extra proof requirements and exposes definitions on
   await expect(checkSelectedSubmission(result,task,context)).resolves.toEqual(result);
   await expect(checkSelectedSubmission(result,{...task,includeDefinition:false},context)).rejects.toThrow();
 });
+
+it("accepts only independent same-scope declarations and pins source versions without sharing a definition",async()=>{
+  const {task,context,make}=sample();
+  task.submissionMode="proofs";
+  delete task.resultFields;
+  delete task.includeDefinition;
+  expect(settingsSchema.safeParse({...task,cases:[]}).success).toBe(false);
+  expect(settingsSchema.safeParse({...task,minimumRuns:0}).success).toBe(false);
+  expect(settingsSchema.safeParse({...task,includeDefinition:true}).success).toBe(false);
+  expect(settingsSchema.safeParse(task).success).toBe(true);
+  const work=make(false);
+  const inputs={source:crypto.randomUUID()};
+  const bindings=work.caseResults!.map(row=>({runId:row.runId,caseId:row.caseId,workflowId:work.workflowId,
+    revision:work.revision,fields:{source:{snapshot:inputs.source,digest:"f".repeat(64)}}}));
+  const selection={...context,inputs,bindings};
+  const result=await selectedSubmission(work,selection);
+  const receipt=selectedReceipt(await checkSelectedSubmission(result,task,selection));
+  expect(receipt.releaseId).toBe(context.releaseId);
+  expect(receipt.inputVersions).toEqual(bindings.map(b=>({runId:b.runId,fields:inputs})));
+  expect(JSON.stringify(receipt)).not.toMatch(/pack|private|digest|prompt|outputSchema|hidden/);
+  expect(receipt.caseResults.map(row=>row.output)).toEqual([null,null,null]);
+  const [first,second,last]=result.caseResults;
+  for (const rows of [[first,second],[first,second,first],[first,{...first,runId:second.runId},last],
+    [first,{...second,output:{answer:"private"}},last]]){
+    await expect(checkSelectedSubmission({...result,caseResults:rows},task,selection)).rejects.toThrow();
+  }
+  await expect(checkSelectedSubmission({...result,inputVersions:result.inputVersions!.slice(1)},task,selection)).rejects.toThrow();
+  await expect(checkSelectedSubmission(result,task,{...selection,releaseId:"other"})).rejects.toThrow();
+});

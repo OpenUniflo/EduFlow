@@ -386,7 +386,7 @@ export function AssessedTask({
         >
           {confirm === "submit" ? (
             <>
-              <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results"}/>
+              <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results" || task.submissionMode==="proofs"}/>
               {wid&&<WorkPreview id={wid} task={task} selection={{owner,runs:historyRows,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
             </>
           ) : (

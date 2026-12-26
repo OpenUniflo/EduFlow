@@ -6,7 +6,7 @@ import {caseSelectionComplete,sameInput,type PracticeSettings} from "../classroo
 import {readWorkArtifact,declaration,type WorkArtifact} from "../classroom/workArtifact.js";
 import {inputDigest} from "../learningPoints/runBinding.js";
 import {definitionConfirmation} from "./definitionDelivery.js";
-import {validResultFields} from "./resultContract.js";
+import {projectedDelivery,validResultFields} from "./resultContract.js";
 
 const hash=z.string().regex(/^[0-9a-f]{64}$/);
 const version=z.strictObject({
@@ -17,6 +17,7 @@ const version=z.strictObject({
 export const resultArtifactSchema=version.extend({
   version:z.literal(3),referenceVersions:z.array(version).max(32),caseResults:z.array(declaration).min(1).max(12),
   templateId:z.string().min(1).max(256),releaseId:z.string().min(1).max(256),confirmation:hash,
+  inputVersions:z.array(z.strictObject({runId:z.uuid(),fields:z.record(z.string(),z.uuid())})).min(1).max(12).optional(),
   pack:z.record(z.string(),z.json()).optional(),
 });
 export const resultResponse=z.strictObject({kind:z.literal("workflow"),runId:z.uuid(),resultArtifact:resultArtifactSchema});
@@ -69,10 +70,16 @@ export async function unchangedResults(input:unknown,context:Context){
   const {confirmation,...artifact}=resultArtifactSchema.parse(input);
   return confirmation===await commitment(context,artifact);
 }
+/** The teacher may see the chosen version identifiers per launch. The
+ * underlying upstream values and their comparison hashes stay private. */
+export function inputVersions(rows:readonly {runId:string}[]|undefined,inputs:Record<string,string>){
+  return Object.keys(inputs).length?rows?.map(item=>({runId:item.runId,fields:inputs})):undefined;
+}
 export async function selectedSubmission(work:WorkArtifact,context:Context & {task:PracticeSettings}){
+  const versions=inputVersions(work.caseResults,context.inputs);
   const artifact={
     version:3,templateId:context.task.workflowTemplateId,releaseId:context.releaseId,
-    ...await versionProofs(work),caseResults:work.caseResults,
+    ...await versionProofs(work),caseResults:work.caseResults,...(versions?{inputVersions:versions}:{}),
     ...(context.task.includeDefinition?{pack:work.pack}:{}),
   };
   const submission=resultArtifactSchema.parse({...artifact,confirmation:await commitment(context,artifact)});
@@ -85,8 +92,9 @@ export async function selectedSubmission(work:WorkArtifact,context:Context & {ta
 export async function checkSelectedSubmission(input:unknown,settings:PracticeSettings,context:Context){
   const parsed=resultArtifactSchema.parse(input);
   const {confirmation,...artifact}=parsed;
-  if(settings.submissionMode!=="results" || artifact.templateId!==context.task.workflowTemplateId ||
+  if(!projectedDelivery(settings.submissionMode) || artifact.templateId!==context.task.workflowTemplateId ||
     artifact.releaseId!==context.releaseId || !!settings.includeDefinition!==!!artifact.pack ||
+    !sameInput(artifact.inputVersions??[],inputVersions(artifact.caseResults,context.inputs)??[]) ||
     !validClosure(artifact) ||
     !caseSelectionComplete(settings,artifact.caseResults,(row,sample)=>row.revision===artifact.revision && sample.name===row.name) ||
     !validResultFields(settings,artifact.caseResults))
@@ -95,7 +103,7 @@ export async function checkSelectedSubmission(input:unknown,settings:PracticeSet
   if(artifact.pack){
     const work=readWorkArtifact({version:1,workflowId:artifact.workflowId,revision:artifact.revision,
       pack:artifact.pack,caseResults:artifact.caseResults},settings);
-    const {version:_,templateId:__,releaseId:___,pack:____,caseResults:_____,...proof}=artifact;
+    const {version:_,templateId:__,releaseId:___,pack:____,caseResults:_____,inputVersions:______,...proof}=artifact;
     if(!sameInput(proof,await versionProofs(work)))throw Error("工作流版本或固定子流程已变化。");
   }
   if(Object.keys(context.inputs).length ? !Array.isArray(context.bindings) : context.bindings!==undefined)
@@ -107,6 +115,6 @@ export async function checkSelectedSubmission(input:unknown,settings:PracticeSet
 /** Only the reviewed projection is exposed, never the replay fingerprint,
  * routing data, upstream bodies, execution history or unselected fields. */
 export function selectedReceipt(input:unknown) {
-  const {confirmation:_,templateId:__,releaseId:___,...receipt}=resultArtifactSchema.parse(input);
+  const {confirmation:_,templateId:__,...receipt}=resultArtifactSchema.parse(input);
   return receipt;
 }

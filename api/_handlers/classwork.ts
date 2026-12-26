@@ -23,6 +23,7 @@ import { releaseIssueMessage } from "../../src/features/course/learningPoints/de
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
+import {projectedDelivery} from "../../src/features/course/practice/resultContract.js";
 import {checkSelectedSubmission,selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
 import { definitionConfirmation } from "../../src/features/course/practice/definitionDelivery.js";
 import { satisfiesReceipt } from "../../src/shared/learning/assignmentCompletion.js";
@@ -713,7 +714,7 @@ export default handleApi(async (req, res) => {
       requireAction();
       if(!lifecycle.canSubmit)throw new ApiError(409,"assignment_not_started",practiceConflict.start);
     }
-    const results=d.task.submissionMode==="results";
+    const results=projectedDelivery(d.task.submissionMode);
     const definitionOnly=d.task.submissionMode==="definition";
     if((definitionOnly || results) && !preview && !replay)
       throw new ApiError(409,"definition_disabled","当前入口暂不接收工作流定义，请重新打开课程。");

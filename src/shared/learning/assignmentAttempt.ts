@@ -28,6 +28,8 @@ export type WorkflowVersionProof={
 export type SelectedResultReceipt=WorkflowVersionProof & {
   version:3;referenceVersions:WorkflowVersionProof[];caseResults:AssignmentCaseResult[];
   pack?:unknown;
+  releaseId?:string;
+  inputVersions?:{runId:string;fields:Record<string,string>}[];
 };
 export type SelectedResultSubmission=SelectedResultReceipt & {
   confirmation:string;templateId:string;releaseId:string;
@@ -50,7 +52,7 @@ export type BrowserSubmissionArtifact = {
 };
 
 export type AssignmentWorkflowSnapshot = {
-  delivery?: "definition"|"results";
+  delivery?: "definition"|"proofs"|"results";
   selectedResults?: SelectedResultReceipt;
   caseResults?: AssignmentCaseResult[];
   origin?: "browser";

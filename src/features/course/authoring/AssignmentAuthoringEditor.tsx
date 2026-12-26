@@ -36,7 +36,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const [role, setRole] = useState<AssignmentCoverageRole>(coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.role ?? "assess");
   const [workflow,setWorkflow]=useState((focus?.mode??dialog?.kind)==="workflow"),[template,setTemplate]=useState(focus?.workflowTemplateId??""),[editId,setEditId]=useState(focus?.id??"");
   const fresh=():PracticeSettings=>coursePreviewEnabled
-    ? {submissionMode:"definition",minimumRuns:0,cases:[]}
+    ? {submissionMode:"proofs",minimumRuns:1,cases:[]}
     : {minimumRuns:1,cases:dialog?[]:[{id:crypto.randomUUID(),name:"",input:{}}]};
   function taskSettings(value?:PracticeSettings,lines:string[]=[]):PracticeSettings {
     if(value?.rubric||value?.guidance)return withoutScores(value);
@@ -64,7 +64,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     if(saving)return;
     if (!title.trim()) {setError("请填写任务名称。");askClose(false);modal.current?.querySelector<HTMLInputElement>('[data-field="title"]')?.focus();return;}
     if (!dialog && (!description.trim() || !expectedOutput.trim())){setError("请填写任务说明和预期产出。");return;}
-    if (!dialog && workflow && (!criteria.trim()||!template||!settingsSchema.safeParse(settings).success)){setError("请补全工作流、案例、运行次数和任务要求。");return;}
+    if (!dialog && workflow && (!criteria.trim()||!template||(!coursePreviewEnabled && !settingsSchema.safeParse(settings).success))){setError("请补全工作流、案例、运行次数和任务要求。");return;}
     if(studio && settings.guidance?.criteria.some(c=>!c.name.trim())){
       setError("请填写每一项任务要求的名称。");return;
     }

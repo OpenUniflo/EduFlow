@@ -1,4 +1,4 @@
-import {requiredCases,projectFields,validResultFields,type FieldSelection} from "../practice/resultContract.js";
+import {projectedDelivery,requiredCases,projectFields,validResultFields,type FieldSelection} from "../practice/resultContract.js";
 import { z } from "zod";
 import { assertSubmissionSafe } from "../../../shared/learning/submissionPrivacy.js";
 import { obj, caseSchema, sameCaseInput } from "../../workflow/domain/v2/files.js";
@@ -36,12 +36,12 @@ export function readWorkArtifact(value: unknown, task: Pick<PracticeTask,"submis
   if (!raw.success) throw Error("请刷新后重新选择工作流作品。");
   const { pack: candidate, ...source } = raw.data;
   const rows=source.caseResults;
-  if(purpose==="submission" && (task.submissionMode==="runs" || task.submissionMode==="results") ? !rows || !caseSelectionComplete(task,rows,
+  if(purpose==="submission" && (task.submissionMode==="runs" || projectedDelivery(task.submissionMode)) ? !rows || !caseSelectionComplete(task,rows,
     (row,sample)=>row.name===sample.name && row.revision===source.revision) ||
     (task.submissionMode==="runs" ? rows.some(row=>row.output!==null) : !validResultFields(task,rows)) : rows!==undefined)
     throw Error("请按当前作品版本提交所有指定案例，并满足最低运行次数。");
   assertSubmissionSafe(value, maxPackageBytes);
-  const pinned=purpose==="submission" && (task.submissionMode==="definition" || task.submissionMode==="results");
+  const pinned=purpose==="submission" && (task.submissionMode==="definition" || projectedDelivery(task.submissionMode));
   const pack = portablePackage(candidate,pinned?"pinned":"component");
   if (pack.version !== 2 || stableJson(pack) !== stableJson(candidate))
     throw Error("工作流含本机连接或未识别的内容，请检查后重试。");
@@ -68,7 +68,7 @@ export function readWorkArtifact(value: unknown, task: Pick<PracticeTask,"submis
 // minimum set of successful case records for this work, release and input.
 export function caseDeclarations(task:PracticeTask,work:Pick<WorkArtifact,"workflowId"|"revision">,
   runs:readonly PracticeRun[],inputs:Record<string,string>,releaseId:string,selection:FieldSelection=new Set()){
-  if(task.submissionMode!=="runs" && task.submissionMode!=="results")return;
+  if(task.submissionMode!=="runs" && !projectedDelivery(task.submissionMode))return;
   const candidates=new Map<string,RunDeclaration>();
   const latest=new Map<string,RunDeclaration>();
   const samples=new Map(requiredCases(task).map(c=>[c.id,c]));

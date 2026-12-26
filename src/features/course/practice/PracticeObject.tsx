@@ -2,7 +2,7 @@ import {verifyCaseHistory} from "./verifyCaseHistory";
 import {SubmittedCases} from "./SubmittedCases";
 import {ResultChoices,SelectedResults} from "./SelectedResults";
 import {selectedSubmission} from "./resultDelivery";
-import {requiredCases} from "./resultContract";
+import {projectedDelivery,requiredCases} from "./resultContract";
 import {bindRun,submissionRun} from "../learningPoints/runBinding";
 import {practiceDestination} from "@/shared/learning/practiceLink";
 import {assertPreviewUnchanged,submitPractice} from "./practiceCommand";
@@ -202,7 +202,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const evaluatorGroupId = useId();
   const compatibility = practiceCompatibility(assignment);
   const workflowTemplateId = compatibility === "workflow" ? assignment?.workflowTemplateId : undefined;
-  const selectedResults=compatibility==="workflow" && assignment?.classPractice?.submissionMode==="results";
+  const selectedResults=compatibility==="workflow" && projectedDelivery(assignment?.classPractice?.submissionMode);
   const definitionOnly=compatibility==="workflow" && assignment?.classPractice?.submissionMode==="definition";
   const versionedRuns = coursePreviewEnabled && browserWorkflow && !browserFirstRelease;
   const courseRevision = versionedRuns ? runtime?.revision : undefined;
@@ -876,7 +876,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     id: "work" as const, label: "工作流冻结版本", required: true,
     done: Boolean((workflowRun && completeCases) || result?.response.kind === "workflow" ||
       (definitionOnly && frozen?.payload.kind==="workflow" && frozen.payload.browserArtifact?.delivery==="definition")),
-    detail: submittedWorkflow ? `已提交 v${submittedWorkflow.revision}` : definitionOnly ? "提交已保存的工作流和固定子流程" : selectedResults ? "逐案例核对结果和来源版本" : workflowRun ? `已选择 v${workflowRun.revision} · ${workflowRunSummary(workflowRun, 80)}` : "选择本作业的一次已完成运行",
+    detail: submittedWorkflow ? `已提交 v${submittedWorkflow.revision}` : definitionOnly ? "提交已保存的工作流和固定子流程" : caseScope?.task.submissionMode==="proofs" ? "逐案例核对运行证明和版本摘要" : selectedResults ? "逐案例核对结果和来源版本" : workflowRun ? `已选择 v${workflowRun.revision} · ${workflowRunSummary(workflowRun, 80)}` : "选择本作业的一次已完成运行",
   }] : practiceChecklist(checklistDraft);
   const checklistCounts = practiceChecklistCounts(checklist);
   const savedLabel = savedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });

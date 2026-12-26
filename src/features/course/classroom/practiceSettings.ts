@@ -5,7 +5,7 @@ import type { PracticeSettings, TaskExclusion } from "./model.js";
 import { outputContractSchema, type OutputContract } from "../learningPoints/outputContract.js";
 
 export const settingsSchema = z.object({
-  submissionMode:z.enum(["definition","runs","results"]).optional(),
+  submissionMode:z.enum(["definition","runs","proofs","results"]).optional(),
   resultFields:z.array(resultField).min(1).max(128).optional(),includeDefinition:z.boolean().optional(),
   guidance:z.object({
     source:z.enum(["preset","choose"]),
@@ -50,6 +50,8 @@ export function practiceSettings(task:{
   if(!task.workflowTemplateId?.trim() && (options.publicTemplate || settings?.guidance?.source!=="choose"))
     return {valid:false,field:"template",reason:options.publicTemplate ? "公开工作流实践需要选择起步模板" : "尚未选择起步工作流"};
   if(!settings){
+    if((task.classPractice as PracticeSettings | undefined)?.submissionMode==="proofs")
+      return {valid:false,field:"cases",reason:"仅交运行证明时至少要有一个有效案例。请核对案例名称、输入和最低运行次数（1 至 12 次）"};
     if((task.classPractice as PracticeSettings | undefined)?.submissionMode==="results")
       return {valid:false,field:"output",reason:"请选择有效的结果案例、字段和类型。请核对输出结构，移除重复或已删除的字段"};
     if(options.legacyImport && task.classPractice===undefined && !outputContract?.outputs.length && !outputContract?.references.length)

@@ -22,12 +22,14 @@ export function RunThreshold({settings,change,outputSchema=settings.outputSchema
     {coursePreviewEnabled && <>
       <label>提交内容
         <select aria-label="提交内容" value={settings.submissionMode??"legacy"} onChange={event=>{
-          const mode=event.target.value==="definition"?"definition":event.target.value==="results"?"results":"runs";
+          const mode=event.target.value;
+          if(mode!=="proofs" && mode!=="results" && mode!=="definition" && mode!=="runs")return;
           const {includeDefinition:_,resultFields:__,...base}=settings;
-          change({...base,submissionMode:mode,minimumRuns:mode==="runs"?Math.max(1,settings.minimumRuns):0,
+          change({...base,submissionMode:mode,minimumRuns:mode==="runs" || mode==="proofs"?Math.max(1,settings.minimumRuns):0,
             ...(mode==="results"?{outputSchema,resultFields:[],includeDefinition:false}:{})});
         }}>
           {!settings.submissionMode && <option value="legacy">沿用原要求（班级交作品，平台交案例结果）</option>}
+          <option value="proofs">仅提交运行证明和版本摘要</option>
           <option value="definition">仅提交工作流定义</option>
           <option value="runs">提交工作流定义和运行证明，不提交结果</option>
           <option value="results">按案例提交选定结果</option>
@@ -54,6 +56,7 @@ export function RunThreshold({settings,change,outputSchema=settings.outputSchema
         <label><input type="checkbox" checked={settings.minimumRuns>0} onChange={event=>change({...settings,minimumRuns:event.target.checked?1:0})}/>
           另要求运行全部指定案例并达到最低次数</label>
       </>}
+      {!definition && !settings.cases.length && <p role="status">可先保存草稿。发布前请至少添加一个有效案例。</p>}
       {settings.submissionMode && <small>{classroomSubmissionLabel(settings)}</small>}
     </>}
     {!definition && (!results || settings.minimumRuns>0) && <label>最低有效运行次数

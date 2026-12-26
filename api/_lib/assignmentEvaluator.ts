@@ -63,7 +63,7 @@ function parseCoreResponse(value: unknown): AssignmentResponse | null {
 export function parseAssignmentResponse(value: unknown,stored=false): AssignmentResponse | null {
   const source=object(value);const ids=source?.attachmentSourceIds;
   const snapshot=stored ? object(source?.workflowSnapshot) : null;
-  if(snapshot?.delivery==="results" && snapshot.origin==="browser")
+  if((snapshot?.delivery==="results" || snapshot?.delivery==="proofs") && snapshot.origin==="browser")
     return resultResponse.safeParse({kind:source?.kind,runId:source?.runId,resultArtifact:snapshot.selectedResults}).data??null;
   if(source?.resultArtifact!==undefined)return resultResponse.safeParse(value).data??null;
   if(snapshot?.delivery==="definition" && snapshot.origin==="browser"){

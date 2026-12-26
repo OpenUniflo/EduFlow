@@ -1,3 +1,4 @@
+import {projectedDelivery} from "../../src/features/course/practice/resultContract.js";
 import {selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
 import {reviewAccess} from "../../src/shared/learning/practiceLifecycle.js";
 import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js";
@@ -41,7 +42,7 @@ function reviewResponse(value: unknown) {
     workflowId: snapshot.workflowId, name: snapshot.name, revision: snapshot.revision, definitionHash: snapshot.definitionHash,
   }) as Row;
   return { kind: "workflow", ...(snapshot.delivery==="definition"?{}:{runId:stored.runId}), workflowSnapshot: {
-    ...(snapshot.delivery==="definition" || snapshot.delivery==="results"?{delivery:snapshot.delivery}:{}),
+    ...(snapshot.delivery==="definition" || projectedDelivery(snapshot.delivery)?{delivery:snapshot.delivery}:{}),
     workflowId: projected.workflowId, name: projected.name, revision: projected.revision, definitionHash: projected.definitionHash,
   } };
 }
@@ -51,10 +52,10 @@ async function reviewAttemptResponse(value: unknown) {
   if (stored?.kind !== "workflow" || stored.workflowSnapshot == null) return stored;
   const snapshot = objectRow(stored.workflowSnapshot);
   if (!snapshot) return withoutSnapshot(stored);
-  if(snapshot.delivery==="results"){
+  if(projectedDelivery(snapshot.delivery)){
     const results=selectedReceipt(snapshot.selectedResults);
     return {kind:"workflow",workflowSnapshot:{
-      delivery:"results",origin:"browser",name:"工作流",workflowId:results.workflowId,
+      delivery:snapshot.delivery,origin:"browser",name:"工作流",workflowId:results.workflowId,
       revision:results.revision,definitionHash:results.definitionHash,selectedResults:results,
     }};
   }
@@ -168,7 +169,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       if (!latest || text(latest, "outcome") === "failed") throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
     }
     const restricted=objectRow(objectRow(attempt.response)?.workflowSnapshot)?.delivery;
-    const definitionOnly=restricted==="definition" || restricted==="results";
+    const definitionOnly=restricted==="definition" || projectedDelivery(restricted);
     const selectedFiles = definitionOnly?undefined:objectRow(attempt.response)?.attachmentSourceIds;
     const ids = Array.isArray(selectedFiles) ? selectedFiles.filter((id): id is string => typeof id === "string" && REVIEW_ATTEMPT_ID.test(id)) : [];
     const attachments = ids.length ? await server.from("user_evidence_sources")

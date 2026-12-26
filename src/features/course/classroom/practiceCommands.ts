@@ -1,6 +1,7 @@
 import type {RunBinding} from "../learningPoints/runBinding";
 import {practiceLifecycle,practiceConflict} from "@/shared/learning/practiceLifecycle";
 import {submitPractice} from "../practice/practiceCommand";
+import {projectedDelivery} from "../practice/resultContract";
 import {selectedSubmission} from "../practice/resultDelivery";
 import type { WorkArtifact } from "./workArtifact";
 import {definitionConfirmation} from "../practice/definitionDelivery";
@@ -17,7 +18,7 @@ export function startDelivery(d:DeliveryState & Pick<PracticeDelivery,"id"|"rele
 }
 export function submitDelivery(owner:string,d:PracticeDelivery,artifact:unknown,inputs:Record<string,string>,run?:RunBinding|RunBinding[]) {
   if(!deliveryActions(d).canStart)throw Error(d.blocked??practiceConflict.submitted);
-  return d.task.submissionMode==="results"
+  return projectedDelivery(d.task.submissionMode)
     ? selectedSubmission(artifact as WorkArtifact,{owner,task:d.task,deliveryId:d.id,releaseId:d.releaseId,inputs,bindings:run}).then(send)
     : send(artifact);
   function send(work:unknown){
