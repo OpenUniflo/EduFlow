@@ -70,10 +70,12 @@ export async function readPlatformPractice(client:SupabaseClient,server:Supabase
   const {eligibility}=await readAssignmentEligibility(client,actor,courseId,taskId);
   const links=row.output_contract?outputContractSchema.parse(row.output_contract).references:[];
   let inputs=inputStatus(links);
-  if(links.length && !eligibility.reason){
+  if(links.length && eligibility.canInspectInputStatus){
     const availability=await server.rpc("platform_input_availability",{p_actor:actor,p_course:courseId,p_task:taskId});
-    const values=dataOrThrow(availability.data as {input:string;available:boolean}[]|null,availability.error,"Available practice inputs");
-    inputs=inputStatus(links,new Set(values?.filter(r=>r.available).map(r=>r.input)));
+    const values=dataOrThrow(availability.data as {input:string;required:boolean;available:boolean}[]|null,availability.error,"Available practice inputs");
+    if(!values || values.length!==links.length ||
+       links.some(link=>!values.some(v=>v.input===link.input && v.required===link.required)))throw missing();
+    inputs=inputStatus(links,new Set(values.filter(r=>r.available).map(r=>r.input)));
   }
   const latest=await client.from("learning_attempts").select("id,submitted_at").eq("user_id",actor)
     .eq("course_id",courseId).eq("assignment_id",taskId).is("action_run_id",null).is("withdrawn_at",null)

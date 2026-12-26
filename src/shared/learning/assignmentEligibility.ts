@@ -13,12 +13,15 @@ export function assignmentEligibility(input: {
     : input.verifiedPracticePoint === true);
   // Workflow completion is an execution report; only server-evaluated acceptance unlocks hard dependencies.
   const dependenciesReady = input.hardDependencyStatuses.every(value => value === 'accepted');
-  const reason = !input.published ? '课程尚未发布，暂时不能开始实践任务。' :
-    status==="unverified" ? "原发放或评价依据不完整，请联系教师核对。" :
+  const teachingBlock = !input.published ? '课程尚未发布，暂时不能开始实践任务。' :
     input.positionIssue==="missing" ? "任务没有学习点位置，请联系教师安排。" :
     input.positionIssue==="damaged" ? "任务关联的学习点不可用，请联系教师修复。" :
     input.blocked ? '请先满足这个学习点的前置要求。' : input.pendingMicro ? '请先完成这个学习点的必学小练习。' : !knowledgeReady ? '请先完成关联知识的学习。' : !dependenciesReady ? '请先完成并通过前置实践任务。' : null;
+  // Availability is a read-only summary. An unresolved completion rule cannot
+  // confer a new action, but it does not hide an otherwise accessible summary.
+  const reason = input.published && status==="unverified" ? "原发放或评价依据不完整，请联系教师核对。" : teachingBlock;
   const {complete,viewOnly,canStart,canSubmit}=practiceLifecycle(status,reason);
   const cta = status==="unverified" ? "查看原提交" : complete ? '查看结果' : status === 'submitted' ? '查看提交' : status === 'needs_revision' ? '继续修改' : ['started','in-progress'].includes(status) ? '继续实践任务' : '开始实践任务';
-  return { knowledgeReady, dependenciesReady, canStart, canSubmit, viewOnly, cta, reason };
+  return { knowledgeReady, dependenciesReady, canInspectInputStatus:teachingBlock===null,
+    canStart, canSubmit, viewOnly, cta, reason };
 }

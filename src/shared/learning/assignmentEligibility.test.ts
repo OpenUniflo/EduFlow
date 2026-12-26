@@ -26,6 +26,10 @@ describe('shared Assignment eligibility', () => {
 it("allows a verified practice-only placement without weakening existing gates", () => {
   const practice = {...ready, knowledgeStatuses:[], verifiedPracticePoint:true};
   expect(assignmentEligibility(practice).canStart).toBe(true);
+  const uncertain={...practice,status:"unverified"};
+  expect(assignmentEligibility(uncertain)).toMatchObject({canInspectInputStatus:true,canStart:false,canSubmit:false,viewOnly:true});
+  for(const gate of [{blocked:true},{pendingMicro:true},{hardDependencyStatuses:["submitted"]},{published:false}])
+    expect(assignmentEligibility({...uncertain,...gate}).canInspectInputStatus).toBe(false);
   expect(assignmentEligibility({...practice,hardDependencyStatuses:["submitted"]}).canStart).toBe(false);
   expect(assignmentEligibility({...practice,knowledgeStatuses:["learning"]}).canStart).toBe(false);
   expect(assignmentEligibility({...practice,coverageValid:false}).canStart).toBe(false);
