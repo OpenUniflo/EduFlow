@@ -8,7 +8,7 @@ import {planCPreview} from "./planCPreview.js";
 import {readClassPrerequisites,readPointBatches} from "./classCourseGraph.js";
 import {releaseIssueMessage} from "../../src/features/course/learningPoints/dependencies.js";
 import {buildClassTasks,type SavedCourseDraft} from "./classPractice.js";
-import {issuedPlatformMicro,platformMicroForRelease,referenceMicroForRelease} from "./issuedPlatformMicro.js";
+import {classPublicationMap,issuedPlatformMicro,platformMicroForRelease,referenceMicroForRelease} from "./issuedPlatformMicro.js";
 import {assertPublicPoints,assertSharedEdgesIntact,publishedBase,resolveReferences} from "./courseReferences.js";
 import {caseSchema} from "../../src/features/workflow/domain/v2/files.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
@@ -235,12 +235,14 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   const courseMicro = platform ? await platformMicroForRelease(db,courseId,map,state)
     : preview ? await issuedPlatformMicro(db,course,map,state) : [];
   if(courseMicro.length) map.courseMicro=courseMicro;
-  const bindings=preview?await referenceMicroForRelease(db,actor,courseId,row.revision,audience,map):[];
+  const checkSupplements=preview && !platform && !course.class_scoped && course.course_type==="standard";
+  const bindings=preview?await referenceMicroForRelease(db,actor,courseId,row.revision,audience,map,checkSupplements):[];
   const paths=bindings.filter(row=>row.path_id!==null);
   const withBase = new Set(paths.filter(p=>p.required).map(p=>String(p.knowledge_id)));
   for (const chapter of map.chapters) for (const point of chapter.nodes) {
     if (withBase.has(point.id)) point.requiredBaseMicro=true;
   }
+  const issuedMap=checkSupplements ? await classPublicationMap(db,courseId,row.revision,map) : undefined;
   const content = preview ? releaseContent(map,new Set([...paths.map(path=>String(path.knowledge_id)),...courseMicro.map(path=>path.pointId)]))
     : {canPublishReading:false,emptyPoints:[]};
   // Only unplaced draft work can be left out. A broken placed task must not
@@ -258,5 +260,5 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     throw new ApiError(422,"invalid_course_resources",source.excluded[0]?.reason ?? "请为学习点补充正文、小练习或可发布的实践。");
   const digest=createHash("sha256").update(stableJson({audience,courseId,revision:row.revision,
     map,tasks:source.tasks,bindings,materials:runtime.materials,state,stamp:catalog?.stamp,publicCopy:publicCopy?.aliases})).digest("hex");
-  return { ...source, ...content,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
+  return { ...source, ...content,issuedMap,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
 }

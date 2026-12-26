@@ -133,18 +133,25 @@ export async function checkPinnedCourseMicro(db:SupabaseClient,state:CourseAutho
 // exact envelope, never any other old field. The locked writer checks the
 // corresponding frozen steps and the live flag before reissuing it.
 export async function classPublicationMap(db:SupabaseClient,course:string,revision:number,map:ClassCourseMap) {
-  if(!map.courseMicro?.some(p=>!p.draftId))return map;
   const result=await db.from("class_course_editions").select("course_map")
     .eq("course_id",course).eq("revision",revision).maybeSingle();
   const prior=dataOrThrow(result.data,result.error,"Read issued course supplements")?.course_map as ClassCourseMap|undefined;
-  if(!Array.isArray(prior?.courseMicro))return map;
-  const paths=map.courseMicro.map((p,index)=>{
+  if(!prior)return;
+  const current=map.courseMicro?.find(p=>!p.draftId);
+  const original=prior.courseMicro?.find(p=>!p.draftId);
+  if(!current && !original)return;
+  const paths=map.courseMicro?.map((p,index)=>{
     if(p.draftId || prior.courseMicro?.[index]?.required!==undefined)return p;
     const original={...p};
     delete original.required;
     return original;
   });
-  return isDeepStrictEqual(JSON.parse(JSON.stringify({...map,courseMicro:paths})),prior)?prior:map;
+  if(isDeepStrictEqual(JSON.parse(JSON.stringify({...map,courseMicro:paths})),prior))return prior;
+  const changed=map.courseMicro?.find((p,index)=>!p.draftId && !isDeepStrictEqual(paths?.[index],prior.courseMicro?.[index]));
+  const path=changed??original??current!;
+  const point=map.chapters.flatMap(ch=>ch.nodes).find(node=>node.id===path.pointId)
+    ?? prior.chapters.flatMap(ch=>ch.nodes).find(node=>node.id===path.pointId);
+  throw changedSupplement(point?.title??path.pointId,path.id);
 }
 
 // Only the published server paths are executable by platform learners. Never
@@ -255,10 +262,10 @@ export async function issuedPlatformMicro(
 // The database resolves the approved source, including an explicitly empty
 // set. A missing answer is never permission to use today's shared paths.
 export async function referenceMicroForRelease(db:SupabaseClient,actor:string,course:string,revision:number,
-  audience:"class"|"public",map:ClassCourseMap) {
+  audience:"class"|"public",map:ClassCourseMap,checkSupplements=false) {
   const points=new Map(map.chapters.flatMap(ch=>ch.nodes.flatMap(n=>
     n.revisionId?[[n.id,{title:n.title,revision:n.revisionId}] as const]:[])));
-  const rows=await readPointBatches([...points.keys()],async batch=>{
+  const read=async (batch:string[])=>{
     const query=db.rpc("course_release_micro",{
       p_course:course,p_actor:actor,p_revision:revision,p_audience:audience,
       p_points:batch.map(id=>({node_id:id,revision_id:points.get(id)!.revision}))
@@ -269,11 +276,15 @@ export async function referenceMicroForRelease(db:SupabaseClient,actor:string,co
         throw new ApiError(409,"reference_changed","课程、发放权限或学习点版本已变化，请返回课程重新核对。");
       throw error;
     }
-  });
+  };
+  // A deleted point cannot skip validation of steps from a prior issue.
+  const rows=!points.size && checkSupplements ? await read([]) : await readPointBatches([...points.keys()],read);
   const seen=new Set<string>();
   for(const row of rows) {
     const id=String(row.knowledge_id);
     const point=points.get(id);
+    if(audience==="class" && row.issue===true && row.revision_id===null)
+      throw changedSupplement(point?.title??id,String(row.path_title??row.path_id));
     if(!point || row.revision_id!==point.revision || row.issue!==false ||
       !row.stamp || (row.path_id!==null && (!row.path_id || !Number.isSafeInteger(row.path_revision))))
       throw microSourceIssue(point?.title??id,row.path_title??row.path_id);
@@ -281,6 +292,11 @@ export async function referenceMicroForRelease(db:SupabaseClient,actor:string,co
   }
   for(const [id,point] of points)if(!seen.has(id))throw microSourceIssue(point.title);
   return rows;
+}
+
+function changedSupplement(point:string,path:string) {
+  return new ApiError(409,"class_micro_revision_changed","「"+point+"」的本课小练习「"+path+
+    "」与这版已发放的记录不一致。请返回原学习点核对步骤和判定条件，保存为新版本后再预览。");
 }
 
 function microSourceIssue(point:string,path?:unknown) {

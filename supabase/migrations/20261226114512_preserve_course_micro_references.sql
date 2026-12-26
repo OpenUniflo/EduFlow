@@ -404,6 +404,41 @@ end $$;
 revoke all on function private.reference_micro_problem(text,jsonb) from public,anon,authenticated,service_role;
 
 -- Dry run uses the same immutable point source and validation as commit.
+-- A same-revision reissue requires the frozen source and the published
+-- supplement to still describe exactly the same activity and grading steps.
+-- The preview checks without locks. The writer repeats this after locking.
+create function private.class_supplement_matches(p_course text,p_revision integer,item jsonb)
+returns boolean language plpgsql stable set search_path='' as $$
+declare
+  path public.micro_learning_paths;
+  live jsonb;
+  issued jsonb;
+begin
+  select p.* into path from public.micro_learning_paths p
+    where p.id=item->>'id' and p.course_id=p_course and p.knowledge_id=item->>'pointId'
+      and p.scope='course' and p.mode='learn' and not p.class_edition and p.status='published'
+      and to_jsonb(p.revision)=item->'revision';
+  if not found or (item ? 'required' and item->'required' is distinct from to_jsonb(path.required))
+    then return false; end if;
+  select jsonb_object_agg(s.id,jsonb_build_array(u.id,path.required,v.content_digest,v.rule_digest))
+    into live from public.micro_units u join public.micro_steps s on s.unit_id=u.id
+    join private.micro_step_versions v on (v.path_id,v.path_revision,v.unit_id,v.step_id)
+      =(path.id,path.revision,u.id,s.id)
+    where u.path_id=path.id and u.required and v.content_digest is not null and v.rule_digest is not null;
+  if live is null or exists(select from public.micro_units u left join public.micro_steps s on s.unit_id=u.id
+      where u.path_id=path.id and u.required and (s.id is null or not live ? s.id))
+    then return false; end if;
+  if exists(select from public.class_course_editions e where e.course_id=p_course and e.revision=p_revision) then
+    select jsonb_object_agg(f.step_id,jsonb_build_array(f.unit_id,f.required,f.content_digest,f.rule_digest))
+      into issued from private.class_micro_steps f
+      where (f.course_id,f.revision,f.node_id,f.source_course_id,f.path_id,f.path_revision)
+        =(p_course,p_revision,path.knowledge_id,p_course,path.id,path.revision);
+    if issued is distinct from live then return false; end if;
+  end if;
+  return true;
+end $$;
+revoke all on function private.class_supplement_matches(text,integer,jsonb) from public,anon,authenticated,service_role;
+
 -- A teacher may only ask about pins in the specified draft (or about the
 -- current persisted curriculum when republishing without an editable draft).
 create function public.course_release_micro(p_actor uuid,p_course text,p_revision integer,p_audience text,p_points jsonb)
@@ -415,6 +450,7 @@ declare
   entry record;
   chosen jsonb;
   problem text;
+  supplement jsonb;
 begin
   if p_audience not in ('class','public') or p_audience is null or jsonb_typeof(p_points) is distinct from 'array'
     or not exists(select from public.course_authoring_scope(p_actor,p_course) c
@@ -427,6 +463,20 @@ begin
   else
     select payload#>'{state,pointReferences}' into strict refs from public.course_authoring_drafts
       where course_id=p_course and revision=p_revision and author_user_id=p_actor;
+  end if;
+  -- Read the original envelope, including supplements no longer present in
+  -- the candidate. No step bodies or verdicts are exposed to callers.
+  if p_audience='class' and p_revision>0 then
+    for supplement in select item from public.class_course_editions e,
+        jsonb_array_elements(e.course_map->'courseMicro') item
+      where (e.course_id,e.revision)=(p_course,p_revision) and not item ? 'draftId'
+      order by item->>'id' loop
+      if not private.class_supplement_matches(p_course,p_revision,supplement) then
+        return query select supplement->>'pointId',null::text,supplement->>'id',null::integer,false,true,null::text,
+          (select p.title from public.micro_learning_paths p where p.id=supplement->>'id' and p.course_id=p_course);
+        return;
+      end if;
+    end loop;
   end if;
   for entry in select a.* from public.reusable_point_revisions(p_actor,p_points,p_audience) a order by a.id loop
     if p_revision>0 then
@@ -491,8 +541,6 @@ declare
   item jsonb;
   pin text;
   path public.micro_learning_paths;
-  live jsonb;
-  issued jsonb;
 begin
   select c.author_user_id,d.payload#>'{state,pointReferences}' into strict actor,refs
     from public.courses c join public.course_authoring_drafts d
@@ -529,21 +577,10 @@ begin
     perform from public.h5p_contents h join public.micro_steps s on s.interaction->>'contentRef'=h.id
       join public.micro_units u on u.id=s.unit_id where u.path_id=path.id and u.required
       and s.interaction->>'type'='h5p' order by h.id for share of h;
-    select jsonb_object_agg(s.id,jsonb_build_array(u.id,path.required,v.content_digest,v.rule_digest))
-      into live from public.micro_units u join public.micro_steps s on s.unit_id=u.id
-      join private.micro_step_versions v on (v.path_id,v.path_revision,v.unit_id,v.step_id)
-        =(path.id,path.revision,u.id,s.id)
-      where u.path_id=path.id and u.required and v.content_digest is not null and v.rule_digest is not null;
-    if live is null or exists(select from public.micro_units u left join public.micro_steps s on s.unit_id=u.id
-        where u.path_id=path.id and u.required and (s.id is null or not live ? s.id))
+    perform from private.class_micro_steps f
+      where (f.course_id,f.revision,f.path_id)=(new.course_id,new.revision,path.id) order by f.step_id for share;
+    if not private.class_supplement_matches(new.course_id,new.revision,item)
       then raise exception 'class_micro_revision_changed' using errcode='40001'; end if;
-    if exists(select from public.class_course_editions e where e.course_id=new.course_id and e.revision=new.revision) then
-      select jsonb_object_agg(f.step_id,jsonb_build_array(f.unit_id,f.required,f.content_digest,f.rule_digest))
-        into issued from private.class_micro_steps f
-        where (f.course_id,f.revision,f.node_id,f.source_course_id,f.path_id,f.path_revision)
-          =(new.course_id,new.revision,path.knowledge_id,new.course_id,path.id,path.revision);
-      if issued is distinct from live then raise exception 'class_micro_revision_changed' using errcode='40001'; end if;
-    end if;
   end loop;
   return new;
 end $$;

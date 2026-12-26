@@ -9,7 +9,7 @@ import {receiptReview,practiceConflict,practiceLifecycle} from "../../src/shared
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
-import { classPublicationMap,readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
+import { readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
 import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { courseDirectory,classMentions } from "../_lib/courseDirectory.js";
 import { directoryContext } from "../_lib/directoryContext.js";
@@ -379,7 +379,7 @@ export default handleApi(async (req, res) => {
   }
   if (op === "preview") {
     const courseId=parse(text,req.query.course);
-    const source = await draft(db, actor, courseId);
+    const {issuedMap:_sealed,...source} = await draft(db, actor, courseId);
     const points=preview ? source.map.chapters.flatMap(ch=>ch.nodes.filter(n=>!n.revisionId)
       .map(({id,title})=>({id,title}))) : [];
     const counts=points.length ? await allRows(db.from("class_point_audience")
@@ -438,7 +438,7 @@ export default handleApi(async (req, res) => {
         p_class: p.classId,
         p_course: p.course,
         p_revision: p.revision,
-        p_map: preview ? await classPublicationMap(db,p.course,p.revision,source.map) : source.map,
+        p_map: source.issuedMap ?? source.map,
         p_tasks: tasks,
         p_mode: p.mode,
         p_expected_members: p.students,
