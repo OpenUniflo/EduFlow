@@ -4,7 +4,7 @@ import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./p
 import type { WorkflowLaunchContext } from "@/shared/learning/workflowLaunch";
 import { classroomSubmissionLabel, practiceLabel } from "./labels";
 import {inspectWork,openOutputWorkflow} from "./taskReview";
-import {usePracticeInputs} from "./usePracticeInputs";
+import {usePracticeInputs,type CaseLaunch} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
 import type {WorkArtifact} from "./workArtifact";
@@ -52,7 +52,7 @@ import {
   studentWorkMeta,
 } from "./studentWorks";
 import "./classroom.css";
-type Selection = { outputInputs?:Record<string,string>;workflowId: string; caseId?: string };
+type Selection = {workflowId:string;run?:CaseLaunch};
 export function StudentTask({ owner, deliveryId, close }: { owner: string; deliveryId: string; close(): void }) {
   const [refresh, reload] = useState(0);
   const result = useClassData<PracticeDelivery>(
@@ -312,15 +312,17 @@ function TaskWorkspace({
     if(linked.missing.length) return;
     if(!confirmed&&uploadKeys(d.task.cases.find(c=>c.id===caseId)?.input).length){ask(caseId);return}
     if(uploading)return;
-    try{checkCase(task.cases.find(c=>c.id===caseId)?.input)}catch(e){setError((e as Error).message);return}
+    const selected=task.cases.find(c=>c.id===caseId);
+    if(!selected)return;
+    try{checkCase(selected.input)}catch(e){setError((e as Error).message);return}
     if (!draft || busy) return;
     setBusy(true);
     setError("");
     try {
       const workflowId=await ensureWorkflowId();
-      await linked.verify(workflowId);
+      const run=await linked.prepareRun(workflowId,[selected]);
       await startDelivery(d);
-      setActive({workflowId, caseId,outputInputs:linked.inputs});
+      setActive({workflowId,run});
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -346,23 +348,22 @@ function TaskWorkspace({
       setBusy(false);
     }
   }
-  const launch: WorkflowLaunchContext = {
+  const sample=active?.run?.cases[0];
+  const launch: WorkflowLaunchContext = active?.run ? {...active.run.context,caseId:sample?.id} : {
     courseId: task.courseId,
     assignmentId: task.id,
     workflowTemplateId: task.workflowTemplateId,
     deliveryId: d.id,
     releaseId: d.releaseId,
-    caseId: active?.caseId,
-    outputInputs: active?.outputInputs,
   };
   async function choose(id: string) {
-    if (!active?.caseId) return;
+    if (!active?.run || !sample) return;
     try {
       if (!(workflowApiV2 instanceof BrowserWorkflowApi))
         throw new Error("请在浏览器执行版完成本次实践任务。");
-      const record = await workflowApiV2.classRun(id, active.caseId, launch);
-      const expected = task.cases.find((c) => c.id === active.caseId);
-      if (!expected || !sameInput(expected.input, record.input))
+      const record = await workflowApiV2.classRun(id, sample.id, launch);
+      await linked.verifyRun(active.run);
+      if (!sameInput(sample.input, record.input))
         throw new Error("这次运行使用了其他输入，请运行当前指定案例后再选择。");
       if (runs.length >= 12 && !runs.some((r) => r.runId === id))
         throw new Error("本机最多保留 12 次练习，请先移除一次。");
@@ -374,7 +375,7 @@ function TaskWorkspace({
         return {
           ...current,
           workflowId,
-          runs: [...current.runs.filter((r) => r.runId !== id), {...record,outputInputs:active.outputInputs}],
+          runs: [...current.runs.filter((r) => r.runId !== id), {...record,outputInputs:launch.outputInputs}],
         };
       });
       setActive(undefined);
@@ -434,9 +435,10 @@ function TaskWorkspace({
     setCurrentWorkRefresh((value) => value + 1);
   }
   if (receiptId) return <SubmittedWorkRoute owner={owner} submissionId={receiptId} expectedDelivery={d.id}/>;
-  const sample = active?.caseId
-    ? task.cases.find((c) => c.id === active.caseId)
-    : undefined;
+  if(active?.run && !linked.matches(active.run))return <main className="cw-page">
+    <p role="alert">任务或引用版本已失效，请重新选择。</p>
+    <button onClick={leaveWorkflow}>返回任务</button>
+  </main>;
   if (active)
     return (
       <div className="cw-run-workspace">
@@ -450,7 +452,7 @@ function TaskWorkspace({
           workflowId={active.workflowId}
           navigation={null}
           onBack={leaveWorkflow}
-          onOpen={(workflowId) => setActive({ ...active, workflowId })}
+          onOpen={(workflowId) => setActive(workflowId===active.workflowId?active:{workflowId})}
           launchContext={{ ...launch, workflowInput: sample?.input }}
           assignmentResources={sample ? (id) => (
             <LiveUsage runId={id} caseId={sample.id} launch={launch} />

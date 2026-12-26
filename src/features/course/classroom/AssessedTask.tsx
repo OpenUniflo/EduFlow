@@ -2,7 +2,7 @@ import {submissionRun} from "../learningPoints/runBinding";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import { classroomSubmissionLabel, practiceLabel } from "./labels";
-import {usePracticeInputs} from "./usePracticeInputs";
+import {usePracticeInputs,type CaseLaunch} from "./usePracticeInputs";
 import {PracticeOutputs, SelectedInputs} from "./PracticeOutputs";
 import {resumeWorkflowId} from "./studentWorkDraft";
 import { verifyPreview, WorkPreview } from "./WorkPreview";
@@ -62,7 +62,8 @@ export function AssessedTask({
   const [work, setWork] = useState<Awaited<ReturnType<typeof inspectWork>>>();
   const [filePrompt,promptFiles]=useState<string[]>();
   const [selection, choose] = useState(task.cases[0]?.id??"");
-  const [queue, enqueue] = useState<PracticeCase[]>([]);
+  const [launch,enqueue]=useState<CaseLaunch>();
+  const queue=launch?.cases??[];
   const [request, signal] = useState<string>();
   const [error, fail] = useState("");
   const [loading, lock] = useState("");
@@ -76,18 +77,17 @@ export function AssessedTask({
   const [size, batch] = useState(0);
   const active = useRef(false);
   const call = useRef(false);
-  const launchInputs=useRef<Record<string,string>>({});
   const canvas = params.get("canvas") === "1" && deliveryActions(d).canStart;
   const pending = loading !== "" || queue.length > 0;
   const blocked = uploading||pending || !progress || !!d.blocked;
   const historyRows = progress?.history ?? [];
   const recent = latestCaseAttempts(historyRows, task.cases, d.releaseId, work).filter(row=>sameInput(row.input,task.cases.find(c=>c.id===row.caseId)?.input));
   const current = recent.find((a) => a.caseId === selection);
-  const sample = task.cases.find((c) => c.id === selection);
+  const sample = queue[0] ?? task.cases.find((c) => c.id === selection);
   const selected = historyRows.find((a) => a.runId === detail);
   const wid = work?.definition.workflowId;
-  const ctx = {
-    outputInputs: launchInputs.current,
+  const ctx = launch?.context ?? {
+    outputInputs: linked.inputs,
     deliveryId: d.id,
     releaseId: d.releaseId,
     courseId: task.courseId,
@@ -152,7 +152,7 @@ export function AssessedTask({
       await fn();
     } catch (e) {
       fail((e as Error).message);
-      enqueue([]);
+      enqueue(undefined);
       signal(undefined);
     } finally {
       lock("");
@@ -202,8 +202,7 @@ export function AssessedTask({
     }));
   }
   async function prepare(cases:PracticeCase[],confirmedFiles=false) {
-    if (pending || uploading) return;
-    try {await linked.verify(wid);} catch(e){fail((e as Error).message);return;}
+    if (pending || uploading || !wid || !cases.length) return;
     if(cases&&wid&&!canvas&&work?.pending){
       await busy("检查资源",async()=>{
         const api=browserApi();
@@ -219,14 +218,13 @@ export function AssessedTask({
       return;
     }
     await busy("准备运行", async () => {
-      cases?.forEach(c=>checkCase(c.input));
-      if (cases) await startDelivery(d);
-      if (!cases?.length || !wid) return;
+      cases.forEach(c=>checkCase(c.input));
+      const run=await linked.prepareRun(wid,cases);
+      await startDelivery(d);
       if (!canvas) setWork(await inspectWork(task, wid));
       stopAfterCase.current = false;
-      launchInputs.current=linked.inputs;
       batch(cases.length);
-      enqueue(cases);
+      enqueue(run);
       choose(cases[0].id);
       page(true);
       signal(crypto.randomUUID());
@@ -235,10 +233,10 @@ export function AssessedTask({
   function stop(message: string) {
     fail(message);
     signal(undefined);
-    enqueue([]);
+    enqueue(undefined);
   }
   async function finish(id: string, status: string) {
-    if (call.current || !sample || historyRows.some((a) => a.runId === id)) return;
+    if (call.current || !launch || !sample || historyRows.some((a) => a.runId === id)) return;
     call.current = true;
     signal(undefined);
     if (status !== "success") {
@@ -249,10 +247,12 @@ export function AssessedTask({
     }
     await busy("保留运行结果", async () => {
       const raw = await browserApi().classRun(id, sample.id, ctx);
-      if (!sameInput(raw.input, sample.input)) throw Error("输入已变更，本次调试不计入任务。");
+      await linked.verifyRun(launch);
+      if (raw.document.definition.workflowId!==launch.workflowId || !sameInput(raw.input, sample.input))
+        throw Error("作品或输入已变更，本次调试不计入任务。");
       const row: Attempt = {
         ...raw,
-        outputInputs:launchInputs.current,
+        outputInputs:launch.context.outputInputs,
         digest: await digest(raw.document.definition, raw.references),
         releaseId:d.releaseId,
       };
@@ -260,11 +260,11 @@ export function AssessedTask({
       setWork({ pending:false, definition: raw.document.definition, digest: row.digest });
       const rest = stopAfterCase.current ? [] : queue.slice(1);
       if (rest.length) {
-        enqueue(rest);
+        enqueue({...launch,cases:rest});
         choose(rest[0].id);
         signal(crypto.randomUUID());
       } else {
-        enqueue([]);
+        enqueue(undefined);
       }
     });
     call.current = false;
@@ -398,6 +398,10 @@ export function AssessedTask({
     </>
   );
 
+  if(launch && (!linked.matches(launch) || wid!==launch.workflowId))return <main className="cw-page">
+    <p role="alert">任务或引用版本已失效，请重新选择。</p>
+    <button onClick={()=>{stop("");page(false);}}>返回任务</button>
+  </main>;
   if (canvas && wid) {
     const saved = current && !dirty && sample ? current : undefined;
     const assessment = saved && {
@@ -427,7 +431,7 @@ export function AssessedTask({
               <span>{loading || "运行中"}{queue.length > 0 && " " + (size - queue.length + 1) + "/" + size}</span>
               {queue.length > 1 && <button disabled={stopAfterCase.current} onClick={() => {
                 stopAfterCase.current = true;
-                enqueue(list => [...list]);
+                enqueue(item=>item && {...item});
               }}>{stopAfterCase.current ? "已安排停止" : "本例后停止"}</button>}
             </div> :
             <CaseRunButton disabled={blocked} run={() => void prepare([sample])} all={() => void prepare(task.cases)}/>),
