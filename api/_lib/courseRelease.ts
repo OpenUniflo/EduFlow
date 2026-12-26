@@ -85,7 +85,13 @@ function practiceScope(runtime:SavedCourseDraft["previewRuntime"]){
 
 /** Generate one immutable teaching plan. The publication scope controls
  * rights and scheduling only. All content comes from the persisted draft. */
-export async function buildCourseRelease(db: DB, actor: string, courseId: string, audience:"class"|"public"="class",expectedRevision?:number,
+export async function buildCourseRelease(...args:Parameters<typeof prepareCourseRelease>) {
+  return (await prepareCourseRelease(...args)).publication;
+}
+
+// Only the author preview needs the verified path bindings and original
+// drafts. Never spread those records into the publish response.
+export async function prepareCourseRelease(db: DB, actor: string, courseId: string, audience:"class"|"public"="class",expectedRevision?:number,
   catalog?:{payload:SavedCourseDraft;stamp:string;map:import("../../src/features/course/classroom/courseMap").ClassCourseMap|null}) {
   const course = data(
     await db
@@ -322,5 +328,6 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     throw new ApiError(422,"invalid_course_resources","请为学习点补充正文、小练习或可发布的实践。");
   const digest=createHash("sha256").update(stableJson({audience,courseId,revision:row.revision,
     map,tasks:source.tasks,bindings,materials:runtime.materials,state,stamp:catalog?.stamp,publicCopy:publicCopy?.aliases})).digest("hex");
-  return { ...source, ...content,issuedMap,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
+  const publication={ ...source, ...content,issuedMap,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
+  return {publication,bindings,state};
 }

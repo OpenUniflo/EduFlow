@@ -5,6 +5,7 @@ import type { ClassCourseMap } from "./courseMap.js";
 import type { CourseAccess } from "./courseRelease.js";
 
 type Scope = ReadonlyMap<string, {scope?:string}>;
+export type TeachingProjection={platform?:boolean;unknownMicro?:readonly string[]};
 
 export function activePointScope(graph:KnowledgeGraph) {
   return new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
@@ -41,12 +42,12 @@ export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:
 
 /** On the server, scope is restricted by the current graph. In projections
  * the caller supplies an already authorized edition. No graph is synthesized. */
-export function issuedPracticeRules(map:ClassCourseMap,grant:CourseAccess,acquired:ReadonlySet<string>,scope?:Scope) {
+export function issuedPracticeRules(map:ClassCourseMap,grant:CourseAccess,acquired:ReadonlySet<string>,scope?:Scope,preview?:TeachingProjection) {
   const nodes=map.chapters.flatMap(ch=>ch.nodes);
   const active=scope??new Map(nodes.map(n=>[n.id,{scope:n.revisionId?"global":"user"}]));
   const required=new Set((grant.micro??[]).filter(p=>p.required).map(p=>p.pointId));
   const baseline=new Set(acquired);
-  const pending=new Set<string>();
+  const pending=new Set<string>(preview?.unknownMicro);
   const practiceOnly=new Map<string,Set<string>>();
   for(const node of nodes){
     if(node.requiredBaseMicro && !grant.micro?.some(p=>p.pointId===node.id && !p.sourceCourseId && p.required))
@@ -68,12 +69,20 @@ export function issuedPracticeRules(map:ClassCourseMap,grant:CourseAccess,acquir
     const valid=!practiceTaskId || (ids.length===1 && !!placed && placed.has(ids[0]));
     const ready=valid && !prerequisite && !pendingMicro && pointsReady(ids,active,map,
       placed ? new Set(ids) : baseline,required,blocked);
-    return {ready,pendingMicro,blocked:prerequisite};
+    // Public assessment coverage requires the student's knowledge facts.
+    // Only an independent practice placement can stand on its own.
+    const position=preview?.platform?{
+      coverageValid:valid && ids.length>0 && ids.every(id=>active.has(id)),
+      verifiedPracticePoint:!!placed,
+      knowledgeStatuses:practiceTaskId?[]:ids.map(id=>acquired.has(id)?"learned":undefined),
+    }:undefined;
+    return {ready,pendingMicro,blocked:prerequisite,position};
   };
 }
 
-export function issuedEligibility(gate:{ready:boolean;pendingMicro?:boolean;blocked?:boolean},
+export function issuedEligibility(gate:{ready:boolean;pendingMicro?:boolean;blocked?:boolean;
+    position?:Pick<Parameters<typeof assignmentEligibility>[0],"coverageValid"|"verifiedPracticePoint"|"knowledgeStatuses">},
   input:{published:boolean;status?:string;hardDependencyStatuses:Array<string|undefined>}) {
   return assignmentEligibility({...input,coverageValid:gate.ready,verifiedPracticePoint:gate.ready,
-    blocked:gate.blocked,pendingMicro:gate.pendingMicro,knowledgeStatuses:[]});
+    blocked:gate.blocked,pendingMicro:gate.pendingMicro,knowledgeStatuses:[],...gate.position});
 }

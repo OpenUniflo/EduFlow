@@ -9,6 +9,7 @@ import {receiptReview,practiceConflict,deliveryActions} from "../../src/shared/l
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
+import {teachingPreview} from "../_lib/teachingPreview.js";
 import {releaseFields,releaseRule,frozenPracticeEdition,type FrozenRelease} from "../_lib/classPracticeTerms.js";
 import { readGlobalCopyPaths,readTeachingPaths } from "../_lib/issuedPlatformMicro.js";
 import {missingOutput,platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
@@ -882,6 +883,16 @@ export default handleApi(async (req, res) => {
   }
   if(op==="teaching-edition"){
     const course=parse(text,req.query.course);
+    if(req.query.scope==="catalog" || req.query.scope==="draft"){
+      if(!preview || req.query.classId!==undefined || req.query.release!==undefined)throw missing();
+      const source=req.query.scope==="catalog"
+        ? {kind:"catalog" as const,revision:parse(text,req.query.revision)}
+        : {kind:"draft" as const,revision:parse(z.coerce.number().int().positive(),req.query.revision),
+          audience:parse(z.enum(["public","class"]),req.query.audience)};
+      json(res,200,await teachingPreview(db,actor,course,source));
+      return;
+    }
+    if(req.query.scope!==undefined && req.query.scope!=="class")throw missing();
     const revision=parse(z.coerce.number().int().positive(),req.query.revision);
     const author=()=>db.from("courses").select("id,class_scoped").eq("id",course).eq("author_user_id",actor).maybeSingle();
     const owner=data(await author());

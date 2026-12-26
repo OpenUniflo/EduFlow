@@ -22,6 +22,8 @@ export type SimulationScope=Pick<CourseAccess,"externalBlocks"|"knowledgeRequire
   reviewable?:readonly string[];
   completion?:Record<string,StudentDelivery["completion"]>;
   incomplete?:readonly string[];
+  platform?:boolean;
+  unknownMicro?:readonly string[];
   legacyReview?:{policy:"enabled"|"point"|"none";required:string[]};
 };
 export type SimulationFacts={
@@ -77,11 +79,11 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
   const mastered=new Set(Object.keys(facts.points??{}).filter(id=>facts.points?.[id]==="mastered"));
   const acquired=new Set(Object.keys(facts.points??{}).filter(id=>facts.points?.[id]));
   const active=scope?.graph && activePointScope(scope.graph);
-  const progress=classPointProgress("preview",grant,snapshot,rows,revision,acquired,mastered,active);
+  const progress=classPointProgress("preview",grant,snapshot,rows,revision,acquired,mastered,active,scope);
   const map=issuedCourseMap(snapshot,rows,revision,revision);
   const practice=studentPractice(map,grant,rows,revision,revision);
   const taskStates=new Map(practice.steps.map(t=>[t.taskId,t.stateLabel??"待完成"]));
-  const check=issuedPracticeRules(snapshot,grant,acquired,active);
+  const check=issuedPracticeRules(snapshot,grant,acquired,active,scope);
   const blocked=new Set(progress.blocked);
   const assigned=new Set(rows.map(r=>r.taskId));
   const ports=compileOutputBindings(available.filter(task=>assigned.has(task.id)));

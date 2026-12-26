@@ -40,15 +40,16 @@ export function IssuedTaskPreview({owner,course,task,roundId,revision,close}:{
     initialRelease={selected.revision} frozen={{id:selected.id,className:selected.className}} simulation={simulation.eligibility(source)}/>;
 }
 
-export function TeacherTaskPreview({draft:task,close,initialRelease,frozen,simulation,picker}: {
+export function TeacherTaskPreview({draft:task,close,initialRelease,frozen,simulation,picker,catalogVersion}: {
   simulation:ReturnType<ReturnType<typeof simulateCourse>["eligibility"]>;
-  draft:PracticeTask;close():void;initialRelease?:number;frozen?:{id:string;className:string};picker?:ReactNode;
+  draft:PracticeTask;close():void;catalogVersion?:string;initialRelease?:number;frozen?:{id:string;className:string};picker?:ReactNode;
 }) {
   const [state,simulate]=useState("未运行");
   const release=frozen?.id;
   const submitBlocked=!simulation.canPrepareSubmit;
   const runBlocked=!simulation.canRun;
-  const version = <>{picker}<small role="status">{frozen?frozen.className+" · v"+initialRelease:"当前范围"} · 只读模拟 · {simulation.reason||simulation.cta}
+  const label=frozen?frozen.className+" · v"+initialRelease:catalogVersion?"平台发布版 "+catalogVersion:"当前草稿";
+  const version = <>{picker}<small role="status">{label} · 只读模拟 · {simulation.reason||simulation.cta}
     {!simulation.canReview && " · 无法确认本版评阅权限或验收标准，暂不能模拟评价。"}
     {!!simulation.missingInputs.length && <>{task.mode==="instruction"?" · 提交前需选用成果 ":" · 运行前需选用成果 "}{simulation.inputReasons.join("、")}
       {task.submissionMode==="definition"&&!simulation.missingSubmissionInputs.length&&" · 仅交定义无需案例输入"}</>}</small></>;
@@ -87,7 +88,7 @@ export function TeacherTaskPreview({draft:task,close,initialRelease,frozen,simul
   if ((task.guidance??task.rubric)) return <AssessedPreview blocked={!simulation.canStart} runBlocked={runBlocked} submitBlocked={submitBlocked} key={release??"draft"} task={task} close={close} initialRelease={picker?initialRelease:undefined}
    edition={version}/>
   return <main className="cw-page cw-task-page">
-    <TaskScreen preview task={task} context={task.courseTitle + " · " + (frozen ? frozen.className+" · v"+initialRelease : "当前草稿")}
+    <TaskScreen preview task={task} context={task.courseTitle + " · " + label}
       tools={<>{version}
       <label>模拟进度 <select disabled={submitBlocked} value={state} onChange={e=>{simulate(e.target.value);show("")}}>{(task.cases.length ? ["未运行","缺一个案例","全部已运行","已提交"] : ["未运行","已提交"]).map(x=><option key={x} disabled={runBlocked && x!=="未运行" && x!=="已提交"}>{x}</option>)}</select></label>
       <button onClick={close}>{picker?"返回班级提交":"返回课程"}</button></>}

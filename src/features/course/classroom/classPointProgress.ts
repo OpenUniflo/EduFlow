@@ -16,7 +16,7 @@ export type PointDelivery = ClassPracticeDelivery & IssueScope & {
 export function classPointProgress(
   actor:string, grant:CourseAccess, snapshot:ClassCourseMap, rows:readonly PointDelivery[],
   currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
-  scope?:Parameters<typeof issuedPracticeRules>[3],
+  scope?:Parameters<typeof issuedPracticeRules>[3],preview?:Parameters<typeof issuedPracticeRules>[4],
 ) {
   const positions=practicePositions(snapshot);
   const readyTasks=new Map<string,string>();
@@ -33,7 +33,7 @@ export function classPointProgress(
   const times=new Map<string,PointTimes>();
   const accepted = new Map<string,Set<string>>();
   const targets=new Map<string,Set<string>>();
-  const check=issuedPracticeRules(snapshot,grant,acquired,scope);
+  const check=issuedPracticeRules(snapshot,grant,acquired,scope,preview);
   const dependencies=snapshot.teaching?.assignmentDependencies??[];
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
@@ -82,7 +82,7 @@ export function classPointProgress(
     const position=evaluateCoursePoint({
       pointId,actor,release:grant.id,revision:String(grant.revision),grantedAt:Date.parse(grant.publishedAt),
       legacyKnowledge:shared && !snapshot.teaching && (prior==="unknown"?"unknown":prior==="required"),
-      microIssue:missingMicro?"unavailable":undefined,
+      microIssue:preview?.unknownMicro?.includes(pointId)?"unknown":missingMicro?"unavailable":undefined,
       knowledge:acquired.has(pointId) ? mastered.has(pointId) ? "mastered" : "learned" : undefined,
       tasks:issued,paths,reading:reading?{complete:completedAt!==undefined,completedAt}:undefined,
     });

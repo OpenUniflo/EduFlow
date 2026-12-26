@@ -10,7 +10,7 @@ import { setReadingRequirement } from "../authoring/readingRequirement";
 import { PointCopyEditor } from "../authoring/PointCopyEditor";
 import {MicroAuthoringEditor} from "../authoring/MicroAuthoringEditor";
 import {TeacherCoursePreview} from "./TeacherCoursePreview";
-import type {TeachingEdition} from "./simulationActivities";
+import type {TeachingEdition,TeachingPlan} from "./simulationActivities";
 import {linkAssignment,planAssignmentUnlink} from "../authoring/assignmentEdit";
 import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
@@ -132,8 +132,10 @@ function Editor({
   const [scopeChoice,chooseScope]=useState<string[]>();
   const [chooseKind,askKind]=useState(false)
   const [newName,setNewName]=useState<{after:string;title:string}>()
+  const [draftAudience,chooseAudience]=useState<"public"|"class">("class");
   const preview=params.has("student") || params.has("preview");
-  const catalog=preview && platform && params.has("catalog") && !!base.editionMap;
+  const catalog=preview && platform && !!base.editionMap &&
+    (params.has("catalog") || !initialRevision && !params.has("revision") && !params.has("classId"));
   const version=preview && params.has("revision")?params.get("revision"):null;
   const past=version && /^[1-9]\d*$/.test(version) && Number.isSafeInteger(Number(version))?Number(version):0;
   const invalid=preview && ((params.has("catalog") && !catalog) ||
@@ -151,6 +153,11 @@ function Editor({
     [revision, setRevision] = useState(initialRevision),
     [busy, setBusy] = useState(false),
     [error, fail] = useState("");
+  const prepare=coursePreviewEnabled && preview && !past && !invalid;
+  const prepared=useClassData<TeachingPlan>("teaching-edition",catalog?
+    {scope:"catalog",course:base.course.id,revision:base.revision??""}:
+    {scope:"draft",course:base.course.id,revision:String(revision),audience:draftAudience},
+    0,prepare && (catalog || revision>0),owner);
   const [taskForm, setTaskForm] = useState<{id?:string; field?:string;kind?:"workflow"|"instruction"}>();
   const [linkPicker, setLinkPicker] = useState(false);
   const [publish, setPublish] = useState<string | boolean>(platform && params.has("publish")),
@@ -448,9 +455,13 @@ function Editor({
         {(published||past>0||platform&&base.editionMap)&&<select aria-label="预览课程版本" value={catalog?"public":past}
           onChange={e=>switchEdition(Number(e.target.value)||0,undefined,e.target.value==="public")}>
           {platform&&base.editionMap&&<option value="public">平台已发布版</option>}
-          <option value={0}>当前草稿</option>
+          <option value={0} disabled={coursePreviewEnabled && !revision}>当前草稿</option>
           {[...new Set([published,past,...(issued?.versions??[])])].filter(Boolean).map(v=><option key={v} value={v}>已发布 v{v}</option>)}
         </select>}
+        {platform && prepare && !catalog && <label>草稿预览范围 <select value={draftAudience}
+          onChange={e=>chooseAudience(e.target.value==="public"?"public":"class")}>
+          <option value="class">发给班级</option><option value="public">平台发布</option>
+        </select></label>}
         {issued&&<select aria-label="预览班级" value={issued.classId} onChange={e=>switchEdition(past,e.target.value)}>
           {issued.classes.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
         </select>}
@@ -486,15 +497,18 @@ function Editor({
     if(invalid)return <main className="cw-page">{tools}<p role="alert">无法确认所选预览范围，请重新选择课程版本。</p></main>;
     if(past && !issued)return <main className="cw-page">{tools}<p role={history.error?"alert":"status"}>
       {history.error||"正在读取班级发布版本…"}</p></main>;
-    const snapshot=issued?.requirements??map;
-    const paths=issued ? issued.paths : [...new Set(snapshot.chapters.flatMap(c=>c.nodes.map(n=>n.id)))].flatMap(id=>
-      applicationServices.microLearningRepository.listPathsForKnowledge(id,{mode:"learn"})
-        .filter(p=>p.status==="published" && (!p.courseId && p.scope==="global" ||
-          ((past || catalog) && p.courseId===base.course.id && (!catalog || !p.classEdition)))));
-    if(!past && !catalog)paths.push(...(draft.microPaths??[]).filter(p=>p.mode==="learn" && p.status!=="archived"));
-    return <TeacherCoursePreview key={JSON.stringify([revision,past,issued?.classId,catalog])}
+    const plan=prepare?prepared.data:undefined;
+    if(prepare && !plan){
+      const issue=prepared.error || (!catalog && !revision ? "请先保存本课草稿，再预览学习要求。" : "");
+      return <main className="cw-page">{tools}<p role={issue?"alert":"status"}>{issue||"正在核对预览内容…"}</p></main>;
+    }
+    const snapshot=issued?.requirements??plan?.requirements??map;
+    // Legacy editing has no released activity set. It may preview only
+    // explicitly authored paths and must not read the teacher's own progress.
+    const paths=issued?.paths??plan?.paths??(draft.microPaths??[]).filter(p=>p.mode==="learn" && p.status!=="archived");
+    return <TeacherCoursePreview key={JSON.stringify([revision,past,issued?.classId,catalog,draftAudience,plan?.revision])}
       runtime={catalog?base:runtime} snapshot={snapshot} memory={studentView} paths={paths}
-      issued={issued} version={past||revision||1} className={selectedClass?.name}
+      issued={issued} plan={plan} version={past||revision||1} className={selectedClass?.name}
       tools={tools} back={backToEditor}/>;
   }
   const taskActions = selected && <div className="cw-task-actions">

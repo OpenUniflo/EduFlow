@@ -5,9 +5,12 @@ import type {ClassCourseMap} from "./courseMap";
 import type {PracticeTask} from "./model";
 import type {SimulationScope} from "./courseSimulation";
 
-export type TeachingEdition=SimulationScope & {
-  map:ClassCourseMap;requirements:ClassCourseMap;revision:number;graph:KnowledgeGraph;
-  paths:MicroLearningPath[];micro:IssuedMicroVersion[];
+export type TeachingPlan=SimulationScope & {
+  requirements:ClassCourseMap;tasks:PracticeTask[];paths:MicroLearningPath[];micro:IssuedMicroVersion[];
+  revision:number|string;source?:"draft"|"catalog";aliases?:Record<string,string>;
+};
+export type TeachingEdition=Omit<TeachingPlan,"tasks"> & {
+  map:ClassCourseMap;revision:number;graph:KnowledgeGraph;
   tasks:(PracticeTask & {releaseId:string})[];
   versions:number[];classId:string;classes:{id:string;name:string}[];
 };

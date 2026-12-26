@@ -1,7 +1,7 @@
 import type { MicroLearningPath } from "@/features/learning/micro/microLearning";
 import type { IssuedMicro } from "../classroom/courseRelease";
 
-export type IssuedMicroVersion = Omit<IssuedMicro, "started" | "completedAt">;
+export type IssuedMicroVersion = Omit<IssuedMicro, "started" | "completedAt"> & {draftId?:string};
 
 /** An issued edition supplies the complete allowed list, even when empty.
  * Never substitute a newer version or a similarly named course activity. */
@@ -20,13 +20,12 @@ export function previewMicroChoices(
     ? issued
         .filter((row) => row.pointId === pointId)
         .map((row) => ({
-          ...row,
+          ...row,revision:row.draftId ? undefined : row.revision,
           path: row.available
             ? local.find(
                 (path) =>
-                  path.id === row.id &&
-                  path.status === "published" &&
-                  path.revision === row.revision &&
+                  (row.draftId ? path.id === row.draftId && path.required === row.required :
+                    path.id === row.id && path.status === "published" && path.revision === row.revision) &&
                   path.courseId === row.sourceCourseId &&
                   path.scope === (row.sourceCourseId ? "course" : "global"),
               )
