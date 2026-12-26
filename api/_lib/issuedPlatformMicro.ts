@@ -93,20 +93,23 @@ export async function checkPinnedCourseMicro(db:SupabaseClient,state:CourseAutho
   previous?:CourseAuthoringDraftState) {
   const changed=new Set(Object.entries(state.pointReferences??{}).flatMap(([id,ref])=>
     ref.revisionId!==previous?.pointReferences?.[id]?.revisionId?[id]:[]));
-  if(!changed.size || (!state.microPaths && !previous?.microPaths))return;
+  if(!changed.size)return;
   const fail=(id:string)=>{
     throw new ApiError(409,"micro_reference_changed","「"+(state.pointReferences?.[id]?.title??id)+
       "」的本课小练习与已保存的版本不符。请刷新并核对步骤，再确认引用。");
   };
-  if(!Array.isArray(state.microPaths) || state.microPaths.some(p=>!p || !p.id))return fail([...changed][0]);
+  // Old drafts can omit the list. Absence cannot prove the point still has
+  // no supplements, so check it against the same published paths as [].
+  const paths=state.microPaths===undefined?[]:state.microPaths;
+  if(!Array.isArray(paths) || paths.some(p=>!p || !p.id))return fail([...changed][0]);
   const current=await readCourseMicroPaths(db,state.courseId);
   const actual=new Map(current.map(p=>[p.id,p]));
-  const supplied=new Map(state.microPaths.map(p=>[p.id,p]));
+  const supplied=new Map(paths.map(p=>[p.id,p]));
   const prior=new Map(previous?.microPaths?.map(p=>[p.id,p]));
   const edits=new Map(state.microEdits?.map(e=>[e.id,e]));
-  if(supplied.size!==state.microPaths.length)return fail([...changed][0]);
+  if(supplied.size!==paths.length)return fail([...changed][0]);
   for(const id of changed)if(hasUnverifiedMicro(state,id))fail(id);
-  for(const p of state.microPaths) {
+  for(const p of paths) {
     const live=actual.get(p.id);
     if(!changed.has(p.knowledgeId) && (!live || !changed.has(live.knowledgeId)))continue;
     if(!live && p.status==="draft" && p.revision===undefined)continue;

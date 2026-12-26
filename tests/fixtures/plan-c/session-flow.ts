@@ -2307,7 +2307,15 @@ async function run() {
           pointPlacement:{nodeId:order?source:prior,required:true}})),
         assignmentDependencies:[{id:crypto.randomUUID(),courseId:id,sourceAssignmentId:before,targetAssignmentId:after,strength:"hard"}]};
       const save=()=>call(teacher,"save",null,{expectedRevision:0,state,previewRuntime:rt},200,id);
-      if(addition)addPath(id,addition);
+      if(addition){
+        addPath(id,addition);
+        const omitted=await call(teacher,"save",null,{expectedRevision:0,state,previewRuntime:rt},409,id);
+        assert.equal(omitted.error.code,"micro_reference_changed");
+        const {draft,baseMicroPaths}=await call(teacher,"author-draft",null,undefined,200,id);
+        assert.equal(draft,null);
+        assert.deepEqual(baseMicroPaths.map(p=>p.id),[addition]);
+        state.microPaths=JSON.parse(JSON.stringify(baseMicroPaths));
+      }
       await save();
       const readiness=await courseReadiness(client,id,true,undefined,undefined,teacher);
       assert.equal((await call(teacher,"publish-platform",null,{expectedRevision:1,readinessDigest:readiness.digest},200,id)).published,true);
@@ -2465,7 +2473,26 @@ async function run() {
     assert.deepEqual((await selectedPackage.steps()).map(step=>step.pathId),[pathId,extra]);
     addPath(platform,classAddition);
     ref.revisionId=source+":r2";ref.description="New version";
-    await call(teacher,"save",null,{...baseDraft,expectedRevision:3},200,platform);
+    const reopening=()=>call(teacher,"author-draft",null,undefined,200,platform);
+    const forkBefore=(await reopening()).draft;
+    assert.equal(forkBefore.revision,3);
+    assert.equal(forkBefore.state.microPaths[0].knowledgeId,forkId);
+    for(const state of [baseDraft.state,{...baseDraft.state,microPaths:[]}]){
+      const stale=await call(teacher,"save",null,{...baseDraft,state,expectedRevision:3},409,platform);
+      assert.equal(stale.error.code,"micro_reference_changed");
+    }
+    // The teacher explicitly discards the local copy and reopens the
+    // original point, keeping the course addition returned to this owner.
+    const reopened=await reopening();
+    assert.deepEqual(reopened.draft,forkBefore);
+    const openedPaths=JSON.parse(JSON.stringify(reopened.baseMicroPaths));
+    assert.deepEqual(openedPaths.map(p=>[p.id,p.knowledgeId]),[[classAddition,source]]);
+    const restored={...baseDraft.state,microPaths:openedPaths};
+    await call(teacher,"save",null,{...baseDraft,state:restored,expectedRevision:reopened.draft.revision},200,platform);
+    const restoredDraft=(await reopening()).draft;
+    assert.equal(restoredDraft.revision,4);
+    assert.equal(restoredDraft.state.pointReferences[source].revisionId,source+":r2");
+    assert.deepEqual(restoredDraft.state.microPaths,openedPaths);
     const microPreview=await call(teacher,"preview",null,undefined,200,platform);
     // The global H5P package changed again. It takes priority over the new course step.
     assert.equal((await routeStep())?.pathId,pathId);
