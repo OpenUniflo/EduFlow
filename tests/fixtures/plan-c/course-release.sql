@@ -45,9 +45,24 @@ begin
   insert into public.teaching_class_members(class_id,student_id) values(room,student);
   insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
     values(course,'Sample course','','1',teacher,true,'draft');
-  insert into public.course_authoring_drafts(course_id,author_user_id,schema_version,payload)
-    values(course,teacher,2,jsonb_build_object('classPointVersion',1,'state',jsonb_build_object('addedKnowledgeCandidates',jsonb_build_array(item)),
-      'previewRuntime',jsonb_build_object('assignments',planned)));
+  insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
+    values(shared_point,'Sample shared','Original','conceptual','[]','global','[]',shared_point||':r1','active');
+  insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+    values(shared_point||':r1',shared_point,1,'Sample shared','Original','conceptual','[]',teacher::text,'Sample');
+  insert into private.point_reuse_rights(revision_id) values(shared_point||':r1');
+  insert into public.micro_learning_paths(id,knowledge_id,scope,title,mode,required,estimated_minutes,status,revision)
+    values(path,shared_point,'global','Sample Micro','learn',true,1,'published',1);
+  insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values(unit,path,'Unit',1,true,1);
+  insert into public.micro_steps(id,unit_id,position,kind,title,content) values(step,unit,1,'explanation','Step','First');
+  -- The teacher adopts the original when it is the current authorized edition.
+  perform public.save_course_draft(teacher,course,0,jsonb_build_object('classPointVersion',1,
+    'state',jsonb_build_object('courseId',course,'schemaVersion',2,'addedKnowledgeCandidates',jsonb_build_array(item),
+      'pointReferences',jsonb_build_object(shared_point,jsonb_build_object('revisionId',shared_point||':r1'))),
+    'previewRuntime',jsonb_build_object('course',jsonb_build_object('id',course),'assignments',planned)));
+  insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
+    values(shared_point||':r2',shared_point,2,'Sample shared','New','conceptual','[]',teacher::text,'Sample');
+  insert into private.point_reuse_rights(revision_id) values(shared_point||':r2');
+  update public.knowledge_nodes set current_revision_id=shared_point||':r2',description='New' where id=shared_point;
   if not exists(select from public.class_draft_map_points where viewer_id=teacher and node_id=point)
     or exists(select from public.class_draft_map_points where viewer_id<>teacher and node_id=point)
     or exists(select from public.class_map_points where node_id=point)
@@ -57,16 +72,11 @@ begin
   snapshot := jsonb_build_object('title','Sample course','chapters',jsonb_build_array(jsonb_build_object(
     'id','ch','nodes',jsonb_build_array(item || '{"content":"Sample reading","readingRequired":true,"materials":[]}'::jsonb
       || jsonb_build_object('tasks',planned)))));
-  insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
-    values(shared_point,'Sample shared','New','conceptual','[]','global','[]',shared_point||':r2','active');
-  insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
-    values(shared_point||':r1',shared_point,1,'Sample shared','Original','conceptual','[]',teacher::text,'Sample'),
-          (shared_point||':r2',shared_point,2,'Sample shared','New','conceptual','[]',teacher::text,'Sample');
-  -- Both released library versions were licensed before this transaction.
-  insert into private.point_reuse_rights(revision_id) values(shared_point||':r1'),(shared_point||':r2');
   candidate:=jsonb_build_object('id',copied,'title','Sample copy','description','My version',
     'copiedFrom',jsonb_build_object('nodeId',shared_point,'revisionId',shared_point||':r1'));
   begin
+    -- The same actor without a prior binding cannot take this old copy.
+    update public.course_authoring_drafts set payload=payload#-'{state,pointReferences}' where course_id=course;
     update public.course_authoring_drafts set payload=jsonb_insert(payload,'{state,addedKnowledgeCandidates,1}',candidate)
       where course_id=course;
     raise exception 'Unverified old revision allowed';
@@ -88,10 +98,6 @@ begin
     exception when insufficient_privilege then null; end;
     raise exception 'End temporary copy test' using errcode='PT299';
   exception when sqlstate 'PT299' then null; end;
-  insert into public.micro_learning_paths(id,knowledge_id,scope,title,mode,required,estimated_minutes,status,revision)
-    values(path,shared_point,'global','Sample Micro','learn',true,1,'published',1);
-  insert into public.micro_units(id,path_id,title,position,required,estimated_minutes) values(unit,path,'Unit',1,true,1);
-  insert into public.micro_steps(id,unit_id,position,kind,title,content) values(step,unit,1,'explanation','Step','First');
   -- Replace a native step inside a rolled-back subtransaction only.
   begin
     insert into public.h5p_contents(id,content_type,title,storage_path,library_name,library_major,library_minor,
@@ -189,19 +195,33 @@ begin
   end;
   declare
     only_micro jsonb:=jsonb_set(snapshot #- '{chapters,0,nodes,0}','{chapters,0,nodes,0,content}','""');
+    next_draft jsonb;
+    saved_revision int;
   begin
     insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
       values(shared_point||':empty',shared_point,3,'Sample shared','','conceptual','[]',teacher::text,'Sample');
     insert into private.point_reuse_rights(revision_id) values(shared_point||':empty');
+    update public.knowledge_nodes set current_revision_id=shared_point||':empty',description='' where id=shared_point;
     only_micro:=jsonb_set(only_micro,'{chapters,0,nodes,0,revisionId}',to_jsonb(shared_point||':empty'));
+    select jsonb_set(payload,array['state','pointReferences',shared_point,'revisionId'],to_jsonb(shared_point||':empty'))
+      into strict next_draft from public.course_authoring_drafts where course_id=course;
     begin
       update public.micro_learning_paths set status='draft' where id=path;
-      perform public.publish_class_course(teacher,room,course,1,
+      saved_revision:=(public.save_course_draft(teacher,course,1,next_draft)->>'revision')::int;
+      if not exists(select from public.course_release_micro(teacher,course,saved_revision,'class',
+        jsonb_build_array(jsonb_build_object('node_id',shared_point,'revision_id',shared_point||':empty'))) m
+        where m.knowledge_id=shared_point and m.path_id is null and not m.issue)
+        then raise exception 'Empty authorized source was not resolved'; end if;
+      perform public.publish_class_course(teacher,room,course,saved_revision,
         jsonb_set(only_micro,'{chapters,0,nodes,0,materials}','[{"id":"attachment"}]'),
         '[]','update',array[student],request,'{}');
       raise exception 'Attachment and unpublished Micro counted as activity';
     exception when invalid_parameter_value then null; end;
-    perform public.publish_class_course(teacher,room,course,1,only_micro,'[]','update',array[student],request,'{}');
+    if exists(select from public.class_course_editions where course_id=course)
+      or exists(select from public.class_course_access where course_id=course)
+      then raise exception 'Rejected empty edition left a partial issue'; end if;
+    saved_revision:=(public.save_course_draft(teacher,course,1,next_draft)->>'revision')::int;
+    perform public.publish_class_course(teacher,room,course,saved_revision,only_micro,'[]','update',array[student],request,'{}');
     if not exists(select from public.class_micro_progress(student) where path_id=path and available)
       or exists(select from public.class_task_deliveries where student_id=student)
       then raise exception 'Micro-only publication lost path or invented task'; end if;
@@ -700,8 +720,9 @@ begin
       perform public.publish_class_course(teacher,room,course,2,
         jsonb_set(snapshot,'{chapters,0,nodes,0,content}','"Second reading"'),'[]','update',array[student],request,'{}');
     end loop;
-    if not exists(select from public.class_micro_progress(student) where path_id=path and path_revision=2
-      and available and completed_at is null) then raise exception 'Edited step inherited credit'; end if;
+    if not exists(select from public.class_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
+        where a.class_id=room and a.revision=2 and p.path_id=path and p.path_revision=1 and not p.available and p.completed_at is not null)
+      then raise exception 'Unrelated reissue changed the approved path'; end if;
     if (select count(*) from public.knowledge_node_revisions where node_id=point)<>2
       or not exists(select from public.class_course_point_positions p join public.knowledge_node_revisions v
         on v.id=p.node_revision_id where p.course_id=course and p.revision=1 and v.description='Sample reading')
@@ -715,6 +736,19 @@ begin
       or exists(select from public.class_map_points where viewer_id=student and class_id=room and revision=1) then
       raise exception 'Map context inherited another classroom revision';
     end if;
+    perform public.save_course_draft(teacher,course,2,(select jsonb_set(payload,
+      array['state','pointReferences',shared_point,'revisionId'],to_jsonb(shared_point||':r2'))
+      from public.course_authoring_drafts where course_id=course));
+    perform public.publish_class_course(teacher,room,course,3,
+      jsonb_set(jsonb_set(snapshot,'{chapters,0,nodes,0,content}','"Second reading"'),
+        '{chapters,0,nodes,1}',shared_item||jsonb_build_object('revisionId',shared_point||':r2','content',E'New\n\nAddition')),
+      '[]','update',array[student],gen_random_uuid(),'{}');
+    if not exists(select from public.class_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
+        where a.class_id=room and a.revision=3 and p.path_id=path and p.path_revision=2 and p.available and p.completed_at is null)
+      then raise exception 'Edited step inherited credit'; end if;
+    if not exists(select from public.class_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
+        where a.class_id=second_room and a.revision=1 and p.path_id=path and p.path_revision=1 and not p.available and p.completed_at is not null)
+      then raise exception 'Upgrading the first class changed the second'; end if;
     raise sqlstate 'P8001';
   exception when sqlstate 'P8001' then null;
   end;
