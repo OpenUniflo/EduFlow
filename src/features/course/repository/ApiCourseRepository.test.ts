@@ -5,6 +5,7 @@ import { routeOnlyKnowledgeGraph, routeOnlyRuntime } from "../runtime/courseFoun
 const apiRequest = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/api/apiClient", () => ({ apiRequest }));
 
+import {availablePublishedCourses} from "../runtime/courseAvailability";
 import { ApiCourseRepository } from "./ApiCourseRepository";
 
 describe("ApiCourseRepository route-only discovery", () => {
@@ -65,5 +66,11 @@ describe("ApiCourseRepository route-only discovery", () => {
     const repository = new ApiCourseRepository(new InMemoryKnowledgeRepository(routeOnlyKnowledgeGraph));
 
     await expect(repository.hydrate("learner")).rejects.toThrow(/at least one CurriculumCoverage Knowledge route/);
+    const broken={...routeOnlyRuntime,chapters:[],lessons:[],curriculumCoverages:[]};
+    const old={...broken,course:{...broken.course,id:"incomplete"}};
+    expect(availablePublishedCourses([old,routeOnlyRuntime],[])).toEqual([routeOnlyRuntime]);
+    expect(availablePublishedCourses([routeOnlyRuntime],[broken])).toEqual([]);
+    expect(availablePublishedCourses([routeOnlyRuntime],[],[routeOnlyRuntime.course.id])).toEqual([]);
+    expect(availablePublishedCourses([broken],[routeOnlyRuntime])).toEqual([routeOnlyRuntime]);
   });
 });

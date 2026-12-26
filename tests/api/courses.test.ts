@@ -118,12 +118,26 @@ describe("GET /api/courses", () => {
       expect(warning).toHaveBeenCalledWith("course_catalog_missing_curriculum",{courseId:"missing"});
       const invalid = {status:409, body:{error:{code:"course_structure_invalid"}}};
       expect(await get({id:"missing"})).toMatchObject(invalid);
+      for(const [table,reason] of [["course_curricula","chapters"],["curriculum_chapters","lessons"],["curriculum_lessons","coverage"]]){
+        tableRows[table].push({...tableRows[table][0],course_id:"missing"});
+        expect(await get({})).toMatchObject({status:200,body:{courses:[{course:{id:"route-only-course"}}]}});
+        expect(warning).toHaveBeenCalledWith("course_catalog_missing_"+reason,{courseId:"missing"});
+        expect(await get({id:"missing"})).toMatchObject(invalid);
+      }
+      const frozen={...tableRows.courses[0],revision:"pinned"};
+      const content=Object.fromEntries(Object.entries(tableRows).map(([key,items])=>[
+        key,key==="courses"?frozen:key==="curriculum_coverages"?[]:items.filter(row=>row.course_id===frozen.id),
+      ]));
+      serverRpc.mockImplementationOnce(()=>queryResult([{course_id:frozen.id,revision:frozen.revision,course_map:null,content}]));
+      expect(await get({view:"private"})).toEqual({status:200,body:{courses:[],excluded:[frozen.id]}});
       expect(await get({creationBriefMessageId:"resume-incomplete"})).toMatchObject(invalid);
       createOptionalUserSupabase.mockResolvedValue({...await createUserSupabase(),user:null});
       expect(await get({id:"private-missing"})).toMatchObject({status:404});
       expect(await get({})).toMatchObject({status:200,body:{courses:[{course:{id:"route-only-course"}}]}});
     } finally {
       tableRows.courses.splice(-2);
+      for(const table of ["course_curricula","curriculum_chapters","curriculum_lessons"])
+        tableRows[table]=tableRows[table].filter(row=>row.course_id!=="missing");
       warning.mockRestore();
       vi.unstubAllEnvs();
     }

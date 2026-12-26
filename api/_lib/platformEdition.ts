@@ -40,6 +40,11 @@ export function projectRetainedOutcomes(id:string, chapterOutcomeRows:Row[], fin
   };
 }
 
+export function projectCourseIdentity(courseRow:Row){
+  const id=text(courseRow,"id");
+  return { id, classScoped: courseRow.class_scoped === true, authorUserId: optionalText(courseRow,"author_user_id"), title: text(courseRow, "title"), subtitle: optionalText(courseRow, "subtitle"), description: text(courseRow, "description"), targetOutcome: optionalText(courseRow, "target_outcome"), accentColor: optionalText(courseRow, "accent_color"), generationStatus: text(courseRow, "generation_status"), lifecycle: text(courseRow, "lifecycle"), courseType: (optionalText(courseRow, "course_type") ?? "standard"), ownerUserId: optionalText(courseRow, "owner_user_id"), sourceCourseId: optionalText(courseRow, "source_course_id"), creationBriefMessageId: optionalText(courseRow, "creation_brief_message_id"), creatorMetadata: courseRow.creator_metadata ?? undefined, createdAt: optionalText(courseRow, "created_at"), updatedAt: optionalText(courseRow, "updated_at") };
+}
+
 export function projectPlatformCourse(courseRow:Row,queries:Row[][],editionMap?:ClassCourseMap|null,includeSettings=planCPreview()) {
   const [curriculumRows, chapterRows, lessonRows, coverageRows, sequenceRows, assignmentRows, assignmentCoverageRows, assignmentDependencyRows, chapterOutcomeRows, assignmentOutcomeRows, finalProjectRows, finalProjectOutcomeRows, materialRows, segmentRows, materialCoverageRows, targetKnowledgeRows] = queries;
     const id = text(courseRow, "id");
@@ -61,7 +66,7 @@ export function projectPlatformCourse(courseRow:Row,queries:Row[][],editionMap?:
       };
     });
     return {
-      course: { id, classScoped: courseRow.class_scoped === true, authorUserId: optionalText(courseRow,"author_user_id"), title: text(courseRow, "title"), subtitle: optionalText(courseRow, "subtitle"), description: text(courseRow, "description"), targetOutcome: optionalText(courseRow, "target_outcome"), accentColor: optionalText(courseRow, "accent_color"), generationStatus: text(courseRow, "generation_status"), lifecycle: text(courseRow, "lifecycle"), courseType: (optionalText(courseRow, "course_type") ?? "standard"), ownerUserId: optionalText(courseRow, "owner_user_id"), sourceCourseId: optionalText(courseRow, "source_course_id"), creationBriefMessageId: optionalText(courseRow, "creation_brief_message_id"), creatorMetadata: courseRow.creator_metadata ?? undefined, createdAt: optionalText(courseRow, "created_at"), updatedAt: optionalText(courseRow, "updated_at") },
+      course: projectCourseIdentity(courseRow),
       curriculum: { id: text(curriculumRow, "id"), courseId: id, generationMode: text(curriculumRow, "generation_mode"), requestedChapterCount: curriculumRow.requested_chapter_count == null ? undefined : number(curriculumRow, "requested_chapter_count"), sourceStructureId: optionalText(curriculumRow, "source_structure_id") },
       chapters: chapterRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, title: text(row, "title"), description: text(row, "description"), order: number(row, "display_order"), color: text(row, "color"), outcome: text(row, "outcome") })),
       lessons: lessonRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), courseId: id, chapterId: text(row, "chapter_id"), title: text(row, "title"), order: number(row, "display_order") })),

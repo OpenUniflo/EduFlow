@@ -78,10 +78,15 @@ function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
           showText({grant:d.authority.maintenance,draft:d.localText,revision:d.authority.draftRevision,editable:d.authority.canEdit});
           return;
         }
-        const x=await scope.run(()=>apiRequest<{course:CourseRuntimeData}>(
-          "/api/courses?id="+encodeURIComponent(courseId)+(coursePreviewEnabled?"&view=authoring":"")));
-        if (!x.course) throw Error("没有找到课程。");
-        if (live) load(restoreDraft(x.course,d,coursePreviewEnabled));
+        const params=new URLSearchParams({id:courseId,view:"authoring"});
+        if(d.draft)params.set("resumeRevision",String(d.draft.revision));
+        const x=await scope.run(()=>apiRequest<{course?:CourseRuntimeData;
+          draftBase?:Pick<CourseRuntimeData,"course"|"revision"|"editionMap">}>("/api/courses?"+params));
+        const runtime=x.course??(x.draftBase && d.draft ? {
+          ...d.draft.previewRuntime,...x.draftBase,editionMap:x.draftBase.editionMap,
+        } : undefined);
+        if(!runtime || runtime.course.id!==courseId)throw Error("没有找到课程。");
+        if(live)load(restoreDraft(runtime,d,coursePreviewEnabled));
       })
       .catch((e) => {
         if (live) fail(e.message);

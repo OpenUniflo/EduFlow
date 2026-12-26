@@ -30,6 +30,7 @@ import { previewApplicationServices, type ApplicationPreviewServices } from "./p
 import { browserFirstRelease } from "@/shared/browser/release";
 import { loadPublishedCatalog } from "@/shared/browser/publishedCatalog";
 import { forgetBrowserModelKey } from "@/shared/browser/modelClient";
+import {availablePublishedCourses} from "@/features/course/runtime/courseAvailability";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import { EMPTY_HOME_MAINLINE_CONFIG, SupabaseHomeMainlineConfigRepository, type HomeMainlineConfigRepository } from "@/features/home/HomeMainlineConfigRepository";
 import { overlayPrivateKnowledge } from "./publishedKnowledgeOverlay";
@@ -124,7 +125,7 @@ function getBrowserNavigation(courseId: string): NavigationDecision {
 }
 
 let publishedVersion = "";
-let privateCourseRead: { userId: string; courses: CourseRuntimeData[]; unavailable: boolean; knowledge?: KnowledgeHydration } | undefined;
+let privateCourseRead: { userId: string; courses: CourseRuntimeData[]; excluded?:string[]; unavailable: boolean; knowledge?: KnowledgeHydration } | undefined;
 
 export function browserPrivateCoursesUnavailable(userId: string) {
   return privateCourseRead?.userId === userId && privateCourseRead.unavailable;
@@ -136,9 +137,9 @@ async function loadBrowserPrivateCourses(userId: string) {
   if (!navigator.onLine) return last?.courses ?? [];
   for (let attempt = 0; ; attempt++) {
     try {
-      const { courses } = await apiRequest<{ courses: CourseRuntimeData[] }>("/api/courses?view=private");
+      const { courses,excluded } = await apiRequest<{ courses: CourseRuntimeData[];excluded?:string[] }>("/api/courses?view=private");
       if(session!==learnerSession) return [];
-      privateCourseRead = { userId, courses, unavailable: false, knowledge: last?.knowledge };
+      privateCourseRead = { userId, courses, excluded, unavailable: false, knowledge: last?.knowledge };
       return courses;
     } catch (error) {
       if(session!==learnerSession) return [];
@@ -147,7 +148,7 @@ async function loadBrowserPrivateCourses(userId: string) {
       if (attempt === 0 && transient) continue;
       console.warn("Private course list unavailable", error instanceof ApiRequestError ? error.status : "network");
       const courses = transient ? last?.courses ?? [] : [];
-      privateCourseRead = { userId, courses, unavailable: true, knowledge: transient ? last?.knowledge : undefined };
+      privateCourseRead = { userId, courses, excluded:last?.excluded, unavailable: true, knowledge: transient ? last?.knowledge : undefined };
       return courses;
     }
   }
@@ -181,7 +182,7 @@ async function hydrateCatalog(userId?: string, publication?: Awaited<ReturnType<
   domainGovernanceRepository.hydrate(knowledge.governance);
   domainGovernanceService.reloadFromRepository();
   await Promise.all([
-    courseRepository.hydrate(userId, publishedCourses && { courses: [...new Map([...publishedCourses.courses, ...privateCourses].map(course=>[course.course.id,course])).values()] }),
+    courseRepository.hydrate(userId, publishedCourses && { courses: availablePublishedCourses(publishedCourses.courses,privateCourses,privateState?.excluded) }),
     microLearningRepository.hydrate(userId, snapshot?.micro as { paths: MicroLearningPath[] } | undefined),
   ]);
   if(session!==learnerSession) return null;

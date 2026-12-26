@@ -1,4 +1,4 @@
-import {standardAuthoringIds} from "../_lib/courseAuthoringScope.js";
+import {standardAuthoringCatalog} from "../_lib/courseAuthoringScope.js";
 import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {saveClassReview} from "../_lib/reviewDecision.js";
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
@@ -577,22 +577,22 @@ export default handleApi(async (req, res) => {
     return;
   }
   if (op === "owned-courses") {
-    const courses = data(
+    const owned = data(
       await db
         .from("courses")
         .select("id,title,lifecycle,target_outcome,class_scoped")
         .eq("author_user_id", actor)
         .order("created_at", { ascending: false }),
     ) ?? [];
-    const ids = courses.map(c => c.id);
     // Keep unassigned standard maintenance separate from the owned shelf.
     // The optional management list only narrows an existing reading projection.
     const maintenance=preview && req.query.scope==="management" ? (await maintainedText(db,actor)).map(({title,courseId,authority})=>({
       title,courseId,canEdit:authority.canEdit,expiresAt:authority.maintenance.expiresAt,remaining:authority.maintenance.remaining,
     })) : [];
-    const management=req.query.scope==="management" ? {
-      actor,...(maintenance.length?{maintenance}:{}),standardIds:await standardAuthoringIds(db,actor),
-    } : {};
+    const catalog=req.query.scope==="management" ? await standardAuthoringCatalog(db,actor) : undefined;
+    const management=catalog ? {actor,...(maintenance.length?{maintenance}:{}),...catalog} : {};
+    const courses=catalog ? owned.filter(c=>c.class_scoped || catalog.standardIds.includes(c.id)) : owned;
+    const ids = courses.map(c => c.id);
     if (!ids.length) { json(res, 200, { ...management,courses: [] }); return; }
     const [drafts, editions] = await Promise.all([
       db.from("course_authoring_drafts")

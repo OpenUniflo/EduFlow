@@ -1,3 +1,4 @@
+import type {CourseIssue} from "../runtime/courseAvailability";
 import { pointLabel } from "../classroom/labels";
 import { useEffect,useLayoutEffect,useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TeachingShelf, type CatalogCourse } from "./TeachingShelf";
@@ -9,7 +10,11 @@ import type { MockSession } from "@/features/auth/types";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import "./courseManagement.css";
 
+const issueLabel:Record<CourseIssue["reason"],string>={
+  curriculum:"缺少课程大纲",chapters:"还没有章节",lessons:"还没有课时",coverage:"课时尚未关联学习点",
+};
 export type TeachingList={
+  issues?:CourseIssue[];
   courses:CatalogCourse[];learningPoints?:boolean;actor?:string;standardIds?:string[];
   maintenance?:{courseId:string;title:string;canEdit:boolean;expiresAt:string;remaining:number}[];
 };
@@ -134,6 +139,14 @@ export function TeachingCatalog({
           {grants.map(item=><p key={item.courseId}>
             <Link to={"/teaching/courses/"+encodeURIComponent(item.courseId)}>{item.title}</Link>
             {" · "}{item.canEdit?"可修改课内文字":"只读"} · 有效至 <time dateTime={item.expiresAt}>{new Date(item.expiresAt).toLocaleString("zh-CN")}</time>
+          </p>)}
+        </section>}
+        {!!result.data?.issues?.length && <section className="ef-teach-review" aria-label="发布内容待核对">
+          <h2>发布内容待核对</h2>
+          {result.data.issues.map(item=><p key={item.courseId}>
+            <strong>{item.title}</strong> · {issueLabel[item.reason]}，学生暂时无法打开。
+            {item.hasDraft ? <Link to={"/teaching/courses/"+encodeURIComponent(item.courseId)}>打开已有草稿修复</Link>
+              : "没有可恢复的草稿，请联系课程管理员核对原版。"}
           </p>)}
         </section>}
         <TeachingShelf

@@ -1,7 +1,8 @@
 import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
 import { activateCourse } from "../_lib/courseMembership.js";
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
-import {platformEditions,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
+import {publishedRouteIssue} from "../../src/features/course/runtime/courseAvailability.js";
+import {platformEditions,projectCourseIdentity,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
 import { assertPublicPoints, validateReferenceEdits } from "../_lib/courseReferences.js";
 import {courseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
 import {planCPreview} from "../_lib/planCPreview.js";
@@ -312,8 +313,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const visible = courseRows.filter(row=>text(row,"course_type")==="standard" && !row.class_scoped &&
     text(row,"lifecycle")==="published" && (!courseId || text(row,"id")===courseId));
   const editing=courseId && request.query.view==="authoring";
-  if(editing && (!canManage || !user || !await courseAuthor(createServerSupabase(),user.id,courseId)))
-    throw unavailableDraft();
+  const editor=editing && courseId && canManage && user ? await courseAuthor(createServerSupabase(),user.id,courseId) : null;
+  if(editing && !editor)throw unavailableDraft();
   const editions = planCPreview() && visible.length ? await platformEditions(createServerSupabase(),editing?undefined:user?.id,
     visible.map(row=>text(row,"id"))) : new Map<string,import("../_lib/platformEdition.js").PlatformEdition>();
   const readableCourseRows = courseRows.filter((row) => {
@@ -346,20 +347,35 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     fetchAll(selectCourseRows("material_knowledge_coverages").order("course_id").order("id"),"Material coverages"),
     fetchAll(selectCourseRows("course_target_knowledge").order("course_id").order("knowledge_id"),"Course targets")
   ]);
+  const excluded:string[]=[];
+  let draftBase:{course:ReturnType<typeof projectCourseIdentity>;revision:string;editionMap?:unknown}|undefined;
   const runtimes = readableCourseRows.map((liveRow) => {
     const id=text(liveRow,"id");
     const edition=editions.get(id);
     const runtime=projectPlatformCourse(edition?.content.courses??liveRow,
       edition ? releaseTables.map(key=>edition.content[key]) : queries,edition?.course_map);
-    if(runtime)return runtime;
-    if (!planCPreview()) throw new Error(`Course ${id} has no curriculum`);
+    const issue=runtime?publishedRouteIssue(runtime):"curriculum";
+    if(!issue)return runtime;
+    const platform=liveRow.lifecycle==="published" && liveRow.course_type==="standard" && !liveRow.class_scoped;
+    if(!platform && !planCPreview())throw new Error(`Course ${id} has no curriculum`);
+    if(platform && editor && editor.course_id===id && editor.draft_revision>0 &&
+       request.query.resumeRevision===String(editor.draft_revision)){
+      const selected=edition?.content.courses??liveRow;
+      if(editor.revision!==selected.revision)throw new ApiError(409,"edition_changed","课程版本已更新，请重新打开。");
+      // Restore only an already authorised draft. Never serve a broken
+      // runtime or the teacher's draft to a learner as the public edition.
+      draftBase={course:projectCourseIdentity(selected),revision:editor.revision,editionMap:edition?.course_map};
+      return null;
+    }
+    if(onlyPrivate && edition)excluded.push(id);
     if (courseId || (creationBriefMessageId && optionalText(liveRow,"creation_brief_message_id")===creationBriefMessageId &&
         optionalText(liveRow,"owner_user_id")===user?.id))
       throw new ApiError(409,"course_structure_invalid","课程结构尚不完整，暂时无法打开。");
-    console.warn("course_catalog_missing_curriculum",{courseId:id});
+    console.warn("course_catalog_missing_"+issue,{courseId:id});
     return null;
   }).filter(runtime => runtime !== null);
   if (courseId) {
+    if(draftBase)return json(response,200,{draftBase});
     const runtime = runtimes.find((item) => item.course.id === courseId);
     if (!runtime) throw new ApiError(404, "course_not_found", "Course not found");
     json(response, 200, { course: runtime });
@@ -375,5 +391,5 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     json(response, 200, { course: runtime, courseId: runtime.course.id, lifecycle: runtime.course.lifecycle });
     return;
   }
-  json(response, 200, { courses: runtimes });
+  json(response, 200, { courses: runtimes, ...(excluded.length?{excluded}:{}) });
 });
