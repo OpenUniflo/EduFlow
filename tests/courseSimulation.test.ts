@@ -36,9 +36,14 @@ describe("A52/A55 read-only preview",()=>{
   });
   it("keeps a mastery gate distinct from a specified accepted practice",()=>{
     for(const condition of [{kind:"mastered"},{kind:"completed"},{kind:"accepted",taskId:"b"}] as const){
-      const preview=simulateCourse({...snapshot,relations:[{id:"link",source:"b",target:"c",
-        strength:"hard",condition}]},tasks,"c",1,[],{tasks:{b:"accepted"}});
+      const map={...snapshot,relations:[{id:"link",source:"b",target:"c",strength:"hard" as const,condition}]};
+      const facts={tasks:{b:"accepted" as const}};
+      const original=tasks.map(t=>t.id==="b"?{...t,acceptanceCriteria:["Original requirement"]}:t);
+      const preview=simulateCourse(map,original,"c",1,[],facts,{reviewable:["b"]});
       expect(preview.eligibility(tasks[2]).canStart).toBe(condition.kind!=="mastered");
+      expect(simulateCourse(map,tasks,"c",1,[],facts).eligibility(tasks[2]).canStart).toBe(false);
+      expect(simulateCourse(map,tasks,"c",1,[],facts,{reviewable:["b"]}).eligibility(tasks[2]).canStart).toBe(false);
+      expect(simulateCourse(map,original,"c",1,[],facts,{reviewable:[]}).eligibility(tasks[2]).canStart).toBe(false);
     }
   });
   it("A55 separates reading, base, added steps and starting without submission",()=>{
@@ -92,6 +97,7 @@ describe("A52/A55 read-only preview",()=>{
     const denied=simulateCourse(snapshot,tasks,"c",1,[],{}, {externalBlocks:["b"]});
     expect(denied.eligibility(tasks[1]).canStart).toBe(false);
     expect(denied.progress.nextTaskId).not.toBe("b");
+    expect(simulateCourse(snapshot,tasks,"c",1,[],{external:{b:true}},{externalBlocks:["b"]}).eligibility(tasks[1]).canStart).toBe(true);
     const study={...snapshot,chapters:[{...snapshot.chapters[0],nodes:[
       {...points[1],revisionId:"v1",tasks:[{...points[1].tasks[0],practiceOnly:false}]}]}]};
     const linked={...tasks[1],practicePointId:undefined,knowledge:[{id:"b",title:"B"}]};

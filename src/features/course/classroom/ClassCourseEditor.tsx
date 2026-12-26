@@ -10,7 +10,7 @@ import { setReadingRequirement } from "../authoring/readingRequirement";
 import { PointCopyEditor } from "../authoring/PointCopyEditor";
 import {MicroAuthoringEditor} from "../authoring/MicroAuthoringEditor";
 import {TeacherCoursePreview} from "./TeacherCoursePreview";
-import type {IssuedMicroVersion} from "../authoring/previewMicroChoices";
+import type {TeachingEdition} from "./simulationActivities";
 import {linkAssignment,planAssignmentUnlink} from "../authoring/assignmentEdit";
 import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
@@ -44,7 +44,6 @@ import type { CourseRuntimeData } from "../runtime/courseRuntime";
 import { courseMap,teachingOrder, type ClassCourseMap } from "./courseMap";
 import { ClassCourseCanvas } from "./ClassCourseCanvas";
 import {draftTask} from "./courseSimulation";
-import type { PracticeTask } from "./model";
 import {ClassTextEditor,type ClassTextScope} from "../authoring/ClassTextEditor";
 import {AuthoringAccess,useAuthoringAccess} from "../authoring/AuthoringAccess";
 import {classRequest,useClassData} from "./client";
@@ -135,24 +134,14 @@ function Editor({
   const [newName,setNewName]=useState<{after:string;title:string}>()
   const preview=params.has("student") || params.has("preview");
   const catalog=preview && platform && params.has("catalog") && !!base.editionMap;
-  const past=preview&&!catalog?Number(params.get("revision"))||0:0;
+  const version=preview && params.has("revision")?params.get("revision"):null;
+  const past=version && /^[1-9]\d*$/.test(version) && Number.isSafeInteger(Number(version))?Number(version):0;
+  const invalid=preview && ((params.has("catalog") && !catalog) ||
+    (version!==null && (!past || catalog)) || (params.has("classId") && !past));
   const classId=past?params.get("classId")??"":"";
-  const history=useClassData<{
-    map:ClassCourseMap; requirements?:ClassCourseMap; externalBlocks?:string[]; micro?:IssuedMicroVersion[]; tasks:(PracticeTask & {releaseId:string})[];
-    versions:number[]; classId:string; classes:{id:string;name:string}[];
-  }>("teaching-edition",{scope:"class",course:base.course.id,revision:String(past),classId},0,!!past,owner);
+  const history=useClassData<TeachingEdition>("teaching-edition",
+    {scope:"class",course:base.course.id,revision:String(past),classId},0,!!past && !invalid,owner);
   const issued=history.data;
-  const [,refreshPreview]=useState(0);
-  useEffect(()=>{
-    if (!issued?.micro?.length) return;
-    const repository=applicationServices.microLearningRepository;
-    const unsubscribe=repository.subscribe(()=>refreshPreview(value=>value+1));
-    const paths=issued.micro.filter(path=>path.available);
-    // The teacher may have just published these paths in the same session.
-    // DraftMicroPreview shows unavailable versions without substituting another path.
-    void repository.refreshIssued?.(owner,paths.length?paths:undefined).catch(()=>{});
-    return unsubscribe;
-  },[owner,issued]);
   const selectedClass=issued?.classes.find(c=>c.id===issued.classId);
   // Explicit class changes are encoded in the query. The latest published
   // class is the server default until the teacher chooses another one.
@@ -494,10 +483,11 @@ function Editor({
     </>
   );
   if(preview){
+    if(invalid)return <main className="cw-page">{tools}<p role="alert">无法确认所选预览范围，请重新选择课程版本。</p></main>;
     if(past && !issued)return <main className="cw-page">{tools}<p role={history.error?"alert":"status"}>
       {history.error||"正在读取班级发布版本…"}</p></main>;
     const snapshot=issued?.requirements??map;
-    const paths=[...new Set(snapshot.chapters.flatMap(c=>c.nodes.map(n=>n.id)))].flatMap(id=>
+    const paths=issued ? issued.paths : [...new Set(snapshot.chapters.flatMap(c=>c.nodes.map(n=>n.id)))].flatMap(id=>
       applicationServices.microLearningRepository.listPathsForKnowledge(id,{mode:"learn"})
         .filter(p=>p.status==="published" && (!p.courseId && p.scope==="global" ||
           ((past || catalog) && p.courseId===base.course.id && (!catalog || !p.classEdition)))));

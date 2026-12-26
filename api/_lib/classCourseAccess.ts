@@ -14,7 +14,7 @@ export function issuedMicroVersion(row:Record<string,unknown>) {
   };
 }
 
-type PositionPin={chapter_id:string;position:number;node_revision_id:string;knowledge_node_revisions:{node_id:string}};
+type PositionPin={chapter_id:string;position:number;node_revision_id:string;knowledge_node_revisions:{node_id:string}|{node_id:string}[]};
 type OriginalEdition={course_map:ClassCourseMap;class_course_point_positions:PositionPin[]};
 
 /** Before teaching order was frozen, a granted shared knowledge position
@@ -35,7 +35,7 @@ export function originalKnowledgeRequirements(edition:OriginalEdition) {
     const previous=revisions.get(node.id);
     const confirmed=Array.isArray(map.relations) && map.teaching===undefined && map.courseMicro===undefined && !node.practiceLinks &&
       typeof node.revisionId==="string" && pin?.node_revision_id===node.revisionId &&
-      pin.knowledge_node_revisions?.node_id===node.id && (!previous || previous===node.revisionId);
+      !Array.isArray(pin.knowledge_node_revisions) && pin.knowledge_node_revisions?.node_id===node.id && (!previous || previous===node.revisionId);
     if(node.revisionId)revisions.set(node.id,node.revisionId);
     if(points.get(node.id)!=="unknown")points.set(node.id,confirmed?"required":"unknown");
   }

@@ -143,7 +143,7 @@ export async function canStartIssuedPoints(db: DB,actor:string,release:IssuedRel
 // Older SQL upgrades can preserve a receipt and its placement even when
 // there is no complete runnable task. Do not manufacture the missing prompt,
 // inputs or standards, or let this delivery enter a new run.
-function readableIssuedTask(release:{task_id:string;course_id:string;requirements:unknown}) {
+export function issuedTaskComplete(release:{task_id:string;course_id:string;requirements:unknown}) {
   const task=release.requirements as PracticeTask;
   if(!task || task.id!==release.task_id || task.courseId!==release.course_id ||
      typeof task.title!=="string" || typeof task.description!=="string" || typeof task.expectedOutput!=="string" ||
@@ -152,8 +152,19 @@ function readableIssuedTask(release:{task_id:string;course_id:string;requirement
      !Array.isArray(task.acceptanceCriteria) || !Number.isInteger(task.minimumRuns) || !Array.isArray(task.cases) ||
      task.minimumRuns>0 && !task.cases.length ||
      !task.cases.every(item=>typeof item?.id==="string" && typeof item.name==="string" && "input" in item))
+    return false;
+  return true;
+}
+
+function readableIssuedTask(release:{task_id:string;course_id:string;requirements:unknown}) {
+  if(!issuedTaskComplete(release))
     throw new ApiError(409,"issued_task_incomplete","原发放的任务内容不完整，请联系教师核对题面。");
-  return task;
+  return release.requirements as PracticeTask;
+}
+
+export function browserReviewPolicy(){
+  return process.env.EDUFLOW_BROWSER_RUNTIME==="1" ? "enabled" :
+    process.env.VITE_EDUFLOW_BROWSER_RUNTIME==="true" ? "point" : "none";
 }
 
 export async function deliveryFor(db: DB, actor: string, id: string, withHistory = false) {
@@ -197,8 +208,8 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
       ...request,positionIssue:preview&&!validPlacement?(task.practicePointId?"damaged":"missing"):undefined,
       coverageValid:validPlacement,
       knowledgeStatuses: task.knowledge.map(n=>knowledge.find(k=>k.node_id===n.id)?.status),
-      browserReview:process.env.EDUFLOW_BROWSER_RUNTIME==="1" ||
-        (process.env.VITE_EDUFLOW_BROWSER_RUNTIME==="true" && task.knowledge.length>0 &&
+      browserReview:browserReviewPolicy()==="enabled" ||
+        (browserReviewPolicy()==="point" && task.knowledge.length>0 &&
           await issuedReviewOnly(db,actor,r.course_id,r.draft_revision,ids)),
     });
   const currentRound = round(r.round_id);

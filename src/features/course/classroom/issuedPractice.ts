@@ -6,6 +6,22 @@ import type { CourseAccess } from "./courseRelease.js";
 
 type Scope = ReadonlyMap<string, {scope?:string}>;
 
+export function activePointScope(graph:KnowledgeGraph) {
+  return new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
+}
+
+// An explicitly issued practical task may itself be the first activity for a
+// class-authored node. This only permits starting the review flow. It never
+// declares the covered knowledge learned or bypasses a required Learn path.
+export function reviewOnlyTargets(ids: string[], graph: KnowledgeGraph, acquired: Set<string>, required: Set<string>) {
+  return ids.length > 0 && ids.every(id => {
+    if (acquired.has(id)) return true;
+    const node = graph.nodes.find(n => n.id === id);
+    return node?.scope === "user" && node.status === "active" && !required.has(id) &&
+      !graph.edges.some(edge => edge.target === id && edge.strength === "hard" && !acquired.has(edge.source));
+  });
+}
+
 function pointsReady(ids:readonly string[],active:Scope,map:ClassCourseMap,
   acquired:ReadonlySet<string>,required:ReadonlySet<string>,blocked:ReadonlySet<string>) {
   return ids.length>0 && ids.every(id=>{
@@ -18,7 +34,7 @@ function pointsReady(ids:readonly string[],active:Scope,map:ClassCourseMap,
 
 export function issuedPointReady(ids:readonly string[],graph:KnowledgeGraph,map:ClassCourseMap,
   acquired:ReadonlySet<string>,completed:ReadonlySet<string>,requiredPaths:ReadonlySet<string>,blocks?:ReadonlySet<string>) {
-  const active=new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
+  const active=activePointScope(graph);
   const blocked=blocks ?? teachingGaps(map.relations??[],{completed,mastered:new Set(),accepted:new Map()}).blocked;
   return pointsReady(ids,active,map,acquired,requiredPaths,blocked);
 }

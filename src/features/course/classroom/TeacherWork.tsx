@@ -2,7 +2,7 @@ import {SelectedResults} from "../practice/SelectedResults";
 import {ReviewQueueControls} from "../review/ReviewControls";
 import {filterReviews,reviewStatusLabel} from "../review/reviewQueue";
 import {PlatformReviews} from "../review/PlatformReviews";
-import {TeacherTaskPreview} from "./TeacherTaskPreview";
+import {IssuedTaskPreview} from "./TeacherTaskPreview";
 import { CaseInput, TaskBrief } from "./PublishPanel";
 import { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -25,7 +25,7 @@ function Notice({ error }: { error?: string }) {
 }
 export function SubmissionsPage({owner}:{owner:string}) {
   const [query, setQuery] = useSearchParams();
-  const [preview, setPreview] = useState<{ task: PracticeTask; version: number; classId: string }>();
+  const [preview, setPreview] = useState<{ taskId:string;version:number;roundId:string }>();
   const { data, error } = useClassData<{ groups: PracticeGroup[] }>(
     "groups",{},0,query.get("source")!=="platform",owner,
   );
@@ -43,7 +43,9 @@ export function SubmissionsPage({owner}:{owner:string}) {
   const inCourse=groups?.filter(g=>g.courseId===group?.courseId)??[];
   const inClass=inCourse.filter(g=>g.classId===group?.classId);
 
-  if (preview && group && preview.classId===group.classId && preview.task.courseId===group.courseId && preview.task.id===group.taskId) return <TeacherTaskPreview draft={preview.task} initialClassId={preview.classId} initialRelease={preview.version} close={()=>setPreview(undefined)} />;
+  if (preview && group && preview.roundId===(group.roundId??"") && preview.taskId===group.taskId)
+    return <IssuedTaskPreview owner={owner} course={group.courseId} task={group.taskId}
+      roundId={preview.roundId} revision={preview.version} close={()=>setPreview(undefined)} />;
   return (
     <main className="cw-page cw-roster">
       <Link className="cw-back" to={query.get("course") ? "/teaching/courses/"+query.get("course")+"?"+new URLSearchParams({task:query.get("task") ?? "",node:query.get("node") ?? ""}) : "/teaching"}>
@@ -72,7 +74,7 @@ export function SubmissionsPage({owner}:{owner:string}) {
             {([["课程",groups,g=>g.courseId,g=>g.courseTitle],["班级",inCourse,g=>g.classId,g=>g.className],["任务",inClass,g=>g.taskId,g=>g.taskTitle]] as [string,PracticeGroup[],(g:PracticeGroup)=>string,(g:PracticeGroup)=>string][]).map(([name,options,id,label])=>
               <label key={name}>{name}<select aria-label={name} value={id(group)} onChange={e=>chooseGroup(options.find(g=>id(g)===e.target.value)!.id)}>{[...new Map(options.map(g=>[id(g),label(g)])).entries()].map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>)}
             </div></details>}
-          <Roster key={owner+group.id} group={group} onPreview={(task, version) => setPreview({ task, version, classId: group.classId })} />
+          <Roster key={owner+group.id} group={group} onPreview={(task, version) => setPreview({taskId:task.id,version,roundId:group.roundId??""})} />
         </>
       )}</>}
     </main>

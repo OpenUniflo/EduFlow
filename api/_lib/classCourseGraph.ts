@@ -1,5 +1,5 @@
-import {issuedPracticeRules,issuedPointReady} from "../../src/features/course/classroom/issuedPractice.js";
-export {issuedPointReady};
+import {issuedPracticeRules,issuedPointReady,activePointScope,reviewOnlyTargets} from "../../src/features/course/classroom/issuedPractice.js";
+export {issuedPointReady,reviewOnlyTargets};
 import { satisfiesTeachingPrerequisite } from "../../src/shared/learning/teachingPrerequisites.js";
 import { classPointProgress, type PointDelivery } from "./classPointProgress.js";
 import type { CourseAccess } from "../../src/features/course/classroom/courseRelease.js";
@@ -198,16 +198,17 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
   });
 }
 
-// An explicitly issued practical task may itself be the first activity for a
-// class-authored node. This only permits starting the review flow. It never
-// declares the covered knowledge learned or bypasses a required Learn path.
-export function reviewOnlyTargets(ids: string[], graph: KnowledgeGraph, acquired: Set<string>, required: Set<string>) {
-  return ids.length > 0 && ids.every(id => {
-    if (acquired.has(id)) return true;
-    const node = graph.nodes.find(n => n.id === id);
-    return node?.scope === "user" && node.status === "active" && !required.has(id) &&
-      !graph.edges.some(edge => edge.target === id && edge.strength === "hard" && !acquired.has(edge.source));
+export async function legacyRequiredPoints(db:ClassDB,courseId:string,ids:string[]) {
+  const rows=await readPointBatches(ids,async batch=>{
+    const paths=()=>db.from("micro_learning_paths").select("knowledge_id")
+      .in("knowledge_id",batch).eq("mode","learn").eq("required",true).eq("status","published").order("id");
+    const [global,course]=await Promise.all([
+      allRows(paths().is("course_id",null),"Read legacy shared requirements"),
+      allRows(paths().eq("course_id",courseId),"Read legacy course requirements"),
+    ]);
+    return [...global,...course];
   });
+  return [...new Set(rows.map(row=>String(row.knowledge_id)))];
 }
 
 export async function resolveIssuedGate(db: ClassDB, actor: string, courseId: string, revision: number, ids: string[],
@@ -215,8 +216,7 @@ export async function resolveIssuedGate(db: ClassDB, actor: string, courseId: st
   const [course,result,paths]=await Promise.all([
     db.from("courses").select("class_scoped").eq("id",courseId).maybeSingle(),
     db.from("class_course_editions").select("course_map").eq("course_id",courseId).eq("revision",revision).maybeSingle(),
-    context ? {data:[],error:null} : db.from("micro_learning_paths").select("knowledge_id,course_id")
-      .in("knowledge_id",ids).eq("mode","learn").eq("required",true).eq("status","published")
+    context ? [] : legacyRequiredPoints(db,courseId,ids)
   ]);
   const source=dataOrThrow(course.data,course.error,"Class course scope");
   if (!source || (!source.class_scoped && !context)) return {ready:false};
@@ -231,13 +231,13 @@ export async function resolveIssuedGate(db: ClassDB, actor: string, courseId: st
   // A grant freezes requirements, never authorization. Only legacy callers
   // without an edition resolve the current library's learning paths.
   const required = context ? (context.grant.micro??[]).filter(p=>p.required).map(p=>p.pointId)
-    : (dataOrThrow(paths.data,paths.error,"Class learning requirements") ?? [])
-    .filter(row => !row.course_id || row.course_id === courseId).map(row=>row.knowledge_id);
+    : paths;
   const acquired = new Set(acquiredClassKnowledge(statuses));
   if (context) {
     const {grant, rows, currentRevision} = context;
     if (grant.courseId!==courseId || grant.revision!==revision) return {ready:false};
-    const progress=classPointProgress(actor,grant,map,rows,currentRevision,acquired,masteredClassKnowledge(statuses));
+    const scope=activePointScope(graph);
+    const progress=classPointProgress(actor,grant,map,rows,currentRevision,acquired,masteredClassKnowledge(statuses),scope);
     const blocks=new Set(progress.blocked);
     if(ids.some(id=>blocks.has(id)))return {ready:false,blocked:true};
     const completed = new Set(progress.learned);
@@ -247,7 +247,6 @@ export async function resolveIssuedGate(db: ClassDB, actor: string, courseId: st
       if(!ids.every(id=>map.chapters.some(ch=>ch.nodes.some(n=>n.id===id && n.readingRequired && !n.revisionId)))) return {ready:false};
       return {ready:issuedPointReady(ids,graph,map,new Set(),completed,new Set(),blocks)};
     }
-    const scope=new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
     return issuedPracticeRules(map,grant,acquired,scope)(ids,blocks,context.practiceTaskId);
   }
   return {ready:reviewOnlyTargets(ids,graph,acquired,new Set(required))};

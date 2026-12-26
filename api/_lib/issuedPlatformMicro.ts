@@ -51,6 +51,23 @@ export async function readGlobalCopyPaths(server: SupabaseClient, node: string) 
   return projectPaths(paths);
 }
 
+/** Only verified locations supplied by an author-scoped release read. This
+ * is a content projection, independent of any learner's progress or choices. */
+export async function readTeachingPaths(server:SupabaseClient,issued:readonly {
+  available:boolean;pointId:string;id:string;revision:number;required:boolean;sourceCourseId?:string;
+}[]) {
+  const allowed=new Map(issued.filter(row=>row.available).map(row=>[row.id,row]));
+  const rows=await readPointBatches([...allowed.keys()],batch=>allRows(server.from("micro_learning_paths")
+    .select("*,micro_units(*,micro_steps(*))").in("id",batch)
+    .eq("mode","learn").eq("status","published").order("id"),"Read issued preview activities"));
+  return projectPaths(rows.filter(row=>{
+    const permit=allowed.get(String(row.id));
+    return permit && row.knowledge_id===permit.pointId && row.revision===permit.revision &&
+      (row.course_id??undefined)===permit.sourceCourseId && row.scope===(permit.sourceCourseId?"course":"global") &&
+      row.required===permit.required;
+  }));
+}
+
 function projectPaths(paths: Row[]) {
   return paths.map((path) => ({
     revision: Number(path.revision),

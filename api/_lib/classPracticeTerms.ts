@@ -21,8 +21,13 @@ export function frozenPracticeEdition(course:string,revision:number,map:ClassCou
 
 export function releasedRule(row:IssuedRow,edition:ReturnType<typeof frozenPracticeEdition>|undefined,publication:boolean,requirements?:unknown):CompletionRule {
   const r=row.class_task_releases;
+  if(r.id!==row.release_id || r.round_id!==row.round_id)return {source:"unknown"};
+  return releaseRule(r,edition,publication,requirements);
+}
+
+export function releaseRule(r:FrozenRelease,edition:ReturnType<typeof frozenPracticeEdition>|undefined,publication:boolean,requirements?:unknown):CompletionRule {
   if(!edition || edition.course!==r.course_id || edition.revision!==r.draft_revision || !r.task_id || !r.class_id || !r.course_id ||
-     !r.id || r.id!==row.release_id || !r.round_id || r.round_id!==row.round_id ||
+     !r.id || !r.round_id ||
      r.taskKey!==r.task_id || (r.courseKey!=null && r.courseKey!==r.course_id))return {source:"unknown"};
   const {map,positions}=edition;
   const points=positions.get(r.task_id);

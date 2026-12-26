@@ -16,6 +16,7 @@ export type PointDelivery = ClassPracticeDelivery & IssueScope & {
 export function classPointProgress(
   actor:string, grant:CourseAccess, snapshot:ClassCourseMap, rows:readonly PointDelivery[],
   currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
+  scope?:Parameters<typeof issuedPracticeRules>[3],
 ) {
   const positions=practicePositions(snapshot);
   const readyTasks=new Map<string,string>();
@@ -32,7 +33,7 @@ export function classPointProgress(
   const times=new Map<string,PointTimes>();
   const accepted = new Map<string,Set<string>>();
   const targets=new Map<string,Set<string>>();
-  const check=issuedPracticeRules(snapshot,grant,acquired);
+  const check=issuedPracticeRules(snapshot,grant,acquired,scope);
   const dependencies=snapshot.teaching?.assignmentDependencies??[];
   const points=new Map<string,typeof snapshot.chapters[number]["nodes"]>();
   for (const chapter of snapshot.chapters) for(const node of chapter.nodes) {
