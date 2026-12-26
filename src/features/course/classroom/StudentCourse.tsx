@@ -167,7 +167,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const originalReceipt=params.get("receiptId");
   const originalTask=params.get("station")?.replace(/^assignment:/,"");
   if(originalReceipt!==null && (!originalReceipt || !originalTask || !point || !("taskId" in here) ||
-    params.get("point")!==point.id || here.taskId!==originalTask ||
+    params.get("point")!==point.id || params.get("station")!=="assignment:"+here.taskId ||
+    ["point","chapter","station","lesson","position","task","receipt","receiptId"].some(key=>params.getAll(key).length>1) ||
     (requested && (requested!==deliveryId || receipt!==originalReceipt))))
     return <main className="cw-page"><p role="alert">无法在当前位置查看指定提交。</p>
       <button onClick={()=>navigate(entry.returnTo)}>返回{entry.label}</button></main>;

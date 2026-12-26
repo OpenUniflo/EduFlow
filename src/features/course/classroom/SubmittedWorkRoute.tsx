@@ -1,4 +1,5 @@
 import {SelectedResults} from "../practice/SelectedResults";
+import {matchesOrigin,practiceOrigin} from "@/shared/learning/courseLocations";
 import {practiceLifecycle,submittedRun} from "@/shared/learning/practiceLifecycle";
 import {withdrawReceipt} from "./practiceCommands";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
@@ -73,6 +74,20 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
     // single-delivery fallback use the list returned with this receipt.
     const selected = versions?.find(item => item.id === id);
     if (!selected && !entry.versions.some(item => item.id === id)) return;
+    const place=fromPoint?practiceOrigin(query):undefined;
+    // Within a delivery its authorized position cannot change. A different
+    // round must prove the same point and lesson in the same edition.
+    if (place && fromPoint && ((!selected || selected.delivery===expectedDelivery) ||
+      (selected.revision===current?.revision && selected.positions?.filter(p=>matchesOrigin(p,place)).length===1))) {
+      const target=selected?.delivery??entry.submission.delivery_id;
+      const next=new URLSearchParams(query);
+      next.set("task",target);
+      next.set("receiptId",id);
+      next.set("receipt",id);
+      next.delete("run");
+      navigate({pathname:"/classwork/"+encodeURIComponent(target)+"/course",search:next.toString()},{replace:true,state:location.state});
+      return;
+    }
     const work = selected?.workflows?.[0];
     const path = teacher
       ? teacherSubmissionUrl(id, undefined, context)
@@ -93,7 +108,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       finally {setBusy(false);}
     }}>撤回提交</button>{problem&&<p role="alert">{problem}</p>}</div>:null;
   const submittedRuns = entry?.submission.runs;
-  const requestedRun = query.get("run");
+  const requestedRun = query.getAll("run").length>1?"":query.get("run");
   const run = submittedRun(submittedRuns,requestedRun);
   if (audit || (entry && requestedRun!==null && !run))
     return <main className="cw-page"><button onClick={back}>{backLabel}</button>
@@ -135,14 +150,21 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const canonical = target(workflowId, submissionId, run?.runId);
   // Old bookmarks, alternate cases, and prior attempts may point to a different
   // work identity. The authorized receipt supplies the definitive work and run IDs.
-  if (location.pathname + location.search !== canonical) return <Navigate replace to={canonical} state={location.state}/>;
+  // A scoped receipt stays on its course route, including on reload. The
+  // course rechecks that placement and this component rechecks the receipt.
+  if (!fromPoint && location.pathname + location.search !== canonical)
+    return <Navigate replace to={canonical} state={location.state}/>;
 
   // Only the explicit canvas action opts out of opening submission details.
   return <SubmittedWorkflow showResult={location.state?.showResult !== false} key={submissionId} entry={entry} run={run} backLabel={backLabel} onBack={back}
     withdrawal={withdrawal} taskVersions={versions}
     onRun={id => {
       const selected = entry.submission.runs.find(item => item.runId === id);
-      if (selected) navigate(target(selected.document.definition.workflowId, submissionId, id), {replace:true, state:location.state});
+      if (!selected) return;
+      const next=new URLSearchParams(query);
+      next.set("run",id);
+      navigate(fromPoint ? {search:next.toString()} : target(selected.document.definition.workflowId, submissionId, id),
+        {replace:true,state:location.state});
     }}
     onVersion={openVersion}
     grade={teacher ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={result.reload}/> : undefined}/>;

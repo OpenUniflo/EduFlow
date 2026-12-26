@@ -81,14 +81,16 @@ function DeliveryTask({owner,deliveryId,close,delivery,refresh}:{
   owner:string;deliveryId:string;close():void;delivery:PracticeDelivery;refresh():void;
 }) {
   const [params]=useSearchParams();
+  const receipt = params.get("receipt");
+  if (receipt !== null) return receipt
+    ? <SubmittedWorkRoute key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>
+    : <p role="alert">无法找到指定提交。</p>;
   if (delivery.task.mode === "instruction") {
-    const receipt = params.get("receipt");
-    if (receipt) return <SubmittedWorkRoute key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
     return <AnswerTask key={[owner,deliveryId,delivery.releaseId].join(":")} d={delivery} owner={owner} close={close}/>;
   }
-  if(!params.has("receipt")&&delivery.latest&&deliveryActions(delivery).viewOnly)
+  if(delivery.latest&&deliveryActions(delivery).viewOnly)
     return <ResultTask key={delivery.latest.id} d={delivery} owner={owner} close={close} refresh={refresh}/>;
-  if((delivery.task.guidance??delivery.task.rubric)&&!params.get("receipt"))return <AssessedTask owner={owner} d={delivery} close={close} refresh={refresh}/>
+  if(delivery.task.guidance??delivery.task.rubric)return <AssessedTask owner={owner} d={delivery} close={close} refresh={refresh}/>
   return (
     <TaskWorkspace
       owner={owner}
@@ -141,9 +143,7 @@ function TaskWorkspace({
   useEffect(() => {
     if (inspect) detailRef.current?.scrollIntoView({ block: "start" });
   }, [inspect]);
-  const [query] = useSearchParams();
   const navigate = useNavigate();
-  const receiptId = query.get("receipt");
   useEffect(() => {
     let live = true;
     void readOrMigratePracticeDraft(owner, d)
@@ -434,7 +434,6 @@ function TaskWorkspace({
     setActive(undefined);
     setCurrentWorkRefresh((value) => value + 1);
   }
-  if (receiptId) return <SubmittedWorkRoute owner={owner} submissionId={receiptId} expectedDelivery={d.id}/>;
   if(active?.run && !linked.matches(active.run))return <main className="cw-page">
     <p role="alert">任务或引用版本已失效，请重新选择。</p>
     <button onClick={leaveWorkflow}>返回任务</button>
