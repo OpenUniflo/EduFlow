@@ -18,6 +18,11 @@ create function private.open_class_practice_issue() returns trigger
 language plpgsql security definer set search_path='' as $$
 begin
   if tg_op='INSERT' or old.release_id is distinct from new.release_id then
+    -- Remember a displaced pre-upgrade delivery without fabricating bindings.
+    if tg_op='UPDATE' then
+      insert into private.class_practice_issues(delivery_id,release_id,peers)
+        values(old.id,old.release_id,'{}') on conflict do nothing;
+    end if;
     insert into private.class_practice_issues(delivery_id,release_id,opening)
       values(new.id,new.release_id,pg_current_xact_id()) on conflict do nothing;
   end if;
@@ -48,18 +53,25 @@ begin
   -- issued round of this source task. Never pair the ordinals of two tasks.
   with choices as (
     select d.id,d.release_id,r.task_id,d.id=any(pending) fresh,
-      dense_rank() over (partition by r.task_id order by (d.id=any(pending)) desc,rd.opened_at desc) priority
+      dense_rank() over (partition by r.task_id order by (d.id=any(pending)) desc,
+        case when not d.id=any(pending) then rd.ordinal end desc) priority
     from public.class_task_deliveries d
     join public.class_task_releases r on (r.id,r.round_id)=(d.release_id,d.round_id)
     join public.class_task_rounds rd on (rd.class_id,rd.course_id,rd.task_id,rd.round_id)
       =(r.class_id,r.course_id,r.task_id,r.round_id)
     where d.student_id=p_student
       and (r.class_id,r.course_id,r.draft_revision)=(p_class,p_course,p_revision)
+  ), received as (
+    -- A release to classmates is not evidence that this learner received it.
+    select d.id,d.release_id from public.class_task_deliveries d where d.student_id=p_student
+    union
+    select i.delivery_id,i.release_id from private.class_practice_issues i
+      join public.class_task_deliveries d on d.id=i.delivery_id where d.student_id=p_student
   ), candidates as (
     select task_id,jsonb_build_array(id,release_id) pair,
-      fresh and not exists(select from public.class_task_releases other
+      fresh and not exists(select from received own join public.class_task_releases other on other.id=own.release_id
          where (other.class_id,other.course_id,other.draft_revision,other.task_id)
-           =(p_class,p_course,p_revision,c.task_id) and other.id<>c.release_id) first_issue
+           =(p_class,p_course,p_revision,c.task_id) and (own.id,own.release_id)<>(c.id,c.release_id)) first_issue
     from choices c where priority=1
       and not exists(select from choices rival where rival.task_id=c.task_id and rival.priority=1 and rival.id<>c.id)
   )
