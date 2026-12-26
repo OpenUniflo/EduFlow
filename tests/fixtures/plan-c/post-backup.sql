@@ -15,7 +15,7 @@ begin
   select course_map into strict edition from public.class_course_editions
     where course_id=a.course_id and revision=a.revision;
   perform public.publish_class_course(teacher,a.class_id,a.course_id,a.revision,edition,
-    '[{"id":"practice","mode":"instruction","title":"Sample task","acceptanceCriteria":["Complete"]}]',
+    '[{"id":"practice","mode":"instruction","title":"Sample task","completionCriterion":"submitted","acceptanceCriteria":["Complete"]}]',
     'update',array[a.student_id],gen_random_uuid(),'{"practice":null}');
   select * into strict d from public.visible_class_deliveries where student_id=a.student_id;
   perform public.start_class_delivery(a.student_id,d.id,d.release_id);

@@ -1,10 +1,11 @@
+import {completionLabel,type CompletionCriterion} from "@/shared/learning/assignmentCompletion";
 import type { AssessmentWork } from "@/shared/learning/assessmentResources";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 
 type Gap={node_id:string;id:string|null;version:number|null;title:string;teaching:boolean;independent_check:boolean;work?:AssessmentWork[]};
 type WorkflowDelivery={id:string;title:string;submissionMode?:"definition"|"runs"|"proofs"|"results";requirement?:string;minimumRuns:number;cases:string[]};
-type Report={total:number;workflowDeliveries?:WorkflowDelivery[];releaseReviewed?:boolean;digest:string;gaps:Gap[];teaching?:number;independentChecks?:number;works?:number};
+type Report={total:number;completionTerms?:{id:string;title:string;completionCriterion:CompletionCriterion}[];workflowDeliveries?:WorkflowDelivery[];releaseReviewed?:boolean;digest:string;gaps:Gap[];teaching?:number;independentChecks?:number;works?:number};
 type Question={prompt:string;options:string[];correct:number;reason:string};
 type ResourceDraft={id:string;items:Array<{id:string;title:string;lesson:string;practice:Question;check:Question|null;work:string;needsTeaching:boolean;needsCheck:boolean}>};
 type Suggestion={lesson:string;assessment:string;passCondition:string};
@@ -51,6 +52,10 @@ export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,o
   return <section aria-label="个性化学习资源检查">
     <h3>个性化学习资源检查</h3>
     {report ? <p role="status">{report.total ? `已检查 ${report.total} 项，${report.gaps.length} 项待补。` : report.releaseReviewed?"已核对本次发布的学习要求。":"课程尚无可检查的目标。"}</p> : !error && <p role="status">正在核对教学活动、自测与作品评分…</p>}
+    {!!report?.completionTerms?.length && <section aria-label="实践完成条件">
+      <h4>实践完成条件</h4>
+      {report.completionTerms.map(task=><p key={task.id}><strong>{task.title}</strong> · {completionLabel(task.completionCriterion)}</p>)}
+    </section>}
     {!!report?.workflowDeliveries?.length && <section aria-label="工作流提交要求">
       <h4>工作流提交要求</h4>
       {report.workflowDeliveries.map(task=><p key={task.id}><strong>{task.title}</strong> · {task.requirement ?? (task.submissionMode==="definition"

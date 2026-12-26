@@ -25,7 +25,12 @@ declare
   access_id uuid;
   first_read timestamptz;
   snapshot jsonb;
-  tasks jsonb := '[{"id":"practice","title":"Sample task","acceptanceCriteria":["Complete"]}]';
+  tasks jsonb := '[{"id":"practice","title":"Sample task","completionCriterion":"submitted","acceptanceCriteria":["Complete"]}]';
+  planned jsonb := '[
+    {"id":"practice","title":"Sample task","completionCriterion":"submitted"},
+    {"id":"left","title":"Left","completionCriterion":"submitted"},
+    {"id":"right","title":"Right","completionCriterion":"submitted"},
+    {"id":"target","title":"Target","completionCriterion":"submitted"}]';
   item jsonb := jsonb_build_object('id',point,'title','Sample point','description','Sample reading');
 begin
   if exists(select 1 from unnest(array['anon','authenticated']) browser
@@ -41,7 +46,8 @@ begin
   insert into public.courses(id,title,description,revision,author_user_id,class_scoped,lifecycle)
     values(course,'Sample course','','1',teacher,true,'draft');
   insert into public.course_authoring_drafts(course_id,author_user_id,schema_version,payload)
-    values(course,teacher,2,jsonb_build_object('classPointVersion',1,'state',jsonb_build_object('addedKnowledgeCandidates',jsonb_build_array(item))));
+    values(course,teacher,2,jsonb_build_object('classPointVersion',1,'state',jsonb_build_object('addedKnowledgeCandidates',jsonb_build_array(item)),
+      'previewRuntime',jsonb_build_object('assignments',planned)));
   if not exists(select from public.class_draft_map_points where viewer_id=teacher and node_id=point)
     or exists(select from public.class_draft_map_points where viewer_id<>teacher and node_id=point)
     or exists(select from public.class_map_points where node_id=point)
@@ -49,7 +55,8 @@ begin
     raise exception 'Draft visible outside author or missing from author map';
   end if;
   snapshot := jsonb_build_object('title','Sample course','chapters',jsonb_build_array(jsonb_build_object(
-    'id','ch','nodes',jsonb_build_array(item || '{"content":"Sample reading","readingRequired":true,"tasks":[{"id":"practice","title":"Sample task"}],"materials":[]}'::jsonb))));
+    'id','ch','nodes',jsonb_build_array(item || '{"content":"Sample reading","readingRequired":true,"materials":[]}'::jsonb
+      || jsonb_build_object('tasks',planned)))));
   insert into public.knowledge_nodes(id,title,description,node_type,mastery_criteria,scope,provenance,current_revision_id,status)
     values(shared_point,'Sample shared','New','conceptual','[]','global','[]',shared_point||':r2','active');
   insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
@@ -394,10 +401,10 @@ begin
     artifact jsonb:='{"version":1,"workflowId":"sample","revision":1,"pack":{"format":"eduflow.workflow","version":2,
       "root":{"definition":{"nodes":[]}},"children":[]}}';
     contract jsonb:='[
-      {"id":"practice","title":"Source","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}]}},
-      {"id":"left","title":"Left","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}],
+      {"id":"practice","title":"Source","completionCriterion":"submitted","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}]}},
+      {"id":"left","title":"Left","completionCriterion":"submitted","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}],
         "references":[{"taskId":"practice","outputId":"work","required":true,"input":"workflow"}]}},
-      {"id":"right","title":"Right","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}],
+      {"id":"right","title":"Right","completionCriterion":"submitted","outputContract":{"outputs":[{"id":"work","name":"Work","type":"workflow"}],
         "references":[{"taskId":"practice","outputId":"work","required":true,"input":"workflow"}]}}
     ]';
   begin
@@ -441,8 +448,8 @@ begin
     combined uuid;
     payload jsonb := '{"type":"text","value":"Sample result"}';
     contract jsonb := '[
-      {"id":"practice","title":"Source","outputContract":{"outputs":[{"id":"answer","name":"Answer","type":"text","field":"answer"},{"id":"second","name":"Second","type":"text","field":"second"}]}},
-      {"id":"target","title":"Target","mode":"instruction","outputContract":{"outputs":[{"id":"answer","type":"text","field":"answer","name":"Answer"}],"references":[{"taskId":"practice","outputId":"answer","required":true,"input":"answer"}]}}
+      {"id":"practice","title":"Source","completionCriterion":"submitted","outputContract":{"outputs":[{"id":"answer","name":"Answer","type":"text","field":"answer"},{"id":"second","name":"Second","type":"text","field":"second"}]}},
+      {"id":"target","title":"Target","completionCriterion":"submitted","mode":"instruction","outputContract":{"outputs":[{"id":"answer","type":"text","field":"answer","name":"Answer"}],"references":[{"taskId":"practice","outputId":"answer","required":true,"input":"answer"}]}}
     ]';
   begin
     if has_function_privilege('authenticated','public.practice_outputs_for(uuid,uuid,uuid,uuid)','execute')

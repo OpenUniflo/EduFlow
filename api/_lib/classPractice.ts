@@ -52,6 +52,7 @@ export function buildClassTasks(
       ...compiled.settings,
       ...(compiled.outputContract ? {outputContract:compiled.outputContract} : {}),
       id: a.id,
+      ...(a.completionCriterion!==undefined?{completionCriterion:a.completionCriterion}:{}),
       courseId: runtime.course.id,
       courseTitle: runtime.course.title,
       title: a.title,

@@ -12,7 +12,7 @@ import {issuedPlatformMicro,readCourseMicroPaths} from "./issuedPlatformMicro.js
 import {assertPublicPoints,assertSharedEdgesIntact,publishedBase,resolveReferences} from "./courseReferences.js";
 import {caseSchema} from "../../src/features/workflow/domain/v2/files.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
-import {platformTasks,releaseRelations} from "./platformTasks.js";
+import {draftCriterionIssues,missingCriterion,platformTasks,releaseRelations} from "./platformTasks.js";
 import {stableJson} from "../../src/features/course/classroom/assessment.js";
 import { chapterScope } from "../../src/features/course/classroom/chapterScope.js";
 import { releaseContent, releaseIssues } from "../../src/features/course/classroom/courseRelease.js";
@@ -148,9 +148,15 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   if(open && !valid)
     throw new ApiError(422,"invalid_chapter_scope","请核对开放章节，确保包含必修前置学习点和同一任务关联的所有学习点。");
   const candidatesForRelease = open ? source.tasks.filter(t=>inScope.has(t.id)) : source.tasks;
+  const pendingCriteria=draftCriterionIssues(state,runtime);
   if(open) source.excluded=source.excluded.filter(t=>inScope.has(t.id));
   source.tasks = [];
   for (const task of candidatesForRelease) {
+    if(pendingCriteria.has(task.id)){
+      source.excluded.push({id:task.id,title:task.title,node:task.practicePointId??task.knowledge[0].id,
+        field:"completion",reason:missingCriterion});
+      continue;
+    }
     if (task.mode === "instruction") { source.tasks.push(task); continue; }
     if((task.guidance??task.rubric)?.source==="choose"){
       const issue=templateIssue(task)

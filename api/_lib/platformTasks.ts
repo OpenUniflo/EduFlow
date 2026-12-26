@@ -1,4 +1,4 @@
-import { DEFAULT_PRACTICE_CRITERION, type CompletionCriterion } from "../../src/shared/learning/assignmentCompletion.js";
+import { DEFAULT_PRACTICE_CRITERION, resolveCompletionCriterion, type CompletionCriterion } from "../../src/shared/learning/assignmentCompletion.js";
 import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap";
 import {z} from "zod";
 import {publicTask} from "../../src/features/course/classroom/assessment.js";
@@ -18,60 +18,83 @@ export const releaseRelations=z.array(z.object({
     ]).optional(),
   }));
 const criterion=z.enum(["submitted","accepted"]);
+type TermTask={id:string;completionCriterion?:unknown};
 const draftTasks=z.object({assignments:z.array(z.object({
-  id, completionCriterion:criterion.optional(), pointPlacement:z.unknown().optional(),
+  id,completionCriterion:z.unknown().optional(),pointPlacement:z.unknown().optional(),
 })).optional()});
 
-// Save the decision in both draft representations before the release digest
-// and the SQL comparison with the locked draft. Never infer it on historical reads.
-export function pinDraftCriteria(payload:{state:unknown;previewRuntime:unknown}, previous:unknown,
-  published?:ClassCourseMap, firstDraft=false) {
-  const invalid=()=>new ApiError(422,"draft_practice_criterion","请核对任务的完成标准后重新保存课程。");
-  function tasks(value:unknown) {
-    const result=draftTasks.safeParse(value);
-    if(!result.success)throw invalid();
-    return result.data.assignments??[];
+function tasks(value:unknown){
+  const result=draftTasks.safeParse(value);
+  if(!result.success)throw invalidCriterion();
+  return result.data.assignments??[];
+}
+function invalidCriterion(){
+  return new ApiError(422,"draft_practice_criterion","请核对任务的完成标准后重新保存课程。");
+}
+export function hasUnmarkedPractice(runtime:unknown){
+  return tasks(runtime).some(task=>task.completionCriterion==null);
+}
+function indexed(tasks:readonly TermTask[]){
+  const byId=new Map<string,unknown[]>();
+  for(const task of tasks){
+    const values=byId.get(task.id)??[];
+    values.push(task.completionCriterion);
+    byId.set(task.id,values);
   }
+  return new Map([...byId].map(([id,values])=>[id,resolveCompletionCriterion(values)]));
+}
+
+// Two draft representations can disagree after an import. Do not let an
+// incidental title edit resolve that disagreement by choosing either one.
+export function readDraftCriteria(payload:Record<string,unknown>){
+  const frozen=indexed([...(payload.state?tasks(payload.state):[]),...(payload.previewRuntime?tasks(payload.previewRuntime):[])]);
+  function project(part:unknown){
+    const draft=part as {assignments?:TermTask[]}|undefined;
+    if(!draft?.assignments)return part;
+    return {...draft,assignments:draft.assignments.map(task=>{
+      const rule=frozen.get(task.id);
+      return rule && rule.source!=="unknown"?{...task,completionCriterion:rule.criterion}:task;
+    })};
+  }
+  return {state:project(payload.state),previewRuntime:project(payload.previewRuntime)};
+}
+
+// Save a single decision in both draft representations before computing the
+// release digest. A placement or a renamed task alone cannot establish novelty.
+export function pinDraftCriteria(payload:{state:unknown;previewRuntime:unknown},previous:unknown,
+  published?:ClassCourseMap,firstDraft=false,existing:readonly TermTask[]=[]){
   const saved=previous as {state?:unknown;previewRuntime?:unknown}|undefined;
-  const prior=new Map<string,CompletionCriterion|undefined>();
-  for(const chapter of published?.chapters??[]) for(const node of chapter.nodes) for(const task of node.tasks) {
-    if(prior.get(task.id)!=="accepted") prior.set(task.id,task.completionCriterion);
-  }
-  for(const part of [saved?.state,saved?.previewRuntime]) {
-    if(!part)continue;
-    for(const task of tasks(part)) {
-      if(task.completionCriterion || !prior.has(task.id))prior.set(task.id,task.completionCriterion);
-    }
-  }
-  const criteria=new Map<string,CompletionCriterion>();
-  const state=tasks(payload.state);
-  const runtime=tasks(payload.previewRuntime);
-  const combined=[...state,...runtime];
-  for(const task of combined) {
-    if(!task.completionCriterion)continue;
-    const other=criteria.get(task.id);
-    if(other && other!==task.completionCriterion)throw invalid();
-    criteria.set(task.id,task.completionCriterion);
-  }
+  const prior=indexed([...(saved?.state?tasks(saved.state):[]),...(saved?.previewRuntime?tasks(saved.previewRuntime):[])]);
+  const base=indexed([...existing,...(published?.chapters.flatMap(ch=>ch.nodes.flatMap(node=>node.tasks))??[])]);
+  const state=tasks(payload.state),runtime=tasks(payload.previewRuntime);
   const authored=new Set(state.map(task=>task.id));
-  for(const task of combined) {
-    if(criteria.has(task.id))continue;
-    const pinned=prior.get(task.id);
-    if(pinned)criteria.set(task.id,pinned);
-    // Placement-only tasks are new to Plan C. An unmarked coverage imported
-    // from a legacy curriculum must not silently switch to submission credit.
-    else if(task.pointPlacement ||
-      (authored.has(task.id) && !prior.has(task.id) && (saved?.previewRuntime || published || firstDraft)))
-      criteria.set(task.id,DEFAULT_PRACTICE_CRITERION);
+  const placement=new Set(runtime.filter(task=>task.pointPlacement).map(task=>task.id));
+  const criteria=new Map<string,CompletionCriterion>();
+  for(const [id,current] of indexed([...state,...runtime])){
+    if(current.source==="conflict")throw invalidCriterion();
+    const old=prior.get(id);
+    const original=old && old.source!=="unknown"?old:base.get(id);
+    const selected=current.criterion??original?.criterion;
+    if(selected)criteria.set(id,selected);
+    else if(!old && !base.has(id) && (firstDraft || saved?.previewRuntime || published)
+      && (authored.has(id) || placement.has(id)))criteria.set(id,DEFAULT_PRACTICE_CRITERION);
   }
-  function apply(part:unknown) {
-    const draft=part as {assignments?:{id:string}[]};
+  function apply(part:unknown){
+    const draft=part as {assignments?:TermTask[]};
     if(!draft.assignments)return part;
     return {...draft,assignments:draft.assignments.map(task=>criteria.has(task.id)
       ? {...task,completionCriterion:criteria.get(task.id)} : task)};
   }
   return {...payload,state:apply(payload.state),previewRuntime:apply(payload.previewRuntime)};
 }
+
+export function draftCriterionIssues(state:{assignments?:readonly TermTask[]},runtime:{assignments:readonly TermTask[]}){
+  const checked=indexed([...(state.assignments??[]),...runtime.assignments]);
+  return new Set(runtime.assignments.filter(task=>!task.completionCriterion ||
+    !checked.get(task.id)?.criterion).map(task=>task.id));
+}
+
+export const missingCriterion="完成标准待核对。请明确选择有效提交或评价通过，保存草稿后再发布。";
 
 const schema=z.object({
   assignments:z.array(z.object({
@@ -104,10 +127,9 @@ export function platformTasks(runtime:unknown, scope?:{
   const points=new Set(curriculumCoverages.map(row=>row.nodeId));
   for (const task of assignments) {
     const links=assignmentCoverages.filter(c=>c.assignmentId===task.id);
-    // Never publish a stale pre-normalization draft or import using
-    // inconsistent implicit criteria. A save freezes the missing setting.
-    if(task.pointPlacement && !task.completionCriterion)
-      throw new ApiError(422,"draft_practice_criterion","请先核对实践完成标准并重新保存，再发布或导入。");
+    if((task.pointPlacement || links.length) && !task.completionCriterion)
+      throw new ApiError(422,"draft_practice_criterion","任务“"+(task.title?.trim()||task.id)+"”"+missingCriterion,
+        {taskId:task.id,field:"completion"});
     if(task.pointPlacement && (links.length || !points.has(task.pointPlacement.nodeId)))throw invalid();
     if (links.some(link=>!points.has(link.nodeId))) throw invalid();
   }

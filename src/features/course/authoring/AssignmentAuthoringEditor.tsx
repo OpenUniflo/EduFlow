@@ -1,4 +1,4 @@
-import { DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
+import { completionCriterion, completionLabel, DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { settingsSchema } from "../classroom/practiceSettings";
 import { classroomSubmissionLabel } from "../classroom/labels";
@@ -30,7 +30,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const [criteria, setCriteria] = useState(focus?.acceptanceCriteria.join("\n") ?? "");
   const [minutes, setMinutes] = useState(String(focus?.estimatedMinutes ?? 20));
   const [contract,setContract]=useState<OutputContract>(focus?.outputContract ?? {outputs:[],references:[]});
-  const [needsReview,setNeedsReview]=useState(focus?.completionCriterion==="accepted");
+  const [criterion,setCriterion]=useState(focus?completionCriterion(focus.completionCriterion):DEFAULT_PRACTICE_CRITERION);
   const [practiceOnly, setPracticeOnly] = useState(!!focus?.pointPlacement);
   const [required, setRequired] = useState(focus?.pointPlacement?.required ?? coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.required ?? true);
   const [role, setRole] = useState<AssignmentCoverageRole>(coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.role ?? "assess");
@@ -51,6 +51,8 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const modal = useRef<HTMLDialogElement>(null);
   const [dirty, markDirty] = useState(false), [confirmClose, askClose] = useState(false), [saving, setSaving] = useState(false);
   const modalMode = !!dialog, initialField = dialog?.field;
+  const needsConfirmation=!!focus && !completionCriterion(focus.completionCriterion);
+  const editsCompletion=!!dialog && (!!dialog.allowCriterion || needsConfirmation);
   useLayoutEffect(() => {
     const el=modal.current;
     if (!modalMode || !el) return;
@@ -83,7 +85,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
       requirements: splitLines(requirements),
       expectedOutput: expectedOutput.trim(),
       acceptanceCriteria: studio?settings.guidance!.criteria.map(c=>[c.name.trim(),c.description.trim()].filter(Boolean).join(" · ")):splitLines(criteria),
-      completionCriterion:dialog?.allowCriterion ? (needsReview ? "accepted" : DEFAULT_PRACTICE_CRITERION) : focus?.completionCriterion,
+      completionCriterion:editsCompletion ? criterion : focus?.completionCriterion,
       ...(practiceOnly ? {pointPlacement:{nodeId:knowledgeId, required}} : {}),
       mode: workflow?"workflow":"instruction",
       ...(workflow?{workflowTemplateId:template,classPractice:settings}:{}),
@@ -92,16 +94,17 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     const coverage: AssignmentCoverage = { id: `${assignmentId}:coverage:${knowledgeId}`, assignmentId, nodeId: knowledgeId, role, required };
     setSaving(true);
     try {
-    const next=applyAssignmentEdit(assignments,coverages,assignment,coverage,!!editId,!!dialog?.allowCriterion);
+    const next=applyAssignmentEdit(assignments,coverages,assignment,coverage,!!editId,editsCompletion);
     const saved=await onChange(next.assignments,next.coverages);
     if (saved===false || (dialog && !saved)) {setError("草稿未保存，请核对后再试。");askClose(false);return;}
     if(dialog){dialog.close();return;}
     } catch (e) {setError((e as Error).message);askClose(false);return;} finally {setSaving(false);}
     if (focus) return;
-    setEditId("");setSettings(fresh());
+    setEditId("");setSettings(fresh());setCriterion(DEFAULT_PRACTICE_CRITERION);
     setTitle(""); setDescription(""); setRequirements(""); setExpectedOutput(""); setCriteria("");
   };
   const edit = (assignment: CourseAssignment) => {
+    setCriterion(completionCriterion(assignment.completionCriterion));
     setEditId(assignment.id);setTitle(assignment.title);setDescription(assignment.description);setExpectedOutput(assignment.expectedOutput);
     setCriteria(assignment.acceptanceCriteria.join("\n"));setRequirements(assignment.requirements.join("\n"));setMinutes(String(assignment.estimatedMinutes??20));
     setWorkflow(assignment.mode==="workflow");setTemplate(assignment.workflowTemplateId??"");setSettings(taskSettings(assignment.classPractice,assignment.acceptanceCriteria));
@@ -120,8 +123,9 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const requirementsFields = <div className="course-authoring-inline-actions">
         {!practiceOnly && <label>与学习点的关系<select value={role} onChange={(event) => setRole(event.target.value as AssignmentCoverageRole)}><option value="practice">练习</option><option value="apply">应用</option><option value="assess">考查</option></select></label>}
         <label>预计用时（分钟）<input type="number" min="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} aria-label="预计分钟" /></label>
-        {dialog?.allowCriterion && required && <label>完成条件
-          <select value={needsReview?"accepted":"submitted"} onChange={event=>setNeedsReview(event.target.value==="accepted")}>
+        {editsCompletion && <label>完成条件
+          <select data-field="completion" value={criterion??""} onChange={event=>setCriterion(completionCriterion(event.target.value))}>
+            {!criterion && <option value="" disabled>待核对，请在发布前选择</option>}
             <option value="submitted">有效提交</option><option value="accepted">评价通过</option>
           </select>
         </label>}
@@ -135,7 +139,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     <label>输出要求<textarea data-field="output" value={expectedOutput} onChange={e=>setExpectedOutput(e.target.value)} placeholder="列出学生应输出的内容和格式" /></label>
     {placement}
     {outputEditor}
-    <details><summary>提交要求与学习点设置</summary>
+    <details open={initialField==="completion" || needsConfirmation || undefined}><summary>提交要求与学习点设置</summary>
       <label>提交要求<textarea value={requirements} onChange={(event) => setRequirements(event.target.value)} placeholder="要求：每行一项" /></label>
       {requirementsFields}
     </details></>}/>
@@ -186,12 +190,14 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     <div className="cw-task-scroll">{content??fields}</div>
     {!studio && preview && <Modal title={title || "未命名任务"} close={() => showPreview(false)}>
       {!workflow && <p className="cw-practice-notice">{dialog.allowCriterion ? "学生可提交文字或链接，教师可按评价标准批阅。" : draftPracticeNotice}</p>}
+      {editsCompletion && <p>{completionLabel(criterion)}</p>}
       <h3>任务说明</h3><p>{description || "暂未填写"}</p>
       <h3>提交要求</h3><p>{requirements || "暂未填写"}</p>
       <h3>预期产出</h3><p>{expectedOutput || "暂未填写"}</p>
       <h3>{workflow?"任务要求":"评价标准"}</h3><p>{criteria || "暂未填写"}</p>
     </Modal>}
     {preview&&studio&&settings.guidance&&<Modal title={title||"未命名任务"} close={()=>showPreview(false)}>
+      {editsCompletion && <p>{completionLabel(criterion)}</p>}
       <h3>任务说明</h3><p>{description}</p><h3>输出要求</h3><p>{expectedOutput}</p><p>{requirements}</p>
       {settings.submissionMode && <><h3>提交内容</h3><p>{classroomSubmissionLabel(settings)}</p></>}
       {settings.resource&&<><h3>参考资料</h3><p>{settings.resource}</p></>}

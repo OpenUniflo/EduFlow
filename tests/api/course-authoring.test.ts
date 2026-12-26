@@ -26,7 +26,7 @@ const previewRuntime = {
   materials: [], materialKnowledgeCoverages: [], curriculumSequences: []
 };
 
-function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", owner="teacher") {
+function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", owner="teacher", imported:Row[]=[]) {
   const writes = vi.fn();
   const course = {id:"course",author_user_id:owner,course_type:"standard",class_scoped:false,lifecycle:"draft"};
   const db = {
@@ -42,6 +42,7 @@ function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", own
     },
     from(table: string) {
       if(table === "courses") return queryResult([course]);
+      if(table === "course_assignments")return queryResult(imported);
       if(table === "profiles") return queryResult([{id:actor,role:actor==="teacher"?"teacher":"admin"}]);
       if(table === "knowledge_nodes") return queryResult([publishedPoint("knowledge")]);
       if(table === "knowledge_edges" || table === "micro_learning_paths") return queryResult([]);
@@ -140,6 +141,25 @@ describe("course authoring lifecycle validation", () => {
       }
     }
     expect(task).not.toHaveProperty("completionCriterion");
+  });
+
+  it("distinguishes an imported assignment from a new task on a first author save",async()=>{
+    const assignments=[{id:"prior",title:"Renamed"},{id:"known"},{id:"new"}];
+    const server=serverFor(null,vi.fn(),"teacher","teacher",[
+      {course_id:"course",id:"prior",completion_criterion:null},
+      {course_id:"course",id:"known",completion_criterion:"accepted"},
+      {course_id:"another",id:"new",completion_criterion:"accepted"},
+    ]);
+    createServerSupabase.mockReturnValue(server);
+    const recorder=responseRecorder();
+    await handler({method:"PUT",query:{courseId:"course"},headers:{},body:{
+      state:{...state,pointReferences:{},assignments},previewRuntime:{...previewRuntime,assignments},expectedRevision:0,
+    }} as unknown as VercelRequest,recorder.response);
+    expect(recorder.statusCode()).toBe(200);
+    const payload=server.writes.mock.calls[0][0].payload;
+    const expected=preview?[assignments[0],{...assignments[1],completionCriterion:"accepted"},
+      {...assignments[2],completionCriterion:"submitted"}]:assignments;
+    for(const part of [payload.state,payload.previewRuntime])expect(part.assignments).toEqual(expected);
   });
 
   it("checks the administrator against ownership before accepting a draft", async () => {

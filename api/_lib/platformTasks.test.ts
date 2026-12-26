@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {pinDraftCriteria,platformTasks} from "./platformTasks";
+import {draftCriterionIssues,pinDraftCriteria,platformTasks,readDraftCriteria} from "./platformTasks";
 
 const base={curriculumCoverages:[{nodeId:"p"}]};
 const task={id:"a",mode:"instruction",pointPlacement:{nodeId:"p",required:true},completionCriterion:"accepted",
@@ -92,7 +92,15 @@ it("rejects ambiguous imports and preserves legacy settings when pinning a draft
   const previewRuntime={...base,assignments:[unmarked]};
   expect(()=>platformTasks(previewRuntime)).toThrow(/完成标准/);
   const save=(state:unknown,previous?:unknown)=>pinDraftCriteria({state,previewRuntime},previous);
-  expect(save({})).toMatchObject({previewRuntime:{assignments:[{completionCriterion:"submitted"}]}});
+  expect(pinDraftCriteria({state:{},previewRuntime},undefined,undefined,true))
+    .toMatchObject({previewRuntime:{assignments:[{completionCriterion:"submitted"}]}});
+  expect(save({})).toMatchObject({previewRuntime});
+  expect(save({},{previewRuntime})).toMatchObject({previewRuntime});
+  expect(draftCriterionIssues({},previewRuntime)).toEqual(new Set(["a"]));
+  const conflict={state:{assignments:[task]},previewRuntime:{assignments:[{...task,completionCriterion:"submitted"}]}};
+  expect(draftCriterionIssues(conflict.state,conflict.previewRuntime)).toEqual(new Set(["a"]));
+  expect(readDraftCriteria(conflict)).toEqual({state:{assignments:[unmarked]},previewRuntime:{assignments:[unmarked]}});
+  expect(readDraftCriteria({state:conflict.state,previewRuntime})).toMatchObject({previewRuntime:{assignments:[task]}});
   expect(save({assignments:[task]})).toMatchObject({previewRuntime:{assignments:[{completionCriterion:"accepted"}]}});
   expect(()=>pinDraftCriteria({state:{assignments:[task]},previewRuntime:{assignments:[
     {...task,completionCriterion:"submitted"}]}},undefined)).toThrow(/完成标准/);
@@ -102,6 +110,8 @@ it("rejects ambiguous imports and preserves legacy settings when pinning a draft
   const pinned=pinDraftCriteria({state:both,previewRuntime:both},{previewRuntime:{assignments:[legacy]}});
   expect(pinned.state).toEqual({assignments:[legacy,{...next,completionCriterion:"submitted"}]});
   expect(pinned.previewRuntime).toEqual(pinned.state);
+  expect(()=>platformTasks({...base,assignments:[legacy],assignmentCoverages:[{assignmentId:"prior",nodeId:"p",required:true}]}))
+    .toThrow(/完成标准待核对/);
   const first={state:{assignments:[next]},previewRuntime:both};
   expect(pinDraftCriteria(first,undefined,undefined,true).previewRuntime).toEqual(pinned.state);
   expect(pinDraftCriteria(first,undefined).previewRuntime).toEqual(both);

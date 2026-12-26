@@ -1,5 +1,6 @@
 import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
 import {learnerPracticeBrief} from "../practice/practiceModel";
+import {completionLabel} from "@/shared/learning/assignmentCompletion";
 import {releaseIssueMessage} from "../learningPoints/dependencies";
 import { classroomSubmissionLabel, pointLabel } from "./labels";
 import {newPointAudience,type ClassPointAudience} from "./courseRelease";
@@ -278,6 +279,7 @@ export function PublishPanel({
                       {t.title}
                     </label>}
                     {(review || taskId) && <strong>{t.title}</strong>}
+                    {preview.data?.issues && <small>{completionLabel(t.completionCriterion)}</small>}
                     {tasks.includes(t) && (snapshot||groups.data) && targets.map(target=>{
                       const group=groupFor(target.id,t.id);
                       return <small key={target.id}>{target.name} · {group ?

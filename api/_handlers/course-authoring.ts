@@ -1,7 +1,7 @@
 import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
 import { readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
 import {buildCourseRelease} from "../_lib/courseRelease.js";
-import { pinDraftCriteria, platformTasks } from "../_lib/platformTasks.js";
+import { hasUnmarkedPractice, pinDraftCriteria, platformTasks, readDraftCriteria } from "../_lib/platformTasks.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { publishedBase, validateReferenceEdits } from "../_lib/courseReferences.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
@@ -11,7 +11,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { readCourseActivityGaps, suggestCourseActivities } from "../_lib/courseActivityProposals.js";
-import { dataOrThrow } from "../_lib/query.js";
+import { allRows, dataOrThrow } from "../_lib/query.js";
 
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
@@ -118,7 +118,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     ]);
     const row = dataOrThrow(result.data as Row | null, result.error, "Authoring draft read");
     if (!row) { json(response, 200, { draft: null, baseMicroPaths }); return; }
-    const payload = row.payload as Record<string, unknown>;
+    const stored=row.payload as Record<string,unknown>;
+    const payload=author.class_scoped || planCPreview()?readDraftCriteria(stored):stored;
     json(response, 200, { draft: { state: payload.state, previewRuntime: payload.previewRuntime, revision: Number(row.revision), updatedAt: text(row, "updated_at") }, baseMicroPaths });
     return;
   }
@@ -140,11 +141,20 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         (body.state as CourseAuthoringDraftState).openChapterIds!==undefined))
       throw new ApiError(409,"preview_draft","预览版草稿只能在预览版中保存。");
     const requested=body.state as CourseAuthoringDraftState;
+    const prior=(current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state;
+    const revision=requested.baseRevision??prior?.baseRevision;
     const base=platformPreview && author.course_type==="standard" && author.lifecycle==="published"
-      ? await publishedBase(server,courseId,requested.baseRevision) : undefined;
-    const firstDraft = !current && author.lifecycle==="draft" && !requested.baseRevision;
-    const payload = checkRefs || platformPreview ? pinDraftCriteria(raw,current?.payload,base?.map,firstDraft) : raw;
-    const previous = (current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state ?? base?.state;
+      ? await publishedBase(server,courseId,revision) : undefined;
+    const firstDraft=!current && author.lifecycle==="draft" && !revision;
+    // A catalog import or reactivation may already have course tasks even
+    // though the author has never created an overlay for this course.
+    const existing=(platformPreview || author.class_scoped) && firstDraft && hasUnmarkedPractice(raw.previewRuntime)
+      ? (await allRows(server.from("course_assignments").select("id,completion_criterion").eq("course_id",courseId)
+        .order("id"),"Existing practice terms")).map(a=>({id:String(a.id),completionCriterion:a.completion_criterion}))
+      : [];
+    const payload=author.class_scoped || platformPreview
+      ? pinDraftCriteria(raw,current?.payload,revision?base?.map:undefined,firstDraft,existing) : raw;
+    const previous=prior??base?.state;
     if(previous?.baseRevision && requested.baseRevision && requested.baseRevision!==previous.baseRevision)
       throw new ApiError(409,"authoring_draft_conflict","草稿基版已变化，请重新核对。");
     if (Number(current?.revision ?? 0) !== expectedRevision)

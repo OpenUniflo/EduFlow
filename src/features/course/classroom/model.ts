@@ -9,7 +9,7 @@ import type {
 } from "@/features/workflow/domain/v2/types";
 
 export type PracticeCase = { id: string; name: string; description?:string; expected?:JsonValue; input: JsonValue };
-export type TaskExclusion = {id:string; title:string; node:string; field:"knowledge"|"type"|"description"|"output"|"criteria"|"template"|"cases"; reason:string};
+export type TaskExclusion = {id:string; title:string; node:string; field:"knowledge"|"type"|"description"|"output"|"criteria"|"completion"|"template"|"cases"; reason:string};
 export type TaskGuidance = {
   source: "preset" | "choose";
   criteria: { id:string; name:string; description:string }[];
@@ -18,6 +18,7 @@ export type TaskGuidance = {
  * adapters retain their original terms. New work always chooses explicitly. */
 export type PracticeSettings = { submissionMode?:"definition"|"runs"|"proofs"|"results"; resultFields?:ResultField[]; includeDefinition?:boolean; cases: PracticeCase[]; minimumRuns: number; guidance?:TaskGuidance; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
 export type PracticeTask = PracticeSettings & {
+  completionCriterion?:import("../../../shared/learning/assignmentCompletion").CompletionCriterion;
   mode?: "instruction" | "workflow";
   outputContract?: import("../learningPoints/outputContract").OutputContract;
   id: string;
