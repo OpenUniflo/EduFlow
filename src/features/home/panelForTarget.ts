@@ -23,7 +23,7 @@ export function panelForTarget(target: AssistantObjectTarget): RightPanel {
       courseId: target.courseId,
       assignmentId: target.assignmentId,
       title: assignment?.title ?? "实践任务",
-      ...(target.attemptId ? { attemptId: target.attemptId } : {})
+      ...(target.attemptId ? { attemptId: target.attemptId } : target.advice?{advice:target.advice}:{})
     };
   }
   if (target.kind === "material") {

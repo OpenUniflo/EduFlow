@@ -65,6 +65,7 @@ export function ClassCourseCanvas({
   selected,
   placement,
   selectedTask,
+  nextPractice,
   practicePlan,
   receiptCounts,
   studentView = false,
@@ -98,6 +99,7 @@ export function ClassCourseCanvas({
   close(): void;
   selected: string;
   selectedTask?: string;
+  nextPractice?: ReactNode;
   pending?: ReactNode;
   practicePlan?: StudentPractice;
   receiptCounts?: {submitted:number;accepted:number;total:number};
@@ -362,6 +364,7 @@ export function ClassCourseCanvas({
             </Suspense>
           ) : (
             <ClassTrail
+              nextPractice={nextPractice}
               practicePlan={practicePlan}
               optional={optional}
               pointsOnly={pointsOnly} route={route}

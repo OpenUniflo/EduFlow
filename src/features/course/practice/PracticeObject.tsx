@@ -1,3 +1,4 @@
+import {adviceKey,adviceOrigin,assignedPracticePlaces,platformNextPractice,practiceAddressPath,practiceAdvice,type PracticeAdvice} from "../path/platformNextPractice";
 import {verifyCaseHistory} from "./verifyCaseHistory";
 import {SubmittedCases} from "./SubmittedCases";
 import {ResultChoices,SelectedResults} from "./SelectedResults";
@@ -71,7 +72,7 @@ type LoadedResult = AssignmentResult;
 
 const emptyDraft: PracticeDraft = { note: "", link: "", attachmentIds: [], attachmentNames: [] };
 type EvaluationPhase = "idle" | "evaluating" | "done" | "failed" | "handed_off";
-type NextStep = { title: string; minutes?: number; nodeId?: string; resourceKind: string; resourceId?: string; microPathId?: string };
+export type PracticeNextStep = { advice?:PracticeAdvice;title: string; minutes?: number; nodeId?: string; resourceKind: string; resourceId?: string; microPathId?: string };
 
 export type PracticeObjectProps = {
   session: MockSession;
@@ -89,7 +90,9 @@ export type PracticeObjectProps = {
   /** First-segment / chapter completion is a template conversation event, never a model call. */
   onResultPassed?: (attemptId: string) => void;
   /** The Home panel keeps Micro in the conversation card instead of navigating to immersive. */
-  onOpenNextStep?: (step: { nodeId?: string; resourceKind: string; resourceId?: string; microPathId?: string; title: string }) => void;
+  onOpenNextStep?: (step:PracticeNextStep) => void;
+  advice?:PracticeAdvice;
+  onAddress?(location:PracticeAdvice):void;
 };
 
 /** Shared confirmation overlay used by submit and withdraw in this object. */
@@ -150,26 +153,87 @@ export function PracticeObject(props:PracticeObjectProps){
   const [params]=useSearchParams();
   const selected=props.attemptId??params.get("attemptId");
   const origin=coursePreviewEnabled && props.size==="immersive"?practiceOrigin(params):undefined;
+  if(selected!=null && (["attemptId","resultId","actionRunId"].some(key=>params.getAll(key).length>1) ||
+    (params.has("attemptId") && params.get("attemptId")!==selected)))
+    return <p className="ef-practice-empty" role="alert">无法核对这项历史提交，请从记录中重新选择。</p>;
   // Historical reads are independent of today's editable course, workflow
   // bindings, draft autosave, navigation and evaluation side effects.
   if(selected!=null) return <SelectedAttempt {...props}
     key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,selected,origin,params.get("actionRunId"),params.get("resultId")])}
     attemptId={selected} resultId={params.get("resultId")??undefined} actionRunId={params.get("actionRunId")??undefined}/>;
-  if(params.has("actionRunId") && (origin || params.getAll("actionRunId").length!==1 || !params.get("actionRunId")?.trim()))
+  if(params.has("actionRunId") && (origin || props.advice || params.getAll("actionRunId").length!==1 || !params.get("actionRunId")?.trim()))
     return <p className="ef-practice-empty" role="alert">行动执行记录不可用，请从原路线重新选择。</p>;
-  if(origin){
-    const runtime=applicationServices.courseRepository.getCourse(props.courseId);
-    const assignment=runtime?.assignments.find(a=>a.id===props.assignmentId);
-    const valid=assignment && runtime && runtime.revision===origin.edition &&
-      (assignment.pointPlacement?assignment.pointPlacement.nodeId===origin.point:
-        runtime.assignmentCoverages.some(p=>p.assignmentId===assignment.id && p.nodeId===origin.point)) &&
-      pointAddresses(runtime).some(p=>matchesOrigin({...p,pointId:p.id},origin));
-    if(!valid)return <main className="ef-practice-page"><section className="ef-practice-disabled">
-      <p role="alert">无法在指定版本和位置打开这项实践。</p>
-      <Button size="32" variant="secondary" onClick={props.onReturn??props.onClose}>返回</Button>
-    </section></main>;
+  const address=coursePreviewEnabled && props.size==="panel"?props.advice:
+    coursePreviewEnabled && params.has("recommended")?{
+      edition:params.getAll("recommended").length===1 && params.get("recommended")==="1"?origin?.edition??"":"",
+      point:origin?.point??"",chapterId:params.has("chapter")?origin?.chapter:undefined,lessonId:origin?.lesson,positionId:origin?.position}:undefined;
+  return <PracticeVisit {...props} address={address} original={origin}
+    key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,params.get("actionRunId")])}/>;
+}
+
+/** Resolve before mounting autosave, editing or evaluation. A later successful
+ * submission stays on the same object, independent of the new suggestion. */
+function PracticeVisit({address,original,...props}:PracticeObjectProps & {
+  address?:PracticeAdvice;original?:ReturnType<typeof practiceOrigin>;
+}){
+  const [params,setParams]=useSearchParams();
+  const location=useLocation();
+  const {session,courseId,assignmentId,size}=props;
+  const runtime=applicationServices.courseRepository.getCourse(courseId);
+  const scope=JSON.stringify([session.userId,courseId,assignmentId,runtime?.revision,adviceKey(address)]);
+  const [resolved,setResolved]=useState<{scope:string;plan?:import("@/shared/learning/navigation").NavigationPlan}>();
+  const plan=resolved?.scope===scope?resolved.plan:undefined;
+  const recommended=!!address && !address.direct && !!address.edition && !!address.point &&
+    address.edition===runtime?.revision;
+  useEffect(()=>{
+    if(!recommended)return;
+    let live=true;
+    void applicationServices.learnerStateService.inspectNavigation(courseId).then(
+      plan=>{if(live)setResolved({scope,plan});},()=>{if(live)setResolved({scope});});
+    return ()=>{live=false;};
+  },[recommended,scope,courseId]);
+  const close=props.onReturn??props.onClose;
+  const classes=size==="immersive"?"ef-practice-page":"ef-practice-empty";
+  if(recommended && resolved?.scope!==scope)
+    return <div className={classes} role="status">正在核对课程版本和建议任务…</div>;
+  const target=address && plan && runtime && plan.nextAction.resourceId===assignmentId?
+    platformNextPractice(runtime,plan,address):undefined;
+  const direct=address?.direct ? adviceOrigin(address):original;
+  const valid=direct && runtime && runtime.revision===direct.edition &&
+    assignedPracticePlaces(runtime,assignmentId,direct.point,address?"advice":"explicit").some(p=>matchesOrigin(p,direct));
+  if(address && !address.direct ? !target : direct && !valid)
+    return <div className={classes}><section className="ef-practice-disabled">
+      <p role="alert">{!address || address.direct?"无法在指定版本和位置打开这项实践。":
+        !address.edition?"暂时无法核对课程版本，请从课程手动选择任务。":
+        "这条学习建议已失效或暂时不可用，请回到课程核对当前任务。"}</p>
+      <Button size="32" variant="secondary" onClick={close}>{address?"返回重新选择":"返回"}</Button>
+    </section></div>;
+  function select(next:PracticeAdvice){
+    if(size==="panel"){props.onAddress?.(next);return;}
+    const query=practiceAddressPath(courseId,assignmentId,next).split("?")[1];
+    setParams(query,{replace:true,state:location.state});
   }
-  return <CurrentPractice {...props} key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,params.get("actionRunId")])}/>;
+  if(target && target.links.length>1)return <div className={classes}>
+    <section className="ef-practice-disabled">
+      <strong>选择「{target.title}」的学习位置</strong>
+      {target.links.map(link=><Button key={link.path} size="32" variant="secondary" onClick={()=>select(link.origin)}>
+        {link.label}</Button>)}
+      <Button size="32" variant="secondary" onClick={close}>返回</Button>
+    </section>
+  </div>;
+  const selected=target?.links[0].origin;
+  const position=selected?adviceOrigin(selected):direct;
+  function submitted(id:string){
+    props.onSubmitted?.(id);
+    if(!selected)return;
+    if(size==="panel")props.onAddress?.({...selected,direct:true});
+    else if(params.has("recommended")){
+      const next=new URLSearchParams(params);
+      next.delete("recommended");
+      setParams(next,{replace:true,state:location.state});
+    }
+  }
+  return <CurrentPractice {...props} issuedPosition={position} onSubmitted={submitted}/>;
 }
 
 function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,size,onClose,onReturn,returnLabel}:
@@ -209,7 +273,7 @@ function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,s
   return size==="immersive"?<main className="ef-practice-page">{shell}</main>:shell;
 }
 
-function CurrentPractice({ session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep }: PracticeObjectProps) {
+function CurrentPractice({ session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep,issuedPosition }: PracticeObjectProps & {issuedPosition?:ReturnType<typeof practiceOrigin>}) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -259,7 +323,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const [revisionBase, setRevisionBase] = useState<LoadedResult | null>(null);
   const [editingAttemptNumber, setEditingAttemptNumber] = useState<number | undefined>(undefined);
   const [startingRevision, setStartingRevision] = useState(false);
-  const [nextStep, setNextStep] = useState<NextStep | null>(null);
+  const [nextStep, setNextStep] = useState<PracticeNextStep | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [submittedOpen, setSubmittedOpen] = useState(false);
   const [workPicker, setWorkPicker] = useState(false);
@@ -585,7 +649,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     void applicationServices.learnerStateService.getNavigation(courseId).then((decision) => {
       if (!live) return;
       const action = decision.nextAction;
-      const micro = action.nodeId ? applicationServices.microLearningRepository.getPath(action.nodeId, { courseId, mode: "learn" }) : null;
+      const micro = action.resourceKind==="micro" && action.nodeId ? applicationServices.microLearningRepository.getPath(action.nodeId, { courseId, mode: "learn",pathId:action.resourceId }) : null;
       const targetAssignment = action.resourceKind === "assignment" && action.resourceId ? runtime.assignments.find((item) => item.id === action.resourceId) : null;
       const title = targetAssignment?.title ?? micro?.title ?? (action.nodeId ? nodeTitle.get(action.nodeId) : undefined) ?? (action.resourceKind === "course" ? runtime.course.title : undefined);
       if (!title) { setNextStep(null); return; }
@@ -595,6 +659,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
         nodeId: action.nodeId,
         resourceKind: action.resourceKind,
         resourceId: action.resourceId,
+        ...(coursePreviewEnabled && targetAssignment && runtime.course.courseType!=="personal"?{advice:practiceAdvice(decision)}:{}),
         microPathId: micro?.id
       });
     }).catch(() => { if (live) setNextStep(null); });
@@ -655,7 +720,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   );
   const {expectedOutput:learnerExpectedOutput,criteria:displayAcceptanceCriteria}=brief;
   const positionIds=assignment.pointPlacement?[assignment.pointPlacement.nodeId]:coverages.map(c=>c.nodeId);
-  const requestedPosition=coursePreviewEnabled && size==="immersive"?practiceOrigin(searchParams):undefined;
+  const requestedPosition=issuedPosition;
   const positions=pointAddresses(runtime).filter(place=>positionIds.includes(place.id) && (!requestedPosition ||
     (requestedPosition.edition===runtime.revision && matchesOrigin({...place,pointId:place.id},requestedPosition))));
   const chapterIds=new Set(positions.map(place=>place.chapterId));
@@ -1265,7 +1330,8 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     if (!nextStep) return;
     if (size === "panel" && onOpenNextStep) { onOpenNextStep(nextStep); return; }
     if (nextStep.resourceKind === "assignment" && nextStep.resourceId) {
-      navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(nextStep.resourceId)}`, { state: { returnTo: "/" } });
+      navigate(nextStep.advice?practiceAddressPath(courseId,nextStep.resourceId,nextStep.advice):
+        practiceDestination({kind:"platform",courseId,assignmentId:nextStep.resourceId}), { state: { returnTo: "/" } });
       return;
     }
     if (nextStep.nodeId) {
@@ -1360,7 +1426,9 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   }
 
   const panelExpand = size === "panel"
-    ? <PanelActions expand={{ kind: "page", href: `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}${requestedAttemptId ? `?attemptId=${encodeURIComponent(requestedAttemptId)}` : ""}` }} />
+    ? <PanelActions expand={{ kind: "page", href: issuedPosition && !requestedAttemptId ?
+      practiceAddressPath(courseId,assignmentId,{edition:issuedPosition.edition,point:issuedPosition.point,chapterId:issuedPosition.chapter,lessonId:issuedPosition.lesson,positionId:issuedPosition.position,direct:true}):
+      practiceDestination({kind:"platform",courseId,assignmentId,attemptId:requestedAttemptId??undefined}) }} />
     : null;
   const footer = (() => {
     if(requestedAttemptId)return <div className="ef-practice-footer"><span>

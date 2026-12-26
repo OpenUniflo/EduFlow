@@ -38,13 +38,13 @@ export function sameClassTarget(params:URLSearchParams,grant:CourseAccess|undefi
   if(!grant || !current || grant.courseId!==current.courseId || grant.classId!==current.classId ||
     grant.revision!==current.revision || params.get("nextRound")!==current.roundId ||
     params.get("station")!=="assignment:"+current.taskId || params.get("task")!==current.id ||
-    ["nextRound","station","task"].some(key=>params.getAll(key).length!==1) ||
+    ["nextRound","station","task","edition"].some(key=>params.getAll(key).length!==1) ||
     ["receipt","receiptId","item"].some(key=>params.has(key)))return false;
   return params.get("edition")===String(grant.revision);
 }
 
 export function matchesRecommendation(params:URLSearchParams,grant:CourseAccess,current:StudentDelivery,next?:ClassNextPractice){
   const origin=practiceOrigin(params);
-  return !!origin && next?.accessId===grant.id && next.deliveryId===current.id && next.taskId===current.taskId &&
+  return origin?.edition===String(grant.revision) && next?.accessId===grant.id && next.deliveryId===current.id && next.taskId===current.taskId &&
     next.roundId===current.roundId && next.places.filter(place=>matchesOrigin(place,origin)).length===1;
 }

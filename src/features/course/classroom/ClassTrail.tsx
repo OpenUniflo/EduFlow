@@ -29,6 +29,7 @@ export function ClassTrail({
   inspect,
   selected,
   selectedTask,
+  nextPractice,
   memory,
   detail,
   close,
@@ -45,6 +46,7 @@ export function ClassTrail({
   focus?: string;
   selected: string;
   selectedTask?: string;
+  nextPractice?: ReactNode;
   detail?: ReactNode;
   close(): void;
 }) {
@@ -278,17 +280,18 @@ export function ClassTrail({
                     " 已学"}
               </small>
             </section>
-            {!actions && !current && !practicePlan && route.waiting.length>0 &&
+            {!actions && !nextPractice && !current && !practicePlan && route.waiting.length>0 &&
               <section><h3>暂时没有可执行的步骤</h3>
                 {route.steps.filter(s=>s.status==="locked").map(step=>
                   <p key={step.id}>{step.title} · {step.stateLabel}</p>)}
               </section>}
-            {!actions && current && (
+            {!actions && (nextPractice || current) && (
               <section>
                 <h3>
                   <Flag />
                   下一步
                 </h3>
+                {nextPractice ?? (current && <>
                 <strong>{current.title}</strong>
                 <button
                   className="ct-next"
@@ -303,6 +306,7 @@ export function ClassTrail({
                       ? "开始学习"
                       : "继续学习"}
                 </button>
+                </>)}
               </section>
             )}
             <section>

@@ -13,7 +13,7 @@ export type ChapterSummary = {
   courseStatus:import("./courseFrontier").CourseStatus;
   electiveCount:number;
 };
-export type NavigationPlan = { courseStatus?:import("./courseFrontier").CourseStatus; policyVersion: typeof NAVIGATION_POLICY_VERSION; courseId: string; path: NavigationPathItem[]; skippedNodeIds: string[]; nextAction: NavigationNextAction };
+export type NavigationPlan = { courseRevision?:string; courseStatus?:import("./courseFrontier").CourseStatus; policyVersion: typeof NAVIGATION_POLICY_VERSION; courseId: string; path: NavigationPathItem[]; skippedNodeIds: string[]; nextAction: NavigationNextAction };
 export type NavigationDecision = NavigationPlan & { decisionId: string; adoptedStudyPlan?: {version:number; proved:number; remaining:number}; focusAssignmentId?: string; decidedAt: string; personalLearning?: PersonalLearningPlan[]; recommendationPolicy?: "fixed" | "rule_v1"; recommendationVersion?: string; /** `first_segment` means the opening task closed the first segment before the next Micro. */ nextActionSource?: "navigation" | "first_segment" };
 export type NavigationEngineInput = {
   courseId: string;

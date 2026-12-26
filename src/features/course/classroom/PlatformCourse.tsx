@@ -30,6 +30,10 @@ import {courseViewState,type EditorView} from "./editorView";
 import "./classroom.css";
 import "./classCourseExperience.css";
 
+import {useCourseInspections} from "../path/useCourseInspections";
+import {platformNextPractice,practiceAdvice} from "../path/platformNextPractice";
+import {PracticeRouteNext} from "../PracticeNextLinks";
+
 /** Only resolve the platform facts and destinations here. Both adapters
  * render the same canvas, header, route, point reader and saved links. */
 export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeData;session:MockSession|null}){
@@ -79,6 +83,15 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const receiptCount=(criterion:"submitted"|"accepted")=>progress.assignments.filter(a=>
     satisfiesReceipt(a.status,false,criterion)).length;
   const returnTo=location.pathname+location.search;
+  const inspectNext=!!owner && runtime.assignments.length>0 && (!tree || !!point?.tasks.length);
+  const suggestions=useCourseInspections(owner,inspectNext?[{id:courseId,revision:runtime.revision}]:[],
+    JSON.stringify([generation,courseState?.updatedAt]));
+  const current=suggestions?.get(courseId);
+  const recommendation=current?platformNextPractice(runtime,current):undefined;
+  const chapterNext=current && chapterId?platformNextPractice(runtime,current,practiceAdvice(current,{chapterId})):undefined;
+  const next=chapterNext??recommendation;
+  if(recommendation && point && current?.nextAction.nodeId===point.id && taskStates.has(recommendation.assignmentId))
+    taskStates.set(recommendation.assignmentId,"下一步 · "+recommendation.action);
   const originalTask=params.get("station")?.replace(/^assignment:/,"");
   const originalAttempt=params.get("attemptId");
   if(originalTask && originalAttempt!==null && taskStates.has(originalTask))taskStates.set(originalTask,"查看指定提交");
@@ -135,6 +148,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       receiptCounts={owner && progress.assignments.length?{total:progress.assignments.length,
         submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
       connections={showOutputs?links:undefined}
+      nextPractice={next?<PracticeRouteNext next={next}
+        open={link=>navigate(link.path,{state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:
+        inspectNext && !suggestions?<small role="status">正在核对学习建议…</small>:
+        current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
       tools={owner && <OutputViewButton links={links} loading={!output.data} error={output.error}/>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}

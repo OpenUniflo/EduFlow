@@ -11,11 +11,13 @@
  * Every learner-facing object has one panel. A panel may offer an explicit
  * "open page" or "expand" action; cards never navigate by themselves.
  */
+import {adviceKey,type PracticeAdvice} from "@/features/course/path/platformNextPractice";
+
 export type RightPanel =
   | { kind: "none" }
   | { kind: "my" }
   | { kind: "route"; courseId: string; chapterId?: string; nodeId?: string }
-  | { kind: "practice"; courseId: string; assignmentId: string; title: string; attemptId?: string }
+  | { kind: "practice"; courseId: string; assignmentId: string; title: string; attemptId?: string; advice?:PracticeAdvice }
   | { kind: "knowledge"; nodeId: string }
   | { kind: "material"; courseId: string; materialId: string; segmentId?: string }
   | { kind: "records" }
@@ -28,6 +30,7 @@ export type RightPanelAction =
   | { type: "back" }
   | { type: "open-my" }
   | { type: "open-route"; courseId: string; chapterId?: string; nodeId?: string }
+  | { type:"practice-position"; key:string; address:PracticeAdvice }
   | { type: "open-practice"; panel: Extract<RightPanel, { kind: "practice" }> }
   | { type: "open-knowledge"; nodeId: string }
   | { type: "open-material"; courseId: string; materialId: string; segmentId?: string }
@@ -58,7 +61,7 @@ export function panelKey(panel: RightPanel): string {
     case "none": return "none";
     case "my": return "my";
     case "route": return `route:${panel.courseId}:${panel.chapterId ?? ""}:${panel.nodeId ?? ""}`;
-    case "practice": return `practice:${panel.courseId}:${panel.assignmentId}:${panel.attemptId ?? ""}`;
+    case "practice": return `practice:${panel.courseId}:${panel.assignmentId}:${panel.attemptId ?? ""}${adviceKey(panel.advice)}`;
     case "knowledge": return `knowledge:${panel.nodeId}`;
     case "material": return `material:${panel.courseId}:${panel.materialId}:${panel.segmentId ?? ""}`;
     case "records": return "records";
@@ -114,6 +117,8 @@ export function reduceRightPanel(state: RightPanelState, action: RightPanelActio
       ...(action.chapterId ? { chapterId: action.chapterId } : {}),
       ...(action.nodeId ? { nodeId: action.nodeId } : {})
     });
+    case "practice-position": return state.current.kind==="practice" && panelKey(state.current)===action.key
+      ? {...state,current:{...state.current,advice:action.address}}:state;
     case "open-practice": return openPanel(state, action.panel);
     case "open-knowledge": return openPanel(state, { kind: "knowledge", nodeId: action.nodeId });
     case "open-material": return openPanel(state, {

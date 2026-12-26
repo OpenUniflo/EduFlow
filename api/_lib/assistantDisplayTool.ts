@@ -80,12 +80,14 @@ function orderedNodeIds(course: NonNullable<Awaited<ReturnType<typeof getCourseC
     .filter((nodeId, index, values) => values.indexOf(nodeId) === index);
 }
 
-async function routeFirstSegment(client: SupabaseClient, user: User, courseId: string): Promise<{ courseTitle: string; next?:import("../../src/shared/learning/navigation.js").NavigationNextAction; courseStatus?:import("../../src/shared/learning/courseFrontier.js").CourseStatus; segment: ReturnType<typeof buildFirstSegment> } | null> {
+async function routeFirstSegment(client: SupabaseClient, user: User, courseId: string): Promise<{ courseTitle: string; courseRevision?:string; nextTaskTitle?:string; next?:import("../../src/shared/learning/navigation.js").NavigationNextAction; courseStatus?:import("../../src/shared/learning/courseFrontier.js").CourseStatus; segment: ReturnType<typeof buildFirstSegment> } | null> {
   const course = await getCourseContext(client, user, courseId);
   if (!course) return null;
   if(planCPreview()){
     const [{segment},decision]=await Promise.all([readCourseSegment(client,user.id,courseId),inspectNavigation(client,user.id,courseId)]);
-    return {courseTitle:course.course.title,segment,next:decision.nextAction,courseStatus:decision.courseStatus};
+    const nextTaskTitle=decision.nextAction.resourceKind==="assignment"?
+      course.assignments.find(task=>task.id===decision.nextAction.resourceId)?.title:undefined;
+    return {courseTitle:course.course.title,nextTaskTitle,courseRevision:"courseRevision" in decision?decision.courseRevision:"",segment,next:decision.nextAction,courseStatus:decision.courseStatus};
   }
   const ordered = orderedNodeIds(course);
   if (!ordered.length) return null;
@@ -139,7 +141,7 @@ async function buildRouteCard(client: SupabaseClient, user: User, courseId: stri
   if (!route) return null;
   return {
     card: { cardType: "route", courseId },
-    display: routeCardDisplay({ courseId, courseTitle: route.courseTitle, segment: route.segment,next:route.next,courseStatus:route.courseStatus })
+    display: routeCardDisplay({ courseId, courseTitle: route.courseTitle,courseRevision:route.courseRevision,nextTaskTitle:route.nextTaskTitle, segment: route.segment,next:route.next,courseStatus:route.courseStatus })
   };
 }
 

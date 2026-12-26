@@ -1,3 +1,7 @@
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import {courseStatusLabel} from "@/shared/learning/courseFrontier";
+import {platformNextPractice} from "@/features/course/path/platformNextPractice";
+import {useCourseInspections} from "@/features/course/path/useCourseInspections";
 import {courseMicroAsset} from "@/features/course/requiredMicro";
 import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { useClassData } from "@/features/course/classroom/client";
@@ -288,6 +292,24 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const [practice,setPractice]=useState<{actor:string;point:string}|null>(null);
   const selectedNode = model && selectedId ? model.nodeById.get(selectedId) ?? null : null;
   const selectedContexts = classPoints?.filter(point=>point.id===selectedNode?.id) ?? [];
+  // Suggestions are display data only. A navigation refresh must not replace
+  // the graph, restart the 3D layout or change the current selection.
+  const ordinary = coursePreviewEnabled && session && (searchOpen || selectedNode)
+    ? model?.courses.filter(course=>!course.classroom && course.state==="active")??[]:[];
+  const inspections=useCourseInspections(session?.userId,ordinary,revision);
+  const catalog=useMemo(()=>model?.courses.map(course=>{
+    if(course.classroom || course.state!=="active" || !coursePreviewEnabled)return course;
+    const runtime=runtimes.find(item=>item.course.id===course.id);
+    if(runtime?.course.courseType==="personal")return course;
+    const plan=inspections?.get(course.id);
+    if(!runtime || !plan)return {...course,nextLabel:plan===null?"下一步暂时无法读取":"查看课程要求"};
+    const nextPractice=platformNextPractice(runtime,plan);
+    const point=plan.path.find(item=>item.nodeId===plan.nextAction.nodeId);
+    const nextLabel=nextPractice?"下一步「"+nextPractice.title+"」":plan.nextAction.resourceKind==="assignment"?
+      "请进入课程核对版本和学习位置":point?"下一步「"+point.title+"」":
+      plan.courseStatus?courseStatusLabel(plan.courseStatus):"查看课程要求";
+    return {...course,nextLabel,nextPractice};
+  })??[],[model,runtimes,inspections]);
   const pointEntries = classroomPointEntries(selectedContexts,classroomCourses,classCatalog.counts,
     selectedNode?.scope==="global" ? selectedNode.id : undefined);
   const [sourceFilter,setSourceFilter]=useState("");
@@ -914,7 +936,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
 
       {searchOpen ? (
         <ArchiveSearchPanel
-          catalog={model.courses}
+          catalog={catalog}
           pointFilter={mapLearning && session ? {value:filter,change:value=>{setSourceFilter(value);setLimit(20);},
             more:()=>setLimit(n=>n+20)} : undefined}
           guest={!session}
@@ -973,7 +995,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           authorOnly={selectedContexts.some(item=>item.authored)}
           chooseRevision={!selectedContexts.some(item=>item.authored) && new Set(selectedContexts.map(item=>item.revisionId)).size>1}
           onPointEntry={path=>navigate(path,{state:courseEntryState("archive",location.pathname+location.search)})}
-          model={model}
+          model={{...model,courses:catalog}}
           edges={model.edges}
           topicName={communityByNode.get(selectedNode.id)?.name ?? "未分类"}
           learners={learners}

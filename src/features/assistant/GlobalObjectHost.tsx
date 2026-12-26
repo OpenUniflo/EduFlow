@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useReducedMotion } from "motion/react";
 import { applicationServices } from "@/app/services/applicationServices";
 import { MicroHostLayer, MicroHostProvider, useMicroHostController } from "@/features/home/MicroHost";
-import { type RightPanel } from "@/features/home/rightPanel";
+import { panelKey,type RightPanel } from "@/features/home/rightPanel";
 import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
 import { panelForTarget } from "@/features/home/panelForTarget";
 import type { CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
@@ -127,7 +127,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
       return;
     }
     if (action.kind === "practice" && action.assignmentId) {
-      openObject({ kind: "practice", courseId, assignmentId: action.assignmentId });
+      openObject({ kind: "practice", courseId, assignmentId: action.assignmentId,advice:action.advice });
       return;
     }
     navigateToCourse(courseId);
@@ -139,7 +139,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
     navigate(`/courses/${encodeURIComponent(courseId)}`, { state: courseEntryState(source, returnTo) });
   }
 
-  function openPracticeNext(step: { nodeId?: string; resourceKind: string; resourceId?: string; microPathId?: string; title: string }) {
+  function openPracticeNext(step:import("@/features/course/practice/PracticeObject").PracticeNextStep) {
     const courseId = panel.kind === "practice" ? panel.courseId : null;
     if (!courseId) return;
     closePanel();
@@ -148,7 +148,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
       return;
     }
     if (step.resourceKind === "assignment" && step.resourceId) {
-      openObject({ kind: "practice", courseId, assignmentId: step.resourceId });
+      openObject({ kind: "practice", courseId, assignmentId: step.resourceId,advice:step.advice });
       return;
     }
     navigateToCourse(courseId);
@@ -175,6 +175,8 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
       } : null}
       practice={panel.kind === "practice" ? {
         panel,
+        onAddress:advice=>setPanel(current=>current.kind==="practice" && panelKey(current)===panelKey(panel)
+          ? {...current,advice}:current),
         assistantSessionId: assistant.activeSessionId ?? undefined,
         onOpenNextStep: openPracticeNext,
         onClose: closePanel,

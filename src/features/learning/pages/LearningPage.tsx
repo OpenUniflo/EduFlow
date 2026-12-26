@@ -1,4 +1,5 @@
 import { assistantDraftText, practiceDraftAddress } from "@/features/course/practice/practiceDraftStorage";
+import {assignedPracticePlaces,practiceAdvice,type PracticeAdvice} from "@/features/course/path/platformNextPractice";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { readAccountData } from "@/shared/browser/accountStore";
@@ -199,7 +200,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
 
   // A restored practice panel needs its object cache before the shell mounts.
   useEffect(() => {
-    if (rightPanel.kind === "practice" && !practiceCache) setPracticeCache(rightPanel);
+    if (rightPanel.kind === "practice" && (!practiceCache || panelKey(practiceCache)!==panelKey(rightPanel)))setPracticeCache(rightPanel);
   }, [practiceCache, rightPanel]);
 
   // Deep links and browser Back can all change the address
@@ -305,10 +306,16 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     if (!step || !action.resourceId) return null;
     const resourceId = action.resourceId;
     if (step.kind === "micro" && micro) return {title:step.title, run:() => { void openMicroInConversation(step); }};
-    if (step.kind === "practice") return {title:step.title, run:() => { void openPractice(step.courseId,resourceId,step.title); }};
+    if (step.kind === "practice"){
+      const chapter=rightPanel.kind==="route"?rightPanel.chapterId:undefined;
+      const placed=chapter && step.nodeId && assignedPracticePlaces(routeRuntime,resourceId,step.nodeId).some(p=>p.chapterId===chapter);
+      const advice=coursePreviewEnabled && routeRuntime.course.courseType!=="personal"?
+        practiceAdvice(routeDecision,placed?{chapterId:chapter}:undefined):undefined;
+      return {title:step.title,run:()=>{void openPractice(step.courseId,resourceId,step.title,undefined,undefined,advice);}};
+    }
     if (step.kind === "material") return {title:step.title, run:() => dispatchRightPanel({type:"open-material", courseId:step.courseId,materialId:resourceId})};
     return null;
-  }, [routeRuntime, routeDecision, revision]);
+  }, [routeRuntime, routeDecision, revision,rightPanel]);
   const activeObject = useMemo<ActiveAssistantObject | null>(() => {
     const presence = microHost.presence;
     if (presence && presence.form !== "closed") {
@@ -609,7 +616,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       const runtime = runtimes.find((item) => item.course.id === nextPanel.courseId);
       const assignment = runtime?.assignments.find((item) => item.id === nextPanel.assignmentId);
       if (!assignment) return;
-      void openPractice(nextPanel.courseId, nextPanel.assignmentId, nextPanel.title || assignment.title, origin, nextPanel.attemptId);
+      void openPractice(nextPanel.courseId, nextPanel.assignmentId, nextPanel.title || assignment.title, origin, nextPanel.attemptId,nextPanel.advice);
       return;
     }
     dispatchRightPanel({ type: "open-panel", panel: nextPanel });
@@ -721,13 +728,13 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     window.dispatchEvent(new Event("eduflow:learner-action-start"));
   }
 
-  async function openPractice(courseId: string, assignmentId: string, title: string, origin?: DOMRect, attemptId?: string) {
+  async function openPractice(courseId: string, assignmentId: string, title: string, origin?: DOMRect, attemptId?: string,advice?:PracticeAdvice) {
     announceLearnerActionStart();
     setPanelOrigin(origin ?? null);
     setDismissedObjectKey(null);
     panelLayoutGraceUntil.current = performance.now() + 500;
     practiceClosing.current = false;
-    showWorkspace({ kind: "practice", courseId, assignmentId, title, ...(attemptId ? { attemptId } : {}) });
+    showWorkspace({ kind: "practice", courseId, assignmentId, title, ...(attemptId ? { attemptId } : advice?{advice}:{}) });
   }
 
   async function openMicroInConversation(step: HomeNextStep) {
@@ -764,24 +771,26 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       }
     }
     if (action.kind === "practice" && action.assignmentId) {
-      openPractice(courseId, action.assignmentId, action.step.title);
+      openPractice(courseId,action.assignmentId,action.step.title,undefined,undefined,
+        courseRuntime?.course.courseType==="personal"?undefined:action.advice);
       return;
     }
     navigate(`/courses/${encodeURIComponent(courseId)}`, { state: courseEntryState("home", `${location.pathname}${location.search}`) });
   }
 
-  function openPracticeNext(step: { nodeId?: string; resourceKind: string; resourceId?: string; microPathId?: string; title: string }) {
-    if (!focusCourseId) return;
+  function openPracticeNext(step:import("@/features/course/practice/PracticeObject").PracticeNextStep) {
+    const course=workspace?.courseId;
+    if(!course)return;
     closeWorkspace();
     if (step.microPathId && step.nodeId) {
-      microHost.open({ pathId: step.microPathId, knowledgeId: step.nodeId, courseId: focusCourseId });
+      microHost.open({ pathId: step.microPathId, knowledgeId: step.nodeId, courseId: course });
       return;
     }
     if (step.resourceKind === "assignment" && step.resourceId) {
-      void openPractice(focusCourseId, step.resourceId, step.title);
+      void openPractice(course,step.resourceId,step.title,undefined,undefined,step.advice);
       return;
     }
-    navigate(`/courses/${encodeURIComponent(focusCourseId)}`, { state: courseEntryState("home", `${location.pathname}${location.search}`) });
+    navigate(`/courses/${encodeURIComponent(course)}`, { state: courseEntryState("home", `${location.pathname}${location.search}`) });
   }
 
   function toggleHistory(open: boolean) {
@@ -970,6 +979,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       } : null}
       practice={practiceCache ? {
         panel: practiceCache,
+        onAddress:address=>dispatchRightPanel({type:"practice-position",key:panelKey(practiceCache),address}),
         assistantSessionId: assistant.activeSessionId ?? undefined,
         onOpenNextStep: openPracticeNext,
         onClose: closeWorkspace,

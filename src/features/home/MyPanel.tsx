@@ -1,5 +1,6 @@
 import {Fragment} from "react";
-import {ClassPracticeNextLinks} from "@/features/course/PracticeNextLinks";
+import {courseEditionLabel} from "@/shared/learning/courseLocations";
+import {ClassPracticeNextLinks,PracticeNextLinks} from "@/features/course/PracticeNextLinks";
 import {courseStatusLabel} from "@/shared/learning/courseFrontier";
 import {courseGroups} from "@/shared/learning/courseGroups";
 import {classPointLabel,pointTimeLabel} from "@/features/course/classroom/courseRelease";
@@ -82,19 +83,23 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
           </Fragment>;
           }
           const course=item.course;
-          return <button key={course.id} autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
+          const next=course.nextStep?.nextPractice;
+          return <Fragment key={course.id}><button autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
           <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
             {(!multiple||entry.title!==course.title) && <strong>{course.title}</strong>}
-            {multiple && <small>自主学习{course.revision && " · 版本 "+course.revision}</small>}
+            {multiple && <small>自主学习{course.revision && " · "+courseEditionLabel(course.revision)}</small>}
             {course.unavailable && <small>下一步暂时无法读取</small>}
-            {course.nextStep ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}
+            {course.nextStep && !next ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}
+            {coursePreviewEnabled && course.nextStep?.kind==="assignment" && !next && <small>请进入课程核对版本和学习位置</small>}
             <small>{course.total ? <>{coursePreviewEnabled ? "已完成" : "已学"} {course.learned} / {course.total} 个学习点</> : null}
               {course.courseStatus && (!course.total || course.courseStatus.reasons.length>0 || course.courseStatus.started) &&
                 (course.total ? " · " : "")+courseStatusLabel(course.courseStatus)}</small>
           </span></span>
           {course.total>0 && <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${Math.round(course.learned / course.total * 100)}%` }} /></span>}
           <ChevronRight size={14} aria-hidden="true" />
-        </button>;
+        </button>
+        {next && <PracticeNextLinks next={next} source="my" scope={"自主学习 · "+course.title}/>}
+        </Fragment>;
         })}</div>;
         })}
         {!grouped.length && <p className="ef-my-muted">还没有正在学的课程。</p>}

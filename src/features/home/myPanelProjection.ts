@@ -5,6 +5,7 @@ import type { UserKnowledgeRecord } from "@/features/profile/types";
 import { projectCourseProgress, type HomeMicroAsset } from "@/features/course/path/courseLearnerProjection";
 
 export type MyCourseNextStep = {
+  nextPractice?:ReturnType<typeof import("@/features/course/path/platformNextPractice").platformNextPractice>;
   kind: "micro" | "material" | "assignment" | "reading";
   title: string;
 };

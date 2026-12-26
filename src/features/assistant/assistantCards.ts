@@ -59,7 +59,7 @@ export type AssistantCardItem = {
 /** Server-generated display data. Never persisted; rebuilt from the reference. */
 export type AssistantCardAction =
   | { kind: "micro"; pathId: string; knowledgeId: string; courseId?: string; label: string }
-  | { kind: "practice"; courseId: string; assignmentId: string; label: string }
+  | { kind: "practice"; courseId: string; assignmentId: string; advice?:import("../course/path/platformNextPractice").PracticeAdvice; label: string }
   | { kind: "course"; courseId: string; nodeId?:string; label: string };
 
 export type AssistantCardDisplay = {

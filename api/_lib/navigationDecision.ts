@@ -56,7 +56,7 @@ export async function recordNavigationDecision(server: SupabaseClient, row: {
 async function resolveNavigation<T extends Awaited<ReturnType<typeof inspectPersonalCourseRoute>>>(
   client:SupabaseClient,userId:string,courseId:string,readRoute:(client:SupabaseClient,userId:string,courseId:string)=>Promise<T>,
 ){
-  await requirePublishedCourse(client, courseId);
+  const published=await requirePublishedCourse(client, courseId);
   const server = createServerSupabase();
   const enforceRequiredMicro=planCPreview();
   const edition=await learnerEdition(client,userId,courseId);
@@ -156,7 +156,9 @@ async function resolveNavigation<T extends Awaited<ReturnType<typeof inspectPers
       : recommendation.baseline.nextAction
   };
   const assignmentAction = enforceRequiredMicro ? undefined : recommendRouteAssignment(routeAssignments, nodeIds, basePlan.nextAction);
-  const plan = assignmentAction ? { ...basePlan, nextAction: assignmentAction } : basePlan;
+  const selected = assignmentAction ? { ...basePlan, nextAction: assignmentAction } : basePlan;
+  const revision = edition?.revision ?? published.revision;
+  const plan = enforceRequiredMicro && typeof revision==="string" && revision ? {...selected,courseRevision:revision} : selected;
   const nextActionSource = assignmentAction ? "first_segment" as const : "navigation" as const;
   return {server,personal,input,learningData,policy,candidates,selection,plan,nextActionSource,enforceRequiredMicro,edition};
 }

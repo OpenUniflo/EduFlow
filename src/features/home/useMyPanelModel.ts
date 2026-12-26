@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { applicationServices } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
 import { resolveHomeNextStep } from "@/features/course/path/mainlineNext";
-import type { NavigationPlan } from "@/shared/learning/navigation";
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import {useCourseInspections} from "@/features/course/path/useCourseInspections";
+import {platformNextPractice} from "@/features/course/path/platformNextPractice";
 import { buildMyCourses, type MyCourseNextStep, type MyCourseOverview } from "./myPanelProjection";
 
 export function useMyPanelModel(session: MockSession): { courses: MyCourseOverview[] } {
@@ -33,19 +35,7 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
     const active=new Set(courseIds);
     return courseEntries.filter(({runtime})=>active.has(runtime.course.id));
   },[courseIds,courseEntries]);
-  const key=JSON.stringify([session.userId,revision,courseIds]);
-  const [inspection,setInspection]=useState<{key:string;plans:ReadonlyMap<string,NavigationPlan|null>}>();
-  const decisions=inspection?.key===key ? inspection.plans : undefined;
-
-  useEffect(() => {
-    if (!courseIds.length) return;
-    let live = true;
-    void Promise.all(courseIds.map(async (courseId) => {
-      const decision = await applicationServices.learnerStateService.inspectNavigation(courseId).catch(() => null);
-      return [courseId, decision] as const;
-    })).then((entries) => { if (live) setInspection({key,plans:new Map(entries)}); });
-    return () => { live = false; };
-  }, [key]);
+  const decisions=useCourseInspections(session.userId,summaries,revision);
 
   const nextStepByCourse = useMemo(() => {
     const steps = new Map<string, MyCourseNextStep>();
@@ -71,7 +61,9 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
           const title = step.kind === "material"
             ? runtime.materials.find((material) => material.id === action.resourceId)?.title ?? step.title
             : step.title;
-          steps.set(courseId, { kind: step.kind === "practice" ? "assignment" : step.kind, title });
+          const nextPractice=coursePreviewEnabled && runtime.course.courseType!=="personal" && step.kind==="practice"?platformNextPractice(runtime,validDecision):undefined;
+          steps.set(courseId, { kind: step.kind === "practice" ? "assignment" : step.kind, title,
+            ...(nextPractice?{nextPractice}:{}) });
         }
       }
     }

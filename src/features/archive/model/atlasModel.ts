@@ -53,6 +53,7 @@ export type ArchiveCourse = {
   revision?:string;
   pointLabels?:ReadonlyMap<string,string>;
   positions?:PointAddress[];
+  nextPractice?:ReturnType<typeof import("@/features/course/path/platformNextPractice").platformNextPractice>;
   coveredKnowledgeIds: string[];
   nextLabel: string;
   accentColor?: string;

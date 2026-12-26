@@ -57,6 +57,8 @@ export function microCardDisplay(card: Extract<AssistantCardRef, { cardType: "mi
 }
 
 export type RouteCardSource = {
+  courseRevision?:string;
+  nextTaskTitle?:string;
   courseId: string;
   courseTitle: string;
   segment: FirstSegment;
@@ -73,7 +75,8 @@ export function routeCardDisplay(source: RouteCardSource): AssistantCardDisplay 
     ? next.resourceKind==="micro" && next.resourceId && next.nodeId
       ? {kind:"micro",pathId:next.resourceId,knowledgeId:next.nodeId,courseId:source.courseId,label:"开始当前这一步"}
       : next.resourceKind==="assignment" && next.resourceId
-        ? {kind:"practice",courseId:source.courseId,assignmentId:next.resourceId,label:next.cta??"打开实践任务"}
+        ? {kind:"practice",courseId:source.courseId,assignmentId:next.resourceId,
+          ...(source.courseRevision!==undefined?{advice:{edition:source.courseRevision,point:next.nodeId??""}}:{}),label:[next.cta??"打开实践任务",source.nextTaskTitle].filter(Boolean).join(" · ")}
         : {kind:"course",courseId:source.courseId,nodeId:next.nodeId,label:next.reasonCode==="point_reading_required"?"阅读学习点":"查看完整路线"}
     : { kind: "course", courseId: source.courseId, label: "查看完整路线" };
   const microCount = steps.filter((step) => step.kind === "micro").length;

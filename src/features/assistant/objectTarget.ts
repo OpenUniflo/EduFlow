@@ -8,7 +8,7 @@
 export type AssistantObjectTarget =
   | { kind: "route"; courseId: string; chapterId?: string; nodeId?: string }
   | { kind: "material"; courseId: string; materialId: string; segmentId?: string }
-  | { kind: "practice"; courseId: string; assignmentId: string; attemptId?: string }
+  | { kind: "practice"; courseId: string; assignmentId: string; attemptId?: string;advice?:import("../course/path/platformNextPractice").PracticeAdvice }
   | { kind: "knowledge"; nodeId: string }
   | { kind: "records" }
   | { kind: "brief"; messageId: string };

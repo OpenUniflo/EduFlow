@@ -1,7 +1,7 @@
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {courseEditionLabel,directoryPointPath} from "@/features/course/classroom/courseDirectory";
 import { ArrowRight, BookOpen, ChevronRight, Lock, X } from "lucide-react";
-import {ClassPracticeNextLinks} from "@/features/course/PracticeNextLinks";
+import {ClassPracticeNextLinks,PracticeNextLinks} from "@/features/course/PracticeNextLinks";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type { ArchiveCourse, ArchiveEdge, ArchiveModel, ArchiveNode } from "../model/atlasModel";
 import { anchoredPopoverPosition, type PopoverAnchor } from "../model/anchoredPopover";
@@ -34,11 +34,12 @@ export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
         <div className="ef-archive-course-mini-row">
           <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)} title={course.classroom ? `进入 ${course.title} · ${course.classroom.className}` : `在星图中查看 ${course.title}`}>
             <b>{course.title}</b>
-            <small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision}${course.classroom.summary && !course.classroom.nextPractice ? " · "+course.classroom.summary:""}` : `${COURSE_STATE_LABEL[course.state]} · ${course.nextLabel}`}</small>
+            <small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision}${course.classroom.summary && !course.classroom.nextPractice ? " · "+course.classroom.summary:""}` : `${COURSE_STATE_LABEL[course.state]} · ${course.nextPractice ? courseEditionLabel(course.revision):course.nextLabel}`}</small>
           </button>
           <em>{course.progress}%</em>
           <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter" onClick={() => onOpenCourse(course.id)} aria-label={`进入课程 ${course.title}`}>进入<ArrowRight size={12} aria-hidden /></button>
         </div>
+        {course.nextPractice && <PracticeNextLinks source="archive" next={course.nextPractice} scope={"自主学习 · "+course.title}/>}
         {course.classroom?.nextPractice && <ClassPracticeNextLinks source="archive" next={course.classroom.nextPractice}
           scope={course.classroom.className+" · "+course.title}/>}
         </Fragment>
@@ -210,6 +211,15 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPrac
             <BookOpen size={12} aria-hidden />{entry.label}<ArrowRight size={12} aria-hidden />
           </button>)}</div>
       </section>}
+      {model.courses.map(course=>{
+        if(focusedCourseId && focusedCourseId!==course.id)return null;
+        const next=course.classroom?.nextPractice;
+        if(focusedCourseId && next?.pointId===node.id)return <ClassPracticeNextLinks key={course.id}
+          next={next} source="archive" scope={course.classroom!.className+" · "+course.title}/>;
+        const practice=course.nextPractice;
+        return practice && practice.links.some(link=>link.origin.point===node.id)?
+          <PracticeNextLinks source="archive" key={course.id} next={practice} scope={"自主学习 · "+course.title}/>:null;
+      })}
       {learners.length ? (
         <section>
           <h3>谁已学 <PreviewBadge /></h3>

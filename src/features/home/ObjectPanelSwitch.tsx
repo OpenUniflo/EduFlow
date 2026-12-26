@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from "react";
 import { archiveHref } from "@/features/archive/model/atlasParams";
 import type { AssistantMessage } from "@/features/assistant/assistantContract";
 import type { MockSession } from "@/features/auth/types";
-import { PracticeObject } from "@/features/course/practice/PracticeObject";
+import { PracticeObject,type PracticeNextStep } from "@/features/course/practice/PracticeObject";
 import type { CourseRouteMode, CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
 import type { CourseEntrySource } from "@/features/course/pages/courseEntry";
 import type { HomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
@@ -46,8 +46,9 @@ export type ObjectPanelPractice = {
   onBack?(): void;
   backLabel?: string;
   panel: Extract<RightPanel, { kind: "practice" }>;
+  onAddress?(address:import("@/features/course/path/platformNextPractice").PracticeAdvice):void;
   assistantSessionId?: string;
-  onOpenNextStep(step: { nodeId?: string; resourceKind: string; resourceId?: string; microPathId?: string; title: string }): void;
+  onOpenNextStep(step:PracticeNextStep): void;
   onClose(): void;
   surface: ObjectPanelSurface;
 };
@@ -90,6 +91,7 @@ export function ObjectPanelSwitch({
       session={session}
       courseId={practice.panel.courseId}
       assignmentId={practice.panel.assignmentId}
+      advice={practice.panel.advice} onAddress={practice.onAddress}
       {...(practice.panel.attemptId ? { attemptId: practice.panel.attemptId } : {})}
       size="panel"
       assistantSessionId={practice.assistantSessionId}

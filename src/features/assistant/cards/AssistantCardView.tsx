@@ -325,7 +325,8 @@ function RouteCard({ card, display, actions, session, cardKey }: CardProps & { c
         <Play size={14} aria-hidden="true" />{entry.starting ? "正在开始…" : entry.completed ? "再看一遍" : entry.progress ? "继续当前这一步" : action.label || "开始当前这一步"}
       </button>
     : action?.kind === "practice"
-      ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: action.courseId, assignmentId: action.assignmentId })}>{action.label || "打开实践任务"}</button>
+      ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: action.courseId, assignmentId: action.assignmentId,
+        ...(coursePreviewEnabled?{advice:action.advice??{edition:"",point:""}}:{}) })}>{action.label || "打开实践任务"}</button>
       : action?.kind === "course"
         ? <button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: action.courseId, nodeId:action.nodeId })}>{action.label || "查看完整路线"}</button>
         : null;
@@ -641,7 +642,11 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
         },
         titleFor: (nodeId) => applicationServices.knowledgeRepository.getNode(nodeId, userKnowledgeAccess(session.userId))?.title
       });
-      return routeCardDisplay({ courseId: card.courseId, courseTitle: runtime.course.title, segment: projection.segment,next:decision.nextAction,courseStatus:decision.courseStatus });
+      if(decision.courseRevision && decision.courseRevision!==runtime.revision)return null;
+      const nextTaskTitle=coursePreviewEnabled && decision.nextAction.resourceKind==="assignment"?
+        runtime.assignments.find(task=>task.id===decision.nextAction.resourceId)?.title:undefined;
+      return routeCardDisplay({ courseId: card.courseId, courseTitle: runtime.course.title, segment: projection.segment,
+        nextTaskTitle,courseRevision:coursePreviewEnabled && runtime.course.courseType!=="personal"?decision.courseRevision??"":undefined,next:decision.nextAction,courseStatus:decision.courseStatus });
     }
     case "knowledge": {
       const node = applicationServices.knowledgeRepository.getNode(card.nodeId, userKnowledgeAccess(session.userId));

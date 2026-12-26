@@ -21,6 +21,7 @@ export type CourseRouteStepAction = {
   kind: "micro" | "practice" | "none";
   pathId?: string;
   assignmentId?: string;
+  advice?:import("./platformNextPractice").PracticeAdvice;
 };
 
 export type CourseRouteMode = "side" | "page";
@@ -143,7 +144,13 @@ export function CourseRoutePanel({
   const layout = useMemo(() => buildWindingRoute(steps, effectiveWidth, undefined, !!detailHost), [effectiveWidth, steps, detailHost]);
   function actionFor(step: WindingStep): CourseRouteStepAction {
     const task = assignmentByStepId.get(step.id);
-    if (task) return { step, nodeId: task.nodeId, kind: "practice", assignmentId: task.assignmentId };
+    if(task){
+      const next=decision?.nextAction;
+      const selected=coursePreviewEnabled && next?.resourceKind==="assignment" &&
+        next.resourceId===task.assignmentId && next.nodeId===task.nodeId;
+      return {step,nodeId:task.nodeId,kind:"practice",assignmentId:task.assignmentId,
+        ...(selected?{advice:{edition:decision?.courseRevision??"",point:task.nodeId,chapterId:step.chapterId}}:{})};
+    }
     const micro = projection.microByNode.get(step.id);
     return micro?.pathId ? { step, nodeId: step.id, kind: "micro", pathId: micro.pathId } : { step, nodeId: step.id, kind: "none" };
   }

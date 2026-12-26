@@ -9,6 +9,10 @@ const OBJECT_KEYS = [
   "objectSegmentId",
   "objectAssignmentId",
   "objectAttemptId",
+  "objectEdition",
+  "objectLessonId",
+  "objectPositionId",
+  "objectVisit",
   "objectMessageId",
   "from",
   "fromMessage"
@@ -27,9 +31,19 @@ export function rightPanelFromParams(params: URLSearchParams): RightPanel {
     return { kind: "route", courseId, ...(chapterId ? { chapterId } : {}), ...(nodeId ? { nodeId } : {}) };
   }
   if (object === "practice" && courseId) {
+    if(["object","objectCourseId","objectAssignmentId","objectAttemptId","objectEdition","objectNodeId",
+      "objectChapterId","objectLessonId","objectPositionId","objectVisit"].some(key=>params.getAll(key).length>1))return {kind:"none"};
     const assignmentId = params.get("objectAssignmentId") ?? undefined;
     const attemptId = params.get("objectAttemptId") ?? undefined;
-    if (assignmentId) return { kind: "practice", courseId, assignmentId, title: "", ...(attemptId ? { attemptId } : {}) };
+    const field=(key:string)=>params.getAll(key).length===1?params.get(key)!:"";
+    const advice=params.has("objectEdition")?{
+      edition:field("objectEdition"),point:field("objectNodeId"),
+      ...(params.has("objectChapterId")?{chapterId:field("objectChapterId")}:{}),
+      ...(params.has("objectLessonId")?{lessonId:field("objectLessonId")}:{}),
+      ...(params.has("objectPositionId")?{positionId:field("objectPositionId")}:{}),
+      ...(field("objectVisit")==="1"?{direct:true}:{}),
+    }:undefined;
+    if (assignmentId) return { kind: "practice", courseId, assignmentId, title: "", ...(attemptId ? { attemptId } : advice?{advice}:{}) };
   }
   if (object === "material" && courseId) {
     const materialId = params.get("objectMaterialId") ?? undefined;
@@ -66,6 +80,15 @@ export function rightPanelParams(params: URLSearchParams, panel: RightPanel): UR
       next.set("objectCourseId", panel.courseId);
       next.set("objectAssignmentId", panel.assignmentId);
       if (panel.attemptId) next.set("objectAttemptId", panel.attemptId);
+      else if(panel.advice){
+        const {edition,point,chapterId,lessonId,positionId,direct}=panel.advice;
+        next.set("objectEdition",edition);
+        next.set("objectNodeId",point);
+        if(chapterId!==undefined)next.set("objectChapterId",chapterId);
+        if(lessonId!==undefined)next.set("objectLessonId",lessonId);
+        if(positionId!==undefined)next.set("objectPositionId",positionId);
+        if(direct)next.set("objectVisit","1");
+      }
       break;
     case "material":
       next.set("object", "material");

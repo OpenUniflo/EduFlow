@@ -1,4 +1,5 @@
-import {sameClassTarget,matchesRecommendation} from "./classNextPractice";
+import {PracticeRouteNext} from "../PracticeNextLinks";
+import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextPractice";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseLocation,PlacementChoice,selectPlacement,PointConnections,OutputViewButton} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
@@ -207,8 +208,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
     (requested && (requested!==deliveryId || receipt!==originalReceipt))))
     return <main className="cw-page"><p role="alert">无法在当前位置查看指定提交。</p>
       <button onClick={()=>navigate(entry.returnTo)}>返回{entry.label}</button></main>;
-  const recommendation=data.nextPractice;
-  if(recommendation && grant && grant.revision===grantedRevision && recommendation.pointId===point?.id)
+  const recommendation=grant && grant.revision===grantedRevision && data.nextPractice?.accessId===grant.id &&
+    data.nextPractice.revision===grant.revision?data.nextPractice:undefined;
+  if(recommendation && recommendation.pointId===point?.id)
     taskStates?.set(recommendation.taskId,"下一步 · "+recommendation.action);
   if(originalTask && originalReceipt)taskStates?.set(originalTask,"查看指定提交");
   const prerequisiteBlocked=!!point && data.blocked?.includes(point.id);
@@ -280,6 +282,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
             optional={showPoints ? new Set(data.optional) : undefined}
             learned={showPoints ? new Set(data.learned) : undefined}
             practicePlan={showPoints ? undefined : practice}
+            nextPractice={recommendation && <PracticeRouteNext
+              next={{...recommendation,links:classNextLinks(recommendation,selection.selected)}}
+              open={link=>navigate(link.path+"&view=route",{state:location.state})}/>}
             taskStates={taskStates}
             nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
               taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
