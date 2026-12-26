@@ -1,7 +1,8 @@
 import {practiceStates,practiceFactsById} from "./platformPractice.js";
 import {editionReadings} from "./platformReading.js";
 import {learnerEdition} from "./platformEdition.js";
-import {pointAction} from "../../src/shared/learning/courseFrontier.js";
+import {navigationFrontier} from "../../src/shared/learning/navigationEngine.js";
+import {courseStatus,pointAction} from "../../src/shared/learning/courseFrontier.js";
 import { planCPreview } from "./planCPreview.js";
 import {courseMicroScope} from "./segmentMicro.js";
 import {coursePositions} from "../../src/features/learning/state/pointProgress.js";
@@ -18,7 +19,7 @@ import { requirePublishedCourse } from "./courseMembership.js";
 import { recommend } from "./recommendation.js";
 import { readLearningData, readPathCriterionMappings } from "./learningData.js";
 import { CRITERION_ESTIMATOR_VERSION } from "../../src/shared/learning/criterionState.js";
-import type { NavigationAsset, NavigationEngineInput, NavigationKnowledgeStatus } from "../../src/shared/learning/navigation.js";
+import type { ChapterSummary, NavigationAsset, NavigationEngineInput, NavigationKnowledgeStatus } from "../../src/shared/learning/navigation.js";
 import { projectRouteAssignments, recommendRouteAssignment } from "../../src/shared/learning/routeAssignments.js";
 
 type Row = Record<string, unknown>;
@@ -157,13 +158,37 @@ async function resolveNavigation<T extends Awaited<ReturnType<typeof inspectPers
   const assignmentAction = enforceRequiredMicro ? undefined : recommendRouteAssignment(routeAssignments, nodeIds, basePlan.nextAction);
   const plan = assignmentAction ? { ...basePlan, nextAction: assignmentAction } : basePlan;
   const nextActionSource = assignmentAction ? "first_segment" as const : "navigation" as const;
-  return {server,personal,input,learningData,policy,candidates,selection,plan,nextActionSource,enforceRequiredMicro};
+  return {server,personal,input,learningData,policy,candidates,selection,plan,nextActionSource,enforceRequiredMicro,edition};
 }
 
 /** A card only previews a route. No initial version, decision or activity offer is issued. */
 export async function inspectNavigation(client:SupabaseClient,userId:string,courseId:string){
   const {plan}=await resolveNavigation(client,userId,courseId,inspectPersonalCourseRoute);
   return plan;
+}
+
+/** Use the same published edition and existing personal scope for a single
+ * chapter. An out-of-chapter prerequisite still constrains actions inside it. */
+export async function inspectChapter(client:SupabaseClient,userId:string,courseId:string,chapterId:string):Promise<ChapterSummary|null>{
+  if(!planCPreview())return null;
+  const {plan,input,edition}=await resolveNavigation(client,userId,courseId,inspectPersonalCourseRoute);
+  const chapter=edition ? edition.content.curriculum_chapters.find(row=>row.id===chapterId) :
+    (await fetchAllNavigationRows(client.from("curriculum_chapters").select("id,title,display_order,outcome")
+      .eq("course_id",courseId).eq("id",chapterId).order("id"),"Read chapter summary"))[0];
+  if(!chapter || !plan.courseStatus)return null;
+  const lessons=edition ? edition.content.curriculum_lessons.filter(row=>row.chapter_id===chapterId) :
+    await fetchAllNavigationRows(client.from("curriculum_lessons").select("id")
+      .eq("course_id",courseId).eq("chapter_id",chapterId).order("id"),"Read chapter lessons");
+  const ids=new Set(lessons.map(lesson=>String(lesson.id)));
+  const coverages=edition ? edition.content.curriculum_coverages.filter(row=>ids.has(String(row.lesson_id))) :
+    await fetchNavigationRowsByChunks([...ids],batch=>client.from("curriculum_coverages").select("id,node_id")
+      .eq("course_id",courseId).in("lesson_id",batch).order("id"),"Read chapter positions");
+  const points=new Set(coverages.map(row=>String(row.node_id)));
+  const path=plan.path.filter(item=>points.has(item.nodeId));
+  const status=courseStatus(navigationFrontier(input,path));
+  return {title:String(chapter.title),order:Number(chapter.display_order),
+    ...(typeof chapter.outcome==="string" && chapter.outcome?{outcome:chapter.outcome}:{}),
+    courseStatus:status,electiveCount:path.length-status.requiredCount};
 }
 
 export async function readNavigationDecision(client:SupabaseClient,userId:string,courseId:string){

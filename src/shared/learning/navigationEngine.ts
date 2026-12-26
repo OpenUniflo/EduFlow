@@ -6,6 +6,15 @@ export { NAVIGATION_POLICY_VERSION } from "./navigation.js";
 const byRoute = (left: NavigationNode, right: NavigationNode) => left.lessonOrder - right.lessonOrder || left.coverageOrder - right.coverageOrder || left.id.localeCompare(right.id);
 const assetsForNode=(assets:NavigationAsset[],nodeId:string)=>{const matching=assets.filter((asset)=>asset.nodeId===nodeId);const required=matching.filter((asset)=>asset.required);return required.length?required:matching;};
 
+/** Scope only after applying the full route's teaching and activity gates. */
+export function navigationFrontier(input:NavigationEngineInput,path:readonly NavigationPathItem[]) {
+  return courseFrontier(path.map(item=>({id:item.nodeId,item,
+    optional:input.coursePoints?.[item.nodeId]?.optional,
+    inProgress:input.coursePoints?.[item.nodeId]?.inProgress ?? item.state==="underway",
+    complete:item.state==="learned" || item.state==="skipped",
+    wait:item.state==="blocked"?input.coursePoints?.[item.nodeId]?.wait??"prerequisite" as const:undefined})));
+}
+
 /** Instructional policy: curriculum ranks candidates; Course-local teaching prerequisites gate eligibility. */
 export function computeNavigationPlan(input: NavigationEngineInput): NavigationPlan {
   const rank = new Map(input.personalRoute?.orderedNodeIds.map((id, index) => [id, index]));
@@ -43,11 +52,7 @@ export function computeNavigationPlan(input: NavigationEngineInput): NavigationP
   });
   const skippedNodeIds = path.filter((item) => item.state === "skipped").map((item) => item.nodeId);
   // Curriculum frontier wins over later historical underway state.
-  const frontier=courseFrontier(path.map(item=>({id:item.nodeId,item,
-    optional:input.coursePoints?.[item.nodeId]?.optional,
-    inProgress:input.coursePoints?.[item.nodeId]?.inProgress ?? item.state==="underway",
-    complete:item.state==="learned" || item.state==="skipped",
-    wait:item.state==="blocked"?input.coursePoints?.[item.nodeId]?.wait??"prerequisite" as const:undefined})));
+  const frontier=navigationFrontier(input,path);
   const plan={policyVersion:NAVIGATION_POLICY_VERSION,courseId:input.courseId,path,skippedNodeIds,
     ...(input.coursePoints && path.every(item=>input.coursePoints?.[item.nodeId])
       ? {courseStatus:courseStatus(frontier)} : {})};

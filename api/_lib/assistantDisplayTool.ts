@@ -1,5 +1,5 @@
 import {ApiError} from "./http.js";
-import {inspectNavigation} from "./navigationDecision.js";
+import {inspectChapter,inspectNavigation} from "./navigationDecision.js";
 import {ownerAttemptLocations} from "./attemptLocations.js";
 import {assistantEvaluation} from "./assistantEvaluation.js";
 import {learnerEdition} from "./platformEdition.js";
@@ -8,7 +8,7 @@ import { createServerSupabase } from "./supabase.js";
 import { courseMicroScope } from "./segmentMicro.js";
 import {planCPreview} from "./planCPreview.js";
 import {readCourseSegment} from "./firstSegmentRead.js";
-import {allowedPracticePoints,selectedCoursePoints} from "./practicePlacement.js";
+import {allowedPracticePoints} from "./practicePlacement.js";
 import { firstPracticeByNode, projectRouteAssignments } from "../../src/shared/learning/routeAssignments.js";
 import {practiceStates} from "./platformPractice.js";
 import {practiceCriterion} from "../../src/shared/learning/assignmentCompletion.js";
@@ -284,25 +284,27 @@ async function buildEvaluationCard(client: SupabaseClient, user: User, input: Ex
 }
 
 async function buildChapterCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "course_chapter" }>): Promise<AssistantDisplayCardOutput | null> {
+  const card={cardType:"course_chapter",courseId:input.courseId,chapterId:input.chapterId} as const;
+  if(planCPreview()){
+    const chapter=await inspectChapter(client,user.id,input.courseId,input.chapterId);
+    return chapter ? {card,display:chapterCardDisplay(chapter)} : null;
+  }
   const course = await getCourseContext(client, user, input.courseId);
   if (!course) return null;
   const chapter = course.chapters.find((item) => item.id === input.chapterId);
   if (!chapter) return null;
   const lessonIds = new Set(course.lessons.filter((lesson) => lesson.chapterId === input.chapterId).map((lesson) => lesson.id));
   const nodeIds = [...new Set(course.curriculumCoverage.filter((coverage) => lessonIds.has(coverage.lessonId)).map((coverage) => coverage.nodeId))];
-  const scope=planCPreview()?await selectedCoursePoints(client,user.id,input.courseId):undefined;
-  const required=scope?nodeIds.filter(id=>scope.positions.has(id)&&!scope.positions.get(id)?.optional):nodeIds;
-  const stateResult = !scope && nodeIds.length ? await client.from("user_knowledge_states").select("node_id,status").eq("user_id", user.id).in("node_id", nodeIds) : { data: [], error: null };
+  const stateResult = nodeIds.length ? await client.from("user_knowledge_states").select("node_id,status").eq("user_id", user.id).in("node_id", nodeIds) : { data: [], error: null };
   const states = dataOrThrow(stateResult.data as Row[] | null, stateResult.error, "Display Chapter progress lookup");
   const learned = new Set(states.filter((row) => ["learned", "practicing", "mastered"].includes(text(row, "status"))).map((row) => text(row, "node_id")));
   return {
-    card: { cardType: "course_chapter", courseId: input.courseId, chapterId: input.chapterId },
+    card,
     display: chapterCardDisplay({
       title: chapter.title,
       order: chapter.order,
       ...(chapter.outcome ? { outcome: chapter.outcome } : {}),
-      nodeCount: required.length,electiveCount:nodeIds.filter(id=>scope?.positions.get(id)?.optional).length,
-      learnedCount: required.filter(id=>(scope?.completed??learned).has(id)).length
+      nodeCount: nodeIds.length, learnedCount: nodeIds.filter(id=>learned.has(id)).length
     })
   };
 }

@@ -1,7 +1,7 @@
 import type { ReceiptReview } from "@/shared/learning/practiceLifecycle";
 import { apiRequest } from "@/shared/api/apiClient";
 import type { AssignmentAttemptHistoryItem, AssignmentAttemptResult, AssignmentEvaluationResponse, AssignmentFeedback, AssignmentResponse, AssignmentResult, AssignmentSubmissionSummary } from "@/shared/learning/assignmentAttempt";
-import type { NavigationDecision,NavigationPlan } from "@/shared/learning/navigation";
+import type { ChapterSummary,NavigationDecision,NavigationPlan } from "@/shared/learning/navigation";
 import type { MyPracticeSubmission } from "@/shared/learning/practiceSubmission";
 
 export type AssignmentSubmissionReview = {
@@ -81,6 +81,9 @@ export class ApiLearnerStateService {
   listAssignmentSubmissions(courseId?: string, owned = false) { return apiRequest<{ submissions: AssignmentSubmissionReview[] }>(`/api/learning?includeInvitations=1${owned ? "&scope=owned" : ""}${courseId ? `&courseId=${encodeURIComponent(courseId)}` : ""}`); }
   getAssignmentSubmissionReview(attemptId: string) { return apiRequest<{ submission: ReviewDetail }>(`/api/learning?reviewAttemptId=${encodeURIComponent(attemptId)}`); }
   listMyPracticeSubmissions() { return apiRequest<{ items: MyPracticeSubmission[] }>("/api/learner?resource=practice-submissions"); }
+  inspectChapter(courseId:string,chapterId:string) {
+    return apiRequest<ChapterSummary>("/api/navigation?"+new URLSearchParams({view:"summary",courseId,chapterId}));
+  }
   inspectNavigation(courseId:string) {
     return this.browser?.inspectNavigation?.(courseId) ?? apiRequest<NavigationPlan>("/api/navigation?view=summary&courseId="+encodeURIComponent(courseId));
   }

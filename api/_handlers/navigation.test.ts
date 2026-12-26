@@ -210,6 +210,17 @@ describe("Navigation authority pagination", () => {
     await handler({method:"GET",query:{courseId:"course",view:"summary"},headers:{authorization:"Bearer valid"}} as unknown as VercelRequest,summary.response);
     expect(summary.statusCode()).toBe(200);
     expect(summary.body()).not.toHaveProperty("decisionId");
+    tableRows.curriculum_chapters=[{id:"ch",course_id:"course",title:"Chapter",display_order:1}];
+    tableRows.curriculum_lessons[0].chapter_id="ch";
+    for(const chapterId of ["ch","missing"]){
+      const result=responseRecorder();
+      await handler({method:"GET",query:{courseId:"course",view:"summary",chapterId},headers:{authorization:"Bearer valid"}} as unknown as VercelRequest,result.response);
+      if(process.env.EDUFLOW_PLAN_C_PREVIEW && chapterId==="ch"){
+        expect(result.statusCode()).toBe(200);
+        expect(result.body()).toMatchObject({title:"Chapter",courseStatus:(summary.body() as {courseStatus:unknown}).courseStatus});
+      }else expect(result.statusCode()).toBe(404);
+      expect(result.body()).not.toHaveProperty("decisionId");
+    }
     expect(navigationDecisions).toHaveLength(0);
     const recorder = responseRecorder();
     await handler({ method: "GET", query: { courseId: "course" }, headers: { authorization: "Bearer valid" } } as unknown as VercelRequest, recorder.response);

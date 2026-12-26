@@ -160,7 +160,7 @@ export function evaluationCardDisplay(source: EvaluationCardSource): AssistantCa
   };
 }
 
-export type ChapterCardSource = {
+export type ChapterCardSource = import("../../shared/learning/navigation.js").ChapterSummary | {
   title: string;
   order: number;
   outcome?: string;
@@ -170,14 +170,14 @@ export type ChapterCardSource = {
 };
 
 export function chapterCardDisplay(source: ChapterCardSource): AssistantCardDisplay {
-  const done = source.learnedCount;
-  const total = source.nodeCount;
+  const done = "courseStatus" in source ? source.courseStatus.completedCount : source.learnedCount;
+  const total = "courseStatus" in source ? source.courseStatus.requiredCount : source.nodeCount;
   return {
     title: source.title,
     kicker: `第 ${source.order} 章`,
     ...(source.outcome ? { description: source.outcome } : {}),
     meta: total ? [`${total} 个学习点`, `${done} 个已学`] : source.electiveCount ? [`${source.electiveCount} 个选学点`] : [],
-    status: !total ? {label:source.electiveCount?"仅选学":"暂无学习内容",tone:"quiet"}
+    status: "courseStatus" in source ? courseStatusBadge(source.courseStatus) : !total ? {label:source.electiveCount?"仅选学":"暂无学习内容",tone:"quiet"}
       : done >= total ? { label: "已学完", tone: "ok" } : done ? { label: "在学", tone: "brand" } : { label: "未开始", tone: "quiet" },
     ...(total ? {percent:Math.round(done / total * 100)} : {}),
     actionLabel: "打开这一章"

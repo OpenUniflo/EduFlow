@@ -1,7 +1,7 @@
 import {it,expect} from "vitest";
-import {computeNavigationPlan} from "@/shared/learning/navigationEngine";
-import {nextRequiredTask} from "@/shared/learning/courseFrontier";
-import {routeCardDisplay} from "@/features/assistant/cardDisplay";
+import {computeNavigationPlan,navigationFrontier} from "@/shared/learning/navigationEngine";
+import {courseStatus,nextRequiredTask} from "@/shared/learning/courseFrontier";
+import {chapterCardDisplay,routeCardDisplay} from "@/features/assistant/cardDisplay";
 import type {NavigationEngineInput} from "@/shared/learning/navigation";
 import type {FirstSegment} from "@/shared/learning/firstSegment";
 
@@ -9,11 +9,16 @@ const segment:FirstSegment={steps:[],completedCount:0,totalMinutes:0,started:tru
   currentStep:{kind:"practice",title:"Earlier",nodeId:"a",id:"task",assignmentId:"old",status:"now"}};
 const unfinished={completed:false,optional:false,blockedBy:[]};
 function display(coursePoints:NavigationEngineInput["coursePoints"],ids=["a","b"]){
-  const plan=computeNavigationPlan({courseId:"c",nodes:ids.map((id,i)=>({id,title:id,lessonOrder:i,coverageOrder:i})),
+  const input:NavigationEngineInput={courseId:"c",nodes:ids.map((id,i)=>({id,title:id,lessonOrder:i,coverageOrder:i})),
     targetNodeIds:["a","b"],prerequisiteEdges:[],knowledgeStatuses:{},coursePoints,
-    assignments:[],assignmentOutcomes:{},microPaths:[],completedMicroPathIds:[],materials:[]});
+    assignments:[],assignmentOutcomes:{},microPaths:[],completedMicroPathIds:[],materials:[]};
+  const plan=computeNavigationPlan(input);
   const card=routeCardDisplay({courseTitle:"Course",courseId:"c",segment,next:plan.nextAction,courseStatus:plan.courseStatus});
   expect(card.description).toBe(plan.nextAction.reason);
+  const status=courseStatus(navigationFrontier(input,plan.path));
+  const chapter=chapterCardDisplay({title:"Chapter",order:1,courseStatus:status,electiveCount:ids.length-status.requiredCount});
+  expect(chapter.status).toEqual(card.status);
+  if(!status.requiredCount)expect(chapter).not.toHaveProperty("percent");
   return card;
 }
 function route(coursePoints:NavigationEngineInput["coursePoints"]){

@@ -591,19 +591,18 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
       });
     }
     case "course_chapter": {
+      if(coursePreviewEnabled)return chapterCardDisplay(await applicationServices.learnerStateService.inspectChapter(card.courseId,card.chapterId));
       const runtime = runtimeFor(card.courseId);
       const chapter = runtime?.chapters.find((item) => item.id === card.chapterId);
       if (!runtime || !chapter) return null;
       const lessonIds = new Set(runtime.lessons.filter((lesson) => lesson.chapterId === chapter.id).map((lesson) => lesson.id));
       const nodeIds = [...new Set(runtime.curriculumCoverages.filter((coverage) => lessonIds.has(coverage.lessonId)).map((coverage) => coverage.nodeId))];
-      const progress=coursePreviewEnabled?progressFor(runtime):undefined;
-      const required=progress?nodeIds.filter(id=>progress.requiredNodeIds.includes(id)):nodeIds;
       return chapterCardDisplay({
         title: chapter.title,
         order: chapter.order,
         ...(chapter.outcome ? { outcome: chapter.outcome } : {}),
-        nodeCount: required.length,electiveCount:nodeIds.filter(id=>progress?.pointStates.get(id)?.optional).length,
-        learnedCount: required.filter(id=>progress?.completedIds.has(id)??satisfiesTeachingPrerequisite(statusByNode.get(id))).length
+        nodeCount: nodeIds.length,
+        learnedCount: nodeIds.filter(id=>satisfiesTeachingPrerequisite(statusByNode.get(id))).length
       });
     }
     case "course_match": {

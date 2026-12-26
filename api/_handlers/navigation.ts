@@ -4,7 +4,7 @@ import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { dataOrThrow } from "../_lib/query.js";
 import { requirePublishedCourse } from "../_lib/courseMembership.js";
 import { resolveRecommendationPolicy } from "../_lib/recommendation.js";
-import { inspectNavigation, readNavigationDecision } from "../_lib/navigationDecision.js";
+import { inspectChapter, inspectNavigation, readNavigationDecision } from "../_lib/navigationDecision.js";
 
 type Row = Record<string, unknown>;
 
@@ -88,6 +88,13 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
 
+  if(request.query.view==="summary" && request.query.chapterId!==undefined){
+    const chapterId=typeof request.query.chapterId==="string"?request.query.chapterId:"";
+    const chapter=chapterId && await inspectChapter(client,user.id,courseId,chapterId);
+    if(!chapter)throw new ApiError(404,"chapter_unavailable","当前无法访问这一章。");
+    json(response,200,chapter);
+    return;
+  }
   json(response, 200, request.query.view==="summary"
     ? await inspectNavigation(client,user.id,courseId)
     : await readNavigationDecision(client,user.id,courseId));

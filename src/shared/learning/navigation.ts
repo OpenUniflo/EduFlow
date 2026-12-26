@@ -8,6 +8,11 @@ export type NavigationAsset = { id: string; nodeId: string; order: number; requi
 export type NavigationNode = { id: string; title: string; lessonOrder: number; coverageOrder: number };
 export type NavigationPathItem = { nodeId: string; title: string; state: "skipped" | "learned" | "underway" | "eligible" | "blocked"; blockedBy: string[] };
 export type NavigationNextAction = { kind: NavigationActionKind; nodeId?: string; resourceKind: NavigationResourceKind; resourceId?: string; reasonCode: string; reason: string; cta?:string };
+export type ChapterSummary = {
+  title:string;order:number;outcome?:string;
+  courseStatus:import("./courseFrontier").CourseStatus;
+  electiveCount:number;
+};
 export type NavigationPlan = { courseStatus?:import("./courseFrontier").CourseStatus; policyVersion: typeof NAVIGATION_POLICY_VERSION; courseId: string; path: NavigationPathItem[]; skippedNodeIds: string[]; nextAction: NavigationNextAction };
 export type NavigationDecision = NavigationPlan & { decisionId: string; adoptedStudyPlan?: {version:number; proved:number; remaining:number}; focusAssignmentId?: string; decidedAt: string; personalLearning?: PersonalLearningPlan[]; recommendationPolicy?: "fixed" | "rule_v1"; recommendationVersion?: string; /** `first_segment` means the opening task closed the first segment before the next Micro. */ nextActionSource?: "navigation" | "first_segment" };
 export type NavigationEngineInput = {
