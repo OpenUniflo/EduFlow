@@ -684,12 +684,24 @@ export default handleApi(async (req, res) => {
       json(res,200,{revoked:true});
       return;
     }
-    if (d.blocked) throw new ApiError(409,"class_task_locked",d.blocked);
+    const snapshot=op==="outputs" && req.query.snapshot ? parse(uuid,req.query.snapshot) : null;
+    // A teaching prerequisite may close again after a learner saved work.
+    // Viewing a specific owned version still requires its original live grant.
+    const historyOnly=!!snapshot && !!d.blocked;
+    if (d.blocked && !historyOnly) throw new ApiError(409,"class_task_locked",d.blocked);
     if (op==="outputs") {
-      const snapshot=req.query.snapshot ? parse(uuid,req.query.snapshot) : null;
-      const rows=data(await db.rpc("practice_outputs_for",{...scope,p_snapshot:snapshot}));
+      // This RPC also serves selectable upstream versions and self inputs.
+      // A locked task can only replay an explicitly declared output of its own.
+      const query=db.rpc("practice_outputs_for",{...scope,p_snapshot:snapshot});
+      if(historyOnly){
+        const declared=d.task.outputContract?.outputs.map(output=>output.id);
+        if(!declared?.length)throw missing();
+        query.eq("delivery_id",d.id).eq("task_id",d.task.id).in("output_id",declared);
+      }
+      const rows=data(await query);
       if(snapshot && !rows?.length) throw missing();
       const trace=snapshot ? data(await db.rpc("practice_output_trace",{...scope,p_snapshot:snapshot})) : undefined;
+      if(snapshot && !trace?.some((item:{id:string})=>item.id===snapshot.toLowerCase()))throw missing();
       json(res,200,{outputs:rows,trace});
       return;
     }
