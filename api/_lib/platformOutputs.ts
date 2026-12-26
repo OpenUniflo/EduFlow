@@ -15,7 +15,7 @@ import {readInputAvailability} from "./practiceInputAvailability.js";
 import {settingsSchema} from "../../src/features/course/classroom/practiceSettings.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
 
-export const missingPlatformOutput=()=>new ApiError(404,"output_not_found","没有可访问的课程成果。");
+export const missingOutput=()=>new ApiError(404,"output_not_found","没有可访问的课程成果。");
 export const inputSelection=z.record(z.string().min(1).max(180),z.uuid());
 
 async function outputAssignment(client:SupabaseClient,server:SupabaseClient,actor:string,courseId:string,taskId:string){
@@ -25,7 +25,7 @@ async function outputAssignment(client:SupabaseClient,server:SupabaseClient,acto
       .select("id,title,mode,description,acceptance_criteria,workflow_template_id,practice_settings,output_contract")
       .eq("course_id",courseId).eq("id",taskId).maybeSingle();
   const row=dataOrThrow(query.data,query.error,"Output contract");
-  if(!row)throw missingPlatformOutput();
+  if(!row)throw missingOutput();
   return {edition,row};
 }
 
@@ -35,12 +35,12 @@ export async function platformOutputTask(client:SupabaseClient,server:SupabaseCl
   scope:{id:string}|{course:string;task:string}) {
   const saved="id" in scope ? await server.rpc("platform_output_task",{p_actor:actor,p_delivery:scope.id}).maybeSingle() : undefined;
   const row=saved ? dataOrThrow(saved.data as {course_id:string;task_id:string;release_id:string;contract:unknown}|null,saved.error,"Practice output scope") : undefined;
-  if("id" in scope && !row)throw missingPlatformOutput();
+  if("id" in scope && !row)throw missingOutput();
   const courseId="course" in scope?scope.course:row!.course_id;
   const taskId="task" in scope?scope.task:row!.task_id;
   await requirePublishedCourse(client,courseId);
   const {row:assignment}=await outputAssignment(client,server,actor,courseId,taskId);
-  if(!assignment || !assignment.output_contract || (row && !isDeepStrictEqual(row.contract,assignment.output_contract)))throw missingPlatformOutput();
+  if(!assignment || !assignment.output_contract || (row && !isDeepStrictEqual(row.contract,assignment.output_contract)))throw missingOutput();
   const contract=outputContractSchema.parse(assignment.output_contract);
   const settings=assignment.mode==="workflow" && assignment.practice_settings?settingsSchema.parse(assignment.practice_settings):{minimumRuns:0,cases:[]};
   const task:PracticeTask={
@@ -54,7 +54,7 @@ export async function platformOutputTask(client:SupabaseClient,server:SupabaseCl
   const result=await server.rpc("open_platform_outputs",{p_actor:actor,p_course:courseId,p_task:taskId}).maybeSingle();
   if(result.error?.code==="42501")throw new ApiError(409,"practice_not_started","请先开始本次实践。");
   const opened=dataOrThrow(result.data as {id:string;release_id:string}|null,result.error,"Open practice outputs");
-  if(!opened)throw missingPlatformOutput();
+  if(!opened)throw missingOutput();
   return {id:opened.id,releaseId:opened.release_id,task,blocked:null};
 }
 
@@ -62,11 +62,11 @@ export async function platformOutputTask(client:SupabaseClient,server:SupabaseCl
  * values or browser-supplied descriptions in the assistant's context. */
 export async function readPlatformPractice(client:SupabaseClient,server:SupabaseClient,actor:string,
   courseId:string,taskId:string) {
-  if(!planCPreview())throw missingPlatformOutput();
+  if(!planCPreview())throw missingOutput();
   const course=await client.from("courses").select("title,revision")
     .eq("id",courseId).eq("lifecycle","published").eq("course_type","standard").eq("class_scoped",false).maybeSingle();
   const visible=dataOrThrow(course.data,course.error,"Practice course");
-  if(!visible)throw missingPlatformOutput();
+  if(!visible)throw missingOutput();
   const {edition,row}=await outputAssignment(client,server,actor,courseId,taskId);
   const {eligibility}=await readAssignmentEligibility(client,actor,courseId,taskId);
   const outputContract=row.output_contract?outputContractSchema.parse(row.output_contract):undefined;
