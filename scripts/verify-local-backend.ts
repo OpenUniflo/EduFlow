@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { validWorkCriteria } from "../src/shared/learning/reviewDecision";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
@@ -59,7 +60,7 @@ const emails = [`backend-a-${suffix}@eduflow.local`, `backend-b-${suffix}@eduflo
 const createdUserIds: string[] = [];
 let uploadedPath: string | undefined;
 let uploadedCourseId: string | undefined;
-let authoredCourseId: string | undefined;
+let authoredCourse: {id:string;owner:string} | undefined;
 const uploadedMaterialId = `local-backend-${suffix}`;
 
 try {
@@ -231,7 +232,9 @@ try {
   assert.ifError(teacherRole.error);
   const manualCourse = await invoke(coursesHandler, "POST", adminUser.token, { title: `Manual ${suffix}`, description: "Created without AI" });
   assertStatus(manualCourse, 201, "manual course creation");
-  const manualCourseId = manualCourse.body.courseId; authoredCourseId = manualCourseId;
+  const manualCourseId = manualCourse.body.courseId;
+  assert.ok(typeof manualCourseId==="string" && manualCourseId && manualCourseId!==content.verificationCourseId);
+  authoredCourse={id:manualCourseId,owner:adminUser.user.id};
   const teacherCourses = await invoke(coursesHandler, "GET", adminUser.token);
   assertStatus(teacherCourses, 200, "teacher reads draft course");
   const manualRuntime = teacherCourses.body.courses.find((item: any) => item.course.id === manualCourseId);
@@ -362,8 +365,19 @@ try {
   const invalidH5PState={...authoredState,microPaths:invalidH5PPaths};
   const invalidH5PSave=await invoke(courseAuthoringHandler,"PUT",adminUser.token,{state:invalidH5PState,previewRuntime:authoredPreview,expectedRevision:0},{courseId:authoringCourseId});
   assertStatus(invalidH5PSave,200,"invalid H5P draft save is allowed before Publish validation");
+  const readBlockedDraft=async()=>{
+    const result=await invoke(courseAuthoringHandler,"GET",adminUser.token,undefined,{courseId:authoringCourseId});
+    assertStatus(result,200,"author can inspect the rejected draft");
+    assert.equal(result.body.draft.revision,invalidH5PSave.body.revision);
+    return result.body.draft;
+  };
+  const beforeRejection=await readBlockedDraft();
   assertStatus(await invoke(courseAuthoringHandler,"POST",adminUser.token,{expectedRevision:invalidH5PSave.body.revision},{courseId:authoringCourseId}),422,"missing published H5P reference blocks Publish");
-  assert.ifError((await server.from("course_authoring_drafts").delete().eq("course_id",authoringCourseId)).error);
+  // A direct service delete is forbidden. The temporary course owns cleanup.
+  const removal=await server.from("course_authoring_drafts").delete()
+    .eq("course_id",authoredCourse.id).eq("author_user_id",authoredCourse.owner).eq("revision",beforeRejection.revision);
+  assert.equal(removal.error?.code,"42501","direct draft delete denial");
+  assert.deepEqual(await readBlockedDraft(),beforeRejection,"neither rejected operation may change the draft");
   const goldenAfterAuthoring = await invoke(coursesHandler, "GET", adminUser.token, undefined, { id: content.verificationCourseId });
   assertStatus(goldenAfterAuthoring, 200, "canonical Golden Course read-only guard");
   assert.equal(goldenAfterAuthoring.body.course.assignments.length, content.goldenAssignmentIds.length, "verifier must not mutate canonical Golden Assignments");
@@ -432,15 +446,42 @@ try {
   const reviewQueue = await invoke(learningHandler, "GET", adminUser.token, undefined, { courseId: content.verificationCourseId });
   assertStatus(reviewQueue, 200, "teacher Assignment review queue");
   assert.ok(reviewQueue.body.submissions.some((item: any) => item.assignmentId === manualAssignmentId && item.learnerUserId === ordinaryUser.user.id && item.status === "submitted"));
-  const manualAcceptance = await invoke(learningHandler, "POST", adminUser.token, { action: "accept-assignment", courseId: content.verificationCourseId, assignmentId: manualAssignmentId, learnerUserId: ordinaryUser.user.id });
-  assertStatus(manualAcceptance, 200, "teacher manual Assignment acceptance"); assert.equal(manualAcceptance.body.status, "accepted");
+  async function acceptanceRequest(receipt:Invocation,courseId:string,assignmentId:string) {
+    assert.equal(receipt.body.status,"submitted");
+    const {attemptId,resultId}=receipt.body;
+    const original=await invoke(learningHandler,"GET",adminUser.token,undefined,{reviewAttemptId:attemptId});
+    assertStatus(original,200,"teacher reads this submission's exact rubric");
+    const {submission}=original.body;
+    assert.equal(submission.attemptId,attemptId);
+    assert.equal(submission.resultId,resultId);
+    assert.equal(submission.courseId,courseId);
+    assert.equal(submission.assignmentId,assignmentId);
+    assert.equal(submission.learnerUserId,ordinaryUser.user.id);
+    assert.equal(submission.review.canGrade,true);
+    const criteria:unknown=submission.criteria;
+    assert.ok(validWorkCriteria(criteria));
+    return {action:"review-personal-goal",requestId:randomUUID(),attemptId,resultId,
+      courseRevision:submission.courseRevision??null,
+      judgments:criteria.map((criterion,index)=>({...criterion,index,passed:true,
+        evidence:`Synthetic code submission exports the evidence flag for item ${index+1}.`}))};
+  }
+  const manualDecision=await acceptanceRequest(submittedAssignment,content.verificationCourseId,manualAssignmentId);
+  const manualAcceptance = await invoke(learningHandler, "POST", adminUser.token, manualDecision);
+  assertStatus(manualAcceptance, 200, "teacher manual Assignment acceptance");
+  assert.equal(manualAcceptance.body.result.outcome,"passed");
   const acceptedQueue = await invoke(learningHandler, "GET", adminUser.token, undefined, { courseId: content.verificationCourseId });
-  assert.ok(acceptedQueue.body.submissions.some((item: any) => item.assignmentId === manualAssignmentId && item.status === "accepted"));
-  assertStatus(await invoke(learningHandler, "POST", adminUser.token, { action: "accept-assignment", courseId: content.verificationCourseId, assignmentId: manualAssignmentId, learnerUserId: ordinaryUser.user.id }), 409, "duplicate manual Assignment acceptance denial");
+  assert.ok(acceptedQueue.body.submissions.some((item: any) => item.assignmentId === manualAssignmentId &&
+    item.status === "accepted" && item.attemptId===manualDecision.attemptId && item.resultId===manualAcceptance.body.result.result_id));
+  assertStatus(await invoke(learningHandler,"POST",adminUser.token,{...manualDecision,requestId:randomUUID()}),409,"duplicate manual Assignment acceptance denial");
+  assertStatus(await invoke(learningHandler, "POST", adminUser.token, { action: "accept-assignment", courseId: content.verificationCourseId, assignmentId: manualAssignmentId, learnerUserId: ordinaryUser.user.id }), 409, "retired Assignment acceptance entry denial");
   await prepareAssignment(ordinaryUser.user.id,authoringCourseId,authoredAssignmentId);
   assertStatus(await invoke(learningHandler, "POST", ordinaryUser.token, { action: "start-assignment", courseId: authoringCourseId, assignmentId: authoredAssignmentId }), 200, "second required Assignment start");
-  assertStatus(await invoke(learningHandler, "POST", ordinaryUser.token, { action: "submit-assignment", courseId: authoringCourseId, assignmentId: authoredAssignmentId, response: { kind: "code", code: "export const evidence = true;", fileName: "evidence.ts" }, idempotencyKey: `verify-authored-${suffix}` }), 200, "second required Assignment submission");
-  assertStatus(await invoke(learningHandler, "POST", adminUser.token, { action: "accept-assignment", courseId: authoringCourseId, assignmentId: authoredAssignmentId, learnerUserId: ordinaryUser.user.id }), 200, "second required Assignment acceptance");
+  const secondSubmission=await invoke(learningHandler, "POST", ordinaryUser.token, { action: "submit-assignment", courseId: authoringCourseId, assignmentId: authoredAssignmentId, response: { kind: "code", code: "export const evidence = true;", fileName: "evidence.ts" }, idempotencyKey: `verify-authored-${suffix}` });
+  assertStatus(secondSubmission,200,"second required Assignment submission");
+  const secondDecision=await acceptanceRequest(secondSubmission,authoringCourseId,authoredAssignmentId);
+  const secondAcceptance=await invoke(learningHandler,"POST",adminUser.token,secondDecision);
+  assertStatus(secondAcceptance,200,"second required Assignment acceptance");
+  assert.equal(secondAcceptance.body.result.outcome,"passed");
   assertStatus(await invoke(microHandler, "POST", ordinaryUser.token, { action: "start", pathId: agentPath.id }), 200, "accepted-before-Micro learner start");
   let reverseResult:any;for(const unit of agentPath.units)for(const step of unit.steps){reverseResult=await invoke(microHandler,"POST",ordinaryUser.token,{action:"complete-step",pathId:agentPath.id,unitId:unit.id,stepId:step.id,submission:submissionFor(step,"learner")});assertStatus(reverseResult,200,`accepted-before-Micro ${step.id}`);assert.equal(reverseResult.body.correct,true);}
   assert.equal(reverseResult.body.completed,true,"accepted-before-Micro completion");
@@ -504,9 +545,20 @@ try {
 } finally {
   await server.from("micro_step_criteria").delete().eq("criterion_id",`verify-publish-${suffix}`);
   await server.from("mastery_criteria").delete().eq("id",`verify-publish-${suffix}`);
-  if (authoredCourseId) await server.from("courses").delete().eq("id", authoredCourseId);
-  if (uploadedMaterialId && uploadedCourseId) await server.from("materials").delete().eq("course_id", uploadedCourseId).eq("id", uploadedMaterialId);
-  await server.storage.from("course-materials").remove([`verify-preserved-${suffix}.pdf`]);
-  if (uploadedPath) await server.storage.from("course-materials").remove([uploadedPath]);
-  for (const userId of createdUserIds) await server.auth.admin.deleteUser(userId);
+  try {
+    if(authoredCourse){
+      const removal=await server.from("courses").delete().eq("id",authoredCourse.id)
+        .eq("author_user_id",authoredCourse.owner).select("id").single();
+      assert.ifError(removal.error);
+      assert.equal(removal.data?.id,authoredCourse.id);
+      const drafts=await server.from("course_authoring_drafts").select("course_id").eq("course_id",authoredCourse.id);
+      assert.ifError(drafts.error);
+      assert.deepEqual(drafts.data,[],"the temporary course must cascade deletion of its draft");
+    }
+  } finally {
+    if (uploadedMaterialId && uploadedCourseId) await server.from("materials").delete().eq("course_id", uploadedCourseId).eq("id", uploadedMaterialId);
+    await server.storage.from("course-materials").remove([`verify-preserved-${suffix}.pdf`]);
+    if (uploadedPath) await server.storage.from("course-materials").remove([uploadedPath]);
+    for (const userId of createdUserIds) await server.auth.admin.deleteUser(userId);
+  }
 }
