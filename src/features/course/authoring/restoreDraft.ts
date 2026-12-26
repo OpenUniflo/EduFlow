@@ -1,6 +1,7 @@
 import type { CourseRuntimeData } from "../runtime/courseRuntime";
 import type { CourseAuthoringDraftRead } from "./CourseAuthoringDraftRepository";
 import { emptyCourseAuthoringDraft } from "./courseAuthoringDraft";
+import { editionPractice } from "./editionPractice";
 import { editionDraft } from "./editionDraft";
 import { resumeCourseMicro } from "./microEdits";
 
@@ -21,7 +22,7 @@ export function restoreDraft(runtime:CourseRuntimeData, read:CourseAuthoringDraf
     throw Error("已发布版本有更新，请核对草稿基版。");
   const base = draft && !scoped
     ? {...draft.previewRuntime,course:runtime.course,editionMap:runtime.editionMap,revision:runtime.revision}
-    : runtime;
+    : useEdition && !draft ? editionPractice(runtime,read.practiceSource,true) : runtime;
   const restored = scoped ? state : useEdition ? resumeCourseMicro(state,baseMicroPaths)
     : state.microPathsEdited ? state : {...state,microPaths:baseMicroPaths};
   return {base,state:restored,revision:draft?.revision ?? 0};

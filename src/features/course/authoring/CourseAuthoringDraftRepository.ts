@@ -19,6 +19,7 @@ export type CourseAuthoringAccess = {
 export type CourseAuthoringDraftRead = {
   authority?:CourseAuthoringAccess;
   localText?:ClassTextDraft;
+  practiceSource?:import("./editionPractice").EditionPractice;
   draft: PersistedCourseAuthoringDraft | null;
   /** Published paths used as the complete base for a course-scoped Micro edit. */
   baseMicroPaths: MicroLearningPath[];

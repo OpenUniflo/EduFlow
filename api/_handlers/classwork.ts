@@ -609,7 +609,7 @@ export default handleApi(async (req, res) => {
       db.from("curriculum_coverages").select("course_id,node_id").in("course_id",withoutDraft).then(r=>data(r) ?? []),
       db.from("course_assignments").select("course_id").in("course_id",withoutDraft).then(r=>data(r) ?? []),
     ]) : [[],[],[]];
-    const templateIds = [...new Set([...byCourse.values()].flatMap(d=>(d.runtime as SavedCourseDraft["previewRuntime"])?.assignments?.flatMap(a=>a.workflowTemplateId?[a.workflowTemplateId]:[]) ?? []))];
+    const templateIds = [...new Set([...byCourse.values()].flatMap(d=>(d.runtime as SavedCourseDraft["previewRuntime"])?.assignments?.flatMap(a=>typeof a.workflowTemplateId==="string" && a.workflowTemplateId ? [a.workflowTemplateId] : []) ?? []))];
     const templates = templateIds.length ? data(await db.from("workflow_templates").select("id,definition").in("id",templateIds)) ?? [] : [];
     const definitions = new Map(templates.map(t=>[t.id,t.definition]));
     const pinned=templateIds.filter(id=>id.startsWith("teach:")).map(id=>id.slice(6)).filter(id=>uuid.safeParse(id).success);

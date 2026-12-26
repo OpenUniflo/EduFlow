@@ -71,6 +71,13 @@ it("keeps the independent run minimum on both audiences without exposing expecte
   const projected=platformTasks(runtime)[0];
   expect(projected.practice).toMatchObject({minimumRuns:3,cases:[{id:"first"},{id:"second"}]});
   expect(projected.practice?.cases[0]).not.toHaveProperty("expected");
+  const schema={type:"object",properties:{answer:{type:"string"}}};
+  const compiled=generate().tasks.map(t=>({...t,inputSchema:schema,outputSchema:schema}));
+  const publication=platformTasks(runtime,{issues:[],tasks:compiled})[0];
+  expect(publication.practice).toMatchObject({minimumRuns:3,inputSchema:schema,outputSchema:schema,cases:[{id:"first"},{id:"second"}]});
+  expect(publication.practice?.cases[0]).not.toHaveProperty("expected");
+  expect(publication.practice).not.toHaveProperty("acceptanceCriteria");
+  expect(()=>platformTasks(runtime,{issues:[],tasks:[]})).toThrow();
   for(const invalid of [[],[cases[0],cases[0]]]){
     task.classPractice.cases=invalid;
     expect(generate().excluded[0]).toMatchObject({field:"cases",id:task.id});

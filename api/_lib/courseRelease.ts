@@ -1,3 +1,5 @@
+import {arrangedPracticeIds} from "../../src/features/course/authoring/editionPractice.js";
+import {requireDraftFormat} from "./courseDraftWrite.js";
 import {editionRelations} from "../../src/features/course/authoring/editionDraft.js";
 import {materialReferenceIssues} from "../../src/features/course/classroom/releaseMaterials.js";
 import {publicCopyProjection} from "./publicCopy.js";
@@ -28,10 +30,11 @@ import type {
 import { courseMap, teachingOrder, filterTeachingOrder } from "../../src/features/course/classroom/courseMap.js";
 import {createHash} from 'node:crypto';
 
+const missingTemplate={field:"template" as const,reason:"所选工作流不可用，请重新选择"};
 export function templateIssue(task: PracticeTask, definition?: {schemaVersion:string;inputSchema:NonNullable<PracticeTask["inputSchema"]>;outputSchema?:PracticeTask["outputSchema"]}) {
   if (task.mode === "instruction") return;
-  if((task.guidance??task.rubric)?.source==="choose" && task.inputSchema)definition={schemaVersion:"2.0",inputSchema:task.inputSchema,outputSchema:task.outputSchema}
-  if (definition?.schemaVersion !== "2.0") return {field:"template" as const,reason:"所选工作流不可用，请重新选择"};
+  if(!definition && (task.guidance??task.rubric)?.source==="choose" && task.inputSchema)definition={schemaVersion:"2.0",inputSchema:task.inputSchema,outputSchema:task.outputSchema}
+  if (definition?.schemaVersion !== "2.0" || !definition.inputSchema) return missingTemplate;
   if((task.guidance??task.rubric) && (schemaDiagnostics(definition.inputSchema).length||task.outputSchema&&schemaDiagnostics(task.outputSchema).length))return {field:"template" as const,reason:"请检查任务输入及输出结构"}
   if(task.submissionMode==="results" && (!definition.outputSchema || schemaDiagnostics(definition.outputSchema).length ||
     stableJson(task.outputSchema)!==stableJson(definition.outputSchema)))
@@ -54,6 +57,30 @@ export async function ownPack(db:DB,actor:string,id:string){
   const row=data(await db.from("teaching_workflow_versions").select("document").eq("owner_user_id",actor).eq("id",z.uuid().parse(id.slice(6))).maybeSingle());
   if(!row)throw missing();
   return safePack(row.document);
+}
+
+/** Preserve all placements of a single assignment. Unknown associations must
+ * not vanish when an unplaced editor task is omitted from an edition. */
+function practiceScope(runtime:SavedCourseDraft["previewRuntime"]){
+  const {assignments,assignmentCoverages,assignmentDependencies}=runtime;
+  if(!Array.isArray(assignments)||!Array.isArray(assignmentCoverages)||!Array.isArray(assignmentDependencies))
+    throw new ApiError(422,"invalid_task_settings","请核对课程中的任务、关联位置和前置关系。");
+  const ids=new Set<string>();
+  for(const task of assignments){
+    if(!task || typeof task.id!=="string" || !task.id.trim() || ids.has(task.id) || task.courseId!==runtime.course.id)
+      throw new ApiError(422,"invalid_task_settings","任务标识重复或与本课不匹配，请检查课程任务。");
+    ids.add(task.id);
+  }
+  for(const link of assignmentCoverages){
+    if(!link || !ids.has(link.assignmentId))
+      throw new ApiError(422,"invalid_task_settings","找不到学习点关联的任务，请核对任务位置。");
+  }
+  for(const edge of assignmentDependencies){
+    if(!edge || !ids.has(edge.sourceAssignmentId) || !ids.has(edge.targetAssignmentId))
+      throw new ApiError(422,"invalid_task_settings","任务前置关系不完整，请核对来源和目标任务。");
+  }
+  const assigned=arrangedPracticeIds(runtime);
+  return {assigned,pending:assignments.filter(task=>!assigned.has(task.id))};
 }
 
 /** Generate one immutable teaching plan. The publication scope controls
@@ -83,6 +110,7 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     throw new ApiError(422, "save_course_first", "请先保存自己的课程草稿。");
   if(expectedRevision!==undefined && row.revision!==expectedRevision)
     throw new ApiError(409,"authoring_draft_conflict","草稿已更新，请重新预览。");
+  requireDraftFormat(row.payload);
   const publicCopy=platform ? publicCopyProjection(row.payload,row.revision) : undefined;
   const { previewRuntime: runtime, state } = (publicCopy?.payload??row.payload) as SavedCourseDraft;
   if (!planCPreview() && (row.payload.classPointVersion===1 || state.openChapterIds!==undefined))
@@ -94,9 +122,13 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     (n) => covered.includes(n.id) && (platform || n.id.startsWith("draft-")),
   );
   const preview = planCPreview();
+  const {assigned,pending}=practiceScope(runtime);
   if(platform) {
-    if(runtime.assignments.some(task=>task.workflowTemplateId?.startsWith("teach:")))
-      throw new ApiError(422,"public_template_required","请先为公开课程选择已发布的工作流模板。");
+    const privateTask=runtime.assignments.find(task=>assigned.has(task.id) && task.mode==="workflow" &&
+      typeof task.workflowTemplateId==="string" && task.workflowTemplateId.startsWith("teach:"));
+    if(privateTask)
+      throw new ApiError(422,"public_template_required","请先为任务“"+(privateTask.title||privateTask.id)+"”选择已发布的工作流模板。",
+        {taskId:privateTask.id,field:"template"});
     if(state.openChapterIds!==undefined || candidates.length!==state.addedKnowledgeCandidates.length)
       throw new ApiError(422,"invalid_positions","请核对课程范围和学习点所在章节。");
     await assertPublicPoints(db,[...covered,...runtime.assignmentCoverages.map(link=>link.nodeId),
@@ -128,6 +160,21 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   const baseMap=catalog?catalog.map:(!course.class_scoped && course.course_type==="standard" && preview
     ? (await publishedBase(db,courseId,state.baseRevision,course.lifecycle==="draft"?actor:undefined))?.map : undefined);
   const retained=new Map(baseMap?.chapters.flatMap(ch=>ch.nodes.map(n=>[n.id,n] as const)));
+  if(preview && pending.length){
+    const prior=new Set(baseMap?.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>t.id))));
+    const held=new Map(state.assignments?.map(t=>[t.id,t]));
+    for(const task of pending){
+      const conflict=held.get(task.id)?.pointPlacement!==undefined ||
+        state.assignmentCoverages?.some(link=>link.assignmentId===task.id);
+      // An absent link in a submitted runtime alone does not prove that the
+      // author removed a previous placement. Require the saved editor change.
+      if(conflict || (prior.has(task.id) && (!held.has(task.id) || !state.assignmentCoverages)))
+        throw new ApiError(422,"practice_position_changed","请核对任务“"+task.title+"”的原位置，再确认是否解除关联。",
+          {taskId:task.id,field:"knowledge"});
+    }
+    if(platform && (catalog || row.payload.platformPointVersion!==1 || !course.author_user_id))
+      throw new ApiError(422,"unplaced_practice","请先核对未安排任务的原作者和课程位置。");
+  }
   const sharedEdges=await readClassPrerequisites(db,covered);
   if(preview) assertSharedEdgesIntact(state,sharedEdges);
   const includedEdges=state.addedDependencies.filter(e=>e.relation==="prerequisite" && !state.removedDependencyIds.includes(e.id));
@@ -157,16 +204,24 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
       continue;
     }
     if (task.mode === "instruction") { source.tasks.push(task); continue; }
-    if((task.guidance??task.rubric)?.source==="choose"){
+    if(!platform && (task.guidance??task.rubric)?.source==="choose"){
       const issue=templateIssue(task)
       if(issue)source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...issue})
       else source.tasks.push(task)
       continue
     }
+    const omitTemplate=()=>source.excluded.push({id:task.id,title:task.title,
+      node:task.practicePointId ?? task.knowledge[0].id,...missingTemplate});
     if(task.workflowTemplateId.startsWith("teach:")){
-      const starter=await ownPack(db,actor,task.workflowTemplateId);
+      if(!z.uuid().safeParse(task.workflowTemplateId.slice(6)).success){omitTemplate();continue;}
+      let starter:TeachingPack;
+      try {starter=await ownPack(db,actor,task.workflowTemplateId);}
+      catch(error){
+        if(!(error instanceof ApiError) || (error.status!==404 && error.code!=="invalid_teaching_version"))throw error;
+        omitTemplate();continue;
+      }
       const def=starter.root.definition;
-      const issue=templateIssue({...task,outputSchema:def.outputSchema},def);
+      const issue=templateIssue(task,def);
       const mismatch=task.cases.find(c=>c.expected!==undefined&&!validateSchemaValue({...def.outputSchema,required:[]},c.expected).valid);
       if(issue||mismatch)source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...(issue??{field:"cases" as const,reason:"请核对「"+mismatch?.name+"」的预期输出"})});
       else source.tasks.push({...task,starter,inputSchema:def.inputSchema,outputSchema:def.outputSchema});
@@ -174,16 +229,21 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     }
     const tpl = data(await db.from("workflow_templates")
       .select("id,definition,editor_document,dependency_manifest").eq("id",task.workflowTemplateId).maybeSingle());
-    const issue = templateIssue(task,tpl?.definition);
+    if(!tpl?.definition){omitTemplate();continue;}
+    const issue=templateIssue(task,tpl.definition);
     if (issue) {
       source.excluded.push({id:task.id,title:task.title,node:task.practicePointId ?? task.knowledge[0].id,...issue});
       continue;
     }
-    if (!tpl) continue;
+    let pack:Awaited<ReturnType<typeof loadTemplatePackage>>;
+    try {pack=await loadTemplatePackage(db,tpl);}
+    catch(error){
+      if(!(error instanceof ApiError) || error.code!=="INVALID_TEMPLATE_PACKAGE")throw error;
+      omitTemplate();continue;
+    }
     task.inputSchema = tpl.definition.inputSchema;
-    if((task.guidance??task.rubric))task.outputSchema=tpl.definition.outputSchema;
+    task.outputSchema=tpl.definition.outputSchema;
     source.tasks.push(task);
-    const pack = await loadTemplatePackage(db, tpl);
     function doc(
       definition: WorkflowDefinitionV2,
       editor: WorkflowDocumentV2["editor"] | undefined,
@@ -247,17 +307,18 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     : {canPublishReading:false,emptyPoints:[]};
   // Only unplaced draft work can be left out. A broken placed task must not
   // disappear when the projection filters unavailable tasks from the map.
-  const assigned=new Set(runtime.assignmentCoverages.map(link=>link.assignmentId));
-  for(const task of runtime.assignments)if(task.pointPlacement)assigned.add(task.id);
   const blocked=source.excluded.filter(t=>assigned.has(t.id));
   const issues=preview ? [
     ...blocked.map(t=>"task:"+t.id),...materialReferenceIssues(runtime),...releaseIssues(map,source.tasks),
   ] : [];
   if(platform && blocked.length)
-    throw new ApiError(422,"invalid_course_resources",releaseIssueMessage(issues,blocked)!,{issues});
-  const projectionTasks=platform ? platformTasks(runtime,{map,issues}) : undefined;
-  if(platform && (source.excluded.length || content.emptyPoints.length || !map.chapters.some(c=>c.nodes.length)))
-    throw new ApiError(422,"invalid_course_resources",source.excluded[0]?.reason ?? "请为学习点补充正文、小练习或可发布的实践。");
+    throw new ApiError(422,"invalid_course_resources",releaseIssueMessage(issues,blocked)!,{issues,taskId:blocked[0].id,field:blocked[0].field});
+  const projectionTasks=platform ? platformTasks({
+    ...runtime,assignments:runtime.assignments.filter(t=>assigned.has(t.id)),
+    assignmentDependencies:runtime.assignmentDependencies.filter(e=>assigned.has(e.sourceAssignmentId) && assigned.has(e.targetAssignmentId)),
+  },{tasks:source.tasks,issues}) : undefined;
+  if(platform && (content.emptyPoints.length || !map.chapters.some(c=>c.nodes.length)))
+    throw new ApiError(422,"invalid_course_resources","请为学习点补充正文、小练习或可发布的实践。");
   const digest=createHash("sha256").update(stableJson({audience,courseId,revision:row.revision,
     map,tasks:source.tasks,bindings,materials:runtime.materials,state,stamp:catalog?.stamp,publicCopy:publicCopy?.aliases})).digest("hex");
   return { ...source, ...content,issuedMap,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };

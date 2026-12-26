@@ -47,6 +47,8 @@ export function practiceSettings(task:{
   if(task.mode!=="workflow")return {valid:false,field:"type",reason:"请核对实践类型"};
   const parsed=settingsSchema.safeParse(task.classPractice);
   const settings=parsed.success ? withoutScores(parsed.data) : undefined;
+  if(task.workflowTemplateId!=null && typeof task.workflowTemplateId!=="string")
+    return {valid:false,field:"template",reason:"请核对起步工作流"};
   if(!task.workflowTemplateId?.trim() && (options.publicTemplate || settings?.guidance?.source!=="choose"))
     return {valid:false,field:"template",reason:options.publicTemplate ? "公开工作流实践需要选择起步模板" : "尚未选择起步工作流"};
   if(!settings){

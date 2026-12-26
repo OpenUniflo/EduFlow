@@ -27,6 +27,25 @@ it("A58 restores the selected edition or matching saved draft and rejects stale 
   const course={...runtime,editionMap:map,revision:"r1"};
   const restored=restoreDraft(course,{draft:null,baseMicroPaths:[]},true);
   expect(restored.state.pointReferences?.a.supplement).toBe("Extra");
+  const sample={id:"case",name:"Sample",input:{question:"One"}};
+  const task={id:"practice",courseId:course.course.id,mode:"workflow" as const,order:0,title:"Task",description:"Answer",
+    requirements:[],acceptanceCriteria:["Check"],expectedOutput:"Text",workflowTemplateId:"template",
+    pointPlacement:{nodeId:"a",required:true},classPractice:{minimumRuns:3,cases:[sample]}};
+  const publicEdition={...course,assignments:[task]};
+  const held={...task,id:"held",order:1,pointPlacement:undefined};
+  const answer={task:task.id,template:"template",sample:sample.id,input:sample.input,expected:{answer:"Private"}};
+  const source={course_id:course.course.id,revision:course.revision,unassigned:{assignments:[held]},answers:[answer]};
+  const original=restoreDraft(publicEdition,{draft:null,baseMicroPaths:[],practiceSource:source},true).base;
+  expect(original.assignments.map(a=>a.id)).toEqual(["practice","held"]);
+  expect(original.assignments[0].classPractice?.cases[0].expected).toEqual(answer.expected);
+  const {arrangedPracticeIds}=await import("./editionPractice");
+  expect([...arrangedPracticeIds(original)]).toEqual(["practice"]);
+  expect(publicEdition.assignments).toHaveLength(1);
+  expect(sample).not.toHaveProperty("expected");
+  for(const inconsistent of [{revision:"other"},{course_id:"other"},{unassigned:{assignments:[task]}},
+    {answers:[answer,answer]},{answers:[{...answer,input:{question:"Changed"}}]}]){
+    expect(()=>restoreDraft(publicEdition,{draft:null,baseMicroPaths:[],practiceSource:{...source,...inconsistent}},true)).toThrow(/不一致/);
+  }
   const previewRuntime={...course,chapters:course.chapters.map(c=>({...c,title:"Edited chapter"}))};
   const draft={state:restored.state,previewRuntime,revision:3,updatedAt:"2026-01-01"};
   const read={draft,baseMicroPaths:[]};

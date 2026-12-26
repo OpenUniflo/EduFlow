@@ -1,3 +1,4 @@
+import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {releaseMaterials} from "../../src/features/course/classroom/releaseMaterials.js";
 import { practiceSettings } from "../../src/features/course/classroom/practiceSettings.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
@@ -32,7 +33,9 @@ export function buildClassTasks(
     const ids = [...new Set(runtime.assignmentCoverages.filter(c => c.assignmentId === a.id).map(c => c.nodeId))];
     const position = a.pointPlacement;
     const point = position?.nodeId;
-    const exclude = (field: TaskExclusion["field"], reason: string) => excluded.push({id:a.id, title:a.title, node:ids[0] || point || "", field, reason});
+    const exclude = (field: TaskExclusion["field"], reason: string) => excluded.push({
+      id:a.id,title:reviewText(a.title)?a.title:a.id,node:ids[0] || point || "",field,reason,
+    });
     if (position && (ids.length || !point || !placementPoints.has(point) || !titles.has(point)
       || typeof position.required !== "boolean" || !runtime.curriculumCoverages.some(c => c.nodeId === point))) {
       exclude("knowledge", "请核对实践所在的课程学习点"); continue;
@@ -43,9 +46,13 @@ export function buildClassTasks(
     }
     const general = allowGeneral && a.mode === "instruction";
     if (!general && a.mode !== "workflow") { exclude("type", "一般实践保存在课程中，本轮班级作业仅接收工作流实践"); continue; }
-    if (!a.description.trim()) { exclude("description", "缺少任务说明"); continue; }
-    if (!a.expectedOutput.trim()) { exclude("output", "缺少预期产出"); continue; }
-    if (!a.acceptanceCriteria.some(c => c.trim())) { exclude("criteria", "缺少任务要求"); continue; }
+    if (!reviewText(a.title)) { exclude("title", "缺少任务名称"); continue; }
+    if (!reviewText(a.description)) { exclude("description", "缺少任务说明"); continue; }
+    if (!Array.isArray(a.requirements) || !a.requirements.every(t=>typeof t==="string")) {
+      exclude("description","请核对任务说明和操作要求");continue;
+    }
+    if (!reviewText(a.expectedOutput)) { exclude("output", "缺少预期产出"); continue; }
+    if (!validClassCriteria(a.acceptanceCriteria)) { exclude("criteria", "缺少有效的任务要求"); continue; }
     const compiled=practiceSettings(allowGeneral ? a : {...a,outputContract:undefined},{publicTemplate});
     if (!compiled.valid) { exclude(compiled.field, compiled.reason); continue; }
     tasks.push({

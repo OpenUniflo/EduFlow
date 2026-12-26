@@ -1,3 +1,4 @@
+import { arrangedPracticeIds } from "./authoring/editionPractice";
 import { assignmentProjectionForNode, type CourseDetailFacet, type SelectedAnchor } from "@/features/course/courseSelection";
 import type { CourseGraphData, CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { CourseAuthoringProposal } from "@/features/course/authoring/courseAuthoringProposal";
@@ -33,6 +34,7 @@ export function buildCourseDesignAssistantContext(
   activeAssignmentId: string | null
 ): CourseDesignAssistantContext {
   const base = { courseId:runtime.course.id, courseTitle:runtime.course.title };
+  const arranged=arrangedPracticeIds(runtime);
   if (!selectedAnchor) return {
     ...base,
     kind:"course",
@@ -40,7 +42,7 @@ export function buildCourseDesignAssistantContext(
     label:runtime.course.title,
     chapterCount:graphData.chapters.length,
     knowledgeCount:graphData.knowledgeNodes.length,
-    assignmentCount:runtime.assignments.length
+    assignmentCount:arranged.size
   };
   if (selectedAnchor.kind === "chapter") {
     const chapter = graphData.chapters.find((item) => item.id === selectedAnchor.id);
@@ -70,7 +72,7 @@ export function buildCourseDesignAssistantContext(
       });
       const dependencies = runtime.assignmentDependencies.filter((dependency) => dependency.targetAssignmentId === assignment.id).flatMap((dependency) => {
         const source = runtime.assignments.find((item) => item.id === dependency.sourceAssignmentId);
-        return source ? [source.title] : [];
+        return source && arranged.has(source.id) ? [source.title] : [];
       });
       return {
         ...base,

@@ -9,7 +9,7 @@ import type {
 } from "@/features/workflow/domain/v2/types";
 
 export type PracticeCase = { id: string; name: string; description?:string; expected?:JsonValue; input: JsonValue };
-export type TaskExclusion = {id:string; title:string; node:string; field:"knowledge"|"type"|"description"|"output"|"criteria"|"completion"|"template"|"cases"; reason:string};
+export type TaskExclusion = {id:string; title:string; node:string; field:"knowledge"|"type"|"title"|"description"|"output"|"criteria"|"completion"|"template"|"cases"; reason:string};
 export type TaskGuidance = {
   source: "preset" | "choose";
   criteria: { id:string; name:string; description:string }[];

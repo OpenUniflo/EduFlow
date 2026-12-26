@@ -1,8 +1,9 @@
 import { DEFAULT_PRACTICE_CRITERION, resolveCompletionCriterion, type CompletionCriterion } from "../../src/shared/learning/assignmentCompletion.js";
-import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap";
+import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap.js";
+import type { PracticeTask } from "../../src/features/course/classroom/model.js";
 import {z} from "zod";
 import {publicTask} from "../../src/features/course/classroom/assessment.js";
-import {practiceSettings} from "../../src/features/course/classroom/practiceSettings.js";
+import {practiceSettings,settingsSchema} from "../../src/features/course/classroom/practiceSettings.js";
 import {ApiError} from "./http.js";
 import {assertSubmissionSafe} from "../../src/shared/learning/submissionPrivacy.js";
 
@@ -111,14 +112,28 @@ const schema=z.object({
 
 // Build a learner-safe projection from the saved draft, never from publish request fields.
 export function platformTasks(runtime:unknown, scope?:{
-  map:ClassCourseMap; issues:string[];
+  tasks:readonly PracticeTask[]; issues:string[];
 },requiredPaths:ReadonlySet<string>=new Set()) {
   const parsed=schema.safeParse(runtime);
   const invalid=()=>new ApiError(422,"invalid_task_settings","请核对任务位置、工作流模板、案例、完成条件、前置任务和输出引用。");
   if(!parsed.success)throw invalid();
   const {assignmentCoverages,curriculumCoverages,relations:releaseEdges}=parsed.data;
+  // A standard publication has already resolved the actual teaching template,
+  // its field schemas and the assessment cases. Project exactly that result.
+  // Never spread a PracticeTask into the learner's settings: the frozen
+  // teacher package, materials and expected answers stay private.
+  const prepared=scope && new Map(scope.tasks.map(task=>[task.id,task]));
   const assignments=parsed.data.assignments.map(task=>{
-    const compiled=practiceSettings(task,{publicTemplate:true,legacyImport:!scope});
+    if(prepared){
+      const issued=prepared.get(task.id);
+      if(!issued || (issued.mode??"workflow")!==task.mode ||
+         issued.completionCriterion!==task.completionCriterion || issued.practicePointId!==task.pointPlacement?.nodeId)
+        throw invalid();
+      const settings=task.mode==="instruction" ? undefined : settingsSchema.safeParse(issued);
+      if(settings && !settings.success)throw invalid();
+      return {...task,outputContract:issued.outputContract,classPractice:settings?.data};
+    }
+    const compiled=practiceSettings(task,{publicTemplate:true,legacyImport:true});
     if(!compiled.valid)throw new ApiError(422,compiled.field==="template"?"public_template_required":"invalid_task_settings",
       "任务“"+(task.title?.trim()||task.id)+"”"+compiled.reason,{taskId:task.id,field:compiled.field});
     return {...task,outputContract:compiled.outputContract,
@@ -134,6 +149,7 @@ export function platformTasks(runtime:unknown, scope?:{
     if (links.some(link=>!points.has(link.nodeId))) throw invalid();
   }
   const ids=new Set(assignments.map(task=>task.id));
+  if(ids.size!==assignments.length || (scope && scope.tasks.length!==ids.size))throw invalid();
   const dependencies=parsed.data.assignmentDependencies;
   if (assignmentCoverages.some(link=>!ids.has(link.assignmentId)) ||
       dependencies.some(edge=>!ids.has(edge.sourceAssignmentId)||!ids.has(edge.targetAssignmentId))) throw invalid();

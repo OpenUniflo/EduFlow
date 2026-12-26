@@ -1,3 +1,4 @@
+import {requireDraftFormat} from "./courseDraftWrite.js";
 import {classroomSubmissionLabel} from "../../src/features/course/classroom/labels.js";
 import {buildCourseRelease} from "./courseRelease.js";
 import { planCPreview } from "./planCPreview.js";
@@ -27,6 +28,7 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
     if (saved.data && saved.data.author_user_id!==actor) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
     if (expectedRevision !== undefined && saved.data?.revision !== expectedRevision)
       throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请刷新后重新检查。");
+    requireDraftFormat(saved.data?.payload);
     if (saved.data?.payload?.previewRuntime || saved.data?.payload?.state?.microPathsEdited === true) replacementRevision = saved.data.revision;
     const coverages = saved.data?.payload?.previewRuntime?.curriculumCoverages;
     if (Array.isArray(coverages)) nodes = [...new Set(coverages.map(item => String(item.nodeId)))];
