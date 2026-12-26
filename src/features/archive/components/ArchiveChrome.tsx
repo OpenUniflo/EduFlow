@@ -1,3 +1,5 @@
+import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import {courseEditionLabel,directoryPointPath} from "@/features/course/classroom/courseDirectory";
 import { ArrowRight, BookOpen, ChevronRight, Lock, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ArchiveCourse, ArchiveEdge, ArchiveModel, ArchiveNode } from "../model/atlasModel";
@@ -230,11 +232,17 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPrac
         <section>
           <h3>出现在课程</h3>
           <div>
-            {courses.map((course) => (
-              <button type="button" key={course.id} onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
-                <BookOpen size={12} aria-hidden />{[course.title,course.revision && "版本 "+course.revision,course.pointLabels?.get(node.id)].filter(Boolean).join(" · ")}<ArrowRight size={12} aria-hidden />
-              </button>
-            ))}
+            {courses.map(course=>{
+              const positions=coursePreviewEnabled && onPointEntry?course.positions?.filter(place=>place.id===node.id):undefined;
+              return (positions?.length?positions:[undefined]).map(place=>{
+                const path=place && directoryPointPath("/courses/"+encodeURIComponent(course.id),node.id,place,course.revision);
+                return <button type="button" key={path??course.id} onClick={event=>path && onPointEntry?
+                  onPointEntry(path):onOpenCourse(course.id,event.currentTarget.getBoundingClientRect())}>
+                  <BookOpen size={12} aria-hidden />{[course.title,courseEditionLabel(course.revision),place?.chapter,place?.lesson,
+                    course.pointLabels?.get(node.id)].filter(Boolean).join(" · ")}<ArrowRight size={12} aria-hidden />
+                </button>;
+              });
+            })}
           </div>
         </section>
       ) : null}

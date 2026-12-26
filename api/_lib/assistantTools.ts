@@ -37,7 +37,7 @@ export function createAssistantTools(client: SupabaseClient, user: User, context
         identity: context,
         evidence: context.diagnosisRunId ? await readEvidenceView(client, { view: "run", runId: context.diagnosisRunId }) : context.evidenceSourceId ? await readEvidenceView(client, { view: "source", sourceId: context.evidenceSourceId }) : undefined,
         knowledge: context.knowledgeId ? await getKnowledge(client, context.knowledgeId) : undefined,
-        course: context.courseId ? await getCourseContext(client, user, context.courseId, context.knowledgeId) : undefined,
+        course: context.courseId ? await getCourseContext(client, user, context.courseId, context.knowledgeId,context) : undefined,
         material: context.courseId && context.materialId ? await getMaterialContext(client, user, context.courseId, context.materialId, context.segmentId) : undefined,
         practiceReview: context.actionRunId ? await (async () => {
           const found = await client.from("learning_attempts").select("id").eq("user_id", user.id).eq("action_run_id", context.actionRunId!).is("withdrawn_at", null).order("attempt_number", { ascending: false }).limit(1).maybeSingle();

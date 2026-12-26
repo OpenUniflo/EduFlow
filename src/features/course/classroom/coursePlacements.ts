@@ -1,5 +1,25 @@
 import {curriculumLocations,type ChapterLocation} from "../../../shared/learning/courseLocations.js";
+import type { CourseRuntimeData } from "../runtime/courseRuntime";
 import type {ClassCourseMap,CourseMapNode} from "./courseMap.js";
+
+export type PointAddress=ChapterLocation & {id:string;chapter:string;lesson?:string};
+export type PointSection=Partial<ChapterLocation> & Pick<PointAddress,"id"|"chapter"|"lesson"> & {title:string};
+
+export function pointAddresses(runtime:Pick<CourseRuntimeData,"editionMap"|"chapters"|"lessons"|"curriculumCoverages">):PointAddress[] {
+  if(runtime.editionMap)return pointSections(runtime.editionMap);
+  const chapters=new Map(runtime.chapters.map(ch=>[ch.id,ch.title]));
+  return curriculumLocations(runtime).flatMap(({pointId,chapterId,lessonId,lessonTitle,positionId})=>{
+    const chapter=chapters.get(chapterId);
+    return chapter===undefined?[]:[{id:pointId,chapterId,chapter,lessonId,lesson:lessonTitle,positionId}];
+  });
+}
+
+export function pointSections(map:ClassCourseMap) {
+  return coursePlacements(map).map(({node,chapterId,chapterTitle,lessonId,lessonTitle,positionId})=>({
+    id:node.id,title:node.title,chapter:chapterTitle,chapterId,
+    ...(lessonId?{lessonId,lesson:lessonTitle}:{}),...(positionId?{positionId}:{})
+  }));
+}
 
 export type CoursePlacement=ChapterLocation & {
   node:CourseMapNode;chapter:ClassCourseMap["chapters"][number];chapterTitle:string;

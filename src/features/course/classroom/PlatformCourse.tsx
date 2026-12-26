@@ -108,7 +108,8 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     }
     navigate(buildMaterialDeepLink({courseId,materialId:id,segmentId}),{state:{returnTo}});
   }
-  const focus=point?{knowledgeId:point.id}:{};
+  const focus=point?{knowledgeId:point.id,chapterId:selection.chapterId,
+    lessonId:selection.selected?.lessonId,positionId:selection.selected?.positionId}:{};
   return <main className="cw-page cw-course cw-class-course">
     <ClassCourseCanvas map={map} courseId={courseId} studentView signedIn={!!owner} memory={memory.current}
       backLabel={entry.label} backTo={entry.returnTo} close={()=>inspect()} selected={point?.id??""}

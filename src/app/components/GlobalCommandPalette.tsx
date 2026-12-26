@@ -1,3 +1,4 @@
+import { courseEntrySourceForPath,courseEntryState } from "@/features/course/pages/courseEntry";
 import { useClassData } from "@/features/course/classroom/client";
 import { matchesDirectory, type DirectoryItem } from "@/features/course/classroom/courseDirectory";
 import { coursePreviewEnabled, atlasEnabled, knowledgePanelHref } from "@/shared/atlasVisibility";
@@ -207,13 +208,16 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
       icon: PAGE_ICONS[item.id],
       onSelect: () => navigate(item.path)
     }));
+    const source=courseEntrySourceForPath(location.pathname);
+    const returnTo=location.pathname+location.search;
     const courses: Entry[] = results.courses.items.map((item: CourseSearchItem) => ({
       key: `course:${item.id}`,
       group: "courses",
       title: item.title,
       meta: item.meta,
       icon: BookOpen,
-      onSelect: () => navigate(item.path ?? `/courses/${encodeURIComponent(item.id)}`)
+      onSelect: () => navigate(item.path ?? `/courses/${encodeURIComponent(item.id)}`,
+        item.path && source?{state:{...courseEntryState(source,returnTo),returnTo}}:undefined)
     }));
     const knowledge: Entry[] = results.knowledge.items.map((item: KnowledgeSearchItem) => ({
       key: `knowledge:${item.id}`,
@@ -238,7 +242,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
     // Keyboard order is the visual group order, not a fixed type list.
     const byGroup: Record<(typeof results.groupOrder)[number], Entry[]> = { pages, courses, knowledge, actions };
     return results.groupOrder.flatMap((group) => byGroup[group]);
-  }, [location.pathname, navigate, results, runAction]);
+  }, [location.pathname, location.search, navigate, results, runAction]);
 
   const groups = useMemo(() => (results?.groupOrder ?? []).map((key) => ({
     key,

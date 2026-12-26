@@ -2,16 +2,8 @@ import { classPointLabel, pointTimeLabel } from "@/features/course/classroom/cou
 import { classroomArchiveCourseId, type StudentCourseGroup } from "@/features/course/classroom/courseCatalog";
 import type { ArchiveCourse } from "./atlasModel";
 
-export type ClassroomCourseCount = {
-  classId: string;
-  courseId: string;
-  revision: number;
-  chapterCount: number;
-  knowledgeCount: number;
-  learnedCount: number;
-  sections?:{id:string;title:string;chapter:string;chapterId?:string}[];
-  points?: import("@/features/course/classroom/courseRelease").ClassPointSummary;
-};
+import { directoryPointPath } from "@/features/course/classroom/courseDirectory";
+export type ClassroomCourseCount = import("@/features/course/classroom/useStudentCourseCatalog").ClassCourseCount;
 
 /**
  * Map rows are a projection of the same grouped class Course catalog used by
@@ -80,12 +72,16 @@ export function classroomPointEntries(
     const course=courses.find(c=>c.classroom?.courseId===point.courseId &&
       c.classroom.classId===point.classId && c.classroom.revision===point.revision);
     if(!course?.classroom) return [];
-    const progress=counts.find(c=>c.courseId===point.courseId && c.classId===point.classId &&
-      c.revision===point.revision)?.points;
+    const {className,deliveryId}=course.classroom;
+    const count=counts.find(c=>c.courseId===point.courseId && c.classId===point.classId &&
+      c.revision===point.revision);
+    const progress=count?.points;
     const status=classPointLabel(progress,point.id);
-    return [{
-      label:[course.title,course.classroom.className,"v"+point.revision,status,pointTimeLabel(progress?.times?.[point.id])].filter(Boolean).join(" · "),
-      path:"/classwork/"+encodeURIComponent(course.classroom.deliveryId)+"/course?point="+encodeURIComponent(point.id),
-    }];
+    const places=count?.sections?.filter(place=>place.id===point.id)??[undefined];
+    return places.map(place=>({
+      label:[course.title,className,"v"+point.revision,place?.chapter,place?.lesson,status,
+        pointTimeLabel(progress?.times?.[point.id])].filter(Boolean).join(" · "),
+      path:directoryPointPath("/classwork/"+encodeURIComponent(deliveryId)+"/course",point.id,place),
+    }));
   });
 }

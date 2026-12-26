@@ -1,3 +1,4 @@
+import {pointAddresses,type PointAddress} from "@/features/course/classroom/coursePlacements";
 import {waitLabel} from "@/shared/learning/courseFrontier";
 import {projectCourseProgress,type HomeMicroAsset} from "@/features/course/path/courseLearnerProjection";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
@@ -51,6 +52,7 @@ export type ArchiveCourse = {
   requiredCount?:number;
   revision?:string;
   pointLabels?:ReadonlyMap<string,string>;
+  positions?:PointAddress[];
   coveredKnowledgeIds: string[];
   nextLabel: string;
   accentColor?: string;
@@ -149,6 +151,7 @@ function buildCourses(runtimes: CourseRuntimeData[], recordsById: ReadonlyMap<st
       knowledgeCount: coveredKnowledgeIds.length,
       completedCount:completedIds.size,requiredCount:requiredNodeIds.length,
       revision:runtime.revision,
+      positions:runtime.course.courseType==="personal"?undefined:pointAddresses(runtime),
       pointLabels:new Map([...pointStates].map(([id,state])=>[id,state.label])),
       assignmentCount: runtime.assignments.length,
       coveredKnowledgeIds,

@@ -1,3 +1,4 @@
+import {pointSections} from "../../src/features/course/classroom/coursePlacements.js";
 import {issuedPracticeRules,issuedPointReady,activePointScope,reviewOnlyTargets} from "../../src/features/course/classroom/issuedPractice.js";
 export {issuedPointReady,reviewOnlyTargets};
 import { satisfiesTeachingPrerequisite } from "../../src/shared/learning/teachingPrerequisites.js";
@@ -190,8 +191,7 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
       scoped.get(key)??[],row.revision,learned,mastered) : undefined;
     return edition ? [{
       classId: row.classId, courseId: row.courseId, revision: row.revision, chapterCount: edition.chapters, ...(tasks.length ? { tasks } : {}),
-      ...(progress ? {points:progress,sections:edition.snapshot.chapters.flatMap(ch=>
-        ch.nodes.map(({id,title})=>({id,title,chapter:ch.title,chapterId:ch.id})))} : {}),
+      ...(progress ? {points:progress,sections:pointSections(edition.snapshot)} : {}),
       knowledgeCount:progress?.courseStatus.requiredCount ?? edition.knowledge.size,
       learnedCount:progress?.courseStatus.completedCount ?? learned.size,
     }] : [];

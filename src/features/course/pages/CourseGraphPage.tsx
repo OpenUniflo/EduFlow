@@ -3,7 +3,7 @@ import {useOptionalUserCourseState} from "@/features/learning/progress/progressS
 import {projectCourseProgress} from "../path/courseLearnerProjection";
 import {courseMicroAsset} from "../requiredMicro";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link,useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { canDesignCourse } from "@/features/auth/capabilities";
 import type { MockSession } from "@/features/auth/types";
@@ -78,11 +78,20 @@ function CourseRouteLoading({ courseId }: { courseId: string }) {
  * Both learner views share the one CoursePageHeader mounted here. Changing
  * `?view=course` therefore swaps only the body underneath it.
  */
+function CourseEditionUnavailable({courseId}:{courseId:string}){
+  const entry=resolveCourseEntry(useLocation().state,courseId);
+  return <main><p role="alert">无法访问指定的课程版本，请返回后重新选择。</p><Link to={entry.returnTo}>{entry.label}</Link></main>;
+}
+
 export function CourseGraphPage(props:CourseGraphPageProps){
   const {courseId=""}=useParams();
   const [params]=useSearchParams();
   const runtime=applicationServices.courseRepository.getCourse(courseId);
   const design=params.get("experience")==="design" && canDesignCourse(props.session);
+  if(coursePreviewEnabled && !design && params.has("edition") && (params.getAll("edition").length!==1 ||
+    params.get("edition")!==runtime?.revision || runtime?.course.lifecycle!=="published" ||
+    runtime.course.classScoped || runtime.course.courseType==="personal"))
+    return <CourseEditionUnavailable courseId={courseId}/>;
   if(coursePreviewEnabled && design && props.session && runtime?.course.courseType!=="personal")
     return <Suspense fallback={<CourseRouteLoading courseId={courseId}/>}>
       <CourseEditor key={JSON.stringify([courseId,props.session.userId])} owner={props.session.userId}/>

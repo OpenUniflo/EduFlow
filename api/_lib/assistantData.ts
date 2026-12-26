@@ -1,3 +1,5 @@
+import {pointSections} from "../../src/features/course/classroom/coursePlacements.js";
+import {matchesLocation,type ChapterLocation} from "../../src/shared/learning/courseLocations.js";
 import {definitionContext} from "../../src/features/course/classroom/labels.js";
 import { learnerEdition, type PlatformEdition } from "./platformEdition.js";
 import { planCPreview } from "./planCPreview.js";
@@ -117,7 +119,8 @@ export async function searchCourses(client: SupabaseClient, user: User, query: s
   return [...directory.filter(item=>matchesDirectory(item,query)).slice(0,20),...other];
 }
 
-export async function getCourseContext(client: SupabaseClient, user: User, courseId: string, knowledgeId?: string) {
+export async function getCourseContext(client: SupabaseClient, user: User, courseId: string, knowledgeId?: string,
+  request?:Partial<ChapterLocation>) {
   const visible=await readableCourse(client,user,courseId);
   if (!visible) return null;
   const edition=await learnerEdition(client,user.id,courseId);
@@ -135,12 +138,24 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
   const sequences = dataOrThrow(sequenceResult.data as Row[] | null, sequenceResult.error, "Assistant CurriculumSequence lookup");
   const assignments = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Assistant Course Assignment lookup");
   if (knowledgeId) coverages = coverages.filter((coverage) => text(coverage, "node_id") === knowledgeId);
+  const scoped=knowledgeId && request && (request.chapterId || request.lessonId || request.positionId);
+  const positions=scoped && (edition?.course_map ? pointSections(edition.course_map).filter(p=>p.id===knowledgeId) :
+    coverages.flatMap(row=>{
+      const lesson=lessons.find(l=>l.id===row.lesson_id);
+      const chapter=chapters.find(ch=>ch.id===lesson?.chapter_id);
+      if(!lesson || !chapter)return [];
+      return [{chapterId:text(chapter,"id"),chapter:text(chapter,"title"),lessonId:text(lesson,"id"),
+        lesson:text(lesson,"title"),positionId:text(row,"id")}];
+    })).filter(place=>matchesLocation(place,request));
+  if(scoped && !positions?.length)return null;
+  if(positions)coverages=coverages.filter(row=>positions.some(place=>!place.positionId || row.id===place.positionId));
   const nodeIds = [...new Set(coverages.map((coverage) => text(coverage, "node_id")))].slice(0, 100);
   const nodesResult = edition?{data:pinnedNodes(edition,nodeIds),error:null}:nodeIds.length ? await client.from("knowledge_nodes").select("id,title,description,status").in("id", nodeIds).eq("status", "active") : { data: [], error: null };
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, "Assistant Course Knowledge lookup");
   const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
   return {
     revision:edition?.revision,
+    ...(positions?positions.length===1?{selectedLocation:positions[0]}:{chooseChapter:positions}:{}),
     course: { id: text(course, "id"), title: text(course, "title"), description: limitText(course.description), targetOutcome: optionalText(course, "target_outcome"), lifecycle: text(course, "lifecycle") },
     chapters: chapters.map((row) => ({ id: text(row, "id"), title: text(row, "title"), order: Number(row.display_order), outcome: optionalText(row, "outcome") })),
     lessons: lessons.map((row) => ({ id: text(row, "id"), chapterId: text(row, "chapter_id"), title: text(row, "title"), order: Number(row.display_order) })),

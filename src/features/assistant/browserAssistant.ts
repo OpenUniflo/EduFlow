@@ -1,3 +1,5 @@
+import {matchesLocation} from "@/shared/learning/courseLocations";
+import {pointAddresses} from "@/features/course/classroom/coursePlacements";
 import { directoryReference,directoryMention,matchesDirectory,type DirectoryItem } from "@/features/course/classroom/courseDirectory";
 import { allowAssistantHistory } from "./assistantSessionScope";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
@@ -67,7 +69,7 @@ async function getContext(context: AssistantContextSnapshot, account: string) {
   const platform=coursePreviewEnabled && !context.classEntryId && !context.actionRunId && context.presentation==="practice" &&
     context.courseId && context.assignmentId ? {course:context.courseId,task:context.assignmentId} : undefined;
   if(coursePreviewEnabled && (context.classEntryId || platform)) {
-    const {classEntryId,classDeliveryId,classPointId,classChapterId,classReceiptId}=context;
+    const {classEntryId,classDeliveryId,classPointId,classChapterId,classLessonId,classPositionId,classReceiptId}=context;
     const {supabaseClient}=await import("@/shared/api/supabaseClient");
     const check=async()=>{if((await supabaseClient.auth.getSession()).data.session?.user.id!==account) throw Error("账号已切换，请刷新页面。");};
     await check();
@@ -78,12 +80,17 @@ async function getContext(context: AssistantContextSnapshot, account: string) {
     }
     if(!classEntryId)return {};
     const classroom=await classRequest("assistant-context",{classEntryId,
-      ...(classDeliveryId?{classDeliveryId}:{}),...(classReceiptId?{classReceiptId}:{}),...(classPointId?{classPointId,classChapterId}:{})})
+      ...(classDeliveryId?{classDeliveryId}:{}),...(classReceiptId?{classReceiptId}:{}),...(classPointId?{classPointId}:{}),
+      ...(classChapterId?{classChapterId}:{}),...(classLessonId?{classLessonId}:{}),...(classPositionId?{classPositionId}:{})})
       .catch(()=>({unavailable:true}));
     await check();
     return {classroom};
   }
   const selectedCourse = context.courseId ? applicationServices.courseRepository.getCourse(context.courseId) : null;
+  const positions=coursePreviewEnabled && selectedCourse && context.knowledgeId &&
+    (context.chapterId || context.lessonId || context.positionId) ?
+    pointAddresses(selectedCourse).filter(p=>p.id===context.knowledgeId && matchesLocation(p,context)) : undefined;
+  if(positions && !positions.length)return {unavailable:true};
   const selectedKnowledge = context.knowledgeId ? applicationServices.knowledgeRepository.getNode(context.knowledgeId, globalKnowledgeAccess) : null;
   const catalog = applicationServices.courseRepository.listCourseRuntimes().map(({ course }) => ({ title: course.title, id: course.id }));
   let workflow;
@@ -97,7 +104,8 @@ async function getContext(context: AssistantContextSnapshot, account: string) {
     };
   }
   const material = selectedCourse?.materials.find(item => item.id === context.materialId);
-  return { course: selectedCourse?.course.title, knowledge: selectedKnowledge ? { title: selectedKnowledge.title, description: selectedKnowledge.description } : undefined, material: material?.title, workflow, catalog };
+  return { ...(positions?positions.length===1?{selectedLocation:positions[0]}:{chooseChapter:positions}:{}),
+    course: selectedCourse?.course.title, knowledge: selectedKnowledge ? { title: selectedKnowledge.title, description: selectedKnowledge.description } : undefined, material: material?.title, workflow, catalog };
 }
 
 export function useBrowserAssistantRuntime(session: MockSession, scope: string): RuntimeValue {

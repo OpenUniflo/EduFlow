@@ -1,3 +1,4 @@
+import {locationParams,type ChapterLocation} from "../../../shared/learning/courseLocations.js";
 import type { StudentCourseGroup } from "./courseCatalog";
 import type { ClassCourseCount } from "./useStudentCourseCatalog";
 import type { ClassReceiptSummary } from "./receiptLinks";
@@ -8,8 +9,18 @@ export type DirectoryItem = {
   id:string; title:string; meta:string; path:string; courseId:string; course:string; revision:string|number;
   kind:"course"|"task"|"knowledge"; updatedAt?:string;
   className?:string; classEntryId?:string; classPointId?:string; classDeliveryId?:string; classReceiptId?:string;
-  round?:number; chapter?:string; chapterId?:string; pointId?:string; assignmentId?:string; attemptId?:string;
+  round?:number; chapter?:string; chapterId?:string; lesson?:string;lessonId?:string;positionId?:string; pointId?:string; assignmentId?:string; attemptId?:string;
 };
+
+export function directoryPointPath(coursePath:string,point:string,place?:Partial<ChapterLocation>,edition?:string){
+  return coursePath+"?"+new URLSearchParams({point,...(place?.chapterId?locationParams({...place,chapterId:place.chapterId}):{}),
+    ...(edition?{edition}:{})});
+}
+
+export function courseEditionLabel(revision?:string){
+  if(!revision)return "";
+  return /^(?:v)?\d+(?:\.\d+)*$/.test(revision)?"第 "+revision.replace(/^v/,"")+" 版":"获授权版本";
+}
 
 export function matchesDirectory(item:DirectoryItem,query:string) {
   const text=[item.title,item.meta].join(" ").toLocaleLowerCase();
@@ -34,9 +45,13 @@ export function classSearchItems(groups:StudentCourseGroup[], counts:ClassCourse
       path:"/classwork/"+encodeURIComponent(deliveryId)+"/course",updatedAt:group.deliveredAt};
     items.push(course);
     if(!details)continue;
-    for(const {id,title,chapter,chapterId} of count?.sections??[])items.push({...course,
-      id:"classpoint:"+JSON.stringify(chapterId?[deliveryId,chapterId,id]:[deliveryId,id]),kind:"knowledge",classPointId:id,chapter,chapterId,title,
-      meta:[course.meta,courseTitle,chapter].join(" · "),path:course.path+"?"+new URLSearchParams({point:id,...(chapterId?{chapter:chapterId}:{})})});
+    for(const place of count?.sections??[]){
+      const {id,title,chapter,chapterId,lesson,lessonId,positionId}=place;
+      const key=[deliveryId,chapterId,id,lessonId,positionId].filter(Boolean);
+      items.push({...course,id:"classpoint:"+JSON.stringify(key),kind:"knowledge",classPointId:id,
+        chapter,chapterId,lesson,lessonId,positionId,title,
+        meta:[course.meta,courseTitle,chapter,lesson].filter(Boolean).join(" · "),path:directoryPointPath(course.path,id,place)});
+    }
     const current=new Set(currentDeliveries(group.deliveries).map(task=>task.id));
     for(const d of group.deliveries){
       const previous=!current.has(d.id);

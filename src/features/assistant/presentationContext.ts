@@ -1,6 +1,6 @@
 import type { AssistantContextSnapshot } from './assistantContract';
 
-type Selection = Pick<AssistantContextSnapshot, 'knowledgeId' | 'chapterId' | 'assignmentId' | 'edgeId' | 'actionId' | 'actionRunId' | 'selectedObject'>;
+type Selection = Pick<AssistantContextSnapshot, 'knowledgeId' | 'chapterId' | 'lessonId' | 'positionId' | 'assignmentId' | 'edgeId' | 'actionId' | 'actionRunId' | 'selectedObject'>;
 
 /** Replace presentation identity in full; never merge a previous view's selection. */
 export function coursePresentationContext(input: {
@@ -30,9 +30,13 @@ export function fallbackAssistantContext(pathname: string, search?:string): Assi
     const params=new URLSearchParams(search);
     const valid=(v:string|null)=>v && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,239}$/.test(v)?v:undefined;
     const delivery=valid(params.get("task"));
+    if((!delivery && ["task","point","chapter","lesson","position"].some(key=>params.has(key) && !valid(params.get(key)))) ||
+      (delivery && params.has("receipt") && !valid(params.get("receipt"))))return {workspace:"courses",experienceMode:"learn"};
     return {workspace:"courses",experienceMode:"learn",classEntryId:entry,
       ...(delivery?{classDeliveryId:delivery,classReceiptId:valid(params.get("receipt"))}
-        :{classChapterId:valid(params.get("chapter")),classPointId:valid(params.get("point")??params.get("focus"))})};
+        :{classChapterId:valid(params.get("chapter")),classPointId:valid(params.get("point")??params.get("focus")),
+          ...(params.has("lesson")?{classLessonId:valid(params.get("lesson"))}:{}),
+          ...(params.has("position")?{classPositionId:valid(params.get("position"))}:{})})};
   }
   const matched = /^\/courses\/([^/]+)/.exec(pathname)?.[1];
   const courseId = matched && matched !== 'create' ? decodeURIComponent(matched) : undefined;

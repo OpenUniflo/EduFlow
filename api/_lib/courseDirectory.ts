@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { classSearchItems, directoryMention, matchesDirectory, type DirectoryItem } from "../../src/features/course/classroom/courseDirectory.js";
+import { pointSections,type PointSection } from "../../src/features/course/classroom/coursePlacements.js";
+import { courseEditionLabel,directoryPointPath,classSearchItems, directoryMention, matchesDirectory, type DirectoryItem } from "../../src/features/course/classroom/courseDirectory.js";
 import { groupStudentDeliveries } from "../../src/features/course/classroom/courseCatalog.js";
 import { practiceDestination } from "../../src/shared/learning/practiceLink.js";
 import { fetchAllNavigationRows,fetchNavigationRowsByChunks } from "./rowChunks.js";
@@ -13,7 +14,8 @@ import { ownerAttemptLocations } from "./attemptLocations.js";
 export async function classDirectory(db:DB,actor:string){
   if(!planCPreview())throw missing();
   const [{access,deliveries,counts},receipts]=await Promise.all([studentCatalog(db,actor,true),listOwnClassReceipts(db,actor)]);
-  return classSearchItems(groupStudentDeliveries(deliveries,access),counts??[],true,receipts);
+  return classSearchItems(groupStudentDeliveries(deliveries,access),counts??[],true,receipts)
+    .map(item=>item.positionId?{...item,id:"classpoint:"+addressKey(item)}:item);
 }
 
 export async function classMentions(db:DB,actor:string) {
@@ -26,8 +28,11 @@ export async function findClasswork(db:DB,actor:string,query:string) {
 }
 
 // A short, stable selector for the exact address and revision. It conveys no authority.
+function addressKey(item:Pick<DirectoryItem,"path"|"revision">) {
+  return createHash("sha256").update(JSON.stringify([item.path,item.revision])).digest("base64url");
+}
 function entry(item:Omit<DirectoryItem,"id">):DirectoryItem {
-  return {...item,id:"learning:"+createHash("sha256").update(JSON.stringify([item.path,item.revision])).digest("base64url")};
+  return {...item,id:"learning:"+addressKey(item)};
 }
 
 export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,actor:string) {
@@ -43,7 +48,7 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
   const [tasks,chapters,lessons,placements]=await Promise.all([
     fetchNavigationRowsByChunks(legacy,ids=>client.from("course_assignments").select("course_id,id,title").in("course_id",ids).order("course_id").order("id"),"Task search"),
     fetchNavigationRowsByChunks(legacy,ids=>client.from("curriculum_chapters").select("course_id,id,title").in("course_id",ids).order("course_id").order("id"),"Chapter search"),
-    fetchNavigationRowsByChunks(legacy,ids=>client.from("curriculum_lessons").select("course_id,id,chapter_id").in("course_id",ids).order("course_id").order("id"),"Lesson search"),
+    fetchNavigationRowsByChunks(legacy,ids=>client.from("curriculum_lessons").select("course_id,id,chapter_id,title").in("course_id",ids).order("course_id").order("id"),"Lesson search"),
     fetchNavigationRowsByChunks(legacy,ids=>client.from("curriculum_coverages").select("course_id,id,lesson_id,node_id").in("course_id",ids).order("course_id").order("id"),"Position search")
   ]);
   const nodes=await fetchNavigationRowsByChunks(placements.map(r=>String(r.node_id)),ids=>client.from("knowledge_nodes")
@@ -56,19 +61,20 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
     const course=String(edition?.content.courses.title??row.title);
     const revision=String(edition?.revision??row.revision);
     const base=entry({courseId,course,revision,title:course,kind:"course",path:"/courses/"+encodeURIComponent(courseId),
-      meta:"自主学习 · 第 "+revision+" 版",updatedAt:String(row.updated_at)});
+      meta:"自主学习 · "+courseEditionLabel(revision),updatedAt:String(row.updated_at)});
     add(base);
     const meta=base.meta+" · "+course;
-    const point=(pointId:string,title:string,chapter:string,chapterId:string)=>add(entry({...base,kind:"knowledge",pointId,title,chapter,chapterId,
-      meta:meta+" · "+chapter,path:base.path+"?"+new URLSearchParams({point:pointId,chapter:chapterId})}));
+    const point=({id:pointId,...place}:PointSection)=>add(entry({...base,kind:"knowledge",pointId,...place,
+      meta:[meta,place.chapter,place.lesson].filter(Boolean).join(" · "),path:directoryPointPath(base.path,pointId,place,revision)}));
     if(edition){
-      for(const chapter of edition.course_map?.chapters??[])
-        for(const n of chapter.nodes)point(n.id,n.title,chapter.title,chapter.id);
+      if(edition.course_map)pointSections(edition.course_map).forEach(point);
     }else{
       for(const p of placements.filter(r=>r.course_id===courseId)){
         const lesson=lessons.find(l=>l.course_id===courseId && l.id===p.lesson_id);
         const chapter=chapters.find(c=>c.course_id===courseId && c.id===lesson?.chapter_id);
-        if(chapter && titles.has(p.node_id))point(String(p.node_id),String(titles.get(p.node_id)),String(chapter.title),String(chapter.id));
+        if(lesson && chapter && titles.has(p.node_id))point({id:String(p.node_id),title:String(titles.get(p.node_id)),
+          chapter:String(chapter.title),chapterId:String(chapter.id),lesson:lesson.title==null?undefined:String(lesson.title),
+          lessonId:String(lesson.id),positionId:String(p.id)});
       }
     }
     for(const task of edition?.content.course_assignments??tasks.filter(t=>t.course_id===courseId)){
@@ -83,7 +89,7 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
       if(!title)continue;
       const version=original?.revision??revision, name=original?.courseTitle??course;
       add(entry({...base,kind:"task",title:String(title),course:name,revision:version,assignmentId,attemptId,
-        meta:"自主学习 · 第 "+version+" 版 · "+name+" · 第 "+a.attempt_number+" 次提交",updatedAt:String(a.submitted_at),
+        meta:"自主学习 · "+courseEditionLabel(version)+" · "+name+" · 第 "+a.attempt_number+" 次提交",updatedAt:String(a.submitted_at),
         path:practiceDestination({kind:"platform",courseId,assignmentId,attemptId})}));
     }
   }
