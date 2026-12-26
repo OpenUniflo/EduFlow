@@ -1,8 +1,8 @@
 import { z } from "zod";
+import { replayLimit as LIMIT,replayObject,ReplayObjects,sourceTarget,type ReplayObject,type ResolveReplayObjects } from "./replayObjects.js";
 import { directoryReference, type DirectoryItem } from "../course/classroom/courseDirectory.js";
 
-const LIMIT = 32;
-const reference = z.string().min(1).max(512).refine(directoryReference);
+const reference = z.string().min(1).max(512).refine(id=>directoryReference(id) || !!sourceTarget(id));
 const replay = z.object({version:z.literal(1),ids:z.array(reference).max(LIMIT)}).strict();
 export type ReplayScope=z.infer<typeof replay>;
 type Reader=()=>Promise<readonly DirectoryItem[]>;
@@ -19,7 +19,7 @@ export function replayDirectory(load:Reader):Reader{
 
 /** Both halves of every turn selected for replay need their own proof.
  * An empty, checked set is distinct from a legacy or unchecked row. */
-export async function replayScopeForHistory(rows:readonly {role:unknown;proof:unknown}[],read:Reader):Promise<ReplayScope|undefined>{
+export async function replayScopeForHistory(rows:readonly {role:unknown;proof:unknown}[],read:Reader,objects?:ReplayObjects):Promise<ReplayScope|undefined>{
   if(rows.length>30 || rows.length%2!==0)return;
   const ids=new Set<string>();
   for(const [index,{proof,role}] of rows.entries()){
@@ -30,8 +30,16 @@ export async function replayScopeForHistory(rows:readonly {role:unknown;proof:un
   }
   if(ids.size){
     try{
-      const active=new Set((await read()).map(item=>item.id));
-      if([...ids].some(id=>!active.has(id)))return;
+      const standard=[...ids].filter(directoryReference);
+      if(standard.length){
+        const active=new Set((await read()).map(item=>item.id));
+        if(standard.some(id=>!active.has(id)))return;
+      }
+      const specific=[...ids].filter(id=>!directoryReference(id));
+      if(specific.length){
+        const checked=await objects?.lookup(specific.map(id=>sourceTarget(id)!));
+        if(!checked || checked.length!==specific.length || checked.some(id=>!ids.has(id)))return;
+      }
     }catch{return;}
   }
   return {version:1,ids:[...ids]};
@@ -43,7 +51,29 @@ export class ReplaySources {
   private readonly targets=new Map<string,Partial<DirectoryItem>>();
   private invalid=false;
   private readonly tools=new Set<string>();
-  constructor(private readonly read:Reader){}
+  private readonly requested=new Map<string,ReplayObject>();
+  private readonly objects?:ReplayObjects;
+  private action?:Extract<ReplayObject,{kind:"action"}>;
+  constructor(private readonly read:Reader,resolve?:ResolveReplayObjects){
+    if(resolve)this.objects=new ReplayObjects(resolve);
+  }
+
+  private remember(value:unknown){
+    const result=replayObject.safeParse(value);
+    if(!result.success){this.invalid=true;return;}
+    const target=result.data;
+    if(target.kind==="action" && !this.action)this.action=target;
+    this.requested.set(JSON.stringify(target),target);
+    if(this.requested.size>LIMIT)this.invalid=true;
+  }
+
+  private point(value:unknown){this.remember({kind:"point",id:value});}
+  private micro(input:unknown,scope?:string){
+    const value=row(input);
+    const id=value.pathId ?? value.microPathId ?? value.id;
+    if(id && this.action?.path===id)return;
+    this.remember({kind:"micro",id,course:scope??text(value.courseId),point:text(value.knowledgeId)});
+  }
 
   private add(target:Partial<DirectoryItem>){
     if(this.invalid)return;
@@ -53,8 +83,11 @@ export class ReplaySources {
 
   mentions(ids:readonly string[]){
     for(const id of ids){
+      if(id.startsWith("knowledge:")){this.point(id.slice("knowledge:".length));continue;}
       if(!reference.safeParse(id).success){this.invalid=true;break;}
-      this.add({id});
+      const target=sourceTarget(id);
+      if(target)this.requested.set(JSON.stringify(target),target);
+      else this.add({id});
     }
   }
 
@@ -63,7 +96,7 @@ export class ReplaySources {
   async includeHistory(rows:readonly {role:unknown;proof:unknown}[]){
     const current=await this.proof();
     if(!current)return false;
-    const previous=await replayScopeForHistory(rows,this.read);
+    const previous=await replayScopeForHistory(rows,this.read,this.objects);
     if(!previous || new Set([...current.ids,...previous.ids]).size>LIMIT)return false;
     this.mentions(previous.ids);
     return true;
@@ -71,10 +104,16 @@ export class ReplaySources {
 
   select(input:unknown){
     const value=row(input);
-    if(value.actionRunId || value.microPathId || value.pathId){this.invalid=true;return;}
     const classEntryId=text(value.classEntryId);
     const courseId=text(value.courseId);
-    if(classEntryId){
+    if(value.actionRunId){
+      if(classEntryId){this.invalid=true;return;}
+      this.remember({kind:"action",id:value.actionRunId,course:courseId,
+        point:text(value.knowledgeId),task:text(value.assignmentId),path:text(value.microPathId)});
+    }else if(value.microPathId || value.pathId){
+      if(classEntryId){this.invalid=true;return;}
+      this.micro(value);
+    }else if(classEntryId){
       const classDeliveryId=text(value.classDeliveryId);
       const classPointId=text(value.classPointId);
       if(classDeliveryId){
@@ -91,7 +130,8 @@ export class ReplaySources {
       if(assignmentId)this.add({courseId,revision,assignmentId,attemptId:text(value.attemptId)});
       else if(pointId)this.add({courseId,revision,pointId,chapterId:text(value.chapterId),lessonId:text(value.lessonId),positionId:text(value.positionId)});
       else this.add({courseId,kind:"course",revision:text(value.revision)});
-    }else if(value.knowledgeId || value.assignmentId || value.classDeliveryId || value.classReceiptId || value.classPointId)this.invalid=true;
+    }else if(value.knowledgeId || value.nodeId)this.point(value.knowledgeId ?? value.nodeId);
+    else if(value.assignmentId || value.classDeliveryId || value.classReceiptId || value.classPointId)this.invalid=true;
   }
 
   facts(result:unknown){
@@ -108,7 +148,10 @@ export class ReplaySources {
       }
     }
     const attemptId=text(row(data.attempt).id);
-    if(attemptId)this.add({attemptId});
+    if(attemptId){
+      if(this.action)this.remember({...this.action,attempt:attemptId});
+      else this.add({attemptId});
+    }
     const path=text(row(data.receipt).path);
     if(path)this.add({path});
     if(data.receipt && !path)this.invalid=true;
@@ -121,6 +164,7 @@ export class ReplaySources {
 
   private card(input:unknown){
     const data=row(input);
+    if(Array.isArray(data.targetKnowledgeIds))data.targetKnowledgeIds.forEach(id=>this.point(id));
     if(Array.isArray(data.courseIds)){
       if(!data.courseIds.length)this.invalid=true;
       for(const id of data.courseIds){
@@ -128,7 +172,7 @@ export class ReplaySources {
         if(!courseId)this.invalid=true;
         else this.add({courseId,kind:"course"});
       }
-    }else if(text(data.courseId))this.select(data);
+    }else if(text(data.courseId) || text(data.nodeId) || text(data.pathId))this.select(data);
     else this.invalid=true;
   }
 
@@ -145,10 +189,36 @@ export class ReplaySources {
         if(!Array.isArray(entries) || entries.length>LIMIT){this.invalid=true;return;}
         this.mentions(entries.map(item=>text(row(item).id)??""));return;
       }
+      case "getKnowledge":
+        this.point(row(input).nodeId);return;
+      case "searchKnowledge":
+        if(!Array.isArray(output)){this.invalid=true;return;}
+        output.forEach(item=>this.point(row(item).id));return;
+      case "getKnowledgeNeighbors":
+        if(!Array.isArray(output)){this.invalid=true;return;}
+        this.point(row(input).nodeId);
+        for(const item of output){
+          const edge=row(item);
+          this.remember({kind:"edge",id:edge.id,source:edge.sourceId,target:edge.targetId,relation:edge.relation});
+          this.point(edge.sourceId);this.point(edge.targetId);
+        }
+        return;
+      case "getMicroContext":
+        if(!value.path){this.invalid=true;return;}
+        this.micro(value.path,text(value.contextCourseId));return;
+      case "searchMicro":
+        if(!Array.isArray(value.micros)){this.invalid=true;return;}
+        for(const item of value.micros)this.micro(item,row(item).inCurrentCourse?text(value.currentCourseId):undefined);
+        return;
       case "getCurrentContext":
         if(value.classroom)this.facts(value.classroom);
         if(value.assignment)this.assignment(value.assignment);
+        if(value.practiceReview)this.facts(value.practiceReview);
+        if(value.learner)this.learner(value.learner);
+        if(value.knowledge)this.point(row(value.knowledge).id);
         return;
+      case "getLearnerState":
+        this.learner(value);return;
       case "getClasswork":
       case "getCourseContext":
       case "getAssignmentContext":
@@ -161,13 +231,18 @@ export class ReplaySources {
         return;
       case "getNavigationDecision":
       case "openWorkspacePanel":
-      case "getLearnerState":
         if(text(row(input).courseId))this.select(input);
         else if(text(value.courseId))this.select(value);
         else this.invalid=true;
         return;
       default:this.invalid=true;
     }
+  }
+
+  private learner(input:unknown){
+    const {knowledgeStates,courseStates}=row(input);
+    if(Array.isArray(knowledgeStates))for(const item of knowledgeStates)this.point(row(item).nodeId);
+    if(Array.isArray(courseStates))for(const item of courseStates)this.select(item);
   }
 
   private assignment(input:unknown){
@@ -187,10 +262,11 @@ export class ReplaySources {
       if(type==="data-tool-progress" && !this.tools.has(String(row(data).toolName)))this.invalid=true;
     }
     if(this.invalid)return;
-    if(!this.targets.size)return {version:1,ids:[]};
     try{
-      const directory=await this.read();
-      const ids=new Set<string>();
+      const extra=this.requested.size?await this.objects?.lookup([...this.requested.values()]):[];
+      if(!extra)return;
+      const directory=this.targets.size?await this.read():[];
+      const ids=new Set<string>(extra);
       for(const target of this.targets.values()){
         const fields=Object.entries(target);
         const matches=directory.filter(item=>

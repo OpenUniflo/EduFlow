@@ -1,6 +1,8 @@
 import {matchesLocation} from "@/shared/learning/courseLocations";
 import {pointAddresses} from "@/features/course/classroom/coursePlacements";
 import { directoryReference,directoryMention,matchesDirectory,type DirectoryItem } from "@/features/course/classroom/courseDirectory";
+import { readMentionDirectory } from "./mentionDirectory";
+import { accountReferences,checkAccount } from "./browserReferences";
 import { ReplaySources, replayDirectory, type ReplayScope } from "./replayScope";
 import { allowAssistantHistory } from "./assistantSessionScope";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
@@ -38,7 +40,8 @@ export async function searchBrowserAssistantMentions(query: string, cursor?: str
       entries.push({ id: value, kind, label, value, meta });
     }
   }
-  const directory=coursePreviewEnabled ? (await classRequest<{items:DirectoryItem[]}>("course-directory")).items : [];
+  const {items:directory,points}=coursePreviewEnabled ? await readMentionDirectory() :
+    {items:[],points:applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess).nodes};
   const replaced=new Set(directory.filter(item=>!item.classEntryId).map(item=>item.courseId));
   for (const { course, materials, assignments } of applicationServices.courseRepository.listCourseRuntimes()) {
     if (course.lifecycle !== "published") continue;
@@ -46,18 +49,13 @@ export async function searchBrowserAssistantMentions(query: string, cursor?: str
     for (const material of materials) add("material", `${course.id}:${material.id}`, material.title, course.title);
     if(!replaced.has(course.id))for (const assignment of assignments) add("task", `${course.id}:${assignment.id}`, assignment.title, course.title);
   }
-  for (const node of applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess).nodes) {
-    add("knowledge", node.id, node.title, node.description);
+  for (const node of points) {
+    add("knowledge", node.id, node.title, node.description ?? "学习点");
   }
   entries.push(...directory.filter(item=>matchesDirectory(item,query)).map(directoryMention));
   const start = Math.max(0, Number(cursor) || 0);
   const end = start + 20;
   return { items: entries.slice(start, end), total: entries.length, hasMore: end < entries.length, nextCursor: end < entries.length ? String(end) : null };
-}
-
-async function checkAccount(account:string) {
-  const {supabaseClient}=await import("@/shared/api/supabaseClient");
-  if((await supabaseClient.auth.getSession()).data.session?.user.id!==account) throw Error("账号已切换，请刷新页面。");
 }
 
 function accountDirectory(account:string) {
@@ -74,7 +72,7 @@ function replayRow(message:AssistantUIMessage){
 }
 
 async function readMentionContext(values:string[],account:string) {
-  const ids=[...new Set(values.filter(directoryReference))];
+  const ids=[...new Set(values.filter(value=>directoryReference(value) || value.startsWith("knowledge:")))];
   if(!coursePreviewEnabled || !ids.length)return [];
   await checkAccount(account);
   const {items}=await classRequest<{items:unknown[]}>("directory-context",{ids:JSON.stringify(ids)});
@@ -217,11 +215,12 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
         }
       } catch { known=false; }
       const read=accountDirectory(session.userId);
-      const sources=coursePreviewEnabled && known ? new ReplaySources(read) : undefined;
+      const sources=coursePreviewEnabled && known ? new ReplaySources(read,accountReferences(session.userId)) : undefined;
       const mentions=await readMentionContext(mentionIds,session.userId);
-      const facts=await getContext(context,session.userId,read);
       sources?.select(context);
       sources?.mentions(mentionIds);
+      const individual = context.actionRunId || context.microPathId || context.knowledgeId && !context.courseId;
+      const facts=individual && coursePreviewEnabled && !await sources?.proof() ? {unavailable:true} : await getContext(context,session.userId,read);
       for (const item of mentions) sources?.facts(item);
       sources?.facts(facts);
       if ("classroom" in facts) sources?.facts(facts.classroom);
@@ -315,7 +314,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       const history = current?.messages ?? [];
       const last = history[history.length - 1];
       const preceding = history[history.length - 2];
-      const sources=coursePreviewEnabled ? new ReplaySources(accountDirectory(session.userId)) : undefined;
+      const sources=coursePreviewEnabled ? new ReplaySources(accountDirectory(session.userId),accountReferences(session.userId)) : undefined;
       sources?.select(context);
       const clarification = last?.metadata?.messageKind === "goal_clarification" && preceding?.role === "user"
         && (!sources || (current?.source===scope && await sources.includeHistory([preceding,last].map(replayRow))))

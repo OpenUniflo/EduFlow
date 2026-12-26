@@ -150,7 +150,18 @@ async function resolveMicroPath(client: SupabaseClient, user: User, input: Extra
   let pathId=input.pathId;
   if (courseId && planCPreview()) {
     const scope=await courseMicroScope(client,user.id,courseId,[knowledgeId]);
-    pathId??=scope.micro.get(knowledgeId)?.pathId;
+    if(!pathId){
+      const asset=scope.micro.get(knowledgeId);
+      if(!asset?.pathId)return null;
+      const pending=scope.microPaths.filter(path=>path.required && !scope.completedPaths.has(path.id));
+      const choices=pending.length?pending:scope.microPaths;
+      const required=choices.filter(path=>path.required);
+      const preferred=required.length?required:choices;
+      const priority=Math.min(...preferred.map(path=>path.order));
+      const matches=preferred.filter(path=>path.order===priority);
+      if(matches.length!==1)return null;
+      pathId=matches[0].id;
+    }
     if (!pathId || !scope.microPaths.some(path=>path.id===pathId)) return null;
   }
   let query=client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths")
@@ -218,7 +229,7 @@ async function buildMicroCard(client: SupabaseClient, user: User, input: Extract
       steps: steps.map((step) => ({
         id: text(step, "id"),
         title: text(step, "title"),
-        done: progressStatus === "completed" || doneStepIds.has(text(step, "id"))
+        done: doneStepIds.has(text(step, "id"))
       }))
     })
   };

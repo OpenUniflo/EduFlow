@@ -30,7 +30,7 @@ export type MicroCardSource = {
 
 export function microCardDisplay(card: Extract<AssistantCardRef, { cardType: "micro" }>, source: MicroCardSource): AssistantCardDisplay {
   const total = source.totalSteps;
-  const completed = source.progressStatus === "completed" ? total : Math.min(source.completedCount, total);
+  const completed = Math.min(source.completedCount, total);
   const status: AssistantCardStatus = source.progressStatus === "completed"
     ? { label: "已完成", tone: "ok" }
     : source.progressStatus === "in_progress"

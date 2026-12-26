@@ -17,6 +17,7 @@ import { ApiError, handleApi, json, methodNotAllowed } from "./_lib/http.js";
 import { dataOrThrow } from "./_lib/query.js";
 import { planCPreview } from "./_lib/planCPreview.js";
 import { readPlatformPractice } from "./_lib/platformOutputs.js";
+import { assistantReferences } from "./_lib/assistantReferences.js";
 import { ReplaySources, replayDirectory } from "../src/features/assistant/replayScope.js";
 import { courseDirectory } from "./_lib/courseDirectory.js";
 import { directoryContext } from "./_lib/directoryContext.js";
@@ -508,7 +509,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       const conversationResult = clarification
         ? await client.from("assistant_messages").select("session_id,role,content,context_snapshot,parts,message_kind,invalid_reason").eq("session_id", existingSessionId!).lte("sequence", Number(clarification.row.sequence)).order("sequence", { ascending: false }).limit(20)
         : { data: [], error: null };
-      const sources = planCPreview() ? new ReplaySources(replayDirectory(() => courseDirectory(client,createServerSupabase(),user.id))) : undefined;
+      const sources = planCPreview() ? new ReplaySources(replayDirectory(() => courseDirectory(client,createServerSupabase(),user.id)), targets=>assistantReferences(client,user.id,targets)) : undefined;
       sources?.select(context);
       const previous = sources && conversationResult.error ? [] : dataOrThrow(conversationResult.data as Row[] | null, conversationResult.error, "Goal clarification history lookup");
       const recent = filterModelHistoryRows(previous.reverse()).slice(-8);
@@ -682,7 +683,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   }
   const mentionValues = body.mentions == null ? [] : Array.isArray(body.mentions) && body.mentions.length <= 6 && body.mentions.every((item) => typeof item === "string" && item.length <= 512) ? body.mentions as string[] : (() => { throw new ApiError(400, "invalid_assistant_mentions", "提及对象无效"); })();
   const directory = replayDirectory(() => courseDirectory(client,serverForAttachments,user.id));
-  const sources = planCPreview() ? new ReplaySources(directory) : undefined;
+  const sources = planCPreview() ? new ReplaySources(directory,targets=>assistantReferences(client,user.id,targets)) : undefined;
   sources?.select(context);
   sources?.mentions(mentionValues);
   const resolvedMentions: Array<Record<string, unknown>> = [];
@@ -699,8 +700,9 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       const course = await getCourseContext(client, user, first);
       if (course) resolvedMentions.push({ kind, courseId: first, title: course.course.title });
     } else if (kind === "knowledge" && first) {
-      const knowledge = await getKnowledge(client, first);
-      if (knowledge) resolvedMentions.push({ kind, nodeId: first, title: knowledge.title });
+      const nodeId=value.slice("knowledge:".length);
+      const knowledge = await getKnowledge(client, nodeId);
+      if (knowledge) resolvedMentions.push({ kind, nodeId, title: knowledge.title });
     } else if (kind === "material" && first && second) {
       const material = await getMaterialContext(client, user, first, second);
       if (material) resolvedMentions.push({ kind, courseId: first, materialId: second, title: material.material.title });

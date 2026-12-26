@@ -4,6 +4,7 @@ import { Maximize2, MessageSquare, PanelRight } from "lucide-react";
 import { animate, useReducedMotion } from "motion/react";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
+import { creditedSteps } from "@/features/learning/micro/microLearning";
 import { InlineMicro } from "@/features/home/InlineMicro";
 import { alignConversationElement, clearConversationTail } from "@/shared/ui/conversationScroll";
 import "./microHost.css";
@@ -700,13 +701,8 @@ export function useMicroEntry(input: { pathId?: string; knowledgeId?: string; co
   const active = Boolean(host.presence && actualPathId && host.presence.pathId === actualPathId);
   const form = active ? host.presence!.form : "closed";
   const totalSteps = path?.units.reduce((total, unit) => total + unit.steps.length, 0) ?? 0;
-  const resumeUnit = path?.units.find((unit) => unit.id === progress?.currentUnitId)
-    ?? path?.units.find((unit) => applicationServices.microLearningRepository.getUnitProgress(unit.id)?.status !== "completed");
-  const countedSteps = path?.units.reduce((total, unit) => total + (applicationServices.microLearningRepository.getUnitProgress(unit.id)?.completedStepIds.length ?? 0), 0) ?? 0;
-  const resumeIndex = path && resumeUnit && progress?.currentStepId
-    ? path.units.filter((unit) => unit.position < resumeUnit.position).reduce((total, unit) => total + unit.steps.length, 0) + Math.max(0, resumeUnit.steps.findIndex((step) => step.id === progress.currentStepId))
-    : 0;
-  const completeSteps = completed ? totalSteps : Math.max(countedSteps, progress ? resumeIndex : 0);
+  const doneSteps = path ? creditedSteps(path, applicationServices.microLearningRepository) : new Set<string>();
+  const completeSteps = doneSteps.size;
   const open = useCallback((nextForm?: MicroForm) => {
     if (!path || !knowledgeId) return;
     host.open({ pathId: path.id, knowledgeId, ...(courseId ? { courseId } : {}), ...(cardKey ? { cardKey } : {}) }, nextForm);
@@ -727,7 +723,7 @@ export function useMicroEntry(input: { pathId?: string; knowledgeId?: string; co
     }
     host.open({ pathId: path.id, knowledgeId, ...(courseId ? { courseId } : {}), ...(cardKey ? { cardKey } : {}) }, nextForm);
   }, [cardKey, courseId, host, knowledgeId, path, progress, starting, userId]);
-  return { path, pathId: actualPathId, knowledgeId: knowledgeId ?? "", courseId, progress, completed, active, form, starting, totalSteps, completeSteps, open, openWithStart, collapse: host.close, dismiss: host.dismissSide };
+  return { path, pathId: actualPathId, knowledgeId: knowledgeId ?? "", courseId, progress, completed, active, form, starting, totalSteps, completeSteps, doneSteps, open, openWithStart, collapse: host.close, dismiss: host.dismissSide };
 }
 
 /** Registers the latest mounted card as the inline slot for a path. */

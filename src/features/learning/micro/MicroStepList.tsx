@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import type { MicroLearningPath, MicroLearningRepository, MicroStep } from "./microLearning";
+import { creditedSteps,type MicroLearningPath, type MicroLearningRepository, type MicroStep } from "./microLearning";
 import "./microStepList.css";
 
 const kindLabel: Record<MicroStep["kind"], string> = {
@@ -24,6 +24,7 @@ export function MicroStepList({ path, repository, onSelect, title = "学习步�
   /** Action-run progress lives outside the formal repository cursor. */
   completedStepIds?: ReadonlySet<string>;
 }) {
+  const learnedSteps=completedStepIds??creditedSteps(path,repository);
   const total = path.units.reduce((sum, unit) => sum + unit.steps.length, 0);
   return <section className="ef-micro-step-list" aria-label={title}>
     <header>
@@ -32,13 +33,11 @@ export function MicroStepList({ path, repository, onSelect, title = "学习步�
     </header>
     <div className="ef-micro-step-units">
       {path.units.map((unit, index) => {
-        const progress = repository.getUnitProgress(unit.id);
-        const unitDone = progress?.status === "completed";
         return <section className="ef-micro-step-unit" key={unit.id}>
           <h3><span>第 {index + 1} 单元</span>{unit.title}</h3>
           <ol>
             {unit.steps.map((step) => {
-              const learned = completedStepIds ? completedStepIds.has(step.id) : (unitDone || Boolean(progress?.completedStepIds.includes(step.id)));
+              const learned = learnedSteps.has(step.id);
               return <li key={step.id}>
                 <button
                   type="button"

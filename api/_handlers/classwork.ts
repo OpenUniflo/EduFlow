@@ -14,6 +14,8 @@ import {releaseFields,releaseRule,frozenPracticeEdition,type FrozenRelease} from
 import { readGlobalCopyPaths,readTeachingPaths } from "../_lib/issuedPlatformMicro.js";
 import {missingOutput,platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { courseDirectory,classMentions } from "../_lib/courseDirectory.js";
+import { replayLimit,replayObject } from "../../src/features/assistant/replayObjects.js";
+import { assistantReferences } from "../_lib/assistantReferences.js";
 import { directoryContext } from "../_lib/directoryContext.js";
 import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, browserReviewPolicy, issuedTaskComplete, latestReceipts, releaseFor, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
@@ -206,16 +208,16 @@ export default handleApi(async (req, res) => {
     actor = user.id;
   const op = req.query.action,
     b = req.body ?? {};
-  const writes = ["open-platform-outputs","save-output","save-input","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
-  if (req.method !== (writes.includes(String(op)) ? "POST" : "GET"))
+  const posts = ["assistant-references","open-platform-outputs","save-output","save-input","revoke-output","reading-tick","complete-reading","pin-workflow","check-case","save-class", "publish", "start", "submit", "review", "withdraw"];
+  if (req.method !== (posts.includes(String(op)) ? "POST" : "GET"))
     return methodNotAllowed(
       res,
-      writes.includes(String(op)) ? ["POST"] : ["GET"],
+      posts.includes(String(op)) ? ["POST"] : ["GET"],
     );
   if (
     ![
       "counts",
-      "mine","course-directory","directory-context","platform-connections","class-mentions","assistant-context","platform-context",
+      "mine","course-directory","assistant-references","directory-context","platform-connections","class-mentions","assistant-context","platform-context",
       "my-receipts",
       "own-workflow",
       "course-map",
@@ -505,7 +507,18 @@ export default handleApi(async (req, res) => {
     const r=await ownedRelease(db,actor,release);json(res,200,{starter:r.requirements.starter});return;
   }
   if(op==="course-directory"){
-    json(res,200,{items:await courseDirectory(client,db,actor)});
+    const withPoints=preview && req.query.points==="1";
+    const [items,points]=await Promise.all([
+      courseDirectory(client,db,actor),
+      withPoints ? client.from("knowledge_nodes").select("id,title,description").eq("status","active").limit(400) : undefined,
+    ]);
+    json(res,200,{items,...(points?{points:data(points)}:{})});
+    return;
+  }
+  if(op==="assistant-references"){
+    if(!preview)throw missing();
+    const targets=parse(z.array(replayObject).min(1).max(replayLimit),b);
+    json(res,200,{versions:await assistantReferences(client,actor,targets)});
     return;
   }
   if(op==="directory-context"){

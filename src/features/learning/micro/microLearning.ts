@@ -97,6 +97,19 @@ export type MicroLesson = {
 export type MicroUnitProgress = { unitId:string; pathId:string; status:"not_started"|"in_progress"|"completed"; currentStepId?:string; completedStepIds:string[]; startedAt?:string; completedAt?:string; updatedAt:string };
 export type MicroPathProgress = { pathId:string; status:"not_started"|"in_progress"|"completed"; currentUnitId?:string; currentStepId?:string; startedAt?:string; completedAt?:string; updatedAt:string };
 
+/** Only count evidence for steps that are still part of this exact path.
+ * A resume cursor or completion of the required units is not a step list. */
+export function creditedSteps(path:MicroLearningPath,repository:Pick<MicroLearningRepository,"getUnitProgress">){
+  const done=new Set<string>();
+  for(const unit of path.units){
+    const progress=repository.getUnitProgress(unit.id);
+    if(!progress || progress.pathId!==path.id)continue;
+    const ids=new Set(progress.completedStepIds);
+    for(const step of unit.steps)if(ids.has(step.id))done.add(step.id);
+  }
+  return done;
+}
+
 export interface MicroLearningProvider {
   getLesson(knowledgeId:string, context?:{courseId?:string; coverageRole?:string}):MicroLesson|null;
   listSupportedKnowledgeIds():string[];
@@ -109,6 +122,7 @@ export interface MicroLearningRepository extends MicroLearningProvider {
   readClassPath?(owner:string,pathId:string,scope:ClassMicroRequest):Promise<{path:MicroLearningPath;scope:ClassMicroScope}>;
   issuedPoint?(courseId:string,pointId:string):import("@/shared/learning/courseLearnPaths").IssuedMicroPoint|undefined;
   hydrate(userId:string):Promise<void>;
+  refreshAvailable?(userId:string):Promise<void>;
   refreshIssued?(userId:string,expected?:readonly {id:string;revision:number}[]):Promise<void>;
   getPath(knowledgeId:string, context?:{courseId?:string; mode?:MicroLearningPath["mode"];pathId?:string}):MicroLearningPath|null;
   listPathsForKnowledge(knowledgeId:string, context?:{mode?:MicroLearningPath["mode"]}):MicroLearningPath[];

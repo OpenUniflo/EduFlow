@@ -45,6 +45,17 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     this.emit();
   }
 
+  private refreshing?:{account:string;pending:Promise<void>};
+  /** The owner can refresh ordinary cards without changing the active session.
+   * A render containing several activities issues just one authenticated read. */
+  async refreshAvailable(owner:string){
+    if(this.userId!==owner || browserFirstRelease)return;
+    if(this.refreshing?.account===owner)return this.refreshing.pending;
+    const pending=this.hydrate(owner);
+    this.refreshing={account:owner,pending};
+    try{await pending;}finally{if(this.refreshing?.pending===pending)this.refreshing=undefined;}
+  }
+
   async refreshIssued(owner:string,expected?:readonly {id:string;revision:number}[]) {
     if(this.userId!==owner || browserFirstRelease)return;
     if(expected ? expected.every(({id,revision})=>this.paths.some(path=>path.id===id && path.revision===revision)) :
@@ -119,6 +130,7 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     this.pathProgress.clear();
     this.unitProgress.clear();
     this.pendingAttempts.clear();
+    this.refreshing=undefined;
     this.emit();
   }
 

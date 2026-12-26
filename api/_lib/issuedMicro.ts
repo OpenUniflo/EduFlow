@@ -13,12 +13,13 @@ export function permitsIssuedPath(point:IssuedMicroPoint|undefined,pathId:string
 
 /** The learner's RLS client chooses the audience. Only the server checks
  * proofs. Neither a content snapshot nor a private rule leaves the DB. */
-export async function issuedMicro(client:SupabaseClient,actor:string,courseId?:string){
+export async function issuedMicro(client:SupabaseClient,actor:string,courseId?:string | readonly string[]){
   if(!planCPreview())return [];
-  const courses=client.from("courses").select("id,course_type,class_scoped,lifecycle")
+  const audience=()=>client.from("courses").select("id,course_type,class_scoped,lifecycle")
     .eq("lifecycle","published").eq("course_type","standard").eq("class_scoped",false);
-  if(courseId)courses.eq("id",courseId);
-  const rows=await fetchAllNavigationRows(courses.order("id"),"Issued Micro audience");
+  const rows=typeof courseId==="string" || courseId===undefined
+    ? await fetchAllNavigationRows((courseId ? audience().eq("id",courseId) : audience()).order("id"),"Issued Micro audience")
+    : await fetchNavigationRowsByChunks([...courseId],batch=>audience().in("id",batch).order("id"),"Issued Micro audience");
   const ids=rows.map(row=>String(row.id));
   if(!ids.length)return [];
   const server=createServerSupabase();

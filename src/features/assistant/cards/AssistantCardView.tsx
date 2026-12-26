@@ -1,5 +1,8 @@
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { assignmentReviewCriteria } from "@/shared/learning/assignmentAttempt";
+import { visibleCardSources } from "../browserReferences";
+import { observeClasswork } from "@/features/course/classroom/client";
+import { creditedSteps } from "@/features/learning/micro/microLearning";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { BarChart3, BookOpen, ChevronUp, ClipboardCheck, FileText, Layers, Lightbulb, Maximize2, Network, PanelRight, PenLine, Play, Route, Target, Wrench } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -242,8 +245,7 @@ function courseMeta(entry: MicroEntry, courseId?: string) {
 function microSteps(entry: MicroEntry) {
   if (!entry.path) return [];
   return entry.path.units.flatMap((unit) => unit.steps.map((step) => {
-    const progress = applicationServices.microLearningRepository.getUnitProgress(unit.id);
-    const done = entry.completed || Boolean(progress?.completedStepIds.includes(step.id));
+    const done = entry.doneSteps.has(step.id);
     return { id: step.id, title: step.title, done };
   }));
 }
@@ -500,9 +502,30 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
 /** Live responses carry server display data; history re-reads current state. */
 function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDisplay | null, session: MockSession): AssistantCardDisplay | null | undefined {
   const fallback = coursePreviewEnabled && card && ["micro","evaluation","submission","practice","course_chapter","material","progress","route"].includes(card.cardType) ? null : initial;
-  const [display, setDisplay] = useState<AssistantCardDisplay | null | undefined>(fallback ?? undefined);
+  const unavailable = coursePreviewEnabled && (card?.cardType==="knowledge" || card?.cardType==="mini_map") ? null : fallback;
+  const [display, setDisplay] = useState<{owner:string;card:AssistantCardRef|null;value?:AssistantCardDisplay|null}>({
+    owner:session.userId,card,value:fallback??undefined,
+  });
   const [revision, setRevision] = useState(0);
-  useEffect(() => { setDisplay(fallback ?? undefined); }, [fallback]);
+  const refreshId=useRef(0);
+  const pending=useRef<Promise<void>|undefined>(undefined);
+  useEffect(() => {
+    if(!coursePreviewEnabled || !card || !["micro","knowledge","mini_map"].includes(card.cardType))return;
+    const owner=session.userId;
+    const refresh=()=>{
+      ++refreshId.current;
+      pending.current=card.cardType==="micro"
+        ? applicationServices.microLearningRepository.refreshAvailable?.(owner)
+        : undefined;
+      // Don't tear down an active inline runner on focus. Failed verification
+      // removes its slot and a late response cannot revive the previous card.
+      if(pending.current)void pending.current.catch(()=>{});
+      setRevision(value=>value+1);
+    };
+    const unsubscribe=observeClasswork(refresh);
+    if(card.cardType==="micro")refresh();
+    return ()=>{++refreshId.current;pending.current=undefined;unsubscribe();};
+  },[card,session.userId]);
   useEffect(() => {
     const update = () => setRevision((value) => value + 1);
     const unsubscribers = [
@@ -515,14 +538,15 @@ function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDi
   useEffect(() => {
     if (!card) return;
     let live = true;
-    void hydrateCard(card, session).then((next) => {
-      if (!live) return;
-      setDisplay(next ?? fallback);
+    const generation=refreshId.current;
+    void Promise.resolve(pending.current).then(()=>hydrateCard(card,session)).then((next) => {
+      if (!live || generation!==refreshId.current) return;
+      setDisplay({owner:session.userId,card,value:next ?? unavailable});
       window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("eduflow:conversation-card-hydrated")));
-    }).catch(() => { if (live) setDisplay(fallback); });
+    }).catch(() => { if (live && generation===refreshId.current) setDisplay({owner:session.userId,card,value:unavailable}); });
     return () => { live = false; };
-  }, [card, revision, session, fallback]);
-  return display;
+  }, [card, revision, session, unavailable]);
+  return display.owner===session.userId && display.card===card ? display.value : undefined;
 }
 
 async function hydrateCard(card: AssistantCardRef, session: MockSession): Promise<AssistantCardDisplay | null> {
@@ -540,12 +564,13 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
       const path = applicationServices.microLearningRepository.getPath(card.knowledgeId, { ...(card.courseId ? { courseId: card.courseId } : {}), mode: "learn", pathId: card.pathId });
       if (!path || path.classEdition) return null;
       const courseId = card.courseId ?? path.courseId;
+      if(coursePreviewEnabled && !await visibleCardSources(session.userId,[{kind:"micro",id:path.id,
+        point:path.knowledgeId,course:courseId,expected:path.revision}]))return null;
       const course = courseId ? applicationServices.courseRepository.getCourse(courseId) : undefined;
       const progress = applicationServices.microLearningRepository.getPathProgress(card.pathId);
       const totalSteps = path.units.reduce((total, unit) => total + unit.steps.length, 0);
-      const completedCount = progress?.status === "completed"
-        ? totalSteps
-        : path.units.reduce((total, unit) => total + unit.steps.filter(step=>applicationServices.microLearningRepository.getUnitProgress(unit.id)?.completedStepIds.includes(step.id)).length, 0);
+      const done = creditedSteps(path,applicationServices.microLearningRepository);
+      const completedCount = done.size;
       return microCardDisplay(card, {
         title: path.title,
         ...(path.description ? { description: path.description } : {}),
@@ -557,7 +582,7 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
         steps: path.units.flatMap((unit) => unit.steps.map((step) => ({
           id: step.id,
           title: step.title,
-          done: progress?.status === "completed" || Boolean(applicationServices.microLearningRepository.getUnitProgress(unit.id)?.completedStepIds.includes(step.id))
+          done: done.has(step.id)
         })))
       });
     }
@@ -651,6 +676,7 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
     case "knowledge": {
       const node = applicationServices.knowledgeRepository.getNode(card.nodeId, userKnowledgeAccess(session.userId));
       if (!node) return null;
+      if(coursePreviewEnabled && !await visibleCardSources(session.userId,[{kind:"point",id:node.id,expected:node.currentRevisionId}]))return null;
       return knowledgeCardDisplay({
         title: node.title,
         ...(node.description ? { description: node.description } : {}),
@@ -662,7 +688,15 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
       const node = applicationServices.knowledgeRepository.getNode(card.nodeId, userKnowledgeAccess(session.userId));
       if (!node) return null;
       const graph = applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId));
-      const edgeCount = graph.edges.filter((edge) => edge.source === card.nodeId || edge.target === card.nodeId).length;
+      const edges=graph.edges.filter((edge) => edge.source === card.nodeId || edge.target === card.nodeId);
+      if(coursePreviewEnabled){
+        const endpoints=new Set([card.nodeId,...edges.flatMap(edge=>[edge.source,edge.target])]);
+        if(!await visibleCardSources(session.userId,[
+          ...graph.nodes.filter(item=>endpoints.has(item.id)).map(item=>({kind:"point" as const,id:item.id,expected:item.currentRevisionId})),
+          ...edges.map(edge=>({kind:"edge" as const,id:edge.id,source:edge.source,target:edge.target,relation:edge.relation})),
+        ]))return null;
+      }
+      const edgeCount = edges.length;
       return miniMapCardDisplay({ title: node.title, edgeCount });
     }
     case "progress": {

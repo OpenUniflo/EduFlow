@@ -18,7 +18,7 @@ import { useLocation,useNavigate,useParams,useSearchParams } from "react-router-
 import { applicationServices,refreshLearnerState } from "@/app/services/applicationServices";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import type { MockSession } from "@/features/auth/types";
-import { microReviewSteps,firstMicroReviewStep,previousMicroReviewStep,resolveMicroResumeStep,isMicroReviewSubmissionCorrect,nextMicroReviewStep,resolveMicroLearningReturnTarget,microStepPosition,microStepPositionDetailLabel,microStepPositionLabel,type ClassMicroRequest,type ClassMicroScope,type H5PContentDescriptor,type H5PResult,type MicroInteraction,type MicroLearningAnswer,type MicroLearningRepository,type MicroReviewCursor,type MicroStep,type MicroLearningPath } from "./microLearning";
+import { creditedSteps,microReviewSteps,firstMicroReviewStep,previousMicroReviewStep,resolveMicroResumeStep,isMicroReviewSubmissionCorrect,nextMicroReviewStep,resolveMicroLearningReturnTarget,microStepPosition,microStepPositionDetailLabel,microStepPositionLabel,type ClassMicroRequest,type ClassMicroScope,type H5PContentDescriptor,type H5PResult,type MicroInteraction,type MicroLearningAnswer,type MicroLearningRepository,type MicroReviewCursor,type MicroStep,type MicroLearningPath } from "./microLearning";
 import { scrollFeedbackIntoView } from "./microFeedbackScroll";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { ObjectShell } from "@/shared/ui/ObjectShell";
@@ -198,7 +198,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     const status=count===0?"not_started":count===item.steps.length?"completed":"in_progress";
     return [item.id,status] as const;
   })):undefined;
-  const completedCount=completedStepIds?completedStepIds.size:formalCompleted?total:path.units.reduce((sum,item)=>sum+(repository.getUnitProgress(item.id)?.completedStepIds.length??0),0);
+  const completedCount=(completedStepIds??creditedSteps(path,repository)).size;
   const showCompleted=formalCompleted&&!pinned&&!reviewCursor;
   const completionActions=classReturn ? [] : resolveMicroCompletionContext({knowledgeId,runtime:courseId?applicationServices.courseRepository.getCourse(courseId):undefined,decision:navigationDecision,actionExecution:Boolean(actionRunId),hasMicro:(nodeId)=>Boolean(repository.getPath(nodeId,{courseId,mode:"learn"}))});
   const materialCourse = path.courseId ? applicationServices.courseRepository.getCourse(path.courseId) : owningCourse;

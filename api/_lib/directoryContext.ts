@@ -4,14 +4,25 @@ import { missing } from "./classStudent.js";
 import { readAssistantClasswork } from "./assistantClassroom.js";
 import { readPlatformPractice } from "./platformOutputs.js";
 import { assistantEvaluation } from "./assistantEvaluation.js";
+import { fetchNavigationRowsByChunks } from "./rowChunks.js";
 import { courseDirectory } from "./courseDirectory.js";
 
 /** Resolve only the exact selections against this turn's reader. Never accept
  * embedded metadata, artefacts or a previous conversation as authority. */
 export async function directoryContext(client:SupabaseClient,db:SupabaseClient,actor:string,ids:string[],
   read:()=>Promise<readonly DirectoryItem[]> = ()=>courseDirectory(client,db,actor)){
-  const entries=new Map((await read()).map(item=>[item.id,item]));
+  const selected=ids.filter(value=>value.startsWith("knowledge:")).map(value=>value.slice("knowledge:".length));
+  const [directory,points]=await Promise.all([
+    selected.length===ids.length ? [] : read(),
+    fetchNavigationRowsByChunks(selected,batch=>client.from("knowledge_nodes").select("id,title")
+      .eq("status","active").in("id",batch).order("id"),"Selected assistant points"),
+  ]);
+  const entries=new Map(directory.map(item=>[item.id,item]));
   return Promise.all(ids.map(async id=>{
+    if(id.startsWith("knowledge:")){
+      const point=points.find(row=>"knowledge:"+row.id===id);
+      return point ? {kind:"knowledge",nodeId:point.id,title:point.title} : {unavailable:true};
+    }
     const item=entries.get(id);
     if(!item)return {unavailable:true};
     try{return await selectedContext(client,db,actor,item);}

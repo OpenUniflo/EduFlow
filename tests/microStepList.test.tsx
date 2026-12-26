@@ -18,7 +18,7 @@ const path: MicroLearningPath = {
 
 const repository = {
   getUnitProgress(unitId: string) {
-    return unitId === "unit-1" ? { status: "completed", completedStepIds: ["step-1", "step-2"] } : { status: "completed", completedStepIds: ["step-3"] };
+    return unitId === "unit-1" ? { pathId:path.id,unitId,status: "completed", completedStepIds: ["step-1", "step-2"] } : { pathId:path.id,unitId,status: "completed", completedStepIds: ["step-3"] };
   }
 } as unknown as MicroLearningRepository;
 

@@ -101,6 +101,7 @@ export function HomeComposer({
   const [mentionCursor, setMentionCursor] = useState<string | null>(null);
   const [mentionLoadingMore, setMentionLoadingMore] = useState(false);
   const mentionEpoch = useRef(0);
+  const dismissedMention = useRef<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [localError, setLocalError] = useState("");
@@ -200,15 +201,23 @@ export function HomeComposer({
     if (value === undefined) setDraft(next);
     onChange?.(next);
     const before = next.slice(0, caret);
-    const token = before.match(/(^|\s)([@/])([^\s@/]*)$/);
-    if (!token) { setMenu(null); return; }
-    const kind = token[2] === "@" ? "at" : "slash";
-    const query = token[3];
-    setMenu({ kind, query, start: next.length - query.length - 1 });
+    // A title may include spaces. Keep a single-line phrase after a
+    // standalone @, without treating email addresses as mentions.
+    const token = before.match(/(?:^|\s)(?:@([^\s@/][^\r\n@/]*|)|\/([^\s@/]*))$/);
+    const kind = token?.[1] !== undefined ? "at" : "slash";
+    const query = token?.[1] ?? token?.[2] ?? "";
+    const start = caret - query.length - 1;
+    if (dismissedMention.current && !before.startsWith(dismissedMention.current)) dismissedMention.current = null;
+    if (!token || (kind === "at" && dismissedMention.current === before.slice(0,start+1))) {
+      setMenu(null);
+      return;
+    }
+    setMenu({ kind, query, start });
     if (kind === "slash") setCandidates([]);
   }
 
   function closeMenus() {
+    if (menu?.kind === "at") dismissedMention.current = current.slice(0,menu.start+1);
     setMenu(null);
     setAddOpen(false);
     setLinkDraft(null);
@@ -258,6 +267,7 @@ export function HomeComposer({
     onSubmit?.(text, { mentions, links });
     if (value === undefined) setDraft("");
     setMentions([]);
+    dismissedMention.current = null;
     setLinks([]);
     setMenu(null);
     setAddOpen(false);
