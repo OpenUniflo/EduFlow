@@ -102,7 +102,8 @@ it.each(["platform","class"])("A57 binds feedback to the exact %s task and origi
   expect(host.querySelector("[role=alert]")?.textContent).toContain("未收到保存结果");
   expect(saved).not.toHaveBeenCalled();
   await save();
-  expect(endpoint.mock.calls.at(-1)).toEqual(endpoint.mock.calls.at(-2));
+  const calls=endpoint.mock.calls;
+  expect(calls[calls.length-1]).toEqual(calls[calls.length-2]);
   expect(saved).toHaveBeenCalledOnce();
   if(source==="platform")expect(JSON.parse(api.mock.calls[0][1].body)).toMatchObject({
     attemptId:id,resultId:"pending",courseRevision:"original",requestId:expect.any(String),
