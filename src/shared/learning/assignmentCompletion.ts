@@ -63,12 +63,22 @@ export type PlatformPracticeEvidence={
   state_status:string;state_updated_at?:string|null;
 };
 
-export function platformReceiptFacts(row:PlatformPracticeEvidence) {
+/** An effective return can permit revision without proving completion.
+ * The server must also verify the selected original prompt and rubric. */
+export function needsOriginalForRetry(row:PlatformPracticeEvidence){
+  return row.matched && row.attempt_present && row.state_status==="needs_revision" &&
+    row.result_outcome==="failed" && !row.original_platform && row.task_term==null && row.attempt_term==null;
+}
+
+export function platformReceiptFacts(row:PlatformPracticeEvidence,originalVerified=false) {
   const explicit=resolveCompletionCriterion([row.task_term,row.attempt_term]);
   const completion:CompletionRule=explicit.source==="unknown" && row.original_platform
     ? {source:"legacy-platform",criterion:"accepted"} : explicit;
   const unverified={status:"unverified" as const,completion,submitted_at:null,accepted_at:null};
-  if(!completion.criterion)return unverified;
+  if(!completion.criterion){
+    if(originalVerified && needsOriginalForRetry(row))return {...unverified,status:"needs_revision" as const};
+    return unverified;
+  }
   if(row.state_status==="completed" && !row.attempt_present && completion.source==="legacy-platform")
     return {...unverified,status:"completed" as const};
   const outcome=row.result_outcome;

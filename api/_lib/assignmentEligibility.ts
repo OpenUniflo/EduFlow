@@ -39,6 +39,6 @@ export async function readAssignmentEligibility(client: SupabaseClient, userId: 
     knowledgeStatuses: ids.map(id => actionContext?.targetId === id || actionContext?.reachableNodeIds?.includes(id) ? 'learned' : knowledge.find(row => row.node_id === id)?.status as string | undefined),
     browserReview,
     hardDependencyStatuses: dependencyIds.map(id => stateResult.find(row=>row.assignment_id===id)?.status as string|undefined),
-    status: statusOverride ?? actionContext?.status ?? previous?.status as string | undefined,
+    status: actionContext?.status ?? (previous?.retryUnavailable ? "unverified" : statusOverride ?? previous?.status as string | undefined),
   }) };
 }

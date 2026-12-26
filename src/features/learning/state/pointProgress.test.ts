@@ -22,6 +22,13 @@ describe("learning point completion",()=>{
     expect(practiceStatus({...accepted,revision:"r"},"r","accepted")).toBe("unverified");
     for(const change of [{task_term:"accepted"},{matched:false},{attempt_present:false},{result_outcome:"pending"},
       {task_term:null,attempt_term:null}])expect(platformReceiptFacts({...passed,...change}).status).toBe("unverified");
+    const returned={...passed,task_term:null,attempt_term:null,state_status:"needs_revision",result_outcome:"failed"};
+    expect(platformReceiptFacts(returned).status).toBe("unverified");
+    const retry=platformReceiptFacts(returned,true);
+    expect(retry).toMatchObject({status:"needs_revision",completion:{source:"unknown"},accepted_at:null,submitted_at:null});
+    expect(meetsAssignmentRequirement(retry.status,retry.completion.criterion)).toBe(false);
+    for(const change of [{matched:false},{attempt_present:false},{result_outcome:"pending"},{state_status:"accepted"},
+      {attempt_term:"accepted",task_term:"submitted"}])expect(platformReceiptFacts({...returned,...change},true).status).toBe("unverified");
     const prior={...passed,task_term:null,attempt_term:null,original_platform:true};
     expect(platformReceiptFacts(prior)).toMatchObject({status:"accepted",completion:{criterion:"accepted",source:"legacy-platform"}});
     const old=platformReceiptFacts({...prior,state_status:"completed",attempt_present:false,result_outcome:null});

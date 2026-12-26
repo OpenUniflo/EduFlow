@@ -13,8 +13,14 @@ export type PlatformEdition = {
 /** Only pass IDs from the reader-authorized catalog. Never send raw edition
  * content (including Micro interactions) to a browser or static catalog. */
 export async function platformEditions(server:SupabaseClient,actor:string | undefined,ids:string[]) {
+  if(!planCPreview()) return new Map<string,PlatformEdition>();
+  return selectedPlatformEditions(server,actor,ids);
+}
+
+/** Review original terms for an authorized learner even when course
+ * authoring is off. This server-only read never supplies a browser catalog. */
+export async function selectedPlatformEditions(server:SupabaseClient,actor:string|undefined,ids:string[]){
   const editions=new Map<string,PlatformEdition>();
-  if(!planCPreview()) return editions;
   for(let start=0;start<ids.length;start+=40) {
     const page=await server.rpc("platform_course_editions",{p_actor:actor??null,p_courses:ids.slice(start,start+40)});
     const rows=dataOrThrow(page.data as PlatformEdition[]|null,page.error,"Read platform editions");
