@@ -1,3 +1,4 @@
+import {ApiRequestError} from "@/shared/api/apiClient";
 import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {compatibleInput,workflowCopyId,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
@@ -99,7 +100,11 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
     for(const [name,item] of Object.entries(submission?submitted:selected)) {
       if(item.body.type==="workflow" && workflowCopyId(d.id,item.version.id)!==workflowId)
         throw Error("当前作品与选中的工作流成果不一致，请重新选用或取消引用。");
-      const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:item.version.id});
+      const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:item.version.id}).catch(error=>{
+        if(error instanceof ApiRequestError && (error.status===404 || error.status===403))
+          throw Error("所选成果已失效或无法访问，请重新选择。");
+        throw error;
+      });
       const link=links?.find(l=>l.input===name);
       if(!link || !result.outputs.some(o=>o.id===item.version.id && o.digest===item.version.digest &&
         matchesSource(link,o,d.id) && o.body && compatibleInput(d.task,name,o.body) && sameInput(o.body.value,item.body.value)))

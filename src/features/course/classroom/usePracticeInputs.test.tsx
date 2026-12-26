@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {act} from "react";
+import {ApiRequestError} from "@/shared/api/apiClient";
 import {createRoot} from "react-dom/client";
 import {expect,it,vi} from "vitest";
 import {usePracticeInputs,type OutputContext} from "./usePracticeInputs";
@@ -43,6 +44,8 @@ it("pins both case inputs across a delayed same-release refresh and rejects revo
     await act(async()=>finish({outputs:[row]}));
     await linked.verifyRun(run);
     await expect(linked.prepareRun("workflow",delivery.task.cases)).rejects.toThrow("案例与引用版本不一致");
+    request.mockRejectedValueOnce(new ApiRequestError("class_not_found","没有找到你可以访问的班级作业。",404));
+    await expect(linked.verifyRun(run)).rejects.toThrow("所选成果已失效或无法访问，请重新选择。");
     request.mockResolvedValue({outputs:[]});
     await expect(linked.verifyRun(run)).rejects.toThrow("上游成果已失效");
     await render({...structuredClone(delivery),started:true});
