@@ -140,9 +140,25 @@ export async function canStartIssuedPoints(db: DB,actor:string,release:IssuedRel
   return (await issuedGate(db,actor,release,pointIds,issuedContext(db,actor,release),"reading"))?.ready;
 }
 
+// Older SQL upgrades can preserve a receipt and its placement even when
+// there is no complete runnable task. Do not manufacture the missing prompt,
+// inputs or standards, or let this delivery enter a new run.
+function readableIssuedTask(release:{task_id:string;course_id:string;requirements:unknown}) {
+  const task=release.requirements as PracticeTask;
+  if(!task || task.id!==release.task_id || task.courseId!==release.course_id ||
+     typeof task.title!=="string" || typeof task.description!=="string" || typeof task.expectedOutput!=="string" ||
+     !Array.isArray(task.knowledge) || !task.knowledge.every(item=>typeof item?.id==="string") ||
+     !Array.isArray(task.prerequisites) || !Array.isArray(task.materials) || !Array.isArray(task.requirements) ||
+     !Array.isArray(task.acceptanceCriteria) || !Number.isInteger(task.minimumRuns) || !Array.isArray(task.cases) ||
+     task.minimumRuns>0 && !task.cases.length ||
+     !task.cases.every(item=>typeof item?.id==="string" && typeof item.name==="string" && "input" in item))
+    throw new ApiError(409,"issued_task_incomplete","原发放的任务内容不完整，请联系教师核对题面。");
+  return task;
+}
+
 export async function deliveryFor(db: DB, actor: string, id: string, withHistory = false) {
   const { d, r } = await authorizedDelivery(db, actor, id);
-  const task = r.requirements as PracticeTask;
+  const task=readableIssuedTask(r);
   const ids=task.knowledge.map(n=>n.id);
   const target=task.practicePointId?[task.practicePointId]:ids;
   const validPlacement=task.practicePointId ? !ids.length : ids.length>0;
