@@ -72,7 +72,7 @@ function ReviewSubmissionDetails({ submission, load, accountId, version }: {
   if(result && "withdrawnAt" in result)return <p>第 {version?.attemptNumber??submission.attemptNumber} 次提交已于 {new Date(result.withdrawnAt).toLocaleString()} 撤回。</p>;
   if (!submission.response && !version) return null;
   return <details onToggle={handleToggle}>
-    <summary>{version ? "历史提交 · 第 "+version.attemptNumber+" 次 · "+new Date(version.submittedAt).toLocaleString() : queuedSnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
+    <summary>{version ? "历史提交 · 第 "+version.attemptNumber+" 次 · "+new Date(version.submittedAt).toLocaleString() : queuedSnapshot?.delivery==="definition" ? "查看冻结工作流定义" : queuedSnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
     {version && detail && <>
       <p>{detail.readOnlyReason} {detail.assignmentTitle} · {detail.courseRevision}</p>
       <p>{detail.brief?.description}</p>
@@ -81,7 +81,7 @@ function ReviewSubmissionDetails({ submission, load, accountId, version }: {
       {detail.criteria?.map((item,i)=><p key={i}>{item.rubric}</p>)}
       {detail.feedback?.criterionReview?.map((item,i)=><p key={i}>{item.rubric} · {item.passed?"达到":"需修改"} · {item.evidence}</p>)}
     </>}
-    {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}{snapshot.origin === "browser" ? " · 学生提供的本机运行快照" : ""}</p> : null}
+    {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}{snapshot.delivery==="definition" ? " · 学生提供的工作流定义，无需运行" : snapshot.origin === "browser" ? " · 学生提供的本机运行快照" : ""}</p> : null}
     {lazySnapshot && loading ? <p role="status">正在读取冻结提交…</p> : null}
     {lazySnapshot && error ? <div className="ef-teach-alert" role="alert">
       {error}
@@ -99,12 +99,14 @@ function ReviewSubmissionDetails({ submission, load, accountId, version }: {
     {snapshot ? <>
       <p>工作流 {snapshot.workflowId ?? "未知工作流"} · 定义哈希 {snapshot.definitionHash ?? "未记录"}</p>
       {!lazySnapshot || detail ? <>
+        {snapshot.delivery!=="definition" && <>
         <strong>运行输出</strong>
         <SubmittedCases rows={snapshot?.caseResults} format={formatReviewValue}/>
         {snapshot.resultPresentation ? <FrozenRunResult snapshot={snapshot}/> : null}
         {snapshot.output == null ? <p>本次提交没有保存运行输出。</p> : snapshot.resultPresentation
           ? <details><summary>原始输出 JSON</summary><pre>{formatReviewValue(snapshot.output)}</pre></details>
           : <pre>{formatReviewValue(snapshot.output)}</pre>}
+        </>}
         <strong>冻结定义</strong>
         {snapshot.definition === undefined ? <p>本次提交没有保存冻结定义。</p> : <pre>{formatReviewValue(snapshot.definition)}</pre>}
         {snapshot.references?.length ? <>

@@ -238,8 +238,12 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
   </section>;
 }
 
-export function SelectedInputs({selected}:{selected:SelectedOutputs}) {
+export function SelectedInputs({selected,definitionOnly=false}:{selected:SelectedOutputs;definitionOnly?:boolean}) {
   if(!Object.keys(selected).length) return null;
+  if(definitionOnly)return <section><h3>工作流来源</h3>
+    {Object.entries(selected).map(([field,item])=><p key={field}>{inputOrigin(item.version)} · v{item.version.version}</p>)}
+    <p>只提交当前作品。平台会核验来源版本，教师无法查看上游原件。</p>
+  </section>;
   return <section><h3>以下引用内容也将提交给教师</h3>
     {Object.entries(selected).map(([field,item])=><details key={field}>
       <summary>{field} · {inputOrigin(item.version)} · v{item.version.version}</summary>

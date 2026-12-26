@@ -1,7 +1,7 @@
 import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
 import {learnerPracticeBrief} from "../practice/practiceModel";
 import {releaseIssueMessage} from "../learningPoints/dependencies";
-import { pointLabel } from "./labels";
+import { classroomSubmissionLabel, pointLabel } from "./labels";
 import {newPointAudience,type ClassPointAudience} from "./courseRelease";
 import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
@@ -36,7 +36,7 @@ export function TaskBrief({
     | "acceptanceCriteria"
     | "cases"
     | "inputSchema" | "starter"
-    | "minimumRuns" | "rubric" | "resource"
+    | "minimumRuns" | "submissionMode" | "rubric" | "resource"
   >;
 }) {
   const brief=learnerPracticeBrief(task);
@@ -50,10 +50,9 @@ export function TaskBrief({
       <h3>验收标准</h3>
       {brief.criteria.length?<ul>{brief.criteria.map((v,i)=><li key={i}>{v}</li>)}</ul>:<p>由评估者依据任务要求评价</p>}
       {task.mode==="instruction" ? <p>学生提交文字或链接，教师批阅。</p> : <>
-      <h3>测试案例</h3>
-      <p>
-        共 {task.cases.length} 个案例。学生可直接提交工作流，教师使用自己的资源和文件复跑。
-      </p>
+      <h3>提交内容</h3>
+      <p>{classroomSubmissionLabel(task)}</p>
+      {!!task.cases.length && <h3>测试案例 · {task.cases.length} 个</h3>}
       {task.cases.map((c) => (
         <details key={c.id}>
           <summary>{c.name}</summary>

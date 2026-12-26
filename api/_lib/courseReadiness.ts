@@ -57,7 +57,11 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
   const scope=prepared?.digest;
   const gaps = rows.filter(row => !row.teaching || (!row.independent_check && !row.work.length));
   const digest = createHash("sha256").update(JSON.stringify(scope ? [courseId,scope,rows] : [courseId,rows])).digest("hex");
-  return {...(scope?{releaseReviewed:true}:{}),total:rows.length, gaps, digest, teaching:rows.filter(row => row.teaching).length,
+  const workflowDeliveries=prepared?.tasks.filter(task=>task.mode!=="instruction").map(task=>({
+    id:task.id,title:task.title,submissionMode:task.submissionMode,minimumRuns:task.minimumRuns,
+    cases:task.cases.map(({name})=>name),
+  }));
+  return {...(workflowDeliveries?.length?{workflowDeliveries}:{}),...(scope?{releaseReviewed:true}:{}),total:rows.length, gaps, digest, teaching:rows.filter(row => row.teaching).length,
     independentChecks:rows.filter(row => row.independent_check).length, works:rows.filter(row => row.work.length).length};
 }
 

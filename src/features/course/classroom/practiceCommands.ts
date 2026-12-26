@@ -1,6 +1,7 @@
 import type {RunBinding} from "../learningPoints/runBinding";
 import {practiceLifecycle,practiceConflict} from "@/shared/learning/practiceLifecycle";
 import {submitPractice} from "../practice/practiceCommand";
+import {definitionConfirmation} from "../practice/definitionDelivery";
 import {classRequest} from "./client";
 import type {PracticeDelivery} from "./model";
 
@@ -17,8 +18,10 @@ export function submitDelivery(owner:string,d:PracticeDelivery,artifact:unknown,
   const payload={releaseId:d.releaseId,inputs,artifact,...(run?{run}:{})};
   return submitPractice({owner,course:d.task.courseId,task:d.task.id,revision:d.releaseId,
     delivery:d.id,previous:d.history[0]?.id},payload,async requestId=>{
+      const confirmation=d.task.submissionMode==="definition"
+        ? await definitionConfirmation(owner,d.task,inputs,{deliveryId:d.id,releaseId:d.releaseId,artifact}) : undefined;
       if(!d.started)await startDelivery(d);
-      return classRequest<{id:string}>("submit",{id:d.id},{...payload,requestId});
+      return classRequest<{id:string}>("submit",{id:d.id},{...payload,requestId,...(confirmation?{confirmation}:{})});
     });
 }
 export function withdrawDelivery(d:PracticeDelivery,id:string) {

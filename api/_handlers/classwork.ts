@@ -23,6 +23,7 @@ import { releaseIssueMessage } from "../../src/features/course/learningPoints/de
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
+import { definitionConfirmation } from "../../src/features/course/practice/definitionDelivery.js";
 import { satisfiesReceipt } from "../../src/shared/learning/assignmentCompletion.js";
 import {classRounds} from "../_lib/classRounds.js";
 import {allRows} from "../_lib/query.js";
@@ -698,7 +699,7 @@ export default handleApi(async (req, res) => {
       return;
     }
     if(op==="check-case") throw new ApiError(410,"local_only","运行结果仅保留在本机，请刷新页面。");
-    const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown(),
+    const body = parse(z.object({releaseId:uuid,requestId:uuid,artifact:z.unknown(),confirmation:z.string().regex(/^[0-9a-f]{64}$/).optional(),
       inputs:z.record(text,uuid).optional(),run:z.unknown().optional()}).strict(),b);
     // Authorized replays may recover a lost receipt after a later gate change.
     // The same locked RPC still compares the complete frozen work and inputs.
@@ -711,6 +712,11 @@ export default handleApi(async (req, res) => {
       requireAction();
       if(!lifecycle.canSubmit)throw new ApiError(409,"assignment_not_started",practiceConflict.start);
     }
+    const definitionOnly=d.task.submissionMode==="definition";
+    if(definitionOnly && !preview && !replay)
+      throw new ApiError(409,"definition_disabled","当前入口暂不接收工作流定义，请重新打开课程。");
+    if(definitionOnly ? body.run!==undefined : body.confirmation!==undefined)
+      throw new ApiError(422,"definition_required","本任务仅接收工作流定义。");
     const linked=(preview||!!replay) && !!d.task.outputContract?.references.length;
     if(!linked && Object.keys(body.inputs ?? {}).length) throw new ApiError(422,"unexpected_inputs","本任务未配置引用。");
     let artifact: WorkArtifact | ReturnType<typeof readAnswerArtifact>;
@@ -721,8 +727,12 @@ export default handleApi(async (req, res) => {
     } catch {
       throw new ApiError(422,"invalid_artifact","请检查作品结构、资源需求、隐私信息和任务输入输出格式。");
     }
+    if(definitionOnly && body.confirmation!==await definitionConfirmation(actor,d.task,body.inputs??{},
+      {deliveryId:d.id,releaseId:d.releaseId,artifact}))
+      throw new ApiError(409,"definition_changed","作品、账号或引用已改变，请重新核对提交内容。");
     if(linked && !replay)await checkOutputUse(db,actor,d,body.inputs??{},artifact.version===2
       ? {kind:"text",value:artifact.response.text}
+      : definitionOnly ? {kind:"copy",workflowId:artifact.workflowId}
       : {kind:"run",binding:artifact.caseResults && Object.keys(body.inputs??{}).length
           ? submittedBindings(body.run,artifact) : body.run,
         workflowId:artifact.workflowId,revision:artifact.revision});
@@ -982,7 +992,7 @@ export default handleApi(async (req, res) => {
           .single(),
       ) as unknown as {withdrawn_at?:string;artifact?:{version:number;response?:unknown}};
     if(op==="submission" && receipt.withdrawn_at) throw missing();
-    const inputs=r.requirements.outputContract?.references?.length
+    const inputs=r.requirements.submissionMode!=="definition" && r.requirements.outputContract?.references?.length
       ? data(await db.rpc("submitted_practice_outputs",{p_actor:actor,p_submission:id})) : undefined;
     json(res, 200, {
       versions,inputs,...(op==="submission" && access==="history"?{readOnly:true}:{}),

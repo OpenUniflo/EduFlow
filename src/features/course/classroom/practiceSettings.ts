@@ -4,14 +4,14 @@ import type { PracticeSettings, TaskExclusion } from "./model.js";
 import { outputContractSchema, type OutputContract } from "../learningPoints/outputContract.js";
 
 export const settingsSchema = z.object({
-  submissionMode:z.literal("runs").optional(),
+  submissionMode:z.enum(["definition","runs"]).optional(),
   guidance:z.object({
     source:z.enum(["preset","choose"]),
     criteria:z.array(z.object({id:z.string().min(1).max(150),name:z.string().trim().min(1).max(150),description:z.string().trim().max(1500)})).min(1).max(100)
       .refine(list=>new Set(list.map(x=>x.id)).size===list.length)
   }).optional(),rubric:rubricSchema.optional(),resource:z.string().max(12000).optional(),
   inputSchema:z.record(z.string(),z.json()).optional(),outputSchema:z.record(z.string(),z.json()).optional(),
-  minimumRuns: z.number().int().min(1).max(12),
+  minimumRuns: z.number().int().min(0).max(12),
   cases: z
     .array(
       z.object({
@@ -21,16 +21,17 @@ export const settingsSchema = z.object({
         input: z.json(),expected:z.json().optional(),
       }),
     )
-    .min(1)
     .max(12).refine(cases=>new Set(cases.map(c=>c.id)).size===cases.length),
-});
+}).refine(settings=>settings.submissionMode==="definition"
+  ? settings.minimumRuns===0
+  : settings.minimumRuns>0 && settings.cases.length>0);
 
 type ReleaseSettings =
   | {valid:true; settings:PracticeSettings; outputContract?:OutputContract}
   | {valid:false; field:TaskExclusion["field"]; reason:string};
 
-/** Shared by the release builder, standalone platform import and simulation.
- * A case is required once. The independent run threshold may require repeats. */
+/** A definition may include optional rehearsal cases. In the other modes
+ * coverage and the minimum number of independent runs are separate checks. */
 export function practiceSettings(task:{
   mode:string; workflowTemplateId?:string|null; classPractice?:unknown; outputContract?:unknown;
 }, options:{publicTemplate?:boolean;legacyImport?:boolean}={}):ReleaseSettings {
@@ -49,8 +50,11 @@ export function practiceSettings(task:{
   if(!settings){
     if(options.legacyImport && task.classPractice===undefined && !outputContract?.outputs.length && !outputContract?.references.length)
       return {valid:true,settings:{minimumRuns:0,cases:[]},outputContract};
-    return {valid:false,field:"cases",reason:"请补全案例名称，确保案例标识不重复，并设置 1 至 12 次运行"};
+    return {valid:false,field:"cases",reason:"请核对案例名称与标识。仅交定义时运行次数为 0，要求运行时请设置案例和 1 至 12 次运行"};
   }
+  if(settings.submissionMode==="definition" && !settings.cases.length &&
+    outputContract?.outputs.some(item=>item.type!=="workflow"))
+    return {valid:false,field:"cases",reason:"保存运行输出需要至少一个练习案例"};
   if(settings.guidance && !settings.guidance.criteria.length)
     return {valid:false,field:"criteria",reason:"请填写任务要求"};
   return {valid:true,settings,outputContract};

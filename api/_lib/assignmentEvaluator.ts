@@ -1,4 +1,6 @@
+import {isDeepStrictEqual} from "node:util";
 import { z } from "zod";
+import { definitionResponse } from "../../src/features/course/practice/definitionDelivery.js";
 import type { AssignmentResponse, PerformanceOutcome } from "../../src/shared/learning/assignmentAttempt.js";
 
 // Strip server-computed hashes when comparing a stored snapshot with a retry.
@@ -57,8 +59,22 @@ function parseCoreResponse(value: unknown): AssignmentResponse | null {
   return null;
 }
 
-export function parseAssignmentResponse(value: unknown): AssignmentResponse | null {
+export function parseAssignmentResponse(value: unknown,stored=false): AssignmentResponse | null {
   const source=object(value);const ids=source?.attachmentSourceIds;
+  const snapshot=stored ? object(source?.workflowSnapshot) : null;
+  if(snapshot?.delivery==="definition" && snapshot.origin==="browser"){
+    // Compare the original reviewed fields, excluding server-only hashes.
+    const {origin:_,definitionHash:__,references,...artifact}=snapshot;
+    const children=browserReferences.safeParse(references);
+    if(!children.success)return null;
+    return definitionResponse.safeParse({kind:source?.kind,browserArtifact:{
+      ...artifact,...(children.data?{references:children.data}:{}),
+    }}).data??null;
+  }
+  if(object(source?.browserArtifact)?.delivery!==undefined){
+    const parsed=definitionResponse.safeParse(value);
+    return parsed.success && isDeepStrictEqual(parsed.data,value)?parsed.data:null;
+  }
   if(ids!=null&&(!Array.isArray(ids)||ids.length>4||!ids.every(id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))||new Set(ids).size!==ids.length))return null;
   const response=parseCoreResponse(value);
   return response?{...response,...(Array.isArray(ids)?{attachmentSourceIds:ids as string[]}:{})}:null;

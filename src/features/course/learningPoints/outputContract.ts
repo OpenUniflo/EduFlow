@@ -25,6 +25,11 @@ export const outputContractSchema = z.strictObject({
 export type OutputContract = z.infer<typeof outputContractSchema>;
 export type OutputDeclaration = OutputContract["outputs"][number];
 export type OutputReference = OutputContract["references"][number];
+/** Formal definition delivery consumes a workflow fork, never the values
+ * used for optional practice runs. Historical contracts retain all inputs. */
+export function submissionReferences(links:readonly OutputReference[],mode:PracticeTask["submissionMode"]) {
+  return mode==="definition" ? links.filter(link=>link.input==="workflow") : links;
+}
 export function candidates(link:OutputReference) {
   return [{taskId:link.taskId,outputId:link.outputId},...link.alternatives??[]];
 }

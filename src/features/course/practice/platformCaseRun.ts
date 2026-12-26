@@ -19,8 +19,9 @@ export function matchesPlatformCase(run:Candidate,workflowId:string,expected:Wor
 // it to the output APIs as a server-issued delivery or release.
 export function localPlatformCases(assignment: CourseAssignment, revision: string) {
   const {classPractice, workflowTemplateId, courseId, id, title, description, expectedOutput, requirements, acceptanceCriteria} = assignment;
-  if (!revision || assignment.mode !== "workflow" || !workflowTemplateId || !classPractice?.cases.length ||
-      assignment.outputContract?.outputs.length || assignment.outputContract?.references.length) return;
+  if (!revision || assignment.mode !== "workflow" || !workflowTemplateId || !classPractice ||
+      (classPractice.submissionMode!=="definition" && (!classPractice.cases.length ||
+      assignment.outputContract?.outputs.length || assignment.outputContract?.references.length))) return;
   const task: PracticeTask = {
     ...classPractice, id, courseId, title, description, expectedOutput, requirements, acceptanceCriteria,
     mode: "workflow", workflowTemplateId, courseTitle: "", knowledge: [], materials: [], prerequisites: [],

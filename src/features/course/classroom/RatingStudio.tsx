@@ -305,7 +305,7 @@ export function RatingStudio({
       <section data-part="2" className="rf-card">
         <div className="rf-line">
           <h3>
-            <i>02</i>测试案例<small>{s.cases.length} 个必做</small>
+            <i>02</i>交付要求与案例<small>{s.cases.length} 个{s.submissionMode==="definition"?"练习":"案例"}</small>
           </h3>
           <button
             data-field="cases"

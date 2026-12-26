@@ -1,3 +1,4 @@
+import {definitionContext} from "../../src/features/course/classroom/labels.js";
 import {matchesSource,inputStatus,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
 import {classPointLabel} from "../../src/features/course/classroom/courseRelease.js";
 import { z } from "zod";
@@ -60,7 +61,7 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
   const outputs=links.length && !d.blocked ? data(await db.rpc("practice_outputs_for",{
     p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_snapshot:null,
   })) as OutputVersion[] : undefined;
-  return {className:d.className,course:d.task.courseTitle,revision:d.revision,round:d.roundNumber,
+  return {...definitionContext(d.task),className:d.className,course:d.task.courseTitle,revision:d.revision,round:d.roundNumber,
     task:d.task.title,description:d.task.description?.slice(0,3000),criteria:d.task.acceptanceCriteria?.slice(0,20).map(text=>text.slice(0,500)),
     prerequisiteBlock:d.blocked??null,inputs:inputAvailability(links,outputs,d.id),
     receipt:receipt ? {submittedAt:receipt.created_at,status:receipt.withdrawn_at?"withdrawn":receipt.status,

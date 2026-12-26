@@ -1,4 +1,7 @@
 import { DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
+import { settingsSchema } from "../classroom/practiceSettings";
+import { classroomSubmissionLabel } from "../classroom/labels";
 import "../classroom/classroom.css";
 import {applyAssignmentEdit,linkAssignment,planAssignmentUnlink} from "./assignmentEdit";
 import {OutputContractEditor} from "./OutputContractEditor";
@@ -32,11 +35,13 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
   const [required, setRequired] = useState(focus?.pointPlacement?.required ?? coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.required ?? true);
   const [role, setRole] = useState<AssignmentCoverageRole>(coverages.find(c=>c.assignmentId===focus?.id && c.nodeId===knowledgeId)?.role ?? "assess");
   const [workflow,setWorkflow]=useState((focus?.mode??dialog?.kind)==="workflow"),[template,setTemplate]=useState(focus?.workflowTemplateId??""),[editId,setEditId]=useState(focus?.id??"");
-  const fresh=():PracticeSettings=>({minimumRuns:1,cases:[{id:crypto.randomUUID(),name:"",input:{}}]});
+  const fresh=():PracticeSettings=>coursePreviewEnabled
+    ? {submissionMode:"definition",minimumRuns:0,cases:[]}
+    : {minimumRuns:1,cases:dialog?[]:[{id:crypto.randomUUID(),name:"",input:{}}]};
   function taskSettings(value?:PracticeSettings,lines:string[]=[]):PracticeSettings {
     if(value?.rubric||value?.guidance)return withoutScores(value);
     if(!dialog)return value??fresh();
-    return {...(value??{minimumRuns:1,cases:[]}),guidance:{source:"preset",criteria:(lines.length?lines:[""]).map(name=>({id:crypto.randomUUID(),name,description:""}))}};
+    return {...(value??fresh()),guidance:{source:"preset",criteria:(lines.length?lines:[""]).map(name=>({id:crypto.randomUUID(),name,description:""}))}};
   }
   const [settings,setSettings]=useState<PracticeSettings>(()=>taskSettings(focus?.classPractice,focus?.acceptanceCriteria));
   const [preview,showPreview]=useState(false)
@@ -59,7 +64,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     if(saving)return;
     if (!title.trim()) {setError("请填写任务名称。");askClose(false);modal.current?.querySelector<HTMLInputElement>('[data-field="title"]')?.focus();return;}
     if (!dialog && (!description.trim() || !expectedOutput.trim())){setError("请填写任务说明和预期产出。");return;}
-    if (!dialog && workflow && (!criteria.trim()||!template||settings.minimumRuns<1||settings.minimumRuns>12||settings.cases.some(c=>!c.name.trim()))){setError("请补全工作流、案例、运行次数和任务要求。");return;}
+    if (!dialog && workflow && (!criteria.trim()||!template||!settingsSchema.safeParse(settings).success)){setError("请补全工作流、案例、运行次数和任务要求。");return;}
     if(studio && settings.guidance?.criteria.some(c=>!c.name.trim())){
       setError("请填写每一项任务要求的名称。");return;
     }
@@ -188,6 +193,7 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
     </Modal>}
     {preview&&studio&&settings.guidance&&<Modal title={title||"未命名任务"} close={()=>showPreview(false)}>
       <h3>任务说明</h3><p>{description}</p><h3>输出要求</h3><p>{expectedOutput}</p><p>{requirements}</p>
+      {settings.submissionMode && <><h3>提交内容</h3><p>{classroomSubmissionLabel(settings)}</p></>}
       {settings.resource&&<><h3>参考资料</h3><p>{settings.resource}</p></>}
       <h3>测试案例</h3>{settings.cases.map(c=><p key={c.id}><b>{c.name}</b>　{valueSummary(c.input,settings.inputSchema)}</p>)}
       <h3>任务要求</h3>

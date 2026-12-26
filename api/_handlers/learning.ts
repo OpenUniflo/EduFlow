@@ -39,7 +39,8 @@ function reviewResponse(value: unknown) {
   const projected = workflowProjection({
     workflowId: snapshot.workflowId, name: snapshot.name, revision: snapshot.revision, definitionHash: snapshot.definitionHash,
   }) as Row;
-  return { kind: "workflow", runId: stored.runId, workflowSnapshot: {
+  return { kind: "workflow", ...(snapshot.delivery==="definition"?{}:{runId:stored.runId}), workflowSnapshot: {
+    ...(snapshot.delivery==="definition"?{delivery:"definition"}:{}),
     workflowId: projected.workflowId, name: projected.name, revision: projected.revision, definitionHash: projected.definitionHash,
   } };
 }
@@ -51,6 +52,11 @@ async function reviewAttemptResponse(value: unknown) {
   if (!snapshot) return withoutSnapshot(stored);
   const projected = workflowProjection(snapshot) as Row;
   const references = await projectAssignmentWorkflowReferences(projected.references ?? projected.workflowReferences);
+  if(snapshot.delivery==="definition")return {kind:"workflow",workflowSnapshot:{
+    delivery:"definition",origin:"browser",definition:projected.definition,
+    workflowId:projected.workflowId,name:projected.name,revision:projected.revision,
+    definitionHash:projected.definitionHash,...(references?{references}:{}),
+  }};
   const resultPresentation = parseResultPresentation(projected.resultPresentation);
   return { ...stored, workflowSnapshot: {
     workflowId: projected.workflowId, name: projected.name, revision: projected.revision, definitionHash: projected.definitionHash,
@@ -153,7 +159,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const latest = dataOrThrow(result.data as Row | null, result.error, "Review PerformanceResult lookup");
       if (!latest || text(latest, "outcome") === "failed") throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
     }
-    const selectedFiles = objectRow(attempt.response)?.attachmentSourceIds;
+    const definitionOnly=objectRow(objectRow(attempt.response)?.workflowSnapshot)?.delivery==="definition";
+    const selectedFiles = definitionOnly?undefined:objectRow(attempt.response)?.attachmentSourceIds;
     const ids = Array.isArray(selectedFiles) ? selectedFiles.filter((id): id is string => typeof id === "string" && REVIEW_ATTEMPT_ID.test(id)) : [];
     const attachments = ids.length ? await server.from("user_evidence_sources")
       .select("id,title,parsed_lines,source_sha256").eq("user_id",text(attempt,"user_id")).in("id",ids)
@@ -164,7 +171,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       attemptId: text(attempt, "id"), attemptNumber: Number(attempt.attempt_number), submittedAt: text(attempt, "submitted_at"),
       learnerUserId: text(attempt, "user_id"), courseId: text(attempt, "course_id"), assignmentId: text(attempt, "assignment_id"),
       response: await reviewAttemptResponse(attempt.response),
-      ...(objectRow(attempt.response)?.practiceInputs ? {inputs:await (async()=>{
+      ...(!definitionOnly && objectRow(attempt.response)?.practiceInputs ? {inputs:await (async()=>{
         const result=await server.rpc("platform_submitted_inputs",{p_actor:user.id,p_attempt:reviewAttemptId});
         return dataOrThrow(result.data,result.error,"Submitted output references");
       })()} : {}),
@@ -333,7 +340,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         submittedAt: state.submitted_at == null ? undefined : text(state, "submitted_at"), acceptedAt: state.accepted_at == null ? undefined : text(state, "accepted_at"),
         ...(matching && authorized ? {versions:versions.get(reviewKey(state))?.filter(v=>v.attemptId!==attempt.id)
           .sort((a,b)=>Number(b.attemptNumber)-Number(a.attemptNumber))} : {}),
-        ...(matching && objectRow(attempt.response)?.practiceInputs?{hasInputs:true}:{}),
+        ...(matching && objectRow(attempt.response)?.practiceInputs &&
+          objectRow(objectRow(attempt.response)?.workflowSnapshot)?.delivery!=="definition"?{hasInputs:true}:{}),
         ...reviewTerms(state,matching?attempt:undefined), resultId: matching ? reviewed.find(result=>result.attempt_id===attempt.id)?.id : undefined,
         ...(matching ? { attemptId: String(attempt.id), attemptNumber: Number(attempt.attempt_number), response: reviewResponse(attempt.response) } : {}),
       };

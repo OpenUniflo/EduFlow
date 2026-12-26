@@ -226,7 +226,7 @@ function TaskWorkspace({
   }, [draft?.workflowId, currentWorkRefresh]);
   const runs = draft?.runs ?? [],
     history = d.history ?? [];
-  const canSubmit = !uploading && !!draft && deliveryActions(d).canStart && !linked.missing.length;
+  const canSubmit = !uploading && !!draft && deliveryActions(d).canStart && !linked.submission.missing.length;
   const mutable = !deliveryActions(d).viewOnly;
   const withdrawCandidate = history.find(
     (item) => item.id === withdrawCandidateId,
@@ -393,9 +393,10 @@ function TaskWorkspace({
     setBusy(true);
     setError("");
     try {
-      await linked.verify(artifact.workflowId);
-      await verifyPreview(task,artifact,{runs:runs,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId});
-      await submitDelivery(owner,d,artifact,linked.inputs,await submissionRun(runs,artifact,linked.inputs));
+      const {inputs,verify}=linked.submission;
+      await verify(artifact.workflowId);
+      await verifyPreview(task,artifact,{owner,runs,inputs,deliveryId:d.id,releaseId:d.releaseId});
+      await submitDelivery(owner,d,artifact,inputs,task.submissionMode==="definition"?undefined:await submissionRun(runs,artifact,inputs));
       setConfirm(false);
       refresh();
     } catch (e) {
@@ -621,8 +622,8 @@ function TaskWorkspace({
             className="cw-card cw-dialog"
           >
             <h2>确认提交作业</h2>
-            <SelectedInputs selected={linked.selected}/>
-            {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{runs:runs,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
+            <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition"}/>
+            {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{owner,runs,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
             {error && <p role="alert">{error}</p>}
             <footer>
               <button onClick={() => setConfirm(false)}>返回检查</button>

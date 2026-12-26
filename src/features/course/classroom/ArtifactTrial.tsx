@@ -9,7 +9,8 @@ import { browserApi } from "./taskReview";
 import { Trial } from "./SubmissionTrial";
 import type { PracticeCase, PracticeRun, PracticeTask } from "./model";
 
-function example(c: PracticeCase) {
+function example(c?: PracticeCase) {
+  if(!c)return {};
   const keys = uploadKeys(c.input);
   if (!keys.length) return structuredClone(c.input);
   const input = {...obj(c.input)};
@@ -50,20 +51,20 @@ export function ArtifactTrial({task,pack,onTrace}:{
     if(fileLimit(input) || !validateSchemaValue(schema,input).valid){
       fail(fileLimit(input) || "请检查测试输入并补齐必填字段。");return;
     }
-    start({caseId:sample.id, document:ready.root, references:ready.children.map(c=>c.definition),
+    start({caseId:sample?.id??"", document:ready.root, references:ready.children.map(c=>c.definition),
       input:structuredClone(input),steps:[],output:null,startedAt:"",finishedAt:"",runId:""});
   }
   return <section className="cw-grade-form">
     <p>使用自己的连接和文件。运行结果只保留在当前浏览器，不会写入学生作品。</p>
-    <label>测试案例<select aria-label="测试案例" value={index} onChange={e=>{
+    {sample && <label>测试案例<select aria-label="测试案例" value={index} onChange={e=>{
       const i=Number(e.target.value);
       reset(); select(i); change(example(task.cases[i]));
-    }}>{task.cases.map((c,i)=><option key={c.id} value={i}>{results[c.id]?"已试跑 · ":""}{c.name}</option>)}</select></label>
+    }}>{task.cases.map((c,i)=><option key={c.id} value={i}>{results[c.id]?"已试跑 · ":""}{c.name}</option>)}</select></label>}
     {!source ? <>
       {!!resources && <button type="button" onClick={()=>show(true)}>{bound?"重新选择试运行资源":"配置试运行资源"}</button>}
       {configure&&<WorkflowTransfer api={browserApi()} close={()=>show(false)}
         request={{mode:"configure",complete:true,pack,save:()=>{},trial:bind}}/>}
-      <SchemaForm key={sample.id} schema={schema} value={input} label="教师测试输入"
+      <SchemaForm key={sample?.id} schema={schema} value={input} label="教师测试输入"
         onChange={v=>{change(v);fail("")}} onInvalid={fail}/>
       {error&&<p role="alert">{error}</p>}
       <button type="button" className="primary" disabled={!ready||!!error} onClick={run}>开始试运行</button>

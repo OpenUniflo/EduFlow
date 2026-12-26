@@ -1,3 +1,4 @@
+import {definitionContext} from "../../src/features/course/classroom/labels.js";
 import { learnerEdition, type PlatformEdition } from "./platformEdition.js";
 import { planCPreview } from "./planCPreview.js";
 import { platformDirectory } from "./courseDirectory.js";
@@ -209,7 +210,7 @@ export async function searchMaterialContent(client: SupabaseClient, user: User, 
 export async function getAssignmentContext(client: SupabaseClient, user: User, courseId: string, assignmentId: string) {
   if (!await readableCourse(client, user, courseId)) return null;
   const edition=await learnerEdition(client,user.id,courseId);
-  const assignmentResult = edition?{data:edition.content.course_assignments.find(r=>r.id===assignmentId)??null,error:null}:await client.from("course_assignments").select("id,title,description,requirements,expected_output,acceptance_criteria,mode,workflow_template_id,estimated_minutes").eq("course_id", courseId).eq("id", assignmentId).maybeSingle();
+  const assignmentResult = edition?{data:edition.content.course_assignments.find(r=>r.id===assignmentId)??null,error:null}:await client.from("course_assignments").select("id,title,description,requirements,expected_output,acceptance_criteria,mode,workflow_template_id,practice_settings,estimated_minutes").eq("course_id", courseId).eq("id", assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assistant Assignment lookup");
   if (!assignment) return null;
   const [coverageResult, dependencyResult] = await Promise.all([
@@ -245,7 +246,7 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
   }));
   return {
     revision:edition?.revision,
-    assignment: { id: text(assignment, "id"), courseId, title: text(assignment, "title"), description: limitText(assignment.description), requirements: assignment.requirements, expectedOutput: text(assignment, "expected_output"), acceptanceCriteria: assignment.acceptance_criteria, mode: text(assignment, "mode"), workflowTemplateId: optionalText(assignment, "workflow_template_id"), estimatedMinutes: assignment.estimated_minutes == null ? undefined : Number(assignment.estimated_minutes) },
+    assignment: { ...definitionContext(assignment.practice_settings),id: text(assignment, "id"), courseId, title: text(assignment, "title"), description: limitText(assignment.description), requirements: assignment.requirements, expectedOutput: text(assignment, "expected_output"), acceptanceCriteria: assignment.acceptance_criteria, mode: text(assignment, "mode"), workflowTemplateId: optionalText(assignment, "workflow_template_id"), estimatedMinutes: assignment.estimated_minutes == null ? undefined : Number(assignment.estimated_minutes) },
     knowledgeCoverage: coverage,
     knowledge: nodes.map((row) => ({ ...row, title: displayTitles.get(text(row, "id")) ?? text(row, "title") })),
     directAssignmentDependencies: dependencies,

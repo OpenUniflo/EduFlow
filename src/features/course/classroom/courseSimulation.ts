@@ -1,6 +1,6 @@
 import {issuedPracticeRules,issuedEligibility} from "./issuedPractice";
 import {compatiblePorts} from "../learningPoints/dependencies";
-import {compileOutputBindings,inputOperation} from "../learningPoints/outputContract";
+import {compileOutputBindings,inputOperation,submissionReferences} from "../learningPoints/outputContract";
 import type {CourseRuntimeData} from "../runtime/courseRuntime";
 import {practiceSettings} from "./practiceSettings";
 import {classPointProgress} from "./classPointProgress";
@@ -80,7 +80,7 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
       published:!!row,status:row?.latest?.status??(row?.started?"started":undefined),
       hardDependencyStatuses:task.prerequisites.map(id=>rows.find(r=>r.taskId===id)?.latest?.status),
     });
-    const links=task.outputContract?.references??[];
+    const links=submissionReferences(task.outputContract?.references??[],task.submissionMode);
     const states=facts.inputs?.[task.id];
     // The selected simulation state cannot make an unissued or incompatible
     // source available. Never treat these examples as real learner bindings.

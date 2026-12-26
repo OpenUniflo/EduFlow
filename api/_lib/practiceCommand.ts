@@ -1,4 +1,4 @@
-import {outputContractSchema} from "../../src/features/course/learningPoints/outputContract.js";
+import {outputContractSchema,submissionReferences} from "../../src/features/course/learningPoints/outputContract.js";
 import {checkOutputUse,requireInputs,submittedBindings} from "./outputOperation.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {createServerSupabase} from "./supabase.js";
@@ -10,6 +10,7 @@ import {workflowDigest,workflowSecretProjection} from "./workflowV2Protocol.js";
 import {practiceConflict} from "../../src/shared/learning/practiceLifecycle.js";
 import {learnerEdition} from "./platformEdition.js";
 import { validatePlatformCases } from "./platformCaseResults.js";
+import { definitionConfirmation } from "../../src/features/course/practice/definitionDelivery.js";
 import {inputSelection,platformOutputTask} from "./platformOutputs.js";
 import {planCPreview} from "./planCPreview.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
@@ -40,10 +41,12 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     : await client.from("course_assignments").select("*").eq("course_id", body.courseId).eq("id", body.assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assignment lookup");
   if (!assignment) throw new ApiError(404, "assignment_not_found", "Assignment is unavailable");
+  const definitionOnly=(assignment.practice_settings as Row|null)?.submissionMode==="definition";
 
   if(assistant) {
     if(assignment.mode==="workflow"||(assignment.experience as Row|null)?.type==="workflow")
-      throw new ApiError(422,"workflow_submission_required","请在作品画布中提交工作流。");
+      throw new ApiError(422,"workflow_submission_required",definitionOnly
+        ? "请在实践任务中核对并提交已保存的工作流定义，无需运行。" : "请在作品画布中提交工作流。");
     body={...body,response:assistant(assignment)};
   }
   const selected=inputSelection.safeParse(body.practiceInputs??{});
@@ -56,7 +59,9 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     if (saved) {
       if (saved.withdrawn_at != null) throw new ApiError(409, 'attempt_withdrawn', practiceConflict.withdrawn);
       const replay = parseAssignmentResponse(body.response);
-      if (!replay || !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) || !isDeepStrictEqual(parseAssignmentResponse(saved.response), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', practiceConflict.key);
+      if (!replay || (saved.response?.workflowSnapshot?.delivery==="definition" && body.practiceRun!==undefined) ||
+        !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) ||
+        !isDeepStrictEqual(parseAssignmentResponse(saved.response,true), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', practiceConflict.key);
       const result = await client.from('performance_results').select('id,outcome,feedback,evaluated_at,evaluator_kind').eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).single();
       const persisted = dataOrThrow(result.data, result.error, 'Saved Action result');
       return { status: persisted.outcome === 'passed' ? 'accepted' : persisted.outcome === 'failed' ? 'needs_revision' : 'submitted', accepted: persisted.outcome === 'passed', attemptId: saved.id, attemptNumber:saved.attempt_number,submittedAt:saved.submitted_at,evaluatedAt:persisted.evaluated_at,evaluatorKind:persisted.evaluator_kind, resultId: persisted.id, outcome: persisted.outcome, duplicate: true, feedback: persisted.feedback, ...(saved.response?.kind === "workflow" ? { response: saved.response } : {}) };
@@ -121,6 +126,18 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (!submission || !body.idempotencyKey) throw new ApiError(400, "invalid_assignment_response", "A valid response and idempotency key are required");
   const workflowAssignment = assignment.mode === "workflow" || (assignment.experience as Row | null)?.type === "workflow";
   if (workflowAssignment !== (submission.kind === "workflow")) throw new ApiError(422, "assignment_response_kind_mismatch", "提交类型与本次实践任务不符。");
+  if(definitionOnly){
+    if(!planCPreview())throw new ApiError(409,"definition_disabled","当前入口暂不接收工作流定义，请重新打开课程。");
+    if(body.practiceRun!==undefined || submission.kind!=="workflow" || submission.browserArtifact?.delivery!=="definition")
+      throw new ApiError(422,"definition_required","本任务仅接收工作流定义。");
+    if(!actionRun && !previous?.started_at)
+      throw new ApiError(409,"assignment_not_started",practiceConflict.start);
+    const {confirmation,...content}=submission.browserArtifact;
+    if(confirmation!==await definitionConfirmation(actor,{courseId:body.courseId,id:body.assignmentId},practiceInputs,content))
+      throw new ApiError(409,"definition_changed","作品、账号或引用已改变，请重新核对提交内容。");
+  }else if(submission.kind==="workflow" && !submission.runId){
+    throw new ApiError(422,"practice_run_required","请按本任务的要求提交运行记录。");
+  }
   // A retry of a saved attempt remains idempotent, even after its state became submitted/accepted.
   // The existing RPC checks response equality and does not create another attempt for that key.
   if (!eligibility.canSubmit && !(browserReview && !planCPreview() && eligibility.canStart)) {
@@ -147,13 +164,16 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     : ruleEvaluation;
   const server = supplied??createServerSupabase();
   const contract=assignment.output_contract?outputContractSchema.parse(assignment.output_contract):undefined;
-  if(contract?.references.length || Object.keys(practiceInputs).length){
-    if(!planCPreview() || actionRun || !contract?.references.length)
+  const links=submissionReferences(contract?.references??[],definitionOnly?"definition":undefined);
+  if(links.length || Object.keys(practiceInputs).length){
+    if(!planCPreview() || actionRun || !links.length)
       throw new ApiError(409,"output_disabled","当前入口不能提交引用成果，请重新打开课程任务。");
-    requireInputs(contract.references,practiceInputs);
+    requireInputs(links,practiceInputs);
     if(Object.keys(practiceInputs).length){
       const target=await platformOutputTask(client,server,actor,{course:body.courseId,task:body.assignmentId});
-      if(submission.kind==="workflow" && submission.browserArtifact){
+      if(submission.kind==="workflow" && submission.browserArtifact?.delivery==="definition"){
+        await checkOutputUse(server,actor,target,practiceInputs,{kind:"copy",workflowId:submission.browserArtifact.workflowId});
+      }else if(submission.kind==="workflow" && submission.browserArtifact){
         const work=submission.browserArtifact;
         const active=work.caseResults?.find(item=>item.runId===submission.runId);
         if(!active)throw new ApiError(409,"practice_run_required","请重新运行当前案例。");
@@ -168,7 +188,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (submission.kind === "workflow") {
     const { browserArtifact, ...response } = submission;
     const templateId = text(assignment, "workflow_template_id");
-    if (planCPreview() && !actionRun) {
+    if (planCPreview() && (!actionRun || definitionOnly)) {
       validatePlatformCases(assignment.practice_settings, response.runId, browserArtifact);
     } else if (browserArtifact?.caseResults) {
       throw new ApiError(422, "unexpected_cases", "当前入口不接收课程案例。");
@@ -176,10 +196,11 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     if (browserArtifact) {
       if (planCPreview() && (!browserArtifact.courseRevision || browserArtifact.courseRevision !== publishedCourse.revision ||
           browserArtifact.actionRunId !== (body.actionRunId || undefined))) {
-        throw new ApiError(409, "workflow_launch_changed", "课程版本或行动记录已变化，请刷新任务并重新运行。");
+        throw new ApiError(409, "workflow_launch_changed", "课程版本或行动记录已变化，请刷新任务并重新确认。");
       }
       const serialized = JSON.stringify(browserArtifact);
-      if (!REVIEW_ATTEMPT_ID.test(response.runId) || browserArtifact.templateId !== templateId ||
+      if ((definitionOnly ? (!practiceInputs.workflow && browserArtifact.workflowId!==templateId) :
+          !REVIEW_ATTEMPT_ID.test(response.runId??"")) || browserArtifact.templateId !== templateId ||
           browserArtifact.definition.schemaVersion !== "2.0" || Buffer.byteLength(serialized) > 512 * 1024 ||
           serialized !== JSON.stringify(workflowSecretProjection(browserArtifact))) {
         throw new ApiError(400, "invalid_browser_artifact", "本机工作流提交与作业不匹配，或包含不可提交的数据。");
@@ -187,6 +208,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
       const references = planCPreview() ? await freezeBrowserReferences(browserArtifact) : undefined;
       persistedSubmission = { ...response, workflowSnapshot: { ...browserArtifact, references, origin: "browser", definitionHash: await workflowDigest(browserArtifact.definition) } };
     } else {
+      if(!response.runId)throw new ApiError(422,"practice_run_required","请选择已完成的运行。");
       persistedSubmission = { ...response, workflowSnapshot: await freezeAssignmentWorkflow(server, actor, body.courseId, body.assignmentId, templateId, response.runId) };
     }
   }
@@ -199,6 +221,10 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
         p_outcome: evaluation.outcome, p_score: evaluation.score ?? null,
         p_feedback: evaluation.feedback, p_evaluator_kind: evaluation.evaluatorKind,
       });
+  if(recorded.error?.message==="assignment_not_started")
+    throw new ApiError(409,"assignment_not_started",practiceConflict.start);
+  if(recorded.error?.message==="Definition delivery changed")
+    throw new ApiError(409,"definition_changed","任务版本或提交要求已变化，请重新核对。");
   if(planCPreview() && !actionRun && recorded.error?.code==="PT409")
     throw new ApiError(409,"practice_input_changed","必需的成果未选择、已撤销或与回答不一致，请重新核对。");
   if (recorded.error?.message === "assignment_review_already_submitted") {

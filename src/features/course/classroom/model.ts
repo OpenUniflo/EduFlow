@@ -13,7 +13,9 @@ export type TaskGuidance = {
   source: "preset" | "choose";
   criteria: { id:string; name:string; description:string }[];
 };
-export type PracticeSettings = { submissionMode?:"runs"; cases: PracticeCase[]; minimumRuns: number; guidance?:TaskGuidance; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
+/** An absent mode belongs to a historical release. Its platform and class
+ * adapters retain their original terms. New work always chooses explicitly. */
+export type PracticeSettings = { submissionMode?:"definition"|"runs"; cases: PracticeCase[]; minimumRuns: number; guidance?:TaskGuidance; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
 export type PracticeTask = PracticeSettings & {
   mode?: "instruction" | "workflow";
   outputContract?: import("../learningPoints/outputContract").OutputContract;

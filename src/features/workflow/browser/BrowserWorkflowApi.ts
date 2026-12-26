@@ -359,21 +359,30 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     return { editorRevision: result.documents[id].document.editor.editorRevision };
   }
   currentOwner(){return owner()}
-  async packageSource(root:WorkflowDocumentV2, share:boolean):Promise<WorkflowPackage>{
+  async packageSource(root:WorkflowDocumentV2, share:boolean,identity:"component"|"pinned"="component"):Promise<WorkflowPackage>{
     const account=await owner(), data=await read(account);
     const children=[...fixedDrafts(root,(id,revision)=>data.documents[id]?.document.archived?undefined:savedDocument(data,id,revision)).values()];
     const original=savedDocument(data,root.definition.workflowId,root.definition.revision);
     const full={...root,resourceHints:original?.resourceHints??root.resourceHints};
     const source:WorkflowPackage={format:"eduflow.workflow",version:2,root:full,children};
     if(!share)return portableFiles(source);
-    const tools=await describeTools(await browserToolConnections(account));
-    source.root=withHints(full,tools);
-    source.children=children.map(d=>withHints(d,tools));
-    const pack=portableFiles(portablePackage(source));
+    if(identity==="pinned"){
+      const active=data.documents[root.definition.workflowId]?.document;
+      if(!active || active.archived || active.definition.revision!==root.definition.revision)
+        throw Error("作品已更新或不可用，请重新确认。");
+      source.root={...active,resourceHints:[]};
+      source.children=children.map(child=>({...child,resourceHints:[]}));
+    }else{
+      const tools=await describeTools(await browserToolConnections(account));
+      source.root=withHints(full,tools);
+      source.children=children.map(d=>withHints(d,tools));
+    }
+    const pack=portableFiles(portablePackage(source,identity));
     const env=await readBrowserModelEnvironment(account);
     const secrets=[...browserToolCredentialValues(account),env.legacy?.key??"",...env.localProviders.map(p=>providerKey(account,p))];
     if(containsBrowserRunSecret(pack as unknown as JsonValue,secrets))throw Error("发现可能的密钥或私密配置，请检查提示词、代码和固定值后重试。");
     if(new Blob([JSON.stringify(pack)]).size>maxPackageBytes)throw Error("工作流包超过 8 MB，请精简固定内容。");
+    if(account!==await owner())throw Error("账号已切换，请重新选择作品。");
     return pack;
   }
 

@@ -61,7 +61,7 @@ export function AssessedTask({
   const [setup,configure]=useState<WorkflowPackage>();
   const [work, setWork] = useState<Awaited<ReturnType<typeof inspectWork>>>();
   const [filePrompt,promptFiles]=useState<string[]>();
-  const [selection, choose] = useState(task.cases[0].id);
+  const [selection, choose] = useState(task.cases[0]?.id??"");
   const [queue, enqueue] = useState<PracticeCase[]>([]);
   const [request, signal] = useState<string>();
   const [error, fail] = useState("");
@@ -274,15 +274,17 @@ export function AssessedTask({
     await busy("正在处理", async () => {
       if (confirm === "submit") {
         if (!wid || !artifact || artifact.workflowId!==wid || d.blocked) return;
-        await linked.verify(wid);
-        await verifyPreview(task,artifact,{runs:historyRows,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId});
-        await submitDelivery(owner,d,artifact,linked.inputs,await submissionRun(artifact.caseResults ? historyRows : recent,artifact,linked.inputs));
+        const {inputs,verify}=linked.submission;
+        await verify(wid);
+        await verifyPreview(task,artifact,{owner,runs:historyRows,inputs,deliveryId:d.id,releaseId:d.releaseId});
+        await submitDelivery(owner,d,artifact,inputs,task.submissionMode==="definition"?undefined:
+          await submissionRun(artifact.caseResults ? historyRows : recent,artifact,inputs));
       } else await withdrawDelivery(d,confirm);
       confirming(undefined);
       refresh();
     });
   }
-  const all = (
+  const all = task.cases.length>0 && (
     <button className="rf-primary" disabled={blocked || !wid || !!linked.missing.length} onClick={() => void prepare(task.cases)}>
       <Play />
       {work?.pending?"配置我的资源":"运行全部案例"}
@@ -384,8 +386,8 @@ export function AssessedTask({
         >
           {confirm === "submit" ? (
             <>
-              <SelectedInputs selected={linked.selected}/>
-              {wid&&<WorkPreview id={wid} task={task} selection={{runs:historyRows,inputs:linked.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
+              <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition"}/>
+              {wid&&<WorkPreview id={wid} task={task} selection={{owner,runs:historyRows,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
             </>
           ) : (
             <p>{practiceWithdrawConfirmation().description}</p>
@@ -524,7 +526,7 @@ export function AssessedTask({
         {d.latest && deliveryActions(d).viewOnly ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看提交</button>
         ) : (
-          <button className="rf-primary" disabled={blocked || !wid || !!linked.missing.length} onClick={() => {setArtifact(undefined);confirming("submit")}}>
+          <button className="rf-primary" disabled={blocked || !wid || !!linked.submission.missing.length} onClick={() => {setArtifact(undefined);confirming("submit")}}>
             <Send />
             {d.history.length ? "重新提交" : "提交作业"}
           </button>

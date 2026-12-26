@@ -112,7 +112,11 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
       <h3>{document.definition.name} · v{artifact.revision}</h3>
       <SubmittedCases rows={artifact.caseResults}/>
       <p>{document.definition.nodes.length} 个节点 · {artifact.pack.children.length} 个子流程</p>
-      <p>作品包含工作流定义和资源需求。个人输入及运行结果未提交。</p>
+      {entry.task.submissionMode==="definition" ? <>
+        <p>仅提交工作流定义，无需运行。个人连接、运行输入、结果和日志未提交。</p>
+        {!!artifact.pack.children.length && <ul>{artifact.pack.children.map(({definition})=>
+          <li key={JSON.stringify([definition.workflowId,definition.revision])}>{definition.name} · v{definition.revision}</li>)}</ul>}
+      </> : <p>作品包含工作流定义和资源需求。个人输入及运行结果未提交。</p>}
       <details><summary>查看作品定义</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(artifact.pack,null,2)}</pre></details>
       {entry.submission.feedback&&<p>{entry.submission.feedback}</p>}
       {teacher&&!entry.submission.withdrawn_at&&<button onClick={()=>setPanel("grade")}>填写教师反馈</button>}

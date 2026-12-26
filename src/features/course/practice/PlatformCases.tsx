@@ -16,6 +16,29 @@ type Props={
   select:(run:WorkflowRunV2,row:PracticeRun)=>void;
 };
 
+/** Editing the learner's saved definition never depends on an execution. */
+export function DefinitionWorkspace({owner,workflowId,open,disabled,report}:{
+  owner:string;workflowId:string;open:()=>Promise<void>;disabled:boolean;report:(message:string)=>void;
+}) {
+  const [canvas,show]=useState(false);
+  const [busy,setBusy]=useState(false);
+  async function edit(){
+    setBusy(true);report("");
+    try {await open();show(true);}
+    catch(error){report(error instanceof Error?error.message:"无法打开作品，请重试。");}
+    finally{setBusy(false);}
+  }
+  return <>
+    <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={disabled || busy} onClick={()=>void edit()}>
+      进入工作流画布
+    </button>
+    {canvas && createPortal(<div className="cw-run-workspace rf-work ef-platform-canvas" role="dialog" aria-modal="true" aria-label="编辑工作流定义">
+      <WorkflowV2Route ownerId={owner} workflowId={workflowId} navigation={null}
+        onBack={()=>show(false)} onOpen={()=>show(false)}/>
+    </div>,document.body)}
+  </>;
+}
+
 export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,disabled,select,selected,clear,syncHistory}:Props) {
   const {task,ready,ui,uploading}=useCaseFiles(owner,d);
   const [sample,choose]=useState(task.cases[0]?.id);
@@ -89,7 +112,9 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
       </select>
     </label>}
     {selected && <>
-      <p>已选 {selected.length} 次运行，至少需要 {task.minimumRuns} 次。每个案例都要运行，修改工作流逻辑后需重新选择。</p>
+      {task.submissionMode==="definition"
+        ? <p>案例仅供本机练习。选用的运行不会随定义提交。</p>
+        : <p>已选 {selected.length} 次运行，至少需要 {task.minimumRuns} 次。每个案例都要运行，修改工作流逻辑后需重新选择。</p>}
       {task.cases.map(c=><div key={c.id}>{c.name} · {selected.some(r=>r.caseId===c.id)?"已选":"待运行"}
         {selected.filter(r=>r.caseId===c.id).map(r=><button key={r.runId} type="button" disabled={busy || disabled}
           onClick={()=>clear(r.runId)}>移除 v{r.document.definition.revision} · {new Date(r.finishedAt).toLocaleTimeString()}</button>)}

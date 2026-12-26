@@ -38,12 +38,12 @@ export function AssessedPreview({
           <label>
             模拟进度{" "}
             <select disabled={blocked} value={state} onChange={(e) => preset(e.target.value)}>
-              {[
+              {(task.cases.length ? [
                 "未运行",
                 "缺一个案例",
                 "已运行",
                 "已提交",
-              ].map((k) => (
+              ]:["未运行","已提交"]).map((k) => (
                 <option key={k}>{k}</option>
               ))}
             </select>
@@ -62,15 +62,15 @@ export function AssessedPreview({
             preset={(task.guidance??task.rubric)?.source==="preset"}
             workName={task.starter?.root.definition.name??"示例工作流"}
             edit={()=>show("work")} onChoose={()=>show("work")} report={show}
-            all={<button disabled={submitted||blocked} onClick={()=>preset("已运行")}>运行全部案例</button>}
+            all={!!task.cases.length && <button disabled={submitted||blocked} onClick={()=>preset("已运行")}>运行全部案例</button>}
             run={c=>{const next=[...new Set([...done,c.id])];setDone(next);setState(next.length===task.cases.length?"已运行":"缺一个案例")}}/>
         </div>
       </div>
-      <footer className="rf-line"><small>示例进度 · {done.length} / {task.cases.length} 个案例</small>
+      <footer className="rf-line"><small>{task.cases.length ? <>示例进度 · {done.length} / {task.cases.length} 个案例</> : "仅提交工作流定义，无需运行"}</small>
         <button className="rf-primary" disabled={submitted||blocked} onClick={()=>preset("已提交")}>提交作业</button></footer>
       {detail&&<Modal title="学生视角预览" close={()=>show(undefined)}>
         <p>{detail==="work"?"学生可以选择或编辑个人作品。":valueSummary(task.cases.find(c=>c.id===detail)?.input,task.inputSchema)}</p>
-        <p>预览不会实际运行。学生运行后可查看结果、执行过程和改进建议。</p>
+        {!!task.cases.length && <p>预览不会实际运行。学生运行后可查看结果、执行过程和改进建议。</p>}
       </Modal>}
     </main>
   );

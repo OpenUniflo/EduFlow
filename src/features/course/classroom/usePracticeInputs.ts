@@ -1,7 +1,7 @@
 import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {compatibleInput,workflowCopyId,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
-import {inputOperation,matchesSource} from "../learningPoints/outputContract";
+import {inputOperation,matchesSource,submissionReferences} from "../learningPoints/outputContract";
 import type {PracticeDelivery} from "./model";
 import {classRequest} from "./client";
 
@@ -68,10 +68,13 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
     const next={...selected};delete next[input];store(next);
   }
   const {missing,allowed}=inputOperation(links??[],selected);
-  async function verify(workflowId?:string) {
+  const submittedLinks=submissionReferences(links??[],d?.task.submissionMode);
+  const submitted=Object.fromEntries(Object.entries(selected).filter(([field])=>submittedLinks.some(link=>link.input===field)));
+  const receipt=inputOperation(submittedLinks,submitted);
+  async function verify(workflowId?:string,submission=false) {
     if(!d)return;
-    if(!allowed) throw Error("请先选择必需的上游成果。");
-    for(const [name,item] of Object.entries(selected)) {
+    if(!(submission?receipt.allowed:allowed)) throw Error("请先选择必需的上游成果。");
+    for(const [name,item] of Object.entries(submission?submitted:selected)) {
       if(item.body.type==="workflow" && workflowCopyId(d.id,item.version.id)!==workflowId)
         throw Error("当前作品与选中的工作流成果不一致，请重新选用或取消引用。");
       const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:item.version.id});
@@ -89,5 +92,10 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
       return {...c,input:{...input,...Object.fromEntries(fields.map(([name,item])=>[name,item.body.value]))}};
     })}};
   },[selected,d]);
-  return {selected,inputs,missing,verify,effective:effective as T,select,clear,error};
+  const submission={
+    selected:submitted,missing:receipt.missing,
+    inputs:Object.fromEntries(Object.entries(submitted).map(([name,item])=>[name,item.version.id])),
+    verify:(workflowId?:string)=>verify(workflowId,true),
+  };
+  return {selected,inputs,missing,verify,submission,effective:effective as T,select,clear,error};
 }

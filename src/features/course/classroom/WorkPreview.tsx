@@ -7,11 +7,13 @@ import { assertPreviewUnchanged } from "../practice/practiceCommand";
 import {caseDeclarations, readWorkArtifact, type WorkArtifact } from "./workArtifact";
 import type { PracticeTask, PracticeRun } from "./model";
 
-type Selection={deliveryId:string;runs:readonly PracticeRun[];inputs:Record<string,string>;releaseId:string};
+type Selection={owner:string;deliveryId:string;runs:readonly PracticeRun[];inputs:Record<string,string>;releaseId:string};
 export async function freezeWork(task:PracticeTask, id:string,selection?:Selection) {
   const api=browserApi();
+  if(selection && selection.owner!==await api.currentOwner())throw Error("账号已切换，请重新选择作品。");
   const {document,references}=await api.taskDefinition(id);
-  const pack=await api.packageSource(document,true);
+  const pack=await api.packageSource(document,true,selection && task.submissionMode==="definition"?"pinned":"component");
+  if(selection && selection.owner!==await api.currentOwner())throw Error("账号已切换，请重新选择作品。");
   const work={version:1,workflowId:id,revision:document.definition.revision,pack};
   const rows=selection && caseDeclarations(task,work,selection.runs,selection.inputs,selection.releaseId);
   if(!selection)return readWorkArtifact(work,task,"output");
@@ -47,6 +49,10 @@ export function WorkPreview({task,id,onReady,selection}:{selection:Selection;tas
   return <section>
     <h3>{pack.root.definition.name} · v{value.revision}</h3>
     <p>{pack.root.definition.nodes.length} 个节点 · {pack.children.length} 个子流程</p>
+    {task.submissionMode==="definition" && pack.children.map(({definition:d})=>
+      <details key={JSON.stringify([d.workflowId,d.revision])}>
+        <summary>{d.name} · v{d.revision}</summary><pre>{JSON.stringify(d,null,2)}</pre>
+      </details>)}
     <p>教师可以查看流程、脚本、提示词和固定参数，并使用自己的资源试运行。请检查固定内容中是否包含私人信息。</p>
     <SubmittedCases rows={value.caseResults}/>
     <p>个人连接、输入文件、调试记录、运行结果和改进建议均不提交。</p>

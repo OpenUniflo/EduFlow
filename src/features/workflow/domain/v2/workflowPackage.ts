@@ -104,7 +104,9 @@ export function remapDocuments(pack:WorkflowPackage, ids:string[]){
   }
 }
 
-export function portablePackage(source:unknown):WorkflowPackage{
+/** Exports get package-local identities. A pinned, read-only submission
+ * retains each exact revision but never the author's connection hints. */
+export function portablePackage(source:unknown,identity:"component"|"pinned"="component"):WorkflowPackage{
   guard(source);
   const legacy=!!source && typeof source==="object" && !("format" in source) && "definition" in source && "editor" in source;
   const parsed=envelope.safeParse(legacy?{format,version:1,root:source,children:[]}:source);
@@ -112,7 +114,17 @@ export function portablePackage(source:unknown):WorkflowPackage{
   const pack:WorkflowPackage=parsed.data;
   const docs=packageDocuments(pack);
   if(pack.version===2&&!pack.root.resourceHints)throw Error("缺少资源清单，请重新导出。");
-  for(const doc of docs){validate(doc);if(pack.version===1)delete doc.resourceHints;else hintsFor(doc)}
+  for(const doc of docs){
+    validate(doc);
+    if(identity==="pinned"){
+      const {workflowId,revision}=doc.definition;
+      if(revision<1 || !/^[A-Za-z0-9_.:-]{1,160}$/.test(workflowId) || workflowId in Object.prototype)
+        throw Error("请先保存主流程及所有子流程的固定版本。");
+      doc.resourceHints=[];
+      delete doc.editor.resultPresentation;
+    }else if(pack.version===1)delete doc.resourceHints;
+    else hintsFor(doc);
+  }
   const children=new Map(pack.children.map(doc=>[workflowDocumentIdentity(doc),doc]));
   if(children.has(workflowDocumentIdentity(pack.root)))throw Error("主流程与子流程重复。");
   const closure=fixedDrafts(pack.root,(id,rev)=>children.get(id+"@"+rev));
@@ -143,7 +155,7 @@ export function portablePackage(source:unknown):WorkflowPackage{
       return slot("tool",ref)+(hint?":"+hint.kind:"");
     });
   }
-  remapDocuments(pack,docs.map((_,i)=>"component-"+i));
+  if(identity==="component")remapDocuments(pack,docs.map((_,i)=>"component-"+i));
   return pack;
 }
 export function readPackage(text:string){

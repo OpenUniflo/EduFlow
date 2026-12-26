@@ -84,7 +84,7 @@ export function PracticeSettingsEditor({
           ))}
         </select>
       </label>
-      {template && <><h3>学生要运行的案例</h3><RunThreshold settings={settings} change={change}/>
+      {template && <><h3>交付要求与案例</h3><RunThreshold settings={settings} change={change}/>
       {settings.cases.map((c, index) => (
         <fieldset key={c.id}>
           <legend>案例 {index + 1}</legend>
@@ -121,7 +121,7 @@ export function PracticeSettingsEditor({
               }
             />
           )}
-          {settings.cases.length > 1 && (
+          {(settings.cases.length > 1 || settings.submissionMode==="definition") && (
             <button
               type="button"
               onClick={() =>

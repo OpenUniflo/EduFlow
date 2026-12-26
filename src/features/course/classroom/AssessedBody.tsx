@@ -1,4 +1,5 @@
 import {learnerPracticeBrief} from "../practice/practiceModel";
+import {classroomSubmissionLabel} from "./labels";
 import { resourceList } from "@/features/workflow/domain/v2/teachingPack";
 import type { ReactNode } from "react";
 import { BookOpen, ChevronDown, Pencil, Workflow } from "lucide-react";
@@ -80,7 +81,7 @@ export function AssessedBody({
         )}
         {!frozen && (
           <div className="rf-line">
-            <small>本版已运行 {recent.length} / {task.cases.length} 个案例</small>
+            {!!task.cases.length && <small>本版已运行 {recent.length} / {task.cases.length} 个案例</small>}
             <div className="rf-row">
               <button
                 disabled={blocked || !hasWork}
@@ -94,7 +95,7 @@ export function AssessedBody({
           </div>
         )}
       </article>
-      <section className="rf-card">
+      {!!task.cases.length && <section className="rf-card">
         <div className="rf-line">
           <h3>
             测试案例 <small>共 {task.cases.length} 组输入</small>
@@ -158,7 +159,7 @@ export function AssessedBody({
             );
           })}
         </div>
-      </section>
+      </section>}
       <TaskCriteria task={task}/>
     </>
   );
@@ -170,6 +171,7 @@ function TaskInstructions({task}:{task:PracticeTask}) {
       <section className="rf-card">
         <h3>任务说明</h3>
         <p>{brief.description}</p>
+        <p>{classroomSubmissionLabel(task)}</p>
         {brief.expectedOutput&&<><h4>预期输出</h4><p>{brief.expectedOutput}</p></>}
         {brief.requirements.map((x) => (
           <p key={x}>{x}</p>

@@ -1,3 +1,4 @@
+import {definitionContext} from "../../src/features/course/classroom/labels.js";
 import {assistantEvaluation} from "./assistantEvaluation.js";
 import {practiceDestination} from "../../src/shared/learning/practiceLink.js";
 import {platformEditions} from "./platformEdition.js";
@@ -82,7 +83,7 @@ export async function readPlatformPractice(client:SupabaseClient,server:Supabase
     path:practiceDestination({kind:"platform",courseId,assignmentId:taskId,attemptId:attempt.id}),
     evaluation:await assistantEvaluation(client,actor,attempt.id)}:null;
   const criteria=z.array(z.string()).safeParse(row.acceptance_criteria);
-  return {receipt,course:String(edition?.content.courses.title??visible.title),revision:edition?.revision??visible.revision,task:String(row.title),description:String(row.description??"").slice(0,3000),
+  return {...definitionContext(row.practice_settings),receipt,course:String(edition?.content.courses.title??visible.title),revision:edition?.revision??visible.revision,task:String(row.title),description:String(row.description??"").slice(0,3000),
     criteria:criteria.success?criteria.data.slice(0,20).map(text=>text.slice(0,500)):[],
     prerequisiteBlock:eligibility.reason??null,inputs};
 }

@@ -21,6 +21,9 @@ export type AssignmentCaseResult = {
 };
 
 export type BrowserSubmissionArtifact = {
+  /** Explicit definition delivery has no execution or output. */
+  delivery?: "definition";
+  confirmation?: string;
   references?: Omit<AssignmentWorkflowReference,"definitionHash">[];
   caseResults?: AssignmentCaseResult[];
   courseRevision?: string;
@@ -30,10 +33,11 @@ export type BrowserSubmissionArtifact = {
   revision: number;
   templateId: string;
   definition: Record<string, unknown>;
-  output: unknown;
+  output?: unknown;
 };
 
 export type AssignmentWorkflowSnapshot = {
+  delivery?: "definition";
   caseResults?: AssignmentCaseResult[];
   origin?: "browser";
   templateId?: string;
@@ -52,7 +56,7 @@ export type AssignmentResponse = (
   | { kind: "answer"; text: string }
   | { kind: "code"; code?: string; fileName?: string; attachmentSourceIds?: string[] }
   | { kind: "trace"; selectedStepId: string }
-  | { kind: "workflow"; runId: string; workflowSnapshot?: AssignmentWorkflowSnapshot; browserArtifact?: BrowserSubmissionArtifact }) & { attachmentSourceIds?: string[] };
+  | { kind: "workflow"; runId?: string; workflowSnapshot?: AssignmentWorkflowSnapshot; browserArtifact?: BrowserSubmissionArtifact }) & { attachmentSourceIds?: string[] };
 
 export type PerformanceOutcome = "passed" | "failed" | "pending";
 

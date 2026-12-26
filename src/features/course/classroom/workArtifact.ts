@@ -30,7 +30,7 @@ const envelope = z.object({
 
 // Both sides validate exactly the projection shown to the learner. Never accept a
 // private document and silently strip unknown fields only after it crossed the wire.
-export function readWorkArtifact(value: unknown, task: PracticeTask, purpose:"submission"|"output"="submission"): WorkArtifact {
+export function readWorkArtifact(value: unknown, task: Pick<PracticeTask,"submissionMode"|"cases"|"minimumRuns"|"outputSchema">, purpose:"submission"|"output"="submission"): WorkArtifact {
   const raw = envelope.safeParse(value);
   if (!raw.success) throw Error("请刷新后重新选择工作流作品。");
   const { pack: candidate, ...source } = raw.data;
@@ -39,10 +39,13 @@ export function readWorkArtifact(value: unknown, task: PracticeTask, purpose:"su
     (row,sample)=>row.name===sample.name && row.revision===source.revision) : rows!==undefined)
     throw Error("请按当前作品版本提交所有指定案例，并满足最低运行次数。");
   assertSubmissionSafe(value, maxPackageBytes);
-  const pack = portablePackage(candidate);
+  const pinned=purpose==="submission" && task.submissionMode==="definition";
+  const pack = portablePackage(candidate,pinned?"pinned":"component");
   if (pack.version !== 2 || stableJson(pack) !== stableJson(candidate))
     throw Error("工作流含本机连接或未识别的内容，请检查后重试。");
   const def = pack.root.definition;
+  if(pinned && (source.workflowId!==def.workflowId || source.revision!==def.revision))
+    throw Error("作品标识或固定版本与确认内容不一致。");
   if (!task.cases.every(c => validateSchemaValue(caseSchema(def.inputSchema, c.input), c.input).valid))
     throw Error("作品输入字段与课堂案例不匹配。");
   const expected = task.outputSchema;
