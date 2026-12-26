@@ -67,4 +67,3 @@ export function platformNextPractice(runtime:CourseRuntimeData,plan:NavigationPl
       return {label:labels[i].label,returnTo:labels[i].to,path:practiceAddressPath(courseId,resourceId,origin),origin};
     })};
 }
-

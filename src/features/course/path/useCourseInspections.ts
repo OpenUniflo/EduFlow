@@ -19,4 +19,3 @@ export function useCourseInspections(owner:string|undefined,courses:readonly {id
   },[key]);
   return state?.key===key ? state.plans : undefined;
 }
-
