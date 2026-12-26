@@ -2531,6 +2531,8 @@ async function run() {
     await call(student,"micro",null,{...entry,action:"complete-step",unitId:extra,stepId:extra,idempotencyKey:crypto.randomUUID()});
     assert.ok((await supplement()).completedAt);
     assert.ok(!(await oldScope()).completedAt);
+    assert.equal((await routeStep())?.status,"done");
+    assert.equal((await microCard()).display.status.label,"已完成");
     {
       const grant=(await issued()).find(a=>a.revision===4);
       const classPath={pathId:classAddition,expectedRevision:1,contextCourseId:platform,classAccessId:grant.id,expectedUserId:student};
