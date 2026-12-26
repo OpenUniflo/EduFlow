@@ -12,6 +12,7 @@ import type {
   StageNode,
 } from "../immersive/CourseImmersiveStage";
 import {connectionEdges,type OutputConnection} from "../learningPoints/outputConnections";
+import {coursePlacements} from "./coursePlacements";
 import { classPlane, classStructure, routeClassEdges } from "./classPlane";
 import { ChapterCanvasTools, type ChapterActions } from "./ClassChapterTools";
 import type { ClassCourseMap } from "./courseMap";
@@ -37,7 +38,7 @@ export function ClassCourseTree(props: TreeProps) {
         })),
         edges: [],
       })
-    : classStructure(props.map);
+    : classStructure(props.map,!!props.pointsOnly);
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof classPlane>>>();
   const [error, fail] = useState(false);
@@ -108,15 +109,14 @@ function TreeScene({
   const relations=useMemo(()=>connections ? connectionEdges(connections) : undefined,[connections]);
   const routed=useMemo(()=>relations ? routeClassEdges(layout,relations) : layout.dependencies,[layout,relations]);
   const knowledge = useMemo(
-    () => practicePlan ? [] :
-      map.chapters.flatMap((ch) =>
-        ch.nodes.map((n) => ({ ...n, chapterId: ch.id })),
-      ),
-    [map, practicePlan],
+    () => practicePlan ? [] : coursePlacements(map)
+      .filter(place=>pointsOnly || place.viewId===place.node.id).map(place=>({
+        ...place.node,id:place.viewId,nodeId:place.node.id,chapterId:place.chapterId,
+        location:[place.chapterTitle,place.lessonTitle].filter(Boolean).join(" · "),
+      })),
+    [map, practicePlan,pointsOnly],
   );
-  const firstPosition=new Map<string,(typeof knowledge)[number]>();
-  for(const point of knowledge)if(!firstPosition.has(point.id))firstPosition.set(point.id,point);
-  const editorPath=[...firstPosition.values()];
+  const editorPath=knowledge;
   const path = practicePlan?.steps.map(step => ({ id: step.taskId, title: step.title })) ?? editorPath;
   const kIds = new Set(path.map((n) => n.id));
   const frames: StageChapter[] = layout.frames.map((frame, i) => {
@@ -126,7 +126,7 @@ function TreeScene({
       meta: section.completed + "/" + section.items.length,
     };
     const chapter = map.chapters.find((c) => c.id === frame.id);
-    const unique = editorPath.filter(n=>n.chapterId===chapter?.id);
+    const unique=[...new Map(editorPath.filter(n=>n.chapterId===chapter?.id).map(n=>[n.nodeId,n])).values()];
     const positions = pointsOnly ? unique : chapter?.nodes??[];
     const rows = positions.filter(n=>!optional?.has(n.id));
     return {
@@ -254,15 +254,16 @@ function TreeScene({
     });
     return () => cancelAnimationFrame(frame);
   }, [active, practice, inset]);
-  const adjacent = new Set([active]);
+  const selectedPoint=knowledge.find(n=>n.id===active)?.nodeId??active;
+  const adjacent = new Set([active,selectedPoint]);
   const indexById = new Map(path.map((n, i) => [n.id, i]));
   const position = indexById.get(active);
   if (position !== undefined) {
     for (const neighbor of [path[position - 1], path[position + 1]])
       if (neighbor) adjacent.add(neighbor.id);
     for (const edge of relations ?? map.relations ?? []) {
-      if (edge.source === active) adjacent.add(edge.target);
-      if (edge.target === active) adjacent.add(edge.source);
+      if (edge.source === selectedPoint) adjacent.add(edge.target);
+      if (edge.target === selectedPoint) adjacent.add(edge.source);
     }
   }
   const nodes: StageNode[] = geometry.points.flatMap<StageNode>((p) => {
@@ -279,7 +280,7 @@ function TreeScene({
     const n = knowledge.find((n) => n.id === p.id);
     if (!n) return [];
     const tasks = n.tasks;
-    const stateLabel=labels.get(n.id)??pointLabel;
+    const stateLabel=labels.get(n.nodeId)??pointLabel;
     const base = {
       x: p.x,
       y: p.y,
@@ -287,8 +288,8 @@ function TreeScene({
       width: 184,
       height: 64,
       chapterId: n.chapterId,
-      dim: !!active && !adjacent.has(n.id),
-      highlight: !!active && adjacent.has(n.id),
+      dim: !!active && !adjacent.has(n.id) && !adjacent.has(n.nodeId),
+      highlight: !!active && (adjacent.has(n.id) || adjacent.has(n.nodeId)),
       status: "available",
       tone: 1 as const,
     };
@@ -300,8 +301,8 @@ function TreeScene({
         title: n.title,
         index: index + 1,
         step: route && !connections ? index + 1 : undefined,
-        current: n.id === current?.id,
-        status: learned.has(n.id) ? "learned" : "available",
+        current: n.nodeId === current?.id,
+        status: learned.has(n.nodeId) ? "learned" : "available",
         meta: stateLabel,
         statusLine: stateLabel,
         actions: tasks.length ? [`${practiceLabel} · ` + tasks.length + " 项"] : [],
@@ -334,7 +335,7 @@ function TreeScene({
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const edges = routed.map((edge) => ({
     ...edge,
-    highlighted: !!active && (edge.source === active || edge.target === active),
+    highlighted: !!active && (edge.source === selectedPoint || edge.target === selectedPoint),
   }));
   const beam = connections ? [] : path
     .filter((n) => byId.has((practice ? "mirror-" : "") + n.id))
@@ -472,7 +473,7 @@ function TreeScene({
                       ? (taskStates.get(tasks[0].id) ?? "尚未布置")
                       : practice
                         ? n.title
-                        : pointsOnly ? "学习点" : title}
+                        : pointsOnly ? labels.get(n.nodeId)??pointLabel : title}
                   </span>
                   <b>
                     {practice ? <Layers size={15} /> : <BookOpen size={15} />}{" "}
@@ -537,7 +538,7 @@ function TreeScene({
               <option value="">选择{practicePlan ? "任务" : "节点"}</option>
               {path.map((n) => (
                 <option key={n.id} value={n.id}>
-                  {n.title}
+                  {"location" in n && pointsOnly ? n.location+" · "+n.title:n.title}
                 </option>
               ))}
             </select>

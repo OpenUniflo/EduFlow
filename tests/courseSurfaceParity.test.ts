@@ -23,6 +23,9 @@ it.each(["issue","review"] as const)("A54/A65 route, class, preview and navigati
   for(const role of ["preview","learner"] as const){
     const route=courseStops(map,new Set(),role,undefined,undefined,true,undefined,progress.waits);
     expect(route.steps.map(s=>s.id)).toEqual(["a","b"]);
+    expect(route.placements.map(s=>[s.chapterId,s.nodeId])).toEqual([["ch","a"],["ch","b"],["repeat","a"]]);
+    expect(route.courseStatus.requiredCount).toBe(2);
+    expect(new Set(route.placements.map(s=>s.id)).size).toBe(3);
     expect(route.current?.id).toBe("b");
     expect(route.waiting).toEqual([{id:"a",reason}]);
   }

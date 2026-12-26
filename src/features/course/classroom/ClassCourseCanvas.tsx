@@ -1,3 +1,6 @@
+import {selectPlacement} from "./courseSurface";
+import type {CoursePlacement} from "./coursePlacements";
+import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseStops} from "./courseStops";
 import type {CourseWait} from "@/shared/learning/courseFrontier";
 import { practiceLabel, pointLabel } from "./labels";
@@ -60,6 +63,7 @@ export function ClassCourseCanvas({
   inspect,
   close,
   selected,
+  placement,
   selectedTask,
   practicePlan,
   receiptCounts,
@@ -85,7 +89,8 @@ export function ClassCourseCanvas({
   backLabel: string;
   edit?: MapEdit;
   tools: ReactNode;
-  inspect(id: string, task?: string, taskLayer?: boolean): void;
+  placement?:CoursePlacement;
+  inspect(id: string, task?: string, taskLayer?: boolean, place?:ChapterLocation): void;
   learning?: ReadonlySet<string>;
   learned?: ReadonlySet<string>;
   optional?: ReadonlySet<string>;
@@ -123,7 +128,8 @@ export function ClassCourseCanvas({
     : params.has("resume")
       ? (memory.practice ?? initialTaskLayer)
       : initialTaskLayer);
-  const anchor = practicePlan ? params.get("station") ?? "" : selected || params.get("anchor") || "";
+  const original = practicePlan ? params.get("station") ?? "" : selected || params.get("anchor") || "";
+  const anchor=placement?.viewId??original;
   const taskAnchor = selectedTask || params.get("station");
   const focus = !pointsOnly && taskAnchor ? "assignment:" + taskAnchor : anchor;
   useLayoutEffect(() => {
@@ -133,7 +139,7 @@ export function ClassCourseCanvas({
   }, [view, practice, memory, focus]);
   useLayoutEffect(() => {
     fold(false);
-  }, [view, selected, selectedTask, opened, memory]);
+  }, [view, anchor, selectedTask, opened, memory]);
   function show(next: "tree" | "route") {
     if (next === view) return;
     cancelConnection?.();
@@ -142,9 +148,10 @@ export function ClassCourseCanvas({
       params,
       next,
       practice,
-      anchor,
+      original,
       taskAnchor || undefined,
     );
+    if(placement)selectPlacement(nextParams,map,placement.node.id,placement);
     if (
       anchor &&
       next === "route" &&
@@ -210,6 +217,11 @@ export function ClassCourseCanvas({
     if (practicePlan) {
       const step = practicePlan.byId.get(id);
       if (step) inspect(step.nodeId, step.taskId);
+      return;
+    }
+    if(pointsOnly){
+      const place=route.placements.find(row=>row.id===id);
+      if(place)inspect(place.nodeId,undefined,false,place);
       return;
     }
     const node = nodes.find((n) => n.id === id);
@@ -356,7 +368,7 @@ export function ClassCourseCanvas({
               map={map}
               actions={actions}
               memory={memory}
-              selected={selected}
+              selected={placement?.viewId??selected}
               selectedTask={selectedTask}
               inspect={inspect}
               close={close}

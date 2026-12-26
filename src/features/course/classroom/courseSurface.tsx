@@ -3,24 +3,34 @@ import type {OutputConnection} from "../learningPoints/outputConnections";
 import type {ClassCourseMap} from "./courseMap";
 import {courseViewState} from "./editorView";
 
+import {coursePlacements} from "./coursePlacements";
+import {locationParams,matchesLocation,type ChapterLocation} from "@/shared/learning/courseLocations";
+
 /** A URL fixes the placement, never grants access. Only examine the authorized map. */
 export function courseLocation(map:ClassCourseMap,params:URLSearchParams,chapter?:string) {
   const focus=params.get("point")??params.get("focus")??params.get("node");
   const key=focus?.replace(/^(knowledge|chapter|point):/,"");
   const task=focus?.startsWith("assignment:")?focus.slice(11):params.get("station")?.replace(/^assignment:/,"");
-  const requested=params.get("chapter")??chapter;
-  const scope=requested ? map.chapters.filter(c=>c.id===requested) : map.chapters;
-  const matches=scope.flatMap(c=>c.nodes.filter(n=>task ? n.tasks.some(t=>t.id===task) : n.id===key)
-    .map(node=>({node,chapter:c})));
-  if(!matches.length && key && !task && !focus?.startsWith("chapter:")){
-    for(const c of scope)for(const node of c.nodes)if(node.title===key)matches.push({node,chapter:c});
-  }
-  if(!matches.length && !task){
-    const c=scope.find(c=>c.id===(key??chapter));
-    if(c?.nodes[0])matches.push({chapter:c,node:c.nodes[0]});
-  }
-  return {point:matches.length===1?matches[0].node:undefined,chapterId:matches.length===1?matches[0].chapter.id:undefined,
-    choices:matches.length>1?matches:[],missing:!!(focus||task||chapter)&&!matches.length};
+  const requested={chapterId:params.get("chapter")??chapter,lessonId:params.get("lesson")??undefined,
+    positionId:params.get("position")??undefined};
+  const all=coursePlacements(map);
+  const scoped=all.filter(place=>matchesLocation(place,requested));
+  const direct=!!focus?.startsWith("chapter:");
+  const point=task && focus?.startsWith("assignment:")?undefined:key;
+  const byTitle=point && !all.some(place=>place.node.id===point);
+  let matches=scoped.filter(({node,chapter:section})=>
+    (task===undefined || node.tasks.some(t=>t.id===task)) &&
+    (point===undefined || (direct?section.id===point:node.id===point || byTitle && node.title===point)));
+  const blank=focus===null && task===undefined && !requested.chapterId &&
+    requested.lessonId===undefined && requested.positionId===undefined;
+  if(blank)matches=[];
+  // A chapter link opens that chapter. A stale point link cannot fall back
+  // to a similarly named chapter or to an arbitrary occurrence of a point.
+  if(direct || focus===null && !task && requested.chapterId && !requested.lessonId && !requested.positionId)
+    matches=matches.slice(0,1);
+  const selected=matches.length===1?matches[0]:undefined;
+  return {point:selected?.node,chapterId:selected?.chapterId,selected,
+    choices:matches.length>1?matches:[],missing:!blank && !matches.length};
 }
 
 export function courseSelection(...args:Parameters<typeof courseLocation>){return courseLocation(...args).point;}
@@ -29,20 +39,28 @@ export function PlacementChoice({selection}:{selection:ReturnType<typeof courseL
   const [params,setParams]=useSearchParams();
   const location=useLocation();
   if(selection.missing)return <p role="alert">当前位置不可用，请在课程中重新选择。</p>;
-  return <section><h3>请选择章节</h3>{selection.choices.map(({chapter,node})=>
-    <button key={JSON.stringify([chapter.id,node.id])} onClick={()=>{
+  return <section><h3>请选择章节</h3>{selection.choices.map(place=>
+    <button key={place.viewId} onClick={()=>{
       const next=new URLSearchParams(params);
-      next.set("point",node.id);next.set("chapter",chapter.id);next.delete("station");
+      setLocation(next,place.node.id,place);
+      next.delete("station");
       setParams(next,{state:location.state});
-    }}>{chapter.title} · {node.title}</button>)}</section>;
+    }}>{[place.chapterTitle,place.lessonTitle,place.node.title].filter(Boolean).join(" · ")}</button>)}</section>;
 }
 
-export function selectPlacement(params:URLSearchParams,map:ClassCourseMap,id?:string){
-  if(id)params.set("point",id);else params.delete("point");
-  const sameChapter=map.chapters.find(c=>c.id===params.get("chapter"))?.nodes.some(n=>n.id===id);
-  if(!sameChapter)params.delete("chapter");
-  const matches=map.chapters.filter(c=>c.nodes.some(n=>n.id===id));
-  if(matches.length===1)params.set("chapter",matches[0].id);
+function setLocation(params:URLSearchParams,id?:string,place?:ChapterLocation){
+  for(const key of ["point","chapter","lesson","position"])params.delete(key);
+  if(id)params.set("point",id);
+  if(place)for(const [key,value] of Object.entries(locationParams(place)))params.set(key,value);
+}
+export function selectPlacement(params:URLSearchParams,map:ClassCourseMap,id?:string,place?:ChapterLocation){
+  if(!id || place)return setLocation(params,id,place);
+  const prior=courseLocation(map,params).selected;
+  if(prior?.node.id===id)return setLocation(params,id,prior);
+  const matches=coursePlacements(map).filter(row=>row.node.id===id);
+  const same=matches.filter(row=>row.chapterId===(prior?.chapterId??params.get("chapter")));
+  const current=same.length?same:matches;
+  setLocation(params,id,current.length===1?current[0]:same.length?{chapterId:same[0].chapterId}:undefined);
 }
 
 export function OutputViewButton({links,loading,error}:{links?:readonly OutputConnection[];loading?:boolean;error?:string}){

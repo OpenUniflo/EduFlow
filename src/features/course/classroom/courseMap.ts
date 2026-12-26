@@ -29,8 +29,8 @@ export type TeachingOrder = Pick<CourseRuntimeData,"lessons"|"curriculumCoverage
   assignmentCoverages:Pick<CourseRuntimeData["assignmentCoverages"][number],"assignmentId"|"nodeId"|"role">[];
 };
 
-/** Preserve repeated lesson placements without duplicating a learning point
- * on the canvas. Publication must still filter assignments to the recipient. */
+/** Keep lesson placements separate from the shared identity of a point.
+ * Publication must still filter assignments to the recipient. */
 export function teachingOrder(runtime:CourseRuntimeData):TeachingOrder {
   return {
     lessons:runtime.lessons.map(({id,courseId,chapterId,title,order})=>({id,courseId,chapterId,title,order})),

@@ -5,6 +5,7 @@ import { linkedPractices,type ClassCourseMap,type CourseMapNode } from "./course
 
 type DetailProps = {
   chapterId?:string;
+  lessonTitle?:string;
   node: CourseMapNode;
   map: ClassCourseMap;
   taskStates?: ReadonlyMap<string, string>;
@@ -13,6 +14,7 @@ type DetailProps = {
 
 export function CourseNodeReading({
   chapterId,
+  lessonTitle,
   node,
   map,
   openTask,
@@ -51,7 +53,7 @@ export function CourseNodeReading({
     <article className="course-reading">
       <div className="cr-eyebrow">
         <BookOpen size={15} />第 {chapter + 1} 章 ·{" "}
-        {map.chapters[chapter]?.title}
+        {map.chapters[chapter]?.title}{lessonTitle && " · "+lessonTitle}
       </div>
       <h2>{node.title}</h2>
       {progress && <small>{progress}</small>}

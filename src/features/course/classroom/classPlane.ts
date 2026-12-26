@@ -7,20 +7,16 @@ import {
 import { composeCoursePlane } from "@/features/archive/model/coursePlaneLayout";
 import { buildPlaneDependencyRoutes } from "@/features/archive/model/coursePlaneDependencies";
 import type { ClassCourseMap } from "./courseMap";
+import {coursePlacements} from "./coursePlacements";
 
 type Structure = {
   chapters: { id: string; ids: string[] }[];
   edges: { id: string; source: string; target: string; relation: string }[];
 };
-export function classStructure(map: ClassCourseMap) {
-  const seen = new Set<string>();
-  const chapters = map.chapters.map((ch) => ({
-    id: ch.id,
-    ids: ch.nodes.flatMap((n) => {
-      if (seen.has(n.id)) return [];
-      seen.add(n.id);
-      return [n.id];
-    }),
+export function classStructure(map: ClassCourseMap,positions=true) {
+  const locations=coursePlacements(map);
+  const chapters=map.chapters.map(ch=>({
+    id:ch.id,ids:locations.filter(p=>p.chapter===ch && (positions || p.node.id===p.viewId)).map(p=>p.viewId),
   }));
   return JSON.stringify({
     chapters,

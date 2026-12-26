@@ -16,6 +16,20 @@ it("A54/A67 preserves the selected chapter across a round trip and fails closed 
     params.set("chapter","unknown");
     expect(courseLocation(map,params).missing).toBe(true);
   }
+  const lessons=["one","two"].map((id,order)=>({courseId:"course",id,order,chapterId:"a",title:id}));
+  const repeated={...map,teaching:{
+    lessons,curriculumCoverages:lessons.map(l=>({courseId:l.courseId,id:"pos-"+l.id,lessonId:l.id,
+      order:0,nodeId:"p",role:"introduce" as const})),
+    curriculumSequences:[],assignments:[],assignmentCoverages:[],assignmentDependencies:[],
+  }};
+  const url=new URLSearchParams({point:"p",chapter:"a"});
+  const selected=courseLocation(repeated,url);
+  expect(selected.choices).toHaveLength(2);
+  selectPlacement(url,repeated,"p",selected.choices[1]);
+  expect(courseLocation(repeated,new URLSearchParams(String(url))).selected)
+    .toMatchObject({chapterId:"a",lessonId:"two",positionId:"pos-two"});
+  url.set("position","pos-one");
+  expect(courseLocation(repeated,url).missing).toBe(true);
 });
 it("A09 never substitutes the first authorized run for an explicit run",()=>{
   const runs=["A","B","C"].map(runId=>({runId}));

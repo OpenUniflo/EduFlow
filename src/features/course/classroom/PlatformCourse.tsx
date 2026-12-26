@@ -22,7 +22,8 @@ import {ReadingConfirmation} from "./ReadingConfirmation";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
 import {useClassData} from "./client";
-import {courseMap} from "./courseMap";
+import {courseMap,teachingOrder} from "./courseMap";
+import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseLocation,PlacementChoice,selectPlacement,OutputViewButton,PointConnections} from "./courseSurface";
 import {courseViewState,type EditorView} from "./editorView";
 import "./classroom.css";
@@ -55,6 +56,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     const map=runtime.editionMap??courseMap(runtime,new Map(graph.nodes.map(node=>[node.id,node])),{},
       progress.orderedNodeIds,graph.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(courseId)
         ?[{id:e.id,source:e.source,target:e.target,strength:e.strength==="soft"?"soft" as const:"hard" as const}]:[]));
+    if(!runtime.editionMap)map.teaching=teachingOrder(runtime);
     return {progress,map};
   },[owner,runtime,courseState,micro,knowledge,generation,courseId]);
   const tree=courseViewState(params,"tree")==="tree";
@@ -81,10 +83,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     navigate("/login",{state:authGateState(location)});
     return true;
   }
-  function inspect(id?:string){
+  function inspect(id?:string,place?:ChapterLocation){
     const next=new URLSearchParams(params);
     for(const name of ["node","focus","station","point","layer","closed"])next.delete(name);
-    selectPlacement(next,map,id);
+    selectPlacement(next,map,id,place);
     if(!id && chapterId)next.set("closed","1");
     setParams(next,{state:location.state});
   }
@@ -110,7 +112,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   return <main className="cw-page cw-course cw-class-course">
     <ClassCourseCanvas map={map} courseId={courseId} studentView signedIn={!!owner} memory={memory.current}
       backLabel={entry.label} backTo={entry.returnTo} close={()=>inspect()} selected={point?.id??""}
-      inspect={id=>inspect(id)} taskStates={taskStates} learned={progress.completedIds}
+      placement={selection.selected} inspect={(id,_task,_layer,place)=>inspect(id,place)} taskStates={taskStates} learned={progress.completedIds}
       learning={new Set([...progress.pointStates].filter(([,s])=>s.inProgress).map(([id])=>id))}
       optional={new Set([...progress.pointStates].filter(([,s])=>s.optional).map(([id])=>id))}
       waits={Object.fromEntries(progress.frontier.waiting.map(w=>[w.id,w.reason]))}
@@ -118,7 +120,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
       connections={showOutputs?links:undefined}
       tools={owner && <OutputViewButton links={links} loading={!output.data} error={output.error}/>}
-      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} map={map} node={point} taskStates={taskStates}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
             courseId={courseId} revision={runtime.revision} pointId={point.id} minimum={point.minimumReadingSeconds??0}

@@ -40,7 +40,7 @@ export function ClassTrail({
   optional?: ReadonlySet<string>;
   map: ClassCourseMap;
   actions?: ChapterActions;
-  inspect: (id: string, task?: string) => void;
+  inspect: (id: string, task?: string, taskLayer?:boolean, place?:import("@/shared/learning/courseLocations").ChapterLocation) => void;
   memory: EditorView;
   focus?: string;
   selected: string;
@@ -70,14 +70,15 @@ export function ClassTrail({
   }));
   const positions = map.chapters.flatMap((c) => c.nodes);
   const nodes = pointsOnly ? [...new Map(positions.filter(n=>!optional?.has(n.id)).map(n=>[n.id,n])).values()] : positions;
-  const {steps,current}=practicePlan??route;
+  const {current}=practicePlan??route;
+  const steps=practicePlan?.steps??(pointsOnly?route.placements:route.steps);
   const layout = buildWindingRoute(steps, width, chapters, true);
   const selectedId = selectedTask ? "assignment:" + selectedTask : selected;
   const go = (id: string) => {
     const stop = steps.find((s) => s.id === id);
     if (!stop) return;
     expand(false);
-    inspect(stop.nodeId, stop.taskId);
+    inspect(stop.nodeId, stop.taskId,undefined,pointsOnly?stop:undefined);
   };
   const sidebar = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -293,7 +294,7 @@ export function ClassTrail({
                   className="ct-next"
                   onClick={() => {
                     expand(false);
-                    go(current.id);
+                    if(pointsOnly)inspect(current.nodeId);else go(current.id);
                   }}
                 >
                   {current.taskId

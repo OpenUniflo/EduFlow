@@ -1,3 +1,4 @@
+import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseLocation,PlacementChoice,selectPlacement,PointConnections,OutputViewButton} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
@@ -161,10 +162,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const point=showPoints?selection.point:undefined;
   const prerequisiteBlocked=!!point && data.blocked?.includes(point.id);
   const authorizedMap=data.map;
-  function inspectPoint(id?: string) {
+  function inspectPoint(id?: string,place?:ChapterLocation) {
     setParams(previous => {
       const next = new URLSearchParams(previous);
-      selectPlacement(next,authorizedMap,id);
+      selectPlacement(next,authorizedMap,id,place);
       next.delete("focus");
       next.delete("station");
       next.delete("node");
@@ -216,7 +217,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             learned={showPoints ? new Set(data.learned) : undefined}
             practicePlan={showPoints ? undefined : practice}
             taskStates={taskStates}
-            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} map={data.map} node={point} openNode={inspectPoint}
+            nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
               taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
               {outputView && <PointConnections map={data.map} id={point.id} links={data.connections}/>}
@@ -242,8 +243,8 @@ export function StudentCourse({ session }: { session: MockSession }) {
                 locked={!!prerequisiteBlocked} done={grant.readings?.[point.id]!==undefined}/> : undefined}/> }
             memory={memory}
             map={data.map}
-            selected={point?.id ?? ""}
-            inspect={(id, task) => { if (task) openTask(task); else if (showPoints) inspectPoint(id); }}
+            placement={showPoints?selection.selected:undefined} selected={point?.id ?? ""}
+            inspect={(id, task, _,place) => { if (task) openTask(task); else if (showPoints) inspectPoint(id,place); }}
             close={() => { if (showPoints) inspectPoint(); }}
             backLabel={entry.label}
             backTo={entry.returnTo}

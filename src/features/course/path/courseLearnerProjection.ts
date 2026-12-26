@@ -1,3 +1,5 @@
+import {curriculumLocations} from "@/shared/learning/courseLocations";
+import {coursePlacements} from "../classroom/coursePlacements";
 import {courseFrontier,pointAction,courseStatus,type CourseStatus} from "@/shared/learning/courseFrontier";
 import {classPointLabel} from "../classroom/courseRelease";
 import {practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
@@ -58,10 +60,16 @@ export function orderedCourseNodeIds(runtime: CourseRuntimeData): string[] {
   return [...new Set(ordered)];
 }
 
-export function chapterForNode(runtime: CourseRuntimeData, nodeId: string) {
-  const coverage = runtime.curriculumCoverages.find((item) => item.nodeId === nodeId);
-  const lesson = coverage ? runtime.lessons.find((item) => item.id === coverage.lessonId) : undefined;
-  return lesson ? runtime.chapters.find((item) => item.id === lesson.chapterId) : undefined;
+function chapterIndex(runtime:CourseRuntimeData) {
+  const rows=runtime.editionMap?
+    coursePlacements(runtime.editionMap).map(p=>({pointId:p.node.id,chapterId:p.chapterId})):curriculumLocations(runtime);
+  const chapters=new Map<string,Set<string>>();
+  for(const {chapterId,pointId} of rows){
+    const group=chapters.get(chapterId)??new Set<string>();
+    group.add(pointId);
+    chapters.set(chapterId,group);
+  }
+  return chapters;
 }
 
 /** One course-scoped projection for the route, My and Atlas. Never write the
@@ -163,8 +171,9 @@ export function buildHomeCourseProjection(input: {
     }
   }
   const displayNumberById = chapterDisplayNumbers(input.runtime.chapters);
+  const placements=chapterIndex(input.runtime);
   const chapters = [...input.runtime.chapters].sort((left, right) => left.order - right.order).map((chapter): CourseChapterGroup => {
-    const nodeIds = orderedNodeIds.filter((nodeId) => chapterForNode(input.runtime, nodeId)?.id === chapter.id);
+    const nodeIds = orderedNodeIds.filter(nodeId=>placements.get(chapter.id)?.has(nodeId));
     return {
       id: chapter.id,
       title: chapter.title,
@@ -180,7 +189,8 @@ export function buildHomeCourseProjection(input: {
   });
   const suggested=input.decision?.nextAction.nodeId;
   const nextNodeId=input.decision ? suggested : frontier.current?.id;
-  const current=nextNodeId ? chapterForNode(input.runtime,nextNodeId) : undefined;
+  const possible=nextNodeId?chapters.filter(ch=>ch.nodeIds.includes(nextNodeId)):[];
+  const current=possible.length===1?possible[0]:undefined;
   const titleByNode = new Map(orderedNodeIds.map((nodeId) => [nodeId, microByNode.get(nodeId)?.title ?? input.titleFor?.(nodeId) ?? nodeId]));
   const prerequisitesByNode = new Map<string, string[]>();
   for (const edge of input.graph?.edges ?? []) {
