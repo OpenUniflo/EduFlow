@@ -1,3 +1,4 @@
+import {waitLabel} from "../../../shared/learning/courseFrontier.js";
 import { compileOutputBindings } from "../learningPoints/outputContract.js";
 import { taskOperations, taskPrerequisite, validateReleasePlan, type Operation, type Prerequisite } from "../learningPoints/dependencies.js";
 import type { ClassCourseMap } from "./courseMap";
@@ -164,12 +165,16 @@ export function classPointLabel(progress:Partial<ClassPointSummary>|undefined,id
   if(!progress) return "";
   const mastered=progress.baseMastered?.includes(id);
   if(progress.learned?.includes(id)) return mastered ? "已掌握" : "已完成";
-  const state=progress.blocked?.includes(id) ? "前置未完成"
-    : progress.optional?.includes(id) ? "选学"
+  // pending and awaitingReview describe individual requirements. Only the
+  // point's action decision tells us whether all remaining work must wait.
+  const wait=progress.waits?.[id];
+  const legacy=!progress.courseStatus && !progress.waits;
+  const state=progress.optional?.includes(id) ? "选学"
+    : wait ? waitLabel[wait]
+    : progress.blocked?.includes(id) ? "前置未完成"
     : progress.returned?.includes(id) ? "需修改"
-    : progress.pending?.includes(id) ? "待发放"
-    : progress.waits?.[id]==="unverified" ? "完成依据待核对"
-    : progress.awaitingReview?.includes(id) ? "待评价"
+    : legacy && progress.pending?.includes(id) ? "待发放"
+    : legacy && progress.awaitingReview?.includes(id) ? "待评价"
     : progress.microDue?.includes(id) ? "本课待补小练习"
     : progress.practiceDue?.includes(id) ? "本课待补实践"
     : progress.learning?.includes(id) ? "学习中" : "未开始";

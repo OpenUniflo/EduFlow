@@ -200,6 +200,16 @@ it("shows preserved mastery alongside course-only gaps without giving mastery to
   expect(label(row)).toBe("已掌握");
   expect(label(row,map)).toBe("已完成");
   expect(label({...row,latest:null},map)).toBe("未开始");
+  const second={...task,id:"another",completionCriterion:"accepted" as const};
+  const together={...map,chapters:[{...map.chapters[0],nodes:[{...point,tasks:[task,second]}]}]};
+  for(const delayed of [[],[{...row,id:"second",taskId:second.id}]]){
+    const open=project([{...row,latest:null,started:true},...delayed],together);
+    expect(open).toMatchObject({nextTaskId:task.id,courseStatus:{state:"open",started:true}});
+    expect(classPointLabel(open,"point")).toBe("学习中");
+    const waiting=project([row,...delayed],together);
+    expect(waiting.courseStatus.state).toBe("waiting");
+    expect(classPointLabel(waiting,"point")).toBe(delayed.length?"待评价":"待发放");
+  }
 });
 
 it("separates an issued course supplement from the shared baseline",()=>{

@@ -120,7 +120,7 @@ export function projectCourseProgress(input: {
     const complete=completedIds.has(id);
     const {taskId,wait}=pointAction(position,scope.blocked.has(id),assignments);
     const label=classPointLabel({
-      waits:wait?{[id]:wait}:undefined,
+      waits:wait?{[id]:wait}:{},
       learned:complete?[id]:[],optional:optional?[id]:[],
       blocked:scope.blocked.has(id)?[id]:[],
       baseMastered:statusByNode.get(id)==="mastered"?[id]:[],

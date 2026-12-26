@@ -82,4 +82,16 @@ it("keeps two learning scopes for one course with separate completion and review
   const mixed=renderPanel();
   for(const label of ["暂无学习内容","仅选学","前置未完成"]) expect(mixed).toContain(label);
   expect(mixed).not.toMatch(/0\s*\/\s*0/);
+  vi.mocked(useStudentCourseCatalog).mockReturnValue({groups:groupStudentDeliveries([],grants),deliveries:[],
+    counts:grants.map(({classId,courseId,revision},i)=>({
+      classId,courseId,revision,chapterCount:1,knowledgeCount:1,learnedCount:0,
+      sections:[{id:"point",title:"Next",chapter:"Chapter",chapterId:"ch"}],
+      points:{learned:[],learning:["point"],optional:[],pending:["point"],
+        ...(i?{waits:{point:"issue" as const}}:{nextPointId:"point",nextTaskId:"started"}),
+        courseStatus:{state:i?"waiting":"open",started:true,requiredCount:1,completedCount:0,reasons:i?["issue"]:[]}},
+    }))});
+  const underway=renderPanel();
+  expect(underway).toContain("已完成 0 / 1 个学习点 · 进行中 · 有任务待发放");
+  expect(underway).toContain("学习中");
+  expect(underway.match(/>待发放</g)).toHaveLength(1);
 });

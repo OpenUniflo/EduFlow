@@ -59,6 +59,8 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
           const count=counts.find(row=>row.classId===group.classId && row.courseId===group.courseId && row.revision===group.revision);
           const next=count?.sections?.find(section=>section.id===count.points?.nextPointId);
           const single = count?.sections?.length===1 ? count.sections[0] : undefined;
+          const status=count?.points?.courseStatus;
+          const gaps=count?.points;
           const pointSummary = single && count?.points
             ? [classPointLabel(count.points,single.id),pointTimeLabel(count.points.times?.[single.id])].filter(Boolean).join(" · ")
             : undefined;
@@ -66,9 +68,9 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
             <span>{(!multiple||entry.title!==group.courseTitle) && <strong>{group.courseTitle}</strong>}<small>班级课程 · {group.className} · v{group.revision}</small>
               {count?.points && <small>{count.knowledgeCount ? "已完成 "+count.learnedCount+" / "+count.knowledgeCount+" 个学习点" :
                   count.sections?.length ? "仅选学" : "暂无学习内容"}
-                {count.points.courseStatus?.reasons.length ? " · "+courseStatusLabel(count.points.courseStatus) : ""}
-                {!count.points.courseStatus && !pointSummary && count.points.pending.length ? " · 有任务待发放" : ""}
-                {!count.points.courseStatus && !pointSummary && count.points.awaitingReview?.length ? " · 有实践待评价" : ""}</small>}
+                {status && count.knowledgeCount && (status.state==="open" || !pointSummary && status.reasons.length) ? " · "+courseStatusLabel(status) : ""}
+                {gaps?.pending.length && (status ? !status.reasons.includes("issue") : !pointSummary) ? " · 有任务待发放" : ""}
+                {gaps?.awaitingReview?.length && (status ? !status.reasons.includes("review") : !pointSummary) ? " · 有实践待评价" : ""}</small>}
             {next && <small>下一步 · {next.title}</small>}
             {pointSummary && <small>{pointSummary}</small>}
             </span><ChevronRight size={14}/>
