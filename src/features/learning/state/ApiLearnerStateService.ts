@@ -35,6 +35,7 @@ export type AssignmentSubmissionReview = {
 export type ReviewDetail=AssignmentSubmissionDetail | {attemptId:string;submittedAt:string;withdrawnAt:string};
 /** Frozen content requires a fresh authorization for this exact attempt. */
 export type AssignmentSubmissionDetail = Pick<AssignmentSubmissionReview,"review"|"status"|"resultId"|"actionRunId"|"standards"|"termsChanged"|"brief"|"feedback"|"readOnlyReason"|"criteria"|"assignmentTitle"|"courseRevision"> & {
+  recordedProofs?:Array<{id:string;version:number;title:string;location:string}>;
   inputsUnavailableReason?:string;
   inputs?:Array<{input:string;output_id?:string;task_id?:string;version:number;body:{value:unknown}}>;
   attemptId: string;

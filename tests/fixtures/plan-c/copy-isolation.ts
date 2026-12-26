@@ -6,7 +6,7 @@ import { createWorkflowV2, createEditorV2 } from "../../../src/features/workflow
 import { portablePackage } from "../../../src/features/workflow/domain/v2/workflowPackage";
 
 // A44. Reuse the same task, article and template in two editions. Only the point changes.
-export async function checkCopyIsolation(call, query, base, source:string, path:string) {
+export async function checkCopyIsolation(call, query, base, source:string, path:string, classDecision) {
   const { teacher, untouched, returned } = process.env;
   const students = [untouched, returned];
   const course = crypto.randomUUID(), rooms = Array.from({length:3},()=>crypto.randomUUID()), template = crypto.randomUUID();
@@ -67,7 +67,7 @@ export async function checkCopyIsolation(call, query, base, source:string, path:
       root:{definition:edited,editor:createEditorV2(edited),resourceHints:[]},children:[]});
     const receipt = await call(actor,"submit",row.id,{releaseId:view.releaseId,requestId:crypto.randomUUID(),
       artifact:{version:1,workflowId:row.id,revision:2,pack}});
-    await call(teacher,"review",receipt.id,{status:"accepted",feedback:"Complete"});
+    await call(teacher,"review",receipt.id,await classDecision(teacher,receipt.id,true,"Complete"));
   }
   for (const actor of students) {
     const old = (await read(actor,1)).map.chapters[0].nodes[0];

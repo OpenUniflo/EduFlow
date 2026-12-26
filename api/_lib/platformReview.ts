@@ -32,7 +32,8 @@ function workflowSummary(row:Row){
       ...(delivery==="definition" || projectedDelivery(delivery)?{delivery}:{})}};
 }
 
-function describe(attempt:Row,current:boolean,result:Row|undefined,terms:Terms,standards:unknown[],invited=false){
+function describe(attempt:Row,current:boolean,result:Row|undefined,terms:Terms,standards:unknown[],invited=false,
+  recorded:(ReviewStandard & {location:unknown})[]=[]){
   const scope=invited?"invitation":attempt.action_run_id?"action":"platform";
   const status=result?.outcome==="passed"?"accepted":result?.outcome==="failed"?"needs_revision":"submitted";
   const {available,...frozen}=terms;
@@ -46,6 +47,7 @@ function describe(attempt:Row,current:boolean,result:Row|undefined,terms:Terms,s
     ...(attempt.action_run_id?{actionRunId:attempt.action_run_id}:{}),
     resultId:result?.id,feedback:result?.feedback,evaluatedAt:result?.evaluated_at,
     acceptedAt:status==="accepted"?result?.evaluated_at:undefined,
+    ...(!terms.termsChanged && recorded.length?{recordedProofs:recorded}:{}),
     standards:!terms.termsChanged && (review.canGrade || review.canSupplement)?standards:[]};
 }
 
@@ -58,6 +60,27 @@ async function results(db:SupabaseClient,ids:string[]){
     if(!latest.has(id) || Number(latest.get(id)?.version)<Number(row.version))latest.set(id,row);
   }
   return latest;
+}
+
+type ReviewStandard={id:unknown;version:unknown;title:unknown};
+// Only outstanding standards can be added. A fresh authorized detail may
+// also show previously recorded locations, which never belong in the queue.
+async function proofAvailability(db:SupabaseClient,latest:Map<string,Row>,detail=false){
+  const ids=[...latest.values()].flatMap(row=>row.id && (row.outcome==="passed" || row.outcome==="failed")?[String(row.id)]:[]);
+  const rows=await chunks(ids,part=>db.from("work_standard_proofs")
+    .select("result_id,criterion_id,criterion_version"+(detail?",evidence_location":""))
+    .in("result_id",part).order("result_id").order("criterion_id").order("criterion_version"),"Recorded standards");
+  const key=(result:unknown,id:unknown,version:unknown)=>JSON.stringify([result,id,version]);
+  const existing=new Map(rows.map(r=>[key(r.result_id,r.criterion_id,r.criterion_version),r]));
+  return (result:Row|undefined,standards:ReviewStandard[])=>{
+    const available=[],recorded=[];
+    for(const standard of standards){
+      const observed=existing.get(key(result?.id,standard.id,standard.version));
+      if(observed)recorded.push({...standard,location:observed.evidence_location});
+      else available.push(standard);
+    }
+    return {available,recorded};
+  };
 }
 
 async function standardsFor(db:SupabaseClient,courses:string[]){
@@ -111,6 +134,7 @@ export async function reviewQueue(db:SupabaseClient,actor:string,options:{course
     reviewBasis(db,actor,ids),results(db,ids),chunks(attempts.map(a=>String(a.user_id)),part=>db.from("profiles")
       .select("id,display_name").in("id",part).order("id"),"Learner names"),
   ]);
+  const availability=await proofAvailability(db,latest);
   const names=new Map(profiles.map(p=>[p.id,p.display_name]));
   const assignments=new Map(states.map(s=>[key(s),s]));
   const groups=new Map<string,Row[]>();
@@ -126,7 +150,8 @@ export async function reviewQueue(db:SupabaseClient,actor:string,options:{course
     const state=assignments.get(scope);
     const current=!!item.action_run_id || (!!state && state.submitted_at===item.submitted_at &&
       ["submitted","accepted","needs_revision"].includes(String(state.status)));
-    const description=describe(item,current,latest.get(String(item.id)),basis,standards(item));
+    const result=latest.get(String(item.id));
+    const description=describe(item,current,result,basis,availability(result,standards(item)).available);
     const versions=previous.flatMap(old=>{
       const original=frozen.get(String(old.id));
       if(!original)return [];
@@ -173,5 +198,7 @@ export async function resolveReview(db:SupabaseClient,actor:string,id:string){
   ]);
   const current=dataOrThrow(head.data,head.error,"Current receipt")?.id===id &&
     (!state || dataOrThrow(state.data,state.error,"Current assignment")?.submitted_at===attempt.submitted_at);
-  return {entry:describe(attempt,current,latest.get(id),basis,standards(attempt))};
+  const result=latest.get(id);
+  const {available,recorded}=(await proofAvailability(db,latest,true))(result,standards(attempt));
+  return {entry:describe(attempt,current,result,basis,available,false,recorded)};
 }

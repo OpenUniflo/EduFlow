@@ -188,14 +188,16 @@ receipt=$(cat "$dir/first")
 [[ $receipt == "$(cat "$dir/second")" && -n $receipt ]]
 [[ $(sql "$race_db" -c "select count(*) from public.class_task_submissions where delivery_id='$delivery'") == 1 ]]
 withdraw="select * from public.withdraw_class_submission('$learner','$receipt','panel')"
-review="select * from public.review_class_submission('$teacher','$receipt','accepted','Reviewed')"
+review="select * from public.review_class_submission('$teacher','$receipt','$release',gen_random_uuid(),'Reviewed',
+    '[{\"index\":0,\"rubric\":\"Complete\",\"passed\":true,\"evidence\":\"Reviewed\"}]')"
 parallel_calls "$withdraw" "do \$\$ begin perform 1 from ($review) result; raise exception 'Accepted late review';
   exception when check_violation then if sqlerrm<>'class_submission_withdrawn' then raise; end if; end \$\$" withdraw
 [[ $(sql "$race_db" -c "select public.classwork_latest_receipts(array['$delivery'::uuid])") == '[]' ]]
 request=$(sql "$race_db" -c 'select gen_random_uuid()')
 receipt=$(sql "$race_db" -c "select public.submit_class_artifact('$learner','$delivery','$release','$request',
   jsonb_build_object('version',2,'response',jsonb_build_object('kind','answer','text','Revised')))")
-parallel_calls "select * from public.review_class_submission('$teacher','$receipt','accepted','Reviewed')" \
+parallel_calls "select * from public.review_class_submission('$teacher','$receipt','$release',gen_random_uuid(),'Reviewed',
+    '[{\"index\":0,\"rubric\":\"Complete\",\"passed\":true,\"evidence\":\"Reviewed\"}]')" \
   "select * from public.withdraw_class_submission('$learner','$receipt','panel')" review
 [[ $(sql "$race_db" -c "select count(*) from public.class_task_submissions where id='$receipt'
    and withdrawn_at is not null and reviewed_at is not null and feedback='Reviewed'") == 1 ]]

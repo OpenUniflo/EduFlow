@@ -63,9 +63,13 @@ function serverFor(options: {
 
 const submissionId = "11111111-1111-4111-8111-111111111111";
 const deliveryId = "22222222-2222-4222-8222-222222222222";
+const releaseId="33333333-3333-4333-8333-333333333333";
+const requestId="44444444-4444-4444-8444-444444444444";
+const judgment={index:0,rubric:"Criterion",passed:true,evidence:"Checked"};
+const decision={releaseId,requestId,feedback:"Good",judgments:[judgment]};
 const submission = { id: submissionId, delivery_id: deliveryId, status:"submitted" };
-const delivery = { id: deliveryId, student_id: "student", release_id: "release-1", started_at: "2026-12-10T00:00:00Z", profiles: { display_name: "Student" } };
-const release = { id: "release-1", class_id: "class-1", course_id: "course-1", round_id: "round-1", draft_revision: 2, requirements: { title:"Original", acceptanceCriteria: ["Criterion"] } };
+const delivery = { id: deliveryId, student_id: "student", release_id: releaseId, started_at: "2026-12-10T00:00:00Z", profiles: { display_name: "Student" } };
+const release = { id: releaseId, class_id: "class-1", course_id: "course-1", round_id: "round-1", draft_revision: 2, requirements: { title:"Original", acceptanceCriteria: ["Criterion"] } };
 
 async function withdraw(body: Row, options: Parameters<typeof serverFor>[0] = {}) {
   const rpc = options.rpc ?? vi.fn().mockResolvedValue({ data: [{ already_withdrawn: false, restored_status: "needs_revision" }], error: null });
@@ -77,7 +81,7 @@ async function withdraw(body: Row, options: Parameters<typeof serverFor>[0] = {}
 
 async function review(body: Row, options: Parameters<typeof serverFor>[0] = {}) {
   const rpc = options.rpc ?? vi.fn().mockResolvedValue({
-    data: [{ submission_id: submissionId, submission_status: "accepted", submission_feedback: "Good" }], error: null,
+    data: [{ submission_id: submissionId, submission_status: "accepted", submission_feedback: "Good",criterion_review:[judgment] }], error: null,
   });
   createServerSupabase.mockReturnValue(serverFor({ submission, delivery, release, teacher: { id: "class-1" }, ...options, rpc }));
   const recorder = responseRecorder();
@@ -137,7 +141,7 @@ describe("classwork review versus withdrawal", () => {
   });
 
   it("does not let a late review attach itself to a withdrawn submission", async () => {
-    const result = await review({ status: "accepted", feedback: "Late", criteria: [] }, {
+    const result = await review({...decision,feedback:"Late"}, {
       rpc: vi.fn().mockResolvedValue({ data: null, error: { code: "23514", message: "class_submission_withdrawn" } }),
     });
     expect(result.statusCode()).toBe(409);
@@ -152,7 +156,7 @@ describe("classwork review versus withdrawal", () => {
   });
 
   it("keeps a submission with no original criterion read-only", async () => {
-    const result=await review({ status:"accepted",feedback:"Review",criteria:[] },{
+    const result=await review(decision,{
       release:{...release,requirements:{title:"Original"}},
     });
     expect(result.statusCode()).toBe(409);
@@ -160,17 +164,29 @@ describe("classwork review versus withdrawal", () => {
     expect(result.rpc).not.toHaveBeenCalled();
   });
 
+  it("rejects the retired status-only protocol, contradictory conclusions, incomplete or duplicate judgments and stale releases",async()=>{
+    for(const payload of [{status:"accepted",feedback:"Good"},{...decision,status:"needs_revision"},
+      {...decision,judgments:[]},{...decision,judgments:[judgment,judgment]},
+      {...decision,judgments:[{...judgment,evidence:"  "}]}]){
+      const result=await review(payload);
+      expect(result.statusCode()).toBe(422);
+      expect(result.rpc).not.toHaveBeenCalled();
+    }
+    const stale=await review({...decision,releaseId:submissionId});
+    expect(stale.statusCode()).toBe(409);
+    expect(stale.rpc).not.toHaveBeenCalled();
+  });
+
   it("returns the saved receipt after a successful review", async () => {
-    const result = await review({ status: "accepted", feedback: "Good", criteria: [{ index: 0, result: "达到", note: "Checked" }] });
+    const result = await review(decision);
     expect(result.statusCode()).toBe(200);
     expect(result.body()).toMatchObject({
       saved: true,
-      receipt: { id: submissionId, status: "accepted", feedback: "Good" },
+      receipt: { id: submissionId, status: "accepted", feedback: "Good",criterionReview:[judgment] },
     });
-    expect(result.rpc).toHaveBeenCalledWith("review_class_submission", expect.objectContaining({
-      p_actor: "teacher", p_submission: submissionId, p_status: "accepted",
-    }));
-    const args = result.rpc.mock.calls[0][1] as { p_feedback: string };
-    expect(args.p_feedback).toContain("Criterion · 达到 · Checked");
+    expect(result.rpc).toHaveBeenCalledWith("review_class_submission",{
+      p_actor:"teacher",p_submission:submissionId,p_release:releaseId,p_request:requestId,
+      p_feedback:"Good",p_judgments:[judgment],
+    });
   });
 });

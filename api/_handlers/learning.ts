@@ -1,3 +1,4 @@
+import {savePlatformReview} from "../_lib/reviewDecision.js";
 import {projectedDelivery} from "../../src/features/course/practice/resultContract.js";
 import {selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
 import {reviewQueue,resolveReview} from "../_lib/platformReview.js";
@@ -245,16 +246,10 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(saved.error) throw new ApiError(409,"private_work_changed","标准或课程已更改，请刷新后重试");
     json(response,200,{assignmentId:saved.data});return;
   }
-  if (request.body?.action === "supplement-work-proofs") {
+  if (request.body?.action==="supplement-work-proofs" || request.body?.action==="review-personal-goal") {
     const server=await requireTeacher(user.id);
-    const {attemptId,resultId,proofs}=request.body;
-    if (!REVIEW_ATTEMPT_ID.test(attemptId) || !REVIEW_ATTEMPT_ID.test(resultId) || !Array.isArray(proofs)) throw new ApiError(400,"invalid_review","缺少作品版本或证据");
-    const {entry}=await resolveReview(server,user.id,attemptId);
-    if(!entry?.review.canSupplement || entry.resultId!==resultId)
-      throw new ApiError(409,"review_conflict",entry?.readOnlyReason??"请核对当前评价与原标准。");
-    const result=await server.rpc("supplement_work_proofs",{p_reviewer:user.id,p_attempt:attemptId,p_expected_result:resultId,p_proofs:proofs});
-    if(result.error) throw new ApiError(409,"review_conflict","作品、评价或标准发生变化，请刷新核对");
-    json(response,200,{count:result.data});return;
+    json(response,200,await savePlatformReview(server,user.id,request.body));
+    return;
   }
   if (request.body?.action === "preview-standard-bindings" || request.body?.action === "approve-standard-bindings") {
     const server = await requireTeacher(user.id);
@@ -268,35 +263,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (saved.error) throw new ApiError(409,"binding_conflict","标准或量规发生变化，请重新生成建议");
     json(response,200,{count:saved.data}); return;
   }
-  const body = request.body as { action?: "start-material" | "start-assignment" | "submit-assignment" | "accept-assignment" | "evaluate-assignment" | "handoff-assignment-evaluation" | "withdraw-attempt" | "review-personal-goal"; judgments?: unknown; nodeId?: string; courseId?: string; materialId?: string; assignmentId?: string; learnerUserId?: string; idempotencyKey?: string; response?: unknown; actionRunId?: string; conversation?: boolean; attemptId?: string; repeatAttemptId?: string; evaluator?: unknown; assistantSessionId?: string; source?: "panel" | "assistant" };
+  const body = request.body as { action?: "start-material" | "start-assignment" | "submit-assignment" | "accept-assignment" | "evaluate-assignment" | "handoff-assignment-evaluation" | "withdraw-attempt"; nodeId?: string; courseId?: string; materialId?: string; assignmentId?: string; learnerUserId?: string; idempotencyKey?: string; response?: unknown; actionRunId?: string; conversation?: boolean; attemptId?: string; repeatAttemptId?: string; evaluator?: unknown; assistantSessionId?: string; source?: "panel" | "assistant" };
   if (!body.action) throw new ApiError(400, "invalid_learning_action", "An action is required");
-  if (!["start-material","start-assignment","submit-assignment","accept-assignment","evaluate-assignment","handoff-assignment-evaluation","withdraw-attempt","review-personal-goal"].includes(body.action)) throw new ApiError(400,"invalid_learning_action","Unsupported learning action");
-  if (body.action === "review-personal-goal") {
-    const server = await requireTeacher(user.id);
-    if (typeof body.attemptId !== "string" || !REVIEW_ATTEMPT_ID.test(body.attemptId) || !Array.isArray(body.judgments) || body.judgments.length > 30) {
-      throw new ApiError(400, "invalid_rubric_judgments", "需要正式提交与完整的分项判定");
-    }
-    const {entry}=await resolveReview(server,user.id,body.attemptId).catch(error=>{
-      if(error instanceof ApiError && error.status===404)
-        throw new ApiError(403,"reviewer_authority_required","需要独立评审权限");
-      throw error;
-    });
-    if(!entry)throw new ApiError(404,"review_attempt_not_found","没有找到该提交。");
-    if(!entry.review.canGrade || (request.body.resultId!==undefined && request.body.resultId!==entry.resultId))
-      throw new ApiError(409,entry.review.missing.length?"practice_terms_changed":"invalid_rubric_judgments",
-        entry.readOnlyReason??"请核对当前回执和评价版本。");
-    const result = await server.rpc("review_work_and_standards", {
-      p_reviewer: user.id, p_attempt: body.attemptId, p_judgments: body.judgments, p_proofs: request.body.proofs ?? []
-    });
-    if(result.error?.code==="PT409")throw new ApiError(409,"practice_terms_changed","缺少原始题面或验收标准，暂时只能查看。");
-    if (result.error?.code === "42501") throw new ApiError(403, "reviewer_authority_required", "需要独立评审权限");
-    if (result.error?.code === "P0002") throw new ApiError(404, "review_attempt_not_found", "没有找到该提交");
-    if (result.error?.code === "22023" || result.error?.code === "23514") {
-      throw new ApiError(409, "invalid_rubric_judgments", "提交或量规已变更，请刷新后重新核对分项");
-    }
-    json(response, 200, { result: dataOrThrow(result.data, result.error, "Criterion review")[0] });
-    return;
-  }
+  if (!["start-material","start-assignment","submit-assignment","accept-assignment","evaluate-assignment","handoff-assignment-evaluation","withdraw-attempt"].includes(body.action)) throw new ApiError(400,"invalid_learning_action","Unsupported learning action");
   if (body.conversation != null && typeof body.conversation !== "boolean") throw new ApiError(400,"invalid_conversation_flag","Conversation flag must be boolean");
   if (body.evaluator != null && body.evaluator !== "teacher" && body.evaluator !== "ai") throw new ApiError(400, "invalid_evaluator", "The evaluator must be teacher or ai");
   if (body.action === "start-material") {

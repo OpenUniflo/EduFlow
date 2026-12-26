@@ -1,3 +1,4 @@
+import {saveClassReview} from "../_lib/reviewDecision.js";
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
 import {learnerEdition} from "../_lib/platformEdition.js";
 import {checkOutputUse,submittedBindings} from "../_lib/outputOperation.js";
@@ -149,7 +150,7 @@ async function ownedClassSubmission(db: DB, actor: string, id: string) {
   if (!member) throw missing();
   return { submissionId: submission.id, deliveryId: submission.delivery_id };
 }
-function classReview(task:PracticeTask|undefined,current:boolean,submission:{withdrawn_at?:unknown;status:unknown}){
+function classReview(task:Pick<PracticeTask,"title"|"acceptanceCriteria">|undefined,current:boolean,submission:{withdrawn_at?:unknown;status:unknown}){
   return receiptReview({scope:"class",current,withdrawnAt:submission.withdrawn_at,status:String(submission.status),
     hasQuestion:typeof task?.title==="string" && !!task.title.trim(),
     criteria:task?.acceptanceCriteria,resultAvailable:["submitted","needs_revision","accepted"].includes(String(submission.status))});
@@ -797,25 +798,28 @@ export default handleApi(async (req, res) => {
       ? (await allRows(db
             .from("class_task_releases")
             .select(
-              "id,class_id,course_id,task_id,round_id,draft_revision,published_at,requirements->>courseTitle,requirements->>title",
+              "id,class_id,course_id,task_id,round_id,draft_revision,published_at,requirements->>courseTitle,requirements->>title,requirements->acceptanceCriteria",
             )
             .in(
               "class_id",
               classes.map((c) => c.id),
             )
-            .order("published_at", { ascending: false }).order("id"), "Read teaching rounds") as {id:string;class_id:string;course_id:string;task_id:string;round_id:string;draft_revision:number;published_at:string;courseTitle:string;title:string}[])
+            .order("published_at", { ascending: false }).order("id"), "Read teaching rounds") as {id:string;class_id:string;course_id:string;task_id:string;round_id:string;draft_revision:number;published_at:string;courseTitle:string;title:string;acceptanceCriteria:string[]}[])
       : [];
     // One batched lookup per page for the whole teacher workspace, not per course/round.
     const rounds=Array.from(new Set(releases.map(r=>r.round_id)));
     const round=await classRounds(db,rounds);
-    const summaries=new Map<string,{version:number;status?:string}[]>();
+    const basis=new Map(releases.map(r=>[r.id,r]));
+    const summaries=new Map<string,{version:number;status?:string;canGrade:boolean}[]>();
     for(let start=0;start<rounds.length;start+=60){
       for(let offset=0;;offset+=500){
-        const page=data(await db.from("class_task_deliveries").select("id,round_id,class_task_releases!inner(draft_revision)").in("round_id",rounds.slice(start,start+60)).order("id").range(offset,offset+499))??[];
+        const page=data(await db.from("class_task_deliveries").select("id,round_id,release_id,class_task_releases!inner(draft_revision)").in("round_id",rounds.slice(start,start+60)).order("id").range(offset,offset+499))??[];
         const receipts=await latestReceipts(db,page.map(d=>d.id));
         for(const d of page){
           const list=summaries.get(d.round_id)??[];
-          list.push({version:(d.class_task_releases as unknown as {draft_revision:number}).draft_revision,status:receipts.get(d.id)?.status});
+          const receipt=receipts.get(d.id);
+          list.push({version:(d.class_task_releases as unknown as {draft_revision:number}).draft_revision,
+            status:receipt?.status,canGrade:!!receipt && classReview(basis.get(d.release_id),true,receipt).canGrade});
           summaries.set(d.round_id,list);
         }
         if(page.length<500)break;
@@ -842,7 +846,7 @@ export default handleApi(async (req, res) => {
         publishedAt: r.published_at,
         revision: r.draft_revision,
         deliveredVersions: [...new Set(rows.map(row => row.version))].sort((a, b) => a - b),
-        pending: rows.filter(row=>row.status==="submitted").length,
+        pending: rows.filter(row=>row.canGrade).length,
       });
     }
     json(res, 200, { groups });
@@ -957,60 +961,7 @@ export default handleApi(async (req, res) => {
     const review=classReview(r.requirements,versions.find(v=>!v.withdrawn_at)?.id===id,
       {status:selected.status,withdrawn_at:selected.withdrawn_at});
     if (op === "review") {
-      const p = parse(
-        z.object({
-          status: z.enum(["accepted", "needs_revision"]),
-          feedback: z.string().trim().min(1).max(5000),
-          criteria:z.array(z.object({index:z.number().int().nonnegative(),result:z.enum(["达到","需修改"]),note:z.string().trim().max(500)})).max(100).optional(),
-        }),
-        b,
-      );
-      if(!review.canGrade)throw new ApiError(409,review.access==="audit"?"submission_withdrawn":review.missing.length?"missing_review_basis":
-        review.current?"already_reviewed":"review_conflict",review.readOnlyReason??"请选择当前待评提交。");
-      const criteria=(r.requirements as PracticeTask).acceptanceCriteria;
-      if(!Array.isArray(criteria)||!criteria.length)throw new ApiError(409,"missing_review_basis","缺少原验收标准，暂时只能查看。");
-      if(p.criteria && (new Set(p.criteria.map(j=>j.index)).size!==p.criteria.length ||
-        (p.status==="accepted" && p.criteria.some(j=>j.result==="需修改"))))
-        throw new ApiError(422,"invalid_criterion","请核对重复或与结论不符的分项判定。");
-      const lines=(p.criteria??[]).map(j=>{
-        if(!criteria[j.index])throw new ApiError(422,"invalid_criterion","请选择本次题面的任务要求。");
-        return criteria[j.index]+" · "+j.result+(j.note?" · "+j.note:"");
-      });
-      const reviewed = await db.rpc("review_class_submission", {
-        p_actor: actor,
-        p_submission: id,
-        p_status: p.status,
-        p_feedback: [p.feedback, ...lines].join("\n"),
-      });
-      if (reviewed.error) {
-        if (reviewed.error.code === "42501") throw missing();
-        if (reviewed.error.message?.includes("class_submission_withdrawn"))
-          throw new ApiError(
-            409,
-            "submission_withdrawn",
-            "本次提交已撤回，不能再评价。",
-          );
-        if (reviewed.error.code === "23505" || reviewed.error.message?.includes("class_submission_already_reviewed"))
-          throw new ApiError(409, "already_reviewed", "本次提交已评价。");
-        throw new Error("Classwork review failed: " + reviewed.error.code);
-      }
-      const receipt = (Array.isArray(reviewed.data) ? reviewed.data[0] : null) as
-        | {
-            submission_id: string;
-            submission_status: string;
-            submission_feedback: string;
-          }
-        | undefined;
-      json(res, 200, {
-        saved: true,
-        receipt: receipt
-          ? {
-              id: receipt.submission_id,
-              status: receipt.submission_status,
-              feedback: receipt.submission_feedback,
-            }
-          : null,
-      });
+      json(res,200,await saveClassReview(db,actor,id,r.id,review,r.requirements.acceptanceCriteria,b));
       return;
     }
     // The owner retains the receipt after leaving a class, not the course materials.
@@ -1021,14 +972,17 @@ export default handleApi(async (req, res) => {
       json(res,200,{audit:{id,createdAt:selected.created_at,withdrawnAt:selected.withdrawn_at}});
       return;
     }
-    const receipt = data(
+    const stored = data(
         await db
           .from("class_task_submissions")
-          .select(receiptFields + ",runs,artifact,artifact_digest")
+          .select(receiptFields + ",runs,artifact,artifact_digest,reviewed_at")
           .eq("id", id)
           .single(),
       ) as unknown as {withdrawn_at?:string;artifact?:{version:number;response?:unknown}};
-    if(op==="submission" && receipt.withdrawn_at) throw missing();
+    if(op==="submission" && stored.withdrawn_at) throw missing();
+    const criterionReview=selected.status==="submitted"?undefined:
+      data(await db.rpc("class_review_details",{p_actor:actor,p_submission:id}));
+    const receipt=criterionReview?{...stored,criterionReview}:stored;
     const results=receipt.artifact?.version===3?selectedReceipt(receipt.artifact):undefined;
     const inputs=!results && r.requirements.submissionMode!=="definition" && r.requirements.outputContract?.references?.length
       ? data(await db.rpc("submitted_practice_outputs",{p_actor:actor,p_submission:id})) : undefined;
@@ -1042,7 +996,7 @@ export default handleApi(async (req, res) => {
         throw new ApiError(409,"class_receipt_changed","提交已更新，请重新读取原件。");
     }
     json(res, 200, {
-      versions,inputs,...(op==="submission"?{review,readOnly:!review.canGrade}:{}),
+      versions,inputs,releaseId:r.id,...(op==="submission"?{review,readOnly:!review.canGrade}:{}),
       submission: results ? {...receipt,artifact:undefined,selectedResults:results} : receipt.artifact?.version === 2
         ? {...receipt, response:receipt.artifact.response, artifact:undefined}
         : receipt,

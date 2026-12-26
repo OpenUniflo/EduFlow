@@ -545,6 +545,29 @@ describe('Teacher review queue frozen snapshots', () => {
     expect(writes).toEqual([]);
   });
 
+  it('removes a recorded standard from supplemental choices for its exact result and version',async()=>{
+    tables.user_assignment_states[0].status='needs_revision';
+    tables.performance_results[0].outcome='failed';
+    tables.assignment_coverages=[{course_id:'course',assignment_id:'task',node_id:'node'}];
+    tables.mastery_criteria=[{id:'standard',version:2,title:'Sample',knowledge_id:'node',status:'active'}];
+    tables.work_standard_proofs=[
+      {result_id:'other-result',criterion_id:'standard',criterion_version:2,evidence_location:'Other'},
+      {result_id:'selected-result',criterion_id:'standard',criterion_version:1,evidence_location:'Previous'},
+    ];
+    const read=()=>callGet({reviewAttemptId:attemptId});
+    expect(await read()).toMatchObject({status:200,body:{submission:{review:{canSupplement:true},standards:[{version:2}]}}});
+    tables.work_standard_proofs.push({result_id:'selected-result',criterion_id:'standard',criterion_version:2,evidence_location:'Selected line'});
+    const queue=await callGet();
+    expect(queue).toMatchObject({status:200,body:{submissions:[{review:{canSupplement:false},standards:[]}]}});
+    expect(JSON.stringify(queue)).not.toContain('Selected line');
+    expect(await read()).toMatchObject({status:200,body:{submission:{
+      review:{canSupplement:false},standards:[],recordedProofs:[{version:2,location:'Selected line'}],
+    }}});
+    tables.reviewable=[];
+    expect((await read()).status).toBe(404);
+    expect(writes).toEqual([]);
+  });
+
   it('grants just the frozen private attempt and removes it from both views on reassignment',async()=>{
     tables.reviewable=[];
     tables.pending_private_workflow_reviews=[{reviewer_id:'teacher',attempt_id:attemptId,user_id:'learner',course_id:'course',

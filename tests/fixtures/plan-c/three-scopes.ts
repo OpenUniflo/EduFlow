@@ -13,7 +13,7 @@ const requiredTime = (value:unknown) => {
 };
 
 export async function observeThreeScopes({
-  call, query, course, point, task, student, teacher, state, runtime, route, recordCount,
+  call, query, classDecision, platformDecision, course, point, task, student, teacher, state, runtime, route, recordCount,
 }) {
   const draft=await call(teacher,"save",null,{expectedRevision:0,state,previewRuntime:runtime},200,course);
   const rooms=[randomUUID(),randomUUID()];
@@ -125,9 +125,8 @@ export async function observeThreeScopes({
     ids.push(batch);
     assert.equal(new Set(ids.flat()).size,ids.length*3);
     await hold(passed?"resubmitted":"submitted");
-    await call(teacher,"learning",null,{action:"review-personal-goal",attemptId:batch[0],
-      judgments:[{rubric:"Complete",passed,evidence:"Checked"}]});
-    for (const id of batch.slice(1)) await call(teacher,"review",id,{status:passed?"accepted":"needs_revision",feedback:"Checked"});
+    await call(teacher,"learning",null,await platformDecision(teacher,batch[0],"Complete",passed,"Checked"));
+    for (const id of batch.slice(1)) await call(teacher,"review",id,await classDecision(teacher,id,passed,"Checked"));
     await hold(passed?"approved":"returned");
   }
   query(`begin;

@@ -5,7 +5,7 @@ import { createWorkflowV2, createEditorV2 } from "../../../src/features/workflow
 import { portablePackage } from "../../../src/features/workflow/domain/v2/workflowPackage";
 
 // Only invoked by the disposable Auth/PostgREST session rehearsal.
-export async function checkTemplateRounds(call, query, base) {
+export async function checkTemplateRounds(call, query, base, classDecision) {
   const { teacher, student, untouched, submitted, returned } = process.env;
   const students = [untouched, student, submitted, returned];
   const course = crypto.randomUUID(), room = crypto.randomUUID(), template = crypto.randomUUID();
@@ -54,7 +54,7 @@ export async function checkTemplateRounds(call, query, base) {
     Object.assign(entry,{artifact:{version:1,workflowId:row.id,revision:2,pack}});
     if (actor===student) continue;
     const receipt = await call(actor,"submit",row.id,{releaseId:view.releaseId,requestId:crypto.randomUUID(),artifact:entry.artifact});
-    if (actor===returned) await call(teacher,"review",receipt.id,{status:"needs_revision",feedback:"Revise"});
+    if (actor===returned) await call(teacher,"review",receipt.id,await classDecision(teacher,receipt.id,false,"Revise"));
     Object.assign(entry,{receipt:await call(actor,"own-submission",receipt.id)});
   }
   const next = {...definition,revision:4,name:"Starter four"};

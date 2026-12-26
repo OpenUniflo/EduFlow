@@ -1,6 +1,6 @@
 import {SelectedResults} from "../practice/SelectedResults";
 import {ReviewQueueControls} from "../review/ReviewControls";
-import {filterReviews} from "../review/reviewQueue";
+import {filterReviews,reviewStatusLabel} from "../review/reviewQueue";
 import {PlatformReviews} from "../review/PlatformReviews";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
 import { CaseInput, TaskBrief } from "./PublishPanel";
@@ -209,7 +209,7 @@ function Roster({ group, onPreview }: { group: PracticeGroup; onPreview(task: Pr
                     {s?.review?.readOnlyReason && <small>{s.review.readOnlyReason}</small>}
                     {s && <small className="cw-mobile-usage">{data.requirements[r.version]?.mode==="instruction" ? "文字或链接" : s.work?.revision?"作品 v"+s.work.revision:"历史提交"}</small>}
                     </th>
-                    <td><span className="ct-stage" data-state={s?.status}>{statusText(s?.status, r.started)}</span></td>
+                    <td><span className="ct-stage" data-state={s?.status}>{reviewStatusLabel(s?.status,s?.review,statusText(s?.status, r.started))}</span></td>
                     <td>{s ? data.requirements[r.version]?.mode==="instruction" ? "文字或链接" : s.work?.revision?"作品 v"+s.work.revision:"历史提交" : "—"}</td>
                     <td>v{r.version}</td>
                   </tr>

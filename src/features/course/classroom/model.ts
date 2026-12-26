@@ -69,6 +69,7 @@ export type PracticeSubmissionStatus = "submitted" | "accepted" | "needs_revisio
 export type PracticeWithdrawalSource = "panel" | "assistant";
 export type PracticeReceipt = {
   review?:import("@/shared/learning/practiceLifecycle").ReceiptReview;
+  criterionReview?:import("@/shared/learning/reviewDecision").ReviewJudgment[];
   reviewed_at?: string | null;
   work?: { workflowId: string; runId?: string; revision?:number };
   id: string;

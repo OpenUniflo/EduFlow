@@ -14,7 +14,8 @@ const {api,send}=vi.hoisted(()=>({api:vi.fn(),send:vi.fn()}));
 vi.mock("@/shared/api/apiClient",()=>({apiRequest:api}));
 vi.mock("../classroom/client",()=>({classRequest:send,statusText:()=>""}));
 vi.mock("@/features/workflow/editor/v2/AdvicePanel",()=>({AdvicePanel:()=>null}));
-const rows=["accepted","needs_revision","submitted","none"].map((status,i)=>({id:"receipt-"+i,revision:i===3?2:1,status}));
+const rows=["accepted","needs_revision","submitted","none"].map((status,i)=>({id:"receipt-"+i,revision:i===3?2:1,status,
+  review:receiptReview({scope:"class",status,current:true,hasQuestion:true,criteria:["Original"],resultAvailable:true})}));
 
 function Board() {
   const [query]=useSearchParams();
@@ -42,6 +43,20 @@ it("A57 keeps queue counts equal to visible original receipts after version, sta
   expect(filterReviews(rows,new URLSearchParams("receipt=receipt-0&version=2")).total).toBe(0);
 }));
 
+it.each(["platform","class"] as const)("counts a current %s receipt with missing terms as submitted but never pending",scope=>{
+  const row=(id:string,status:string,criteria:string[],current=true)=>({id,status,revision:1,
+    review:receiptReview({scope,current,status,hasQuestion:true,criteria,resultAvailable:true,standardsAvailable:true})});
+  const missing=row("missing","submitted",[]);
+  const filter=(query:string,items=[missing])=>filterReviews(items,new URLSearchParams(query));
+  expect(filter("")).toMatchObject({total:1,submitted:1,accepted:0,pending:0});
+  const ready=row("ready","submitted",["Criterion"]);
+  const items=[missing,ready,row("reviewed","accepted",["Criterion"]),row("old","submitted",["Criterion"],false)];
+  for(const query of ["status=submitted","pending=1","version=1&pending=1"]){
+    expect(filter(query,items)).toMatchObject({visible:[ready],total:1,submitted:1,accepted:0,pending:1});
+    expect(filter(query)).toMatchObject({visible:[],total:0,submitted:0,accepted:0,pending:0});
+  }
+});
+
 it("keeps historical receipts addressable without increasing the current counts or falling back",()=>{
   const review=receiptReview({scope:"action",current:false,status:"submitted",hasQuestion:true,criteria:["Original"],resultAvailable:true});
   const history={id:"previous",status:"submitted",revision:1,review};
@@ -62,15 +77,17 @@ it.each(["platform","class"])("A57 binds feedback to the exact %s task and origi
   send.mockResolvedValue({receipt:{id,status:"needs_revision",feedback:"Retry"}});
   api.mockResolvedValue({});
   const form=(actor:string)=>source==="platform"
-    ? <PersonalGoalReview key={actor} actor={actor} submission={{review,attemptId:id,learnerUserId:"learner",learnerName:"L",courseId:"c",
+    ? <PersonalGoalReview key={actor} actor={actor} submission={{review,resultId:"pending",courseRevision:"original",attemptId:id,learnerUserId:"learner",learnerName:"L",courseId:"c",
       assignmentId:"a",status,criteria:[{rubric:"Original"}]}} onSaved={saved}/>
-    : <SubmissionGrade key={actor} actor={actor} entry={{review,submission:{id,status,runs:[]},versions:[],task:{acceptanceCriteria:["Original"]}} as unknown as ClassSubmission} onSaved={saved}/>;
+    : <SubmissionGrade key={actor} actor={actor} entry={{review,releaseId:"original",submission:{id,status,runs:[]},versions:[],task:{acceptanceCriteria:["Original"]}} as unknown as ClassSubmission} onSaved={saved}/>;
   await render(form("teacher"));
   const change=async(el:HTMLSelectElement|HTMLTextAreaElement,value:string)=>act(async()=>{
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value")!.set!.call(el,value);
     el.dispatchEvent(new Event(el.tagName==="SELECT"?"change":"input",{bubbles:true}));
   });
+  expect(host.querySelector("button")?.disabled).toBe(true);
   await change(host.querySelector("select")!,"需修改");
+  expect(host.querySelector("button")?.disabled).toBe(true);
   await change(host.querySelector("textarea")!,"Sample feedback");
   await render(form("other"));
   expect(host.querySelector("textarea")?.value).toBe("");
@@ -80,8 +97,9 @@ it.each(["platform","class"])("A57 binds feedback to the exact %s task and origi
   await act(async()=>Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="退回修改")!.click());
   expect(saved).toHaveBeenCalledOnce();
   if(source==="platform")expect(JSON.parse(api.mock.calls[0][1].body)).toMatchObject({
-    attemptId:id,judgments:[{rubric:"Original",passed:false,evidence:"Sample feedback"}],
+    attemptId:id,resultId:"pending",courseRevision:"original",requestId:expect.any(String),
+    judgments:[{index:0,rubric:"Original",passed:false,evidence:"Sample feedback"}],
   });
-  else expect(send).toHaveBeenCalledWith("review",{id},{status:"needs_revision",feedback:"Retry",
-    criteria:[{index:0,result:"需修改",note:"Sample feedback"}]});
+  else expect(send).toHaveBeenCalledWith("review",{id},{releaseId:"original",requestId:expect.any(String),feedback:"Retry",
+    judgments:[{index:0,rubric:"Original",passed:false,evidence:"Sample feedback"}]});
 }));

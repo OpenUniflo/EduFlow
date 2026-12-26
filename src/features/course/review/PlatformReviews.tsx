@@ -12,8 +12,8 @@ import type {ReviewDetail,AssignmentSubmissionDetail,AssignmentSubmissionReview}
 import {assignmentStatusPresentation} from "@/shared/learning/assignmentPresentation";
 import {FrozenRunResult} from "@/features/workflow/editor/v2/RunOutput";
 import {Pill} from "@/shared/ui/Pill";
-import {filterReviews} from "./reviewQueue";
-import {ReviewQueueControls,ReviewRecord} from "./ReviewControls";
+import {filterReviews,reviewStatusLabel} from "./reviewQueue";
+import {ReviewQueueControls,ReviewRecord,ReviewFeedback} from "./ReviewControls";
 import "../pages/courseManagement.css";
 
 type SubmissionSnapshot = NonNullable<Extract<AssignmentSubmissionDetail["response"], { kind: "workflow" }>["workflowSnapshot"]>;
@@ -74,7 +74,12 @@ function ReviewSubmissionDetails({submission,accountId,version,selected,reload}:
         <p>{detail.brief?.expectedOutput}</p>
         {detail.termsChanged&&<p>任务已更新。本次批阅沿用提交时的要求。</p>}
       </ReviewRecord>
-      {detail.feedback?.criterionReview?.map((item,i)=><p key={i}>{item.rubric} · {item.passed?"达到":"需修改"} · {item.evidence}</p>)}
+      <ReviewFeedback feedback={detail.feedback}/>
+      {!!detail.recordedProofs?.length && <section aria-label="已记录的独立证明">
+        <h3>已记录的独立证明</h3><ol>{detail.recordedProofs.map(item=>
+          <li key={item.id}><strong>{item.title} · v{item.version}</strong><p>{item.location}</p></li>
+        )}</ol>
+      </section>}
     {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}{snapshot.delivery==="proofs" ? " · 学生提供的本机运行证明" : snapshot.delivery==="results" ? " · 学生提供的选定结果" : snapshot.delivery==="definition" ? " · 学生提供的工作流定义，无需运行" : snapshot.origin === "browser" ? " · 学生提供的本机运行快照" : ""}</p> : null}
     {detail.inputsUnavailableReason && <p>{detail.inputsUnavailableReason}</p>}
     {detail?.inputs?.map(item=><details key={item.input} className="ef-teach-attachment">
@@ -179,7 +184,7 @@ export function PlatformReviews({owner}:{owner:string}) {
             {!version && !queue.version && queue.receipt===null && row.versions?.map(old=>
               <ReviewSubmissionDetails key={old.attemptId} accountId={owner} submission={row} version={old} reload={reload}/>)}
           </div>
-          <Pill tone={presentation.tone}>{presentation.label}</Pill>
+          <Pill tone={presentation.tone}>{reviewStatusLabel(status,review,presentation.label)}</Pill>
         </article>;
       })}
     </div>

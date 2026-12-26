@@ -25,7 +25,7 @@ declare
   access_id uuid;
   first_read timestamptz;
   snapshot jsonb;
-  tasks jsonb := '[{"id":"practice","title":"Sample task"}]';
+  tasks jsonb := '[{"id":"practice","title":"Sample task","acceptanceCriteria":["Complete"]}]';
   item jsonb := jsonb_build_object('id',point,'title','Sample point','description','Sample reading');
 begin
   if exists(select 1 from unnest(array['anon','authenticated']) browser
@@ -542,13 +542,15 @@ begin
       raise exception 'Duplicate answer accepted';
     exception when serialization_failure then null;
     end;
-    perform public.review_class_submission(teacher,submission_key,'needs_revision','Please revise');
+    perform public.review_class_submission(teacher,submission_key,release_key,gen_random_uuid(),'Please revise',
+      '[{"index":0,"rubric":"Complete","passed":false,"evidence":"Please revise"}]');
     submission_key := public.submit_class_artifact(student,delivery_key,release_key,gen_random_uuid(),
       jsonb_set(answer,'{response,text}','"Second"'));
     perform public.withdraw_class_submission(student,submission_key,'panel');
     submission_key := public.submit_class_artifact(student,delivery_key,release_key,gen_random_uuid(),
       jsonb_set(answer,'{response,text}','"Third"'));
-    perform public.review_class_submission(teacher,submission_key,'accepted','Reviewed');
+    perform public.review_class_submission(teacher,submission_key,release_key,gen_random_uuid(),'Reviewed',
+      '[{"index":0,"rubric":"Complete","passed":true,"evidence":"Reviewed"}]');
     if (select count(*) from public.class_task_submissions where delivery_id=delivery_key and artifact_digest is not null) <> 3
       or not exists(select from public.class_task_submissions where delivery_id=delivery_key and artifact=answer and status='needs_revision')
       or not exists(select from public.class_task_submissions where delivery_id=delivery_key and withdrawn_at is not null and artifact#>>'{response,text}'='Second') then
@@ -569,7 +571,7 @@ begin
   if (select count(*) from public.visible_class_deliveries where student_id=student) <> 1 then
     raise exception 'Current grant has no delivery';
   end if;
-  select id into strict delivery_key from public.visible_class_deliveries where student_id=student;
+  select id,release_id into strict delivery_key,release_key from public.visible_class_deliveries where student_id=student;
   insert into public.class_task_submissions(delivery_id,request_id,runs,metrics,reviewed_at,artifact)
     values(delivery_key,gen_random_uuid(),'[]','{}',now(),
       '{"version":1,"workflowId":"sample","revision":1,"pack":{"format":"eduflow.workflow","version":2,
@@ -578,22 +580,33 @@ begin
     raise exception 'An unreviewed submission carried a review timestamp';
   end if;
   begin
-    perform public.review_class_submission(student,submission_key,'accepted','Forged review');
+    perform public.review_class_submission(student,submission_key,release_key,gen_random_uuid(),'Forged review',
+      '[{"index":0,"rubric":"Complete","passed":true,"evidence":"Forged review"}]');
     raise exception 'Non-teacher review allowed';
   exception when insufficient_privilege then null;
   end;
   if exists(select from private.class_review_log where submission_id=submission_key)
     or has_table_privilege('service_role','private.class_review_log','UPDATE')
-    or has_function_privilege('authenticated','public.review_class_submission(uuid,uuid,text,text)','EXECUTE') then
+    or to_regprocedure('public.review_class_submission(uuid,uuid,text,text)') is not null
+    or to_regprocedure('public.review_work_and_standards(uuid,uuid,jsonb,jsonb)') is not null
+    or to_regprocedure('public.supplement_work_proofs(uuid,uuid,uuid,jsonb)') is not null
+    or not has_function_privilege('service_role','public.review_class_submission(uuid,uuid,uuid,uuid,text,jsonb)','EXECUTE')
+    or exists(select from unnest(array['anon','authenticated']) browser where
+      has_function_privilege(browser,'public.review_class_submission(uuid,uuid,uuid,uuid,text,jsonb)','EXECUTE')
+      or has_function_privilege(browser,'public.class_review_details(uuid,uuid)','EXECUTE')) then
     raise exception 'Review log boundary failed';
   end if;
-  perform public.review_class_submission(teacher,submission_key,'accepted','Sample review');
+  perform public.review_class_submission(teacher,submission_key,release_key,gen_random_uuid(),'Sample review',
+      '[{"index":0,"rubric":"Complete","passed":true,"evidence":"Sample review"}]');
   if not exists(select from private.class_review_log l
       join public.class_task_submissions s on s.id=l.submission_id
       join public.class_task_deliveries d on d.id=s.delivery_id
       join public.class_task_releases r on r.id=d.release_id
       where l.submission_id=submission_key and l.reviewer_id=teacher and l.release_id=r.id
         and l.decision=s.status and l.feedback=s.feedback and l.reviewed_at=s.reviewed_at
+        and l.judgments='[{"index":0,"rubric":"Complete","passed":true,"evidence":"Sample review"}]'::jsonb
+        and public.class_review_details(student,submission_key)=l.judgments
+        and public.class_review_details(teacher,submission_key)=l.judgments
         and l.criteria->'acceptanceCriteria' is not distinct from nullif(r.requirements->'acceptanceCriteria','null'::jsonb)) then
     raise exception 'Missing original review context';
   end if;

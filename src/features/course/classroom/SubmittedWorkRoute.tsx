@@ -10,6 +10,7 @@ import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
 import { receiptUrl, teacherSubmissionUrl, receiptTaskKey, submittedWorkUrl, type ClassReceiptSummary } from "./receiptLinks";
 import { SubmittedInputs, SubmittedWorkflow, type ClassReview } from "./SubmittedWorkflow";
 import { SubmissionGrade } from "./SubmissionGrade";
+import {ReviewFeedback} from "../review/ReviewControls";
 
 type Props = {
   owner: string;
@@ -105,6 +106,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       {withdrawal}
       <SubmittedInputs entry={entry}/>
       {submission.selectedResults?<SelectedResults receipt={submission.selectedResults}/>:<p className="cw-answer-text">{submission.response?.text}</p>}
+      {!teacher && <ReviewFeedback feedback={{criterionReview:submission.criterionReview}}/>}
       {teacher && !submission.withdrawn_at
         ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={result.reload}/>
         : submission.feedback && <p>教师评语 · {submission.feedback}</p>}

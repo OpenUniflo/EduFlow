@@ -43,10 +43,10 @@ export function receiptReview(input:{
   const current=input.current && !input.withdrawnAt;
   const access=reviewAccess(input.withdrawnAt,current,input.status==="submitted");
   const labels=Array.isArray(input.criteria)?input.criteria.map(item=>
-    typeof item==="string"?item:item?.rubric):[];
+    typeof item==="string" || input.scope==="class"?item:item?.rubric):[];
   const missing:string[]=[];
   if(!input.hasQuestion)missing.push("原题面");
-  if(!labels.length || labels.some(label=>typeof label!=="string" || !label.trim()))missing.push("原验收标准");
+  if(!labels.length || labels.length>100 || labels.some(label=>typeof label!=="string" || !label.trim()))missing.push("原验收标准");
   if(!input.resultAvailable)missing.push("评价版本");
   const canGrade=access==="grade" && !missing.length;
   const canSupplement=current && !missing.length && !input.termsChanged && !!input.standardsAvailable &&

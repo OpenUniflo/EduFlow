@@ -1,4 +1,4 @@
-import {ReviewState} from "../review/ReviewControls";
+import {ReviewState,ReviewFeedback} from "../review/ReviewControls";
 import {SubmittedCases} from "../practice/SubmittedCases";
 import {inputOrigin} from "../learningPoints/outputContract";
 import { SubmissionVersionSelect } from "./SubmissionVersionSelect";
@@ -26,6 +26,7 @@ export type ClassSubmission = {
   inputs?: {input:string;output_id?:string;task_id?:string;version:number;body:import("../learningPoints/outputSnapshot").OutputSnapshot}[];
   roundNumber?:number;
   versions: { id: string; created_at: string; status: string; withdrawn_at?: string | null; withdrawal_source?: PracticeReceipt["withdrawal_source"] }[];
+  releaseId?:string;
   roundId: string; studentId: string; student: string;
   task: PracticeTask; revision: number;
   submission: PracticeReceipt & { delivery_id: string; response?: {kind:"answer";text:string}; artifact?: import("./workArtifact").WorkArtifact; selectedResults?:import("@/shared/learning/assignmentAttempt").SelectedResultReceipt; runs: PracticeRun[] };
@@ -133,6 +134,7 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
         {teacher&&entry.review?.canGrade&&!entry.submission.withdrawn_at&&<button type="button" onClick={()=>setPanel("grade")}>填写教师反馈</button>}
       </>}/>}
     {!entry.historyOnly && panel === "materials" && (artifact ? <PublicTaskContent task={entry.task}/> : <TaskBrief task={entry.task}/>)}
+    {panel==="grade" && !teacher && <ReviewFeedback feedback={{criterionReview:entry.submission.criterionReview}}/>}
     {panel === "grade" && (entry.submission.withdrawn_at ? <div className="cw-grade-form"><strong>已撤回 · 撤回前{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div> : grade ? <TrialContext.Provider value={trialTrace}>{grade}</TrialContext.Provider> : <div className="cw-grade-form"><strong>{statusText(entry.submission.status)}</strong>
       {entry.submission.feedback && <p className="cw-feedback-text">{entry.submission.feedback}</p>}</div>)}

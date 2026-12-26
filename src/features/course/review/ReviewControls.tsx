@@ -1,5 +1,7 @@
 import {useSearchParams} from "react-router-dom";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
+import {reviewDecision,type ReviewCriterion} from "@/shared/learning/reviewDecision";
+import {assignmentReviewCriteria,type AssignmentFeedback} from "@/shared/learning/assignmentAttempt";
 import type {ReviewItem} from "./reviewQueue";
 
 export function ReviewStatus({value,includeMissing=false}:{value:string;includeMissing?:boolean}) {
@@ -29,6 +31,7 @@ type Judgment={result:string;note:string};
 type GradeDraft={feedback:string;judgments:Record<number,Judgment>};
 export function useGradeDraft(actor:string,id:string) {
   const draftKey = "eduflow-review:" + actor + ":" + id;
+  const lastRequest=useRef<{key:string;requestId:string}|undefined>(undefined);
   const [draft,setDraft]=useState<GradeDraft>(()=>{
     try{
       const raw=JSON.parse(sessionStorage.getItem(draftKey)??"null");
@@ -45,10 +48,42 @@ export function useGradeDraft(actor:string,id:string) {
   function update(index:number,changes:Partial<Judgment>){
     setDraft(p=>({...p,judgments:{...p.judgments,[index]:{...(p.judgments[index]??{result:"",note:""}),...changes}}}));
   }
-  return {draft,setDraft,update,clear:()=>{
+  function requestId(payload:unknown){
+    const key=JSON.stringify([draftKey,payload]);
+    if(lastRequest.current?.key!==key)lastRequest.current={key,requestId:crypto.randomUUID()};
+    return lastRequest.current.requestId;
+  }
+  function decision(criteria:ReviewCriterion[]=[]){
+    return reviewDecision(criteria,criteria.map((criterion,index)=>{
+      const item=draft.judgments[index];
+      return {...criterion,index,passed:item?.result==="达到"?true:item?.result==="需修改"?false:undefined,evidence:item?.note};
+    }));
+  }
+  return {draft,setDraft,update,decision,requestId,clear:()=>{
+    lastRequest.current=undefined;
     try{sessionStorage.removeItem(draftKey);}catch{/* No tab storage. */}
     setDraft({feedback:"",judgments:{}});
   }};
+}
+
+export function ReviewFeedback({feedback}:{feedback?:AssignmentFeedback}){
+  const items=assignmentReviewCriteria(feedback);
+  if(!items.length)return null;
+  return <section aria-label="分项反馈"><h3>分项反馈</h3>
+    <ol>{items.map((item,index)=><li key={index}>
+      <strong>{item.criterion} · {item.passed?"达到":"需修改"}</strong><p>{item.reason}</p>
+    </li>)}</ol>
+  </section>;
+}
+
+export function ReviewSave({decision,busy,disabled,onClick,platform=false}:{
+  decision:ReturnType<typeof reviewDecision>;busy:boolean;disabled?:boolean;onClick?():void;platform?:boolean;
+}){
+  return <button className={platform?"ef-ui-btn ef-ui-btn--primary":"cw-primary"} type={onClick?"button":"submit"}
+    disabled={busy || disabled || !decision} onClick={onClick}>
+    {busy?"保存中…":!decision?"请完成全部分项判定和依据":decision.status==="needs_revision"?"退回修改":
+      platform?"通过并保存分项评价":"通过作业"}
+  </button>;
 }
 
 export function ReviewCriteria({criteria,form,required=false,editable=true}:{

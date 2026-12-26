@@ -109,6 +109,18 @@ async function call(
   assert.equal(status, expected);
   return result;
 }
+async function classDecision(teacher:string,receipt:string,passed:boolean,feedback:string){
+  const original=await call(teacher,"submission",receipt);
+  assert.ok(original.releaseId && original.task.acceptanceCriteria.length);
+  return {requestId:crypto.randomUUID(),releaseId:original.releaseId,feedback,
+    judgments:original.task.acceptanceCriteria.map((rubric:string,index:number)=>({index,rubric,passed,evidence:feedback}))};
+}
+async function platformDecision(teacher:string,attemptId:string,rubric:string,passed:boolean,evidence:string){
+  const {submission}=await call(teacher,"learning",{reviewAttemptId:attemptId});
+  assert.equal(submission.criteria[0].rubric,rubric);
+  return {action:"review-personal-goal",requestId:crypto.randomUUID(),attemptId,
+    resultId:submission.resultId,courseRevision:submission.courseRevision??null,judgments:[{index:0,rubric,passed,evidence}]};
+}
 import save from "../../../api/_handlers/course-authoring";
 import {
   emptyCourseAuthoringDraft,
@@ -224,10 +236,10 @@ async function run() {
         return result.id;
       }
       const first=await submit("After recovery");
-      await call(teacher,"review",first,{status:"needs_revision",feedback:"Please revise"});
+      await call(teacher,"review",first,await classDecision(teacher,first,false,"Please revise"));
       const second=await submit("After revision");
       assert.notEqual(first,second);
-      await call(teacher,"review",second,{status:"accepted",feedback:"Reviewed again"});
+      await call(teacher,"review",second,await classDecision(teacher,second,true,"Reviewed again"));
       assert.equal((await call("second-login","withdraw",undefined,{id:second})).withdrawn,true);
     }else{
       assert.equal(task.latest.status,"needs_revision");
@@ -552,7 +564,7 @@ async function run() {
         const status = delivery.latest?.status;
         const roster=await call(teacher,"roster",group.id);
         const {filterReviews}=await import("../../../src/features/course/review/reviewQueue");
-        const counted=filterReviews(roster.rows.map(row=>({id:row.latest?.id??"",status:row.latest?.status??"none",revision:row.version})),new URLSearchParams());
+        const counted=filterReviews(roster.rows.map(row=>({id:row.latest?.id??"",status:row.latest?.status??"none",revision:row.version,review:row.latest?.review})),new URLSearchParams());
         assert.deepEqual([counted.submitted,counted.accepted,counted.pending],[group.submitted,group.accepted,group.pending]);
         if(delivery.latest) {
           const chosen=filterReviews(counted.visible,new URLSearchParams({receipt:delivery.latest.id}));
@@ -620,18 +632,21 @@ async function run() {
     }
     await checkCounts(3, 0);
     await call(teacher,"review",receipt.id,{status:"accepted",feedback:"Mismatch",criteria:[{index:0,result:"需修改",note:"Incomplete"}]},422);
-    await call(teacher, "review", receipt.id, {
-      status: "needs_revision",
-      feedback: "Revise",
-    });
+    const revise=await classDecision(teacher,receipt.id,false,"Revise");
+    await call(teacher,"review",receipt.id,{status:"accepted",feedback:"No item decisions"},422);
+    const savedRevision=await call(teacher,"review",receipt.id,revise);
+    assert.deepEqual(await call(teacher,"review",receipt.id,revise),savedRevision);
+    await call(teacher,"review",receipt.id,{...revise,feedback:"Changed"},409);
+    assert.deepEqual((await call(student,"own-submission",receipt.id)).submission.criterionReview,revise.judgments);
     await checkCounts(2, 0);
     const next = await call(student, "submit", id, {
       ...payload,
       requestId: crypto.randomUUID(),
     });
     await checkCounts(3, 0);
+    const concurrentReview=await classDecision(teacher,next.id,true,"Concurrent review");
     const [reviewRace,withdrawRace] = await Promise.all([
-      call(teacher,"review",next.id,{status:"accepted",feedback:"Concurrent review"},[200,409]),
+      call(teacher,"review",next.id,concurrentReview,[200,409]),
       call("second-login","withdraw",undefined,{id:next.id}),
     ]);
     assert.equal(withdrawRace.withdrawn,true);
@@ -644,7 +659,7 @@ async function run() {
       teacher,
       "review",
       next.id,
-      { status: "accepted", feedback: "Late" },
+      {...concurrentReview,requestId:crypto.randomUUID(),feedback:"Late"},
       409,
     );
     const { receipts } = await call(student, "my-receipts");
@@ -659,17 +674,15 @@ async function run() {
       ...payload,
       requestId: crypto.randomUUID(),
     });
+    const finalReview=await classDecision(teacher,final.id,true,"Reviewed");
     await call(
       other,
       "review",
       final.id,
-      { status: "accepted", feedback: "Forbidden" },
+      {...finalReview,feedback:"Forbidden"},
       404,
     );
-    await call(teacher, "review", final.id, {
-      status: "accepted",
-      feedback: "Reviewed",
-    });
+    await call(teacher,"review",final.id,finalReview);
     assert.equal((await call(student, "my-receipts")).receipts.length, 5);
     await checkCounts(3, 1);
     console.log(
@@ -860,10 +873,7 @@ async function run() {
     assert.equal(firstRound.length, 3);
     const returned = firstRound.find((entry) => entry.id !== id);
     const firstRelease = await call(student, "delivery", returned.id);
-    await call(teacher, "review", returned.latest.id, {
-      status: "needs_revision",
-      feedback: "Old round feedback",
-    });
+    await call(teacher,"review",returned.latest.id,await classDecision(teacher,returned.latest.id,false,"Old round feedback"));
     const secondRound = {
       ...publication,
       mode: "new-round",
@@ -973,7 +983,8 @@ async function run() {
     const fallback = (await call(student,"mine")).deliveries.find(d=>d.id===id);
     assert.equal(fallback.latest.id,receipt.id);
     assert.equal(fallback.latest.status,"needs_revision");
-    await call(teacher,"review",final.id,{status:"needs_revision",feedback:"Late"},409);
+    await call(teacher,"review",final.id,{...finalReview,requestId:crypto.randomUUID(),feedback:"Late",
+      judgments:finalReview.judgments.map(item=>({...item,passed:false}))},409);
     console.log("PASS A06 and A07 reviewed submission withdrawn, prior revision restored with feedback intact");
     query(
       "delete from public.teaching_class_members where class_id='" +
@@ -1097,7 +1108,7 @@ async function run() {
       assert.equal((await detail(index)).latest,null);
     }
     await requiresOutput(2);
-    await call(teacher,"review",stageReceipt.id,{status:"accepted",feedback:"Reviewed"});
+    await call(teacher,"review",stageReceipt.id,await classDecision(teacher,stageReceipt.id,true,"Reviewed"));
     const unlocked=await detail(1);
     assert.equal(unlocked.blocked,null);
     await call("second-login","start",unlocked.id,{releaseId:unlocked.releaseId});
@@ -1584,7 +1595,7 @@ async function run() {
     if (compareScopesOnly) {
       const {observeThreeScopes}=await import("./three-scopes");
       const pin={revisionId:practicePoint+":r1",title:"Practice",description:"",supplement:""};
-      await observeThreeScopes({call,query,student,teacher,course:standalone,task:practiceId,
+      await observeThreeScopes({call,query,classDecision,platformDecision,student,teacher,course:standalone,task:practiceId,
         point:practicePoint,state:{...emptyCourseAuthoringDraft(standalone),pointReferences:{[practicePoint]:pin}},
         runtime,route:standaloneRoute,recordCount});
       return;
@@ -1598,8 +1609,7 @@ async function run() {
       if(passed) await call(student,"learning",null,{...publicPractice,action:"start-assignment"});
       const answer=await call(student,"learning",null,{...publicPractice,action:"submit-assignment",
         response:{kind:"answer",text:passed?"Revision":"Initial"},idempotencyKey:crypto.randomUUID()});
-      await call(teacher,"learning",null,{action:"review-personal-goal",attemptId:answer.attemptId,
-        judgments:[{rubric:"Complete",passed,evidence:"Reviewed"}]});
+      await call(teacher,"learning",null,await platformDecision(teacher,answer.attemptId,"Complete",passed,"Reviewed"));
       assert.equal(recordCount(),"0");
     }
     const onPlatform=await call(student,"learning",{assignmentId:practiceId},undefined,200,standalone);
@@ -1648,7 +1658,7 @@ async function run() {
       const receipt=await call(student,"submit",assigned.id,{releaseId:assigned.releaseId,requestId:crypto.randomUUID(),
         artifact:{version:2,response:{kind:"answer",text:status==="accepted"?"Second":"First"}}});
       practiceReceipts.push(receipt.id);
-      await call(teacher,"review",receipt.id,{status,feedback:"Checked"});
+      await call(teacher,"review",receipt.id,await classDecision(teacher,receipt.id,status==="accepted","Checked"));
       assert.equal(recordCount(),"0");
     }
     const studentWorks=(await call("second-login","my-receipts")).receipts;
@@ -1747,8 +1757,7 @@ async function run() {
     assert.equal(replay.submittedAt,historicalSubmission.submittedAt);
     assert.equal(replay.evaluatedAt,historicalSubmission.evaluatedAt);
     await call(student,"learning",null,{...resubmit,response:{kind:"answer",text:"Conflict"}},409);
-    const oldGrade={action:"review-personal-goal",attemptId:historicalSubmission.attemptId,
-      judgments:[{rubric:"Complete",passed:true,evidence:"Frozen work"}]};
+    const oldGrade=await platformDecision(teacher,historicalSubmission.attemptId,"Complete",true,"Frozen work");
     const oldPreview=await call(teacher,"learning",{reviewAttemptId:historicalSubmission.attemptId},undefined,200,standalone);
     assert.equal(oldPreview.submission.courseRevision,released.revision);
     assert.equal(oldPreview.submission.assignmentTitle,"Practice");
@@ -1757,8 +1766,9 @@ async function run() {
     await call(other,"learning",{reviewAttemptId:historicalSubmission.attemptId},undefined,404,standalone);
     await call(other,"learning",null,oldGrade,403);
     assert.equal((await call(other,"learning",null,undefined,200,standalone)).submissions.length,0);
-    await call(teacher,"learning",null,oldGrade);
-    assert.equal((await call(teacher,"learning",null,oldGrade,409)).error.code,"invalid_rubric_judgments");
+    const savedGrade=await call(teacher,"learning",null,oldGrade);
+    assert.deepEqual(await call(teacher,"learning",null,oldGrade),savedGrade);
+    assert.equal((await call(teacher,"learning",null,{...oldGrade,requestId:crypto.randomUUID()},409)).error.code,"invalid_rubric_judgments");
     assert.equal(recordCount(),"0");
     const {activityScope}=await import("../../../src/shared/learning/courseGroups");
     const records=(history="0",activity=activityScope(standalone,practiceId))=>call("second-login","records",{history,activity,limit:"50",tz:"Asia/Shanghai"},undefined,200,standalone);
@@ -1958,9 +1968,10 @@ async function run() {
     assert.equal((await call(student,"learning",null,submit)).attemptId,platformReceipt.attemptId);
     const withdraw={...platformContext,action:"withdraw-attempt",attemptId:platformReceipt.attemptId,source:"panel"};
     await call(stranger,"learning",null,withdraw,404);
-    const evaluate=(attemptId,passed)=>({action:"review-personal-goal",attemptId,judgments:[{rubric:"Sample rubric",passed,evidence:"Sample feedback"}]});
+    const evaluate=(attemptId,passed)=>platformDecision(teacher,attemptId,"Sample rubric",passed,"Sample feedback");
+    const pendingReview=await evaluate(platformReceipt.attemptId,true);
     const [platformReview,platformWithdrawal]=await Promise.all([
-      call(teacher,"learning",null,evaluate(platformReceipt.attemptId,true),[200,404]),
+      call(teacher,"learning",null,pendingReview,[200,404]),
       call("second-login","learning",null,withdraw),
     ]);
     assert.equal(platformWithdrawal.withdrawn,true);
@@ -1973,7 +1984,7 @@ async function run() {
     console.log("PASS A07 platform concurrent review and withdrawal",platformReview.status===200?"review first":"withdrawal first");
     await call(student,"learning",null,submit,409);
     assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}' and node_id='${source}'`),"0");
-    await call(teacher,"learning",null,evaluate(platformReceipt.attemptId,true),404);
+    await call(teacher,"learning",null,pendingReview,404);
     const sendAgain=()=>call(student,"learning",null,{...submit,idempotencyKey:crypto.randomUUID()});
     await call(student,"learning",null,start);
     const secondPractice=await sendAgain();
@@ -1984,10 +1995,10 @@ async function run() {
     assert.equal(frozenPractice.assignmentTitle,"Exercise");
     assert.equal(frozenPractice.termsChanged,true);
     assert.equal(frozenPractice.criteria[0].rubric,"Sample rubric");
-    const badJudgment=evaluate(secondPractice.attemptId,true);
+    const badJudgment=await evaluate(secondPractice.attemptId,true);
     badJudgment.judgments[0].rubric="New rubric";
     assert.equal((await call(teacher,"learning",null,badJudgment,409)).error.code,"invalid_rubric_judgments");
-    await call(teacher,"learning",null,evaluate(secondPractice.attemptId,false));
+    await call(teacher,"learning",null,await evaluate(secondPractice.attemptId,false));
     const gradedOld=await listPractice();
     assert.equal(gradedOld.feedback.criterionReview[0].rubric,"Sample rubric");
     assert.equal(gradedOld.status,"needs_revision");
@@ -2040,7 +2051,7 @@ async function run() {
       assert.match(assistant.prerequisiteBlock,reason);
     }
     await platformLocked(/通过前置/);
-    await call(teacher,"learning",null,evaluate(thirdPractice.attemptId,true));
+    await call(teacher,"learning",null,await evaluate(thirdPractice.attemptId,true));
     await call("second-login","learning",null,startNext);
     assert.equal((await call(student,"platform-context",{task:successor},undefined,200,platform)).prerequisiteBlock,null);
     assert.equal((await check()).previous.status,"accepted");
@@ -2327,7 +2338,7 @@ async function run() {
     console.log("PASS prior unassessed acceptance cannot award mastery after adding coverage");
     await call(student,"learning",null,{...start,repeatAttemptId:thirdPractice.attemptId});
     const assessedPractice=await sendAgain();
-    await call(teacher,"learning",null,evaluate(assessedPractice.attemptId,true));
+    await call(teacher,"learning",null,await evaluate(assessedPractice.attemptId,true));
     assert.equal(query(`select public.recompute_knowledge_mastery('${student}','${source}','${platform}')`),"t");
     assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}' and node_id='${source}' and status='mastered'`),"1");
     // Replacing the assessment link with a placement changes future grading
@@ -2513,10 +2524,10 @@ async function run() {
     const direct=await handIn(delivered[0]);
     const held=await handIn(delivered[1]);
     await compareScopes(["已完成","待评价"]);
-    await call(teacher,"review",held.id,{status:"needs_revision",feedback:"Revise"});
+    await call(teacher,"review",held.id,await classDecision(teacher,held.id,false,"Revise"));
     await compareScopes(["已完成","需修改"]);
     const again=await handIn(delivered[1]);
-    await call(teacher,"review",again.id,{status:"accepted",feedback:"OK"});
+    await call(teacher,"review",again.id,await classDecision(teacher,again.id,true,"OK"));
     await compareScopes(["已完成","已完成"]);
     await call(student,"withdraw",undefined,{id:direct.id});
     await compareScopes(["本课待补实践","已完成"]);
@@ -2597,9 +2608,9 @@ async function run() {
       await assignPoint(independentPoint,"accepted",true,process.env.recovery_course);
     }
     const {checkTemplateRounds} = await import("./template-rounds");
-    await checkTemplateRounds(call, query, data);
+    await checkTemplateRounds(call, query, data, classDecision);
     const {checkCopyIsolation}=await import("./copy-isolation");
-    await checkCopyIsolation(call,query,data,independentPoint,mapReading);
+    await checkCopyIsolation(call,query,data,independentPoint,mapReading,classDecision);
     const {checkReferenceUpgrade}=await import("./reference-upgrade");
     await checkReferenceUpgrade(call,query,data);
     const {checkCopyMicro}=await import("./copy-micro");
