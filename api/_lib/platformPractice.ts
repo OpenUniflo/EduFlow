@@ -78,6 +78,8 @@ export async function practiceStates(client:SupabaseClient,actor:string,course:s
 
 export function practiceFactsById(rows:PracticeState[]){
   return Object.fromEntries(rows.map(row=>[String(row.assignment_id),{
+    revision:typeof row.revision==="string"?row.revision:undefined,
+    startedAt:typeof row.started_at==="string"?row.started_at:undefined,
     submittedAt:typeof row.submitted_at==="string"?row.submitted_at:undefined,
     acceptedAt:typeof row.accepted_at==="string"?row.accepted_at:undefined,
     completion:row.completion,status:String(row.status),

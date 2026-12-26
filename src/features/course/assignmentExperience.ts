@@ -18,6 +18,7 @@ export function courseAssignmentEligibility(runtime: CourseRuntimeData, assignme
   const status=(id:string)=>practiceStatus(courseState?.assignmentStates[id],runtime.revision,tasks.get(id)?.completionCriterion);
   const edges = graph?.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(runtime.course.id)?[e]:[]) ?? [];
   const scope = graph && coursePositions({
+    release:runtime.course.id,targetKnowledge:runtime.targetKnowledge,editionMap:runtime.editionMap,
     revision:runtime.revision,taskFacts:courseState?.assignmentStates,
     readings:positionReadings(runtime.editionMap,runtime.revision,courseState?.readingResults),
     ids:[...nodes],knowledge:statuses,assignments:runtime.assignments,coverages:runtime.assignmentCoverages,

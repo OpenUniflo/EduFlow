@@ -1,13 +1,13 @@
 import {practiceStates,practiceFactsById} from "./platformPractice.js";
 import {editionReadings} from "./platformReading.js";
 import {learnerEdition} from "./platformEdition.js";
-import {nextRequiredTask,operationWait} from "../../src/shared/learning/courseFrontier.js";
+import {pointAction} from "../../src/shared/learning/courseFrontier.js";
 import { planCPreview } from "./planCPreview.js";
 import {courseMicroScope} from "./segmentMicro.js";
 import {coursePositions} from "../../src/features/learning/state/pointProgress.js";
 import {practiceCriterion} from "../../src/shared/learning/assignmentCompletion.js";
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
-import {assignmentFields} from "./practicePlacement.js";
+import {assignmentFields,originalKnowledgeTargets} from "./practicePlacement.js";
 import { readPersonalLearning } from "./personalLearning.js";
 import { readPersonalCourseRoute } from "./personalCourseRoute.js";
 import { createHash } from "node:crypto";
@@ -101,7 +101,9 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
   }));
   const coverages = assignments.map(item=>({...item,assignmentId:item.id}));
   const knowledge = new Map(states.map(row=>[text(row,"node_id"),text(row,"status")]));
-  const scope = coursePositions({ revision:edition?.revision,readings:await editionReadings(userId,edition), ids:nodeIds, edges:route.prerequisiteEdges, knowledge, micro,
+  const [readings,targetKnowledge]=await Promise.all([editionReadings(userId,edition),originalKnowledgeTargets(client,courseId,edition)]);
+  const scope = coursePositions({actor:userId,release:courseId,revision:edition?.revision,editionMap:edition?.course_map,
+    readings,targetKnowledge,ids:nodeIds,edges:route.prerequisiteEdges,knowledge,micro,
     assignments:tasks, coverages, statuses:assignmentStatuses,taskFacts:facts });
   const routeAssignments = projectRouteAssignments({
     orderedNodeIds: nodeIds,
@@ -126,13 +128,12 @@ export async function readNavigationDecision(client: SupabaseClient, userId: str
     knowledgeStatuses: Object.fromEntries(states.map((row) => [text(row, "node_id"), text(row, "status") as NavigationKnowledgeStatus])),
     microPaths,enforceRequiredMicro,
     completedMicroPathIds: [...completedPaths],
-    ...(scopedNodeIds.length ? { coursePoints:Object.fromEntries(scopedNodeIds.map(id=>[id,{
-      inProgress:scope.positions.get(id)?.inProgress,readingDue:scope.positions.get(id)?.readingDue,
-      nextTaskId:nextRequiredTask(scope.positions.get(id)!,routeAssignments),
-      wait:scope.blocked.has(id)?"prerequisite":operationWait(scope.positions.get(id)!,task=>
-        routeAssignments.some(item=>item.assignmentId===task && item.eligibility.canStart)),
-      completed:scope.completed.has(id), optional:scope.positions.get(id)!.optional, blockedBy:[...scope.sources.get(id)??[]].sort(),
-    }])) } : {}),
+    ...(scopedNodeIds.length ? { coursePoints:Object.fromEntries(scopedNodeIds.map(id=>{
+      const point=scope.positions.get(id)!;
+      const {taskId,wait}=pointAction(point,scope.blocked.has(id),routeAssignments);
+      return [id,{inProgress:point.inProgress,readingDue:point.readingDue,nextTaskId:taskId,wait,
+        completed:point.complete,optional:point.optional,blockedBy:[...scope.sources.get(id)??[]].sort()}];
+    })) } : {}),
     assignments,
     assignmentOutcomes: outcomes,
     materials: (() => { const order = new Map(materialsRows.map((row) => [text(row, "id"), Number(row.display_order)])); return materialCoverageRows.map((row) => ({ id: text(row, "material_id"), nodeId: text(row, "node_id"), order: order.get(text(row, "material_id")) ?? 0 })); })()

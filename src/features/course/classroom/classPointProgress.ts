@@ -1,8 +1,7 @@
 import {issuedEligibility,issuedPracticeRules} from "./issuedPractice.js";
 import {classPracticeFacts,issuedDependencyStatus,positionRule,practicePositions,type ClassPracticeDelivery} from "./classPracticeFacts.js";
-import {courseFrontier,nextRequiredTask,operationWait,type CourseWait} from "../../../shared/learning/courseFrontier.js";
-import { teachingGaps } from "../../../shared/learning/teachingPrerequisites.js";
-import { evaluateCoursePoint } from "../../learning/state/pointProgress.js";
+import {courseFrontier,pointAction,type CourseWait} from "../../../shared/learning/courseFrontier.js";
+import { applyCourseGates,evaluateCoursePoint,pointTimes,type CoursePosition } from "../../learning/state/pointProgress.js";
 import type { ClassCourseMap } from "./courseMap.js";
 import type { CourseAccess, PointTimes } from "./courseRelease.js";
 import { deliveriesForEdition,deliveriesForTask,type IssueScope } from "../../../shared/learning/deliveryVersion.js";
@@ -12,7 +11,7 @@ export type PointDelivery = ClassPracticeDelivery & IssueScope & {
 };
 
 /** Apply course requirements without altering acquired shared knowledge.
- * Legacy knowledge records remain the base gate for referenced learning points.
+ * Knowledge-only credit requires an original, server-verified grant.
  * Never send unissued task identifiers or requirements to the learner. */
 export function classPointProgress(
   actor:string, grant:CourseAccess, snapshot:ClassCourseMap, rows:readonly PointDelivery[],
@@ -23,7 +22,7 @@ export function classPointProgress(
   const resolveActions:((blocked:ReadonlySet<string>)=>void)[]=[];
   const waits=new Map<string,CourseWait>();
   const selected=deliveriesForEdition(rows,grant.revision,currentRevision);
-  const learned=new Set<string>();
+  const raw=new Map<string,CoursePosition>();
   const learning=new Set<string>();
   const optional=new Set<string>();
   const pending=new Set<string>();
@@ -74,19 +73,22 @@ export function classPointProgress(
         status:facts.status,submittedAt:facts.submittedAt,acceptedAt:facts.acceptedAt,withdrawn:facts.withdrawn,
         unverified:facts.unverified,criterion:facts.rule.criterion };
     });
-    const requiredPaths=paths.filter(path=>path.required);
+    const missingMicro=nodes.some(n=>n.requiredBaseMicro) && !paths.some(p=>p.required && !p.sourceCourseId) ||
+      snapshot.courseMicro?.some(m=>m.pointId===pointId && m.required && !paths.some(p=>p.sourceCourseId===grant.courseId &&
+        p.id===m.id && p.revision===m.revision && p.required));
+    const prior=grant.knowledgeRequirements?.[pointId];
     const completedAt=grant.readings?.[pointId];
     const position=evaluateCoursePoint({
       pointId,actor,release:grant.id,revision:String(grant.revision),grantedAt:Date.parse(grant.publishedAt),
-      legacyKnowledge:shared || (tasks.length>0 && tasks.every(t=>!t.required && !t.practiceOnly)),
+      legacyKnowledge:shared && !snapshot.teaching && (prior==="unknown"?"unknown":prior==="required"),
+      microIssue:missingMicro?"unavailable":undefined,
       knowledge:acquired.has(pointId) ? mastered.has(pointId) ? "mastered" : "learned" : undefined,
       tasks:issued,paths,reading:reading?{complete:completedAt!==undefined,completedAt}:undefined,
     });
-    if(position.times)times.set(pointId,position.times);
-    if(position.complete)learned.add(pointId);
+    raw.set(pointId,position);
     resolveActions.push(blocked=>{
       if(blocked.has(pointId))return;
-      const available=nextRequiredTask(position,issued.map(item=>{
+      const {taskId,wait}=pointAction(position,false,issued.map(item=>{
         const ids=[...(targets.get(item.id)??[])];
         const gate=check(ids,blocked,item.practiceOnly?item.id:undefined);
         const prerequisites=dependencies.filter(d=>d.targetAssignmentId===item.id && d.strength==="hard");
@@ -97,11 +99,8 @@ export function classPointProgress(
             d.sourceAssignmentId,item.row,rows,grant.revision)),
         })};
       }));
-      if(available)readyTasks.set(pointId,available);
-      const wait=operationWait(position,id=>id===available);
-      if(position.microDue && !requiredPaths.some(p=>p.available && p.completedAt===undefined) && !position.readingDue)
-        waits.set(pointId,"unavailable");
-      else if(wait)waits.set(pointId,wait);
+      if(taskId)readyTasks.set(pointId,taskId);
+      if(wait)waits.set(pointId,wait);
     });
     if (position.pending) pending.add(pointId);
     if (position.returned) returned.push(pointId);
@@ -110,20 +109,18 @@ export function classPointProgress(
       if (position.practiceDue) practiceDue.push(pointId);
     }
     if (position.review) awaitingReview.add(pointId);
-    if (position.inProgress) learning.add(pointId);
     if (position.optional) optional.add(pointId);
   }
-  const {blocked}=teachingGaps(snapshot.relations??[],{
-    completed:learned,mastered,accepted,external:grant.externalBlocks,
+  const {blocked,completed:learned,positions:current}=applyCourseGates(raw,snapshot.relations??[],{
+    mastered,accepted,external:grant.externalBlocks,
   });
-  for (const resolve of resolveActions)resolve(blocked);
-  for (const id of blocked) {
-    waits.set(id,"prerequisite");
-    learned.delete(id);
-    const baseCompletedAt=times.get(id)?.baseCompletedAt;
-    if (baseCompletedAt===undefined) times.delete(id);
-    else times.set(id,{baseCompletedAt});
+  for(const [pointId,position] of current){
+    if(position.inProgress)learning.add(pointId);
+    const clock=pointTimes(position);
+    if(clock)times.set(pointId,clock);
   }
+  for (const resolve of resolveActions)resolve(blocked);
+  for (const id of blocked)waits.set(id,"prerequisite");
   const nextPointId=courseFrontier([...points.keys()].map(id=>({
     id,complete:learned.has(id),optional:optional.has(id),wait:waits.get(id),
   }))).current?.id;

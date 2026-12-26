@@ -11,7 +11,8 @@ export type IssuedMicro = {
 
 /** A course grant has no assignment ID, work or receipt. */
 export type CourseAccess = Pick<StudentDelivery,
-  "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { externalBlocks?:string[]; readings?:Record<string,number>; micro?:IssuedMicro[] };
+  "id" | "courseId" | "classId" | "courseTitle" | "className" | "revision" | "publishedAt"> & { externalBlocks?:string[]; readings?:Record<string,number>; micro?:IssuedMicro[];
+    knowledgeRequirements?:Record<string,"required"|"unknown"> };
 
 /** Only author-visible, executable Micro paths count. A bare attachment
  * or an excluded draft task cannot make an empty position publishable. */
@@ -124,16 +125,17 @@ export function positionIssues(points:readonly ReleasePoint[], relations:readonl
   return [...issues];
 }
 
-export type PointTimes = {baseCompletedAt?:number; completedAt?:number; recognizedAt?:number};
+export type PointTimes = {baseCompletedAt?:number; completedAt?:number; recognizedAt?:number;
+  baseTimeUnknown?:boolean;completionTimeUnknown?:boolean};
 
 export function pointTimeLabel(times?:PointTimes) {
   if(!times) return "";
   const format=(value:number)=>new Date(value).toLocaleString("zh-CN",{hour12:false});
   const {baseCompletedAt,completedAt,recognizedAt}=times;
   return [
-    baseCompletedAt!==undefined && baseCompletedAt!==completedAt ? "基础学习完成于 "+format(baseCompletedAt) : "",
-    completedAt!==undefined ? "完成于 "+format(completedAt) : "",
-    recognizedAt!==undefined ? "本课认定于 "+format(recognizedAt) : completedAt!==undefined?"本课认定时间依据不足":"",
+    baseCompletedAt!==undefined ? "基础学习完成于 "+format(baseCompletedAt) : times.baseTimeUnknown?"基础完成时间依据不足":"",
+    completedAt!==undefined ? "完成于 "+format(completedAt) : times.completionTimeUnknown?"本课完成时间依据不足":"",
+    recognizedAt!==undefined ? "本课认定于 "+format(recognizedAt) : completedAt!==undefined || times.completionTimeUnknown?"本课认定时间依据不足":"",
   ].filter(Boolean).join(" · ");
 }
 

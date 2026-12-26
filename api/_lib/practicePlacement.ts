@@ -17,21 +17,33 @@ export function assignmentFields(fields:string) {
 
 type PracticeRead={edition?:PlatformEdition;states:PracticeState[]};
 
+/** The selected edition owns its targets. Never refill an old edition from
+ * the live catalog. Only pre-edition courses use the learner's RLS query. */
+export async function originalKnowledgeTargets(client:SupabaseClient,courseId:string,edition?:PlatformEdition){
+  if(edition?.course_map || !planCPreview())return;
+  const rows=edition ? edition.content.course_target_knowledge??[] :
+    await allRows(client.from("course_target_knowledge").select("course_id,knowledge_id,required")
+      .eq("course_id",courseId).order("knowledge_id"),"Read original course targets");
+  return rows.map(row=>({courseId:String(row.course_id),nodeId:String(row.knowledge_id),required:row.required===true}));
+}
+
 /** Scope comes from the selected server route. Only read facts visible to the learner. */
 export async function routePointAccess(client:SupabaseClient,userId:string,courseId:string,
   route: Pick<SelectedRoute,"selectedNodeIds"|"prerequisiteEdges">,
   states: readonly Record<string,unknown>[],read?:PracticeRead) {
   const edition=read ? read.edition : await learnerEdition(client,userId,courseId);
   const ids = [...route.selectedNodeIds];
-  const [tasks,coverages,statuses,micro] = await Promise.all([
+  const [tasks,coverages,statuses,micro,targetKnowledge] = await Promise.all([
     edition?.content.course_assignments ?? allRows(client.from("course_assignments").select(assignmentFields("id"))
       .eq("course_id",courseId).order("id"),"Practice positions"),
     edition?.content.assignment_coverages ?? allRows(client.from("assignment_coverages").select("assignment_id,node_id,required")
       .eq("course_id",courseId).order("id"),"Practice coverage"),
     read?.states??practiceStates(client,userId,courseId,edition),
     readSegmentMicro(client,userId,courseId,ids,edition?.revision),
+    originalKnowledgeTargets(client,courseId,edition),
   ]);
   return coursePositions({ revision:edition?.revision,readings:await editionReadings(userId,edition),
+    actor:userId,release:courseId,editionMap:edition?.course_map,targetKnowledge,
     ids, edges:route.prerequisiteEdges, micro,taskFacts:practiceFactsById(statuses),
     knowledge:new Map(states.map(row=>[String(row.node_id),String(row.status)])),
     statuses:new Map(statuses.map(row=>[String(row.assignment_id),String(row.status)])),

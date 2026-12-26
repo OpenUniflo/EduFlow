@@ -155,7 +155,8 @@ it("shares course-scoped counts across Atlas, My and route without changing glob
   const {buildMyCourses}=await import("@/features/home/myPanelProjection");
   const {buildHomeCourseProjection}=await import("@/features/course/path/courseLearnerProjection");
   const courses=(["submitted","accepted"] as const).map(completionCriterion=>({
-    runtime:{...runtime,course:{...runtime.course,id:completionCriterion},assignments:[{
+    runtime:{...runtime,course:{...runtime.course,id:completionCriterion},
+      targetKnowledge:[{courseId:completionCriterion,nodeId:"G1",required:true}],assignments:[{
       id:"task",courseId:completionCriterion,title:"Practice",description:"",order:1,
       acceptanceCriteria:[],requirements:[],expectedOutput:"",mode:"instruction" as const,
       pointPlacement:{nodeId:"G2",required:true},completionCriterion
@@ -165,6 +166,9 @@ it("shares course-scoped counts across Atlas, My and route without changing glob
   }));
   const input={graph:{...graph,edges:[]},governance,runtimes:courses.map(c=>c.runtime),records,
     courseStates:new Map(courses.map(c=>[c.state.courseId,c.state]))};
+  const unmarked=buildArchiveModel({...input,runtimes:input.runtimes.map(course=>({...course,targetKnowledge:undefined}))});
+  expect(unmarked.courses.every(course=>course.requiredCount===1)).toBe(true);
+  expect(unmarked.courses.find(c=>c.id==="accepted")?.progress).toBe(0);
   const atlas=buildArchiveModel(input);
   const home=buildMyCourses({courses,records});
   for(const {runtime:course,state} of courses) {

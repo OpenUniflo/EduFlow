@@ -173,6 +173,11 @@ describe("Navigation authority pagination", () => {
       expect(before.nextAction.resourceId).not.toBe("new-task");
     } else expect(target?.blockedBy).toEqual([]);
     tables.user_knowledge_states.push({user_id:"learner",node_id:"source",status:"learned"});
+    if(process.env.EDUFLOW_PLAN_C_PREVIEW && strength==="hard"){
+      const unassigned=await read();
+      expect(unassigned.path.find(row=>row.nodeId==="target")?.blockedBy).toEqual(["source title"]);
+    }
+    tables.course_target_knowledge=[{course_id:"course",knowledge_id:"source",required:true}];
     const after=await read();
     expect(after.path.find(row=>row.nodeId==="target")?.blockedBy).toEqual([]);
     if(process.env.EDUFLOW_PLAN_C_PREVIEW)

@@ -1,10 +1,19 @@
 import {expect,it} from "vitest";
+import {originalKnowledgeRequirements} from "./classCourseAccess";
 import {createEditorV2,createWorkflowV2} from "../../src/features/workflow/domain/v2/factory";
 import {frozenPracticeEdition,releasedRule} from "./classPracticeTerms";
 import {classDependencyStatus} from "../../src/features/course/classroom/classPracticeFacts";
 import {classPointProgress,type PointDelivery} from "./classPointProgress";
 
 const grant={id:"grant",courseId:"c",classId:"a",courseTitle:"Course",className:"Room",revision:1,publishedAt:"2026-01-01"};
+function originalGrant(raw:import("../../src/features/course/classroom/courseMap").ClassCourseMap){
+  const course_map={...raw,relations:raw.relations??[]};
+  const pins=course_map.chapters.flatMap(ch=>ch.nodes.map((node,index)=>({
+    chapter_id:ch.id,position:index+1,node_revision_id:node.revisionId!,
+    knowledge_node_revisions:{node_id:node.id},
+  })));
+  return {...grant,knowledgeRequirements:originalKnowledgeRequirements({course_map,class_course_point_positions:pins})};
+}
 const task={id:"task",title:"Practice",required:true,practiceOnly:true,completionCriterion:"submitted" as const};
 const point={id:"point",title:"Topic",content:"",materials:[],tasks:[task]};
 const map={title:"Test",chapters:[{id:"chapter",title:"Chapter",nodes:[point]}]};
@@ -75,7 +84,10 @@ it("leaves optional practice out of the denominator and does not touch original 
   sample.chapters[0].nodes[0].tasks[0].required=false;
   expect(project([row],sample)).toMatchObject({learned:[],optional:["point"]});
   sample.chapters[0].nodes[0].tasks[0].practiceOnly=false;
-  expect(project([],sample)).toMatchObject({learned:["point"],optional:[]});
+  expect(project([],sample)).toMatchObject({learned:[],optional:["point"]});
+  const earlier={...sample,relations:[],chapters:[{...sample.chapters[0],nodes:[{...point,revisionId:"v",tasks:[]}]}]};
+  expect(classPointProgress("s",originalGrant(earlier),earlier,[],1,new Set(["point"])))
+    .toMatchObject({learned:["point"],optional:[]});
 });
 
 it("uses the same denominator for granted class catalog entries",async()=>{
@@ -102,9 +114,9 @@ it("requires both a configured reading and an effective submission without award
 });
 
 it("does not let an added practice replace the original, or an acquired original excuse added work",()=>{
-  const snapshot={...map,chapters:[{...map.chapters[0],nodes:[{...point,revisionId:"shared-v1",
+  const snapshot={...map,relations:[],chapters:[{...map.chapters[0],nodes:[{...point,revisionId:"shared-v1",
     tasks:[{...task,practiceOnly:false}]}]}]};
-  const result=(known:string[],rows:PointDelivery[])=>classPointProgress("s",grant,snapshot,rows,1,new Set(known));
+  const result=(known:string[],rows:PointDelivery[])=>classPointProgress("s",originalGrant(snapshot),snapshot,rows,1,new Set(known));
   expect(result(["point"],[])).toMatchObject({learned:[],learning:["point"]});
   expect(result([],[row]).learned).toEqual([]);
   expect(result(["point"],[row]).learned).toEqual(["point"]);
@@ -114,8 +126,16 @@ it("excludes an untracked private reading from the denominator without hiding an
   const sample={...point,tasks:[],content:"Read"};
   const snapshot={...map,chapters:[{...map.chapters[0],nodes:[sample]}]};
   expect(project([],snapshot)).toMatchObject({learned:[],optional:["point"]});
-  expect(project([],{...map,chapters:[{...map.chapters[0],nodes:[{...sample,revisionId:"v"}]}]}))
+  const reference={...map,chapters:[{...map.chapters[0],nodes:[{...sample,revisionId:"v"}]}]};
+  expect(project([],reference)).toMatchObject({learned:[],optional:["point"]});
+  const frozen={...reference,relations:[]};
+  expect(classPointProgress("s",originalGrant(frozen),frozen,[],1,new Set(["point"])))
     .toMatchObject({learned:["point"],optional:[]});
+  const incomplete={...grant,knowledgeRequirements:originalKnowledgeRequirements({
+    course_map:frozen,class_course_point_positions:[],
+  })};
+  expect(classPointProgress("s",incomplete,frozen,[],1,new Set(["point"])))
+    .toMatchObject({learned:[],optional:[],waits:{point:"unverified"}});
 });
 
 it("isolates equal task IDs across editions and waits for the actual review timestamp",()=>{
@@ -160,11 +180,11 @@ it("propagates a missing external prerequisite without clearing the student's gl
     {id:"first",source:"a",target:"b",strength:"hard" as const},
     {id:"optional",source:"b",target:"d",strength:"soft" as const},
   ]};
-  const progress=classPointProgress("s",{...grant,externalBlocks:["a"]},snapshot,[],1,acquired);
+  const progress=classPointProgress("s",{...originalGrant(snapshot),externalBlocks:["a"]},snapshot,[],1,acquired);
   expect(progress.blocked).toEqual(["a","b","c"]);
   expect(progress.learned).toEqual(["d"]);
   expect([...acquired]).toEqual(ids);
-  expect(classPointProgress("s",grant,snapshot,[],1,acquired).learned).toEqual(ids);
+  expect(classPointProgress("s",originalGrant(snapshot),snapshot,[],1,acquired).learned).toEqual(ids);
 });
 
 it("shows preserved mastery alongside course-only gaps without giving mastery to independent tasks",async()=>{

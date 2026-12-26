@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {platformReceiptFacts,practiceStatus,meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
-import {coursePositions, evaluateCoursePoint, pointProgress, type Requirement, type VerifiedFact} from "./pointProgress";
+import {coursePositions, evaluateCoursePoint, pointProgress, pointTimes, type Requirement, type VerifiedFact} from "./pointProgress";
 
 const original:Requirement = {pointId:"p",release:null,stepId:"micro",revision:"1",contentVersion:"a",ruleVersion:"read",required:true,availability:"open",criterion:"step"};
 const done:VerifiedFact = {...original,userId:"s",completedAt:50};
@@ -86,6 +86,17 @@ describe("course projections use one set of requirements for status and time",()
       tasks:[{...task,status:"accepted",submittedAt:20,acceptedAt:30}]});
     expect(evaluate()).toMatchObject({complete:true,state:"completed",times:undefined});
     expect(evaluate(0).times).toEqual({baseCompletedAt:0,completedAt:30,recognizedAt:100});
+    expect(pointTimes(evaluate())).toEqual({baseTimeUnknown:true,completionTimeUnknown:true});
+    const changed=(time:number,passed:boolean)=>coursePositions({actor:"s",release:"c",revision:"v1",grantedAt:50,
+      ids:["before","p"],assignments:[{id:"t",completionCriterion:"accepted",pointPlacement:{nodeId:"before",required:true}}],
+      statuses:new Map([["t",passed?"accepted":"started"]]),taskFacts:{t:{revision:"v1",acceptedAt:new Date(7).toISOString()}},
+      knowledge:new Map(),coverages:[],edges:[{source:"before",target:"p",strength:"hard"}],
+      micro:new Map([["p",{facts:[{id:"base",required:true,completedAt:0},
+        {id:"local",required:true,sourceCourseId:"c",completedAt:time}]}]])}).positions.get("p")!;
+    expect(changed(15,true).times).toEqual({baseCompletedAt:0,completedAt:15,recognizedAt:50});
+    expect(changed(15,false)).toMatchObject({complete:false,inProgress:true,times:{baseCompletedAt:0}});
+    expect(changed(15,false).times?.completedAt).toBeUndefined();
+    expect(changed(70,true).times).toEqual({baseCompletedAt:0,completedAt:70,recognizedAt:70});
     const historical=pointProgress({...input,original:[{...original,minimumMs:5}],
       facts:[{...done,completedAt:undefined,completedWithoutTime:true}]});
     expect(historical.base.pending[0].reason).toBe("duration");
@@ -100,6 +111,12 @@ describe("course projections use one set of requirements for status and time",()
     expect(evaluate("accepted")).toMatchObject({complete:true,times:{completedAt:30,recognizedAt:100}});
     expect(evaluate("accepted",true)).toMatchObject({complete:false,times:{baseCompletedAt:10}});
     expect(evaluateCoursePoint({...identity,paths:[],tasks:[{...task,started:true}]}).inProgress).toBe(true);
+    expect(evaluateCoursePoint({...identity,paths:[],tasks:[{...task,status:"accepted",withdrawn:true,started:true}]}))
+      .toMatchObject({inProgress:true,complete:false,times:undefined});
+    expect(evaluateCoursePoint({...identity,paths:[],tasks:[{...task,status:"unverified",unverified:true}]}))
+      .toMatchObject({inProgress:false,complete:false,times:undefined});
+    expect(evaluateCoursePoint({...identity,paths:[{id:"m",required:true,started:true}],tasks:[]}))
+      .toMatchObject({inProgress:true,complete:false,microDue:true,times:undefined});
   });
   it("combines repeated task positions before deciding required work",()=>{
     const result=coursePositions({ids:["p"],knowledge:new Map([["p","learned"]]),

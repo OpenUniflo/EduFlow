@@ -38,6 +38,12 @@ function runtime(courseId: string, title: string, nodeIds: string[], assignments
   };
 }
 
+function requiredCourse(course:CourseRuntimeData):CourseRuntimeData {
+  return {...course,targetKnowledge:course.curriculumCoverages.map(({nodeId})=>({nodeId,courseId:course.course.id,required:true})),
+    assignments:course.assignments.map(a=>({...a,completionCriterion:"accepted"})),
+    assignmentCoverages:course.assignmentCoverages.map(c=>({...c,required:true}))};
+}
+
 function assignmentState(assignmentId: string, status: UserAssignmentStatus, updatedAt?: string): UserAssignmentState {
   return { assignmentId, status, ...(updatedAt ? { updatedAt } : {}) };
 }
@@ -58,7 +64,7 @@ const learned = (nodeId: string, updatedAt = "2026-01-01T00:00:00Z"): UserKnowle
 describe("whole course route status", () => {
   function project(records: UserKnowledgeRecord[], status: UserAssignmentStatus = "not_started") {
     return buildHomeCourseProjection({
-      runtime: runtime("course", "Course", ["first", "later"], [{ id: "task", title: "Task", order: 0 }]),
+      runtime: requiredCourse(runtime("course", "Course", ["first", "later"], [{ id: "task", title: "Task", order: 0 }])),
       records,
       courseState: state("course", [assignmentState("task", status)], "2026-01-01"),
       microFor: (id) => ({ pathId: id, title: id })
@@ -86,10 +92,13 @@ describe("whole course route status", () => {
 
 describe("My current Courses", () => {
   it("lists every active unfinished Course, newest activity first, and excludes a completed Course", () => {
-    const older = runtime("older", "Older Course", ["older-node-1", "older-node-2"]);
-    const newer = runtime("newer", "Newer Course", ["newer-node"]);
-    const finished = runtime("finished", "Finished Course", ["finished-node"]);
+    const older = requiredCourse(runtime("older", "Older Course", ["older-node-1", "older-node-2"]));
+    const newer = requiredCourse(runtime("newer", "Newer Course", ["newer-node"]));
+    const unmarked = runtime("finished", "Finished Course", ["finished-node"]);
+    const finished = requiredCourse(unmarked);
     const records = [learned("older-node-1"), learned("finished-node")];
+    expect(buildMyCourses({courses:[{runtime:unmarked,state:state("finished",[],"2026-01-04")}],records}))
+      .toMatchObject([{total:0,learned:0}]);
     const nextStepByCourse = new Map([
       ["older", { kind: "micro" as const, title: "下一步小练习" }],
       ["newer", { kind: "assignment" as const, title: "下一个任务" }]
@@ -109,7 +118,9 @@ describe("My current Courses", () => {
   });
 
   it("keeps a Course current while an Assignment is unfinished even when all Knowledge is learned", () => {
-    const course = runtime("course", "Course", ["node"], [{ id: "task", title: "Task", order: 0 }]);
+    const unmarked = runtime("course", "Course", ["node"], [{ id: "task", title: "Task", order: 0 }]);
+    const course = requiredCourse(unmarked);
+    expect(isMyCourseInProgress(unmarked,state("course",[assignmentState("task","accepted")],"2026-01-01"),[learned("node")])).toBe(true);
     expect(isMyCourseInProgress(course, state("course", [assignmentState("task", "submitted")], "2026-01-01"), [learned("node")])).toBe(true);
     expect(isMyCourseInProgress(course, state("course", [assignmentState("task", "accepted")], "2026-01-01"), [learned("node")])).toBe(false);
     expect(isMyCourseInProgress(course, state("course", [assignmentState("task", "accepted")], "2026-01-01", false), [learned("node")])).toBe(false);

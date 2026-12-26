@@ -1,12 +1,11 @@
-import {courseFrontier,nextRequiredTask,operationWait} from "@/shared/learning/courseFrontier";
+import {courseFrontier,pointAction} from "@/shared/learning/courseFrontier";
 import {classPointLabel} from "../classroom/courseRelease";
-import {meetsAssignmentRequirement,practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
-import {coursePositions,positionReadings} from "@/features/learning/state/pointProgress";
+import {practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
+import {coursePositions,positionReadings,pointTimes} from "@/features/learning/state/pointProgress";
 import { editionGraph, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
 import type { NavigationDecision } from "@/shared/learning/navigation";
-import { hasStartedAssignment } from "@/shared/learning/assignmentPresentation";
 import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegmentMicroAsset, type FirstSegment, type LearnerEvidenceStatus } from "@/shared/learning/firstSegment";
 import { firstPracticeByNode, projectRouteAssignments } from "@/shared/learning/routeAssignments";
 import type { CourseAssignment } from "../types";
@@ -91,6 +90,7 @@ export function projectCourseProgress(input: {
   const scope = coursePositions({
     grantedAt:grant?.grantedAt && grant.revision===input.runtime.revision?Date.parse(grant.grantedAt):undefined,
     actor:input.courseState?.userId,release:input.runtime.course.id,revision:input.runtime.revision,
+    targetKnowledge:input.runtime.targetKnowledge,editionMap:input.runtime.editionMap,
     taskFacts:assignmentStates,readingDates:input.courseState?.readingResults?.points,
     readings:positionReadings(input.runtime.editionMap,input.runtime.revision,input.courseState?.readingResults),
     ids:orderedNodeIds, knowledge:statusByNode, micro:microByNode, statuses:assignmentStatus,
@@ -111,19 +111,15 @@ export function projectCourseProgress(input: {
     assignmentStatuses: assignmentStatus,
     published: input.runtime.course.lifecycle === "published"
   });
-  // The first segment ends at the first assignment. The route spans the entire Course.
-  const started = orderedNodeIds.some((id) => {
-    const status = statusByNode.get(id);
-    return scope.positions.get(id)?.inProgress || (status !== undefined && status !== "explore");
-  }) || assignments.some(({ status }) => hasStartedAssignment(status));
-  const done=(a:typeof assignments[number])=>meetsAssignmentRequirement(a.status,a.completionCriterion);
   const requiredNodeIds=orderedNodeIds.filter(id=>!scope.positions.get(id)?.optional);
   const completedIds=scope.completed;
   const pointStates=new Map(orderedNodeIds.map(id=>{
     const position=scope.positions.get(id)!;
     const {optional,inProgress}=position;
     const complete=completedIds.has(id);
+    const {taskId,wait}=pointAction(position,scope.blocked.has(id),assignments);
     const label=classPointLabel({
+      waits:wait?{[id]:wait}:undefined,
       learned:complete?[id]:[],optional:optional?[id]:[],
       blocked:scope.blocked.has(id)?[id]:[],
       baseMastered:statusByNode.get(id)==="mastered"?[id]:[],
@@ -133,15 +129,10 @@ export function projectCourseProgress(input: {
       practiceDue:position.practiceDue?[id]:[],
       learning:inProgress?[id]:[],
     },id);
-    const wait=scope.blocked.has(id)?"prerequisite":operationWait(position,task=>
-      assignments.some(item=>item.assignmentId===task && item.eligibility.canStart));
-    const times=scope.blocked.has(id)?{baseCompletedAt:position.times?.baseCompletedAt}:position.times;
-    return [id,{complete,optional,label,inProgress,wait,times,taskId:nextRequiredTask(position,assignments)}] as const;
+    return [id,{complete,optional,label,inProgress,wait,times:pointTimes(position),taskId}] as const;
   }));
-  const complete = (started || completedIds.size>0) && requiredNodeIds.length>0 && completedIds.size===requiredNodeIds.length
-    && assignments.every(a=>done(a) || (!a.required && !!(a.pointPlacement || a.completionCriterion)));
-
   const frontier=courseFrontier(orderedNodeIds.map(id=>({id,...pointStates.get(id)!})));
+  const {started,complete}=frontier;
   return { frontier, orderedNodeIds, requiredNodeIds, pointStates, completedIds, assignments, microByNode, assignmentStatus, statusByNode, started, complete };
 }
 

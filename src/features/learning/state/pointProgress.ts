@@ -135,19 +135,20 @@ type TaskFact={
  * requirement set. Older summaries can prove a status without proving a time. */
 export function evaluateCoursePoint(input:{
   actor:string;pointId:string;release:string;revision:string;grantedAt?:number;
-  knowledge?:string;legacyKnowledge:boolean;paths:readonly PathFact[];aggregateOnly?:boolean;
+  knowledge?:string;legacyKnowledge:boolean|"unknown";paths:readonly PathFact[];aggregateOnly?:boolean;
   reading?:{complete:boolean;completedAt?:number};tasks:readonly TaskFact[];
+  microIssue?:"unknown"|"unavailable";
 }) {
   const {actor,pointId,release,revision,knowledge,paths,reading}=input;
   const original:Requirement[]=[], additions:Requirement[]=[], facts:VerifiedFact[]=[];
   const practiceOnly=input.tasks.length>0 && input.tasks.every(task=>task.practiceOnly);
-  const legacy=input.legacyKnowledge && !paths.length && !reading && !practiceOnly;
+  const legacy=input.legacyKnowledge && !input.microIssue && !paths.length && !reading && !practiceOnly;
   const acquired=satisfiesTeachingPrerequisite(knowledge);
   if(legacy){
     const step:Requirement={pointId,stepId:"legacy-knowledge",release:null,revision,contentVersion:revision,
-      ruleVersion:"legacy",criterion:"step",required:true,availability:"open"};
+      ruleVersion:"legacy",criterion:"step",required:true,availability:input.legacyKnowledge==="unknown"?"unverified":"open"};
     original.push(step);
-    if(acquired)facts.push({...step,userId:actor,completedWithoutTime:true});
+    if(acquired && step.availability==="open")facts.push({...step,userId:actor,completedWithoutTime:true});
   }
   for(const path of paths) {
     const step:Requirement={pointId,stepId:"micro:"+path.id,release:path.sourceCourseId?release:null,
@@ -159,6 +160,15 @@ export function evaluateCoursePoint(input:{
       completedAt:path.complete===false ? undefined : path.completedAt,
       completedWithoutTime:path.complete===true && !validTime(path.completedAt)});
   }
+  const missingPath=paths.some(path=>path.required && path.available===false &&
+    !path.complete && !validTime(path.completedAt));
+  const microIssue=input.microIssue??(missingPath?"unavailable" as const:undefined);
+  // A damaged manifest cannot become an empty elective. It also cannot
+  // clear a separately proven base completion.
+  if(input.microIssue && !missingPath)additions.push({
+    pointId,stepId:"issued-micro",release,revision,contentVersion:revision,ruleVersion:"issued-learn",
+    criterion:"step",required:true,availability:"closed",
+  });
   if(reading) {
     const step:Requirement={pointId,stepId:"reading",release,revision,contentVersion:revision,
       ruleVersion:"reading-v1",criterion:"step",required:true,availability:"open"};
@@ -179,14 +189,16 @@ export function evaluateCoursePoint(input:{
     else if(status==="submitted" || status==="accepted" || status==="needs_revision"){
       facts.push({...step,userId:actor,receipt:{status,withdrawn:task.withdrawn,
         submittedAt:task.submittedAt,acceptedAt:task.acceptedAt}});
-    }else if(task.started || (status && !["not_started","not-started"].includes(status)))
-      facts.push({...step,userId:actor});
+    }
+    if(task.started || status==="started" || status==="in-progress")facts.push({...step,userId:actor});
   }
   const progress=pointProgress({pointId,userId:actor,original,facts,
     knowledge:!practiceOnly && (knowledge==="learning" || knowledge==="learned" ||
       knowledge==="practicing" || knowledge==="mastered") ? knowledge : undefined,
-    course:{release,grantedAt:input.grantedAt,additions,
-      started:paths.some(p=>!p.required && (p.started || p.complete || validTime(p.completedAt)))}});
+    course:{release,grantedAt:validTime(input.grantedAt)?input.grantedAt:undefined,additions,
+      started:paths.some(p=>!p.required && (p.started || p.complete || validTime(p.completedAt))) ||
+        input.tasks.some(t=>!t.required && (t.started || t.status==="started" || !!t.status &&
+          !t.withdrawn && ["submitted","accepted","needs_revision"].includes(t.status)))}});
   const result=progress.course!;
   const taskGaps=result.pending.filter(step=>step.stepId.startsWith("task:"));
   const missingTasks=taskGaps.filter(step=>step.reason!=="pending").map(step=>step.stepId.slice(5));
@@ -197,13 +209,44 @@ export function evaluateCoursePoint(input:{
     : baseCompletedAt!==undefined ? {baseCompletedAt} : undefined;
   const {complete,optional,inProgress,state}=result;
   return {complete,optional,inProgress,state,legacy,times,originalComplete,missingTasks,
-    unverified:taskGaps.some(step=>step.reason==="unverified"),
+    baseComplete:progress.base.complete,microIssue,
+    unverified:result.pending.some(step=>step.reason==="unverified"),
     pending:taskGaps.some(step=>step.reason==="pending"),
     returned:taskGaps.some(step=>step.reason==="returned"),
     review:taskGaps.some(step=>step.reason==="review"),
     microDue:result.blocked || result.pending.some(step=>step.stepId.startsWith("micro:")),
     readingDue:result.pending.some(step=>step.stepId==="reading"),
     practiceDue:originalComplete && missingTasks.length>0};
+}
+
+export type CoursePosition=ReturnType<typeof evaluateCoursePoint>;
+
+/** A missing timestamp and a missing completion are different facts. */
+export function pointTimes(position:CoursePosition) {
+  const baseTimeUnknown=position.baseComplete && position.times?.baseCompletedAt===undefined;
+  const completionTimeUnknown=position.complete && position.times?.completedAt===undefined;
+  if(!baseTimeUnknown && !completionTimeUnknown)return position.times;
+  return {...position.times,...(baseTimeUnknown?{baseTimeUnknown:true}:{}),
+    ...(completionTimeUnknown?{completionTimeUnknown:true}:{})};
+}
+
+/** Resolve all hard prerequisites against the same set of effective facts.
+ * Revoking one removes derivative course credit, never the original proof. */
+export function applyCourseGates(raw:ReadonlyMap<string,CoursePosition>,edges:readonly TeachingEdge[],
+  facts:{mastered:ReadonlySet<string>;accepted:ReadonlyMap<string,ReadonlySet<string>>;external?:readonly string[]}){
+  const positions=new Map(raw);
+  const completed=new Set([...positions].filter(([,point])=>point.complete).map(([id])=>id));
+  const {blocked,sources}=teachingGaps(edges,{...facts,completed});
+  for(const id of blocked){
+    const point=positions.get(id);
+    if(!point?.complete)continue;
+    completed.delete(id);
+    const baseCompletedAt=point.times?.baseCompletedAt;
+    positions.set(id,{...point,complete:false,inProgress:true,state:"learning",
+      times:baseCompletedAt===undefined?undefined:{baseCompletedAt}});
+  }
+  const accessible=new Set([...positions.keys()].filter(id=>!blocked.has(id)));
+  return {positions,completed,blocked,accessible,sources};
 }
 
 export function positionReadings(map:{chapters:{nodes:{id:string;readingRequired?:boolean}[]}[]}|null|undefined,
@@ -218,7 +261,9 @@ export function positionReadings(map:{chapters:{nodes:{id:string;readingRequired
  * placements. Assessment coverage never substitutes for a practice placement. */
 export function coursePositions(input: {
   actor?:string;release?:string;revision?:string;grantedAt?:number;
-  taskFacts?:Readonly<Record<string,{submittedAt?:string;acceptedAt?:string;completion?:CompletionRule;revision?:string}>>;
+  targetKnowledge?:readonly {courseId:string;nodeId:string;required:boolean}[];
+  editionMap?:unknown;
+  taskFacts?:Readonly<Record<string,{startedAt?:string;submittedAt?:string;acceptedAt?:string;completion?:CompletionRule;revision?:string}>>;
   readingDates?:Readonly<Record<string,string>>;
   readings?: ReadonlyMap<string,boolean>;
   ids: readonly string[];
@@ -231,6 +276,10 @@ export function coursePositions(input: {
     issue?:"unknown"|"unavailable";courseRevision?:string}>;
   edges: readonly TeachingEdge[];
 }) {
+  // A current publication uses its own reading, Micro and practice terms.
+  // Earlier knowledge-only courses identify mandatory targets explicitly.
+  const legacy=new Set(!input.editionMap?input.targetKnowledge?.flatMap(target=>
+    target.courseId===input.release && target.required===true?[target.nodeId]:[]):[]);
   const tasks = new Map<string,TaskFact[]>();
   const accepted = new Map<string,Set<string>>();
   const byId = new Map(input.assignments.map(a=>[a.id,a]));
@@ -244,6 +293,7 @@ export function coursePositions(input: {
     if(prior){prior.required ||= required;return;}
     entries.push({id:taskId,status,required,practiceOnly,criterion:practiceCriterion(task.completionCriterion,{...dates,status}),
       unverified:status==="unverified",
+      started:!!dates?.startedAt && validTime(Date.parse(dates.startedAt)) && (!dates.revision || dates.revision===input.revision),
       submittedAt:dates?.submittedAt?Date.parse(dates.submittedAt):undefined,
       acceptedAt:dates?.acceptedAt?Date.parse(dates.acceptedAt):undefined});
     tasks.set(id,entries);
@@ -260,32 +310,26 @@ export function coursePositions(input: {
   for (const link of input.coverages) {
     if (!byId.get(link.assignmentId)?.pointPlacement) add(link.nodeId,link.assignmentId,!!link.required,false);
   }
-  const completed = new Set<string>();
   const mastered = new Set<string>();
   const positions = new Map(input.ids.map(id => {
     const knowledge = input.knowledge.get(id);
     if (knowledge === "mastered") mastered.add(id);
     const path = input.micro.get(id);
+    const stale=path?.courseRevision && input.revision && path.courseRevision!==input.revision;
     const result=evaluateCoursePoint({
       actor:input.actor??"",pointId:id,release:input.release||"course",revision:input.revision||"legacy",
       grantedAt:input.grantedAt,
       reading:input.readings?.has(id)?{complete:!!input.readings.get(id),
         completedAt:input.readingDates?.[id]?Date.parse(input.readingDates[id]):undefined}:undefined,
-      knowledge,legacyKnowledge:true,tasks:tasks.get(id)??[],
-      aggregateOnly:!path?.facts,
-      paths:path?.facts??(path?[{id,required:path.required!==false,started:path.started,
+      knowledge,legacyKnowledge:legacy.has(id),tasks:tasks.get(id)??[],
+      aggregateOnly:!path?.facts,microIssue:stale?"unknown":path?.issue,
+      paths:stale?[]:path?.facts??(path?[{id,required:path.required!==false,started:path.started,
         complete:path.pendingRequired===false || (path.pendingRequired===undefined && satisfiesTeachingPrerequisite(knowledge))}]:[]),
     });
-    const microIssue=path?.courseRevision && input.revision && path.courseRevision!==input.revision
-      ? "unknown" as const : path?.issue;
-    if (result.complete && !microIssue) completed.add(id);
-    return [id,microIssue ? {...result,microIssue,complete:false,optional:false,microDue:true,times:undefined}:{...result,microIssue}] as const;
+    return [id,result] as const;
   }));
   // External graph edges do not create a hidden requirement. The server
   // passes only explicitly authorized external prerequisites when applicable.
   const edges = input.edges.filter(edge => positions.has(edge.source) && positions.has(edge.target));
-  const {blocked,sources} = teachingGaps(edges, {completed,mastered,accepted});
-  for (const id of blocked) completed.delete(id);
-  const accessible = new Set(input.ids.filter(id=>!blocked.has(id)));
-  return {positions, completed, blocked, accessible, sources};
+  return applyCourseGates(positions,edges,{mastered,accepted});
 }
