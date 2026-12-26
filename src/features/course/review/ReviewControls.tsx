@@ -1,5 +1,6 @@
 import {useSearchParams} from "react-router-dom";
 import {useEffect,useRef,useState} from "react";
+import {ApiResponseError} from "@/shared/api/apiClient";
 import {reviewDecision,type ReviewCriterion} from "@/shared/learning/reviewDecision";
 import {assignmentReviewCriteria,type AssignmentFeedback} from "@/shared/learning/assignmentAttempt";
 import type {ReviewItem} from "./reviewQueue";
@@ -25,6 +26,14 @@ export function ReviewCounts({queue}:{queue:{visible:ReviewItem[];total:number;s
     <div><dt>已通过</dt><dd>{queue.accepted}</dd></div>
     <div><dt>待批阅</dt><dd>{queue.pending}</dd></div>
   </dl>;
+}
+
+/** Losing the acknowledgment does not tell us whether the decision was saved. */
+export function reviewSaveError(cause:unknown){
+  if(cause instanceof TypeError || cause instanceof ApiResponseError ||
+    (cause instanceof DOMException && ["AbortError","TimeoutError","NetworkError"].includes(cause.name)))
+    return "未收到保存结果。请检查网络，保持本次评价内容不变后重试。";
+  return cause instanceof Error?cause.message:"评价未保存，请重试。";
 }
 
 type Judgment={result:string;note:string};

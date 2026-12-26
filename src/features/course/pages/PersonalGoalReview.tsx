@@ -1,4 +1,4 @@
-import {useGradeDraft,ReviewCriteria,ReviewSave} from "../review/ReviewControls";
+import {reviewSaveError,useGradeDraft,ReviewCriteria,ReviewSave} from "../review/ReviewControls";
 
 import { useState, type FormEvent } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
@@ -37,7 +37,7 @@ export function PersonalGoalReview({ submission, onSaved,actor }: {actor:string;
       await onSaved();
       setSaved(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "评价未保存，请重试。");
+      setError(reviewSaveError(cause));
     } finally {
       setBusy(false);
     }

@@ -11,7 +11,7 @@ import {SubmissionGrade} from "../classroom/SubmissionGrade";
 import type {ClassSubmission} from "../classroom/SubmittedWorkflow";
 
 const {api,send}=vi.hoisted(()=>({api:vi.fn(),send:vi.fn()}));
-vi.mock("@/shared/api/apiClient",()=>({apiRequest:api}));
+vi.mock("@/shared/api/apiClient",async original=>({...await original<typeof import("@/shared/api/apiClient")>(),apiRequest:api}));
 vi.mock("../classroom/client",()=>({classRequest:send,statusText:()=>""}));
 vi.mock("@/features/workflow/editor/v2/AdvicePanel",()=>({AdvicePanel:()=>null}));
 const rows=["accepted","needs_revision","submitted","none"].map((status,i)=>({id:"receipt-"+i,revision:i===3?2:1,status,
@@ -45,7 +45,8 @@ it("A57 keeps queue counts equal to visible original receipts after version, sta
 
 it.each(["platform","class"] as const)("counts a current %s receipt with missing terms as submitted but never pending",scope=>{
   const row=(id:string,status:string,criteria:string[],current=true)=>({id,status,revision:1,
-    review:receiptReview({scope,current,status,hasQuestion:true,criteria,resultAvailable:true,standardsAvailable:true})});
+    review:receiptReview({scope,current,status,hasQuestion:true,
+      criteria:scope==="class"?criteria:criteria.map(rubric=>({rubric})),resultAvailable:true,standardsAvailable:true})});
   const missing=row("missing","submitted",[]);
   const filter=(query:string,items=[missing])=>filterReviews(items,new URLSearchParams(query));
   expect(filter("")).toMatchObject({total:1,submitted:1,accepted:0,pending:0});
@@ -58,7 +59,7 @@ it.each(["platform","class"] as const)("counts a current %s receipt with missing
 });
 
 it("keeps historical receipts addressable without increasing the current counts or falling back",()=>{
-  const review=receiptReview({scope:"action",current:false,status:"submitted",hasQuestion:true,criteria:["Original"],resultAvailable:true});
+  const review=receiptReview({scope:"action",current:false,status:"submitted",hasQuestion:true,criteria:[{rubric:"Original"}],resultAvailable:true});
   const history={id:"previous",status:"submitted",revision:1,review};
   const filter=(selection:string)=>filterReviews([...rows,history],new URLSearchParams(selection));
   expect(filter("receipt=previous")).toMatchObject({visible:[history],total:1,submitted:0,accepted:0,pending:0});
@@ -72,7 +73,7 @@ it.each(["platform","class"])("A57 binds feedback to the exact %s task and origi
   const id="receipt";
   const status="submitted";
   const review=receiptReview({scope:source==="platform"?"platform":"class",current:true,status,
-    hasQuestion:true,criteria:["Original"],resultAvailable:true});
+    hasQuestion:true,criteria:source==="platform"?[{rubric:"Original"}]:["Original"],resultAvailable:true});
   const saved=vi.fn(async()=>{});
   send.mockResolvedValue({receipt:{id,status:"needs_revision",feedback:"Retry"}});
   api.mockResolvedValue({});
@@ -94,7 +95,14 @@ it.each(["platform","class"])("A57 binds feedback to the exact %s task and origi
   await render(form("teacher"));
   expect(host.querySelector("textarea")?.value).toBe("Sample feedback");
   if(source==="class")await change(host.querySelectorAll("textarea")[1],"Retry");
-  await act(async()=>Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="退回修改")!.click());
+  const save=()=>act(async()=>Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="退回修改")!.click());
+  const endpoint=source==="platform"?api:send;
+  endpoint.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await save();
+  expect(host.querySelector("[role=alert]")?.textContent).toContain("未收到保存结果");
+  expect(saved).not.toHaveBeenCalled();
+  await save();
+  expect(endpoint.mock.calls.at(-1)).toEqual(endpoint.mock.calls.at(-2));
   expect(saved).toHaveBeenCalledOnce();
   if(source==="platform")expect(JSON.parse(api.mock.calls[0][1].body)).toMatchObject({
     attemptId:id,resultId:"pending",courseRevision:"original",requestId:expect.any(String),

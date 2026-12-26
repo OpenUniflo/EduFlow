@@ -1,3 +1,4 @@
+import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {saveClassReview} from "../_lib/reviewDecision.js";
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
 import {learnerEdition} from "../_lib/platformEdition.js";
@@ -87,10 +88,9 @@ function brief(requirements: PracticeTask) {
   const { starter, ...task } = publicTask({...requirements,cases:requirements.cases??[]});
   // Missing fields on old releases stay absent from the evaluation basis.
   // A safe display shape must not fill them in from the current draft.
-  return {...task,inputSchema:task.inputSchema ?? starter?.root.definition.inputSchema,
+  return {...task,title:reviewText(task.title)?task.title:"未记录原题面",inputSchema:task.inputSchema ?? starter?.root.definition.inputSchema,
     materials:task.materials??[],requirements:task.requirements??[],
-    acceptanceCriteria:Array.isArray(task.acceptanceCriteria)
-      ?task.acceptanceCriteria.filter(c=>typeof c==="string"):[]};
+    acceptanceCriteria:validClassCriteria(task.acceptanceCriteria)?task.acceptanceCriteria:[]};
 }
 async function requireTeacher(db:DB,actor:string){
   const role=data(await db.from("profiles").select("role").eq("id",actor).maybeSingle())?.role;
@@ -150,9 +150,9 @@ async function ownedClassSubmission(db: DB, actor: string, id: string) {
   if (!member) throw missing();
   return { submissionId: submission.id, deliveryId: submission.delivery_id };
 }
-function classReview(task:Pick<PracticeTask,"title"|"acceptanceCriteria">|undefined,current:boolean,submission:{withdrawn_at?:unknown;status:unknown}){
+function classReview(task:{title:unknown;acceptanceCriteria:unknown}|undefined,current:boolean,submission:{withdrawn_at?:unknown;status:unknown}){
   return receiptReview({scope:"class",current,withdrawnAt:submission.withdrawn_at,status:String(submission.status),
-    hasQuestion:typeof task?.title==="string" && !!task.title.trim(),
+    hasQuestion:reviewText(task?.title),
     criteria:task?.acceptanceCriteria,resultAvailable:["submitted","needs_revision","accepted"].includes(String(submission.status))});
 }
 
@@ -798,13 +798,13 @@ export default handleApi(async (req, res) => {
       ? (await allRows(db
             .from("class_task_releases")
             .select(
-              "id,class_id,course_id,task_id,round_id,draft_revision,published_at,requirements->>courseTitle,requirements->>title,requirements->acceptanceCriteria",
+              "id,class_id,course_id,task_id,round_id,draft_revision,published_at,requirements->>courseTitle,requirements->title,requirements->acceptanceCriteria",
             )
             .in(
               "class_id",
               classes.map((c) => c.id),
             )
-            .order("published_at", { ascending: false }).order("id"), "Read teaching rounds") as {id:string;class_id:string;course_id:string;task_id:string;round_id:string;draft_revision:number;published_at:string;courseTitle:string;title:string;acceptanceCriteria:string[]}[])
+            .order("published_at", { ascending: false }).order("id"), "Read teaching rounds") as {id:string;class_id:string;course_id:string;task_id:string;round_id:string;draft_revision:number;published_at:string;courseTitle:string;title:unknown;acceptanceCriteria:unknown}[])
       : [];
     // One batched lookup per page for the whole teacher workspace, not per course/round.
     const rounds=Array.from(new Set(releases.map(r=>r.round_id)));
@@ -842,7 +842,7 @@ export default handleApi(async (req, res) => {
         courseId: r.course_id,
         courseTitle: r.courseTitle,
         taskId: r.task_id,
-        taskTitle: r.title,
+        taskTitle: reviewText(r.title)?r.title:"未记录原题面",
         publishedAt: r.published_at,
         revision: r.draft_revision,
         deliveredVersions: [...new Set(rows.map(row => row.version))].sort((a, b) => a - b),

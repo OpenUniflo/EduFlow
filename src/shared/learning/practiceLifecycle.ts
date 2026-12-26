@@ -1,3 +1,5 @@
+import {validClassCriteria,validWorkCriteria} from "./reviewDecision.js";
+
 /** Authorization comes first. History is immutable, including after withdrawal. */
 export function practiceLifecycle(status?:string,reason?:string|null) {
   const complete=status==="accepted"||status==="completed";
@@ -42,11 +44,10 @@ export function receiptReview(input:{
 }){
   const current=input.current && !input.withdrawnAt;
   const access=reviewAccess(input.withdrawnAt,current,input.status==="submitted");
-  const labels=Array.isArray(input.criteria)?input.criteria.map(item=>
-    typeof item==="string" || input.scope==="class"?item:item?.rubric):[];
+  const hasCriteria=input.scope==="class"?validClassCriteria(input.criteria):validWorkCriteria(input.criteria);
   const missing:string[]=[];
   if(!input.hasQuestion)missing.push("原题面");
-  if(!labels.length || labels.length>100 || labels.some(label=>typeof label!=="string" || !label.trim()))missing.push("原验收标准");
+  if(!hasCriteria)missing.push("原验收标准");
   if(!input.resultAvailable)missing.push("评价版本");
   const canGrade=access==="grade" && !missing.length;
   const canSupplement=current && !missing.length && !input.termsChanged && !!input.standardsAvailable &&

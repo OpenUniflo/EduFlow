@@ -1,4 +1,4 @@
-import {useGradeDraft,ReviewCriteria,ReviewRecord,ReviewFeedback,ReviewSave} from "../review/ReviewControls";
+import {reviewSaveError,useGradeDraft,ReviewCriteria,ReviewRecord,ReviewFeedback,ReviewSave} from "../review/ReviewControls";
 import {reviewStatusLabel} from "../review/reviewQueue";
 import {AdvicePanel} from "@/features/workflow/editor/v2/AdvicePanel";
 import {TrialContext} from "./trialContext";
@@ -34,7 +34,7 @@ export function SubmissionGrade({entry, actor, onSaved}: Props) {
         versions:entry.versions.map(v => v.id === receipt.id ? {...v, status:receipt.status} : v),
       });
     } catch (e) {
-      setError((e as Error).message);
+      setError(reviewSaveError(e));
     } finally {
       setBusy(false);
     }

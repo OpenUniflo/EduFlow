@@ -571,7 +571,7 @@ describe('Teacher review queue frozen snapshots', () => {
   it('grants just the frozen private attempt and removes it from both views on reassignment',async()=>{
     tables.reviewable=[];
     tables.pending_private_workflow_reviews=[{reviewer_id:'teacher',attempt_id:attemptId,user_id:'learner',course_id:'course',
-      assignment_id:'task',attempt_number:1,submitted_at:submittedAt,assignment_title:'Frozen invite',
+      assignment_id:'task',attempt_number:1,submitted_at:submittedAt,assignment_title:'Frozen invite',current_receipt:true,
       criteria:[{rubric:'Original'}],standards:[]}];
     const entry={attemptId,assignmentTitle:'Frozen invite',review:{scope:'invitation',current:true,canGrade:true}};
     expect(await callGet()).toMatchObject({status:200,body:{submissions:[]}});
@@ -579,6 +579,11 @@ describe('Teacher review queue frozen snapshots', () => {
     const read=await callGet({reviewAttemptId:attemptId});
     expect(read).toMatchObject({status:200,body:{submission:entry}});
     expect((read.body as {submission:Row}).submission).not.toHaveProperty('brief');
+    tables.pending_private_workflow_reviews[0].current_receipt=false;
+    const old={attemptId,review:{scope:'invitation',current:false,canGrade:false,canSupplement:false}};
+    expect(await callGet({scope:'invited'})).toMatchObject({status:200,body:{submissions:[old]}});
+    expect(await callGet({reviewAttemptId:attemptId})).toMatchObject({status:200,body:{submission:old}});
+    expect((await call('review-personal-goal',{attemptId})).status).toBe(409);
     tables.pending_private_workflow_reviews[0].reviewer_id='another';
     expect(await callGet({scope:'invited'})).toMatchObject({status:200,body:{submissions:[]}});
     expect((await callGet({reviewAttemptId:attemptId})).status).toBe(404);

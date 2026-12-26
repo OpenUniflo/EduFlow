@@ -1,4 +1,5 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {reviewText,validWorkCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {receiptReview} from "../../src/shared/learning/practiceLifecycle.js";
 import {projectedDelivery} from "../../src/features/course/practice/resultContract.js";
 import {ApiError} from "./http.js";
@@ -13,7 +14,6 @@ type Terms={assignmentTitle:unknown;brief?:unknown;criteria:unknown;courseRevisi
   available:boolean;termsChanged?:unknown};
 const unavailable=()=>new ApiError(404,"review_attempt_not_found","找不到有权查阅的提交。");
 const key=(r:Row)=>JSON.stringify([r.user_id,r.course_id,r.assignment_id,r.action_run_id??null]);
-const hasText=(v:unknown)=>typeof v==="string" && !!v.trim();
 const metadata="id,user_id,course_id,assignment_id,action_run_id,attempt_number,submitted_at,withdrawn_at";
 const summary="kind:response->>kind,runId:response->>runId,workflowId:response->workflowSnapshot->>workflowId,"+
   "name:response->workflowSnapshot->>name,revision:response->workflowSnapshot->revision,"+
@@ -36,12 +36,19 @@ function describe(attempt:Row,current:boolean,result:Row|undefined,terms:Terms,s
   recorded:(ReviewStandard & {location:unknown})[]=[]){
   const scope=invited?"invitation":attempt.action_run_id?"action":"platform";
   const status=result?.outcome==="passed"?"accepted":result?.outcome==="failed"?"needs_revision":"submitted";
-  const {available,...frozen}=terms;
+  const {available,assignmentTitle,criteria,brief,...frozen}=terms;
+  const title=reviewText(assignmentTitle)?assignmentTitle:undefined;
+  const original=brief && typeof brief==="object" && !Array.isArray(brief)?brief as Row:undefined;
+  const rubric=available && validWorkCriteria(criteria)?criteria:[];
   const review=receiptReview({scope,status,current,withdrawnAt:attempt.withdrawn_at,
-    hasQuestion:hasText(frozen.assignmentTitle) && (invited || !!frozen.brief && typeof frozen.brief==="object"),
-    criteria:available?terms.criteria:undefined,termsChanged:!!terms.termsChanged,standardsAvailable:!!standards.length,
+    hasQuestion:!!title && (invited || !!original),
+    criteria:rubric,termsChanged:!!terms.termsChanged,standardsAvailable:!!standards.length,
     resultAvailable:!!result?.id && ["pending","failed","passed"].includes(String(result.outcome))});
-  return {...frozen,review,status,readOnlyReason:review.readOnlyReason,
+  return {...frozen,assignmentTitle:title,criteria:rubric,review,status,readOnlyReason:review.readOnlyReason,
+    ...(original?{brief:{...original,
+      description:typeof original.description==="string"?original.description:undefined,
+      requirements:Array.isArray(original.requirements)?original.requirements.filter(reviewText):[],
+      expectedOutput:typeof original.expectedOutput==="string"?original.expectedOutput:undefined}}:{}),
     attemptId:String(attempt.id),attemptNumber:Number(attempt.attempt_number),submittedAt:attempt.submitted_at,
     learnerUserId:attempt.user_id,courseId:attempt.course_id,assignmentId:attempt.assignment_id,
     ...(attempt.action_run_id?{actionRunId:attempt.action_run_id}:{}),
@@ -96,7 +103,7 @@ async function standardsFor(db:SupabaseClient,courses:string[]){
 
 function invitation(r:Row,result?:Row){
   return describe({id:r.attempt_id,attempt_number:r.attempt_number,submitted_at:r.submitted_at,user_id:r.user_id,
-    course_id:r.course_id,assignment_id:r.assignment_id},true,result,{
+    course_id:r.course_id,assignment_id:r.assignment_id,action_run_id:r.action_run_id},r.current_receipt===true,result,{
     assignmentTitle:r.assignment_title,criteria:r.criteria,available:true,
   },Array.isArray(r.standards)?r.standards:[],true);
 }
