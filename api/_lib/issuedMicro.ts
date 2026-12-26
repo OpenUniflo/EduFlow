@@ -35,6 +35,8 @@ export async function issuedMicro(client:SupabaseClient,actor:string,courseId?:s
     if(row.path_id)point.paths.push({id:String(row.path_id),revision:Number(row.path_revision),
       sourceCourseId:row.source_course_id===null?undefined:String(row.source_course_id),
       required:row.required===true,available:row.available===true,started:row.started===true,
+      ...(typeof row.original_title==="string"?{title:row.original_title}:{}),
+      ...(typeof row.estimated_minutes==="number"?{estimatedMinutes:row.estimated_minutes}:{}),
       completedAt:row.completed_at?Date.parse(String(row.completed_at)):undefined});
     points.set(key,point);
   }

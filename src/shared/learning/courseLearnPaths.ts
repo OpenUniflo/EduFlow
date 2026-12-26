@@ -6,7 +6,7 @@ export type CourseLearnPath = {
 };
 export type IssuedMicroPath={
   id:string; revision:number; sourceCourseId?:string; required:boolean; available:boolean;
-  started:boolean; completedAt?:number;
+  started:boolean; completedAt?:number; title?:string; estimatedMinutes?:number;
 };
 export type IssuedMicroPoint={
   courseId:string; revision:string; pointId:string; binding:"edition"|"legacy"|"empty"|"unknown";
@@ -35,12 +35,16 @@ export function selectCourseLearnPath<T extends CourseLearnPath>(
   const missing=issued?.paths.find(p=>p.required && !done(p.id) && !visible.some(path=>path.id===p.id));
   const issue=issued?.binding==="unknown" ? "unknown" as const : missing ? "unavailable" as const : undefined;
   const pending=issue?undefined:required.find(p=>!done(p.id));
-  const selected=pending ?? required[0] ?? visible.find(p=>p.id===preferredId)
+  const selected=pending ?? visible.find(p=>p.id===preferredId) ?? required[0]
     ?? visible.find(p=>p.courseId===courseId) ?? visible[0];
   const asset=issued ? {
     pathId:issue?undefined:selected?.id,title:selected?.title,estimatedMinutes:selected?.estimatedMinutes,
     pendingRequired:!!pending || !!issue,required:!!issue || issued.paths.some(p=>p.required),issue,
-    started:issued.paths.some(p=>p.started),facts:issued.paths.map(p=>({...p,complete:p.completedAt!==undefined})),
+    started:issued.paths.some(p=>p.started),facts:issued.paths.map(p=>{
+      const current=visible.find(path=>path.id===p.id);
+      return {...p,available:!!current,complete:p.completedAt!==undefined,
+        title:p.title??current?.title,estimatedMinutes:p.estimatedMinutes??current?.estimatedMinutes};
+    }),
     courseRevision:issued.revision,
   } : selected && {
     pathId:selected.id,title:selected.title,estimatedMinutes:selected.estimatedMinutes,

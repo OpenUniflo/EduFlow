@@ -178,7 +178,10 @@ export function buildHomeCourseProjection(input: {
       order: chapter.order,
       displayNumber: displayNumberById.get(chapter.id) ?? 0,
       nodeIds,
-      microCount: nodeIds.filter((nodeId) => microByNode.get(nodeId)?.pathId).length,
+      microCount: nodeIds.filter((nodeId) => {
+        const asset=microByNode.get(nodeId);
+        return asset?.pathId || asset?.facts?.some(path=>path.required && path.complete);
+      }).length,
       learnedCount: nodeIds.filter(id=>completedIds.has(id)).length
     };
   });

@@ -132,6 +132,8 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
             : scope?.issue==="unknown"?<p>原版小练习要求不完整，请联系教师核对。</p>
             : scope?.issue==="unavailable"?<p>原版必学小练习暂不可用，已完成的步骤仍然保留。</p>
             : issued?.binding==="empty"?<p>本版未安排小练习。</p>:null}
+          {!changed && issued?.paths.map(path=>path.required && path.completedAt!==undefined &&
+            !visible.some(item=>item.id===path.id) && <p key={path.id}>{path.title??"原版小练习"} · 已完成（原版本）</p>)}
           {state?.wait && <p>{waitLabel[state.wait]}</p>}
         </>} activities={visible.map(path=>{
           const done=scope?.done(path.id);

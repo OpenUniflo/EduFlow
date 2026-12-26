@@ -56,12 +56,25 @@ export function buildFirstSegment(input: {
   const steps: FirstSegmentStep[] = [];
   let boundaryNodeId: string | undefined;
   let missing=false;
+  const included=new Set<string>();
 
   for (const nodeId of input.orderedNodeIds) {
     const micro = input.microByNode.get(nodeId);
     const practice = input.practiceByNode.get(nodeId);
-    if(micro?.issue){missing=true;break;}
-    if (micro?.pathId && micro.required!==false) {
+    const fixed=micro?.courseRevision ? micro.facts?.filter(path=>path.required)
+      .sort((a,b)=>Number(!!a.sourceCourseId)-Number(!!b.sourceCourseId) || a.id.localeCompare(b.id)) : undefined;
+    if(fixed?.length){
+      for(const path of fixed){
+        const done=path.complete && path.completedAt!==undefined;
+        if(!done && (micro?.issue || !path.available)){missing=true;continue;}
+        if(included.has(path.id))continue;
+        included.add(path.id);
+        steps.push({id:"micro:"+path.id,kind:"micro",nodeId,pathId:path.id,title:path.title??nodeId,
+          ...(path.estimatedMinutes?{minutes:path.estimatedMinutes}:{}),status:done?"done":"quiet"});
+      }
+    }
+    if(micro?.issue || missing){missing=true;break;}
+    if (!fixed?.length && micro?.pathId && micro.required!==false) {
       const status = !micro.pendingRequired && ((micro.required===true && micro.pendingRequired===false) || isLearnedStatus(input.knowledgeStatusByNode.get(nodeId))) ? "done" as const : "quiet" as const;
       steps.push({
         id: `micro:${micro.pathId}`,

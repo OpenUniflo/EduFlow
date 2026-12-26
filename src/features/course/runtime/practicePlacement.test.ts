@@ -120,10 +120,21 @@ it("keeps the selected course Micro version separate from a newer map path and i
   expect(projectCourseProgress({runtime:{...runtime,revision:"v2"},records:[],graph,courseState:state,
     microFor:()=>empty.asset}).pointStates.get(nodeId)?.wait).toBe("unverified");
   expect(selectCourseLearnPath([mapPath],"another",()=>true,undefined,scope).issue).toBe("unknown");
-  const earned=selectCourseLearnPath([mapPath],courseId,()=>false,undefined,{...scope,paths:[{...task,completedAt:50}]});
+  const earned=selectCourseLearnPath([mapPath],courseId,()=>false,undefined,{...scope,paths:[{...task,completedAt:50,title:"Original",estimatedMinutes:4}]});
   expect(earned.asset).toMatchObject({pendingRequired:false,facts:[{completedAt:50,complete:true}]});
+  const {buildFirstSegment}=await import("@/shared/learning/firstSegment");
+  expect(buildFirstSegment({orderedNodeIds:[nodeId,nodeId],knowledgeStatusByNode:new Map(),practiceByNode:new Map(),
+    microByNode:new Map([[nodeId,earned.asset!]])})).toMatchObject({
+    steps:[{pathId:"base",status:"done",title:"Original",minutes:4}],completedCount:1,totalMinutes:4,complete:true,
+  });
+  expect(earned.asset?.pathId).toBeUndefined();
   const current=selectCourseLearnPath([mapPath],courseId,()=>true,undefined,{...scope,paths:[{...task,revision:2}]});
   expect(current.pending).toBe(mapPath);
+  const options=["first","second"].map(id=>({...mapPath,id,required:false,scope:"course",courseId}));
+  const paths=[{...task,revision:2,completedAt:50},...options.map(p=>({...task,id:p.id,revision:2,required:false,sourceCourseId:courseId}))];
+  expect(selectCourseLearnPath([mapPath,...options],courseId,()=>false,"second",{...scope,paths}).asset)
+    .toMatchObject({pathId:"second",pendingRequired:false});
+  expect(selectCourseLearnPath([mapPath],courseId,()=>true,undefined,{...scope,binding:"legacy",paths:[]}).visible).toEqual([]);
   expect(selectCourseLearnPath([mapPath],courseId,()=>false).pending).toBe(mapPath);
 });
 

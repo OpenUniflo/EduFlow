@@ -72,11 +72,12 @@ end $$;
 create function public.issued_platform_micro(p_actor uuid,p_courses text[])
 returns table(course_id text,course_revision text,point_id text,binding text,
   path_id text,path_revision integer,source_course_id text,required boolean,
-  available boolean,started boolean,completed_at timestamptz)
+  available boolean,started boolean,completed_at timestamptz,original_title text,estimated_minutes integer)
 language sql stable security definer set search_path='' as $$
 with selected as materialized (
   select c.id,coalesce(a.revision,c.revision) revision,e.content,e.course_map,e.micro_basis,
-    e.course_id is not null or a.course_id is not null as frozen,
+    e.course_id is not null or a.course_id is not null
+      or exists(select from private.platform_editions prior where prior.course_id=c.id) as frozen,
     (e.content#>>'{courses,id}'=c.id and e.content#>>'{courses,revision}'=e.revision
       and jsonb_typeof(e.content->'curriculum_coverages')='array'
       and jsonb_typeof(e.content->'paths')='array') is true as valid
@@ -92,7 +93,7 @@ with selected as materialized (
   where c.valid and pos->>'course_id'=c.id and pos->>'node_id' is not null
   union
   select c.id,c.revision,x.node_id from selected c join public.curriculum_coverages x on x.course_id=c.id
-    where c.frozen and not c.valid
+    where not c.valid
 ), entries as materialized (
   select c.id,c.revision,path->>'knowledge_id' as node,path,c.micro_basis,
     (c.valid and path->'class_edition'='false' and path->>'status'='published' and path?'course_id'
@@ -110,8 +111,8 @@ with selected as materialized (
   where e.valid and e.path->>'mode'='learn'
 ), expected as (
   select pt.id,pt.node from points pt join selected c on c.id=pt.id
-  where not c.valid or exists(select from entries e where e.id=c.id and
-    (coalesce(e.node,'')='' or (e.node=pt.node and not e.valid)))
+  where c.frozen and (not c.valid or exists(select from entries e where e.id=c.id and
+    (coalesce(e.node,'')='' or (e.node=pt.node and not e.valid))))
   union
   select c.id,n->>'id' as node from selected c cross join lateral jsonb_array_elements(
     case when jsonb_typeof(c.course_map->'chapters')='array' then c.course_map->'chapters' else '[]' end) chapter
@@ -164,6 +165,15 @@ with selected as materialized (
   left join public.knowledge_nodes n on n.id=l.knowledge_id and n.status='active' and n.scope='global'
   left join public.micro_learning_paths p on p.id=l.path_id
   where not c.frozen and exists(select from public.curriculum_coverages x where x.course_id=c.id and x.node_id=l.knowledge_id)
+), live_points as (
+  -- The current curriculum is the only source for never-frozen courses.
+  -- An unsigned or withdrawn mandatory definition is not proof of an
+  -- empty list. A practice-only point has no mandatory Micro by default.
+  select pt.*,exists(select from public.micro_learning_paths p
+    where p.course_id=pt.id and p.knowledge_id=pt.node and p.scope='course' and p.mode='learn'
+      and p.required and not p.class_edition and p.status in ('published','archived')
+      and not exists(select from legacy l where l.id=pt.id and l.node=pt.node and l.path_id=p.id)) as conflict
+  from points pt join selected c on pt.id=c.id and not c.frozen
 ), retained as (
   select l.*,s.id as step_id,u.id as unit_id,v.content_digest,v.rule_digest,
     sha256(convert_to((jsonb_agg(jsonb_build_array(u.id,u.position,s.id,s.position,
@@ -179,11 +189,24 @@ with selected as materialized (
   select l.id,l.revision,l.node,l.path_id,l.version,l.id,true,l.unit_id,l.step_id,
     case when l.matches and l.valid then encode(l.content_digest,'hex') end,encode(l.rule_digest,'hex'),
     l.valid and l.matches,'legacy' from retained l
+  union all
+  -- Unfrozen courses can also offer their currently published electives.
+  -- These are never inferred historical obligations or a global fallback.
+  select l.id,l.revision,l.node,p.id,p.revision,l.id,false,u.id,s.id,
+    encode(v.content_digest,'hex'),encode(v.rule_digest,'hex'),v.step_id is not null,'legacy'
+  from live_points l
+  join public.knowledge_nodes n on n.id=l.node and n.status='active' and n.scope='global'
+  join public.micro_learning_paths p on p.course_id=l.id and p.knowledge_id=l.node and p.scope='course'
+    and p.status='published' and p.mode='learn' and not p.class_edition and not p.required
+  join public.micro_units u on u.path_id=p.id and u.required
+  left join public.micro_steps s on s.unit_id=u.id
+  left join private.micro_step_versions v on (v.path_id,v.unit_id,v.step_id)=(p.id,u.id,s.id)
+  where not l.conflict and not exists(select from legacy x where x.path_id=p.id)
 ), progress as (
   select r.id,r.revision,r.node,r.origin,r.path_id,r.version,r.source,r.required,
     bool_and(r.current_version is true and r.content_key is not null and r.rule_key is not null),
     bool_or(a.earned is not null or (r.current_version is true and g.started_at is not null)),
-    case when bool_and(a.earned is not null) then max(a.earned) end
+    case when bool_and(a.earned is not null) then max(a.earned) end as earned_at
   from requirements r
   left join public.user_micro_path_progress g on g.user_id=p_actor and g.path_id=r.path_id
   left join lateral (
@@ -196,13 +219,22 @@ with selected as materialized (
   ) a on true
   group by r.id,r.revision,r.node,r.origin,r.path_id,r.version,r.source,r.required
 )
-select * from progress
+-- Retain only display metadata for proven completions. A historical item
+-- may contribute to the segment without granting a link to a newer version.
+select p.*,case when jsonb_typeof(f.path->'title')='string' then f.path->>'title' end,
+  case when f.path->>'estimated_minutes' ~ '^[1-9][0-9]{0,8}$' then (f.path->>'estimated_minutes')::integer end
+from progress p left join frozen f on p.earned_at is not null and p.origin='edition' and p.required
+  and f.id=p.id and f.revision=p.revision and f.node=p.node and f.path->>'id'=p.path_id
 union all
 select pt.id,pt.revision,pt.node,
   case when jsonb_typeof(c.content->'paths')='array' and x.node is null then 'empty' else 'unknown' end,
-  null,null,null,false,false,false,null
+  null,null,null,false,false,false,null,null,null
 from points pt join selected c on c.id=pt.id left join expected x on x.id=pt.id and x.node=pt.node
-where x.node is not null or not exists(select from frozen f where f.id=pt.id and f.node=pt.node)
+where c.frozen and (x.node is not null or not exists(select from frozen f where f.id=pt.id and f.node=pt.node))
+union all
+select l.id,l.revision,l.node,case when l.conflict then 'unknown' else 'legacy' end,
+  null,null,null,false,false,false,null,null,null
+from live_points l where l.conflict or not exists(select from progress p where p.id=l.id and p.node=l.node)
 $$;
 revoke all on function public.issued_platform_micro(uuid,text[]) from public,anon,authenticated;
 grant execute on function public.issued_platform_micro(uuid,text[]) to service_role;
