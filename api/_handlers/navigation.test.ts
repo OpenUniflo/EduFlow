@@ -210,7 +210,7 @@ describe("Navigation authority pagination", () => {
     });
   });
 
-  it("uses the unique result id tie-break after user/course scoping", async () => {
+  it("requires a matching result for the learner's current course attempt despite equal timestamps", async () => {
     const evaluatedAt = "2026-09-05T00:00:00.000Z";
     const tableRows: Record<string, Row[]> = {
       curriculum_coverages: [{ id: "coverage", course_id: "course", lesson_id: "lesson", node_id: "target", display_order: 0 }],
