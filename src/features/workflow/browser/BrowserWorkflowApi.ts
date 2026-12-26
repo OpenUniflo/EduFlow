@@ -1,3 +1,4 @@
+import {browserTemplatePackage} from "./browserTemplatePackage";
 import {sameWorkflowLaunch} from "@/shared/learning/workflowLaunch";
 import { portableFiles } from "../domain/v2/files";
 import { ApprovalMismatch } from "./runConsent";
@@ -503,8 +504,38 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     return {workflowId:id,revision:workspace.documents[id].document.definition.revision};
   }
   async useTemplate(templateId: string, options: {name?: string; fresh?: boolean; creationId?: string; environmentRef?: string; bindings?: WorkflowTemplateBinding[]} = {}) {
-    const details = await super.template(templateId, "course").catch(async () => super.template(templateId, "starter"));
     const account = await owner();
+    const details = await super.template(templateId, "course").catch(async error => {
+      if(!(error instanceof ApiRequestError) || error.status!==404)throw error;
+      return super.template(templateId,"starter");
+    });
+    if(account!==await owner())throw requestError(409,"ACCOUNT_CHANGED","账号已切换，请重新进入模板。");
+    if(details.package){
+      const id=options.fresh?(options.creationId || crypto.randomUUID()):templateId;
+      if(details.workflowId!==templateId || (options.environmentRef && options.environmentRef!=="browser") ||
+        !/^[A-Za-z0-9_.:-]{1,160}$/.test(id) || id in Object.prototype || id==="prototype")
+        throw requestError(422,"BROWSER_TEMPLATE_INVALID","请重新选择本机模板。");
+      const {items,environment}=await this.tools();
+      if(!environment)throw Error("当前账号尚未加载本机执行资源，请重试。");
+      const pack=browserTemplatePackage(details,id,options.name?.trim()||details.name,{items,environment},options.bindings??[]);
+      if(account!==await owner())throw requestError(409,"ACCOUNT_CHANGED","账号已切换，请重新进入模板。");
+      const workspace=await update(account,data=>{
+        if(data.documents[id]){
+          if(data.documents[id].document.archived)throw Error("本机已有归档作品，请先恢复作品。");
+          return data;
+        }
+        const documents={...data.documents},stamp=timestamp();
+        for(const document of packageDocuments(pack)){
+          const key=document.definition.workflowId;
+          if(documents[key])throw Error("本机已有同编号作品，请重新创建。");
+          documents[key]={document,createdAt:stamp,updatedAt:stamp};
+        }
+        const result={...data,documents};
+        freezeReferences(result,pack.root.definition);
+        return result;
+      });
+      return {workflowId:id,revision:workspace.documents[id].document.definition.revision};
+    }
     const [models, connections] = await Promise.all([readBrowserModelEnvironment(account), browserToolConnections(account)]);
     const initial = bindBrowserWorkflowModel({ ...details.definition, name: options.name?.trim() || details.name }, models.defaultBinding);
     const requirements = unresolvedCapabilities(details.definition);
@@ -823,7 +854,14 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     await owner();
     return readBrowserMcpMarket(query);
   }
-  async tools() { return { items: await describeTools(await browserToolConnections(await owner())) }; }
+  async tools():Promise<{items:WorkflowTool[];environment?:WorkflowEnvironment}> {
+    const account=await owner();
+    const [connections,environment,workspace]=await Promise.all([browserToolConnections(account),this.environments(),read(account)]);
+    const items=await describeTools(connections);
+    if(account!==await owner())throw requestError(409,"ACCOUNT_CHANGED","账号已切换，请重新读取本机资源。");
+    return {items,environment:{...environment.items[0],
+      availableVariableKeys:workspace.configuration?.variables.map(item=>item.key)??[]}};
+  }
   async extensions<T>() { return { connections: [], functions: [] } as T; }
   async references(id: string, revision?: number) {
     const account = await owner();

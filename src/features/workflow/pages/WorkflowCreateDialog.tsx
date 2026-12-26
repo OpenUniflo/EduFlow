@@ -66,7 +66,7 @@ export function WorkflowCreateDialog({ initialTemplate, personalPracticeName, co
     setResourceEnvironment(undefined);
     setEnvironmentTools([]);
     if (!environmentRef) return () => { active = false; };
-    void workflowApiV2.tools(environmentRef).then(data => { if (active) { setEnvironmentTools(data.items); setResourceEnvironment(data.environment); } }).catch(() => { if (active) setEnvironmentTools([]); });
+    void workflowApiV2.tools(environmentRef).then(data => { if (active) { setEnvironmentTools(data.items); setResourceEnvironment(data.environment); } }).catch(reason => { if (active) { setEnvironmentTools([]); setEnvironmentError(workflowErrorMessage(reason)); } });
     return () => { active = false; };
   }, [environmentRef]);
 
@@ -99,7 +99,7 @@ export function WorkflowCreateDialog({ initialTemplate, personalPracticeName, co
     const options = templateResourceOptions(requirement, currentEnvironment, environmentTools, functions);
     return { requirement, options, selection: selectedTemplateOption(requirement, options, selections[templateRequirementKey(requirement)]) };
   });
-  const missingVariables = (detail?.package?.variables ?? []).filter(item => !Object.prototype.hasOwnProperty.call(resourceEnvironment?.variables ?? {}, item.key));
+  const missingVariables = (detail?.package?.variables ?? []).filter(item => !resourceEnvironment?.availableVariableKeys?.includes(item.key) && !Object.prototype.hasOwnProperty.call(resourceEnvironment?.variables ?? {}, item.key));
   const packageReady = !isPackaged || Boolean(environmentRef) && Boolean(resourceEnvironment) && !missingVariables.length && packageResources.every(item => item.selection);
   const isStarter = selected?.purpose === "starter";
   const bindingRequired = Boolean(selected) && !isStarter && unresolved.length > 0;
@@ -194,6 +194,7 @@ export function WorkflowCreateDialog({ initialTemplate, personalPracticeName, co
         <p className="wf-template-package-note">创建主流程和 {detail.package.componentCount} 个独立子流程。主流程会固定引用本次创建的子流程版本。</p>
         {environments.length > 1 ? <label className="wf-template-environment">执行环境<select value={environmentRef} onChange={event => { setEnvironmentRef(event.target.value); setSelections({}); }}>{environments.map(item => <option value={item.environmentRef} key={item.environmentRef}>{item.name}</option>)}</select></label> : null}
         {environmentError ? <p role="alert">{environmentError}</p> : null}
+        {!resourceEnvironment && !environmentError && <p role="status">正在读取当前账号的本机资源…</p>}
         {missingVariables.length ? <section className="wf-field-note" aria-label="缺少模板环境变量">
           <strong>当前账号缺少环境变量</strong>
           <ul>{missingVariables.map((item, index) => <li key={`${item.key}:${index}`}>{item.key} · {item.componentName} · {item.label}</li>)}</ul>

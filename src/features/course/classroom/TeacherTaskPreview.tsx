@@ -2,7 +2,7 @@ import { AssessedPreview } from "./AssessedPreview";
 import { CaseInput, TaskBrief } from "./PublishPanel";
 import { useEffect, useRef, useState } from "react";
 import { FrozenRunViewer } from "./FrozenRunViewer";
-import { createEditorV2 } from "@/features/workflow/domain/v2/factory";
+import { templateDocuments } from "@/features/workflow/domain/v2/templateResources";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import { classRequest,useClassData } from "./client";
 import { CaseProgress, TaskFooter, TaskScreen } from "./TaskScreen";
@@ -35,7 +35,7 @@ export function TeacherTaskPreview({draft,close,initialRelease,initialClassId,fr
     let live=true;setStarter(undefined);fail("");
     if(inspect&&(task.guidance??task.rubric)?.source!=="choose"){
       const source=release?classRequest<{starter:PracticeTask["starter"]}>("preview-starter",{id:release}).then(r=>r.starter):
-        workflowApiV2.template(task.workflowTemplateId,"course").catch(()=>workflowApiV2.template(task.workflowTemplateId,"starter")).then(t=>({root:{definition:t.definition,editor:createEditorV2(t.definition)},children:[]}));
+        workflowApiV2.template(task.workflowTemplateId,"course").catch(()=>workflowApiV2.template(task.workflowTemplateId,"starter")).then(templateDocuments);
       source.then(v=>{if(live)setStarter(v)}).catch(e=>{if(live)fail(e.message)});
     }
     return ()=>{live=false;};

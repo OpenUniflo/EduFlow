@@ -1,28 +1,6 @@
-import type { WorkflowEnvironment, WorkflowTemplateBinding, WorkflowTemplateRequirement, WorkflowTool } from "../domain/v2/types";
-
-export type TemplateFunction = { ref: string; name: string; version: number; purpose: string; disabled?: boolean };
-type Option = { value: string; label: string; binding: WorkflowTemplateBinding };
-export const templateRequirementKey = (item: WorkflowTemplateRequirement) => JSON.stringify([item.componentId, item.nodeId, item.field, item.reference]);
-
-export function templateResourceOptions(requirement: WorkflowTemplateRequirement, environment: WorkflowEnvironment | undefined, tools: WorkflowTool[], functions: TemplateFunction[]): Option[] {
-  const { componentId, nodeId, field } = requirement;
-  const target = { ...(componentId ? { componentId } : {}), nodeId, field, graphPath: [] };
-  if (field === "providerRef") return (environment?.providers ?? []).flatMap(provider => provider.modelRefs.map(modelRef => ({
-    value: JSON.stringify([provider.ref, modelRef]), label: `${provider.name} · ${modelRef}`, binding: { ...target, reference: provider.ref, modelRef },
-  })));
-  if (field === "functionRef") return functions.filter(fn => fn.purpose === "node" && !fn.disabled).map(fn => ({
-    value: JSON.stringify([fn.ref, fn.version]), label: `${fn.name} · v${fn.version}`, binding: { ...target, reference: fn.ref, version: fn.version },
-  }));
-  return tools.filter(tool => tool.available !== false && (!requirement.contractDigest || requirement.contractDigest === tool.contractDigest)).map(tool => ({
-    value: tool.ref, label: tool.name, binding: { ...target, reference: tool.ref, contractDigest: tool.contractDigest },
-  }));
-}
-export function selectedTemplateOption(requirement: WorkflowTemplateRequirement, options: Option[], selection?: string) {
-  if (selection !== undefined) return options.find(option => option.value === selection);
-  return options.find(({ binding }) => binding.reference === requirement.reference
-    && (!requirement.modelRef || binding.modelRef === requirement.modelRef)
-    && (!requirement.version || binding.version === requirement.version));
-}
+import type { WorkflowTemplateRequirement } from "../domain/v2/types";
+import {templateRequirementKey,selectedTemplateOption,type Option} from "../domain/v2/templateResources";
+export {templateRequirementKey,templateResourceOptions,selectedTemplateOption,type TemplateFunction} from "../domain/v2/templateResources";
 
 export function TemplatePackageBindings({ items, onSelect }: {
   items: { requirement: WorkflowTemplateRequirement; options: Option[]; selection?: Option }[];
