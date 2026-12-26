@@ -3,7 +3,7 @@ import { activateCourse } from "../_lib/courseMembership.js";
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
 import {publishedRouteIssue} from "../../src/features/course/runtime/courseAvailability.js";
 import {platformEditions,projectCourseIdentity,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
-import { assertPublicPoints, validateReferenceEdits } from "../_lib/courseReferences.js";
+import { assertPublicPoints, publishedBase, validateReferenceEdits } from "../_lib/courseReferences.js";
 import {courseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
@@ -317,6 +317,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if(editing && !editor)throw unavailableDraft();
   const editions = planCPreview() && visible.length ? await platformEditions(createServerSupabase(),editing?undefined:user?.id,
     visible.map(row=>text(row,"id"))) : new Map<string,import("../_lib/platformEdition.js").PlatformEdition>();
+  const priorMap=planCPreview() && editor && user && !editor.class_scoped && editor.course_type==="standard" &&
+    editor.lifecycle==="draft" ? (await publishedBase(createServerSupabase(),editor.course_id,undefined,user.id))?.map:undefined;
   const readableCourseRows = courseRows.filter((row) => {
     if (courseId && text(row, "id") !== courseId) return false;
     if (text(row, "course_type") === "personal") return Boolean(user && optionalText(row, "owner_user_id") === user.id);
@@ -353,7 +355,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const id=text(liveRow,"id");
     const edition=editions.get(id);
     const runtime=projectPlatformCourse(edition?.content.courses??liveRow,
-      edition ? releaseTables.map(key=>edition.content[key]) : queries,edition?.course_map);
+      edition ? releaseTables.map(key=>edition.content[key]) : queries,edition?.course_map??priorMap);
     const issue=runtime?publishedRouteIssue(runtime):"curriculum";
     if(!issue)return runtime;
     const platform=liveRow.lifecycle==="published" && liveRow.course_type==="standard" && !liveRow.class_scoped;

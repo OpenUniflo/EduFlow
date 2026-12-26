@@ -14,5 +14,6 @@ it("A41 reuses confirmed pins and supplements across creator saves after the lib
   });
   expect(()=>teacherDraft({...runtime,curriculumCoverages:[]},graph,{runtime,state:extra})).toThrow(/编辑器/);
   expect(()=>teacherDraft(runtime,{...graph,nodes:[]})).toThrow();
+  expect(()=>teacherDraft(runtime,changed,{runtime,state:{...first.state,pointReferences:{}}})).toThrow(/核对引用/);
   expect(()=>teacherDraft(runtime,graph,{runtime,state:{...extra,courseId:"elsewhere"}})).toThrow(/切换/);
 });

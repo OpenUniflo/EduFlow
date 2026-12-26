@@ -65,5 +65,7 @@ create temporary table candidate on commit drop as
   const review=JSON.parse(inspect) as {courses:ImportCourse[];stamp:string};
   if(!/^[a-f0-9]{32}$/.test(review.stamp))throw Error("Missing import review");
   for(const course of review.courses)validateImportedCourse(course);
-  execute(staged+`do $$begin if (select ${stamp} from candidate c)<>'${review.stamp}' then raise serialization_failure; end if; end $$;commit;`);
+  execute(staged+`do $$begin if (select ${stamp} from candidate c)<>'${review.stamp}' then raise serialization_failure; end if; end $$;
+select private.approve_catalog_import(id) from incoming;
+commit;`);
 }

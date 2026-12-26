@@ -16,6 +16,13 @@ export function resolvePoint(actor: string, id: string, args: Row) {
   return {data:[publishedPoint(id)], error:null};
 }
 
+export function emptyPointMicro(actor:string,course:string,revision:number,id:string,args:Row) {
+  expect(args).toEqual({p_actor:actor,p_course:course,p_revision:revision,p_audience:"public",
+    p_points:[{node_id:id,revision_id:"revision-1"}]});
+  return queryResult([{knowledge_id:id,revision_id:"revision-1",path_id:null,path_revision:null,
+    required:false,issue:false,stamp:"1".repeat(64)}]);
+}
+
 export function queryResult(rows: Row[], persistUpdates = false) {
   let selected = [...rows];
   let patch: Row | null = null;

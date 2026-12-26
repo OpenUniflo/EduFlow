@@ -1,3 +1,5 @@
+import {resumeCourseMicro} from "../../src/features/course/authoring/microEdits.js";
+import {readPointBatches} from "./classCourseGraph.js";
 import {classMicroPublication} from "./classMicroPublication.js";
 import { isDeepStrictEqual } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -181,12 +183,62 @@ export async function issuedPlatformMicro(
   );
   return [...issued, ...paths.map((p) => {
     const units = p.units.filter((u) => u.required);
-    if (
-      !shared.has(p.knowledgeId) ||
-      !units.length ||
-      units.some((u) => !u.steps.length)
-    )
-      throw conflict();
+    if(!shared.has(p.knowledgeId))throw conflict();
+    if(!units.length || units.some(u=>!u.steps.length))
+      throw microSourceIssue(map.chapters.flatMap(ch=>ch.nodes).find(n=>n.id===p.knowledgeId)?.title??p.knowledgeId,p.title||p.id);
     return { id: p.id, pointId: p.knowledgeId, revision: p.revision };
   })];
+}
+
+// The database resolves the approved source, including an explicitly empty
+// set. A missing answer is never permission to use today's shared paths.
+export async function referenceMicroForRelease(db:SupabaseClient,actor:string,course:string,revision:number,
+  audience:"class"|"public",map:ClassCourseMap) {
+  const points=new Map(map.chapters.flatMap(ch=>ch.nodes.flatMap(n=>
+    n.revisionId?[[n.id,{title:n.title,revision:n.revisionId}] as const]:[])));
+  const rows=await readPointBatches([...points.keys()],async batch=>{
+    const query=db.rpc("course_release_micro",{
+      p_course:course,p_actor:actor,p_revision:revision,p_audience:audience,
+      p_points:batch.map(id=>({node_id:id,revision_id:points.get(id)!.revision}))
+    }).order("knowledge_id").order("path_id");
+    try { return await allRows(query,"Check original learning steps"); }
+    catch(error) {
+      if(error instanceof ApiError && ["42501","40001","P0002"].includes(error.code))
+        throw new ApiError(409,"reference_changed","课程、发放权限或学习点版本已变化，请返回课程重新核对。");
+      throw error;
+    }
+  });
+  const seen=new Set<string>();
+  for(const row of rows) {
+    const id=String(row.knowledge_id);
+    const point=points.get(id);
+    if(!point || row.revision_id!==point.revision || row.issue!==false ||
+      !row.stamp || (row.path_id!==null && (!row.path_id || !Number.isSafeInteger(row.path_revision))))
+      throw microSourceIssue(point?.title??id,row.path_title??row.path_id);
+    seen.add(id);
+  }
+  for(const [id,point] of points)if(!seen.has(id))throw microSourceIssue(point.title);
+  return rows;
+}
+
+function microSourceIssue(point:string,path?:unknown) {
+  const target=path?"的小练习「"+String(path)+"」":"的原版小练习";
+  return new ApiError(422,"micro_source_incomplete","「"+point+"」"+target+
+    "缺少可核对的步骤或判定依据。请核对原修订，补齐步骤或明确选择可用版本，再预览发布。");
+}
+
+export async function platformMicroForRelease(db:SupabaseClient,courseId:string,map:ClassCourseMap,state:CourseAuthoringDraftState) {
+  const points=new Map(map.chapters.flatMap(ch=>ch.nodes.map(n=>[n.id,n.title] as const)));
+  const current=(await readCourseMicroPaths(db,courseId)).filter(p=>p.status==="published");
+  const active=resumeCourseMicro(state,current);
+  const edits=new Map(active.microPathsEdited?active.microEdits?.map(edit=>[edit.id,edit]):[]);
+  return active.microPaths.filter(p=>p.mode==="learn" && p.status!=="archived" &&
+    points.has(p.knowledgeId)).map(p=>{
+      const required=p.units?.filter(u=>u.required);
+      if(!required?.length || p.units.some(u=>!u.steps?.length))
+        throw microSourceIssue(points.get(p.knowledgeId)!,p.title||p.id);
+      const edit=edits.get(p.id);
+      return {id:p.id,pointId:p.knowledgeId,required:p.required,draftId:p.id,
+        revision:edit?(edit.revision??0)+1:p.revision??1};
+    });
 }

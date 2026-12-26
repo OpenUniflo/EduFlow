@@ -7,7 +7,7 @@ const createServerSupabase = vi.hoisted(() => vi.fn());
 const serverRpc = vi.hoisted(() => vi.fn());
 vi.mock("../../api/_lib/supabase.js", () => ({ createUserSupabase, createOptionalUserSupabase, createServerSupabase }));
 
-import { publishedPoint, preview, queryResult, responseRecorder, resolvePoint } from "../fixtures/plan-c/publication";
+import { emptyPointMicro, publishedPoint, preview, queryResult, responseRecorder, resolvePoint } from "../fixtures/plan-c/publication";
 import handler from "../../api/_handlers/courses";
 
 type Row = Record<string, unknown>;
@@ -51,9 +51,11 @@ const tableRows: Record<string, Row[]> = {
 
 describe("GET /api/courses", () => {
   const createSignedUrl = vi.fn();
+  let initialCatalog=false;
 
   beforeEach(() => {
     tableRows.profiles[0].role = "student";
+    initialCatalog=false;
     createUserSupabase.mockReset();
     createUserSupabase.mockResolvedValue({
       client: {
@@ -77,15 +79,16 @@ describe("GET /api/courses", () => {
         expect(args).toEqual({ p_actor: "learner", p_course: expect.stringMatching(/^(route-only-course|empty-draft)$/) });
         const content = Object.fromEntries(Object.entries(tableRows).filter(([key]) => key !== "profiles")
           .map(([key, rows]) => [key, key === "courses" ? rows.find(row=>row.id===args.p_course) : rows.filter(row=>row.course_id===args.p_course)]));
-        return { data: {stamp: "frozen-source", map: null, content}, error: null };
+        return { data: {stamp: "frozen-source", map: null, initial:initialCatalog, content}, error: null };
       }
       if (name === "reusable_point_revisions") return resolvePoint("learner","route-knowledge",args);
+      if (name === "course_release_micro") return emptyPointMicro("learner","route-only-course",0,"route-knowledge",args);
       if (name === "publish_persisted_edition") {
         expect(args).toEqual({p_actor:"learner",p_course:"route-only-course",p_stamp:"frozen-source",
           p_tasks:[],p_map:expect.objectContaining({chapters:[expect.objectContaining({nodes:[expect.objectContaining({id:"route-knowledge",revisionId:"revision-1"})]})]})});
         return {data:"published-2",error:null};
       }
-      if (name === "platform_course_editions") return queryResult([]);
+      if (name === "course_draft_edition" || name === "platform_course_editions") return queryResult([]);
       if (name === "course_assessment_readiness") return queryResult([{node_id:"route-knowledge",id:"criterion",version:1,title:"Goal",teaching:true,independent_check:true,work:[]}]);
       throw new Error("Unexpected RPC: " + name);
     });
@@ -234,6 +237,13 @@ describe("GET /api/courses", () => {
     const recorder = responseRecorder();
     let readinessDigest;
     if (preview) {
+      tableRows.courses[0].lifecycle="draft";
+      const unknown=responseRecorder();
+      await handler({method:"GET",query:{readinessCourseId:"route-only-course"},headers:{}} as unknown as VercelRequest,unknown.response);
+      expect(unknown.statusCode()).toBe(409);
+      expect(unknown.body()).toMatchObject({error:{code:"reference_review_required",message:expect.stringContaining("课程编辑页")}});
+      expect(serverRpc.mock.calls.some(([name])=>name==="publish_persisted_edition" || name==="reusable_point_revisions")).toBe(false);
+      initialCatalog=true;
       const report = responseRecorder();
       await handler({method:"GET",query:{readinessCourseId:"route-only-course"},headers:{}} as unknown as VercelRequest,report.response);
       expect(report.statusCode()).toBe(200);
@@ -246,11 +256,14 @@ describe("GET /api/courses", () => {
 
     expect(recorder.statusCode()).toBe(200);
     expect(recorder.body()).toMatchObject({ courseId: "route-only-course", lifecycle: "published" });
+    tableRows.courses[0].lifecycle="published";
     tableRows.profiles[0].role = "student";
   });
 
   it("validates Course-owned rows beyond the PostgREST default 1000-row page", async () => {
     tableRows.profiles[0].role = "admin";
+    initialCatalog=true;
+    tableRows.courses[0].lifecycle="draft";
     tableRows.materials.push({ course_id: "route-only-course", id: "large-material", display_order: 0, title: "Large", material_type: "pdf" });
     const segments = Array.from({ length: 1001 }, (_, index) => ({
       course_id: "route-only-course", material_id: "large-material", id: `segment-${String(index).padStart(4, "0")}`, display_order: index
@@ -271,6 +284,7 @@ describe("GET /api/courses", () => {
       expect(JSON.stringify(recorder.body())).toContain("material:mapping-1000");
       expect(serverRpc.mock.calls.some(([name])=>name==="publish_persisted_edition")).toBe(false);
     }
+    tableRows.courses[0].lifecycle="published";
     tableRows.material_knowledge_coverages.splice(-mappings.length);
     tableRows.material_segments.splice(-segments.length);
     tableRows.materials.pop();

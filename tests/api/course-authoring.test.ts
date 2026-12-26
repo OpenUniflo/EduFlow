@@ -8,7 +8,7 @@ const createUserSupabase = vi.hoisted(() => vi.fn());
 const createServerSupabase = vi.hoisted(() => vi.fn());
 vi.mock("../../api/_lib/supabase.js", () => ({ createUserSupabase, createServerSupabase }));
 
-import { preview, publishedPoint, queryResult, resolvePoint, responseRecorder } from "../fixtures/plan-c/publication";
+import { emptyPointMicro, preview, publishedPoint, queryResult, resolvePoint, responseRecorder } from "../fixtures/plan-c/publication";
 import courses from "../../api/_handlers/courses";
 import handler from "../../api/_handlers/course-authoring";
 
@@ -38,6 +38,10 @@ function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", own
         const visible=(!owner || owner===actor) && (!draft || draft.author_user_id===actor);
         return queryResult(visible?[{...course,course_id:course.id,draft_revision:draft?.revision??0}]:[]);
       }
+      if(name==="course_draft_edition"){
+        expect(args).toEqual({p_actor:actor,p_course:"course"});
+        return queryResult([]);
+      }
       if(name==="class_text_access" || name==="platform_course_editions")return queryResult([]);
       if(name==="save_course_draft") {
         expect(args).toEqual({p_actor:actor,p_course:"course",p_expected:draft?.revision??0,p_change:expect.any(Object)});
@@ -49,6 +53,7 @@ function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", own
         return queryResult([{node_id:"knowledge",id:"criterion",version:1,title:"Goal",teaching:true,independent_check:true,work:[]}]);
       }
       if(name === "reusable_point_revisions") return resolvePoint(actor,"knowledge",args);
+      if(name === "course_release_micro") return emptyPointMicro(actor,"course",1,"knowledge",args);
       if(name !== (preview ? "publish_platform_tasks" : "publish_owned_course_draft")) throw Error("Unexpected RPC " + name);
       return publish(name, args);
     },

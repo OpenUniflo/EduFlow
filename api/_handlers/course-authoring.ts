@@ -166,9 +166,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const requested=body.state as CourseAuthoringDraftState;
     const prior=(current?.payload as {state?:CourseAuthoringDraftState}|undefined)?.state;
     const revision=requested.baseRevision??prior?.baseRevision;
-    const base=platformPreview && author.course_type==="standard" && author.lifecycle==="published"
-      ? await publishedBase(server,courseId,revision) : undefined;
-    const firstDraft=!current && author.lifecycle==="draft" && !revision;
+    const base=platformPreview && author.course_type==="standard" && !archived
+      ? await publishedBase(server,courseId,revision,author.lifecycle==="draft"?user.id:undefined) : undefined;
+    const firstDraft=!current && author.lifecycle==="draft" && !revision && !base;
     // A catalog import or reactivation may already have course tasks even
     // though the author has never created an overlay for this course.
     const existing=(platformPreview || author.class_scoped) && firstDraft && hasUnmarkedPractice(raw.previewRuntime)

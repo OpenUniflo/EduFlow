@@ -4,9 +4,9 @@ import {referenceBody, type PointReference} from "../learningPoints/reference.js
 
 /** Only use the author-visible edition. A published point's content is the
  * exact referenceBody written at release, including any course supplement. */
-export function editionDraft(courseId:string, map?:ClassCourseMap|null, revision?:string):CourseAuthoringDraftState {
+export function editionDraft(courseId:string, map:ClassCourseMap, revision?:string):CourseAuthoringDraftState {
   const state=emptyCourseAuthoringDraft(courseId);
-  if(!map)return state;
+  if(!Array.isArray(map.chapters))throw Error("已发布的课程版本无法核对。");
   const pins=new Map<string,PointReference>();
   const materials=new Map<string,number>();
   const readings=new Map<string,number>();

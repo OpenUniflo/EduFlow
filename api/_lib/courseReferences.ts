@@ -143,8 +143,13 @@ export async function assertPublicPoints(db: SupabaseClient, positions: readonly
   }
 }
 
-export async function publishedBase(db:SupabaseClient,id:string,revision?:string) {
-  const edition=(await platformEditions(db,undefined,[id])).get(id);
+export async function publishedBase(db:SupabaseClient,id:string,revision?:string,draftActor?:string) {
+  const readDraft=async(actor:string)=>{
+    const result=await db.rpc("course_draft_edition",{p_actor:actor,p_course:id}).maybeSingle();
+    return dataOrThrow(result.data as {revision:string;course_map:Parameters<typeof editionDraft>[1]|null}|null,
+      result.error,"Read prior edition for editor");
+  };
+  const edition=draftActor?await readDraft(draftActor):(await platformEditions(db,undefined,[id])).get(id);
   if(revision && revision!==edition?.revision)
     throw new ApiError(409,"authoring_draft_conflict","发布版本已变化，请重新核对。");
   const map=edition?.course_map;

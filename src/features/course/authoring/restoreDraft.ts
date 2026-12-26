@@ -13,7 +13,9 @@ export function restoreDraft(runtime:CourseRuntimeData, read:CourseAuthoringDraf
     throw Error("草稿与当前课程不匹配，请重新打开课程。");
   const scoped = runtime.course.classScoped === true;
   const useEdition = preview && !scoped;
-  const state = draft?.state ?? (useEdition
+  // An unavailable map supplies no pins. Existing positions need explicit
+  // author review before a new version can be issued.
+  const state = draft?.state ?? (useEdition && runtime.editionMap
     ? editionDraft(id,runtime.editionMap,runtime.revision) : emptyCourseAuthoringDraft(id));
   if (useEdition && state.baseRevision && state.baseRevision !== runtime.revision)
     throw Error("已发布版本有更新，请核对草稿基版。");

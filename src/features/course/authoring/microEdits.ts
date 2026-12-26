@@ -1,4 +1,4 @@
-import { sameInput } from "../classroom/model";
+import { sameInput } from "../classroom/model.js";
 import type { MicroLearningPath } from "@/features/learning/micro/microLearning";
 import type { CourseAuthoringDraftState } from "./courseAuthoringDraft";
 
@@ -82,9 +82,9 @@ export function replaceCourseMicro(
 
 /** Older full-course drafts had no removal list. Keep missing published paths
  * and never manufacture a base revision for edits from an unsourced snapshot. */
-export function resumeCourseMicro(
+export function resumeCourseMicro<T extends {id:string}>(
   state: CourseAuthoringDraftState,
-  published: MicroLearningPath[],
+  published: T[],
 ) {
   if (!state.microPathsEdited) return { ...state, microPaths: published };
   const saved = state.microPaths ?? [];

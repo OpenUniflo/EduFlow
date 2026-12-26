@@ -226,8 +226,12 @@ function Editor({
   const [reviewSource,setReviewSource]=useState<{point:string;source:PointReference}>();
   const [copySource,setCopySource]=useState<string>();
   const reference=draft.pointReferences?.[node];
-  const legacy=!!owned.data?.learningPoints && !reference && !draft.addedKnowledgeCandidates.some(c=>c.id===node) &&
+  const pendingSource=(id:string)=>!draft.pointReferences?.[id]?.revisionId &&
+    !draft.addedKnowledgeCandidates.some(c=>c.id===id);
+  const legacy=(platform || !!owned.data?.learningPoints) && pendingSource(node) &&
     runtime.curriculumCoverages.some(n=>n.nodeId===node);
+  const missingSource=platform
+    ?runtime.curriculumCoverages.find(n=>pendingSource(n.nodeId)):undefined;
   const current=reviewSource?.point===node ? reviewSource.source : undefined;
   const needsCopy=legacy && draft.learningNotes?.[node]!==undefined && draft.learningNotes[node]!==current?.description;
   async function checkSource(){
@@ -474,8 +478,12 @@ function Editor({
           }}><Eye size={16}/>预览学生视角</button>
           <button
             className="cw-primary"
-            disabled={busy}
-            onClick={() => setPublish(true)}
+            disabled={busy || !!connecting}
+            onClick={() => {
+              if(!missingSource || unsaved){setPublish(true);return;}
+              inspect(missingSource.nodeId);
+              fail("这门课有学习点尚未固定来源。请先核对旧版来源，保存后再发布。");
+            }}
           >
             <Send size={16}/>{published?"发布更新":"发布课程"}
           </button>
@@ -891,7 +899,7 @@ function Editor({
         <h3>来源最新修订 · {current.title}</h3><p className="ct-read">{current.description}</p>
         <p>{current.revisionId===reference?.revisionId?"已引用最新修订。":needsCopy
           ?"旧正文与当前来源不一致。保留旧正文并创建副本，学习进度不与原点互认。"
-          :"保留本课补充内容和关联任务。已发布版本及学生历史记录不变。"}</p>
+          :"确认后将在草稿中固定所示修订和基础小练习，保留本课补充内容和关联任务。已发布版本及学生历史记录不变。"}</p>
         {error && <p role="alert">{error}</p>}
       </Modal>}
       {leave&&<Modal title="保留未保存的修改？" close={()=>leaving(false)} footer={<>

@@ -24,6 +24,8 @@ export function teacherDraft(outline:CourseRuntimeData, graph:KnowledgeGraph,
         Object.entries(state.pointReferences??{}).some(([id,ref])=>!ids.has(id) && ref.supplement)))))
     throw Error("已有课程编排或关联内容。请打开课程草稿，在编辑器中核对后修改。");
   const review = platformReferences(state,[...ids],graph);
+  if(base && review.pending.some(id=>base.curriculumCoverages.some(c=>c.nodeId===id)))
+    throw Error("已有学习点缺少原版依据，请打开课程编辑器核对引用，再保存新版本。");
   const runtime = base ? {
     ...base,
     course:{...base.course, ...outline.course},

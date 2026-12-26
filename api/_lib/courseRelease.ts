@@ -8,7 +8,7 @@ import {planCPreview} from "./planCPreview.js";
 import {readClassPrerequisites,readPointBatches} from "./classCourseGraph.js";
 import {releaseIssueMessage} from "../../src/features/course/learningPoints/dependencies.js";
 import {buildClassTasks,type SavedCourseDraft} from "./classPractice.js";
-import {issuedPlatformMicro,readCourseMicroPaths} from "./issuedPlatformMicro.js";
+import {issuedPlatformMicro,platformMicroForRelease,referenceMicroForRelease} from "./issuedPlatformMicro.js";
 import {assertPublicPoints,assertSharedEdgesIntact,publishedBase,resolveReferences} from "./courseReferences.js";
 import {caseSchema} from "../../src/features/workflow/domain/v2/files.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
@@ -26,7 +26,6 @@ import type {
   WorkflowDocumentV2,
 } from "../../src/features/workflow/domain/v2/types.js";
 import { courseMap, teachingOrder, filterTeachingOrder } from "../../src/features/course/classroom/courseMap.js";
-import {allRows} from "./query.js";
 import {createHash} from 'node:crypto';
 
 export function templateIssue(task: PracticeTask, definition?: {schemaVersion:string;inputSchema:NonNullable<PracticeTask["inputSchema"]>;outputSchema?:PracticeTask["outputSchema"]}) {
@@ -126,8 +125,8 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
     new Map([...facts].map(([id, n]) => [id, n.title])),state.materialVersions,
     preview ? new Set(facts.keys()) : undefined, preview, platform,
   );
-  const baseMap=catalog?.map??(!course.class_scoped && course.course_type==="standard" && preview && course.lifecycle==="published"
-    ? (await publishedBase(db,courseId,state.baseRevision))?.map : undefined);
+  const baseMap=catalog?catalog.map:(!course.class_scoped && course.course_type==="standard" && preview
+    ? (await publishedBase(db,courseId,state.baseRevision,course.lifecycle==="draft"?actor:undefined))?.map : undefined);
   const retained=new Map(baseMap?.chapters.flatMap(ch=>ch.nodes.map(n=>[n.id,n] as const)));
   const sharedEdges=await readClassPrerequisites(db,covered);
   if(preview) assertSharedEdgesIntact(state,sharedEdges);
@@ -233,19 +232,11 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
       const shared = nodes.find(row=>row.id===n.id);
       if (preview && shared) n.revisionId = state.pointReferences?.[n.id]?.revisionId ?? shared.current_revision_id;
     }
-  const courseMicro = platform ? (state.microPathsEdited ? state.microPaths??[] : await readCourseMicroPaths(db,course.id))
-    .filter(p=>p.mode==="learn" && p.status!=="archived" && covered.includes(p.knowledgeId) &&
-      p.units.some(u=>u.required && u.steps.length))
-    .map(p=>({id:p.id,revision:p.revision??1,required:p.required,pointId:p.knowledgeId,draftId:p.id}))
+  const courseMicro = platform ? await platformMicroForRelease(db,courseId,map,state)
     : preview ? await issuedPlatformMicro(db,course,map,state) : [];
   if(courseMicro.length) map.courseMicro=courseMicro;
-  const references = preview ? map.chapters.flatMap(ch => ch.nodes
-    .filter(n => n.revisionId).map(n => n.id)) : [];
-  const paths = await readPointBatches(references,batch=>allRows(db.from("micro_learning_paths")
-    .select("id,knowledge_id,required,micro_units!inner(id,micro_steps!inner(id))")
-    .eq("scope","global").is("course_id",null).eq("mode","learn").eq("status","published")
-    .eq("micro_units.required",true).in("knowledge_id",batch).order("id"),
-    "Check published learning steps"));
+  const bindings=preview?await referenceMicroForRelease(db,actor,courseId,row.revision,audience,map):[];
+  const paths=bindings.filter(row=>row.path_id!==null);
   const withBase = new Set(paths.filter(p=>p.required).map(p=>String(p.knowledge_id)));
   for (const chapter of map.chapters) for (const point of chapter.nodes) {
     if (withBase.has(point.id)) point.requiredBaseMicro=true;
@@ -266,6 +257,6 @@ export async function buildCourseRelease(db: DB, actor: string, courseId: string
   if(platform && (source.excluded.length || content.emptyPoints.length || !map.chapters.some(c=>c.nodes.length)))
     throw new ApiError(422,"invalid_course_resources",source.excluded[0]?.reason ?? "请为学习点补充正文、小练习或可发布的实践。");
   const digest=createHash("sha256").update(stableJson({audience,courseId,revision:row.revision,
-    map,tasks:source.tasks,paths,materials:runtime.materials,state,stamp:catalog?.stamp,publicCopy:publicCopy?.aliases})).digest("hex");
+    map,tasks:source.tasks,bindings,materials:runtime.materials,state,stamp:catalog?.stamp,publicCopy:publicCopy?.aliases})).digest("hex");
   return { ...source, ...content,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
 }
