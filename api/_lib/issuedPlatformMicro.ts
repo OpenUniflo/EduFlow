@@ -1,3 +1,4 @@
+import {hasUnverifiedMicro} from "../../src/features/course/learningPoints/reference.js";
 import {resumeCourseMicro} from "../../src/features/course/authoring/microEdits.js";
 import {readPointBatches} from "./classCourseGraph.js";
 import {classMicroPublication} from "./classMicroPublication.js";
@@ -6,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ClassCourseMap } from "../../src/features/course/classroom/courseMap.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { ApiError } from "./http.js";
-import { allRows } from "./query.js";
+import { allRows,dataOrThrow } from "./query.js";
 
 type Course = {
   id: string;
@@ -83,6 +84,64 @@ function projectPaths(paths: Row[]) {
       })),
     })),
   }));
+}
+
+// Changing a point pin must not silently replace a course supplement. A
+// pending edit can be carried only from the exact previous draft. The normal
+// publication writer still validates its base version and step identities.
+export async function checkPinnedCourseMicro(db:SupabaseClient,state:CourseAuthoringDraftState,
+  previous?:CourseAuthoringDraftState) {
+  const changed=new Set(Object.entries(state.pointReferences??{}).flatMap(([id,ref])=>
+    ref.revisionId!==previous?.pointReferences?.[id]?.revisionId?[id]:[]));
+  if(!changed.size || (!state.microPaths && !previous?.microPaths))return;
+  const fail=(id:string)=>{
+    throw new ApiError(409,"micro_reference_changed","「"+(state.pointReferences?.[id]?.title??id)+
+      "」的本课小练习与已保存的版本不符。请刷新并核对步骤，再确认引用。");
+  };
+  if(!Array.isArray(state.microPaths) || state.microPaths.some(p=>!p || !p.id))return fail([...changed][0]);
+  const current=await readCourseMicroPaths(db,state.courseId);
+  const actual=new Map(current.map(p=>[p.id,p]));
+  const supplied=new Map(state.microPaths.map(p=>[p.id,p]));
+  const prior=new Map(previous?.microPaths?.map(p=>[p.id,p]));
+  const edits=new Map(state.microEdits?.map(e=>[e.id,e]));
+  if(supplied.size!==state.microPaths.length)return fail([...changed][0]);
+  for(const id of changed)if(hasUnverifiedMicro(state,id))fail(id);
+  for(const p of state.microPaths) {
+    const live=actual.get(p.id);
+    if(!changed.has(p.knowledgeId) && (!live || !changed.has(live.knowledgeId)))continue;
+    if(!live && p.status==="draft" && p.revision===undefined)continue;
+    if(!live || live.scope!=="course" || live.courseId!==state.courseId || live.knowledgeId!==p.knowledgeId ||
+       live.status!=="published" || live.revision!==p.revision)return fail(live?.knowledgeId??p.knowledgeId);
+    const edit=edits.get(p.id);
+    if(edit ? !state.microPathsEdited || !previous?.microPathsEdited || edit.archive ||
+      !isDeepStrictEqual(previous.microEdits?.find(e=>e.id===p.id),edit) ||
+      !isDeepStrictEqual(prior.get(p.id),p) : !isDeepStrictEqual(JSON.parse(JSON.stringify(live)),p))
+      fail(p.knowledgeId);
+  }
+  for(const p of current)if(changed.has(p.knowledgeId) && p.status==="published" && p.mode==="learn" &&
+    !supplied.has(p.id)){
+    const edit=edits.get(p.id);
+    if(!edit?.archive || edit.revision!==p.revision || !state.microPathsEdited || !previous?.microPathsEdited ||
+       !isDeepStrictEqual(previous.microEdits?.find(e=>e.id===p.id),edit))fail(p.knowledgeId);
+  }
+}
+
+// A previously issued envelope may omit the required flag. Reuse only that
+// exact envelope, never any other old field. The locked writer checks the
+// corresponding frozen steps and the live flag before reissuing it.
+export async function classPublicationMap(db:SupabaseClient,course:string,revision:number,map:ClassCourseMap) {
+  if(!map.courseMicro?.some(p=>!p.draftId))return map;
+  const result=await db.from("class_course_editions").select("course_map")
+    .eq("course_id",course).eq("revision",revision).maybeSingle();
+  const prior=dataOrThrow(result.data,result.error,"Read issued course supplements")?.course_map as ClassCourseMap|undefined;
+  if(!Array.isArray(prior?.courseMicro))return map;
+  const paths=map.courseMicro.map((p,index)=>{
+    if(p.draftId || prior.courseMicro?.[index]?.required!==undefined)return p;
+    const original={...p};
+    delete original.required;
+    return original;
+  });
+  return isDeepStrictEqual(JSON.parse(JSON.stringify({...map,courseMicro:paths})),prior)?prior:map;
 }
 
 // Only the published server paths are executable by platform learners. Never
@@ -186,7 +245,7 @@ export async function issuedPlatformMicro(
     if(!shared.has(p.knowledgeId))throw conflict();
     if(!units.length || units.some(u=>!u.steps.length))
       throw microSourceIssue(map.chapters.flatMap(ch=>ch.nodes).find(n=>n.id===p.knowledgeId)?.title??p.knowledgeId,p.title||p.id);
-    return { id: p.id, pointId: p.knowledgeId, revision: p.revision };
+    return { id: p.id, pointId: p.knowledgeId, revision: p.revision, required:p.required };
   })];
 }
 

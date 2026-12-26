@@ -163,7 +163,20 @@ begin
         '[]','update',array[student],request,'{}');
       raise exception 'Stale Micro revision published';
     exception when serialization_failure then null; end;
+    begin
+      perform public.publish_class_course(teacher,room,course,1,jsonb_set(scoped,'{courseMicro,0,required}','false'),
+        '[]','update',array[student],request,'{}');
+      raise exception 'Required supplement was accepted as optional';
+    exception when serialization_failure then null; end;
     perform public.publish_class_course(teacher,room,course,1,scoped,'[]','update',array[student],request,'{}');
+    perform public.publish_class_course(teacher,room,course,1,scoped,'[]','update',array[student],request,'{}');
+    if (select course_map from public.class_course_editions where course_id=course and revision=1) is distinct from scoped
+      then raise exception 'Reissue changed the existing map'; end if;
+    begin
+      update public.micro_steps set content='Changed' where id=step||'-extra';
+      perform public.publish_class_course(teacher,room,course,1,scoped,'[]','update',array[student],request,'{}');
+      raise exception 'Old required supplement reissued with changed content';
+    exception when serialization_failure then null; end;
     begin
       perform private.publish_micro_edits(course,jsonb_build_object('microPaths','[]'::jsonb,
         'microEdits',jsonb_build_array(jsonb_build_object('id',path||'-extra','revision',1,'archive',true))));

@@ -61,6 +61,12 @@ it("rejects a required prerequisite with only optional exercises or untracked te
   expect(check({...source,readingRequired:true})).toEqual([]);
   expect(check({...source,revisionId:"original"})).toContain("optional:complete:a");
   expect(check({...source,revisionId:"original",requiredBaseMicro:true})).toEqual([]);
+  const supplement=(required:boolean)=>releaseIssues({title:"Course",
+    chapters:[{id:"ch",title:"Chapter",nodes:[{...source,revisionId:"original"},target]}],
+    relations:[{id:"edge",source:"a",target:"b",strength:"hard",condition:{kind:"completed"}}],
+    courseMicro:[{id:"addition",revision:1,pointId:"a",required}]},[]);
+  expect(supplement(true)).toEqual([]);
+  expect(supplement(false)).toContain("optional:complete:a");
 });
 
 it("counts new access per class and rejects bare attachments as standalone learning",async()=>{

@@ -490,6 +490,9 @@ declare
   refs jsonb;
   item jsonb;
   pin text;
+  path public.micro_learning_paths;
+  live jsonb;
+  issued jsonb;
 begin
   select c.author_user_id,d.payload#>'{state,pointReferences}' into strict actor,refs
     from public.courses c join public.course_authoring_drafts d
@@ -506,6 +509,41 @@ begin
         jsonb_build_array(jsonb_build_object('node_id',item->>'id','revision_id',pin)),'class'))
       then raise insufficient_privilege; end if;
     perform private.confirm_reference_micro(new.course_id,item->>'id',pin,new.revision,false);
+  end loop;
+  -- A course supplement stays on its own point. Older maps did not carry
+  -- required, but the actual class step rows always froze that flag.
+  for item in select value from jsonb_array_elements(new.course_map->'courseMicro')
+      where not (value ? 'draftId') order by value->>'id' loop
+    select p.* into path from public.micro_learning_paths p
+      where p.id=item->>'id' and p.course_id=new.course_id and p.knowledge_id=item->>'pointId'
+        and p.scope='course' and p.mode='learn' and not p.class_edition and p.status='published'
+        and to_jsonb(p.revision)=item->'revision' for share;
+    if not found or (item ? 'required' and item->'required' is distinct from to_jsonb(path.required))
+      then raise exception 'class_micro_revision_changed' using errcode='40001'; end if;
+    perform from public.micro_units u where u.path_id=path.id and u.required order by u.id for share;
+    perform from public.micro_steps s join public.micro_units u on u.id=s.unit_id
+      where u.path_id=path.id and u.required order by s.id for share of s;
+    perform from public.micro_step_criteria c join public.micro_steps s on s.id=c.step_id
+      join public.micro_units u on u.id=s.unit_id where u.path_id=path.id and u.required
+      order by c.step_id for share of c;
+    perform from public.h5p_contents h join public.micro_steps s on s.interaction->>'contentRef'=h.id
+      join public.micro_units u on u.id=s.unit_id where u.path_id=path.id and u.required
+      and s.interaction->>'type'='h5p' order by h.id for share of h;
+    select jsonb_object_agg(s.id,jsonb_build_array(u.id,path.required,v.content_digest,v.rule_digest))
+      into live from public.micro_units u join public.micro_steps s on s.unit_id=u.id
+      join private.micro_step_versions v on (v.path_id,v.path_revision,v.unit_id,v.step_id)
+        =(path.id,path.revision,u.id,s.id)
+      where u.path_id=path.id and u.required and v.content_digest is not null and v.rule_digest is not null;
+    if live is null or exists(select from public.micro_units u left join public.micro_steps s on s.unit_id=u.id
+        where u.path_id=path.id and u.required and (s.id is null or not live ? s.id))
+      then raise exception 'class_micro_revision_changed' using errcode='40001'; end if;
+    if exists(select from public.class_course_editions e where e.course_id=new.course_id and e.revision=new.revision) then
+      select jsonb_object_agg(f.step_id,jsonb_build_array(f.unit_id,f.required,f.content_digest,f.rule_digest))
+        into issued from private.class_micro_steps f
+        where (f.course_id,f.revision,f.node_id,f.source_course_id,f.path_id,f.path_revision)
+          =(new.course_id,new.revision,path.knowledge_id,new.course_id,path.id,path.revision);
+      if issued is distinct from live then raise exception 'class_micro_revision_changed' using errcode='40001'; end if;
+    end if;
   end loop;
   return new;
 end $$;

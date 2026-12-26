@@ -9,7 +9,7 @@ import {receiptReview,practiceConflict,practiceLifecycle} from "../../src/shared
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
-import { readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
+import { classPublicationMap,readGlobalCopyPaths } from "../_lib/issuedPlatformMicro.js";
 import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { courseDirectory,classMentions } from "../_lib/courseDirectory.js";
 import { directoryContext } from "../_lib/directoryContext.js";
@@ -432,20 +432,21 @@ export default handleApi(async (req, res) => {
       throw new ApiError(422, "empty_course", "请先添加可阅读的学习点或选择可发布的任务。");
     }
     if (!tasks.length && !preview) throw new ApiError(422,"no_workflow_tasks","请先补全一个可发布的工作流实践。");
-    data(
-      await db.rpc(preview && p.expectedRounds ? "publish_class_course" : p.expectedRounds?"publish_selected_class_tasks":"publish_class_tasks", {
+    const publication=await db.rpc(preview && p.expectedRounds ? "publish_class_course" : p.expectedRounds?"publish_selected_class_tasks":"publish_class_tasks", {
         ...(p.expectedRounds?{p_expected:p.expectedRounds}:{}),
         p_actor: actor,
         p_class: p.classId,
         p_course: p.course,
         p_revision: p.revision,
-        p_map: source.map,
+        p_map: preview ? await classPublicationMap(db,p.course,p.revision,source.map) : source.map,
         p_tasks: tasks,
         p_mode: p.mode,
         p_expected_members: p.students,
         p_request: p.requestId,
-      }),
-    );
+      });
+    if(publication.error?.message==="class_micro_revision_changed")
+      throw new ApiError(409,"class_micro_revision_changed","本课追加小练习的版本、步骤或必学要求已变化，请核对后再发布新版本。");
+    data(publication);
     json(res, 200, { published: tasks.length });
     return;
   }

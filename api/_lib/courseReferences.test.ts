@@ -72,6 +72,17 @@ it("moves only local, unpublished supplements when copying a class point",()=>{
   expect(path.knowledgeId).toBe("p");
   for(const override of [{revision:1},{courseId:"other"},{status:"published" as const}])
     expect(()=>copyReferencedPoint({...state,microPaths:[{...path,...override}]},"p","draft-other","Body")).toThrow();
+  const published={...path,revision:1,status:"published" as const,units:[
+    {id:"u",pathId:path.id,title:"Unit",position:1,estimatedMinutes:1,required:true,
+      steps:[{id:"step",title:"Step",body:"Original",kind:"explanation" as const}]}]};
+  const saved={...state,microPaths:[published],microEdits:[]};
+  const next=updateReferencedPoint(saved,"p",{...ref,revisionId:"rev2"});
+  expect(next.microPaths).toBe(saved.microPaths);
+  expect(next.microEdits).toBe(saved.microEdits);
+  expect(next.pointReferences?.p.supplement).toBe(ref.supplement);
+  expect(()=>copyReferencedPoint(saved,"p","draft-other","Body")).toThrow();
+  for(const override of [{revision:undefined},{courseId:"other"},{units:[]},{classEdition:true}])
+    expect(()=>updateReferencedPoint({...saved,microPaths:[{...published,...override}]},"p",{...ref,revisionId:"rev2"})).toThrow();
 });
 
 it("keeps platform pins until the last position goes away",async()=>{

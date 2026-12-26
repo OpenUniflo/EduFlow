@@ -2476,7 +2476,7 @@ async function run() {
     assert.notEqual((await routeStep())?.status,"done");
     assert.equal((await microCard({})).skipped,"card_not_available");
     assert.equal((await microCard()).card.pathId,extra);
-    assert.deepEqual(microPreview.map.courseMicro,[{id:classAddition,revision:1,pointId:source}]);
+    assert.deepEqual(microPreview.map.courseMicro,[{id:classAddition,revision:1,pointId:source,required:true}]);
     const {readCourseMicroPaths,issuedPlatformMicro}=await import("../../../api/_lib/issuedPlatformMicro");
     const microPaths=JSON.parse(JSON.stringify(await readCourseMicroPaths(client,platform)));
     assert.equal(microPaths.length,1);

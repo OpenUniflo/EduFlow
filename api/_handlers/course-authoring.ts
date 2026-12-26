@@ -1,7 +1,7 @@
 import {courseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
 import {maintainedText,textEdit,unavailableMaintenance} from "../_lib/classTextMaintenance.js";
 import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
-import { readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
+import { checkPinnedCourseMicro,readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
 import {buildCourseRelease} from "../_lib/courseRelease.js";
 import { hasUnmarkedPractice, pinDraftCriteria, platformTasks, readDraftCriteria } from "../_lib/platformTasks.js";
 import { planCPreview } from "../_lib/planCPreview.js";
@@ -194,6 +194,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         await validateReferenceEdits(server,user.id,requested,previous,
           platformPreview ? new Set(positions.map(c=>c.nodeId)) : undefined,
           checkRefs ? "class" : "draft");
+        if(platformPreview && author.course_type==="standard")
+          await checkPinnedCourseMicro(server,requested,previous);
       }
     }
     json(response, 200, await writeCourseDraft(server,courseId,user.id,payload,expectedRevision));

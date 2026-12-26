@@ -26,10 +26,19 @@ export function editPointBodies(state:CourseAuthoringDraftState, changes:Record<
       Object.prototype.hasOwnProperty.call(changes,c.id) ? {...c,description:changes[c.id]} : c)};
 }
 
-function hasUnverifiedMicro(state:CourseAuthoringDraftState,node:string) {
-  return state.microPaths?.some(path=>path.knowledgeId===node &&
-    !(state.microPathsEdited && path.scope==="course" && path.courseId===state.courseId &&
-      path.mode==="learn" && path.status==="draft" && path.revision===undefined));
+// A change of revision keeps the point identity. Only a local, unpublished
+// draft may move to a different point when creating an independent copy.
+export function hasUnverifiedMicro(state:CourseAuthoringDraftState,node:string,copy=false) {
+  return state.microPaths?.some(path=>{
+    if(path.knowledgeId!==node)return false;
+    if(path.scope!=="course" || path.courseId!==state.courseId || path.classEdition ||
+       path.mode!=="learn" || !path.id)return true;
+    if(state.microPathsEdited && path.status==="draft" && path.revision===undefined)return false;
+    return copy || path.status!=="published" || !Number.isSafeInteger(path.revision) ||
+      (path.revision??0)<1 || typeof path.required!=="boolean" || !Array.isArray(path.units) ||
+      !path.units.some(unit=>unit?.required) || path.units.some(unit=>unit?.pathId!==path.id ||
+        !unit.id || !Array.isArray(unit.steps) || !unit.steps.length || unit.steps.some(step=>!step?.id));
+  });
 }
 
 /** Only class draft positions may be replaced. Links owned by the course follow
@@ -40,7 +49,7 @@ export function copyReferencedPoint(state: CourseAuthoringDraftState, source:str
   if (!ref || positions.length !== 1 || !id.startsWith("draft-") || id === source ||
       state.addedKnowledgeCandidates.some(n=>n.id===id) || state.addedKnowledgeNodeIds.some(n=>n.nodeId===id))
     throw new Error("学习点位置已变化，请重新打开课程。");
-  if (hasUnverifiedMicro(state,source))
+  if (hasUnverifiedMicro(state,source,true))
     throw new Error("请先核对本课小练习的步骤和版本，再创建副本。");
   const replace = (value:string) => value===source ? id : value;
   const rekey = <T,>(record: Record<string,T>) =>
