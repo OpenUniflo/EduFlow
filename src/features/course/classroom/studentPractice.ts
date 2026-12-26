@@ -20,6 +20,7 @@ export function studentPractice(
   const byTask = courseTaskDeliveries(rows, course);
   const scoped = [...byTask.values()].flat();
   const selected = deliveriesForEdition(scoped, revision, grantedRevision);
+  const carried=new Set([...selected.values()].filter(row=>row.revision!==revision).map(row=>row.id));
   const { sequence, last } = orderedCoverage(map);
   const steps: PracticeStop[] = [];
   const waiting=new Map<string,CourseWait>();
@@ -65,12 +66,13 @@ export function studentPractice(
       chapter.items.push(step);
       if(!done && facts.submitted)waiting.set(step.id,facts.unverified?"unverified":"review");
       steps.push(step);
-      byId.set(task.id, step);
+      if(carried.has(row.id))onMap.delete(task.id);
+      else byId.set(task.id, step);
     }
   }
-  const current=courseFrontier(steps.map(step=>({id:step.id,complete:step.status==="done",
+  const current=courseFrontier(steps.filter(step=>!carried.has(step.deliveryId)).map(step=>({id:step.id,complete:step.status==="done",
     wait:waiting.get(step.id),step}))).current?.step;
   if (current) current.status = "current";
   const completed = chapters.reduce((count, chapter) => count + chapter.completed, 0);
-  return { chapters, steps, current, completed, ...receipts, awaitingReview, byId, byTask, onMap, scoped };
+  return { chapters, steps, current, completed, ...receipts, awaitingReview, byId, byTask, onMap, carried, scoped };
 }

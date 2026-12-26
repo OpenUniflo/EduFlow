@@ -115,7 +115,10 @@ describe("class Course catalog", () => {
     expect(read(claim).status).toBe("submitted");
     const reviewed={...claim,latest:{...claim.latest,reviewed_at:"2026-01-03"}};
     expect(read(reviewed)).toMatchObject({status:"accepted",acceptedAt:"2026-01-03",submittedAt:claim.latest.created_at});
-    expect(read({...reviewed,revision:1}).status).toBe("started");
+    const earlier={...reviewed,revision:1};
+    expect(read(earlier)).toBeUndefined();
+    expect(classroomCourseState(map,[earlier],"student-a",1,{courseId:"course-a",currentRevision:2})
+      .assignmentStates["task-1"]).toMatchObject({status:"accepted",acceptedAt:"2026-01-03",submittedAt:claim.latest.created_at});
     expect(read({...reviewed,completion:{source:"unknown"}}).status).toBe("started");
     const scope={classId:"class-a",courseId:"course-a"};
     expect(selectDelivery(rows,scope,2,"task-1")?.id).toBe("new");
@@ -142,7 +145,12 @@ it("resolves current round independently of the URL and supports explicit histor
 
 it("preserves the active assignment when only a sibling task gets a newer edition",()=>{
   const rows=[delivery({id:"a",taskId:"task-1",started:true}),delivery({id:"b",taskId:"task-2",revision:2,publishedAt:"2026-01-02T00:00:00Z"})];
-  expect(classroomCourseState(map,rows,"student",2).assignmentStates["task-1"].status).toBe("started");
+  const scope={classId:"class-a",courseId:"course-a"};
+  expect(classroomCourseState(map,rows,"student",1).assignmentStates["task-1"].status).toBe("started");
+  expect(selectDelivery(rows,scope,2,"task-1","a")).toBe(rows[0]);
+  expect(classroomCourseState(map,rows,"student",2).assignmentStates["task-1"]).toBeUndefined();
+  const sameEdition=[rows[0],{...rows[1],revision:1,roundNumber:2}];
+  expect(classroomCourseState(map,sameEdition,"student",1).assignmentStates["task-1"].status).toBe("started");
 });
 
 it("opens a reading-only release in its own class without inventing work", () => {

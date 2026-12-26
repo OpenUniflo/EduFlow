@@ -536,7 +536,8 @@ export default handleApi(async (req, res) => {
     return;
   }
   if (op === "mine") {
-    json(res,200,await studentCatalog(db,actor,req.query.catalog==="1"));
+    const catalog=await studentCatalog(db,actor,req.query.catalog==="1");
+    json(res,200,{...catalog,deliveries:catalog.deliveries.map(({issuePeers:_peers,releaseId:_release,...row})=>row)});
     return;
   }
   if (op === "course-map") {
@@ -706,12 +707,13 @@ export default handleApi(async (req, res) => {
       json(res,200,{outputs:rows,trace});
       return;
     }
+    const basis="issueBasis" in d?{p_issue:d.issueBasis}:{};
     if(op==="save-input"){
       const input=parse(z.strictObject({releaseId:uuid,input:text,requestId:uuid,confirmed:z.literal(true),body:z.unknown()}),b);
       let body;
       try{body=selfInputSnapshot(d.task,input.input,input.body);}
       catch{throw new ApiError(422,"invalid_self_input","请核对该输入的自行提供权限、格式和隐私信息。");}
-      const id=data(await db.rpc("save_practice_output",{...scope,p_request:input.requestId,p_output:selfPort(input.input),p_body:body}));
+      const id=data(await db.rpc("save_practice_output",{...scope,...basis,p_request:input.requestId,p_output:selfPort(input.input),p_body:body}));
       json(res,200,{id});
       return;
     }
@@ -723,14 +725,15 @@ export default handleApi(async (req, res) => {
       ? {kind:"run",binding:input.run,runId:body.runId,caseId:body.caseId}
       : body.type==="workflow" ? {kind:"copy",workflowId:(body.value as {workflowId:string}).workflowId}
       : {kind:"text",value:String(body.value)});
-    const id=data(await db.rpc("save_linked_practice_output",{...scope,p_sources:input.sources??{},p_request:input.requestId,p_output:input.outputId,p_body:body}));
+    const id=data(await db.rpc("save_linked_practice_output",{...scope,...basis,p_sources:input.sources??{},p_request:input.requestId,p_output:input.outputId,p_body:body}));
     json(res,200,{id});
     return;
   }
   if (op === "check-case" || op === "delivery" || op === "start" || op === "submit") {
     const d = await deliveryFor(db, actor, parse(uuid, req.query.id), op === "delivery");
     if (op === "delivery") {
-      json(res, 200, {...d,task:publicTask(d.task)});
+      const {issueBasis:_basis,...delivery}=d;
+      json(res, 200, {...delivery,task:publicTask(d.task)});
       return;
     }
     const lifecycle=practiceLifecycle(d.latest?.status??(d.started?"started":"not_started"),d.blocked);
@@ -746,7 +749,7 @@ export default handleApi(async (req, res) => {
         await db.rpc("start_class_delivery", {
           p_actor: actor,
           p_delivery: d.id,
-          p_release: d.releaseId,
+          p_release: d.releaseId,p_issue:d.issueBasis,
         }),
       );
       json(res, 200, { started: true });
@@ -800,7 +803,7 @@ export default handleApi(async (req, res) => {
         workflowId:artifact.workflowId,revision:artifact.revision});
     const result = await db.rpc(linked ? "submit_with_practice_outputs" : "submit_class_artifact",{
       ...(linked ? {p_inputs:body.inputs ?? {}} : {}),
-      p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_request:body.requestId,p_artifact:artifact
+      p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_request:body.requestId,p_artifact:artifact,p_issue:d.issueBasis
     });
     if(result.error?.code==="23505" || (replay && result.error?.code==="40001"))
       throw new ApiError(409,"assignment_idempotency_conflict",practiceConflict.key);

@@ -33,6 +33,42 @@ export function deliveryAt<T extends DeliveryVersion>(rows: readonly T[], revisi
   return rows.filter(d => d.revision === revision || (revision === latestRevision && d.revision < revision)).sort(roundOrder)[0];
 }
 
+export type IssueScope={classId?:string;courseId?:string;releaseId?:string;issuePeers?:unknown};
+
+/** Resolve a task against the learner's authorized deliveries, not the
+ * newest delivery on a later visit. A missing or replaced source cannot be
+ * substituted. Legacy issuances support only an unambiguous original row. */
+export function deliveriesForTask<T extends {id:string;taskId:string;revision:number} & IssueScope>(
+  rows:readonly T[],target:T,
+) {
+  const same=rows.filter(row=>row.revision===target.revision &&
+    row.courseId===target.courseId && row.classId===target.classId);
+  const selected=new Map<string,T>();
+  const own=same.find(row=>row.id===target.id && row.taskId===target.taskId && row.releaseId===target.releaseId);
+  if(!own)return selected;
+  const peers=own.issuePeers;
+  if(peers==null){
+    // Do not adopt later publications on behalf of an old, unpaired issue.
+    // Synthetic teacher previews also have one row per task, without pins.
+    const seen=new Set<string>();
+    for(const row of same){
+      if(seen.has(row.taskId) || row.issuePeers!=null)selected.delete(row.taskId);
+      else selected.set(row.taskId,row);
+      seen.add(row.taskId);
+    }
+  } else if(typeof peers==="object" && !Array.isArray(peers)){
+    for(const row of same){
+      const pair=Object.prototype.hasOwnProperty.call(peers,row.taskId) &&
+        (peers as Record<string,unknown>)[row.taskId];
+      if(Array.isArray(pair) && pair.length===2 && row.releaseId &&
+        row.id===pair[0] && row.releaseId===pair[1])selected.set(row.taskId,row);
+    }
+  }
+  if(!selected.has(own.taskId))selected.clear();
+  selected.set(own.taskId,own);
+  return selected;
+}
+
 /** A missing receipt in the selected round cannot fall back to a previous pass. */
 export function deliveriesForEdition<T extends DeliveryVersion & { taskId: string }>(
   rows: readonly T[], revision: number, grantedRevision = 0,
@@ -60,7 +96,7 @@ export function prerequisiteDeliveries<T extends DeliveryVersion & { taskId: str
 }
 
 // Inputs share the exact edition and round of the consumer (available_output_tasks).
-// A prerequisite can use a retained earlier edition. An input cannot.
+// A teaching prerequisite binding never grants permission to use an output.
 export function issuedOutputSources(
   rows: readonly (DeliveryVersion & { taskId: string; title: string })[],
   revision: number,

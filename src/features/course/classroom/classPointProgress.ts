@@ -5,9 +5,9 @@ import { teachingGaps } from "../../../shared/learning/teachingPrerequisites.js"
 import { evaluateCoursePoint } from "../../learning/state/pointProgress.js";
 import type { ClassCourseMap } from "./courseMap.js";
 import type { CourseAccess, PointTimes } from "./courseRelease.js";
-import { deliveriesForEdition } from "../../../shared/learning/deliveryVersion.js";
+import { deliveriesForEdition,deliveriesForTask,type IssueScope } from "../../../shared/learning/deliveryVersion.js";
 
-export type PointDelivery = ClassPracticeDelivery & {
+export type PointDelivery = ClassPracticeDelivery & IssueScope & {
   id:string; taskId:string; publishedAt:string; roundNumber?:number; started?:boolean;
 };
 
@@ -90,9 +90,10 @@ export function classPointProgress(
         const ids=[...(targets.get(item.id)??[])];
         const gate=check(ids,blocked,item.practiceOnly?item.id:undefined);
         const prerequisites=dependencies.filter(d=>d.targetAssignmentId===item.id && d.strength==="hard");
+        const sources=prerequisites.length && item.row ? deliveriesForTask(rows,item.row) : selected;
         return {assignmentId:item.id,eligibility:issuedEligibility(gate,{
           published:!item.pending,status:item.withdrawn ? undefined : item.status,
-          hardDependencyStatuses:prerequisites.map(d=>classDependencyStatus(selected.get(d.sourceAssignmentId),grant.revision)),
+          hardDependencyStatuses:prerequisites.map(d=>classDependencyStatus(sources.get(d.sourceAssignmentId),grant.revision)),
         })};
       }));
       if(available)readyTasks.set(pointId,available);

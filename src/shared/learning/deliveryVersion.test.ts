@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentDeliveries, selectDelivery, issuedOutputSources, prerequisiteDeliveries } from "./deliveryVersion";
+import { currentDeliveries, deliveriesForTask, selectDelivery, issuedOutputSources, prerequisiteDeliveries } from "./deliveryVersion";
 
 describe("class prerequisite identity", () => {
   const old = { taskId: "a", revision: 2, id: "old", publishedAt: "2026-01-02", roundNumber: 1 };
@@ -20,6 +20,19 @@ describe("class prerequisite identity", () => {
     for (const rows of [[old, redo], [redo, old]]) {
       expect(prerequisiteDeliveries(rows, 2, ["a"])).toEqual(["redo"]);
     }
+    const first={...old,releaseId:"r1"};
+    const second={...redo,releaseId:"r2"};
+    const target={...next,revision:2,releaseId:"rb",issuePeers:{a:[first.id,"r1"],b:[next.id,"rb"]}};
+    const rows=[first,second,target];
+    expect(deliveriesForTask(rows,target).get("a")).toBe(first);
+    expect(deliveriesForTask([target,second],target).has("a")).toBe(false);
+    expect(deliveriesForTask([{...first,releaseId:"reissued"},target],target).has("a")).toBe(false);
+    expect(deliveriesForTask([{...first,classId:"other"},target],target).has("a")).toBe(false);
+    expect(deliveriesForTask(rows,{...target,releaseId:"stale"}).size).toBe(0);
+    const legacy={...target,issuePeers:undefined};
+    expect(deliveriesForTask([first,legacy],legacy).get("a")).toBe(first);
+    expect(deliveriesForTask([first,second,legacy],legacy).has("a")).toBe(false);
+    expect(deliveriesForTask([{...second,issuePeers:{}},legacy],legacy).has("a")).toBe(false);
   });
 
   it("keeps earlier issued work on the latest map and respects dependency order", () => {

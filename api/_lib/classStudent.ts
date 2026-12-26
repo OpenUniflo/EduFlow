@@ -8,7 +8,7 @@ import { classRounds } from "./classRounds.js";
 import { allRows } from "./query.js";
 import { courseAccessForStudent } from "./classCourseAccess.js";
 import { issuedReviewOnly, resolveIssuedGate,readClassCourseCounts } from "./classCourseGraph.js";
-import { issuedOutputSources, prerequisiteDeliveries } from "../../src/shared/learning/deliveryVersion.js";
+import { deliveriesForTask, issuedOutputSources } from "../../src/shared/learning/deliveryVersion.js";
 import { assignmentEligibility } from "../../src/shared/learning/assignmentEligibility.js";
 import type { PracticeReceipt,PracticeTask } from "../../src/features/course/classroom/model.js";
 
@@ -23,6 +23,8 @@ export function data<T>(result: { data: T; error: DbError | null }): T {
         "class_forbidden",
         "你没有此班级或任务的操作权限。",
       );
+    if (code === "PT409" && result.error.message==="class_issue_changed")
+      throw new ApiError(409,"class_issue_changed","作业授权、前置要求或回执已变化。请刷新核对，本次操作没有保存。");
     if (code === "40001" || code === "23505")
       throw new ApiError(
         409,
@@ -68,21 +70,20 @@ export async function releaseFor(db: DB, id: string) {
   return r;
 }
 export function currentDeliveries() {
-  return planCPreview() ? "visible_class_deliveries" : "class_task_deliveries";
+  return "visible_class_deliveries";
 }
 
 export async function issuedTasks(db: DB, actor: string, r: { class_id: string; course_id: string }) {
-  // All issued tasks determine the current course edition, even when a
-  // prerequisite was retained from an earlier edition for this student.
+  // Include history, but pair teaching facts only within the selected issue.
   const issued = await allRows(db.from(currentDeliveries())
-    .select("id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+")")
+    .select("issue_peers,id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+")")
     .eq("student_id", actor)
     .eq("class_task_releases.class_id", r.class_id)
     .eq("class_task_releases.course_id", r.course_id)
     .order("id"), "Read prerequisite editions") as IssuedRow[];
   const [round,rules]=await Promise.all([classRounds(db,issued.map(row=>row.round_id)),readClassRules(db,issued)]);
   return issued.map(row => ({
-    id: row.id,releaseId:row.release_id,started:!!row.started_at,completion:rules.get(row.id),
+    id: row.id,releaseId:row.release_id,issuePeers:row.issue_peers,started:!!row.started_at,completion:rules.get(row.id),
     title: row.class_task_releases.title,
     taskId: row.class_task_releases.task_id,
     revision: row.class_task_releases.draft_revision,
@@ -121,20 +122,22 @@ type IssuedRelease={class_id:string;course_id:string;draft_revision:number};
 async function issuedContext(db:DB,actor:string,release:IssuedRelease,focus?:string){
   const rows=await issuedTasks(db,actor,release);
   const receipts=await latestReceipts(db,rows.map(row=>row.id),focus);
-  return {rows,receipts};
+  const target=focus && rows.find(row=>row.id===focus);
+  const scoped=target ? deliveriesForTask(rows,target) : undefined;
+  return {rows,receipts,scoped};
 }
 async function issuedGate(db:DB,actor:string,release:IssuedRelease,pointIds:string[],
   context:Promise<Awaited<ReturnType<typeof issuedContext>>>,operation:"reading"|"practice",practiceTaskId?:string) {
-  const [all,{rows,receipts}]=await Promise.all([courseAccessForStudent(db,actor),context]);
+  const [all,{rows,receipts,scoped}]=await Promise.all([courseAccessForStudent(db,actor),context]);
   const grants=all.filter(g=>g.classId===release.class_id && g.courseId===release.course_id);
   const grant=grants.find(g=>g.revision===release.draft_revision);
   // Only the membership-filtered delivery view can supply legacy tasks.
   if(!grant)return undefined;
-  return resolveIssuedGate(db,actor,grant.courseId,grant.revision,pointIds,{
-    grant,operation,practiceTaskId,rows:rows.map(row=>({...row,latest:receipts.get(row.id)})),
+  const gate=await resolveIssuedGate(db,actor,grant.courseId,grant.revision,pointIds,{
+    grant,operation,practiceTaskId,rows:(scoped?[...scoped.values()]:rows).map(row=>({...row,latest:receipts.get(row.id)})),
     currentRevision:Math.max(...grants.map(g=>g.revision)),
   });
-
+  return {...gate,accessId:grant.id.slice("access-".length)};
 }
 export async function canStartIssuedPoints(db: DB,actor:string,release:IssuedRelease,pointIds:string[]) {
   return (await issuedGate(db,actor,release,pointIds,issuedContext(db,actor,release),"reading"))?.ready;
@@ -180,8 +183,9 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   const previous=issued.receipts;
   const byId=new Map(issued.rows.map(row=>[row.id,row]));
   const actual=byId.get(id);
-  if(!actual || actual.releaseId!==r.id)throw missing();
-  const keys=prerequisiteDeliveries(issued.rows,r.draft_revision,task.prerequisites);
+  const sources=issued.scoped;
+  if(!actual || actual.releaseId!==r.id || !sources)throw missing();
+  const keys=task.prerequisites.map(taskId=>sources.get(taskId)?.id);
   const dependencies=keys.map(key=>{
     const row=key?byId.get(key):undefined;
     return classDependencyStatus(row && {...row,latest:issued.receipts.get(row.id)},r.draft_revision);
@@ -206,8 +210,14 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   const references = task.outputContract?.references;
   const outputSources = scoped && references?.length
     ? issuedOutputSources(issued.rows, r.draft_revision, currentRound.roundNumber, references) : undefined;
+  // Only a compare-and-check input for the existing server commands.
+  // Neither the browser nor the assistant chooses these receipt identities.
+  const issueBasis={access:gate?.accessId,tasks:Object.fromEntries([...sources].map(([taskId,row])=>{
+    const event=previous.get(row.id);
+    return [taskId,[row.id,row.releaseId,event?.id??null,event?.status??null,event?.reviewed_at??null]];
+  }))};
   return {
-    id,
+    id,issueBasis,
     ...currentRound,
     ...(outputSources ? {outputSources} : {}),
     releaseId: r.id,
@@ -236,7 +246,7 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
     const ds = await allRows(db
           .from(currentDeliveries())
           .select(
-            "id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+",mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
+            "issue_peers,id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+",mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
           )
           .eq("student_id", actor)
           .in(
@@ -263,6 +273,8 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
           return {
             ...round(d.round_id),
             id: d.id,
+            releaseId:d.release_id,
+            issuePeers:d.issue_peers,
             completion:rules.get(d.id),
             courseId: r.course_id,
             taskId: r.task_id,

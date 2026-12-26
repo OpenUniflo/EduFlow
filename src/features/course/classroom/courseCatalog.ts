@@ -313,10 +313,10 @@ export function classroomCourseState(
   const selected = deliveriesForEdition(ordered, revision, context?.currentRevision);
   for(const [assignmentId,positions] of practicePositions(map)){
     const current=selected.get(assignmentId);
-    if(!current)continue;
+    if(!current || current.revision!==revision)continue;
     const completion=current.completion??positionRule(positions);
     const facts=classPracticeFacts({...current,completion},revision);
-    const effective=current.revision===revision && !facts.withdrawn;
+    const effective=!facts.withdrawn;
     const status=effective && facts.status==="needs_revision" ? "needs_revision" :
       effective && facts.accepted ? "accepted" :
       effective && completion.criterion && facts.submitted ? "submitted" : undefined;

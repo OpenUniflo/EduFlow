@@ -155,7 +155,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const versions = studentCourseVersions(scoped, grants.filter(row => row.classId === here.classId && row.courseId === here.courseId));
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
-  const taskStates=showPoints ? new Map(practice.steps.map(step => [step.taskId, step.stateLabel ?? "待完成"])) : undefined;
+  const taskStates=showPoints ? new Map([...practice.byId].map(([id,step]) => [id, step.stateLabel ?? "待完成"])) : undefined;
   const outputView=showPoints && params.get("connections")==="output" && view==="tree";
   const selection=courseLocation(data.map,params);
   const point=showPoints?selection.point:undefined;
@@ -178,6 +178,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
     .flatMap((group) =>
       group.filter(
         (delivery, index) =>
+          practice.carried.has(delivery.id) ||
           (index === 0 && !delivery.latest) ||
           delivery.latest?.status === "needs_revision",
       ),

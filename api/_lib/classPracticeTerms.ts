@@ -13,7 +13,7 @@ export type FrozenRelease={
   title:string;courseTitle:string;taskKey:unknown;courseKey?:unknown;term?:unknown;
   knowledge:unknown;prerequisites:unknown;published_at:string;
 };
-export type IssuedRow={id:string;release_id:string;round_id:string;started_at:string|null;class_task_releases:FrozenRelease};
+export type IssuedRow={id:string;issue_peers?:unknown;release_id:string;round_id:string;started_at:string|null;class_task_releases:FrozenRelease};
 
 export function frozenPracticeEdition(course:string,revision:number,map:ClassCourseMap) {
   return {course,revision,map,positions:practicePositions(map)};
