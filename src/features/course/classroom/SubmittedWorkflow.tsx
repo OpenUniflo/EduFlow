@@ -76,7 +76,8 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
     return {...pack,root};
   }, [artifact]);
   const document=reviewPack?.root ?? run!.document;
-  const displayed = trial && panel === "trial" && trialTrace ? trialTrace : run;
+  const previewTrace = trial && panel === "trial" ? trialTrace : undefined;
+  const displayed = previewTrace ?? run;
   function closePanel() {
     setPanel(null);
     trigger.current?.focus();
@@ -144,6 +145,6 @@ export function SubmittedWorkflow({ withdrawal, showResult, entry, run, grade, o
       <SubmissionTrial key={run.runId} source={run} onTrace={setTrialTrace}/></div>}
   </aside>;
   return <LiveWorkflowEditor key={entry.submission.id} forceReadOnly initial={displayed?.document ?? document} ownerId={entry.studentId} snapshotRun={displayed}
-    snapshotControls={{ backLabel, actions, panel: contextPanel, playback, showTrace: !!displayed && (playback || panel === "result" || panel === "trial"), panelOpen, onHistory:openHistory, onInspect:() => setPanel(null) }}
+    snapshotControls={{ source:previewTrace?"teaching":"submission", backLabel, actions, panel: contextPanel, playback, showTrace: !!displayed && (playback || panel === "result" || panel === "trial"), panelOpen, onHistory:openHistory, onInspect:() => setPanel(null) }}
     navigation={null} onBack={onBack} onOpen={() => undefined}/>;
 }

@@ -296,6 +296,7 @@ export function TeachingCanvas({
           forceReadOnly
           snapshotRun={record}
           snapshotControls={{
+            source: "teaching",
             backLabel: "返回",
             actions: (
               <div className="cw-work-actions">
