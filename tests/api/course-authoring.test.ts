@@ -26,18 +26,30 @@ const previewRuntime = {
   materials: [], materialKnowledgeCoverages: [], curriculumSequences: []
 };
 
-function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", owner="teacher", imported:Row[]=[]) {
+function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", owner:string|null="teacher", imported:Row[]=[], lifecycle="draft") {
   const writes = vi.fn();
-  const course = {id:"course",author_user_id:owner,course_type:"standard",class_scoped:false,lifecycle:"draft"};
+  const course = {id:"course",author_user_id:owner,course_type:"standard",class_scoped:false,lifecycle};
+  const draft=draftRow?{course_id:"course",author_user_id:owner,revision:1,...draftRow}:null;
   const db = {
     writes,
     rpc(name: string, args: Row) {
+      if(name==="course_authoring_scope") {
+        expect(args).toEqual({p_actor:actor,p_course:"course"});
+        const visible=(!owner || owner===actor) && (!draft || draft.author_user_id===actor);
+        return queryResult(visible?[{...course,course_id:course.id,draft_revision:draft?.revision??0}]:[]);
+      }
+      if(name==="class_text_access" || name==="platform_course_editions")return queryResult([]);
+      if(name==="save_course_draft") {
+        expect(args).toEqual({p_actor:actor,p_course:"course",p_expected:draft?.revision??0,p_change:expect.any(Object)});
+        writes(args);
+        return {data:{revision:(draft?.revision??0)+1,updatedAt:"2026-08-25T00:00:00.000Z"},error:null};
+      }
       if(name === "preview_course_assessment_readiness") {
         expect(args).toEqual({p_course:"course",p_revision:1});
         return queryResult([{node_id:"knowledge",id:"criterion",version:1,title:"Goal",teaching:true,independent_check:true,work:[]}]);
       }
       if(name === "reusable_point_revisions") return resolvePoint(actor,"knowledge",args);
-      if(name !== (preview ? "publish_platform_tasks" : "publish_course_authoring_draft")) throw Error("Unexpected RPC " + name);
+      if(name !== (preview ? "publish_platform_tasks" : "publish_owned_course_draft")) throw Error("Unexpected RPC " + name);
       return publish(name, args);
     },
     from(table: string) {
@@ -47,12 +59,7 @@ function serverFor(draftRow: Row | null, publish = vi.fn(), actor="teacher", own
       if(table === "knowledge_nodes") return queryResult([publishedPoint("knowledge")]);
       if(table === "knowledge_edges" || table === "micro_learning_paths") return queryResult([]);
       if(table !== "course_authoring_drafts") throw Error("Unexpected table " + table);
-      const builder = queryResult(draftRow?[{course_id:"course",author_user_id:owner,revision:1,...draftRow}]:[]);
-      const update = builder.update;
-      builder.update=(row: Row)=>{ writes(row);return update(row); };
-      const insert = builder.insert;
-      builder.insert=(row: Row)=>{ writes(row);return insert({...row,updated_at:"2026-08-25T00:00:00.000Z"}); };
-      return builder;
+      return queryResult(draft?[draft]:[]);
     }
   };
   createUserSupabase.mockResolvedValue({user:{id:actor},client:db});
@@ -85,7 +92,7 @@ async function publishReviewed(rpc: ReturnType<typeof vi.fn>) {
       p_map:expect.objectContaining({chapters:[expect.objectContaining({nodes:[expect.objectContaining({
         id:"knowledge",revisionId:"revision-1",content:"Learn a skill."
       })]})]})});
-  } else expect(rpc).toHaveBeenCalledWith("publish_course_authoring_draft",identity);
+  } else expect(rpc).toHaveBeenCalledWith("publish_owned_course_draft",{...identity,p_actor:"teacher"});
 }
 
 describe("course authoring lifecycle validation", () => {
@@ -110,7 +117,7 @@ describe("course authoring lifecycle validation", () => {
         state:draft,previewRuntime:runtime,expectedRevision:saved ? 1 : 0,
       }} as unknown as VercelRequest,recorder.response);
       expect(recorder.statusCode()).toBe(200);
-      const payload = server.writes.mock.calls[0][0].payload;
+      const payload = server.writes.mock.calls[0][0].p_change;
       if (!preview) {
         expect(payload.previewRuntime).toEqual(runtime);
         expect(payload.state).toEqual(draft);
@@ -156,20 +163,37 @@ describe("course authoring lifecycle validation", () => {
       state:{...state,pointReferences:{},assignments},previewRuntime:{...previewRuntime,assignments},expectedRevision:0,
     }} as unknown as VercelRequest,recorder.response);
     expect(recorder.statusCode()).toBe(200);
-    const payload=server.writes.mock.calls[0][0].payload;
+    const payload=server.writes.mock.calls[0][0].p_change;
     const expected=preview?[assignments[0],{...assignments[1],completionCriterion:"accepted"},
       {...assignments[2],completionCriterion:"submitted"}]:assignments;
     for(const part of [payload.state,payload.previewRuntime])expect(part.assignments).toEqual(expected);
   });
 
   it("checks the administrator against ownership before accepting a draft", async () => {
-    const server = serverFor(null,vi.fn(),"admin-user");
-    createServerSupabase.mockReturnValue(server);
-    const recorder=responseRecorder();
-    await handler({method:"PUT",query:{courseId:"course"},headers:{},body:{state:{...state,pointReferences:{}},previewRuntime,expectedRevision:0}} as unknown as VercelRequest,recorder.response);
-    expect(recorder.statusCode()).toBe(preview?404:200);
-    expect(server.writes).toHaveBeenCalledTimes(preview?0:1);
-    if(preview) expect(recorder.body()).toMatchObject({error:{code:"course_not_found"}});
+    for(const [owner,writer,status] of [
+      ["teacher",null,404],[null,"teacher",404],[null,null,200],[null,"admin-user",200],
+    ] as const) {
+      const publish=vi.fn();
+      const server=serverFor(writer?{author_user_id:writer,payload:{state:{...state,pointReferences:{}},previewRuntime}}:null,publish,
+        "admin-user",owner,[],owner?"draft":"published");
+      createServerSupabase.mockReturnValue(server);
+      const recorder=responseRecorder();
+      await handler({method:"PUT",query:{courseId:"course"},headers:{},body:{
+        state:{...state,pointReferences:{}},previewRuntime,expectedRevision:writer?1:0,
+      }} as unknown as VercelRequest,recorder.response);
+      expect(recorder.statusCode()).toBe(status);
+      expect(server.writes).toHaveBeenCalledTimes(status===200?1:0);
+      if(status===404) {
+        expect(recorder.body()).toMatchObject({error:{code:"course_not_found"}});
+        for(const method of ["GET","POST"]) {
+          const read=responseRecorder();
+          await handler({method,query:{courseId:"course"},headers:{},body:{expectedRevision:1}} as unknown as VercelRequest,read.response);
+          expect(read.statusCode()).toBe(404);
+          expect(read.body()).toMatchObject({error:{code:"course_not_found"}});
+        }
+        expect(publish).not.toHaveBeenCalled();
+      }
+    }
   });
 
   it("saves an incomplete Draft without targetOutcome or a Knowledge route", async () => {

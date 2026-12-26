@@ -43,6 +43,7 @@ import { courseMap,teachingOrder, type ClassCourseMap } from "./courseMap";
 import { ClassCourseCanvas } from "./ClassCourseCanvas";
 import {draftTask} from "./courseSimulation";
 import type { PracticeTask } from "./model";
+import {ClassTextEditor,type ClassTextScope} from "../authoring/ClassTextEditor";
 import {AuthoringAccess,useAuthoringAccess} from "../authoring/AuthoringAccess";
 import {classRequest,useClassData} from "./client";
 
@@ -60,6 +61,7 @@ export function ClassCourseEditor({owner}:{owner:string}) {
 function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
   const scope=useAuthoringAccess();
   const repo=useMemo(()=>scope.draftStore(applicationServices.courseAuthoringDraftRepository),[scope]);
+  const [maintenance,showText]=useState<ClassTextScope>();
   const [data, load] = useState<{
       base: CourseRuntimeData;
       state: CourseAuthoringDraftState;
@@ -68,13 +70,16 @@ function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
     [error, fail] = useState("");
   useEffect(() => {
     let live = true;
-    Promise.all([
-      apiRequest<{ course: CourseRuntimeData }>(
-        "/api/courses?id=" + encodeURIComponent(courseId)+(coursePreviewEnabled?"&view=authoring":""),
-      ),
-      repo.getDraft(courseId),
-    ])
-      .then(([x, d]) => {
+    void repo.getDraft(courseId)
+      .then(async d=>{
+        if(!live)return;
+        if(d.authority?.maintenance){
+          if(!d.localText?.points.length || !d.authority.draftRevision)throw Error("没有可维护的课内文字。");
+          showText({grant:d.authority.maintenance,draft:d.localText,revision:d.authority.draftRevision,editable:d.authority.canEdit});
+          return;
+        }
+        const x=await scope.run(()=>apiRequest<{course:CourseRuntimeData}>(
+          "/api/courses?id="+encodeURIComponent(courseId)+(coursePreviewEnabled?"&view=authoring":"")));
         if (!x.course) throw Error("没有找到课程。");
         if (live) load(restoreDraft(x.course,d,coursePreviewEnabled));
       })
@@ -84,7 +89,8 @@ function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
     return () => {
       live = false;
     };
-  }, [courseId,repo]);
+  }, [courseId,repo,scope]);
+  if(maintenance)return <ClassTextEditor scope={maintenance} store={repo} courseId={courseId}/>;
   return data && data.base.course.id === courseId ? (
     <Editor owner={owner} repo={repo} {...data} />
   ) : (

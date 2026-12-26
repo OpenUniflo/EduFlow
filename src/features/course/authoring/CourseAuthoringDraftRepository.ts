@@ -9,11 +9,16 @@ export type PersistedCourseAuthoringDraft = {
   updatedAt: string;
 };
 
+export type ClassTextGrant={id:string;expiresAt:string;remaining:number};
+export type ClassTextDraft={title:string;points:{id:string;title:string;body:string}[]};
+export type ClassTextChange={expectedRevision:number;maintenance:{id:string;point:string;body:string}};
 export type CourseAuthoringAccess = {
+  maintenance?:ClassTextGrant;draftRevision?:number;
   actor:string; courseId:string; courseRevision:string; canEdit:boolean; canPublish:boolean;
 };
 export type CourseAuthoringDraftRead = {
   authority?:CourseAuthoringAccess;
+  localText?:ClassTextDraft;
   draft: PersistedCourseAuthoringDraft | null;
   /** Published paths used as the complete base for a course-scoped Micro edit. */
   baseMicroPaths: MicroLearningPath[];
@@ -23,5 +28,6 @@ export type CourseAuthoringDraftRead = {
 export interface CourseAuthoringDraftRepository {
   getDraft(courseId: string): Promise<CourseAuthoringDraftRead>;
   saveDraft(courseId: string, input: Omit<PersistedCourseAuthoringDraft, "updatedAt"> & { expectedRevision: number }): Promise<{ revision: number; updatedAt: string }>;
+  saveDraftText(courseId:string,change:ClassTextChange):Promise<{revision:number;updatedAt:string}>;
   publish(courseId: string, expectedRevision: number, readinessDigest?: string, confirmPublicCopies?:boolean): Promise<{ revision: string }>;
 }

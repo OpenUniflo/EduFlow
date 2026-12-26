@@ -3,6 +3,7 @@ import { activateCourse } from "../_lib/courseMembership.js";
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
 import {platformEditions,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
 import { assertPublicPoints, validateReferenceEdits } from "../_lib/courseReferences.js";
+import {courseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
 import {copyClassDraft} from "../_lib/copyClassDraft.js";
@@ -94,21 +95,22 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     ]);
     const courseRow=dataOrThrow(course.data,course.error,"Course resource review");
     const role=dataOrThrow(profile.data,profile.error,"Course resource reviewer")?.role;
-    if (!courseRow || (planCPreview() && courseRow.course_type==="standard" && courseRow.author_user_id && courseRow.author_user_id!==user.id) || !(courseRow.course_type==="personal" ? courseRow.owner_user_id===user.id : ["teacher","admin"].includes(role)))
-      throw new ApiError(403,"course_edit_required","须由课程维护者查看发布检查。");
     const server=createServerSupabase();
+    if (!courseRow || !(courseRow.course_type==="personal" ? courseRow.owner_user_id===user.id :
+      ["teacher","admin"].includes(role) && await courseAuthor(server,user.id,id)))
+      throw new ApiError(403,"course_edit_required","须由课程维护者查看发布检查。");
     const draft=courseRow.course_type==="standard" && request.query.draft==="1";
     if (request.method === "GET") {
       const catalog=planCPreview() && !draft && courseRow.course_type==="standard"
         ? await prepareCatalogPublication(server,user.id,id) : undefined;
-      json(response,200,await courseReadiness(server,id,draft,undefined,catalog?.prepared));
+      json(response,200,await courseReadiness(server,id,draft,undefined,catalog?.prepared,user.id));
     }
     else if(request.body?.action==="draft-resources")json(response,200,await proposeNodeResources(server,user.id,id,request.body.node,draft));
     else if(request.body?.action==="apply-resource-draft"){
       const applied=await server.rpc("publish_course_resource_draft",{p_actor:user.id,p_course:id,p_id:request.body.proposalId,p_checks:Array.isArray(request.body.checks)?request.body.checks:[]});
       json(response,200,{added:dataOrThrow(applied.data,applied.error,"采用已审阅的教学资源")});
     }
-    else json(response,200,await suggestResourceRepair(server,id,draft,request.body?.node,request.body?.standard ?? null));
+    else json(response,200,await suggestResourceRepair(server,id,draft,request.body?.node,request.body?.standard ?? null,user.id));
     return;
   }
   if (request.method === "POST") {
@@ -256,11 +258,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(courseRow.class_scoped && (courseRow.author_user_id!==user.id || body.lifecycle==="published"))throw new ApiError(403,"class_publication_only","请在课程画布中向班级发布课程。");
     const manager = Boolean(profileRow && ["teacher", "admin"].includes(text(profileRow, "role")));
     const courseType = optionalText(courseRow, "course_type") ?? "standard";
-    if(planCPreview() && courseType==="standard" && courseRow.author_user_id && courseRow.author_user_id!==user.id)
-      throw new ApiError(403,"course_lifecycle_forbidden","请由课程作者修改发布状态。");
     const personalOwner = courseType === "personal" && optionalText(courseRow, "owner_user_id") === user.id;
     if (!(manager && courseType === "standard") && !personalOwner) throw new ApiError(403, "course_lifecycle_forbidden", "Course lifecycle permission is required");
     const server = createServerSupabase();
+    if(courseType==="standard" && !await courseAuthor(server,user.id,body.courseId))
+      throw new ApiError(403,"course_lifecycle_forbidden","请由课程作者修改发布状态。");
     if (body.lifecycle === "published" && courseType==="standard" && planCPreview()) {
       const {prepared,stamp}=await prepareCatalogPublication(server,user.id,body.courseId);
       requireReviewedReadiness(await courseReadiness(server,body.courseId,false,undefined,prepared),body.readinessDigest);
@@ -309,10 +311,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   const canManage = profile && ["teacher", "admin"].includes(text(profile, "role"));
   const visible = courseRows.filter(row=>text(row,"course_type")==="standard" && !row.class_scoped &&
     text(row,"lifecycle")==="published" && (!courseId || text(row,"id")===courseId));
-  const editing=planCPreview() && courseId && request.query.view==="authoring";
-  if(editing && (!canManage || !user || !courseRows.some(c=>c.id===courseId &&
-    c.course_type==="standard" && (!c.author_user_id || c.author_user_id===user.id))))
-    throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
+  const editing=courseId && request.query.view==="authoring";
+  if(editing && (!canManage || !user || !await courseAuthor(createServerSupabase(),user.id,courseId)))
+    throw unavailableDraft();
   const editions = planCPreview() && visible.length ? await platformEditions(createServerSupabase(),editing?undefined:user?.id,
     visible.map(row=>text(row,"id"))) : new Map<string,import("../_lib/platformEdition.js").PlatformEdition>();
   const readableCourseRows = courseRows.filter((row) => {

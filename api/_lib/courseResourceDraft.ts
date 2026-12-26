@@ -11,7 +11,7 @@ const draft=z.object({items:z.array(z.object({id:z.coerce.string(),lesson:z.stri
   check:question.nullish(),work:z.string().max(1000).nullish()})).min(1).max(12)});
 
 export async function proposeNodeResources(db:SupabaseClient,owner:string,course:string,node:string,studio:boolean) {
-  const report=await courseReadiness(db,course,studio);
+  const report=await courseReadiness(db,course,studio,undefined,undefined,owner);
   const gaps = report.gaps.filter(s => s.node_id === node && s.id);
   if(!gaps.length) throw new ApiError(409,"no_resource_gap","请先确认学习标准并重新核对缺口。");
   const context=await db.from("courses").select("title,description,target_outcome").eq("id",course).single();

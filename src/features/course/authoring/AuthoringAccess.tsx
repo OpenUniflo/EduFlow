@@ -16,19 +16,29 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
   let state:State="ready",generation=0,disposed=false;
   let latest:AbortController|undefined;
   let base:Probe|undefined;
+  let expiry:number|undefined;
   let advance=0;
   function show(next:State){
     if(disposed || closed(state))return;
     state=next;
     if(closed(next)){
+      window.clearTimeout(expiry);
       latest?.abort();
       try{localStorage.removeItem("class-editor:"+actor+":"+courseId);}catch{/* Storage may be disabled. */}
     }
     display(next);
   }
-  function verify(result:Probe){
+  function verify(result:Probe,started:number){
     if(result.actor!==actor || result.courseId!==courseId){show("role");return;}
-    if(!result.canEdit){show("archived");return;}
+    if(base && base.maintenance?.id!==result.maintenance?.id){show("course");return;}
+    if(result.maintenance){
+      // Subtract the entire request time. A delayed answer must not extend a
+      // server-side grant. One timer per access, even if the browser is offline.
+      const remaining=result.maintenance.remaining-(performance.now()-started);
+      window.clearTimeout(expiry);
+      if(!(remaining>0)){show("course");return;}
+      expiry=remaining>2147483647?window.setTimeout(check,2147483647):window.setTimeout(()=>show("course"),remaining);
+    }else if(!result.canEdit){show("archived");return;}
     if(base && (result.courseRevision!==base.courseRevision || result.draftRevision!==base.draftRevision)){
       show("changed");return;
     }
@@ -38,7 +48,7 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
   function check(){
     if(disposed || closed(state))return Promise.resolve();
     latest?.abort();
-    const controller=new AbortController(),version=advance;
+    const controller=new AbortController(),version=advance,started=performance.now();
     latest=controller;
     show("checking");
     const timer=window.setTimeout(()=>controller.abort(),12000);
@@ -46,7 +56,7 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
       {signal:controller.signal,cache:"no-store"}).then(result=>{
       if(controller!==latest)return;
       if(version!==advance){check();return;}
-      verify(result);
+      verify(result,started);
     }).catch(error=>{
       if(controller!==latest)return;
       if(error instanceof ApiRequestError && error.status===403)show("role");
@@ -62,6 +72,7 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
     if(kind==="publish" && state==="checking")await check();
     if(disposed || issued!==generation || closed(state) || (kind!=="read" && state!=="ready"))
       throw Error(state==="changed"?"草稿已变化，请核对其他窗口的修改。":unavailable);
+    if(kind!=="read" && base && !base.canEdit)throw Error("当前只允许查看课程文字。");
     if(kind==="publish" && base && !base.canPublish)throw Error("课程已归档，请先恢复课程。");
     try{
       const value=await request();
@@ -86,14 +97,17 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
   function draftStore(source:CourseAuthoringDraftRepository):CourseAuthoringDraftRepository{
     return {
       async getDraft(id){
+        const started=performance.now();
         const result:CourseAuthoringDraftRead=await run(()=>source.getDraft(id));
         if(result.authority){
-          base={...result.authority,draftRevision:result.draft?.revision??0};
-          if(state==="ready")verify(base);
+          base={...result.authority,draftRevision:result.draft?.revision??result.authority.draftRevision??0};
+          if(state==="ready")verify(base,started);
+          else if(base.maintenance)void check();
         }
         return result;
       },
       saveDraft:(id,payload)=>save(()=>source.saveDraft(id,payload)),
+      saveDraftText:(id,payload)=>save(()=>source.saveDraftText(id,payload)),
       publish:(...args)=>run(()=>source.publish(...args),"publish"),
     };
   }
@@ -103,6 +117,7 @@ function createScope(actor:string,courseId:string,display:(state:State)=>void){
     return ()=>{
       disposed=true;
       generation++;
+      window.clearTimeout(expiry);
       latest?.abort();
       latest=undefined;
       unsubscribe();

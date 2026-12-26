@@ -1,3 +1,4 @@
+import {standardAuthoringIds} from "../_lib/courseAuthoringScope.js";
 import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {saveClassReview} from "../_lib/reviewDecision.js";
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
@@ -20,6 +21,7 @@ import { readOutputSnapshot,selfInputSnapshot } from "../../src/features/course/
 import { readClassMapPage } from "../_lib/classMapPoints.js";
 import { classPointProgress } from "../_lib/classPointProgress.js";
 import { reusablePoints } from "../_lib/courseReferences.js";
+import {maintainedText} from "../_lib/classTextMaintenance.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { issuedMicroVersion, courseAccessForStudent, readCourseAccess } from "../_lib/classCourseAccess.js";
 import { releaseIssueMessage } from "../../src/features/course/learningPoints/dependencies.js";
@@ -585,12 +587,12 @@ export default handleApi(async (req, res) => {
     const ids = courses.map(c => c.id);
     // Keep unassigned standard maintenance separate from the owned shelf.
     // The optional management list only narrows an existing reading projection.
-    const management=req.query.scope==="management" ? {actor,standardIds:[
-      ...courses.filter(c=>!c.class_scoped).map(c=>c.id),
-      ...(await allRows(db.from("courses").select("id").eq("course_type","standard").eq("class_scoped",false)
-        .or(preview?"author_user_id.is.null":"author_user_id.is.null,lifecycle.eq.published").order("id"),
-        "Readable standard courses")).map(c=>String(c.id)),
-    ]} : {};
+    const maintenance=preview && req.query.scope==="management" ? (await maintainedText(db,actor)).map(({title,courseId,authority})=>({
+      title,courseId,canEdit:authority.canEdit,expiresAt:authority.maintenance.expiresAt,remaining:authority.maintenance.remaining,
+    })) : [];
+    const management=req.query.scope==="management" ? {
+      actor,...(maintenance.length?{maintenance}:{}),standardIds:await standardAuthoringIds(db,actor),
+    } : {};
     if (!ids.length) { json(res, 200, { ...management,courses: [] }); return; }
     const [drafts, editions] = await Promise.all([
       db.from("course_authoring_drafts")

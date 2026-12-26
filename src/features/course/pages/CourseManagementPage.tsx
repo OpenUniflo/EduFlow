@@ -1,8 +1,7 @@
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
-import { TeachingCatalog } from "./TeachingCatalog";
+import { TeachingCatalog,type TeachingList } from "./TeachingCatalog";
 import {useClassData} from "../classroom/client";
 import {AuthoringClosed} from "../authoring/AuthoringAccess";
-import type {CatalogCourse} from "./TeachingShelf";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { CourseActivitySuggestions } from "./CourseActivitySuggestions";
 import { CourseStandardBindings } from "./CourseStandardBindings";
@@ -29,7 +28,7 @@ function TeachingTools({ session }: { session: MockSession }) {
   const [readinessDigest,setReadinessDigest]=useState("");
   const [lifecycleBusy, setLifecycleBusy] = useState("");
   const [lifecycleError, setLifecycleError] = useState<{ courseId: string; lifecycle: CourseLifecycle; message: string } | null>(null);
-  const shelf=useClassData<{courses:CatalogCourse[];actor?:string;standardIds?:string[];learningPoints?:boolean}>(
+  const shelf=useClassData<TeachingList>(
     "owned-courses",{scope:"management"},revision,true,session.userId);
   const repository = applicationServices.courseRepository;
   const snapshot = repository.catalogSource === "snapshot";

@@ -1,3 +1,5 @@
+import {courseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
+import {maintainedText,textEdit,unavailableMaintenance} from "../_lib/classTextMaintenance.js";
 import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
 import { readCourseMicroPaths } from "../_lib/issuedPlatformMicro.js";
 import {buildCourseRelease} from "../_lib/courseRelease.js";
@@ -17,6 +19,7 @@ type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
 
 function rpcRows(result: { data: unknown; error: any }, operation: string) {
+  if (result.error?.code === "42501") throw unavailableDraft();
   if (result.error?.code === "PT409") throw microEditConflict(result.error.message);
   if (result.error?.code === "40001") throw new ApiError(409, "authoring_draft_conflict", "The draft changed in another session. Reload before saving again.");
   if (result.error?.code === "P0002") throw new ApiError(404, "authoring_draft_not_found", "The requested Course draft does not exist");
@@ -40,11 +43,11 @@ function assertDraftShape(courseId: string, state: unknown, previewRuntime: unkn
   if (!Array.isArray(preview.chapters) || !Array.isArray(preview.lessons)) throw new ApiError(400, "invalid_authoring_preview", "Preview runtime is incomplete");
 }
 
-async function readAuthoringDraftPayload(server:ReturnType<typeof createServerSupabase>,courseId:string,expectedRevision:number) {
-  const result=await server.from("course_authoring_drafts").select("revision,payload").eq("course_id",courseId).maybeSingle();
+async function readAuthoringDraftPayload(server:ReturnType<typeof createServerSupabase>,courseId:string,expectedRevision:number,actor:string) {
+  const result=await server.from("course_authoring_drafts").select("revision,payload").eq("course_id",courseId).eq("author_user_id",actor).maybeSingle();
   const row=dataOrThrow(result.data as Row|null,result.error,"Authoring draft publish lookup");
   if(!row)throw new ApiError(404,"authoring_draft_not_found","The requested Course draft does not exist");
-  if(planCPreview() && row.revision!==expectedRevision) throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请刷新后重新检查。");
+  if(row.revision!==expectedRevision) throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请刷新后重新检查。");
   return row.payload as Record<string,unknown>;
 }
 
@@ -74,21 +77,32 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (!courseId) throw new ApiError(400, "course_id_required", "courseId is required");
   response.setHeader("Cache-Control","private, no-store");
   const { user, server } = await requireTeacher(request);
-  const owned = await server.from("courses").select("author_user_id,lifecycle,class_scoped,course_type,owner_user_id,revision").eq("id",courseId).maybeSingle();
-  const author = dataOrThrow(owned.data as Row | null,owned.error,"Course author lookup");
-  const owner=author?.course_type==="personal" ? author.owner_user_id : author?.author_user_id;
-  if (!author || ((author.class_scoped || (planCPreview() && (owner || author.course_type==="personal"))) && owner!==user.id)) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
-
-
-  const archived=author.lifecycle==="archived" && planCPreview();
-  const authority={actor:user.id,courseId,courseRevision:author.revision,canEdit:!(archived && author.class_scoped),canPublish:!archived};
-  if (request.method==="GET" && request.query.view==="access"){
-    const current=await server.from("course_authoring_drafts").select("revision").eq("course_id",courseId).maybeSingle();
-    const row=dataOrThrow(current.data,current.error,"Authoring draft revision lookup");
-    json(response,200,{...authority,draftRevision:row?.revision??0});
+  const author=await courseAuthor(server,user.id,courseId);
+  if(planCPreview() && !author){
+    if(request.method==="PUT"){
+      const input=textEdit.safeParse(request.body);
+      if(!input.success)throw unavailableMaintenance();
+      const {maintenance,expectedRevision}=input.data;
+      json(response,200,await writeCourseDraft(server,courseId,user.id,{maintenance},expectedRevision));
+      return;
+    }
+    if(request.method!=="GET")throw unavailableMaintenance();
+    const check=request.query.view==="access";
+    const [current]=await maintainedText(server,user.id,courseId,!check);
+    if(!current)throw unavailableMaintenance();
+    json(response,200,check ? current.authority : {
+      authority:current.authority,draft:null,baseMicroPaths:[],localText:{title:current.title,points:current.points},
+    });
     return;
   }
-  if (!authority.canEdit && request.method!=="GET")
+  if(!author)throw unavailableDraft();
+  const archived=author.lifecycle==="archived";
+  const authority={actor:user.id,courseId,courseRevision:author.revision,canEdit:!(archived && author.class_scoped),canPublish:!archived};
+  if (request.method==="GET" && request.query.view==="access"){
+    json(response,200,{...authority,draftRevision:author.draft_revision});
+    return;
+  }
+  if ((!authority.canEdit || (request.method==="POST" && !authority.canPublish)) && request.method!=="GET")
     throw new ApiError(409,"course_archived","课程已归档，请先恢复为草稿后再编辑。");
 
   if (request.method === "POST" && ["bound-rubric","reword-rubric"].includes(request.body?.action)) {
@@ -122,7 +136,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   }
   if (request.method === "GET") {
     const [result, baseMicroPaths] = await Promise.all([
-      server.from("course_authoring_drafts").select("payload,revision,updated_at").eq("course_id", courseId).maybeSingle(),
+      server.from("course_authoring_drafts").select("payload,revision,updated_at").eq("course_id", courseId).eq("author_user_id",user.id).maybeSingle(),
       readCourseMicroPaths(server, courseId).then(paths=>planCPreview() ? paths.filter(path=>path.status!=="archived") : paths)
     ]);
     const row = dataOrThrow(result.data as Row | null, result.error, "Authoring draft read");
@@ -143,7 +157,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (platformPreview && (body.state as CourseAuthoringDraftState).openChapterIds !== undefined)
       throw new ApiError(422,"class_chapter_scope","仅班级课程可以设置开放章节，请在平台课程中移除该配置后再保存。");
     const raw = { state: body.state, previewRuntime: body.previewRuntime, ...(checkRefs ? {classPointVersion:1} : platformPreview && author.course_type==="standard" && author.author_user_id===user.id ? {platformPointVersion:1} : {}) };
-    const currentResult = await server.from("course_authoring_drafts").select(author.class_scoped || platformPreview ? "revision,payload" : "revision").eq("course_id", courseId).maybeSingle();
+    const currentResult = await server.from("course_authoring_drafts").select(author.class_scoped || platformPreview ? "revision,payload" : "revision").eq("course_id", courseId).eq("author_user_id",user.id).maybeSingle();
     const current = dataOrThrow(currentResult.data as Row | null, currentResult.error, "Authoring draft revision lookup");
     if (author.class_scoped && !checkRefs &&
       ((current?.payload as {classPointVersion?:number}|undefined)?.classPointVersion===1 ||
@@ -169,12 +183,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (Number(current?.revision ?? 0) !== expectedRevision)
       throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请重新打开后再保存。");
     if (checkRefs || platformPreview) {
-      const hasSources = requested.pointReferences !== undefined ||
+      const hasSources = Object.keys(requested.pointReferences ?? {}).length > 0 ||
         Object.keys(previous?.pointReferences ?? {}).length > 0 ||
         requested.addedKnowledgeCandidates?.some(candidate => candidate.copiedFrom);
       if (platformPreview && hasSources && author.author_user_id !== user.id)
         throw new ApiError(403,"reference_owner","仅课程作者可确认学习点引用。");
-      if (checkRefs || hasSources || requested.addedKnowledgeNodeIds?.length) {
+      if (checkRefs || requested.pointReferences !== undefined || hasSources || requested.addedKnowledgeNodeIds?.length) {
         const positions = (body.previewRuntime as {curriculumCoverages?:{nodeId:string}[]}).curriculumCoverages;
         if (!Array.isArray(positions)) throw new ApiError(400,"invalid_positions","课程位置不完整。");
         await validateReferenceEdits(server,user.id,requested,previous,
@@ -190,7 +204,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(author.class_scoped)throw new ApiError(422,"class_publication_only","请在课程画布中发布到班级。");
     const expectedRevision = Number((request.body as { expectedRevision?: unknown }).expectedRevision);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 1) throw new ApiError(400, "invalid_authoring_revision", "A saved draft revision is required");
-    const payload=await readAuthoringDraftPayload(server,courseId,expectedRevision);
+    const payload=await readAuthoringDraftPayload(server,courseId,expectedRevision,user.id);
     if((payload.state as CourseAuthoringDraftState)?.addedKnowledgeCandidates?.some(c=>c.replacedCoverageIds?.length || c.copiedFrom)
         && !(planCPreview() && author.course_type==="standard" && author.author_user_id===user.id && request.body.confirmPublicCopies===true))
       throw new ApiError(409,"private_class_copy","本课含私有副本，请核对并确认是否将当前内容作为新的公开学习点发布。");
@@ -199,11 +213,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       ? await buildCourseRelease(server,user.id,courseId,"public",expectedRevision) : undefined;
     const tasks = planCPreview() ? prepared?.projectionTasks ?? platformTasks(payload.previewRuntime) : undefined;
     await assertPublishedH5PReferences(server,payload);
-    requireReviewedReadiness(await courseReadiness(server,courseId,true,planCPreview()?expectedRevision:undefined,prepared),request.body.readinessDigest);
+    requireReviewedReadiness(await courseReadiness(server,courseId,true,expectedRevision,prepared,user.id),request.body.readinessDigest);
     const args={p_course_id:courseId,p_expected_revision:expectedRevision};
     const result = planCPreview()
       ? await server.rpc(prepared?.publicCopy?"publish_public_copies":"publish_platform_tasks",{...args,...(prepared?.publicCopy?{p_copy:prepared.publicCopy}:{}),p_actor:user.id,p_tasks:tasks,...(prepared?{p_map:prepared.map,p_review_tasks:prepared.tasks}:{})})
-      : await server.rpc("publish_course_authoring_draft",args);
+      : await server.rpc("publish_owned_course_draft",{...args,p_actor:user.id});
     const rows = rpcRows(result, "Course publish");
     if (!rows[0]) throw new ApiError(500, "course_publish_failed", "Course was not published");
     schedulePublishedCatalogRefresh();

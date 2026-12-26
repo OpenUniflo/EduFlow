@@ -68,6 +68,11 @@ describe("GET /api/courses", () => {
     createServerSupabase.mockReset();
     serverRpc.mockReset();
     serverRpc.mockImplementation((name: string, args: Row) => {
+      if(name==="course_authoring_scope") {
+        expect(args.p_actor).toBe("learner");
+        return queryResult(tableRows.courses.filter(row=>row.id===args.p_course)
+          .map(row=>({...row,course_id:row.id,draft_revision:0})));
+      }
       if (name === "persisted_release_source") {
         expect(args).toEqual({ p_actor: "learner", p_course: expect.stringMatching(/^(route-only-course|empty-draft)$/) });
         const content = Object.fromEntries(Object.entries(tableRows).filter(([key]) => key !== "profiles")

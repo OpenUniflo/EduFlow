@@ -17,13 +17,14 @@ export function microEditConflict(message:string) {
   return new ApiError(409,"micro_edit_conflict",reason);
 }
 
-export async function courseReadiness(client: SupabaseClient, courseId: string, draft: boolean, expectedRevision?: number, prepared?:Awaited<ReturnType<typeof buildCourseRelease>>) {
+export async function courseReadiness(client: SupabaseClient, courseId: string, draft: boolean, expectedRevision?: number, prepared?:Awaited<ReturnType<typeof buildCourseRelease>>,actor?:string) {
   let author:string|undefined;
   let replacementRevision: number | undefined;
   let nodes: string[] | null = null;
   if (draft) {
     const saved = await client.from("course_authoring_drafts").select("revision,payload,author_user_id").eq("course_id", courseId).maybeSingle();
     if (saved.error) throw saved.error;
+    if (actor && saved.data && saved.data.author_user_id!==actor) throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
     if (expectedRevision !== undefined && saved.data?.revision !== expectedRevision)
       throw new ApiError(409,"authoring_draft_conflict","草稿已变化，请刷新后重新检查。");
     if (saved.data?.payload?.previewRuntime || saved.data?.payload?.state?.microPathsEdited === true) replacementRevision = saved.data.revision;
@@ -78,8 +79,8 @@ const proposal = z.object({
   assessment:z.string().trim().min(5).max(1600),
   passCondition:z.string().trim().min(5).max(1200),
 });
-export async function suggestResourceRepair(client:SupabaseClient,courseId:string,draft:boolean,node:string,standard:string|null) {
-  const report=await courseReadiness(client,courseId,draft);
+export async function suggestResourceRepair(client:SupabaseClient,courseId:string,draft:boolean,node:string,standard:string|null,actor:string) {
+  const report=await courseReadiness(client,courseId,draft,undefined,undefined,actor);
   const gap=report.gaps.find(item=>item.node_id===node && item.id===standard);
   if(!gap) throw new ApiError(409,"gap_changed","该标准的覆盖情况已改变，请重新检查。");
   const context=await client.from("courses").select("title,description,target_outcome").eq("id",courseId).single();

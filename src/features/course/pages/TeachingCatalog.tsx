@@ -1,5 +1,5 @@
 import { pointLabel } from "../classroom/labels";
-import { useLayoutEffect,useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect,useLayoutEffect,useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TeachingShelf, type CatalogCourse } from "./TeachingShelf";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -9,6 +9,10 @@ import type { MockSession } from "@/features/auth/types";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import "./courseManagement.css";
 
+export type TeachingList={
+  courses:CatalogCourse[];learningPoints?:boolean;actor?:string;standardIds?:string[];
+  maintenance?:{courseId:string;title:string;canEdit:boolean;expiresAt:string;remaining:number}[];
+};
 export function TeachingCatalog({
   session,
   children,
@@ -17,10 +21,17 @@ export function TeachingCatalog({
 }: {
   session: MockSession;
   children: ReactNode;
-  result:ReturnType<typeof useClassData<{courses:CatalogCourse[];learningPoints?:boolean}>>;
+  result:ReturnType<typeof useClassData<TeachingList>>;
   onLifecycle(id: string, lifecycle: CatalogCourse["lifecycle"]): void;
 }) {
   const [filter, setFilter] = useState("全部");
+  const grants=result.data?.maintenance;
+  const refresh=result.reload;
+  useEffect(()=>{
+    if(!grants?.length)return;
+    const timer=window.setTimeout(refresh,Math.min(2147483647,...grants.map(item=>item.remaining)));
+    return ()=>window.clearTimeout(timer);
+  },[grants,refresh]);
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -118,6 +129,13 @@ export function TeachingCatalog({
   return (
     <main className="ef-teach-page ts-page">
       <div className="ef-teach-wrap">
+        {!!grants?.length && <section className="ef-teach-review" aria-label="临时维护">
+          <h2>临时维护</h2>
+          {grants.map(item=><p key={item.courseId}>
+            <Link to={"/teaching/courses/"+encodeURIComponent(item.courseId)}>{item.title}</Link>
+            {" · "}{item.canEdit?"可修改课内文字":"只读"} · 有效至 <time dateTime={item.expiresAt}>{new Date(item.expiresAt).toLocaleString("zh-CN")}</time>
+          </p>)}
+        </section>}
         <TeachingShelf
           owner={session.userId}
           filter={filter}
