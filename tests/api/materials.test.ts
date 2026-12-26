@@ -44,10 +44,15 @@ describe("/api/materials", () => {
   it("returns a current signed URL for a readable PDF Material", async () => {
     createOptionalUserSupabase.mockResolvedValue({
       client: {
-        from: () => materialQuery({ storage_path: "shared/course/material.pdf", material_type: "pdf" }),
+        from: (table: string) => table === "courses"
+          ? materialQuery({ id: "course", course_type: "standard", lifecycle: "published", class_scoped: false, revision: "r1" })
+          : materialQuery({ storage_path: "shared/course/material.pdf", material_type: "pdf" }),
         storage: { from: () => ({ createSignedUrl }) }
       },
       user: { id: "learner" }
+    });
+    createServerSupabase.mockReturnValue({
+      rpc: vi.fn().mockResolvedValue({ data: [], error: null })
     });
     const recorder = responseRecorder();
 

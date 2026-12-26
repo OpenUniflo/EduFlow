@@ -38,6 +38,14 @@ export type CourseRuntimeData = {
   revision: string;
 };
 
+/** A route cannot select another edition from the learner's loaded catalog. */
+export function matchesPublishedEdition(runtime: CourseRuntimeData | null | undefined, actor: string | undefined, editions: string[]) {
+  if (!runtime || editions.length !== 1 || !editions[0].trim() || runtime.revision !== editions[0]) return false;
+  const course = runtime.course;
+  return course.lifecycle === "published" && !course.classScoped &&
+    (course.courseType === "standard" || (course.courseType === "personal" && !!actor && course.ownerUserId === actor));
+}
+
 export type CourseGraphData = {
   courseId: string;
   revision: string;

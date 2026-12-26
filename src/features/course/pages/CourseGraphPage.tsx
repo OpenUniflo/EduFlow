@@ -1,3 +1,4 @@
+import { matchesPublishedEdition } from "../runtime/courseRuntime";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {useOptionalUserCourseState} from "@/features/learning/progress/progressService";
 import {projectCourseProgress} from "../path/courseLearnerProjection";
@@ -88,9 +89,8 @@ export function CourseGraphPage(props:CourseGraphPageProps){
   const [params]=useSearchParams();
   const runtime=applicationServices.courseRepository.getCourse(courseId);
   const design=params.get("experience")==="design" && canDesignCourse(props.session);
-  if(coursePreviewEnabled && !design && params.has("edition") && (params.getAll("edition").length!==1 ||
-    params.get("edition")!==runtime?.revision || runtime?.course.lifecycle!=="published" ||
-    runtime.course.classScoped || runtime.course.courseType==="personal"))
+  if(coursePreviewEnabled && !design && params.has("edition") &&
+    !matchesPublishedEdition(runtime,props.session?.userId,params.getAll("edition")))
     return <CourseEditionUnavailable courseId={courseId}/>;
   if(coursePreviewEnabled && design && props.session && runtime?.course.courseType!=="personal")
     return <Suspense fallback={<CourseRouteLoading courseId={courseId}/>}>

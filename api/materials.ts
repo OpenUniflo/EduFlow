@@ -1,4 +1,5 @@
 import { schedulePublishedCatalogRefresh } from "./_lib/refreshPublishedCatalog.js";
+import { courseObjectPath, materialAccess, missingMaterial } from "./_lib/materialSource.js";
 import { randomUUID } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createOptionalUserSupabase, createServerSupabase, createUserSupabase, requireCapability } from "./_lib/supabase.js";
@@ -54,15 +55,16 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const courseId = typeof request.query.courseId === "string" ? request.query.courseId : "";
     const materialId = typeof request.query.materialId === "string" ? request.query.materialId : "";
     if (!courseId || !materialId) throw new ApiError(400, "invalid_material_source", "Course and material are required");
-    const { client } = await createOptionalUserSupabase(request);
-    const material = await client.from("materials").select("storage_path, material_type").eq("course_id", courseId).eq("id", materialId).maybeSingle();
-    if (material.error) throw new Error(`Material source lookup failed: ${material.error.code}`);
-    if (!material.data?.storage_path || material.data.material_type !== "pdf") throw new ApiError(404, "material_source_not_found", "Course PDF material not found");
-    const expiresIn = 3600;
-    const signed = await client.storage.from("course-materials").createSignedUrl(material.data.storage_path, expiresIn);
-    if (signed.error || !signed.data) throw new Error(`Material signed URL failed: ${signed.error?.message ?? "unknown"}`);
+    const { edition, design, verify } = request.query;
+    // Some HTTP adapters collapse repeated parameters before building query.
+    const raw = new URLSearchParams(request.url?.split("?")[1]);
+    if (["courseId", "materialId", "edition", "design", "verify"].some(key => raw.getAll(key).length > 1)) throw missingMaterial();
+    if ((edition !== undefined && (typeof edition !== "string" || !edition.trim())) ||
+      (design !== undefined && (design !== "1" || !edition)) || (verify !== undefined && verify !== "1")) throw missingMaterial();
+    const { client, user } = await createOptionalUserSupabase(request);
     response.setHeader("Cache-Control", "private, no-store");
-    json(response, 200, { sourceUrl: signed.data.signedUrl, expiresIn });
+    json(response, 200, await materialAccess(client, user?.id,
+      { courseId, materialId, edition, design: design === "1" }, verify === "1"));
     return;
   }
   const { client, user } = await createUserSupabase(request);
@@ -78,11 +80,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (body.materialId) {
       const material = await client.from("materials").select("storage_path, material_type").eq("course_id", body.courseId).eq("id", body.materialId).maybeSingle();
       if (material.error || !material.data) throw new ApiError(404, "material_not_found", "Course material not found");
-      if (!material.data.storage_path?.startsWith(`shared/${body.courseId}/`)) throw new ApiError(409, "invalid_material_path", "Seeded material has no shared storage path");
+      if (!courseObjectPath(body.courseId, material.data.storage_path)) throw new ApiError(409, "invalid_material_path", "Seeded material has no shared storage path");
       if (material.data.material_type !== MIME_TYPES.get(body.contentType)) throw new ApiError(409, "material_type_mismatch", "Uploaded file type does not match material metadata");
       path = material.data.storage_path;
     }
-    const signed = await createServerSupabase().storage.from("course-materials").createSignedUploadUrl(path, { upsert: true });
+    if (!courseObjectPath(body.courseId, path)) throw missingMaterial();
+    const signed = await createServerSupabase().storage.from("course-materials").createSignedUploadUrl(path, { upsert: false });
     if (signed.error || !signed.data) throw new Error(`Signed upload creation failed: ${signed.error?.message ?? "unknown"}`);
     json(response, 200, { bucket: "course-materials", path, token: signed.data.token, signedUrl: signed.data.signedUrl, materialType: MIME_TYPES.get(body.contentType) });
     return;
@@ -93,7 +96,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       path?: string; contentType?: string; pageCount?: number; duration?: string; segments?: MaterialSegmentInput[];
     };
     if (!body?.courseId || !body.materialId || !body.title || !body.path || !body.contentType || !Number.isInteger(body.order) || (body.order ?? -1) < 0) throw new ApiError(400, "invalid_material", "Complete material metadata is required");
-    if (!body.path.startsWith(`shared/${body.courseId}/`)) throw new ApiError(403, "forbidden_storage_path", "Course material must use its course-scoped shared storage path");
+    if (!courseObjectPath(body.courseId, body.path)) throw new ApiError(403, "forbidden_storage_path", "Course material must use its course-scoped shared storage path");
     const materialType = MIME_TYPES.get(body.contentType);
     if (!materialType) throw new ApiError(400, "unsupported_material", "Unsupported material content type");
     if (materialType === "pdf" && (!Number.isInteger(body.pageCount) || (body.pageCount ?? 0) < 1)) throw new ApiError(400, "invalid_pdf", "PDF pageCount is required");

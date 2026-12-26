@@ -27,6 +27,7 @@ import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
 import {usePracticeInputs,type OutputContext} from "../classroom/usePracticeInputs";
 import {classRequest} from "../classroom/client";
 import { courseMicroAsset, pendingLearnPath } from "../requiredMicro";
+import { matchesPublishedEdition } from "../runtime/courseRuntime";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { checkFileCopies } from "@/features/workflow/browser/localFiles";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
@@ -165,7 +166,7 @@ export function PracticeObject(props:PracticeObjectProps){
     return <p className="ef-practice-empty" role="alert">行动执行记录不可用，请从原路线重新选择。</p>;
   if(origin && !params.has("recommended") && !["point","chapter","lesson","position"].some(key=>params.has(key))){
     const runtime=applicationServices.courseRepository.getCourse(props.courseId);
-    if(!origin.edition || runtime?.revision!==origin.edition || !runtime.assignments.some(task=>task.id===props.assignmentId))
+    if(!matchesPublishedEdition(runtime,props.session.userId,params.getAll("edition")) || !runtime?.assignments.some(task=>task.id===props.assignmentId))
       return <main className="ef-practice-page"><section className="ef-practice-disabled">
         <p role="alert">这份课程中的任务已不可访问，请重新查找。</p>
         <Button size="32" variant="secondary" onClick={props.onReturn??props.onClose}>返回重新选择</Button>

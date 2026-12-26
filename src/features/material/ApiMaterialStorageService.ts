@@ -1,6 +1,7 @@
 import { supabaseClient, supabaseUrl } from "@/shared/api/supabaseClient";
 import { apiRequest } from "@/shared/api/apiClient";
 
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { browserFirstRelease } from "@/shared/browser/release";
 import { loadPublishedCatalog, publishedMaterialUrl } from "@/shared/browser/publishedCatalog";
 
@@ -15,14 +16,36 @@ type MaterialMetadata = {
   segments?: Array<Record<string, unknown>>;
 };
 
-export async function getMaterialSourceUrl(courseId: string, materialId: string) {
-  if (browserFirstRelease) {
+export type MaterialVisit = { edition: string; actor: string | null; design: boolean };
+type Access = { scope?: { actor: string | null; edition: string; materialId: string } };
+
+async function requestMaterial<T extends Access>(courseId: string, materialId: string, visit?: MaterialVisit, verify = false, signal?: AbortSignal) {
+  const query = new URLSearchParams({ courseId, materialId });
+  if (visit) {
+    query.set("edition", visit.edition);
+    if (visit.design) query.set("design", "1");
+  }
+  if (verify) query.set("verify", "1");
+  const result = await apiRequest<T>(`/api/materials?${query}`, { signal, cache: "no-store" });
+  if (visit && (result.scope?.edition !== visit.edition || result.scope?.actor !== visit.actor ||
+    result.scope?.materialId !== materialId || ((await supabaseClient.auth.getSession()).data.session?.user.id ?? null) !== visit.actor))
+    throw new Error("当前账号或课件版本已变更，请重新打开。");
+  return result;
+}
+
+export async function verifyMaterialVisit(courseId: string, materialId: string, visit: MaterialVisit, signal: AbortSignal) {
+  await requestMaterial(courseId, materialId, visit, true, signal);
+}
+
+export async function getMaterialSourceUrl(courseId: string, materialId: string, visit?: MaterialVisit) {
+  // The offline manifest is keyed only by course/material. It cannot prove
+  // that a versioned reader was assigned those bytes.
+  if (browserFirstRelease && !coursePreviewEnabled && !visit) {
     await loadPublishedCatalog();
     const published = publishedMaterialUrl(courseId, materialId);
     if (published) return published;
   }
-  const query = new URLSearchParams({ courseId, materialId });
-  const result = await apiRequest<{ sourceUrl: string; expiresIn: number }>(`/api/materials?${query}`);
+  const result = await requestMaterial<Access & { sourceUrl: string; expiresIn: number }>(courseId, materialId, visit);
   // The server may sign through an internal gateway. The browser reads the
   // identical signed object through its configured public Storage endpoint.
   const signed = new URL(result.sourceUrl, supabaseUrl);

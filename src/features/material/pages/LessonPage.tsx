@@ -4,7 +4,9 @@ import { ArrowLeft, ArrowRight, Check, Send, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MockSession } from "@/features/auth/types";
-import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
+import { matchesPublishedEdition, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
+import { verifyMaterialVisit, type MaterialVisit } from "../ApiMaterialStorageService";
 import { useDomainGovernance } from "@/features/knowledge/domain/domainStore";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { buildKnowledgeAssignmentContexts, buildMaterialKnowledgeContext, buildMaterialKnowledgeRoles, buildMaterialSegmentProjection, getCourseMaterial } from "@/features/material/materialProjection";
@@ -28,9 +30,10 @@ import { materialSegmentCountLabel, materialTypeLabel } from "@/shared/learning/
 
 const PERSIST_DELAY_MS = 350;
 
-function MaterialReaderShell({ runtime, material, userState, savedState, session, lessonAssistantProvider, onLogout, draftState }: {
+function MaterialReaderShell({ runtime, material, visit, userState, savedState, session, lessonAssistantProvider, onLogout, draftState }: {
   runtime: CourseRuntimeData;
   material: Material;
+  visit?: MaterialVisit;
   userState?: UserCourseState;
   savedState?: UserMaterialState;
   session: MockSession | null;
@@ -145,7 +148,7 @@ function MaterialReaderShell({ runtime, material, userState, savedState, session
     </header>
 
     <MaterialOutline material={renderedMaterial} activeSegmentId={reader.activeSegmentId} collapsed={leftCollapsed} onToggle={() => setLeftCollapsed((value) => !value)} onSelect={(segmentId) => reader.navigateToSegment(segmentId, "outline", "smooth")} />
-    <MaterialRenderer onViewedSegment={setVisiblePdfSegment} material={renderedMaterial} activeSegmentId={reader.activeSegmentId} zoom={zoom} navigationRequest={reader.navigationRequest} onVisibleSegmentChange={reader.observeSegment} onNavigationSettled={reader.settleNavigation} />
+    <MaterialRenderer visit={visit} onViewedSegment={setVisiblePdfSegment} material={renderedMaterial} activeSegmentId={reader.activeSegmentId} zoom={zoom} navigationRequest={reader.navigationRequest} onVisibleSegmentChange={reader.observeSegment} onNavigationSettled={reader.settleNavigation} />
     <MaterialKnowledgeContext projection={projection} selectedKnowledgeId={knowledgeContextState.selectedKnowledgeId} pinnedKnowledgeId={knowledgeContextState.pinnedKnowledgeId} effectiveKnowledge={effectiveKnowledge} knowledgeAssignmentContexts={knowledgeAssignmentContexts} collapsed={rightCollapsed} onToggle={() => setRightCollapsed((value) => !value)} onSelect={(nodeId) => dispatchKnowledgeContext({ type: "select", nodeId })} onTogglePin={() => dispatchKnowledgeContext(knowledgeContextState.pinnedKnowledgeId ? { type: "unpin", currentPagePrimaryKnowledgeId } : { type: "pin" })} onAssignment={setActiveAssignmentId} />
     <MaterialControls current={activeIndex + 1} total={draftSegments.length} zoom={zoom} onZoom={setZoom} onFit={() => setZoom(1)} onPrevious={() => previous && reader.navigateToSegment(previous.id, "previous", "smooth")} onNext={() => next && reader.navigateToSegment(next.id, "next", "smooth")} />
     <EduFlowAssistant className="lesson-design-assistant" context={assistantContext} locked={!session} contextLabel={effectiveKnowledge?.title??material.title}>{designEnabled?<><p className="lesson-assistant-note">{assistantNote}</p><div className="course-design-assistant-actions">{lessonAssistantProvider?lessonAssistantActions.map((action)=><button key={action.id} onClick={()=>{const result=lessonAssistantProvider.resolveAction(material,action.id);setAssistantPreview(result);setAssistantNote(result.message);}}>{action.label}</button>):null}</div>{assistantPreview?.mutation?<div className="lesson-assistant-preview"><strong>修改预览</strong><span>{assistantPreview.mutation.segment.title}</span><p>{assistantPreview.mutation.segment.content?.lead}</p><button onClick={applyAssistantPreview}>应用修改</button></div>:null}{lessonAssistantProvider?<><div className="course-design-assistant-input"><input value={assistantInput} onChange={(event)=>setAssistantInput(event.target.value)} onKeyDown={(event)=>{if(event.key==="Enter"&&assistantInput.trim()){const result=lessonAssistantProvider.resolveText(material,assistantInput);setAssistantPreview(result);setAssistantNote(result.message);}}} placeholder="描述你想怎样修改课件…"/><button onClick={()=>{if(!assistantInput.trim())return;const result=lessonAssistantProvider.resolveText(material,assistantInput);setAssistantPreview(result);setAssistantNote(result.message);}} aria-label="发送课件修改要求"><Send size={15}/></button></div><button className="lesson-assistant-undo" onClick={()=>{setDraftSegments(undoSegments);setAssistantNote("已撤销本次修改。");setAssistantPreview(null);}}>撤销本次修改</button><small className="lesson-assistant-footnote">专用设计助手 · 预览 / 校验 / 应用 / 撤销</small></>:null}</>:undefined}</EduFlowAssistant>
@@ -154,20 +157,88 @@ function MaterialReaderShell({ runtime, material, userState, savedState, session
   </main>;
 }
 
-export function LessonPage({ session, onLogout, lessonAssistantProvider }: { session: MockSession | null; onLogout: () => void; lessonAssistantProvider?: LessonAssistantProvider }) {
+type LessonPageProps = { session: MockSession | null; onLogout: () => void; lessonAssistantProvider?: LessonAssistantProvider };
+
+function MaterialUnavailable() {
   const navigate = useNavigate();
+  return <main className="atlas-lesson-page material-reader-current">
+    <section className="atlas-empty-state"><h1>无法打开课件</h1>
+      <p role="alert">课件或指定的课程版本不可访问，请重新选择。</p>
+      <button className="atlas-primary" onClick={() => navigate("/courses")}>返回课程</button>
+    </section>
+  </main>;
+}
+
+export function LessonPage(props: LessonPageProps) {
   const { courseId = "", materialId = "" } = useParams();
-  const baseRuntime = applicationServices.courseRepository.getCourse(courseId);
-  const design = new URLSearchParams(window.location.search).get("experience") === "design" && canDesignCourse(session);
+  const [params] = useSearchParams();
+  const runtime = applicationServices.courseRepository.getCourse(courseId);
+  const actor = props.session?.userId ?? null;
+  const requested = params.getAll("edition");
+  const design = params.get("experience") === "design" && canDesignCourse(props.session);
+  const edition = runtime?.revision;
+  const visit = useMemo(() => coursePreviewEnabled && edition ? { actor, edition, design } : undefined, [actor, edition, design]);
+  if (!runtime || runtime.course.id !== courseId ||
+    (requested.length && (!visit || design || !matchesPublishedEdition(runtime, actor ?? undefined, requested))) ||
+    (coursePreviewEnabled && (!visit || ((!design || runtime.course.courseType === "personal") &&
+      !matchesPublishedEdition(runtime, actor ?? undefined, [runtime.revision])))))
+    return <MaterialUnavailable/>;
+  // Changes of identity, edition or authoring mode discard every local draft,
+  // pending verification and PDF document. Segment-only changes keep the reader.
+  return <MaterialEntry key={JSON.stringify([actor, courseId, materialId, edition, design])}
+    {...props} baseRuntime={runtime} materialId={materialId} visit={visit} design={design}/>;
+}
+
+function MaterialEntry({ baseRuntime, materialId, visit, design, ...props }: LessonPageProps & {
+  baseRuntime: CourseRuntimeData; materialId: string; visit?: MaterialVisit; design: boolean;
+}) {
+  const courseId = baseRuntime.course.id;
+  const [allowed, setAllowed] = useState<boolean | null>(visit || design ? null : true);
   const [draftState, setDraftState] = useState<CourseAuthoringDraftState | null>(null);
-  useEffect(() => { let active=true; if (!design || !baseRuntime) { setDraftState(null); return; } void applicationServices.courseAuthoringDraftRepository.getDraft(courseId).then((result)=>{if(active)setDraftState(result.draft?.state??null);}).catch(()=>{if(active)setDraftState(null);}); return()=>{active=false;}; }, [baseRuntime, courseId, design]);
-  const runtime = useMemo(() => baseRuntime ? (draftState ? applyCourseAuthoringDraft(baseRuntime, draftState) : baseRuntime) : undefined, [baseRuntime, draftState]);
-  const material = runtime ? getCourseMaterial(runtime, materialId) : null;
-  const userState = useOptionalUserCourseState(session?.userId, courseId);
-
-  if (!runtime || !material) {
-    return <main className="atlas-lesson-page material-reader-current"><section className="atlas-empty-state"><h1>课件不存在</h1><p>该课件不存在，或不属于课程 “{courseId}”。</p><button className="atlas-primary" onClick={() => navigate(runtime ? `/courses/${runtime.course.id}` : "/courses")}>返回课程</button></section></main>;
-  }
-
-  return <MaterialReaderShell key={`${session?.userId??"public"}:${runtime.course.id}:${material.id}`} runtime={runtime} material={material} userState={userState} savedState={userState?.materialStates[material.id]} session={session} lessonAssistantProvider={lessonAssistantProvider} onLogout={onLogout} draftState={draftState} />;
+  useEffect(() => {
+    if (!visit && !design) return;
+    let pending: AbortController | undefined;
+    async function authorize(signal: AbortSignal) {
+      if (design) {
+        // An unpublished article exists only in the author's own draft. Never
+        // look it up as a learner material or let a text-only grant read it.
+        const { authority, draft } = await applicationServices.courseAuthoringDraftRepository.getDraft(courseId);
+        if (visit && (!authority || !authority.canEdit || authority.maintenance || authority.actor !== visit.actor ||
+          authority.courseId !== courseId || authority.courseRevision !== visit.edition ||
+          (draft && draft.state.courseId !== courseId))) return false;
+        if (!signal.aborted) setDraftState(draft?.state ?? null);
+      } else if (visit) {
+        await verifyMaterialVisit(courseId, materialId, visit, signal);
+      }
+      return true;
+    }
+    function check() {
+      pending?.abort();
+      const { signal } = pending = new AbortController();
+      void authorize(signal).then(valid => {
+        if (!signal.aborted) setAllowed(valid);
+      }).catch(() => {
+        if (signal.aborted) return;
+        setDraftState(null);
+        setAllowed(!visit);
+      });
+    }
+    check();
+    if (visit) {
+      window.addEventListener("focus", check);
+      window.addEventListener("classwork-change", check);
+    }
+    return () => {
+      pending?.abort();
+      window.removeEventListener("focus", check);
+      window.removeEventListener("classwork-change", check);
+    };
+  }, [courseId, design, materialId, visit]);
+  const runtime = useMemo(() => draftState ? applyCourseAuthoringDraft(baseRuntime, draftState) : baseRuntime, [baseRuntime, draftState]);
+  const material = getCourseMaterial(runtime, materialId);
+  const userState = useOptionalUserCourseState(allowed ? props.session?.userId : undefined, courseId);
+  if (allowed === null) return <main className="atlas-lesson-page material-reader-current"><p role="status">正在核对课件版本…</p></main>;
+  if (!allowed || !material || material.courseId !== courseId) return <MaterialUnavailable/>;
+  return <MaterialReaderShell {...props} runtime={runtime} material={material} visit={visit} userState={userState}
+    savedState={userState?.materialStates[material.id]} draftState={draftState}/>;
 }

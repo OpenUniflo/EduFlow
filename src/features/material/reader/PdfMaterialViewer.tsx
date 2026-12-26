@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { MaterialSegment } from "@/features/course/types";
-import { getMaterialSourceUrl } from "@/features/material/ApiMaterialStorageService";
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
+import { getMaterialSourceUrl, type MaterialVisit } from "@/features/material/ApiMaterialStorageService";
 import { selectPageAtReadingAnchor, type MaterialNavigationRequest, type VisiblePageCandidate } from "./materialReaderState";
 import { createPdfPageRecoveryGuard, loadPdfWithFreshSource, resolvePdfSourceUrl } from "./pdfSourceLifecycle";
 import { windowedRange } from "./virtualWindow";
@@ -81,10 +82,11 @@ function PdfPageCanvas({ document, page, segment, availableWidth, zoom, active, 
   </article>;
 }
 
-export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourcePageCount, segments, activePage, zoom, navigationRequest, onVisiblePageChange, onNavigationSettled, onViewedSegment, onFatalError }: {
+export function PdfMaterialViewer({ courseId, materialId, visit, staticSourceUrl: offlineUrl, sourcePageCount, segments, activePage, zoom, navigationRequest, onVisiblePageChange, onNavigationSettled, onViewedSegment, onFatalError }: {
   courseId: string;
   materialId: string;
   staticSourceUrl?: string;
+  visit?: MaterialVisit;
   sourcePageCount: number;
   segments: MaterialSegment[];
   activePage: number;
@@ -95,6 +97,7 @@ export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourc
   onNavigationSettled(token: number): void;
   onFatalError?(message: string): void;
 }) {
+  const staticSourceUrl = visit || coursePreviewEnabled ? undefined : offlineUrl;
   const rootRef = useRef<HTMLElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [defaultAspectRatio, setDefaultAspectRatio] = useState(1.414);
@@ -138,10 +141,10 @@ export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourc
     setDocument(null);
     setError(null);
     loadPdfWithFreshSource({
-      resolveSourceUrl: () => resolvePdfSourceUrl(staticSourceUrl, () => getMaterialSourceUrl(courseId, materialId)),
+      resolveSourceUrl: () => resolvePdfSourceUrl(staticSourceUrl, () => getMaterialSourceUrl(courseId, materialId, visit)),
       shouldRefresh: (reason) => !staticSourceUrl && !(reason instanceof Error && reason.name === "PasswordException"),
       load: async (freshSourceUrl) => {
-        const local = await readPublishedPdf(freshSourceUrl);
+        const local = visit ? null : await readPublishedPdf(freshSourceUrl);
         if (disposed) throw new DOMException("PDF reader closed.", "AbortError");
         loadingTask = getDocument(local ? { data: local } : { url: freshSourceUrl });
         try {
@@ -173,7 +176,7 @@ export function PdfMaterialViewer({ courseId, materialId, staticSourceUrl, sourc
       disposed = true;
       void loadingTask?.destroy();
     };
-  }, [courseId, materialId, onFatalError, reloadKey, sourcePageCount, staticSourceUrl]);
+  }, [courseId, materialId, onFatalError, reloadKey, sourcePageCount, staticSourceUrl, visit]);
 
   useEffect(() => {
     const page = pendingRecoveryPageRef.current;
