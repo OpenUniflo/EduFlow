@@ -1,3 +1,4 @@
+import { materialCourse } from "./materialSource.js";
 import {pointSections} from "../../src/features/course/classroom/coursePlacements.js";
 import {matchesLocation,type ChapterLocation} from "../../src/shared/learning/courseLocations.js";
 import {definitionContext} from "../../src/features/course/classroom/labels.js";
@@ -169,10 +170,16 @@ export async function getCourseContext(client: SupabaseClient, user: User, cours
   };
 }
 
+export async function assistantMaterialCourse(client: SupabaseClient, user: User, courseId: string) {
+  if (planCPreview()) return materialCourse(client, user.id, courseId);
+  return await readableCourse(client, user, courseId) ? { revision: undefined, edition: undefined } : null;
+}
+
 export async function searchMaterials(client: SupabaseClient, user: User, courseId: string, query: string) {
-  if (!await readableCourse(client, user, courseId)) return null;
-  const edition=await learnerEdition(client,user.id,courseId);
-  const result = edition?{data:ordered(edition,"materials"),error:null}:await client.from("materials").select("id,title,description,material_type").eq("course_id", courseId).order("display_order").limit(200);
+  const source = await assistantMaterialCourse(client, user, courseId);
+  if (!source) return null;
+  const { edition } = source;
+  const result = edition?{data:ordered(edition,"materials").filter(r=>r.course_id===courseId),error:null}:await client.from("materials").select("id,title,description,material_type").eq("course_id", courseId).order("display_order").limit(200);
   const rows = dataOrThrow(result.data as Row[] | null, result.error, "Assistant Material search");
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return rows
@@ -187,18 +194,19 @@ export async function searchMaterials(client: SupabaseClient, user: User, course
 }
 
 export async function getMaterialContext(client: SupabaseClient, user: User, courseId: string, materialId: string, segmentId?: string) {
-  if (!await readableCourse(client, user, courseId)) return null;
-  const edition=await learnerEdition(client,user.id,courseId);
-  const materialResult = edition?{data:edition.content.materials.find(r=>r.id===materialId)??null,error:null}:await client.from("materials").select("id,course_id,title,description,material_type").eq("course_id", courseId).eq("id", materialId).maybeSingle();
+  const source = await assistantMaterialCourse(client, user, courseId);
+  if (!source) return null;
+  const { edition } = source;
+  const materialResult = edition?{data:edition.content.materials.find(r=>r.course_id===courseId && r.id===materialId)??null,error:null}:await client.from("materials").select("id,course_id,title,description,material_type").eq("course_id", courseId).eq("id", materialId).maybeSingle();
   const material = dataOrThrow(materialResult.data as Row | null, materialResult.error, "Assistant Material lookup");
   if (!material) return null;
   let segmentQuery = client.from("material_segments").select("id,display_order,page,title,section,content").eq("course_id", courseId).eq("material_id", materialId).order("display_order");
   if (segmentId) segmentQuery = segmentQuery.eq("id", segmentId);
-  const segmentResult = edition?{data:ordered(edition,"material_segments").filter(r=>r.material_id===materialId && (!segmentId || r.id===segmentId)).slice(0,12),error:null}:await segmentQuery.limit(segmentId ? 1 : 12);
+  const segmentResult = edition?{data:ordered(edition,"material_segments").filter(r=>r.course_id===courseId && r.material_id===materialId && (!segmentId || r.id===segmentId)).slice(0,12),error:null}:await segmentQuery.limit(segmentId ? 1 : 12);
   const segments = dataOrThrow(segmentResult.data as Row[] | null, segmentResult.error, "Assistant MaterialSegment lookup");
   if (segmentId && !segments.length) return null;
   const ids = segments.map((segment) => text(segment, "id"));
-  const coverageResult = edition?{data:edition.content.material_knowledge_coverages.filter(r=>r.material_id===materialId && ids.includes(String(r.segment_id))),error:null}:ids.length ? await client.from("material_knowledge_coverages").select("segment_id,node_id,role").eq("course_id", courseId).eq("material_id", materialId).in("segment_id", ids) : { data: [], error: null };
+  const coverageResult = edition?{data:edition.content.material_knowledge_coverages.filter(r=>r.course_id===courseId && r.material_id===materialId && ids.includes(String(r.segment_id))),error:null}:ids.length ? await client.from("material_knowledge_coverages").select("segment_id,node_id,role").eq("course_id", courseId).eq("material_id", materialId).in("segment_id", ids) : { data: [], error: null };
   const coverage = dataOrThrow(coverageResult.data as Row[] | null, coverageResult.error, "Assistant MaterialKnowledgeCoverage lookup");
   const nodeIds = [...new Set(coverage.map((row) => text(row, "node_id")))];
   const nodesResult = edition?{data:pinnedNodes(edition,nodeIds),error:null}:nodeIds.length ? await client.from("knowledge_nodes").select("id,title,description").in("id", nodeIds).eq("status", "active") : { data: [], error: null };
@@ -213,12 +221,13 @@ export async function getMaterialContext(client: SupabaseClient, user: User, cou
 }
 
 export async function searchMaterialContent(client: SupabaseClient, user: User, courseId: string, materialId: string, query: string) {
-  if (!await readableCourse(client, user, courseId)) return null;
-  const edition=await learnerEdition(client,user.id,courseId);
-  const material = edition?{data:edition.content.materials.find(r=>r.id===materialId)??null,error:null}:await client.from("materials").select("id,title").eq("course_id", courseId).eq("id", materialId).maybeSingle();
+  const source = await assistantMaterialCourse(client, user, courseId);
+  if (!source) return null;
+  const { edition } = source;
+  const material = edition?{data:edition.content.materials.find(r=>r.course_id===courseId && r.id===materialId)??null,error:null}:await client.from("materials").select("id,title").eq("course_id", courseId).eq("id", materialId).maybeSingle();
   const materialRow = dataOrThrow(material.data as Row | null, material.error, "Assistant Material search ownership lookup");
   if (!materialRow) return null;
-  const result = edition?{data:ordered(edition,"material_segments").filter(r=>r.material_id===materialId),error:null}:await client.from("material_segments").select("id,display_order,page,title,section,content").eq("course_id", courseId).eq("material_id", materialId).order("display_order").limit(500);
+  const result = edition?{data:ordered(edition,"material_segments").filter(r=>r.course_id===courseId && r.material_id===materialId),error:null}:await client.from("material_segments").select("id,display_order,page,title,section,content").eq("course_id", courseId).eq("material_id", materialId).order("display_order").limit(500);
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return dataOrThrow(result.data as Row[] | null, result.error, "Assistant Material content search").map((row) => {
     const serialized = [row.title, row.section, JSON.stringify(row.content ?? "")].join(" ");

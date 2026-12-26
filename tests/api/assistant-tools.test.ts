@@ -1,5 +1,6 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as supabase from "../../api/_lib/supabase";
 import { createAssistantTools } from "../../api/_lib/assistantTools";
 
 type Row = Record<string, unknown>;
@@ -126,8 +127,20 @@ describe("Assistant read tool boundaries", () => {
   });
 
   it("keeps composite Material identity scoped to its owning Course", async () => {
-    expect(await execute(clientFor(), "getMaterialContext", { courseId: "route-only", materialId: "shared-material", segmentId: "route-segment" })).toMatchObject({ material: { title: "Route Material" }, segments: [{ id: "route-segment" }] });
-    expect(await execute(clientFor(), "getMaterialContext", { courseId: "route-only", materialId: "shared-material", segmentId: "other-segment" })).toBeNull();
+    const client = clientFor(undefined, { ...rows, courses: rows.courses.map(row => ({ ...row, course_type: "standard", revision: "r1" })) });
+    const server = vi.spyOn(supabase, "createServerSupabase").mockReturnValue({
+      rpc: async (name: string, args: unknown) => {
+        expect(name).toBe("platform_course_editions");
+        expect(args).toEqual({ p_actor: user.id, p_courses: ["route-only"] });
+        return { data: [], error: null };
+      }
+    } as unknown as SupabaseClient);
+    try {
+      expect(await execute(client, "getMaterialContext", { courseId: "route-only", materialId: "shared-material", segmentId: "route-segment" })).toMatchObject({ material: { title: "Route Material" }, segments: [{ id: "route-segment" }] });
+      expect(await execute(client, "getMaterialContext", { courseId: "route-only", materialId: "shared-material", segmentId: "other-segment" })).toBeNull();
+    } finally {
+      server.mockRestore();
+    }
   });
 
   it("cannot select another learner and returns only the authenticated user's state", async () => {

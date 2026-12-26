@@ -15,7 +15,7 @@ export const assistantComponentRefSchemas = {
   knowledge: z.object({ cardType: z.literal("knowledge"), nodeId: assistantObjectId }),
   mini_map: z.object({ cardType: z.literal("mini_map"), nodeId: assistantObjectId }),
   progress: z.object({ cardType: z.literal("progress"), courseIds: ids }),
-  material: z.object({ cardType: z.literal("material"), courseId: assistantObjectId, materialId: assistantObjectId, segmentId: assistantObjectId.optional() }),
+  material: z.object({ cardType: z.literal("material"), courseId: assistantObjectId, materialId: assistantObjectId, segmentId: assistantObjectId.optional(), revision: assistantObjectId.optional() }),
   course_match: z.object({ cardType: z.literal("course_match"), courseIds: ids, targetKnowledgeIds: ids, goalText: z.string().trim().min(1).max(400) }),
   brief: z.object({ cardType: z.literal("brief"), messageId: assistantObjectId })
 } as const;

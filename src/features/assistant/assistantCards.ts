@@ -36,7 +36,7 @@ export type AssistantCardRef =
   | { cardType: "knowledge"; nodeId: string }
   | { cardType: "mini_map"; nodeId: string }
   | { cardType: "progress"; courseIds: string[] }
-  | { cardType: "material"; courseId: string; materialId: string; segmentId?: string };
+  | { cardType: "material"; courseId: string; materialId: string; segmentId?: string; revision?: string };
 
 export type AssistantCardStatusTone = "ok" | "warn" | "brand" | "quiet";
 
@@ -160,7 +160,9 @@ export function parseAssistantCardRef(value: unknown): AssistantCardRef | null {
       const materialId = one("materialId");
       if (!courseId || !materialId) return null;
       const segmentId = one("segmentId");
-      return { cardType: "material", courseId, materialId, ...(segmentId ? { segmentId } : {}) };
+      const revision = one("revision");
+      if ((source.revision !== undefined && revision !== source.revision) || (source.segmentId !== undefined && !segmentId)) return null;
+      return { cardType: "material", courseId, materialId, ...(segmentId ? { segmentId } : {}), ...(revision ? { revision } : {}) };
     }
     default:
       return null;

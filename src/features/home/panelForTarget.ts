@@ -31,6 +31,7 @@ export function panelForTarget(target: AssistantObjectTarget): RightPanel {
       kind: "material",
       courseId: target.courseId,
       materialId: target.materialId,
+      ...(target.revision ? { revision: target.revision } : {}),
       ...(target.segmentId ? { segmentId: target.segmentId } : {})
     };
   }

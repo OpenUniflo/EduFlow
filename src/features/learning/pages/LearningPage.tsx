@@ -27,6 +27,7 @@ import { buildHomeAssistantContext } from "@/features/home/homeAssistantContext"
 import { openPanelParams, openWorkspaceParams, removeWorkspaceParam } from "@/features/home/learningWorkspace";
 import { panelKey, panelBackLabel, previousRightPanel, reduceRightPanel, initialRightPanelState, type RightPanel } from "@/features/home/rightPanel";
 import { courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
+import { usePanelMaterial } from "@/features/home/usePanelMaterial";
 import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
 import { panelForTarget } from "@/features/home/panelForTarget";
 import { ActiveAssistantObjectContext, activeObjectKey, type ActiveAssistantObject } from "@/features/assistant/activeObject";
@@ -314,9 +315,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
         practiceAdvice(routeDecision,placed?{chapterId:chapter}:undefined):undefined;
       return {title:step.title,run:()=>{void openPractice(step.courseId,resourceId,step.title,undefined,undefined,advice);}};
     }
-    if (step.kind === "material") return {title:step.title, run:() => dispatchRightPanel({type:"open-material", courseId:step.courseId,materialId:resourceId})};
+    if (step.kind === "material") return {title:step.title, run:() => dispatchRightPanel({type:"open-material", courseId:step.courseId,materialId:resourceId,
+      revision:coursePreviewEnabled ? routeDecision.courseRevision ?? routeRuntime.revision : undefined})};
     return null;
   }, [routeRuntime, routeDecision, revision,rightPanel]);
+  const panelMaterial = usePanelMaterial(rightPanel, session.userId);
   const activeObject = useMemo<ActiveAssistantObject | null>(() => {
     const presence = microHost.presence;
     if (presence && presence.form !== "closed") {
@@ -347,8 +350,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     }
     if (rightPanel.kind === "route") return { kind: "route", courseId: rightPanel.courseId, title: routeRuntime?.course.title ?? "课程路线" };
     if (rightPanel.kind === "material") {
-      const material = applicationServices.courseRepository.getCourse(rightPanel.courseId)?.materials.find((item) => item.id === rightPanel.materialId);
-      return { kind: "material", courseId: rightPanel.courseId, materialId: rightPanel.materialId, title: material?.title ?? "资料" };
+      return panelMaterial ? { kind: "material", courseId: rightPanel.courseId, materialId: rightPanel.materialId, title: panelMaterial.material.title } : null;
     }
     if (rightPanel.kind === "records") return { kind: "records", title: "学习记录" };
     if (rightPanel.kind === "brief") {
@@ -357,7 +359,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       return { kind: "brief", messageId: rightPanel.messageId, title: brief?.goal ?? "课程简介" };
     }
     return null;
-  }, [assistant.messages, microHost.cardSlot, microHost.presence, microHost.slotOwner, microHost.slotVersion, rightPanel, routeRuntime]);
+  }, [assistant.messages, microHost.cardSlot, microHost.presence, microHost.slotOwner, microHost.slotVersion, panelMaterial, rightPanel, routeRuntime]);
   const activeObjectIdentity = activeObjectKey(activeObject);
   const objectContextVisible = Boolean(activeObject) && activeObjectIdentity !== dismissedObjectKey;
   const contexts = objectContextVisible && activeObject ? [{ id: "active-object", label: activeObject.title }] : [];
@@ -581,7 +583,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     }
     if (panel === "route" && courseId) { openObject({ kind: "route", courseId }); return; }
     if (panel === "material" && courseId && typeof detail.materialId === "string") {
-      openObject({ kind: "material", courseId, materialId: detail.materialId, ...(typeof detail.segmentId === "string" ? { segmentId: detail.segmentId } : {}) });
+      openObject({ kind: "material", courseId, materialId: detail.materialId, ...(typeof detail.revision === "string" ? {revision: detail.revision} : {}), ...(typeof detail.segmentId === "string" ? { segmentId: detail.segmentId } : {}) });
       return;
     }
     if (panel === "records") { openObject({ kind: "records" }); return; }
@@ -954,6 +956,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     /> : null}
 
     <ObjectPanelSwitch
+      panelMaterial={panelMaterial}
       panel={rightPanel}
       session={session}
       messages={assistant.messages}

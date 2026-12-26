@@ -166,6 +166,7 @@ export class ReplaySources {
 
   private card(input:unknown){
     const data=row(input);
+    if(data.cardType==="material" && !text(data.revision)){this.invalid=true;return;}
     if(Array.isArray(data.targetKnowledgeIds))data.targetKnowledgeIds.forEach(id=>this.point(id));
     if(Array.isArray(data.courseIds)){
       if(!data.courseIds.length)this.invalid=true;

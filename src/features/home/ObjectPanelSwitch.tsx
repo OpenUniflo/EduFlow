@@ -54,6 +54,7 @@ export type ObjectPanelPractice = {
 };
 
 export type ObjectPanelSwitchProps = {
+  panelMaterial?: import("./usePanelMaterial").PanelMaterial | null;
   panel: RightPanel;
   session: MockSession;
   messages: readonly AssistantMessage[];
@@ -75,6 +76,7 @@ function Surface({ surface, children }: { surface?: ObjectPanelSurface; children
  * host-specific callbacks; no host re-lists the panel components.
  */
 export function ObjectPanelSwitch({
+  panelMaterial,
   panel,
   session,
   messages,
@@ -144,7 +146,7 @@ export function ObjectPanelSwitch({
       <MaterialPanel
         courseId={panel.courseId}
         materialId={panel.materialId}
-        {...(panel.segmentId ? { segmentId: panel.segmentId } : {})}
+        value={panelMaterial}
         onClose={onClose}
       />
     </Surface>;

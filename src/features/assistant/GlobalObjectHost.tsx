@@ -4,6 +4,7 @@ import { useReducedMotion } from "motion/react";
 import { applicationServices } from "@/app/services/applicationServices";
 import { MicroHostLayer, MicroHostProvider, useMicroHostController } from "@/features/home/MicroHost";
 import { panelKey,type RightPanel } from "@/features/home/rightPanel";
+import { usePanelMaterial } from "@/features/home/usePanelMaterial";
 import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
 import { panelForTarget } from "@/features/home/panelForTarget";
 import type { CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
@@ -97,6 +98,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
     void expandPanelFromRect(objectPanelRef.current, trigger?.isConnected ? trigger.getBoundingClientRect() : origin, reducedMotion);
   }, [origin, panel.kind, reducedMotion, trigger]);
 
+  const panelMaterial = usePanelMaterial(panel, session.userId);
   const activeObject = useMemo<ActiveAssistantObject | null>(() => {
     const presence = microHost.presence;
     if (presence && presence.form !== "closed") {
@@ -110,7 +112,8 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
     if (panel.kind === "knowledge") return { kind: "knowledge", nodeId: panel.nodeId, title: applicationServices.knowledgeRepository.getNode(panel.nodeId, { visibleScopes: ["global", "tenant", "user"], userId: session.userId })?.title ?? "学习点" };
     if (panel.kind === "practice") return { kind: "practice", courseId: panel.courseId, assignmentId: panel.assignmentId, title: panel.title };
     if (panel.kind === "route") return { kind: "route", courseId: panel.courseId, title: route.runtime?.course.title ?? "课程路线" };
-    if (panel.kind === "material") return { kind: "material", courseId: panel.courseId, materialId: panel.materialId, title: applicationServices.courseRepository.getCourse(panel.courseId)?.materials.find((item) => item.id === panel.materialId)?.title ?? "资料" };
+    if (panel.kind === "material") return panelMaterial ? { kind: "material", courseId: panel.courseId,
+      materialId: panel.materialId, title: panelMaterial.material.title } : null;
     if (panel.kind === "records") return { kind: "records", title: "学习记录" };
     if (panel.kind === "brief") {
       const message = assistant.messages.find((item) => item.id === panel.messageId);
@@ -118,7 +121,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
       return { kind: "brief", messageId: panel.messageId, title: brief?.goal ?? "课程简介" };
     }
     return null;
-  }, [assistant.messages, microHost.presence, panel, route.runtime, session.userId]);
+  }, [assistant.messages, microHost.presence, panel, panelMaterial, route.runtime, session.userId]);
 
   function openRouteStep(action: CourseRouteStepAction, courseId: string) {
     closePanel();
@@ -158,6 +161,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
     <ActiveAssistantObjectContext.Provider value={activeObject}>{children}</ActiveAssistantObjectContext.Provider>
     {location.pathname !== "/" ? <MicroHostLayer host={microHost} session={session} /> : null}
     {location.pathname !== "/" ? <ObjectPanelSwitch
+      panelMaterial={panelMaterial}
       panel={panel}
       session={session}
       messages={assistant.messages}

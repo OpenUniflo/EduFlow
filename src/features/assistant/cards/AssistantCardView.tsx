@@ -1,5 +1,6 @@
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { assignmentReviewCriteria } from "@/shared/learning/assignmentAttempt";
+import { readPanelMaterial } from "@/features/home/usePanelMaterial";
 import { visibleCardSources } from "../browserReferences";
 import { observeClasswork } from "@/features/course/classroom/client";
 import { creditedSteps } from "@/features/learning/micro/microLearning";
@@ -444,7 +445,7 @@ function MaterialCard({ card, display, actions }: CardProps) {
   const active = useActiveAssistantObject();
   if (card.cardType !== "material") return null;
   const isActive = cardMatchesActiveObject(active, { kind: "material", courseId: card.courseId, materialId: card.materialId });
-  return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="material" data-course-id={card.courseId} data-material-id={card.materialId}><Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>只读资料</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "material", courseId: card.courseId, materialId: card.materialId, ...(card.segmentId ? { segmentId: card.segmentId } : {}) })}>{display.actionLabel ?? "查看资料"}</button></div>} /></div>;
+  return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="material" data-course-id={card.courseId} data-material-id={card.materialId}><Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>只读资料</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "material", courseId: card.courseId, materialId: card.materialId, ...(card.revision ? { revision: card.revision } : {}), ...(card.segmentId ? { segmentId: card.segmentId } : {}) })}>{display.actionLabel ?? "查看资料"}</button></div>} /></div>;
 }
 
 /** Micro card: the Host owns the runner; this card owns the inline slot. */
@@ -478,6 +479,7 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
   const hydrated = useHydratedCard(card, display, session);
   if (!card) return null;
   if (!hydrated) {
+    if (coursePreviewEnabled && card.cardType === "material" && hydrated === null) return <p role="status">无法核对原资料版本，请重新查找。</p>;
     return hydrated === undefined && (card.cardType === "route" || card.cardType === "micro")
       ? <span hidden data-pending-micro-card={identity} />
       : null;
@@ -510,7 +512,7 @@ function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDi
   const refreshId=useRef(0);
   const pending=useRef<Promise<void>|undefined>(undefined);
   useEffect(() => {
-    if(!coursePreviewEnabled || !card || !["micro","knowledge","mini_map"].includes(card.cardType))return;
+    if(!coursePreviewEnabled || !card || !["micro","knowledge","mini_map","material"].includes(card.cardType))return;
     const owner=session.userId;
     const refresh=()=>{
       ++refreshId.current;
@@ -539,17 +541,18 @@ function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDi
     if (!card) return;
     let live = true;
     const generation=refreshId.current;
-    void Promise.resolve(pending.current).then(()=>hydrateCard(card,session)).then((next) => {
+    const controller = new AbortController();
+    void Promise.resolve(pending.current).then(()=>hydrateCard(card,session,controller.signal)).then((next) => {
       if (!live || generation!==refreshId.current) return;
       setDisplay({owner:session.userId,card,value:next ?? unavailable});
       window.requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("eduflow:conversation-card-hydrated")));
     }).catch(() => { if (live && generation===refreshId.current) setDisplay({owner:session.userId,card,value:unavailable}); });
-    return () => { live = false; };
+    return () => { live = false; controller.abort(); };
   }, [card, revision, session, unavailable]);
   return display.owner===session.userId && display.card===card ? display.value : undefined;
 }
 
-async function hydrateCard(card: AssistantCardRef, session: MockSession): Promise<AssistantCardDisplay | null> {
+async function hydrateCard(card: AssistantCardRef, session: MockSession, signal: AbortSignal): Promise<AssistantCardDisplay | null> {
   const runtimes = applicationServices.courseRepository.listCourseRuntimes();
   const runtimeFor = (courseId: string) => runtimes.find((runtime) => runtime.course.id === courseId);
   const records = applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId);
@@ -717,10 +720,10 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession): Promis
       return display;
     }
     case "material": {
-      const runtime = runtimeFor(card.courseId);
-      const material = runtime?.materials.find((item) => item.id === card.materialId);
-      if (!material) return null;
-      const segment = card.segmentId ? material.segments.find((item) => item.id === card.segmentId) : undefined;
+      const value = await readPanelMaterial(card, session.userId, signal);
+      if (!value) return null;
+      const { material } = value;
+      const segment = card.segmentId ? value.segment : undefined;
       return materialCardDisplay({
         title: material.title,
         ...(material.description ? { description: material.description } : {}),

@@ -33,6 +33,7 @@ import {
 import { buildFirstSegment, type AssignmentProgressStatus, type FirstSegmentMicroAsset, type LearnerEvidenceStatus } from "../../src/shared/learning/firstSegment.js";
 import type { GoalPlan } from "../../src/features/course/goal/goalPlanning.js";
 import { dataOrThrow } from "./query.js";
+import { assistantMaterialCourse } from "./assistantData.js";
 import { getAssignmentContext, getCourseContext, getKnowledge, readableCourse } from "./assistantTools.js";
 
 type Row = Record<string, unknown>;
@@ -435,19 +436,20 @@ async function buildProgressCard(client: SupabaseClient, user: User, courseId?: 
 }
 
 async function buildMaterialCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "material" }>): Promise<AssistantDisplayCardOutput | null> {
-  if (!await readableCourse(client, user, input.courseId)) return null;
-  const edition=await learnerEdition(client,user.id,input.courseId);
-  const materialResult = edition?{data:edition.content.materials.find(m=>m.id===input.materialId)??null,error:null}:await client.from("materials").select("id,course_id,title,description,material_type").eq("course_id", input.courseId).eq("id", input.materialId).maybeSingle();
+  const source = await assistantMaterialCourse(client, user, input.courseId);
+  if (!source || (input.revision !== undefined && source.revision !== input.revision)) return null;
+  const { edition } = source;
+  const materialResult = edition?{data:edition.content.materials.find(m=>m.course_id===input.courseId && m.id===input.materialId)??null,error:null}:await client.from("materials").select("id,course_id,title,description,material_type").eq("course_id", input.courseId).eq("id", input.materialId).maybeSingle();
   const material = dataOrThrow(materialResult.data as Row | null, materialResult.error, "Display Material lookup");
   if (!material) return null;
   let segment: Row | null = null;
   if (input.segmentId) {
-    const segmentResult = edition?{data:edition.content.material_segments.find(m=>m.material_id===input.materialId && m.id===input.segmentId)??null,error:null}:await client.from("material_segments").select("id,title,section,page").eq("course_id", input.courseId).eq("material_id", input.materialId).eq("id", input.segmentId).maybeSingle();
+    const segmentResult = edition?{data:edition.content.material_segments.find(m=>m.course_id===input.courseId && m.material_id===input.materialId && m.id===input.segmentId)??null,error:null}:await client.from("material_segments").select("id,title,section,page").eq("course_id", input.courseId).eq("material_id", input.materialId).eq("id", input.segmentId).maybeSingle();
     segment = dataOrThrow(segmentResult.data as Row | null, segmentResult.error, "Display MaterialSegment lookup");
     if(!segment)return null;
   }
   return {
-    card: { cardType: "material", courseId: input.courseId, materialId: input.materialId, ...(input.segmentId ? { segmentId: input.segmentId } : {}) },
+    card: { cardType: "material", courseId: input.courseId, materialId: input.materialId, ...(source.revision ? { revision: source.revision } : {}), ...(input.segmentId ? { segmentId: input.segmentId } : {}) },
     display: materialCardDisplay({
       title: text(material, "title"),
       ...(optionalText(material, "description") ? { description: optionalText(material, "description")! } : {}),

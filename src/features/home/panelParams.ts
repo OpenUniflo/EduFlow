@@ -46,9 +46,11 @@ export function rightPanelFromParams(params: URLSearchParams): RightPanel {
     if (assignmentId) return { kind: "practice", courseId, assignmentId, title: "", ...(attemptId ? { attemptId } : advice?{advice}:{}) };
   }
   if (object === "material" && courseId) {
+    if (["object","objectCourseId","objectMaterialId","objectSegmentId","objectEdition"].some(key => params.getAll(key).length > 1)) return { kind: "none" };
+    const revision = params.get("objectEdition") ?? undefined;
     const materialId = params.get("objectMaterialId") ?? undefined;
     const segmentId = params.get("objectSegmentId") ?? undefined;
-    if (materialId) return { kind: "material", courseId, materialId, ...(segmentId ? { segmentId } : {}) };
+    if (materialId) return { kind: "material", courseId, materialId, ...(revision ? { revision } : {}), ...(segmentId ? { segmentId } : {}) };
   }
   if (object === "knowledge") {
     const nodeId = params.get("objectNodeId") ?? undefined;
@@ -94,6 +96,7 @@ export function rightPanelParams(params: URLSearchParams, panel: RightPanel): UR
       next.set("object", "material");
       next.set("objectCourseId", panel.courseId);
       next.set("objectMaterialId", panel.materialId);
+      if (panel.revision) next.set("objectEdition", panel.revision);
       if (panel.segmentId) next.set("objectSegmentId", panel.segmentId);
       break;
     case "knowledge":

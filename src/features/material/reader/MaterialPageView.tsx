@@ -9,9 +9,10 @@ import { MaterialRenderer } from "./MaterialRenderer";
  * surface go through `MaterialRenderer`, so the panel cannot drift into a
  * second, partial renderer again.
  */
-export function MaterialPageView({ material, segment, zoom = 1, className }: {
+export function MaterialPageView({ material, visit, segment, zoom = 1, className }: {
   material: Material;
   segment: MaterialSegment;
+  visit?: import("../ApiMaterialStorageService").MaterialVisit;
   zoom?: number;
   className?: string;
 }) {
@@ -19,6 +20,7 @@ export function MaterialPageView({ material, segment, zoom = 1, className }: {
   return <div className={`ef-material-page-view material-reader-current${className ? ` ${className}` : ""}`} data-material-page-view data-segment-id={segment.id}>
     <MaterialRenderer
       material={pageMaterial}
+      visit={visit}
       activeSegmentId={segment.id}
       zoom={zoom}
       navigationRequest={null}

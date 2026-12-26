@@ -1,6 +1,5 @@
 import { BookOpen, X } from "lucide-react";
-import { applicationServices } from "@/app/services/applicationServices";
-import { sortMaterialSegments } from "@/features/material/materialOrdering";
+import type { PanelMaterial } from "./usePanelMaterial";
 import { materialSegmentCountLabel } from "@/shared/learning/materialPresentation";
 import { MaterialPageView } from "@/features/material/reader/MaterialPageView";
 import { PanelActions } from "./PanelActions";
@@ -10,17 +9,15 @@ import { PanelActions } from "./PanelActions";
  * renderer. Its single expand action opens the reader page at that segment;
  * there is no second, panel-only material presentation.
  */
-export function MaterialPanel({ courseId, materialId, segmentId, onClose }: {
+export function MaterialPanel({ courseId, materialId, value, onClose }: {
   courseId: string;
   materialId: string;
-  segmentId?: string;
+  value?: PanelMaterial | null;
   onClose(): void;
 }) {
-  const material = applicationServices.courseRepository.getCourse(courseId)?.materials.find((item) => item.id === materialId);
-  const segments = material ? sortMaterialSegments(material) : [];
-  const segment = segments.find((item) => item.id === segmentId) ?? segments[0];
-  const readerHref = `/courses/${encodeURIComponent(courseId)}/materials/${encodeURIComponent(materialId)}${segment ? `?segment=${encodeURIComponent(segment.id)}` : ""}`;
+  const { material, segment, visit } = value ?? {};
 
+  if (value === undefined) return <aside className="ef-object-panel" role="status">正在核对资料…</aside>;
   if (!material) {
     return <aside className="ef-object-panel" aria-label="资料面板">
       <header className="ef-object-panel-head"><div><span>资料</span><h2>资料暂时无法加载</h2></div><button type="button" className="ef-home-icon" onClick={onClose} aria-label="关闭资料面板"><X size={15} /></button></header>
@@ -35,13 +32,15 @@ export function MaterialPanel({ courseId, materialId, segmentId, onClose }: {
     </aside>;
   }
 
+  const readerHref = `/courses/${encodeURIComponent(courseId)}/materials/${encodeURIComponent(materialId)}?segment=${encodeURIComponent(segment.id)}` +
+    (visit ? `&edition=${encodeURIComponent(visit.edition)}` : "");
   return <aside className="ef-object-panel" aria-label={`${material.title} 资料面板`}>
     <header className="ef-object-panel-head">
       <span className="ef-object-panel-icon" aria-hidden="true"><BookOpen size={16} /></span>
-      <div><span>资料 · {materialSegmentCountLabel(material.type, segments.length)}</span><h2>{material.title}</h2></div>
+      <div><span>资料 · {materialSegmentCountLabel(material.type, material.segments.length)}</span><h2>{material.title}</h2></div>
       <button type="button" className="ef-home-icon" onClick={onClose} aria-label="关闭资料面板"><X size={15} /></button>
     </header>
-    <div className="ef-object-panel-body"><MaterialPageView material={material} segment={segment} /></div>
+    <div className="ef-object-panel-body"><MaterialPageView visit={visit} material={material} segment={segment} /></div>
     <footer className="ef-object-panel-foot">
       <span>{segment.page ? `第 ${segment.page} 页` : "只读资料"}</span>
       <PanelActions expand={{ kind: "page", href: readerHref }} />

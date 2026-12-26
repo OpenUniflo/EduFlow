@@ -19,7 +19,7 @@ export type RightPanel =
   | { kind: "route"; courseId: string; chapterId?: string; nodeId?: string }
   | { kind: "practice"; courseId: string; assignmentId: string; title: string; attemptId?: string; advice?:PracticeAdvice }
   | { kind: "knowledge"; nodeId: string }
-  | { kind: "material"; courseId: string; materialId: string; segmentId?: string }
+  | { kind: "material"; courseId: string; materialId: string; segmentId?: string; revision?: string }
   | { kind: "records" }
   | { kind: "brief"; messageId: string }
   /** The side form of the running Micro; its presence lives in MicroHost. */
@@ -33,7 +33,7 @@ export type RightPanelAction =
   | { type:"practice-position"; key:string; address:PracticeAdvice }
   | { type: "open-practice"; panel: Extract<RightPanel, { kind: "practice" }> }
   | { type: "open-knowledge"; nodeId: string }
-  | { type: "open-material"; courseId: string; materialId: string; segmentId?: string }
+  | { type: "open-material"; courseId: string; materialId: string; segmentId?: string; revision?: string }
   | { type: "open-records" }
   | { type: "open-brief"; messageId: string }
   | { type: "open-micro"; panel: Extract<RightPanel, { kind: "micro" }> }
@@ -63,7 +63,7 @@ export function panelKey(panel: RightPanel): string {
     case "route": return `route:${panel.courseId}:${panel.chapterId ?? ""}:${panel.nodeId ?? ""}`;
     case "practice": return `practice:${panel.courseId}:${panel.assignmentId}:${panel.attemptId ?? ""}${adviceKey(panel.advice)}`;
     case "knowledge": return `knowledge:${panel.nodeId}`;
-    case "material": return `material:${panel.courseId}:${panel.materialId}:${panel.segmentId ?? ""}`;
+    case "material": return panel.revision ? JSON.stringify(["material", panel.courseId, panel.revision, panel.materialId, panel.segmentId]) : `material:${panel.courseId}:${panel.materialId}:${panel.segmentId ?? ""}`;
     case "records": return "records";
     case "brief": return `brief:${panel.messageId}`;
     case "micro": return `micro:${panel.pathId}:${panel.cardKey ?? ""}`;
@@ -125,6 +125,7 @@ export function reduceRightPanel(state: RightPanelState, action: RightPanelActio
       kind: "material",
       courseId: action.courseId,
       materialId: action.materialId,
+      ...(action.revision ? { revision: action.revision } : {}),
       ...(action.segmentId ? { segmentId: action.segmentId } : {})
     });
     case "open-records": return openPanel(state, { kind: "records" });
