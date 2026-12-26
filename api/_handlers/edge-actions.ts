@@ -4,12 +4,12 @@ import { readActiveVersion, readRouteInput, defaultConstraints } from '../_lib/r
 import { buildCapabilityModel, planCourseRoute } from '../../src/shared/learning/routePlanning.js';
 import { routeRelations } from '../../src/shared/learning/routePresentation.js';
 import { executionRelations, routeExecutionProgress } from '../../src/shared/learning/routeExecution.js';
-import { evaluateAction, type EdgeAction, type CourseActionBinding } from '../../src/features/actions/model.js';
+import { evaluateAction, type ActionRun, type EdgeAction, type CourseActionBinding } from '../../src/features/actions/model.js';
 import { hasUnmetHardPrerequisite } from '../../src/shared/learning/teachingPrerequisites.js';
 import { createServerSupabase, createUserSupabase } from '../_lib/supabase.js';
 import { ApiError, handleApi, json, methodNotAllowed } from '../_lib/http.js';
 import { allRows, dataOrThrow } from '../_lib/query.js';
-import { availableMicroPaths, requireActionExecution } from '../_lib/edgeActionRuns.js';
+import { availableMicroPaths, executionScope, requireActionExecution } from '../_lib/edgeActionRuns.js';
 import { requirePublishedCourse } from '../_lib/courseMembership.js';
 import { readAssignmentEligibility } from '../_lib/assignmentEligibility.js';
 import { readRouteActionOptions } from '../_lib/routeExecution.js';
@@ -90,7 +90,7 @@ export default handleApi(async (request, response) => {
     const continuableRunIds = (await Promise.all(runs.filter(run => run.execution_version === 2 && ['selected', 'in_progress'].includes(String(run.status))).map(async run => {
       try {
         const snapshot = run.execution_snapshot as { repeatedFromRunId?: string; action?: { updated_at?: string }; binding?: { updated_at?: string } } | null;
-        const context = await requireActionExecution(client, user.id, courseId, String(run.action_id), run.status === 'in_progress' || snapshot?.repeatedFromRunId ? true : undefined);
+        const context = await requireActionExecution(client, user.id, courseId, String(run.action_id), executionScope(run as ActionRun));
         if (context.action.updated_at !== snapshot?.action?.updated_at || context.binding?.updated_at !== snapshot?.binding?.updated_at || context.microPathId !== run.micro_path_id || (context.binding?.assignment_id ?? null) !== (run.assignment_id ?? null)) return null;
         return String(run.id);
       } catch (error) {
@@ -131,7 +131,7 @@ export default handleApi(async (request, response) => {
     await requirePublishedCourse(client, run.course_id);
     let expectedVersionId = body.routeVersionId ?? null;
     if (body.operation === 'start' && ['selected', 'in_progress'].includes(run.status)) {
-      const context = await requireActionExecution(client, user.id, run.course_id, run.action_id, run.status === 'in_progress' || run.execution_snapshot.repeatedFromRunId ? true : undefined);
+      const context = await requireActionExecution(client, user.id, run.course_id, run.action_id, executionScope(run as ActionRun));
       expectedVersionId = body.routeVersionId ?? context.routeVersionId;
       if (context.microPathId !== run.micro_path_id) throw new ApiError(409, 'micro_path_changed', '小练习内容已变化，请重新选择行动。');
     }

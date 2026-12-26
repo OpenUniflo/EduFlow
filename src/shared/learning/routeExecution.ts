@@ -161,13 +161,19 @@ export function routeExecutionProgress(input:{userId:string;courseId:string;step
   const completedEdgeIds=[...new Set(input.steps.filter(step=>!isNodeScope(step)&&performed.has(actionScopeKey(step))).map(step=>step.edgeId!))];
   const completedNodeIds=[...new Set(input.steps.filter(step=>isNodeScope(step)&&performed.has(actionScopeKey(step))).map(step=>step.nodeId!))];
   const reachableNodeIds=routeReachableNodes(input.steps,input.facts,performed,input.acquiredNodeIds,undefined,input.selectedPrerequisiteEdges,input.selectedNodeIds),reachable=new Set(reachableNodeIds),first=new Set<string>(),availableStepIndexes:number[]=[];
+  // A caller may resume an already-started practice after learning state changes.
+  // The ordinary selection frontier still excludes acquired nodes.
+  const orderedNodeStepIndexes:number[]=[];
   input.steps.forEach((step,index)=>{
     const key=actionScopeKey(step);if(completed[index]||first.has(key))return;first.add(key);
-    const valid=isNodeScope(step)?!acquired.has(step.nodeId)&&!input.facts.some(edge=>edge.target===step.nodeId):input.facts.some(edge=>edge.id===step.edgeId&&edge.source===step.sourceNodeId&&edge.target===step.targetNodeId)&&reachable.has(step.sourceNodeId);
+    const valid=isNodeScope(step)?!input.facts.some(edge=>edge.target===step.nodeId):input.facts.some(edge=>edge.id===step.edgeId&&edge.source===step.sourceNodeId&&edge.target===step.targetNodeId)&&reachable.has(step.sourceNodeId);
     const option=input.options?findOption(input.options,step):undefined;
-    if(valid&&(!input.options||option?.planningAvailable&&(option.requiredCapabilityIds??[]).every(id=>reachable.has(id))))availableStepIndexes.push(index);
+    if(valid&&(!input.options||option?.planningAvailable&&(option.requiredCapabilityIds??[]).every(id=>reachable.has(id)))){
+      if(isNodeScope(step))orderedNodeStepIndexes.push(index);
+      if(!isNodeScope(step)||!acquired.has(step.nodeId))availableStepIndexes.push(index);
+    }
   });
   availableStepIndexes.sort((a,b)=>input.steps[a].order-input.steps[b].order);
   const recommendedStepIndex=availableStepIndexes.find(index=>!satisfied[index]);
-  return {completed,satisfied,completedEdgeIds,completedNodeIds,reachableNodeIds,availableStepIndexes,recommendedStepIndex};
+  return {completed,satisfied,completedEdgeIds,completedNodeIds,reachableNodeIds,availableStepIndexes,orderedNodeStepIndexes,recommendedStepIndex};
 }

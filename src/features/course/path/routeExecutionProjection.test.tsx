@@ -53,3 +53,16 @@ it('distinguishes satisfied from completed and allows every GET frontier Action 
   expect(html).toContain('路线目标已满足');expect(html).toContain('能力已满足 · 可选执行');expect(html).toContain('仍有可选补做行动');
   expect(html).not.toContain('路线行动已完成');
 });
+
+it('reopens the exact in-progress root from server approval without creating a fresh choice',()=>{
+  const root={scope:'node',nodeId:'A',actionId:'practice',order:0};
+  const active={...view,activeVersion:{...view.activeVersion!,snapshot:{valid:true,executionSteps:[root]}}} as unknown as RoutePlanView;
+  const task={...action('practice','edge','practice_task'),node_id:'A',edge_id:null};
+  const current={...run('current','practice','edge','in_progress'),node_id:'A',edge_id:null};
+  const context={...data,actions:[task],runs:[current],availableActionIds:[]};
+  const denied=routeExecutionProjection('course',active,context,['A']);
+  expect(denied.steps[0]).toMatchObject({state:'satisfied',canExecute:false});
+  const resumed=routeExecutionProjection('course',active,{...context,continuableRunIds:['current']},['A']);
+  expect(resumed.steps[0]).toMatchObject({state:'in_progress',canExecute:true,completed:false});
+  expect(resumed.recommendedStepIndex).toBe(0);
+});

@@ -15,8 +15,9 @@ export function routeExecutionProjection(courseId:string,view:RoutePlanView|null
     const option=view?.execution?.options.find(option=>sameActionScope(option,step) && option.actionId===step.actionId);
     const continuable=Boolean(run && data.continuableRunIds?.includes(run.id));
     const canExecute=continuable || data.availableActionIds.includes(step.actionId);
-    const satisfied=!completed && acquired.has(executionTarget(step));
-    const state=run?.status==='in_progress' && continuable?'in_progress' as const:completed?'completed' as const:satisfied?'satisfied' as const:canExecute?'available' as const:'blocked' as const;
+    const continuing=run?.status==='in_progress' && continuable;
+    const satisfied=!completed && !continuing && acquired.has(executionTarget(step));
+    const state=continuing?'in_progress' as const:completed?'completed' as const:satisfied?'satisfied' as const:canExecute?'available' as const:'blocked' as const;
     return {...step,action,run,completed,satisfied,state,unavailable:!action || option?.planningAvailable===false,
       canExecute,reason:canExecute?'':option?.reasons.join('；')||'等待起点能力、同一关系的前序行动或执行条件。',title:action?.title??`已选行动 ${step.actionId}`};
   });

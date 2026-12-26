@@ -35,7 +35,7 @@ export type ActionRun = {
   status: 'selected' | 'in_progress' | 'completed' | 'cancelled';
   edge_id: string | null;
   node_id?: string | null;
-  execution_snapshot: { action: EdgeAction; binding: CourseActionBinding | null; sourceId: string | null; targetId: string; repeatedFromRunId?: string | null };
+  execution_snapshot: { action: EdgeAction & {updated_at?:string}; binding: (CourseActionBinding & {updated_at?:string}) | null; routeVersionId?:string; sourceId: string | null; targetId: string; repeatedFromRunId?: string | null };
   created_at: string;
   started_at: string | null;
   completed_at: string | null;

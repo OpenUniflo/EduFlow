@@ -138,3 +138,35 @@ it('accepts either independent hard incoming Action without waiting for the othe
   await expect(requireActionExecution(client,'learner','course','other-action')).rejects.toMatchObject({code:'route_step_not_available'});
   await expect(requireActionExecution(client,'learner','course','action')).rejects.toMatchObject({code:'target_prerequisite_required'});
 });
+
+it('resumes only the current bound practice run on a satisfied root in its formal local order',async()=>{
+  const step={scope:'node',nodeId:'target',actionId:'action',order:0};
+  const version={id:'version',snapshot:{valid:true,selectedNodeIds:['target'],executionSteps:[step]},
+    constraints:{includeNodeIds:[],excludeNodeIds:[]}};
+  mocks.version.mockResolvedValue(version);
+  input.currentNodeIds=['target']; input.prerequisiteEdges=[];
+  const action={...tables.knowledge_edge_actions[0],edge_id:null,node_id:'target',type:'practice_task'};
+  const binding={...tables.course_action_bindings[0],micro_path_id:null,assignment_id:'practice'};
+  tables.knowledge_edge_actions=[action];tables.course_action_bindings=[binding];
+  tables.course_assignments=[{id:'practice',course_id:'course',mode:'instruction'}];
+  tables.assignment_coverages=[{assignment_id:'practice',course_id:'course',node_id:'target'}];
+  tables.knowledge_nodes=[{id:'target',status:'active'}];
+  tables.edge_action_runs=[{id:'current',user_id:'learner',course_id:'course',edge_id:null,node_id:'target',
+    action_id:'action',execution_version:2,binding_id:'binding',assignment_id:'practice',status:'in_progress',started_at:'now',
+    execution_snapshot:{action:{...action},binding:{...binding},targetId:'target',sourceId:null,routeVersionId:'version'}}];
+  const execute=(scope?:true|{practiceRunId:string})=>requireActionExecution(client,'learner','course','action',scope);
+  const resume=()=>execute({practiceRunId:'current'});
+  expect((await resume()).binding?.assignment_id).toBe('practice');
+  await expect(execute()).rejects.toMatchObject({code:'route_step_not_available'});
+  await expect(execute(true)).rejects.toMatchObject({code:'route_step_not_available'});
+  await expect(execute({practiceRunId:'other'})).rejects.toMatchObject({code:'action_executor_changed'});
+  tables.edge_action_runs[0].status='selected';
+  await expect(resume()).rejects.toMatchObject({code:'route_step_not_available'});
+  tables.edge_action_runs[0].status='in_progress';
+  mocks.version.mockResolvedValueOnce({...version,id:'changed'});
+  await expect(resume()).rejects.toMatchObject({code:'action_executor_changed'});
+  mocks.version.mockResolvedValueOnce({...version,snapshot:{...version.snapshot,executionSteps:[{...step,actionId:'prior'},{...step,order:1}]}});
+  await expect(resume()).rejects.toMatchObject({code:'route_step_not_available'});
+  tables.course_action_bindings[0].updated_at='changed';
+  await expect(resume()).rejects.toMatchObject({code:'action_executor_changed'});
+});

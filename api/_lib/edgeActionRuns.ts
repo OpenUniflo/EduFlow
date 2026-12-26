@@ -13,7 +13,15 @@ import { readAssignmentEligibility } from './assignmentEligibility.js';
 export async function availableMicroPaths(client: SupabaseClient, courseId: string) {
   return allRows(client.from('micro_learning_paths').select('id,knowledge_id,course_id').eq('status', 'published').eq('mode', 'learn').order('id'), 'Action Micro paths').then(paths => paths.filter(path => path.course_id == null || path.course_id === courseId));
 }
-export async function requireActionExecution(client: SupabaseClient, userId: string, courseId: string, actionId: string, retainedScope?: string | boolean) {
+/** This identifies the persisted run to recheck. A retained scope by itself
+ * never reopens a satisfied node for a new selection. */
+export function executionScope(run:ActionRun) {
+  if(run.node_id && run.assignment_id && ['selected','in_progress'].includes(run.status))return {practiceRunId:run.id};
+  return run.status==='in_progress' || run.execution_snapshot?.repeatedFromRunId ? true : undefined;
+}
+
+export async function requireActionExecution(client: SupabaseClient, userId: string, courseId: string, actionId: string,
+  retainedScope?: string | boolean | {practiceRunId:string}) {
   await requirePublishedCourse(client, courseId);
   const [actionResult, bindingResult, routeData] = await Promise.all([
     client.from('knowledge_edge_actions').select('*').eq('id', actionId).eq('status', 'active').maybeSingle(),
@@ -30,7 +38,7 @@ export async function requireActionExecution(client: SupabaseClient, userId: str
   if (!targetId || !routeData.input.nodeIds.includes(targetId)) throw new ApiError(422, 'action_outside_project', '该行动当前不在项目的真实能力关系中。');
   const version = await readActiveVersion(client, userId, courseId);
   if (version?.constraints.excludeNodeIds.some(id => id === sourceId || id === targetId)) throw new ApiError(422, 'action_excluded', '该关系的能力已从当前路线明确排除，请先调整路线。');
-  if (!retainedScope) {
+  if (!retainedScope || typeof retainedScope==='object') {
     let model;
     try { model=buildCapabilityModel(routeData.input); }
     catch (error) { if (error instanceof PrerequisiteCycleError) throw new ApiError(422,'project_model_invalid','真实前置关系存在循环，请修正后再调整路线。'); throw error; }
@@ -49,7 +57,29 @@ export async function requireActionExecution(client: SupabaseClient, userId: str
   const runs=formal ? await allRows(client.from('edge_action_runs').select('*').eq('user_id',userId).eq('course_id',courseId).order('id'),'Route execution progress') as ActionRun[] : [];
   const progress=formal ? routeExecutionProgress({userId,courseId,steps:formal,runs,acquiredNodeIds:routeData.input.currentNodeIds,facts:edges,selectedNodeIds:version?.snapshot.selectedNodeIds,selectedPrerequisiteEdges:version?.snapshot.prerequisiteEdges}) : null;
   const reachable=new Set(progress?.reachableNodeIds??routeData.input.currentNodeIds);
-  if(progress && (!retainedScope || !runs.some(run=>run.status==='completed'&&run.edge_id===action.edge_id&&(run.node_id??null)===(action.node_id??null)&&run.action_id===actionId)) && !progress.availableStepIndexes.some(index=>runMatchesStep({edge_id:action.edge_id,node_id:action.node_id,action_id:actionId},formal![index]))) throw new ApiError(409,'route_step_not_available','该行动尚未进入可执行前沿；请先完成同一关系的前序行动或形成起点能力。已完成行动请使用再次执行。');
+  const matching={edge_id:action.edge_id,node_id:action.node_id,action_id:actionId};
+  const repeat=retainedScope && runs.some(run=>run.status==='completed'&&run.edge_id===action.edge_id&&
+    (run.node_id??null)===(action.node_id??null)&&run.action_id===actionId);
+  let resume=false;
+  if(typeof retainedScope==='object'){
+    const run=runs.find(r=>r.id===retainedScope.practiceRunId);
+    const frozen=run?.execution_snapshot;
+    if(!run || run.user_id!==userId || run.course_id!==courseId || run.execution_version!==2 ||
+      !['selected','in_progress'].includes(run.status) || (run.status==='in_progress' && !run.started_at) ||
+      run.action_id!==actionId || run.edge_id!==null || run.micro_path_id!=null ||
+      action.type!=='practice_task' || !action.node_id || run.node_id!==action.node_id ||
+      !binding?.available || !binding.assignment_id || run.binding_id!==binding.id || run.assignment_id!==binding.assignment_id ||
+      !version?.id || frozen?.routeVersionId!==version.id || frozen.sourceId!==null || frozen.targetId!==targetId ||
+      frozen.action?.id!==actionId || !action.updated_at || frozen.action.updated_at!==action.updated_at ||
+      frozen.binding?.id!==binding.id || frozen.binding.assignment_id!==binding.assignment_id ||
+      !binding.updated_at || frozen.binding.updated_at!==binding.updated_at ||
+      !formal?.some(step=>runMatchesStep(run,step)))
+      throw new ApiError(409,'action_executor_changed','行动、资源绑定或正式路线版本已变化，请重新核对。');
+    resume=run.status==='in_progress';
+  }
+  const frontier=resume?progress?.orderedNodeStepIndexes:progress?.availableStepIndexes;
+  if(progress && !repeat && !frontier?.some(index=>runMatchesStep(matching,formal![index])))
+    throw new ApiError(409,'route_step_not_available','请先完成同一范围的前序行动或形成起点能力。已完成行动请使用再次执行。');
   // Hard incoming facts remain AND gates for a retained formal route too; the
   // execution frontier only knows the chosen Step source, not every sibling.
   if (hasUnmetHardPrerequisite(targetId,reachable,routeData.input.prerequisiteEdges)) throw new ApiError(422,'target_prerequisite_required','请先形成目标能力的必要前置。');
@@ -107,7 +137,7 @@ export async function requireAssignmentActionRun(client: SupabaseClient, userId:
   let executionReachableNodeIds:readonly string[]=[];
   // Completed runs remain readable even after route/content changes.
   if (run.status !== 'completed') {
-    const context = await requireActionExecution(client, userId, courseId, run.action_id, run.status === 'in_progress' || run.execution_snapshot.repeatedFromRunId ? true : undefined);
+    const context = await requireActionExecution(client, userId, courseId, run.action_id, executionScope(run));
     executionReachableNodeIds=context.executionReachableNodeIds;
     if (context.binding?.assignment_id !== assignmentId) throw new ApiError(409, 'action_executor_changed', '行动绑定已变化，请重新选择。');
   }
