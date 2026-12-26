@@ -8,7 +8,7 @@ export const inputExamples={
   denied:"无权读取",expired:"版本过期",revoked:"已撤销",wrongType:"类型不符",
 };
 type Condition=keyof typeof inputExamples;
-type Task=PracticeTask & {releaseId?:string};
+type Task=PracticeTask & {releaseId?:string;roundNumber?:number};
 export type ExampleInput={
   state:Condition;origin?:string;version?:number;value?:string;confirmation?:string;
 };
@@ -32,7 +32,7 @@ export function previewSources(task:Task,link:OutputReference,tasks:readonly Tas
       if(link.input!=="workflow" || task.mode==="instruction" || source.mode==="instruction")continue;
     } else if(fieldKind(contract)!==port.type ||
       !matchingFieldSchema(contract,fieldSchema(source,"output",port.field)))continue;
-    options.push({key:key(source,port.id),taskId:source.id,title:source.title+" · "+port.name,kind:port.type,self:false});
+    options.push({key:key(source,port.id),taskId:source.id,title:source.title+(source.roundNumber?" · 第 "+source.roundNumber+" 轮":"")+" · "+port.name,kind:port.type,self:false});
   }
   const kind=fieldKind(contract);
   if(link.allowSelf && link.input!=="workflow" && kind)

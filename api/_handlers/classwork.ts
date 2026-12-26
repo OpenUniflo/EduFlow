@@ -36,6 +36,7 @@ import {checkSelectedSubmission,selectedReceipt} from "../../src/features/course
 import { definitionConfirmation } from "../../src/features/course/practice/definitionDelivery.js";
 import { satisfiesReceipt } from "../../src/shared/learning/assignmentCompletion.js";
 import {classRounds} from "../_lib/classRounds.js";
+import {teachingIssues} from "../../src/features/course/classroom/simulationIssues.js";
 import {allRows} from "../_lib/query.js";
 import {createHash} from 'node:crypto';
 import {checkFiles} from "./workflowFiles.js";
@@ -937,9 +938,19 @@ export default handleApi(async (req, res) => {
       const published=publicationClasses.has(classId);
       const basis=frozenPracticeEdition(course,revision,snapshot);
       const selected=[...latest.values()];
-      const complete=selected.filter(issuedTaskComplete);
+      const round=await classRounds(db,releases.map(row=>row.round_id));
+      const issues=releases.map(row=>{
+        const {requirements}=row;
+        const task=issuedTaskComplete(row)?{...brief(requirements),
+          outputSchema:requirements.outputSchema??requirements.starter?.root.definition.outputSchema}:undefined;
+        return {releaseId:row.id,roundNumber:round(row.round_id).roundNumber,taskId:row.task_id,task,
+          title:task?.title??"原题面不完整",completion:releaseRule(row,basis,published,requirements),
+          canReview:!!task && classReview(requirements,true,{status:"submitted"}).canGrade};
+      });
+      const tasks=issues.flatMap(({task,releaseId,taskId,roundNumber})=>
+        task && latest.get(taskId)?.id===releaseId?[{...task,releaseId,roundNumber}]:[]);
       const incomplete=selected.filter(row=>!issuedTaskComplete(row)).map(row=>row.task_id);
-      const completion=Object.fromEntries(selected.map(row=>[row.task_id,releaseRule(row,basis,published,row.requirements)]));
+      const completion=Object.fromEntries(issues.filter(row=>latest.get(row.taskId)?.id===row.releaseId).map(row=>[row.taskId,row.completion]));
       const map = preview ? issuedCourseMap(snapshot, selected.map(row=>({
         id:row.id,taskId:row.task_id,title:row.title,revision,publishedAt:row.published_at,completion:completion[row.task_id],
       })),revision) : snapshot;
@@ -958,14 +969,13 @@ export default handleApi(async (req, res) => {
       // to simulate a decision. There is no lookup of student submissions.
       const [current]=await Promise.all([author(),requireTeacher(db,actor),requireClassOwner(db,actor,classId)]);
       if(!data(current))throw missing();
-      const reviewable=complete.filter(row=>classReview(row.requirements,true,{status:"submitted"}).canGrade).map(row=>row.task_id);
+      const reviewable=issues.filter(row=>row.canReview && latest.get(row.taskId)?.id===row.releaseId).map(row=>row.taskId);
       json(res,200,{map,requirements:snapshot,externalBlocks:externalBlocks??[],knowledgeRequirements:originalKnowledgeRequirements(edition),
         graph,classes,classId,revision,micro:micro??[],paths,reviewable,completion,incomplete,
         ...(!published ? {legacyReview:{policy:policy==="point"&&!legacy?"none":policy,
           required}} : {}),
         versions:[...new Set(rows.map(row=>row.draft_revision))].sort((a,b)=>b-a),
-        tasks:complete.map(({requirements,id})=>({...brief(requirements),releaseId:id,
-          outputSchema:requirements.outputSchema??requirements.starter?.root.definition.outputSchema}))});
+        tasks,issues:teachingIssues(issues,tasks,revision)});
       return;
     }
     const releases=data(await db.from("class_task_releases").select("task_id,requirements,teaching_classes!inner(teacher_id)").eq("course_id",course).eq("draft_revision",revision).eq("teaching_classes.teacher_id",actor))??[];

@@ -1,4 +1,5 @@
 import {describe,expect,it} from "vitest";
+import {teachingIssues} from "@/features/course/classroom/simulationIssues";
 import {draftTask,simulateCourse} from "@/features/course/classroom/courseSimulation";
 import {previewSources,inputConfirmation,type ExampleInput} from "@/features/course/classroom/simulationInputs";
 import {courseStops} from "@/features/course/classroom/courseStops";
@@ -55,6 +56,37 @@ describe("A52/A55 read-only preview",()=>{
         timeline:{issued:4,submitted:{b:0},reviewed:{b:1}}},{reviewable:["b"]});
       expect(prior.progress.times?.b).toMatchObject({completedAt:1,recognizedAt:4});
     }
+  });
+  it("keeps the original prerequisite assumption separate from the current round and output scope",()=>{
+    const source={...tasks[1],courseId:"c",releaseId:"A2",acceptanceCriteria:["Approved"],
+      outputContract:{outputs:[{id:"note",name:"Note",type:"text" as const,field:"answer"}],references:[]}};
+    const original={...source,releaseId:"A1"};
+    const target={...tasks[2],courseId:"c",releaseId:"D1",prerequisites:["b"],
+      outputContract:{outputs:[],references:[{taskId:"b",outputId:"note",input:"answer",required:true}]}};
+    const selected=[source,target];
+    const issues=teachingIssues([source,original,target].map(task=>({taskId:task.id,title:task.title,
+      releaseId:task.releaseId,roundNumber:task===source?2:1,canReview:true,task,
+      completion:{source:"explicit",criterion:"accepted"}})),selected,1);
+    const scope={reviewable:["b"],issues};
+    const current={tasks:{b:"accepted" as const},timeline:{submitted:{b:1},reviewed:{b:2}}};
+    const unknown=simulateCourse(snapshot,selected,"c",1,[],current,scope);
+    expect(unknown.eligibility(target)).toMatchObject({canStart:false,canRun:false,reason:expect.stringContaining("原发放")});
+    expect(unknown.progress.waits?.c).toBe("unverifiedIssue");
+    const originals={D1:{b:{releaseId:"A1",reviewed:3}}};
+    const separate=simulateCourse(snapshot,selected,"c",1,[],{originals},scope);
+    expect(separate.progress.learned).not.toContain("b");
+    expect(separate.progress.waits?.c).toBeUndefined();
+    expect(separate.eligibility(target)).toMatchObject({canStart:true,canRun:false,missingInputs:["answer"]});
+    for(const item of [source,original]){
+      const inputs={c:{answer:select(target,[target,item],"answer")}};
+      const result=simulateCourse(snapshot,selected,"c",1,[],{originals,inputs},scope);
+      expect(result.eligibility(target).canRun).toBe(item===original);
+    }
+    const changed=simulateCourse(snapshot,selected,"c",1,[],{originals:{D1:{b:{releaseId:"A2"}}}},scope);
+    expect(changed.eligibility(target)).toMatchObject({canStart:false,reason:expect.stringContaining("通过前置")});
+    const denied={...issues,prerequisites:issues.prerequisites.map(row=>({...row,canReview:false}))};
+    expect(simulateCourse(snapshot,selected,"c",1,[],{originals},{issues:denied}).eligibility(target).canStart).toBe(false);
+    expect(simulateCourse(snapshot,selected,"c",1,[],{...current,originals:{D2:originals.D1}},scope).eligibility(target).canStart).toBe(false);
   });
   it("A55 separates reading, base, added steps and starting without submission",()=>{
     const study={...snapshot,chapters:[{...snapshot.chapters[0],nodes:[{...points[1],readingRequired:true}]}]};

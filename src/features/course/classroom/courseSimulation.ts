@@ -1,4 +1,4 @@
-import {classDependencyStatus,positionRule,practicePositions} from "./classPracticeFacts";
+import {positionRule,practicePositions} from "./classPracticeFacts";
 import {assignmentEligibility} from "@/shared/learning/assignmentEligibility";
 import {receiptReview} from "@/shared/learning/practiceLifecycle";
 import {reviewText} from "@/shared/learning/reviewDecision";
@@ -9,7 +9,8 @@ import {practiceOperations} from "../learningPoints/outputContract";
 import {previewSources,inspectExample,type InputAssumptions} from "./simulationInputs";
 import type {CourseRuntimeData} from "../runtime/courseRuntime";
 import {practiceSettings} from "./practiceSettings";
-import {classPointProgress} from "./classPointProgress";
+import {classPointProgress,prerequisiteStatuses} from "./classPointProgress";
+import {originalEvidence,type PreviewTask,type TeachingIssues,type OriginalAssumptions} from "./simulationIssues";
 import {issuedCourseMap} from "./issuedCourseMap";
 import {studentPractice} from "./studentPractice";
 import type {ClassCourseMap} from "./courseMap";
@@ -20,6 +21,7 @@ export {inputExamples} from "./simulationInputs";
 export type SimulationPath=Omit<IssuedMicro,"started"|"completedAt"> & {steps?:readonly string[]};
 export type SimulationScope=Pick<CourseAccess,"externalBlocks"|"knowledgeRequirements"> & {
   graph?:KnowledgeGraph;
+  issues?:TeachingIssues;
   reviewable?:readonly string[];
   completion?:Record<string,StudentDelivery["completion"]>;
   incomplete?:readonly string[];
@@ -36,6 +38,7 @@ export type SimulationFacts={
   readings?:Record<string,boolean>;
   steps?:Record<string,readonly string[]>;
   inputs?:InputAssumptions;
+  originals?:OriginalAssumptions;
 };
 
 export function draftTask(runtime:CourseRuntimeData,map:ClassCourseMap,id:string):PracticeTask|undefined {
@@ -54,7 +57,7 @@ export function draftTask(runtime:CourseRuntimeData,map:ClassCourseMap,id:string
 
 // The only synthetic facts are supplied here. No actor, clock, receipt,
 // learner repository, workflow runner or write client from the real account.
-export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],courseId:string,revision:number,
+export function simulateCourse(snapshot:ClassCourseMap,available:PreviewTask[],courseId:string,revision:number,
   paths:SimulationPath[],facts:SimulationFacts,scope?:SimulationScope) {
   const publishedAt=simulationDate(facts.timeline?.issued);
   const finishedPaths=new Set<string>();
@@ -72,12 +75,12 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
       return {...p,started:!!(p.available && steps?.some(id=>selected.has(id))),completedAt:done?facts.timeline?.paths?.[p.id]:undefined};
     })};
   const positions=practicePositions(snapshot);
-  const rows:StudentDelivery[]=available.flatMap(task=>{
+  const rows:(StudentDelivery & {releaseId?:string})[]=available.flatMap(task=>{
     const setting=facts.tasks?.[task.id];
     const status=(setting==="accepted" || setting==="needs_revision") && !canReview(task)?"submitted":setting;
     if(status==="pending")return [];
     const completion=scope?.completion?.[task.id]??positionRule(positions.get(task.id),task.completionCriterion);
-    return [{...grant,id:task.id,taskId:task.id,title:task.title,completion,started:!!status && status!=="ready",
+    return [{...grant,id:task.id,taskId:task.id,releaseId:task.releaseId,title:task.title,completion,started:!!status && status!=="ready",
       latest:!status || status==="ready" || status==="started"?null:{id:task.id,created_at:simulationDate(facts.timeline?.submitted?.[task.id]),status,
         reviewed_at:status==="accepted"?simulationDate(facts.timeline?.reviewed?.[task.id])||null:null,feedback:null,
         metrics:{cases:0,runs:0,missingReceipts:0,tokens:null,calls:0,medianMs:0}}}];
@@ -85,7 +88,9 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
   const mastered=new Set(Object.keys(facts.points??{}).filter(id=>facts.points?.[id]==="mastered"));
   const acquired=new Set(Object.keys(facts.points??{}).filter(id=>facts.points?.[id]));
   const active=scope?.graph && activePointScope(scope.graph);
-  const projection={...scope,finishedPaths,finishedReadings:facts.readings};
+  const evidence=originalEvidence(rows,available,scope?.issues?.prerequisites,facts.originals);
+  const prerequisites=new Map(available.map(task=>[task.id,task.prerequisites]));
+  const projection={...scope,finishedPaths,finishedReadings:facts.readings,evidence,prerequisites};
   const progress=classPointProgress("preview",grant,snapshot,rows,revision,acquired,mastered,active,projection);
   const map=issuedCourseMap(snapshot,rows,revision,revision);
   const source=scope?.platform?"platform":"class";
@@ -95,12 +100,12 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
   const blocked=new Set(progress.blocked);
   const assigned=new Set(rows.map(r=>r.taskId));
   const originals=available.filter(task=>task.courseId===courseId && assigned.has(task.id));
-  function eligibility(task:PracticeTask) {
+  function eligibility(task:PreviewTask) {
     const ids=task.practicePointId?[task.practicePointId]:task.knowledge.map(p=>p.id);
     const row=rows.find(r=>r.taskId===task.id);
     const request={
       published:!!row,status:row?.latest?.status??(row?.started?"started":undefined),
-      hardDependencyStatuses:task.prerequisites.map(id=>classDependencyStatus(rows.find(r=>r.taskId===id),revision,source)),
+      hardDependencyStatuses:prerequisiteStatuses(evidence,row,task.prerequisites,revision,source),
     };
     const valid=task.practicePointId?!task.knowledge.length:ids.length>0;
     const legacy=scope?.legacyReview;
@@ -118,7 +123,9 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
     // The selected simulation state cannot make an unissued or incompatible
     // source available. Never treat these examples as real learner bindings.
     const inputChecks=links.map(link=>{
-      const sources=previewSources(task,link,originals,scope?.revision??revision);
+      const sources=scope?.issues
+        ? row?.releaseId && row.releaseId===task.releaseId ? scope.issues.inputs[row.releaseId]?.[link.input]??[] : []
+        : previewSources(task,link,originals,scope?.revision??revision);
       return {link,sources,reason:inspectExample(task,link,sources,states?.[link.input])};
     });
     const selected=Object.fromEntries(inputChecks.filter(row=>!row.reason).map(row=>[row.link.input,true]));

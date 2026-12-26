@@ -517,7 +517,7 @@ function Editor({
     // Legacy editing has no released activity set. It may preview only
     // explicitly authored paths and must not read the teacher's own progress.
     const paths=issued?.paths??plan?.paths??(draft.microPaths??[]).filter(p=>p.mode==="learn" && p.status!=="archived");
-    return <TeacherCoursePreview key={JSON.stringify([revision,past,issued?.classId,catalog,draftAudience,plan?.revision])}
+    return <TeacherCoursePreview key={JSON.stringify([revision,past,issued?.classId,issued?.tasks.map(task=>task.releaseId),catalog,draftAudience,plan?.revision])}
       runtime={catalog?base:runtime} snapshot={snapshot} memory={studentView} paths={paths}
       issued={issued} plan={plan} version={past||revision||1} className={selectedClass?.name}
       tools={tools} back={backToEditor}/>;

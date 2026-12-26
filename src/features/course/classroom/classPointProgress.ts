@@ -10,13 +10,23 @@ export type PointDelivery = ClassPracticeDelivery & IssueScope & {
   id:string; taskId:string; publishedAt:string; roundNumber?:number; started?:boolean;
 };
 
+export function prerequisiteStatuses(rows:readonly PointDelivery[],target:PointDelivery|undefined,
+  ids:readonly string[],revision:number,source:"class"|"platform",
+  selected?:ReadonlyMap<string,PointDelivery>){
+  if(!ids.length)return [];
+  const sources=target?deliveriesForTask(rows,target):selected;
+  return ids.map(id=>issuedDependencyStatus(sources?.get(id),id,target,rows,revision,source));
+}
+
 /** Apply course requirements without altering acquired shared knowledge.
  * Knowledge-only credit requires an original, server-verified grant.
  * Never send unissued task identifiers or requirements to the learner. */
 export function classPointProgress(
   actor:string, grant:CourseAccess, snapshot:ClassCourseMap, rows:readonly PointDelivery[],
   currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
-  scope?:Parameters<typeof issuedPracticeRules>[3],preview?:Parameters<typeof issuedPracticeRules>[4],
+  scope?:Parameters<typeof issuedPracticeRules>[3],preview?:Parameters<typeof issuedPracticeRules>[4] & {
+    evidence?:readonly PointDelivery[];prerequisites?:ReadonlyMap<string,readonly string[]>;
+  },
 ) {
   const source=preview?.platform?"platform":"class";
   const positions=practicePositions(snapshot);
@@ -94,12 +104,11 @@ export function classPointProgress(
       const {taskId,wait}=pointAction(position,false,issued.map(item=>{
         const ids=[...(targets.get(item.id)??[])];
         const gate=check(ids,blocked,item.practiceOnly?item.id:undefined);
-        const prerequisites=dependencies.filter(d=>d.targetAssignmentId===item.id && d.strength==="hard");
-        const sources=prerequisites.length && item.row ? deliveriesForTask(rows,item.row) : selected;
+        const prerequisites=preview?.prerequisites?.get(item.id)??dependencies
+          .filter(d=>d.targetAssignmentId===item.id && d.strength==="hard").map(d=>d.sourceAssignmentId);
         return {assignmentId:item.id,eligibility:issuedEligibility(gate,{
           published:!item.pending,status:item.withdrawn ? undefined : item.status,
-          hardDependencyStatuses:prerequisites.map(d=>issuedDependencyStatus(sources.get(d.sourceAssignmentId),
-            d.sourceAssignmentId,item.row,rows,grant.revision,source)),
+          hardDependencyStatuses:prerequisiteStatuses(preview?.evidence??rows,item.row,prerequisites,grant.revision,source,selected),
         })};
       }));
       if(taskId)readyTasks.set(pointId,taskId);

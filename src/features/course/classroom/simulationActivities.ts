@@ -11,7 +11,7 @@ export type TeachingPlan=SimulationScope & {
 };
 export type TeachingEdition=Omit<TeachingPlan,"tasks"> & {
   map:ClassCourseMap;revision:number;graph:KnowledgeGraph;
-  tasks:(PracticeTask & {releaseId:string})[];
+  tasks:(PracticeTask & {releaseId:string;roundNumber?:number})[];
   versions:number[];classId:string;classes:{id:string;name:string}[];
 };
 

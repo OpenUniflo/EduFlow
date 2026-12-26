@@ -1,6 +1,6 @@
-export type CourseWait = "prerequisite" | "issue" | "unverified" | "review" | "unavailable" | "practice";
+export type CourseWait = "prerequisite" | "issue" | "unverifiedIssue" | "unverified" | "review" | "unavailable" | "practice";
 export const waitLabel:Record<CourseWait,string>={
-  prerequisite:"前置未完成",issue:"待发放",unverified:"完成依据待核对",review:"待评价",unavailable:"内容暂不可用",practice:"实践条件未满足",
+  prerequisite:"前置未完成",issue:"待发放",unverifiedIssue:"前置任务原发放待核对",unverified:"完成依据待核对",review:"待评价",unavailable:"内容暂不可用",practice:"实践条件未满足",
 };
 export type CourseStatus = {
   state:"empty"|"elective"|"complete"|"open"|"waiting"|"blocked";
@@ -51,19 +51,20 @@ export function courseStatus(frontier:ReturnType<typeof courseFrontier>):CourseS
 
 type PointOperations={complete:boolean;optional:boolean;microDue:boolean;microIssue?:"unknown"|"unavailable";
   readingDue:boolean;pending:boolean;review:boolean;unverified?:boolean;missingTasks:readonly string[]};
-type PracticeActions=readonly {assignmentId:string;eligibility:{canStart:boolean}}[];
+type PracticeActions=readonly {assignmentId:string;eligibility:{canStart:boolean;unverifiedIssue?:boolean}}[];
 
 /** Select from real, authorized actions before selecting the teaching frontier. */
 export function pointAction(point:PointOperations,blocked:boolean,tasks:PracticeActions){
   const taskId=!blocked && !point.complete && !point.optional ? nextRequiredTask(point,tasks) : undefined;
-  const wait=blocked?"prerequisite" as const:operationWait(point,taskId);
+  const wait=blocked?"prerequisite" as const:operationWait(point,tasks,taskId);
   return {taskId,wait};
 }
-function operationWait(point:PointOperations,taskId?:string):CourseWait|undefined{
+function operationWait(point:PointOperations,tasks:PracticeActions,taskId?:string):CourseWait|undefined{
   if(point.complete || point.optional)return;
   if(point.readingDue)return;
   if(point.microIssue)return point.microIssue==="unknown"?"unverified":"unavailable";
   if(point.microDue || taskId)return;
+  if(tasks.some(t=>t.eligibility.unverifiedIssue && point.missingTasks.includes(t.assignmentId)))return "unverifiedIssue";
   if(point.pending)return "issue";
   if(point.unverified)return "unverified";
   if(point.review)return "review";

@@ -12,6 +12,8 @@ import {CourseNodeReading} from "./CourseNodeReading";
 import {courseLocation,PlacementChoice,selectPlacement} from "./courseSurface";
 import {panelParams,type EditorView} from "./editorView";
 import {SimulationInputFields} from "./SimulationInputFields";
+import type {PreviewTask} from "./simulationIssues";
+import {SimulationOriginals} from "./SimulationOriginals";
 import {draftTask,simulateCourse,type SimulationFacts} from "./courseSimulation";
 import {TeacherTaskPreview} from "./TeacherTaskPreview";
 
@@ -25,7 +27,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
   const id=runtime.course.id;
   const source=issued??plan;
   const pendingAllowed=!issued && !plan?.platform;
-  const tasks=source?.tasks??[...new Set(snapshot.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>t.id))))].flatMap(key=>{
+  const tasks:PreviewTask[]=source?.tasks??[...new Set(snapshot.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>t.id))))].flatMap(key=>{
     const task=draftTask(runtime,snapshot,key);
     return task?[task]:[];
   });
@@ -69,9 +71,10 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     if(task)next.set("task",task);
     setParams(next,{replace:true});
   }
-  if(task)return <TeacherTaskPreview key={task.id} draft={task} initialRelease={issued?version:undefined}
-    frozen={frozen?{id:frozen.releaseId,className:className??"班级"}:undefined}
+  if(task)return <TeacherTaskPreview key={JSON.stringify([task.id,frozen && facts.originals?.[frozen.releaseId]])} draft={task} initialRelease={issued?version:undefined}
+    frozen={frozen?{id:frozen.releaseId,className:className??"班级",roundNumber:frozen.roundNumber}:undefined}
     catalogVersion={plan?.source==="catalog"?String(plan.revision):undefined}
+    picker={frozen && <SimulationOriginals task={frozen} issues={issued?.issues} facts={facts} change={set}/>}
     simulation={eligibility(task)} close={()=>inspect(key)}/>;
   return <main className="cw-page cw-course cw-class-course">
     {params.has("task") && !task && <p role="alert">这版课程中找不到可预览的任务，请检查任务位置和发放范围。</p>}
@@ -125,7 +128,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
                   第 {index+1} 步</label>)}
               </fieldset>;
             })}
-            {choices.map(t=><div key={t.id}><label>{t.title}<select value={facts.tasks?.[t.id]??"ready"}
+            {choices.map(t=><div key={t.id}><label>{t.title}{t.roundNumber && " · 第 "+t.roundNumber+" 轮"}<select value={facts.tasks?.[t.id]??"ready"}
               onChange={e=>setPractice(t.id,e.target.value as NonNullable<SimulationFacts["tasks"]>[string])}>
               {pendingAllowed && <option value="pending">待发放</option>}<option value="ready">未开始</option><option value="started">已开始</option><option value="submitted">待评价</option>
               <option disabled={!canReview(t)} value="needs_revision">需修改</option><option disabled={!canReview(t)} value="accepted">已通过</option></select></label>
@@ -137,6 +140,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
                       reviewed:{...facts.timeline?.reviewed,[t.id]:e.target.checked?step:undefined}}});
                   }}/>有评价时间记录</label>}
               {!canReview(t) && <small>无法确认本版评阅权限或验收标准，暂不能模拟评价。</small>}
+              <SimulationOriginals task={t} issues={issued?.issues} facts={facts} change={set}/>
               <SimulationInputFields task={t} checks={eligibility(t).inputChecks} inputs={facts.inputs} change={inputs=>set({...facts,inputs})}/>
             </div>)}
           </details>

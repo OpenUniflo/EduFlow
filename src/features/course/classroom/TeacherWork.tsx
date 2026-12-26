@@ -44,7 +44,7 @@ export function SubmissionsPage({owner}:{owner:string}) {
   const inClass=inCourse.filter(g=>g.classId===group?.classId);
 
   if (preview && group && preview.roundId===(group.roundId??"") && preview.taskId===group.taskId)
-    return <IssuedTaskPreview owner={owner} course={group.courseId} task={group.taskId}
+    return <IssuedTaskPreview key={JSON.stringify([owner,group.courseId,group.taskId,preview.roundId,preview.version])} owner={owner} course={group.courseId} task={group.taskId}
       roundId={preview.roundId} revision={preview.version} close={()=>setPreview(undefined)} />;
   return (
     <main className="cw-page cw-roster">
