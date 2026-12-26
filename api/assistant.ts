@@ -21,7 +21,7 @@ import { assistantReferences } from "./_lib/assistantReferences.js";
 import { ReplaySources, replayDirectory } from "../src/features/assistant/replayScope.js";
 import { courseDirectory } from "./_lib/courseDirectory.js";
 import { directoryContext } from "./_lib/directoryContext.js";
-import { directoryReference,directoryMention,matchesDirectory } from "../src/features/course/classroom/courseDirectory.js";
+import { assistantMentions } from "./_lib/assistantMentions.js";
 import { readAssistantClasswork } from "./_lib/assistantClassroom.js";
 import { createServerSupabase, createUserSupabase } from "./_lib/supabase.js";
 import { goalPlanSummary, planLearningGoal, useExistingCourse } from "./_lib/goalPlanningService.js";
@@ -349,15 +349,6 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
       const limit = Math.min(50, Math.max(1, Number(request.query.limit) || 20));
       const offset = Math.max(0, Number(request.query.cursor) || 0);
-      const [coursesResult, assignmentsResult, knowledgeResult, materialsResult] = await Promise.all([
-        client.from("courses").select("id,title,lifecycle,owner_user_id").limit(200),
-        client.from("course_assignments").select("course_id,id,title").limit(2000),
-        client.from("knowledge_nodes").select("id,title,description,scope").eq("status", "active").limit(400),
-        client.from("materials").select("course_id,id,title").limit(1000)
-      ]);
-      const courses = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "Mention Courses");
-      const published = new Set(courses.filter((course) => text(course, "lifecycle") === "published" || text(course, "owner_user_id") === user.id).map((course) => text(course, "id")));
-      const courseTitle = new Map(courses.map((course) => [text(course, "id"), text(course, "title")]));
       type MentionItem = { id: string; kind: "task" | "course" | "knowledge" | "material"; label: string; meta: string; value: string };
       const candidates: Array<MentionItem & { score: number }> = [];
       const scoreFor = (label: string, secondary: string) => {
@@ -376,40 +367,49 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
         score += Math.max(0, 20 - Math.min(20, Math.floor(label.length / 4)));
         return score;
       };
-      const directory=planCPreview()?await courseDirectory(client,createServerSupabase(),user.id):[];
-      const replaced=new Set(directory.filter(item=>!item.classEntryId).map(item=>item.courseId));
-      for (const row of dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Mention Assignments")) {
-        const courseId = text(row, "course_id");
-        if (!published.has(courseId) || replaced.has(courseId)) continue;
-        const courseName = courseTitle.get(courseId) ?? "";
-        const score = scoreFor(text(row, "title"), `${courseName} 实践任务`);
-        if (score < 0) continue;
-        candidates.push({ id: `task:${courseId}:${text(row, "id")}`, kind: "task", label: text(row, "title"), meta: `实践任务 · ${courseName}`, value: `task:${courseId}:${text(row, "id")}`, score });
-      }
-      for (const row of courses) {
-        if (!published.has(text(row, "id")) || replaced.has(text(row,"id"))) continue;
-        const score = scoreFor(text(row, "title"), "课程路线");
-        if (score < 0) continue;
-        candidates.push({ id: `course:${text(row, "id")}`, kind: "course", label: text(row, "title"), meta: "课程路线", value: `course:${text(row, "id")}`, score });
-      }
-      for (const row of dataOrThrow(knowledgeResult.data as Row[] | null, knowledgeResult.error, "Mention Knowledge")) {
-        const score = scoreFor(text(row, "title"), `${String(row.description ?? "")} 学习点`);
-        if (score < 0) continue;
-        candidates.push({ id: `knowledge:${text(row, "id")}`, kind: "knowledge", label: text(row, "title"), meta: "学习点", value: `knowledge:${text(row, "id")}`, score });
-      }
-      for (const row of dataOrThrow(materialsResult.data as Row[] | null, materialsResult.error, "Mention Materials")) {
-        const courseId = text(row, "course_id");
-        if (!published.has(courseId)) continue;
-        const courseName = courseTitle.get(courseId) ?? "";
-        const score = scoreFor(text(row, "title"), `${courseName} 资料`);
-        if (score < 0) continue;
-        candidates.push({ id: `material:${courseId}:${text(row, "id")}`, kind: "material", label: text(row, "title"), meta: `资料 · ${courseName}`, value: `material:${courseId}:${text(row, "id")}`, score });
-      }
-      for(const row of directory){
-        if(!matchesDirectory(row,query))continue;
-        const item=directoryMention(row);
-        const score=scoreFor(item.label,item.meta);
-        if(score>=0)candidates.push({...item,score});
+      if(planCPreview()){
+        const references=await assistantMentions(client,createServerSupabase(),user.id,request.query.ids);
+        for(const {search,...item} of references){
+          const score=scoreFor(item.label,search ?? item.meta);
+          if(score>=0)candidates.push({...item,score});
+        }
+      }else{
+        const [coursesResult, assignmentsResult, knowledgeResult, materialsResult] = await Promise.all([
+          client.from("courses").select("id,title,lifecycle,owner_user_id").limit(200),
+          client.from("course_assignments").select("course_id,id,title").limit(2000),
+          client.from("knowledge_nodes").select("id,title,description,scope").eq("status", "active").limit(400),
+          client.from("materials").select("course_id,id,title").limit(1000)
+        ]);
+        const courses = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "Mention Courses");
+        const published = new Set(courses.filter((course) => text(course, "lifecycle") === "published" || text(course, "owner_user_id") === user.id).map((course) => text(course, "id")));
+        const courseTitle = new Map(courses.map((course) => [text(course, "id"), text(course, "title")]));
+        for (const row of dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Mention Assignments")) {
+          const courseId = text(row, "course_id");
+          if (!published.has(courseId)) continue;
+          const courseName = courseTitle.get(courseId) ?? "";
+          const score = scoreFor(text(row, "title"), `${courseName} 实践任务`);
+          if (score < 0) continue;
+          candidates.push({ id: `task:${courseId}:${text(row, "id")}`, kind: "task", label: text(row, "title"), meta: `实践任务 · ${courseName}`, value: `task:${courseId}:${text(row, "id")}`, score });
+        }
+        for (const row of courses) {
+          if (!published.has(text(row, "id"))) continue;
+          const score = scoreFor(text(row, "title"), "课程路线");
+          if (score < 0) continue;
+          candidates.push({ id: `course:${text(row, "id")}`, kind: "course", label: text(row, "title"), meta: "课程路线", value: `course:${text(row, "id")}`, score });
+        }
+        for (const row of dataOrThrow(knowledgeResult.data as Row[] | null, knowledgeResult.error, "Mention Knowledge")) {
+          const score = scoreFor(text(row, "title"), `${String(row.description ?? "")} 学习点`);
+          if (score < 0) continue;
+          candidates.push({ id: `knowledge:${text(row, "id")}`, kind: "knowledge", label: text(row, "title"), meta: "学习点", value: `knowledge:${text(row, "id")}`, score });
+        }
+        for (const row of dataOrThrow(materialsResult.data as Row[] | null, materialsResult.error, "Mention Materials")) {
+          const courseId = text(row, "course_id");
+          if (!published.has(courseId)) continue;
+          const courseName = courseTitle.get(courseId) ?? "";
+          const score = scoreFor(text(row, "title"), `${courseName} 资料`);
+          if (score < 0) continue;
+          candidates.push({ id: `material:${courseId}:${text(row, "id")}`, kind: "material", label: text(row, "title"), meta: `资料 · ${courseName}`, value: `material:${courseId}:${text(row, "id")}`, score });
+        }
       }
       candidates.sort((left, right) => right.score - left.score || left.label.length - right.label.length || left.label.localeCompare(right.label) || left.value.localeCompare(right.value));
       const total = candidates.length;
@@ -509,7 +509,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       const conversationResult = clarification
         ? await client.from("assistant_messages").select("session_id,role,content,context_snapshot,parts,message_kind,invalid_reason").eq("session_id", existingSessionId!).lte("sequence", Number(clarification.row.sequence)).order("sequence", { ascending: false }).limit(20)
         : { data: [], error: null };
-      const sources = planCPreview() ? new ReplaySources(replayDirectory(() => courseDirectory(client,createServerSupabase(),user.id)), targets=>assistantReferences(client,user.id,targets)) : undefined;
+      const sources = planCPreview() ? new ReplaySources(replayDirectory(() => courseDirectory(client,createServerSupabase(),user.id,true)), targets=>assistantReferences(client,user.id,targets)) : undefined;
       sources?.select(context);
       const previous = sources && conversationResult.error ? [] : dataOrThrow(conversationResult.data as Row[] | null, conversationResult.error, "Goal clarification history lookup");
       const recent = filterModelHistoryRows(previous.reverse()).slice(-8);
@@ -682,16 +682,15 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     if ((draft.note ?? "").length > 8_000 || (draft.link ?? "").length > 2_000) throw new ApiError(400, "invalid_assistant_draft", "草稿内容过长");
   }
   const mentionValues = body.mentions == null ? [] : Array.isArray(body.mentions) && body.mentions.length <= 6 && body.mentions.every((item) => typeof item === "string" && item.length <= 512) ? body.mentions as string[] : (() => { throw new ApiError(400, "invalid_assistant_mentions", "提及对象无效"); })();
-  const directory = replayDirectory(() => courseDirectory(client,serverForAttachments,user.id));
+  const directory = replayDirectory(() => courseDirectory(client,serverForAttachments,user.id,true));
   const sources = planCPreview() ? new ReplaySources(directory,targets=>assistantReferences(client,user.id,targets)) : undefined;
   sources?.select(context);
   sources?.mentions(mentionValues);
   const resolvedMentions: Array<Record<string, unknown>> = [];
-  const selected=[...new Set(mentionValues.filter(directoryReference))];
-  if(planCPreview() && selected.length){
-    resolvedMentions.push(...await directoryContext(client,serverForAttachments,user.id,selected,directory));
-  }
-  for (const value of [...new Set(mentionValues)]) {
+  const selected=[...new Set(mentionValues)];
+  if(planCPreview()){
+    if(selected.length)resolvedMentions.push(...await directoryContext(client,serverForAttachments,user.id,selected,directory));
+  }else for (const value of selected) {
     const [kind, first, second] = value.split(":");
     if (kind === "task" && first && second) {
       const assignment = await getAssignmentContext(client, user, first, second);

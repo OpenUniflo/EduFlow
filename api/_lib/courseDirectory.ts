@@ -35,21 +35,28 @@ function entry(item:Omit<DirectoryItem,"id">):DirectoryItem {
   return {...item,id:"learning:"+addressKey(item)};
 }
 
-export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,actor:string) {
+export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,actor:string,forMentions=false) {
   if(!planCPreview())throw missing();
-  const [courses,attempts]=await Promise.all([
+  const [standard,attempts,personal]=await Promise.all([
     fetchAllNavigationRows(client.from("courses").select("id,title,revision,updated_at").eq("lifecycle","published")
       .eq("course_type","standard").eq("class_scoped",false).order("id"),"Course search"),
     fetchAllNavigationRows(client.from("learning_attempts").select("id,course_id,assignment_id,attempt_number,submitted_at")
-      .eq("user_id",actor).is("withdrawn_at",null).is("action_run_id",null).order("id"),"Submission search")
+      .eq("user_id",actor).is("withdrawn_at",null).is("action_run_id",null).order("id"),"Submission search"),
+    forMentions ? fetchAllNavigationRows(client.from("courses").select("id,title,revision,updated_at")
+      .eq("course_type","personal").eq("owner_user_id",actor).eq("lifecycle","published").eq("class_scoped",false)
+      .order("id"),"Personal course mentions"):[]
   ]);
-  const [editions,history]=await Promise.all([platformEditions(db,actor,courses.map(row=>String(row.id))),ownerAttemptLocations(actor,attempts)]);
+  const courses=[...standard,...personal];
+  const owned=new Set(personal.map(row=>row.id));
+  const [editions,history]=await Promise.all([platformEditions(db,actor,standard.map(row=>String(row.id))),ownerAttemptLocations(actor,attempts)]);
   const legacy=courses.filter(row=>!editions.has(String(row.id))).map(row=>String(row.id));
-  const [tasks,chapters,lessons,placements]=await Promise.all([
+  const [tasks,chapters,lessons,placements,materials]=await Promise.all([
     fetchNavigationRowsByChunks(legacy,ids=>client.from("course_assignments").select("course_id,id,title").in("course_id",ids).order("course_id").order("id"),"Task search"),
     fetchNavigationRowsByChunks(legacy,ids=>client.from("curriculum_chapters").select("course_id,id,title").in("course_id",ids).order("course_id").order("id"),"Chapter search"),
     fetchNavigationRowsByChunks(legacy,ids=>client.from("curriculum_lessons").select("course_id,id,chapter_id,title").in("course_id",ids).order("course_id").order("id"),"Lesson search"),
-    fetchNavigationRowsByChunks(legacy,ids=>client.from("curriculum_coverages").select("course_id,id,lesson_id,node_id").in("course_id",ids).order("course_id").order("id"),"Position search")
+    fetchNavigationRowsByChunks(legacy,ids=>client.from("curriculum_coverages").select("course_id,id,lesson_id,node_id").in("course_id",ids).order("course_id").order("id"),"Position search"),
+    forMentions?fetchNavigationRowsByChunks(legacy,ids=>client.from("materials").select("course_id,id,title")
+      .in("course_id",ids).order("course_id").order("id"),"Material mentions"):[]
   ]);
   const nodes=await fetchNavigationRowsByChunks(placements.map(r=>String(r.node_id)),ids=>client.from("knowledge_nodes")
     .select("id,title").eq("status","active").in("id",ids).order("id"),"Point search");
@@ -61,7 +68,8 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
     const course=String(edition?.content.courses.title??row.title);
     const revision=String(edition?.revision??row.revision??"");
     const base=entry({courseId,course,revision,title:course,kind:"course",path:"/courses/"+encodeURIComponent(courseId),
-      meta:"自主学习 · "+courseEditionLabel(revision),updatedAt:String(row.updated_at)});
+      ...(owned.has(courseId)?{personal:true}:{}),
+      meta:(owned.has(courseId)?"个人课程":"自主学习")+" · "+courseEditionLabel(revision),updatedAt:String(row.updated_at)});
     // Keep stored mention keys stable. The address additionally pins the
     // authorized version when followed from search or a tool result.
     const link=(item:DirectoryItem)=>revision?{...item,path:item.path+"?"+new URLSearchParams({edition:revision})}:item;
@@ -85,6 +93,12 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
       add(link(entry({...base,kind:"task",title:String(task.title),meta,assignmentId,
         path:practiceDestination({kind:"platform",courseId,assignmentId})})));
     }
+    if(forMentions)for(const material of edition?.content.materials??materials.filter(row=>row.course_id===courseId)){
+      if(material.course_id!==courseId || typeof material.id!=="string" || typeof material.title!=="string")continue;
+      add(link(entry({...base,kind:"material",materialId:material.id,title:material.title,meta:"资料 · "+meta,
+        path:base.path+"/materials/"+encodeURIComponent(material.id)})));
+    }
+    if(owned.has(courseId))continue;
     for(const a of attempts.filter(r=>r.course_id===courseId)){
       const attemptId=String(a.id), assignmentId=String(a.assignment_id);
       const original=history.get(attemptId);
@@ -98,7 +112,7 @@ export async function platformDirectory(client:SupabaseClient,db:SupabaseClient,
   return [...items.values()];
 }
 
-export async function courseDirectory(client:SupabaseClient,db:SupabaseClient,actor:string) {
-  const [classes,platform]=await Promise.all([classDirectory(db,actor),platformDirectory(client,db,actor)]);
+export async function courseDirectory(client:SupabaseClient,db:SupabaseClient,actor:string,forMentions=false) {
+  const [classes,platform]=await Promise.all([classDirectory(db,actor),platformDirectory(client,db,actor,forMentions)]);
   return [...classes,...platform];
 }

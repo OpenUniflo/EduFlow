@@ -27,8 +27,8 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { id: "requirements", label: "打开任务要求", detail: "打开右侧任务面板", prompt: "打开当前实践任务的要求。" }
 ];
 
-function fetchMentions(query: string, cursor?: string | null) {
-  const params = new URLSearchParams({ resource: "mentions", q: query, limit: "20", ...(cursor ? { cursor } : {}) });
+export function fetchMentions(query: string, cursor?: string | null, selected?:string[]) {
+  const params = new URLSearchParams({ resource: "mentions", q: query, limit: "20", ...(cursor ? { cursor } : {}), ...(selected ? {ids:JSON.stringify(selected)} : {}) });
   return apiRequest<ComposerMentionPage>(`/api/assistant?${params}`);
 }
 
@@ -59,7 +59,7 @@ export type HomeComposerProps = {
   mentionDirectory?: {
     includes(value: string): boolean;
     subscribe(refresh: () => void): () => void;
-    read(): Promise<MentionCandidate[]>;
+    read(selected:string[]): Promise<MentionCandidate[]>;
   };
 };
 
@@ -134,7 +134,7 @@ export function HomeComposer({
   useEffect(() => {
     if (!mentionDirectory || !checking) return;
     let live = true;
-    void mentionDirectory.read().then(rows => {
+    void mentionDirectory.read(selectedMentions.map(item=>item.value)).then(rows => {
       if (!live) return;
       const current = new Map(rows.map(row => [row.value, row]));
       const retained = selectedMentions.flatMap(item => !mentionDirectory.includes(item.value) ? [item] : current.get(item.value) ?? []);

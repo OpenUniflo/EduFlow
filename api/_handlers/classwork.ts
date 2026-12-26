@@ -507,12 +507,7 @@ export default handleApi(async (req, res) => {
     const r=await ownedRelease(db,actor,release);json(res,200,{starter:r.requirements.starter});return;
   }
   if(op==="course-directory"){
-    const withPoints=preview && req.query.points==="1";
-    const [items,points]=await Promise.all([
-      courseDirectory(client,db,actor),
-      withPoints ? client.from("knowledge_nodes").select("id,title,description").eq("status","active").limit(400) : undefined,
-    ]);
-    json(res,200,{items,...(points?{points:data(points)}:{})});
+    json(res,200,{items:await courseDirectory(client,db,actor,req.query.mentions==="1")});
     return;
   }
   if(op==="assistant-references"){

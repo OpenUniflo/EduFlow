@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { replayLimit as LIMIT,replayObject,ReplayObjects,sourceTarget,type ReplayObject,type ResolveReplayObjects } from "./replayObjects.js";
-import { directoryReference, type DirectoryItem } from "../course/classroom/courseDirectory.js";
+import { directoryReference, mentionReference, selectedDirectoryItem, type DirectoryItem } from "../course/classroom/courseDirectory.js";
 
 const reference = z.string().min(1).max(512).refine(id=>directoryReference(id) || !!sourceTarget(id));
 const replay = z.object({version:z.literal(1),ids:z.array(reference).max(LIMIT)}).strict();
@@ -84,6 +84,7 @@ export class ReplaySources {
   mentions(ids:readonly string[]){
     for(const id of ids){
       if(id.startsWith("knowledge:")){this.point(id.slice("knowledge:".length));continue;}
+      if(mentionReference(id)){this.add({id});continue;}
       if(!reference.safeParse(id).success){this.invalid=true;break;}
       const target=sourceTarget(id);
       if(target)this.requested.set(JSON.stringify(target),target);
@@ -128,6 +129,7 @@ export class ReplaySources {
       const pointId=text(value.knowledgeId);
       const revision=text(value.revision);
       if(assignmentId)this.add({courseId,revision,assignmentId,attemptId:text(value.attemptId)});
+      else if(value.materialId)this.add({courseId,revision,materialId:text(value.materialId),kind:"material"});
       else if(pointId)this.add({courseId,revision,pointId,chapterId:text(value.chapterId),lessonId:text(value.lessonId),positionId:text(value.positionId)});
       else this.add({courseId,kind:"course",revision:text(value.revision)});
     }else if(value.knowledgeId || value.nodeId)this.point(value.knowledgeId ?? value.nodeId);
@@ -268,6 +270,13 @@ export class ReplaySources {
       const directory=this.targets.size?await this.read():[];
       const ids=new Set<string>(extra);
       for(const target of this.targets.values()){
+        if(target.id){
+          const item=selectedDirectoryItem(directory,target.id);
+          if(!item)return;
+          ids.add(item.id);
+          if(ids.size>LIMIT)return;
+          continue;
+        }
         const fields=Object.entries(target);
         const matches=directory.filter(item=>
           // An absent attempt/receipt in a selected task means the task,

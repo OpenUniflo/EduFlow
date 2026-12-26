@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { DirectoryItem } from "../../src/features/course/classroom/courseDirectory.js";
+import {selectedDirectoryItem,type DirectoryItem} from "../../src/features/course/classroom/courseDirectory.js";
 import { missing } from "./classStudent.js";
 import { readAssistantClasswork } from "./assistantClassroom.js";
 import { readPlatformPractice } from "./platformOutputs.js";
@@ -10,20 +10,19 @@ import { courseDirectory } from "./courseDirectory.js";
 /** Resolve only the exact selections against this turn's reader. Never accept
  * embedded metadata, artefacts or a previous conversation as authority. */
 export async function directoryContext(client:SupabaseClient,db:SupabaseClient,actor:string,ids:string[],
-  read:()=>Promise<readonly DirectoryItem[]> = ()=>courseDirectory(client,db,actor)){
+  read:()=>Promise<readonly DirectoryItem[]> = ()=>courseDirectory(client,db,actor,true)){
   const selected=ids.filter(value=>value.startsWith("knowledge:")).map(value=>value.slice("knowledge:".length));
   const [directory,points]=await Promise.all([
     selected.length===ids.length ? [] : read(),
     fetchNavigationRowsByChunks(selected,batch=>client.from("knowledge_nodes").select("id,title")
       .eq("status","active").in("id",batch).order("id"),"Selected assistant points"),
   ]);
-  const entries=new Map(directory.map(item=>[item.id,item]));
   return Promise.all(ids.map(async id=>{
     if(id.startsWith("knowledge:")){
       const point=points.find(row=>"knowledge:"+row.id===id);
       return point ? {kind:"knowledge",nodeId:point.id,title:point.title} : {unavailable:true};
     }
-    const item=entries.get(id);
+    const item=selectedDirectoryItem(directory,id);
     if(!item)return {unavailable:true};
     try{return await selectedContext(client,db,actor,item);}
     catch{return {unavailable:true};}
@@ -36,6 +35,9 @@ async function selectedContext(client:SupabaseClient,db:SupabaseClient,actor:str
   if(classEntryId)return {...source,...await readAssistantClasswork(db,actor,{classEntryId,
     classDeliveryId:item.classDeliveryId,classChapterId:chapterId,classLessonId:lessonId,classPositionId:positionId,
     classPointId:item.classPointId,classReceiptId:item.classReceiptId})};
+  if(item.materialId || item.personal){
+    return {...source,kind:item.kind,courseId,materialId:item.materialId,assignmentId:item.assignmentId};
+  }
   if(attemptId){
     return {...source,attemptId,evaluation:await assistantEvaluation(client,actor,attemptId)};
   }

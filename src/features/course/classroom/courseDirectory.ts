@@ -8,7 +8,7 @@ import { practiceDestination } from "../../../shared/learning/practiceLink.js";
 
 export type DirectoryItem = {
   id:string; title:string; meta:string; path:string; courseId:string; course:string; revision:string|number;
-  kind:"course"|"task"|"knowledge"; updatedAt?:string;
+  kind:"course"|"task"|"knowledge"|"material"; updatedAt?:string; personal?:boolean; materialId?:string;
   className?:string; classEntryId?:string; classPointId?:string; classDeliveryId?:string; classReceiptId?:string;
   round?:number; chapter?:string; chapterId?:string; lesson?:string;lessonId?:string;positionId?:string; pointId?:string; assignmentId?:string; attemptId?:string;
 };
@@ -65,4 +65,21 @@ export function classSearchItems(groups:StudentCourseGroup[], counts:ClassCourse
   return items;
 }
 
+/** Older assistant chips contain unescaped ids. Compare against complete
+ * authorized values, never split on ":" or pick the first collision. */
+export function selectedDirectoryItem(items:readonly DirectoryItem[],id:string) {
+  const legacy=/^(course|task|material):/.test(id);
+  const matches=items.filter(item=>{
+    if(!legacy)return item.id===id;
+    if(item.classEntryId || item.attemptId)return false;
+    const prefix=item.kind+":"+item.courseId;
+    if(item.kind==="course")return prefix===id;
+    if(item.kind==="material" || item.kind==="task")
+      return prefix+":"+(item.materialId??item.assignmentId)===id;
+    return false;
+  });
+  return matches.length===1?matches[0]:undefined;
+}
+
+export const mentionReference=(id:string)=>directoryReference(id) || /^(course|task|material|knowledge):/.test(id);
 export const directoryReference=(value:string)=>/^(classwork|classcourse|classpoint|classreceipt|learning):/.test(value);
