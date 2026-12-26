@@ -85,10 +85,18 @@ it("A49 repeated placement does not weaken a required approval or invent its dat
     {id:"a",title:"Task",required:true,practiceOnly:true,completionCriterion:"submitted" as const},
   ]};
   const map={title:"Course",chapters:[{id:"chapter",title:"One",nodes:[repeated]}]};
-  const check=(reviewed_at?:string)=>classPointProgress("s",grant,map,[{...issued[0],
+  const check=(reviewed_at?:string,snapshot=map)=>classPointProgress("s",grant,snapshot,[{...issued[0],
     latest:{status:"accepted",created_at:date,reviewed_at}}],1,new Set());
   expect(check().learned).toEqual([]);
-  expect(check("2026-01-02")).toMatchObject({learned:["a"],times:{a:{completedAt:Date.parse("2026-01-02")}}});
+  expect(check("2026-01-02")).toMatchObject({learned:[],waits:{a:"unverified"}});
+  const consistent=structuredClone(map);
+  consistent.chapters[0].nodes[0].tasks[1].completionCriterion="accepted";
+  const separate={title:map.title,chapters:repeated.tasks.map((task,i)=>({
+    id:"chapter-"+i,title:"Placement",nodes:[{...repeated,tasks:[task]}]}))};
+  expect(check(undefined,separate).learned).toEqual([]);
+  expect(check("2026-01-02",separate)).toMatchObject({learned:["a"],times:{a:{completedAt:Date.parse("2026-01-02")}}});
+  expect(check(undefined,consistent).learned).toEqual([]);
+  expect(check("2026-01-02",consistent)).toMatchObject({learned:["a"],times:{a:{completedAt:Date.parse("2026-01-02")}}});
 });
 
 it("A34 counts a started task as learning without inventing a receipt or credit",()=>{

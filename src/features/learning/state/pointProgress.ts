@@ -15,7 +15,7 @@ type Identity = {
 };
 export type Requirement = Identity & {
   required: boolean;
-  availability: "closed" | "pending" | "open";
+  availability: "closed" | "pending" | "open" | "unverified";
   criterion: "step" | "submitted" | "accepted";
   minimumMs?: number;
   // Explicit, verified source revisions for unchanged steps of this very identity.
@@ -127,7 +127,7 @@ export type PathFact={
 };
 type TaskFact={
   id:string; required:boolean; practiceOnly:boolean; criterion?:"accepted"|"submitted";
-  status?:string; pending?:boolean; withdrawn?:boolean;
+  status?:string; pending?:boolean; withdrawn?:boolean; unverified?:boolean;
   deliveryId?:string; submittedAt?:number; acceptedAt?:number; started?:boolean;
 };
 
@@ -172,7 +172,7 @@ export function evaluateCoursePoint(input:{
     const criterion=historical?"step":task.criterion??"accepted";
     const step:Requirement={pointId,stepId:"task:"+task.id,release,revision,
       contentVersion:task.deliveryId??task.id,ruleVersion:criterion,criterion,
-      required:task.required,availability:task.pending?"pending":"open"};
+      required:task.required,availability:task.pending?"pending":task.unverified?"unverified":"open"};
     additions.push(step);
     const status=task.status;
     if(historical)facts.push({...step,userId:actor,completedWithoutTime:true});
@@ -197,6 +197,7 @@ export function evaluateCoursePoint(input:{
     : baseCompletedAt!==undefined ? {baseCompletedAt} : undefined;
   const {complete,optional,inProgress,state}=result;
   return {complete,optional,inProgress,state,legacy,times,originalComplete,missingTasks,
+    unverified:taskGaps.some(step=>step.reason==="unverified"),
     pending:taskGaps.some(step=>step.reason==="pending"),
     returned:taskGaps.some(step=>step.reason==="returned"),
     review:taskGaps.some(step=>step.reason==="review"),

@@ -1,3 +1,5 @@
+import {readClassRules,releaseFields,type IssuedRow} from "./classPracticeTerms.js";
+import {classDependencyStatus} from "../../src/features/course/classroom/classPracticeFacts.js";
 import {issuedEligibility} from "../../src/features/course/classroom/issuedPractice.js";
 import type { createServerSupabase } from "./supabase.js";
 import { ApiError } from "./http.js";
@@ -34,7 +36,7 @@ export function data<T>(result: { data: T; error: DbError | null }): T {
 export const missing = () =>
   new ApiError(404, "class_not_found", "没有找到你可以访问的班级作业。");
 const firstRunFields = "source:artifact->>workflowId,artifactVersion:artifact->>revision,runId:runs->0->>runId,workflowId:runs->0->document->definition->>workflowId";
-export async function latestReceipts(db: DB, deliveries: string[], withWorkflow = false) {
+export async function latestReceipts(db: DB, deliveries: string[], withWorkflow:boolean|string = false) {
   if (!deliveries.length) return new Map<string, PracticeReceipt>();
   const rows = data(
     await db.rpc("classwork_latest_receipts", { p_deliveries: deliveries }),
@@ -42,8 +44,9 @@ export async function latestReceipts(db: DB, deliveries: string[], withWorkflow 
   if (withWorkflow) {
     // Resolve just the two link fields for the latest authorized receipts. Large classes
     // must not send an unbounded IN clause, or transfer full workflow documents.
-    for (let start = 0; start < rows.length; start += 80) {
-      const batch = rows.slice(start, start + 80);
+    const linked=typeof withWorkflow==="string" ? rows.filter(row=>row.delivery_id===withWorkflow) : rows;
+    for (let start = 0; start < linked.length; start += 80) {
+      const batch = linked.slice(start, start + 80);
       const refs = data(await db.from("class_task_submissions")
         .select("id," + firstRunFields).in("id", batch.map(row => row.id))) as unknown as
         {id:string;workflowId:string|null;runId:string|null;source?:string;artifactVersion?:string}[];
@@ -72,17 +75,14 @@ export async function issuedTasks(db: DB, actor: string, r: { class_id: string; 
   // All issued tasks determine the current course edition, even when a
   // prerequisite was retained from an earlier edition for this student.
   const issued = await allRows(db.from(currentDeliveries())
-    .select("id,round_id,started_at,class_task_releases!inner(task_id,draft_revision,published_at,title:requirements->>title)")
+    .select("id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+")")
     .eq("student_id", actor)
     .eq("class_task_releases.class_id", r.class_id)
     .eq("class_task_releases.course_id", r.course_id)
-    .order("id"), "Read prerequisite editions") as {
-      id: string; round_id: string; started_at:string|null;
-      class_task_releases: { task_id: string; draft_revision: number; published_at: string; title: string };
-    }[];
-  const round = await classRounds(db, issued.map(row => row.round_id));
+    .order("id"), "Read prerequisite editions") as IssuedRow[];
+  const [round,rules]=await Promise.all([classRounds(db,issued.map(row=>row.round_id)),readClassRules(db,issued)]);
   return issued.map(row => ({
-    id: row.id,started:!!row.started_at,
+    id: row.id,releaseId:row.release_id,started:!!row.started_at,completion:rules.get(row.id),
     title: row.class_task_releases.title,
     taskId: row.class_task_releases.task_id,
     revision: row.class_task_releases.draft_revision,
@@ -118,9 +118,9 @@ type IssuedRelease={class_id:string;course_id:string;draft_revision:number};
 
 // Use a request-local snapshot for both the point gate and task prerequisites.
 // No state survives a request or crosses an actor, class or edition boundary.
-async function issuedContext(db:DB,actor:string,release:IssuedRelease){
+async function issuedContext(db:DB,actor:string,release:IssuedRelease,focus?:string){
   const rows=await issuedTasks(db,actor,release);
-  const receipts=await latestReceipts(db,rows.map(row=>row.id));
+  const receipts=await latestReceipts(db,rows.map(row=>row.id),focus);
   return {rows,receipts};
 }
 async function issuedGate(db:DB,actor:string,release:IssuedRelease,pointIds:string[],
@@ -147,25 +147,28 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   const target=task.practicePointId?[task.practicePointId]:ids;
   const validPlacement=task.practicePointId ? !ids.length : ids.length>0;
   const preview=planCPreview();
-  const context=(preview && validPlacement) || task.prerequisites.length ? issuedContext(db,actor,r) : undefined;
-  const [previous,historyRows,classRow,knowledgeRows,round,gate,issued]=await Promise.all([
-    latestReceipts(db,[id],true),
+  const context=issuedContext(db,actor,r,id);
+  const [historyRows,classRow,knowledgeRows,round,gate,issued]=await Promise.all([
     withHistory ? db.from("class_task_submissions")
       .select("id,created_at,status,withdrawn_at,withdrawal_source,metrics,source:artifact->>workflowId,workflowId:runs->0->document->definition->>workflowId")
       .eq("delivery_id",id).order("created_at",{ascending:false}).order("id",{ascending:false}) : null,
     db.from("teaching_classes").select("name").eq("id",r.class_id).single(),
     ids.length ? db.from("user_knowledge_states").select("node_id,status").eq("user_id",actor).in("node_id",ids) : null,
     classRounds(db,[r.round_id]),
-    preview && validPlacement && context ? issuedGate(db,actor,r,target,context,"practice",task.practicePointId ? r.task_id : undefined) : undefined,
+    preview && validPlacement ? issuedGate(db,actor,r,target,context,"practice",task.practicePointId ? r.task_id : undefined) : undefined,
     context
   ]);
   const history=historyRows ? data(historyRows)??[] : [];
   const classroom=data(classRow);
   const knowledge=knowledgeRows ? data(knowledgeRows)??[] : [];
-  const keys = issued ? prerequisiteDeliveries(issued.rows,r.draft_revision,task.prerequisites) : [];
+  const previous=issued.receipts;
+  const byId=new Map(issued.rows.map(row=>[row.id,row]));
+  const actual=byId.get(id);
+  if(!actual || actual.releaseId!==r.id)throw missing();
+  const keys=prerequisiteDeliveries(issued.rows,r.draft_revision,task.prerequisites);
   const dependencies=keys.map(key=>{
-    const latest=key && issued?.receipts.get(key);
-    return latest && !latest.withdrawn_at && latest.status==="accepted" ? "accepted":"not_started";
+    const row=key?byId.get(key):undefined;
+    return classDependencyStatus(row && {...row,latest:issued.receipts.get(row.id)},r.draft_revision);
   });
   const scoped=preview && (gate!==undefined || !!task.practicePointId);
   const request={published:true,status:previous.get(id)?.status??(d.started_at?"started":"not_started"),
@@ -183,9 +186,9 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   const currentRound = round(r.round_id);
   const pending = new Set(keys.filter((_, index) => dependencies[index] !== "accepted"));
   const titles = scoped && eligibility.knowledgeReady && !gate?.pendingMicro && pending.size
-    ? issued?.rows.filter(row => pending.has(row.id)).map(row => row.title) : undefined;
+    ? issued.rows.filter(row => pending.has(row.id)).map(row => row.title) : undefined;
   const references = task.outputContract?.references;
-  const outputSources = scoped && issued && references?.length
+  const outputSources = scoped && references?.length
     ? issuedOutputSources(issued.rows, r.draft_revision, currentRound.roundNumber, references) : undefined;
   return {
     id,
@@ -195,7 +198,8 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
     revision: r.draft_revision,
     className: classroom?.name ?? "",
     started: !!d.started_at,
-    task,
+    task:{...task,completionCriterion:actual.completion?.criterion},
+    completion:actual.completion,
     latest: previous.get(id) ?? null,
     history,
     blocked: titles?.length ? eligibility.reason + "待通过：" + titles.join("、") : eligibility.reason,
@@ -216,19 +220,17 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
     const ds = await allRows(db
           .from(currentDeliveries())
           .select(
-            "id,round_id,started_at,class_task_releases!inner(class_id,course_id,task_id,draft_revision,published_at,title:requirements->>title,courseTitle:requirements->>courseTitle,mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
+            "id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+",mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
           )
           .eq("student_id", actor)
           .in(
             "class_task_releases.class_id",
             memberships.map((m) => m.class_id),
           )
-          .order("id"),"Read student tasks") as {id:string;round_id:string;started_at:string|null;class_task_releases:unknown}[];
-    const round=await classRounds(db,ds.map(d=>d.round_id));
-    const receipts = await latestReceipts(
-      db,
-      ds.map((d) => d.id),
-    );
+          .order("id"),"Read student tasks") as IssuedRow[];
+    const [round,receipts,rules]=await Promise.all([
+      classRounds(db,ds.map(d=>d.round_id)),latestReceipts(db,ds.map(d=>d.id)),readClassRules(db,ds),
+    ]);
     const deliveries = ds
         .map((d) => {
           const r = d.class_task_releases as unknown as {
@@ -245,6 +247,7 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
           return {
             ...round(d.round_id),
             id: d.id,
+            completion:rules.get(d.id),
             courseId: r.course_id,
             taskId: r.task_id,
             classId: r.class_id,

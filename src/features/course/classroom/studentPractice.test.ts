@@ -3,7 +3,7 @@ import type { ClassCourseMap } from "./courseMap";
 import type { PracticeReceipt, StudentDelivery } from "./model";
 import { studentPractice } from "./studentPractice";
 
-const task = (id: string) => ({ id, title: id, required: id !== "b" });
+const task = (id: string) => ({ id, title: id, required: id !== "b", completionCriterion:"submitted" as const });
 const node = (id: string, ...ids: string[]) => ({
   id, title: id, materials: [], content: "", tasks: ids.map(task),
 });
@@ -22,6 +22,7 @@ const row = (taskId: string, fields: Partial<StudentDelivery> = {}): StudentDeli
 });
 const receipt = (status: PracticeReceipt["status"]): PracticeReceipt => ({
   id: "receipt", created_at: "2026-02-01", status, feedback: null,
+  reviewed_at:status==="accepted"?"2026-02-02":null,
   metrics: { runs: 1, cases: 1, tokens: 0, missingReceipts: 0, calls: 0, medianMs: 10 },
 });
 it("uses one issued item per task in teaching order and the last covered chapter", () => {
@@ -36,6 +37,10 @@ it("uses one issued item per task in teaching order and the last covered chapter
   expect(plan.current?.taskId).toBe("a");
   expect(plan.byId.get("shared")?.chapterNumber).toBe(2);
   expect(plan.byTask.has("removed")).toBe(true);
+  const split=structuredClone(map);
+  split.chapters[1].nodes[0].tasks[2].completionCriterion="accepted";
+  expect(studentPractice(split,row("shared"),[row("shared",{latest:receipt("submitted")})],2))
+    .toMatchObject({submitted:1,accepted:0,completed:0});
 });
 it("tracks submissions, returns, resubmission, withdrawal and approval independently of learning", () => {
   const submitted = receipt("submitted");
@@ -56,11 +61,15 @@ it("tracks submissions, returns, resubmission, withdrawal and approval independe
 it("selects the latest round, preserves carried tasks, isolates earlier editions and handles empty courses", () => {
   const old = row("a", { id: "past", revision: 1, roundNumber: 1, publishedAt: "2026-01-01", latest: receipt("accepted") });
   const current = row("a", { id: "current", roundNumber: 2 });
-  const carry = row("b", { revision: 1, publishedAt: "2026-01-01", latest: receipt("submitted") });
+  const carry = row("b", { revision: 1, completion:{source:"explicit",criterion:"submitted"}, publishedAt: "2026-01-01", latest: receipt("submitted") });
   const rows = [old, current, carry, row("shared")];
   const plan = studentPractice(map, current, rows, 2);
   expect(plan.completed).toBe(1);
   expect(plan.byId.get("a")?.deliveryId).toBe("current");
+  expect(plan).toMatchObject({submitted:0,accepted:0,total:2});
+  expect(studentPractice(map,current,[{...carry,completion:{source:"explicit",criterion:"accepted"}}],2))
+    .toMatchObject({completed:0,total:0});
+  expect(studentPractice(map,old,rows,1)).toMatchObject({submitted:2,accepted:1,total:2});
   expect(studentPractice(map, old, rows, 1).completed).toBe(2);
   expect(studentPractice(map, current, [], 2).chapters).toEqual([]);
 });
@@ -74,6 +83,9 @@ it("does not mark a submitted instruction complete before required approval",()=
   expect(plan.current).toBeUndefined();
   expect(plan.steps[0]).toMatchObject({taskId:"a",meta:"一般实践",stateLabel:"待评价"});
   expect(studentPractice(issued,d,[{...d,latest:receipt("accepted")}],2).completed).toBe(1);
+  const unverified=studentPractice(issued,d,[{...d,latest:{...receipt("accepted"),reviewed_at:null}}],2);
+  expect(unverified).toMatchObject({completed:0,submitted:1,accepted:0});
+  expect(unverified.steps[0].stateLabel).toBe("评价依据待核对");
 });
 
 it("counts submitted and accepted separately across returns, retries and repeated positions",()=>{

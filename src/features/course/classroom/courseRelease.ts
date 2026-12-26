@@ -165,6 +165,7 @@ export function classPointLabel(progress:Partial<ClassPointSummary>|undefined,id
     : progress.optional?.includes(id) ? "选学"
     : progress.returned?.includes(id) ? "需修改"
     : progress.pending?.includes(id) ? "待发放"
+    : progress.waits?.[id]==="unverified" ? "完成依据待核对"
     : progress.awaitingReview?.includes(id) ? "待评价"
     : progress.microDue?.includes(id) ? "本课待补小练习"
     : progress.practiceDue?.includes(id) ? "本课待补实践"

@@ -1,3 +1,4 @@
+import {classPracticeFacts,positionRule,practicePositions} from "./classPracticeFacts.js";
 import type { CourseAccess } from "./courseRelease";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import type {
@@ -310,14 +311,20 @@ export function classroomCourseState(
   const assignmentStates: Record<string, UserAssignmentState> = {};
   const ordered = [...deliveries].sort(newestFirst);
   const selected = deliveriesForEdition(ordered, revision, context?.currentRevision);
-  for (const task of map.chapters.flatMap((chapter) => chapter.nodes.flatMap((node) => node.tasks))) {
-    if (assignmentStates[task.id]) continue;
-    const current = selected.get(task.id);
-    if (!current) continue;
-    assignmentStates[task.id] = {
-      assignmentId: task.id,
-      status: classroomStatus(current.latest?.withdrawn_at ? undefined : current.latest?.status, current.started),
-      updatedAt: current.latest?.created_at ?? current.publishedAt
+  for(const [assignmentId,positions] of practicePositions(map)){
+    const current=selected.get(assignmentId);
+    if(!current)continue;
+    const completion=current.completion??positionRule(positions);
+    const facts=classPracticeFacts({...current,completion},revision);
+    const effective=current.revision===revision && !facts.withdrawn;
+    const status=effective && facts.status==="needs_revision" ? "needs_revision" :
+      effective && facts.accepted ? "accepted" :
+      effective && completion.criterion && facts.submitted ? "submitted" : undefined;
+    assignmentStates[assignmentId]={
+      assignmentId,status:classroomStatus(status,current.started),
+      ...(status && facts.submitted && facts.submittedAt!==undefined?{submittedAt:current.latest?.created_at}:{}),
+      ...(status==="accepted" && facts.acceptedAt!==undefined?{acceptedAt:current.latest?.reviewed_at??undefined}:{}),
+      updatedAt:current.latest?.created_at??current.publishedAt
     };
   }
   const updatedAt = ordered[0]?.latest?.created_at ?? ordered[0]?.publishedAt ?? "";

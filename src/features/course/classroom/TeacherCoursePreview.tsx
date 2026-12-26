@@ -55,7 +55,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
     <ClassCourseCanvas courseId={id} memory={memory} studentView back={back} backLabel="编辑" backTo="/teaching"
       map={map} waits={progress.waits??{}} learned={new Set(progress.learned)} learning={new Set(progress.learning)}
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} inspect={inspect} close={()=>inspect()}
-      receiptCounts={{submitted:practice.submitted,accepted:practice.accepted,total:practice.steps.length}}
+      receiptCounts={{submitted:practice.submitted,accepted:practice.accepted,total:practice.total}}
       tools={<><strong>学生视角 · 只读模拟</strong>{tools}<button onClick={()=>set({})}>重置模拟</button></>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} map={map} node={point} taskStates={taskStates}
         openNode={inspect} openTask={id=>inspect(key,id)} progress={classPointLabel(progress,key)}

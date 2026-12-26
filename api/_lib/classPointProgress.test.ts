@@ -1,13 +1,38 @@
 import {expect,it} from "vitest";
+import {frozenPracticeEdition,releasedRule} from "./classPracticeTerms";
+import {classDependencyStatus} from "../../src/features/course/classroom/classPracticeFacts";
 import {classPointProgress,type PointDelivery} from "./classPointProgress";
 
 const grant={id:"grant",courseId:"c",classId:"a",courseTitle:"Course",className:"Room",revision:1,publishedAt:"2026-01-01"};
-const task={id:"task",title:"Practice",required:true,practiceOnly:true};
+const task={id:"task",title:"Practice",required:true,practiceOnly:true,completionCriterion:"submitted" as const};
 const point={id:"point",title:"Topic",content:"",materials:[],tasks:[task]};
 const map={title:"Test",chapters:[{id:"chapter",title:"Chapter",nodes:[point]}]};
 const row:PointDelivery={id:"delivery",taskId:"task",publishedAt:"2026-01-01",revision:1,
   latest:{status:"submitted",created_at:"2026-01-02"}};
 const project=(rows:PointDelivery[],snapshot:import("../../src/features/course/classroom/courseMap").ClassCourseMap=map)=>classPointProgress("s",grant,snapshot,rows,1,new Set(["point"]));
+it("recognizes original classroom terms only for the matching frozen release and edition",()=>{
+  const release={id:"release",class_id:grant.classId,course_id:grant.courseId,task_id:task.id,draft_revision:1,
+    round_id:"round",title:task.title,courseTitle:map.title,taskKey:task.id,knowledge:[],prerequisites:[],published_at:grant.publishedAt};
+  const issued={id:"delivery",release_id:release.id,round_id:release.round_id,started_at:null,class_task_releases:release};
+  const old={...map,chapters:[{...map.chapters[0],nodes:[{...point,tasks:[{id:task.id,title:task.title}]}]}]};
+  const earlier=frozenPracticeEdition(grant.courseId,1,old);
+  const rule=releasedRule(issued,earlier,false);
+  expect(rule).toEqual({source:"legacy-class",criterion:"submitted"});
+  expect(releasedRule(issued,earlier,true)).toEqual({source:"unknown"});
+  expect(releasedRule(issued,undefined,false)).toEqual({source:"unknown"});
+  expect(releasedRule(issued,frozenPracticeEdition("other",1,old),false)).toEqual({source:"unknown"});
+  expect(releasedRule(issued,frozenPracticeEdition(grant.courseId,2,old),false)).toEqual({source:"unknown"});
+  expect(releasedRule({...issued,round_id:"other"},earlier,false)).toEqual({source:"unknown"});
+  expect(releasedRule({...issued,class_task_releases:{...release,taskKey:"another"}},earlier,false)).toEqual({source:"unknown"});
+  const current=frozenPracticeEdition(grant.courseId,1,map);
+  expect(releasedRule({...issued,class_task_releases:{...release,term:"accepted"}},current,true)).toEqual({source:"conflict"});
+  const reviewed={...row,completion:rule,latest:{...row.latest!,status:"accepted" as const,reviewed_at:"2026-01-04"}};
+  expect(classDependencyStatus({...row,completion:rule},1)).toBe("not_started");
+  expect(classDependencyStatus({...reviewed,latest:{...reviewed.latest,reviewed_at:null}},1)).toBe("not_started");
+  expect(classDependencyStatus({...reviewed,completion:{source:"unknown"}},1)).toBe("not_started");
+  expect(classDependencyStatus(reviewed,1)).toBe("accepted");
+  expect(classDependencyStatus(reviewed,2)).toBe("not_started");
+});
 it("keeps an undelivered requirement opaque and never grants completion from an unrelated knowledge record",()=>{
   const progress=project([]);
   expect(progress.learned).toEqual([]);

@@ -1,16 +1,14 @@
 import {issuedEligibility,issuedPracticeRules} from "./issuedPractice.js";
-import { DEFAULT_PRACTICE_CRITERION } from "../../../shared/learning/assignmentCompletion.js";
+import {classPracticeFacts,classDependencyStatus,positionRule,practicePositions,type ClassPracticeDelivery} from "./classPracticeFacts.js";
 import {courseFrontier,nextRequiredTask,operationWait,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import { teachingGaps } from "../../../shared/learning/teachingPrerequisites.js";
 import { evaluateCoursePoint } from "../../learning/state/pointProgress.js";
 import type { ClassCourseMap } from "./courseMap.js";
-import type { PracticeReceipt } from "./model.js";
 import type { CourseAccess, PointTimes } from "./courseRelease.js";
 import { deliveriesForEdition } from "../../../shared/learning/deliveryVersion.js";
 
-export type PointDelivery = {
-  id:string; taskId:string; revision:number; publishedAt:string; roundNumber?:number; started?:boolean;
-  latest?: Pick<PracticeReceipt,"status"|"created_at"|"withdrawn_at"|"reviewed_at"> | null;
+export type PointDelivery = ClassPracticeDelivery & {
+  id:string; taskId:string; publishedAt:string; roundNumber?:number; started?:boolean;
 };
 
 /** Apply course requirements without altering acquired shared knowledge.
@@ -20,6 +18,7 @@ export function classPointProgress(
   actor:string, grant:CourseAccess, snapshot:ClassCourseMap, rows:readonly PointDelivery[],
   currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
 ) {
+  const positions=practicePositions(snapshot);
   const readyTasks=new Map<string,string>();
   const resolveActions:((blocked:ReadonlySet<string>)=>void)[]=[];
   const waits=new Map<string,CourseWait>();
@@ -64,19 +63,16 @@ export function classPointProgress(
     const issued = [...taskById.values()].map(task => {
       const delivery = selected.get(task.id);
       const row = delivery?.revision === grant.revision ? delivery : undefined;
-      const receipt = row?.latest;
-      const reviewed = !!receipt?.reviewed_at && Number.isFinite(Date.parse(receipt.reviewed_at));
-      if (receipt?.status === "accepted" && !receipt.withdrawn_at && reviewed) {
+      const facts=classPracticeFacts(row,grant.revision,positionRule(positions.get(task.id),undefined,pointId));
+      if (facts.accepted) {
         const passes = accepted.get(pointId) ?? new Set<string>();
         passes.add(task.id);
         accepted.set(pointId,passes);
       }
       return { row, id:task.id, practiceOnly:!!task.practiceOnly, required:!!task.required,
         pending:!row, started:row?.started,deliveryId:row?.id,
-        status:receipt?.status==="accepted" && task.completionCriterion==="accepted" && !reviewed ? undefined : receipt?.status,
-        submittedAt:receipt?.created_at?Date.parse(receipt.created_at):undefined,
-        acceptedAt:receipt?.reviewed_at?Date.parse(receipt.reviewed_at):undefined,withdrawn:!!receipt?.withdrawn_at,
-        criterion:task.completionCriterion ?? DEFAULT_PRACTICE_CRITERION };
+        status:facts.status,submittedAt:facts.submittedAt,acceptedAt:facts.acceptedAt,withdrawn:facts.withdrawn,
+        unverified:facts.unverified,criterion:facts.rule.criterion };
     });
     const requiredPaths=paths.filter(path=>path.required);
     const completedAt=grant.readings?.[pointId];
@@ -96,10 +92,7 @@ export function classPointProgress(
         const prerequisites=dependencies.filter(d=>d.targetAssignmentId===item.id && d.strength==="hard");
         return {assignmentId:item.id,eligibility:issuedEligibility(gate,{
           published:!item.pending,status:item.withdrawn ? undefined : item.status,
-          hardDependencyStatuses:prerequisites.map(d=>{
-            const latest=selected.get(d.sourceAssignmentId)?.latest;
-            return latest?.withdrawn_at ? undefined : latest?.status;
-          }),
+          hardDependencyStatuses:prerequisites.map(d=>classDependencyStatus(selected.get(d.sourceAssignmentId),grant.revision)),
         })};
       }));
       if(available)readyTasks.set(pointId,available);

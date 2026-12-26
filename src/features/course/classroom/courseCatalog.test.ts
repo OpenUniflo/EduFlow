@@ -108,6 +108,15 @@ describe("class Course catalog", () => {
     ];
     const state = classroomCourseState(map, rows, "student-a", 2);
     expect(state.assignmentStates["task-1"]).toMatchObject({ status: "started", assignmentId: "task-1" });
+    const claim={...rows[0],completion:{source:"explicit" as const,criterion:"accepted" as const},
+      latest:{...rows[1].latest!,status:"accepted" as const}};
+    const read=(d:StudentDelivery)=>classroomCourseState(map,[d],"student-a",2,{courseId:"course-a",currentRevision:2})
+      .assignmentStates["task-1"];
+    expect(read(claim).status).toBe("submitted");
+    const reviewed={...claim,latest:{...claim.latest,reviewed_at:"2026-01-03"}};
+    expect(read(reviewed)).toMatchObject({status:"accepted",acceptedAt:"2026-01-03",submittedAt:claim.latest.created_at});
+    expect(read({...reviewed,revision:1}).status).toBe("started");
+    expect(read({...reviewed,completion:{source:"unknown"}}).status).toBe("started");
     const scope={classId:"class-a",courseId:"course-a"};
     expect(selectDelivery(rows,scope,2,"task-1")?.id).toBe("new");
     expect(selectDelivery(rows,scope,2,"task-1","old")?.id).toBe("old");

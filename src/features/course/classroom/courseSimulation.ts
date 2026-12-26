@@ -1,3 +1,4 @@
+import {classDependencyStatus,positionRule,practicePositions} from "./classPracticeFacts";
 import {issuedPracticeRules,issuedEligibility} from "./issuedPractice";
 import {compatiblePorts} from "../learningPoints/dependencies";
 import {compileOutputBindings,inputOperation,submissionReferences} from "../learningPoints/outputContract";
@@ -46,10 +47,12 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
       const done=p.available && steps?.length && steps.every(id=>selected.has(id));
       return {...p,started:!!(p.available && steps?.some(id=>selected.has(id))),completedAt:done?1:undefined};
     })};
+  const positions=practicePositions(snapshot);
   const rows:StudentDelivery[]=available.flatMap(task=>{
     const status=facts.tasks?.[task.id];
     if(status==="pending")return [];
-    return [{...grant,id:task.id,taskId:task.id,title:task.title,started:!!status && status!=="ready",
+    const completion=positionRule(positions.get(task.id),task.completionCriterion);
+    return [{...grant,id:task.id,taskId:task.id,title:task.title,completion,started:!!status && status!=="ready",
       latest:!status || status==="ready" || status==="started"?null:{id:task.id,created_at:publishedAt,status,
         reviewed_at:status==="accepted"?publishedAt:null,feedback:null,
         metrics:{cases:0,runs:0,missingReceipts:0,tokens:null,calls:0,medianMs:0}}}];
@@ -78,7 +81,7 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
     const row=rows.find(r=>r.taskId===task.id);
     const access=issuedEligibility(check(ids,blocked,task.practicePointId?task.id:undefined),{
       published:!!row,status:row?.latest?.status??(row?.started?"started":undefined),
-      hardDependencyStatuses:task.prerequisites.map(id=>rows.find(r=>r.taskId===id)?.latest?.status),
+      hardDependencyStatuses:task.prerequisites.map(id=>classDependencyStatus(rows.find(r=>r.taskId===id),revision)),
     });
     const links=submissionReferences(task.outputContract?.references??[],task.submissionMode);
     const states=facts.inputs?.[task.id];

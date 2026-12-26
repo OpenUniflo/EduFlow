@@ -201,6 +201,7 @@ export function selectedPracticeRuns(task:PracticeSettings,runs:readonly Practic
 }
 
 export type StudentDelivery = RoundInfo & {
+  completion?:import("../../../shared/learning/assignmentCompletion").CompletionRule;
   mode?:"instruction"|"workflow";
   assessed?:boolean;
   id: string;
