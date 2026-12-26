@@ -19,7 +19,7 @@ export type NavigationEngineInput = {
   prerequisiteEdges: Array<{ source: string; target: string; strength?: "hard" | "soft" }>;
   knowledgeStatuses: Record<string, NavigationKnowledgeStatus | undefined>;
   enforceRequiredMicro?: boolean;
-  coursePoints?: Record<string, {nextTaskId?:string;readingDue?:boolean;wait?:import("./courseFrontier").CourseWait;completed:boolean; optional:boolean; blockedBy:string[]}>;
+  coursePoints?: Record<string, {inProgress?:boolean;nextTaskId?:string;readingDue?:boolean;wait?:import("./courseFrontier").CourseWait;completed:boolean; optional:boolean; blockedBy:string[]}>;
   microPaths: NavigationAsset[];
   completedMicroPathIds: string[];
   assignments: NavigationAsset[];

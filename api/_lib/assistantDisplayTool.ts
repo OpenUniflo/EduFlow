@@ -9,6 +9,8 @@ import {planCPreview} from "./planCPreview.js";
 import {readCourseSegment} from "./firstSegmentRead.js";
 import {allowedPracticePoints,selectedCoursePoints} from "./practicePlacement.js";
 import { firstPracticeByNode, projectRouteAssignments } from "../../src/shared/learning/routeAssignments.js";
+import {practiceStates} from "./platformPractice.js";
+import {practiceCriterion} from "../../src/shared/learning/assignmentCompletion.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { tool } from "ai";
 import { z } from "zod";
@@ -93,9 +95,7 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
       ? client.from("assignment_coverages").select("assignment_id,node_id,required").eq("course_id", courseId).in("assignment_id", assignmentIds)
       : { data: [], error: null },
     client.from("user_knowledge_states").select("node_id,status").eq("user_id", user.id).in("node_id", ordered),
-    assignmentIds.length
-      ? client.from("user_assignment_states").select("assignment_id,status").eq("user_id", user.id).eq("course_id", courseId).in("assignment_id", assignmentIds)
-      : { data: [], error: null },
+    assignmentIds.length ? practiceStates(client,user.id,courseId) : [],
     assignmentIds.length
       ? client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId)
       : { data: [], error: null }
@@ -103,7 +103,8 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
   const microRows = dataOrThrow(microResult.data as Row[] | null, microResult.error, "Route card Micro lookup");
   const coverageRows = dataOrThrow(assignmentCoverageResult.data as Row[] | null, assignmentCoverageResult.error, "Route card Assignment coverage lookup");
   const knowledgeRows = dataOrThrow(knowledgeStateResult.data as Row[] | null, knowledgeStateResult.error, "Route card Knowledge state lookup");
-  const assignmentRows = dataOrThrow(assignmentStateResult.data as Row[] | null, assignmentStateResult.error, "Route card Assignment state lookup");
+  const assignmentRows = assignmentStateResult.filter(row=>assignmentIds.includes(String(row.assignment_id)));
+  const stateById=new Map(assignmentRows.map(row=>[row.assignment_id,row]));
   const microByNode = new Map<string, FirstSegmentMicroAsset>();
   for (const nodeId of ordered) {
     const preferred = microRows.find((row) => text(row, "knowledge_id") === nodeId && text(row, "course_id") === courseId)
@@ -120,7 +121,7 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
   const routeAssignments = projectRouteAssignments({
     orderedNodeIds: ordered,
     accessiblePoints:course.assignments.some(a=>a.pointPlacement) ? await allowedPracticePoints(client,user.id,courseId) : undefined,
-    assignments: course.assignments.map((assignment) => ({ pointPlacement:assignment.pointPlacement,completionCriterion:assignment.completionCriterion,assignmentId: assignment.id, title: assignment.title, order: assignment.order })),
+    assignments: course.assignments.map((assignment) => ({ pointPlacement:assignment.pointPlacement,completionCriterion:practiceCriterion(assignment.completionCriterion,stateById.get(assignment.id)),assignmentId: assignment.id, title: assignment.title, order: assignment.order })),
     coverages: coverageRows.map((row) => ({ assignmentId: text(row, "assignment_id"), nodeId: text(row, "node_id") })),
     dependencies: dataOrThrow(dependencyResult.data as Row[] | null, dependencyResult.error, "Route card Assignment dependencies").map((row) => ({ sourceAssignmentId: text(row, "source_assignment_id"), targetAssignmentId: text(row, "target_assignment_id"), strength: text(row, "strength") })),
     knowledgeStatuses: knowledgeStatusByNode,
@@ -222,8 +223,7 @@ async function buildMicroCard(client: SupabaseClient, user: User, input: Extract
 async function buildPracticeCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "practice" }>): Promise<AssistantDisplayCardOutput | null> {
   const context = await getAssignmentContext(client, user, input.courseId, input.assignmentId);
   if (!context) return null;
-  const stateResult = await client.from("user_assignment_states").select("status").eq("user_id", user.id).eq("course_id", input.courseId).eq("assignment_id", input.assignmentId).maybeSingle();
-  const state = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Display Assignment state lookup");
+  const state=context.assignmentState;
   return {
     card: { cardType: "practice", courseId: input.courseId, assignmentId: input.assignmentId, ...(input.compact ? { compact: true } : {}) },
     display: practiceCardDisplay("practice", {
@@ -239,8 +239,7 @@ async function buildPracticeCard(client: SupabaseClient, user: User, input: Extr
 async function buildSubmissionCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "submission" }>): Promise<AssistantDisplayCardOutput | null> {
   const context = await getAssignmentContext(client, user, input.courseId, input.assignmentId);
   if (!context) return null;
-  const stateResult = await client.from("user_assignment_states").select("status").eq("user_id", user.id).eq("course_id", input.courseId).eq("assignment_id", input.assignmentId).maybeSingle();
-  const state = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Display submission state lookup");
+  const state=context.assignmentState;
   return {
     card: { cardType: "submission", courseId: input.courseId, assignmentId: input.assignmentId },
     display: practiceCardDisplay("submission", {

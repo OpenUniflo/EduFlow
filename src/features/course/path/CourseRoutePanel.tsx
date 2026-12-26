@@ -92,7 +92,7 @@ export function CourseRoutePanel({
       };
       const tasks = (tasksAtNode.get(nodeId) ?? []).map((task): WindingStepInput => {
         const id = `assignment:${task.assignmentId}`;
-        const done=meetsAssignmentRequirement(task.status,coursePreviewEnabled ? task.assignment.completionCriterion : undefined);
+        const done=meetsAssignmentRequirement(task.status,task.completionCriterion);
         const weight = task.assignment.routePresentation?.gradeWeightPercent;
         return {
           ...meta, id, title: task.title, kind: "practice",

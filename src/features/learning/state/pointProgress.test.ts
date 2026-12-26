@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest";
+import {platformReceiptFacts,practiceStatus,meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
 import {coursePositions, evaluateCoursePoint, pointProgress, type Requirement, type VerifiedFact} from "./pointProgress";
 
 const original:Requirement = {pointId:"p",release:null,stepId:"micro",revision:"1",contentVersion:"a",ruleVersion:"read",required:true,availability:"open",criterion:"step"};
@@ -8,6 +9,24 @@ const submitted:VerifiedFact = {...practice,userId:"s",receipt:{status:"submitte
 const input = {pointId:"p",userId:"s",original:[original],facts:[done],course:{release:"a/1",grantedAt:100,additions:[practice]}};
 
 describe("learning point completion",()=>{
+  it("uses only the selected edition and matching receipt for practice completion, approval and clocks",()=>{
+    const row={revision:"r",original_platform:false,matched:true,attempt_present:true,task_term:"submitted",
+      attempt_term:"submitted",state_status:"submitted",result_outcome:"pending",submitted_at:"2025-05-03T01:02:03Z"};
+    const first=platformReceiptFacts(row);
+    expect(meetsAssignmentRequirement(first.status,first.completion.criterion)).toBe(true);
+    expect(first).toMatchObject({status:"submitted",submitted_at:row.submitted_at,accepted_at:null});
+    const passed={...row,state_status:"accepted",result_outcome:"passed"};
+    const accepted=platformReceiptFacts(passed);
+    expect(accepted).toMatchObject({status:"accepted",accepted_at:null});
+    expect(practiceStatus({...accepted,revision:"r"},"new")).toBe("unverified");
+    expect(practiceStatus({...accepted,revision:"r"},"r","accepted")).toBe("unverified");
+    for(const change of [{task_term:"accepted"},{matched:false},{attempt_present:false},{result_outcome:"pending"},
+      {task_term:null,attempt_term:null}])expect(platformReceiptFacts({...passed,...change}).status).toBe("unverified");
+    const prior={...passed,task_term:null,attempt_term:null,original_platform:true};
+    expect(platformReceiptFacts(prior)).toMatchObject({status:"accepted",completion:{criterion:"accepted",source:"legacy-platform"}});
+    const old=platformReceiptFacts({...prior,state_status:"completed",attempt_present:false,result_outcome:null});
+    expect(old).toMatchObject({status:"completed",accepted_at:null});
+  });
   it("retains the original and requires effective acceptance for this course only",()=>{
     const result=pointProgress({...input,knowledge:"mastered",facts:[done,submitted]});
     expect(result.base).toMatchObject({state:"mastered",completedAt:50});

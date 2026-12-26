@@ -6,6 +6,7 @@ import {projectedDelivery,requiredCases} from "./resultContract";
 import {bindRun,submissionRun} from "../learningPoints/runBinding";
 import {practiceDestination} from "@/shared/learning/practiceLink";
 import {assertPreviewUnchanged,submitPractice} from "./practiceCommand";
+import {completionLabel,practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
 import {practiceLifecycle} from "@/shared/learning/practiceLifecycle";
 import { definitionHasFixedReferences } from "../../workflow/domain/v2/runReferences";
 import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
@@ -540,11 +541,13 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const missingAssignments = runtime?.assignmentDependencies
     .filter(edge => edge.targetAssignmentId === assignmentId && edge.strength === "hard" && courseState.assignmentStates[edge.sourceAssignmentId]?.status !== "accepted")
     .flatMap(edge => runtime.assignments.filter(item => item.id === edge.sourceAssignmentId)) ?? [];
-  const assignmentStatus = courseState.assignmentStates[assignmentId]?.status;
+  const practiceState=courseState.assignmentStates[assignmentId];
+  const assignmentStatus=actionRunId ? practiceState?.status : practiceStatus(practiceState,runtime?.revision,assignment?.completionCriterion);
+  const unverified=!actionRunId && assignmentStatus==="unverified";
   const blocked = Boolean(eligibility && !eligibility.canStart && !eligibility.viewOnly);
 
   useEffect(() => {
-    if (!runtime || !result || result.outcome !== "passed") { setNextStep(null); return; }
+    if (!runtime || unverified || !result || result.outcome !== "passed") { setNextStep(null); return; }
     let live = true;
     void applicationServices.learnerStateService.getNavigation(courseId).then((decision) => {
       if (!live) return;
@@ -563,10 +566,10 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       });
     }).catch(() => { if (live) setNextStep(null); });
     return () => { live = false; };
-  }, [courseId, nodeTitle, result?.attemptId, result?.outcome, revision, runtime]);
+  }, [courseId, nodeTitle, result?.attemptId, result?.outcome, revision, runtime, unverified]);
   const hasResult = Boolean(result);
   const viewState = practiceViewState({ compatibility, hasResult, confirming });
-  const canSubmit = canSubmitPractice(compatibility);
+  const canSubmit = !unverified && canSubmitPractice(compatibility);
   const [choices,chooseRuns]=useState<CaseSelection[]>([]);
   const contract=!requestedAttemptId && coursePreviewEnabled && !browserFirstRelease && !actionRunId && !blocked ? assignment?.outputContract : undefined;
   const scopeKey=JSON.stringify([draftKey,runtime?.revision,contract,assignment?.classPractice]);
@@ -1341,7 +1344,9 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   })();
 
   const withdrawnResult=result&&attemptHistory.some(h=>h.attemptId===result.attemptId&&h.withdrawn);
-  const identityStatus = withdrawnResult?{label:"已撤回",tone:"quiet" as const}:result?.outcome === "passed" ? { label: "已通过", tone: "ok" as const }
+  const identityStatus = unverified?{label:"待核对",tone:"warn" as const}
+    : !actionRunId && assignmentStatus==="completed" ? {label:"已完成",tone:"ok" as const}
+    : withdrawnResult?{label:"已撤回",tone:"quiet" as const}:result?.outcome === "passed" ? { label: "已通过", tone: "ok" as const }
     : result?.outcome === "failed" ? { label: "需要修改", tone: "warn" as const }
     : result?.outcome === "pending" ? { label: "待评价", tone: "warn" as const }
     : assignmentStatus === "accepted" || assignmentStatus === "completed" ? { label: "已通过", tone: "ok" as const }
@@ -1357,7 +1362,11 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   </div>;
 
   const kicker = <span>{result?.attemptNumber ? `实践任务 · ${withdrawnResult?"已撤回 · ":""}第 ${result.attemptNumber} 次尝试` : practiceAttemptKicker(attemptNumber)}</span>;
-  const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""} · 约 {assignment.estimatedMinutes ?? 25} 分钟</span>;
+  const rule=practiceCriterion(assignment.completionCriterion,practiceState);
+  const completion=!actionRunId && !runtime.course.classScoped && runtime.course.courseType!=="personal"
+    ? unverified ? "完成依据待核对，请联系教师确认" : assignmentStatus==="completed" ? "历史完成记录" : completionLabel(rule)
+    : undefined;
+  const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""} · 约 {assignment.estimatedMinutes ?? 25} 分钟{completion && ` · ${completion}`}</span>;
 
   if (size === "immersive") {
     const centerStage = viewState === "workflow" || viewState === "disabled" || (blocked && viewState === "draft");

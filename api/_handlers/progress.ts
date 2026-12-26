@@ -1,3 +1,4 @@
+import {effectivePracticeStates} from "../_lib/platformPractice.js";
 import {readingResults} from "../_lib/platformReading.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createUserSupabase } from "../_lib/supabase.js";
@@ -10,6 +11,7 @@ type Row = Record<string, unknown>;
 function assignmentState(row:Row) {
   return {
     assignmentId:String(row.assignment_id),status:String(row.status),
+    ...(row.completion?{completion:row.completion,revision:row.revision}:{}),
     progress:row.progress==null?undefined:Number(row.progress),
     updatedAt:row.updated_at==null?undefined:String(row.updated_at),
     startedAt:row.started_at==null?undefined:String(row.started_at),
@@ -25,9 +27,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (request.method === "GET" && request.query.view === "reviews") {
     const result = await client.from("user_assignment_states").select("course_id,assignment_id,status,progress,updated_at,started_at,submitted_at,accepted_at").eq("user_id", user.id);
     const reviews: Record<string, Record<string, ReturnType<typeof assignmentState>>> = Object.create(null);
-    for (const row of dataOrThrow(result.data, result.error, "Practice review status")) {
-      const course = reviews[row.course_id] ??= Object.create(null);
-      course[row.assignment_id] = assignmentState(row);
+    for (const row of await effectivePracticeStates(client,user.id,dataOrThrow(result.data, result.error, "Practice review status"))) {
+      const course = reviews[String(row.course_id)] ??= Object.create(null);
+      course[String(row.assignment_id)] = assignmentState(row);
     }
     return json(response, 200, { reviews, readings:await readingResults(user.id) });
   }
@@ -47,7 +49,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       evidence: evidenceRows.filter((item) => item.node_id === row.node_id).map((item) => ({ id: String(item.id), nodeId: String(item.node_id), type: String(item.event_type), label: String(item.event_type).replace(/_/g, " "), refId: String(item.source_entity_id), createdAt: String(item.occurred_at) })),
       updatedAt: String(row.updated_at)
     }));
-    const assignmentRows = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "UserAssignmentState query");
+    const assignmentRows = await effectivePracticeStates(client,user.id,
+      dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "UserAssignmentState query"));
     const materialRows = dataOrThrow(materialsResult.data as Row[] | null, materialsResult.error, "UserMaterialState query");
     const readings=await readingResults(user.id);
     const courseStates = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "UserCourseState query").map((course) => {
@@ -93,8 +96,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const result = await client.from("user_material_states").upsert(materialRows);
       dataOrThrow(result.data, result.error, "UserMaterialState update");
     }
-    const savedResult=await client.from("user_assignment_states").select("assignment_id,status,progress,updated_at,started_at,submitted_at,accepted_at").eq("user_id",user.id).eq("course_id",state.courseId);
-    const savedAssignments=dataOrThrow(savedResult.data as Row[]|null,savedResult.error,"Saved Assignment state lookup");
+    const savedResult=await client.from("user_assignment_states").select("course_id,assignment_id,status,progress,updated_at,started_at,submitted_at,accepted_at").eq("user_id",user.id).eq("course_id",state.courseId);
+    const savedAssignments=await effectivePracticeStates(client,user.id,
+      dataOrThrow(savedResult.data as Row[]|null,savedResult.error,"Saved Assignment state lookup"));
     const assignmentStates=Object.fromEntries(savedAssignments.map(row=>[String(row.assignment_id),assignmentState(row)]));
     const verified=await readingResults(user.id,state.courseId);
     json(response, 200, { state: { userId:user.id, courseId:state.courseId, recentLessonId:state.recentLessonId,

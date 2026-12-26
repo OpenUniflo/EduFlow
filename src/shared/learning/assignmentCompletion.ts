@@ -53,3 +53,44 @@ export function practiceReceiptFacts(receipt:{
 export function meetsAssignmentRequirement(status:string|undefined,criterion?:CompletionCriterion) {
   return (!criterion && status==="completed") || satisfiesReceipt(status,false,criterion??"accepted");
 }
+
+/** No date or approval may be borrowed from another attempt. The reader
+ * supplies only the latest non-withdrawn receipt and its latest result. */
+export type PlatformPracticeEvidence={
+  revision:string;task_term?:string|null;attempt_term?:string|null;
+  original_platform:boolean;matched:boolean;attempt_present:boolean;
+  result_outcome?:string|null;submitted_at?:string|null;reviewed_at?:string|null;
+  state_status:string;state_updated_at?:string|null;
+};
+
+export function platformReceiptFacts(row:PlatformPracticeEvidence) {
+  const explicit=resolveCompletionCriterion([row.task_term,row.attempt_term]);
+  const completion:CompletionRule=explicit.source==="unknown" && row.original_platform
+    ? {source:"legacy-platform",criterion:"accepted"} : explicit;
+  const unverified={status:"unverified" as const,completion,submitted_at:null,accepted_at:null};
+  if(!completion.criterion)return unverified;
+  if(row.state_status==="completed" && !row.attempt_present && completion.source==="legacy-platform")
+    return {...unverified,status:"completed" as const};
+  const outcome=row.result_outcome;
+  const status=outcome==="passed"?"accepted":outcome==="failed"?"needs_revision":outcome==="pending"?"submitted":undefined;
+  if(!row.matched || !row.attempt_present || !status || row.state_status!==status)
+    return {...unverified,completion:{source:"unknown" as const}};
+  const facts=practiceReceiptFacts({status},completion,false);
+  return {status,completion,submitted_at:row.submitted_at??null,accepted_at:facts.accepted?row.reviewed_at??null:null};
+}
+
+/** The catalog and progress load independently. A late reply from another
+ * edition cannot complete a new task or unlock its hard dependents. */
+export function practiceStatus<S extends string>(state:{status?:S;revision?:string;completion?:CompletionRule}|undefined,revision?:string,defined?:unknown){
+  if(state?.revision && revision && state.revision!==revision)return "unverified" as const;
+  if(state?.completion && resolveCompletionCriterion([defined,state.completion.criterion]).source==="conflict")return "unverified" as const;
+  return state?.status;
+}
+
+/** A legacy completion is historical credit only. A version-scoped result
+ * may supply a missing explicit term but cannot replace an incompatible one. */
+export function practiceCriterion(defined:unknown,state?:{status?:string;completion?:CompletionRule}){
+  if(state?.status==="completed")return;
+  if(state?.completion && !state.completion.criterion)return;
+  return resolveCompletionCriterion([defined,state?.completion?.criterion]).criterion;
+}

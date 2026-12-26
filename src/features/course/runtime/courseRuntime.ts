@@ -1,5 +1,5 @@
 import {editionEdges} from "../learningPoints/editionEdges";
-import { meetsAssignmentRequirement } from "@/shared/learning/assignmentCompletion";
+import { meetsAssignmentRequirement, practiceCriterion, practiceStatus } from "@/shared/learning/assignmentCompletion";
 import { assertDirectedAcyclic, transitiveReduction } from "../../knowledge/graphAlgorithms";
 import type { KnowledgeGraph } from "../../knowledge/types";
 import type { KnowledgeAccessContext, KnowledgeRepository } from "../../knowledge/repository/KnowledgeRepository";
@@ -238,9 +238,9 @@ function summarizeAssignmentIds(assignmentIds: string[], assignmentStateById: Ma
   const uniqueIds = Array.from(new Set(assignmentIds)).sort((left, right) => (assignmentOrderById.get(left) ?? Number.MAX_SAFE_INTEGER) - (assignmentOrderById.get(right) ?? Number.MAX_SAFE_INTEGER) || left.localeCompare(right));
   const states = uniqueIds.map((id) => assignmentStateById.get(id));
   const completed=states.map((state,index)=>meetsAssignmentRequirement(
-    state?.status,tasks.get(uniqueIds[index])?.completionCriterion));
+    state?.status,practiceCriterion(tasks.get(uniqueIds[index])?.completionCriterion,state)));
   const completedCount=completed.filter(Boolean).length;
-  const inProgressCount=states.filter((state,i)=>!completed[i] && state && ["started","submitted","needs_revision","in-progress"].includes(state.status)).length;
+  const inProgressCount=states.filter((state,i)=>!completed[i] && state && ["started","submitted","needs_revision","in-progress","unverified"].includes(state.status)).length;
   const progress=uniqueIds.length ? Math.round(states.reduce((sum,state,i)=>sum+(completed[i]?100:state?.progress??0),0)/uniqueIds.length) : 0;
   return { assignmentIds: uniqueIds, assignmentCount: uniqueIds.length, completedCount, inProgressCount, notStartedCount: uniqueIds.length - completedCount - inProgressCount, progress };
 }
@@ -273,7 +273,10 @@ export function buildCourseGraphData(runtime: CourseRuntimeData, userState: User
   const chapterById = new Map(runtime.chapters.map((chapter) => [chapter.id, chapter]));
   const assignmentById = new Map(runtime.assignments.map((assignment) => [assignment.id, assignment]));
   const assignmentOrderById = new Map(runtime.assignments.map((assignment) => [assignment.id, assignment.order]));
-  const assignmentStateById = new Map(Object.values(userState?.assignmentStates ?? {}).map((state) => [state.assignmentId, state]));
+  const assignmentStateById = new Map(Object.values(userState?.assignmentStates ?? {}).map((state) => {
+    const status=practiceStatus(state,runtime.revision,assignmentById.get(state.assignmentId)?.completionCriterion);
+    return [state.assignmentId,status==="unverified"?{...state,status,progress:undefined}:state];
+  }));
   const userKnowledgeById = new Map(userKnowledge.map((record) => [record.nodeId, record]));
   const curriculumByNode = groupBy(runtime.curriculumCoverages, (coverage) => coverage.nodeId);
   // Display-only contexts. Never put practice positions into evidence coverage.

@@ -1,6 +1,6 @@
 import {courseFrontier,nextRequiredTask,operationWait} from "@/shared/learning/courseFrontier";
 import {classPointLabel} from "../classroom/courseRelease";
-import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
+import {meetsAssignmentRequirement,practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
 import {coursePositions,positionReadings} from "@/features/learning/state/pointProgress";
 import { editionGraph, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
@@ -36,7 +36,7 @@ export type HomeCourseProjection = {
   microByNode: ReadonlyMap<string, HomeMicroAsset>;
   courseId: string;
   assignments: ReturnType<typeof projectRouteAssignments<{
-    assignmentId: string; title: string; order: number; estimatedMinutes?: number; assignment: CourseAssignment;
+    assignmentId: string; title: string; order: number; estimatedMinutes?: number; assignment: CourseAssignment; completionCriterion?:CourseAssignment["completionCriterion"];
   }>>;
   detailsByNode: ReadonlyMap<string, Pick<KnowledgeNode, "description">>;
   prerequisitesByNode: ReadonlyMap<string, readonly string[]>;
@@ -76,8 +76,9 @@ export function projectCourseProgress(input: {
   const orderedNodeIds = orderedCourseNodeIds(input.runtime);
   const statusByNode = new Map(input.records.map((record) => [record.nodeId, record.status as LearnerEvidenceStatus]));
   const assignmentStatus = new Map<string, AssignmentProgressStatus>();
+  const defined=new Map(input.runtime.assignments.map(task=>[task.id,task.completionCriterion]));
   for (const [assignmentId, state] of Object.entries(input.courseState?.assignmentStates ?? {})) {
-    const status = state?.status;
+    const status = practiceStatus(state,input.runtime.revision,defined.get(assignmentId));
     if (status) assignmentStatus.set(assignmentId, status as AssignmentProgressStatus);
   }
   const microByNode = new Map<string, HomeMicroAsset>();
@@ -101,7 +102,7 @@ export function projectCourseProgress(input: {
     accessiblePoints:scope.accessible,
     assignments: input.runtime.assignments.map((assignment) => ({
       assignmentId: assignment.id, title: assignment.title, order: assignment.order,
-      estimatedMinutes: assignment.estimatedMinutes, pointPlacement:assignment.pointPlacement, completionCriterion:assignment.completionCriterion, assignment
+      estimatedMinutes: assignment.estimatedMinutes, pointPlacement:assignment.pointPlacement, completionCriterion:practiceCriterion(assignment.completionCriterion,input.courseState?.assignmentStates[assignment.id]), assignment
     })),
     coverages: input.runtime.assignmentCoverages,
     dependencies: input.runtime.assignmentDependencies,

@@ -54,6 +54,18 @@ function query(table:string, source?: Row[]) {
     },
   };return q;
 }
+function issuedStatus(assignment_id:string,status:string) {
+  const updated_at='2025-03-01T00:00:00Z';
+  const old=status==='completed';
+  const term=old?null:'submitted';
+  tables.courses=[{...tables.courses[0],course_type:'standard',class_scoped:false,revision:'v1'}];
+  tables.edition??=[];
+  tables.user_assignment_states=[{user_id:'learner',course_id:'course',assignment_id,status,updated_at}];
+  tables.practiceFacts=[{course_id:'course',assignment_id,revision:'v1',task_term:term,attempt_term:term,
+    original_platform:old,matched:!old,attempt_present:!old,state_status:status,state_updated_at:updated_at,
+    result_outcome:status==='submitted'?'pending':status==='accepted'?'passed':status==='needs_revision'?'failed':null,
+    submitted_at:old?null:updated_at,reviewed_at:status==='accepted'?updated_at:null}];
+}
 async function call(action:string,extra:Row={}) {
   let status=200;let body:unknown;
   const response={status:(value:number)=>{status=value;return response;},json:(value:unknown)=>{body=value;return response;},setHeader:()=>response} as unknown as VercelResponse;
@@ -71,6 +83,10 @@ describe('Assignment API guard before all mutations', () => {
     writes=[]; tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}]};
     mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
     mocks.server.mockReturnValue({from:query,rpc:vi.fn((name:string,args:Row)=>{
+      if(name==='learner_practice_facts') {
+        expect(args).toEqual({p_actor:'learner',p_courses:['course']});
+        return query('practiceFacts');
+      }
       if(name==='platform_course_editions' && tables.edition){
         expect(args).toEqual({p_actor:'learner',p_courses:['course']});
         return Promise.resolve({data:tables.edition,error:null});
@@ -86,13 +102,13 @@ describe('Assignment API guard before all mutations', () => {
     })});
   });
   it.each(['not_started','started','needs_revision'])('allows ready %s', async status => {
-    tables.user_assignment_states=[{user_id:'learner',course_id:'course',assignment_id:'task',status}];
+    issuedStatus('task',status);
     expect(await call('start-assignment')).toMatchObject({status:200,body:{status:'started'}});
     expect(writes).toEqual(preview ? ['user_course_states','rpc:start_practice']
       : ['user_course_states',...(status==='started'?[]:['user_assignment_states']),'rpc:start_assignment_learning_state']);
   });
   it.each(['submitted','accepted','completed'])('rejects %s restart without writes', async status => {
-    tables.user_assignment_states=[{user_id:'learner',course_id:'course',assignment_id:'task',status}];
+    issuedStatus('task',status);
     expect((await call('start-assignment')).status).toBe(409);expect(writes).toEqual([]);
   });
   it.each(['start-assignment','submit-assignment'])('blocks unlearned %s without membership, state, attempt or result writes', async action => {
@@ -136,7 +152,7 @@ describe('Assignment API guard before all mutations', () => {
     tables.personal_course_routes=[{...identity,active_version_id:'r1',version:{...identity,id:'r1',
       include_node_ids:[],exclude_node_ids:[],snapshot}}];
     if(knowledge!=='missing') tables.user_knowledge_states.push({...identity,node_id:'prior',status:knowledge});
-    if(status!=='none') tables.user_assignment_states=[{...identity,assignment_id:'assessment',status}];
+    if(status!=='none')issuedStatus('assessment',status);
     const condition=kind==='accepted'?{kind,taskId:'assessment'}:{kind:kind==='soft'?'completed':kind};
     tables.edition=[{course_id:'course',revision:'v1',content:{courses:course,
       curriculum_coverages:tables.curriculum_coverages,curriculum_lessons:[],

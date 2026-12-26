@@ -58,7 +58,7 @@ const { courseRepository, knowledgeRepository, userKnowledgeRepository } = appli
 
 
 const knowledgeStatusLabel = { completed: "已掌握", learning: "学习中", available: "已解锁", locked: "前置未满足" } as const;
-const assignmentStatusLabel = { accepted: "已验收", submitted: "已提交", started: "进行中", needs_revision: "需修改", not_started: "未开始", completed: "已完成", "in-progress": "进行中", "not-started": "未开始" } as const;
+const assignmentStatusLabel = { unverified:"待核对", accepted: "已验收", submitted: "已提交", started: "进行中", needs_revision: "需修改", not_started: "未开始", completed: "已完成", "in-progress": "进行中", "not-started": "未开始" } as const;
 
 function lessonsForChapter(runtime: NonNullable<ReturnType<typeof courseRepository.getCourse>>, chapterId: string) {
   return runtime.lessons.filter((lesson) => lesson.chapterId === chapterId).sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));

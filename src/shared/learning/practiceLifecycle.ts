@@ -4,7 +4,7 @@ import {validClassCriteria,validWorkCriteria} from "./reviewDecision.js";
 export function practiceLifecycle(status?:string,reason?:string|null) {
   const complete=status==="accepted"||status==="completed";
   const started=status==="started"||status==="in-progress"||status==="needs_revision";
-  const viewOnly=complete||status==="submitted";
+  const viewOnly=complete||status==="submitted"||status==="unverified";
   return {
     complete,viewOnly,
     canStart:!reason && (started||!status||status==="not_started"||status==="not-started"),

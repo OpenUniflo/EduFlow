@@ -5,6 +5,7 @@
  * or a teacher; it never changes the object identity.
  */
 export type AssignmentLifecycleStatus =
+  | "unverified"
   | "not_started"
   | "not-started"
   | "started"
@@ -30,7 +31,9 @@ export function assignmentStatusPresentation(
   status?: string,
   evaluation?: { status?: string; evaluator?: string; outcome?: string } | null
 ): AssignmentPresentation {
-  if (status === "accepted" || status === "completed" || evaluation?.outcome === "passed") {
+  if(status==="unverified")return {label:"完成依据待核对",tone:"warn",detail:"原发放或评价依据不完整，请联系教师核对。"};
+  if(status==="completed")return {label:"已完成",tone:"ok",detail:"保留原有完成记录。"};
+  if (status === "accepted" || evaluation?.outcome === "passed") {
     return { label: "已通过", tone: "ok", detail: "结果已保存。" };
   }
   if (status === "needs_revision" || evaluation?.outcome === "failed") {

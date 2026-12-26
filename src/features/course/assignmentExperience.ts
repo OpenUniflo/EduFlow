@@ -1,5 +1,6 @@
 import { coursePositions,positionReadings } from "@/features/learning/state/pointProgress";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
+import {practiceStatus} from "@/shared/learning/assignmentCompletion";
 import { assignmentEligibility } from '@/shared/learning/assignmentEligibility';
 import { editionGraph, type CourseRuntimeData } from './runtime/courseRuntime';
 import type { UserKnowledgeRecord } from '@/features/profile/types';
@@ -12,9 +13,12 @@ export function courseAssignmentEligibility(runtime: CourseRuntimeData, assignme
   const coverage = runtime.assignmentCoverages.filter(item => item.assignmentId === assignmentId);
   const nodes = new Set(runtime.curriculumCoverages.map(item => item.nodeId));
   const statuses = new Map(knowledge.map(item => [item.nodeId, item.status]));
-  const point=runtime.assignments.find(a=>a.id===assignmentId)?.pointPlacement;
+  const tasks=new Map(runtime.assignments.map(task=>[task.id,task]));
+  const point=tasks.get(assignmentId)?.pointPlacement;
+  const status=(id:string)=>practiceStatus(courseState?.assignmentStates[id],runtime.revision,tasks.get(id)?.completionCriterion);
   const edges = graph?.edges.flatMap(e=>e.relation==="prerequisite" && !e.teachingExcludedCourseIds?.includes(runtime.course.id)?[e]:[]) ?? [];
   const scope = graph && coursePositions({
+    revision:runtime.revision,taskFacts:courseState?.assignmentStates,
     readings:positionReadings(runtime.editionMap,runtime.revision,courseState?.readingResults),
     ids:[...nodes],knowledge:statuses,assignments:runtime.assignments,coverages:runtime.assignmentCoverages,
     statuses:new Map(Object.entries(courseState?.assignmentStates ?? {}).map(([id,row])=>[id,row.status])),
@@ -33,7 +37,7 @@ export function courseAssignmentEligibility(runtime: CourseRuntimeData, assignme
     published: runtime.course.lifecycle === 'published',
     coverageValid: (!point || !coverage.length) && runtime.assignments.some(item => item.id === assignmentId && item.courseId === runtime.course.id) && coverage.every(item => nodes.has(item.nodeId)),
     knowledgeStatuses: coverage.map(item => statuses.get(item.nodeId)),
-    hardDependencyStatuses: runtime.assignmentDependencies.filter(item => item.targetAssignmentId === assignmentId && item.strength === 'hard').map(item => courseState?.assignmentStates[item.sourceAssignmentId]?.status),
-    status: courseState?.assignmentStates[assignmentId]?.status,
+    hardDependencyStatuses: runtime.assignmentDependencies.filter(item => item.targetAssignmentId === assignmentId && item.strength === 'hard').map(item => status(item.sourceAssignmentId)),
+    status: status(assignmentId),
   });
 }

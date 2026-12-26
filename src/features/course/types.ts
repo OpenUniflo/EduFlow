@@ -187,10 +187,12 @@ export type FinalProjectOutcomeComposition = {
 };
 
 /** Legacy values are read-only compatibility for pre-foundation local fixtures. */
-export type UserAssignmentStatus = "not_started" | "started" | "submitted" | "accepted" | "needs_revision" | "not-started" | "in-progress" | "completed";
+export type UserAssignmentStatus = "unverified" | "not_started" | "started" | "submitted" | "accepted" | "needs_revision" | "not-started" | "in-progress" | "completed";
 export type UserAssignmentState = {
   assignmentId: string;
   status: UserAssignmentStatus;
+  completion?:import("../../shared/learning/assignmentCompletion").CompletionRule;
+  revision?:string;
   startedAt?:string;
   submittedAt?:string;
   acceptedAt?:string;

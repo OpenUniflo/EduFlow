@@ -32,7 +32,7 @@ export function computeNavigationPlan(input: NavigationEngineInput): NavigationP
       if (scoped.optional || scoped.completed) {
         return {nodeId:node.id,title:node.title,state:scoped.optional || input.knowledgeStatuses[node.id]==="mastered" ? "skipped":"learned",blockedBy:[]};
       }
-      return {nodeId:node.id,title:node.title,state:input.knowledgeStatuses[node.id] && input.knowledgeStatuses[node.id]!=="explore" ? "underway":"eligible",blockedBy:[]};
+      return {nodeId:node.id,title:node.title,state:(scoped.inProgress ?? (input.knowledgeStatuses[node.id] && input.knowledgeStatuses[node.id]!=="explore")) ? "underway":"eligible",blockedBy:[]};
     }
     const incompleteMicro = assetsForNode(input.microPaths, node.id).some((asset) => asset.required && !input.completedMicroPathIds.includes(asset.id));
     if (input.knowledgeStatuses[node.id] === "mastered" && !(input.enforceRequiredMicro && incompleteMicro)) return { nodeId: node.id, title: node.title, state: "skipped", blockedBy: [] };

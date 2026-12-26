@@ -1,5 +1,5 @@
 import {satisfiesTeachingPrerequisite, teachingGaps, type TeachingEdge} from "../../../shared/learning/teachingPrerequisites.js";
-import {meetsAssignmentRequirement,satisfiesReceipt} from "../../../shared/learning/assignmentCompletion.js";
+import {meetsAssignmentRequirement,satisfiesReceipt,practiceCriterion,practiceStatus,type CompletionRule} from "../../../shared/learning/assignmentCompletion.js";
 export {satisfiesReceipt};
 import type { UserKnowledgeStatus } from "./learningState";
 
@@ -218,7 +218,7 @@ export function positionReadings(map:{chapters:{nodes:{id:string;readingRequired
  * placements. Assessment coverage never substitutes for a practice placement. */
 export function coursePositions(input: {
   actor?:string;release?:string;revision?:string;grantedAt?:number;
-  taskFacts?:Readonly<Record<string,{submittedAt?:string;acceptedAt?:string}>>;
+  taskFacts?:Readonly<Record<string,{submittedAt?:string;acceptedAt?:string;completion?:CompletionRule;revision?:string}>>;
   readingDates?:Readonly<Record<string,string>>;
   readings?: ReadonlyMap<string,boolean>;
   ids: readonly string[];
@@ -236,12 +236,13 @@ export function coursePositions(input: {
   function add(id:string, taskId:string, required:boolean, practiceOnly:boolean) {
     const task = byId.get(taskId);
     if (!task) return;
-    const status = input.statuses.get(taskId);
+    const dates=input.taskFacts?.[taskId];
+    const status=practiceStatus({...dates,status:input.statuses.get(taskId)},input.revision,task.completionCriterion);
     const entries = tasks.get(id) ?? [];
     const prior=entries.find(entry=>entry.id===taskId);
     if(prior){prior.required ||= required;return;}
-    const dates=input.taskFacts?.[taskId];
-    entries.push({id:taskId,status,required,practiceOnly,criterion:task.completionCriterion,
+    entries.push({id:taskId,status,required,practiceOnly,criterion:practiceCriterion(task.completionCriterion,{...dates,status}),
+      unverified:status==="unverified",
       submittedAt:dates?.submittedAt?Date.parse(dates.submittedAt):undefined,
       acceptedAt:dates?.acceptedAt?Date.parse(dates.acceptedAt):undefined});
     tasks.set(id,entries);

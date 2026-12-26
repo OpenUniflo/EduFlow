@@ -13,14 +13,14 @@ import {meetsAssignmentRequirement,type CompletionCriterion} from "./assignmentC
 import { satisfiesTeachingPrerequisite } from "./teachingPrerequisites.js";
 
 export type LearnerEvidenceStatus = "explore" | "learning" | "learned" | "practicing" | "mastered";
-export type AssignmentProgressStatus = "not_started" | "started" | "submitted" | "needs_revision" | "accepted" | "completed";
+export type AssignmentProgressStatus = "unverified" | "not_started" | "started" | "submitted" | "needs_revision" | "accepted" | "completed";
 
-export type FirstSegmentMicroAsset = { required?:boolean; pendingRequired?: boolean; pathId: string; title: string; estimatedMinutes?: number };
+export type FirstSegmentMicroAsset = { started?:boolean; required?:boolean; pendingRequired?: boolean; pathId: string; title: string; estimatedMinutes?: number };
 export type FirstSegmentPracticeAsset = { assignmentId: string; title: string; estimatedMinutes?: number; available?: boolean; completionCriterion?:CompletionCriterion };
 
 export type FirstSegmentStep =
   | { id: string; kind: "micro"; nodeId: string; pathId: string; title: string; minutes?: number; status: "done" | "now" | "quiet" }
-  | { id: string; kind: "practice"; nodeId: string; assignmentId: string; title: string; minutes?: number; status: "done" | "now" | "quiet"; available?: boolean };
+  | { id: string; kind: "practice"; approved?:boolean; nodeId: string; assignmentId: string; title: string; minutes?: number; status: "done" | "now" | "quiet"; available?: boolean };
 
 export type FirstSegment = {
   steps: FirstSegmentStep[];
@@ -33,7 +33,7 @@ export type FirstSegment = {
   currentStep?: FirstSegmentStep;
 };
 
-const passedAssignments = new Set<AssignmentProgressStatus>(["accepted", "completed"]);
+const passedAssignments = new Set<AssignmentProgressStatus>(["accepted"]);
 
 export function isLearnedStatus(status: LearnerEvidenceStatus | undefined) {
   return satisfiesTeachingPrerequisite(status);
@@ -69,7 +69,8 @@ export function buildFirstSegment(input: {
       });
     }
     if (practice) {
-      const status = meetsAssignmentRequirement(input.assignmentStatusByAssignment?.get(practice.assignmentId),practice.completionCriterion) ? "done" as const : "quiet" as const;
+      const current=input.assignmentStatusByAssignment?.get(practice.assignmentId);
+      const status = meetsAssignmentRequirement(current,practice.completionCriterion) ? "done" as const : "quiet" as const;
       steps.push({
         id: `practice:${practice.assignmentId}`,
         kind: "practice",
@@ -77,6 +78,7 @@ export function buildFirstSegment(input: {
         assignmentId: practice.assignmentId,
         title: practice.title,
         available: practice.available,
+        ...(status==="done"?{approved:current==="accepted"}:{}),
         ...(practice.estimatedMinutes ? { minutes: practice.estimatedMinutes } : {}),
         status
       });
@@ -94,7 +96,11 @@ export function buildFirstSegment(input: {
   const complete = resolved.length > 0 && completedCount === resolved.length;
   const started = resolved.length > 0 && (
     completedCount > 0
-    || resolved.some((step) => step.kind === "practice" && step.status !== "quiet")
+    || resolved.some(step=>{
+      if(step.kind!=="practice")return input.microByNode.get(step.nodeId)?.started===true;
+      const status=input.assignmentStatusByAssignment?.get(step.assignmentId);
+      return !!status && status!=="not_started";
+    })
     || resolved.some((step) => {
       const status = input.knowledgeStatusByNode.get(step.nodeId);
       return Boolean(status && status !== "explore");
@@ -121,7 +127,7 @@ export type FirstSegmentSummary = {
 /** Reads only the real steps of the segment; it never adds a next or future fact. */
 export function summarizeFirstSegment(segment: FirstSegment, titlesByNode: ReadonlyMap<string, string> = new Map()): FirstSegmentSummary {
   const learned = segment.steps.filter((step): step is Extract<FirstSegmentStep, { kind: "micro" }> => step.kind === "micro" && step.status === "done");
-  const passed = segment.steps.filter((step): step is Extract<FirstSegmentStep, { kind: "practice" }> => step.kind === "practice" && step.status === "done");
+  const passed = segment.steps.filter((step): step is Extract<FirstSegmentStep, { kind: "practice" }> => step.kind === "practice" && step.status === "done" && step.approved===true);
   return {
     learnedSteps: learned.map((step) => ({ id: step.id, nodeId: step.nodeId, title: step.title || titlesByNode.get(step.nodeId) || step.nodeId })),
     passedTasks: passed.map((step) => ({ id: step.id, assignmentId: step.assignmentId, title: step.title })),

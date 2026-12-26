@@ -4,7 +4,8 @@ import { planCPreview } from "./planCPreview.js";
 import { platformDirectory } from "./courseDirectory.js";
 import { matchesDirectory } from "../../src/features/course/classroom/courseDirectory.js";
 import { createServerSupabase } from "./supabase.js";
-import {completionCriterion} from "../../src/shared/learning/assignmentCompletion.js";
+import {practiceStates} from "./platformPractice.js";
+import {completionCriterion,practiceCriterion} from "../../src/shared/learning/assignmentCompletion.js";
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
 import {assignmentFields} from "./practicePlacement.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
@@ -210,7 +211,7 @@ export async function searchMaterialContent(client: SupabaseClient, user: User, 
 export async function getAssignmentContext(client: SupabaseClient, user: User, courseId: string, assignmentId: string) {
   if (!await readableCourse(client, user, courseId)) return null;
   const edition=await learnerEdition(client,user.id,courseId);
-  const assignmentResult = edition?{data:edition.content.course_assignments.find(r=>r.id===assignmentId)??null,error:null}:await client.from("course_assignments").select("id,title,description,requirements,expected_output,acceptance_criteria,mode,workflow_template_id,practice_settings,estimated_minutes").eq("course_id", courseId).eq("id", assignmentId).maybeSingle();
+  const assignmentResult = edition?{data:edition.content.course_assignments.find(r=>r.id===assignmentId)??null,error:null}:await client.from("course_assignments").select(assignmentFields("id,title,description,requirements,expected_output,acceptance_criteria,mode,workflow_template_id,practice_settings,estimated_minutes")).eq("course_id", courseId).eq("id", assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assistant Assignment lookup");
   if (!assignment) return null;
   const [coverageResult, dependencyResult] = await Promise.all([
@@ -225,7 +226,7 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
   const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, nodes.map((row) => text(row, "id")), courseId);
   const [attempts, stateResult] = await Promise.all([
     allRows(client.from("learning_attempts").select("id,attempt_number,submitted_at,withdrawn_at,withdrawal_source").eq("user_id", user.id).eq("course_id", courseId).eq("assignment_id", assignmentId).order("attempt_number", { ascending: false }), "Assistant Assignment Attempts"),
-    client.from("user_assignment_states").select("status,submitted_at,accepted_at").eq("user_id", user.id).eq("course_id", courseId).eq("assignment_id", assignmentId).maybeSingle()
+    practiceStates(client,user.id,courseId,edition)
   ]);
   const attemptIds = attempts.map((row) => text(row, "id"));
   const resultRows: Row[] = [];
@@ -236,7 +237,7 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
   }
   const latestResult = new Map<string, Row>();
   for (const row of resultRows) if (!latestResult.has(text(row, "attempt_id"))) latestResult.set(text(row, "attempt_id"), row);
-  const state = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Assistant Assignment state");
+  const state=stateResult.find(row=>row.assignment_id===assignmentId);
   const mySubmissions = attempts.map((row) => ({
     attemptId: text(row, "id"), attemptNumber: Number(row.attempt_number), submittedAt: text(row, "submitted_at"),
     withdrawn: row.withdrawn_at != null,
@@ -246,14 +247,14 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
   }));
   return {
     revision:edition?.revision,
-    assignment: { ...definitionContext(assignment.practice_settings),id: text(assignment, "id"), courseId, title: text(assignment, "title"), description: limitText(assignment.description), requirements: assignment.requirements, expectedOutput: text(assignment, "expected_output"), acceptanceCriteria: assignment.acceptance_criteria, mode: text(assignment, "mode"), workflowTemplateId: optionalText(assignment, "workflow_template_id"), estimatedMinutes: assignment.estimated_minutes == null ? undefined : Number(assignment.estimated_minutes) },
+    assignment: { completionCriterion:practiceCriterion(assignment.completion_criterion,state),...definitionContext(assignment.practice_settings),id: text(assignment, "id"), courseId, title: text(assignment, "title"), description: limitText(assignment.description), requirements: assignment.requirements, expectedOutput: text(assignment, "expected_output"), acceptanceCriteria: assignment.acceptance_criteria, mode: text(assignment, "mode"), workflowTemplateId: optionalText(assignment, "workflow_template_id"), estimatedMinutes: assignment.estimated_minutes == null ? undefined : Number(assignment.estimated_minutes) },
     knowledgeCoverage: coverage,
     knowledge: nodes.map((row) => ({ ...row, title: displayTitles.get(text(row, "id")) ?? text(row, "title") })),
     directAssignmentDependencies: dependencies,
     mySubmissions,
     submissionSummary: summarizeAssignmentAttempts(mySubmissions),
     assignmentState: state ? { status: text(state, "status"), submittedAt: optionalText(state, "submitted_at"), acceptedAt: optionalText(state, "accepted_at") } : undefined,
-    distinction: "AssignmentDependency is a course teaching/execution prerequisite and is not a KnowledgeEdge. Use submissionSummary for counts; mySubmissions is the full owned record and every item has a withdrawn flag."
+    distinction: "AssignmentDependency is a course teaching/execution prerequisite and is not a KnowledgeEdge. Use submissionSummary for counts; mySubmissions is history with a withdrawn flag. Only assignmentState may establish current progress. Unverified means completion is undetermined."
   };
 }
 

@@ -1,7 +1,8 @@
+import {practiceStates,practiceFactsById} from "./platformPractice.js";
 import {learnerEdition} from "./platformEdition.js";
 import {planCPreview} from "./planCPreview.js";
 import {readSegmentMicro} from "./segmentMicro.js";
-import {completionCriterion} from "../../src/shared/learning/assignmentCompletion.js";
+import {practiceCriterion} from "../../src/shared/learning/assignmentCompletion.js";
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
 import {assignmentFields,allowedPracticePoints} from "./practicePlacement.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -27,7 +28,7 @@ export async function readCourseSegment(client: SupabaseClient, userId: string, 
     planCPreview() ? [] : allRows(client.from("micro_learning_paths").select("id,knowledge_id,title,estimated_minutes").eq("course_id", courseId).eq("status", "published").eq("mode", "learn").order("id"), "Segment Micro paths"),
     edition?.content.course_assignments ?? allRows(client.from("course_assignments").select(assignmentFields("id,title,estimated_minutes,display_order")).eq("course_id", courseId).order("display_order").order("id"), "Segment Assignments"),
     edition?.content.assignment_coverages ?? allRows(client.from("assignment_coverages").select("assignment_id,node_id,required").eq("course_id", courseId).order("assignment_id").order("id"), "Segment Assignment coverages"),
-    allRows(client.from("user_assignment_states").select("assignment_id,status").eq("user_id", userId).eq("course_id", courseId).order("assignment_id"), "Segment learner Assignments"),
+    practiceStates(client,userId,courseId,edition),
     edition?.content.curriculum_chapters ?? allRows(client.from("curriculum_chapters").select("id,display_order").eq("course_id", courseId).order("display_order").order("id"), "Segment chapters"),
     edition?.content.assignment_dependencies ?? allRows(client.from("assignment_dependencies").select("source_assignment_id,target_assignment_id,strength").eq("course_id", courseId).order("id"), "Segment Assignment dependencies")
   ]);
@@ -49,12 +50,13 @@ export async function readCourseSegment(client: SupabaseClient, userId: string, 
   ]);
   const statusByNode = new Map(knowledge.map((row) => [text(row, "node_id"), text(row, "status") as LearnerEvidenceStatus]));
   const assignmentStatus = new Map(assignmentStates.map((row) => [text(row, "assignment_id"), text(row, "status") as AssignmentProgressStatus]));
+  const facts=practiceFactsById(assignmentStates);
   const routeAssignments = projectRouteAssignments({
     orderedNodeIds,
     pendingMicroNodes:new Set([...microByNode].filter(([,m])=>"pendingRequired" in m && m.pendingRequired).map(([id])=>id)),
-    accessiblePoints:assignments.some(row=>row.point_placement) ? await allowedPracticePoints(client,userId,courseId) : undefined,
+    accessiblePoints:assignments.some(row=>row.point_placement) ? await allowedPracticePoints(client,userId,courseId,{edition,states:assignmentStates}) : undefined,
     assignments: assignments.map((row) => ({
-      pointPlacement:practicePlacement(row.point_placement),completionCriterion:completionCriterion(row.completion_criterion),
+      pointPlacement:practicePlacement(row.point_placement),completionCriterion:practiceCriterion(row.completion_criterion,facts[String(row.id)]),
       assignmentId: text(row, "id"), title: text(row, "title"), order: Number(row.display_order),
       estimatedMinutes: row.estimated_minutes == null ? undefined : Number(row.estimated_minutes)
     })),
