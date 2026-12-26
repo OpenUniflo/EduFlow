@@ -5,7 +5,7 @@ import { obj, caseSchema, sameCaseInput } from "../../workflow/domain/v2/files.j
 import { validateSchemaValue } from "../../workflow/domain/v2/validation.js";
 import { maxPackageBytes, portablePackage, type WorkflowPackage } from "../../workflow/domain/v2/workflowPackage.js";
 import { stableJson } from "./assessment.js";
-import {caseSelectionComplete,sameInput,type PracticeRun,type PracticeTask} from "./model.js";
+import {caseSelectionComplete,minimumCaseProofs,sameInput,type PracticeRun,type PracticeTask} from "./model.js";
 
 export const declaration=z.strictObject({
   caseId:z.string().min(1).max(100),runId:z.uuid(),name:z.string().min(1).max(120),
@@ -70,7 +70,6 @@ export function caseDeclarations(task:PracticeTask,work:Pick<WorkArtifact,"workf
   runs:readonly PracticeRun[],inputs:Record<string,string>,releaseId:string,selection:FieldSelection=new Set()){
   if(task.submissionMode!=="runs" && !projectedDelivery(task.submissionMode))return;
   const candidates=new Map<string,RunDeclaration>();
-  const latest=new Map<string,RunDeclaration>();
   const samples=new Map(requiredCases(task).map(c=>[c.id,c]));
   for(const row of [...runs].sort((a,b)=>Date.parse(b.finishedAt)-Date.parse(a.finishedAt))){
     const def=row.document.definition;
@@ -81,14 +80,8 @@ export function caseDeclarations(task:PracticeTask,work:Pick<WorkArtifact,"workf
        candidates.has(row.runId))continue;
     const proof={caseId:row.caseId,name:sample.name,revision:def.revision,runId:row.runId,output:null};
     candidates.set(row.runId,proof);
-    if(!latest.has(row.caseId))latest.set(row.caseId,proof);
   }
-  const selected=new Set(latest.values());
-  for(const candidate of candidates.values()){
-    if(selected.size>=task.minimumRuns)break;
-    selected.add(candidate);
-  }
-  const proofs=[...selected];
+  const {proofs,latest}=minimumCaseProofs(candidates,task.minimumRuns);
   if(task.submissionMode==="results" && caseSelectionComplete(task,proofs,()=>true)){
     for(const row of latest.values()){
       const run=runs.find(r=>r.runId===row.runId)!;

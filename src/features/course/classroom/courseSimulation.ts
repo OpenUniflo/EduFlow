@@ -130,7 +130,12 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PreviewTask[],c
     });
     const selected=Object.fromEntries(inputChecks.filter(row=>!row.reason).map(row=>[row.link.input,true]));
     const operation=practiceOperations(access,links,task.submissionMode,selected);
-    return {...access,inputChecks,canReview:canReview(task),canRun:operation.canRun,canPrepareSubmit:operation.canPrepareSubmit,canSubmit:operation.canSubmit,
+    const answerInputs=task.mode==="instruction"?inputChecks.flatMap(({link,reason})=>{
+      const example=states?.[link.input];
+      return !reason && typeof example==="object" && example.value?[example.value]:[];
+    }):[];
+    return {...access,inputChecks,answerInputs,started:!!row?.started,status:row?.latest?.status,platform:scope?.platform,
+      canReview:canReview(task),canRun:operation.canRun,canPrepareSubmit:operation.canPrepareSubmit,canSubmit:operation.canSubmit,
       missingInputs:operation.run.missing.map(link=>link.input),
       missingSubmissionInputs:operation.receipt.missing.map(link=>link.input),
       inputReasons:inputChecks.filter(item=>operation.run.missing.includes(item.link))

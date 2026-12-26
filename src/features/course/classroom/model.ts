@@ -174,6 +174,19 @@ export function practiceMetrics(runs: PracticeRun[]): PracticeMetrics {
       : 0,
   };
 }
+// Candidates are newest first and already limited to one work, binding
+// and revision. Extra proofs fill the minimum without displacing a case.
+export function minimumCaseProofs<T extends {caseId:string}>(candidates:ReadonlyMap<string,T>,minimumRuns:number){
+  const latest=new Map<string,T>();
+  for(const row of candidates.values())if(!latest.has(row.caseId))latest.set(row.caseId,row);
+  const selected=new Set(latest.values());
+  for(const candidate of candidates.values()){
+    if(selected.size>=minimumRuns)break;
+    selected.add(candidate);
+  }
+  return {proofs:[...selected],latest};
+}
+
 /** Coverage and the minimum number of distinct runs are independent.
  * Adapters also verify the launch context or compare the historical case input. */
 export function caseSelectionComplete<T extends {caseId:string;runId:string}>(

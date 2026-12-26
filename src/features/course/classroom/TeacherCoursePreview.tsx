@@ -75,7 +75,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     frozen={frozen?{id:frozen.releaseId,className:className??"班级",roundNumber:frozen.roundNumber}:undefined}
     catalogVersion={plan?.source==="catalog"?String(plan.revision):undefined}
     picker={frozen && <SimulationOriginals task={frozen} issues={issued?.issues} facts={facts} change={set}/>}
-    simulation={eligibility(task)} close={()=>inspect(key)}/>;
+    simulation={eligibility(task)} change={status=>setPractice(task.id,status)} close={()=>inspect(key)}/>;
   return <main className="cw-page cw-course cw-class-course">
     {params.has("task") && !task && <p role="alert">这版课程中找不到可预览的任务，请检查任务位置和发放范围。</p>}
     <ClassCourseCanvas courseId={id} memory={memory} studentView back={back} backLabel="编辑" backTo="/teaching"

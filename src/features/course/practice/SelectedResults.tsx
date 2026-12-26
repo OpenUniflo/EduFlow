@@ -24,7 +24,7 @@ export function SelectedResults({receipt}:{receipt:SelectedResultReceipt}){
 }
 
 export function ResultChoices({task,runs,selected,change}:{
-  task:PracticeSettings;runs:readonly PracticeRun[];selected:FieldSelection;change(value:Set<string>):void;
+  task:PracticeSettings;runs:readonly Pick<PracticeRun,"runId"|"caseId"|"finishedAt"|"output">[];selected:FieldSelection;change(value:Set<string>):void;
 }){
   const fields=task.resultFields??[];
   if(!fields.length)return null;
