@@ -15,7 +15,10 @@ import { satisfiesTeachingPrerequisite } from "./teachingPrerequisites.js";
 export type LearnerEvidenceStatus = "explore" | "learning" | "learned" | "practicing" | "mastered";
 export type AssignmentProgressStatus = "unverified" | "not_started" | "started" | "submitted" | "needs_revision" | "accepted" | "completed";
 
-export type FirstSegmentMicroAsset = { started?:boolean; required?:boolean; pendingRequired?: boolean; pathId: string; title: string; estimatedMinutes?: number };
+export type FirstSegmentMicroAsset = {
+  started?:boolean; required?:boolean; pendingRequired?:boolean; pathId?:string; title?:string; estimatedMinutes?:number;
+  issue?:"unknown"|"unavailable";courseRevision?:string;facts?:readonly (Partial<import("./courseLearnPaths").IssuedMicroPath> & {id:string;required:boolean;complete?:boolean})[];
+};
 export type FirstSegmentPracticeAsset = { assignmentId: string; title: string; estimatedMinutes?: number; available?: boolean; completionCriterion?:CompletionCriterion };
 
 export type FirstSegmentStep =
@@ -52,18 +55,20 @@ export function buildFirstSegment(input: {
 }): FirstSegment {
   const steps: FirstSegmentStep[] = [];
   let boundaryNodeId: string | undefined;
+  let missing=false;
 
   for (const nodeId of input.orderedNodeIds) {
     const micro = input.microByNode.get(nodeId);
     const practice = input.practiceByNode.get(nodeId);
-    if (micro && micro.required!==false) {
+    if(micro?.issue){missing=true;break;}
+    if (micro?.pathId && micro.required!==false) {
       const status = !micro.pendingRequired && ((micro.required===true && micro.pendingRequired===false) || isLearnedStatus(input.knowledgeStatusByNode.get(nodeId))) ? "done" as const : "quiet" as const;
       steps.push({
         id: `micro:${micro.pathId}`,
         kind: "micro",
         nodeId,
         pathId: micro.pathId,
-        title: micro.title,
+        title: micro.title??nodeId,
         ...(micro.estimatedMinutes ? { minutes: micro.estimatedMinutes } : {}),
         status
       });
@@ -93,7 +98,7 @@ export function buildFirstSegment(input: {
   const currentIndex = candidate?.kind === "practice" && candidate.available === false ? -1 : firstOpen;
   if (currentIndex >= 0) resolved[currentIndex] = { ...resolved[currentIndex], status: "now" };
   const completedCount = resolved.filter((step) => step.status === "done").length;
-  const complete = resolved.length > 0 && completedCount === resolved.length;
+  const complete = !missing && resolved.length > 0 && completedCount === resolved.length;
   const started = resolved.length > 0 && (
     completedCount > 0
     || resolved.some(step=>{

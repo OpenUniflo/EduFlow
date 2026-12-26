@@ -1,4 +1,5 @@
 import { issuedMicroAccess } from "../_lib/issuedMicroAccess.js";
+import {issuedMicro,permitsIssuedPath} from "../_lib/issuedMicro.js";
 import { currentMicroProgress } from "../_lib/currentMicro.js";
 import { planCPreview } from "../_lib/planCPreview.js";
 import { z } from "zod";
@@ -37,10 +38,15 @@ function mapProgress(row: Row) {
 
 export default handleApi(async (request: VercelRequest, response: VercelResponse) => {
   const { client, user } = await createOptionalUserSupabase(request);
-  async function authorizePath(course:string,point:string,path:string,issued:boolean,observation=false) {
+  async function authorizePath(course:string,point:string,path:string,revision:number,issued:boolean,mode:unknown,observation=false) {
     if(!user)throw new ApiError(401,"unauthorized","请先登录。");
     if(issued && planCPreview()) return issuedMicroAccess(createServerSupabase(),user.id,course,point,path);
     try {
+      if(planCPreview() && mode==="learn"){
+        const scope=(await issuedMicro(client,user.id,course)).find(row=>row.pointId===point);
+        if(!permitsIssuedPath(scope,path,revision))
+          throw new ApiError(409,"micro_edition_changed","这份小练习不属于当前可用的课程版本。");
+      }
       if(observation) {
         if(planCPreview())await requirePersonalCourseRouteKnowledge(client,user.id,course,point);
         else await requireCourseKnowledge(client,course,point);
@@ -60,12 +66,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       kind:z.enum(["enter","hidden","resume","explanation","leave"])}).parse(request.body);
     if (event.expectedUserId && event.expectedUserId !== user.id) throw new ApiError(403,"observation_owner_changed","学习账号已切换");
     if (event.activeMs !== undefined && event.activeMs > event.visibleMs) throw new ApiError(400,"invalid_active_time","活跃时长超出可见时长");
-    const path = await client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths").select("course_id,knowledge_id,class_edition").eq("status","published")
+    const path = await client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths").select("course_id,knowledge_id,class_edition,mode").eq("status","published")
       .eq("id",event.pathId).eq("revision",event.revision).maybeSingle();
     const source = dataOrThrow(path.data,path.error,"Observation resource");
     if (!source) throw new ApiError(404,"path_unavailable","Unavailable activity");
     const courseId = event.courseId ?? source.course_id;
-    if (courseId) await authorizePath(courseId,source.knowledge_id,event.pathId,source.class_edition===true,true);
+    if (courseId) await authorizePath(courseId,source.knowledge_id,event.pathId,event.revision,source.class_edition===true,source.mode,true);
     if (source.course_id && courseId !== source.course_id) {
       const ref = await client.from("personal_course_micro_references").select("id")
         .eq("id",event.pathId).eq("course_id",courseId).eq("owner_user_id",user.id).maybeSingle();
@@ -101,20 +107,21 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
   if (request.method === "GET") {
-    const [paths, units, steps, pathProgress, unitProgress, refs] = await Promise.all([
+    const [paths, units, steps, pathProgress, unitProgress, refs, issued] = await Promise.all([
       allRows(client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths").select("*").eq("status","published").order("id"), "Micro paths query"),
       allRows(client.from("micro_units").select("*").order("path_id").order("position").order("id"), "Micro units query"),
       allRows(client.from("micro_steps").select("*").order("unit_id").order("position").order("id"), "Micro steps query"),
       user ? allRows(client.from("user_micro_path_progress").select("*").eq("user_id",user.id).order("path_id"), "Micro path progress query") : [],
       user ? allRows(client.from("user_micro_unit_progress").select("*").eq("user_id",user.id).order("unit_id"), "Micro unit progress query") : [],
-      user ? allRows(client.from("personal_course_micro_references").select("course_id,id").eq("owner_user_id",user.id).order("course_id").order("id"), "Personal course resources") : []
+      user ? allRows(client.from("personal_course_micro_references").select("course_id,id").eq("owner_user_id",user.id).order("course_id").order("id"), "Personal course resources") : [],
+      user ? issuedMicro(client,user.id) : []
     ]);
     const unitsByPath = indexRows(units, "path_id");
     const stepsByUnit = indexRows(steps, "unit_id");
     const references = indexRows(refs, "id");
     if(user && planCPreview()) await currentMicroProgress(createServerSupabase(),user.id,pathProgress,unitProgress);
     json(response, 200, {
-      ...(planCPreview() ? {viewer:user?.id??null} : {}),
+      ...(planCPreview() ? {viewer:user?.id??null,issued} : {}),
       paths: paths.map((path) => ({
         ...(path.class_edition===true ? {classEdition:true} : {}),
         revision: Number(path.revision),
@@ -181,7 +188,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const run=await client.from('edge_action_runs').select('id').eq('id',body.actionRunId).eq('user_id',user.id).eq('course_id',effectiveCourse).eq('micro_path_id',body.pathId).maybeSingle();
       if(!dataOrThrow(run.data,run.error,'Micro Action start')) throw new ApiError(404,'micro_action_unavailable','小练习执行记录不匹配。');
     }
-    const authorization = user && effectiveCourse ? body.actionRunId ? await requireActionMicroEligibility(client,user.id,effectiveCourse,text(path,"knowledge_id"),true,body.actionRunId) : await authorizePath(effectiveCourse,text(path,"knowledge_id"),body.pathId,path.class_edition===true) : null;
+    const authorization = user && effectiveCourse ? body.actionRunId ? await requireActionMicroEligibility(client,user.id,effectiveCourse,text(path,"knowledge_id"),true,body.actionRunId) : await authorizePath(effectiveCourse,text(path,"knowledge_id"),body.pathId,Number(path.revision),path.class_edition===true,path.mode) : null;
     if (body.contextCourseId) {
       if (!user) await requireCourseKnowledge(client, body.contextCourseId, text(path, "knowledge_id"));
       if (pathCourseId && pathCourseId !== body.contextCourseId) await requireReference(body.contextCourseId);
@@ -225,7 +232,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const runResult = await client.from('edge_action_runs').select('id').eq('id', body.actionRunId).eq('user_id', user.id).eq('course_id', effectiveCourseId).eq('micro_path_id', body.pathId).maybeSingle();
       if (!dataOrThrow(runResult.data, runResult.error, 'Micro action context')) throw new ApiError(404, 'micro_action_unavailable', '该小练习执行记录不存在。');
       authorization = await requireActionMicroEligibility(client, user.id, effectiveCourseId, text(path, 'knowledge_id'), true, body.actionRunId);
-    } else if (user) authorization = await authorizePath(effectiveCourseId,text(path,"knowledge_id"),body.pathId,path.class_edition===true);
+    } else if (user) authorization = await authorizePath(effectiveCourseId,text(path,"knowledge_id"),body.pathId,Number(path.revision),path.class_edition===true,path.mode);
     else await requireCourseKnowledge(client, effectiveCourseId, text(path, "knowledge_id"));
     if(pathCourseId && pathCourseId !== effectiveCourseId) await requireReference(effectiveCourseId!);
   }

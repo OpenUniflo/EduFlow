@@ -31,7 +31,8 @@ export function courseAssignmentEligibility(runtime: CourseRuntimeData, assignme
   return assignmentEligibility({
     positionIssue:!point&&!coverage.length?"missing":(point && (coverage.length||!nodes.has(point.nodeId)) ||
       coverage.some(c=>!nodes.has(c.nodeId)))?"damaged":undefined,
-    pendingMicro,
+    pendingMicro:pendingMicro || !!scope && (point ? !!scope.positions.get(point.nodeId)?.microDue :
+      coverage.some(row=>scope.positions.get(row.nodeId)?.microIssue)),
     blocked:unresolved || (point ? scope?.blocked.has(point.nodeId) : coverage.some(c=>scope?.blocked.has(c.nodeId))),
     verifiedPracticePoint:!!point && !unresolved && reachable?.has(point.nodeId) && graph?.nodes.some(n=>n.id===point.nodeId && n.status==="active"),
     published: runtime.course.lifecycle === 'published',

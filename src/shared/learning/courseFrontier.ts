@@ -13,9 +13,11 @@ export function courseFrontier<T extends FrontierPoint>(points:readonly T[]){
   return {current,waiting,complete:!unfinished.length};
 }
 
-export function operationWait(point:{microDue:boolean;readingDue:boolean;pending:boolean;review:boolean;unverified?:boolean;
+export function operationWait(point:{microDue:boolean;microIssue?:"unknown"|"unavailable";readingDue:boolean;pending:boolean;review:boolean;unverified?:boolean;
   missingTasks:readonly string[]},ready:(id:string)=>boolean):CourseWait|undefined{
-  if(point.readingDue || point.microDue || point.missingTasks.some(ready))return;
+  if(point.readingDue)return;
+  if(point.microIssue)return point.microIssue==="unknown"?"unverified":"unavailable";
+  if(point.microDue || point.missingTasks.some(ready))return;
   if(point.pending)return "issue";
   if(point.unverified)return "unverified";
   if(point.review)return "review";

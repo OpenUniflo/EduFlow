@@ -4,7 +4,7 @@ import {assistantEvaluation} from "./assistantEvaluation.js";
 import {learnerEdition} from "./platformEdition.js";
 import { currentMicroProgress } from "./currentMicro.js";
 import { createServerSupabase } from "./supabase.js";
-import { readSegmentMicro } from "./segmentMicro.js";
+import { courseMicroScope } from "./segmentMicro.js";
 import {planCPreview} from "./planCPreview.js";
 import {readCourseSegment} from "./firstSegmentRead.js";
 import {allowedPracticePoints,selectedCoursePoints} from "./practicePlacement.js";
@@ -145,9 +145,10 @@ async function buildRouteCard(client: SupabaseClient, user: User, courseId: stri
 async function resolveMicroPath(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "micro" }>) {
   const {courseId,knowledgeId}=input;
   let pathId=input.pathId;
-  if (!pathId && courseId && planCPreview()) {
-    pathId=(await readSegmentMicro(client,user.id,courseId,[knowledgeId])).get(knowledgeId)?.pathId;
-    if (!pathId) return null;
+  if (courseId && planCPreview()) {
+    const scope=await courseMicroScope(client,user.id,courseId,[knowledgeId]);
+    pathId??=scope.micro.get(knowledgeId)?.pathId;
+    if (!pathId || !scope.microPaths.some(path=>path.id===pathId)) return null;
   }
   let query=client.from(planCPreview()?"learner_micro_paths":"micro_learning_paths")
     .select("id,knowledge_id,course_id,title,description,estimated_minutes,mode,status,scope")

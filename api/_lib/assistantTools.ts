@@ -45,7 +45,7 @@ export function createAssistantTools(client: SupabaseClient, user: User, context
           return attempt ? readPracticeReview(client, user.id, attempt.id as string) : undefined;
         })() : undefined,
         assignment: context.courseId && context.assignmentId ? await getAssignmentContext(client, user, context.courseId, context.assignmentId) : undefined,
-        micro: context.microPathId ? await getMicroContext(client, user, context.microPathId, context.microUnitId, context.microStepId) : undefined,
+        micro: context.microPathId ? await getMicroContext(client, user, context.microPathId, context.microUnitId, context.microStepId, context.actionRunId?undefined:context.courseId) : undefined,
         learner: await getLearnerState(client, user, context.knowledgeId, context.courseId)
       }))().catch((error) => ({ error: { code: "tool_failed", message: error instanceof Error ? error.message : "Tool failed" } }))
     })

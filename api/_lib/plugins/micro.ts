@@ -26,7 +26,7 @@ export const microPlugin: AssistantPlugin = {
     getMicroContext: tool({
       description: "Read one published 小练习's real units and steps, including which Course it belongs to. Use it before describing or nominating a specific 小练习.",
       inputSchema: z.object({ pathId: assistantToolId, unitId: assistantToolId.optional(), stepId: assistantToolId.optional() }),
-      execute: ({ pathId, unitId, stepId }: { pathId: string; unitId?: string; stepId?: string }) => safeTool(() => getMicroContext(client, user, pathId, unitId, stepId))
+      execute: ({ pathId, unitId, stepId }: { pathId: string; unitId?: string; stepId?: string }) => safeTool(() => getMicroContext(client, user, pathId, unitId, stepId, context.actionRunId?undefined:context.courseId))
     })
   })
 };

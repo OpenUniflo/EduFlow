@@ -178,7 +178,7 @@ export function buildHomeCourseProjection(input: {
       order: chapter.order,
       displayNumber: displayNumberById.get(chapter.id) ?? 0,
       nodeIds,
-      microCount: nodeIds.filter((nodeId) => microByNode.has(nodeId)).length,
+      microCount: nodeIds.filter((nodeId) => microByNode.get(nodeId)?.pathId).length,
       learnedCount: nodeIds.filter(id=>completedIds.has(id)).length
     };
   });

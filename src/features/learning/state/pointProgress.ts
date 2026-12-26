@@ -227,7 +227,8 @@ export function coursePositions(input: {
     completionCriterion?:"submitted"|"accepted" }[];
   statuses: ReadonlyMap<string,string>;
   coverages: readonly { nodeId:string; assignmentId:string; required?:boolean }[];
-  micro: ReadonlyMap<string,{required?:boolean;pendingRequired?:boolean;started?:boolean;facts?:readonly PathFact[]}>;
+  micro: ReadonlyMap<string,{required?:boolean;pendingRequired?:boolean;started?:boolean;facts?:readonly PathFact[];
+    issue?:"unknown"|"unavailable";courseRevision?:string}>;
   edges: readonly TeachingEdge[];
 }) {
   const tasks = new Map<string,TaskFact[]>();
@@ -275,8 +276,10 @@ export function coursePositions(input: {
       paths:path?.facts??(path?[{id,required:path.required!==false,started:path.started,
         complete:path.pendingRequired===false || (path.pendingRequired===undefined && satisfiesTeachingPrerequisite(knowledge))}]:[]),
     });
-    if (result.complete) completed.add(id);
-    return [id,result] as const;
+    const microIssue=path?.courseRevision && input.revision && path.courseRevision!==input.revision
+      ? "unknown" as const : path?.issue;
+    if (result.complete && !microIssue) completed.add(id);
+    return [id,microIssue ? {...result,microIssue,complete:false,optional:false,microDue:true,times:undefined}:{...result,microIssue}] as const;
   }));
   // External graph edges do not create a hidden requirement. The server
   // passes only explicitly authorized external prerequisites when applicable.

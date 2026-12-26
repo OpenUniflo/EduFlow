@@ -42,7 +42,7 @@ export async function readCourseSegment(client: SupabaseClient, userId: string, 
   const [knowledge,microByNode] = await Promise.all([
     fetchNavigationRowsByChunks(orderedNodeIds,ids=>client.from("user_knowledge_states")
       .select("node_id,status").eq("user_id",userId).in("node_id",ids).order("node_id"), "Segment learner Knowledge"),
-    planCPreview() ? readSegmentMicro(client,userId,courseId,orderedNodeIds) : new Map(micros.map((row) => [text(row, "knowledge_id"), {
+    planCPreview() ? readSegmentMicro(client,userId,courseId,orderedNodeIds,edition?.revision) : new Map(micros.map((row) => [text(row, "knowledge_id"), {
     pathId: text(row, "id"),
     title: text(row, "title"),
     ...(Number(row.estimated_minutes) > 0 ? { estimatedMinutes: Number(row.estimated_minutes) } : {})

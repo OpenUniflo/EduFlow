@@ -29,9 +29,9 @@ export async function routePointAccess(client:SupabaseClient,userId:string,cours
     edition?.content.assignment_coverages ?? allRows(client.from("assignment_coverages").select("assignment_id,node_id,required")
       .eq("course_id",courseId).order("id"),"Practice coverage"),
     read?.states??practiceStates(client,userId,courseId,edition),
-    readSegmentMicro(client,userId,courseId,ids),
+    readSegmentMicro(client,userId,courseId,ids,edition?.revision),
   ]);
-  return coursePositions({ readings:await editionReadings(userId,edition),
+  return coursePositions({ revision:edition?.revision,readings:await editionReadings(userId,edition),
     ids, edges:route.prerequisiteEdges, micro,taskFacts:practiceFactsById(statuses),
     knowledge:new Map(states.map(row=>[String(row.node_id),String(row.status)])),
     statuses:new Map(statuses.map(row=>[String(row.assignment_id),String(row.status)])),

@@ -4,6 +4,7 @@ import { planCPreview } from "./planCPreview.js";
 import { platformDirectory } from "./courseDirectory.js";
 import { matchesDirectory } from "../../src/features/course/classroom/courseDirectory.js";
 import { createServerSupabase } from "./supabase.js";
+import {issuedMicro,permitsIssuedPath} from "./issuedMicro.js";
 import {practiceStates} from "./platformPractice.js";
 import {completionCriterion,practiceCriterion} from "../../src/shared/learning/assignmentCompletion.js";
 import {practicePlacement} from "../../src/shared/learning/practicePlacement.js";
@@ -259,7 +260,7 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
 }
 
 export async function searchMicro(client: SupabaseClient, user: User, input: { query?: string; knowledgeId?: string; courseId?: string }) {
-  let pathQuery = publicPaths(client,"id,knowledge_id,course_id,title,description,estimated_minutes,mode,status,scope")
+  let pathQuery = publicPaths(client,"id,revision,knowledge_id,course_id,title,description,estimated_minutes,mode,status,scope")
     .eq("status", "published").eq("mode", "learn").limit(300);
   if (input.knowledgeId) pathQuery = pathQuery.eq("knowledge_id", input.knowledgeId);
   const pathResult = await pathQuery;
@@ -277,7 +278,10 @@ export async function searchMicro(client: SupabaseClient, user: User, input: { q
     .filter((row) => text(row, "lifecycle") === "published" || ["teacher", "admin"].includes(role))
     .map((row) => [text(row, "id"), text(row, "title")]));
   const currentCourseId = input.courseId;
-  const visible = matched.filter((row) => row.course_id == null || visibleCourses.has(text(row, "course_id")));
+  const issued = new Map(currentCourseId?(await issuedMicro(client,user.id,currentCourseId)).map(item=>[item.pointId,item]):[]);
+  const visible = matched.filter(row=>(row.course_id == null || visibleCourses.has(text(row,"course_id"))) &&
+    (row.course_id && row.course_id!==currentCourseId ||
+      permitsIssuedPath(issued.get(text(row,"knowledge_id")),text(row,"id"),Number(row.revision))));
   const nodeIds = [...new Set(visible.map((row) => text(row, "knowledge_id")))];
   let nodeRows: Row[] = [];
   if (nodeIds.length) {
@@ -302,7 +306,8 @@ export async function searchMicro(client: SupabaseClient, user: User, input: { q
         estimatedMinutes: row.estimated_minutes == null ? undefined : Number(row.estimated_minutes),
         courseId,
         courseTitle: courseId ? visibleCourses.get(courseId) : "未归属课程",
-        inCurrentCourse: Boolean(currentCourseId && courseId === currentCourseId),
+        inCurrentCourse: Boolean(currentCourseId && (courseId === currentCourseId ||
+          !courseId && issued.has(text(row,"knowledge_id")))),
         scope: text(row, "scope")
       };
     }),
@@ -310,13 +315,17 @@ export async function searchMicro(client: SupabaseClient, user: User, input: { q
   };
 }
 
-export async function getMicroContext(client: SupabaseClient, user: User, pathId: string, unitId?: string, stepId?: string) {
-  const pathResult = await publicPaths(client,"id,knowledge_id,course_id,scope,title,description,mode,estimated_minutes,required,status").eq("id", pathId).eq("status", "published").maybeSingle();
+export async function getMicroContext(client: SupabaseClient, user: User, pathId: string, unitId?: string, stepId?: string, courseId?: string) {
+  const pathResult = await publicPaths(client,"id,revision,knowledge_id,course_id,scope,title,description,mode,estimated_minutes,required,status").eq("id", pathId).eq("status", "published").maybeSingle();
   const path = dataOrThrow(pathResult.data as Row | null, pathResult.error, "Assistant Micro path lookup");
   if (!path) return null;
   const pathCourseId = optionalText(path, "course_id");
   const pathCourse = pathCourseId ? await readableCourse(client, user, pathCourseId) : null;
   if (pathCourseId && !pathCourse) return null;
+  if(courseId && path.mode==="learn"){
+    const issued=(await issuedMicro(client,user.id,courseId)).find(point=>point.pointId===path.knowledge_id);
+    if(!permitsIssuedPath(issued,pathId,Number(path.revision)))return null;
+  }
   const courseTitle = optionalText(pathCourse ?? {}, "title") ?? "未归属课程";
   const unitsResult = await client.from("micro_units").select("id,title,description,position,estimated_minutes,required").eq("path_id", pathId).order("position");
   let units = dataOrThrow(unitsResult.data as Row[] | null, unitsResult.error, "Assistant Micro unit lookup");

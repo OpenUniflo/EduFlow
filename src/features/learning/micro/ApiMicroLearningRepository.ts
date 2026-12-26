@@ -1,3 +1,4 @@
+import {selectCourseLearnPath,type IssuedMicroPoint} from "@/shared/learning/courseLearnPaths";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {MicroPendingError,sendVersionedMicro} from "./microOutbox";
 import { apiRequest } from "@/shared/api/apiClient";
@@ -8,10 +9,12 @@ import { browserFirstRelease } from "@/shared/browser/release";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { isMicroReviewSubmissionCorrect, type H5PContentDescriptor, type MicroLearningPath, type MicroLearningRepository, type MicroLearningSubmission, type MicroPathProgress, type MicroUnitProgress } from "./microLearning";
 
-type Payload = { viewer?:string|null; paths: MicroLearningPath[]; pathProgress: MicroPathProgress[]; unitProgress: MicroUnitProgress[] };
+type Payload = { issued?:IssuedMicroPoint[]; viewer?:string|null; paths: MicroLearningPath[]; pathProgress: MicroPathProgress[]; unitProgress: MicroUnitProgress[] };
 
 export class ApiMicroLearningRepository implements MicroLearningRepository {
   private paths: MicroLearningPath[] = [];
+  private issued=new Map<string,IssuedMicroPoint>();
+  issuedPoint(courseId:string,pointId:string) {return this.issued.get(JSON.stringify([courseId,pointId]));}
   private pathProgress = new Map<string, MicroPathProgress>();
   private unitProgress = new Map<string, MicroUnitProgress>();
   private userId: string | undefined;
@@ -27,6 +30,7 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       this.pathProgress.clear();
       this.unitProgress.clear();
       this.paths=[];
+      this.issued.clear();
     }
     const load=++this.loadGeneration;
     this.userId = userId;
@@ -35,6 +39,7 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     if (load!==this.loadGeneration || this.userId !== userId) return;
     if(result.viewer!==undefined && result.viewer!==(userId??null))throw Error("学习账号已切换，请重新载入。");
     this.paths = result.paths;
+    this.issued=new Map(result.issued?.map(point=>[JSON.stringify([point.courseId,point.pointId]),point]));
     this.pathProgress = new Map(result.pathProgress.map((progress) => [progress.pathId, progress]));
     this.unitProgress = new Map(result.unitProgress.map((progress) => [progress.unitId, progress]));
     this.emit();
@@ -61,6 +66,13 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
 
   getPath(knowledgeId: string, context: { courseId?: string; mode?: MicroLearningPath["mode"]; pathId?: string } = {}) {
     const compatible = this.paths.filter((path) => path.knowledgeId === knowledgeId && (!context.mode || path.mode === context.mode));
+    const issued=context.courseId && (!context.mode || context.mode==="learn")
+      ? this.issuedPoint(context.courseId,knowledgeId):undefined;
+    if(issued && !(context.pathId && compatible.some(path=>path.id===context.pathId && path.classEdition))){
+      const scope=selectCourseLearnPath(compatible,issued.courseId,()=>false,context.pathId,issued);
+      const selected=context.pathId??scope.asset?.pathId;
+      return scope.visible.find(path=>path.id===selected)??null;
+    }
     if (context.pathId) {
       if (context.courseId) return compatible.find(path => path.id === context.pathId && (path.courseId === context.courseId || path.referenceCourseIds?.includes(context.courseId!) || (!path.courseId && path.scope === "global"))) ?? null;
       return compatible.find(path => path.id === context.pathId) ?? null;
@@ -103,6 +115,7 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     this.loadGeneration++;
     this.userId = undefined;
     this.paths=[];
+    this.issued.clear();
     this.pathProgress.clear();
     this.unitProgress.clear();
     this.pendingAttempts.clear();
@@ -126,6 +139,9 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     const result = await apiRequest<{ progress: MicroPathProgress }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "start", pathId, contextCourseId, expectedRevision, expectedUserId:this.userId }) });
     if(session!==this.sessionGeneration) return;
     this.pathProgress.set(pathId, result.progress);
+    const current=this.paths.find(path=>path.id===pathId);
+    if(current)for(const point of this.issued.values())for(const fact of point.paths)
+      if(fact.available && fact.id===pathId && fact.revision===current.revision)fact.started=true;
     this.emit();
   }
 

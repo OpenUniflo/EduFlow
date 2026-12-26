@@ -83,6 +83,12 @@ describe('Assignment API guard before all mutations', () => {
     writes=[]; tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}]};
     mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
     mocks.server.mockReturnValue({from:query,rpc:vi.fn((name:string,args:Row)=>{
+      if(name==='issued_platform_micro'){
+        expect(args).toEqual({p_actor:'learner',p_courses:['course']});
+        return query("issuedMicro",tables.curriculum_coverages.map(row=>({
+          course_id:"course",course_revision:"v1",point_id:row.node_id,binding:"empty",path_id:null,
+        })));
+      }
       if(name==='learner_practice_facts') {
         expect(args).toEqual({p_actor:'learner',p_courses:['course']});
         return query('practiceFacts');

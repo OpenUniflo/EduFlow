@@ -101,6 +101,32 @@ it("counts a required practice over an optional original only in the assigned co
   expect(elective.complete).toBe(false);
 });
 
+it("keeps the selected course Micro version separate from a newer map path and its live progress",async()=>{
+  const {selectCourseLearnPath}=await import("@/shared/learning/courseLearnPaths");
+  const {projectCourseProgress}=await import("../path/courseLearnerProjection");
+  const mapPath={id:"base",revision:2,title:"New",scope:"global",mode:"learn",required:true,status:"published"};
+  const task={id:mapPath.id,revision:1,available:true,required:true,started:false};
+  const scope={courseId,pointId:nodeId,revision:"v1",binding:"edition" as const,paths:[task]};
+  const unavailable=selectCourseLearnPath([mapPath],courseId,()=>true,undefined,scope);
+  expect(unavailable.visible).toEqual([]);
+  expect(unavailable.issue).toBe("unavailable");
+  expect(projectCourseProgress({runtime:{...runtime,revision:"v1"},records:[],graph,courseState:state,
+    microFor:()=>unavailable.asset}).pointStates.get(nodeId)?.wait).toBe("unavailable");
+  const empty=selectCourseLearnPath([mapPath],courseId,()=>true,undefined,{...scope,binding:"empty",paths:[]});
+  expect(empty.asset).toMatchObject({required:false,pendingRequired:false,facts:[]});
+  expect(empty.visible).toEqual([]);
+  const unknown=selectCourseLearnPath([mapPath],courseId,()=>true,undefined,{...scope,binding:"unknown",paths:[]});
+  expect(unknown.asset).toMatchObject({required:true,pendingRequired:true,issue:"unknown"});
+  expect(projectCourseProgress({runtime:{...runtime,revision:"v2"},records:[],graph,courseState:state,
+    microFor:()=>empty.asset}).pointStates.get(nodeId)?.wait).toBe("unverified");
+  expect(selectCourseLearnPath([mapPath],"another",()=>true,undefined,scope).issue).toBe("unknown");
+  const earned=selectCourseLearnPath([mapPath],courseId,()=>false,undefined,{...scope,paths:[{...task,completedAt:50}]});
+  expect(earned.asset).toMatchObject({pendingRequired:false,facts:[{completedAt:50,complete:true}]});
+  const current=selectCourseLearnPath([mapPath],courseId,()=>true,undefined,{...scope,paths:[{...task,revision:2}]});
+  expect(current.pending).toBe(mapPath);
+  expect(selectCourseLearnPath([mapPath],courseId,()=>false).pending).toBe(mapPath);
+});
+
 it("does not show another course or its frozen class edition as a platform learning step",async()=>{
   const {selectCourseLearnPath}=await import("@/shared/learning/courseLearnPaths");
   const path={id:"base",title:"Learn",scope:"global",mode:"learn",required:true,status:"published"};

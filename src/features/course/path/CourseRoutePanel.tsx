@@ -87,8 +87,8 @@ export function CourseRoutePanel({
         status: path?.state === "blocked" ? "locked" : current ? "current" : learned ? "done" : path?.state === "eligible" || path?.state === "underway" ? "ready" : "locked",
         stateLabel: point?.label ?? (learned ? "已学" : path?.state === "underway" ? "学习中" : "待学习"),
         minutes: micro?.estimatedMinutes,
-        kind: micro ? "micro" : "none",
-        meta: micro ? point && micro.required===false ? "选学小练习" : "小练习" : undefined
+        kind: micro?.pathId ? "micro" : "none",
+        meta: micro?.pathId ? point && micro.required===false ? "选学小练习" : "小练习" : undefined
       };
       const tasks = (tasksAtNode.get(nodeId) ?? []).map((task): WindingStepInput => {
         const id = `assignment:${task.assignmentId}`;
@@ -145,7 +145,7 @@ export function CourseRoutePanel({
     const task = assignmentByStepId.get(step.id);
     if (task) return { step, nodeId: task.nodeId, kind: "practice", assignmentId: task.assignmentId };
     const micro = projection.microByNode.get(step.id);
-    return micro ? { step, nodeId: step.id, kind: "micro", pathId: micro.pathId } : { step, nodeId: step.id, kind: "none" };
+    return micro?.pathId ? { step, nodeId: step.id, kind: "micro", pathId: micro.pathId } : { step, nodeId: step.id, kind: "none" };
   }
 
   function detailsFor(step: WindingStep, close: () => void, anchor?: HTMLButtonElement) {
@@ -204,7 +204,7 @@ export function CourseRoutePanel({
       labelWidth={resolvedLabelWidth}
       microActionLabel={microButtonLabel ? step => {
         const micro = projection.microByNode.get(step.id);
-        return micro ? microButtonLabel(micro.pathId) : undefined;
+        return micro?.pathId ? microButtonLabel(micro.pathId) : undefined;
       } : undefined}
       renderDetails={detailsFor}
       onSelect={step=>{

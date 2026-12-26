@@ -12,13 +12,12 @@ import {createMicroLearningNavigation} from "@/features/learning/micro/microLear
 import {useOptionalUserCourseState} from "@/features/learning/progress/progressService";
 import {satisfiesReceipt} from "@/features/learning/state/pointProgress";
 import {buildMaterialDeepLink} from "@/features/material/materialNavigation";
-import {selectCourseLearnPath} from "@/shared/learning/courseLearnPaths";
 import {waitLabel} from "@/shared/learning/courseFrontier";
 import {editionGraph,type CourseRuntimeData} from "../runtime/courseRuntime";
 import {platformConnections,type PlatformUse} from "../learningPoints/outputConnections";
 import {resolveCourseEntry} from "../pages/courseEntry";
 import {projectCourseProgress} from "../path/courseLearnerProjection";
-import {courseMicroAsset} from "../requiredMicro";
+import {courseMicroAsset,selectAsset} from "../requiredMicro";
 import {ReadingConfirmation} from "./ReadingConfirmation";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
@@ -67,8 +66,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const selection=courseLocation(map,params,params.has("closed")?undefined:chapterId);
   const point=selection.point;
   const state=point && progress.pointStates.get(point.id);
-  const paths=point ? micro.listPathsForKnowledge(point.id,{mode:"learn"}):[];
-  const {visible,pending:active}=selectCourseLearnPath(paths,courseId,id=>micro.getPathProgress(id)?.status==="completed");
+  const scope=point?selectAsset(micro,courseId,point.id):undefined;
+  const visible=scope?.visible??[],active=scope?.pending;
+  const issued=point?micro.issuedPoint?.(courseId,point.id):undefined;
+  const changed=issued && issued.revision!==runtime.revision;
   const [failure,setFailure]=useState<{id:string;message:string}>();
   const taskStates=new Map(progress.assignments.map(a=>[a.assignmentId,a.status==="accepted"?"已通过":
     a.status==="submitted"?"待评价":a.status==="needs_revision"?"需修改":a.eligibility.reason||a.eligibility.cta]));
@@ -127,10 +128,14 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         notices={<>
           {showOutputs && <PointConnections map={map} id={point.id} links={links}/>}
           {failure?.id===point.id && <p role="alert">{failure.message}</p>}
+          {changed?<p role="alert">课程版本已变化，请重新打开课程。</p>
+            : scope?.issue==="unknown"?<p>原版小练习要求不完整，请联系教师核对。</p>
+            : scope?.issue==="unavailable"?<p>原版必学小练习暂不可用，已完成的步骤仍然保留。</p>
+            : issued?.binding==="empty"?<p>本版未安排小练习。</p>:null}
           {state?.wait && <p>{waitLabel[state.wait]}</p>}
         </>} activities={visible.map(path=>{
-          const done=micro.getPathProgress(path.id)?.status==="completed";
-          return <div key={path.id}><button type="button" disabled={state?.wait==="prerequisite" || (!done && !!active && active.id!==path.id)}
+          const done=scope?.done(path.id);
+          return <div key={path.id}><button type="button" disabled={changed || state?.wait==="prerequisite" || (!done && !!active && active.id!==path.id)}
             onClick={()=>{
               if(login())return;
               const target=createMicroLearningNavigation(point.id,{courseId,pathId:path.id,revision:path.revision,returnTo});

@@ -103,6 +103,7 @@ export interface MicroLearningProvider {
 }
 
 export interface MicroLearningRepository extends MicroLearningProvider {
+  issuedPoint?(courseId:string,pointId:string):import("@/shared/learning/courseLearnPaths").IssuedMicroPoint|undefined;
   hydrate(userId:string):Promise<void>;
   refreshIssued?(userId:string,expected?:readonly string[]):Promise<void>;
   getPath(knowledgeId:string, context?:{courseId?:string; mode?:MicroLearningPath["mode"];pathId?:string}):MicroLearningPath|null;
