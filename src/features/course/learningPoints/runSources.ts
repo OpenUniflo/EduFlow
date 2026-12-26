@@ -1,6 +1,6 @@
 import {stableJson} from "../classroom/assessment.js";
 import type {PracticeRun} from "../classroom/model.js";
-import {matchesSource,type OutputReference} from "./outputContract.js";
+import {inputOperation,matchesSource,type OutputReference} from "./outputContract.js";
 import type {OutputVersion} from "./outputSnapshot.js";
 
 /** Only the snapshots recorded at launch can explain an earlier run. The
@@ -15,7 +15,7 @@ export async function resolveRunSources(
   const originals=run.outputInputs ?? {};
   const input=run.input;
   const invalid=()=>new Error("无法核对此次运行的来源版本，请重新选择成果并运行。");
-  if(Object.keys(originals).some(key=>!references.some(link=>link.input===key))) throw invalid();
+  if(!inputOperation(references,originals).allowed) throw invalid();
   const reads=new Map<string,Promise<OutputVersion | undefined>>();
   const sources:Record<string,string>={};
   const versions:Record<string,number>={};

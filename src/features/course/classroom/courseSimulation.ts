@@ -1,7 +1,7 @@
 import {classDependencyStatus,positionRule,practicePositions} from "./classPracticeFacts";
 import {issuedPracticeRules,issuedEligibility} from "./issuedPractice";
 import {compatiblePorts} from "../learningPoints/dependencies";
-import {compileOutputBindings,inputOperation,submissionReferences} from "../learningPoints/outputContract";
+import {compileOutputBindings,fieldSchema,practiceOperations} from "../learningPoints/outputContract";
 import type {CourseRuntimeData} from "../runtime/courseRuntime";
 import {practiceSettings} from "./practiceSettings";
 import {classPointProgress} from "./classPointProgress";
@@ -11,7 +11,7 @@ import type {ClassCourseMap} from "./courseMap";
 import type {CourseAccess,IssuedMicro} from "./courseRelease";
 import type {PracticeSubmissionStatus,PracticeTask,StudentDelivery} from "./model";
 
-export const inputExamples={missing:"未选择",valid:"可用",expired:"版本过期",revoked:"已撤销",wrongType:"类型不符"};
+export const inputExamples={missing:"未选择",valid:"已选可用版本",provided:"已按要求自行提供",expired:"版本过期",revoked:"已撤销",wrongType:"类型不符"};
 export type SimulationPath=Omit<IssuedMicro,"started"|"completedAt"> & {steps?:readonly string[]};
 export type SimulationFacts={
   tasks?:Record<string,"pending"|"ready"|"started"|PracticeSubmissionStatus>;
@@ -83,15 +83,22 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
       published:!!row,status:row?.latest?.status??(row?.started?"started":undefined),
       hardDependencyStatuses:task.prerequisites.map(id=>classDependencyStatus(rows.find(r=>r.taskId===id),revision)),
     });
-    const links=submissionReferences(task.outputContract?.references??[],task.submissionMode);
+    const links=task.outputContract?.references??[];
     const states=facts.inputs?.[task.id];
     // The selected simulation state cannot make an unissued or incompatible
     // source available. Never treat these examples as real learner bindings.
-    const operation=inputOperation(links,Object.fromEntries(links.filter(link=>
+    const selected=Object.fromEntries(links.filter(link=>states?.[link.input]==="provided" ?
+      link.allowSelf && link.input!=="workflow" && fieldSchema(task,"input",link.input) :
       states?.[link.input]==="valid" && validInputs.has(JSON.stringify([task.id,link.input])))
-      .map(link=>[link.input,true])));
-    return {...access,missingInputs:operation.missing.map(link=>link.input),
-      inputReasons:operation.missing.map(link=>link.input+" · "+(states?.[link.input]==="valid"?"来源或字段不可用":inputExamples[states?.[link.input]??"missing"]))};
+      .map(link=>[link.input,true]));
+    const operation=practiceOperations(access,links,task.submissionMode,selected);
+    return {...access,canRun:operation.canRun,canPrepareSubmit:operation.canPrepareSubmit,canSubmit:operation.canSubmit,
+      missingInputs:operation.run.missing.map(link=>link.input),
+      missingSubmissionInputs:operation.receipt.missing.map(link=>link.input),
+      inputReasons:operation.run.missing.map(link=>{
+        const state=states?.[link.input]??"missing";
+        return link.input+" · "+(state==="valid"||state==="provided"?"来源或字段不可用":inputExamples[state]);
+      })};
 
   }
   return {map,progress,practice,taskStates,eligibility};

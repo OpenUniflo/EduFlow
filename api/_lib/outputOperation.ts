@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {matchesSource,inputOperation,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
+import {matchesSource,inputOperation,submissionReferences,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
 import {compatibleInput,workflowCopyId,type OutputVersion} from "../../src/features/course/learningPoints/outputSnapshot.js";
 import {inputDigest} from "../../src/features/course/learningPoints/runBinding.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
@@ -42,7 +42,7 @@ export function requireInputs(links:readonly OutputReference[],inputs:Record<str
 // ownership, release and revocation checks under lock before committing.
 export async function checkOutputUse(db:SupabaseClient,actor:string,d:Target,inputs:Record<string,string>,use:Use){
   // Saving the editable definition does not consume case data.
-  const links=(d.task.outputContract?.references??[]).filter(link=>use.kind!=="copy" || link.input==="workflow");
+  const links=submissionReferences(d.task.outputContract?.references??[],use.kind==="copy"?"definition":undefined);
   requireInputs(links,inputs);
   if(!Object.keys(inputs).length)return;
   const parsed=use.kind==="run"?receipt.safeParse(use.binding):undefined;

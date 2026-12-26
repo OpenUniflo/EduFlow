@@ -62,6 +62,9 @@ describe("A52/A55 read-only preview",()=>{
     for(const y of ["missing","expired","revoked","wrongType","valid"] as const){
       const view=simulateCourse(snapshot,[source,task],"c",1,[],{inputs:{b:{x:"valid",y}}});
       expect(view.eligibility(task).missingInputs).toEqual(y==="valid"?[]:["y"]);
+      expect(view.eligibility({...task,submissionMode:"definition"})).toMatchObject({
+        canRun:y==="valid",canPrepareSubmit:true,missingSubmissionInputs:[],
+      });
     }
   });
   it("A73 a missing output restricts the consuming operation only",()=>{
@@ -69,6 +72,12 @@ describe("A52/A55 read-only preview",()=>{
     const before=simulateCourse(snapshot,[task],"c",1,[],{});
     expect(before.eligibility(task)).toMatchObject({canStart:true,missingInputs:["answer"]});
     expect(before.progress.nextPointId).toBe("b");
+    expect(before.eligibility(task)).toMatchObject({canRun:false,canPrepareSubmit:false});
+    const supplied={...task,outputContract:{...task.outputContract,
+      references:task.outputContract.references.map(r=>({...r,allowSelf:true}))}};
+    const own={inputs:{b:{answer:"provided" as const}}};
+    expect(simulateCourse(snapshot,[supplied],"c",1,[],own).eligibility(supplied).canPrepareSubmit).toBe(true);
+    expect(simulateCourse(snapshot,[task],"c",1,[],own).eligibility(task).canPrepareSubmit).toBe(false);
     const choice={inputs:{b:{answer:"valid" as const}}};
     const unknown=simulateCourse(snapshot,[task],"c",1,[],choice);
     expect(unknown.eligibility(task).missingInputs).toEqual(["answer"]);

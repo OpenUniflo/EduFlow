@@ -88,7 +88,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,version,tool
               {t.outputContract?.references?.map(r=><label key={r.input}>{r.input} · {r.required?"必需":"可选"}
                 <select value={facts.inputs?.[t.id]?.[r.input]??"missing"} onChange={e=>set({...facts,inputs:{...facts.inputs,
                   [t.id]:{...facts.inputs?.[t.id],[r.input]:e.target.value as keyof typeof inputExamples}}})}>
-                  {Object.entries(inputExamples).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+                  {Object.entries(inputExamples).filter(([value])=>value!=="provided"||r.allowSelf).map(([value,label])=><option key={value} value={value}>{label}</option>)}
                 </select></label>)}
             </div>)}
           </details>

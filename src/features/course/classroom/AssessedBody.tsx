@@ -15,6 +15,7 @@ export function AssessedBody({
   task,
   recent,
   blocked,
+  canRun=true,
   preset,
   setup,
   hasWork,
@@ -31,6 +32,7 @@ export function AssessedBody({
   task: PracticeTask;
   recent: ResultRow[];
   blocked: boolean;
+  canRun?: boolean;
   preset: boolean;
   setup?:boolean;
   hasWork: boolean;
@@ -147,7 +149,7 @@ export function AssessedBody({
                         </button>
                       )}
                       <button
-                        disabled={blocked || !hasWork}
+                        disabled={blocked || !hasWork || !canRun}
                         onClick={() => run(c)}
                       >
                         {a ? "重跑" : "试跑"}

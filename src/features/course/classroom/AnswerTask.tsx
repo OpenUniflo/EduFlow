@@ -29,7 +29,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
   const pending = useRef(false);
   const {latest,task} = d;
   const linked=usePracticeInputs(owner,d);
-  const editable = deliveryActions(d).canStart;
+  const editable = linked.actions.canStart;
   const response = buildPracticeResponse("unified",{...draft,attachmentIds:[],attachmentNames:[]});
   function edit(value:Pick<Draft,"note"|"link">) {
     const next = value;
@@ -48,7 +48,7 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
     finally { pending.current=false; setBusy(false); }
   }
   async function submit() {
-    if (!editable || response?.kind!=="answer") return;
+    if (!linked.actions.canSubmit || response?.kind!=="answer") return;
     assertSubmissionSafe(response);
     await linked.verify();
     if(Object.values(linked.selected).some(v=>!response.text.includes(String(v.body.value)))) throw Error("回答中缺少所选成果，请重新载入或取消引用。");
@@ -92,7 +92,8 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
           onChange={e=>edit({note:draft.note,link:e.target.value})}/></label>
         <p>至少填写一项，共限 12000 字。草稿仅保留在当前标签页，请勿提交密码或私密链接。</p>
         <SelectedInputs selected={linked.selected}/>
-        <button className="cw-primary" disabled={busy || response?.kind!=="answer" || response.text.length>12000}>提交回答</button>
+        {!!linked.submission.missing.length && <p role="status">提交前请选择必需的成果 · {linked.submission.missing.map(link=>link.input).join("、")}</p>}
+        <button className="cw-primary" disabled={busy || !linked.actions.canSubmit || response?.kind!=="answer" || response.text.length>12000}>提交回答</button>
       </form>)}
     {error && <p role="alert">{error}</p>}
     {!!d.history.length && <h2>提交记录</h2>}

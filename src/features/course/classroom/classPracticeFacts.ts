@@ -1,3 +1,4 @@
+import type {IssueScope} from "../../../shared/learning/deliveryVersion.js";
 import {practiceReceiptFacts,resolveCompletionCriterion,type CompletionRule} from "../../../shared/learning/assignmentCompletion.js";
 import type {ClassCourseMap,CourseMapNode} from "./courseMap.js";
 import type {PracticeReceipt} from "./model.js";
@@ -67,6 +68,16 @@ export function classPracticeFacts(row:ClassPracticeDelivery|undefined,revision:
     status:receipt?.status,withdrawn:!!receipt?.withdrawn_at,
     submittedAt:timestamp(receipt?.created_at),acceptedAt:timestamp(receipt?.reviewed_at),
   },classPracticeRule(row,revision,placement),true);
+}
+
+/** Another round is neither proof of this prerequisite nor an instruction
+ * to redo a task. Missing evidence must be resolved by a teacher. */
+type IssuedDependency=IssueScope & {taskId:string;revision:number};
+export function issuedDependencyStatus(source:ClassPracticeDelivery|undefined,taskId:string,
+  target:IssuedDependency|undefined,rows:readonly IssuedDependency[],revision:number){
+  if(!source && target && rows.some(row=>row.taskId===taskId && row.revision===target.revision &&
+    row.courseId===target.courseId && row.classId===target.classId))return "unverified_issue";
+  return classDependencyStatus(source,revision);
 }
 
 /** A historical submission is still readable but never unlocks a newer task. */

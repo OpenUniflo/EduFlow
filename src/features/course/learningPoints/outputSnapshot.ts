@@ -3,7 +3,7 @@ import { assertSubmissionSafe } from "../../../shared/learning/submissionPrivacy
 import { validateSchemaValue } from "../../workflow/domain/v2/validation.js";
 import { readWorkArtifact } from "../classroom/workArtifact.js";
 import type { PracticeTask } from "../classroom/model.js";
-import { fieldSchema } from "./outputContract.js";
+import { fieldKind,fieldSchema } from "./outputContract.js";
 
 const valueShape = z.strictObject({
   type:z.enum(["workflow","text","json"]),
@@ -62,10 +62,12 @@ export function workflowCopyId(deliveryId:string,versionId:string) {
 }
 
 /** A version can be authorized yet unsuitable for the consuming field. */
-export function compatibleInput(task:PracticeTask,key:string,body:OutputSnapshot){
+export function compatibleInput(task:Pick<PracticeTask,"id"|"inputSchema"|"mode"|"starter">,key:string,
+  body:Pick<OutputSnapshot,"type"|"value">){
   if(body.type==="workflow")return task.mode!=="instruction" && key==="workflow";
   const spec=fieldSchema(task,"input",key);
-  return !!spec && (spec.type==="string")===(body.type==="text") &&
+  if(body.type==="text" && (typeof body.value!=="string" || !body.value.trim()))return false;
+  return !!spec && body.type===fieldKind(spec) &&
     validateSchemaValue(spec,body.value).valid;
 }
 

@@ -4,7 +4,7 @@ import {OutputComparison,type OutputChange} from "./OutputComparison";
 import {usePendingOutputs,type PendingOutput} from "./usePendingOutputs";
 import {useEffect,useRef,useState} from "react";
 import {resolveRunSources} from "../learningPoints/runSources";
-import {fieldSchema,inputOrigin,matchesSource,selfPort,type OutputDeclaration} from "../learningPoints/outputContract";
+import {fieldSchema,inputOrigin,inputOperation,matchesSource,selfPort,submissionReferences,type OutputDeclaration} from "../learningPoints/outputContract";
 import {workflowCopyId,readOutputSnapshot,selfInputSnapshot,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
 import {sameInput,type PracticeRun,type PracticeTask} from "./model";
 import {classRequest,useClassData} from "./client";
@@ -54,6 +54,20 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     finally{active.current=false;lock(false);}
   }
 
+  // Check what this operation actually consumes. In particular a saved run
+  // retains the inputs used at launch even after the current picker changes.
+  function outputUse(output:OutputDeclaration) {
+    const definition=output.type==="workflow";
+    const sources=task.mode!=="instruction" && !definition ? run?.outputInputs??{} :
+      Object.fromEntries(Object.entries(linked?.selected??{}).flatMap(([input,selection])=>{
+        const id=selection.version.id;
+        const consumed=definition ? workflowId===workflowCopyId(d.id,id) :
+          selection.body.type==="text" && answer?.includes(String(selection.body.value));
+        return consumed ? [[input,id]] : [];
+      }));
+    return {sources,...inputOperation(submissionReferences(contract.references,definition?"definition":undefined),sources)};
+  }
+
   async function prepare(output:OutputDeclaration) {
     show(undefined);
     const generatedAt=new Date().toISOString();
@@ -69,6 +83,8 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
         !Object.prototype.hasOwnProperty.call(run.output,output.field)) throw Error("请先选择包含该字段的真实运行。");
       raw={type:output.type,value:run.output[output.field],runId:run.runId,caseId:run.caseId,generatedAt:run.finishedAt};
     }
+    const {allowed,sources}=outputUse(output);
+    if(!allowed)throw Error("请先核对并使用该成果所需的输入版本。");
     const body=readOutputSnapshot(task,output.id,raw);
     if(body.runId && run) {
       const links=await resolveRunSources(run,contract.references,async snapshot=>{
@@ -78,12 +94,6 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       const execution=await bindRun(run,links.sources);
       if(mounted.current) show({output,body,run:execution,sources:links.sources,sourceVersions:links.versions,requestId:crypto.randomUUID()});
       return;
-    }
-    const sources:Record<string,string>={};
-    for(const [input,selection] of Object.entries(linked?.selected??{})) {
-      const id=selection.version.id;
-      if(task.mode==="instruction" && typeof body.value==="string" && body.value.includes(String(selection.body.value))) sources[input]=id;
-      if(output.type==="workflow" && workflowId===workflowCopyId(d.id,id)) sources[input]=id;
     }
     show({output,body,sources,requestId:crypto.randomUUID()});
   }
@@ -217,10 +227,14 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       </select></label>}
     {run && changedInputs(run) && contract.outputs.some(o=>o.type!=="workflow") && !preview &&
       <p role="status">这次运行的输入与当前选择不同。保存结果会保留运行时的来源版本。</p>}
-    {contract.outputs.map(output=><div key={output.id}>
-      <button type="button" disabled={pending} onClick={()=>void perform(()=>prepare(output))}>预览并保存 · {output.name}</button>
-      {list.filter(o=>o.delivery_id===d.id && o.output_id===output.id).map(o=>row(o))}
-    </div>)}
+    {contract.outputs.map(output=>{
+      const use=outputUse(output);
+      return <div key={output.id}>
+        <button type="button" disabled={pending || !use.allowed} onClick={()=>void perform(()=>prepare(output))}>预览并保存 · {output.name}</button>
+        {!use.allowed && <p role="status">保存前需核对本次实际使用的输入 · {[...use.missing.map(m=>m.input),...use.unexpected].join("、")}</p>}
+        {list.filter(o=>o.delivery_id===d.id && o.output_id===output.id).map(o=>row(o))}
+      </div>;
+    })}
     {preview && <div>
       <h3>{preview.output?.name ?? "已保存成果 v"+preview.version?.version}</h3>
       {savingRun && <p>来源案例 · {caseName(savingRun.caseId)} · {new Date(savingRun.generatedAt).toLocaleString()}

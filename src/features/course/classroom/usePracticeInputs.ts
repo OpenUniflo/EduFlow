@@ -2,7 +2,8 @@ import {ApiRequestError} from "@/shared/api/apiClient";
 import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {compatibleInput,workflowCopyId,type OutputSnapshot,type OutputVersion} from "../learningPoints/outputSnapshot";
-import {inputOperation,matchesSource,submissionReferences} from "../learningPoints/outputContract";
+import {deliveryActions} from "@/shared/learning/practiceLifecycle";
+import {practiceOperations,matchesSource} from "../learningPoints/outputContract";
 import {sameWorkflowLaunch,type WorkflowLaunchContext} from "@/shared/learning/workflowLaunch";
 import {sameInput,type PracticeCase,type PracticeDelivery} from "./model";
 import {classRequest} from "./client";
@@ -14,7 +15,7 @@ type InputState={key:string;selected:SelectedOutputs};
 const identifiers=(selected:SelectedOutputs)=>Object.fromEntries(
   Object.entries(selected).map(([name,item])=>[name,item.version.id]));
 
-export type OutputContext=Pick<PracticeDelivery,"outputSources"|"id"|"releaseId"|"task"|"blocked"|"started"> & {platform?:true};
+export type OutputContext=Pick<PracticeDelivery,"outputSources"|"id"|"releaseId"|"task"|"blocked"|"started"> & Partial<Pick<PracticeDelivery,"latest">> & {platform?:true};
 export function outputParams(id:string,releaseId:string,platform?:true):Record<string,string> {
   return platform ? {id,releaseId,platform:"1"} : {id,releaseId};
 }
@@ -90,10 +91,15 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
   function clear(input:string) {
     const next={...selected};delete next[input];store(next);
   }
-  const {missing,allowed}=inputOperation(links??[],selected);
-  const submittedLinks=submissionReferences(links??[],d?.task.submissionMode);
-  const submitted=Object.fromEntries(Object.entries(selected).filter(([field])=>submittedLinks.some(link=>link.input===field)));
-  const receipt=inputOperation(submittedLinks,submitted);
+  const actions=practiceOperations(d && deliveryActions(d),links??[],d?.task.submissionMode,selected);
+  const {run:{missing,allowed},submitted,receipt}=actions;
+  // A response may arrive after the learner selected another version or
+  // switched deliveries. Only remove the exact failed selection.
+  function expire(name:string,version:string){
+    const current=retained.current;
+    if(current?.key!==identity || current.selected[name]?.version.id!==version)return;
+    const next={...current.selected};delete next[name];store(next);
+  }
   async function verify(workflowId?:string,submission=false) {
     if(!d || d.blocked)throw Error("当前任务不可用，请重新进入。");
     if(!(submission?receipt.allowed:allowed)) throw Error("请先选择必需的上游成果。");
@@ -101,14 +107,18 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
       if(item.body.type==="workflow" && workflowCopyId(d.id,item.version.id)!==workflowId)
         throw Error("当前作品与选中的工作流成果不一致，请重新选用或取消引用。");
       const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:item.version.id}).catch(error=>{
-        if(error instanceof ApiRequestError && (error.status===404 || error.status===403))
+        if(error instanceof ApiRequestError && (error.status===404 || error.status===403)){
+          expire(name,item.version.id);
           throw Error("所选成果已失效或无法访问，请重新选择。");
+        }
         throw error;
       });
       const link=links?.find(l=>l.input===name);
       if(!link || !result.outputs.some(o=>o.id===item.version.id && o.digest===item.version.digest &&
-        matchesSource(link,o,d.id) && o.body && compatibleInput(d.task,name,o.body) && sameInput(o.body.value,item.body.value)))
+        matchesSource(link,o,d.id) && o.body && compatibleInput(d.task,name,o.body) && sameInput(o.body.value,item.body.value))){
+        expire(name,item.version.id);
         throw Error("上游成果已失效，请重新选择。");
+      }
     }
   }
   const inputs=identifiers(selected);
@@ -150,5 +160,5 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
     inputs:identifiers(submitted),
     verify:(workflowId?:string)=>verify(workflowId,true),
   };
-  return {selected,inputs,missing,verify,prepareRun,verifyRun,matches,submission,effective:effective as T,select,clear,error};
+  return {actions,selected,inputs,missing,verify,prepareRun,verifyRun,matches,submission,effective:effective as T,select,clear,error};
 }

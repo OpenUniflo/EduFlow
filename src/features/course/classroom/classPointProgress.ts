@@ -1,5 +1,5 @@
 import {issuedEligibility,issuedPracticeRules} from "./issuedPractice.js";
-import {classPracticeFacts,classDependencyStatus,positionRule,practicePositions,type ClassPracticeDelivery} from "./classPracticeFacts.js";
+import {classPracticeFacts,issuedDependencyStatus,positionRule,practicePositions,type ClassPracticeDelivery} from "./classPracticeFacts.js";
 import {courseFrontier,nextRequiredTask,operationWait,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import { teachingGaps } from "../../../shared/learning/teachingPrerequisites.js";
 import { evaluateCoursePoint } from "../../learning/state/pointProgress.js";
@@ -93,7 +93,8 @@ export function classPointProgress(
         const sources=prerequisites.length && item.row ? deliveriesForTask(rows,item.row) : selected;
         return {assignmentId:item.id,eligibility:issuedEligibility(gate,{
           published:!item.pending,status:item.withdrawn ? undefined : item.status,
-          hardDependencyStatuses:prerequisites.map(d=>classDependencyStatus(sources.get(d.sourceAssignmentId),grant.revision)),
+          hardDependencyStatuses:prerequisites.map(d=>issuedDependencyStatus(sources.get(d.sourceAssignmentId),
+            d.sourceAssignmentId,item.row,rows,grant.revision)),
         })};
       }));
       if(available)readyTasks.set(pointId,available);

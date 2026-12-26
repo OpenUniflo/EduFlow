@@ -61,7 +61,11 @@ function shape(spec:Record<string,JsonValue>) {
   return stableJson(Object.fromEntries(Object.entries(spec).filter(([key]) =>
     !["description","title","examples","default"].includes(key))));
 }
-function kind(spec:JsonSchema|undefined) {
+export function matchingFieldSchema(target:JsonSchema|undefined,source:JsonSchema|undefined){
+  return !!target && !!source && shape(target)===shape(source);
+}
+
+export function fieldKind(spec:JsonSchema|undefined) {
   if (spec?.type==="string") return "text";
   if (spec && ["object","array","number","integer","boolean"].includes(String(spec.type))) return "json";
 }
@@ -82,7 +86,7 @@ export function compileOutputBindings(tasks:readonly Task[]) {
         continue;
       }
       const spec=fieldSchema(task,"output",item.field);
-      if (!spec || kind(spec)!==item.type) {issues.add("output:"+common.id);continue;}
+      if (!spec || fieldKind(spec)!==item.type) {issues.add("output:"+common.id);continue;}
       outputs.push({...common,field:"data:"+item.field,type:item.type,schemaVersion:shape(spec)});
     }
   }
@@ -92,7 +96,7 @@ export function compileOutputBindings(tasks:readonly Task[]) {
       const input=JSON.stringify([task.id,link.input]);
       const spec=fieldSchema(task,"input",link.input);
       const workflow=source?.type==="workflow" && task.mode!=="instruction" && link.input==="workflow";
-      const type=workflow ? "workflow" : kind(spec);
+      const type=workflow ? "workflow" : fieldKind(spec);
       if (!source || !type || source.type!==type || candidates(link).some(c=>c.taskId===task.id) || (link.allowSelf && link.input==="workflow")) {
         issues.add("input:"+input);
         continue;
@@ -128,8 +132,36 @@ export function inputOperation(links:readonly OutputReference[],selected:Record<
   return {missing,unexpected,allowed:gaps.allowed&&!unexpected.length};
 }
 
-export function inputStatus(links:readonly OutputReference[],available?:ReadonlySet<string>){
-  return links.map(({input,required})=>({input,required,available:available?.has(input)??null}));
+/** A task can be opened before its inputs are selected. A local run needs
+ * every run input, while submitting just a definition consumes only its
+ * workflow source. Submit commands can start an otherwise eligible task. */
+export function practiceOperations<S>(access:{canStart:boolean;canSubmit:boolean}|undefined|null,
+  links:readonly OutputReference[],mode:PracticeTask["submissionMode"],selected:Record<string,S>){
+  const run=inputOperation(links,selected);
+  const submitLinks=submissionReferences(links,mode);
+  const submitted=submitLinks===links ? selected : Object.fromEntries(Object.entries(selected)
+    .filter(([field])=>submitLinks.some(link=>link.input===field)));
+  const receipt=submitLinks===links ? run : inputOperation(submitLinks,submitted);
+  return {run,receipt,submitted,canStart:!!access?.canStart,canRun:!!access?.canStart && run.allowed,
+    canPrepareSubmit:!!access?.canStart && receipt.allowed,canSubmit:!!access?.canSubmit && receipt.allowed};
+}
+
+/** A server reader has no authority to infer a browser selection or a run
+ * from an available candidate. Project just the operation's requirements. */
+export function practiceActionNote(access:{canStart:boolean;canSubmit:boolean;viewOnly:boolean},
+  task:Pick<PracticeTask,"mode"|"submissionMode"|"outputContract">){
+  const links=task.outputContract?.references??[];
+  const operations=practiceOperations(access,links,task.submissionMode,{});
+  if(!operations.canStart)return access.viewOnly?"本次实践只可查看。":"当前不能开始实践，请先核对前置要求。";
+  const note=[access.canSubmit?"可继续实践。":"可以开始实践。"];
+  if(links.length){
+    note.push("可用仅表示有候选版本，是否选用及实际使用需由学生在实践页核对。");
+    if(task.mode!=="instruction" && operations.run.missing.length)
+      note.push("运行前需要核对必需的输入。");
+    if(operations.receipt.missing.length)note.push("提交前需要核对本次实际使用的必需输入。");
+    else if(task.submissionMode==="definition")note.push("仅交定义时不需要案例输入。");
+  }
+  return note.join("");
 }
 
 export function inputOrigin(source:{output_id?:string;task_id?:string}) {

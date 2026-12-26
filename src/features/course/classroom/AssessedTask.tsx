@@ -77,7 +77,7 @@ export function AssessedTask({
   const [size, batch] = useState(0);
   const active = useRef(false);
   const call = useRef(false);
-  const canvas = params.get("canvas") === "1" && deliveryActions(d).canStart;
+  const canvas = params.get("canvas") === "1" && linked.actions.canStart;
   const pending = loading !== "" || queue.length > 0;
   const blocked = uploading||pending || !progress || !!d.blocked;
   const historyRows = progress?.history ?? [];
@@ -202,7 +202,7 @@ export function AssessedTask({
     }));
   }
   async function prepare(cases:PracticeCase[],confirmedFiles=false) {
-    if (pending || uploading || !wid || !cases.length) return;
+    if (pending || uploading || !wid || !cases.length || !linked.actions.canRun) return;
     if(cases&&wid&&!canvas&&work?.pending){
       await busy("检查资源",async()=>{
         const api=browserApi();
@@ -273,7 +273,7 @@ export function AssessedTask({
     if (!confirm || !progress) return;
     await busy("正在处理", async () => {
       if (confirm === "submit") {
-        if (!wid || !artifact || artifact.workflowId!==wid || d.blocked) return;
+        if (!wid || !artifact || artifact.workflowId!==wid || !linked.actions.canPrepareSubmit) return;
         const {inputs,verify}=linked.submission;
         await verify(wid);
         await verifyPreview(task,artifact,{owner,runs:historyRows,inputs,deliveryId:d.id,releaseId:d.releaseId});
@@ -285,7 +285,7 @@ export function AssessedTask({
     });
   }
   const all = task.cases.length>0 && (
-    <button className="rf-primary" disabled={blocked || !wid || !!linked.missing.length} onClick={() => void prepare(task.cases)}>
+    <button className="rf-primary" disabled={blocked || !wid || !linked.actions.canRun} onClick={() => void prepare(task.cases)}>
       <Play />
       {work?.pending?"配置我的资源":"运行全部案例"}
     </button>
@@ -434,7 +434,7 @@ export function AssessedTask({
                 enqueue(item=>item && {...item});
               }}>{stopAfterCase.current ? "已安排停止" : "本例后停止"}</button>}
             </div> :
-            <CaseRunButton disabled={blocked} run={() => void prepare([sample])} all={() => void prepare(task.cases)}/>),
+            <CaseRunButton disabled={blocked || !linked.actions.canRun} run={() => void prepare([sample])} all={() => void prepare(task.cases)}/>),
         }}>
         <WorkflowV2Route
           key={wid + (focus ?? "")}
@@ -491,7 +491,8 @@ export function AssessedTask({
             }
             linked.select(input,item,body);
           }}/>
-         <AssessedBody setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id} hasWork={!!wid}
+         {!!linked.missing.length && <p role="status">运行前请选择必需的成果 · {linked.missing.map(link=>link.input).join("、")}</p>}
+         <AssessedBody canRun={linked.actions.canRun} setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id} hasWork={!!wid}
            workName={work?work.definition.name+" v"+work.definition.revision:progress?"请选择兼容的工作流":"读取作品中…"}
            onChoose={()=>void busy("读取作品", async () => pick((await loadStudentWorks(browserApi())).items))}
             edit={edit} all={all} run={c=>void prepare([c])} report={report}
@@ -530,7 +531,7 @@ export function AssessedTask({
         {d.latest && deliveryActions(d).viewOnly ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看提交</button>
         ) : (
-          <button className="rf-primary" disabled={blocked || !wid || !!linked.submission.missing.length} onClick={() => {setArtifact(undefined);confirming("submit")}}>
+          <button className="rf-primary" disabled={blocked || !wid || !linked.actions.canPrepareSubmit} onClick={() => {setArtifact(undefined);confirming("submit")}}>
             <Send />
             {d.history.length ? "重新提交" : "提交作业"}
           </button>

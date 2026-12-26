@@ -1,5 +1,6 @@
 import type {RunBinding} from "../learningPoints/runBinding";
-import {practiceLifecycle,practiceConflict} from "@/shared/learning/practiceLifecycle";
+import {practiceOperations} from "../learningPoints/outputContract";
+import {deliveryActions,practiceLifecycle,practiceConflict} from "@/shared/learning/practiceLifecycle";
 import {submitPractice} from "../practice/practiceCommand";
 import {projectedDelivery} from "../practice/resultContract";
 import {selectedSubmission} from "../practice/resultDelivery";
@@ -9,15 +10,16 @@ import {classRequest} from "./client";
 import type {PracticeDelivery} from "./model";
 
 type DeliveryState=Pick<PracticeDelivery,"started"|"blocked">&Partial<Pick<PracticeDelivery,"latest">>;
-export function deliveryActions(d:DeliveryState) {
-  return practiceLifecycle(d.latest?.status??(d.started?"started":"not_started"),d.blocked);
-}
+export {deliveryActions};
 export function startDelivery(d:DeliveryState & Pick<PracticeDelivery,"id"|"releaseId">) {
   if(!deliveryActions(d).canStart)throw Error(d.blocked??practiceConflict.submitted);
   return classRequest("start",{id:d.id},{releaseId:d.releaseId});
 }
 export function submitDelivery(owner:string,d:PracticeDelivery,artifact:unknown,inputs:Record<string,string>,run?:RunBinding|RunBinding[]) {
-  if(!deliveryActions(d).canStart)throw Error(d.blocked??practiceConflict.submitted);
+  const permissions=deliveryActions(d);
+  if(!permissions.canStart)throw Error(d.blocked??practiceConflict.submitted);
+  const operation=practiceOperations(permissions,d.task.outputContract?.references??[],d.task.submissionMode,inputs);
+  if(!operation.canPrepareSubmit)throw Error("请先选择必需的上游成果。");
   return projectedDelivery(d.task.submissionMode)
     ? selectedSubmission(artifact as WorkArtifact,{owner,task:d.task,deliveryId:d.id,releaseId:d.releaseId,inputs,bindings:run}).then(send)
     : send(artifact);

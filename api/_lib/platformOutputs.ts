@@ -10,7 +10,8 @@ import {requirePublishedCourse} from "./courseMembership.js";
 import {readAssignmentEligibility} from "./assignmentEligibility.js";
 import {ApiError} from "./http.js";
 import {dataOrThrow} from "./query.js";
-import {outputContractSchema,inputStatus} from "../../src/features/course/learningPoints/outputContract.js";
+import {outputContractSchema,practiceActionNote} from "../../src/features/course/learningPoints/outputContract.js";
+import {readInputAvailability} from "./practiceInputAvailability.js";
 import {settingsSchema} from "../../src/features/course/classroom/practiceSettings.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
 
@@ -41,7 +42,7 @@ export async function platformOutputTask(client:SupabaseClient,server:SupabaseCl
   const {row:assignment}=await outputAssignment(client,server,actor,courseId,taskId);
   if(!assignment || !assignment.output_contract || (row && !isDeepStrictEqual(row.contract,assignment.output_contract)))throw missing();
   const contract=outputContractSchema.parse(assignment.output_contract);
-  const settings=assignment.practice_settings?settingsSchema.parse(assignment.practice_settings):{minimumRuns:0,cases:[]};
+  const settings=assignment.mode==="workflow" && assignment.practice_settings?settingsSchema.parse(assignment.practice_settings):{minimumRuns:0,cases:[]};
   const task:PracticeTask={
     id:taskId,courseId,courseTitle:"",title:String(assignment.title),mode:assignment.mode==="workflow"?"workflow":"instruction",
     workflowTemplateId:String(assignment.workflow_template_id??""),description:"",requirements:[],expectedOutput:"",
@@ -57,8 +58,8 @@ export async function platformOutputTask(client:SupabaseClient,server:SupabaseCl
   return {id:opened.id,releaseId:opened.release_id,task,blocked:null};
 }
 
-/** Platform practice context is a read projection. Never open an output scope,
- * read a student's answer, or pass through a browser-supplied description. */
+/** A read projection only. Never open an output scope or expose private
+ * values or browser-supplied descriptions in the assistant's context. */
 export async function readPlatformPractice(client:SupabaseClient,server:SupabaseClient,actor:string,
   courseId:string,taskId:string) {
   if(!planCPreview())throw missing();
@@ -68,15 +69,13 @@ export async function readPlatformPractice(client:SupabaseClient,server:Supabase
   if(!visible)throw missing();
   const {edition,row}=await outputAssignment(client,server,actor,courseId,taskId);
   const {eligibility}=await readAssignmentEligibility(client,actor,courseId,taskId);
-  const links=row.output_contract?outputContractSchema.parse(row.output_contract).references:[];
-  let inputs=inputStatus(links);
-  if(links.length && eligibility.canInspectInputStatus){
-    const availability=await server.rpc("platform_input_availability",{p_actor:actor,p_course:courseId,p_task:taskId});
-    const values=dataOrThrow(availability.data as {input:string;required:boolean;available:boolean}[]|null,availability.error,"Available practice inputs");
-    if(!values || values.length!==links.length ||
-       links.some(link=>!values.some(v=>v.input===link.input && v.required===link.required)))throw missing();
-    inputs=inputStatus(links,new Set(values.filter(r=>r.available).map(r=>r.input)));
-  }
+  const outputContract=row.output_contract?outputContractSchema.parse(row.output_contract):undefined;
+  const settings=row.mode==="workflow" && row.practice_settings ? settingsSchema.safeParse(row.practice_settings) : undefined;
+  const task={
+    id:taskId,courseId,mode:row.mode==="workflow"?"workflow" as const:"instruction" as const,
+    ...(settings?.success ? settings.data : {}),outputContract,
+  };
+  const inputs=await readInputAvailability(server,actor,task,eligibility.canInspectInputStatus && !settings?.error);
   const latest=await client.from("learning_attempts").select("id,submitted_at").eq("user_id",actor)
     .eq("course_id",courseId).eq("assignment_id",taskId).is("action_run_id",null).is("withdrawn_at",null)
     .order("attempt_number",{ascending:false}).limit(1).maybeSingle();
@@ -87,5 +86,5 @@ export async function readPlatformPractice(client:SupabaseClient,server:Supabase
   const criteria=z.array(z.string()).safeParse(row.acceptance_criteria);
   return {...definitionContext(row.practice_settings),receipt,course:String(edition?.content.courses.title??visible.title),revision:edition?.revision??visible.revision,task:String(row.title),description:String(row.description??"").slice(0,3000),
     criteria:criteria.success?criteria.data.slice(0,20).map(text=>text.slice(0,500)):[],
-    prerequisiteBlock:eligibility.reason??null,inputs};
+    prerequisiteBlock:eligibility.reason??null,actionNote:practiceActionNote(eligibility,task),inputs};
 }

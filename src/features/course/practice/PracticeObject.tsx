@@ -16,7 +16,7 @@ import {DefinitionWorkspace,PlatformCases} from "./PlatformCases";
 import {definitionSubmission} from "./definitionDelivery";
 import {freezeWork} from "../classroom/WorkPreview";
 import {classroomSubmissionLabel} from "../classroom/labels";
-import {submissionReferences} from "../learningPoints/outputContract";
+import {practiceOperations} from "../learningPoints/outputContract";
 import {browserApi,openOutputWorkflow} from "../classroom/taskReview";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {selectedPracticeRuns} from "../classroom/model";
@@ -539,7 +539,8 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   }, [coverages, knowledge]);
   const missingKnowledgeIds = pendingPaths.size ? [...pendingPaths.keys()] : uncoveredKnowledgeIds;
   const missingAssignments = runtime?.assignmentDependencies
-    .filter(edge => edge.targetAssignmentId === assignmentId && edge.strength === "hard" && courseState.assignmentStates[edge.sourceAssignmentId]?.status !== "accepted")
+    .filter(edge => edge.targetAssignmentId === assignmentId && edge.strength === "hard" && practiceStatus(courseState.assignmentStates[edge.sourceAssignmentId],runtime.revision,
+      runtime.assignments.find(task=>task.id===edge.sourceAssignmentId)?.completionCriterion) !== "accepted")
     .flatMap(edge => runtime.assignments.filter(item => item.id === edge.sourceAssignmentId)) ?? [];
   const practiceState=courseState.assignmentStates[assignmentId];
   const assignmentStatus=actionRunId ? practiceState?.status : practiceStatus(practiceState,runtime?.revision,assignment?.completionCriterion);
@@ -607,10 +608,9 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     ? workflowRun ? { kind: "workflow", runId: workflowRun.runId } : null
     : buildPracticeResponse(compatibility, draft);
   const [opening,setOpening]=useState(false);
-  const missingInputs=outputScope ? linked.submission.missing.length>0 :
-    submissionReferences(contract?.references??[],assignment?.classPractice?.submissionMode).some(link=>link.required);
+  const operations=practiceOperations(eligibility,contract?.references??[],assignment?.classPractice?.submissionMode,linked.selected);
   const ready = loadedDraftKey === draftKey && (definitionOnly ? Boolean(activeWork && localCases) : Boolean(response))
-    && !!completeCases && !missingInputs && !opening;
+    && !!completeCases && (!contract || operations.canPrepareSubmit) && !opening;
   const submitting = busy;
 
   if (!runtime || !assignment) {
@@ -1051,11 +1051,12 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     {scopedCases && courseRevision && activeWork && caseScope && <PlatformCases key={JSON.stringify([session.userId,caseScope.id,caseScope.releaseId,activeWork])}
       owner={session.userId} d={caseScope} courseRevision={courseRevision} workflowId={activeWork} inputs={linked.inputs}
       selected={rows} syncHistory={syncHistory} clear={id=>chooseRuns(prev=>prev.filter(item=>item.row.runId!==id))}
-      disabled={!eligibility?.canStart || !!linked.missing.length || busy} verify={hasOutputs ? linked.verify : ensurePracticeStarted} select={(run,row)=>chooseRuns(prev=>addCaseSelection(prev,{key:scopeKey,run,row},
+      disabled={!operations.canRun || busy} verify={hasOutputs ? linked.verify : ensurePracticeStarted} select={(run,row)=>chooseRuns(prev=>addCaseSelection(prev,{key:scopeKey,run,row},
         caseScope.task.minimumRuns>caseScope.task.cases.length))}/>}
     {selectedResults && caseScope && <ResultChoices task={caseScope.task} runs={rows} selected={sharedFields}
       change={fields=>setSharing({scope:fieldScope,fields})}/>}
-    {missingInputs && <p>提交前请选择必需的上游成果。</p>}
+    {!!operations.receipt.missing.length && <p>提交前请选择必需的上游成果。</p>}
+    {!!operations.run.missing.length && !operations.receipt.missing.length && <p>运行前需选用成果，提交定义无需案例输入。</p>}
   </section> : null;
 
   const noteField = <Textarea label="提交备注" placeholder={isInstruction ? "写下你的完成过程、关键状态和验证结果…" : "写下复现命令、结果与边界，或说明平台不能执行的部分…"} value={draft.note} onChange={(event) => updateNote(event.target.value)} rows={isInstruction ? 5 : 3} />;
@@ -1175,7 +1176,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     {definitionOnly && assignment.classPractice ? <>
       <p>{classroomSubmissionLabel(assignment.classPractice)}</p>
       {courseRevision && activeWork ? <DefinitionWorkspace owner={session.userId} workflowId={activeWork}
-        disabled={!eligibility?.canStart || !!missingInputs || busy} report={setError} open={ensurePracticeStarted}/>
+        disabled={!operations.canPrepareSubmit || busy} report={setError} open={ensurePracticeStarted}/>
         : <p role="alert">当前入口未读取到可提交的作品版本，请重新打开课程。</p>}
     </> : <>
     {selectedResults && assignment.classPractice?<p>{classroomSubmissionLabel(assignment.classPractice)}</p>

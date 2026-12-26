@@ -14,6 +14,10 @@ export function practiceLifecycle(status?:string,reason?:string|null) {
   };
 }
 
+export function deliveryActions(d:{latest?:{status?:string}|null;started:boolean;blocked?:string|null}) {
+  return practiceLifecycle(d.latest?.status??(d.started?"started":"not_started"),d.blocked);
+}
+
 export const practiceConflict={
   key:"同一次提交的内容或引用已改变，请核对原记录后重新提交。",
   withdrawn:"这次提交已撤回，请重新提交。",

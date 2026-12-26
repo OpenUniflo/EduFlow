@@ -5,7 +5,7 @@ import {allowedPracticePoints} from "../_lib/practicePlacement.js";
 import {learnerEdition} from "../_lib/platformEdition.js";
 import {checkOutputUse,submittedBindings} from "../_lib/outputOperation.js";
 import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
-import {receiptReview,practiceConflict,practiceLifecycle} from "../../src/shared/learning/practiceLifecycle.js";
+import {receiptReview,practiceConflict,deliveryActions} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
 import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
@@ -736,10 +736,10 @@ export default handleApi(async (req, res) => {
       json(res, 200, {...delivery,task:publicTask(d.task)});
       return;
     }
-    const lifecycle=practiceLifecycle(d.latest?.status??(d.started?"started":"not_started"),d.blocked);
+    const lifecycle=deliveryActions(d);
     function requireAction() {
       if (d.blocked) throw new ApiError(403,"assignment_prerequisite_required",d.blocked);
-      if(lifecycle.viewOnly)throw new ApiError(409,"assignment_state_conflict",practiceConflict.submitted);
+      if(!lifecycle.canStart)throw new ApiError(409,"assignment_state_conflict",practiceConflict.submitted);
     }
     if(op!=="submit")requireAction();
     if (d.releaseId !== parse(uuid, b.releaseId))

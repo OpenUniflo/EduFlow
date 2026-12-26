@@ -16,6 +16,7 @@ export function assignmentEligibility(input: {
   const teachingBlock = !input.published ? '课程尚未发布，暂时不能开始实践任务。' :
     input.positionIssue==="missing" ? "任务没有学习点位置，请联系教师安排。" :
     input.positionIssue==="damaged" ? "任务关联的学习点不可用，请联系教师修复。" :
+    input.hardDependencyStatuses.includes("unverified_issue") ? "缺少前置任务的原发放依据，请联系教师核对。" :
     input.blocked ? '请先满足这个学习点的前置要求。' : input.pendingMicro ? '请先完成这个学习点的必学小练习。' : !knowledgeReady ? '请先完成关联知识的学习。' : !dependenciesReady ? '请先完成并通过前置实践任务。' : null;
   // Availability is a read-only summary. An unresolved completion rule cannot
   // confer a new action, but it does not hide an otherwise accessible summary.

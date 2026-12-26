@@ -1,23 +1,19 @@
 import {definitionContext} from "../../src/features/course/classroom/labels.js";
-import {matchesSource,inputStatus,type OutputReference} from "../../src/features/course/learningPoints/outputContract.js";
+import {practiceActionNote} from "../../src/features/course/learningPoints/outputContract.js";
+import {deliveryActions} from "../../src/shared/learning/practiceLifecycle.js";
+import { readInputAvailability } from "./practiceInputAvailability.js";
 import {classPointLabel} from "../../src/features/course/classroom/courseRelease.js";
 import { z } from "zod";
 import { data, deliveryFor, missing, studentCatalog, type DB } from "./classStudent.js";
 import { readClassCourseCounts } from "./classCourseGraph.js";
 import { planCPreview } from "./planCPreview.js";
 import { receiptUrl } from "../../src/features/course/classroom/receiptLinks.js";
-import type { OutputVersion } from "../../src/features/course/learningPoints/outputSnapshot.js";
 
 export const classSelection = z.object({
   classEntryId:z.union([z.uuid(),z.string().startsWith("access-").refine(id=>z.uuid().safeParse(id.slice(7)).success)]),
   classChapterId:z.string().min(1).max(240).optional(), classDeliveryId:z.uuid().optional(), classReceiptId:z.uuid().optional(), classPointId:z.string().min(1).max(240).optional(),
 });
 type Selection=z.infer<typeof classSelection>;
-
-export function inputAvailability(links:OutputReference[], rows:OutputVersion[]|undefined,delivery?:string) {
-  return inputStatus(links,rows && new Set(links.filter(link=>rows.some(row=>
-    matchesSource(link,row,delivery))).map(link=>link.input)));
-}
 
 /** Re-resolve every identity on this turn. Only the selected receipt is eligible
  * for feedback. No artifact, private output value, starter or answer key leaves here. */
@@ -57,13 +53,10 @@ export async function readAssistantClasswork(db:DB,actor:string,input:Selection)
   const receipt=classReceiptId ? data(await db.from("class_task_submissions")
     .select("id,status,created_at,feedback,withdrawn_at").eq("delivery_id",row.id).eq("id",classReceiptId).maybeSingle()) : d.latest;
   if(classReceiptId && !receipt)throw missing();
-  const links=d.task.outputContract?.references??[];
-  const outputs=links.length && !d.blocked ? data(await db.rpc("practice_outputs_for",{
-    p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_snapshot:null,
-  })) as OutputVersion[] : undefined;
+  const inputs=await readInputAvailability(db,actor,d.task,!d.blocked,d);
   return {...definitionContext(d.task),className:d.className,course:d.task.courseTitle,revision:d.revision,round:d.roundNumber,
     task:d.task.title,description:d.task.description?.slice(0,3000),criteria:d.task.acceptanceCriteria?.slice(0,20).map(text=>text.slice(0,500)),
-    prerequisiteBlock:d.blocked??null,inputs:inputAvailability(links,outputs,d.id),
+    prerequisiteBlock:d.blocked??null,actionNote:practiceActionNote(deliveryActions(d),d.task),inputs,
     receipt:receipt ? {submittedAt:receipt.created_at,status:receipt.withdrawn_at?"withdrawn":receipt.status,
       feedback:receipt.withdrawn_at?null:receipt.feedback?.slice(0,3000),path:receiptUrl(row.id,receipt.id)} : null};
 }

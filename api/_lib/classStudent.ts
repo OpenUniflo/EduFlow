@@ -1,5 +1,5 @@
 import {readClassRules,releaseFields,type IssuedRow} from "./classPracticeTerms.js";
-import {classDependencyStatus} from "../../src/features/course/classroom/classPracticeFacts.js";
+import {issuedDependencyStatus} from "../../src/features/course/classroom/classPracticeFacts.js";
 import {issuedEligibility} from "../../src/features/course/classroom/issuedPractice.js";
 import type { createServerSupabase } from "./supabase.js";
 import { ApiError } from "./http.js";
@@ -183,9 +183,10 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
   const sources=issued.scoped;
   if(!actual || actual.releaseId!==r.id || !sources)throw missing();
   const keys=task.prerequisites.map(taskId=>sources.get(taskId)?.id);
-  const dependencies=keys.map(key=>{
+  const dependencies=keys.map((key,index)=>{
     const row=key?byId.get(key):undefined;
-    return classDependencyStatus(row && {...row,latest:issued.receipts.get(row.id)},r.draft_revision);
+    return issuedDependencyStatus(row && {...row,latest:issued.receipts.get(row.id)},
+      task.prerequisites[index],actual,issued.rows,r.draft_revision);
   });
   const scoped=preview && (gate!==undefined || !!task.practicePointId);
   const request={published:true,status:previous.get(id)?.status??(d.started_at?"started":"not_started"),

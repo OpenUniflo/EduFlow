@@ -236,7 +236,7 @@ function TaskWorkspace({
   }, [draft?.workflowId, currentWorkRefresh]);
   const runs = draft?.runs ?? [],
     history = d.history ?? [];
-  const canSubmit = !uploading && !!draft && deliveryActions(d).canStart && !linked.submission.missing.length;
+  const canSubmit = !uploading && !!draft && linked.actions.canPrepareSubmit;
   const mutable = !deliveryActions(d).viewOnly;
   const withdrawCandidate = history.find(
     (item) => item.id === withdrawCandidateId,
@@ -296,7 +296,7 @@ function TaskWorkspace({
     return workflowId;
   }
   async function editWorkflow() {
-    if (!draft || busy || d.blocked) return;
+    if (!draft || busy || !linked.actions.canStart) return;
     setBusy(true);
     setError("");
     try {
@@ -309,7 +309,7 @@ function TaskWorkspace({
     }
   }
   async function run(caseId: string,confirmed=false) {
-    if(linked.missing.length) return;
+    if(!linked.actions.canRun) return;
     if(!confirmed&&uploadKeys(d.task.cases.find(c=>c.id===caseId)?.input).length){ask(caseId);return}
     if(uploading)return;
     const selected=task.cases.find(c=>c.id===caseId);
@@ -547,10 +547,10 @@ function TaskWorkspace({
                 <button className="primary" disabled={uploading||!ready(promptId)} onClick={()=>{ask("");void run(promptId,true)}}>运行</button></div>
               </WorkflowDialog>}
               <div className="cw-task-work-actions">
-                <button className="cw-primary" disabled={!draft || busy || !!d.blocked} onClick={() => void editWorkflow()}>
+                <button className="cw-primary" disabled={!draft || busy || !linked.actions.canStart} onClick={() => void editWorkflow()}>
                   编辑当前工作流
                 </button>
-                <button disabled={!draft || busy || !!d.blocked} onClick={() => setWorkPicker(true)}>
+                <button disabled={!draft || busy || !linked.actions.canStart} onClick={() => setWorkPicker(true)}>
                   更换工作流
                 </button>
                 <small>
@@ -579,7 +579,7 @@ function TaskWorkspace({
                 counts={counts}
                 open={run}
                 missingInputs={linked.missing.map(link=>link.input)}
-                disabled={!draft || busy || !!d.blocked}
+                disabled={!draft || busy || !linked.actions.canStart}
                 suppressPrimary
               />
               <h3>
