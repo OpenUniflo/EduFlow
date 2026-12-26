@@ -1,6 +1,7 @@
 import {z} from "zod";
 import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
-import {apiRequest,ApiRequestError,ApiResponseError} from "@/shared/api/apiClient";
+import {apiRequest} from "@/shared/api/apiClient";
+import {definitiveMicroRejection,transientMicroFailure} from "./microDelivery";
 import type {MicroPathProgress} from "./microLearning";
 
 const id=z.string().min(1).max(512);
@@ -74,10 +75,6 @@ export function onMicroResolution(id:string,listener:(value:Outcome)=>void,owner
   };
 }
 const send=(body:unknown)=>apiRequest<Reply>("/api/micro",{method:"POST",body:JSON.stringify(body)});
-function transient(error:unknown) {
-  return error instanceof TypeError || error instanceof ApiResponseError ||
-    error instanceof ApiRequestError && (error.status>=500 || [408,429].includes(error.status));
-}
 function edit(owner:string,change:(box:Box)=>void) {
   return updateAccountData<Box>(owner,key,stored=>{
     const box=stored??empty();
@@ -104,7 +101,7 @@ export async function sendVersionedMicro(body:unknown) {
   }
   try { return await send(body); }
   catch(error) {
-    if(!transient(error))throw error;
+    if(!transientMicroFailure(error))throw error;
     if(!parsed.success || JSON.stringify(parsed.data).length>70000)throw error;
     const item=parsed.data;
     let queued=item.idempotencyKey;
@@ -143,7 +140,7 @@ export async function replayMicro(owner:string,active:()=>boolean) {
       outcome=result.correct?"success":"retry";
       accepted++;
     }catch(error){
-      if(!active() || !(error instanceof ApiRequestError) || transient(error) || error.status===401 || error.code==="learning_owner_changed")break;
+      if(!active() || !definitiveMicroRejection(error))break;
       reason=error.status===409?"revision":[403,404].includes(error.status)?"access":"invalid";
     }
     if(!active())break;

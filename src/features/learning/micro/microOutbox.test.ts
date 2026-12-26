@@ -6,6 +6,7 @@ vi.mock("@/shared/browser/release",async importOriginal=>({
 vi.mock("@/shared/atlasVisibility",()=>({coursePreviewEnabled:true}));
 import {beforeEach,expect,it,vi} from "vitest";
 import {ApiRequestError} from "@/shared/api/apiClient";
+import {observationDelivery} from "./useStepObservation";
 import {onMicroResolution,replayMicro,sendVersionedMicro,microSyncStatus,acknowledgeMicroHistory,MicroPendingError} from "./microOutbox";
 
 const {store,api}=vi.hoisted(()=>({store:new Map(),api:vi.fn()}));
@@ -50,6 +51,43 @@ it("retains ambiguous outcomes, removes answer data on definitive rejection and 
   await acknowledgeMicroHistory("a");
   expect((await microSyncStatus("a")).unseen).toEqual([]);
   expect(store.get("a").history).toHaveLength(1);
+});
+
+it("retries the original observation after sign-in and stops a revoked visit without stopping later visits",async()=>{
+  const storage:Record<string,string>={};
+  vi.stubGlobal("navigator",{onLine:true});
+  vi.stubGlobal("localStorage",Object.defineProperties(storage,{
+    getItem:{value:(key:string)=>storage[key]},
+    setItem:{value:(key:string,body:string)=>{storage[key]=body;}},
+    removeItem:{value:(key:string)=>{delete storage[key];}},
+  }));
+  const visit=observationDelivery("a","first");
+  const next=observationDelivery("a","second");
+  const event={kind:"enter",eventId:"once",clientAt:new Date().toISOString(),classAccessId:"access-one",stepId:"check"};
+  api.mockRejectedValueOnce(new TypeError("offline"))
+    .mockRejectedValueOnce(new ApiRequestError("expired","sign in",401))
+    .mockRejectedValueOnce(new ApiRequestError("micro_write_retry","busy",409))
+    .mockResolvedValueOnce({recorded:true});
+  await visit.record(event);
+  await observationDelivery("b","other").replay();
+  expect(api).toHaveBeenCalledTimes(1);
+  for(let i=0;i<2;i++) {
+    await visit.replay();
+    expect(Object.keys(storage)).toHaveLength(1);
+  }
+  await visit.replay();
+  expect(api.mock.calls.map(call=>JSON.parse(call[1].body))).toEqual(
+    Array(4).fill({...event,action:"observe-step",expectedUserId:"a",visitId:"first"}));
+  expect(Object.keys(storage)).toHaveLength(0);
+  api.mockRejectedValueOnce(new ApiRequestError("observation_access_changed","revoked",403))
+    .mockRejectedValueOnce(new ApiRequestError("observation_conflict","changed",409));
+  await visit.record({...event,eventId:"denied"});
+  await visit.record({...event,eventId:"later"});
+  await next.record({...event,eventId:"conflict",classAccessId:"access-two"});
+  await next.replay();
+  expect(Object.keys(storage)).toHaveLength(0);
+  expect(api).toHaveBeenCalledTimes(6);
+  expect(JSON.parse(api.mock.calls[5][1].body)).toMatchObject({visitId:"second",eventId:"conflict"});
 });
 
 it.each([true,false])("restores only the matching local sync receipt after a late mount (correct=%s)",async correct=>{

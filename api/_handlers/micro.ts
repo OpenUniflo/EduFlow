@@ -49,6 +49,14 @@ function mapPath(path:Row, unitsByPath:Map<string,Row[]>, stepsByUnit:Map<string
   };
 }
 
+// Explicit version mismatches require a new visit. A database retry keeps
+// the same event and grant, including when contention interrupted the write.
+function checkMicroContention(error:{code:string;message:string}|null) {
+  if(error && (["40P01","55P03"].includes(error.code) ||
+      error.code==="40001" && !["micro_content_changed","class_micro_revision_changed","route_version_conflict"].includes(error.message)))
+    throw new ApiError(409,"micro_write_retry","学习记录暂未保存，请稍后重试。",{retryable:true});
+}
+
 const classRequest=z.object({
   classAccessId:z.string().startsWith("access-").max(64), course:z.string().min(1).max(256),
   pathId:z.string().min(1).max(256), revision:z.number().int().positive(),
@@ -107,8 +115,13 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       user_id:user.id,class_access_id:explicit || source.class_edition ? allowed?.activeVersionId : null,choice_id:event.choiceId,event_id:event.eventId,visit_id:event.visitId,ordinal:event.ordinal,course_id:courseId,
       path_id:event.pathId,path_revision:event.revision,step_id:event.stepId,kind:event.kind,visible_ms:event.visibleMs,client_at:event.clientAt,active_ms:event.activeMs
     },{onConflict:"user_id,event_id",ignoreDuplicates:true});
+    checkMicroContention(result.error);
     if(result.error?.code==="23505")throw new ApiError(409,"observation_conflict","这条学习记录已用于不同的学习范围。");
-    if (result.error?.code === "42501") throw new ApiError(409,"activity_choice_mismatch","活动选择与该资源不匹配。");
+    if (result.error?.code === "42501") {
+      if (event.choiceId && !explicit && !source.class_edition)
+        throw new ApiError(409,"activity_choice_mismatch","活动选择与该资源不匹配。");
+      throw new ApiError(403,"observation_access_changed","本次小练习的学习权限已变化，请从原课程重新打开。");
+    }
     dataOrThrow(result.data,result.error,"Step observation"); json(response,200,{recorded:true});return;
   }
   if (request.method === "GET" && request.query.view === "learning-data") {
@@ -311,6 +324,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     p_expected_step: { interaction, kind: step.kind, revision: path.revision },
     p_duration: metadata.data.clientDurationMs ?? null, p_decision_id: metadata.data.decisionId ?? null,
   });
+  checkMicroContention(recorded.error);
   if ((recorded.error?.code === "40001" || recorded.error?.code === "PT409")) throw new ApiError(409, recorded.error.message.includes("route_version_conflict") ? "route_version_conflict" : "micro_content_changed", "路线或学习内容已更新，请重新载入后提交。");
   if (recorded.error?.code === "23505") throw new ApiError(409, "micro_idempotency_conflict", "Attempt key was already used with different work");
   if (recorded.error?.code === "42501") throw new ApiError(403, "micro_action_ineligible", "Learning prerequisites or recommendation context do not permit this action");
