@@ -5,7 +5,7 @@ declare
   actor uuid:=gen_random_uuid();
   course text:='sample-platform-'||actor;
   point text:='sample-point-'||actor;
-  draft jsonb; path jsonb; frozen jsonb;
+  draft jsonb; path jsonb; frozen jsonb; snapshot jsonb; history jsonb;
 begin
   insert into auth.users(id) values(actor);
   insert into public.profiles(id,role) values(actor,'teacher') on conflict(id) do update set role='teacher';
@@ -15,11 +15,6 @@ begin
     values(point,'Sample','','conceptual','[]','global','[]',point||':r1','active');
   insert into public.knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria,created_by,change_reason)
     values(point||':r1',point,1,'Sample','','conceptual','[]',actor::text,'Sample');
-  insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision)
-    values('sample-old',point,course,'course','Original','learn',true,2,'published',9);
-  insert into public.user_micro_path_progress(user_id,path_id,status,started_at)
-    values(actor,'sample-old','in_progress',now());
-  select to_jsonb(p) into frozen from public.micro_learning_paths p where id='sample-old';
   path:=jsonb_build_object('id','sample-fresh','courseId',course,'knowledgeId',point,'scope','course',
     'title','New','mode','learn','required',false,'estimatedMinutes',1,'units',
     '[{"id":"unit","position":0,"title":"Unit","estimatedMinutes":1,"steps":[{"id":"step","kind":"explanation","title":"One","body":"Text"}]}]'::jsonb);
@@ -33,9 +28,58 @@ begin
       'chapters','[{"id":"ch","title":"Chapter","order":0}]'::jsonb,
       'lessons','[{"id":"l","chapterId":"ch","title":"Lesson","order":0}]'::jsonb,
       'curriculumCoverages',jsonb_build_array(jsonb_build_object('id','cc','lessonId','l','nodeId',point,'role','introduce','order',0)))));
-  perform public.publish_platform_tasks(course,1,actor,'[]',jsonb_build_object('chapters',
+  snapshot:=jsonb_build_object('chapters',
     jsonb_build_array(jsonb_build_object('id','ch','nodes',jsonb_build_array(
-      jsonb_build_object('id',point,'revisionId',point||':r1','tasks','[]'::jsonb))))));
+      jsonb_build_object('id',point,'revisionId',point||':r1','tasks','[]'::jsonb)))));
+
+  -- A mandatory version without a single step must not be reissued by adding
+  -- an unrelated elective. Preserve its exact history and replace it explicitly.
+  begin
+    insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision)
+      values('sample-incomplete',point,course,'course','Original','learn',true,2,'published',9);
+    insert into public.user_micro_path_progress(user_id,path_id,status,started_at)
+      values(actor,'sample-incomplete','in_progress',now());
+    select to_jsonb(p) into frozen from public.micro_learning_paths p where id='sample-incomplete';
+    select to_jsonb(g) into history from public.user_micro_path_progress g where path_id='sample-incomplete';
+    begin
+      perform public.publish_platform_tasks(course,1,actor,'[]',snapshot);
+      raise exception 'Republished incomplete mandatory activity';
+    exception when serialization_failure then
+      if sqlerrm<>'Edition Micro changed' then raise; end if;
+    end;
+    if not exists(select from public.courses where id=course and lifecycle='draft' and revision='1')
+      or not exists(select from public.course_authoring_drafts where course_id=course and revision=1 and payload->'state'=draft)
+      or exists(select from private.platform_editions where course_id=course)
+      or exists(select from public.micro_learning_paths where id='sample-fresh')
+      or not exists(select from public.micro_learning_paths p where to_jsonb(p)=frozen)
+      or not exists(select from public.user_micro_path_progress g where to_jsonb(g)=history)
+      then raise exception 'Partial write after incomplete publication'; end if;
+    update public.course_authoring_drafts set revision=2,payload=jsonb_set(
+      jsonb_set(payload,'{state,microPaths,0,required}','true'),'{state,microEdits}',
+      '[{"id":"sample-incomplete","revision":9,"archive":true},{"id":"sample-fresh"}]')
+      where course_id=course;
+    perform public.publish_platform_tasks(course,2,actor,'[]',snapshot);
+    if not exists(select from public.micro_learning_paths where id='sample-incomplete' and status='archived' and revision=9)
+      or exists(select from public.micro_units where path_id='sample-incomplete')
+      or not exists(select from public.user_micro_path_progress g where to_jsonb(g)=history)
+      or not exists(select from private.platform_editions where course_id=course
+        and jsonb_array_length(content->'paths')=1 and content#>>'{paths,0,id}'='sample-fresh'
+        and content#>'{paths,0,required}'='true' and micro_basis#>>'{step,0}'='sample-fresh')
+      then raise exception 'Incomplete replacement or lost history'; end if;
+    raise sqlstate 'ZX301';
+  exception when sqlstate 'ZX301' then null; end;
+
+  -- A separate complete v9 stays unchanged when the elective is published.
+  insert into public.micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,required,estimated_minutes,status,revision)
+    values('sample-old',point,course,'course','Original','learn',true,2,'published',9);
+  insert into public.micro_units(id,path_id,title,position,required,estimated_minutes)
+    values('old-unit','sample-old','Original unit',0,true,2);
+  insert into public.micro_steps(id,unit_id,position,kind,title,content)
+    values('old-step','old-unit',0,'explanation','Original step','Original text');
+  insert into public.user_micro_path_progress(user_id,path_id,status,started_at)
+    values(actor,'sample-old','in_progress',now());
+  select to_jsonb(p) into frozen from public.micro_learning_paths p where id='sample-old';
+  perform public.publish_platform_tasks(course,1,actor,'[]',snapshot);
   if not exists(select from public.micro_learning_paths p where to_jsonb(p)=frozen)
     or not exists(select from public.micro_steps where id='step') then raise exception 'Unexpected replacement'; end if;
   begin
