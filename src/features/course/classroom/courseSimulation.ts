@@ -2,6 +2,7 @@ import {classDependencyStatus,positionRule,practicePositions} from "./classPract
 import {assignmentEligibility} from "@/shared/learning/assignmentEligibility";
 import {receiptReview} from "@/shared/learning/practiceLifecycle";
 import {reviewText} from "@/shared/learning/reviewDecision";
+import {simulationDate,type SimulationTimeline} from "./simulationTimeline";
 import type {KnowledgeGraph} from "@/features/knowledge/types";
 import {activePointScope,issuedPracticeRules,issuedEligibility,reviewOnlyTargets} from "./issuedPractice";
 import {practiceOperations} from "../learningPoints/outputContract";
@@ -28,6 +29,7 @@ export type SimulationScope=Pick<CourseAccess,"externalBlocks"|"knowledgeRequire
   legacyReview?:{policy:"enabled"|"point"|"none";required:string[]};
 };
 export type SimulationFacts={
+  timeline?:SimulationTimeline;
   external?:Record<string,boolean>;
   tasks?:Record<string,"pending"|"ready"|"started"|PracticeSubmissionStatus>;
   points?:Record<string,"learned"|"mastered"|undefined>;
@@ -54,17 +56,20 @@ export function draftTask(runtime:CourseRuntimeData,map:ClassCourseMap,id:string
 // learner repository, workflow runner or write client from the real account.
 export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],courseId:string,revision:number,
   paths:SimulationPath[],facts:SimulationFacts,scope?:SimulationScope) {
-  const publishedAt=new Date(0).toISOString();
+  const publishedAt=simulationDate(facts.timeline?.issued);
+  const finishedPaths=new Set<string>();
   const canReview=(task:PracticeTask)=>scope?.reviewable?.includes(task.id)===true &&
     receiptReview({scope:"class",current:true,status:"submitted",hasQuestion:reviewText(task.title),
       criteria:task.acceptanceCriteria,resultAvailable:true}).canGrade;
   const externalBlocks=scope?.externalBlocks?.filter(id=>!facts.external?.[id]);
   const grant:CourseAccess={externalBlocks,knowledgeRequirements:scope?.knowledgeRequirements,id:"preview",classId:"preview",className:"只读预览",revision,publishedAt,courseId,courseTitle:snapshot.title,
-    readings:Object.fromEntries(Object.entries(facts.readings??{}).filter(([,done])=>done).map(([key])=>[key,1])),
+    readings:Object.fromEntries(Object.entries(facts.timeline?.readings??{}).flatMap(([key,time])=>
+      facts.readings?.[key] && time!==undefined?[[key,time] as const]:[])),
     micro:paths.map(({steps,...p})=>{
       const selected=new Set(facts.steps?.[p.id]);
       const done=p.available && steps?.length && steps.every(id=>selected.has(id));
-      return {...p,started:!!(p.available && steps?.some(id=>selected.has(id))),completedAt:done?1:undefined};
+      if(done)finishedPaths.add(p.id);
+      return {...p,started:!!(p.available && steps?.some(id=>selected.has(id))),completedAt:done?facts.timeline?.paths?.[p.id]:undefined};
     })};
   const positions=practicePositions(snapshot);
   const rows:StudentDelivery[]=available.flatMap(task=>{
@@ -73,18 +78,20 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
     if(status==="pending")return [];
     const completion=scope?.completion?.[task.id]??positionRule(positions.get(task.id),task.completionCriterion);
     return [{...grant,id:task.id,taskId:task.id,title:task.title,completion,started:!!status && status!=="ready",
-      latest:!status || status==="ready" || status==="started"?null:{id:task.id,created_at:publishedAt,status,
-        reviewed_at:status==="accepted"?publishedAt:null,feedback:null,
+      latest:!status || status==="ready" || status==="started"?null:{id:task.id,created_at:simulationDate(facts.timeline?.submitted?.[task.id]),status,
+        reviewed_at:status==="accepted"?simulationDate(facts.timeline?.reviewed?.[task.id])||null:null,feedback:null,
         metrics:{cases:0,runs:0,missingReceipts:0,tokens:null,calls:0,medianMs:0}}}];
   });
   const mastered=new Set(Object.keys(facts.points??{}).filter(id=>facts.points?.[id]==="mastered"));
   const acquired=new Set(Object.keys(facts.points??{}).filter(id=>facts.points?.[id]));
   const active=scope?.graph && activePointScope(scope.graph);
-  const progress=classPointProgress("preview",grant,snapshot,rows,revision,acquired,mastered,active,scope);
+  const projection={...scope,finishedPaths,finishedReadings:facts.readings};
+  const progress=classPointProgress("preview",grant,snapshot,rows,revision,acquired,mastered,active,projection);
   const map=issuedCourseMap(snapshot,rows,revision,revision);
-  const practice=studentPractice(map,grant,rows,revision,revision);
+  const source=scope?.platform?"platform":"class";
+  const practice=studentPractice(map,grant,rows,revision,revision,source);
   const taskStates=new Map(practice.steps.map(t=>[t.taskId,t.stateLabel??"待完成"]));
-  const check=issuedPracticeRules(snapshot,grant,acquired,active,scope);
+  const check=issuedPracticeRules(snapshot,grant,acquired,active,projection);
   const blocked=new Set(progress.blocked);
   const assigned=new Set(rows.map(r=>r.taskId));
   const originals=available.filter(task=>task.courseId===courseId && assigned.has(task.id));
@@ -93,7 +100,7 @@ export function simulateCourse(snapshot:ClassCourseMap,available:PracticeTask[],
     const row=rows.find(r=>r.taskId===task.id);
     const request={
       published:!!row,status:row?.latest?.status??(row?.started?"started":undefined),
-      hardDependencyStatuses:task.prerequisites.map(id=>classDependencyStatus(rows.find(r=>r.taskId===id),revision)),
+      hardDependencyStatuses:task.prerequisites.map(id=>classDependencyStatus(rows.find(r=>r.taskId===id),revision,source)),
     };
     const valid=task.practicePointId?!task.knowledge.length:ids.length>0;
     const legacy=scope?.legacyReview;

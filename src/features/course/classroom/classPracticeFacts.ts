@@ -62,25 +62,29 @@ function timestamp(value:string | null | undefined) {
   return typeof ms==="number" && Number.isSafeInteger(ms) && ms>=0 ? ms : undefined;
 }
 
-export function classPracticeFacts(row:ClassPracticeDelivery|undefined,revision:number,placement:CompletionRule={source:"unknown"}){
+// Class approval needs its dated review. A platform result has a separate
+// matched decision, so an absent display time does not erase that result.
+export type ReceiptSource="class"|"platform";
+export function classPracticeFacts(row:ClassPracticeDelivery|undefined,revision:number,placement:CompletionRule={source:"unknown"},
+  source:ReceiptSource="class"){
   const receipt=row?.latest;
   return practiceReceiptFacts({
     status:receipt?.status,withdrawn:!!receipt?.withdrawn_at,
     submittedAt:timestamp(receipt?.created_at),acceptedAt:timestamp(receipt?.reviewed_at),
-  },classPracticeRule(row,revision,placement),true);
+  },classPracticeRule(row,revision,placement),source==="class");
 }
 
 /** Another round is neither proof of this prerequisite nor an instruction
  * to redo a task. Missing evidence must be resolved by a teacher. */
 type IssuedDependency=IssueScope & {taskId:string;revision:number};
 export function issuedDependencyStatus(source:ClassPracticeDelivery|undefined,taskId:string,
-  target:IssuedDependency|undefined,rows:readonly IssuedDependency[],revision:number){
+  target:IssuedDependency|undefined,rows:readonly IssuedDependency[],revision:number,channel:ReceiptSource="class"){
   if(!source && target && rows.some(row=>row.taskId===taskId && row.revision===target.revision &&
     row.courseId===target.courseId && row.classId===target.classId))return "unverified_issue";
-  return classDependencyStatus(source,revision);
+  return classDependencyStatus(source,revision,channel);
 }
 
 /** A historical submission is still readable but never unlocks a newer task. */
-export function classDependencyStatus(row:ClassPracticeDelivery|undefined,revision:number){
-  return row?.revision===revision && classPracticeFacts(row,revision).accepted ? "accepted" : "not_started";
+export function classDependencyStatus(row:ClassPracticeDelivery|undefined,revision:number,source:ReceiptSource="class"){
+  return row?.revision===revision && classPracticeFacts(row,revision,undefined,source).accepted ? "accepted" : "not_started";
 }

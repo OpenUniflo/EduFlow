@@ -5,7 +5,8 @@ import type { ClassCourseMap } from "./courseMap.js";
 import type { CourseAccess } from "./courseRelease.js";
 
 type Scope = ReadonlyMap<string, {scope?:string}>;
-export type TeachingProjection={platform?:boolean;unknownMicro?:readonly string[]};
+export type TeachingProjection={platform?:boolean;unknownMicro?:readonly string[];
+  finishedReadings?:Readonly<Record<string,boolean>>;finishedPaths?:ReadonlySet<string>};
 
 export function activePointScope(graph:KnowledgeGraph) {
   return new Map(graph.nodes.filter(n=>n.status==="active").map(n=>[n.id,n]));
@@ -59,7 +60,7 @@ export function issuedPracticeRules(map:ClassCourseMap,grant:CourseAccess,acquir
     }
   }
   for(const path of grant.micro??[]){
-    if(path.required && path.completedAt===undefined)pending.add(path.pointId);
+    if(path.required && path.completedAt===undefined && !preview?.finishedPaths?.has(path.id))pending.add(path.pointId);
     if(path.available || path.completedAt!==undefined)baseline.add(path.pointId);
   }
   return (ids:readonly string[],blocked:ReadonlySet<string>,practiceTaskId?:string)=>{

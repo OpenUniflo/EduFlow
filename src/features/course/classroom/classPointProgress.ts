@@ -18,6 +18,7 @@ export function classPointProgress(
   currentRevision:number, acquired:ReadonlySet<string>, mastered:ReadonlySet<string>=new Set(),
   scope?:Parameters<typeof issuedPracticeRules>[3],preview?:Parameters<typeof issuedPracticeRules>[4],
 ) {
+  const source=preview?.platform?"platform":"class";
   const positions=practicePositions(snapshot);
   const readyTasks=new Map<string,string>();
   const resolveActions:((blocked:ReadonlySet<string>)=>void)[]=[];
@@ -53,7 +54,8 @@ export function classPointProgress(
     if(shared) references.push(pointId);
     if(shared && mastered.has(pointId) && acquired.has(pointId)) baseMastered.push(pointId);
     const paths=grant.micro?.filter(path=>path.pointId===pointId &&
-      (path.sourceCourseId ? path.sourceCourseId===grant.courseId : shared))??[];
+      (path.sourceCourseId ? path.sourceCourseId===grant.courseId : shared)).map(path=>
+      preview?.finishedPaths?.has(path.id)?{...path,complete:true}:path)??[];
     // A repeated placement cannot count twice or weaken a stricter criterion.
     const taskById = new Map<string,typeof tasks[number]>();
     for (const task of tasks) {
@@ -63,7 +65,7 @@ export function classPointProgress(
     const issued = [...taskById.values()].map(task => {
       const delivery = selected.get(task.id);
       const row = delivery?.revision === grant.revision ? delivery : undefined;
-      const facts=classPracticeFacts(row,grant.revision,positionRule(positions.get(task.id),undefined,pointId));
+      const facts=classPracticeFacts(row,grant.revision,positionRule(positions.get(task.id),undefined,pointId),source);
       if (facts.accepted) {
         const passes = accepted.get(pointId) ?? new Set<string>();
         passes.add(task.id);
@@ -84,7 +86,7 @@ export function classPointProgress(
       legacyKnowledge:shared && !snapshot.teaching && (prior==="unknown"?"unknown":prior==="required"),
       microIssue:preview?.unknownMicro?.includes(pointId)?"unknown":missingMicro?"unavailable":undefined,
       knowledge:acquired.has(pointId) ? mastered.has(pointId) ? "mastered" : "learned" : undefined,
-      tasks:issued,paths,reading:reading?{complete:completedAt!==undefined,completedAt}:undefined,
+      tasks:issued,paths,reading:reading?{complete:completedAt!==undefined || preview?.finishedReadings?.[pointId]===true,completedAt}:undefined,
     });
     raw.set(pointId,position);
     resolveActions.push(blocked=>{
@@ -97,7 +99,7 @@ export function classPointProgress(
         return {assignmentId:item.id,eligibility:issuedEligibility(gate,{
           published:!item.pending,status:item.withdrawn ? undefined : item.status,
           hardDependencyStatuses:prerequisites.map(d=>issuedDependencyStatus(sources.get(d.sourceAssignmentId),
-            d.sourceAssignmentId,item.row,rows,grant.revision)),
+            d.sourceAssignmentId,item.row,rows,grant.revision,source)),
         })};
       }));
       if(taskId)readyTasks.set(pointId,taskId);

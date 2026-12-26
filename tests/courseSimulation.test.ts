@@ -38,13 +38,22 @@ describe("A52/A55 read-only preview",()=>{
   it("keeps a mastery gate distinct from a specified accepted practice",()=>{
     for(const condition of [{kind:"mastered"},{kind:"completed"},{kind:"accepted",taskId:"b"}] as const){
       const map={...snapshot,relations:[{id:"link",source:"b",target:"c",strength:"hard" as const,condition}]};
-      const facts={tasks:{b:"accepted" as const}};
+      const decision={tasks:{b:"accepted" as const}};
+      const facts={...decision,timeline:{issued:0,submitted:{b:2},reviewed:{b:3}}};
       const original=tasks.map(t=>t.id==="b"?{...t,acceptanceCriteria:["Original requirement"]}:t);
       const preview=simulateCourse(map,original,"c",1,[],facts,{reviewable:["b"]});
       expect(preview.eligibility(tasks[2]).canStart).toBe(condition.kind!=="mastered");
       expect(simulateCourse(map,tasks,"c",1,[],facts).eligibility(tasks[2]).canStart).toBe(false);
       expect(simulateCourse(map,tasks,"c",1,[],facts,{reviewable:["b"]}).eligibility(tasks[2]).canStart).toBe(false);
       expect(simulateCourse(map,original,"c",1,[],facts,{reviewable:[]}).eligibility(tasks[2]).canStart).toBe(false);
+      expect(simulateCourse(map,original,"c",1,[],decision,{reviewable:["b"]}).eligibility(tasks[2]).canStart).toBe(false);
+      const platform=simulateCourse(map,original,"c",1,[],decision,{platform:true,reviewable:["b"]});
+      expect(platform.eligibility(tasks[2]).canStart).toBe(condition.kind!=="mastered");
+      expect(platform.progress.times?.b?.completionTimeUnknown).toBe(true);
+      expect(preview.progress.times?.b).toMatchObject({completedAt:3,recognizedAt:3});
+      const prior=simulateCourse(map,original,"c",1,[],{...facts,
+        timeline:{issued:4,submitted:{b:0},reviewed:{b:1}}},{reviewable:["b"]});
+      expect(prior.progress.times?.b).toMatchObject({completedAt:1,recognizedAt:4});
     }
   });
   it("A55 separates reading, base, added steps and starting without submission",()=>{

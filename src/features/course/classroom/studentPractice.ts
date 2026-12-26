@@ -16,6 +16,7 @@ export function studentPractice(
   rows: StudentDelivery[],
   revision: number,
   grantedRevision = 0,
+  source:Parameters<typeof studentTaskStatus>[1]="class",
 ) {
   const byTask = courseTaskDeliveries(rows, course);
   const scoped = [...byTask.values()].flat();
@@ -41,7 +42,7 @@ export function studentPractice(
         awaitingReview = true;
       }
       const completion=row.completion??(row.revision===revision ? positionRule(positions.get(task.id)) : undefined);
-      const facts=classPracticeFacts({...row,completion},revision);
+      const facts=classPracticeFacts({...row,completion},revision,undefined,source);
       // A retained task stays in the practice history under its original rule.
       // Only tasks actually issued at this edition count in its course summary.
       if(row.revision===revision){
@@ -61,7 +62,7 @@ export function studentPractice(
         nodeId: node.id, title: row.title || task.title,
         chapterId, chapterTitle, chapterNumber: chapters.length,
         kind: "practice", meta: task.mode==="instruction" ? "一般实践" : "实践任务", status: done ? "done" : "ready",
-        stateLabel: studentTaskStatus({...row,completion:facts.rule}),
+        stateLabel: studentTaskStatus({...row,completion:facts.rule},source),
       };
       chapter.items.push(step);
       if(!done && facts.submitted)waiting.set(step.id,facts.unverified?"unverified":"review");

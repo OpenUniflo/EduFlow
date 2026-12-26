@@ -129,9 +129,8 @@ export function positionIssues(points:readonly ReleasePoint[], relations:readonl
 export type PointTimes = {baseCompletedAt?:number; completedAt?:number; recognizedAt?:number;
   baseTimeUnknown?:boolean;completionTimeUnknown?:boolean};
 
-export function pointTimeLabel(times?:PointTimes) {
+export function pointTimeLabel(times?:PointTimes,format=(value:number)=>new Date(value).toLocaleString("zh-CN",{hour12:false})) {
   if(!times) return "";
-  const format=(value:number)=>new Date(value).toLocaleString("zh-CN",{hour12:false});
   const {baseCompletedAt,completedAt,recognizedAt}=times;
   return [
     baseCompletedAt!==undefined ? "基础学习完成于 "+format(baseCompletedAt) : times.baseTimeUnknown?"基础完成时间依据不足":"",

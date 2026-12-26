@@ -1,10 +1,10 @@
 export { currentDeliveries as currentTasks, issuedTaskKey as deliveryKey } from "../../../shared/learning/deliveryVersion.js";
 export { roundOrder } from "../../../shared/learning/deliveryVersion.js";
-import {classPracticeFacts} from "./classPracticeFacts.js";
+import {classPracticeFacts,type ReceiptSource} from "./classPracticeFacts.js";
 import type { StudentDelivery } from "./model";
 
-export function studentTaskStatus(delivery: StudentDelivery) {
-  const facts=classPracticeFacts(delivery,delivery.revision);
+export function studentTaskStatus(delivery: StudentDelivery,source:ReceiptSource="class") {
+  const facts=classPracticeFacts(delivery,delivery.revision,undefined,source);
   if(facts.missingReview)return "评价依据待核对";
   if(delivery.completion && facts.unverified && facts.status!=="needs_revision")return "完成条件待核对";
   switch (delivery.latest?.withdrawn_at ? undefined : delivery.latest?.status) {
