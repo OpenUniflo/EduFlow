@@ -72,6 +72,6 @@ export async function requireMicroTeachingEligibility(client: SupabaseClient, us
   const unmet = planCPreview()
     ? (await routePointAccess(client,userId,courseId,personal.route,personal.states)).blocked.has(nodeId)
     : hasUnmetHardPrerequisite(nodeId, acquired, personal.route.prerequisiteEdges);
-  if (unmet) throw new ApiError(403, 'teaching_prerequisite_required', 'Complete the hard prerequisites before starting this Micro');
+  if (unmet) throw new ApiError(403, 'teaching_prerequisite_required', '请先满足学习前置条件，再开始这项小练习。');
   return { ...personal.route, activeVersionId: personal.activeVersionId };
 }

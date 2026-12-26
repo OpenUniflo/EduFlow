@@ -111,15 +111,15 @@ export function validateCourseAuthoring(runtime: CourseRuntimeData, baseGraph: K
       if(state.microEdits && misplaced.includes(path)) return;
       if (path.required && path.mode === "learn") {
         const key = `${path.knowledgeId}:${path.courseId ?? "global"}`;
-        if (requiredLearnContexts.has(key)) fatal.push({ code: "duplicate-required-learn-micro", message: `Knowledge ${path.knowledgeId} 在同一课程上下文最多发布一条必修小练习。` });
+        if (requiredLearnContexts.has(key)) fatal.push({ code: "duplicate-required-learn-micro", message: `「${path.title}」所在的学习点已设置必学小练习。本课每个学习点只能设置一条。` });
         requiredLearnContexts.add(key);
       }
-    if (path.scope !== "course" || path.courseId !== runtime.course.id || !courseNodeIds.has(path.knowledgeId)) fatal.push({ code: "invalid-micro-path", message: `Micro Path ${path.title} 必须绑定当前课程中存在的学习点。` });
+    if (path.scope !== "course" || path.courseId !== runtime.course.id || !courseNodeIds.has(path.knowledgeId)) fatal.push({ code: "invalid-micro-path", message: `请将小练习「${path.title}」关联到本课的学习点。` });
     const positions = path.units.map((unit) => unit.position);
-    if (new Set(positions).size !== positions.length || positions.some((position) => position < 0)) fatal.push({ code: "invalid-micro-unit-order", message: `Micro Path ${path.title} 的 Unit 顺序无效。` });
-    if (path.required && !path.units.length) fatal.push({ code: "required-micro-without-unit", message: `必修小练习 ${path.title} 至少需要一个 Unit。` });
+    if (new Set(positions).size !== positions.length || positions.some((position) => position < 0)) fatal.push({ code: "invalid-micro-unit-order", message: `小练习「${path.title}」的单元顺序无效，请检查是否重复或为负数。` });
+    if (path.required && !path.units.length) fatal.push({ code: "required-micro-without-unit", message: `请为必学小练习「${path.title}」添加至少一个单元。` });
     path.units.forEach((unit) => {
-      if (unit.required && !unit.steps.length) fatal.push({ code: "required-micro-unit-without-step", message: `必修 Unit ${unit.title} 至少需要一个 Step。` });
+      if (unit.required && !unit.steps.length) fatal.push({ code: "required-micro-unit-without-step", message: `请为必学单元「${unit.title}」添加至少一个步骤。` });
       unit.steps.forEach((step) => {
         if (!step.title.trim() || !step.body.trim()) fatal.push({ code: "invalid-micro-step", message: `练习步骤必须包含标题和内容。` });
         if (step.interaction) validateMicroInteraction(step.interaction).forEach((message) => fatal.push({ code: "invalid-micro-interaction", message: `${step.title}：${message}` }));

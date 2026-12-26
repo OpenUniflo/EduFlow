@@ -82,7 +82,7 @@ export default handleApi(async(request,response)=>{
   if(body.action==='parse'||body.action==='archive'||body.action==='download') {
     const result=await client.from('user_evidence_sources').select('*').eq('id',body.sourceId).maybeSingle();
     const source=dataOrThrow(result.data,result.error,'Evidence source');
-    if(!source) throw new ApiError(404,'source_not_found','Evidence source not found');
+    if(!source) throw new ApiError(404,'source_not_found','找不到这份学习证据，或你已无权查看。');
     if(body.action==='download') {
       const signed=await client.storage.from('user-evidence').createSignedUrl(source.storage_path,300);
       if(signed.error) throw new ApiError(404,'source_unavailable','原始文件暂不可用。');

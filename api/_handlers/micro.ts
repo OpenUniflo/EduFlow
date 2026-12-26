@@ -175,7 +175,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if(explicit)throw new ApiError(400,"invalid_h5p_request","班级互动应从对应的学习步骤打开。");
     if(!body.contentRef)throw new ApiError(400,"invalid_h5p_request","contentRef is required");
     const contentResult=await client.from("h5p_contents").select("*").eq("id",body.contentRef).eq("status","published").maybeSingle();const content=dataOrThrow(contentResult.data as Row|null,contentResult.error,"H5P authoring content lookup");
-    if(!content)throw new ApiError(404,"h5p_content_unavailable","H5P content is unavailable");const {data:publicAsset}=client.storage.from("micro-h5p").getPublicUrl(text(content,"storage_path"));
+    if(!content)throw new ApiError(404,"h5p_content_unavailable","互动内容暂不可用。");const {data:publicAsset}=client.storage.from("micro-h5p").getPublicUrl(text(content,"storage_path"));
     json(response,200,{id:text(content,"id"),title:text(content,"title"),contentType:text(content,"content_type"),libraryName:text(content,"library_name"),libraryVersion:`${text(content,"library_major")}.${text(content,"library_minor")}`,contentUrl:publicAsset.publicUrl,completionPolicy:text(content,"completion_policy")});return;
   }
   if (!body.pathId) throw new ApiError(400, "invalid_micro_action", "pathId is required");
@@ -183,7 +183,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   // Fetch only this authorized row through the learner's own RLS policies.
   const pathResult = await client.from(!explicit && planCPreview()?"learner_micro_paths":"micro_learning_paths").select("*").eq("id", body.pathId).eq("status", "published").maybeSingle();
   const path = dataOrThrow(pathResult.data as Row | null, pathResult.error, "Micro path lookup");
-  if (!path) throw new ApiError(404, "micro_path_not_found", "Micro Learning path is unavailable");
+  if (!path) throw new ApiError(404, "micro_path_not_found", "这份小练习暂不可用。");
   if(body.expectedRevision!==undefined && body.expectedRevision!==Number(path.revision))
     throw new ApiError(409,"micro_content_changed","小练习版本已变更，请重新打开学习点。");
   if(explicit && (path.knowledge_id!==explicit.selectedNodeIds[0] || optionalText(path,"course_id")!==explicit.sourceCourseId))
@@ -207,7 +207,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (body.action === "resolve-h5p") {
     if(!explicit && planCPreview() && path.class_edition)
       await authorizePath(text(path,"course_id"),text(path,"knowledge_id"),body.pathId,Number(path.revision),true,path.mode);
-    if (!body.unitId || !body.stepId || !body.contentRef) throw new ApiError(400, "invalid_h5p_request", "H5P step identity and contentRef are required");
+    if (!body.unitId || !body.stepId || !body.contentRef) throw new ApiError(400, "invalid_h5p_request", "请从小练习中选择已关联互动内容的步骤。");
     const [unitLookup, stepLookup, contentLookup] = await Promise.all([
       client.from("micro_units").select("id,required").eq("id", body.unitId).eq("path_id", body.pathId).maybeSingle(),
       client.from("micro_steps").select("interaction").eq("id", body.stepId).eq("unit_id", body.unitId).maybeSingle(),
@@ -217,8 +217,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const step = dataOrThrow(stepLookup.data as Row | null, stepLookup.error, "H5P step lookup");
     const content = dataOrThrow(contentLookup.data as Row | null, contentLookup.error, "H5P content lookup");
     const interaction = object(step?.interaction);
-    if (!unit || !step || (explicit || path.class_edition) && !unit.required || interaction?.type !== "h5p" || interaction.contentRef !== body.contentRef) throw new ApiError(404, "h5p_step_not_found", "H5P content is not attached to this Micro step");
-    if (!content) throw new ApiError(404, "h5p_content_unavailable", "H5P content is unavailable");
+    if (!unit || !step || (explicit || path.class_edition) && !unit.required || interaction?.type !== "h5p" || interaction.contentRef !== body.contentRef) throw new ApiError(404, "h5p_step_not_found", "此小练习步骤未关联这份互动内容。");
+    if (!content) throw new ApiError(404, "h5p_content_unavailable", "互动内容暂不可用。");
     const storagePath = text(content, "storage_path");
     const { data: publicAsset } = client.storage.from("micro-h5p").getPublicUrl(storagePath);
     json(response, 200, { id: text(content,"id"), title: text(content,"title"), contentType: text(content,"content_type"), libraryName: text(content,"library_name"), libraryVersion: `${text(content,"library_major")}.${text(content,"library_minor")}`, contentUrl: publicAsset.publicUrl, completionPolicy: text(content,"completion_policy"), ...(planCPreview() ? h5pRevision(content) : {}) });
@@ -267,14 +267,14 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     json(response, 200, { progress: mapProgress(progress) });
     return;
   }
-  if (body.action !== "complete-step" || !body.unitId || !body.stepId) throw new ApiError(400, "invalid_micro_action", "Unsupported Micro action");
+  if (body.action !== "complete-step" || !body.unitId || !body.stepId) throw new ApiError(400, "invalid_micro_action", "小练习操作不完整或不受支持。");
   const [unitResult, stepResult] = await Promise.all([
     client.from("micro_units").select("*").eq("id", body.unitId).eq("path_id", body.pathId).maybeSingle(),
     client.from("micro_steps").select("*").eq("id", body.stepId).eq("unit_id", body.unitId).maybeSingle()
   ]);
   const unit = dataOrThrow(unitResult.data as Row | null, unitResult.error, "Micro unit lookup");
   const step = dataOrThrow(stepResult.data as Row | null, stepResult.error, "Micro step lookup");
-  if (!unit || !step) throw new ApiError(404, "micro_step_not_found", "Micro step is unavailable");
+  if (!unit || !step) throw new ApiError(404, "micro_step_not_found", "这一步小练习暂不可用。");
   const pathCourseId=optionalText(path,"course_id");
   const effectiveCourseId = body.contextCourseId ?? pathCourseId;
   let authorization: {activeVersionId:string|null;selectedNodeIds:readonly string[]} | null = null;
@@ -291,15 +291,15 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   let correct = true;
   if (interaction?.type === "h5p") {
     const completion = parseH5PCompletion(body.submission);
-    if (!completion) throw new ApiError(400, "invalid_h5p_completion", "H5P completion payload is invalid");
-    if (completion.contentRef !== interaction.contentRef) throw new ApiError(400, "h5p_content_mismatch", "H5P completion does not match this Micro step");
+    if (!completion) throw new ApiError(400, "invalid_h5p_completion", "互动练习的完成记录无效。");
+    if (completion.contentRef !== interaction.contentRef) throw new ApiError(400, "h5p_content_mismatch", "互动练习的完成记录与当前步骤不符。");
     const contentResult = await client.from("h5p_contents").select("id,completion_policy,revision,package_sha256").eq("id", completion.contentRef).eq("status", "published").maybeSingle();
     const content = dataOrThrow(contentResult.data as Row | null, contentResult.error, "H5P completion content lookup");
-    if (!content) throw new ApiError(404, "h5p_content_unavailable", "H5P content is unavailable");
+    if (!content) throw new ApiError(404, "h5p_content_unavailable", "互动内容暂不可用。");
     if(user && planCPreview() && !matchesH5pRevision(body.submission,content))
       throw new ApiError(409,"h5p_version_changed","互动内容版本已变化或缺少版本信息，请刷新后重试。");
     const policy = (interaction.completionPolicy ?? value(content,"completion_policy")) as "completed"|"passed";
-    if (interaction.completionPolicy && interaction.completionPolicy !== value(content,"completion_policy")) throw new ApiError(409, "h5p_policy_mismatch", "H5P completion policy does not match published content");
+    if (interaction.completionPolicy && interaction.completionPolicy !== value(content,"completion_policy")) throw new ApiError(409, "h5p_policy_mismatch", "互动练习的完成条件与发布版本不符。");
     correct = h5pCompletionPasses(completion,policy);
   } else correct = nativeInteractionCorrect(interaction, body.submission === undefined ? body.answer : body.submission as NativeAnswer);
   if (!user) { json(response, 200, { correct, completed: false }); return; }
@@ -307,7 +307,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     clientDurationMs: z.number().int().min(0).max(86400000).optional() }).safeParse(body);
   if (!metadata.success) throw new ApiError(400, "invalid_attempt_metadata", "Invalid attempt metadata");
   const submission = body.submission === undefined ? body.answer ?? null : body.submission;
-  if (JSON.stringify(submission).length > 65536) throw new ApiError(400, "response_too_large", "Micro response is too large");
+  if (JSON.stringify(submission).length > 65536) throw new ApiError(400, "response_too_large", "本次小练习的答案过长，请精简后重试。");
   const instruction = !interaction || interaction.mode === "explore" || step.kind === "explanation" || step.kind === "summary";
   const outcome = interaction?.type === "h5p" ? "reported_completion" : instruction ? "observed" : correct ? "correct" : "incorrect";
   const recorded = await createServerSupabase().rpc(metadata.data.visitId ? "record_micro_step_with_visit" : metadata.data.actionRunId ? 'record_action_micro_step'  : "record_micro_step_attempt_v2", {
@@ -327,7 +327,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   checkMicroContention(recorded.error);
   if ((recorded.error?.code === "40001" || recorded.error?.code === "PT409")) throw new ApiError(409, recorded.error.message.includes("route_version_conflict") ? "route_version_conflict" : "micro_content_changed", "路线或学习内容已更新，请重新载入后提交。");
   if (recorded.error?.code === "23505") throw new ApiError(409, "micro_idempotency_conflict", "Attempt key was already used with different work");
-  if (recorded.error?.code === "42501") throw new ApiError(403, "micro_action_ineligible", "Learning prerequisites or recommendation context do not permit this action");
+  if (recorded.error?.code === "42501") throw new ApiError(403, "micro_action_ineligible", "学习前置条件或当前推荐已变化，请回到学习点重新核对。");
   const result = dataOrThrow(recorded.data as Row | null, recorded.error, "Atomic Micro attempt");
   if (!result) throw new Error("Micro attempt returned no result");
   const progress = object(result.progress);

@@ -413,14 +413,14 @@ async function validateLaunch(client: SupabaseClient, owner: string, workflowId:
   if (value === undefined) return null;
   const context = workflowStrictBody(value, ["courseId", "assignmentId", "workflowTemplateId"], ["courseId", "assignmentId", "workflowTemplateId"]);
   Object.values(context).forEach(workflowString);
-  if (context.workflowTemplateId !== workflowId) throw new ApiError(403, "INVALID_LAUNCH_CONTEXT", "Copied workflows cannot claim Assignment template authority");
+  if (context.workflowTemplateId !== workflowId) throw new ApiError(403, "INVALID_LAUNCH_CONTEXT", "工作流副本不能用作这项实践任务的原模板。");
   const course = result(await client.from("courses").select("id,lifecycle,owner_user_id,course_type").eq("id", context.courseId).maybeSingle()) as WorkflowRow | null;
   if (!course || course.lifecycle !== "published" || course.course_type === "personal" && course.owner_user_id !== owner) throw new ApiError(404, "NOT_FOUND", "Course not found");
   const assignment = result(await client.from("course_assignments").select("*").eq("course_id", context.courseId).eq("id", context.assignmentId).maybeSingle()) as WorkflowRow | null;
-  if (!assignment || assignment.mode !== "workflow" || assignment.workflow_template_id !== workflowId) throw new ApiError(403, "INVALID_LAUNCH_CONTEXT", "Assignment does not authorize this template");
+  if (!assignment || assignment.mode !== "workflow" || assignment.workflow_template_id !== workflowId) throw new ApiError(403, "INVALID_LAUNCH_CONTEXT", "这项实践任务未授权使用此工作流模板。");
   const { eligibility } = await readAssignmentEligibility(client, owner, String(context.courseId), String(context.assignmentId));
   if (eligibility.reason) throw new ApiError(403, "ASSIGNMENT_PREREQUISITE_REQUIRED", eligibility.reason);
-  if (!eligibility.canStart) throw new ApiError(409, "ASSIGNMENT_STATE_CONFLICT", "This Assignment is submitted or complete; view its saved result instead");
+  if (!eligibility.canStart) throw new ApiError(409, "ASSIGNMENT_STATE_CONFLICT", "这项实践任务已提交或已完成，请查看保存的结果。");
   // Freeze identities only; Runtime never receives product entities or context.
   return { context, workflowInput: assignment.workflow_input === null || assignment.workflow_input === undefined ? undefined : assignment.workflow_input };
 }
@@ -908,7 +908,7 @@ export async function handleWorkflowV2(request: VercelRequest, response: VercelR
       const launch = await validateLaunch(client, owner, workflowId, body.launchContext);
       if (launch?.workflowInput !== undefined) {
         const [clientInputHash, assignmentInputHash] = await Promise.all([workflowDigest(body.input), workflowDigest(launch.workflowInput)]);
-        if (clientInputHash !== assignmentInputHash) throw new ApiError(409, "INVALID_LAUNCH_CONTEXT", "Assignment authorizes a different Workflow startup input");
+        if (clientInputHash !== assignmentInputHash) throw new ApiError(409, "INVALID_LAUNCH_CONTEXT", "工作流的启动输入与这项实践任务指定的输入不符。");
       }
       const variableEnvironment = await selectedVariableEnvironment(client, owner, variableEnvironmentId);
       const validation = await workflowCompiler("/v1/validate", { ownerId: owner, environmentRef: workflowString(body.environmentRef), definition: doc.definition, input: body.input, ...(variableEnvironment ? { variableEnvironmentId: variableEnvironment.id } : {}) });

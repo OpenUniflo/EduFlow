@@ -96,6 +96,6 @@ export function evaluateAssignmentResponse(assignment: Row, response: Assignment
     const passed = response.selectedStepId === experience.faultyStepId;
     return { outcome: passed ? "passed" : "failed", score: passed ? 1 : 0, feedback: { code: passed ? "trace_root_cause_found" : "trace_root_cause_missed", message: passed ? "The earliest failing step was identified." : "Review the trace and locate the earliest failing step." }, evaluatorKind: "rule" };
   }
-  if ((type === "answer" && response.kind !== "answer") || (type === "code" && response.kind !== "code") || (type === "workflow" && response.kind !== "workflow")) return { outcome: "failed", score: 0, feedback: { code: "response_kind_mismatch", message: "The response does not match this Assignment experience." }, evaluatorKind: "rule" };
+  if ((type === "answer" && response.kind !== "answer") || (type === "code" && response.kind !== "code") || (type === "workflow" && response.kind !== "workflow")) return { outcome: "failed", score: 0, feedback: { code: "response_kind_mismatch", message: "提交内容与这项实践任务的要求不符。" }, evaluatorKind: "rule" };
   return { outcome: "pending", feedback: { code: "manual_review_required", message: "The response is recorded and requires teacher review." }, evaluatorKind: "manual" };
 }

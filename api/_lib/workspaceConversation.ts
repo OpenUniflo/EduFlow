@@ -10,9 +10,9 @@ export async function workspaceAssistantAction(client: SupabaseClient, userId: s
   try {context=parseAssistantContext(body.context);}catch{throw new ApiError(400,'workspace_context_invalid','Invalid workspace context');}
   if (!['practice', 'capability-update'].includes(String(body.mode))) throw new ApiError(400, 'workspace_mode_invalid', 'Invalid conversation mode');
   if (body.mode === 'practice') {
-    if (!context.courseId || !context.assignmentId) throw new ApiError(400, 'assignment_required', 'Assignment context required');
+    if (!context.courseId || !context.assignmentId) throw new ApiError(400, 'assignment_required', '请先选择一项实践任务。');
     const assignment = await client.from('course_assignments').select('id').eq('course_id', context.courseId).eq('id', context.assignmentId).maybeSingle();
-    if (!dataOrThrow(assignment.data, assignment.error, 'Conversation Assignment')) throw new ApiError(404, 'assignment_not_found', 'Assignment unavailable');
+    if (!dataOrThrow(assignment.data, assignment.error, 'Conversation Assignment')) throw new ApiError(404, 'assignment_not_found', '无法访问这项实践任务。');
     if (context.actionRunId) {
       const run = await client.from('edge_action_runs').select('id').eq('user_id', userId).eq('id', context.actionRunId).eq('course_id', context.courseId).eq('assignment_id', context.assignmentId).maybeSingle();
       if (!dataOrThrow(run.data, run.error, 'Conversation ActionRun')) throw new ApiError(404, 'run_not_found', 'Execution unavailable');

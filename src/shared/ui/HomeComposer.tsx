@@ -138,7 +138,7 @@ export function HomeComposer({
       if (!live) return;
       const current = new Map(rows.map(row => [row.value, row]));
       const retained = selectedMentions.flatMap(item => !mentionDirectory.includes(item.value) ? [item] : current.get(item.value) ?? []);
-      if (retained.length < selectedMentions.length) setLocalError("已移除失效的课程引用，请核对后发送。");
+      if (retained.length < selectedMentions.length) setLocalError("已移除失效的引用，请核对后发送。");
       setMentions(retained);
       verified(directoryRevision);
     }).catch(() => { if (live) failed(directoryRevision); });
@@ -327,10 +327,10 @@ export function HomeComposer({
               <ContextPill key={context.id} label={context.label} onRemove={onRemoveContext ? () => onRemoveContext(context.id) : undefined} />
             ))}
             {checking && (failedRevision === directoryRevision ? <>
-              <span role="alert">暂时无法核对课程引用。</span>
+              <span role="alert">暂时无法核对所选引用。</span>
               <button type="button" onClick={() => refreshDirectory(value => value + 1)}>重试</button>
-              <button type="button" onClick={() => setMentions(items => items.filter(item => !mentionDirectory?.includes(item.value)))}>移除课程引用</button>
-            </> : <span role="status">正在核对课程引用…</span>)}
+              <button type="button" onClick={() => setMentions(items => items.filter(item => !mentionDirectory?.includes(item.value)))}>移除待核对的引用</button>
+            </> : <span role="status">正在核对所选引用…</span>)}
             {selectedMentions.filter(item => !checking || !mentionDirectory?.includes(item.value)).map((mention) => <span key={mention.id} className="ef-ui-composer-chip" data-kind={mention.kind}>
               <span aria-hidden="true">@</span><MentionCopy label={mention.label} meta={mention.meta} />
               <button type="button" aria-label={[`移除 ${mention.label}`, mention.meta].filter(Boolean).join(" · ")} onClick={() => setMentions((items) => items.filter((item) => item.id !== mention.id))}><X size={11} /></button>

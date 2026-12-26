@@ -43,7 +43,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   const assignmentResult = edition ? {data:edition.content.course_assignments.find(row=>row.id===body.assignmentId)??null,error:null}
     : await client.from("course_assignments").select("*").eq("course_id", body.courseId).eq("id", body.assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assignment lookup");
-  if (!assignment) throw new ApiError(404, "assignment_not_found", "Assignment is unavailable");
+  if (!assignment) throw new ApiError(404, "assignment_not_found", "无法访问这项实践任务。");
   const definitionOnly=(assignment.practice_settings as Row|null)?.submissionMode==="definition";
 
   const mode=(assignment.practice_settings as Row|null)?.submissionMode;

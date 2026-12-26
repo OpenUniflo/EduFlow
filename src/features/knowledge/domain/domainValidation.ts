@@ -58,7 +58,7 @@ export function validateDomainGovernance(graph: KnowledgeGraph, governance: Doma
 
 export function assertDomainCanArchive(domainId: string, assignments: DomainAssignment[]) {
   const memberCount = assignments.filter((assignment) => assignment.domainId === domainId).length;
-  if (memberCount) throw new Error(`该领域仍包含 ${memberCount} 个知识节点。请先迁移成员后再归档。`);
+  if (memberCount) throw new Error(`该领域仍包含 ${memberCount} 个学习点。请先迁移成员后再归档。`);
 }
 
 export function assertDomainAcceptsAssignment(domain: KnowledgeDomain) {

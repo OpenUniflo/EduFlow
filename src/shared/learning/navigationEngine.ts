@@ -89,5 +89,5 @@ export function computeNavigationPlan(input: NavigationEngineInput): NavigationP
     const underway = current.state==="underway";
     return { ...plan, nextAction: { kind: underway ? "review" : "next", nodeId, resourceKind: "micro", resourceId: micro.id, reasonCode: underway ? "resume_required_micro" : "begin_required_micro", reason: underway ? "继续或复习还没完成的小练习。" : "先从这个要点的小练习开始。" } };
   }
-  return { ...plan, nextAction: { kind: "next", nodeId, resourceKind: "course", reasonCode: "learning_content_unavailable", reason: "这一学习节点尚未准备可执行学习内容。" } };
+  return { ...plan, nextAction: { kind: "next", nodeId, resourceKind: "course", reasonCode: "learning_content_unavailable", reason: "这个学习点暂时没有可开始的学习内容。" } };
 }

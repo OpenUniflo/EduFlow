@@ -11,10 +11,21 @@ export type H5PCompletionSubmission = H5PVersion & { kind:"h5p-result"; contentR
 export type MicroLearningSubmission = MicroLearningAnswer|H5PCompletionSubmission;
 export type H5PContentDescriptor = H5PVersion & { id:string; title:string; contentType:string; libraryName:string; libraryVersion:string; contentUrl:string; completionPolicy:"completed"|"passed" };
 
+// The validator serves developer tools as well. Keep its protocol diagnostics
+// out of the editor and publication checklist.
+const authoringHint: Partial<Record<NativeMicroInteraction["type"], string>> = {
+  choice: "请填写至少两个不同的选项，并指定一个有效答案。",
+  "multiple-choice": "请检查选项和正确答案。选项不能重复，答案必须对应已有选项。",
+  "fill-blank": "请填写至少一个可接受的答案。",
+  ordering: "请在正确顺序中列出每一项，不要遗漏或重复。",
+  trace: "请设置至少两个步骤，并指定最早出错的步骤编号。",
+  "mini-workflow": "请在执行顺序中列出每个工作流节点，不要遗漏或重复。"
+};
 export function validateMicroInteraction(interaction:MicroInteraction):string[] {
-  return interaction.type === "h5p"
-    ? interaction.contentRef.trim()&&(!interaction.adapter||interaction.adapter==="h5p-standalone")?[]:["H5P 需要正式 contentRef 与受支持的 adapter。"]
-    : validateNativeMicroInteraction(interaction);
+  if (interaction.type === "h5p") return typeof interaction.contentRef === "string" && interaction.contentRef.trim() &&
+    (!interaction.adapter || interaction.adapter === "h5p-standalone") ? [] : ["请选择已导入并支持在此播放的 H5P 互动内容。"];
+  return validateNativeMicroInteraction(interaction).map(issue => authoringHint[interaction.type] ??
+    (/\p{Script=Han}/u.test(issue) ? issue : "请核对互动练习的内容、选项和完成条件。"));
 }
 
 export function isMicroInteractionCorrect(interaction:MicroInteraction, answer:MicroLearningAnswer) {

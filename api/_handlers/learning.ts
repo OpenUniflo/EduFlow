@@ -349,7 +349,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     await requirePublishedCourse(client, body.courseId);
     const assignmentResult = await client.from("course_assignments").select("id,mode,experience").eq("course_id", body.courseId).eq("id", body.assignmentId).maybeSingle();
     const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Evaluation Assignment lookup");
-    if (!assignment) throw new ApiError(404, "assignment_not_found", "Assignment is unavailable");
+    if (!assignment) throw new ApiError(404, "assignment_not_found", "无法访问这项实践任务。");
     if (body.action === "evaluate-assignment") {
       json(response, 200, await evaluateAssignmentAttempt({
         userClient: client, userId: user.id, courseId: body.courseId,
