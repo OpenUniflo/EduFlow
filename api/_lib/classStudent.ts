@@ -69,13 +69,10 @@ export async function releaseFor(db: DB, id: string) {
   if (!r) throw missing();
   return r;
 }
-export function currentDeliveries() {
-  return "visible_class_deliveries";
-}
 
 export async function issuedTasks(db: DB, actor: string, r: { class_id: string; course_id: string }) {
   // Include history, but pair teaching facts only within the selected issue.
-  const issued = await allRows(db.from(currentDeliveries())
+  const issued = await allRows(db.from("visible_class_deliveries")
     .select("issue_peers,id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+")")
     .eq("student_id", actor)
     .eq("class_task_releases.class_id", r.class_id)
@@ -95,7 +92,7 @@ export async function issuedTasks(db: DB, actor: string, r: { class_id: string; 
 export async function authorizedDelivery(db: DB, actor: string, id: string) {
   const d = data(
     await db
-      .from(currentDeliveries())
+      .from("visible_class_deliveries")
       .select("*")
       .eq("id", id)
       .eq("student_id", actor)
@@ -244,7 +241,7 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
       return { deliveries: [], counts:[], access:[] };
     }
     const ds = await allRows(db
-          .from(currentDeliveries())
+          .from("visible_class_deliveries")
           .select(
             "issue_peers,id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+",mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
           )

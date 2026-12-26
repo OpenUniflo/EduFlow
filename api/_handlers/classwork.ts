@@ -14,7 +14,7 @@ import {platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.j
 import { courseDirectory,classMentions } from "../_lib/courseDirectory.js";
 import { directoryContext } from "../_lib/directoryContext.js";
 import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
-import { type DB, data, missing, latestReceipts, releaseFor, currentDeliveries, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
+import { type DB, data, missing, latestReceipts, releaseFor, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
 import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
 import { selfPort } from "../../src/features/course/learningPoints/outputContract.js";
 import { readOutputSnapshot,selfInputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
@@ -127,7 +127,7 @@ async function ownedClassSubmission(db: DB, actor: string, id: string) {
   if (!submission) throw missing();
   const delivery = data(
     await db
-      .from(currentDeliveries())
+      .from("visible_class_deliveries")
       .select("student_id,release_id")
       .eq("id", submission.delivery_id)
       .maybeSingle(),
