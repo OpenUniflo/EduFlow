@@ -102,7 +102,11 @@ export interface MicroLearningProvider {
   listSupportedKnowledgeIds():string[];
 }
 
+export type ClassMicroRequest = {classAccessId?:string;contextCourseId:string;expectedRevision:number};
+export type ClassMicroScope = Required<ClassMicroRequest>;
+
 export interface MicroLearningRepository extends MicroLearningProvider {
+  readClassPath?(owner:string,pathId:string,scope:ClassMicroRequest):Promise<{path:MicroLearningPath;scope:ClassMicroScope}>;
   issuedPoint?(courseId:string,pointId:string):import("@/shared/learning/courseLearnPaths").IssuedMicroPoint|undefined;
   hydrate(userId:string):Promise<void>;
   refreshIssued?(userId:string,expected?:readonly {id:string;revision:number}[]):Promise<void>;
@@ -110,9 +114,9 @@ export interface MicroLearningRepository extends MicroLearningProvider {
   listPathsForKnowledge(knowledgeId:string, context?:{mode?:MicroLearningPath["mode"]}):MicroLearningPath[];
   getPathProgress(pathId:string):MicroPathProgress|undefined;
   getUnitProgress(unitId:string):MicroUnitProgress|undefined;
-  start(pathId:string, contextCourseId?:string):Promise<void>;
-  resolveH5PContent(pathId:string,unitId:string,stepId:string,contentRef:string):Promise<H5PContentDescriptor>;
-  completeStep(pathId:string, unitId:string, stepId:string, submission?:MicroLearningSubmission,contextCourseId?:string,metadata?:{visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}):Promise<{correct:boolean; completed:boolean;actionStepIds?:string[]}>;
+  start(pathId:string, contextCourseId?:string,scope?:ClassMicroScope):Promise<void>;
+  resolveH5PContent(pathId:string,unitId:string,stepId:string,contentRef:string,scope?:ClassMicroScope):Promise<H5PContentDescriptor>;
+  completeStep(pathId:string, unitId:string, stepId:string, submission?:MicroLearningSubmission,contextCourseId?:string,metadata?:{classAccessId?:string;expectedRevision?:number;visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}):Promise<{correct:boolean; completed:boolean;actionStepIds?:string[]}>;
   subscribe(listener:()=>void):()=>void;
 }
 

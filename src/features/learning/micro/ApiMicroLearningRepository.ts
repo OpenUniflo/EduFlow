@@ -7,7 +7,7 @@ import type { UserKnowledgeRecord } from "@/features/profile/types";
 import { publishedH5p } from "@/shared/browser/publishedCatalog";
 import { browserFirstRelease } from "@/shared/browser/release";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
-import { isMicroReviewSubmissionCorrect, type H5PContentDescriptor, type MicroLearningPath, type MicroLearningRepository, type MicroLearningSubmission, type MicroPathProgress, type MicroUnitProgress } from "./microLearning";
+import { isMicroReviewSubmissionCorrect, type ClassMicroScope, type ClassMicroRequest, type H5PContentDescriptor, type MicroLearningPath, type MicroLearningRepository, type MicroLearningSubmission, type MicroPathProgress, type MicroUnitProgress } from "./microLearning";
 
 type Payload = { issued?:IssuedMicroPoint[]; viewer?:string|null; paths: MicroLearningPath[]; pathProgress: MicroPathProgress[]; unitProgress: MicroUnitProgress[] };
 
@@ -122,7 +122,20 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     this.emit();
   }
 
-  async start(pathId: string, contextCourseId?: string) {
+  // Never mix one class's authorized path into the general directory.
+  async readClassPath(owner:string,pathId:string,scope:ClassMicroRequest) {
+    const session=this.sessionGeneration;
+    if(!coursePreviewEnabled || this.userId!==owner || browserFirstRelease)throw Error("请从获准的班级课程打开小练习。");
+    const result=await apiRequest<{viewer:string;path:MicroLearningPath;classAccessId:string}>("/api/micro",{
+      method:"POST",body:JSON.stringify({action:"read-class-path",pathId,expectedUserId:owner,...scope})
+    });
+    if(this.sessionGeneration!==session || result.viewer!==owner || result.path.id!==pathId ||
+      !result.classAccessId || scope.classAccessId && scope.classAccessId!==result.classAccessId ||
+      result.path.revision!==scope.expectedRevision)throw Error("班级发放的版本已变更，请重新打开。");
+    return {path:result.path,scope:{...scope,classAccessId:result.classAccessId}};
+  }
+
+  async start(pathId: string, contextCourseId?: string,scope?:ClassMicroScope) {
     const session=this.sessionGeneration;
     if (!this.userId || browserFirstRelease) {
       const owner = this.userId;
@@ -135,23 +148,23 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
       this.emit();
       return;
     }
-    const expectedRevision=this.paths.find(path=>path.id===pathId)?.revision;
-    const result = await apiRequest<{ progress: MicroPathProgress }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "start", pathId, contextCourseId, expectedRevision, expectedUserId:this.userId }) });
+    const expectedRevision=scope?.expectedRevision??this.paths.find(path=>path.id===pathId)?.revision;
+    const result = await apiRequest<{ progress: MicroPathProgress }>("/api/micro", { method: "POST", body: JSON.stringify({ action: "start", pathId, contextCourseId, classAccessId:scope?.classAccessId, expectedRevision, expectedUserId:this.userId }) });
     if(session!==this.sessionGeneration) return;
     this.pathProgress.set(pathId, result.progress);
     const current=this.paths.find(path=>path.id===pathId);
-    if(current)for(const point of this.issued.values())for(const fact of point.paths)
+    if(!scope && current)for(const point of this.issued.values())for(const fact of point.paths)
       if(fact.available && fact.id===pathId && fact.revision===current.revision)fact.started=true;
     this.emit();
   }
 
-  async resolveH5PContent(pathId:string,unitId:string,stepId:string,contentRef:string) {
+  async resolveH5PContent(pathId:string,unitId:string,stepId:string,contentRef:string,scope?:ClassMicroScope) {
     if (browserFirstRelease) {
       const descriptor = publishedH5p(pathId, unitId, stepId, contentRef);
       if (!descriptor) throw new Error("该互动活动尚未随课程发布。");
       return descriptor;
     }
-    return apiRequest<H5PContentDescriptor>("/api/micro",{method:"POST",body:JSON.stringify({action:"resolve-h5p",pathId,unitId,stepId,contentRef})});
+    return apiRequest<H5PContentDescriptor>("/api/micro",{method:"POST",body:JSON.stringify({action:"resolve-h5p",pathId,unitId,stepId,contentRef,...(scope?{...scope,expectedUserId:this.userId}:{})})});
   }
 
   private async saveBrowserProgress(owner: string | undefined, pathId: string) {
@@ -165,10 +178,10 @@ export class ApiMicroLearningRepository implements MicroLearningRepository {
     }));
   }
 
-  async completeStep(pathId: string, unitId: string, stepId: string, submission?: MicroLearningSubmission,contextCourseId?:string,metadata?:{visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}) {
+  async completeStep(pathId: string, unitId: string, stepId: string, submission?: MicroLearningSubmission,contextCourseId?:string,metadata?:{classAccessId?:string;expectedRevision?:number;visitId?:string;hintSeen?:boolean;choiceId?:string;decisionId?:string;clientDurationMs?:number;actionRunId?:string}) {
     const session=this.sessionGeneration;
-    const expectedRevision=this.paths.find(path=>path.id===pathId)?.revision;
-    const identity = JSON.stringify([this.userId,pathId,expectedRevision,unitId,stepId,submission,contextCourseId,metadata?.decisionId,metadata?.choiceId,metadata?.visitId,metadata?.actionRunId]);
+    const expectedRevision=metadata?.expectedRevision??this.paths.find(path=>path.id===pathId)?.revision;
+    const identity = JSON.stringify([this.userId,pathId,expectedRevision,unitId,stepId,submission,contextCourseId,metadata?.classAccessId,metadata?.decisionId,metadata?.choiceId,metadata?.visitId,metadata?.actionRunId]);
     const idempotencyKey = this.pendingAttempts.get(identity) ?? crypto.randomUUID();
     this.pendingAttempts.set(identity,idempotencyKey);
     const owner = this.userId;

@@ -238,4 +238,159 @@ from live_points l where l.conflict or not exists(select from progress p where p
 $$;
 revoke all on function public.issued_platform_micro(uuid,text[]) from public,anon,authenticated;
 grant execute on function public.issued_platform_micro(uuid,text[]) to service_role;
+
+-- A class can issue the same physical path that independently belongs to
+-- a platform course or the shared map. A cursor alone is not an enrollment.
+alter table public.user_micro_path_progress add column started_in_class boolean not null default false;
+-- A removed membership must not delete an original receipt, prevent removal,
+-- or reinterpret history as a platform attempt. Never expose a grant via '*'.
+create table private.issued_micro_attempts(
+  attempt_id uuid primary key references public.micro_step_attempts(id) on delete cascade,
+  access_id uuid not null
+);
+alter table private.issued_micro_attempts enable row level security;
+revoke all on private.issued_micro_attempts from public,anon,authenticated,service_role;
+-- Observations are a service-only log. A visit and its replay retain the grant.
+alter table public.learning_step_observations add column class_access_id uuid;
+
+-- Keep the existing path RLS unchanged. An exact grant is a write context,
+-- never a second way for the browser to list platform paths.
+create function public.require_micro_context(p_student uuid,p_course text,p_node text,
+  p_version uuid,p_nodes text[],p_path text,p_step text)
+returns uuid language plpgsql security definer set search_path='' as $$
+declare issued integer;
+begin
+  if not exists(select from public.class_course_access where id=p_version)
+    and not exists(select from public.courses where id=p_course and class_scoped)
+    and not exists(select from public.micro_learning_paths where id=p_path and class_edition) then
+    perform public.assert_personal_route_micro_v2(p_student,p_course,p_node,p_version,p_nodes);
+    return null;
+  end if;
+  select a.revision into issued from public.class_course_access a
+    join public.teaching_class_members m on (m.class_id,m.student_id)=(a.class_id,a.student_id)
+    join public.courses c on c.id=a.course_id and c.lifecycle<>'archived'
+    where a.id=p_version and a.student_id=p_student and a.course_id=p_course for share of a,m,c;
+  if not found or p_nodes is distinct from array[p_node] then raise insufficient_privilege; end if;
+  perform from public.micro_learning_paths where id=p_path and knowledge_id=p_node and status='published' for share;
+  if not found then raise insufficient_privilege; end if;
+  perform from public.micro_units u join public.micro_steps s on s.unit_id=u.id
+    where u.path_id=p_path and u.required order by u.id,s.id for share of u,s;
+  perform from public.micro_units u join public.micro_steps s on s.unit_id=u.id
+    join public.micro_step_criteria m on m.step_id=s.id where u.path_id=p_path and u.required for share of m;
+  perform from public.micro_units u join public.micro_steps s on s.unit_id=u.id
+    join public.h5p_contents h on h.id=s.interaction->>'contentRef'
+    where u.path_id=p_path and u.required and s.interaction->>'type'='h5p' for share of h;
+  if not exists(
+    select from private.issued_micro_step_status f
+    where (f.course_id,f.revision,f.node_id,f.path_id)=(p_course,issued,p_node,p_path)
+    having bool_and(f.available and (f.source_course_id is null or f.source_course_id=p_course))
+      and bool_or(p_step is null or f.step_id=p_step)
+      and count(*)=(select count(*) from public.micro_units u left join public.micro_steps s on s.unit_id=u.id
+        where u.path_id=p_path and u.required)
+  ) then raise insufficient_privilege; end if;
+  return p_version;
+end $$;
+revoke all on function public.require_micro_context from public,anon,authenticated;
+grant execute on function public.require_micro_context to service_role;
+
+create or replace function public.assert_micro_context(p_student uuid,p_course text,p_node text,
+  p_version uuid,p_nodes text[],p_path text) returns void language plpgsql security definer set search_path='' as $$
+begin
+  perform public.require_micro_context(p_student,p_course,p_node,p_version,p_nodes,p_path,null);
+end $$;
+
+create function private.check_issued_micro_observation() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare node text;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('micro-event:'||new.user_id::text||':'||new.event_id::text,0));
+  if new.class_access_id is not null then
+    select knowledge_id into node from public.micro_learning_paths
+      where id=new.path_id and revision=new.path_revision and status='published' for share;
+    if not found or new.choice_id is not null or
+      public.require_micro_context(new.user_id,new.course_id,node,new.class_access_id,array[node],new.path_id,new.step_id)
+        is distinct from new.class_access_id then raise insufficient_privilege; end if;
+  elsif exists(select from public.micro_learning_paths where id=new.path_id and class_edition) then
+    raise insufficient_privilege;
+  end if;
+  if exists(select from public.learning_step_observations o
+    where (o.user_id,o.event_id)=(new.user_id,new.event_id) and
+      (o.class_access_id,o.course_id,o.path_id,o.path_revision,o.step_id,o.visit_id)
+      is distinct from (new.class_access_id,new.course_id,new.path_id,new.path_revision,new.step_id,new.visit_id))
+    then raise unique_violation; end if;
+  return new;
+end $$;
+revoke all on function private.check_issued_micro_observation() from public,anon,authenticated,service_role;
+create trigger check_issued_micro_observation before insert on public.learning_step_observations
+  for each row execute function private.check_issued_micro_observation();
+
+-- Preserve the established route writers (including visits and Action calls).
+-- The authenticated version is either an exact class grant or a personal
+-- route. Never infer a class grant just because a path happens to be shared.
+do $$
+declare fn text; body text; old text; resolved text; checked text; pos integer;
+begin
+  foreach fn in array array['start_micro_for_route_v2','record_micro_step_attempt_v2','record_micro_step_completion_v2'] loop
+    select pg_get_functiondef(oid) into strict body from pg_proc where pronamespace='public'::regnamespace and proname=fn;
+    old:=case when fn='start_micro_for_route_v2' then 'public.micro_edition_match' else 'private.edition_path' end;
+    old:='coalesce('||old||'(p_user_id,course_id,id,revision),status=''published'')';
+    if strpos(body,old)=0 then raise exception 'Unexpected Micro path check in %',fn; end if;
+    body:=replace(body,old,'('||old||$grant$ or (status='published' and exists(
+      select from public.class_course_access a where a.student_id=p_user_id and a.id=p_expected_version_id
+        and a.course_id=p_context_course_id)))$grant$);
+    body:=replace(body,'declare','declare issued_access uuid;');
+    checked:=case when fn='record_micro_step_completion_v2' then 'path_record' else 'p' end;
+    old:='perform public.assert_micro_context(p_user_id,effective_course,'||checked||
+      '.knowledge_id,p_expected_version_id,p_route_node_ids,p_path_id);';
+    resolved:='issued_access:=public.require_micro_context(p_user_id,effective_course,'||checked||
+      '.knowledge_id,p_expected_version_id,p_route_node_ids,p_path_id,'||
+      case when fn='start_micro_for_route_v2' then 'null' else 'p_step_id' end||');';
+    if strpos(body,old)=0 then raise exception 'Missing original context in %',fn; end if;
+    body:=replace(body,old,resolved);
+
+    if fn<>'record_micro_step_completion_v2' then
+      old:='if effective_course is not null and not p.class_edition';
+      if strpos(body,old)=0 then raise exception 'Missing course activation in %',fn; end if;
+      body:=replace(body,old,'if issued_access is null and effective_course is not null and not p.class_edition');
+    end if;
+    if fn='record_micro_step_attempt_v2' then
+      -- Revoke/move membership independently of immutable historical proof.
+      body:=replace(body,'if previous.path_id<>p_path_id', $duplicate$if
+        (select i.access_id from private.issued_micro_attempts i where i.attempt_id=previous.id)
+          is distinct from issued_access or previous.path_id<>p_path_id$duplicate$);
+      body:=replace(body,'returning * into attempt;', $attempt$returning * into attempt;
+        if issued_access is not null then
+          insert into private.issued_micro_attempts(attempt_id,access_id) values(attempt.id,issued_access);
+        end if;$attempt$);
+      body:=replace(body,'(c.class_scoped or p.class_edition)', $issued$(c.class_scoped or p.class_edition
+        or exists(select from public.class_course_access a where a.id=p_expected_version_id and a.student_id=p_user_id and a.course_id=c.id))$issued$);
+      if strpos(body,'i.access_id from private.issued_micro_attempts')=0 or strpos(body,'values(attempt.id,issued_access)')=0
+        then raise exception 'Unexpected Micro receipt checks'; end if;
+    else
+      -- The first insert records the origin. No update can turn a class
+      -- cursor into a platform receipt or hide a genuine earlier start.
+      old:='insert into user_micro_path_progress(user_id,path_id,status,';
+      pos:=strpos(body,old);
+      if pos=0 then raise exception 'Missing Micro cursor in %',fn; end if;
+      body:=left(body,pos-1)||replace(replace(substr(body,pos),old,
+        'insert into user_micro_path_progress(started_in_class,user_id,path_id,status,'),
+        'values(p_user_id,p_path_id,','values(issued_access is not null,p_user_id,p_path_id,');
+      if strpos(body,'values(issued_access is not null,p_user_id,p_path_id,')=0
+        then raise exception 'Unexpected Micro cursor in %',fn; end if;
+    end if;
+    execute body;
+  end loop;
+
+  body:=pg_get_functiondef('private.pin_platform_start()'::regprocedure);
+  old:='if tg_table_name=''user_micro_path_progress'' then';
+  if strpos(body,old)=0 then raise exception 'Missing platform start guard'; end if;
+  execute replace(body,old,old||' if new.started_in_class then return new; end if;');
+
+  select pg_get_functiondef(oid) into strict body from pg_proc
+    where pronamespace='private'::regnamespace and proname='publish_platform_tasks';
+  old:='where p.course_id=c.id and p.class_edition is false';
+  if strpos(body,old)=0 then raise exception 'Missing platform enrollment scan'; end if;
+  execute replace(body,old,old||' and not x.started_in_class');
+end $$;
+
 notify pgrst,'reload schema';

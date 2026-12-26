@@ -1040,7 +1040,10 @@ async function run() {
     assert.equal(chapterPoint.materials.length,1);
     assert.equal(chapterPoint.materials[0].content,"Sample reading\nSample paragraph");
     await call(stranger,"course-map",reading.id,undefined,404);
-    const activity = {...classEntry,pathId:newPath.id};
+    // Two editions share the same private path. A link without its grant
+    // cannot choose which edition to check for current eligibility.
+    await call(student,"micro",null,{...classEntry,pathId:newPath.id},403);
+    const activity = {...classEntry,pathId:newPath.id,classAccessId:reading.id};
     assert.equal(reading.micro[0].id,activity.pathId);
     await call(student,"micro",null,activity);
     await call(student,"micro",null,{...activity,action:"complete-step",unitId:newPath.id+"-u0",
@@ -2528,6 +2531,29 @@ async function run() {
     await call(student,"micro",null,{...entry,action:"complete-step",unitId:extra,stepId:extra,idempotencyKey:crypto.randomUUID()});
     assert.ok((await supplement()).completedAt);
     assert.ok(!(await oldScope()).completedAt);
+    {
+      const grant=(await issued()).find(a=>a.revision===4);
+      const classPath={pathId:classAddition,expectedRevision:1,contextCourseId:platform,classAccessId:grant.id,expectedUserId:student};
+      const read={...classPath,action:"read-class-path"};
+      assert.equal((await call(student,"micro",null,read)).path.id,classAddition);
+      await call(stranger,"micro",null,{...read,expectedUserId:stranger},403);
+      await call(student,"micro",null,{...read,classAccessId:earlierEditions[0].id},403);
+      await call(student,"micro",null,{...classPath,action:"start",expectedRevision:2},403);
+      const platformState=()=>query(`select row_to_json(s) from public.user_course_states s
+        where user_id='${student}' and course_id='${platform}'`);
+      const before=platformState();
+      await call(student,"micro",null,{...classPath,action:"start"});
+      const visitId=crypto.randomUUID();
+      const observation={action:"observe-step",pathId:classAddition,revision:1,stepId:classAddition,courseId:platform,
+        expectedUserId:student,classAccessId:grant.id,visitId,eventId:crypto.randomUUID(),ordinal:0,visibleMs:1,kind:"enter"};
+      await call(student,"micro",null,observation);
+      const attempt={...classPath,action:"complete-step",unitId:classAddition,stepId:classAddition,visitId,idempotencyKey:crypto.randomUUID()};
+      assert.equal((await call(student,"micro",null,attempt)).completed,true);
+      assert.equal((await call("second-login","micro",null,attempt)).duplicate,true);
+      assert.ok((await oldScope()).completedAt);
+      assert.equal(platformState(),before);
+      await call(student,"micro",null,{...classPath,classAccessId:undefined,action:"start"},409);
+    }
     assert.equal((await routeStep())?.status,"done");
     assert.equal((await microCard()).display.status.label,"已完成");
     console.log("PASS A67 assistant cards honor revision gaps, ambiguous paths and pending course steps");

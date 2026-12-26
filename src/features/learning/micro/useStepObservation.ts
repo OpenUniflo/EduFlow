@@ -29,7 +29,7 @@ function replay(userId: string) {
 }
 
 export function useStepObservation(userId: string | undefined, courseId: string | undefined, pathId: string,
-  revision: number, stepId: string, explanation: boolean,choiceId?:string) {
+  revision: number, stepId: string, explanation: boolean,choiceId?:string,classAccessId?:string) {
   const observation = useRef<{visitId:string;hintSeen:boolean} | undefined>(undefined);
   const report = useRef<((kind: string) => void) | undefined>(undefined);
   useEffect(() => {
@@ -55,7 +55,7 @@ export function useStepObservation(userId: string | undefined, courseId: string 
       const eventId = crypto.randomUUID();
       const key = "eduflow:step-observation:"+owner+":"+eventId;
       const body = JSON.stringify({ action:"observe-step", expectedUserId:owner, eventId, visitId, choiceId,
-        ordinal:ordinal++, courseId,pathId,revision,stepId,kind,clientAt:new Date().toISOString(),
+        ordinal:ordinal++, courseId,classAccessId,pathId,revision,stepId,kind,clientAt:new Date().toISOString(),
         visibleMs:Math.round(elapsed),activeMs:Math.round(active) });
       try { localStorage.setItem(key,body); } catch { /* Continue with live delivery. */ }
       send(body,key);
@@ -80,7 +80,7 @@ export function useStepObservation(userId: string | undefined, courseId: string 
       window.removeEventListener("online",recover);
       record("leave"); report.current=undefined; observation.current=undefined;
     };
-  }, [userId,courseId,pathId,revision,stepId,choiceId]);
-  useEffect(() => { if (explanation && observation.current) { observation.current.hintSeen=true; report.current?.("explanation"); } }, [explanation,userId,courseId,pathId,revision,stepId,choiceId]);
+  }, [userId,courseId,pathId,revision,stepId,choiceId,classAccessId]);
+  useEffect(() => { if (explanation && observation.current) { observation.current.hintSeen=true; report.current?.("explanation"); } }, [explanation,userId,courseId,pathId,revision,stepId,choiceId,classAccessId]);
   return observation;
 }

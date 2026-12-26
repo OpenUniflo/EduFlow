@@ -17,7 +17,7 @@ const answer=z.union([
 // tokens, assistant messages, route payloads, drafts or a configurable target URL.
 const event=z.object({
   action:z.literal("complete-step"),expectedUserId:id,expectedRevision:z.number().int().positive(),
-  pathId:id,unitId:id,stepId:id,contextCourseId:id.optional(),idempotencyKey:z.uuid(),
+  pathId:id,unitId:id,stepId:id,contextCourseId:id.optional(),classAccessId:id.optional(),idempotencyKey:z.uuid(),
   decisionId:z.uuid().optional(),choiceId:z.uuid().optional(),visitId:z.uuid().optional(),
   hintSeen:z.boolean().optional(),clientDurationMs:z.number().int().min(0).max(86400000).optional(),
   submission:answer.optional(),actionRunId:z.never().optional()
@@ -90,7 +90,7 @@ function edit(owner:string,change:(box:Box)=>void) {
 function sameAttempt(a:Attempt,b:Attempt) {
   return a.expectedUserId===b.expectedUserId && a.pathId===b.pathId &&
     a.expectedRevision===b.expectedRevision && a.unitId===b.unitId && a.stepId===b.stepId &&
-    a.contextCourseId===b.contextCourseId && a.decisionId===b.decisionId &&
+    a.contextCourseId===b.contextCourseId && a.classAccessId===b.classAccessId && a.decisionId===b.decisionId &&
     a.choiceId===b.choiceId && a.visitId===b.visitId &&
     JSON.stringify(a.submission)===JSON.stringify(b.submission);
 }

@@ -230,7 +230,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
                 const action=path.completedAt!==undefined ? "已完成" : path.started ? "继续学习" : "开始学习";
                 return <div key={path.id}>
                   <button disabled={prerequisiteBlocked || !path.available} onClick={()=>{
-                    const entry=createMicroLearningNavigation(point.id,{pathId:path.id,courseId:path.sourceCourseId,standalone:!path.sourceCourseId,revision:path.revision,returnTo:location.pathname+location.search});
+                    const entry=createMicroLearningNavigation(point.id,{pathId:path.id,courseId:grant.courseId,classAccessId:grant.id,revision:path.revision,returnTo:location.pathname+location.search});
                     navigate(entry.to,{state:{...entry.state,reviewPathId:path.completedAt!==undefined ? path.id : undefined}});
                   }}>{path.sourceCourseId && "本课追加 · "}{path.title} · {path.required?"必修":"选学"} · {action}</button>
                   {!path.available && <p>课程固定的小练习版本暂不可用，请联系教师核对。</p>}
