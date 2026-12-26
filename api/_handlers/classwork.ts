@@ -456,7 +456,7 @@ export default handleApi(async (req, res) => {
   }
   if (op === "my-receipts") {
     const receipts=await listOwnClassReceipts(db, actor);
-    json(res,200,{receipts:await receiptRounds(db,receipts)});
+    json(res,200,{receipts:await receiptRounds(db,actor,receipts)});
     return;
   }
   if (op === "own-workflow") {
@@ -1016,7 +1016,7 @@ export default handleApi(async (req, res) => {
         .eq("id", id)
         .maybeSingle(),
     );
-    if (!s) throw missing();
+    if (!s || op==="own-submission" && req.query.delivery!==undefined && req.query.delivery!==s.delivery_id)throw missing();
     const d = data(
       await db
         .from("class_task_deliveries")

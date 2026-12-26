@@ -32,6 +32,6 @@ export function AssignmentExperiencePage({ session, onLogout: _onLogout }: { ses
     courseId={courseId}
     assignmentId={assignmentId}
     size="immersive"
-    onReturn={() => navigate(returnTo)}
+    onReturn={() => navigate(returnTo,location.state?.courseEntry?{state:{courseEntry:location.state.courseEntry}}:undefined)}
   />;
 }

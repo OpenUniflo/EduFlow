@@ -23,7 +23,8 @@ import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
 import {useClassData} from "./client";
 import {courseMap,teachingOrder} from "./courseMap";
-import type {ChapterLocation} from "@/shared/learning/courseLocations";
+import {locationParams,type ChapterLocation} from "@/shared/learning/courseLocations";
+import {practiceDestination} from "@/shared/learning/practiceLink";
 import {courseLocation,PlacementChoice,selectPlacement,OutputViewButton,PointConnections} from "./courseSurface";
 import {courseViewState,type EditorView} from "./editorView";
 import "./classroom.css";
@@ -78,6 +79,9 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   const receiptCount=(criterion:"submitted"|"accepted")=>progress.assignments.filter(a=>
     satisfiesReceipt(a.status,false,criterion)).length;
   const returnTo=location.pathname+location.search;
+  const originalTask=params.get("station")?.replace(/^assignment:/,"");
+  const originalAttempt=params.get("attemptId");
+  if(originalTask && originalAttempt!==null && taskStates.has(originalTask))taskStates.set(originalTask,"查看指定提交");
   function login(){
     if(owner)return false;
     navigate("/login",{state:authGateState(location)});
@@ -85,13 +89,20 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   }
   function inspect(id?:string,place?:ChapterLocation){
     const next=new URLSearchParams(params);
-    for(const name of ["node","focus","station","point","layer","closed"])next.delete(name);
+    for(const name of ["node","focus","station","point","layer","closed","attemptId","resultId"])next.delete(name);
     selectPlacement(next,map,id,place);
     if(!id && chapterId)next.set("closed","1");
     setParams(next,{state:location.state});
   }
   function openTask(id:string){
-    if(!login() && taskStates.has(id))navigate("/courses/"+encodeURIComponent(courseId)+"/assignments/"+encodeURIComponent(id),{state:{returnTo}});
+    if(login() || !taskStates.has(id))return;
+    const original=id===originalTask && originalAttempt!==null;
+    const place=selection.selected;
+    const query=place?.node.tasks.some(t=>t.id===id)?
+      new URLSearchParams({edition:runtime.revision,point:place.node.id,...locationParams(place)}).toString():"";
+    const path=practiceDestination({kind:"platform",courseId,assignmentId:id,
+      ...(original?{attemptId:originalAttempt,resultId:params.get("resultId")??undefined}:{})});
+    navigate(path+(query?(original?"&":"?")+query:""),{state:{returnTo,courseEntry:entry}});
   }
   async function openMaterial(id:string){
     if(!point || login() || !owner)return;
@@ -110,6 +121,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   }
   const focus=point?{knowledgeId:point.id,chapterId:selection.chapterId,
     lessonId:selection.selected?.lessonId,positionId:selection.selected?.positionId}:{};
+  if((originalAttempt!==null || params.has("resultId")) &&
+    (!originalAttempt || !originalTask || !point?.tasks.some(t=>t.id===originalTask)))
+    return <main className="cw-page"><p role="alert">无法在当前位置查看指定提交。</p>
+      <button onClick={()=>navigate(entry.returnTo)}>返回{entry.label}</button></main>;
   return <main className="cw-page cw-course cw-class-course">
     <ClassCourseCanvas map={map} courseId={courseId} studentView signedIn={!!owner} memory={memory.current}
       backLabel={entry.label} backTo={entry.returnTo} close={()=>inspect()} selected={point?.id??""}

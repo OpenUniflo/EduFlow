@@ -31,7 +31,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   const [query] = useSearchParams();
   const [busy,setBusy]=useState(false);
   const [problem,setProblem]=useState("");
-  const result = useClassData<ClassReview>(teacher ? "submission" : "own-submission", {id: submissionId}, 0, true, owner);
+  const result = useClassData<ClassReview>(teacher ? "submission" : "own-submission", {id: submissionId,...(!teacher && expectedDelivery?{delivery:expectedDelivery}:{})}, 0, true, owner);
   const audit=result.data && "audit" in result.data ? result.data.audit : undefined;
   const entry = result.data && !("audit" in result.data)
     ? result.data : undefined;
@@ -43,10 +43,16 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
   for (const key of ["run", "submission", "review"]) context.delete(key);
   const fromCompare = teacher && context.has("left") && context.has("right");
   const origin = location.state?.receiptOrigin;
-  const backLabel = teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "works" ? "返回作品" : origin === "records" || entry?.historyOnly ? "返回记录" : "返回任务";
+  const fromPoint=!teacher && expectedDelivery && query.get("receiptId")===submissionId &&
+    query.get("task")===expectedDelivery && query.has("station");
+  const backLabel = fromPoint?"返回学习点":teacher ? (fromCompare ? "返回对比" : "返回班级提交") : origin === "works" ? "返回作品" : origin === "records" || entry?.historyOnly ? "返回记录" : "返回任务";
   const delivery = expectedDelivery ?? entry?.submission.delivery_id;
   function back() {
-    if (entry?.historyOnly) {
+    if(fromPoint){
+      const next=new URLSearchParams(query);
+      for(const key of ["task","receipt","run"])next.delete(key);
+      navigate({pathname:location.pathname,search:next.toString()},{replace:true,state:location.state});
+    }else if (entry?.historyOnly) {
       if (origin === "records" || origin === "works") navigate(-1);
       else navigate("/records", {replace:true});
     } else if (teacher && location.state?.fromClassSubmission) {

@@ -1,3 +1,4 @@
+import {issuedPositions} from "../../src/features/course/classroom/coursePlacements.js";
 import type {ClassCourseMap} from "../../src/features/course/classroom/courseMap.js";
 import {fetchNavigationRowsByChunks} from "./rowChunks.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -47,6 +48,23 @@ async function originalKnowledge(db:SupabaseClient,actor:string,ids:string[]){
     .select("id,class_course_editions!inner(course_map,class_course_point_positions(chapter_id,position,node_revision_id,knowledge_node_revisions!inner(node_id)))")
     .eq("student_id",actor).in("id",batch).order("id"),"Verify original class requirements");
   return new Map(rows.map(row=>[String(row.id),originalKnowledgeRequirements(row.class_course_editions as OriginalEdition)]));
+}
+
+/** An old receipt alone cannot grant chapter access. Recheck the owner's
+ * original grant including membership when reading the exact editions. */
+export async function classGrantPositions(db:SupabaseClient,actor:string,ids:string[]){
+  const rows=await fetchNavigationRowsByChunks([...new Set(ids)],batch=>db.from("class_course_access")
+    .select("id,class_id,course_id,revision,class_course_editions!inner(course_map),teaching_class_members!inner(class_id)")
+    .eq("student_id",actor).in("id",batch).order("id"),"Read original class locations");
+  const indexed=new Map<string,ReturnType<typeof issuedPositions>>();
+  return new Map(rows.flatMap(row=>{
+    const map=(row.class_course_editions as {course_map?:ClassCourseMap})?.course_map;
+    if(!Array.isArray(map?.chapters))return [];
+    const scope=JSON.stringify([row.course_id,row.revision]);
+    let index=indexed.get(scope);
+    if(!index){index=issuedPositions(map);indexed.set(scope,index);}
+    return [[String(row.id),{classId:String(row.class_id),courseId:String(row.course_id),revision:Number(row.revision),...index}] as const];
+  }));
 }
 
 export async function courseAccessForStudent(db: SupabaseClient, actor: string): Promise<CourseAccess[]> {

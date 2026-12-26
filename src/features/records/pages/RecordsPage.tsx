@@ -419,6 +419,8 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
   const meta = recordMetaParts(event);
   const isEvaluation = event.type === "evaluation";
   const primary = event.links[0];
+  const positions=event.links.filter(link=>link.coursePosition);
+  const choose=primary?.coursePosition && positions.length>1;
   const expandId = `ef-rec-expand-${event.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   return <div className="ef-rec-event-block" data-event-id={event.id}>
     <div className={`ef-rec-event ef-rec-event--${event.type}`}>
@@ -431,12 +433,21 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
         </div>
         {meta.length ? <p className="ef-rec-event-meta">{meta.join(" · ")}</p> : null}
       </div>
-      {isEvaluation
-        ? <button type="button" className="ef-rec-view" aria-expanded={expanded} aria-controls={expandId} onClick={onToggle}>查看</button>
+      {isEvaluation || choose
+        ? <button type="button" className="ef-rec-view" aria-expanded={expanded} aria-controls={expandId} onClick={onToggle}>
+          {isEvaluation?"查看":"选择章节"}</button>
         : primary
           ? <Link className="ef-rec-view" to={primary.to} state={{...primary.state,returnTo:location.pathname+location.search}}>查看</Link>
           : <span className="ef-rec-view ef-rec-view--disabled" aria-disabled="true">查看</span>}
     </div>
+    {!isEvaluation && positions.length>0 && (choose?expanded:!primary?.coursePosition) &&
+      <div className="ef-rec-expand" id={expandId}>
+        <div className="ef-rec-expand-actions">
+          {positions.map(link=><Link key={link.to} to={link.to} state={{returnTo:location.pathname+location.search}}>
+            {link.label}<ChevronRight size={12} aria-hidden="true" />
+          </Link>)}
+        </div>
+      </div>}
     {isEvaluation && expanded ? <div className="ef-rec-expand" id={expandId}>
       {event.feedback?.summary ? <p className="ef-rec-feedback-summary">{event.feedback.summary}</p> : null}
       {event.feedback?.comment ? <p>{event.feedback.comment}</p> : null}

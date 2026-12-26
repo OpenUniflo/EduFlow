@@ -1,3 +1,6 @@
+import {planCPreview} from "./planCPreview.js";
+import {classGrantPositions} from "./classCourseAccess.js";
+import {fetchNavigationRowsByChunks} from "./rowChunks.js";
 import { classRounds } from "./classRounds.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ClassReceiptSummary, ClassReceiptWorkflow } from "../../src/features/course/classroom/receiptLinks.js";
@@ -115,7 +118,24 @@ export async function listOwnClassReceipts(db: SupabaseClient, actor: string): P
   return receipts.reverse();
 }
 
-export async function receiptRounds(db:SupabaseClient,receipts:ClassReceiptSummary[]){
-  const round=await classRounds(db,receipts.flatMap(r=>r.roundId?[r.roundId]:[]));
-  return receipts.map(r=>r.roundId?{...r,...round(r.roundId)}:r);
+export async function receiptRounds(db:SupabaseClient,actor:string,receipts:ClassReceiptSummary[]){
+  const scope=(classId:string,courseId:string,revision:number)=>JSON.stringify([classId,courseId,revision]);
+  const expected=new Set(receipts.map(r=>scope(r.classId,r.courseId,r.revision)));
+  const preview=planCPreview();
+  const [round,access,deliveries]=await Promise.all([
+    classRounds(db,receipts.flatMap(r=>r.roundId?[r.roundId]:[])),
+    fetchNavigationRowsByChunks(preview?[...new Set(receipts.map(r=>r.courseId))]:[],batch=>db.from("class_course_access")
+      .select("id,class_id,course_id,revision").eq("student_id",actor).in("course_id",batch).order("id"),"Find original course grants"),
+    fetchNavigationRowsByChunks(preview?[...new Set(receipts.map(r=>r.delivery))]:[],batch=>db.from("visible_class_deliveries")
+      .select("id,round_id").eq("student_id",actor).in("id",batch).order("id"),"Check original receipt deliveries")
+  ]);
+  const visible=new Map(deliveries.map(d=>[d.id,d.round_id??undefined]));
+  const grants=await classGrantPositions(db,actor,access.flatMap(g=>
+    expected.has(scope(String(g.class_id),String(g.course_id),Number(g.revision)))?[String(g.id)]:[]));
+  const index=new Map([...grants.values()].map(g=>[scope(g.classId,g.courseId,g.revision),g.byTask]));
+  return receipts.map(r=>{
+    const positions=visible.has(r.delivery) && visible.get(r.delivery)===r.roundId?
+      index.get(scope(r.classId,r.courseId,r.revision))?.get(r.taskId):undefined;
+    return {...r,...(r.roundId?round(r.roundId):{}),...(positions?.length?{positions}:{})};
+  });
 }

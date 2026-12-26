@@ -4,6 +4,8 @@ import {ResultChoices,SelectedResults} from "./SelectedResults";
 import {selectedSubmission} from "./resultDelivery";
 import {projectedDelivery,requiredCases} from "./resultContract";
 import {bindRun,submissionRun} from "../learningPoints/runBinding";
+import {courseEditionLabel,practiceOrigin,matchesOrigin} from "@/shared/learning/courseLocations";
+import {pointAddresses} from "../classroom/coursePlacements";
 import {practiceDestination} from "@/shared/learning/practiceLink";
 import {assertPreviewUnchanged,submitPractice} from "./practiceCommand";
 import {completionLabel,practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
@@ -147,25 +149,40 @@ function SubmissionSnapshot({result,attemptNumber,submittedOpen,evaluatorLabel,e
 export function PracticeObject(props:PracticeObjectProps){
   const [params]=useSearchParams();
   const selected=props.attemptId??params.get("attemptId");
+  const origin=coursePreviewEnabled && props.size==="immersive"?practiceOrigin(params):undefined;
   // Historical reads are independent of today's editable course, workflow
   // bindings, draft autosave, navigation and evaluation side effects.
   if(coursePreviewEnabled && selected!=null) return <SelectedAttempt {...props}
-    key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,selected,params.get("actionRunId"),params.get("resultId")])}
+    key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,selected,origin,params.get("actionRunId"),params.get("resultId")])}
     attemptId={selected} resultId={params.get("resultId")??undefined} actionRunId={params.get("actionRunId")||undefined}/>;
+  if(origin){
+    const runtime=applicationServices.courseRepository.getCourse(props.courseId);
+    const assignment=runtime?.assignments.find(a=>a.id===props.assignmentId);
+    const valid=assignment && runtime && runtime.revision===origin.edition &&
+      (assignment.pointPlacement?assignment.pointPlacement.nodeId===origin.point:
+        runtime.assignmentCoverages.some(p=>p.assignmentId===assignment.id && p.nodeId===origin.point)) &&
+      pointAddresses(runtime).some(p=>matchesOrigin({...p,pointId:p.id},origin));
+    if(!valid)return <main className="ef-practice-page"><section className="ef-practice-disabled">
+      <p role="alert">无法在指定版本和位置打开这项实践。</p>
+      <Button size="32" variant="secondary" onClick={props.onReturn??props.onClose}>返回</Button>
+    </section></main>;
+  }
   return <CurrentPractice {...props}/>;
 }
 
 function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,size,onClose,onReturn,returnLabel}:
     PracticeObjectProps & {attemptId:string;actionRunId?:string;resultId?:string}) {
   const service=applicationServices.learnerStateService;
+  const [params]=useSearchParams();
   const [data,setData]=useState<Awaited<ReturnType<typeof service.getAssignmentResult>>|null>();
   useEffect(()=>{
     if(!attemptId){setData(null);return}
     let live=true;
-    void service.getAssignmentResult(courseId,assignmentId,actionRunId,attemptId,resultId)
+    const origin=size==="immersive"?practiceOrigin(params):undefined;
+    void service.getAssignmentResult(courseId,assignmentId,actionRunId,attemptId,resultId,origin)
       .then(value=>{if(live)setData(value)}).catch(()=>{if(live)setData(null)});
     return()=>{live=false};
-  },[courseId,assignmentId,attemptId,actionRunId,resultId,service]);
+  },[courseId,assignmentId,attemptId,actionRunId,resultId,service,params,size]);
   const snapshot=data?.snapshot?.attemptId===attemptId?data.snapshot:undefined;
   const location=snapshot?.location;
   const result=data?.result?.attemptId===attemptId?data.result:undefined;
@@ -184,7 +201,7 @@ function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,s
       </ObjectShellSection>}
     </div>;
   const shell=<ObjectShell size={size} className="ef-practice-shell" title={location?.title||"历史提交"}
-    context={[location?.courseTitle,location?.revision && "版本 "+location.revision,location?.chapterNumber && "第 "+location.chapterNumber+" 章"].filter(Boolean).join(" · ")}
+    context={[location?.courseTitle,courseEditionLabel(location?.revision),location?.chapterNumber && "第 "+location.chapterNumber+" 章",location?.positions?.[0]?.lessonTitle].filter(Boolean).join(" · ")}
     kicker="历史提交 · 只读" tools={<Button size="32" variant="secondary" onClick={onReturn??onClose}>{returnLabel??"返回"}</Button>}
     stage={size==="immersive"?body:undefined}>{size==="panel"?body:null}</ObjectShell>;
   return size==="immersive"?<main className="ef-practice-page">{shell}</main>:shell;
@@ -623,10 +640,11 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   );
   const {expectedOutput:learnerExpectedOutput,criteria:displayAcceptanceCriteria}=brief;
   const positionIds=assignment.pointPlacement?[assignment.pointPlacement.nodeId]:coverages.map(c=>c.nodeId);
-  const chapter = runtime.chapters.find((item) => positionIds.some((nodeId) => {
-    const lesson = runtime.lessons.find((lessonItem) => lessonItem.id === runtime.curriculumCoverages.find((entry) => entry.nodeId === nodeId)?.lessonId);
-    return lesson?.chapterId === item.id;
-  }));
+  const requestedPosition=coursePreviewEnabled && size==="immersive"?practiceOrigin(searchParams):undefined;
+  const positions=pointAddresses(runtime).filter(place=>positionIds.includes(place.id) && (!requestedPosition ||
+    (requestedPosition.edition===runtime.revision && matchesOrigin({...place,pointId:place.id},requestedPosition))));
+  const chapterIds=new Set(positions.map(place=>place.chapterId));
+  const chapter=chapterIds.size===1?runtime.chapters.find(ch=>chapterIds.has(ch.id)):undefined;
   const linkedVersionLabel = linkedWork ? `v${linkedVersion} · 提交时保存` : "";
 
   function ensurePracticeStarted(): Promise<void> {

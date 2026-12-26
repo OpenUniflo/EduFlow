@@ -24,6 +24,7 @@ export type MyPracticeSubmission = {
   acceptedAt?: string;
   /** One-based chapter display ordinal when the Assignment coverage resolves to one. */
   chapterNumber?: number;
+  positions?:import("./courseLocations").PracticeLocation[];
   /** Latest persisted score; omitted when the PerformanceResult has none. */
   score?: number;
   content?: PracticeSubmissionContent;

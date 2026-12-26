@@ -1,4 +1,5 @@
-import {locationParams,type ChapterLocation} from "../../../shared/learning/courseLocations.js";
+import {directoryPointPath} from "../../../shared/learning/courseLocations.js";
+export {directoryPointPath,courseEditionLabel} from "../../../shared/learning/courseLocations.js";
 import type { StudentCourseGroup } from "./courseCatalog";
 import type { ClassCourseCount } from "./useStudentCourseCatalog";
 import type { ClassReceiptSummary } from "./receiptLinks";
@@ -11,16 +12,6 @@ export type DirectoryItem = {
   className?:string; classEntryId?:string; classPointId?:string; classDeliveryId?:string; classReceiptId?:string;
   round?:number; chapter?:string; chapterId?:string; lesson?:string;lessonId?:string;positionId?:string; pointId?:string; assignmentId?:string; attemptId?:string;
 };
-
-export function directoryPointPath(coursePath:string,point:string,place?:Partial<ChapterLocation>,edition?:string){
-  return coursePath+"?"+new URLSearchParams({point,...(place?.chapterId?locationParams({...place,chapterId:place.chapterId}):{}),
-    ...(edition?{edition}:{})});
-}
-
-export function courseEditionLabel(revision?:string){
-  if(!revision)return "";
-  return /^(?:v)?\d+(?:\.\d+)*$/.test(revision)?"第 "+revision.replace(/^v/,"")+" 版":"获授权版本";
-}
 
 export function matchesDirectory(item:DirectoryItem,query:string) {
   const text=[item.title,item.meta].join(" ").toLocaleLowerCase();

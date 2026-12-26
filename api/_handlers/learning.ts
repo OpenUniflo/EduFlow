@@ -3,6 +3,8 @@ import {projectedDelivery} from "../../src/features/course/practice/resultContra
 import {selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
 import {reviewQueue,resolveReview} from "../_lib/platformReview.js";
 import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js";
+import {learnerEdition} from "../_lib/platformEdition.js";
+import {matchesOrigin,practiceOrigin} from "../../src/shared/learning/courseLocations.js";
 import {ownerAttemptLocations} from "../_lib/attemptLocations.js";
 import {executePractice,withdrawPractice} from "../_lib/practiceCommand.js";
 import {planCPreview} from "../_lib/planCPreview.js";
@@ -192,11 +194,26 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const performance=resultId===undefined ? latestResultByAttempt.get(text(attempt,"id")) :
         resultRows.find(row=>text(row,"attempt_id")===attemptId && text(row,"id")===resultId);
       if(resultId!==undefined && !performance){json(response,200,{result:null,history,summary});return}
-      const snapshot=attemptId && planCPreview() ? {
-        attemptId,attemptNumber:Number(attempt.attempt_number),response:attempt.response,
-        submittedAt:text(attempt,"submitted_at"),withdrawnAt:attempt.withdrawn_at,
-        location:(await ownerAttemptLocations(user.id,[{...attempt,course_id:learnerCourseId,assignment_id:assignmentId}])).get(attemptId)
-      } : undefined;
+      let snapshot;
+      if(attemptId && planCPreview()){
+        const address=new URLSearchParams();
+        for(const key of ["edition","point","chapter","lesson","position"]){
+          const value=request.query[key];
+          if(value!==undefined)address.set(key,typeof value==="string"?value:"");
+        }
+        const origin=practiceOrigin(address);
+        const edition=origin?await learnerEdition(client,user.id,learnerCourseId):undefined;
+        const location=(await ownerAttemptLocations(user.id,[{...attempt,course_id:learnerCourseId,assignment_id:assignmentId}],
+          edition?new Map([[learnerCourseId,edition]]):undefined)).get(attemptId);
+        if(origin){
+          const matches=location?.positions?.filter(place=>matchesOrigin(place,origin))??[];
+          if(!location || origin.edition!==location.revision || matches.length!==1)
+            throw new ApiError(404,"attempt_not_found","找不到这份提交或已无查看权限。");
+          location.positions=matches;location.chapterNumber=matches[0].chapterNumber;
+        }
+        snapshot={attemptId,attemptNumber:Number(attempt.attempt_number),response:attempt.response,
+          submittedAt:text(attempt,"submitted_at"),withdrawnAt:attempt.withdrawn_at,location};
+      }
       if (!performance) { json(response,200,{result:null,history,summary,...(snapshot?{snapshot}:{})}); return; }
       const attemptResponse = (attempt.response ?? {}) as Row;
       const attachmentIds = Array.isArray(attemptResponse.attachmentSourceIds)

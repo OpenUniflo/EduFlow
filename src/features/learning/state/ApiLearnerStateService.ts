@@ -59,8 +59,8 @@ export class ApiLearnerStateService {
   startMaterial(courseId: string, materialId: string, nodeId: string) { return this.browser?.startMaterial(courseId) ?? apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-material", courseId, materialId, nodeId }) }); }
   startAssignment(courseId: string, assignmentId: string, actionRunId?: string, conversation = false, repeatAttemptId?: string) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", courseId, assignmentId, actionRunId, conversation, ...(repeatAttemptId ? { repeatAttemptId } : {}) }) }); }
   submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey: string = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string, practiceInputs?:Record<string,string>,practiceRun?:unknown) { return apiRequest<AssignmentAttemptResult & { attemptNumber:number; submittedAt:string; evaluatedAt:string; status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", practiceInputs, practiceRun, courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
-  getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string,resultId?:string) {
-    const params = new URLSearchParams({ courseId, assignmentId });
+  getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string,resultId?:string,origin?:import("@/shared/learning/courseLocations").PracticeOrigin) {
+    const params = new URLSearchParams({ ...origin,courseId, assignmentId });
     if (actionRunId) params.set("actionRunId", actionRunId);
     if (attemptId) params.set("attemptId", attemptId);
     if (resultId!==undefined)params.set("resultId",resultId);

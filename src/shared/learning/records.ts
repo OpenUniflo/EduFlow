@@ -1,3 +1,4 @@
+import {positionLinks,type PracticeLocation} from "./courseLocations.js";
 import {createMicroLearningNavigation} from "./microNavigation.js";
 import {activityScope} from "./courseGroups.js";
 import { atlasEnabled, knowledgePanelHref } from "../atlasVisibility.js";
@@ -54,6 +55,7 @@ export type RecordLinkState = {
 
 export type RecordLink = {
   kind: RecordLinkKind;
+  coursePosition?:true;
   label: string;
   to: string;
   state?: RecordLinkState;
@@ -696,51 +698,52 @@ function coverageSort(left: RawRecordRow, right: RawRecordRow, courseId: string,
   return text(left, "id").localeCompare(text(right, "id"));
 }
 
-/** course:node -> 1-based chapter number, using the primary curriculum coverage. */
-export function chapterNumbersByKnowledge(
-  curriculumCoverages: readonly RawRecordRow[],
-  lessons: readonly RawRecordRow[],
-  chapters: readonly RawRecordRow[]
-): Map<string, number> {
-  const maps = chapterOrderMaps(lessons, chapters);
-  const grouped = new Map<string, RawRecordRow[]>();
-  for (const coverage of curriculumCoverages) {
-    const courseId = text(coverage, "course_id");
-    const nodeId = text(coverage, "node_id");
-    if (!courseId || !nodeId) continue;
-    const identity = key(courseId, nodeId);
-    const rows = grouped.get(identity) ?? [];
-    rows.push(coverage);
-    grouped.set(identity, rows);
+type RankedPosition={row:RawRecordRow;place:PracticeLocation};
+function curriculumIndex(positions:readonly RawRecordRow[],lessons:readonly RawRecordRow[],chapters:readonly RawRecordRow[]){
+  const maps=chapterOrderMaps(lessons,chapters);
+  const byNode=new Map<string,RankedPosition[]>();
+  const seen=new Set<string>();
+  for(const row of positions){
+    const course=text(row,"course_id"),pointId=text(row,"node_id"),lessonId=text(row,"lesson_id"),positionId=text(row,"id");
+    const chapterId=maps.lessonChapter.get(key(course,lessonId));
+    const chapterNumber=chapterId && maps.chapterNumber.get(key(course,chapterId));
+    if(!course || !pointId || !lessonId || !chapterId || !chapterNumber || !positionId)continue;
+    const identity=JSON.stringify([course,chapterId,pointId,lessonId,positionId]);
+    if(seen.has(identity))continue;
+    seen.add(identity);
+    const id=key(course,pointId);
+    const rows=byNode.get(id)??[];
+    rows.push({row,place:{pointId,chapterId,lessonId,positionId,chapterNumber}});
+    byNode.set(id,rows);
   }
-  const result = new Map<string, number>();
-  for (const [identity, rows] of grouped) {
-    const courseId = text(rows[0],"course_id");
-    rows.sort((left, right) => coverageSort(left, right, courseId, maps));
-    const first = rows[0];
-    const lessonId = text(first, "lesson_id");
-    const chapterId = maps.lessonChapter.get(key(courseId, lessonId));
-    const number = chapterId ? maps.chapterNumber.get(key(courseId, chapterId)) : undefined;
-    if (number !== undefined) result.set(identity, number);
-  }
-  return result;
+  const rank=(a:RankedPosition,b:RankedPosition)=>coverageSort(a.row,b.row,text(a.row,"course_id"),maps) ||
+    a.place.pointId.localeCompare(b.place.pointId);
+  for(const rows of byNode.values())rows.sort(rank);
+  return {byNode,rank};
 }
 
-export type AttemptLocation={title?:string;courseTitle?:string;revision?:string;chapterNumber?:number;pointId?:string};
+/** A display sort key for legacy summaries. Navigation must use every location. */
+export function chapterNumbersByKnowledge(
+  curriculumCoverages:readonly RawRecordRow[],lessons:readonly RawRecordRow[],chapters:readonly RawRecordRow[]
+) {
+  const {byNode}=curriculumIndex(curriculumCoverages,lessons,chapters);
+  return new Map([...byNode].map(([id,rows])=>[id,rows[0].place.chapterNumber]));
+}
 
-/** One location per task. Explicit placement controls navigation, independent
- * of the nodes that receive assessment evidence. Older tasks use coverage. */
+export type AttemptLocation={title?:string;courseTitle?:string;revision?:string;chapterNumber?:number;pointId?:string;
+  positions?:PracticeLocation[]};
+
+export function uniqueChapter(positions:readonly PracticeLocation[]){
+  return positions.length && positions.every(p=>p.chapterId===positions[0].chapterId)?positions[0].chapterNumber:undefined;
+}
+
+/** An explicit placement determines the point, independently of assessment coverage.
+ * A point can occur in more than one chapter or lesson in this exact edition. */
 export function assignmentLocations(
   links:readonly RawRecordRow[],positions:readonly RawRecordRow[],
-  lessons:readonly RawRecordRow[],chapters:readonly RawRecordRow[],assignments:readonly RawRecordRow[]=[]
+  lessons:readonly RawRecordRow[],chapters:readonly RawRecordRow[],assignments:readonly RawRecordRow[]=[],
+  index=curriculumIndex(positions,lessons,chapters)
 ) {
-  const maps=chapterOrderMaps(lessons,chapters);
-  const byNode=new Map<string,RawRecordRow>();
-  for(const row of positions) {
-    const course=text(row,"course_id"),id=key(course,text(row,"node_id"));
-    const prior=byNode.get(id);
-    if(!prior || coverageSort(row,prior,course,maps)<0)byNode.set(id,row);
-  }
   const grouped=new Map<string,{course:string;nodes:Set<string>}>();
   for(const link of links) {
     const course=text(link,"course_id"),task=text(link,"assignment_id"),node=text(link,"node_id");
@@ -752,34 +755,28 @@ export function assignmentLocations(
   for(const row of assignments){
     const node=text(objectValue(row.point_placement),"nodeId");
     const course=text(row,"course_id");
-    if(node)grouped.set(key(course,text(row,"id")),{course,nodes:new Set([node])});
+    if(row.point_placement!=null)grouped.set(key(course,text(row,"id")),{course,nodes:new Set(node?[node]:[])});
   }
-  const result=new Map<string,{pointId:string;chapterNumber?:number}>();
+  const result=new Map<string,AttemptLocation & {positions:PracticeLocation[]}>();
   for(const [id,{course,nodes}] of grouped){
-    const ranked=[...nodes].flatMap(pointId=>{
-      const row=byNode.get(key(course,pointId));
-      return row?[{pointId,row}]:[];
-    }).sort((a,b)=>coverageSort(a.row,b.row,course,maps)||a.pointId.localeCompare(b.pointId));
-    if(!ranked.length)continue;
-    const {pointId,row}=ranked[0];
-    const chapter=maps.lessonChapter.get(key(course,text(row,"lesson_id")));
-    result.set(id,{pointId,chapterNumber:chapter?maps.chapterNumber.get(key(course,chapter)):undefined});
+    const places=[...nodes].flatMap(pointId=>index.byNode.get(key(course,pointId))??[]).sort(index.rank).map(r=>r.place);
+    if(!places.length)continue;
+    result.set(id,{pointId:nodes.size===1?places[0].pointId:undefined,chapterNumber:uniqueChapter(places),positions:places});
   }
   return result;
 }
 
 export function chapterNumbersByAssignment(...input:Parameters<typeof assignmentLocations>) {
-  const result=new Map<string,number>();
-  for(const [id,row] of assignmentLocations(...input)) if(row.chapterNumber!==undefined)result.set(id,row.chapterNumber);
-  return result;
+  return new Map([...assignmentLocations(...input)].map(([id,row])=>[id,row.positions[0].chapterNumber]));
 }
 
 export function primaryKnowledgeByAssignment(...input:Parameters<typeof assignmentLocations>) {
-  return new Map([...assignmentLocations(...input)].map(([id,row])=>[id,row.pointId]));
+  return new Map([...assignmentLocations(...input)].map(([id,row])=>[id,row.positions[0].pointId]));
 }
 
 export type RecordMappingInput = {
   history?:ReadonlyMap<string,AttemptLocation>;
+  issuedLinks?:ReadonlySet<string>;
   microEvidence: readonly RawRecordRow[];
   attempts: readonly RawRecordRow[];
   results: readonly RawRecordRow[];
@@ -800,15 +797,30 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
   const courseTitle = new Map<string, string>(input.courses.map((course) => [text(course, "id"), text(course, "title")] as const).filter(([id]) => Boolean(id)));
   const knowledgeTitle = new Map<string, string>(input.knowledge.map((node) => [text(node, "id"), text(node, "title")] as const).filter(([id]) => Boolean(id)));
   const assignmentTitle = new Map<string, string>(input.assignments.map((assignment) => [key(text(assignment, "course_id"), text(assignment, "id")), text(assignment, "title")] as const).filter(([identity]) => !identity.startsWith(":")));
-  const chapterByNode = chapterNumbersByKnowledge(input.curriculumCoverages, input.lessons, input.chapters);
-  const locations=assignmentLocations(input.assignmentCoverages,input.curriculumCoverages,input.lessons,input.chapters,input.assignments);
+  const index=curriculumIndex(input.curriculumCoverages,input.lessons,input.chapters);
+  const locations=assignmentLocations(input.assignmentCoverages,input.curriculumCoverages,input.lessons,input.chapters,input.assignments,index);
   const microPaths = new Map<string, RawRecordRow>(input.microPaths.map((path) => [text(path, "id"), path] as const).filter(([id]) => Boolean(id)));
   const liveWorkflow = new Map<string, string>((input.liveWorkflows ?? []).map((entry) => [entry.runId, entry.workflowId] as const));
   const attemptById = new Map<string, RawRecordRow>(input.attempts.map((attempt) => [text(attempt, "id"), attempt] as const).filter(([id]) => Boolean(id)));
+  function addPracticeLocations(links:RecordLink[],seen:Set<string>,courseId:string,taskId:string,
+    attemptId:string,placement?:AttemptLocation,resultId?:string){
+    if(!courseTitle.has(courseId))return;
+    if(input.issuedLinks?.has(courseId)){
+      for(const link of positionLinks(placement?.positions,{courseId,taskId,attemptId,resultId,edition:placement?.revision}))
+        addLink(links,seen,{kind:"course",...link});
+      return;
+    }
+    addLink(links,seen,{kind:"course",label:"打开课程",to:coursePath(courseId)});
+    const point=placement?.pointId;
+    if(point && knowledgeTitle.has(point))addLink(links,seen,{kind:"knowledge",label:"查看知识",to:knowledgePath(courseId,point)});
+  }
   const latestResult = new Map<string, RawRecordRow>();
   for (const result of input.results) {
     const attemptId = text(result, "attempt_id");
     if (!attemptId) continue;
+    const original=attemptById.get(attemptId);
+    if(!original || text(result,"course_id") && text(result,"course_id")!==text(original,"course_id") ||
+      text(result,"assignment_id") && text(result,"assignment_id")!==text(original,"assignment_id"))continue;
     const current = latestResult.get(attemptId);
     if (!current || (numberValue(result, "version") ?? 0) > (numberValue(current, "version") ?? 0)) latestResult.set(attemptId, result);
   }
@@ -833,8 +845,8 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const path=compatible.length===1?compatible[0]:undefined;
     const courseId = text(context, "courseId") || text(path, "course_id") || undefined;
     const course = courseId ? courseTitle.get(courseId) : undefined;
-    const chapterNumber = courseId ? chapterByNode.get(key(courseId, nodeId))
-      ?? chapterByNode.get(key(courseId, text(path, "knowledge_id"))) : undefined;
+    const positions=courseId?index.byNode.get(key(courseId,nodeId))?.map(r=>r.place):undefined;
+    const chapterNumber=positions && uniqueChapter(positions);
     const links: RecordLink[] = [];
     const seen = new Set<string>();
     if (path && text(path, "status") === "published") addLink(links, seen, { kind: "micro", label: "打开小练习", to:createMicroLearningNavigation(nodeId,{
@@ -875,13 +887,12 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const status = outcomeStatus(latest ? text(latest, "outcome") : "pending");
     const response = objectValue(attempt.response);
     const attemptNumber = numberValue(attempt, "attempt_number");
-    const chapterNumber = (frozen??locations.get(assignmentKey))?.chapterNumber;
-    const firstKnowledge = (frozen??locations.get(assignmentKey))?.pointId;
+    const placement=frozen??(input.issuedLinks?.has(courseId)?undefined:locations.get(assignmentKey));
+    const chapterNumber=placement?.chapterNumber;
     const links: RecordLink[] = [];
     const seen = new Set<string>();
     if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId }) });
-    if (courseTitle.has(courseId)) addLink(links, seen, { kind: "course", label: "打开课程", to: coursePath(courseId) });
-    if (firstKnowledge && knowledgeTitle.has(firstKnowledge)) addLink(links, seen, { kind: "knowledge", label: "查看知识", to: knowledgePath(courseId, firstKnowledge) });
+    addPracticeLocations(links,seen,courseId,assignmentId,attemptId,placement);
     if (response && text(response, "kind") === "workflow") {
       const runId = text(response, "runId");
       const workflowId = runId ? liveWorkflow.get(runId) : undefined;
@@ -920,13 +931,14 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const courseId = text(result, "course_id") || text(attempt, "course_id");
     const assignmentId = text(result, "assignment_id") || text(attempt, "assignment_id");
     const assignmentKey = key(courseId, assignmentId);
+    if(courseId!==text(attempt,"course_id") || assignmentId!==text(attempt,"assignment_id"))continue;
     const frozen=input.history?.get(attemptId);
     const assignmentExists = !!frozen || assignmentTitle.has(assignmentKey);
     const withdrawnAt=text(attempt,"withdrawn_at");
     const originalCourse=frozen?.courseTitle || courseTitle.get(courseId);
     const response = objectValue(attempt.response);
-    const chapterNumber = (frozen??locations.get(assignmentKey))?.chapterNumber;
-    const firstKnowledge = (frozen??locations.get(assignmentKey))?.pointId;
+    const placement=frozen??(input.issuedLinks?.has(courseId)?undefined:locations.get(assignmentKey));
+    const chapterNumber=placement?.chapterNumber;
     const attemptNumber = numberValue(attempt, "attempt_number");
     const feedbackObject = objectValue(result.feedback);
     const score = normalizeRecordScore(
@@ -948,8 +960,7 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const links: RecordLink[] = [];
     const seen = new Set<string>();
     if (assignmentExists) addLink(links, seen, { kind: "practice", label: "打开实践", to: practiceDestination({ kind: "platform", courseId, assignmentId, attemptId, resultId:text(result,"id") }) });
-    if (courseTitle.has(courseId)) addLink(links, seen, { kind: "course", label: "打开课程", to: coursePath(courseId) });
-    if (firstKnowledge && knowledgeTitle.has(firstKnowledge)) addLink(links, seen, { kind: "knowledge", label: "查看知识", to: knowledgePath(courseId, firstKnowledge) });
+    addPracticeLocations(links,seen,courseId,assignmentId,attemptId,placement,text(result,"id"));
     if (response && text(response, "kind") === "workflow") {
       const runId = text(response, "runId");
       const workflowId = runId ? liveWorkflow.get(runId) : undefined;

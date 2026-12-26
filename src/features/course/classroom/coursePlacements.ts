@@ -1,4 +1,4 @@
-import {curriculumLocations,type ChapterLocation} from "../../../shared/learning/courseLocations.js";
+import {curriculumLocations,type ChapterLocation,type PracticeLocation} from "../../../shared/learning/courseLocations.js";
 import type { CourseRuntimeData } from "../runtime/courseRuntime";
 import type {ClassCourseMap,CourseMapNode} from "./courseMap.js";
 
@@ -19,6 +19,22 @@ export function pointSections(map:ClassCourseMap) {
     id:node.id,title:node.title,chapter:chapterTitle,chapterId,
     ...(lessonId?{lessonId,lesson:lessonTitle}:{}),...(positionId?{positionId}:{})
   }));
+}
+
+/** Index a received edition once, then reuse it for all permitted receipts.
+ * Neither evaluation coverage nor a task's current placement grants a link. */
+export function issuedPositions(map:ClassCourseMap) {
+  const byTask=new Map<string,PracticeLocation[]>(),byPoint=new Map<string,PracticeLocation[]>();
+  const add=(index:Map<string,PracticeLocation[]>,id:string,place:PracticeLocation)=>{
+    const list=index.get(id)??[];
+    list.push(place);index.set(id,list);
+  };
+  for(const {chapterId,chapterNumber,chapterTitle,node,lessonId,lessonTitle,positionId} of coursePlacements(map)){
+    const position={chapterId,chapterNumber,chapterTitle,pointId:node.id,lessonId,lessonTitle,positionId};
+    add(byPoint,node.id,position);
+    for(const task of new Set((node.tasks??[]).map(t=>t.id)))add(byTask,task,position);
+  }
+  return {byTask,byPoint};
 }
 
 export type CoursePlacement=ChapterLocation & {

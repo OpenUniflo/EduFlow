@@ -102,6 +102,10 @@ export function StudentCourse({ session }: { session: MockSession }) {
         (previous) => {
           const next = courseParams(previous);
           next.set("task", id);
+          if(next.has("receiptId")){
+            next.delete("receiptId");
+            next.delete("station");
+          }
           return next;
         },
         { state: location.state },
@@ -135,7 +139,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   }, [requested, practice?.awaitingReview, reload]);
 
   const receipt = params.get("receipt");
-  if (receipt && activeId === deliveryId && mine.data && !here) {
+  if (!params.has("receiptId") && receipt && activeId === deliveryId && mine.data && !here) {
     return <ReceiptHistory key={owner+receipt} owner={owner} submissionId={receipt} expectedDelivery={deliveryId}/>;
   }
   if (!here || !data?.map || !practice || data.revision!==here.revision) {
@@ -160,6 +164,14 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const outputView=showPoints && params.get("connections")==="output" && view==="tree";
   const selection=courseLocation(data.map,params);
   const point=showPoints?selection.point:undefined;
+  const originalReceipt=params.get("receiptId");
+  const originalTask=params.get("station")?.replace(/^assignment:/,"");
+  if(originalReceipt!==null && (!originalReceipt || !originalTask || !point || !("taskId" in here) ||
+    params.get("point")!==point.id || here.taskId!==originalTask ||
+    (requested && (requested!==deliveryId || receipt!==originalReceipt))))
+    return <main className="cw-page"><p role="alert">无法在当前位置查看指定提交。</p>
+      <button onClick={()=>navigate(entry.returnTo)}>返回{entry.label}</button></main>;
+  if(originalTask && originalReceipt)taskStates?.set(originalTask,"查看指定提交");
   const prerequisiteBlocked=!!point && data.blocked?.includes(point.id);
   const authorizedMap=data.map;
   function inspectPoint(id?: string,place?:ChapterLocation) {
@@ -168,6 +180,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
       selectPlacement(next,authorizedMap,id,place);
       next.delete("focus");
       next.delete("station");
+      next.delete("receiptId");
       next.delete("node");
       return next;
     }, { state: location.state });
@@ -185,6 +198,13 @@ export function StudentCourse({ session }: { session: MockSession }) {
       ),
     );
   function openTask(taskId: string) {
+    if(originalReceipt && taskId===originalTask){
+      const next=courseParams(params);
+      next.set("task",deliveryId);
+      next.set("receipt",originalReceipt);
+      setParams(next,{state:location.state});
+      return;
+    }
     const step = byId.get(taskId);
     if (step) openDelivery(step.deliveryId);
   }

@@ -1,3 +1,4 @@
+import {courseEditionLabel,positionLinks} from "@/shared/learning/courseLocations";
 import {selectedSubmission} from "@/shared/learning/submissionHistory";
 import {browserTimeZone,dateKeyInTimeZone,formatTimeInTimeZone} from "@/shared/learning/records";
 import {practiceDestination} from "@/shared/learning/practiceLink";
@@ -62,6 +63,7 @@ export function classPortfolioItems(receipts: readonly ClassReceiptSummary[]): P
     return {
       classTask: {key,classId:receipt.classId, receiptId:receipt.id, deliveryId: receipt.delivery, className: receipt.className, revision: receipt.revision, withdrawnAt},
       courseId: receipt.courseId, assignmentId: receipt.taskId, courseTitle: receipt.course,
+      positions:receipt.positions,
       assignmentTitle: receipt.title, status: receipt.status, attemptNumber: receipt.attempt,
       updatedAt: withdrawnAt ?? receipt.time, submittedAt: receipt.time,
       content: {kind:receipt.mode==="instruction"?"answer":"workflow", attachmentCount:0},
@@ -88,6 +90,8 @@ export function classDeliveryItems(rows: StudentDelivery[], receipts: ClassRecei
     return {
       classTask: {key,classId:d.classId, deliveryId:d.id, delivery:d, className:d.className, revision:d.revision, withdrawnAt, receiptId, due:due.get(key)},
       courseId:d.courseId, assignmentId:d.taskId, courseTitle:d.courseTitle, assignmentTitle:d.title,
+      positions:receiptId && receiptId===prior?.classTask?.receiptId && prior.classTask.revision===d.revision?
+        prior.positions:undefined,
       status:d.latest?.status??"draft", attemptNumber:prior?.attemptNumber??null,
       updatedAt:d.latest?.created_at??prior?.updatedAt??d.publishedAt, submittedAt:d.latest?.created_at,
       content:{kind:d.mode==="instruction"?"answer":"workflow",attachmentCount:0},
@@ -187,7 +191,7 @@ function practiceAttemptThumbnail(item: MyPracticeSubmission) {
 function practiceMetaParts(item: MyPracticeSubmission) {
   return {
     copy: item.courseTitle,
-    tail: [item.courseRevision && "版本 "+item.courseRevision,item.chapterNumber ? `第 ${item.chapterNumber} 章` : null, practiceAttemptMeta(item), typeof item.score === "number" ? `${item.score} 分` : null].filter(Boolean).join(" · ")
+    tail: [courseEditionLabel(item.courseRevision),item.chapterNumber ? `第 ${item.chapterNumber} 章` : null, practiceAttemptMeta(item), typeof item.score === "number" ? `${item.score} 分` : null].filter(Boolean).join(" · ")
   };
 }
 
@@ -582,6 +586,11 @@ function PracticeCard({ item, onOpen, onReceipt,returnTo }: { returnTo:string;it
       <span className="ef-works-meta" title={`${meta.copy} · ${meta.tail}`}><span className="ef-works-meta-copy">{meta.copy} · </span><span className="ef-works-meta-tail">{meta.tail}</span></span>
       <span className="ef-works-foot"><Pill tone={status.tone} dot>{status.label}</Pill><time dateTime={item.updatedAt}>{formatTime(item.updatedAt)}</time></span>
     </button>
+    {coursePreviewEnabled && positionLinks(item.positions,task?
+      {deliveryId:task.deliveryId,taskId:item.assignmentId,receiptId:task.receiptId}:
+      {courseId:item.courseId,taskId:item.assignmentId,attemptId:item.attemptId,edition:item.courseRevision})
+      .map(link=><Link className="ef-works-receipt" key={link.to} to={link.to} state={{returnTo}} onClick={onReceipt}>
+        {link.label}</Link>)}
     {coursePreviewEnabled && <Link className="ef-works-receipt" to={taskHistoryUrl(item.courseId,item.assignmentId,task?.classId)}
       state={{returnTo}} onClick={onReceipt}>全部提交与反馈</Link>}
     {!task && item.attemptId && coursePreviewEnabled && <Link className="ef-works-receipt"

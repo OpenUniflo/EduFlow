@@ -1,3 +1,6 @@
+import {planCPreview} from "../_lib/planCPreview.js";
+import {issuedPositions} from "../../src/features/course/classroom/coursePlacements.js";
+import {positionLinks} from "../../src/shared/learning/courseLocations.js";
 import {ownerAttemptLocations} from "../_lib/attemptLocations.js";
 import {readingResults} from "../_lib/platformReading.js";
 import {platformEditions} from "../_lib/platformEdition.js";
@@ -186,7 +189,7 @@ export async function readRecords(
     readClassSubmissionEvents(classClient, userId),readClassReadingEvents(classClient,userId)
   ]) as [Row[], Row[], Row[], Row[], Awaited<ReturnType<typeof readClassSubmissionEvents>>,Awaited<ReturnType<typeof readClassReadingEvents>>];
 
-  const [history,confirmations]=await Promise.all([ownerAttemptLocations(userId,attempts),readingResults(userId)]);
+  const confirmations=await readingResults(userId);
   const courseIds = [...new Set([
     ...Object.keys(confirmations),
     ...attempts.map((row) => text(row, "course_id")),
@@ -200,7 +203,7 @@ export async function readRecords(
   const assignmentIds = new Set([...attempts, ...results].map((row) => text(row, "assignment_id")).filter(Boolean));
 
   const [courses, knowledge, assignments, curriculumCoverages, lessons, chapters, assignmentCoverages, microPaths, evidencePaths] = await Promise.all([
-    rowsIn(client, "courses", "id,title", "id", courseIds, "Learning records courses"),
+    rowsIn(client, "courses", "id,title,lifecycle,course_type,class_scoped", "id", courseIds, "Learning records courses"),
     rowsIn(client, "knowledge_nodes", "id,title", "id", nodeIds, "Learning records knowledge"),
     rowsIn(client, "course_assignments", "course_id,id,title,point_placement", "course_id", courseIds, "Learning records assignments"),
     rowsIn(client, "curriculum_coverages", "id,course_id,node_id,lesson_id,role,display_order", "course_id", courseIds, "Learning records curriculum coverage"),
@@ -242,21 +245,27 @@ export async function readRecords(
     }
   }
 
-  const editions=await platformEditions(classClient,userId,courses.map(row=>String(row.id)).filter(id=>confirmations[id]));
+  const submitted=new Set(attempts.map(a=>a.course_id));
+  const readable=courses.filter(c=>c.lifecycle==="published" && c.course_type==="standard" && !c.class_scoped &&
+    (submitted.has(c.id) || confirmations[String(c.id)]));
+  const editions=await platformEditions(classClient,userId,readable.map(row=>String(row.id)));
+  const history=await ownerAttemptLocations(userId,attempts,editions);
   const confirmed:RecordEvent[]=[];
   for(const [id,entry] of Object.entries(confirmations)) {
     const edition=editions.get(id);
     if(!edition?.course_map || entry.revision!==edition.revision)continue;
+    const {byPoint}=issuedPositions(edition.course_map);
     for(const [point,occurredAt] of Object.entries(entry.points)){
       const current=edition.course_map.chapters.flatMap(c=>c.nodes).find(n=>n.id===point);
       if(!current?.readingRequired)continue;
       confirmed.push({id:"reading:platform:"+JSON.stringify([id,entry.revision,point]),type:"reading",status:"read",occurredAt,
         title:current.title,courseId:id,courseTitle:edition.course_map.title,meta:{courseRevision:entry.revision},
-        links:[{kind:"course",label:"返回学习点",to:"/courses/"+encodeURIComponent(id)+"?"+new URLSearchParams({focus:"knowledge:"+point})}]});
+        links:positionLinks(byPoint.get(point),{courseId:id,edition:entry.revision}).map(link=>({kind:"course",...link}))});
     }
   }
   const events = [
-    ...mapRecordEvents({history,
+    ...mapRecordEvents({history,issuedLinks:planCPreview()?new Set(courses.filter(row=>row.course_type==="standard")
+        .map(row=>String(row.id))):undefined,
       microEvidence,
       attempts,
       results,

@@ -2,6 +2,9 @@ import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {chapterNumbersByAssignment} from "../../src/shared/learning/records.js";
 import type {PracticeSubmissionContent,PracticeSubmissionStatus,MyPracticeSubmission as PracticeSubmissionItem} from "../../src/shared/learning/practiceSubmission.js";
+import {platformEditions} from "./platformEdition.js";
+import {createServerSupabase} from "./supabase.js";
+import {planCPreview} from "./planCPreview.js";
 import {ownerAttemptLocations} from "./attemptLocations.js";
 export {chapterNumbersByAssignment};
 export type {PracticeSubmissionContent,PracticeSubmissionStatus,PracticeSubmissionItem};
@@ -117,7 +120,7 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
   const [attempts, coverages, coursesResult, assignmentsResult] = await Promise.all([
     allRows(client.from("learning_attempts").select("id,course_id,assignment_id,attempt_number,response,submitted_at").eq("user_id", userId).in("course_id", courseIds).in("assignment_id", assignmentIds).is("withdrawn_at", null).order("attempt_number", { ascending: false }), "Practice submission attempts"),
     client.from("assignment_coverages").select("course_id,assignment_id,node_id").in("course_id", courseIds).in("assignment_id", assignmentIds),
-    client.from("courses").select("id,title").in("id", courseIds),
+    client.from("courses").select("id,title,lifecycle,course_type,class_scoped").in("id", courseIds),
     client.from("course_assignments").select("course_id,id,title,point_placement").in("course_id", courseIds).in("id", assignmentIds),
   ]);
   const latestAttempt = latestAttempts(attempts);
@@ -138,13 +141,15 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
   const assignmentCoverages = dataOrThrow(coverages.data as Row[] | null, coverages.error, "Practice submission coverage");
   const courses = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "Practice submission courses");
   const assignments = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Practice submission assignments");
-  const historical=await ownerAttemptLocations(userId,[...latestAttempt.values()]);
+  const published=courses.filter(c=>c.lifecycle==="published" && c.course_type==="standard" && !c.class_scoped);
+  const editions=planCPreview() && published.length?await platformEditions(createServerSupabase(),userId,published.map(c=>String(c.id))):undefined;
+  const historical=await ownerAttemptLocations(userId,[...latestAttempt.values()],editions);
   const placed=assignments.flatMap(a=>{
     const id=(a.point_placement as {nodeId?:string}|null)?.nodeId;
     return id?[id]:[];
   });
   let chapterNumbers = new Map<string, number>();
-  if (assignmentCoverages.length || placed.length) {
+  if (!planCPreview() && (assignmentCoverages.length || placed.length)) {
     const nodeIds = [...new Set([...placed,...assignmentCoverages.map(coverage => text(coverage, "node_id"))])];
     const [curriculumCoverages, lessons, chapters] = await Promise.all([
       allRows(client.from("curriculum_coverages").select("id,course_id,node_id,lesson_id,role,display_order").in("course_id", courseIds).in("node_id", nodeIds), "Practice submission curriculum coverage"),
@@ -175,6 +180,7 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
         assignmentId,
         ...(attemptId ? {attemptId} : {}),
         ...(snapshot?.revision ? {courseRevision:snapshot.revision} : {}),
+        ...(snapshot?.positions ? {positions:snapshot.positions} : {}),
         courseTitle: snapshot?.courseTitle ?? courseTitle.get(courseId) ?? courseId,
         assignmentTitle: snapshot?.title ?? assignmentTitle.get(key) ?? assignmentId,
         status,

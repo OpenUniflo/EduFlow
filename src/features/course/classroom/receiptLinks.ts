@@ -7,6 +7,7 @@ export type ClassReceiptWorkflow = { workflowId: string; name: string; revision:
 
 export type ClassReceiptSummary = {
   reviewedAt?:string;feedback?:string;
+  positions?:import("../../../shared/learning/courseLocations").PracticeLocation[];
   mode?:"instruction"|"workflow";
   roundId?:string; roundNumber?:number; roundOpenedAt?:string;
   id: string; delivery: string; classId: string; courseId: string; taskId: string;

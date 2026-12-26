@@ -1,3 +1,4 @@
+import {courseEditionLabel} from "@/shared/learning/courseLocations";
 import {
   dateKeyInTimeZone,
   formatShortDayLabel,
@@ -87,7 +88,7 @@ export function recordMetaParts(event: RecordEvent): string[] {
   if (event.courseTitle) parts.push(event.courseTitle);
   if (event.meta.className) parts.push(event.meta.className);
   if (event.meta.chapterNumber) parts.push(`第 ${event.meta.chapterNumber} 章`);
-  if (event.meta.courseRevision!==undefined) parts.push(`课程 v${event.meta.courseRevision}`);
+  if (event.meta.courseRevision!==undefined) parts.push(typeof event.meta.courseRevision==="number"?`课程 v${event.meta.courseRevision}`:courseEditionLabel(event.meta.courseRevision));
   if (event.meta.roundNumber) parts.push(`第 ${event.meta.roundNumber} 轮`);
   if (event.meta.attemptNumber) parts.push(`第 ${event.meta.attemptNumber} 次`);
   if (event.meta.taskRevision !== undefined) parts.push(`题面 v${event.meta.taskRevision}`);
