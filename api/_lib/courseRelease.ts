@@ -29,11 +29,14 @@ import { courseMap, teachingOrder, filterTeachingOrder } from "../../src/feature
 import {allRows} from "./query.js";
 import {createHash} from 'node:crypto';
 
-export function templateIssue(task: PracticeTask, definition?: {schemaVersion:string;inputSchema:NonNullable<PracticeTask["inputSchema"]>}) {
+export function templateIssue(task: PracticeTask, definition?: {schemaVersion:string;inputSchema:NonNullable<PracticeTask["inputSchema"]>;outputSchema?:PracticeTask["outputSchema"]}) {
   if (task.mode === "instruction") return;
-  if((task.guidance??task.rubric)?.source==="choose" && task.inputSchema)definition={schemaVersion:"2.0",inputSchema:task.inputSchema}
+  if((task.guidance??task.rubric)?.source==="choose" && task.inputSchema)definition={schemaVersion:"2.0",inputSchema:task.inputSchema,outputSchema:task.outputSchema}
   if (definition?.schemaVersion !== "2.0") return {field:"template" as const,reason:"所选工作流不可用，请重新选择"};
   if((task.guidance??task.rubric) && (schemaDiagnostics(definition.inputSchema).length||task.outputSchema&&schemaDiagnostics(task.outputSchema).length))return {field:"template" as const,reason:"请检查任务输入及输出结构"}
+  if(task.submissionMode==="results" && (!definition.outputSchema || schemaDiagnostics(definition.outputSchema).length ||
+    stableJson(task.outputSchema)!==stableJson(definition.outputSchema)))
+    return {field:"output" as const,reason:"结果字段与当前工作流的输出结构不一致，请重新核对案例和交付要求。"};
   const invalid = task.cases.find(c => !validateSchemaValue(caseSchema(definition.inputSchema,c.input),c.input).valid);
   return invalid ? {field:"cases" as const,reason:"请补全「"+invalid.name+"」的案例输入"} : undefined;
 }

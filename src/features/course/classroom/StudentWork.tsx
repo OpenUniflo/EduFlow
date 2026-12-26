@@ -632,7 +632,7 @@ function TaskWorkspace({
             className="cw-card cw-dialog"
           >
             <h2>确认提交作业</h2>
-            <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition"}/>
+            <SelectedInputs selected={linked.submission.selected} definitionOnly={task.submissionMode==="definition" || task.submissionMode==="results"}/>
             {draft?.workflowId&&<WorkPreview id={draft.workflowId} task={task} selection={{owner,runs,inputs:linked.submission.inputs,deliveryId:d.id,releaseId:d.releaseId}} onReady={setArtifact}/>}
             {error && <p role="alert">{error}</p>}
             <footer>

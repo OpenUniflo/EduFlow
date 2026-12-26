@@ -20,6 +20,19 @@ export type AssignmentCaseResult = {
   output: unknown;
 };
 
+/** A browser declaration identifies the saved dependency closure. It cannot
+ * substitute for a server evaluation or expose the learner's entire output. */
+export type WorkflowVersionProof={
+  workflowId:string;revision:number;definitionHash:string;dependencies:number[];
+};
+export type SelectedResultReceipt=WorkflowVersionProof & {
+  version:3;referenceVersions:WorkflowVersionProof[];caseResults:AssignmentCaseResult[];
+  pack?:unknown;
+};
+export type SelectedResultSubmission=SelectedResultReceipt & {
+  confirmation:string;templateId:string;releaseId:string;
+};
+
 export type BrowserSubmissionArtifact = {
   /** Explicit definition delivery has no execution or output. */
   delivery?: "definition";
@@ -37,7 +50,8 @@ export type BrowserSubmissionArtifact = {
 };
 
 export type AssignmentWorkflowSnapshot = {
-  delivery?: "definition";
+  delivery?: "definition"|"results";
+  selectedResults?: SelectedResultReceipt;
   caseResults?: AssignmentCaseResult[];
   origin?: "browser";
   templateId?: string;
@@ -56,7 +70,7 @@ export type AssignmentResponse = (
   | { kind: "answer"; text: string }
   | { kind: "code"; code?: string; fileName?: string; attachmentSourceIds?: string[] }
   | { kind: "trace"; selectedStepId: string }
-  | { kind: "workflow"; runId?: string; workflowSnapshot?: AssignmentWorkflowSnapshot; browserArtifact?: BrowserSubmissionArtifact }) & { attachmentSourceIds?: string[] };
+  | { kind: "workflow"; runId?: string; resultArtifact?: SelectedResultSubmission; workflowSnapshot?: AssignmentWorkflowSnapshot; browserArtifact?: BrowserSubmissionArtifact }) & { attachmentSourceIds?: string[] };
 
 export type PerformanceOutcome = "passed" | "failed" | "pending";
 

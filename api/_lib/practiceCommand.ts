@@ -10,6 +10,8 @@ import {workflowDigest,workflowSecretProjection} from "./workflowV2Protocol.js";
 import {practiceConflict} from "../../src/shared/learning/practiceLifecycle.js";
 import {learnerEdition} from "./platformEdition.js";
 import { validatePlatformCases } from "./platformCaseResults.js";
+import {checkSelectedSubmission,unchangedResults} from "../../src/features/course/practice/resultDelivery.js";
+import {settingsSchema} from "../../src/features/course/classroom/practiceSettings.js";
 import { definitionConfirmation } from "../../src/features/course/practice/definitionDelivery.js";
 import {inputSelection,platformOutputTask} from "./platformOutputs.js";
 import {planCPreview} from "./planCPreview.js";
@@ -43,9 +45,14 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (!assignment) throw new ApiError(404, "assignment_not_found", "Assignment is unavailable");
   const definitionOnly=(assignment.practice_settings as Row|null)?.submissionMode==="definition";
 
+  const results=(assignment.practice_settings as Row|null)?.submissionMode==="results";
+  const resultContext=(releaseId:string,templateId:string,inputs:Record<string,string>)=>({
+    owner:actor,task:{courseId:body.courseId,id:body.assignmentId,workflowTemplateId:templateId},
+    releaseId,inputs,bindings:body.practiceRun,
+  });
   if(assistant) {
     if(assignment.mode==="workflow"||(assignment.experience as Row|null)?.type==="workflow")
-      throw new ApiError(422,"workflow_submission_required",definitionOnly
+      throw new ApiError(422,"workflow_submission_required",results ? "请在实践任务中逐案例核对并提交选定结果。" : definitionOnly
         ? "请在实践任务中核对并提交已保存的工作流定义，无需运行。" : "请在作品画布中提交工作流。");
     body={...body,response:assistant(assignment)};
   }
@@ -59,7 +66,9 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     if (saved) {
       if (saved.withdrawn_at != null) throw new ApiError(409, 'attempt_withdrawn', practiceConflict.withdrawn);
       const replay = parseAssignmentResponse(body.response);
-      if (!replay || (saved.response?.workflowSnapshot?.delivery==="definition" && body.practiceRun!==undefined) ||
+      if (!replay || (replay.kind==="workflow" && replay.resultArtifact &&
+        !await unchangedResults(replay.resultArtifact,resultContext(replay.resultArtifact.releaseId,replay.resultArtifact.templateId,practiceInputs))) ||
+        (saved.response?.workflowSnapshot?.delivery==="definition" && body.practiceRun!==undefined) ||
         !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) ||
         !isDeepStrictEqual(parseAssignmentResponse(saved.response,true), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', practiceConflict.key);
       const result = await client.from('performance_results').select('id,outcome,feedback,evaluated_at,evaluator_kind').eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).single();
@@ -126,7 +135,24 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (!submission || !body.idempotencyKey) throw new ApiError(400, "invalid_assignment_response", "A valid response and idempotency key are required");
   const workflowAssignment = assignment.mode === "workflow" || (assignment.experience as Row | null)?.type === "workflow";
   if (workflowAssignment !== (submission.kind === "workflow")) throw new ApiError(422, "assignment_response_kind_mismatch", "提交类型与本次实践任务不符。");
-  if(definitionOnly){
+  if(results){
+    if(!planCPreview() || actionRun)
+      throw new ApiError(409,"result_disabled","请从原课程实践页核对并提交指定案例的结果。");
+    if(!previous?.started_at)throw new ApiError(409,"assignment_not_started",practiceConflict.start);
+    const work=submission.kind==="workflow"?submission.resultArtifact:undefined;
+    const template=text(assignment,"workflow_template_id");
+    const settings=settingsSchema.safeParse(assignment.practice_settings);
+    if(!work || !settings.success || (!practiceInputs.workflow && work.workflowId!==template) ||
+       submission.kind!=="workflow" || submission.runId!==work.caseResults[work.caseResults.length-1]?.runId)
+      throw new ApiError(422,"selected_results_required","请按案例提交已确认的结果及来源版本。");
+    try {
+      await checkSelectedSubmission(work,settings.data,resultContext(String(publishedCourse.revision),template,practiceInputs));
+    } catch {
+      throw new ApiError(409,"result_changed","提交的结果、任务要求或来源已变化，请核对字段和案例后重新确认。");
+    }
+  }else if(submission.kind==="workflow" && submission.resultArtifact){
+    throw new ApiError(422,"unexpected_results","此任务未要求按字段提交结果。");
+  }else if(definitionOnly){
     if(!planCPreview())throw new ApiError(409,"definition_disabled","当前入口暂不接收工作流定义，请重新打开课程。");
     if(body.practiceRun!==undefined || submission.kind!=="workflow" || submission.browserArtifact?.delivery!=="definition")
       throw new ApiError(422,"definition_required","本任务仅接收工作流定义。");
@@ -173,8 +199,8 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
       const target=await platformOutputTask(client,server,actor,{course:body.courseId,task:body.assignmentId});
       if(submission.kind==="workflow" && submission.browserArtifact?.delivery==="definition"){
         await checkOutputUse(server,actor,target,practiceInputs,{kind:"copy",workflowId:submission.browserArtifact.workflowId});
-      }else if(submission.kind==="workflow" && submission.browserArtifact){
-        const work=submission.browserArtifact;
+      }else if(submission.kind==="workflow" && (submission.resultArtifact || submission.browserArtifact)){
+        const work=submission.resultArtifact??submission.browserArtifact!;
         const active=work.caseResults?.find(item=>item.runId===submission.runId);
         if(!active)throw new ApiError(409,"practice_run_required","请重新运行当前案例。");
         await checkOutputUse(server,actor,target,practiceInputs,{kind:"run",binding:submittedBindings(body.practiceRun,work),
@@ -185,7 +211,13 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     }
   }
   let persistedSubmission = submission;
-  if (submission.kind === "workflow") {
+  if(submission.kind==="workflow" && submission.resultArtifact){
+    const work=submission.resultArtifact;
+    persistedSubmission={kind:"workflow",runId:submission.runId,workflowSnapshot:{
+      delivery:"results",origin:"browser",workflowId:work.workflowId,revision:work.revision,name:"工作流",
+      definitionHash:work.definitionHash,selectedResults:work,
+    }};
+  }else if (submission.kind === "workflow") {
     const { browserArtifact, ...response } = submission;
     const templateId = text(assignment, "workflow_template_id");
     if (planCPreview() && (!actionRun || definitionOnly)) {

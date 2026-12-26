@@ -23,6 +23,7 @@ import { releaseIssueMessage } from "../../src/features/course/learningPoints/de
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
+import {checkSelectedSubmission,selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
 import { definitionConfirmation } from "../../src/features/course/practice/definitionDelivery.js";
 import { satisfiesReceipt } from "../../src/shared/learning/assignmentCompletion.js";
 import {classRounds} from "../_lib/classRounds.js";
@@ -425,7 +426,7 @@ export default handleApi(async (req, res) => {
     const workflowId = parse(text, req.query.id);
     const frozen = data(await db.from("class_task_submissions")
       .select("id,created_at,artifact,delivery:class_task_deliveries!inner(student_id)")
-      .eq("delivery.student_id",actor).eq("artifact->>workflowId",workflowId)
+      .eq("delivery.student_id",actor).eq("artifact->>workflowId",workflowId).not("artifact->pack","is",null)
       .order("created_at",{ascending:false}).limit(1).maybeSingle());
     if(frozen?.artifact){
       const {pack,revision} = frozen.artifact as WorkArtifact;
@@ -712,15 +713,23 @@ export default handleApi(async (req, res) => {
       requireAction();
       if(!lifecycle.canSubmit)throw new ApiError(409,"assignment_not_started",practiceConflict.start);
     }
+    const results=d.task.submissionMode==="results";
     const definitionOnly=d.task.submissionMode==="definition";
-    if(definitionOnly && !preview && !replay)
+    if((definitionOnly || results) && !preview && !replay)
       throw new ApiError(409,"definition_disabled","当前入口暂不接收工作流定义，请重新打开课程。");
     if(definitionOnly ? body.run!==undefined : body.confirmation!==undefined)
       throw new ApiError(422,"definition_required","本任务仅接收工作流定义。");
     const linked=(preview||!!replay) && !!d.task.outputContract?.references.length;
     if(!linked && Object.keys(body.inputs ?? {}).length) throw new ApiError(422,"unexpected_inputs","本任务未配置引用。");
-    let artifact: WorkArtifact | ReturnType<typeof readAnswerArtifact>;
-    if (d.task.mode === "instruction") {
+    let artifact: WorkArtifact | ReturnType<typeof readAnswerArtifact> | Awaited<ReturnType<typeof checkSelectedSubmission>>;
+    if(results){
+      try {
+        artifact=await checkSelectedSubmission(body.artifact,d.task,{owner:actor,task:d.task,deliveryId:d.id,
+          releaseId:d.releaseId,inputs:body.inputs??{},bindings:body.run});
+      } catch {
+        throw new ApiError(409,"result_changed","提交的结果、任务要求或来源已变化，请核对字段和案例后重新确认。");
+      }
+    }else if (d.task.mode === "instruction") {
       artifact = readAnswerArtifact(body.artifact);
     } else try {
       artifact = readWorkArtifact(body.artifact,d.task);
@@ -992,11 +1001,12 @@ export default handleApi(async (req, res) => {
           .single(),
       ) as unknown as {withdrawn_at?:string;artifact?:{version:number;response?:unknown}};
     if(op==="submission" && receipt.withdrawn_at) throw missing();
-    const inputs=r.requirements.submissionMode!=="definition" && r.requirements.outputContract?.references?.length
+    const results=receipt.artifact?.version===3?selectedReceipt(receipt.artifact):undefined;
+    const inputs=!results && r.requirements.submissionMode!=="definition" && r.requirements.outputContract?.references?.length
       ? data(await db.rpc("submitted_practice_outputs",{p_actor:actor,p_submission:id})) : undefined;
     json(res, 200, {
       versions,inputs,...(op==="submission" && access==="history"?{readOnly:true}:{}),
-      submission: receipt.artifact?.version === 2
+      submission: results ? {...receipt,artifact:undefined,selectedResults:results} : receipt.artifact?.version === 2
         ? {...receipt, response:receipt.artifact.response, artifact:undefined}
         : receipt,
       ...(historyOnly ? {historyOnly:true, task:{

@@ -1,5 +1,6 @@
 import {isDeepStrictEqual} from "node:util";
 import { z } from "zod";
+import {resultResponse} from "../../src/features/course/practice/resultDelivery.js";
 import { definitionResponse } from "../../src/features/course/practice/definitionDelivery.js";
 import type { AssignmentResponse, PerformanceOutcome } from "../../src/shared/learning/assignmentAttempt.js";
 
@@ -62,6 +63,9 @@ function parseCoreResponse(value: unknown): AssignmentResponse | null {
 export function parseAssignmentResponse(value: unknown,stored=false): AssignmentResponse | null {
   const source=object(value);const ids=source?.attachmentSourceIds;
   const snapshot=stored ? object(source?.workflowSnapshot) : null;
+  if(snapshot?.delivery==="results" && snapshot.origin==="browser")
+    return resultResponse.safeParse({kind:source?.kind,runId:source?.runId,resultArtifact:snapshot.selectedResults}).data??null;
+  if(source?.resultArtifact!==undefined)return resultResponse.safeParse(value).data??null;
   if(snapshot?.delivery==="definition" && snapshot.origin==="browser"){
     // Compare the original reviewed fields, excluding server-only hashes.
     const {origin:_,definitionHash:__,references,...artifact}=snapshot;

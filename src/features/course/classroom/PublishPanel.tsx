@@ -36,7 +36,7 @@ export function TaskBrief({
     | "acceptanceCriteria"
     | "cases"
     | "inputSchema" | "starter"
-    | "minimumRuns" | "submissionMode" | "rubric" | "resource"
+    | "minimumRuns" | "submissionMode" | "resultFields" | "includeDefinition" | "rubric" | "resource"
   >;
 }) {
   const brief=learnerPracticeBrief(task);

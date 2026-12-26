@@ -1,3 +1,6 @@
+import {versionProofs} from "../practice/resultDelivery";
+import {selectionKey,type FieldSelection} from "../practice/resultContract";
+import {ResultChoices,SelectedResults} from "../practice/SelectedResults";
 import {verifyCaseHistory} from "../practice/verifyCaseHistory";
 import {SubmittedCases} from "../practice/SubmittedCases";
 import { useEffect, useState, useRef } from "react";
@@ -7,45 +10,57 @@ import { assertPreviewUnchanged } from "../practice/practiceCommand";
 import {caseDeclarations, readWorkArtifact, type WorkArtifact } from "./workArtifact";
 import type { PracticeTask, PracticeRun } from "./model";
 
-type Selection={owner:string;deliveryId:string;runs:readonly PracticeRun[];inputs:Record<string,string>;releaseId:string};
+type Selection={fields?:FieldSelection;courseRevision?:string;owner:string;deliveryId:string;runs:readonly PracticeRun[];inputs:Record<string,string>;releaseId:string};
 export async function freezeWork(task:PracticeTask, id:string,selection?:Selection) {
   const api=browserApi();
   if(selection && selection.owner!==await api.currentOwner())throw Error("账号已切换，请重新选择作品。");
   const {document,references}=await api.taskDefinition(id);
-  const pack=await api.packageSource(document,true,selection && task.submissionMode==="definition"?"pinned":"component");
+  const pack=await api.packageSource(document,true,selection && (task.submissionMode==="definition" || task.submissionMode==="results")?"pinned":"component");
   if(selection && selection.owner!==await api.currentOwner())throw Error("账号已切换，请重新选择作品。");
   const work={version:1,workflowId:id,revision:document.definition.revision,pack};
-  const rows=selection && caseDeclarations(task,work,selection.runs,selection.inputs,selection.releaseId);
+  const rows=selection && caseDeclarations(task,work,selection.runs,selection.inputs,selection.releaseId,selection.fields);
   if(!selection)return readWorkArtifact(work,task,"output");
   const artifact=readWorkArtifact(rows ? {...work,caseResults:rows} : work,task);
   if(rows){
     const selected=rows.map(proof=>selection.runs.find(row=>row.runId===proof.runId)!);
-    await verifyCaseHistory(api,task,{deliveryId:selection.deliveryId,releaseId:selection.releaseId,
+    await verifyCaseHistory(api,task,{...(selection.courseRevision?{courseRevision:selection.courseRevision}:{deliveryId:selection.deliveryId}),releaseId:selection.releaseId,
       outputInputs:selection.inputs},{definition:document.definition,references},selected);
   }
   return artifact;
 }
 
 export async function verifyPreview(task:PracticeTask,work:WorkArtifact,selection:Selection){
-  const next=await freezeWork(task,work.workflowId,selection);
+  const fields=new Set(work.caseResults?.flatMap(row=>Object.keys(row.output??{}).map(field=>selectionKey({caseId:row.caseId,field}))));
+  const next=await freezeWork(task,work.workflowId,{...selection,fields});
   assertPreviewUnchanged(work,next);
 }
 
 export function WorkPreview({task,id,onReady,selection}:{selection:Selection;task:PracticeTask;id:string;onReady:(work?:WorkArtifact)=>void}) {
   const initial=useRef(selection);
+  const [fields,choose]=useState<Set<string>>(()=>new Set());
   const [value,set]=useState<WorkArtifact>();
+  const [proofs,record]=useState<Awaited<ReturnType<typeof versionProofs>>>();
   const [error,fail]=useState("");
   useEffect(()=>{
     let active=true;
     onReady(undefined);
-    void freezeWork(task,id,initial.current).then(work=>{
-      if(active){set(work);onReady(work)}
+    fail("");
+    void freezeWork(task,id,{...initial.current,fields}).then(async work=>{
+      const summary=task.submissionMode==="results"?await versionProofs(work):undefined;
+      if(active){record(summary);set(work);onReady(work)}
     }).catch(e=>{if(active)fail(e.message)});
     return ()=>{active=false};
-  },[id,task,onReady]);
+  },[id,task,onReady,fields]);
   if(error)return <p role="alert">{error}</p>;
   if(!value)return <p role="status">正在检查作品…</p>;
   const {pack}=value;
+  if(task.submissionMode==="results" && proofs && value.caseResults){
+    const selected=initial.current.runs.filter(row=>value.caseResults?.some(proof=>proof.runId===row.runId));
+    return <>
+      <ResultChoices task={task} runs={selected} selected={fields} change={next=>{onReady(undefined);choose(next)}}/>
+      <SelectedResults receipt={{version:3,...proofs,caseResults:value.caseResults,...(task.includeDefinition?{pack}:{})}}/>
+    </>;
+  }
   return <section>
     <h3>{pack.root.definition.name} · v{value.revision}</h3>
     <p>{pack.root.definition.nodes.length} 个节点 · {pack.children.length} 个子流程</p>

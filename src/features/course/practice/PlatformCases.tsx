@@ -114,8 +114,10 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
     {selected && <>
       {task.submissionMode==="definition"
         ? <p>案例仅供本机练习。选用的运行不会随定义提交。</p>
-        : <p>已选 {selected.length} 次运行，至少需要 {task.minimumRuns} 次。每个案例都要运行，修改工作流逻辑后需重新选择。</p>}
-      {task.cases.map(c=><div key={c.id}>{c.name} · {selected.some(r=>r.caseId===c.id)?"已选":"待运行"}
+        : task.submissionMode==="results" && !task.minimumRuns
+          ? <p>每个要求提交结果的案例选择一次有效运行。修改工作流后请重新运行。</p>
+          : <p>已选 {selected.length} 次运行，至少需要 {Math.max(task.minimumRuns,task.cases.length)} 次。每个案例都要运行，修改工作流逻辑后需重新选择。</p>}
+      {task.cases.map(c=><div key={c.id}>{c.name} · {selected.some(r=>r.caseId===c.id)?"已选":task.submissionMode==="results" && !task.minimumRuns && !task.resultFields?.some(f=>f.caseId===c.id)?"可选练习":"待运行"}
         {selected.filter(r=>r.caseId===c.id).map(r=><button key={r.runId} type="button" disabled={busy || disabled}
           onClick={()=>clear(r.runId)}>移除 v{r.document.definition.revision} · {new Date(r.finishedAt).toLocaleTimeString()}</button>)}
       </div>)}

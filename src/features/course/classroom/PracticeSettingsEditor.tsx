@@ -20,6 +20,7 @@ export function PracticeSettingsEditor({
 }) {
   const [templates, setTemplates] = useState<WorkflowTemplateSummary[]>([]),
     [schema, setSchema] = useState<JsonSchema>(),
+    [output, setOutput] = useState<JsonSchema>(),
     [error, setError] = useState("");
   useEffect(() => {
     let live = true;
@@ -44,14 +45,14 @@ export function PracticeSettingsEditor({
   }, []);
   useEffect(() => {
     let live = true;
-    setSchema(undefined);
+    setSchema(undefined);setOutput(undefined);
     if (template)
       void workflowApiV2
         .template(template, "course")
         .catch(() => workflowApiV2.template(template, "starter"))
         .then((t) => {
           if (live) {
-            setSchema(t.definition.inputSchema);
+            setSchema(t.definition.inputSchema);setOutput(t.definition.outputSchema);
             setError("");
           }
         })
@@ -72,7 +73,7 @@ export function PracticeSettingsEditor({
           onChange={(e) => {
             if (template && settings.cases.some(c=>Object.keys(c.input ?? {}).length) &&
               !window.confirm("更换工作流将清空案例中的输入值，保留案例名称。继续？")) return;
-            change({...settings,cases:settings.cases.map(c=>({...c,input:{}}))});
+            change({...settings,outputSchema:undefined,resultFields:settings.submissionMode==="results"?[]:undefined,cases:settings.cases.map(c=>({...c,input:{}}))});
             setTemplate(e.target.value);
           }}
         >
@@ -84,7 +85,7 @@ export function PracticeSettingsEditor({
           ))}
         </select>
       </label>
-      {template && <><h3>交付要求与案例</h3><RunThreshold settings={settings} change={change}/>
+      {template && <><h3>交付要求与案例</h3><RunThreshold settings={settings} outputSchema={output} change={change}/>
       {settings.cases.map((c, index) => (
         <fieldset key={c.id}>
           <legend>案例 {index + 1}</legend>
@@ -127,7 +128,7 @@ export function PracticeSettingsEditor({
               onClick={() =>
                 change({
                   ...settings,
-                  cases: settings.cases.filter((x) => x.id !== c.id),
+                  cases: settings.cases.filter((x) => x.id !== c.id),resultFields:settings.resultFields?.filter(f=>f.caseId!==c.id),
                 })
               }
             >

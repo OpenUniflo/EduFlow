@@ -1,10 +1,12 @@
+import {resultField,validResultSettings} from "../practice/resultContract.js";
 import { z } from "zod";
 import { rubricSchema, withoutScores } from "./assessment.js";
 import type { PracticeSettings, TaskExclusion } from "./model.js";
 import { outputContractSchema, type OutputContract } from "../learningPoints/outputContract.js";
 
 export const settingsSchema = z.object({
-  submissionMode:z.enum(["definition","runs"]).optional(),
+  submissionMode:z.enum(["definition","runs","results"]).optional(),
+  resultFields:z.array(resultField).min(1).max(128).optional(),includeDefinition:z.boolean().optional(),
   guidance:z.object({
     source:z.enum(["preset","choose"]),
     criteria:z.array(z.object({id:z.string().min(1).max(150),name:z.string().trim().min(1).max(150),description:z.string().trim().max(1500)})).min(1).max(100)
@@ -24,7 +26,7 @@ export const settingsSchema = z.object({
     .max(12).refine(cases=>new Set(cases.map(c=>c.id)).size===cases.length),
 }).refine(settings=>settings.submissionMode==="definition"
   ? settings.minimumRuns===0
-  : settings.minimumRuns>0 && settings.cases.length>0);
+  : settings.submissionMode==="results" || settings.minimumRuns>0 && settings.cases.length>0).refine(validResultSettings);
 
 type ReleaseSettings =
   | {valid:true; settings:PracticeSettings; outputContract?:OutputContract}
@@ -48,6 +50,8 @@ export function practiceSettings(task:{
   if(!task.workflowTemplateId?.trim() && (options.publicTemplate || settings?.guidance?.source!=="choose"))
     return {valid:false,field:"template",reason:options.publicTemplate ? "公开工作流实践需要选择起步模板" : "尚未选择起步工作流"};
   if(!settings){
+    if((task.classPractice as PracticeSettings | undefined)?.submissionMode==="results")
+      return {valid:false,field:"output",reason:"请选择有效的结果案例、字段和类型。请核对输出结构，移除重复或已删除的字段"};
     if(options.legacyImport && task.classPractice===undefined && !outputContract?.outputs.length && !outputContract?.references.length)
       return {valid:true,settings:{minimumRuns:0,cases:[]},outputContract};
     return {valid:false,field:"cases",reason:"请核对案例名称与标识。仅交定义时运行次数为 0，要求运行时请设置案例和 1 至 12 次运行"};

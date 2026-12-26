@@ -1,3 +1,4 @@
+import {selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
 import {reviewAccess} from "../../src/shared/learning/practiceLifecycle.js";
 import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js";
 import {ownerAttemptLocations} from "../_lib/attemptLocations.js";
@@ -40,7 +41,7 @@ function reviewResponse(value: unknown) {
     workflowId: snapshot.workflowId, name: snapshot.name, revision: snapshot.revision, definitionHash: snapshot.definitionHash,
   }) as Row;
   return { kind: "workflow", ...(snapshot.delivery==="definition"?{}:{runId:stored.runId}), workflowSnapshot: {
-    ...(snapshot.delivery==="definition"?{delivery:"definition"}:{}),
+    ...(snapshot.delivery==="definition" || snapshot.delivery==="results"?{delivery:snapshot.delivery}:{}),
     workflowId: projected.workflowId, name: projected.name, revision: projected.revision, definitionHash: projected.definitionHash,
   } };
 }
@@ -50,6 +51,13 @@ async function reviewAttemptResponse(value: unknown) {
   if (stored?.kind !== "workflow" || stored.workflowSnapshot == null) return stored;
   const snapshot = objectRow(stored.workflowSnapshot);
   if (!snapshot) return withoutSnapshot(stored);
+  if(snapshot.delivery==="results"){
+    const results=selectedReceipt(snapshot.selectedResults);
+    return {kind:"workflow",workflowSnapshot:{
+      delivery:"results",origin:"browser",name:"工作流",workflowId:results.workflowId,
+      revision:results.revision,definitionHash:results.definitionHash,selectedResults:results,
+    }};
+  }
   const projected = workflowProjection(snapshot) as Row;
   const references = await projectAssignmentWorkflowReferences(projected.references ?? projected.workflowReferences);
   if(snapshot.delivery==="definition")return {kind:"workflow",workflowSnapshot:{
@@ -159,7 +167,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const latest = dataOrThrow(result.data as Row | null, result.error, "Review PerformanceResult lookup");
       if (!latest || text(latest, "outcome") === "failed") throw new ApiError(404, "review_attempt_not_found", "This submitted Attempt is not available for review");
     }
-    const definitionOnly=objectRow(objectRow(attempt.response)?.workflowSnapshot)?.delivery==="definition";
+    const restricted=objectRow(objectRow(attempt.response)?.workflowSnapshot)?.delivery;
+    const definitionOnly=restricted==="definition" || restricted==="results";
     const selectedFiles = definitionOnly?undefined:objectRow(attempt.response)?.attachmentSourceIds;
     const ids = Array.isArray(selectedFiles) ? selectedFiles.filter((id): id is string => typeof id === "string" && REVIEW_ATTEMPT_ID.test(id)) : [];
     const attachments = ids.length ? await server.from("user_evidence_sources")
@@ -341,7 +350,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         ...(matching && authorized ? {versions:versions.get(reviewKey(state))?.filter(v=>v.attemptId!==attempt.id)
           .sort((a,b)=>Number(b.attemptNumber)-Number(a.attemptNumber))} : {}),
         ...(matching && objectRow(attempt.response)?.practiceInputs &&
-          objectRow(objectRow(attempt.response)?.workflowSnapshot)?.delivery!=="definition"?{hasInputs:true}:{}),
+          !objectRow(objectRow(attempt.response)?.workflowSnapshot)?.delivery?{hasInputs:true}:{}),
         ...reviewTerms(state,matching?attempt:undefined), resultId: matching ? reviewed.find(result=>result.attempt_id===attempt.id)?.id : undefined,
         ...(matching ? { attemptId: String(attempt.id), attemptNumber: Number(attempt.attempt_number), response: reviewResponse(attempt.response) } : {}),
       };

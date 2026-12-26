@@ -1,3 +1,4 @@
+import {SelectedResults} from "../practice/SelectedResults";
 import {SubmittedCases} from "../practice/SubmittedCases";
 import {inputOrigin} from "../learningPoints/outputContract";
 import {useState,useEffect,type SyntheticEvent} from "react";
@@ -72,7 +73,7 @@ function ReviewSubmissionDetails({ submission, load, accountId, version }: {
   if(result && "withdrawnAt" in result)return <p>第 {version?.attemptNumber??submission.attemptNumber} 次提交已于 {new Date(result.withdrawnAt).toLocaleString()} 撤回。</p>;
   if (!submission.response && !version) return null;
   return <details onToggle={handleToggle}>
-    <summary>{version ? "历史提交 · 第 "+version.attemptNumber+" 次 · "+new Date(version.submittedAt).toLocaleString() : queuedSnapshot?.delivery==="definition" ? "查看冻结工作流定义" : queuedSnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
+    <summary>{version ? "历史提交 · 第 "+version.attemptNumber+" 次 · "+new Date(version.submittedAt).toLocaleString() : queuedSnapshot?.delivery==="results" ? "查看选定结果与版本摘要" : queuedSnapshot?.delivery==="definition" ? "查看冻结工作流定义" : queuedSnapshot ? "查看冻结版本与完整输出" : "查看本次提交"}</summary>
     {version && detail && <>
       <p>{detail.readOnlyReason} {detail.assignmentTitle} · {detail.courseRevision}</p>
       <p>{detail.brief?.description}</p>
@@ -81,7 +82,7 @@ function ReviewSubmissionDetails({ submission, load, accountId, version }: {
       {detail.criteria?.map((item,i)=><p key={i}>{item.rubric}</p>)}
       {detail.feedback?.criterionReview?.map((item,i)=><p key={i}>{item.rubric} · {item.passed?"达到":"需修改"} · {item.evidence}</p>)}
     </>}
-    {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}{snapshot.delivery==="definition" ? " · 学生提供的工作流定义，无需运行" : snapshot.origin === "browser" ? " · 学生提供的本机运行快照" : ""}</p> : null}
+    {snapshot ? <p><strong>{snapshot.name ?? "工作流"}</strong> · 冻结版本 v{snapshot.revision ?? "?"}{snapshot.delivery==="results" ? " · 学生提供的选定结果" : snapshot.delivery==="definition" ? " · 学生提供的工作流定义，无需运行" : snapshot.origin === "browser" ? " · 学生提供的本机运行快照" : ""}</p> : null}
     {lazySnapshot && loading ? <p role="status">正在读取冻结提交…</p> : null}
     {lazySnapshot && error ? <div className="ef-teach-alert" role="alert">
       {error}
@@ -96,7 +97,7 @@ function ReviewSubmissionDetails({ submission, load, accountId, version }: {
       <details className="ef-teach-checksum"><summary>文件校验值</summary><code>{file.sha256}</code></details>
       <pre>{file.lines.map(line => line.text).join("\n")}</pre>
     </details>)}
-    {snapshot ? <>
+    {snapshot?.selectedResults ? <SelectedResults receipt={snapshot.selectedResults}/> : snapshot ? <>
       <p>工作流 {snapshot.workflowId ?? "未知工作流"} · 定义哈希 {snapshot.definitionHash ?? "未记录"}</p>
       {!lazySnapshot || detail ? <>
         {snapshot.delivery!=="definition" && <>

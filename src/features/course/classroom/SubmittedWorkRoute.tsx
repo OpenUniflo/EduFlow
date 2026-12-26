@@ -1,3 +1,4 @@
+import {SelectedResults} from "../practice/SelectedResults";
 import {practiceLifecycle,submittedRun} from "@/shared/learning/practiceLifecycle";
 import {withdrawReceipt} from "./practiceCommands";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
@@ -93,7 +94,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       {audit ? <p>提交于 {new Date(audit.createdAt).toLocaleString()} · 已于 {new Date(audit.withdrawnAt).toLocaleString()} 撤回</p>
         : <p role="alert">所选运行不存在或无权查看。</p>}</main>;
   const artifact=entry?.submission.artifact;
-  if (entry?.submission.response && (!expectedDelivery || entry.submission.delivery_id === expectedDelivery)) {
+  if ((entry?.submission.response || entry?.submission.selectedResults) && (!expectedDelivery || entry.submission.delivery_id === expectedDelivery)) {
     const {task,submission,student,revision} = entry;
     return <main className="cw-page"><article className="cw-answer">
       <button onClick={back}>{backLabel}</button>
@@ -104,7 +105,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : statusText(submission.status)}</h2>
       {withdrawal}
       <SubmittedInputs entry={entry}/>
-      <p className="cw-answer-text">{entry.submission.response.text}</p>
+      {submission.selectedResults?<SelectedResults receipt={submission.selectedResults}/>:<p className="cw-answer-text">{submission.response?.text}</p>}
       {teacher && !submission.withdrawn_at
         ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={setGraded}/>
         : submission.feedback && <p>教师评语 · {submission.feedback}</p>}

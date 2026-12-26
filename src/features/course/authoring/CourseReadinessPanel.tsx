@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 
 type Gap={node_id:string;id:string|null;version:number|null;title:string;teaching:boolean;independent_check:boolean;work?:AssessmentWork[]};
-type WorkflowDelivery={id:string;title:string;submissionMode?:"definition"|"runs";minimumRuns:number;cases:string[]};
+type WorkflowDelivery={id:string;title:string;submissionMode?:"definition"|"runs"|"results";requirement?:string;minimumRuns:number;cases:string[]};
 type Report={total:number;workflowDeliveries?:WorkflowDelivery[];releaseReviewed?:boolean;digest:string;gaps:Gap[];teaching?:number;independentChecks?:number;works?:number};
 type Question={prompt:string;options:string[];correct:number;reason:string};
 type ResourceDraft={id:string;items:Array<{id:string;title:string;lesson:string;practice:Question;check:Question|null;work:string;needsTeaching:boolean;needsCheck:boolean}>};
@@ -53,10 +53,10 @@ export function CourseReadinessPanel({courseId,draft=false,privateCourse=false,o
     {report ? <p role="status">{report.total ? `已检查 ${report.total} 项，${report.gaps.length} 项待补。` : report.releaseReviewed?"已核对本次发布的学习要求。":"课程尚无可检查的目标。"}</p> : !error && <p role="status">正在核对教学活动、自测与作品评分…</p>}
     {!!report?.workflowDeliveries?.length && <section aria-label="工作流提交要求">
       <h4>工作流提交要求</h4>
-      {report.workflowDeliveries.map(task=><p key={task.id}><strong>{task.title}</strong> · {task.submissionMode==="definition"
+      {report.workflowDeliveries.map(task=><p key={task.id}><strong>{task.title}</strong> · {task.requirement ?? (task.submissionMode==="definition"
         ? "仅交已保存的定义和固定版本子流程，无需运行，个人连接、运行输入、结果及日志不提交。"
         : <>{task.submissionMode==="runs"?"交工作流和本机运行证明，运行结果不提交":"按原要求交工作流和运行结果"}
-          {!!task.cases.length && <> · 每个案例至少一次（{task.cases.join("、")}），共至少 {Math.max(task.minimumRuns,task.cases.length)} 次</>}</>}</p>)}
+          {!!task.cases.length && <> · 每个案例至少一次（{task.cases.join("、")}），共至少 {Math.max(task.minimumRuns,task.cases.length)} 次</>}</>)}</p>)}
     </section>}
     {report?.teaching !== undefined && <p>有教学活动 {report.teaching} 项，支持独立自测 {report.independentChecks} 项，可提交作品评分 {report.works} 项。同一标准可以有两种考核方式。</p>}
     {gap && <><label>待补项目<select value={index} disabled={busy} onChange={e=>{setResources(undefined);setIndex(Number(e.target.value));setSuggestion(undefined);}}>

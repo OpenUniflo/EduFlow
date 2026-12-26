@@ -1,3 +1,4 @@
+import {requiredCases,type ResultField} from "../practice/resultContract.js";
 import {sameCaseInput} from "../../workflow/domain/v2/files.js";
 import { runUsage } from "../../workflow/domain/v2/runUsage.js";
 import type {Report,Rubric} from "./assessment.js"
@@ -15,7 +16,7 @@ export type TaskGuidance = {
 };
 /** An absent mode belongs to a historical release. Its platform and class
  * adapters retain their original terms. New work always chooses explicitly. */
-export type PracticeSettings = { submissionMode?:"definition"|"runs"; cases: PracticeCase[]; minimumRuns: number; guidance?:TaskGuidance; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
+export type PracticeSettings = { submissionMode?:"definition"|"runs"|"results"; resultFields?:ResultField[]; includeDefinition?:boolean; cases: PracticeCase[]; minimumRuns: number; guidance?:TaskGuidance; rubric?:Rubric; resource?:string; inputSchema?:JsonSchema; outputSchema?:JsonSchema };
 export type PracticeTask = PracticeSettings & {
   mode?: "instruction" | "workflow";
   outputContract?: import("../learningPoints/outputContract").OutputContract;
@@ -175,8 +176,9 @@ export function caseSelectionComplete<T extends {caseId:string;runId:string}>(
   task:PracticeSettings, runs:readonly T[], matches:(run:T,sample:PracticeCase)=>boolean,
 ) {
   if(runs.length<task.minimumRuns || runs.length>12)return false;
-  const byId=new Map(task.cases.map(sample=>[sample.id,sample]));
-  if(byId.size!==task.cases.length)return false;
+  const cases=requiredCases(task);
+  const byId=new Map(cases.map(sample=>[sample.id,sample]));
+  if(byId.size!==cases.length)return false;
   const seen=new Set<string>();
   const covered=new Set<string>();
   for(const run of runs){

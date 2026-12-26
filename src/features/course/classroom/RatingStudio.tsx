@@ -177,7 +177,7 @@ export function RatingStudio({
     if (s.cases.length && !window.confirm("更换后请重新核对案例输入和预期输出，保留现有内容？")) return;
     fail("");
     setTemplate(id);
-    patch({ inputSchema: undefined, outputSchema: undefined });
+    patch({ inputSchema: undefined, outputSchema: undefined, resultFields:s.submissionMode==="results"?[]:undefined });
   };
   const start = (c: PracticeCase) => {
     edit(c);
@@ -414,7 +414,7 @@ export function RatingStudio({
             <button
               className="rf-primary"
               onClick={() => {
-                patch({ cases: s.cases.filter((c) => c.id !== removing.id) });
+                patch({ cases: s.cases.filter((c) => c.id !== removing.id),resultFields:s.resultFields?.filter(f=>f.caseId!==removing.id) });
                 remove(undefined);
               }}
             >

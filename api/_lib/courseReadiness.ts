@@ -1,3 +1,4 @@
+import {classroomSubmissionLabel} from "../../src/features/course/classroom/labels.js";
 import {buildCourseRelease} from "./courseRelease.js";
 import { planCPreview } from "./planCPreview.js";
 import { createHash } from "node:crypto";
@@ -59,7 +60,7 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
   const digest = createHash("sha256").update(JSON.stringify(scope ? [courseId,scope,rows] : [courseId,rows])).digest("hex");
   const workflowDeliveries=prepared?.tasks.filter(task=>task.mode!=="instruction").map(task=>({
     id:task.id,title:task.title,submissionMode:task.submissionMode,minimumRuns:task.minimumRuns,
-    cases:task.cases.map(({name})=>name),
+    cases:task.cases.map(({name})=>name),requirement:task.submissionMode?classroomSubmissionLabel(task):undefined,
   }));
   return {...(workflowDeliveries?.length?{workflowDeliveries}:{}),...(scope?{releaseReviewed:true}:{}),total:rows.length, gaps, digest, teaching:rows.filter(row => row.teaching).length,
     independentChecks:rows.filter(row => row.independent_check).length, works:rows.filter(row => row.work.length).length};

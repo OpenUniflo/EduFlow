@@ -1,3 +1,4 @@
+import {SelectedResults} from "../practice/SelectedResults";
 import {SubmittedCases} from "../practice/SubmittedCases";
 import {practiceWithdrawConfirmation} from "../practice/practiceModel";
 import {deliveryActions,withdrawDelivery} from "./practiceCommands";
@@ -41,6 +42,7 @@ export function ResultTask({
     true,
     owner,
   );
+  const results=receipt.data?.submission.selectedResults;
   const artifact=receipt.data?.submission.artifact;
   const runs = receipt.data?.submission.runs;
   const task = receipt.data?.task ?? d.task;
@@ -116,8 +118,8 @@ export function ResultTask({
             <TaskRound delivery={d}/>
           </div>
         </div>
-        <button disabled={!artifact && !runs?.length} onClick={() => view(latest.id)}>
-          提交快照 · {artifact?"v"+artifact.revision:runs?.length ?? "…"}
+        <button disabled={!results && !artifact && !runs?.length} onClick={() => view(latest.id)}>
+          提交快照 · {results?"v"+results.revision:artifact?"v"+artifact.revision:runs?.length ?? "…"}
         </button>
       </header>
       <div className="rf-scroll">
@@ -127,7 +129,7 @@ export function ResultTask({
             <p role="alert">{error || receipt.error}</p>
           )}
           {!artifact && !runs && !receipt.error && <p role="status">正在读取提交版本…</p>}
-          {artifact ? <><PublicTaskContent task={task}/><section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
+          {results ? <><PublicTaskContent task={task}/><article className="rf-card"><SelectedResults receipt={results}/></article></> : artifact ? <><PublicTaskContent task={task}/><section className="rf-card"><h3>{artifact.pack.root.definition.name} · v{artifact.revision}</h3>
             <p>{artifact.pack.root.definition.nodes.length} 个节点 · 已冻结作品，未提交个人输入和运行结果。</p>
             <SubmittedCases rows={artifact.caseResults}/>
             <button onClick={()=>view(latest.id)}>查看画布</button></section></> : (task.guidance??task.rubric) ? (

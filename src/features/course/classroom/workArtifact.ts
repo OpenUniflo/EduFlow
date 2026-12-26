@@ -1,14 +1,15 @@
+import {requiredCases,projectFields,validResultFields,type FieldSelection} from "../practice/resultContract.js";
 import { z } from "zod";
 import { assertSubmissionSafe } from "../../../shared/learning/submissionPrivacy.js";
-import { obj, caseSchema } from "../../workflow/domain/v2/files.js";
+import { obj, caseSchema, sameCaseInput } from "../../workflow/domain/v2/files.js";
 import { validateSchemaValue } from "../../workflow/domain/v2/validation.js";
 import { maxPackageBytes, portablePackage, type WorkflowPackage } from "../../workflow/domain/v2/workflowPackage.js";
 import { stableJson } from "./assessment.js";
 import {caseSelectionComplete,sameInput,type PracticeRun,type PracticeTask} from "./model.js";
 
-const declaration=z.strictObject({
+export const declaration=z.strictObject({
   caseId:z.string().min(1).max(100),runId:z.uuid(),name:z.string().min(1).max(120),
-  revision:z.number().int().positive(),output:z.null(),
+  revision:z.number().int().positive(),output:z.record(z.string(),z.json()).nullable(),
 });
 export type RunDeclaration=z.infer<typeof declaration>;
 
@@ -30,16 +31,17 @@ const envelope = z.object({
 
 // Both sides validate exactly the projection shown to the learner. Never accept a
 // private document and silently strip unknown fields only after it crossed the wire.
-export function readWorkArtifact(value: unknown, task: Pick<PracticeTask,"submissionMode"|"cases"|"minimumRuns"|"outputSchema">, purpose:"submission"|"output"="submission"): WorkArtifact {
+export function readWorkArtifact(value: unknown, task: Pick<PracticeTask,"submissionMode"|"cases"|"minimumRuns"|"outputSchema"|"resultFields"|"includeDefinition">, purpose:"submission"|"output"="submission"): WorkArtifact {
   const raw = envelope.safeParse(value);
   if (!raw.success) throw Error("请刷新后重新选择工作流作品。");
   const { pack: candidate, ...source } = raw.data;
   const rows=source.caseResults;
-  if(purpose==="submission" && task.submissionMode==="runs" ? !rows || !caseSelectionComplete(task,rows,
-    (row,sample)=>row.name===sample.name && row.revision===source.revision) : rows!==undefined)
+  if(purpose==="submission" && (task.submissionMode==="runs" || task.submissionMode==="results") ? !rows || !caseSelectionComplete(task,rows,
+    (row,sample)=>row.name===sample.name && row.revision===source.revision) ||
+    (task.submissionMode==="runs" ? rows.some(row=>row.output!==null) : !validResultFields(task,rows)) : rows!==undefined)
     throw Error("请按当前作品版本提交所有指定案例，并满足最低运行次数。");
   assertSubmissionSafe(value, maxPackageBytes);
-  const pinned=purpose==="submission" && task.submissionMode==="definition";
+  const pinned=purpose==="submission" && (task.submissionMode==="definition" || task.submissionMode==="results");
   const pack = portablePackage(candidate,pinned?"pinned":"component");
   if (pack.version !== 2 || stableJson(pack) !== stableJson(candidate))
     throw Error("工作流含本机连接或未识别的内容，请检查后重试。");
@@ -51,6 +53,7 @@ export function readWorkArtifact(value: unknown, task: Pick<PracticeTask,"submis
   const expected = task.outputSchema;
   if (expected) {
     const actual = def.outputSchema;
+    if(task.submissionMode==="results" && !sameInput(expected,actual))throw Error("作品输出结构与发布时的结果字段不一致。");
     const fields = obj(actual.properties);
     if ((expected.type && actual.type !== expected.type) ||
         Object.entries(obj(expected.properties)).some(([k, spec]) => {
@@ -64,17 +67,17 @@ export function readWorkArtifact(value: unknown, task: Pick<PracticeTask,"submis
 // The browser can declare local runs, never attest a grade. Select the
 // minimum set of successful case records for this work, release and input.
 export function caseDeclarations(task:PracticeTask,work:Pick<WorkArtifact,"workflowId"|"revision">,
-  runs:readonly PracticeRun[],inputs:Record<string,string>,releaseId:string){
-  if(task.submissionMode!=="runs")return;
+  runs:readonly PracticeRun[],inputs:Record<string,string>,releaseId:string,selection:FieldSelection=new Set()){
+  if(task.submissionMode!=="runs" && task.submissionMode!=="results")return;
   const candidates=new Map<string,RunDeclaration>();
   const latest=new Map<string,RunDeclaration>();
-  const samples=new Map(task.cases.map(c=>[c.id,c]));
+  const samples=new Map(requiredCases(task).map(c=>[c.id,c]));
   for(const row of [...runs].sort((a,b)=>Date.parse(b.finishedAt)-Date.parse(a.finishedAt))){
     const def=row.document.definition;
     const sample=samples.get(row.caseId);
     if(!sample || def.workflowId!==work.workflowId || def.revision!==work.revision ||
        ("releaseId" in row && row.releaseId!==releaseId) ||
-       !sameInput(row.outputInputs??{},inputs) || !sameInput(row.input,sample.input) ||
+       !sameInput(row.outputInputs??{},inputs) || !sameCaseInput(sample.input,row.input,sameInput) ||
        candidates.has(row.runId))continue;
     const proof={caseId:row.caseId,name:sample.name,revision:def.revision,runId:row.runId,output:null};
     candidates.set(row.runId,proof);
@@ -85,5 +88,12 @@ export function caseDeclarations(task:PracticeTask,work:Pick<WorkArtifact,"workf
     if(selected.size>=task.minimumRuns)break;
     selected.add(candidate);
   }
-  return [...selected];
+  const proofs=[...selected];
+  if(task.submissionMode==="results" && caseSelectionComplete(task,proofs,()=>true)){
+    for(const row of latest.values()){
+      const run=runs.find(r=>r.runId===row.runId)!;
+      row.output=projectFields(task,row.caseId,run.output,selection);
+    }
+  }
+  return proofs;
 }

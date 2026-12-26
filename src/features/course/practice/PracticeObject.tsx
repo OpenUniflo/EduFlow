@@ -1,6 +1,9 @@
 import {verifyCaseHistory} from "./verifyCaseHistory";
 import {SubmittedCases} from "./SubmittedCases";
-import {bindRun} from "../learningPoints/runBinding";
+import {ResultChoices,SelectedResults} from "./SelectedResults";
+import {selectedSubmission} from "./resultDelivery";
+import {requiredCases} from "./resultContract";
+import {bindRun,submissionRun} from "../learningPoints/runBinding";
 import {practiceDestination} from "@/shared/learning/practiceLink";
 import {assertPreviewUnchanged,submitPractice} from "./practiceCommand";
 import {practiceLifecycle} from "@/shared/learning/practiceLifecycle";
@@ -135,7 +138,7 @@ function SubmissionSnapshot({result,attemptNumber,submittedOpen,evaluatorLabel,e
         </dl>
         <SubmittedCases rows={workflowSnapshot?.caseResults}/>
         {workflowSnapshot?.resultPresentation ? <FrozenRunResult snapshot={workflowSnapshot}/> : null}
-        {workflowSnapshot ? <details className="ef-practice-workflow-snapshot"><summary>{workflowSnapshot.delivery==="definition"?"查看冻结定义和子流程":"查看冻结定义和运行输出"}</summary><pre>{JSON.stringify({ output: workflowSnapshot.output, definition: workflowSnapshot.definition, references: workflowSnapshot.references }, null, 2)}</pre></details> : null}
+        {workflowSnapshot?.selectedResults ? <SelectedResults receipt={workflowSnapshot.selectedResults}/> : workflowSnapshot ? <details className="ef-practice-workflow-snapshot"><summary>{workflowSnapshot.delivery==="definition"?"查看冻结定义和子流程":"查看冻结定义和运行输出"}</summary><pre>{JSON.stringify({ output: workflowSnapshot.output, definition: workflowSnapshot.definition, references: workflowSnapshot.references }, null, 2)}</pre></details> : null}
         {submittedOpen ? <p className="ef-practice-note">这次提交的内容已保存为只读记录；再次提交会生成新的尝试。</p> : null}
       </ObjectShellSection>;
 }
@@ -199,6 +202,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const evaluatorGroupId = useId();
   const compatibility = practiceCompatibility(assignment);
   const workflowTemplateId = compatibility === "workflow" ? assignment?.workflowTemplateId : undefined;
+  const selectedResults=compatibility==="workflow" && assignment?.classPractice?.submissionMode==="results";
   const definitionOnly=compatibility==="workflow" && assignment?.classPractice?.submissionMode==="definition";
   const versionedRuns = coursePreviewEnabled && browserWorkflow && !browserFirstRelease;
   const courseRevision = versionedRuns ? runtime?.revision : undefined;
@@ -581,12 +585,17 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     if(activeWork && caseRelease) chooseRuns(prev=>reconcileCaseHistory(prev,scopeKey,activeWork,caseRelease,history));
   },[scopeKey,activeWork,caseRelease]);
   const {current:matches,outputs:outputRuns}=platformRunLists(choices,scopeKey,activeWork,caseScope?.releaseId,linked.inputs);
-  const matchingRun=matches[matches.length-1];
-  const rows=matches.map(item=>item.row);
+  const submittedMatches=selectedResults && caseScope
+    ? matches.filter(item=>requiredCases(caseScope.task).some(c=>c.id===item.row.caseId)) : matches;
+  const matchingRun=submittedMatches[submittedMatches.length-1];
+  const rows=submittedMatches.map(item=>item.row);
+  const fieldScope=JSON.stringify([scopeKey,activeWork,linked.inputs,rows.map(r=>r.runId)]);
+  const [sharing,setSharing]=useState<{scope:string;fields:Set<string>}>();
+  const sharedFields=sharing?.scope===fieldScope?sharing.fields:new Set<string>();
   const completeCases=definitionOnly || !scopedCases || (caseScope && matchingRun &&
     selectedPracticeRuns(caseScope.task,rows,matchingRun.row.document.definition.revision));
   const proofOnly=caseScope?.task.submissionMode==="runs";
-  const caseResults=!definitionOnly && scopedCases && caseScope ? rows.map(row=>({
+  const caseResults=!definitionOnly && !selectedResults && scopedCases && caseScope ? rows.map(row=>({
     caseId:row.caseId,runId:row.runId,revision:row.document.definition.revision,
     name:caseScope.task.cases.find(c=>c.id===row.caseId)?.name??"",output:proofOnly ? null : row.output,
   })) : undefined;
@@ -694,13 +703,24 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
 
   async function freezeSubmission() {
       let payload = response;
-      if(definitionOnly && localCases && activeWork && workflowTemplateId && courseRevision){
+      if(selectedResults){
+        if(!caseScope || !activeWork || !courseRevision || !completeCases || actionRunId)
+          throw Error("请从当前课程选择指定案例的有效运行。");
+        const inputs=linked.submission.inputs;
+        const work=await freezeWork(caseScope.task,activeWork,{
+          owner:session.userId,deliveryId:caseScope.id,releaseId:caseScope.releaseId,courseRevision,runs:rows,inputs,fields:sharedFields,
+        });
+        const bindings=await submissionRun(rows,work,inputs);
+        const resultArtifact=await selectedSubmission(work,{owner:session.userId,task:caseScope.task,releaseId:courseRevision,inputs,bindings});
+        const runId=resultArtifact.caseResults[resultArtifact.caseResults.length-1].runId;
+        payload={kind:"workflow",runId,resultArtifact};
+      }else if(definitionOnly && localCases && activeWork && workflowTemplateId && courseRevision){
         const work=await freezeWork(localCases.task,activeWork,{owner:session.userId,runs:[],
           deliveryId:localCases.id,releaseId:courseRevision,inputs:linked.submission.inputs});
         payload=await definitionSubmission(work,session.userId,localCases.task,linked.submission.inputs,courseRevision,actionRunId);
       }
       if (!payload) throw new Error("请填写备注或链接。");
-      if (browserWorkflow && payload.kind === "workflow" && workflowRun?.compileFingerprint === "langgraph-browser") {
+      if (!selectedResults && browserWorkflow && payload.kind === "workflow" && workflowRun?.compileFingerprint === "langgraph-browser") {
         const snapshot = await workflowApiV2.runSnapshot(workflowRun.runId);
         const templateId = workflowRun.launchContext?.workflowTemplateId;
         if (!templateId || workflowRun.status !== "success") throw new Error("请先完成一次本机工作流运行。");
@@ -750,11 +770,13 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       if(!frozen)throw Error("请先查看并确认提交内容。");
       assertPreviewUnchanged(frozen,current);
       const {payload,inputs}=frozen;
-      if (caseResults) {
-        for (const item of matches) await checkFileCopies(item.row.input,payload);
+      if (caseResults || selectedResults) {
+        for (const item of submittedMatches) await checkFileCopies(item.row.input,payload);
       } else if (workflowRun) await checkFileCopies(workflowRun.inputReuse, payload);
       const submissionEvaluator = browserAI || payload.kind === "workflow" ? "teacher" : evaluator;
-      const execution=!definitionOnly && matchingRun && inputs && Object.keys(inputs).length
+      const execution=payload.kind==="workflow" && payload.resultArtifact
+        ? await submissionRun(rows,payload.resultArtifact,inputs??{})
+        : !definitionOnly && matchingRun && inputs && Object.keys(inputs).length
         ? await Promise.all(matches.map(({row})=>bindRun(row,inputs))) : undefined;
       const submitted=await submitPractice({
         owner:session.userId,course:courseId,task:assignmentId,revision:runtime?.revision,
@@ -854,7 +876,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     id: "work" as const, label: "工作流冻结版本", required: true,
     done: Boolean((workflowRun && completeCases) || result?.response.kind === "workflow" ||
       (definitionOnly && frozen?.payload.kind==="workflow" && frozen.payload.browserArtifact?.delivery==="definition")),
-    detail: submittedWorkflow ? `已提交 v${submittedWorkflow.revision}` : definitionOnly ? "提交已保存的工作流和固定子流程" : workflowRun ? `已选择 v${workflowRun.revision} · ${workflowRunSummary(workflowRun, 80)}` : "选择本作业的一次已完成运行",
+    detail: submittedWorkflow ? `已提交 v${submittedWorkflow.revision}` : definitionOnly ? "提交已保存的工作流和固定子流程" : selectedResults ? "逐案例核对结果和来源版本" : workflowRun ? `已选择 v${workflowRun.revision} · ${workflowRunSummary(workflowRun, 80)}` : "选择本作业的一次已完成运行",
   }] : practiceChecklist(checklistDraft);
   const checklistCounts = practiceChecklistCounts(checklist);
   const savedLabel = savedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -902,11 +924,11 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
 
   const artifact=frozen?.payload.kind==="workflow"?frozen.payload.browserArtifact:undefined;
   const submissionItems = <><ul className="ef-practice-submission-list">
-    {workflowRun ? <li><GitBranch size={15} aria-hidden="true"/><span><strong>工作流 v{workflowRun.revision}</strong><small>{formatTime(workflowRun.finishedAt ?? workflowRun.createdAt)}{!proofOnly && " · "+workflowRunSummary(workflowRun, 160)}</small></span><Pill tone="quiet">冻结版本</Pill></li> : null}
-    {workflowRun && !artifact?.caseResults && !proofOnly && <li><details><summary>教师可见的运行结果</summary><pre>{JSON.stringify(workflowRun.output ?? null, null, 2)}</pre></details></li>}
+    {workflowRun && !selectedResults ? <li><GitBranch size={15} aria-hidden="true"/><span><strong>工作流 v{workflowRun.revision}</strong><small>{formatTime(workflowRun.finishedAt ?? workflowRun.createdAt)}{!proofOnly && " · "+workflowRunSummary(workflowRun, 160)}</small></span><Pill tone="quiet">冻结版本</Pill></li> : null}
+    {workflowRun && !selectedResults && !artifact?.caseResults && !proofOnly && <li><details><summary>教师可见的运行结果</summary><pre>{JSON.stringify(workflowRun.output ?? null, null, 2)}</pre></details></li>}
     {linkedWork ? <li><GitBranch size={15} aria-hidden="true" /><span><strong>作品 · {linkedWork.name}</strong><small>{linkedVersionLabel} · 工作流 {linkedWork.nodeCount ?? 0} 个节点</small></span><Pill tone="quiet">已选</Pill></li> : null}
-    {!definitionOnly && draft.link.trim() ? <li><Link2 size={15} aria-hidden="true" /><span><strong>{draft.link.trim()}</strong><small>外部链接会随这次尝试一起保存</small></span><Pill tone="quiet">已附</Pill></li> : null}
-    {!definitionOnly && draft.note.trim() ? <li><FileText size={15} aria-hidden="true" /><span><strong>备注</strong><small>{draft.note.trim()}</small></span><Pill tone="quiet">已附</Pill></li> : null}
+    {!definitionOnly && !selectedResults && draft.link.trim() ? <li><Link2 size={15} aria-hidden="true" /><span><strong>{draft.link.trim()}</strong><small>外部链接会随这次尝试一起保存</small></span><Pill tone="quiet">已附</Pill></li> : null}
+    {!definitionOnly && !selectedResults && draft.note.trim() ? <li><FileText size={15} aria-hidden="true" /><span><strong>备注</strong><small>{draft.note.trim()}</small></span><Pill tone="quiet">已附</Pill></li> : null}
   </ul>
     {artifact && <section>
       <h3>{artifact.name} · v{artifact.revision} · {artifact.references?.length??0} 个固定子流程</h3>
@@ -919,7 +941,8 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       </details>)}
       <SubmittedCases rows={artifact?.caseResults}/>
     </section>}
-    <SelectedInputs selected={linked.submission.selected} definitionOnly={definitionOnly}/>
+    {frozen?.payload.kind==="workflow" && frozen.payload.resultArtifact && <SelectedResults receipt={frozen.payload.resultArtifact}/>}
+    <SelectedInputs selected={linked.submission.selected} definitionOnly={definitionOnly || selectedResults}/>
   </>;
 
   const confirmOverlay = <PracticeConfirmDialog titleId="practice-confirm-title" kicker="提交确认 · 本次尝试" title="确认提交这次实践任务？" description="以下内容会随这次尝试一起提交，提交后不可修改；如果交错了，可以在提交记录里撤回。" cancelLabel="返回修改" confirmLabel="确认提交" confirmIcon={<Send size={15} />} busy={busy} confirmDisabled={!ready || !frozen} onCancel={() => setConfirming(false)} onConfirm={() => void submit()}>
@@ -1027,6 +1050,8 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       selected={rows} syncHistory={syncHistory} clear={id=>chooseRuns(prev=>prev.filter(item=>item.row.runId!==id))}
       disabled={!eligibility?.canStart || !!linked.missing.length || busy} verify={hasOutputs ? linked.verify : ensurePracticeStarted} select={(run,row)=>chooseRuns(prev=>addCaseSelection(prev,{key:scopeKey,run,row},
         caseScope.task.minimumRuns>caseScope.task.cases.length))}/>}
+    {selectedResults && caseScope && <ResultChoices task={caseScope.task} runs={rows} selected={sharedFields}
+      change={fields=>setSharing({scope:fieldScope,fields})}/>}
     {missingInputs && <p>提交前请选择必需的上游成果。</p>}
   </section> : null;
 
@@ -1150,7 +1175,8 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
         disabled={!eligibility?.canStart || !!missingInputs || busy} report={setError} open={ensurePracticeStarted}/>
         : <p role="alert">当前入口未读取到可提交的作品版本，请重新打开课程。</p>}
     </> : <>
-    <p>运行完成后，选择本作业的运行并提交对应版本，由老师验收。</p>
+    {selectedResults && assignment.classPractice?<p>{classroomSubmissionLabel(assignment.classPractice)}</p>
+      : <p>运行完成后，选择本作业的运行并提交对应版本，由老师验收。</p>}
     {scopedCases ? null : workflowTemplateId ? <Button variant={workflowRun ? "secondary" : "primary"} icon={<ArrowRight size={16} aria-hidden="true" />} disabled={!eligibility?.canStart} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId }, actionRunId))}>进入工作流画布</Button> : <p className="ef-practice-error">该实践任务尚未配置可用的工作流模板。</p>}
     {workflowTemplateId && eligibility?.canStart ? <section className="ef-practice-workflow-runs" aria-label="可提交的工作流运行">
       {!scopedCases && workflowRunList === "loading" ? <p role="status">正在读取本作业的运行…</p> : null}
@@ -1165,7 +1191,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       {!scopedCases && workflowRunList === "ready" && requestedWorkflowRunId && !workflowRuns.some(candidate => candidate.runId === requestedWorkflowRunId) ? <p role="status">带回的运行与当前任务或课程版本不匹配。历史记录保留，请重新运行或选择当前版本的记录。</p> : null}
     </section> : null}
     </>}
-    {workflowRun ? <section aria-label="实验报告与逐题记录">
+    {workflowRun && !selectedResults ? <section aria-label="实验报告与逐题记录">
       <h3>实验报告与逐题记录</h3>
       <p>教师可以查看工作流定义和{proofOnly ? "运行证明，运行结果和文件留在本机" : "你选择提交的结果，文件留在本机"}。</p>
     </section> : error && <p className="ef-practice-error" role="alert">{error}</p>}

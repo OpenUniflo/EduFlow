@@ -1,3 +1,4 @@
+import {SelectedResults} from "../practice/SelectedResults";
 import {ReviewCounts,ReviewStatus} from "../review/ReviewControls";
 import {filterReviews} from "../review/reviewQueue";
 import {PlatformReviews} from "../review/PlatformReviews";
@@ -252,11 +253,11 @@ export function ComparePage() {
       <h1>对比学生提交</h1>
       {!a || !b ? (
         <Notice error={left.error || right.error} />
-      ) : comparable && (a.submission.response || b.submission.response || a.submission.artifact || b.submission.artifact) ? (
+      ) : comparable && (a.submission.response || b.submission.response || a.submission.artifact || b.submission.artifact || a.submission.selectedResults || b.submission.selectedResults) ? (
         <section className="cw-card"><h2>作品对比</h2>{[a,b].map(item=>{
           const doc=item.submission.artifact?.pack.root ?? item.submission.runs[0]?.document;
           return <article key={item.submission.id}><h3>{item.student} · 题面 v{item.revision}</h3>
-            {item.submission.response ? <p className="cw-answer-text">{item.submission.response.text}</p>
+            {item.submission.selectedResults ? <SelectedResults receipt={item.submission.selectedResults}/> : item.submission.response ? <p className="cw-answer-text">{item.submission.response.text}</p>
               : doc && <p>{doc.definition.name} · {doc.definition.nodes.map(n=>n.label).join(" → ")}</p>}
             <Link to={teacherSubmissionUrl(item.submission.id,undefined,query)}>查看提交作品</Link>
           </article>
