@@ -226,7 +226,10 @@ insert into private.class_micro_steps(course_id,revision,node_id,path_id,path_re
   select '$course',a.revision,'$point',s.path_id,1,'Private sample',true,s.unit_id,s.step_id,s.content_digest,s.rule_digest,'$course'
   from private.micro_step_versions s cross join public.class_course_access a where s.path_id='race-path' and a.id='$access';
 commit;
-select public.assert_micro_context('$learner','$course','$point','$access',array['$point'],'race-path');
+do \$\$ begin
+  if public.require_micro_context('$learner','$course','$point','$access',array['$point'],'race-path',null)
+    is distinct from '$access'::uuid then raise exception 'Expected the issued Micro access'; end if;
+end \$\$;
 SQL
 parallel_calls "set role postgres; delete from public.teaching_class_members where student_id='$learner' and class_id='$room'" \
   "set role postgres; do \$\$ begin perform public.start_micro_for_route_v2('$learner','race-path','$course','$access',array['$point']);

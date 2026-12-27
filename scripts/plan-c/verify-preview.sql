@@ -82,10 +82,22 @@ begin
     or exists(select from public.micro_learning_paths p join public.courses c on c.id=p.course_id
       where p.class_edition and not c.class_scoped)
     then raise exception 'Class Micro access invariant failed'; end if;
+  fn:='public.record_micro_step_completion_v2(uuid,text,text,text,text,text[],uuid)'::regprocedure;
+  if to_regprocedure('public.assert_micro_context(uuid,text,text,uuid,text[],text)') is not null
+    or to_regprocedure('public.backfill_micro_learning_state()') is not null
+    or to_regprocedure('public.class_micro_progress(uuid)') is not null
+    or to_regprocedure('public.create_personal_course_draft(uuid,text,text,text[],jsonb)') is not null
+    or exists(select from unnest(array['anon','authenticated','service_role']) role_name
+      where has_function_privilege(role_name,fn,'EXECUTE'))
+    or not exists(select from pg_proc p
+      where p.oid='public.record_micro_step_attempt_v2(uuid,text,text,text,text,text,jsonb,boolean,text,text,integer,uuid,jsonb,text[],uuid)'::regprocedure
+        and p.prosecdef and has_function_privilege(p.proowner,fn,'EXECUTE')
+        and strpos(p.prosrc,'record_micro_step_completion_v2(')>0)
+    then raise exception 'Unexpected teaching command or Micro completion access'; end if;
   foreach name in array array['record_course_activity','personal_publication_stamp','publish_personal_and_join',
-    'platform_grant_times','assert_micro_context','require_micro_context',
-    'start_micro_for_route_v2','record_micro_step_attempt_v2','record_micro_step_completion_v2',
-    'class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','micro_edition_match','practice_review_courses','review_submission_basis','start_practice','record_browser_assignment_review',
+    'platform_grant_times','create_personal_course_draft_for_brief','require_micro_context',
+    'start_micro_for_route_v2','record_micro_step_attempt_v2',
+    'class_external_blocks','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','micro_edition_match','practice_review_courses','review_submission_basis','start_practice','record_browser_assignment_review',
     'record_conversation_assignment_attempt','record_conversation_action_assignment_attempt','practice_tasks','practice_coverages','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading','platform_reading','platform_reading_results','effective_class_readings',
     'open_platform_outputs','platform_output_task','platform_submitted_inputs','practice_input_candidates','platform_output_connections',

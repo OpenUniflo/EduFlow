@@ -5,7 +5,7 @@ declare
  actor uuid; course text:='enterprise-vietnam-supply-collaboration'; route uuid;
  target text; prior_state text; work jsonb; item record; chosen edge_action_runs; submitted record; duplicated record;
  prior uuid; quality text; issued text; before_uks text; after_uks text; before_history integer;
- tested integer:=0; micro record; micro_step_row record; path_nodes text[]; micro_before text; micro_after text;
+ expected text; tested integer:=0; micro record; micro_step_row record; path_nodes text[]; micro_before text; micro_after text;
 begin
  if fixture is null then
    select id into strict actor from auth.users where email='project-capability-a@eduflow.test';
@@ -70,7 +70,14 @@ begin
  if (select count(*) from personal_course_route_versions where user_id=actor)<>before_history then raise exception 'Practice wrote Route history';end if;
  -- Existing published Micro progress remains usable, but does not create capability state.
  select array_agg(value) into path_nodes from personal_course_route_versions v,jsonb_array_elements_text(v.snapshot->'selectedNodeIds') value where v.id=route;
- for micro in select p.id,p.course_id,p.knowledge_id from micro_learning_paths p where (fixture is null or p.id=fixture->>'path') and p.status='published' and p.knowledge_id=any(path_nodes) and (p.course_id=course or p.scope='global' and p.course_id is null) order by p.id loop
+ -- A SQL-only exercise can observe instruction steps, not judge an interaction.
+ for micro in select p.id,p.course_id,p.knowledge_id,p.revision from micro_learning_paths p
+   where (fixture is null or p.id=fixture->>'path') and p.status='published' and p.knowledge_id=any(path_nodes)
+   and (p.course_id=course or p.scope='global' and p.course_id is null)
+   and exists(select from micro_units u join micro_steps s on s.unit_id=u.id where u.path_id=p.id)
+   and not exists(select from micro_units u join micro_steps s on s.unit_id=u.id
+      where u.path_id=p.id and s.interaction is not null)
+   order by p.id loop
    begin
      perform assert_personal_route_micro_v2(actor,course,micro.knowledge_id,route,path_nodes);exit;
    exception when others then micro.id:=null;
@@ -79,15 +86,16 @@ begin
  if micro.id is null then raise exception 'No eligible real Micro for authority regression';end if;
  select status into micro_before from user_knowledge_states where user_id=actor and node_id=micro.knowledge_id;
  perform start_micro_for_route_v2(actor,micro.id,course,route,path_nodes);
- for micro_step_row in select s.id,s.unit_id from micro_steps s join micro_units u on u.id=s.unit_id where u.path_id=micro.id order by u.position,s.position,s.id loop
-   if fixture is null then
-     perform record_micro_step_completion_v2(actor,micro.id,micro_step_row.unit_id,micro_step_row.id,course,path_nodes,route);
-   else
-     perform record_micro_step_attempt_v2(actor,micro.id,micro_step_row.unit_id,micro_step_row.id,course,
-       gen_random_uuid()::text,null,true,'observed',fixture->>'stepHash',100,null,fixture->'step',path_nodes,route);
-     if not exists(select from micro_step_attempts where user_id=actor and step_id=micro_step_row.id and completion_accepted) then
-       raise exception 'Expected a verified explanation step';end if;
-   end if;
+ for micro_step_row in select s.id,s.unit_id,s.kind from micro_steps s join micro_units u on u.id=s.unit_id where u.path_id=micro.id order by u.position,s.position,s.id loop
+   -- Same key order as learningDataHash({ interaction, kind, revision }).
+   expected:=format('{"interaction":null,"kind":%s,"revision":%s}',to_json(micro_step_row.kind),micro.revision);
+   perform record_micro_step_attempt_v2(actor,micro.id,micro_step_row.unit_id,micro_step_row.id,course,
+     gen_random_uuid()::text,null,true,'observed',
+     coalesce(fixture->>'stepHash',encode(sha256(convert_to(expected,'UTF8')),'hex')),
+     100,null,coalesce(fixture->'step',expected::jsonb),path_nodes,route);
+   if fixture is not null and not exists(select from micro_step_attempts
+       where user_id=actor and step_id=micro_step_row.id and completion_accepted) then
+     raise exception 'Expected a verified explanation step';end if;
  end loop;
  if not exists(select 1 from user_micro_path_progress where user_id=actor and path_id=micro.id and status='completed') then raise exception 'Micro progress broken';end if;
  select status into micro_after from user_knowledge_states where user_id=actor and node_id=micro.knowledge_id;

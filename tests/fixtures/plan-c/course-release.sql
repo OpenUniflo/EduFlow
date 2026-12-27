@@ -190,7 +190,7 @@ begin
       or exists(select from public.teacher_issued_micro(teacher,room,course,2))
       then raise exception 'Incorrect teacher preview isolation'; end if;
     if (select count(*) from public.class_issued_micro_progress(student) where available)<>2
-      or (select count(*) from public.class_micro_progress(student))<>1
+      or (select count(*) from public.class_issued_micro_progress(student) where source_course_id is null)<>1
       or exists(select from public.class_issued_micro_progress(outsider))
       then raise exception 'Incorrect platform Micro scope'; end if;
     insert into public.micro_step_attempts(user_id,knowledge_id,path_id,unit_id,step_id,path_revision,
@@ -201,7 +201,7 @@ begin
               where source_course_id=course and available) then raise exception 'Preview used newer Micro'; end if;
     if not exists(select from public.class_issued_micro_progress(student)
         where source_course_id=course and completed_at is not null and not available)
-      or exists(select from public.class_micro_progress(student) where completed_at is not null)
+      or exists(select from public.class_issued_micro_progress(student) where source_course_id is null and completed_at is not null)
       then raise exception 'Supplement credit lost or applied to global path'; end if;
     raise sqlstate 'ZX006';
   exception when sqlstate 'ZX006' then null;
@@ -235,7 +235,7 @@ begin
       then raise exception 'Rejected empty edition left a partial issue'; end if;
     saved_revision:=(public.save_course_draft(teacher,course,1,next_draft)->>'revision')::int;
     perform public.publish_class_course(teacher,room,course,saved_revision,only_micro,'[]','update',array[student],request,'{}');
-    if not exists(select from public.class_micro_progress(student) where path_id=path and available)
+    if not exists(select from public.class_issued_micro_progress(student) where source_course_id is null and path_id=path and available)
       or exists(select from public.class_task_deliveries where student_id=student)
       then raise exception 'Micro-only publication lost path or invented task'; end if;
     raise sqlstate 'ZX004';
@@ -384,18 +384,18 @@ begin
     raise exception 'Unexpected map audience';
   end if;
   select id into strict access_id from public.class_course_access where class_id=room and student_id=student;
-  if not exists(select from public.class_micro_progress(student) as proof where proof.access_id is not null and available and not started and completed_at is null)
-      or exists(select from public.class_micro_progress(outsider))
-      or has_function_privilege('authenticated','public.class_micro_progress(uuid)','execute') then
+  if not exists(select from public.class_issued_micro_progress(student) as proof where proof.source_course_id is null and proof.access_id is not null and available and not started and completed_at is null)
+      or exists(select from public.class_issued_micro_progress(outsider))
+      or has_function_privilege('authenticated','public.class_issued_micro_progress(uuid)','execute') then
     raise exception 'Incorrect issued Micro access'; end if;
   insert into public.micro_step_attempts(user_id,knowledge_id,path_id,unit_id,step_id,path_revision,
     step_hash,criterion_refs,interaction_type,attempt_number,idempotency_key,outcome,completion_accepted)
     values(student,shared_point,path,unit,step,1,repeat('a',64),'[]','read',1,gen_random_uuid()::text,'observed',true);
-  if not exists(select from public.class_micro_progress(student) where path_id=path and completed_at is not null)
+  if not exists(select from public.class_issued_micro_progress(student) where source_course_id is null and path_id=path and completed_at is not null)
     then raise exception 'Standalone proof not recognized'; end if;
   update public.micro_learning_paths set revision=2 where id=path;
   update public.micro_steps set content='Changed' where id=step;
-  if not exists(select from public.class_micro_progress(student) where path_id=path and not available and completed_at is not null)
+  if not exists(select from public.class_issued_micro_progress(student) where source_course_id is null and path_id=path and not available and completed_at is not null)
     then raise exception 'Old version silently changed'; end if;
   if exists(select from public.class_point_readings where student_id=student) then raise exception 'Opening granted reading credit'; end if;
   begin
@@ -733,8 +733,8 @@ begin
       perform public.publish_class_course(teacher,room,course,2,
         jsonb_set(snapshot,'{chapters,0,nodes,0,content}','"Second reading"'),'[]','update',array[student],request,'{}');
     end loop;
-    if not exists(select from public.class_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
-        where a.class_id=room and a.revision=2 and p.path_id=path and p.path_revision=1 and not p.available and p.completed_at is not null)
+    if not exists(select from public.class_issued_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
+        where p.source_course_id is null and a.class_id=room and a.revision=2 and p.path_id=path and p.path_revision=1 and not p.available and p.completed_at is not null)
       then raise exception 'Unrelated reissue changed the approved path'; end if;
     if (select count(*) from public.knowledge_node_revisions where node_id=point)<>2
       or not exists(select from public.class_course_point_positions p join public.knowledge_node_revisions v
@@ -756,11 +756,11 @@ begin
       jsonb_set(jsonb_set(snapshot,'{chapters,0,nodes,0,content}','"Second reading"'),
         '{chapters,0,nodes,1}',shared_item||jsonb_build_object('revisionId',shared_point||':r2','content',E'New\n\nAddition')),
       '[]','update',array[student],gen_random_uuid(),'{}');
-    if not exists(select from public.class_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
-        where a.class_id=room and a.revision=3 and p.path_id=path and p.path_revision=2 and p.available and p.completed_at is null)
+    if not exists(select from public.class_issued_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
+        where p.source_course_id is null and a.class_id=room and a.revision=3 and p.path_id=path and p.path_revision=2 and p.available and p.completed_at is null)
       then raise exception 'Edited step inherited credit'; end if;
-    if not exists(select from public.class_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
-        where a.class_id=second_room and a.revision=1 and p.path_id=path and p.path_revision=1 and not p.available and p.completed_at is not null)
+    if not exists(select from public.class_issued_micro_progress(student) p join public.class_course_access a on a.id=p.access_id
+        where p.source_course_id is null and a.class_id=second_room and a.revision=1 and p.path_id=path and p.path_revision=1 and not p.available and p.completed_at is not null)
       then raise exception 'Upgrading the first class changed the second'; end if;
     raise sqlstate 'P8001';
   exception when sqlstate 'P8001' then null;

@@ -1,5 +1,6 @@
--- Transaction-only Plan A regression. Run on Local Supabase after the committed
--- migrations; the caller must ROLLBACK. Never run against a shared Hosted database.
+-- Historical Plan A policy only, in the exact disposable #122 migration prefix.
+-- Current credit uses shared_micro_ready and must not run this backfill.
+\set ON_ERROR_STOP on
 begin;
 do $$
 declare
@@ -11,18 +12,25 @@ declare
   p_shadow_course constant text:='TEST-LS-SHADOW-COURSE-PATH'; p_shadow_global constant text:='TEST-LS-SHADOW-GLOBAL-PATH';
   p_backfill constant text:='TEST-LS-BACKFILL-PATH';
   route_id uuid; v uuid; route_nodes text[];
+  step constant text:='{"interaction":null,"kind":"explanation","revision":1}';
+  step_hash constant text:=encode(sha256(convert_to(step,'UTF8')),'hex');
   before_versions integer; after_versions integer;
   status_after text; backfill_first integer; backfill_second integer;
   updated_before timestamptz; updated_after timestamptz;
 begin
-  select id into strict u from auth.users order by id limit 1;
+  if current_setting('plan_c.fixture',true) is distinct from 'isolated-upgrade'
+     or (select count(*)<>122 or encode(sha256(convert_to(string_agg(version||E'\n','' order by version),'UTF8')),'hex')
+           is distinct from 'e075ea25423db62ccb9b88ef0420f6f08fbc909f9f6a077a3296670c2879ad78'
+         from supabase_migrations.schema_migrations)
+    then raise exception 'Expected the isolated learning-state policy prefix'; end if;
+  insert into auth.users(id) values(gen_random_uuid()) returning id into u;
   route_nodes:=array[n_req,n_opt,n_shadow,n_backfill,n_new];
-  insert into knowledge_nodes
-  select (jsonb_populate_record(null::knowledge_nodes,to_jsonb(n)||jsonb_build_object(
-    'id',fixture.id,'title','TEST '||fixture.id,'description','Transaction-only learning state fixture'))).*
-  from knowledge_nodes n
-  cross join unnest(array[n_req,n_opt,n_shadow,n_backfill,n_up,n_top,n_new]) fixture(id)
-  where n.id='A01';
+  insert into knowledge_nodes(id,title,description,node_type,scope,current_revision_id)
+  select id,'TEST '||id,'Transaction-only learning state fixture','conceptual','global',id||':r1'
+  from unnest(array[n_req,n_opt,n_shadow,n_backfill,n_up,n_top,n_new]) fixture(id);
+  insert into knowledge_node_revisions(id,node_id,version,title,description,node_type,mastery_criteria)
+  select current_revision_id,id,1,title,description,node_type,mastery_criteria from knowledge_nodes
+  where id=any(array[n_req,n_opt,n_shadow,n_backfill,n_up,n_top,n_new]);
   insert into courses(id,title,description,revision,course_type,lifecycle,target_outcome)
   values(c,'TEST learning state policy','Transaction-only fixture','test','standard','published','Learner state policy');
   insert into micro_learning_paths(id,knowledge_id,course_id,scope,title,mode,estimated_minutes,required,status) values
@@ -32,9 +40,9 @@ begin
     (p_shadow_global,n_shadow,null,'global','TEST shadowed global path','learn',1,true,'published'),
     (p_backfill,n_backfill,c,'course','TEST backfill path','learn',1,true,'published');
   insert into micro_units(id,path_id,title,position,estimated_minutes)
-  select path.id||'-unit',path.id,'TEST unit',0,1 from micro_learning_paths path where path.id like 'TEST-LS-%';
+  select path.id||'-unit',path.id,'TEST unit',0,1 from micro_learning_paths path where path.id=any(array[p_req,p_opt,p_shadow_course,p_shadow_global,p_backfill]);
   insert into micro_steps(id,unit_id,position,kind,title,content)
-  select unit.id||'-step',unit.id,0,'explanation','TEST step','Transaction-only step.' from micro_units unit where unit.id like 'TEST-LS-%';
+  select unit.id||'-step',unit.id,0,'explanation','TEST step','Transaction-only step.' from micro_units unit where unit.path_id=any(array[p_req,p_opt,p_shadow_course,p_shadow_global,p_backfill]);
   insert into personal_course_routes(user_id,course_id) values(u,c) returning id into route_id;
   insert into personal_course_route_versions(route_id,user_id,course_id,version_number,source,include_node_ids,exclude_node_ids,snapshot,structure_fingerprint)
   values(route_id,u,c,1,'initial','{}','{}',jsonb_build_object('valid',true,'orderedNodeIds',to_jsonb(route_nodes)),'test') returning id into v;
@@ -45,7 +53,8 @@ begin
   perform start_micro_for_route_v2(u,p_req,c,v,route_nodes);
   select status into status_after from user_knowledge_states where user_id=u and node_id=n_req;
   if status_after<>'learning' then raise exception 'Required start wrote %, expected learning',status_after; end if;
-  perform record_micro_step_completion_v2(u,p_req,p_req||'-unit',p_req||'-unit-step',c,route_nodes,v);
+  perform record_micro_step_attempt_v2(u,p_req,p_req||'-unit',p_req||'-unit-step',c,
+    gen_random_uuid()::text,null,true,'observed',step_hash,100,null,step::jsonb,route_nodes,v);
   select status into status_after from user_knowledge_states where user_id=u and node_id=n_req;
   if status_after<>'learned' then raise exception 'Required completion wrote %, expected learned',status_after; end if;
   if not exists(select 1 from knowledge_evidence where user_id=u and node_id=n_req and event_type='micro_path_completed' and source_entity_id=p_req) then
@@ -54,17 +63,20 @@ begin
 
   -- A non-required Learn Path: start and completion only raise learning.
   perform start_micro_for_route_v2(u,p_opt,c,v,route_nodes);
-  perform record_micro_step_completion_v2(u,p_opt,p_opt||'-unit',p_opt||'-unit-step',c,route_nodes,v);
+  perform record_micro_step_attempt_v2(u,p_opt,p_opt||'-unit',p_opt||'-unit-step',c,
+    gen_random_uuid()::text,null,true,'observed',step_hash,100,null,step::jsonb,route_nodes,v);
   select status into status_after from user_knowledge_states where user_id=u and node_id=n_opt;
   if status_after<>'learning' then raise exception 'Optional completion wrote %, expected learning',status_after; end if;
 
   -- A Course required path shadows the Global required fallback.
   perform start_micro_for_route_v2(u,p_shadow_global,c,v,route_nodes);
-  perform record_micro_step_completion_v2(u,p_shadow_global,p_shadow_global||'-unit',p_shadow_global||'-unit-step',c,route_nodes,v);
+  perform record_micro_step_attempt_v2(u,p_shadow_global,p_shadow_global||'-unit',p_shadow_global||'-unit-step',c,
+    gen_random_uuid()::text,null,true,'observed',step_hash,100,null,step::jsonb,route_nodes,v);
   select status into status_after from user_knowledge_states where user_id=u and node_id=n_shadow;
   if status_after<>'learning' then raise exception 'Shadowed Global path wrote %, expected learning',status_after; end if;
   perform start_micro_for_route_v2(u,p_shadow_course,c,v,route_nodes);
-  perform record_micro_step_completion_v2(u,p_shadow_course,p_shadow_course||'-unit',p_shadow_course||'-unit-step',c,route_nodes,v);
+  perform record_micro_step_attempt_v2(u,p_shadow_course,p_shadow_course||'-unit',p_shadow_course||'-unit-step',c,
+    gen_random_uuid()::text,null,true,'observed',step_hash,100,null,step::jsonb,route_nodes,v);
   select status into status_after from user_knowledge_states where user_id=u and node_id=n_shadow;
   if status_after<>'learned' then raise exception 'Course required path wrote %, expected learned',status_after; end if;
 
