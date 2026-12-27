@@ -1,3 +1,4 @@
+import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import {adviceKey,adviceOrigin,assignedPracticePlaces,platformNextPractice,practiceAddressPath,practiceAdvice,type PracticeAdvice} from "../path/platformNextPractice";
 import {verifyCaseHistory} from "./verifyCaseHistory";
 import {SubmittedCases} from "./SubmittedCases";
@@ -81,6 +82,7 @@ export type PracticeObjectProps = {
   assignmentId: string;
   /** Open one historical submission while keeping the same task panel. */
   attemptId?: string;
+  resultId?: string;
   size: "panel" | "immersive";
   onClose?: () => void;
   onReturn?: () => void;
@@ -152,16 +154,21 @@ function SubmissionSnapshot({result,attemptNumber,submittedOpen,evaluatorLabel,e
 
 export function PracticeObject(props:PracticeObjectProps){
   const [params]=useSearchParams();
-  const selected=props.attemptId??params.get("attemptId");
+  // A floating panel can be opened on top of another submission page.
+  // Its receipt must not inherit the underlying page's request parameters.
+  const link=props.size==="immersive";
+  const selected=props.attemptId??(link?params.get("attemptId"):undefined);
+  const evaluation=props.resultId??(link?params.get("resultId")??undefined:undefined);
+  const run=link?params.get("actionRunId")??undefined:undefined;
   const origin=coursePreviewEnabled && props.size==="immersive"?practiceOrigin(params):undefined;
-  if(selected!=null && (["attemptId","resultId","actionRunId"].some(key=>params.getAll(key).length>1) ||
+  if(evaluation!=null && selected==null || link && selected!=null && (["attemptId","resultId","actionRunId"].some(key=>params.getAll(key).length>1) ||
     (params.has("attemptId") && params.get("attemptId")!==selected)))
     return <p className="ef-practice-empty" role="alert">无法核对这项历史提交，请从记录中重新选择。</p>;
   // Historical reads are independent of today's editable course, workflow
   // bindings, draft autosave, navigation and evaluation side effects.
   if(selected!=null) return <SelectedAttempt {...props}
-    key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,selected,origin,params.get("actionRunId"),params.get("resultId")])}
-    attemptId={selected} resultId={params.get("resultId")??undefined} actionRunId={params.get("actionRunId")??undefined}/>;
+    key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,selected,origin,run,evaluation])}
+    attemptId={selected} resultId={evaluation} actionRunId={run}/>;
   if(params.has("actionRunId") && (origin || props.advice || params.getAll("actionRunId").length!==1 || !params.get("actionRunId")?.trim()))
     return <p className="ef-practice-empty" role="alert">行动执行记录不可用，请从原路线重新选择。</p>;
   if(origin && !params.has("recommended") && !["point","chapter","lesson","position"].some(key=>params.has(key))){
@@ -246,7 +253,7 @@ function PracticeVisit({address,original,...props}:PracticeObjectProps & {
   return <CurrentPractice {...props} issuedPosition={position} onSubmitted={submitted}/>;
 }
 
-function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,size,onClose,onReturn,returnLabel}:
+function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,resultId,size,onClose,onReturn,returnLabel}:
     PracticeObjectProps & {attemptId:string;actionRunId?:string;resultId?:string}) {
   const service=applicationServices.learnerStateService;
   const [params]=useSearchParams();
@@ -259,13 +266,27 @@ function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,s
       .then(value=>{if(live)setData(value)}).catch(()=>{if(live)setData(null)});
     return()=>{live=false};
   },[courseId,assignmentId,attemptId,actionRunId,resultId,service,params,size]);
-  const snapshot=data?.snapshot?.attemptId===attemptId?data.snapshot:undefined;
+  const snapshot=data?.snapshot?.attemptId===attemptId && (!actionRunId || data.snapshot.actionRunId===actionRunId)
+    && (!resultId || data.result?.resultId===resultId) ? data.snapshot : undefined;
   const location=snapshot?.location;
+  const original=snapshot?.original;
   const result=data?.result?.attemptId===attemptId?data.result:undefined;
+  const selectedContext=useMemo(()=>snapshot?.original && !snapshot.withdrawnAt && result ? {
+    workspace:"courses" as const,experienceMode:"learn" as const,presentation:"practice",
+    courseId,assignmentId,attemptId,resultId:result.resultId,actionRunId:snapshot.actionRunId,
+    userRole:session.role,capabilities:session.capabilities,
+  } : undefined,[snapshot,result,session,courseId,assignmentId,attemptId]);
   const criteria=assignmentReviewCriteria(result?.feedback);
   const body=data===undefined?<PracticeSkeleton/>:!snapshot?<p className="ef-practice-empty" role="alert">找不到这份提交或已无查看权限。</p>:
     <div className="ef-practice-result">
       <p>{new Date(snapshot.submittedAt).toLocaleString("zh-CN")} · {snapshot.withdrawnAt?"已撤回":result?.outcome==="passed"?"已通过":result?.outcome==="failed"?"需修改":"待评价"}</p>
+      {original && <ObjectShellSection title="提交时的任务要求" icon={<FileText size={15}/>}>
+        {original.limitation && <p role="status">{original.limitation}</p>}
+        {original.description && <p>{original.description}</p>}
+        {!!original.requirements?.length && <ul>{original.requirements.map((item,index)=><li key={index}>{item}</li>)}</ul>}
+        {original.expectedOutput && <p>预期成果为{original.expectedOutput}</p>}
+        {!!original.criteria?.length && <><h4>评价标准</h4><ol>{original.criteria.map((item,index)=><li key={index}>{item}</li>)}</ol></>}
+      </ObjectShellSection>}
       <SubmissionSnapshot result={snapshot} attemptNumber={snapshot.attemptNumber} submittedOpen
         evaluatorLabel={result?practiceEvaluatorLabel(result.feedback):"待评价"}
         evaluatedLabel={result?.evaluatedAt?new Date(result.evaluatedAt).toLocaleString("zh-CN"):undefined}/>
@@ -280,7 +301,10 @@ function SelectedAttempt({courseId,assignmentId,attemptId,actionRunId,resultId,s
     context={[location?.courseTitle,courseEditionLabel(location?.revision),location?.chapterNumber && "第 "+location.chapterNumber+" 章",location?.positions?.[0]?.lessonTitle].filter(Boolean).join(" · ")}
     kicker={snapshot?.actionRunId?"行动提交 · 只读":"历史提交 · 只读"} tools={<Button size="32" variant="secondary" onClick={onReturn??onClose}>{returnLabel??"返回"}</Button>}
     stage={size==="immersive"?body:undefined}>{size==="panel"?body:null}</ObjectShell>;
-  return size==="immersive"?<main className="ef-practice-page">{shell}</main>:shell;
+  return size==="immersive"?<main className="ef-practice-page">
+    {selectedContext && <EduFlowAssistant contextLabel="历史提交" context={selectedContext}/>}
+    {shell}
+  </main>:shell;
 }
 
 function CurrentPractice({ session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep,issuedPosition }: PracticeObjectProps & {issuedPosition?:ReturnType<typeof practiceOrigin>}) {

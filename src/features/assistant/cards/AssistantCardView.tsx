@@ -404,9 +404,9 @@ function SubmissionCard({ card, display, actions }: CardProps) {
 function EvaluationCard({ card, display, actions }: CardProps) {
   const active = useActiveAssistantObject();
   if (card.cardType !== "evaluation") return null;
-  const isActive = cardMatchesActiveObject(active, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId });
+  const isActive = cardMatchesActiveObject(active, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, attemptId: card.attemptId, resultId:card.resultId });
   return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="evaluation" data-attempt-id={card.attemptId ?? ""} data-course-id={card.courseId} data-assignment-id={card.assignmentId}>
-    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>来自这次提交</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, ...(card.attemptId ? { attemptId: card.attemptId } : {}) })}>{display.actionLabel ?? "查看评价"}</button></div>} />
+    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>来自这次提交</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, ...(card.attemptId ? { attemptId: card.attemptId, resultId:card.resultId } : {}) })}>{display.actionLabel ?? "查看评价"}</button></div>} />
   </div>;
 }
 
@@ -480,6 +480,10 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
   const hydrated = useHydratedCard(card, display, session);
   if (!card) return null;
   if (!hydrated) {
+    if(card.cardType==="evaluation" && (!card.attemptId || hydrated===null))
+      return <p role="status">{card.attemptId ? "这份评价已不可查看。" : "无法核对这条旧评价对应的提交。"}
+        <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32"
+          onClick={event=>openTarget(event,actions,{kind:"records"})}>从学习记录重新选择</button></p>;
     if (coursePreviewEnabled && card.cardType === "material" && hydrated === null) return <p role="status">无法核对原资料版本，请重新查找。</p>;
     return hydrated === undefined && (card.cardType === "route" || card.cardType === "micro")
       ? <span hidden data-pending-micro-card={identity} />
@@ -504,7 +508,8 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
 
 /** Live responses carry server display data; history re-reads current state. */
 function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDisplay | null, session: MockSession): AssistantCardDisplay | null | undefined {
-  const fallback = coursePreviewEnabled && card && ["micro","evaluation","submission","practice","course_chapter","material","progress","route"].includes(card.cardType) ? null : initial;
+  const fallback = card && (card.cardType==="evaluation" || coursePreviewEnabled &&
+    ["micro","submission","practice","course_chapter","material","progress","route"].includes(card.cardType)) ? null : initial;
   const unavailable = coursePreviewEnabled && (card?.cardType==="knowledge" || card?.cardType==="mini_map") ? null : fallback;
   const [display, setDisplay] = useState<{owner:string;card:AssistantCardRef|null;value?:AssistantCardDisplay|null}>({
     owner:session.userId,card,value:fallback??undefined,
@@ -513,7 +518,7 @@ function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDi
   const refreshId=useRef(0);
   const pending=useRef<Promise<void>|undefined>(undefined);
   useEffect(() => {
-    if(!coursePreviewEnabled || !card || !["micro","knowledge","mini_map","material"].includes(card.cardType))return;
+    if(!coursePreviewEnabled || !card || !["micro","knowledge","mini_map","material","evaluation"].includes(card.cardType))return;
     const owner=session.userId;
     const refresh=()=>{
       ++refreshId.current;
@@ -605,11 +610,12 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession, signal:
       });
     }
     case "evaluation": {
-      const runtime = runtimeFor(card.courseId);
-      const assignment = runtime?.assignments.find((item) => item.id === card.assignmentId);
-      const { result,snapshot } = await applicationServices.learnerStateService.getAssignmentResult(card.courseId, card.assignmentId, undefined, card.attemptId);
-      const title=snapshot?.location?.title??assignment?.title;
-      if (!title || !result || snapshot?.withdrawnAt) return null;
+      if (!card.attemptId) return null;
+      const { result,snapshot } = await applicationServices.learnerStateService.getAssignmentResult(
+        card.courseId, card.assignmentId, undefined, card.attemptId,card.resultId);
+      if (snapshot?.attemptId!==card.attemptId || result?.attemptId!==card.attemptId || snapshot.withdrawnAt ||
+        card.resultId && card.resultId!==result.resultId) return null;
+      const title=snapshot.location?.title??"历史提交";
       const criteria = assignmentReviewCriteria(result.feedback);
       return evaluationCardDisplay({
         assignmentTitle: title,

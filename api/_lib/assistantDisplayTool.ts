@@ -268,21 +268,29 @@ async function buildSubmissionCard(client: SupabaseClient, user: User, input: Ex
   };
 }
 
-async function buildEvaluationCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "evaluation" }>): Promise<AssistantDisplayCardOutput | null> {
+async function buildEvaluationCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "evaluation" }>, context:AssistantContextSnapshot): Promise<AssistantDisplayCardOutput | null> {
+  const current = input.courseId === context.courseId && input.assignmentId === context.assignmentId;
+  const selected = current ? context.attemptId : undefined;
+  if (selected && input.attemptId && selected !== input.attemptId) return null;
+  const attemptId = selected ?? input.attemptId;
+  const run = current ? context.actionRunId : undefined;
   if (!await readableCourse(client, user, input.courseId)) return null;
   const attemptQuery = client.from("learning_attempts").select("id,attempt_number,course_id,assignment_id,action_run_id").eq("user_id", user.id).eq("course_id", input.courseId).eq("assignment_id", input.assignmentId).is("withdrawn_at", null);
-  const attemptResult = input.attemptId
-    ? await attemptQuery.eq("id", input.attemptId).maybeSingle()
-    : await attemptQuery.is("action_run_id",null).order("attempt_number", { ascending: false }).limit(1).maybeSingle();
+  if (run) attemptQuery.eq("action_run_id",run);
+  else if (!attemptId) attemptQuery.is("action_run_id",null);
+  const attemptResult = attemptId
+    ? await attemptQuery.eq("id", attemptId).maybeSingle()
+    : await attemptQuery.order("attempt_number", { ascending: false }).limit(1).maybeSingle();
   const attempt = dataOrThrow(attemptResult.data as Row | null, attemptResult.error, "Display evaluation Attempt lookup");
   if (!attempt) return null;
   const location=(await ownerAttemptLocations(user.id,[attempt])).get(String(attempt.id));
   const assignment = {title:location?.title??(attempt.action_run_id?"行动提交":"历史提交")};
-  const result=await assistantEvaluation(client,user.id,String(attempt.id));
-  const outcome=result?.outcome??"pending";
-  const criteria=result?.criteria??[];
+  const resultId = selected ? context.resultId : undefined;
+  const result=await assistantEvaluation(client,user.id,String(attempt.id),resultId);
+  if(!result)return null;
+  const {outcome,criteria}=result;
   return {
-    card: { cardType: "evaluation", courseId: input.courseId, assignmentId: input.assignmentId, attemptId: text(attempt, "id") },
+    card: { cardType: "evaluation", courseId: input.courseId, assignmentId: input.assignmentId, attemptId: text(attempt, "id"), ...(resultId ? {resultId} : {}) },
     display: evaluationCardDisplay({
       assignmentTitle: text(assignment, "title"),
       ...(Number(attempt.attempt_number) ? { attemptNumber: Number(attempt.attempt_number) } : {}),
@@ -468,7 +476,7 @@ async function build(client: SupabaseClient, user: User, context: AssistantConte
     case "micro": return context.classEntryId ? null : buildMicroCard(client, user, input);
     case "practice": return buildPracticeCard(client, user, input);
     case "submission": return buildSubmissionCard(client, user, input);
-    case "evaluation": return buildEvaluationCard(client, user, input);
+    case "evaluation": return buildEvaluationCard(client, user, input, context);
     case "course_chapter": return buildChapterCard(client, user, input);
     case "course_match": return buildCourseMatchCard(client, user, state);
     case "knowledge": return buildKnowledgeCard(client, user, input.nodeId);

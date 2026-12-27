@@ -346,7 +346,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     }
     if (rightPanel.kind === "practice") {
       const assignment = applicationServices.courseRepository.getCourse(rightPanel.courseId)?.assignments.find((item) => item.id === rightPanel.assignmentId);
-      return { kind: "practice", courseId: rightPanel.courseId, assignmentId: rightPanel.assignmentId, title: rightPanel.title || assignment?.title || "实践任务" };
+      return { ...rightPanel, title: rightPanel.attemptId ? "历史提交" : rightPanel.title || assignment?.title || "实践任务" };
     }
     if (rightPanel.kind === "route") return { kind: "route", courseId: rightPanel.courseId, title: routeRuntime?.course.title ?? "课程路线" };
     if (rightPanel.kind === "material") {
@@ -618,8 +618,10 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     if (nextPanel.kind === "practice") {
       const runtime = runtimes.find((item) => item.course.id === nextPanel.courseId);
       const assignment = runtime?.assignments.find((item) => item.id === nextPanel.assignmentId);
-      if (!assignment) return;
-      void openPractice(nextPanel.courseId, nextPanel.assignmentId, nextPanel.title || assignment.title, origin, nextPanel.attemptId,nextPanel.advice);
+      // An owned receipt can outlive its current task. The read-only viewer
+      // checks the exact course, task and submission against the learner.
+      if (!assignment && !nextPanel.attemptId) return;
+      void openPractice(nextPanel.courseId, nextPanel.assignmentId, nextPanel.title || assignment?.title || "历史提交", origin, nextPanel.attemptId,nextPanel.advice,nextPanel.resultId);
       return;
     }
     dispatchRightPanel({ type: "open-panel", panel: nextPanel });
@@ -731,13 +733,13 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     window.dispatchEvent(new Event("eduflow:learner-action-start"));
   }
 
-  async function openPractice(courseId: string, assignmentId: string, title: string, origin?: DOMRect, attemptId?: string,advice?:PracticeAdvice) {
+  async function openPractice(courseId: string, assignmentId: string, title: string, origin?: DOMRect, attemptId?: string,advice?:PracticeAdvice,resultId?:string) {
     announceLearnerActionStart();
     setPanelOrigin(origin ?? null);
     setDismissedObjectKey(null);
     panelLayoutGraceUntil.current = performance.now() + 500;
     practiceClosing.current = false;
-    showWorkspace({ kind: "practice", courseId, assignmentId, title, ...(attemptId ? { attemptId } : advice?{advice}:{}) });
+    showWorkspace({ kind: "practice", courseId, assignmentId, title, ...(resultId ? { resultId } : {}), ...(attemptId ? { attemptId } : advice?{advice}:{}) });
   }
 
   async function openMicroInConversation(step: HomeNextStep) {

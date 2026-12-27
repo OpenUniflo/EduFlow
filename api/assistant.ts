@@ -3,7 +3,7 @@ import { courseCreatorProposal } from "../src/features/course/creation/courseCre
 import type { CourseCreatorStage } from "../src/features/course/creation/courseCreator.js";
 import { dispatchIsolated, isAssistantExecution } from "./_lib/isolatedAssistant.js";
 import { observeAssistant } from "./_lib/executionResource.js";
-import { readPracticeReview } from './_lib/practiceContext.js';
+import { practiceReceiptSummary, readPracticeReview } from './_lib/practiceContext.js';
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { assistantTurnTrace, meteredAssistantFetch, type AssistantTurnTrace } from "./_lib/assistantModelUsage.js";
 import { llmRequestHeaders } from "./_lib/llm.js";
@@ -780,14 +780,16 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   console.info(`assistant_user_persisted session=${sessionId}`);
 
   let practiceReview;
-  if(!context.classEntryId && context.presentation==='practice' && context.courseId && context.assignmentId) {
+  if(context.attemptId) {
+    practiceReview=await practiceReceiptSummary(client,user.id,context).catch(()=>({unavailable:true}));
+  } else if(!context.classEntryId && context.presentation==='practice' && context.courseId && context.assignmentId) {
     let attempts=client.from('learning_attempts').select('id').eq('user_id',user.id).eq('course_id',context.courseId).eq('assignment_id',context.assignmentId).is('withdrawn_at',null);
     if(context.actionRunId)attempts=attempts.eq('action_run_id',context.actionRunId);
     else attempts=attempts.is('action_run_id',null);
     const found=await attempts.order('attempt_number',{ascending:false}).limit(1).maybeSingle();
     const attempt=dataOrThrow(found.data,found.error,'Practice review submission');
     if(attempt && attempt.id!==context.repeatAttemptId){
-      const details=await readPracticeReview(client,user.id,attempt.id).catch(error=>{
+      const details=await readPracticeReview(client,user.id,attempt.id,context).catch(error=>{
         if(planCPreview())return null;
         throw error;
       });
@@ -803,7 +805,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   const classroom = context.classEntryId && planCPreview()
     ? await readAssistantClasswork(serverForAttachments,user.id,{...context,classEntryId:context.classEntryId})
       .catch(()=>({unavailable:true})) : undefined;
-  const platformPractice=planCPreview() && !context.classEntryId && !context.actionRunId &&
+  const platformPractice=planCPreview() && !context.classEntryId && !context.actionRunId && !context.attemptId &&
     context.presentation==="practice" && context.courseId && context.assignmentId
       ? await readPlatformPractice(client,serverForAttachments,user.id,context.courseId,context.assignmentId)
         .catch(()=>({unavailable:true})) : undefined;
@@ -811,7 +813,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   sources?.facts(platformPractice);
   sources?.facts(practiceReview);
   for (const course of learnerFacts?.activeCourses ?? []) sources?.select(course);
-  if (allowAssistantHistory(source, { classroom, platformPractice, mentions: resolvedMentions }) &&
+  if (allowAssistantHistory(source, { classroom, platformPractice:context.attemptId ? practiceReview : platformPractice, mentions: resolvedMentions }) &&
     await mayReplay(historyRows,sessionId,sources)) {
     messages.push(...historyRows.flatMap((row) => modelHistoryMessages(row)));
   }

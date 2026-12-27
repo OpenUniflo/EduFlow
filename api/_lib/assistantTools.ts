@@ -6,7 +6,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { AssistantContextSnapshot } from "../../src/features/assistant/assistantContract.js";
 import { dataOrThrow } from "./query.js";
 import { readEvidenceView } from "./evidenceRead.js";
-import { readPracticeReview } from "./practiceContext.js";
+import { practiceReceiptSummary, readPracticeReview } from "./practiceContext.js";
 import { getAssignmentContext, getCourseContext, getKnowledge, getLearnerState, getMaterialContext, getMicroContext, readableCourse } from "./assistantData.js";
 export { getAssignmentContext, getCourseContext, getKnowledge, getKnowledgeNeighbors, getLearnerState, getMaterialContext, getMicroContext, navigationForAssistant, readableCourse, searchCourses, searchKnowledge, searchMaterialContent, searchMaterials, searchMicro } from "./assistantData.js";
 import type { AssistantToolDependencies } from "./plugins/types.js";
@@ -31,7 +31,9 @@ export function createAssistantTools(client: SupabaseClient, user: User, context
     getCurrentContext: tool({
       description: "Resolve the current page's explicit EduFlow entity identities using authoritative product data.",
       inputSchema: z.object({}),
-      execute: async () => context.classEntryId ?
+      execute: async () => context.attemptId ?
+        practiceReceiptSummary(client,user.id,context)
+          .then(practiceReview=>({practiceReview})).catch(()=>({unavailable:true})) : context.classEntryId ?
         readAssistantClasswork(createServerSupabase(),user.id,{...context,classEntryId:context.classEntryId})
           .then(classroom=>({classroom})).catch(()=>({unavailable:true})) : (async () => ({
         identity: context,
@@ -42,7 +44,7 @@ export function createAssistantTools(client: SupabaseClient, user: User, context
         practiceReview: context.actionRunId ? await (async () => {
           const found = await client.from("learning_attempts").select("id").eq("user_id", user.id).eq("action_run_id", context.actionRunId!).is("withdrawn_at", null).order("attempt_number", { ascending: false }).limit(1).maybeSingle();
           const attempt = dataOrThrow(found.data as Row | null, found.error, "Review Attempt");
-          return attempt ? readPracticeReview(client, user.id, attempt.id as string) : undefined;
+          return attempt ? readPracticeReview(client, user.id, attempt.id as string, context) : undefined;
         })() : undefined,
         assignment: context.courseId && context.assignmentId ? await getAssignmentContext(client, user, context.courseId, context.assignmentId) : undefined,
         micro: context.microPathId ? await getMicroContext(client, user, context.microPathId, context.microUnitId, context.microStepId, context.actionRunId?undefined:context.courseId) : undefined,

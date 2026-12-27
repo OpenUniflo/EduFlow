@@ -10,7 +10,7 @@ export const assistantComponentRefSchemas = {
   micro: z.object({ cardType: z.literal("micro"), pathId: assistantObjectId, knowledgeId: assistantObjectId, courseId: assistantObjectId.optional() }),
   practice: z.object({ cardType: z.literal("practice"), courseId: assistantObjectId, assignmentId: assistantObjectId, compact: z.boolean().optional() }),
   submission: z.object({ cardType: z.literal("submission"), courseId: assistantObjectId, assignmentId: assistantObjectId }),
-  evaluation: z.object({ cardType: z.literal("evaluation"), courseId: assistantObjectId, assignmentId: assistantObjectId, attemptId: z.string().uuid().optional() }),
+  evaluation: z.object({ cardType: z.literal("evaluation"), courseId: assistantObjectId, assignmentId: assistantObjectId, attemptId: z.string().uuid().optional(), resultId: z.string().uuid().optional() }),
   course_chapter: z.object({ cardType: z.literal("course_chapter"), courseId: assistantObjectId, chapterId: assistantObjectId }),
   knowledge: z.object({ cardType: z.literal("knowledge"), nodeId: assistantObjectId }),
   mini_map: z.object({ cardType: z.literal("mini_map"), nodeId: assistantObjectId }),

@@ -1,3 +1,4 @@
+import {ownerPracticeBrief} from "../_lib/practiceContext.js";
 import {savePlatformReview} from "../_lib/reviewDecision.js";
 import {projectedDelivery} from "../../src/features/course/practice/resultContract.js";
 import {selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
@@ -157,6 +158,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const assignmentId = typeof request.query.assignmentId === "string" ? request.query.assignmentId : undefined;
     const learnerCourseId = typeof request.query.courseId === "string" ? request.query.courseId : undefined;
     if (assignmentId && learnerCourseId) {
+      response.setHeader("Cache-Control","private, no-store");
       const actionRunId = typeof request.query.actionRunId === 'string' ? request.query.actionRunId : undefined;
       const attemptId = typeof request.query.attemptId === 'string' ? request.query.attemptId : undefined;
       if([request.query.attemptId,request.query.actionRunId,request.query.resultId]
@@ -240,7 +242,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
             throw new ApiError(404,"attempt_not_found","找不到这份提交或已无查看权限。");
           location.positions=matches;location.chapterNumber=matches[0].chapterNumber;
         }
+        const original=await ownerPracticeBrief(user.id,{...attempt,course_id:learnerCourseId,assignment_id:assignmentId});
         snapshot={attemptId,attemptNumber:Number(attempt.attempt_number),response:attempt.response,
+          ...(original?{original}:{}),
           submittedAt:text(attempt,"submitted_at"),withdrawnAt:attempt.withdrawn_at,location,
           ...(attempt.action_run_id?{actionRunId:attempt.action_run_id}:{})};
       }

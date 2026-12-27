@@ -6,8 +6,8 @@ import { ATTACHMENT_LIMIT, attachmentLimitMessage } from "../../src/shared/assis
 type Row = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FILES = ATTACHMENT_LIMIT;
-const MAX_FILE_CHARACTERS = 24_000;
-const MAX_TOTAL_CHARACTERS = 40_000;
+export const MAX_FILE_CHARACTERS = 24_000;
+export const MAX_TOTAL_CHARACTERS = 40_000;
 
 export type AssistantAttachment = { sourceId: string; title: string; text: string };
 

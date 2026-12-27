@@ -79,7 +79,7 @@ export const assignmentPlugin: AssistantPlugin = {
     getPracticeReviewContext: tool({
       description: "Read the authenticated learner's formal Practice submission, original file contents, Assignment scenario/criteria, Action/Edge and latest Result/feedback. Teaching feedback only; no grading or business writes.",
       inputSchema: z.object({ attemptId: z.string().uuid() }),
-      execute: ({ attemptId }: { attemptId: string }) => safeTool(() => readPracticeReview(client, user.id, attemptId))
+      execute: ({ attemptId }: { attemptId: string }) => safeTool(() => readPracticeReview(client, user.id, attemptId, context.attemptId || context.actionRunId ? context : undefined))
     }),
     withdrawAssignmentSubmission: tool({
       description: "Withdraw one of the authenticated learner's own Assignment Attempts. Learner-owned and reversible, so do not ask for a confirmation card. Every call revalidates ownership, Course, Assignment and Attempt server-side. Call getAssignmentContext first and identify the exact Attempt from submissionSummary/mySubmissions; pass that attemptId. Never infer the receipt from recency.",

@@ -12,6 +12,8 @@ export type AssistantContextSnapshot = {
   routeVersionId?: string;
   actionRunId?: string;
   repeatAttemptId?: string;
+  attemptId?: string;
+  resultId?: string;
   evidenceSourceId?: string;
   diagnosisRunId?: string;
   courseId?: string;
@@ -165,7 +167,7 @@ export function parseAssistantStructuredContent(value: unknown): AssistantStruct
   throw new Error("Assistant structured content type is unsupported");
 }
 
-const optionalIdentityKeys = ["classEntryId","classDeliveryId","classPointId","classChapterId","classLessonId","classPositionId","classReceiptId","repeatAttemptId", "presentation", "edgeId", "routeVersionId", "actionRunId", "evidenceSourceId", "diagnosisRunId", "courseId", "chapterId", "lessonId", "positionId", "knowledgeId", "materialId", "segmentId", "assignmentId", "workflowId", "workflowNodeId", "runId", "actionId", "taskId", "microPathId", "microUnitId", "microStepId", "selectedObject"] as const;
+const optionalIdentityKeys = ["classEntryId","classDeliveryId","classPointId","classChapterId","classLessonId","classPositionId","classReceiptId","repeatAttemptId","attemptId","resultId", "presentation", "edgeId", "routeVersionId", "actionRunId", "evidenceSourceId", "diagnosisRunId", "courseId", "chapterId", "lessonId", "positionId", "knowledgeId", "materialId", "segmentId", "assignmentId", "workflowId", "workflowNodeId", "runId", "actionId", "taskId", "microPathId", "microUnitId", "microStepId", "selectedObject"] as const;
 
 export function parseAssistantContext(value: unknown): AssistantContextSnapshot {
   if (!value || typeof value !== "object") throw new Error("Assistant context is required");
@@ -179,5 +181,9 @@ export function parseAssistantContext(value: unknown): AssistantContextSnapshot 
     if (key !== "selectedObject" && !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(source[key])) throw new Error(`Assistant context ${key} is invalid`);
     context[key] = source[key].trim();
   }
+  if (context.resultId && !context.attemptId) throw new Error("Assistant submission result is invalid");
+  if (context.attemptId && (!context.courseId || !context.assignmentId || context.classEntryId ||
+    context.repeatAttemptId || context.classReceiptId || context.classDeliveryId))
+    throw new Error("Assistant submission context is invalid");
   return context;
 }

@@ -8,7 +8,7 @@ type MaterialTarget = Extract<AssistantObjectTarget, { kind: "material" }>;
  * identity only: every card and panel still reads the real product state.
  */
 export type ActiveAssistantObject =
-  | { kind: "practice"; courseId: string; assignmentId: string; title: string }
+  | { kind: "practice"; courseId: string; assignmentId: string; attemptId?: string; resultId?:string; title: string }
   | { kind: "route"; courseId: string; title: string }
   | { kind: "micro"; courseId?: string; knowledgeId: string; pathId: string; title: string }
   | { kind: "knowledge"; nodeId: string; title: string }
@@ -24,7 +24,7 @@ export function useActiveAssistantObject() {
 
 export function activeObjectKey(object: ActiveAssistantObject | null): string | null {
   if (!object) return null;
-  if (object.kind === "practice") return `practice:${object.courseId}:${object.assignmentId}`;
+  if (object.kind === "practice") return objectTargetKey(object);
   if (object.kind === "route") return `route:${object.courseId}`;
   if (object.kind === "knowledge") return `knowledge:${object.nodeId}`;
   if (object.kind === "material") return objectTargetKey(object);
@@ -36,7 +36,7 @@ export function activeObjectKey(object: ActiveAssistantObject | null): string | 
 export function cardMatchesActiveObject(
   active: ActiveAssistantObject | null,
   card:
-    | { kind: "practice"; courseId: string; assignmentId: string }
+    | { kind: "practice"; courseId: string; assignmentId: string; attemptId?: string; resultId?:string }
     | { kind: "route"; courseId: string }
     | { kind: "micro"; pathId: string }
     | { kind: "knowledge"; nodeId: string }
@@ -44,7 +44,7 @@ export function cardMatchesActiveObject(
     | { kind: "brief"; messageId: string }
 ): boolean {
   if (!active) return false;
-  if (active.kind === "practice" && card.kind === "practice") return active.courseId === card.courseId && active.assignmentId === card.assignmentId;
+  if (active.kind === "practice" && card.kind === "practice") return active.courseId === card.courseId && active.assignmentId === card.assignmentId && active.attemptId === card.attemptId && active.resultId === card.resultId;
   if (active.kind === "route" && card.kind === "route") return active.courseId === card.courseId;
   if (active.kind === "micro" && card.kind === "micro") return active.pathId === card.pathId;
   if (active.kind === "knowledge" && card.kind === "knowledge") return active.nodeId === card.nodeId;

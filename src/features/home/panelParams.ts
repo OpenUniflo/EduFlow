@@ -9,6 +9,7 @@ const OBJECT_KEYS = [
   "objectSegmentId",
   "objectAssignmentId",
   "objectAttemptId",
+  "objectResultId",
   "objectEdition",
   "objectLessonId",
   "objectPositionId",
@@ -31,10 +32,12 @@ export function rightPanelFromParams(params: URLSearchParams): RightPanel {
     return { kind: "route", courseId, ...(chapterId ? { chapterId } : {}), ...(nodeId ? { nodeId } : {}) };
   }
   if (object === "practice" && courseId) {
-    if(["object","objectCourseId","objectAssignmentId","objectAttemptId","objectEdition","objectNodeId",
+    if(["object","objectCourseId","objectAssignmentId","objectAttemptId","objectResultId","objectEdition","objectNodeId",
       "objectChapterId","objectLessonId","objectPositionId","objectVisit"].some(key=>params.getAll(key).length>1))return {kind:"none"};
     const assignmentId = params.get("objectAssignmentId") ?? undefined;
     const attemptId = params.get("objectAttemptId") ?? undefined;
+    const resultId = params.get("objectResultId") ?? undefined;
+    if (attemptId !== undefined && !attemptId.trim() || resultId !== undefined && (!attemptId || !resultId.trim())) return { kind: "none" };
     const field=(key:string)=>params.getAll(key).length===1?params.get(key)!:"";
     const advice=params.has("objectEdition")?{
       edition:field("objectEdition"),point:field("objectNodeId"),
@@ -43,7 +46,7 @@ export function rightPanelFromParams(params: URLSearchParams): RightPanel {
       ...(params.has("objectPositionId")?{positionId:field("objectPositionId")}:{}),
       ...(field("objectVisit")==="1"?{direct:true}:{}),
     }:undefined;
-    if (assignmentId) return { kind: "practice", courseId, assignmentId, title: "", ...(attemptId ? { attemptId } : advice?{advice}:{}) };
+    if (assignmentId) return { kind: "practice", courseId, assignmentId, title: "", ...(resultId ? { resultId } : {}), ...(attemptId ? { attemptId } : advice?{advice}:{}) };
   }
   if (object === "material" && courseId) {
     if (["object","objectCourseId","objectMaterialId","objectSegmentId","objectEdition"].some(key => params.getAll(key).length > 1)) return { kind: "none" };
@@ -81,7 +84,10 @@ export function rightPanelParams(params: URLSearchParams, panel: RightPanel): UR
       next.set("object", "practice");
       next.set("objectCourseId", panel.courseId);
       next.set("objectAssignmentId", panel.assignmentId);
-      if (panel.attemptId) next.set("objectAttemptId", panel.attemptId);
+      if (panel.attemptId) {
+        next.set("objectAttemptId", panel.attemptId);
+        if (panel.resultId) next.set("objectResultId",panel.resultId);
+      }
       else if(panel.advice){
         const {edition,point,chapterId,lessonId,positionId,direct}=panel.advice;
         next.set("objectEdition",edition);

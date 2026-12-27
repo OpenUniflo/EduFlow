@@ -22,7 +22,8 @@ export function panelForTarget(target: AssistantObjectTarget): RightPanel {
       kind: "practice",
       courseId: target.courseId,
       assignmentId: target.assignmentId,
-      title: assignment?.title ?? "实践任务",
+      title: target.attemptId ? "历史提交" : assignment?.title ?? "实践任务",
+      ...(target.resultId ? { resultId:target.resultId } : {}),
       ...(target.attemptId ? { attemptId: target.attemptId } : target.advice?{advice:target.advice}:{})
     };
   }

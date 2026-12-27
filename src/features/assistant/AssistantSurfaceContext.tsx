@@ -1,5 +1,6 @@
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { createPortal } from 'react-dom';
+import { useActiveAssistantObject } from './activeObject';
 import { fallbackAssistantContext } from './presentationContext';
 import { createContext, useCallback, useContext, useMemo, useState, useLayoutEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -24,7 +25,14 @@ export function GlobalAssistantSurface({session,children,onUpdateCapabilities,fo
   const fallback=useMemo<AssistantSurfaceProps>(()=>{
     return {contextLabel:'当前页面',context:{...fallbackAssistantContext(location.pathname,coursePreviewEnabled?location.search:undefined),userRole:session.role,capabilities:session.capabilities}};
   },[location.pathname,location.search,session]);
-  const props=foreground ?? (registration?.route===location.pathname?registration.props:fallback);
+  const active=useActiveAssistantObject();
+  const receipt:AssistantSurfaceProps|undefined=active?.kind==="practice" && active.attemptId ? {
+    contextLabel:"历史提交",
+    context:{workspace:"courses",experienceMode:"learn",presentation:"practice",userRole:session.role,
+      capabilities:session.capabilities,courseId:active.courseId,assignmentId:active.assignmentId,
+      attemptId:active.attemptId,resultId:active.resultId}
+  } : undefined;
+  const props=foreground ?? receipt ?? (registration?.route===location.pathname?registration.props:fallback);
   // Non-Home surfaces keep their own conversation source; Home keeps the mainline.
   const scope=foreground?'page:evidence':assistantSessionScopeForPath(location.pathname+(coursePreviewEnabled?location.search:""));
   // Home is the full-chat surface; every other page keeps the contextual

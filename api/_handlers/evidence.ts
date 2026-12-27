@@ -148,6 +148,8 @@ export default handleApi(async(request,response)=>{
       const failure=await server.from('capability_diagnosis_runs').update({status:'failed',error:'诊断未完成，请稍后重试；正式能力状态没有改变。',completed_at:new Date().toISOString(),...(error instanceof EvidenceDiagnosisError?{diagnostics:{...error.diagnostics,embedding:{provider:embeddingEnv.embeddingProvider,model:embeddingEnv.embeddingModel,dimensions:embeddingEnv.embeddingDimensions}}}:{})}).eq('id',run.id);
       if(failure.error) console.error('Diagnosis failure recording failed',failure.error.code);
       console.error('Evidence diagnosis failed',{runId:run.id,code:error instanceof EvidenceDiagnosisError?'invalid_or_unavailable_diagnosis':'diagnosis_persistence_failure'});
+      if(error instanceof ApiError && error.status<500 && error.code.startsWith('practice_'))
+        throw new ApiError(error.status,error.code,error.message,{runId:run.id});
       throw new ApiError(503,'diagnosis_failed','诊断未完成，请稍后重试；正式能力状态和路线没有改变。',{runId:run.id});
     }
   }

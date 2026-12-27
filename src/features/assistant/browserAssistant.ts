@@ -78,6 +78,17 @@ async function readMentionContext(values:string[],account:string) {
 }
 
 async function getContext(context: AssistantContextSnapshot, account: string, read:ReturnType<typeof accountDirectory>) {
+  if(context.attemptId){
+    if(!coursePreviewEnabled || context.classEntryId || !context.courseId || !context.assignmentId)return {unavailable:true};
+    await checkAccount(account);
+    const platformPractice=await classRequest("platform-context",{
+      course:context.courseId,task:context.assignmentId,attemptId:context.attemptId,
+      ...(context.actionRunId?{actionRunId:context.actionRunId}:{}),
+      ...(context.resultId?{resultId:context.resultId}:{}),
+    }).catch(()=>({unavailable:true}));
+    await checkAccount(account);
+    return {platformPractice};
+  }
   const platform=coursePreviewEnabled && !context.classEntryId && !context.actionRunId && context.presentation==="practice" &&
     context.courseId && context.assignmentId ? {course:context.courseId,task:context.assignmentId} : undefined;
   if(coursePreviewEnabled && (context.classEntryId || platform)) {

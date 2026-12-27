@@ -3,7 +3,7 @@ import type { ActiveAssistantObject } from "@/features/assistant/activeObject";
 
 export type HomeAssistantWorkspace =
   | { kind: "micro"; knowledgeId: string; courseId?: string; pathId: string }
-  | { kind: "practice"; courseId: string; assignmentId: string }
+  | { kind: "practice"; courseId: string; assignmentId: string; attemptId?: string; resultId?:string }
   | null;
 
 export type HomeAssistantContextInput = {
@@ -32,6 +32,8 @@ export function buildHomeAssistantContext(input: HomeAssistantContextInput): Ass
     if (input.activeObject.kind === "practice") {
       context.courseId = input.activeObject.courseId;
       context.assignmentId = input.activeObject.assignmentId;
+      if (input.activeObject.attemptId) context.attemptId = input.activeObject.attemptId;
+      if (input.activeObject.resultId) context.resultId = input.activeObject.resultId;
       context.presentation = "practice";
     } else if (input.activeObject.kind === "route") {
       context.courseId = input.activeObject.courseId;
@@ -70,6 +72,11 @@ export function buildHomeAssistantContext(input: HomeAssistantContextInput): Ass
   }
   if (practice) {
     context.assignmentId = practice.assignmentId;
+    if (practice.attemptId) {
+      context.attemptId = practice.attemptId;
+      if (practice.resultId) context.resultId = practice.resultId;
+      context.presentation = "practice";
+    }
     context.courseId = practice.courseId;
   }
   if (!removed.has("person") && input.selectedPersonId) context.selectedObject = `person:${input.selectedPersonId}`;

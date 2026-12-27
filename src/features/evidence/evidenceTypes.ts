@@ -14,6 +14,8 @@ export type EvidenceHistory = {runs:EvidenceRun[];nextCursor:string|null};
 /** Dynamic provenance, separate from quotable user lines. */
 export type PracticeEvidenceContext = {
   courseId: string;
+  revision?: string;
+  limitation?: string;
   assignment: { id: string; title: string; scenario: string; requirements: string[]; expectedOutput: string; acceptanceCriteria: string[]; experience: unknown };
   knowledgeIds: string[];
   attempt: { id: string; number: number; submittedAt: string; response: import('@/shared/learning/assignmentAttempt').AssignmentResponse };

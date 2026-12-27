@@ -68,7 +68,9 @@ export class ApiLearnerStateService {
       status:"not_started"|"started"|"completed";
       eligibility:ReturnType<typeof import("@/shared/learning/assignmentEligibility").assignmentEligibility>;
     };snapshot?:{attemptId:string;attemptNumber:number;response:AssignmentResult["response"];submittedAt:string;
-      withdrawnAt?:string|null;actionRunId?:string;location?:import("@/shared/learning/records").AttemptLocation};result: AssignmentResult | null; history: AssignmentAttemptHistoryItem[]; summary: AssignmentSubmissionSummary }>(`/api/learning?${params.toString()}`);
+      withdrawnAt?:string|null;actionRunId?:string;location?:import("@/shared/learning/records").AttemptLocation;
+      original?:{title?:string;description?:string;requirements?:string[];expectedOutput?:string;criteria?:string[];limitation?:string}};
+      result: AssignmentResult | null; history: AssignmentAttemptHistoryItem[]; summary: AssignmentSubmissionSummary }>(`/api/learning?${params.toString()}`);
   }
   withdrawAssignmentAttempt(courseId: string, assignmentId: string, attemptId: string, source: "panel" | "assistant" = "panel") {
     return apiRequest<{ withdrawn: boolean; attemptId: string; alreadyWithdrawn: boolean; restoredStatus: string | null }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "withdraw-attempt", courseId, assignmentId, attemptId, source }) });

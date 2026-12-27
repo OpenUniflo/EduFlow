@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModelMessage, ToolCallPart, ToolResultPart } from "ai";
-import { cardHistoryLabel, type AssistantCardRef } from "../../src/features/assistant/assistantCards.js";
+import { cardHistoryLabel, parseAssistantCardRef, type AssistantCardRef } from "../../src/features/assistant/assistantCards.js";
 import { assistantToolProgressLabel } from "./toolProgress.js";
 import { normalizeFollowUps, type FollowUpSuggestion } from "./assistantSuggestions.js";
 import { hasAssistantProtocolLeak, stripCardHistoryMarkers, visibleAssistantContent, type AssistantHistoryRow } from "../../src/features/assistant/protocolGuard.js";
@@ -176,7 +176,15 @@ export function timelineParts(row: Row): TimelinePart[] {
       const followUps = followUpPart(source);
       if (followUps) { parts.push(followUps); continue; }
       if (isCardPart(part)) {
-        const card = (source.output as Row).card;
+        let card = (source.output as Row).card;
+        // Some older tool rows preserved the selected receipt only in the
+        // same card's input. Never borrow one from another turn or task.
+        const saved=parseAssistantCardRef(card);
+        if(saved?.cardType==="evaluation" && !saved.attemptId) {
+          const input=parseAssistantCardRef(source.input);
+          if(input?.cardType==="evaluation" && input.courseId===saved.courseId &&
+            input.assignmentId===saved.assignmentId && input.attemptId)card=input;
+        }
         parts.push({ type: "tool-displayCard", toolCallId: String(source.toolCallId ?? ""), state: "output-available", input: card as AssistantCardRef, output: { card: card as AssistantCardRef } });
       }
     }

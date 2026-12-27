@@ -12,6 +12,7 @@ import {requirePublishedCourse} from "../_lib/courseMembership.js";
 import {teachingPreview} from "../_lib/teachingPreview.js";
 import {releaseFields,releaseRule,frozenPracticeEdition,type FrozenRelease} from "../_lib/classPracticeTerms.js";
 import { readGlobalCopyPaths,readTeachingPaths } from "../_lib/issuedPlatformMicro.js";
+import { practiceReceiptSummary } from "../_lib/practiceContext.js";
 import {missingOutput,platformOutputTask,readPlatformPractice} from "../_lib/platformOutputs.js";
 import { courseDirectory,classMentions } from "../_lib/courseDirectory.js";
 import { replayLimit,replayObject } from "../../src/features/assistant/replayObjects.js";
@@ -539,7 +540,12 @@ export default handleApi(async (req, res) => {
   }
   if(op==="platform-context"){
     if(!preview)throw missing();
-    json(res,200,await readPlatformPractice(client,db,actor,parse(text,req.query.course),parse(text,req.query.task)));
+    const courseId=parse(text,req.query.course),assignmentId=parse(text,req.query.task);
+    json(res,200,req.query.attemptId!==undefined
+      ? await practiceReceiptSummary(client,actor,{courseId,assignmentId,attemptId:parse(uuid,req.query.attemptId),
+        ...(req.query.actionRunId!==undefined?{actionRunId:parse(uuid,req.query.actionRunId)}:{}),
+        ...(req.query.resultId!==undefined?{resultId:parse(uuid,req.query.resultId)}:{})})
+      : await readPlatformPractice(client,db,actor,courseId,assignmentId));
     return;
   }
   if (op === "assistant-context") {
