@@ -461,6 +461,10 @@ begin
     and ((c.course_type='standard' and c.author_user_id=actor)
       or (c.course_type='personal' and c.owner_user_id=actor)) for update;
   if not found then raise insufficient_privilege; end if;
+  -- catalog_initial also excludes saved drafts. Identify this specific
+  -- conflict first, after verifying the caller, without claiming a release.
+  if course.lifecycle='draft' and exists(select from public.course_authoring_drafts where course_id=scope)
+    then raise check_violation using message='course_generation_draft_exists'; end if;
   -- Returning a published course to draft does not make it a fresh input.
   -- This branch already requires a named owner, so catalog_initial never
   -- has to authorize an imported, unclaimed course from a content stamp.
@@ -474,7 +478,6 @@ begin
     or exists(select from public.learning_attempts where course_id=scope)
     or exists(select from public.user_assignment_states where course_id=scope)
     or exists(select from public.user_course_states where course_id=scope)
-    or exists(select from public.course_authoring_drafts where course_id=scope)
     then raise check_violation using message='practice_mapping_published'; end if;
   if base is null or course.revision is distinct from base
     or not exists(select from public.course_curricula where course_id=scope) then
@@ -495,7 +498,7 @@ begin
     -- Replacing the curriculum would also cascade its historical outcomes.
     if exists(select from public.course_assignments where course_id=scope)
       or exists(select from public.chapter_outcomes where course_id=scope)
-      then raise check_violation using message='practice_mapping_published'; end if;
+      then raise check_violation using message='course_generation_curriculum_in_use'; end if;
     perform from public.material_parsing_jobs j join public.materials m
       on m.course_id=j.course_id and m.id=j.material_id and m.storage_path=j.source_storage_path
       where j.id=generation.parsing_job_id and j.attempt=generation.parsing_attempt
