@@ -112,10 +112,24 @@ def check(browser, bundle, micro):
           window.repo = new Progress.ApiLearningProgressRepository();
           await repo.hydrateBrowserAccount('first',['course']);
         }""")
-    page.evaluate("""async () => {
+    saved = page.evaluate("""async () => {
       repo.updateMaterialReadingState('first','course','chapter-1','article',{progress:82});
       await repo.flush();
+      return await repo.hydrateBrowserAccount('first',['course']);
     }""")
+    # A different article still shares the recent lesson. The stale tab must
+    # not move that position until the learner checks and confirms the merge.
+    conflict = peer.evaluate("""async () => {
+      repo.updateMaterialReadingState('first','course','chapter-2','other',{progress:27});
+      try { await repo.flush(); }
+      catch (error) { return error.code; }
+    }""")
+    require(conflict == 'course_activity_changed', 'stale visit did not report an activity conflict')
+    current = peer.evaluate("""async () => await repo.hydrateBrowserAccount('first',['course'])""")
+    require(current == saved and current[0]['recentLessonId'] == 'chapter-1'
+            and current[0]['materialStates']['article']['progress'] == 82
+            and 'other' not in current[0]['materialStates'], 'stale visit changed the saved activity')
+    # Separate explicit confirmation, using the activity just reviewed.
     peer.evaluate("""async () => {
       repo.updateMaterialReadingState('first','course','chapter-2','other',{progress:27});
       await repo.flush();

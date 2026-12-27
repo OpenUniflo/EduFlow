@@ -364,13 +364,39 @@ describe("GET /api/courses", () => {
     tableRows.curriculum_lessons.push({ course_id: "personal-publish", id: "personal-publish:lesson", chapter_id: "personal-publish:chapter", title: "Route", display_order: 0 });
     tableRows.curriculum_coverages.push({ course_id: "personal-publish", id: "personal-publish:coverage", lesson_id: "personal-publish:lesson", node_id: "route-knowledge", role: "assess", display_order: 0 });
     tableRows.course_target_knowledge.push({ course_id: "personal-publish", knowledge_id: "route-knowledge", required: true });
-    const membershipUpsert = vi.fn().mockResolvedValue({ data: null, error: null });
-    createServerSupabase.mockReturnValue({ from: (table: string) => table === "user_course_states" ? { upsert: membershipUpsert } : queryResult(tableRows[table] ?? [], table === "courses"), rpc: serverRpc });
+    const owner = { p_actor: "learner", p_course: "personal-publish" };
+    const memberships: Row[] = [];
+    const otherRpc = serverRpc.getMockImplementation()!;
+    serverRpc.mockImplementation((name: string, args: Row) => {
+      if (name === "personal_publication_stamp") {
+        expect(args).toEqual(owner);
+        return { data: "owner-source", error: null };
+      }
+      if (name !== "publish_personal_and_join") return otherRpc(name, args);
+      expect(args).toEqual({ ...owner, p_revision: "creator-draft-1", p_lifecycle: "draft",
+        p_stamp: "owner-source", p_gaps_reviewed: false });
+      const course = tableRows.courses.find(row => row.id === args.p_course && row.owner_user_id === args.p_actor)!;
+      course.lifecycle = "published";
+      course.generation_status = "ready";
+      memberships.push({ user_id: args.p_actor, course_id: args.p_course, is_active: true });
+      return { data: null, error: null };
+    });
+    const directWrite = vi.fn(() => { throw new Error("Unexpected direct write during personal publication"); });
+    createServerSupabase.mockReturnValue({
+      from: (table: string) => Object.assign(queryResult(tableRows[table] ?? []), {
+        update: directWrite, upsert: directWrite, insert: directWrite, delete: directWrite,
+      }),
+      rpc: serverRpc,
+    });
     const recorder = responseRecorder();
     await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "personal-publish", lifecycle: "published" } } as VercelRequest, recorder.response);
     expect(recorder.statusCode()).toBe(200);
     expect(tableRows.courses.find(row => row.id === "personal-publish")?.lifecycle).toBe("published");
-    expect(membershipUpsert).toHaveBeenCalledWith(expect.objectContaining({ user_id: "learner", course_id: "personal-publish", is_active: true }));
+    expect(memberships).toEqual([{ user_id: "learner", course_id: "personal-publish", is_active: true }]);
+    expect(directWrite).not.toHaveBeenCalled();
+    expect(serverRpc.mock.calls.map(([name]) => name)).toEqual([
+      "personal_publication_stamp", "course_assessment_readiness", "publish_personal_and_join",
+    ]);
     [tableRows.courses, tableRows.course_curricula, tableRows.curriculum_chapters, tableRows.curriculum_lessons, tableRows.curriculum_coverages, tableRows.course_target_knowledge].forEach((rows) => rows.pop());
   });
 });
