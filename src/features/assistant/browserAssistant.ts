@@ -17,7 +17,7 @@ import { readBrowserModelConfiguration, streamBrowserModel } from "@/shared/brow
 import type { AssistantContextSnapshot, AssistantSession, AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "./assistantContract";
 import type { AssistantGoalPlanResult, AssistantSendExtras, AssistantUIMessage, RuntimeValue } from "./AssistantRuntimeContext";
 import { buildBrowserGoalPlan, resolveBrowserGoal } from "./browserGoalPlanning";
-import { noMatchGoalPlan } from "@/features/course/goal/goalPlanning";
+import { noMatchGoalPlan, selectableGoalMatches } from "@/features/course/goal/goalPlanning";
 
 type Conversation = AssistantSession & { messages: AssistantUIMessage[] };
 type AccountConversations = { active: string | null; conversations: Record<string, Conversation> };
@@ -427,9 +427,15 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       });
     },
     async useExistingCourse(id, courseId) {
-      if (!planningCard(id).plan.matches.some(course => course.courseId === courseId) ||
-        applicationServices.courseRepository.getCourse(courseId)?.course.lifecycle !== "published") throw new Error("课程未加载。");
-      await applicationServices.learningProgressRepository.activateCourse(courseId);
+      const { plan, goalText } = planningCard(id);
+      const selected = selectableGoalMatches(plan).find(match => match.courseId === courseId);
+      const course = applicationServices.courseRepository.getCourse(courseId)?.course;
+      if (!selected || course?.lifecycle !== "published" || course.classScoped ||
+          (course.courseType ?? "standard") !== selected.courseType) throw new Error("课程不可用，请重新查找课程。");
+      const current = buildBrowserGoalPlan(goalText, plan.resolution.targetKnowledge.map(node => node.id));
+      if (!selectableGoalMatches(current).some(match => match.courseId === courseId && match.courseType === selected.courseType))
+        throw new Error("课程匹配范围已变化，请重新查找课程。");
+      await applicationServices.learningProgressRepository.activateCourse(courseId, session.userId);
       return courseId;
     },
     async prepareCourseBrief(input, context) {

@@ -70,6 +70,21 @@ export function resolveGoalToKnowledge(input: { goalText: string; visibleNodes: 
   return { status: "no_match", goalText, targetKnowledge: [], candidates: [], reason: "No validated Knowledge target is available for this Goal." };
 }
 
+/** A goal card offers a course, not a particular edition. A stored card can
+ * narrow a selection, never replace the current learner's readable catalog. */
+export function selectableGoalMatches(plan: GoalPlan): CourseMatch[] {
+  if (plan.resolution?.status !== "ready" || plan.prerequisiteCycleDetected || !Array.isArray(plan.matches)) return [];
+  const seen = new Set<string>(), repeated = new Set<string>();
+  for (const item of plan.matches) {
+    if (!item?.courseId) continue;
+    if (seen.has(item.courseId)) repeated.add(item.courseId);
+    seen.add(item.courseId);
+  }
+  return plan.matches.filter(item => item?.courseId && !repeated.has(item.courseId) &&
+    (item.courseType === "standard" || item.courseType === "personal") &&
+    (item.targetCoverage > 0 || item.requiredCoverage > 0));
+}
+
 export function noMatchGoalPlan(goalText: string, reason: string): GoalPlan {
   return {
     resolution: { status: "no_match", goalText: goalText.trim(), targetKnowledge: [], candidates: [], reason },

@@ -1,3 +1,4 @@
+import type { MaterialReadingWrite } from "./LearningProgressRepository";
 import { useSyncExternalStore } from "react";
 import type { UserCourseState, UserMaterialState, WorkflowLaunchContext } from "@/features/course/types";
 import { applicationServices } from "@/app/services/applicationServices";
@@ -28,8 +29,8 @@ export function updateMaterialState(userId: string, courseId: string, materialId
   learningProgressRepository.updateMaterialState(userId, courseId, materialId, state);
 }
 
-export function updateMaterialReadingState(userId: string, courseId: string, lessonId: string | undefined, materialId: string, state: Partial<UserMaterialState>) {
-  learningProgressRepository.updateMaterialReadingState(userId, courseId, lessonId, materialId, state);
+export function updateMaterialReadingState(userId: string, courseId: string, lessonId: string | undefined, materialId: string, state: Partial<UserMaterialState>, write?: MaterialReadingWrite) {
+  learningProgressRepository.updateMaterialReadingState(userId, courseId, lessonId, materialId, state, write);
 }
 
 export function workflowLaunchUrl(context: WorkflowLaunchContext, actionRunId?: string) {

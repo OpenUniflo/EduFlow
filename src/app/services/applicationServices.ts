@@ -62,8 +62,9 @@ if (browserFirstRelease) microLearningRepository.subscribe(() => {
   if (browserAccount) userKnowledgeRepository.hydrate(microLearningRepository.browserKnowledgeProjection());
 });
 const learnerStateService = new ApiLearnerStateService(refreshLearnerState, browserFirstRelease ? {
-  async startMaterial(courseId) {
-    if (browserAccount) await learningProgressRepository.activateCourse(courseId);
+  async startMaterial(courseId, expectedUserId) {
+    if (!browserAccount || browserAccount !== expectedUserId) throw new Error("账号已切换，请重新打开课程。");
+    await learningProgressRepository.activateCourse(courseId, expectedUserId);
     return { status: "started" };
   },
   inspectNavigation:coursePreviewEnabled ? undefined : async (courseId)=>getBrowserNavigation(courseId),

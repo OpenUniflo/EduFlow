@@ -82,7 +82,8 @@ begin
     or exists(select from public.micro_learning_paths p join public.courses c on c.id=p.course_id
       where p.class_edition and not c.class_scoped)
     then raise exception 'Class Micro access invariant failed'; end if;
-  foreach name in array array['platform_grant_times','assert_micro_context','require_micro_context',
+  foreach name in array array['record_course_activity','personal_publication_stamp','publish_personal_and_join',
+    'platform_grant_times','assert_micro_context','require_micro_context',
     'start_micro_for_route_v2','record_micro_step_attempt_v2','record_micro_step_completion_v2',
     'class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','micro_edition_match','practice_review_courses','review_submission_basis','start_practice','record_browser_assignment_review',
     'record_conversation_assignment_attempt','record_conversation_action_assignment_attempt','practice_tasks','practice_coverages','class_output_connections',
@@ -98,6 +99,15 @@ begin
       raise exception 'Incorrect API permissions for %',fn;
     end if;
   end loop;
+  if to_regprocedure('public.record_course_activity(uuid,text,text,text,text,text,text,text,text[])') is null
+    or to_regprocedure('public.personal_publication_stamp(uuid,text)') is null
+    or to_regprocedure('public.publish_personal_and_join(uuid,text,text,text,text,boolean)') is null
+    or exists(select from unnest(array['anon','authenticated','service_role']) role_name
+      cross join unnest(array['private.progress_source(uuid,text)'::regprocedure,
+        'private.reading_segments(text,text,jsonb)'::regprocedure,'private.check_recent_lesson()'::regprocedure,
+        'private.keep_issued_course(text,uuid)'::regprocedure,'private.unpinned_reading_source(text)'::regprocedure]) helper(id)
+      where has_function_privilege(role_name,helper.id,'EXECUTE'))
+    then raise exception 'Missing course activity command or unexpected direct helper access'; end if;
   if to_regprocedure('public.start_practice(uuid,text,text,uuid,text,uuid,uuid)') is null
     or to_regprocedure('public.record_browser_assignment_review(uuid,text,text,text,jsonb,text)') is null
     or exists(select from unnest(array['anon','authenticated','service_role']) role_name

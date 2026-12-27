@@ -6,11 +6,24 @@ import { pathToFileURL } from "node:url";
 import { programFor, relations } from "./relations.mjs";
 
 const transactional = new Set([
+  "user_course_states", "user_material_states",
   "user_knowledge_states", "knowledge_evidence", "micro_step_attempts", "user_micro_path_progress",
   "class_task_releases", "class_task_deliveries", "class_task_submissions",
   "learning_attempts", "performance_results", "assignment_ai_evaluations",
 ]);
 const membership = "api/_lib/courseMembership.ts";
+const activity = "record_course_activity";
+
+export function verifyActivityCommand(rows) {
+  const unknown = rows.filter(row => row.unresolved);
+  if (unknown.length)
+    throw Error("Unresolved Supabase RPC target. Review " + unknown.map(row => row.file + ":" + row.line).join(", "));
+  const commands = rows.filter(row => row.value === activity || row.alternatives?.includes(activity));
+  const [command] = commands;
+  if (commands.length !== 1 || command.file !== membership || command.owner !== "writeCourseMembership" ||
+      command.value !== activity)
+    throw Error("Expected one resolved course activity command in " + membership);
+}
 
 export function verifyWriters(rows) {
   const violations=[];
@@ -25,9 +38,6 @@ export function verifyWriters(rows) {
       if(table==="course_authoring_drafts" &&
         (file!=="api/_lib/courseDraftWrite.ts" || !["insert","update"].includes(operation)))
         violations.push(location+" outside course draft command");
-      if(table==="user_course_states" &&
-        (file!==membership || !["upsert","update"].includes(operation)))
-        violations.push(location+" outside membership command");
     }
   }
   if (violations.length) throw Error(violations.join("\n"));
@@ -64,8 +74,8 @@ export function verifyInventory(rows, registry=readFileSync(new URL("./sdk-write
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const files=execFileSync("git",["ls-files","-z","api","src"],{encoding:"utf8"})
     .split("\0").filter(f=>/\.tsx?$/.test(f) && !/\.(?:test|spec)\.|\/__tests__\//.test(f));
-  const rows=relations(programFor(files),files);
-  if (!rows.some(r=>r.file===membership && r.operation==="upsert" && r.tables.includes("user_course_states")))
-    throw Error("Expected membership command was not resolved");
+  const procedures = [];
+  const rows=relations(programFor(files),files,call=>procedures.push(call));
+  verifyActivityCommand(procedures);
   console.log("Verified direct SDK writes:",verifyInventory(rows));
 }

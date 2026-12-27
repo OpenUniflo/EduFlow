@@ -14,6 +14,8 @@ begin
   insert into public.courses(id,title,description,revision,lifecycle,author_user_id)
     values(course,'Sample','','1','published',teacher);
   insert into public.materials(course_id,id,display_order,title,material_type) values(course,'sample',0,'Sample','article');
+  insert into public.material_segments(course_id,material_id,id,display_order,title)
+    values(course,'sample','first',0,'Sample section');
   perform set_config('request.jwt.claim.sub',teacher::text,true);
   set local role authenticated;
   if not exists(select from public.courses where id=course) then raise exception 'Read path missing'; end if;

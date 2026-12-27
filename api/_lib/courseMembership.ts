@@ -1,3 +1,5 @@
+import { materialCourse } from "./materialSource.js";
+import { createServerSupabase } from "./supabase.js";
 import { routePointAccess } from "./practicePlacement.js";
 import { planCPreview } from "./planCPreview.js";
 import { readPersonalCourseRoute } from "./personalCourseRoute.js";
@@ -22,39 +24,50 @@ export async function requireCourseKnowledge(client: SupabaseClient, courseId: s
   if (!coverage) throw new ApiError(400, "knowledge_not_in_course", "Knowledge is not covered by this Course");
 }
 
-type MembershipAction = "activate" | "deactivate" | { action: "material"; recentLessonId?: string; updatedAt?: string };
+type Activity =
+  | { operation: "join" | "leave"; revision?: string }
+  | { operation: "open"; materialId: string; nodeId: string; segmentId?: string; revision?: string }
+  | { operation: "read"; materialId: string; segmentId: string; lessonId?: string; viewed?: string[]; revision?: string };
 
-// Goal selection reports whether it joined or resumed. Re-selecting an
-// active course must not refresh the activity timestamp.
-export function writeCourseMembership(client: SupabaseClient, userId: string, courseId: string, action: "select"): Promise<boolean>;
-export function writeCourseMembership(client: SupabaseClient, userId: string, courseId: string, action: MembershipAction): Promise<string>;
-export async function writeCourseMembership(client: SupabaseClient, userId: string, courseId: string, action: MembershipAction | "select") {
-  await requirePublishedCourse(client, courseId);
-  const updatedAt = (typeof action === "object" ? action.updatedAt : undefined) ?? new Date().toISOString();
-  const membership = { user_id: userId, course_id: courseId };
-  const activation = { is_active: true, updated_at: updatedAt };
-  const states = client.from("user_course_states");
-  if (action === "deactivate") {
-    const result = await states.update({ is_active: false, updated_at: updatedAt }).eq("user_id", userId).eq("course_id", courseId);
-    dataOrThrow(result.data, result.error, "Course membership deactivation");
-  } else if (action === "select") {
-    const inserted = await states.upsert({ ...membership, ...activation }, {
-      onConflict: "user_id,course_id", ignoreDuplicates: true
-    }).select("course_id");
-    if (dataOrThrow(inserted.data, inserted.error, "Join existing course")?.length) return true;
-    const resumed = await client.from("user_course_states").update(activation)
-      .match(membership).eq("is_active", false).select("course_id");
-    return Boolean(dataOrThrow(resumed.data, resumed.error, "Reactivate existing course")?.length);
-  } else {
-    const lesson = typeof action === "object" ? { recent_lesson_id: action.recentLessonId ?? null } : {};
-    const result = await states.upsert({ ...membership, ...activation, ...lesson });
-    dataOrThrow(result.data, result.error, "Course membership activation");
+type ActivityResult = {
+  userId: string;
+  courseId: string;
+  revision: string;
+  isActive: boolean;
+  changed: boolean;
+  updatedAt: string;
+  recentLessonId?: string;
+  materialStates: Record<string, unknown>;
+};
+
+const changedReading = () => new ApiError(409, "reading_edition_changed", "课程或资料版本已变化，请重新打开课程后继续阅读。");
+
+/** The session authorizes the course. The transaction checks its edition and
+ * exact material location again, then returns the durable membership facts. */
+export async function writeCourseMembership(client: SupabaseClient, userId: string, courseId: string, action: Activity) {
+  const course = await materialCourse(client, userId, courseId);
+  if (!course) throw new ApiError(404, "published_course_not_found", "课程未发布或已无法访问。");
+  if ((action.operation === "open" && planCPreview() || action.revision !== undefined) &&
+      action.revision !== course.revision) throw changedReading();
+  const opening = action.operation === "open";
+  const reading = action.operation === "read";
+  const { data, error } = await createServerSupabase().rpc("record_course_activity", {
+    p_actor: userId, p_course: courseId, p_operation: action.operation,
+    p_revision: reading && action.revision === undefined ? null : course.revision,
+    p_material: opening || reading ? action.materialId : null,
+    p_node: opening ? action.nodeId : null, p_segment: reading || opening ? action.segmentId ?? null : null,
+    p_lesson: reading ? action.lessonId ?? null : null, p_viewed: reading ? action.viewed ?? null : null,
+  });
+  if (error?.code === "PGRST202" && error.message.includes("public.record_course_activity("))
+    throw new ApiError(409, "course_activity_pending", "课程服务正在升级，请稍后重试。");
+  if (error?.code === "PT409") throw changedReading();
+  if (error?.code === "42501") throw new ApiError(404, "published_course_not_found", "课程未发布或已无法访问。");
+  if (error?.code === "P0002") {
+    if (action.operation === "leave") throw new ApiError(404, "course_membership_not_found", "未找到这门课的选课记录。");
+    throw new ApiError(404, "material_learning_unavailable", "这份资料在当前课程中不可用，请重新选择。");
   }
-  return updatedAt;
-}
-
-export function activateCourse(client: SupabaseClient, userId: string, courseId: string) {
-  return writeCourseMembership(client, userId, courseId, "activate");
+  if (error?.code === "22023") throw new ApiError(422, "invalid_material_progress", "阅读位置与课程资料不匹配，请重新打开资料。");
+  return dataOrThrow(data as ActivityResult, error, "Course activity");
 }
 
 /** Course-context learning is authorized only by the current selected route. */

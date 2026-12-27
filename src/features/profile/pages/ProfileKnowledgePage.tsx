@@ -9,9 +9,11 @@ import { buildPersonalKnowledgeGraph } from "@/features/profile/profileGraph";
 import type { PersonalKnowledgeNode } from "@/features/profile/types";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
+import { readingFailure } from "@/features/material/pages/readingPersistence";
 import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { defaultKnowledgeContextId, projectKnowledgeLearningResources, resolveKnowledgeLearningContext, type KnowledgeAssignmentResource, type KnowledgeMaterialResource } from "@/features/learning/resources/knowledgeLearningResources";
 import { KnowledgeContextSelector } from "@/features/learning/components/KnowledgeContextSelector";
 import { KnowledgeResourceActions } from "@/features/learning/components/KnowledgeResourceActions";
@@ -115,9 +117,15 @@ export function PersonalKnowledgeView({ session, onLogout, embedded = false }: {
   }
 
   async function openMaterial(node: PersonalKnowledgeNode, material: KnowledgeMaterialResource) {
-    await applicationServices.learnerStateService.startMaterial(material.courseId, material.materialId, node.id);
-    await refreshLearnerState(session.userId);
-    navigate(buildMaterialDeepLink({ courseId: material.courseId, materialId: material.materialId, segmentId: material.segmentId }));
+    try {
+      await applicationServices.learnerStateService.startMaterial(material.courseId, material.materialId, node.id, material.revision, session.userId, material.segmentId);
+      await refreshLearnerState(session.userId);
+    } catch (error) {
+      showToast(readingFailure(error, "open").message);
+      return;
+    }
+    navigate(buildMaterialDeepLink({ courseId: material.courseId, materialId: material.materialId, segmentId: material.segmentId,
+      edition: coursePreviewEnabled ? material.revision : undefined }));
   }
 
   async function openMicro(node: PersonalKnowledgeNode) {

@@ -19,7 +19,7 @@ export function programFor(files, hostFactory) {
   return ts.createProgram(files.map(f=>resolve(f)),options,hostFactory?.(options));
 }
 
-export function relations(program, files) {
+export function relations(program, files, onRpc) {
   const checker=program.getTypeChecker();
   const calls=[], callers=new Map(), escapes=new Set(), rows=[];
   const symbol=node=>{
@@ -58,7 +58,7 @@ export function relations(program, files) {
           callers.get(declaration).push(node);
         }
         const op=ts.isIdentifier(key)?key.text:undefined;
-        if(!op || methods.has(op) || op==="from" || ts.isIdentifier(expr)) calls.push(node);
+        if(!op || methods.has(op) || op==="from" || (onRpc && op==="rpc") || ts.isIdentifier(expr)) calls.push(node);
       }
     }
     ts.forEachChild(node,visit);
@@ -138,7 +138,14 @@ export function relations(program, files) {
   }
   for(const call of calls){
     const operation=method(call);
-    if(operation==="from") record(call,"from",call);
+    if(onRpc && operation==="rpc") {
+      const targets=options(call.arguments[0]);
+      const alternatives=[...new Set(targets.filter(name=>typeof name==="string"))].sort();
+      const unresolved=targets.includes(null) || !alternatives.length;
+      const fn=ts.findAncestor(call,ts.isFunctionLike);
+      onRpc({...location(call),owner:fn?.name?.getText(),alternatives,unresolved,
+        value:!unresolved && alternatives.length===1?alternatives[0]:null});
+    } else if(operation==="from") record(call,"from",call);
     else if(methods.has(operation)){
       const expr=unwrap(call.expression);
       const receiver=ts.isPropertyAccessExpression(expr)||ts.isElementAccessExpression(expr)

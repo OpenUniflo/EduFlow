@@ -11,7 +11,7 @@ import { assistantSessionScopeForPath } from './assistantSessionScope';
 import { AssistantSurface } from './components/EduFlowAssistant';
 
 export type AssistantSurfaceProps={context?:AssistantContext;contextLabel:string;children?:ReactNode;drawerOpen?:boolean;className?:string;locked?:boolean;ownedCapabilities?:readonly AssistantSurfaceCapability[]};
-type Registration={id:string;route:string;props:AssistantSurfaceProps};
+type Registration={id:string;route:string;props:AssistantSurfaceProps;dialogHost?:HTMLElement|null};
 const RegistrationContext=createContext<((registration:Registration|null,id:string)=>void)|null>(null);
 export const useAssistantRegistration=()=>useContext(RegistrationContext);
 
@@ -19,8 +19,13 @@ export function GlobalAssistantSurface({session,children,onUpdateCapabilities,fo
   // The portal target remains stable while its DOM host moves into/out of the native modal.
   // React therefore preserves the open panel and unsent composer instead of remounting them.
   const [portalContainer]=useState(()=>typeof document==='undefined'?null:document.createElement('div'));
-  useLayoutEffect(()=>{if(!portalContainer)return;(surfaceHost??document.body).appendChild(portalContainer);return()=>portalContainer.remove();},[surfaceHost,portalContainer]);
   const location=useLocation();const [registration,setRegistration]=useState<Registration|null>(null);
+  const host = surfaceHost ?? (registration?.route === location.pathname ? registration.dialogHost : null);
+  useLayoutEffect(() => {
+    if (!portalContainer) return;
+    (host ?? document.body).appendChild(portalContainer);
+    return () => portalContainer.remove();
+  }, [host, portalContainer]);
   const register=useCallback((next:Registration|null,id:string)=>setRegistration(current=>next??(current?.id===id?null:current)),[]);
   const fallback=useMemo<AssistantSurfaceProps>(()=>{
     return {contextLabel:'当前页面',context:{...fallbackAssistantContext(location.pathname,coursePreviewEnabled?location.search:undefined),userRole:session.role,capabilities:session.capabilities}};

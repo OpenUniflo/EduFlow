@@ -1,18 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { activateCourse, writeCourseMembership, requireCourseKnowledge, requirePublishedCourse } from "./courseMembership";
+import { writeCourseMembership, requireCourseKnowledge, requirePublishedCourse } from "./courseMembership";
 
-function client(input: { lifecycle?: string; classScoped?: boolean; covered?: boolean } = {}) {
-  const upsert = vi.fn(async () => ({ data: null, error: null }));
+const server = vi.hoisted(() => vi.fn());
+vi.mock("./supabase.js", () => ({ createServerSupabase: server }));
+
+function client(input: { lifecycle?: string; classScoped?: boolean; covered?: boolean; active?: boolean } = {}) {
+  let active = input.active;
+  let recentLessonId: string | undefined;
+  const command = vi.fn(async (args:Record<string, string>) => {
+    const changed = active !== (args.p_operation !== "leave");
+    active = args.p_operation !== "leave";
+    if (args.p_lesson) recentLessonId = args.p_lesson;
+    return { data: { userId:args.p_actor, courseId:args.p_course, revision:"r1", isActive:active, changed,
+      recentLessonId, updatedAt:"2026-01-12T10:00:00.000Z", materialStates:{} }, error:null };
+  });
+  server.mockReturnValue({rpc:(name:string,args:Record<string,string>)=>{
+    if(name==="platform_course_editions")return {data:[],error:null};
+    expect(name).toBe("record_course_activity");
+    return command(args);
+  }});
   const fake = {
     from(table: string) {
-      if (table === "user_course_states") return { upsert };
-      const row = table === "courses" ? (input.lifecycle ? { id: "course", lifecycle: input.lifecycle, class_scoped: input.classScoped ?? false } : null) : (input.covered ? { id: "coverage" } : null);
+      if (table !== "courses" && table !== "curriculum_coverages") throw Error("Unexpected direct table access");
+      const row = table === "courses" ? (input.lifecycle ? { id: "course", revision:"r1", course_type:"standard",
+        lifecycle: input.lifecycle, class_scoped: input.classScoped ?? false } : null) : (input.covered ? { id: "coverage" } : null);
       const chain = { eq: () => chain, limit: () => chain, maybeSingle: async () => ({ data: row, error: null }) };
       return { select: () => chain };
     }
   } as unknown as SupabaseClient;
-  return { fake, upsert };
+  return { fake, command };
 }
 
 describe("Course membership server boundary", () => {
@@ -25,63 +42,44 @@ describe("Course membership server boundary", () => {
     await expect(requireCourseKnowledge(client({ lifecycle: "published", covered: false }).fake, "course", "knowledge")).rejects.toMatchObject({ status: 400 });
   });
   it("activates membership without deleting any progress row", async () => {
-    const { fake, upsert } = client({ lifecycle: "published" });
-    await activateCourse(fake, "user", "course");
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ user_id: "user", course_id: "course", is_active: true }));
+    const { fake, command } = client({ lifecycle: "published" });
+    expect(await writeCourseMembership(fake, "user", "course", {operation:"join"})).toMatchObject({isActive:true});
+    expect(command).toHaveBeenCalledWith(expect.objectContaining({ p_actor:"user", p_course:"course", p_operation:"join", p_revision:"r1" }));
   });
   it("rejects all membership changes when the course is no longer published", async () => {
-    const operations = [
-      (db: SupabaseClient) => activateCourse(db, "u", "c"),
-      (db: SupabaseClient) => writeCourseMembership(db, "u", "c", "deactivate"),
-      (db: SupabaseClient) => writeCourseMembership(db, "u", "c", "select"),
-      (db: SupabaseClient) => writeCourseMembership(db, "u", "c", { action: "material" }),
-    ];
-    for (const operation of operations) {
-      const { fake, upsert } = client({ lifecycle: "draft" });
-      const result = operation(fake);
-      await expect(result).rejects.toMatchObject({ status: 404, code: "published_course_not_found" });
-      expect(upsert).not.toHaveBeenCalled();
-      const scoped = client({ lifecycle: "draft", classScoped: true });
-      await expect(operation(scoped.fake)).rejects.toMatchObject({ status: 404 });
-      expect(scoped.upsert).not.toHaveBeenCalled();
-    }
-  });
-  it("reports a change only for a new or resumed course selection", async () => {
-    const scope = { user_id: "learner", course_id: "course" };
-    for (const previous of [undefined, false, true]) {
-      const rows = (changed: boolean) => ({ data: changed ? [{ course_id: "course" }] : [], error: null });
-      const chain = {
-        match: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
-        select: vi.fn(async () => rows(previous === false)),
-      };
-      const upsert = vi.fn(() => ({ select: async () => rows(previous === undefined) }));
-      const update = vi.fn(() => chain);
-      const { fake } = client({ lifecycle: "published" });
-      const db = { from: (table: string) => table === "user_course_states" ? { upsert, update } : fake.from(table) } as SupabaseClient;
-      expect(await writeCourseMembership(db, "learner", "course", "select")).toBe(previous !== true);
-      expect(upsert).toHaveBeenCalledWith({ ...scope, is_active: true, updated_at: expect.any(String) },
-        { onConflict: "user_id,course_id", ignoreDuplicates: true });
-      expect(update).toHaveBeenCalledTimes(previous === undefined ? 0 : 1);
-      if (previous !== undefined) {
-        expect(update).toHaveBeenCalledWith({ is_active: true, updated_at: expect.any(String) });
-        expect(chain.match).toHaveBeenCalledWith(scope);
-        expect(chain.eq).toHaveBeenCalledWith("is_active", false);
+    for (const action of [{operation:"join"}, {operation:"leave"},
+      {operation:"open", materialId:"m", nodeId:"n"}, {operation:"read", materialId:"m", segmentId:"s"}] as const) {
+      for (const scope of [{lifecycle:"draft"},{lifecycle:"draft", classScoped:true},{lifecycle:"published", classScoped:true}]) {
+        const {fake,command}=client(scope);
+        await expect(writeCourseMembership(fake, "u", "course", action)).rejects.toMatchObject({status:404, code:"published_course_not_found"});
+        expect(command).not.toHaveBeenCalled();
       }
     }
   });
+  it("reports a change only for a new or resumed course selection", async () => {
+    for(const previous of [undefined, false, true]) {
+      const {fake,command}=client({lifecycle:"published",active:previous});
+      const select=()=>writeCourseMembership(fake,"learner","course",{operation:"join"});
+      expect((await select()).changed).toBe(previous!==true);
+      expect(command).toHaveBeenCalledOnce();
+      expect(command).toHaveBeenCalledWith({p_actor:"learner",p_course:"course",p_revision:"r1",p_operation:"join",
+        p_material:null,p_node:null,p_segment:null,p_lesson:null,p_viewed:null});
+      expect((await select()).changed).toBe(false);
+    }
+  });
   it("scopes exit to one membership without clearing the last material lesson", async () => {
-    const { fake, upsert } = client({ lifecycle: "published" });
-    const updatedAt = "2026-01-12T10:00:00.000Z";
-    expect(await writeCourseMembership(fake, "learner", "course", {
-      action: "material", recentLessonId: "lesson", updatedAt
-    })).toBe(updatedAt);
-    expect(upsert).toHaveBeenCalledWith({ user_id: "learner", course_id: "course", is_active: true,
-      recent_lesson_id: "lesson", updated_at: updatedAt });
-    const chain = { eq: vi.fn().mockReturnThis(), data: null, error: null };
-    const update = vi.fn(() => chain);
-    const db = { from: (table: string) => table === "user_course_states" ? { update } : fake.from(table) } as SupabaseClient;
-    await writeCourseMembership(db, "learner", "course", "deactivate");
-    expect(update).toHaveBeenCalledWith({ is_active: false, updated_at: expect.any(String) });
-    expect(chain.eq.mock.calls).toEqual([["user_id", "learner"], ["course_id", "course"]]);
+    const {fake,command}=client({lifecycle:"published"});
+    const read={operation:"read",materialId:"article",segmentId:"page",lessonId:"lesson"} as const;
+    await expect(writeCourseMembership(fake,"learner","course",{...read,viewed:["page"],revision:"r0"}))
+      .rejects.toMatchObject({status:409,code:"reading_edition_changed"});
+    expect(command).not.toHaveBeenCalled();
+    expect((await writeCourseMembership(fake,"learner","course",{...read,viewed:["page"],revision:"r1"})).updatedAt)
+      .toBe("2026-01-12T10:00:00.000Z");
+    expect(command).toHaveBeenCalledWith({p_actor:"learner",p_course:"course",p_revision:"r1",p_operation:"read",
+      p_material:"article",p_node:null,p_segment:"page",p_lesson:"lesson",p_viewed:["page"]});
+    expect(await writeCourseMembership(fake,"learner","course",{operation:"leave"}))
+      .toMatchObject({isActive:false,recentLessonId:"lesson"});
+    expect(command).toHaveBeenLastCalledWith({p_actor:"learner",p_course:"course",p_revision:"r1",p_operation:"leave",
+      p_material:null,p_node:null,p_segment:null,p_lesson:null,p_viewed:null});
   });
 });

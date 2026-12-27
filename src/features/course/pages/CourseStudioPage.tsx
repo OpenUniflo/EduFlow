@@ -39,6 +39,7 @@ import { useOptionalUserCourseState } from "@/features/learning/progress/progres
 import type { AssignmentContext, CourseAssignment, CourseChapterProjection, CourseSkillTreeNode } from "@/features/course/types";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
+import { readingFailure } from "@/features/material/pages/readingPersistence";
 import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
 import { sortMaterials } from "@/features/material/materialOrdering";
 import { canDesignCourse, canUseCourseDesignFeatures } from "@/features/auth/capabilities";
@@ -315,7 +316,20 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   function selectKnowledge(node: CourseSkillTreeNode) { selectAnchor({ kind: "knowledge", id: node.id }); }
   const selectedMicroLesson = selectedNode ? microLearningProvider?.getLesson(selectedNode.id, { courseId: runtime?.course.id }) : null;
   async function launchMicroLearning(nodeId:string){if(!runtime||personalDraftPreview||courseSkillTreeNodes.find(node=>node.id===nodeId)?.status === "locked"||!microLearningProvider?.getLesson(nodeId,{courseId:runtime.course.id}))return;const target=createMicroLearningNavigation(nodeId,{courseId:runtime.course.id,returnTo:`${location.pathname}${location.search}`});navigate(target.to,{state:target.state});}
-  async function launchMaterialLearning(nodeId:string,materialId:string){if(!runtime||personalDraftPreview)return;if(session && courseSkillTreeNodes.find(node=>node.id===nodeId)?.status !== "locked"){await applicationServices.learnerStateService.startMaterial(runtime.course.id,materialId,nodeId);if (!browserFirstRelease) await refreshLearnerState(session.userId);}navigate(materialLink(materialId));}
+  async function launchMaterialLearning(nodeId:string,materialId:string) {
+    if(!runtime || personalDraftPreview)return;
+    if(executionEnabled && session && courseSkillTreeNodes.find(node=>node.id===nodeId)?.status !== "locked") {
+      try {
+        await applicationServices.learnerStateService.startMaterial(runtime.course.id,materialId,nodeId,runtime.revision,session.userId,
+          selectedNode?.materialContexts.find(context => context.materialId === materialId)?.primarySegmentId);
+        if (!browserFirstRelease) await refreshLearnerState(session.userId);
+      } catch (error) {
+        setDesignActionNotice(readingFailure(error, "open").message);
+        return;
+      }
+    }
+    navigate(materialLink(materialId));
+  }
   function switchMode() { setMode((current) => current === "knowledge" ? "assignment" : "knowledge"); setActiveAssignmentId(null); setDrawerTab("detail"); }
 
   function updateAuthoringDraft(update: (state: CourseAuthoringDraftState) => CourseAuthoringDraftState) {
@@ -597,7 +611,8 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   function materialLink(materialId: string, node = selectedNode) {
     const segmentId = node?.materialContexts.find((context) => context.materialId === materialId)?.primarySegmentId
       ?? userCourseState?.materialStates[materialId]?.recentSegmentId;
-    const link = buildMaterialDeepLink({ courseId: runtime!.course.id, materialId, segmentId });
+    const link = buildMaterialDeepLink({ courseId: runtime!.course.id, materialId, segmentId,
+      edition: coursePreviewEnabled && !designEnabled ? runtime!.revision : undefined });
     if (!designEnabled) return link;
     return `${link}${link.includes("?") ? "&" : "?"}experience=design`;
   }

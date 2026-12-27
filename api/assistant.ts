@@ -24,6 +24,7 @@ import { directoryContext } from "./_lib/directoryContext.js";
 import { assistantMentions } from "./_lib/assistantMentions.js";
 import { readAssistantClasswork } from "./_lib/assistantClassroom.js";
 import { createServerSupabase, createUserSupabase } from "./_lib/supabase.js";
+import { selectableGoalMatches } from "../src/features/course/goal/goalPlanning.js";
 import { goalPlanSummary, planLearningGoal, useExistingCourse } from "./_lib/goalPlanningService.js";
 import { isGoalLanguageProviderUnavailable, resolveGoalLanguage } from "./_lib/goalLanguageAdapter.js";
 import { resolveGoalPlan } from "./_lib/goalPlanResolution.js";
@@ -626,7 +627,12 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     }
     if (body.action === "use-existing-course") {
       if (typeof body.courseId !== "string" || !body.courseId.trim()) throw new ApiError(400, "course_id_required", "courseId is required");
-      const selection = await useExistingCourse(client, user, { goalText: snapshot.goalText, courseId: body.courseId.trim(), candidateKnowledgeIds: targetIds(snapshot) });
+      const courseId = body.courseId.trim();
+      const selected = selectableGoalMatches(snapshot.plan).find(match => match.courseId === courseId);
+      if (!selected) throw new ApiError(409, "course_selection_changed", "所选课程不在原规划中，请重新查找课程。");
+      const selection = await useExistingCourse(client, user, {
+        goalText: snapshot.goalText, courseId, courseType: selected.courseType, candidateKnowledgeIds: targetIds(snapshot)
+      });
       const summary = selection.changed ? `已将「${selection.match.courseTitle}」加入我的课程。` : `可继续学习「${selection.match.courseTitle}」。`;
       if (selection.changed) await persistAssistantExchange(client, sessionId, trace.turnId, `使用现有课程：${selection.match.courseTitle}`, summary, context, undefined, "action");
       json(response, 200, { sessionId, courseId: selection.courseId, assistantMessage: summary });

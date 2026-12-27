@@ -14,9 +14,11 @@ export type KnowledgeMaterialEntry = {
   role: MaterialKnowledgeCoverageRole;
 };
 
-export function buildMaterialDeepLink(input: { courseId: string; materialId: string; segmentId?: string }) {
-  const query = input.segmentId ? `?${new URLSearchParams({ segment: input.segmentId }).toString()}` : "";
-  return `/courses/${input.courseId}/materials/${input.materialId}${query}`;
+export function buildMaterialDeepLink(input: { courseId: string; materialId: string; segmentId?: string; edition?: string }) {
+  const query = new URLSearchParams();
+  if (input.segmentId) query.set("segment", input.segmentId);
+  if (input.edition) query.set("edition", input.edition);
+  return `/courses/${input.courseId}/materials/${input.materialId}${query.size ? "?" + query : ""}`;
 }
 
 export function resolveInitialMaterialSegment(input: { segmentIds: string[]; requestedSegmentId?: string | null; recentSegmentId?: string }) {

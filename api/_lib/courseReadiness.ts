@@ -11,7 +11,9 @@ import { ApiError } from "./http.js";
 import { createJsonGenerationClient } from "./llm.js";
 import { dataOrThrow } from "./query.js";
 
-export function microEditConflict(message:string) {
+export function courseEditConflict(message:string) {
+  if (message==="reading_source_required") return new ApiError(409,"reading_source_required",
+    "已有阅读记录无法关联原版。请保留已读资料、段落和课时后再发布。");
   const reason = message==="micro_active_grant"
     ? "班级或课程行动仍在使用这条小练习，无法归档。请保留原路径并单独添加补充内容。"
     : message==="micro_version_in_use" ? "该小练习已被使用，请创建新版以保留学习记录。"
@@ -53,7 +55,7 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
     if(result.error?.code==="42501")throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
     if(result.error?.code==="40001")throw new ApiError(409,"copy_changed","副本、来源许可或受众已变更，请重新核对。");
     if (replacementRevision !== undefined && result.error?.code === "PT409")
-      throw microEditConflict(result.error.message);
+      throw courseEditConflict(result.error.message);
     if (replacementRevision !== undefined && result.error?.code === "23503")
       throw new ApiError(409,"resources_in_use","这份草稿会替换已有证据或课程活动引用的资源，请保留原路径，通过资源审核补充新的活动。");
     const page = dataOrThrow(result.data as Item[]|null,result.error,"课程资源检查");

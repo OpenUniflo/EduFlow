@@ -1,7 +1,7 @@
-import { canPersistReading, scheduleReadingSave } from "./readingPersistence";
+import { canPersistReading, readingFailure, scheduleReadingSave } from "./readingPersistence";
 import { resolveMicroLearningReturnTarget } from "@/features/learning/micro/microLearning";
 import { ArrowLeft, ArrowRight, Check, Send, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MockSession } from "@/features/auth/types";
 import { matchesPublishedEdition, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
@@ -50,6 +50,9 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [activeAssignmentId, setActiveAssignmentId] = useState<string | null>(null);
+  const taskTitle = useId();
+  const taskDialog = useRef<HTMLDialogElement>(null);
+  const [dialogHost, setDialogHost] = useState<HTMLDivElement | null>(null);
   const [experience, setExperience] = useState<"learn" | "design">(() => searchParams.get("experience") === "design" && canDesignCourse(session) ? "design" : "learn");
   const [draftSegments, setDraftSegments] = useState(material.segments);
   const [undoSegments, setUndoSegments] = useState(material.segments);
@@ -58,6 +61,8 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
   const [assistantPreview, setAssistantPreview] = useState<LessonAssistantResult | null>(null);
   const renderedMaterial = useMemo(() => ({ ...material, segments: draftSegments }), [draftSegments, material]);
   const [visiblePdfSegment, setVisiblePdfSegment] = useState<string>();
+  const [readingProblem, setReadingProblem] = useState<ReturnType<typeof readingFailure>>();
+  const [retryReading, setRetryReading] = useState(0);
   const viewedSegmentIdsRef = useRef(new Set(savedState?.viewedSegmentIds ?? savedState?.completedSegmentIds ?? []));
 
   const replaceSegmentQuery = useCallback((segmentId: string) => {
@@ -82,6 +87,18 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
   }, [access, editableKnowledgeRepository, effectiveKnowledgeId, governance, knowledgeContextState.pinnedKnowledgeId, material.id, projection, runtime]);
   const knowledgeAssignmentContexts = useMemo(() => buildKnowledgeAssignmentContexts(runtime, effectiveKnowledgeId, userState), [effectiveKnowledgeId, runtime, userState]);
   const activeAssignment = knowledgeAssignmentContexts.find((context) => context.assignmentId === activeAssignmentId) ?? null;
+  useLayoutEffect(() => {
+    const dialog = taskDialog.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [activeAssignment?.assignment.id]);
+
+  function closeTask() {
+    taskDialog.current?.close();
+    setActiveAssignmentId(null);
+  }
+
   const orderedSegments = useMemo(() => sortMaterialSegments(renderedMaterial), [renderedMaterial]);
   const activeIndex = orderedSegments.findIndex((segment) => segment.id === reader.activeSegmentId);
   const contextualCoverage = selectPrimaryCurriculumCoverage(
@@ -103,15 +120,22 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
         !canPersistReading(runtime.course.lifecycle, experience, Boolean(draftState), material.id)) return;
     if (material.type === "pdf" && visiblePdfSegment !== reader.activeSegmentId) return;
     viewedSegmentIdsRef.current.add(reader.activeSegmentId);
-    return scheduleReadingSave(() => {
+    let live = true;
+    const cancel = scheduleReadingSave(() => {
       const viewedSegmentIds = orderedSegments.map((segment) => segment.id).filter((id) => viewedSegmentIdsRef.current.has(id));
       updateMaterialReadingState(session.userId, runtime.course.id, lesson?.id, material.id, {
         recentSegmentId: reader.activeSegmentId,
         viewedSegmentIds,
         progress: Math.round((viewedSegmentIds.length / Math.max(1, material.segments.length)) * 100)
+      }, {
+        revision: runtime.revision,
+        report(error) {
+          if (live) setReadingProblem(error ? readingFailure(error, "read") : undefined);
+        },
       });
     }, PERSIST_DELAY_MS);
-  }, [draftState, experience, lesson, material, orderedSegments, reader.activeSegmentId, runtime.course.id, runtime.course.lifecycle, session, visiblePdfSegment]);
+    return () => { live = false; cancel(); };
+  }, [draftState, experience, lesson, material, orderedSegments, reader.activeSegmentId, runtime.course.id, runtime.course.lifecycle, runtime.revision, session, visiblePdfSegment, retryReading]);
 
   useEffect(() => {
     if (activeAssignmentId && !knowledgeAssignmentContexts.some((context) => context.assignmentId === activeAssignmentId)) setActiveAssignmentId(null);
@@ -129,11 +153,11 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
 
   const lessonAssistantActions = lessonAssistantProvider?.listActions(material) ?? [];
   const designEnabled = experience === "design" && canDesignCourse(session);
+  const readingPublished = !visit?.design && canPersistReading(runtime.course.lifecycle, experience, Boolean(draftState), material.id);
   const assistantContext = session ? {workspace:"material" as const,experienceMode:experience,userRole:session.role,capabilities:session.capabilities,courseId:runtime.course.id,lessonId:lesson?.id,materialId:material.id,segmentId:reader.activeSegmentId,knowledgeId:effectiveKnowledgeId??undefined,
     ...(activeAssignment ? {
       assignmentId: activeAssignment.assignment.id,
-      revision: !visit?.design && canPersistReading(runtime.course.lifecycle, experience, Boolean(draftState), material.id)
-        ? visit?.edition : undefined,
+      revision: readingPublished ? visit?.edition : undefined,
     } : {}),
   } : undefined;
 
@@ -153,13 +177,43 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
       {canDesignCourse(session) ? <ExperienceModeToggle value={experience} onChange={setExperience} /> : null}
     </header>
 
+    {readingProblem && <div role="alert" className="atlas-toast">
+      {readingProblem.message} {readingProblem.retry
+        ? <button type="button" onClick={() => setRetryReading(value => value + 1)}>重试保存</button>
+        : <button type="button" onClick={() => navigate(`/courses/${runtime.course.id}`)}>返回课程</button>}
+    </div>}
     <MaterialOutline material={renderedMaterial} activeSegmentId={reader.activeSegmentId} collapsed={leftCollapsed} onToggle={() => setLeftCollapsed((value) => !value)} onSelect={(segmentId) => reader.navigateToSegment(segmentId, "outline", "smooth")} />
     <MaterialRenderer visit={visit} onViewedSegment={setVisiblePdfSegment} material={renderedMaterial} activeSegmentId={reader.activeSegmentId} zoom={zoom} navigationRequest={reader.navigationRequest} onVisibleSegmentChange={reader.observeSegment} onNavigationSettled={reader.settleNavigation} />
     <MaterialKnowledgeContext projection={projection} selectedKnowledgeId={knowledgeContextState.selectedKnowledgeId} pinnedKnowledgeId={knowledgeContextState.pinnedKnowledgeId} effectiveKnowledge={effectiveKnowledge} knowledgeAssignmentContexts={knowledgeAssignmentContexts} collapsed={rightCollapsed} onToggle={() => setRightCollapsed((value) => !value)} onSelect={(nodeId) => dispatchKnowledgeContext({ type: "select", nodeId })} onTogglePin={() => dispatchKnowledgeContext(knowledgeContextState.pinnedKnowledgeId ? { type: "unpin", currentPagePrimaryKnowledgeId } : { type: "pin" })} onAssignment={setActiveAssignmentId} />
     <MaterialControls current={activeIndex + 1} total={draftSegments.length} zoom={zoom} onZoom={setZoom} onFit={() => setZoom(1)} onPrevious={() => previous && reader.navigateToSegment(previous.id, "previous", "smooth")} onNext={() => next && reader.navigateToSegment(next.id, "next", "smooth")} />
-    <EduFlowAssistant className="lesson-design-assistant" context={assistantContext} locked={!session} contextLabel={effectiveKnowledge?.title??material.title}>{designEnabled?<><p className="lesson-assistant-note">{assistantNote}</p><div className="course-design-assistant-actions">{lessonAssistantProvider?lessonAssistantActions.map((action)=><button key={action.id} onClick={()=>{const result=lessonAssistantProvider.resolveAction(material,action.id);setAssistantPreview(result);setAssistantNote(result.message);}}>{action.label}</button>):null}</div>{assistantPreview?.mutation?<div className="lesson-assistant-preview"><strong>修改预览</strong><span>{assistantPreview.mutation.segment.title}</span><p>{assistantPreview.mutation.segment.content?.lead}</p><button onClick={applyAssistantPreview}>应用修改</button></div>:null}{lessonAssistantProvider?<><div className="course-design-assistant-input"><input value={assistantInput} onChange={(event)=>setAssistantInput(event.target.value)} onKeyDown={(event)=>{if(event.key==="Enter"&&assistantInput.trim()){const result=lessonAssistantProvider.resolveText(material,assistantInput);setAssistantPreview(result);setAssistantNote(result.message);}}} placeholder="描述你想怎样修改课件…"/><button onClick={()=>{if(!assistantInput.trim())return;const result=lessonAssistantProvider.resolveText(material,assistantInput);setAssistantPreview(result);setAssistantNote(result.message);}} aria-label="发送课件修改要求"><Send size={15}/></button></div><button className="lesson-assistant-undo" onClick={()=>{setDraftSegments(undoSegments);setAssistantNote("已撤销本次修改。");setAssistantPreview(null);}}>撤销本次修改</button><small className="lesson-assistant-footnote">专用设计助手 · 预览 / 校验 / 应用 / 撤销</small></>:null}</>:undefined}</EduFlowAssistant>
+    <EduFlowAssistant className="lesson-design-assistant" dialogHost={activeAssignment ? dialogHost : null} context={assistantContext} locked={!session} contextLabel={activeAssignment?.assignment.title ?? effectiveKnowledge?.title ?? material.title}>{designEnabled?<><p className="lesson-assistant-note">{assistantNote}</p><div className="course-design-assistant-actions">{lessonAssistantProvider?lessonAssistantActions.map((action)=><button key={action.id} onClick={()=>{const result=lessonAssistantProvider.resolveAction(material,action.id);setAssistantPreview(result);setAssistantNote(result.message);}}>{action.label}</button>):null}</div>{assistantPreview?.mutation?<div className="lesson-assistant-preview"><strong>修改预览</strong><span>{assistantPreview.mutation.segment.title}</span><p>{assistantPreview.mutation.segment.content?.lead}</p><button onClick={applyAssistantPreview}>应用修改</button></div>:null}{lessonAssistantProvider?<><div className="course-design-assistant-input"><input value={assistantInput} onChange={(event)=>setAssistantInput(event.target.value)} onKeyDown={(event)=>{if(event.key==="Enter"&&assistantInput.trim()){const result=lessonAssistantProvider.resolveText(material,assistantInput);setAssistantPreview(result);setAssistantNote(result.message);}}} placeholder="描述你想怎样修改课件…"/><button onClick={()=>{if(!assistantInput.trim())return;const result=lessonAssistantProvider.resolveText(material,assistantInput);setAssistantPreview(result);setAssistantNote(result.message);}} aria-label="发送课件修改要求"><Send size={15}/></button></div><button className="lesson-assistant-undo" onClick={()=>{setDraftSegments(undoSegments);setAssistantNote("已撤销本次修改。");setAssistantPreview(null);}}>撤销本次修改</button><small className="lesson-assistant-footnote">专用设计助手 · 预览 / 校验 / 应用 / 撤销</small></>:null}</>:undefined}</EduFlowAssistant>
 
-    {activeAssignment ? <div className="atlas-workflow-modal" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveAssignmentId(null); }}><article className="atlas-workflow-modal-card glass-v2"><button className="atlas-modal-close" onClick={() => setActiveAssignmentId(null)} aria-label="关闭实践任务详情"><X size={18} /></button><span className="atlas-kicker">实践任务</span><h2>{activeAssignment.assignment.title}</h2><p>{activeAssignment.assignment.description}</p>{activeAssignment.assignment.inheritedOutputs?.length ? <section><h3>已继承成果</h3>{activeAssignment.assignment.inheritedOutputs.map((item)=><div key={item}><Check size={13}/>{item}</div>)}</section>:null}<section><h3>任务要求</h3>{activeAssignment.assignment.requirements.map((requirement) => <div key={requirement}><Check size={13} />{requirement}</div>)}</section><section><h3>预期成果</h3><p>{activeAssignment.assignment.expectedOutput}</p></section><div className="atlas-modal-actions"><button className="atlas-secondary" onClick={() => setActiveAssignmentId(null)}>关闭</button><button className="atlas-primary" onClick={() => navigate(`/courses/${runtime.course.id}/assignments/${activeAssignment.assignment.id}`)}>进入实践任务 <ArrowRight size={15} /></button></div></article></div> : null}
+    {activeAssignment ? <dialog className="atlas-workflow-modal" ref={taskDialog} aria-labelledby={taskTitle}
+      onCancel={event => { event.preventDefault(); closeTask(); }}
+      onClick={event => { if (event.target === event.currentTarget) closeTask(); }}>
+      <article className="atlas-workflow-modal-card glass-v2">
+        <button type="button" className="atlas-modal-close" onClick={closeTask} aria-label="关闭实践任务详情"><X size={17} /></button>
+        <span className="atlas-kicker">实践任务</span>
+        <h2 id={taskTitle}>{activeAssignment.assignment.title}</h2>
+        <p>{activeAssignment.assignment.description}</p>
+        {activeAssignment.assignment.inheritedOutputs?.length ? <section>
+          <h3>已继承成果</h3>
+          {activeAssignment.assignment.inheritedOutputs.map(item => <div key={item}><Check size={13}/>{item}</div>)}
+        </section> : null}
+        <section><h3>任务要求</h3>
+          {activeAssignment.assignment.requirements.map(requirement => <div key={requirement}><Check size={13}/>{requirement}</div>)}
+        </section>
+        <section><h3>预期成果</h3><p>{activeAssignment.assignment.expectedOutput}</p></section>
+        <div className="atlas-modal-actions">
+          <button type="button" className="atlas-secondary" onClick={closeTask}>关闭</button>
+          {readingPublished && <button type="button" className="atlas-primary" onClick={() => {
+            const destination = `/courses/${runtime.course.id}/assignments/${activeAssignment.assignment.id}`;
+            navigate(visit ? destination + "?" + new URLSearchParams({ edition: visit.edition }) : destination);
+          }}>进入实践任务 <ArrowRight size={15} /></button>}
+        </div>
+      </article>
+      <div ref={setDialogHost} className="atlas-task-assistant-host"/>
+    </dialog> : null}
   </main>;
 }
 

@@ -498,10 +498,19 @@ try {
     assignmentStates: { [content.progressAssignmentId]: { assignmentId: content.progressAssignmentId, status: "submitted", progress: 75 } },
     materialStates: {}
   };
-  assertStatus(await invoke(progressHandler, "PUT", adminUser.token, progressBody), 200, "progress write");
+  assertStatus(await invoke(progressHandler, "PUT", adminUser.token, progressBody), 403, "forged progress owner denial");
+  assertStatus(await invoke(progressHandler, "PUT", adminUser.token, { ...progressBody, userId: adminUser.user.id }), 400, "empty reading denial");
+  const joined = await invoke(progressHandler, "POST", adminUser.token, {
+    action: "activate-course", courseId: progressBody.courseId, expectedUserId: adminUser.user.id,
+  });
+  assertStatus(joined, 200, "join published course");
+  assert.equal(joined.body.state.userId, adminUser.user.id);
+  assert.equal(joined.body.state.isActive, true);
   const adminProgress = await invoke(progressHandler, "GET", adminUser.token);
   assertStatus(adminProgress, 200, "progress read");
   assert.equal(adminProgress.body.courseStates[0].userId, adminUser.user.id, "server must ignore a forged userId");
+  assert.ok(adminProgress.body.courseStates.some((state: any) =>
+    state.userId === adminUser.user.id && state.courseId === progressBody.courseId && state.isActive), "confirmed membership readback");
   const ordinaryProgress = await invoke(progressHandler, "GET", ordinaryUser.token);
   assertStatus(ordinaryProgress, 200, "second-user progress read");
   assert.ok(ordinaryProgress.body.courseStates.every((item: any) => item.userId === ordinaryUser.user.id), "manual acceptance must not expose another learner's progress");

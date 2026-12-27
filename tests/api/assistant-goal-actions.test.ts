@@ -255,7 +255,10 @@ describe("Assistant structured Goal actions", () => {
     const db = database(); const planningMessageId = seedPlanningMessage(db);
     const result = await request(db, { action: "use-existing-course", planningMessageId, courseId: "standard-course" });
     expect(result.status()).toBe(200);
-    expect(useExistingCourse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "learner" }), { goalText: "Agent", courseId: "standard-course", candidateKnowledgeIds: ["A"] });
+    expect(useExistingCourse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "learner" }), { goalText: "Agent", courseId: "standard-course", courseType: "standard", candidateKnowledgeIds: ["A"] });
+    const unavailable = await request(db, { action: "use-existing-course", planningMessageId, courseId: "another-course" });
+    expect(unavailable.status()).toBe(409);
+    expect(useExistingCourse).toHaveBeenCalledTimes(1);
   });
 
   it("continues search by appending a refined card without overwriting the source", async () => {

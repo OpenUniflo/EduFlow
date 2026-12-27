@@ -12,7 +12,7 @@ import { publishedBase, validateReferenceEdits } from "../_lib/courseReferences.
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
 import { checkPracticeActionConflict } from "../_lib/practiceActionConflict.js";
-import { microEditConflict, courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
+import { courseEditConflict, courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
@@ -26,7 +26,7 @@ function rpcRows(result: { data: unknown; error: any }, operation: string) {
   checkPracticeActionConflict(result.error);
   if (result.error?.code === "42501") throw unavailableDraft();
   if (result.error?.code === "PT409" && result.error.message==="preview_draft") throw previewDraft();
-  if (result.error?.code === "PT409") throw microEditConflict(result.error.message);
+  if (result.error?.code === "PT409") throw courseEditConflict(result.error.message);
   if (result.error?.code === "40001") throw new ApiError(409, "authoring_draft_conflict", "The draft changed in another session. Reload before saving again.");
   if (result.error?.code === "P0002") throw new ApiError(404, "authoring_draft_not_found", "The requested Course draft does not exist");
   return dataOrThrow(result.data as Row[] | null, result.error, operation);

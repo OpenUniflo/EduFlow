@@ -1,6 +1,6 @@
 import { writeCourseMembership } from "./courseMembership.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { computePrerequisiteClosure, matchCoursesToGoal, resolveGoalToKnowledge, type GoalPlan } from "../../src/features/course/goal/goalPlanning.js";
+import { computePrerequisiteClosure, matchCoursesToGoal, resolveGoalToKnowledge, selectableGoalMatches, type CourseMatch, type GoalPlan } from "../../src/features/course/goal/goalPlanning.js";
 import type { KnowledgeEdge } from "../../src/features/knowledge/types.js";
 import { ApiError } from "./http.js";
 import { dataOrThrow } from "./query.js";
@@ -12,7 +12,7 @@ export async function planLearningGoal(client: SupabaseClient, goalText: string,
   const [nodeResult, edgeResult, courseResult, coverageResult] = await Promise.all([
     client.from("knowledge_nodes").select("id,title,description,status,tags").eq("status", "active").limit(1000),
     client.from("knowledge_edges").select("id,source_node_id,target_node_id,relation,reason,prerequisite_strength,associative_strength").eq("lifecycle_status", "active").limit(5000),
-    client.from("courses").select("id,title,lifecycle,course_type").eq("lifecycle", "published").limit(500),
+    client.from("courses").select("id,title,lifecycle,course_type").eq("lifecycle", "published").eq("class_scoped", false).limit(500),
     client.from("curriculum_coverages").select("course_id,node_id").limit(10000)
   ]);
   const nodeRows = dataOrThrow(nodeResult.data as Row[] | null, nodeResult.error, "Goal visible Knowledge lookup");
@@ -42,12 +42,12 @@ export async function planLearningGoal(client: SupabaseClient, goalText: string,
   return { resolution, prerequisiteKnowledge, prerequisiteCycleDetected: closure.cycleDetected, matches };
 }
 
-export async function useExistingCourse(client: SupabaseClient, user: User, input: { goalText: string; courseId: string; candidateKnowledgeIds?: string[] }) {
+export async function useExistingCourse(client: SupabaseClient, user: User, input: { goalText: string; courseId: string; courseType: CourseMatch["courseType"]; candidateKnowledgeIds?: string[] }) {
   const plan = await planLearningGoal(client, input.goalText, input.candidateKnowledgeIds);
   if (plan.resolution.status !== "ready" || plan.prerequisiteCycleDetected) throw new ApiError(409, "goal_not_ready", "The learning goal is not ready for Course selection");
-  const match = plan.matches.find((candidate) => candidate.courseId === input.courseId);
+  const match = selectableGoalMatches(plan).find(candidate => candidate.courseId === input.courseId && candidate.courseType === input.courseType);
   if (!match) throw new ApiError(404, "course_not_available", "The selected Course is unavailable");
-  const changed = await writeCourseMembership(client, user.id, input.courseId, "select");
+  const { changed } = await writeCourseMembership(client, user.id, input.courseId, { operation: "join" });
   return { courseId: input.courseId, match, changed };
 }
 

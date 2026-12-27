@@ -11,14 +11,14 @@ import { AssistantRuntimeProvider } from "../AssistantRuntimeContext";
 import { AssistantConversation } from "./AssistantConversation";
 
 /** Page adapters register context; only the app-owned surface renders for authenticated users. */
-export function EduFlowAssistant(props: AssistantSurfaceProps) {
+export function EduFlowAssistant({dialogHost,...props}: AssistantSurfaceProps & {dialogHost?: HTMLElement | null}) {
   const register=useAssistantRegistration();const id=useId();const location=useLocation();
   const {context,contextLabel,children,drawerOpen,className,locked,ownedCapabilities}=props;
   useLayoutEffect(()=>{
     if(!register)return;
-    register({id,route:location.pathname,props:{context,contextLabel,children,drawerOpen,className,locked,ownedCapabilities}},id);
+    register({id,route:location.pathname,dialogHost,props:{context,contextLabel,children,drawerOpen,className,locked,ownedCapabilities}},id);
     return ()=>register(null,id);
-  },[register,id,location.pathname,context,contextLabel,children,drawerOpen,className,locked,ownedCapabilities]);
+  },[register,id,location.pathname,dialogHost,context,contextLabel,children,drawerOpen,className,locked,ownedCapabilities]);
   return register?null:<AssistantSurface {...props}/>;
 }
 

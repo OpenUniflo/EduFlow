@@ -19,6 +19,7 @@ import { canDesignCourse } from "@/features/auth/capabilities";
 import { coursePresentationContext } from "@/features/assistant/presentationContext";
 import { useOptionalUserCourseState } from "@/features/learning/progress/progressService";
 import { createMicroLearningNavigation, type MicroLearningProvider, type MicroLesson } from "@/features/learning/micro/microLearning";
+import { readingFailure } from "@/features/material/pages/readingPersistence";
 import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { chapterNumberLabel } from "@/shared/learning/chapterNumbering";
@@ -160,6 +161,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   // shared with the Archive, so entering right after course focus is warm.
   const [plane, setPlane] = useState<CoursePlaneLayout | null>(null);
   const [layoutError, setLayoutError] = useState("");
+  const [readingError, setReadingError] = useState("");
   useEffect(() => {
     if (!graphData) { setPlane(null); return; }
     let live = true;
@@ -368,11 +370,17 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     if (!session) { openLogin(); return; }
     if (!runtime) return;
     const segmentId = node.materialContexts.find((context) => context.materialId === materialId)?.primarySegmentId ?? userCourseState?.materialStates[materialId]?.recentSegmentId;
+    setReadingError("");
     if (node.status !== "locked") {
-      await applicationServices.learnerStateService.startMaterial(runtime.course.id, materialId, node.id);
-      if (!browserFirstRelease) await refreshLearnerState(session.userId);
+      try {
+        await applicationServices.learnerStateService.startMaterial(runtime.course.id, materialId, node.id, runtime.revision, session.userId, segmentId);
+        if (!browserFirstRelease) await refreshLearnerState(session.userId);
+      } catch (error) {
+        setReadingError(readingFailure(error, "open").message);
+        return;
+      }
     }
-    navigate(buildMaterialDeepLink({ courseId: runtime.course.id, materialId, segmentId }));
+    navigate(buildMaterialDeepLink({ courseId: runtime.course.id, materialId, segmentId, edition: coursePreviewEnabled ? runtime.revision : undefined }));
   }, [classroom, navigate, openLogin, runtime, session, userCourseState]);
 
   const startKnowledge = useCallback((node: CourseSkillTreeNode) => {
@@ -1325,6 +1333,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         const label = issue.nodeId ? knowledgeTitleById.get(issue.nodeId) ?? issue.nodeId : fact ? `${knowledgeTitleById.get(fact.source) ?? fact.source} → ${knowledgeTitleById.get(fact.target) ?? fact.target}` : issue.edgeId ?? "";
         return <li key={`${issue.kind}:${issue.nodeId ?? issue.edgeId}`} className="is-removed">{label ? <><strong>{label}</strong>：</> : null}{issue.reason}{issue.kind === "action_required" ? "请在场景中选中该能力或关系，选择合法行动后重新预览。" : null}{issue.candidateEdgeIds?.length ? <button type="button" className="ef-imm-inline-btn" onClick={() => routeControl.chooseEdge(issue.candidateEdgeIds![0], true)}>选择支撑</button> : null}</li>;
       })}{routeControl.preview.execution.issues.length > 5 ? <li className="is-removed">还有 {routeControl.preview.execution.issues.length - 5} 条</li> : null}</ul></section> : null}
+      {readingError ? <p className="ef-imm-error" role="alert">{readingError}</p> : null}
       {routeControl.error ? <p className="ef-imm-error" role="alert">{routeControl.error}</p> : null}
       <footer className="ef-imm-panel-actions">
         <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" disabled={routeControl.busy} onClick={() => routeControl.replan()}>预览调整结果</button>

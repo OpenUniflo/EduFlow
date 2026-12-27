@@ -11,6 +11,7 @@ import {globalKnowledgeAccess,userKnowledgeAccess} from "@/features/knowledge/re
 import {createMicroLearningNavigation} from "@/features/learning/micro/microLearning";
 import {useOptionalUserCourseState} from "@/features/learning/progress/progressService";
 import {satisfiesReceipt} from "@/features/learning/state/pointProgress";
+import { readingFailure } from "@/features/material/pages/readingPersistence";
 import {buildMaterialDeepLink} from "@/features/material/materialNavigation";
 import {waitLabel} from "@/shared/learning/courseFrontier";
 import {editionGraph,type CourseRuntimeData} from "../runtime/courseRuntime";
@@ -123,14 +124,14 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     setFailure(undefined);
     if(state?.wait!=="prerequisite"){
       try{
-        await applicationServices.learnerStateService.startMaterial(courseId,id,point.id);
+        await applicationServices.learnerStateService.startMaterial(courseId,id,point.id,runtime.revision,owner,segmentId);
         if(!browserFirstRelease)await refreshLearnerState(owner);
-      }catch{
-        setFailure({id:point.id,message:"未能开始阅读，请刷新课程后重试。"});
+      }catch (error) {
+        setFailure({id:point.id,message:readingFailure(error, "open").message});
         return;
       }
     }
-    navigate(buildMaterialDeepLink({courseId,materialId:id,segmentId}),{state:{returnTo}});
+    navigate(buildMaterialDeepLink({courseId,materialId:id,segmentId,edition:runtime.revision}),{state:{returnTo}});
   }
   const focus=point?{knowledgeId:point.id,chapterId:selection.chapterId,
     lessonId:selection.selected?.lessonId,positionId:selection.selected?.positionId}:{};

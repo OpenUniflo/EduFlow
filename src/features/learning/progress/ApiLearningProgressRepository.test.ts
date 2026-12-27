@@ -5,8 +5,23 @@ const apiRequestMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/shared/api/apiClient", () => ({ apiRequest: apiRequestMock }));
 
+function readPages(count: number) {
+  const viewedSegmentIds = Array.from({ length: count }, (_, index) => "page-" + (index + 1));
+  return { progress: count * 10, viewedSegmentIds, recentSegmentId: viewedSegmentIds[count - 1] };
+}
+
+function acknowledgedReading(_url: string, request: { body: string }) {
+  const { userId, courseId, recentLessonId, materialStates } = JSON.parse(request.body);
+  const materialId = Object.keys(materialStates)[0];
+  const { recentSegmentId, viewedSegmentIds } = materialStates[materialId];
+  const updatedAt = "2026-12-01T00:00:00.000Z";
+  return { state: { userId, courseId, revision: "v1", recentLessonId, isActive: true,
+    materialStates: { [materialId]: { materialId, recentSegmentId, viewedSegmentIds, completedSegmentIds: [],
+      progress: viewedSegmentIds.length * 10, updatedAt } }, assignmentStates: {}, updatedAt } };
+}
+
 describe("ApiLearningProgressRepository write queue", () => {
-  beforeEach(() => apiRequestMock.mockReset());
+  beforeEach(() => { apiRequestMock.mockReset(); });
 
   it("keeps client placeholders inactive while preserving persisted membership", () => {
     const repository = new ApiLearningProgressRepository();
@@ -25,11 +40,11 @@ describe("ApiLearningProgressRepository write queue", () => {
   });
 
   it("keeps successful writes in enqueue order", async () => {
-    apiRequestMock.mockResolvedValue(undefined);
+    apiRequestMock.mockImplementation(acknowledgedReading);
     const repository = new ApiLearningProgressRepository();
 
-    repository.updateMaterialState("user-1", "course-1", "material-a", { progress: 10 });
-    repository.updateMaterialState("user-1", "course-1", "material-b", { progress: 20 });
+    repository.updateMaterialState("user-1", "course-1", "material-a", readPages(1));
+    repository.updateMaterialState("user-1", "course-1", "material-b", readPages(2));
 
     await expect(repository.flush()).resolves.toBeUndefined();
     expect(apiRequestMock).toHaveBeenCalledTimes(2);
@@ -42,11 +57,11 @@ describe("ApiLearningProgressRepository write queue", () => {
   });
 
   it("runs a later write after a rejected write and reports the failure through flush", async () => {
-    apiRequestMock.mockRejectedValueOnce(new Error("progress write A failed")).mockResolvedValueOnce(undefined);
+    apiRequestMock.mockRejectedValueOnce(new Error("progress write A failed")).mockImplementationOnce(acknowledgedReading);
     const repository = new ApiLearningProgressRepository();
 
-    repository.updateMaterialState("user-1", "course-1", "material-a", { progress: 10 });
-    repository.updateMaterialState("user-1", "course-1", "material-b", { progress: 20 });
+    repository.updateMaterialState("user-1", "course-1", "material-a", readPages(1));
+    repository.updateMaterialState("user-1", "course-1", "material-b", readPages(2));
 
     await expect(repository.flush()).rejects.toThrow("progress write A failed");
     expect(apiRequestMock).toHaveBeenCalledTimes(2);
@@ -55,21 +70,22 @@ describe("ApiLearningProgressRepository write queue", () => {
 
   it("continues after a middle failure and acknowledges that failure once", async () => {
     apiRequestMock
-      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(acknowledgedReading)
       .mockRejectedValueOnce(new Error("progress write B failed"))
-      .mockResolvedValueOnce(undefined);
+      .mockImplementation(acknowledgedReading);
     const repository = new ApiLearningProgressRepository();
 
-    repository.updateMaterialState("user-1", "course-1", "material-a", { progress: 10 });
-    repository.updateMaterialState("user-1", "course-1", "material-b", { progress: 20 });
-    repository.updateMaterialState("user-1", "course-1", "material-c", { progress: 30 });
+    repository.updateMaterialState("user-1", "course-1", "material-a", readPages(1));
+    repository.updateMaterialState("user-1", "course-1", "material-b", readPages(2));
+    repository.updateMaterialState("user-1", "course-1", "material-c", readPages(3));
 
     await expect(repository.flush()).rejects.toThrow("progress write B failed");
     expect(apiRequestMock).toHaveBeenCalledTimes(3);
 
-    repository.updateMaterialState("user-1", "course-1", "material-d", { progress: 40 });
+    repository.updateMaterialState("user-1", "course-1", "material-d", readPages(4));
     await expect(repository.flush()).resolves.toBeUndefined();
     expect(apiRequestMock).toHaveBeenCalledTimes(4);
+    expect(Object.keys(repository.getCourseState("user-1","course-1").materialStates)).toEqual(["material-a","material-c","material-d"]);
   });
 });
 
@@ -85,6 +101,7 @@ it("keeps late membership responses and stale material updates out of another ac
   expect(repository.getCourseState("two","c")).toMatchObject({isActive:false,userId:"two"});
   resolve({state:one});
   await expect(response).rejects.toThrow("账号已切换");
+  await expect(repository.activateCourse("c", "one")).rejects.toThrow("账号已切换");
   repository.updateMaterialState("one","c","late",{progress:100});
   await repository.flush();
   expect(apiRequestMock).toHaveBeenCalledTimes(1);
@@ -105,14 +122,14 @@ describe("course membership and learning in a single session", () => {
       order.push(request.method);
       if (order.length === 1) await first;
       stored = request.method === "PUT" || JSON.parse(request.body).action === "activate-course";
-      return { state: { ...initial, isActive: stored } };
+      return request.method === "PUT" ? acknowledgedReading(_url,request) : { state: { ...initial, isActive: stored } };
     });
     return { repository, order, release, active: () => stored };
   }
 
   it("finishes prior material writes before leaving the course", async () => {
     const { repository, order, release, active } = fixture();
-    repository.updateMaterialState("one", "c", "chapter", { progress: 20 });
+    repository.updateMaterialState("one", "c", "chapter", readPages(2));
     await Promise.resolve();
     const leaving = repository.deactivateCourse("c");
     await Promise.resolve();
@@ -131,13 +148,16 @@ describe("course membership and learning in a single session", () => {
     const { repository, order, release, active } = fixture();
     const leaving = repository.deactivateCourse("c");
     await Promise.resolve();
-    repository.updateMaterialReadingState("one", "c", "recent", "chapter", { progress: 30 });
+    const report = vi.fn();
+    repository.updateMaterialReadingState("one", "c", "recent", "chapter", readPages(3), { revision: "v1", report });
     await Promise.resolve();
     expect(order).toEqual(["POST"]);
     release();
     expect((await leaving).isActive).toBe(true);
     await repository.flush();
     expect(order).toEqual(["POST", "PUT"]);
+    expect(report).toHaveBeenCalledWith(undefined);
+    expect(JSON.parse(apiRequestMock.mock.calls[1][1].body)).toMatchObject({ userId: "one", revision: "v1" });
     expect(active()).toBe(true);
     expect(repository.getCourseState("one", "c")).toMatchObject({
       isActive: true, recentLessonId: "recent", materialStates: { chapter: { progress: 30 } },
@@ -146,7 +166,7 @@ describe("course membership and learning in a single session", () => {
 
   it("does not issue an old membership change when the account switches behind a pending write", async () => {
     const { repository, order, release } = fixture();
-    repository.updateMaterialState("one","c","chapter",{progress: 50});
+    repository.updateMaterialState("one","c","chapter",readPages(5));
     await Promise.resolve();
     const leaving = repository.deactivateCourse("c");
     repository.hydrate("two",["c"],[]);
@@ -174,9 +194,11 @@ describe("course membership and learning in a single session", () => {
     apiRequestMock.mockRejectedValueOnce(new Error("material unavailable")).mockResolvedValueOnce({
       state: { userId: "one", courseId: "c", isActive: false, assignmentStates: {}, materialStates: {} },
     });
-    repository.updateMaterialState("one", "c", "chapter", { progress: 20 });
+    repository.updateMaterialState("one", "c", "chapter", readPages(2));
     await expect(repository.deactivateCourse("c")).resolves.toMatchObject({ isActive: false });
     await expect(repository.flush()).rejects.toThrow("material unavailable");
+    expect(repository.getCourseState("one","c")).toMatchObject({isActive:false});
+    expect(repository.getCourseState("one","c").materialStates).not.toHaveProperty("chapter");
     await expect(repository.flush()).resolves.toBeUndefined();
   });
 

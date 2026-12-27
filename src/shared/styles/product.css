@@ -3749,7 +3749,39 @@
   padding: 20px;
   background: rgba(35, 45, 63, 0.28);
   backdrop-filter: blur(8px);
-}/* Course Assignment modal content */
+}
+/* Keep the reader inert while the same floating assistant is in the dialog. */
+.material-reader-current dialog.atlas-workflow-modal {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  margin: 0;
+  color: inherit;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.material-reader-current .atlas-task-assistant-host { position: absolute; }
+.material-reader-current .atlas-workflow-modal .lesson-design-assistant {
+  right: var(--sp-16);
+  bottom: max(var(--sp-12), env(safe-area-inset-bottom));
+}
+.material-reader-current .atlas-workflow-modal-card {
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.material-reader-current .atlas-workflow-modal-card h2 { padding-right: var(--sp-32); }
+.material-reader-current .atlas-modal-actions { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .material-reader-current dialog.atlas-workflow-modal {
+    padding: var(--sp-16) var(--sp-16) calc(var(--sp-24) + var(--ef-assistant-trigger-size) + env(safe-area-inset-bottom));
+  }
+}
+/* Course Assignment modal content */
 .atlas-workflow-modal-card{
   position: relative;
   width: min(560px, 100%);

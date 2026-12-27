@@ -1,6 +1,6 @@
 import { checkPracticeActionConflict } from "../_lib/practiceActionConflict.js";
 import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
-import { activateCourse } from "../_lib/courseMembership.js";
+
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
 import {publishedRouteIssue} from "../../src/features/course/runtime/courseAvailability.js";
 import {platformEditions,projectCourseIdentity,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
@@ -255,7 +255,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (!body.courseId || !["draft", "published", "archived"].includes(String(body.lifecycle))) throw new ApiError(400, "invalid_course_lifecycle", "courseId and a valid lifecycle are required");
     const [profile, courseResult] = await Promise.all([
       client.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-      client.from("courses").select("id,lifecycle,course_type,owner_user_id,class_scoped,author_user_id").eq("id", body.courseId).maybeSingle()
+      client.from("courses").select("id,lifecycle,revision,course_type,owner_user_id,class_scoped,author_user_id").eq("id", body.courseId).maybeSingle()
     ]);
     const profileRow = dataOrThrow(profile.data as Row | null, profile.error, "Course lifecycle role lookup");
     const courseRow = dataOrThrow(courseResult.data as Row | null, courseResult.error, "Course lifecycle ownership lookup");
@@ -281,16 +281,39 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       return;
     }
     if (body.lifecycle === "published") {
+      // Capture before reading the structural checks. Publishing the same
+      // private course also joins it, never in a second HTTP transaction.
+      let stamp:string|undefined;
+      if(personalOwner) {
+        const source=await server.rpc("personal_publication_stamp",{p_actor:user.id,p_course:body.courseId});
+        if(source.error?.code==="PGRST202" && source.error.message.includes("public.personal_publication_stamp("))
+          throw new ApiError(409,"course_activity_pending","课程服务正在升级，请稍后重试。");
+        stamp=dataOrThrow(source.data,source.error,"Personal publication source");
+        if(!stamp)throw new ApiError(404,"course_not_found","课程不存在或已无法发布。");
+      }
       await validatePersistedCourseForPublish(server, body.courseId);
-      requireReviewedReadiness(await courseReadiness(server,body.courseId,false),body.readinessDigest);
+      const readiness=await courseReadiness(server,body.courseId,false);
+      requireReviewedReadiness(readiness,body.readinessDigest);
+      if(personalOwner) {
+        const result=await server.rpc("publish_personal_and_join",{
+          p_actor:user.id,p_course:body.courseId,p_revision:courseRow.revision,p_lifecycle:courseRow.lifecycle,
+          p_stamp:stamp,p_gaps_reviewed:readiness.digest===body.readinessDigest,
+        });
+        checkPracticeActionConflict(result.error);
+        if(result.error?.code==="PGRST202" && result.error.message.includes("public.publish_personal_and_join("))
+          throw new ApiError(409,"course_activity_pending","课程服务正在升级，请稍后重试。");
+        if(result.error?.code==="42501")throw new ApiError(404,"course_not_found","课程不存在或已无法发布。");
+        if(result.error && ["40001","PT409"].includes(result.error.code))
+          throw new ApiError(409,"course_changed","课程、目标或标准已变化，请重新检查后发布。");
+        dataOrThrow(result.data,result.error,"Publish personal course and join");
+        json(response,200,{courseId:body.courseId,lifecycle:"published"});
+        return;
+      }
     }
     const write = await server.from("courses").update({ lifecycle: body.lifecycle, generation_status: body.lifecycle === "published" ? "ready" : undefined, updated_at: new Date().toISOString() }).eq("id", body.courseId).select("id,lifecycle").maybeSingle();
     checkPracticeActionConflict(write.error);
     const row = dataOrThrow(write.data as Row | null, write.error, "Course lifecycle update");
     if (!row) throw new ApiError(404, "course_not_found", "Course not found");
-    if (body.lifecycle === "published" && personalOwner) {
-      await activateCourse(server, user.id, body.courseId);
-    }
     if (courseType === "standard") schedulePublishedCatalogRefresh();
     json(response, 200, { courseId: text(row, "id"), lifecycle: text(row, "lifecycle") }); return;
   }

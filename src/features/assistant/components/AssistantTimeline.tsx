@@ -1,3 +1,4 @@
+import { selectableGoalMatches } from "@/features/course/goal/goalPlanning";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { completedCardRef, hasReplyContent } from "../assistantCards";
 import { learnerReceiptText } from "../learnerReceiptText";
@@ -226,9 +227,10 @@ function unansweredUserMessages(messages: AssistantUIMessage[]) {
  * use; there is no second view implementation.
  */
 function visibleGoalMatches(content: CourseSearchTimelineContent) {
-  return content.plan.matches.filter(item =>
-    (item.targetCoverage > 0 || item.requiredCoverage > 0) && applicationServices.courseRepository.getCourse(item.courseId)
-  );
+  return selectableGoalMatches(content.plan).filter(item => {
+    const course = applicationServices.courseRepository.getCourse(item.courseId)?.course;
+    return course?.lifecycle === "published" && !course.classScoped && (course.courseType ?? "standard") === item.courseType;
+  });
 }
 
 function CourseBriefAction({ content, actions, messageId, session }: {
@@ -240,7 +242,8 @@ function CourseBriefAction({ content, actions, messageId, session }: {
   const location = useLocation();
   const candidates = visibleGoalMatches(content);
   const [source,setSource] = useState(candidates[0]?.targetCoverage ? candidates[0].courseId : "");
-  const enrolled = Boolean(source && applicationServices.learningProgressRepository.getCourseState(session.userId, source).isActive);
+  const selectable = candidates.some(candidate => candidate.courseId === source);
+  const enrolled = selectable && applicationServices.learningProgressRepository.getCourseState(session.userId, source).isActive;
   const enter = (id: string) => navigate("/courses/" + encodeURIComponent(id), {state: {returnTo: location.pathname + location.search}});
   const [error,setError] = useState("");
   if (!actions.prepareBrief || content.plan.resolution.status !== "ready") return null;
@@ -263,13 +266,13 @@ function CourseBriefAction({ content, actions, messageId, session }: {
         <option key={item.courseId} value={item.courseId}>{item.courseTitle}{item.targetCoverage === 0 ? " · 可补基础" : ""}</option>)}
       <option value="">从目标开始</option>
     </select></label>
-    {actions.useCourse && source && <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy} onClick={async () => {
+    {actions.useCourse && selectable && <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy} onClick={async () => {
       if (enrolled) { enter(source); return; }
       setBusy(true); setError("");
       try {
         const id = await actions.useCourse!(messageId,source,{workspace:"learning",experienceMode:"learn"});
         enter(id);
-      } catch { setError("课程暂时无法打开，请重试。"); } finally { setBusy(false); }
+      } catch { setError("课程暂时无法打开，请重新查找后再选课。"); } finally { setBusy(false); }
     }}>{enrolled ? "进入课程" : "加入并进入课程"}</button>}
     {error && <span role="alert">{error}</span>}
     <label>想怎样调整<input name="changes" placeholder="例如每天二十分钟" maxLength={2000} /></label>

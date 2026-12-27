@@ -4,9 +4,18 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { dataOrThrow } from "../_lib/query.js";
-import { activateCourse, writeCourseMembership } from "../_lib/courseMembership.js";
+import { z } from "zod";
+import { writeCourseMembership } from "../_lib/courseMembership.js";
 
 type Row = Record<string, unknown>;
+
+const id = z.string().min(1);
+const materialUpdate = z.object({
+  courseId: id, revision: id.optional(), recentLessonId: id.optional(),
+  materialStates: z.record(id, z.object({
+    materialId: id, recentSegmentId: id, viewedSegmentIds: z.array(id).optional(),
+  })),
+});
 
 function assignmentState(row:Row) {
   return {
@@ -69,42 +78,36 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
   if (request.method === "POST") {
-    const body = request.body as { action?: "activate-course" | "deactivate-course"; courseId?: string };
-    if (!body.courseId || !body.action) throw new ApiError(400, "invalid_membership_action", "courseId and action are required");
-    if (body.action === "activate-course") await activateCourse(client, user.id, body.courseId);
-    else if (body.action === "deactivate-course") {
-      await writeCourseMembership(client, user.id, body.courseId, "deactivate");
-    } else throw new ApiError(400, "invalid_membership_action", "Unsupported membership action");
-    const stateResult = await client.from("user_course_states").select("*").eq("user_id", user.id).eq("course_id", body.courseId).maybeSingle();
-    const row = dataOrThrow(stateResult.data as Row | null, stateResult.error, "Course membership readback");
-    if (!row) throw new ApiError(404, "course_membership_not_found", "Course membership does not exist");
-    json(response, 200, { state: { userId: user.id, courseId: body.courseId, isActive: Boolean(row.is_active), assignmentStates: {}, materialStates: {}, recentLessonId: row.recent_lesson_id ?? undefined, updatedAt: String(row.updated_at) } });
+    const body = request.body as { action?: "activate-course" | "deactivate-course"; courseId?: string; revision?: string };
+    if (typeof body?.courseId !== "string" || !body.courseId || !["activate-course", "deactivate-course"].includes(body.action ?? ""))
+      throw new ApiError(400, "invalid_membership_action", "请选择课程和有效操作。");
+    const state = await writeCourseMembership(client, user.id, body.courseId,
+      { operation: body.action === "activate-course" ? "join" : "leave", revision:body.revision });
+    json(response, 200, { state: { ...state, assignmentStates: {} } });
     return;
   }
   if (request.method === "PUT") {
-    const state = request.body as { userId?: string; courseId?: string; assignmentStates?: Record<string, Row>; materialStates?: Record<string, Row>; recentLessonId?: string; updatedAt?: string };
-    if (!state?.courseId || !state.assignmentStates || !state.materialStates) throw new ApiError(400, "invalid_progress", "A complete course progress state is required");
-    const updatedAt = await writeCourseMembership(client, user.id, state.courseId, {
-      action: "material", recentLessonId: state.recentLessonId, updatedAt: state.updatedAt
-    });
-    // The exercise transaction owns every practice transition. Ignore stale
-    // assignment snapshots included in the old material progress envelope.
-    const materialRows = Object.values(state.materialStates).map((item) => ({
-      user_id: user.id, course_id: state.courseId, material_id: String(item.materialId), recent_segment_id: item.recentSegmentId ?? null,
-      viewed_segment_ids: item.viewedSegmentIds ?? [], completed_segment_ids: item.completedSegmentIds ?? [],
-      progress: item.progress == null ? null : Number(item.progress), updated_at: item.updatedAt ?? updatedAt
-    }));
-    if (materialRows.length) {
-      const result = await client.from("user_material_states").upsert(materialRows);
-      dataOrThrow(result.data, result.error, "UserMaterialState update");
-    }
-    const savedResult=await client.from("user_assignment_states").select("course_id,assignment_id,status,progress,updated_at,started_at,submitted_at,accepted_at").eq("user_id",user.id).eq("course_id",state.courseId);
+    // A reading update concerns exactly one material. Ignore cached grades,
+    // completion claims and timestamps in envelopes sent by previous clients.
+    const input = materialUpdate.safeParse(request.body);
+    if (!input.success) throw new ApiError(400, "invalid_progress", "请选择要保存的资料和阅读位置。");
+    const { courseId, revision, materialStates, recentLessonId } = input.data;
+    const entries = Object.entries(materialStates);
+    if (entries.length !== 1 || entries[0][0] !== entries[0][1].materialId)
+      throw new ApiError(400, "invalid_progress", "请一次保存一份资料的阅读位置。");
+    const [materialId, update] = entries[0];
+    // These separate records are not changed by reading. Resolve them before
+    // the write so a failed sibling read cannot turn a saved update into a 500.
+    const savedResult=await client.from("user_assignment_states").select("course_id,assignment_id,status,progress,updated_at,started_at,submitted_at,accepted_at").eq("user_id",user.id).eq("course_id",courseId);
     const savedAssignments=await effectivePracticeStates(client,user.id,
       dataOrThrow(savedResult.data as Row[]|null,savedResult.error,"Saved Assignment state lookup"));
     const assignmentStates=Object.fromEntries(savedAssignments.map(row=>[String(row.assignment_id),assignmentState(row)]));
-    const verified=await readingResults(user.id,state.courseId);
-    json(response, 200, { state: { userId:user.id, courseId:state.courseId, recentLessonId:state.recentLessonId,
-      materialStates:state.materialStates,readingResults:verified[state.courseId],assignmentStates,isActive:true,updatedAt } });
+    const verified=await readingResults(user.id,courseId);
+    const state = await writeCourseMembership(client, user.id, courseId, {
+      operation: "read", revision, materialId, segmentId: update.recentSegmentId,
+      lessonId: recentLessonId, viewed: update.viewedSegmentIds,
+    });
+    json(response, 200, { state: { ...state, readingResults:verified[state.courseId],assignmentStates } });
     return;
   }
   return methodNotAllowed(response, ["GET", "POST", "PUT"]);

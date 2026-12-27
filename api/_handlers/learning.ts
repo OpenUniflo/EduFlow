@@ -20,7 +20,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
 import { ApiError, handleApi, json, methodNotAllowed } from "../_lib/http.js";
 import { allRows, dataOrThrow } from "../_lib/query.js";
-import { activateCourse, requireCourseKnowledge, requirePublishedCourse } from "../_lib/courseMembership.js";
+import { writeCourseMembership, requirePublishedCourse } from "../_lib/courseMembership.js";
 import { projectAssignmentWorkflowReferences } from "../_lib/assignmentWorkflowSnapshot.js";
 import { evaluateAssignmentAttempt, handoffAssignmentEvaluation, readAssignmentEvaluationStatus } from "../_lib/assignmentAiEvaluation.js";
 import { workflowProjection } from "../_lib/workflowV2Protocol.js";
@@ -325,22 +325,20 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (saved.error) throw new ApiError(409,"binding_conflict","标准或量规发生变化，请重新生成建议");
     json(response,200,{count:saved.data}); return;
   }
-  const body = request.body as { action?: "start-material" | "start-assignment" | "submit-assignment" | "accept-assignment" | "evaluate-assignment" | "handoff-assignment-evaluation" | "withdraw-attempt"; nodeId?: string; courseId?: string; materialId?: string; assignmentId?: string; learnerUserId?: string; idempotencyKey?: string; response?: unknown; actionRunId?: string; conversation?: boolean; attemptId?: string; repeatAttemptId?: string; evaluator?: unknown; assistantSessionId?: string; source?: "panel" | "assistant" };
+  const body = request.body as { action?: "start-material" | "start-assignment" | "submit-assignment" | "accept-assignment" | "evaluate-assignment" | "handoff-assignment-evaluation" | "withdraw-attempt"; nodeId?: string; courseId?: string; materialId?: string; segmentId?: string; revision?: string; assignmentId?: string; learnerUserId?: string; idempotencyKey?: string; response?: unknown; actionRunId?: string; conversation?: boolean; attemptId?: string; repeatAttemptId?: string; evaluator?: unknown; assistantSessionId?: string; source?: "panel" | "assistant" };
   if (!body.action) throw new ApiError(400, "invalid_learning_action", "An action is required");
   if (!["start-material","start-assignment","submit-assignment","accept-assignment","evaluate-assignment","handoff-assignment-evaluation","withdraw-attempt"].includes(body.action)) throw new ApiError(400,"invalid_learning_action","Unsupported learning action");
   if (body.conversation != null && typeof body.conversation !== "boolean") throw new ApiError(400,"invalid_conversation_flag","Conversation flag must be boolean");
   if (body.evaluator != null && body.evaluator !== "teacher" && body.evaluator !== "ai") throw new ApiError(400, "invalid_evaluator", "The evaluator must be teacher or ai");
   if (body.action === "start-material") {
-    if (!body.nodeId || !body.courseId || !body.materialId) throw new ApiError(400, "invalid_learning_action", "nodeId, courseId and materialId are required");
-    await requireCourseKnowledge(client, body.courseId, body.nodeId);
-    const [materialResult, coverageResult] = await Promise.all([
-      client.from("materials").select("id").eq("course_id", body.courseId).eq("id", body.materialId).maybeSingle(),
-      client.from("material_knowledge_coverages").select("id").eq("course_id", body.courseId).eq("material_id", body.materialId).eq("node_id", body.nodeId).limit(1)
-    ]);
-    const material = dataOrThrow(materialResult.data as Row | null, materialResult.error, "Material learning lookup");
-    const coverage = dataOrThrow(coverageResult.data as Row[] | null, coverageResult.error, "Material Knowledge coverage lookup");
-    if (!material || !coverage.length) throw new ApiError(404, "material_learning_unavailable", "This Material is not available for the selected learning content");
-    await activateCourse(client, user.id, body.courseId);
+    if (request.body.expectedUserId !== undefined && request.body.expectedUserId !== user.id)
+      throw new ApiError(403, "progress_owner_changed", "学习账号已切换，请重新打开课程。");
+    if (typeof body.nodeId !== "string" || !body.nodeId || typeof body.courseId !== "string" || !body.courseId ||
+        typeof body.materialId !== "string" || !body.materialId ||
+        (body.segmentId !== undefined && (typeof body.segmentId !== "string" || !body.segmentId))) throw new ApiError(400, "invalid_learning_action", "请选择课程、学习点和资料。");
+    await writeCourseMembership(client, user.id, body.courseId, {
+      operation: "open", materialId: body.materialId, nodeId: body.nodeId, revision: body.revision, segmentId: body.segmentId,
+    });
     json(response, 200, { status: "learning" }); return;
   }
   if (body.action === "withdraw-attempt") {

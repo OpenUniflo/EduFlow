@@ -89,11 +89,16 @@ test("typed relations distinguish writes, projections, arrays and forwarding acr
     [resolve("api/relation-test-provider.ts"),`
       import type {SupabaseClient} from '@supabase/supabase-js';
       export declare const db:SupabaseClient;
+      export const activity="record_course_activity";
       export function table(active:boolean){ return active ? "fresh" : "prior"; }
       export function lookup(name:string){ return db.from(name).select("*"); }
     `],
     [resolve("api/relation-test-caller.ts"),`
-      import {db,table as choose,lookup as find} from './relation-test-provider.js';
+      import {db,table as choose,lookup as find,activity as imported} from './relation-test-provider.js';
+      function forward(command:string){ return db.rpc(command, {}); }
+      function writeCourseMembership(){ return db.rpc(imported, {}); }
+      forward(imported);
+      export function unknown(command:string){ return db.rpc(command, {}); }
       declare const visible:boolean;
       const name="sample";
       const builder=db.from(name);
@@ -125,7 +130,16 @@ test("typed relations distinguish writes, projections, arrays and forwarding acr
     const diagnostics=program.getSemanticDiagnostics(program.getSourceFile(file));
     assert.deepEqual(diagnostics.map(d=>d.messageText),[]);
   }
-  const rows=relations(program,files);
+  const procedures=[];
+  const rows=relations(program,files,call=>procedures.push(call));
+  assert.deepEqual(procedures.map(row=>[row.owner,row.value,row.unresolved]),[
+    ["forward","record_course_activity",false],["writeCourseMembership","record_course_activity",false],
+    ["unknown",null,true],
+  ]);
+  const main={...procedures[1],file:"api/_lib/courseMembership.ts"};
+  verifyActivityCommand([main]);
+  assert.throws(()=>verifyActivityCommand([main,procedures[0]]),/one resolved course activity/);
+  assert.throws(()=>verifyActivityCommand([main,procedures[2]]),/Unresolved Supabase RPC target.*relation-test-caller/);
   assert.equal(rows.filter(r=>r.operation==="from").length,7);
   assert.deepEqual(rows.filter(r=>r.operation!=="from").map(row=>
     [row.operation,row.tables,row.unresolved]),[
@@ -136,14 +150,23 @@ test("typed relations distinguish writes, projections, arrays and forwarding acr
   ]);
 });
 
-import { verifyInventory, verifyWriters } from "./verify-writers.mjs";
+import { verifyActivityCommand, verifyInventory, verifyWriters } from "./verify-writers.mjs";
 
 test("only the membership command may write course state and transactional facts stay in RPCs",()=>{
   const write={operation:"update",file:"api/_lib/courseMembership.ts",line:4,
     tables:["user_course_states"],unresolved:false};
-  assert.equal(verifyWriters([write,{...write,file:"api/other.ts",operation:"select"}]),1);
-  for(const row of [{...write,file:"api/other.ts"},{...write,operation:"delete"}])
-    assert.throws(()=>verifyWriters([row]),/outside membership command/);
+  assert.equal(verifyWriters([{...write,file:"api/other.ts",operation:"select"}]),0);
+  for(const row of [write,{...write,file:"api/other.ts"},{...write,operation:"delete"},
+    {...write,file:"api/_handlers/progress.ts",operation:"upsert",tables:["user_material_states"]}])
+    assert.throws(()=>verifyWriters([row]),/direct write/);
+  const command=inspect(write.file,`
+    export function writeCourseMembership() {
+      return client.rpc("record_course_activity",p);
+    }`,new Set()).filter(row=>row.group==="access");
+  verifyActivityCommand(command);
+  for(const moved of [[],command.concat(command),[{...command[0],file:"api/other.ts"}],
+    [{...command[0],owner:"bypass"}],[{...command[0],value:null,alternatives:["record_course_activity","other"]}]])
+    assert.throws(()=>verifyActivityCommand(moved),/one resolved course activity/);
   const draft={...write,file:"api/_lib/courseDraftWrite.ts",tables:["course_authoring_drafts"]};
   assert.equal(verifyWriters([draft,{...draft,operation:"insert"}]),2);
   assert.throws(()=>verifyWriters([{...draft,file:"api/_handlers/courses.ts"}]),/outside course draft command/);
@@ -166,5 +189,6 @@ test("moving, editing, duplicating or losing a known write requires a new review
   assert.throws(()=>verifyInventory([row],entry+" extra"),/Invalid SDK/);
   const membership={...row,file:"api/_lib/courseMembership.ts",tables:["user_course_states"]};
   const approved=["P5",membership.file,"user_course_states","upsert",row.fingerprint].join(" ");
-  assert.throws(()=>verifyInventory([membership,membership],approved),/Unreviewed write/);
+  assert.throws(()=>verifyInventory([membership],approved),/direct write/);
+  assert.throws(()=>verifyInventory([membership,membership],approved),/direct write/);
 });
