@@ -6,13 +6,14 @@ vi.mock("../../api/_lib/navigationDecision.js", () => ({ readNavigationDecision:
 
 import { createAssistantTools } from "../../api/_lib/assistantTools";
 import { ApiError } from "../../api/_lib/http";
+import { planCPreview } from "../../api/_lib/planCPreview";
 
 type Row = Record<string, unknown>;
 
 const rows: Record<string, Row[]> = {
   profiles: [{ id: "learner-a", role: "student" }],
   courses: [
-    { id: "visible-course", title: "Visible Course", lifecycle: "published" },
+    { id: "visible-course", title: "Visible Course", lifecycle: "published", revision: "r1" },
     { id: "draft-course", title: "Draft Course", lifecycle: "draft" }
   ],
   course_assignments: [{ id: "task-r10", course_id: "visible-course", title: "Run the ReAct loop" }]
@@ -67,17 +68,24 @@ describe("Assistant Navigation Engine tool boundary", () => {
   });
 
   it("reports the shared first-segment Assignment action with its real title", async () => {
-    navigationDecision.mockResolvedValueOnce({
+    const recommendation = {
       ...decision,
+      ...(planCPreview() ? { courseRevision: "r1" } : {}),
       nextActionSource: "first_segment",
       nextAction: { kind: "practice", nodeId: "R10", resourceKind: "assignment", resourceId: "task-r10", reasonCode: "complete_required_assignment", reason: "要点已经学过，接下来动手做一次。" },
       path: [{ nodeId: "R10", title: "R10", state: "learned", blockedBy: [] }]
-    });
+    };
+    navigationDecision.mockResolvedValueOnce(recommendation);
     expect(await execute({ workspace: "learning", experienceMode: "learn", courseId: "visible-course" }, {})).toMatchObject({
       status: "ready",
       nextActionSource: "first_segment",
       nextAction: { kind: "practice", resourceKind: "assignment", resourceId: "task-r10", title: "Run the ReAct loop" }
     });
+    if (planCPreview()) {
+      navigationDecision.mockResolvedValueOnce({ ...recommendation, courseRevision: "r2" });
+      const mixed = await execute({ workspace: "learning", experienceMode: "learn", courseId: "visible-course" }, {});
+      expect(mixed).toEqual({error: {code: "tool_failed", message: "课程版本或任务已变化，请重新打开课程。"}});
+    }
   });
 
   it("accepts an explicit server-validated courseId", async () => {

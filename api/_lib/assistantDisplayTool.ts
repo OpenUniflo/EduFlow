@@ -88,6 +88,7 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
   if (!course) return null;
   if(planCPreview()){
     const [{segment},decision]=await Promise.all([readCourseSegment(client,user.id,courseId),inspectNavigation(client,user.id,courseId)]);
+    if ("courseRevision" in decision) practice.observe(courseId, decision.courseRevision);
     const nextTaskTitle=decision.nextAction.resourceKind==="assignment"?
       course.assignments.find(task=>task.id===decision.nextAction.resourceId)?.title:undefined;
     return {courseTitle:course.course.title,nextTaskTitle,courseRevision:"courseRevision" in decision?decision.courseRevision:"",segment,next:decision.nextAction,courseStatus:decision.courseStatus};

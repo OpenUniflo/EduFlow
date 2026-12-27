@@ -13,11 +13,14 @@ const rows: Record<string, Row[]> = {
   ],
   knowledge_edges: [{ id: "edge-1", source_node_id: "K-visible", target_node_id: "K-neighbor", relation: "prerequisite", reason: "A factual prerequisite", prerequisite_strength: "hard", associative_strength: null, lifecycle_status: "active" }],
   courses: [
-    { id: "route-only", class_scoped: false, title: "Route-only Course", description: "No optional assets", lifecycle: "published", generation_status: "ready", target_outcome: "Understand the route" },
+    { id: "route-only", class_scoped: false, revision: "r1", title: "Route-only Course", description: "No optional assets", lifecycle: "published", generation_status: "ready", target_outcome: "Understand the route" },
     { id: "other-course", class_scoped: false, title: "Other Course", description: "Other", lifecycle: "published", generation_status: "ready" }
   ],
   curriculum_chapters: [{ course_id: "route-only", id: "chapter-1", title: "Route", description: "Route", display_order: 0, outcome: "Understand" }],
-  curriculum_lessons: [{ course_id: "route-only", id: "lesson-1", chapter_id: "chapter-1", title: "Lesson", display_order: 0 }],
+  curriculum_lessons: [
+    { course_id: "route-only", id: "lesson-1", chapter_id: "chapter-1", title: "Lesson", display_order: 0 },
+    { course_id: "route-only", id: "lesson-2", chapter_id: "chapter-1", title: "Next lesson", display_order: 1 }
+  ],
   curriculum_coverages: [{ course_id: "route-only", id: "coverage-1", lesson_id: "lesson-1", node_id: "K-visible", role: "introduce", display_order: 0 }],
   curriculum_sequences: [{ course_id: "route-only", id: "sequence-1", source_lesson_id: "lesson-1", target_lesson_id: "lesson-2" }],
   materials: [
@@ -119,10 +122,12 @@ describe("Assistant read tool boundaries", () => {
   });
 
   it("reads a structurally valid route-only Course without requiring optional assets", async () => {
-    expect(await execute(clientFor(), "getCourseContext", { courseId: "route-only" })).toMatchObject({
+    const courseOnly = clientFor(undefined, { ...rows, materials: [], material_segments: [], material_knowledge_coverages: [] });
+    expect(await execute(courseOnly, "getCourseContext", { courseId: "route-only" })).toMatchObject({
       course: { id: "route-only" },
+      lessons: [{ id: "lesson-1" }, { id: "lesson-2" }],
       curriculumCoverage: [{ nodeId: "K-visible", role: "introduce" }],
-      curriculumSequence: [{ relationKind: "curriculum-sequence-not-knowledge-edge" }]
+      curriculumSequence: [{ sourceLessonId: "lesson-1", targetLessonId: "lesson-2", relationKind: "curriculum-sequence-not-knowledge-edge" }]
     });
   });
 

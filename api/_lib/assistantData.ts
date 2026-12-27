@@ -1,5 +1,6 @@
 import type { AssistantPracticeTurn } from "./assistantPracticeTurn.js";
 import { materialCourse } from "./materialSource.js";
+import { checkDisplayedPractice } from "./practiceStart.js";
 import {pointSections} from "../../src/features/course/classroom/coursePlacements.js";
 import {matchesLocation,type ChapterLocation} from "../../src/shared/learning/courseLocations.js";
 import {definitionContext} from "../../src/features/course/classroom/labels.js";
@@ -409,13 +410,15 @@ export async function navigationForAssistant(client: SupabaseClient, user: User,
     throw error;
   }
   const edition=await learnerEdition(client,user.id,resolvedCourseId);
-  if (decision.nextAction.resourceKind==="assignment")
-    practice?.observe(resolvedCourseId,edition?.revision??course.revision);
+  const revision = edition?.revision ?? course.revision;
+  if (planCPreview() && "courseRevision" in decision) checkDisplayedPractice(decision.courseRevision, revision);
+  if (decision.nextAction.resourceKind==="assignment") practice?.observe(resolvedCourseId,revision);
   const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, decision.path.map((item) => item.nodeId), resolvedCourseId);
   let nextTitle = displayTitles.get(decision.nextAction.nodeId ?? "") ?? decision.path.find((item) => item.nodeId === decision.nextAction.nodeId)?.title;
   if (decision.nextAction.resourceKind === "assignment" && decision.nextAction.resourceId) {
     const assignmentResult = edition?{data:edition.content.course_assignments.find(r=>r.id===decision.nextAction.resourceId)??null,error:null}:await client.from("course_assignments").select("title").eq("course_id", resolvedCourseId).eq("id", decision.nextAction.resourceId).maybeSingle();
     const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assistant navigation Assignment title");
+    if (planCPreview() && !edition) checkDisplayedPractice(revision, (await readableCourse(client,user,resolvedCourseId))?.revision);
     if (assignment) nextTitle = text(assignment, "title");
   }
   return {
