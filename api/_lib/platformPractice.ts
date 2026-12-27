@@ -38,15 +38,16 @@ async function confirmedReturns(client:SupabaseClient,server:SupabaseClient,acto
 }
 
 /** Begin with the learner's own RLS rows. A status change during a read
- * cannot qualify a different receipt. Personal and Action work have their
- * own evaluator and are not interpreted as a platform course edition. */
+ * cannot qualify a different receipt. Personal work has its own original
+ * terms, but the same effective result rules. An Action has a separate scope. */
 export async function effectivePracticeStates(client:SupabaseClient,actor:string,rows:Row[],edition?:PlatformEdition):Promise<PracticeState[]>{
   const courses=rows.filter(row=>row.status==="started" || terminal.has(String(row.status))).map(row=>String(row.course_id));
   if(!courses.length)return rows;
   const audience=await chunks(courses,ids=>client.from("courses").select("id,revision,course_type,owner_user_id,class_scoped,lifecycle")
     .in("id",ids).order("id"),"Practice audience");
-  const personal=new Set(audience.filter(c=>c.course_type==="personal" && c.owner_user_id===actor).map(c=>c.id));
-  const published=audience.filter(c=>c.course_type==="standard" && !c.class_scoped && c.lifecycle==="published").map(c=>String(c.id));
+  const personal=new Map(audience.filter(c=>c.course_type==="personal" && c.owner_user_id===actor).map(c=>[c.id,c.revision]));
+  const published=audience.filter(c=>(c.course_type==="standard" || personal.has(c.id)) &&
+    !c.class_scoped && c.lifecycle==="published").map(c=>String(c.id));
   const facts=new Map<string,Fact>();
   let returns=new Set<string>();
   if(published.length){
@@ -55,19 +56,28 @@ export async function effectivePracticeStates(client:SupabaseClient,actor:string
     const ready=await chunks(published,ids=>db.rpc("learner_practice_facts",{p_actor:actor,p_courses:ids})
       .order("course_id").order("assignment_id"),"Practice receipt facts");
     for(const entry of ready)facts.set(identity(entry),entry as Fact);
-    returns=await confirmedReturns(client,db,actor,[...facts.values()],audience,edition);
+    returns=await confirmedReturns(client,db,actor,[...facts.values()].filter(f=>!personal.has(f.course_id)),audience,edition);
   }
   return rows.map(row=>{
     const fact=facts.get(identity(row));
-    if(row.status==="started" && fact?.state_status==="unverified_start")
-      return {...row,status:"not_started",unverifiedStart:true,started_at:null,progress:null,updated_at:null};
-    if(!terminal.has(String(row.status)) || personal.has(row.course_id))return row;
-    const decision=fact && fact.state_status===row.status && fact.state_updated_at===row.updated_at &&
+    const owned=personal.has(row.course_id);
+    const current=fact && fact.state_updated_at===row.updated_at &&
+      (!owned || fact.revision===personal.get(row.course_id));
+    if((row.status==="started" && (!owned || current) && fact?.state_status==="unverified_start") ||
+        (owned && current && fact.state_status==="reissued"))
+      return {...row,status:"not_started",unverifiedStart:true,revision:fact.revision,started_at:null,
+        submitted_at:null,accepted_at:null,progress:null,updated_at:null};
+    if(row.status==="started" && owned)
+      return current && fact.state_status==="started" ? {...row,revision:fact.revision}
+        : {...row,status:"unverified",started_at:null,progress:null,updated_at:null,retryUnavailable:true};
+    if(!terminal.has(String(row.status)))return row;
+    const decision=current && fact.state_status===row.status &&
       (!edition || edition.course_id===row.course_id && edition.revision===fact.revision)
       ? platformReceiptFacts(fact,returns.has(identity(row)))
       : {status:"unverified",completion:{source:"unknown" as const},submitted_at:null,accepted_at:null};
     return {...row,...decision,...(decision.status==="unverified" || decision.completion.source==="unknown"?{progress:null}:{}),
-      retryUnavailable:row.status==="needs_revision" && decision.status==="unverified",revision:fact?.revision};
+      ...(owned && decision.status==="unverified"?{started_at:null,updated_at:null}:{}),
+      retryUnavailable:(owned || row.status==="needs_revision") && decision.status==="unverified",revision:fact?.revision};
   });
 }
 

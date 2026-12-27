@@ -68,6 +68,13 @@ async function originalsFor(userId:string, ids:string[]) {
   return new Map(sources.map(source=>[source.attempt_id,source]));
 }
 
+// Idempotent submission and an unqualified "current result" may only
+// represent the owner's current question. Explicit history can read old work.
+export async function personalReceiptMatches(userId:string,course:string,task:string,receipt:string) {
+  const row=(await originalsFor(userId,[receipt])).get(receipt);
+  return row?.course_id===course && row.assignment_id===task && (row.brief as Row|null)?.current===true;
+}
+
 function originalTask(original:Row,attempt:Row) {
   if(original.course_id!==attempt.course_id || original.assignment_id!==attempt.assignment_id ||
      (original.action_run_id??null)!==(attempt.action_run_id??null))throw incomplete();

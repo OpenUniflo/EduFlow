@@ -1,4 +1,4 @@
-import {ownerPracticeBrief} from "../_lib/practiceContext.js";
+import {ownerPracticeBrief,personalReceiptMatches} from "../_lib/practiceContext.js";
 import {savePlatformReview} from "../_lib/reviewDecision.js";
 import {projectedDelivery} from "../../src/features/course/practice/resultContract.js";
 import {selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
@@ -220,6 +220,13 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       if(selected&&!history.includes(selected))history.push(selected);
       const attempt=selectedSubmission(allAttempts,row=>text(row,"id"),row=>row.withdrawn_at!=null,attemptId);
       if (!attempt) { json(response,200,{result:null,history,summary,action}); return; }
+      if(!attemptId && !actionRunId){
+        const course=await client.from("courses").select("course_type").eq("id",learnerCourseId).maybeSingle();
+        if(dataOrThrow(course.data,course.error,"Practice scope")?.course_type==="personal" &&
+          !await personalReceiptMatches(user.id,learnerCourseId,assignmentId,text(attempt,"id"))){
+          json(response,200,{result:null,history,summary});return;
+        }
+      }
       const resultId=typeof request.query.resultId==="string"?request.query.resultId:undefined;
       const performance=resultId===undefined ? latestResultByAttempt.get(text(attempt,"id")) :
         resultRows.find(row=>text(row,"attempt_id")===attemptId && text(row,"id")===resultId);

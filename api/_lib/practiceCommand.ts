@@ -7,6 +7,7 @@ import {ApiError} from "./http.js";
 import {activateCourse,requirePublishedCourse} from "./courseMembership.js";
 import {freezeAssignmentWorkflow,freezeBrowserReferences} from "./assignmentWorkflowSnapshot.js";
 import {workflowDigest,workflowSecretProjection} from "./workflowV2Protocol.js";
+import {personalReceiptMatches} from "./practiceContext.js";
 import {practiceConflict} from "../../src/shared/learning/practiceLifecycle.js";
 import {learnerEdition} from "./platformEdition.js";
 import { validatePlatformCases } from "./platformCaseResults.js";
@@ -33,11 +34,19 @@ type Command={
   response?:unknown;evaluator?:unknown;practiceInputs?:unknown;practiceRun?:unknown;
 };
 
+function practiceGateConflict(error:{message:string}|null) {
+  if(error?.message==="Assignment dependency required")
+    throw new ApiError(403,"assignment_prerequisite_required","请先完成并通过前置实践任务。");
+  if(error?.message==="practice_terms_changed")
+    throw new ApiError(409,"practice_terms_changed","任务版本或提交要求已变化，请重新核对。");
+}
+
 /** Panel and assistant share authorization, replay, start and the final write.
  * The adapter may format a text response only after resolving the real task. */
 export async function executePractice(client:SupabaseClient,actor:string,body:Command,
   supplied?:SupabaseClient,assistant?:(assignment:Row)=>unknown):Promise<Record<string,unknown>> {
   const liveCourse=await requirePublishedCourse(client, body.courseId);
+  const personal=liveCourse.course_type==="personal";
   const edition=await learnerEdition(client,actor,body.courseId);
   const publishedCourse=edition?.content.courses??liveCourse;
   const assignmentResult = edition ? {data:edition.content.course_assignments.find(row=>row.id===body.assignmentId)??null,error:null}
@@ -73,6 +82,8 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
         (saved.response?.workflowSnapshot?.delivery==="definition" && body.practiceRun!==undefined) ||
         !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) ||
         !isDeepStrictEqual(parseAssignmentResponse(saved.response,true), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', practiceConflict.key);
+      if(personal && !await personalReceiptMatches(actor,body.courseId,body.assignmentId,saved.id))
+        throw new ApiError(409,"practice_terms_changed","原提交属于其他版本，请查看原记录或为当前任务重新提交。");
       const result = await client.from('performance_results').select('id,outcome,feedback,evaluated_at,evaluator_kind').eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).single();
       const persisted = dataOrThrow(result.data, result.error, 'Saved Action result');
       return { status: persisted.outcome === 'passed' ? 'accepted' : persisted.outcome === 'failed' ? 'needs_revision' : 'submitted', accepted: persisted.outcome === 'passed', attemptId: saved.id, attemptNumber:saved.attempt_number,submittedAt:saved.submitted_at,evaluatedAt:persisted.evaluated_at,evaluatorKind:persisted.evaluator_kind, resultId: persisted.id, outcome: persisted.outcome, duplicate: true, feedback: persisted.feedback, ...(saved.response?.kind === "workflow" ? { response: saved.response } : {}) };
@@ -93,15 +104,15 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   const { previous, eligibility } = await readAssignmentEligibility(client, actor, body.courseId, body.assignmentId, actionRun ? assignmentActionScope(actionRun) : undefined, repeatAssignment ? 'started' : undefined, browserReview);
   if (body.action === 'start-assignment' && actionRun?.status === 'completed') { return { status: 'completed' }; }
   if (eligibility.reason) throw new ApiError(403, "assignment_prerequisite_required", eligibility.reason);
-  if(assistant && (!browserReview || planCPreview()) && eligibility.canStart && !eligibility.canSubmit) {
+  if(assistant && (personal || !browserReview || planCPreview()) && eligibility.canStart && !eligibility.canSubmit) {
     await executePractice(client,actor,{courseId:body.courseId,assignmentId:body.assignmentId,action:"start-assignment"},supplied);
     return executePractice(client,actor,body,supplied);
   }
   const now = new Date().toISOString();
   if (body.action === "start-assignment") {
     if (!eligibility.canStart) throw new ApiError(409, "assignment_state_conflict", practiceConflict.submitted);
-    if (browserReview&&!planCPreview()&&!previous?.unverifiedStart) { return { status: "started" }; }
-    await activateCourse(client, actor, body.courseId);
+    if (browserReview&&!personal&&!planCPreview()&&!previous?.unverifiedStart) { return { status: "started" }; }
+    if(!personal || actionRun)await activateCourse(client, actor, body.courseId);
     if (actionRun) {
       const server = supplied??createServerSupabase();
       const started = await server.rpc('transition_route_action_v3', { p_user_id: actor, p_run_id: actionRun.id, p_operation: 'start',p_expected_version_id:(await readActiveVersion(client,actor,body.courseId))?.id??null });
@@ -110,10 +121,11 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
       dataOrThrow(raised.data, raised.error, 'Start Assignment Knowledge state');
       return { status: 'started' };
     }
-    if(planCPreview() || previous?.unverifiedStart) {
+    if(personal || planCPreview() || previous?.unverifiedStart) {
       const start=await (supplied??createServerSupabase()).rpc("start_practice",{
         p_actor:actor,p_course:body.courseId,p_task:body.assignmentId,p_repeat:body.repeatAttemptId??null,
       });
+      practiceGateConflict(start.error);
       if(start.error?.message==="assignment_review_already_submitted")
         throw new ApiError(409,"assignment_state_conflict",practiceConflict.submitted);
       dataOrThrow(start.data,start.error,"Start practice");
@@ -253,6 +265,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
         p_outcome: evaluation.outcome, p_score: evaluation.score ?? null,
         p_feedback: evaluation.feedback, p_evaluator_kind: evaluation.evaluatorKind,
       });
+  practiceGateConflict(recorded.error);
   if(recorded.error?.message==="assignment_not_started")
     throw new ApiError(409,"assignment_not_started",practiceConflict.start);
   if(recorded.error?.message==="Definition delivery changed")

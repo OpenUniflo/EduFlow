@@ -128,20 +128,22 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
     client.from("course_assignments").select("course_id,id,title,point_placement").in("course_id", courseIds).in("id", assignmentIds),
   ]);
   const latestAttempt = latestAttempts(attempts);
-  const withdrawn=new Map<string,string>();
+  const withdrawn=new Map<string,Row>();
   for(const row of attempts){
     const key=JSON.stringify([row.course_id,row.assignment_id]);
-    if(row.withdrawn_at!=null&&!latestAttempt.has(key)&&!withdrawn.has(key))withdrawn.set(key,text(row,"id"));
+    if(row.withdrawn_at!=null&&!latestAttempt.has(key)&&!withdrawn.has(key))withdrawn.set(key,row);
   }
   const latestAttemptIds = [...latestAttempt.values()].map(attempt => text(attempt, "id"));
   const scores = new Map<string, number>();
+  const reviews = new Map<string,Row>();
   if (latestAttemptIds.length) {
-    const results = await allRows(client.from("performance_results").select("attempt_id,score,version").eq("user_id",userId).in("attempt_id", latestAttemptIds).order("version", { ascending: false }), "Practice submission scores");
+    const results = await allRows(client.from("performance_results").select("attempt_id,course_id,assignment_id,score,version,outcome,evaluated_at").eq("user_id",userId).in("attempt_id", latestAttemptIds).order("version", { ascending: false }), "Practice submission scores");
     const seen = new Set<string>();
     for (const result of results) {
       const attemptId = text(result, "attempt_id");
       if (seen.has(attemptId)) continue;
       seen.add(attemptId);
+      reviews.set(attemptId,result);
       if (result.score == null) continue;
       const score = Number(result.score);
       if (Number.isFinite(score)) scores.set(attemptId, score);
@@ -150,13 +152,14 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
   const assignmentCoverages = dataOrThrow(coverages.data as Row[] | null, coverages.error, "Practice submission coverage");
   const courses = dataOrThrow(coursesResult.data as Row[] | null, coursesResult.error, "Practice submission courses");
   const assignments = dataOrThrow(assignmentsResult.data as Row[] | null, assignmentsResult.error, "Practice submission assignments");
+  const personal=new Set(courses.filter(c=>c.course_type==="personal").map(c=>String(c.id)));
   const published=courses.filter(c=>c.lifecycle==="published" && c.course_type==="standard" && !c.class_scoped);
   const editions=published.length?await selectedPlatformEditions(createServerSupabase(),userId,published.map(c=>String(c.id))):undefined;
   const positions=new Map([...editions??[]].flatMap(([id,e])=>planCPreview() && e.course_map?
     [[id,issuedPositions(e.course_map).byTask] as const]:[]));
   const historical=await ownerAttemptLocations(userId,attempts.filter(row=>{
     const key=JSON.stringify([row.course_id,row.assignment_id]);
-    return row.id===(latestAttempt.get(key)?.id??withdrawn.get(key));
+    return row.id===(latestAttempt.get(key)?.id??withdrawn.get(key)?.id);
   }),editions);
   const placed=assignments.flatMap(a=>{
     const id=(a.point_placement as {nodeId?:string}|null)?.nodeId;
@@ -179,16 +182,24 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
     items: states.flatMap(state => {
       const courseId = text(state, "course_id");
       const assignmentId = text(state, "assignment_id");
-      const status = practiceSubmissionStatus(text(state, "status"));
-      if (!status) return [];
       const key=JSON.stringify([courseId,assignmentId]);
       const edition=editions?.get(courseId);
       const task=edition?.content.course_assignments?.find(row=>row.course_id===courseId&&row.id===assignmentId);
       const attempt = latestAttempt.get(key);
       const attemptId = attempt ? text(attempt, "id") : undefined;
+      // A replacement can be unstarted while the owner still has the old
+      // receipt. Display that receipt's own result and time, never the new status.
+      const receipt=personal.has(courseId) && !!attemptId;
+      const review=receipt ? reviews.get(attemptId) : undefined;
+      const outcome=review?.course_id===courseId && review.assignment_id===assignmentId ? review.outcome : undefined;
+      const status = practiceSubmissionStatus(receipt ? outcome==="passed"?"accepted":outcome==="failed"?"needs_revision":
+        outcome==="pending"?"submitted":"unverified" : withdrawn.has(key) && state.status==="not_started"?"unverified":text(state,"status"));
+      if (!status) return [];
+      const acceptedAt=receipt ? outcome==="passed"?review?.evaluated_at:null : state.accepted_at;
       const content = attempt ? practiceSubmissionContent(attempt.response) : undefined;
       const score = attemptId ? scores.get(attemptId) : undefined;
-      const receiptId=attemptId??withdrawn.get(key);
+      const withdrawnAttemptId=withdrawn.get(key)?.id as string|undefined;
+      const receiptId=attemptId??withdrawnAttemptId;
       const snapshot=receiptId?historical.get(receiptId):undefined;
       const chapterNumber = receiptId ? snapshot?.chapterNumber : chapterNumbers.get(courseId+":"+assignmentId);
       const original=receiptId?snapshot:!edition||!task?undefined:{
@@ -200,16 +211,16 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
         courseId,
         assignmentId,
         ...(attemptId ? {attemptId} : {}),
-        ...(withdrawn.has(key)?{withdrawnAttemptId:withdrawn.get(key)}:{}),
+        ...(withdrawnAttemptId?{withdrawnAttemptId}:{}),
         ...(original?.revision ? {courseRevision:original.revision} : {}),
         ...(original?.positions ? {positions:original.positions} : {}),
         courseTitle: original?.courseTitle ?? (edition || receiptId?"原课程名称待核对":courseTitle.get(courseId) ?? "课程"),
         assignmentTitle: original?.title ?? (edition || receiptId?"原任务名称待核对":assignmentTitle.get(key) ?? "实践任务"),
         status,
         attemptNumber: attempt ? Number(attempt.attempt_number) : null,
-        updatedAt: text(state, "updated_at"),
+        updatedAt: String(receipt ? review?.evaluated_at??attempt?.submitted_at : state.updated_at??withdrawn.get(key)?.withdrawn_at),
         ...(submittedAt == null ? {} : { submittedAt: String(submittedAt) }),
-        ...(state.accepted_at == null ? {} : { acceptedAt: text(state, "accepted_at") }),
+        ...(acceptedAt == null ? {} : { acceptedAt:String(acceptedAt) }),
         ...(chapterNumber === undefined ? {} : { chapterNumber }),
         ...(score === undefined ? {} : { score }),
         ...(content === undefined ? {} : { content }),
