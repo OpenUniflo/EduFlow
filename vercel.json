@@ -33,6 +33,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/paired/:endpoint(assistant|course|domains|knowledge-generation|knowledge|learner|material-parsing-jobs|materials|workflows)",
+      "destination": "/api/:endpoint?__paired=1"
+    },
+    {
       "source": "/api/edge-actions",
       "destination": "/api/learner?resource=edge-actions"
     },

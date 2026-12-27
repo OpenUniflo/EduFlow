@@ -1,3 +1,4 @@
+import { apiFetch } from "@/shared/api/releaseClient";
 import { hasReplyContent } from "./assistantCards";
 import { browserAI } from "@/shared/browser/release";
 import { useBrowserAssistantRuntime } from "./browserAssistant";
@@ -276,7 +277,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       if (upstreamSignal?.aborted) forwardAbort();
       else upstreamSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const response = await fetch(input, { ...init, signal: requestAbort.signal });
+        const response = await apiFetch(input, { ...init, signal: requestAbort.signal });
         const createdSessionId = response.headers.get("X-Assistant-Session-Id");
         if (createdSessionId && streamEpochRef.current === sessionEpochRef.current) {
           const isNewConversation = sessionIdRef.current == null;

@@ -1,7 +1,8 @@
+import { ReleaseFailure } from "@/shared/api/releaseClient";
 import {ApiRequestError,ApiResponseError} from "@/shared/api/apiClient";
 
 export function transientMicroFailure(error:unknown) {
-  if(error instanceof TypeError || error instanceof ApiResponseError)return true;
+  if(error instanceof ReleaseFailure || error instanceof TypeError || error instanceof ApiResponseError)return true;
   if(!(error instanceof ApiRequestError))return false;
   const retry=error.details && typeof error.details==="object" &&
     "retryable" in error.details && error.details.retryable===true;

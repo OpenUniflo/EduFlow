@@ -5,6 +5,7 @@
  * Supabase tables and RPCs against Local Supabase, then deletes every synthetic
  * Workflow and user. It refuses any non-Local Supabase URL.
  */
+import { releaseHeaders } from "../api/_lib/http.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -44,7 +45,7 @@ async function invoke(handler: Handler, method: string, token: string | undefine
     json(value: unknown) { responseBody = value; return response; },
     setHeader() { return response; },
   } as unknown as VercelResponse;
-  const request = { method, headers: token ? { authorization: `Bearer ${token}` } : {}, body, query } as unknown as VercelRequest;
+  const request = { method, headers: { ...releaseHeaders(), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body, query } as unknown as VercelRequest;
   await handler(request, response);
   return { status, body: responseBody };
 }

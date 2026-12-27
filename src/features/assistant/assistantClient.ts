@@ -1,3 +1,4 @@
+import { apiFetch } from "@/shared/api/releaseClient";
 import { DefaultChatTransport, readUIMessageStream, type UIMessage } from "ai";
 import { apiRequest } from "@/shared/api/apiClient";
 import { supabaseClient } from "@/shared/api/supabaseClient";
@@ -77,7 +78,7 @@ export async function streamAssistantMessage(input: { sessionId?: string; messag
     },
     body: () => ({ sessionId: input.sessionId, context: input.context }),
     fetch: async (request, init) => {
-      const response = await fetch(request, init);
+      const response = await apiFetch(request, init);
       const sessionId = response.headers.get("X-Assistant-Session-Id");
       if (sessionId) onSession?.(sessionId);
       return response;

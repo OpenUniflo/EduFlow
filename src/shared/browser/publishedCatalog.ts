@@ -1,3 +1,4 @@
+import { releaseCache, waitForRelease } from "../api/releaseClient";
 import { readAccountData, updateAccountData } from "./accountStore";
 
 type H5PResource = {
@@ -6,7 +7,6 @@ type H5PResource = {
 };
 type CatalogManifest = { version: string; files: Record<"knowledge" | "courses" | "micro", string>; materials: Record<string, string>; h5p?: Record<string, H5PResource> };
 type CatalogData = { manifest: CatalogManifest; knowledge: unknown; courses: unknown; micro: unknown };
-const publicCache = "@catalog";
 let current: CatalogData | undefined;
 let pending: Promise<CatalogData> | undefined;
 
@@ -22,7 +22,9 @@ function catalogUrl(path: string) {
 }
 
 async function fetchJson<T>(path: string, signal: AbortSignal, cache: RequestCache): Promise<T> {
+  await waitForRelease();
   const response = await fetch(catalogUrl(path), { signal, cache, credentials: "omit" });
+  await waitForRelease();
   if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
     throw new Error("课程发布数据暂时不可用。");
   }
@@ -35,6 +37,8 @@ export function loadPublishedCatalog(): Promise<CatalogData> {
 }
 
 async function refreshPublishedCatalog(): Promise<CatalogData> {
+  await waitForRelease();
+  const publicCache = releaseCache("@catalog");
   const cached = current ?? await readAccountData<CatalogData>(publicCache, "release").catch(() => undefined);
   try {
     const bootstrap = import.meta.env.VITE_EDUFLOW_CATALOG_BOOTSTRAP as string | undefined;
@@ -65,6 +69,7 @@ async function refreshPublishedCatalog(): Promise<CatalogData> {
     await updateAccountData<CatalogData>(publicCache, "release", () => current!).catch(() => undefined);
     return current;
   } catch (error) {
+    await waitForRelease();
     if (!cached) throw error;
     current = cached;
     return cached;
@@ -82,14 +87,17 @@ export function publishedH5p(pathId: string, unitId: string, stepId: string, con
 }
 
 export async function readPublishedPdf(path: string): Promise<Uint8Array | null> {
+  await waitForRelease();
   const allowed = current && Object.values(current.manifest.materials).includes(path);
   if (!allowed) return null;
   const url = catalogUrl(path);
-  const cache = typeof caches === "undefined" ? undefined : await caches.open("eduflow-published-pdfs").catch(() => undefined);
+  const cache = typeof caches === "undefined" ? undefined : await caches.open(releaseCache("eduflow-published-pdfs")).catch(() => undefined);
   const cached = await cache?.match(url);
+  await waitForRelease();
   if (cached) return new Uint8Array(await cached.arrayBuffer());
   const response = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(40_000) });
   if (!response.ok || !response.headers.get("content-type")?.includes("application/pdf")) throw new Error("已发布 PDF 暂不可用。");
+  await waitForRelease();
   if (cache) void cache.put(url, response.clone()).catch(() => undefined);
   return new Uint8Array(await response.arrayBuffer());
 }

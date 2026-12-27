@@ -1,3 +1,4 @@
+import { serviceFetch } from "./releaseClient";
 import { createClient } from "@supabase/supabase-js";
 
 function requiredClientEnv(name: string, value: string | undefined) {
@@ -13,5 +14,6 @@ export const supabaseUrl = requiredClientEnv("VITE_SUPABASE_URL", import.meta.en
 
 export const supabaseClient = createClient(
   supabaseUrl,
-  requiredClientEnv("VITE_SUPABASE_PUBLISHABLE_KEY", import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
+  requiredClientEnv("VITE_SUPABASE_PUBLISHABLE_KEY", import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
+  { global: { fetch: serviceFetch } }
 );

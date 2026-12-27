@@ -1,3 +1,4 @@
+import { apiFetch, waitForRelease } from "./releaseClient";
 import { supabaseClient } from "./supabaseClient";
 
 type ApiErrorBody = { error?: { code?: string; message?: string; details?: unknown; diagnostics?: unknown } };
@@ -83,12 +84,13 @@ async function clearExpiredLocalSession(token: string) {
 }
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  await waitForRelease();
   const { data } = await supabaseClient.auth.getSession();
   const token = data.session?.access_token;
   const failureAtStart = getApiAuthenticationFailure();
   const alreadyExpiring = Boolean(token && expiredSessionSignOut?.token === token);
   if (!token || (expiredSessionSignOut && expiredSessionSignOut.token !== token)) expiredSessionSignOut = undefined;
-  const response = await fetch(path, {
+  const response = await apiFetch(path, {
     ...init,
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
@@ -104,6 +106,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     if (response.ok) throw new ApiResponseError();
     body = {} as T & ApiErrorBody;
   }
+  await waitForRelease();
   if (!response.ok) {
     const error = body && typeof body === "object" ? body.error : undefined;
     if (response.status === 401 && token) {

@@ -1,3 +1,4 @@
+import { consolidatedResourceForPath, pairedHandlerPath } from "../src/shared/releaseContract";
 import { readBody, createResponse } from "./local-http-adapter";
 import type { Plugin } from "vite";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
@@ -8,9 +9,12 @@ import knowledgeHandler from "../api/knowledge";
 import learnerHandler from "../api/learner";
 import workflowsHandler from "../api/workflows";
 import materialsHandler from "../api/materials";
+import parsingJobs from "../api/material-parsing-jobs";
 import domainsHandler from "../api/domains";
 import knowledgeGenerationHandler from "../api/knowledge-generation";
 import assistantHandler from "../api/assistant";
+
+export { consolidatedResourceForPath };
 
 const handlers = new Map([
   ["/api/health", healthHandler],
@@ -34,14 +38,6 @@ const handlers = new Map([
 /** Loaded on demand so feature code with the `@/` alias never enters the Vite config bundle. */
 const lazyCoursePaths = new Set(["/api/course-intent", "/api/course-mapping"]);
 
-/** Public client paths must match the resource injected by the Vercel rewrite. */
-export const consolidatedResourceForPath: Record<string, "courses" | "authoring" | "intent" | "mapping" | "learning" | "micro" | "progress" | "navigation" | "evidence" | "edge-actions"> = {
-  "/api/evidence": "evidence", "/api/edge-actions": "edge-actions",
-  "/api/courses": "courses", "/api/course-authoring": "authoring",
-  "/api/course-intent": "intent", "/api/course-mapping": "mapping",
-  "/api/learning": "learning", "/api/micro": "micro", "/api/progress": "progress", "/api/navigation": "navigation"
-};
-
 export function localApiPlugin(): Plugin {
   return {
     name: "eduflow-local-api",
@@ -49,10 +45,17 @@ export function localApiPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const url = new URL(request.url ?? "/", "http://localhost");
-        const handler = handlers.get(url.pathname);
-        const lazy = lazyCoursePaths.has(url.pathname);
+        const pairedPath = pairedHandlerPath(url.pathname);
+        if (!pairedPath && url.pathname.startsWith("/api/paired/")) {
+          response.statusCode = 404;
+          response.end();
+          return;
+        }
+        const handler = pairedPath === "/api/material-parsing-jobs" ? parsingJobs : handlers.get(pairedPath ?? url.pathname);
+        const lazy = lazyCoursePaths.has(url.pathname) || pairedPath === "/api/course";
         if (!handler && !lazy) return next();
         const query = Object.fromEntries(url.searchParams.entries());
+        if (pairedPath) query.__paired = "1";
         // Mirror Vercel's rewrite contract while retaining the public client URL.
         const resource = consolidatedResourceForPath[url.pathname];
         if (resource) query.resource = resource;

@@ -11,4 +11,4 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     return;
   }
   json(response, 200, { ok: true, service: "eduflow-api", database: "connected", latencyMs: Date.now() - startedAt });
-});
+}, "public-probe");

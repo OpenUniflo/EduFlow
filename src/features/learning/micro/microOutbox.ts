@@ -1,3 +1,4 @@
+import {retryScope, waitForRelease} from "@/shared/api/releaseClient";
 import {z} from "zod";
 import {readAccountData,updateAccountData} from "@/shared/browser/accountStore";
 import {apiRequest} from "@/shared/api/apiClient";
@@ -29,8 +30,22 @@ type History=Pick<Attempt,"pathId"|"unitId"|"stepId"|"expectedRevision"|"idempot
   reason:"revision"|"access"|"invalid"; time:number; seen?:boolean
 };
 type Resolution={id:string;outcome:Outcome};
-type Box={pending:Attempt[];history:History[];recent?:Resolution[]};
-const key="micro-outbox-v1";
+type Box={pending:Attempt[];history:History[];recent?:Resolution[];unverifiedSeen?:boolean};
+const unscoped="micro-outbox-v1";
+function key() {
+  const scope=retryScope();
+  return scope ? unscoped+":"+scope : unscoped;
+}
+// Older entries prove the account ID only. The origin can be reused for
+// another project. Do not adopt them into this queue, even on an ID match.
+async function unverifiedPending(owner:string) {
+  if(!retryScope())return false;
+  try {
+    if(Object.keys(localStorage).some(k=>k.startsWith("eduflow:step-observation:"+owner+":")))return true;
+  } catch { /* An unavailable observation store need not block the answer queue. */ }
+  const old=await readAccountData<Box>(owner,unscoped);
+  return old?.pending?.some(item=>item.expectedUserId===owner)??false;
+}
 const empty=():Box=>({pending:[],history:[]});
 export const microOutboxChanged="eduflow:micro-outbox";
 export class MicroPendingError extends Error {
@@ -40,7 +55,7 @@ type Outcome="success"|"retry"|"conflict";
 // A tab can drain the queue before the submitting tab mounts its listener.
 // Only a wake-up crosses tabs. Never broadcast the answer or trust messages as progress.
 function resolutionChannel(owner:string) {
-  try { return new window.BroadcastChannel("eduflow:micro-sync:"+owner); }
+  try { return new window.BroadcastChannel("eduflow:micro-sync:"+owner+":"+key()); }
   catch { return undefined; } // Focus and online checks still work.
 }
 export function observeMicroSync(owner:string,inspect:()=>void) {
@@ -51,7 +66,7 @@ export function observeMicroSync(owner:string,inspect:()=>void) {
 export function onMicroResolution(id:string,listener:(value:Outcome)=>void,owner:string) {
   let active=true;
   const inspect=()=>{
-    void readAccountData<Box>(owner,key).then(box=>{
+    void readAccountData<Box>(owner,key()).then(box=>{
       if(!active)return;
       const result=box?.recent?.find(row=>row.id===id);
       if(result || (box && !box.pending.some(item=>item.idempotencyKey===id))){
@@ -76,7 +91,7 @@ export function onMicroResolution(id:string,listener:(value:Outcome)=>void,owner
 }
 const send=(body:unknown)=>apiRequest<Reply>("/api/micro",{method:"POST",body:JSON.stringify(body)});
 function edit(owner:string,change:(box:Box)=>void) {
-  return updateAccountData<Box>(owner,key,stored=>{
+  return updateAccountData<Box>(owner,key(),stored=>{
     const box=stored??empty();
     change(box);
     return box;
@@ -95,7 +110,7 @@ export async function sendVersionedMicro(body:unknown) {
   const parsed=event.safeParse(body);
   if(parsed.success){
     const item=parsed.data;
-    const box=await readAccountData<Box>(item.expectedUserId,key).catch(()=>undefined);
+    const box=await readAccountData<Box>(item.expectedUserId,key()).catch(()=>undefined);
     const pending=box?.pending.find(other=>sameAttempt(other,item));
     if(pending)throw new MicroPendingError(pending.idempotencyKey);
   }
@@ -116,17 +131,19 @@ export async function sendVersionedMicro(body:unknown) {
 }
 
 export async function microSyncStatus(owner:string) {
-  const box=await readAccountData<Box>(owner,key)??empty();
-  return {latest:box.recent?.[box.recent.length-1]?.id,pending:box.pending.length,unseen:box.history.filter(h=>!h.seen).map(h=>h.reason)};
+  const box=await readAccountData<Box>(owner,key())??empty();
+  const unverified=!box.unverifiedSeen && await unverifiedPending(owner);
+  return {unverified,latest:box.recent?.[box.recent.length-1]?.id,pending:box.pending.length,unseen:box.history.filter(h=>!h.seen).map(h=>h.reason)};
 }
 export async function acknowledgeMicroHistory(owner:string) {
-  await edit(owner,box=>{ for(const h of box.history)h.seen=true; });
+  await edit(owner,box=>{ box.unverifiedSeen=true; for(const h of box.history)h.seen=true; });
 }
 
 // Multiple tabs may send the same key. Server idempotency is authoritative.
 // Resolve only the matching key in a transaction, preserving concurrent enqueues.
 export async function replayMicro(owner:string,active:()=>boolean) {
-  const snapshot=await readAccountData<Box>(owner,key);
+  try { await waitForRelease(); } catch { return 0; }
+  const snapshot=await readAccountData<Box>(owner,key());
   let accepted=0,resolved=false;
   for(const item of snapshot?.pending??[]){
     if(!active())break;

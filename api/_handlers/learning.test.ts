@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../_lib/http.js";
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 const mocks = vi.hoisted(() => ({ user: vi.fn(), server: vi.fn(), actionRun: vi.fn() }));
@@ -69,13 +70,13 @@ function issuedStatus(assignment_id:string,status:string) {
 async function call(action:string,extra:Row={}) {
   let status=200;let body:unknown;
   const response={status:(value:number)=>{status=value;return response;},json:(value:unknown)=>{body=value;return response;},setHeader:()=>response} as unknown as VercelResponse;
-  await handler({method:'POST',headers:{},body:{action,courseId:'course',assignmentId:'task',courseRevision:'v1',...extra}} as VercelRequest,response);
+  await handler({method:'POST',headers: releaseHeaders(),body:{action,courseId:'course',assignmentId:'task',courseRevision:'v1',...extra}} as VercelRequest,response);
   return {status,body};
 }
 async function callGet(queryParams:Row={}) {
   let status=200;let body:unknown;
   const response={status:(value:number)=>{status=value;return response;},json:(value:unknown)=>{body=value;return response;},setHeader:()=>response} as unknown as VercelResponse;
-  await handler({method:'GET',headers:{},query:queryParams} as unknown as VercelRequest,response);
+  await handler({method:'GET',headers: releaseHeaders(),query:queryParams} as unknown as VercelRequest,response);
   return {status,body};
 }
 describe('Assignment API guard before all mutations', () => {

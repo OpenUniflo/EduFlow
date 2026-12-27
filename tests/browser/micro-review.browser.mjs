@@ -1,8 +1,9 @@
+import { readReleaseHeaders } from "../../scripts/plan-c/read-release.mjs";
 // Browser regression: run in a fresh anonymous Playwright page against real official course APIs.
 // No fixtures, grading stubs or persistent learner resets; returns per-step evidence and rejects review writes.
 export default async function verifyMicroReview(page, baseURL = "http://localhost:5173") {
  const report=[]; const writes=[];
- const listener=req=>{if(req.method()==='POST'&&req.url().includes('/api/micro'))writes.push(req.postDataJSON()?.action);};
+ const listener=req=>{if(req.method()==='POST'&&(req.url().includes('/api/micro') || new URL(req.url()).pathname === '/api/paired/learner' && new URL(req.url()).searchParams.get('resource') === 'micro'))writes.push(req.postDataJSON()?.action);};
  page.on('request',listener);
  const active=()=>page.locator('article:visible');
  const button=name=>active().getByRole('button',{name,exact:true});
@@ -63,12 +64,12 @@ export default async function verifyMicroReview(page, baseURL = "http://localhos
 export async function verifyGoldenChapterReview(page, baseURL, courseId = 'ai-agents-in-depth') {
   await page.goto(`${baseURL}/courses/${courseId}`);
   await page.locator('.navigator-path').waitFor();
-  const paths = await page.evaluate(async courseId => {
+  const paths = await page.evaluate(async ({courseId,release}) => {
     const key = Object.keys(localStorage).find(key => key.startsWith('sb-') && key.endsWith('-auth-token'));
     const session = key && JSON.parse(localStorage.getItem(key));
     if (!session?.access_token) throw Error('Authenticated review account required');
-    const headers = { Authorization: `Bearer ${session.access_token}` };
-    const [catalog, micro] = await Promise.all(['/api/courses', '/api/micro'].map(url => fetch(url, { headers }).then(response => { if (!response.ok) throw Error('Catalog unavailable'); return response.json(); })));
+    const headers = { ...release.headers, Authorization: `Bearer ${session.access_token}` };
+    const [catalog, micro] = await Promise.all([release.paths.courses, release.paths.micro].map(url => fetch(url, {redirect:"error", headers }).then(response => { if (!response.ok) throw Error('Catalog unavailable'); return response.json(); })));
     const runtime = catalog.courses.find(item => item.course.id === courseId);
     const chapter = [...runtime.chapters].sort((a,b) => a.order-b.order)[0];
     const lessons = new Set(runtime.lessons.filter(item => item.chapterId === chapter.id).map(item => item.id));
@@ -78,7 +79,7 @@ export async function verifyGoldenChapterReview(page, baseURL, courseId = 'ai-ag
       if (!path || !micro.pathProgress.some(item => item.pathId === path.id && item.status === 'completed')) throw Error(`Real completed path missing for ${id}`);
       return { nodeId: id, steps: path.units.flatMap(unit => unit.steps).map(step => ({ title: step.title, interaction: step.interaction?.type })) };
     });
-  }, courseId);
+  }, {courseId,release:await page.evaluate(readReleaseHeaders)});
   const writes = []; const listener = request => { if (request.method() === 'POST' && /\/api\/(micro|learning|progress)/.test(request.url())) writes.push(request.url()); };
   page.on('request', listener);
   const report = [];

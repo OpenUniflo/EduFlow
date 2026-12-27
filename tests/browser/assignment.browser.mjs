@@ -1,14 +1,15 @@
+import { readReleaseHeaders } from "../../scripts/plan-c/read-release.mjs";
 // Run after cold-start Micro completion, with the same deliberately clean learner.
 export default async function verifyAssignmentLoop(page, baseURL = 'http://localhost:5174', courseId = 'ai-agents-in-depth') {
   const assert = (ok, message) => { if (!ok) throw Error(message); };
   const errors=[]; const onError=e=>errors.push(e.message); page.on('pageerror',onError);
-  const readState = async () => page.evaluate(async () => {
+  const readState = async () => page.evaluate(async release => {
     const key=Object.keys(localStorage).find(k=>k.startsWith('sb-')&&k.endsWith('-auth-token'));
-    const session=JSON.parse(localStorage.getItem(key)); const headers={Authorization:`Bearer ${session.access_token}`};
-    const progress=await fetch('/api/progress',{headers}).then(r=>r.json());
-    const catalog=await fetch('/api/courses',{headers}).then(r=>r.json());
+    const session=JSON.parse(localStorage.getItem(key)); const headers={...release.headers, Authorization:`Bearer ${session.access_token}`};
+    const progress=await fetch(release.paths.progress,{redirect:"error",headers}).then(r=>r.json());
+    const catalog=await fetch(release.paths.courses,{redirect:"error",headers}).then(r=>r.json());
     return {progress,courses:catalog.courses};
-  });
+  }, await page.evaluate(readReleaseHeaders));
   try {
     await page.goto(`${baseURL}/courses/${courseId}`);
     await page.locator('.navigator-next-practice button').waitFor();

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../_lib/http.js";
+import { ApiError, releaseHeaders } from "../_lib/http.js";
 import { parseDisplayName } from "./profile";
 
 const createUserSupabase = vi.hoisted(() => vi.fn());
@@ -93,7 +93,7 @@ describe("learner profile display name", () => {
 
     await handler({
       method: "PATCH",
-      headers: { authorization: "Bearer token" },
+      headers: { ...releaseHeaders(), authorization: "Bearer token" },
       body: { userId: "other-user", displayName: "  新名字  " },
       query: { resource: "profile" }
     } as unknown as VercelRequest, recorder.response);
@@ -114,7 +114,7 @@ describe("learner profile display name", () => {
 
     await handler({
       method: "PATCH",
-      headers: {},
+      headers: releaseHeaders(),
       body: { displayName: "新名字" },
       query: { resource: "profile" }
     } as unknown as VercelRequest, recorder.response);

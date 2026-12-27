@@ -1,3 +1,4 @@
+import { readReleaseHeaders } from "../../plan-c/read-release.mjs";
 import {mkdirSync as ensureWorkflowArtifacts} from "node:fs";
 ensureWorkflowArtifacts("artifacts/workflow/acceptance/evidence",{recursive:true});
 ensureWorkflowArtifacts("artifacts/workflow/acceptance/reports",{recursive:true});
@@ -8,11 +9,12 @@ import {readFileSync,writeFileSync,existsSync,mkdirSync} from 'node:fs';
 process.loadEnvFile('.env.local');
 const target=new URL(process.env.SUPABASE_URL);
 if(!['127.0.0.1','localhost'].includes(target.hostname)||target.port!=='54321')throw Error('Local Supabase only');
+const {headers:releaseHeaders,paths} = await readReleaseHeaders(true);
 const auth=createClient(target.href,process.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false}});
 const login=await auth.auth.signInWithPassword({email:process.env.LOCAL_STUDENT_EMAIL,password:process.env.LOCAL_STUDENT_PASSWORD});
 if(login.error)throw Error('Local learner login failed');
 const origin='http://127.0.0.1:5173';
-async function api(query,method='GET',body){const r=await fetch(origin+'/api/workflows?'+query,{method,headers:{Authorization:'Bearer '+login.data.session.access_token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const d=await r.json();if(!r.ok)throw Error('API '+r.status+' '+JSON.stringify(d));return d;}
+async function api(query,method='GET',body){const r=await fetch(origin+paths.workflows+query,{redirect:"error",method,headers:{...releaseHeaders, Authorization:'Bearer '+login.data.session.access_token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const d=await r.json();if(!r.ok)throw Error('API '+r.status+' '+JSON.stringify(d));return d;}
 const tools=(await api('resource=tools&environmentRef=local')).items;
 const order=tools.find(x=>x.ref==='order_lookup'),echo=tools.find(x=>x.ref==='everything:echo');
 if(!order||!echo)throw Error('Required Local tools missing');

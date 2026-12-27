@@ -1,3 +1,4 @@
+import { readReleaseHeaders } from "../../plan-c/read-release.mjs";
 import {mkdirSync as ensureWorkflowArtifacts} from "node:fs";
 ensureWorkflowArtifacts("artifacts/workflow/acceptance/evidence",{recursive:true});
 ensureWorkflowArtifacts("artifacts/workflow/acceptance/reports",{recursive:true});
@@ -9,10 +10,11 @@ process.loadEnvFile('.env.local');
 const target=new URL(process.env.SUPABASE_URL);
 if(!['127.0.0.1','localhost'].includes(target.hostname)||target.port!=='54321')throw Error('Local Supabase only');
 const baseURL='http://127.0.0.1:5173';
+const {headers:releaseHeaders,paths} = await readReleaseHeaders(true);
 const auth=createClient(target.href,process.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false}});
 const login=await auth.auth.signInWithPassword({email:process.env.LOCAL_STUDENT_EMAIL,password:process.env.LOCAL_STUDENT_PASSWORD});
 if(login.error)throw Error('Local learner login failed');
-async function api(query,method='GET',body){const r=await fetch(baseURL+'/api/workflows?'+query,{method,headers:{Authorization:'Bearer '+login.data.session.access_token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const d=await r.json();if(!r.ok)throw Error('API '+r.status+' '+(d.error?.code??'FAILED'));return d;}
+async function api(query,method='GET',body){const r=await fetch(baseURL+paths.workflows+query,{redirect:"error",method,headers:{...releaseHeaders, Authorization:'Bearer '+login.data.session.access_token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const d=await r.json();if(!r.ok)throw Error('API '+r.status+' '+(d.error?.code??'FAILED'));return d;}
 const capability=await api('resource=capabilities');
 const out='artifacts/workflow/acceptance/evidence/workflow-manual-demo-20261020.json';
 const report=existsSync(out)?JSON.parse(readFileSync(out)): {date:'2026-10-20',environment:'Local',url:baseURL,account:process.env.LOCAL_STUDENT_EMAIL,ownerId:login.data.user.id,executorDigest:capability.dependencyManifest.executorDigest,automaticModelCalls:0,created:[],references:[]};

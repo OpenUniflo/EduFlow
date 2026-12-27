@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../api/_lib/http.js";
 import { coursePositions } from "../../src/features/learning/state/pointProgress";
 import { classPointProgress } from "../../api/_lib/classPointProgress";
 import { platformTasks } from "../../api/_lib/platformTasks";
@@ -75,19 +76,19 @@ async function publishReviewed(rpc: ReturnType<typeof vi.fn>) {
   let readinessDigest;
   if (preview) {
     const report=responseRecorder();
-    await courses({method:"GET",query:{readinessCourseId:"course",draft:"1"},headers:{}} as unknown as VercelRequest,report.response);
+    await courses({method:"GET",query:{readinessCourseId:"course",draft:"1"},headers: releaseHeaders()} as unknown as VercelRequest,report.response);
     expect(report.statusCode()).toBe(200);
     expect(report.body()).toMatchObject({releaseReviewed:true,gaps:[],total:1});
     readinessDigest=(report.body() as {digest:string}).digest;
     expect(readinessDigest).toMatch(/^[0-9a-f]{64}$/);
     const stale=responseRecorder();
-    await handler({method:"POST",query:{courseId:"course"},headers:{},body:{expectedRevision:1,readinessDigest:"old"}} as unknown as VercelRequest,stale.response);
+    await handler({method:"POST",query:{courseId:"course"},headers: releaseHeaders(),body:{expectedRevision:1,readinessDigest:"old"}} as unknown as VercelRequest,stale.response);
     expect(stale.statusCode()).toBe(409);
     expect(stale.body()).toMatchObject({error:{code:"course_resource_gaps"}});
     expect(rpc).not.toHaveBeenCalled();
   }
   const recorder = responseRecorder();
-  await handler({method:"POST",query:{courseId:"course"},headers:{},body:{expectedRevision:1,readinessDigest}} as unknown as VercelRequest,recorder.response);
+  await handler({method:"POST",query:{courseId:"course"},headers: releaseHeaders(),body:{expectedRevision:1,readinessDigest}} as unknown as VercelRequest,recorder.response);
   expect(recorder.statusCode()).toBe(200);
   expect(recorder.body()).toEqual({published:true,revision:"published-1"});
   expect(rpc).toHaveBeenCalledOnce();
@@ -118,7 +119,7 @@ describe("course authoring lifecycle validation", () => {
       const server = serverFor(saved ? {payload:{previewRuntime:saved}} : null);
       createServerSupabase.mockReturnValue(server);
       const recorder = responseRecorder();
-      await handler({method:"PUT",query:{courseId:"course"},headers:{},body:{
+      await handler({method:"PUT",query:{courseId:"course"},headers: releaseHeaders(),body:{
         state:draft,previewRuntime:runtime,expectedRevision:saved ? 1 : 0,
       }} as unknown as VercelRequest,recorder.response);
       expect(recorder.statusCode()).toBe(200);
@@ -164,7 +165,7 @@ describe("course authoring lifecycle validation", () => {
     ]);
     createServerSupabase.mockReturnValue(server);
     const recorder=responseRecorder();
-    await handler({method:"PUT",query:{courseId:"course"},headers:{},body:{
+    await handler({method:"PUT",query:{courseId:"course"},headers: releaseHeaders(),body:{
       state:{...state,pointReferences:{},assignments},previewRuntime:{...previewRuntime,assignments},expectedRevision:0,
     }} as unknown as VercelRequest,recorder.response);
     expect(recorder.statusCode()).toBe(200);
@@ -183,7 +184,7 @@ describe("course authoring lifecycle validation", () => {
         "admin-user",owner,[],owner?"draft":"published");
       createServerSupabase.mockReturnValue(server);
       const recorder=responseRecorder();
-      await handler({method:"PUT",query:{courseId:"course"},headers:{},body:{
+      await handler({method:"PUT",query:{courseId:"course"},headers: releaseHeaders(),body:{
         state:{...state,pointReferences:{}},previewRuntime,expectedRevision:writer?1:0,
       }} as unknown as VercelRequest,recorder.response);
       expect(recorder.statusCode()).toBe(status);
@@ -192,7 +193,7 @@ describe("course authoring lifecycle validation", () => {
         expect(recorder.body()).toMatchObject({error:{code:"course_not_found"}});
         for(const method of ["GET","POST"]) {
           const read=responseRecorder();
-          await handler({method,query:{courseId:"course"},headers:{},body:{expectedRevision:1}} as unknown as VercelRequest,read.response);
+          await handler({method,query:{courseId:"course"},headers: releaseHeaders(),body:{expectedRevision:1}} as unknown as VercelRequest,read.response);
           expect(read.statusCode()).toBe(404);
           expect(read.body()).toMatchObject({error:{code:"course_not_found"}});
         }
@@ -205,7 +206,7 @@ describe("course authoring lifecycle validation", () => {
     createServerSupabase.mockReturnValue(serverFor(null));
     const recorder = responseRecorder();
 
-    await handler({ method: "PUT", query: { courseId: "course" }, headers: {}, body: { state: {...state,pointReferences:{}}, previewRuntime, expectedRevision: 0 } } as unknown as VercelRequest, recorder.response);
+    await handler({ method: "PUT", query: { courseId: "course" }, headers: releaseHeaders(), body: { state: {...state,pointReferences:{}}, previewRuntime, expectedRevision: 0 } } as unknown as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(200);
     expect(recorder.body()).toMatchObject({ revision: 1 });
@@ -216,7 +217,7 @@ describe("course authoring lifecycle validation", () => {
     createServerSupabase.mockReturnValue(serverFor({ payload: { state, previewRuntime } }, rpc));
     const recorder = responseRecorder();
 
-    await handler({ method: "POST", query: { courseId: "course" }, headers: {}, body: { expectedRevision: 1 } } as unknown as VercelRequest, recorder.response);
+    await handler({ method: "POST", query: { courseId: "course" }, headers: releaseHeaders(), body: { expectedRevision: 1 } } as unknown as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(422);
     expect(recorder.body()).toMatchObject({ error: { code: "course_learning_route_required" } });

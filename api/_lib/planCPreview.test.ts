@@ -20,5 +20,13 @@ describe("plan C release isolation", () => {
     const env = { SUPABASE_URL: local, VITE_SUPABASE_URL: local, EDUFLOW_PLAN_C_PREVIEW: "local" };
     expect(planCPreview(env)).toBe(true);
     expect(() => planCPreview({ ...env, VERCEL: "1" })).toThrow();
+    const rehearsal = { ...env, EDUFLOW_PLAN_C_PREVIEW: "", EDUFLOW_PLAN_C_RELEASE: "isolated" };
+    expect(planCPreview(rehearsal)).toBe(true);
+    expect(() => planCPreview({ ...rehearsal, EDUFLOW_PLAN_C_PREVIEW: "local" })).toThrow();
+    expect(() => planCPreview({ ...rehearsal, VERCEL_ENV: "preview" })).toThrow();
+    expect(() => planCPreview({ ...rehearsal, VITE_SUPABASE_URL: url })).toThrow();
+    expect(() => planCPreview({ ...env, EDUFLOW_BROWSER_RUNTIME: "1" })).toThrow();
+    expect(() => planCPreview({ ...env, VITE_EDUFLOW_BROWSER_FIRST: "true" })).toThrow();
+    expect(planCPreview({ ...env, VITE_EDUFLOW_BROWSER_FIRST: "true", VITE_EDUFLOW_BROWSER_RUNTIME: "true" })).toBe(true);
   });
 });

@@ -4,6 +4,7 @@
  * Uses the real API handler, Local Supabase and the Local compiler/worker/DB
  * path. Every Workflow and synthetic user is removed at the end.
  */
+import { releaseHeaders } from "../api/_lib/http.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -41,7 +42,7 @@ function track(id: string) { if (!workflowIds.includes(id)) workflowIds.push(id)
 async function invoke(method: string, token: string, query: Row, body?: unknown, headers: Row = {}): Promise<Invocation> {
   let status = 200; let responseBody: unknown;
   const response = { status(code: number) { status = code; return response; }, json(value: unknown) { responseBody = value; return response; }, setHeader() { return response; } } as unknown as VercelResponse;
-  const request = { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, body, query } as unknown as VercelRequest;
+  const request = { method, headers: { ...releaseHeaders(), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, body, query } as unknown as VercelRequest;
   const handler = (await import("../api/workflows")).default;
   await handler(request, response);
   return { status, body: responseBody };

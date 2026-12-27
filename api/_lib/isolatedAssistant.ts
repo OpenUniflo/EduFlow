@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
+import { releaseHeader } from "../../src/shared/releaseContract.js";
 import { request as httpRequest } from "node:http";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -82,6 +83,7 @@ async function forward(worker: Worker, req: VercelRequest, res: VercelResponse, 
     const done = (message: unknown) => { if (message === "done") { finished=true; settle(); } };
     const upstream = httpRequest({socketPath:worker.socket,path:"/api/assistant",method:"POST",agent:false,headers:{
       "content-type":"application/json","content-length":data.length,"x-eduflow-received-at":String(received),
+      ...(req.headers[releaseHeader] ? {[releaseHeader]:req.headers[releaseHeader]}:{}),
       ...(req.headers.authorization ? {authorization:req.headers.authorization}:{}),
       ...(req.headers.cookie ? {cookie:req.headers.cookie}:{})
     }},reply => {

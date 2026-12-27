@@ -1,3 +1,4 @@
+import { readReleaseHeaders } from "../../plan-c/read-release.mjs";
 import {mkdirSync as ensureWorkflowArtifacts} from "node:fs";
 ensureWorkflowArtifacts("artifacts/workflow/acceptance/evidence",{recursive:true});
 ensureWorkflowArtifacts("artifacts/workflow/acceptance/reports",{recursive:true});
@@ -6,11 +7,12 @@ import {randomUUID} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 process.loadEnvFile('.env.local');
 if(new URL(process.env.SUPABASE_URL).hostname!=='127.0.0.1')throw Error('Local examples only');
+const {headers:releaseHeaders,paths} = await readReleaseHeaders(true);
 const auth=createClient(process.env.SUPABASE_URL,process.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false}});
 const login=await auth.auth.signInWithPassword({email:process.env.LOCAL_STUDENT_EMAIL,password:process.env.LOCAL_STUDENT_PASSWORD});
 if(login.error)throw Error('Local login failed');
-const headers={Authorization:`Bearer ${login.data.session.access_token}`,'Content-Type':'application/json'};
-async function api(query,method='GET',body){const response=await fetch('http://127.0.0.1:5173/api/workflows?'+query,{method,headers:{...headers,...(method==='POST'?{'Idempotency-Key':randomUUID()}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json();if(!response.ok)throw Error(`Workflow API ${response.status}: ${JSON.stringify(data)}`);return data;}
+const headers={...releaseHeaders, Authorization:`Bearer ${login.data.session.access_token}`,'Content-Type':'application/json'};
+async function api(query,method='GET',body){const response=await fetch('http://127.0.0.1:5173'+paths.workflows+query,{redirect:"error",method,headers:{...headers,...(method==='POST'?{'Idempotency-Key':randomUUID()}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json();if(!response.ok)throw Error(`Workflow API ${response.status}: ${JSON.stringify(data)}`);return data;}
 const obj=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
 const state=(field)=>({source:'state',pointer:'/'+field,onMissing:{mode:'error'}});
 const definition={schemaVersion:'2.0',workflowId:'',revision:0,name:'差旅报销金额核算',description:'填写本次住宿费用，与已配置的交通费 200 元汇总，生成报销总额。此示例真实执行本地计算，不调用模型或外部服务。',inputSchema:obj({}),outputSchema:obj({'住宿费用（元）':{type:'number'},'交通费用（元）':{type:'number'},'报销合计（元）':{type:'number'}}),state:{schema:obj({accommodation:{type:'number',minimum:0},transport:{type:'number',minimum:0},total:{type:'number',minimum:0}}),initial:{accommodation:0,transport:200,total:0},inputBindings:{},reducers:{}},entryNodeId:'start',nodes:[{id:'start',label:'开始',type:'core.start',typeVersion:1,config:{},inputs:{},writes:{}},{id:'total',label:'汇总差旅费用',type:'core.transform',typeVersion:1,config:{operationRef:'core.add',operationVersion:1,authoring:{interrupt:{title:'请补充本次住宿费用',schema:obj({accommodation:{type:'number',title:'住宿费用（元）',description:'用于与交通费 200 元合计；如果没有住宿费用可填 0。',minimum:0,maximum:100000}}),resumeWrites:{accommodation:'accommodation'}}}},inputs:{left:state('accommodation'),right:state('transport')},writes:{total:'/value'}},{id:'end',label:'生成费用汇总',type:'core.end',typeVersion:1,config:{},inputs:{},writes:{}}],transitions:[{id:'start-total',from:'start',outlet:'next',to:'total'},{id:'total-end',from:'total',outlet:'next',to:'end'}],outputBindings:{'住宿费用（元）':state('accommodation'),'交通费用（元）':state('transport'),'报销合计（元）':state('total')},policy:{timeoutMs:120000,nodeTimeoutMs:30000,maxNodeExecutions:50,maxToolCalls:10,maxInputBytes:65536,maxStateBytes:1048576,maxEventBytes:65536,maxOutputTokens:2048,maxAttempts:1,authoring:{checkpoint:'superstep',waitTimeoutMs:86400000,recursionLimit:50}},requiredCapabilities:[]};

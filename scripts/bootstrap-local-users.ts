@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../api/_lib/http.js";
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import { createClient, type User } from "@supabase/supabase-js";
@@ -69,7 +70,7 @@ async function invoke(handler: Handler, method: string, token: string, body?: un
   } as unknown as VercelResponse;
   const request = {
     method,
-    headers: { authorization: `Bearer ${token}` },
+    headers: { ...releaseHeaders(), authorization: `Bearer ${token}` },
     body,
     query: {}
   } as unknown as VercelRequest;

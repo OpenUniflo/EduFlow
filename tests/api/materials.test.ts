@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../../api/_lib/http";
+import { ApiError, releaseHeaders } from "../../api/_lib/http";
 
 const createOptionalUserSupabase = vi.hoisted(() => vi.fn());
 const createUserSupabase = vi.hoisted(() => vi.fn());
@@ -56,7 +56,7 @@ describe("/api/materials", () => {
     });
     const recorder = responseRecorder();
 
-    await handler({ method: "GET", query: { courseId: "course", materialId: "material" }, headers: {} } as unknown as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: { courseId: "course", materialId: "material" }, headers: releaseHeaders() } as unknown as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(200);
     expect(recorder.body()).toEqual({ sourceUrl: "fresh-source-url", expiresIn: 3600 });
@@ -72,7 +72,7 @@ describe("/api/materials", () => {
     });
     const recorder = responseRecorder();
 
-    await handler({ method: "GET", query: { courseId: "course", materialId: "missing" }, headers: {} } as unknown as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: { courseId: "course", materialId: "missing" }, headers: releaseHeaders() } as unknown as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(404);
     expect(recorder.body()).toMatchObject({ error: { code: "material_source_not_found" } });
@@ -86,7 +86,7 @@ describe("/api/materials", () => {
     });
     const recorder = responseRecorder();
 
-    await handler({ method: "GET", query: { courseId: "owner-private-course", materialId: "private-material" }, headers: {} } as unknown as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: { courseId: "owner-private-course", materialId: "private-material" }, headers: releaseHeaders() } as unknown as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(404);
     expect(createSignedUrl).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("/api/materials", () => {
     requireCapability.mockRejectedValue(new ApiError(403, "forbidden", "global-domain-admin capability is required"));
     const recorder = responseRecorder();
 
-    await handler({ method, query: {}, headers: {}, body: {} } as unknown as VercelRequest, recorder.response);
+    await handler({ method, query: {}, headers: releaseHeaders(), body: {} } as unknown as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(403);
     expect(requireCapability).toHaveBeenCalledWith(user, "global-domain-admin");

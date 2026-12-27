@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../api/_lib/http.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -75,7 +76,7 @@ async function withdraw(body: Row, options: Parameters<typeof serverFor>[0] = {}
   const rpc = options.rpc ?? vi.fn().mockResolvedValue({ data: [{ already_withdrawn: false, restored_status: "needs_revision" }], error: null });
   createServerSupabase.mockReturnValue(serverFor({ submission, delivery, release, member: { class_id: "class-1", student_id: "student" }, ...options, rpc }));
   const recorder = responseRecorder();
-  await handler({ method: "POST", query: { action: "withdraw" }, body } as unknown as VercelRequest, recorder.response);
+  await handler({ headers: releaseHeaders(), method: "POST", query: { action: "withdraw" }, body } as unknown as VercelRequest, recorder.response);
   return { ...recorder, rpc };
 }
 
@@ -85,7 +86,7 @@ async function review(body: Row, options: Parameters<typeof serverFor>[0] = {}) 
   });
   createServerSupabase.mockReturnValue(serverFor({ submission, delivery, release, teacher: { id: "class-1" }, ...options, rpc }));
   const recorder = responseRecorder();
-  await handler({ method: "POST", query: { action: "review", id: submissionId }, body } as unknown as VercelRequest, recorder.response);
+  await handler({ headers: releaseHeaders(), method: "POST", query: { action: "review", id: submissionId }, body } as unknown as VercelRequest, recorder.response);
   return { ...recorder, rpc };
 }
 

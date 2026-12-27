@@ -1,3 +1,4 @@
+import { readReleaseHeaders } from "../../scripts/plan-c/read-release.mjs";
 // Phase F follow-up regression: completion return, completed-card projection,
 // and the no-message conversation state. The caller supplies an authenticated
 // Page; this module never starts a browser, adds no dependency and never alters
@@ -498,10 +499,10 @@ export async function verifyCompletedDedupe(page, options = {}) {
     await waitForHome(page);
 
     const sessionId = await page.evaluate(() => new URLSearchParams(location.search).get("session"));
-    const persisted = sessionId ? await page.evaluate(async (id) => {
+    const persisted = sessionId ? await page.evaluate(async ({id,release}) => {
       const key = Object.keys(localStorage).find((candidate) => candidate.startsWith("sb-") && candidate.endsWith("-auth-token"));
       const session = JSON.parse(localStorage.getItem(key));
-      const response = await fetch(`/api/assistant?sessionId=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+      const response = await fetch(`${release.paths.assistant}sessionId=${encodeURIComponent(id)}`, {redirect:"error", headers: { ...release.headers, Authorization: `Bearer ${session.access_token}` } });
       if (!response.ok) return { ok: false, status: response.status };
       const data = await response.json();
       const cards = [];
@@ -511,7 +512,7 @@ export async function verifyCompletedDedupe(page, options = {}) {
         }
       }
       return { ok: true, count: cards.filter((card) => (card?.pathId ?? card?.nodeId) === "aiad-l1-a02").length, cards };
-    }, sessionId) : { ok: false, count: 0 };
+    }, {id:sessionId,release:await page.evaluate(readReleaseHeaders)}) : { ok: false, count: 0 };
     check("dedupe.persisted-history-unchanged", persisted.ok && persisted.count >= 2, { count: persisted.count, ok: persisted.ok });
 
     const dom = await page.evaluate(() => {
@@ -969,16 +970,16 @@ export async function verifyEvaluationAttemptCards(page, options = {}) {
       note(`只有 ${withAttempt.length} 张带 Attempt 的评价卡，跳过历史多提交断言。`);
     } else {
       check("evaluation.distinct-attempts", new Set(withAttempt.map((card) => card.attemptId)).size === withAttempt.length, { cards: withAttempt.map((card) => card.attemptId) });
-      const server = await page.evaluate(async (items) => {
+      const server = await page.evaluate(async ({items,release}) => {
         const key = Object.keys(localStorage).find((candidate) => candidate.startsWith("sb-") && candidate.endsWith("-auth-token"));
         const session = JSON.parse(localStorage.getItem(key));
         const out = [];
         for (const item of items) {
-          const response = await fetch(`/api/learning?courseId=${encodeURIComponent(item.courseId)}&assignmentId=${encodeURIComponent(item.assignmentId)}&attemptId=${encodeURIComponent(item.attemptId)}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+          const response = await fetch(`${release.paths.learning}courseId=${encodeURIComponent(item.courseId)}&assignmentId=${encodeURIComponent(item.assignmentId)}&attemptId=${encodeURIComponent(item.attemptId)}`, {redirect:"error", headers: { ...release.headers, Authorization: `Bearer ${session.access_token}` } });
           out.push(response.ok ? await response.json() : { error: response.status });
         }
         return out;
-      }, withAttempt.map(({ courseId, assignmentId, attemptId }) => ({ courseId, assignmentId, attemptId })));
+      }, {release:await page.evaluate(readReleaseHeaders),items:withAttempt.map(({ courseId, assignmentId, attemptId }) => ({ courseId, assignmentId, attemptId }))});
       let serverMatches = true;
       for (const [index, card] of withAttempt.entries()) {
         const result = server[index]?.result;

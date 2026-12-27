@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../_lib/http.js";
 import { expect, it, vi } from "vitest";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import handler from "./micro";
@@ -49,8 +50,8 @@ it.each([false, true])(
     const status = vi.fn().mockReturnThis(),
       json = vi.fn();
     await handler(
-      { method: "GET", query: {} } as VercelRequest,
-      { status, json } as unknown as VercelResponse,
+      { method: "GET", query: {}, headers: releaseHeaders() } as VercelRequest,
+      { status, json, setHeader: vi.fn() } as unknown as VercelResponse,
     );
     expect(status).toHaveBeenCalledWith(fail ? 500 : 200);
     const response = json.mock.calls[0][0];

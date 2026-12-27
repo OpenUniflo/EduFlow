@@ -1,3 +1,4 @@
+import { ReleaseFailure, releaseCache, waitForRelease } from "@/shared/api/releaseClient";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import { hydrateFeatures, type DeploymentFeatures } from "@/shared/browser/deploymentFeatures";
 import { computeNavigationPlan } from "@/shared/learning/navigationEngine";
@@ -135,6 +136,7 @@ export function browserPrivateCoursesUnavailable(userId: string) {
 }
 
 async function loadBrowserPrivateCourses(userId: string) {
+  await waitForRelease();
   const session=learnerSession;
   const last = privateCourseRead?.userId === userId ? privateCourseRead : undefined;
   if (!navigator.onLine) return last?.courses ?? [];
@@ -146,7 +148,7 @@ async function loadBrowserPrivateCourses(userId: string) {
       return courses;
     } catch (error) {
       if(session!==learnerSession) return [];
-      if (error instanceof ApiRequestError && error.status === 401) throw error;
+      if (error instanceof ReleaseFailure || error instanceof ApiRequestError && error.status === 401) throw error;
       const transient = !(error instanceof ApiRequestError) || error.status >= 500;
       if (attempt === 0 && transient) continue;
       console.warn("Private course list unavailable", error instanceof ApiRequestError ? error.status : "network");
@@ -214,7 +216,7 @@ export async function hydrateApplicationServices(userId: string) {
     assertSession();
     type Profile = NonNullable<KnowledgeHydration["profile"]>;
     if (!navigator.onLine) {
-      const cachedProfile = await readAccountData<Profile>(userId, "browser-profile");
+      const cachedProfile = await readAccountData<Profile>(userId, releaseCache("browser-profile"));
       if (!cachedProfile) throw new Error("Reconnect once to load the account profile.");
       assertSession();
       return cachedProfile;
@@ -228,7 +230,7 @@ export async function hydrateApplicationServices(userId: string) {
     }
     const profile = "profile" in identity ? identity.profile : identity;
     if (!profile) throw new Error("Authenticated profile hydration returned no profile");
-    await updateAccountData<Profile>(userId, "browser-profile", () => profile).catch(() => undefined);
+    await updateAccountData<Profile>(userId, releaseCache("browser-profile"), () => profile).catch(() => undefined);
     assertSession();
     return profile;
   }

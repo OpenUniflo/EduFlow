@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../_lib/http.js";
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), input: vi.fn(), active: vi.fn(), micro: vi.fn() }));
@@ -47,7 +48,7 @@ it('GET exposes every legal frontier Micro and checks its own requirements/resou
   const read=async()=>{
     let body:{availableActionIds:string[]}|undefined;
     const response={status(){return response;},json(value:typeof body){body=value;},setHeader(){}};
-    await handler({method:'GET',query:{courseId:'course'},headers:{}} as unknown as VercelRequest,response as unknown as VercelResponse);
+    await handler({method:'GET',query:{courseId:'course'},headers: releaseHeaders()} as unknown as VercelRequest,response as unknown as VercelResponse);
     return body!;
   };
   expect((await read()).availableActionIds).toEqual(['retained-action','unrelated-action']);
@@ -60,7 +61,7 @@ it('GET exposes every legal frontier Micro and checks its own requirements/resou
 it('returns an explicitly retained acquired route edge without history, but excludes unrelated and invented connections', async () => {
   let status = 0; let body: { actions: { id: string }[]; availableActionIds: string[] } | undefined;
   const response = { status(code: number) { status = code; return response; }, json(value: typeof body) { body = value; }, setHeader() {} };
-  await handler({ method: 'GET', query: { courseId: 'course' }, headers: {} } as unknown as VercelRequest, response as unknown as VercelResponse);
+  await handler({ method: 'GET', query: { courseId: 'course' }, headers: releaseHeaders() } as unknown as VercelRequest, response as unknown as VercelResponse);
   expect(status).toBe(200);
   expect(body?.actions.map(action => action.id)).toEqual(['retained-action']);
   expect(body?.availableActionIds).toEqual([]);
@@ -71,7 +72,7 @@ it('advertises a bound Micro on a formal acquired Bridge edge without completed 
   mocks.micro.mockResolvedValue([{ id: 'bound', knowledge_id: 'target' }]);
   let body: { availableMicroActionIds: string[] } | undefined;
   const response = { status() { return response; }, json(value: typeof body) { body = value; }, setHeader() {} };
-  await handler({ method: 'GET', query: { courseId: 'course' }, headers: {} } as unknown as VercelRequest, response as unknown as VercelResponse);
+  await handler({ method: 'GET', query: { courseId: 'course' }, headers: releaseHeaders() } as unknown as VercelRequest, response as unknown as VercelResponse);
   expect(body?.availableMicroActionIds).toEqual(['retained-action']);
 });
 
@@ -84,7 +85,7 @@ it('reads current model and retained formal alternatives without reviving pruned
   tables.knowledge_edge_actions.push({ id: 'context-action', edge_id: 'context', status: 'active', type: 'micro_learning' });
   let body: { actions: { id: string }[]; availableActionIds: string[] } | undefined;
   const response = { status() { return response; }, json(value: typeof body) { body = value; }, setHeader() {} };
-  await handler({ method: 'GET', query: { courseId: 'course' }, headers: {} } as unknown as VercelRequest, response as unknown as VercelResponse);
+  await handler({ method: 'GET', query: { courseId: 'course' }, headers: releaseHeaders() } as unknown as VercelRequest, response as unknown as VercelResponse);
   expect(body?.actions.map(action => action.id)).toEqual(['retained-action']);
   expect(body?.availableActionIds).toEqual([]);
 });
@@ -96,6 +97,6 @@ it('retains formal/historical Node catalog after UKS prunes current model and ex
  const version=await mocks.active();version.snapshot.executionSteps.unshift({scope:'node',nodeId:'source',actionId:'node-action',order:0});mocks.active.mockResolvedValue(version);
  let body:{actions:{id:string}[];repeatableActionIds:string[];availableActionIds:string[]}|undefined;
  const response={status(){return response;},json(value:typeof body){body=value;},setHeader(){}};
- await handler({method:'GET',query:{courseId:'course'},headers:{}} as unknown as VercelRequest,response as unknown as VercelResponse);
+ await handler({method:'GET',query:{courseId:'course'},headers: releaseHeaders()} as unknown as VercelRequest,response as unknown as VercelResponse);
  expect(body?.actions.map(action=>action.id)).toContain('node-action');expect(body?.repeatableActionIds).toContain('node-action');expect(body?.availableActionIds).not.toContain('node-action');
 });

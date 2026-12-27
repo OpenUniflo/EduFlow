@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../../api/_lib/http.js";
 import assert from "node:assert/strict";
 import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -22,7 +23,7 @@ export async function refreshCatalog(course:string,expected:string,privateId:str
       assert.ok(handler);
       let response:Response|undefined;
       let status=200;
-      await handler({headers:{},method:init?.method??"GET",body:init?.body?JSON.parse(String(init.body)):undefined,query:{}} as any,{
+      await handler({headers: releaseHeaders(),method:init?.method??"GET",body:init?.body?JSON.parse(String(init.body)):undefined,query:{}} as any,{
         setHeader(){},status(n){status=n;return this;},json(data){response=Response.json(data,{status});}
       } as any);
       assert.ok(response);

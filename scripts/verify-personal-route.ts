@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../api/_lib/http.js";
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +19,7 @@ async function invoke(handler: typeof micro, token: string, body?: Record<string
   let status = 200;
   let result: Record<string, any> = {};
   const res = { status(code: number) { status = code; return res; }, json(value: Record<string, any>) { result = value; return res; }, setHeader() {} };
-  await handler({ method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}` }, query: { courseId }, body } as unknown as VercelRequest, res as unknown as VercelResponse);
+  await handler({ method: body ? 'POST' : 'GET', headers: { ...releaseHeaders(), authorization: `Bearer ${token}` }, query: { courseId }, body } as unknown as VercelRequest, res as unknown as VercelResponse);
   return { status, result };
 }
 async function write(table: string, rows: Record<string, unknown> | Record<string, unknown>[]) { const result = await server.from(table).insert(rows); assert.ifError(result.error); }

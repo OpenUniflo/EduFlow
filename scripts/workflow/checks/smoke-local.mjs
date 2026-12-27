@@ -1,15 +1,17 @@
+import { readReleaseHeaders } from "../../plan-c/read-release.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 process.loadEnvFile(resolve(".env.local"));
 if (new URL(process.env.SUPABASE_URL).hostname !== "127.0.0.1") throw new Error("Local only");
+const {headers:releaseHeaders,paths} = await readReleaseHeaders(true);
 const auth = createClient(process.env.SUPABASE_URL, process.env.VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
 const session = await auth.auth.signInWithPassword({ email: process.env.LOCAL_STUDENT_EMAIL, password: process.env.LOCAL_STUDENT_PASSWORD });
 if (session.error) throw new Error("Local acceptance login failed");
 const token = session.data.session.access_token;
 async function request(resource, method = "GET", body, key) {
-  const response = await fetch(`http://127.0.0.1:5173/api/workflows?${resource}`, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const response = await fetch(`http://127.0.0.1:5173${paths.workflows}${resource}`, {redirect:"error", method, headers: { ...releaseHeaders, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const result = await response.json();
   if (!response.ok) throw new Error(`API ${response.status}: ${JSON.stringify(result)}`);
   return result;

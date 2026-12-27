@@ -1,3 +1,4 @@
+import { readReleaseHeaders } from "../../plan-c/read-release.mjs";
 // Local-only fixture: publish the two model connections used by acceptance from .env.local.
 // Usage: pnpm exec tsx scripts/workflow/local/seed-model-connections.ts [--apply]
 // Default is a dry run that only prints the plan (read-only API calls). --apply publishes a new
@@ -25,12 +26,13 @@ assert.ok(/^[\w.:/-]{1,200}$/.test(model),'LLM_MODEL must be a valid model refer
 const parsedBaseUrl=new URL(baseUrl);
 assert.ok(['http:','https:'].includes(parsedBaseUrl.protocol),'LLM_BASE_URL must be HTTP(S)');
 
+const {headers:releaseHeaders,paths} = await readReleaseHeaders(true);
 const auth=createClient(supabaseUrl.href,process.env.VITE_SUPABASE_PUBLISHABLE_KEY!,{auth:{persistSession:false}});
 const login=await auth.auth.signInWithPassword({email:process.env.LOCAL_STUDENT_EMAIL!,password:process.env.LOCAL_STUDENT_PASSWORD!});
 assert.ifError(login.error);
-const headers={Authorization:`Bearer ${login.data.session!.access_token}`,'Content-Type':'application/json'};
+const headers={...releaseHeaders, Authorization:`Bearer ${login.data.session!.access_token}`,'Content-Type':'application/json'};
 async function api<T>(resource:string,query:Record<string,string>={},method='GET',body?:unknown):Promise<T>{
-  const response=await fetch(new URL('/api/workflows?'+new URLSearchParams({resource,...query}),apiUrl),{method,headers,signal:AbortSignal.timeout(60000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const response=await fetch(new URL(paths.workflows+new URLSearchParams({resource,...query}),apiUrl),{redirect:"error",method,headers,signal:AbortSignal.timeout(60000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   const value=await response.json() as {error?:{code?:string}};
   if(!response.ok)throw Error(`${resource} HTTP ${response.status}${value.error?.code?` ${value.error.code}`:''}`);
   return value as T;

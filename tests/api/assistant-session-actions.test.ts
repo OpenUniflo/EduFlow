@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../api/_lib/http.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -136,14 +137,14 @@ function recorder() {
 async function get(db: ReturnType<typeof database>, query: Record<string, string>) {
   createUserSupabase.mockResolvedValue({ client: db, user: { id: LEARNER } });
   const result = recorder();
-  await handler({ method: "GET", headers: {}, query, body: undefined } as unknown as VercelRequest, result.response);
+  await handler({ method: "GET", headers: releaseHeaders(), query, body: undefined } as unknown as VercelRequest, result.response);
   return result;
 }
 
 async function post(db: ReturnType<typeof database>, body: Record<string, unknown>) {
   createUserSupabase.mockResolvedValue({ client: db, user: { id: LEARNER } });
   const result = recorder();
-  await handler({ method: "POST", headers: {}, query: {}, body } as unknown as VercelRequest, result.response);
+  await handler({ method: "POST", headers: releaseHeaders(), query: {}, body } as unknown as VercelRequest, result.response);
   return result;
 }
 

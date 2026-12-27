@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../api/_lib/http.js";
 import { createHash, randomUUID } from "node:crypto";
 import { validWorkCriteria } from "../src/shared/learning/reviewDecision";
 import assert from "node:assert/strict";
@@ -37,7 +38,7 @@ async function invoke(handler: Handler, method: string, token?: string, body?: u
   } as unknown as VercelResponse;
   const request = {
     method,
-    headers: token ? { authorization: `Bearer ${token}` } : {},
+    headers: { ...releaseHeaders(), ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body,
     query
   } as unknown as VercelRequest;

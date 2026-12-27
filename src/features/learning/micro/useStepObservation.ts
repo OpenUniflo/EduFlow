@@ -1,3 +1,4 @@
+import { retryScope } from "@/shared/api/releaseClient";
 import { useEffect, useRef } from "react";
 import { apiRequest } from "@/shared/api/apiClient";
 
@@ -11,7 +12,8 @@ const deliveries = new Set<string>();
 /** Retain each observation only until the server returns a definite outcome.
  * A rejected historical visit must not stop a new, authorized one. */
 export function observationDelivery(owner:string,visitId:string) {
-  const prefix="eduflow:step-observation:"+owner+":";
+  const scope=retryScope();
+  const prefix=(scope?"eduflow:scoped-observation:"+scope+":":"eduflow:step-observation:")+owner+":";
   let closed=false;
   function send(body:string,key:string,current:boolean) {
     if(deliveries.has(key) || !navigator.onLine)return;

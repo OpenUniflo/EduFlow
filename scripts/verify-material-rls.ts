@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../api/_lib/http.js";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
@@ -20,7 +21,7 @@ async function resolvePublicMaterialSource(courseId: string, materialId: string)
     json(value: unknown) { body = value; return response; },
     setHeader(name: string, value: string | string[]) { headers[name] = value; return response; }
   } as unknown as VercelResponse;
-  await materialsHandler({ method: "GET", headers: {}, query: { courseId, materialId } } as unknown as VercelRequest, response);
+  await materialsHandler({ method: "GET", headers: releaseHeaders(), query: { courseId, materialId } } as unknown as VercelRequest, response);
   return { status, body, headers };
 }
 

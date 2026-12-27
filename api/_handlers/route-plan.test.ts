@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../_lib/http.js";
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 const mocks = vi.hoisted(() => ({ navigation:vi.fn(), auth: vi.fn(), course: vi.fn(), input: vi.fn(), active: vi.fn(), read: vi.fn(), persist: vi.fn(), current: vi.fn(),options:vi.fn(),runs:vi.fn() }));
@@ -18,7 +19,7 @@ async function invoke(body?: Record<string, unknown>) {
   }
   let status = 0; let result: any;
   const res = { status(code: number) { status = code; return res; }, json(value: unknown) { result = value; }, setHeader() {} };
-  await handler({ method: body ? 'POST' : 'GET', body, query: { courseId: 'course' }, headers: {} } as unknown as VercelRequest, res as unknown as VercelResponse);
+  await handler({ method: body ? 'POST' : 'GET', body, query: { courseId: 'course' }, headers: releaseHeaders() } as unknown as VercelRequest, res as unknown as VercelResponse);
   return { status, result };
 }
 beforeEach(() => {

@@ -11,9 +11,18 @@ import navigation from "./_handlers/navigation.js";
 import profile from "./_handlers/profile.js";
 import records from "./_handlers/records.js";
 import browserModelSettings from "./_handlers/browser-model-settings.js";
-import { methodNotAllowed } from "./_lib/http.js";
+import { activeRelease, handleApi, json, methodNotAllowed } from "./_lib/http.js";
+
+const release = handleApi((request, response) => {
+  if (request.method !== "GET") return methodNotAllowed(response, ["GET"]);
+  json(response, 200, activeRelease());
+}, "public-probe");
 
 export default async function learner(request: VercelRequest, response: VercelResponse) {
+  if (request.query.resource === "release") {
+    response.setHeader("Cache-Control", "private, no-store");
+    return release(request, response);
+  }
   if (request.query.resource === "workflow-files") return workflowFiles(request,response);
   if (request.query.resource === "classwork") return classwork(request,response);
   if (request.query.resource === "browser-model-settings") return browserModelSettings(request, response);

@@ -1,3 +1,4 @@
+import { readReleaseHeaders } from "../../plan-c/read-release.mjs";
 mkdirSync("artifacts/workflow/acceptance/evidence",{recursive:true});
 mkdirSync("artifacts/workflow/acceptance/reports",{recursive:true});
 import assert from 'node:assert/strict';
@@ -13,12 +14,13 @@ const batch=process.argv.find(arg=>arg.startsWith('--batch='))?.slice(8);
 assert.ok(batch&&/^[a-z0-9-]{1,70}$/.test(batch),'Supply --batch=<development-release-id>');
 const apply=process.argv.includes('--apply');
 const admin=createClient(url.href,process.env.SUPABASE_SECRET_KEY!,{auth:{persistSession:false}});
+const {headers:releaseHeaders,paths} = await readReleaseHeaders(true);
 const auth=createClient(url.href,process.env.VITE_SUPABASE_PUBLISHABLE_KEY!,{auth:{persistSession:false}});
 const login=await auth.auth.signInWithPassword({email:process.env.LOCAL_STUDENT_EMAIL!,password:process.env.LOCAL_STUDENT_PASSWORD!});assert.ifError(login.error);
 const owner=login.data.user!.id;
-const headers={Authorization:`Bearer ${login.data.session!.access_token}`,'Content-Type':'application/json'};
+const headers={...releaseHeaders, Authorization:`Bearer ${login.data.session!.access_token}`,'Content-Type':'application/json'};
 async function api(resource:string,query:Record<string,string>={},method='GET',body?:unknown){
-  const response=await fetch('http://127.0.0.1:5173/api/workflows?'+new URLSearchParams({resource,...query}),{method,headers,signal:AbortSignal.timeout(30000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const response=await fetch('http://127.0.0.1:5173'+paths.workflows+new URLSearchParams({resource,...query}),{redirect:"error",method,headers,signal:AbortSignal.timeout(30000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   const value=await response.json();if(!response.ok)throw Error(`${resource} HTTP ${response.status}: ${value.error?.code}`);return value;
 }
 function sql(query:string){return execFileSync('docker',['exec','-i','supabase_db_EduFlow','psql','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-At'],{input:query,encoding:'utf8'}).trim();}

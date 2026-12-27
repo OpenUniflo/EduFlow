@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../api/_lib/http.js";
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -18,7 +19,7 @@ const createdUsers: string[] = [];
 async function invoke(handler: Handler, method: string, token: string | undefined, body?: unknown, query: Record<string,string> = {}, expected = 200) {
   let status = 200; let payload: any;
   const response = { status(code: number) { status = code; return response; }, json(value: unknown) { payload = value; return response; }, setHeader() {} } as unknown as VercelResponse;
-  await handler({ method, headers: token ? { authorization: `Bearer ${token}` } : {}, body, query } as unknown as VercelRequest, response);
+  await handler({ method, headers: { ...releaseHeaders(), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body, query } as unknown as VercelRequest, response);
   assert.equal(status, expected, JSON.stringify(payload)); return payload;
 }
 async function createUser(admin = false) {

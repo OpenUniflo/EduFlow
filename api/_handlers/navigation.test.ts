@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../_lib/http.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -136,7 +137,7 @@ describe("Navigation authority pagination", () => {
       user_knowledge_states: sourceIds.slice(0, 1_200).map((nodeId) => ({ user_id: "learner", node_id: nodeId, status: "mastered" }))
     };
     const { userClient } = clients(tableRows);
-    const request = { method: "GET", query: { courseId: "course" }, headers: { authorization: "Bearer valid" } } as unknown as VercelRequest;
+    const request = { method: "GET", query: { courseId: "course" }, headers: { ...releaseHeaders(), authorization: "Bearer valid" } } as unknown as VercelRequest;
     const first = responseRecorder();
     await handler(request, first.response);
     const second = responseRecorder();
@@ -162,7 +163,7 @@ describe("Navigation authority pagination", () => {
     clients(tables);
     const read = async () => {
       const recorder=responseRecorder();
-      await handler({method:"GET",query:{courseId:"course"},headers:{authorization:"Bearer valid"}} as unknown as VercelRequest,recorder.response);
+      await handler({method:"GET",query:{courseId:"course"},headers: { ...releaseHeaders(), authorization:"Bearer valid"}} as unknown as VercelRequest,recorder.response);
       expect(recorder.statusCode()).toBe(200);
       return recorder.body() as {path:Row[];nextAction:Row};
     };
@@ -207,14 +208,14 @@ describe("Navigation authority pagination", () => {
     };
     const {navigationDecisions}=clients(tableRows);
     const summary=responseRecorder();
-    await handler({method:"GET",query:{courseId:"course",view:"summary"},headers:{authorization:"Bearer valid"}} as unknown as VercelRequest,summary.response);
+    await handler({method:"GET",query:{courseId:"course",view:"summary"},headers: { ...releaseHeaders(), authorization:"Bearer valid"}} as unknown as VercelRequest,summary.response);
     expect(summary.statusCode()).toBe(200);
     expect(summary.body()).not.toHaveProperty("decisionId");
     tableRows.curriculum_chapters=[{id:"ch",course_id:"course",title:"Chapter",display_order:1}];
     tableRows.curriculum_lessons[0].chapter_id="ch";
     for(const chapterId of ["ch","missing"]){
       const result=responseRecorder();
-      await handler({method:"GET",query:{courseId:"course",view:"summary",chapterId},headers:{authorization:"Bearer valid"}} as unknown as VercelRequest,result.response);
+      await handler({method:"GET",query:{courseId:"course",view:"summary",chapterId},headers: { ...releaseHeaders(), authorization:"Bearer valid"}} as unknown as VercelRequest,result.response);
       if(process.env.EDUFLOW_PLAN_C_PREVIEW && chapterId==="ch"){
         expect(result.statusCode()).toBe(200);
         expect(result.body()).toMatchObject({title:"Chapter",courseStatus:(summary.body() as {courseStatus:unknown}).courseStatus});
@@ -223,7 +224,7 @@ describe("Navigation authority pagination", () => {
     }
     expect(navigationDecisions).toHaveLength(0);
     const recorder = responseRecorder();
-    await handler({ method: "GET", query: { courseId: "course" }, headers: { authorization: "Bearer valid" } } as unknown as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: { courseId: "course" }, headers: { ...releaseHeaders(), authorization: "Bearer valid" } } as unknown as VercelRequest, recorder.response);
     expect(recorder.statusCode()).toBe(200);
     expect(navigationDecisions).toHaveLength(1);
     expect(recorder.body()).toMatchObject(summary.body() as object);
@@ -262,7 +263,7 @@ describe("Navigation authority pagination", () => {
     clients(tableRows,rpc);
     async function read(){
       const recorder=responseRecorder();
-      await handler({ method: "GET", query: { courseId: "course" }, headers: { authorization: "Bearer valid" } } as unknown as VercelRequest, recorder.response);
+      await handler({ method: "GET", query: { courseId: "course" }, headers: { ...releaseHeaders(), authorization: "Bearer valid" } } as unknown as VercelRequest, recorder.response);
       expect(recorder.statusCode()).toBe(200);
       return recorder.body();
     }

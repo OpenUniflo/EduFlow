@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../api/_lib/http.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
@@ -37,7 +38,7 @@ async function read(action: string, rows: unknown[], id?: string, withGrant = fa
   const status = vi.fn(), json = vi.fn();
   const res = { status, json, setHeader: vi.fn() };
   status.mockReturnValue(res);
-  await handler({method:"GET",query:{ action, id }} as unknown as VercelRequest, res as unknown as VercelResponse);
+  await handler({ headers: releaseHeaders(), method:"GET",query:{ action, id }} as unknown as VercelRequest, res as unknown as VercelResponse);
   const own = action === "own-workflow";
   const fallback = own && !rows.some(row => (row as {artifact?:unknown}).artifact);
   expect(received).toHaveLength(fallback ? 2 : 1);
@@ -154,14 +155,14 @@ it("counts only pending and accepted work in each teacher publication round", as
     },
   }}));
   const res = {status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn()};
-  await handler({method: "GET", query: {action: "groups"}} as unknown as VercelRequest, res as unknown as VercelResponse);
+  await handler({ headers: releaseHeaders(), method: "GET", query: {action: "groups"}} as unknown as VercelRequest, res as unknown as VercelResponse);
   expect(res.status).toHaveBeenCalledWith(200);
   expect(res.json.mock.calls[0][0].groups).toMatchObject([
     {roundId: "old", submitted: 2, pending: 1, accepted: 1},
     {roundId: "current", submitted: 0, pending: 0, accepted: 0},
   ]);
   tables.class_task_releases[0].acceptanceCriteria = [];
-  await handler({method: "GET", query: {action: "groups"}} as unknown as VercelRequest, res as unknown as VercelResponse);
+  await handler({ headers: releaseHeaders(), method: "GET", query: {action: "groups"}} as unknown as VercelRequest, res as unknown as VercelResponse);
   expect(res.status).toHaveBeenLastCalledWith(200);
   expect(res.json.mock.calls[1][0].groups).toMatchObject([
     {roundId: "old", submitted: 2, pending: 0, accepted: 1},

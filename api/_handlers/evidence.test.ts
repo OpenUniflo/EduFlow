@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../_lib/http.js";
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 const mocks=vi.hoisted(()=>({auth:vi.fn(),server:vi.fn(),rpc:vi.fn()}));
@@ -38,7 +39,7 @@ beforeEach(()=>{
  };
  mocks.auth.mockResolvedValue({client:client(),user:{id:'learner'}});mocks.server.mockReturnValue({rpc:mocks.rpc});mocks.rpc.mockResolvedValue({data:[{status:'confirmed'}],error:null});
 });
-async function request(method:string,query:Record<string,string|undefined>={},body?:unknown){let status=0;let payload:unknown;const response={status(code:number){status=code;return response;},json(value:unknown){payload=value;},setHeader(){}};await learner({method,query:{resource:'evidence',...query},body,headers:{}} as unknown as VercelRequest,response as unknown as VercelResponse);return {status,body:payload as Record<string,unknown>};}
+async function request(method:string,query:Record<string,string|undefined>={},body?:unknown){let status=0;let payload:unknown;const response={status(code:number){status=code;return response;},json(value:unknown){payload=value;},setHeader(){}};await learner({method,query:{resource:'evidence',...query},body,headers: releaseHeaders()} as unknown as VercelRequest,response as unknown as VercelResponse);return {status,body:payload as Record<string,unknown>};}
 it('keeps the old multiplexed GET compatible while the library returns only summaries',async()=>{
  const legacy=await request('GET');expect(legacy.status).toBe(200);expect(legacy.body).toHaveProperty('units');expect((legacy.body.sources as Row[])[0]).toHaveProperty('parsed_lines');
  reads=[];const summary=await request('GET',{view:'library'});expect(summary.status).toBe(200);expect(Object.keys(summary.body)).toEqual(['sources']);

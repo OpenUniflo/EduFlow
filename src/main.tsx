@@ -1,9 +1,10 @@
-import { browserFirstRelease, browserWorkflow } from "@/shared/browser/release";
+import { browserFirstRelease, browserRuntime, browserWorkflow } from "@/shared/browser/release";
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { createBrowserRouter, Link, RouterProvider, useRouteError } from "react-router-dom";
 import { Button } from "@/shared/ui/Button";
-import App from "@/app/App";
+import { releaseScope, startRelease, waitForRelease, ReleaseFailure } from "@/shared/api/releaseClient";
+import { atlasEnabled, coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { GlassDefs } from "@/shared/ui/GlassDefs";
 import "@/shared/styles/tokens.css";
 import "@/shared/styles/shell.css";
@@ -55,21 +56,46 @@ function ReleaseNotice() {
 }
 
 const browserToolCallback = browserWorkflow && finishBrowserToolAuthorization();
-if (!browserToolCallback) {
-  const router = createBrowserRouter([{ path: "*", element: <App />, errorElement: <ApplicationErrorPage /> }]);
-  ReactDOM.createRoot(document.getElementById("root")!).render(
-    <React.StrictMode>
-      <GlassDefs />
-      {browserFirstRelease && <ReleaseNotice/>}
-      <RouterProvider router={router} />
-    </React.StrictMode>
-  );
-}
+if (!browserToolCallback) void boot();
 
-if (browserFirstRelease && !browserToolCallback && "serviceWorker" in navigator) {
-  void navigator.serviceWorker.register("/browser-offline.js").then(async () => {
+async function boot() {
+  const root = ReactDOM.createRoot(document.getElementById("root")!);
+  const pause = (error: Error) => root.render(
+    <main className="ef-shell-bg" style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: "var(--sp-24)" }}>
+      <section role="alert" style={{ maxWidth: 460, display: "grid", gap: "var(--sp-16)" }}>
+        <h1>需要重新核对版本</h1>
+        <p>{error.message}</p>
+        <Button variant="primary" onClick={() => window.location.reload()}>刷新页面</Button>
+      </section>
+    </main>
+  );
+  try {
+    await startRelease({
+      courses: coursePreviewEnabled, atlas: atlasEnabled, browserRuntime, device: browserFirstRelease,
+      endpoint: import.meta.env.VITE_SUPABASE_URL
+    }, pause);
+    const { default: App } = await import("@/app/App");
+    await waitForRelease();
+    const router = createBrowserRouter([{ path: "*", element: <App />, errorElement: <ApplicationErrorPage /> }]);
+    root.render(
+      <React.StrictMode>
+        <GlassDefs />
+        {browserFirstRelease && <ReleaseNotice/>}
+        <RouterProvider router={router} />
+      </React.StrictMode>
+    );
+  } catch (error) {
+    if (!(error instanceof ReleaseFailure)) pause(new Error("页面资源未能加载，请刷新页面后继续。"));
+    return;
+  }
+
+  if (!browserFirstRelease || !("serviceWorker" in navigator)) return;
+  const scope = releaseScope();
+  const workerPath = scope ? "/browser-offline.js?scope=" + encodeURIComponent(scope) : "/browser-offline.js";
+  void navigator.serviceWorker.register(workerPath).then(async () => {
     const worker = (await navigator.serviceWorker.ready).active;
     const assets = performance.getEntriesByType("resource").map(resource => resource.name);
-    worker?.postMessage({ type: "cache-eduflow-shell", assets });
+    const entry = document.querySelector('script[type="module"][src]')?.getAttribute("src");
+    worker?.postMessage({ type: "cache-eduflow-shell", assets, scope, entry });
   }).catch(() => undefined);
 }

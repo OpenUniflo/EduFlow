@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../api/_lib/http.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { describe, expect, it, vi } from "vitest";
 import handler from "../../api/assistant";
@@ -11,7 +12,7 @@ function responseRecorder() {
 describe("anonymous /api/assistant", () => {
   for (const method of ["GET", "POST"] as const) it(`returns 401 for ${method} without creating a session`, async () => {
     const recorder = responseRecorder();
-    await handler({ method, headers: {}, query: {}, body: method === "POST" ? { message: "hello", context: {} } : undefined } as VercelRequest, recorder.response);
+    await handler({ method, headers: releaseHeaders(), query: {}, body: method === "POST" ? { message: "hello", context: {} } : undefined } as VercelRequest, recorder.response);
     expect(recorder.statusCode()).toBe(401);
     expect(recorder.body()).toMatchObject({ error: { code: "unauthorized" } });
   });

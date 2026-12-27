@@ -1,3 +1,4 @@
+import { readReleaseHeaders } from "../../plan-c/read-release.mjs";
 import {mkdirSync as ensureWorkflowArtifacts} from "node:fs";
 ensureWorkflowArtifacts("artifacts/workflow/acceptance/evidence",{recursive:true});
 ensureWorkflowArtifacts("artifacts/workflow/acceptance/reports",{recursive:true});
@@ -10,6 +11,7 @@ process.loadEnvFile('.env.local');
 const target=new URL(process.env.SUPABASE_URL);
 if(!['127.0.0.1','localhost'].includes(target.hostname)||target.port!=='54321')throw Error('Local only');
 const c=createClient(target.href,process.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false}});
+const {headers:releaseHeaders,paths} = await readReleaseHeaders(true);
 const login=await c.auth.signInWithPassword({email:process.env.LOCAL_STUDENT_EMAIL,password:process.env.LOCAL_STUDENT_PASSWORD});
 if(login.error)throw Error('Local login failed');
 const manifest=JSON.parse(readFileSync('artifacts/workflow/acceptance/evidence/workflow-agent-scenarios-20261020.json'));
@@ -18,7 +20,7 @@ const report=existsSync(path)?JSON.parse(readFileSync(path)):{scope:'Local actua
 if(report.passed){console.log(JSON.stringify({alreadyVerified:true,checks:report.checks.length,modelStepStarts:report.observedModelSteps,newModelCalls:0}));process.exit(0);}
 if(report.operations.length)throw Error('Partial validation ledger exists; inspect original Runs and remaining budget before any new model operation');
 const save=()=>writeFileSync(path,JSON.stringify(report,null,2)+'\n');
-async function api(q,m='GET',body,key){const r=await fetch('http://127.0.0.1:5173/api/workflows?'+q,{method:m,headers:{Authorization:'Bearer '+login.data.session.access_token,'Content-Type':'application/json',...(key?{'Idempotency-Key':key}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});const d=await r.json();if(!r.ok)throw Error('API '+r.status+' '+JSON.stringify(d));return d;}
+async function api(q,m='GET',body,key){const r=await fetch('http://127.0.0.1:5173'+paths.workflows+q,{redirect:"error",method:m,headers:{...releaseHeaders, Authorization:'Bearer '+login.data.session.access_token,'Content-Type':'application/json',...(key?{'Idempotency-Key':key}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});const d=await r.json();if(!r.ok)throw Error('API '+r.status+' '+JSON.stringify(d));return d;}
 const p5=body=>api('resource=p5','POST',body);
 async function poll(id){for(let j=0;j<480;j++){const r=await api('resource=runs&id='+id);if(['success','failed','cancelled','waiting'].includes(r.status))return r;await new Promise(r=>setTimeout(r,500));}throw Error('Run still active; ledger preserved, do not duplicate');}
 async function operation(label,budget,dispatch){let row=report.operations.find(x=>x.label===label);if(!row){if(report.reservedRequests+budget>report.modelRequestBudget)throw Error('Model budget exhausted');row={label,key:randomUUID(),budget};report.operations.push(row);report.reservedRequests+=budget;save();}if(!row.receipt){row.receipt=await dispatch(row.key);save();}row.run=await poll(row.receipt.runId);row.steps=(await api('resource=steps&runId='+row.run.runId+'&limit=200')).items;save();if(['failed','cancelled'].includes(row.run.status))throw Error(label+' '+JSON.stringify(row.run.error));return row.run;}

@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../api/_lib/http.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -64,7 +65,7 @@ function recorder() {
 async function request(db: ReturnType<typeof database>, body: Record<string, unknown>) {
   createUserSupabase.mockResolvedValue({ client: db, user: { id: "learner" } });
   const result = recorder();
-  await handler({ method: "POST", headers: {}, query: {}, body: { context, ...body } } as unknown as VercelRequest, result.response);
+  await handler({ method: "POST", headers: releaseHeaders(), query: {}, body: { context, ...body } } as unknown as VercelRequest, result.response);
   return result;
 }
 
@@ -84,6 +85,7 @@ function structuredCards(db: ReturnType<typeof database>) {
 describe("Assistant structured Goal actions", () => {
   afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
+    vi.stubEnv("VITE_EDUFLOW_BROWSER_FIRST","false");
     vi.stubEnv("VITE_EDUFLOW_BROWSER_RUNTIME","false");
     vi.stubEnv("EDUFLOW_BROWSER_RUNTIME","0");
     vi.clearAllMocks();

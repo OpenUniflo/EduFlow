@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../api/_lib/http.js";
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { tool } from 'ai';
@@ -17,6 +18,7 @@ import { planCPreview } from '../../api/_lib/planCPreview';
 // This contract exercises hosted streaming, including when the surrounding
 // suite also checks that browser-only deployments reject cloud execution.
 beforeEach(() => {
+  vi.stubEnv("VITE_EDUFLOW_BROWSER_FIRST","false");
   vi.stubEnv("VITE_EDUFLOW_BROWSER_RUNTIME","false");
   vi.stubEnv("EDUFLOW_BROWSER_RUNTIME","0");
 });
@@ -127,7 +129,7 @@ function harness(mode: Mode, source = 'home', answer = 'Natural final answer.') 
 
 async function call(response: ReturnType<typeof responseRecorder>, body: Record<string, unknown> = {}) {
   await handler(
-    { method: 'POST', headers: {}, query: {}, body: { sessionId: 'owned-session', messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Which course is available?' }] }], context: { workspace: 'courses', experienceMode: 'learn' }, ...body } } as VercelRequest,
+    { method: 'POST', headers: releaseHeaders(), query: {}, body: { sessionId: 'owned-session', messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Which course is available?' }] }], context: { workspace: 'courses', experienceMode: 'learn' }, ...body } } as VercelRequest,
     response.response
   );
 }

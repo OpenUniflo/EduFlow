@@ -1,3 +1,4 @@
+import { ReleaseFailure } from "@/shared/api/releaseClient";
 import { deployment } from "@/shared/browser/deploymentFeatures";
 import { saveLocalFile, readLocalFile } from "./localFiles";
 import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
@@ -26,14 +27,14 @@ export async function finishUpload(id: string, stage: (msg: string) => void) {
           const {file} = await call<{file:FileRef|null}>("status",{id},AbortSignal.any([controller.signal,AbortSignal.timeout(9000)]));
           if(file && isRef(file) && file.id === id){resolve(file);return;}
         } catch (error) {
-          if(error instanceof ApiRequestError && error.status<500){reject(error);return;}
+          if(error instanceof ReleaseFailure || error instanceof ApiRequestError && error.status<500){reject(error);return;}
         }
         if(!controller.signal.aborted)poll=setTimeout(check,12000);
       };
       poll=setTimeout(check,15000);
       deadline=setTimeout(()=>reject(Error("安全检查超时，请检查网络后重试。")),120000);
       call<FileRef>("finish",{id},controller.signal).then(resolve,error=>{
-        if(error instanceof ApiRequestError && error.status<500)reject(error);
+        if(error instanceof ReleaseFailure || error instanceof ApiRequestError && error.status<500)reject(error);
         else stage("连接中断，正在核实安全检查结果");
       });
     });

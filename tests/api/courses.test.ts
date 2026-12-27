@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../api/_lib/http.js";
 import type { VercelRequest } from "@vercel/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -108,7 +109,7 @@ describe("GET /api/courses", () => {
       owner_user_id:"learner", creation_brief_message_id:"resume-incomplete"});
     const get = async (query: Record<string,string>) => {
       const recorder = responseRecorder();
-      await handler({method:"GET", query, headers:{}} as unknown as VercelRequest,recorder.response);
+      await handler({method:"GET", query, headers: releaseHeaders()} as unknown as VercelRequest,recorder.response);
       return {status:recorder.statusCode(), body:recorder.body()};
     };
     try {
@@ -161,7 +162,7 @@ describe("GET /api/courses", () => {
     );
     const recorder = responseRecorder();
 
-    await handler({ method: "GET", query: { id: "route-only-course" }, headers: {} } as unknown as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: { id: "route-only-course" }, headers: releaseHeaders() } as unknown as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(200);
     expect((recorder.body() as { course: { materials: Array<{ source: Record<string, unknown> }> } }).course.materials[0].source).toEqual({ kind: "pdf", pageCount: 2 });
@@ -172,7 +173,7 @@ describe("GET /api/courses", () => {
 
   it("maps a persisted route-only Course while every optional asset table is empty", async () => {
     const recorder = responseRecorder();
-    await handler({ method: "GET", query: {}, headers: {} } as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: {}, headers: releaseHeaders() } as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(200);
     expect(recorder.body()).toEqual({
@@ -197,7 +198,7 @@ describe("GET /api/courses", () => {
 
   it("keeps Draft Courses hidden from students", async () => {
     const recorder = responseRecorder();
-    await handler({ method: "GET", query: {}, headers: {} } as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: {}, headers: releaseHeaders() } as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(200);
     expect((recorder.body() as { courses: Array<{ course: { id: string } }> }).courses.map((runtime) => runtime.course.id)).toEqual(["route-only-course"]);
@@ -210,7 +211,7 @@ describe("GET /api/courses", () => {
       user: null
     });
     const recorder = responseRecorder();
-    await handler({ method: "GET", query: {}, headers: {} } as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: {}, headers: releaseHeaders() } as VercelRequest, recorder.response);
     expect(recorder.statusCode()).toBe(200);
     expect((recorder.body() as { courses: Array<{ course: { id: string } }> }).courses.map((runtime) => runtime.course.id)).toEqual(["route-only-course"]);
     tableRows.courses.pop();
@@ -219,7 +220,7 @@ describe("GET /api/courses", () => {
   it("returns an incomplete Draft alongside Published Courses to an admin", async () => {
     tableRows.profiles[0].role = "admin";
     const recorder = responseRecorder();
-    await handler({ method: "GET", query: {}, headers: {} } as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: {}, headers: releaseHeaders() } as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(200);
     expect(recorder.body()).toMatchObject({ courses: [
@@ -232,7 +233,7 @@ describe("GET /api/courses", () => {
   it("blocks direct publication when a Draft has no Knowledge route", async () => {
     tableRows.profiles[0].role = "admin";
     const recorder = responseRecorder();
-    await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "empty-draft", lifecycle: "published" } } as VercelRequest, recorder.response);
+    await handler({ method: "PATCH", query: {}, headers: releaseHeaders(), body: { courseId: "empty-draft", lifecycle: "published" } } as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(422);
     expect(recorder.body()).toMatchObject({ error: { code: preview ? "missing_content" : "course_structure_invalid" } });
@@ -246,19 +247,19 @@ describe("GET /api/courses", () => {
     if (preview) {
       tableRows.courses[0].lifecycle="draft";
       const unknown=responseRecorder();
-      await handler({method:"GET",query:{readinessCourseId:"route-only-course"},headers:{}} as unknown as VercelRequest,unknown.response);
+      await handler({method:"GET",query:{readinessCourseId:"route-only-course"},headers: releaseHeaders()} as unknown as VercelRequest,unknown.response);
       expect(unknown.statusCode()).toBe(409);
       expect(unknown.body()).toMatchObject({error:{code:"reference_review_required",message:expect.stringContaining("课程编辑页")}});
       expect(serverRpc.mock.calls.some(([name])=>name==="publish_persisted_edition" || name==="reusable_point_revisions")).toBe(false);
       initialCatalog=true;
       const report = responseRecorder();
-      await handler({method:"GET",query:{readinessCourseId:"route-only-course"},headers:{}} as unknown as VercelRequest,report.response);
+      await handler({method:"GET",query:{readinessCourseId:"route-only-course"},headers: releaseHeaders()} as unknown as VercelRequest,report.response);
       expect(report.statusCode()).toBe(200);
       expect(report.body()).toMatchObject({releaseReviewed:true,total:1,gaps:[]});
       readinessDigest=(report.body() as {digest:string}).digest;
       expect(readinessDigest).toMatch(/^[0-9a-f]{64}$/);
     }
-    await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "route-only-course", lifecycle: "published", readinessDigest } } as VercelRequest, recorder.response);
+    await handler({ method: "PATCH", query: {}, headers: releaseHeaders(), body: { courseId: "route-only-course", lifecycle: "published", readinessDigest } } as VercelRequest, recorder.response);
     if(preview) expect(serverRpc.mock.calls.filter(([name])=>name==="publish_persisted_edition")).toHaveLength(1);
 
     expect(recorder.statusCode()).toBe(200);
@@ -283,7 +284,7 @@ describe("GET /api/courses", () => {
     tableRows.material_knowledge_coverages.push(...mappings);
     const recorder = responseRecorder();
 
-    await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "route-only-course", lifecycle: "published" } } as VercelRequest, recorder.response);
+    await handler({ method: "PATCH", query: {}, headers: releaseHeaders(), body: { courseId: "route-only-course", lifecycle: "published" } } as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(422);
     expect(recorder.body()).toMatchObject({ error: { code: preview?"invalid_task_settings":"course_material_invalid" } });
@@ -301,7 +302,7 @@ describe("GET /api/courses", () => {
   it("creates an editable Draft without requiring targetOutcome", async () => {
     tableRows.profiles[0].role = "admin";
     const recorder = responseRecorder();
-    await handler({ method: "POST", query: {}, headers: {}, body: { title: "Untargeted Draft" } } as VercelRequest, recorder.response);
+    await handler({ method: "POST", query: {}, headers: releaseHeaders(), body: { title: "Untargeted Draft" } } as VercelRequest, recorder.response);
 
     expect(recorder.statusCode()).toBe(201);
     expect(recorder.body()).toMatchObject({ courseId: expect.stringMatching(/^course-/) });
@@ -316,7 +317,7 @@ describe("GET /api/courses", () => {
     tableRows.curriculum_coverages.push({ course_id: "personal-draft", id: "personal-draft:coverage", lesson_id: "personal-draft:lesson", node_id: "route-knowledge", role: "assess", display_order: 0 });
     tableRows.course_target_knowledge.push({ course_id: "personal-draft", knowledge_id: "route-knowledge", required: true });
     const recorder = responseRecorder();
-    await handler({ method: "GET", query: {}, headers: {} } as VercelRequest, recorder.response);
+    await handler({ method: "GET", query: {}, headers: releaseHeaders() } as VercelRequest, recorder.response);
     expect((recorder.body() as { courses: Array<{ course: { id: string; lifecycle: string; ownerUserId?: string } }> }).courses).toEqual(expect.arrayContaining([expect.objectContaining({ course: expect.objectContaining({ id: "personal-draft", lifecycle: "draft", ownerUserId: "learner" }) })]));
     [tableRows.courses, tableRows.course_curricula, tableRows.curriculum_chapters, tableRows.curriculum_lessons, tableRows.curriculum_coverages, tableRows.course_target_knowledge].forEach((rows) => rows.pop());
   });
@@ -326,7 +327,7 @@ describe("GET /api/courses", () => {
     tableRows.assistant_messages.push({ id: "brief-message", session_id: "session", structured_content: { type: "course_creation_brief", schemaVersion: 1, briefId: "brief", planningId: "plan", planningMessageId: "plan-message", goal: "Train a model", targetKnowledge: [{ id: "route-knowledge", title: "Route Knowledge", description: "A valid target" }], referenceMaterialIntent: "none" } });
     serverRpc.mockResolvedValueOnce({ data: [{ course_id: "personal-new-draft", lifecycle: "draft" }], error: null });
     const recorder = responseRecorder();
-    await handler({ method: "POST", query: {}, headers: {}, body: {
+    await handler({ method: "POST", query: {}, headers: releaseHeaders(), body: {
       creationBriefMessageId: "brief-message",
       requirements: { goal: "Train a model", learnerFoundation: "Some Python", timeConstraint: "Two weeks", preferences: ["Practice first"] },
       scope: { targetKnowledgeIds: ["route-knowledge"], prerequisiteKnowledgeIds: [], optionalKnowledgeIds: [] },
@@ -347,11 +348,11 @@ describe("GET /api/courses", () => {
     tableRows.curriculum_coverages.push({ course_id: "personal-resume", id: "personal-resume:coverage", lesson_id: "personal-resume:lesson", node_id: "route-knowledge", role: "assess", display_order: 0 });
     tableRows.course_target_knowledge.push({ course_id: "personal-resume", knowledge_id: "route-knowledge", required: true });
     const owner = responseRecorder();
-    await handler({ method: "GET", query: { creationBriefMessageId: "brief-resume" }, headers: {} } as unknown as VercelRequest, owner.response);
+    await handler({ method: "GET", query: { creationBriefMessageId: "brief-resume" }, headers: releaseHeaders() } as unknown as VercelRequest, owner.response);
     expect(owner.body()).toMatchObject({ courseId: "personal-resume", lifecycle: "draft" });
     createOptionalUserSupabase.mockResolvedValueOnce({ client: { from: (table: string) => queryResult(tableRows[table] ?? []), storage: { from: () => ({ createSignedUrl: vi.fn() }) } }, user: { id: "other-user" } });
     const other = responseRecorder();
-    await handler({ method: "GET", query: { creationBriefMessageId: "brief-resume" }, headers: {} } as unknown as VercelRequest, other.response);
+    await handler({ method: "GET", query: { creationBriefMessageId: "brief-resume" }, headers: releaseHeaders() } as unknown as VercelRequest, other.response);
     expect(other.statusCode()).toBe(200);
     expect(other.body()).toEqual({ course: null, courseId: null, lifecycle: null });
     [tableRows.courses, tableRows.course_curricula, tableRows.curriculum_chapters, tableRows.curriculum_lessons, tableRows.curriculum_coverages, tableRows.course_target_knowledge].forEach((rows) => rows.pop());
@@ -389,7 +390,7 @@ describe("GET /api/courses", () => {
       rpc: serverRpc,
     });
     const recorder = responseRecorder();
-    await handler({ method: "PATCH", query: {}, headers: {}, body: { courseId: "personal-publish", lifecycle: "published" } } as VercelRequest, recorder.response);
+    await handler({ method: "PATCH", query: {}, headers: releaseHeaders(), body: { courseId: "personal-publish", lifecycle: "published" } } as VercelRequest, recorder.response);
     expect(recorder.statusCode()).toBe(200);
     expect(tableRows.courses.find(row => row.id === "personal-publish")?.lifecycle).toBe("published");
     expect(memberships).toEqual([{ user_id: "learner", course_id: "personal-publish", is_active: true }]);

@@ -1,3 +1,4 @@
+import { releaseHeaders } from "../../../api/_lib/http.js";
 import {bindRun} from "../../../src/features/course/learningPoints/runBinding";
 import {
   platformReferences,
@@ -73,6 +74,7 @@ async function call(
   await endpoint(
     {
       headers: {
+        ...releaseHeaders(),
         authorization:
           "Bearer " + (JSON.parse(process.env.sessions!)[actor] ?? "invalid"),
       },

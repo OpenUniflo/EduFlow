@@ -1,3 +1,4 @@
+import { readReleaseHeaders } from "../../scripts/plan-c/read-release.mjs";
 // Local browser fixtures use the real catalog and read-only repository hydration.
 // No learner/course writes. Run with an authenticated local Playwright page.
 export default async function verifyCourseNavigator(page, baseURL = 'http://localhost:5174', courseId = 'ai-agents-in-depth') {
@@ -17,8 +18,10 @@ export default async function verifyCourseNavigator(page, baseURL = 'http://loca
   const { runtime, micro } = data;
   let decision = JSON.parse(JSON.stringify(data.decision));
   let fail = false;
-  const pattern = '**/api/navigation?**';
-  await page.route(pattern, route => route.fulfill({ status: fail ? 503 : 200, contentType: 'application/json', body: JSON.stringify(fail ? { error: { message: 'Fixture unavailable' } } : decision) }));
+  const {headers:responseHeaders} = await page.evaluate(readReleaseHeaders);
+  const pattern = url => url.pathname === '/api/navigation' ||
+    url.pathname === '/api/paired/learner' && url.searchParams.get('resource') === 'navigation';
+  await page.route(pattern, route => route.fulfill({ headers:responseHeaders, status: fail ? 503 : 200, contentType: 'application/json', body: JSON.stringify(fail ? { error: { message: 'Fixture unavailable' } } : decision) }));
   const hydrate = async (learned, assignmentStates = {}) => page.evaluate(async ({ courseId, learned, assignmentStates }) => {
     const { applicationServices: services } = await import('/src/app/services/applicationServices.ts');
     const { supabaseClient } = await import('/src/shared/api/supabaseClient.ts');
@@ -138,19 +141,19 @@ export async function verifyNavigatorCompletion(page, baseURL = 'http://localhos
   // Writes real progress: use only a deliberately clean acceptance learner.
   await page.goto(`${baseURL}/courses/${courseId}`);
   await page.getByRole('button', { name: '开始学习', exact: true }).waitFor();
-  const path = await page.evaluate(async courseId => {
+  const path = await page.evaluate(async ({courseId,release}) => {
     const key = Object.keys(localStorage).find(key => key.startsWith('sb-') && key.endsWith('-auth-token'));
     const session = key && JSON.parse(localStorage.getItem(key));
-    const headers = { Authorization: `Bearer ${session.access_token}` };
-    const read = async url => { const r=await fetch(url,{headers});if(!r.ok)throw Error(`Read failed: ${r.status}`);return r.json(); };
-    const [decision,micro,progress] = await Promise.all([read(`/api/navigation?courseId=${courseId}`),read('/api/micro'),read('/api/progress')]);
+    const headers = { ...release.headers, Authorization: `Bearer ${session.access_token}` };
+    const read = async url => { const r=await fetch(url,{redirect:"error",headers});if(!r.ok)throw Error(`Read failed: ${r.status}`);return r.json(); };
+    const [decision,micro,progress] = await Promise.all([read(`${release.paths.navigation}courseId=${courseId}`),read(release.paths.micro),read(release.paths.progress)]);
     if (progress.userKnowledge.length || micro.pathProgress.length) throw Error('Cold start requires empty learning history');
     const first=decision.path[0];
     if(first.state!=='eligible'||decision.nextAction.nodeId!==first.nodeId)throw Error('Incorrect cold frontier');
     const path=micro.paths.find(path=>path.id===decision.nextAction.resourceId);
     if(!path)throw Error('No executable cold path');
     return { ...path, frontierTitle: first.title, expectedNextId: decision.path[1]?.nodeId };
-  }, courseId);
+  }, {courseId,release:await page.evaluate(readReleaseHeaders)});
   if(await page.locator('.navigator-next h2').innerText()!==path.frontierTitle)throw Error('Queue frontier title mismatch');
   if(await page.locator('.navigator-stop.current strong').innerText()!==path.frontierTitle)throw Error('Route current does not match queue');
   await page.getByRole('button', { name: '开始学习', exact: true }).click();
@@ -178,13 +181,13 @@ export async function verifyNavigatorCompletion(page, baseURL = 'http://localhos
   }
   await page.getByRole('button', { name: '返回课程', exact: true }).click();
   await page.getByRole('button', { name: '开始学习', exact: true }).waitFor();
-  const result = await page.evaluate(async ({ courseId, nodeId }) => {
+  const result = await page.evaluate(async ({ courseId, nodeId, release }) => {
     const key = Object.keys(localStorage).find(key => key.startsWith('sb-') && key.endsWith('-auth-token'));
-    const session=JSON.parse(localStorage.getItem(key)); const headers={Authorization:`Bearer ${session.access_token}`};
-    const decision=await fetch(`/api/navigation?courseId=${courseId}`,{headers}).then(r=>r.json());
-    const progress=await fetch('/api/progress',{headers}).then(r=>r.json());
+    const session=JSON.parse(localStorage.getItem(key)); const headers={...release.headers, Authorization:`Bearer ${session.access_token}`};
+    const decision=await fetch(`${release.paths.navigation}courseId=${courseId}`,{redirect:"error",headers}).then(r=>r.json());
+    const progress=await fetch(release.paths.progress,{redirect:"error",headers}).then(r=>r.json());
     return { status: progress.userKnowledge.find(item => item.nodeId === nodeId)?.status, nextNodeId: decision.nextAction.nodeId, completedNodeId: nodeId, policy: decision.policyVersion };
-  }, { courseId, nodeId: path.knowledgeId });
+  }, { courseId, nodeId: path.knowledgeId, release:await page.evaluate(readReleaseHeaders) });
   if (result.status !== 'learned' || result.nextNodeId !== path.expectedNextId) throw Error('Completion did not advance durable learning and Navigation');
   if (!await page.locator('.navigator-stop.completed').count()) throw Error('Course did not refresh completed presentation');
   return result;
