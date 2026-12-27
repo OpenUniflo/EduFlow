@@ -1,6 +1,6 @@
 import { readMapPages } from "../learningPoints/mapPages";
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest,ApiRequestError } from "@/shared/api/apiClient";
+import { apiRequest,ApiRequestError,rethrowCommandFailure } from "@/shared/api/apiClient";
 
 // A refused write does not generate the normal success notification. Recheck
 // only the learner views that still have the same scope as when it began.
@@ -42,10 +42,7 @@ export async function classRequest<T>(
     if (command && (classAccessDenied(error) || error instanceof ApiRequestError &&
         ["class_issue_changed","task_updated","class_task_locked","assignment_prerequisite_required"].includes(error.code ?? "")))
       recheck();
-    if (command && (error instanceof TypeError ||
-        error instanceof DOMException && ["NetworkError", "TimeoutError"].includes(error.name))) {
-      throw Object.assign(new TypeError("未收到操作结果。请检查网络，保持本次内容不变后重试。"), { cause: error });
-    }
+    if (command) rethrowCommandFailure(error);
     throw error;
   });
   // A retained receipt authorizes history only. Recheck any active course,

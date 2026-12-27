@@ -17,6 +17,14 @@ export class ApiResponseError extends Error {
   }
 }
 
+export function rethrowCommandFailure(error: unknown): never {
+  if (error instanceof TypeError ||
+      error instanceof DOMException && ["NetworkError", "TimeoutError"].includes(error.name)) {
+    throw Object.assign(new TypeError("未收到操作结果。请检查网络，保持本次内容不变后重试。"), { cause: error });
+  }
+  throw error;
+}
+
 export type ApiAuthenticationFailure = Readonly<{
   sessionUserId: string;
   method: string;
