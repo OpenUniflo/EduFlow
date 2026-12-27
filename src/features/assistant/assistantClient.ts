@@ -52,8 +52,8 @@ export function refineAssistantGoal(input: { planningMessageId: string; refineme
   return apiRequest<StructuredAssistantResult & { plan?: GoalPlan }>("/api/assistant", { method: "POST", body: JSON.stringify({ action: "refine-goal", ...input }) });
 }
 
-export function selectAssistantCourse(input: { planningMessageId: string; courseId: string; context: AssistantContextSnapshot; source?: string }) {
-  return apiRequest<StructuredAssistantResult & { courseId: string }>("/api/assistant", { method: "POST", body: JSON.stringify({ action: "use-existing-course", ...input }) });
+export function selectAssistantCourse(input: { expectedUserId: string; activityVersion: string; planningMessageId: string; courseId: string; context: AssistantContextSnapshot; source?: string }) {
+  return apiRequest<StructuredAssistantResult & { courseId: string; activityVersion: string; changed: boolean }>("/api/assistant", { method: "POST", body: JSON.stringify({ action: "use-existing-course", ...input }) });
 }
 
 export function prepareAssistantCourseBrief(input: { planningMessageId: string; sourceCourseId?: string; requestedAdjustments?: string; referenceMaterialIntent: "none" | "upload_in_creator"; context: AssistantContextSnapshot; source?: string }) {

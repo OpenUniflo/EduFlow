@@ -626,6 +626,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       return;
     }
     if (body.action === "use-existing-course") {
+      requirePracticeAccount(user.id, body.expectedUserId);
       if (typeof body.courseId !== "string" || !body.courseId.trim()) throw new ApiError(400, "course_id_required", "courseId is required");
       const courseId = body.courseId.trim();
       const selected = selectableGoalMatches(snapshot.plan).find(match => match.courseId === courseId);

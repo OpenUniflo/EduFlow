@@ -10,7 +10,8 @@ import type { AssistantContextSnapshot, AssistantMessage, AssistantSession, Assi
 import { deleteAssistantSession, getAssistantSession, listAssistantSessions, planAssistantGoal, prepareAssistantCourseBrief, refineAssistantGoal, renameAssistantSession, selectAssistantCourse } from "./assistantClient";
 import { ASSISTANT_HOME_SOURCE, normalizeAssistantSessionSource } from "./assistantSessionScope";
 import { ApiRequestError, apiRequest } from "@/shared/api/apiClient";
-import { refreshLearnerState } from "@/app/services/applicationServices";
+import { applicationServices, captureLearnerSession, refreshLearnerState } from "@/app/services/applicationServices";
+import { activityConflict, observedActivity } from "@/features/learning/progress/courseActivity";
 
 type AssistantMetadata = {
   createdAt?: string;
@@ -426,8 +427,9 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
     }
   }, [sessionListInput]);
 
-  const loadSession = useCallback(async (sessionId: string) => {
+  const loadSession = useCallback(async (sessionId: string, live: () => boolean = () => true) => {
     const detail = await getAssistantSession(sessionId);
+    if (!live()) return;
     rememberSession(sessionId, detail.source);
     setActiveSessionTitle(detail.title ?? "");
     chatApiRef.current.setMessages(visibleMessages(detail.messages).map(toUIMessage));
@@ -650,17 +652,31 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
 
   const useExistingCourse = useCallback(async (planningMessageId: string, courseId: string, context: AssistantContextSnapshot) => {
     if (["streaming", "submitted"].includes(chatApiRef.current.current().status)) throw new Error("Assistant 正在处理另一项请求");
+    const owner = captureLearnerSession(session.userId);
+    const epoch = sessionEpochRef.current;
+    const selected = sessionIdRef.current;
+    const live = () => owner() && sessionEpochRef.current === epoch && sessionIdRef.current === selected;
     setPendingAction(true); setManualError("");
     try {
-      const result = await selectAssistantCourse({ planningMessageId, courseId, context, source: sourceRef.current });
-      await reloadStructuredSession(result.sessionId);
-      return result.courseId;
+      if (!live()) throw activityConflict();
+      const course = () => applicationServices.learningProgressRepository.getCourseState(session.userId, courseId);
+      const result = await selectAssistantCourse({ planningMessageId, courseId, context, source: sourceRef.current,
+        expectedUserId: session.userId, activityVersion: observedActivity(course()) });
+      if (!live() || result.sessionId !== selected || result.courseId !== courseId) throw activityConflict();
+      await refreshLearnerState(session.userId);
+      const confirmed = () => live() && course().isActive && course().activityVersion === result.activityVersion;
+      if (!confirmed()) throw activityConflict();
+      await loadSession(result.sessionId, confirmed);
+      if (!confirmed()) throw activityConflict();
+      await reloadSessions();
+      if (!confirmed()) throw activityConflict();
+      return courseId;
     } catch (selectionError) {
       const errorMessage = selectionError instanceof Error ? friendlyError(selectionError.message) : "课程选择失败";
-      setManualError(errorMessage);
+      if (live()) setManualError(errorMessage);
       throw selectionError;
     } finally { setPendingAction(false); }
-  }, [reloadStructuredSession]);
+  }, [session.userId, loadSession, reloadSessions]);
 
   const prepareCourseBrief = useCallback(async (input: { planningMessageId: string; sourceCourseId?: string; requestedAdjustments?: string; referenceMaterialIntent: "none" | "upload_in_creator" }, context: AssistantContextSnapshot) => {
     if (["streaming", "submitted"].includes(chatApiRef.current.current().status)) throw new Error("Assistant 正在处理另一项请求");

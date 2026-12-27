@@ -3,7 +3,7 @@ import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { completedCardRef, hasReplyContent } from "../assistantCards";
 import { learnerReceiptText } from "../learnerReceiptText";
 import { AlertTriangle, Check, RefreshCw, Sparkles } from "lucide-react";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { ASSISTANT_REPLY_FAILURE, type AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
@@ -243,6 +243,8 @@ function CourseBriefAction({ content, actions, messageId, session }: {
   const candidates = visibleGoalMatches(content);
   const [source,setSource] = useState(candidates[0]?.targetCoverage ? candidates[0].courseId : "");
   const selectable = candidates.some(candidate => candidate.courseId === source);
+  const selection = useRef(0);
+  useLayoutEffect(() => () => { selection.current++; }, [location.key, messageId, session.userId, source]);
   const enrolled = selectable && applicationServices.learningProgressRepository.getCourseState(session.userId, source).isActive;
   const enter = (id: string) => navigate("/courses/" + encodeURIComponent(id), {state: {returnTo: location.pathname + location.search}});
   const [error,setError] = useState("");
@@ -261,7 +263,7 @@ function CourseBriefAction({ content, actions, messageId, session }: {
       }, { workspace: "learning", experienceMode: "learn" });
     } catch { setError("课程简报暂时没有生成，请重试。"); } finally { setBusy(false); }
   }}>
-    <label>参考课程<select name="source" value={source} onChange={event => setSource(event.target.value)}>
+    <label>参考课程<select name="source" disabled={busy} value={source} onChange={event => setSource(event.target.value)}>
       {candidates.map(item =>
         <option key={item.courseId} value={item.courseId}>{item.courseTitle}{item.targetCoverage === 0 ? " · 可补基础" : ""}</option>)}
       <option value="">从目标开始</option>
@@ -269,10 +271,14 @@ function CourseBriefAction({ content, actions, messageId, session }: {
     {actions.useCourse && selectable && <button type="button" className="ef-ui-btn ef-ui-btn--secondary" disabled={busy} onClick={async () => {
       if (enrolled) { enter(source); return; }
       setBusy(true); setError("");
+      const current = ++selection.current;
       try {
         const id = await actions.useCourse!(messageId,source,{workspace:"learning",experienceMode:"learn"});
-        enter(id);
-      } catch { setError("课程暂时无法打开，请重新查找后再选课。"); } finally { setBusy(false); }
+        if (current === selection.current && id === source) enter(id);
+      } catch (error) {
+        if (current === selection.current) setError(error instanceof Error && "code" in error && error.code === "course_activity_changed"
+          ? error.message : "尚未确认选课状态，请刷新后查看我的课程。");
+      } finally { setBusy(false); }
     }}>{enrolled ? "进入课程" : "加入并进入课程"}</button>}
     {error && <span role="alert">{error}</span>}
     <label>想怎样调整<input name="changes" placeholder="例如每天二十分钟" maxLength={2000} /></label>

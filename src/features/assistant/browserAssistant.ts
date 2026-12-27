@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchMentions,type ComposerMentionPage } from "@/shared/ui/HomeComposer";
 import type { MockSession } from "@/features/auth/types";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
-import { applicationServices } from "@/app/services/applicationServices";
+import { applicationServices, captureLearnerSession } from "@/app/services/applicationServices";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { readBrowserModelConfiguration, streamBrowserModel } from "@/shared/browser/modelClient";
 import type { AssistantContextSnapshot, AssistantSession, AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "./assistantContract";
@@ -153,6 +153,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
   const [error, setError] = useState("");
   const activeRequest = useRef<AbortController | null>(null);
   const mounted = useRef(true);
+  const selectionEpoch = useRef(0);
   const current = data.active ? data.conversations[data.active] : undefined;
 
   async function update(change: (previous: AccountConversations) => AccountConversations) {
@@ -299,6 +300,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
   }
 
   async function selectSession(id: string | null) {
+    selectionEpoch.current++;
     if (!activeRequest.current) await update((previous) => ({ ...previous, active: id && previous.conversations[id] ? id : null }));
   }
 
@@ -435,7 +437,14 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       const current = buildBrowserGoalPlan(goalText, plan.resolution.targetKnowledge.map(node => node.id));
       if (!selectableGoalMatches(current).some(match => match.courseId === courseId && match.courseType === selected.courseType))
         throw new Error("课程匹配范围已变化，请重新查找课程。");
-      await applicationServices.learningProgressRepository.activateCourse(courseId, session.userId);
+      const epoch = ++selectionEpoch.current;
+      const owner = captureLearnerSession(session.userId);
+      const live = () => mounted.current && selectionEpoch.current === epoch && owner();
+      if (!live()) throw new Error("账号或对话已切换，请重新选择课程。");
+      const progress = applicationServices.learningProgressRepository;
+      const state = await progress.activateCourse(courseId, session.userId);
+      if (!live() || !state.isActive || state.activityVersion !== progress.getCourseState(session.userId, courseId).activityVersion)
+        throw new Error("选课状态已更新，请重新打开课程。");
       return courseId;
     },
     async prepareCourseBrief(input, context) {
