@@ -228,6 +228,7 @@ export class ReplaySources {
       case "getMaterialContext":
       case "searchMaterials":
       case "searchMaterialContent":
+        if(name==="getAssignmentContext" && value.practiceReview){this.facts(value.practiceReview);return;}
         this.select(input);
         if(name==="getClasswork")this.facts(value);
         if(name==="getAssignmentContext")this.assignment(value);

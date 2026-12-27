@@ -27,6 +27,7 @@ export const workspacePlugin: AssistantPlugin = {
       execute: ({ panel, courseId, assignmentId, materialId, segmentId, nodeId }: { panel: "assignment" | "route" | "material" | "records" | "my" | "map"; courseId?: string; assignmentId?: string; materialId?: string; segmentId?: string; nodeId?: string }) => safeTool(async () => {
         const resolvedCourseId = courseId ?? context.courseId;
         if (panel === "assignment") {
+          if (context.attemptId || context.actionRunId) return { status: "unavailable" };
           const resolvedAssignmentId = assignmentId ?? context.assignmentId;
           if (!resolvedCourseId || !resolvedAssignmentId) return { status: "unavailable" };
           const assignment = await getAssignmentContext(client, user, resolvedCourseId, resolvedAssignmentId);

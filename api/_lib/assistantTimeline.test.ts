@@ -132,6 +132,9 @@ describe("assistant timeline persistence", () => {
     const selected = { ...task, attemptId: "one", resultId: "original" };
     const card = (ref: object) => ({ type: "tool-displayCard", input: ref, output: { card: ref } });
     const row = { role: "assistant", content: "原件", context_snapshot: selected, parts: [
+      card({ ...task, cardType: "practice" }),
+      card({ ...task, cardType: "submission" }),
+      card({ ...selected, courseId: "other" }),
       card({ ...task, attemptId: "two" }),
       card({ ...selected, resultId: "other" }),
       { ...card(task), input: { ...task, attemptId: "two" } },

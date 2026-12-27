@@ -270,10 +270,12 @@ async function buildSubmissionCard(client: SupabaseClient, user: User, input: Ex
 
 async function buildEvaluationCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "evaluation" }>, context:AssistantContextSnapshot): Promise<AssistantDisplayCardOutput | null> {
   const current = input.courseId === context.courseId && input.assignmentId === context.assignmentId;
+  if (context.attemptId && !current) return null;
+  if (context.attemptId && input.resultId !== undefined && input.resultId !== context.resultId) return null;
   const selected = current ? context.attemptId : undefined;
   if (selected && input.attemptId && selected !== input.attemptId) return null;
   const attemptId = selected ?? input.attemptId;
-  const run = current ? context.actionRunId : undefined;
+  const run = context.actionRunId;
   if (!await readableCourse(client, user, input.courseId)) return null;
   const attemptQuery = client.from("learning_attempts").select("id,attempt_number,course_id,assignment_id,action_run_id").eq("user_id", user.id).eq("course_id", input.courseId).eq("assignment_id", input.assignmentId).is("withdrawn_at", null);
   if (run) attemptQuery.eq("action_run_id",run);
@@ -474,8 +476,8 @@ async function build(client: SupabaseClient, user: User, context: AssistantConte
   switch (input.cardType) {
     case "route": return buildRouteCard(client, user, input.courseId);
     case "micro": return context.classEntryId ? null : buildMicroCard(client, user, input);
-    case "practice": return buildPracticeCard(client, user, input);
-    case "submission": return buildSubmissionCard(client, user, input);
+    case "practice": return context.attemptId || context.actionRunId ? null : buildPracticeCard(client, user, input);
+    case "submission": return context.attemptId || context.actionRunId ? null : buildSubmissionCard(client, user, input);
     case "evaluation": return buildEvaluationCard(client, user, input, context);
     case "course_chapter": return buildChapterCard(client, user, input);
     case "course_match": return buildCourseMatchCard(client, user, state);

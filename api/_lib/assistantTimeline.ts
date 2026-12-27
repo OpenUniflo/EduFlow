@@ -59,6 +59,8 @@ function followUpPart(part: Row): TimelineFollowUpPart | null {
  * compact model history. A conflicting receipt cannot be retargeted. */
 function storedCard(part: unknown, context: unknown): AssistantCardRef | null {
   let card = completedCardRef(part);
+  const original = context as Row | null;
+  if ((original?.attemptId || original?.actionRunId) && (card?.cardType === "practice" || card?.cardType === "submission")) return null;
   if (card?.cardType !== "evaluation") return card;
   // Some successful legacy results kept the receipt ID only in the
   // matching input. Never use an input without an actual card result.
@@ -67,10 +69,8 @@ function storedCard(part: unknown, context: unknown): AssistantCardRef | null {
     if (input?.cardType === "evaluation" && input.courseId === card.courseId &&
         input.assignmentId === card.assignmentId && input.attemptId) card = input;
   }
-  const original = context as Row | null;
-  if (card.attemptId && original?.courseId === card.courseId && original.assignmentId === card.assignmentId &&
-    ((original.attemptId && original.attemptId !== card.attemptId) ||
-     (original.resultId && original.resultId !== card.resultId))) return null;
+  if (original?.attemptId && (original.courseId !== card.courseId || original.assignmentId !== card.assignmentId ||
+    original.attemptId !== card.attemptId || (original.resultId && original.resultId !== card.resultId))) return null;
   return card;
 }
 
@@ -154,6 +154,14 @@ export function timelineContent(row: Row) {
   return body;
 }
 
+// A previous write acknowledgement is still part of the conversation.
+// Its unversioned shortcut cannot open a live replacement of a selected receipt.
+function storedWrite(data: Row, context: unknown) {
+  const original = context as Row | null;
+  if (!original?.attemptId && !original?.actionRunId) return data;
+  return { ...data, card: undefined };
+}
+
 /** API response parts: persisted parts, or a synthetic text part for legacy rows. */
 export function timelineParts(row: Row): TimelinePart[] {
   const raw = row.parts;
@@ -174,7 +182,7 @@ export function timelineParts(row: Row): TimelinePart[] {
         continue;
       }
       if (source.type === "data-write-result" && source.data && typeof source.data === "object") {
-        const data = source.data as Row;
+        const data = storedWrite(source.data as Row, row.context_snapshot);
         if (typeof data.toolName === "string" && typeof data.title === "string" && typeof data.ok === "boolean") {
           parts.push({ type: "data-write-result", data: {
             id: typeof data.id === "string" ? data.id : crypto.randomUUID(),
@@ -236,7 +244,7 @@ export function modelHistoryMessages(row: Row, rowIndex = 0): ModelMessage[] {
     if (!part || typeof part !== "object" || (part as Row).type !== "data-write-result" || !(part as Row).data || typeof (part as Row).data !== "object") return [];
     const data = (part as Row).data as Row;
     if (typeof data.toolName !== "string" || typeof data.ok !== "boolean" || typeof data.title !== "string") return [];
-    return [data];
+    return [storedWrite(data,row.context_snapshot)];
   });
   if (role === "user") return [{ role: "user", content }];
   if (!content.trim() && !cards.length && !writes.length) return [];

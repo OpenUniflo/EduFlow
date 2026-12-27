@@ -3,7 +3,7 @@ import {withdrawPractice} from "../practiceCommand.js";
 import { tool } from "ai";
 import { z } from "zod";
 import { getAssignmentContext } from "../assistantData.js";
-import { readPracticeReview } from "../practiceContext.js";
+import { practiceReceiptSummary, readPracticeReview } from "../practiceContext.js";
 import { submitAssignmentFromAssistant } from "../assistantSubmission.js";
 import { createServerSupabase } from "../supabase.js";
 import { dataOrThrow } from "../query.js";
@@ -11,6 +11,8 @@ import { assistantToolId, safeTool, type AssistantPlugin } from "./types.js";
 
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
+const historyOnly = { error: { code: "history_only", message: "历史提交仅供查看。请重新打开需要操作的任务。" } };
+const actionOnly = { error: { code: "action_required", message: "请在本次行动中查看或提交任务。" } };
 
 export const assignmentPlugin: AssistantPlugin = {
   id: "assignment",
@@ -34,6 +36,7 @@ export const assignmentPlugin: AssistantPlugin = {
         const error = output.error && typeof output.error === "object" ? output.error as Row : null;
         if (error) return { ok: false, title: "提交没有成功", detail: String(error.message ?? error.code ?? "请重试") };
         const status = String(output.status ?? "");
+        if (output.historyOnly) return {ok:false,title:"已找到历史提交",detail:"请在学习记录中查看原件，当前任务没有新提交。"};
         const ok = ["submitted", "accepted", "needs_revision"].includes(status);
         const title = status === "accepted" ? "提交已通过" : status === "needs_revision" ? "提交已保存，需要修改" : status === "submitted" ? "提交已保存，待评价" : "提交没有成功";
         const card = typeof output.courseId === "string" && typeof output.assignmentId === "string"
@@ -57,7 +60,7 @@ export const assignmentPlugin: AssistantPlugin = {
         if (error) return { ok: false, title: "撤回没有成功", detail: String(error.message ?? error.code ?? "请重试") };
         const status = String(output.status ?? "");
         const ok = status === "withdrawn" || status === "already_withdrawn";
-        const card = typeof output.courseId === "string" && typeof output.assignmentId === "string"
+        const card = !output.actionRunId && typeof output.courseId === "string" && typeof output.assignmentId === "string"
           ? { cardType: "practice" as const, courseId: output.courseId, assignmentId: output.assignmentId, compact: true }
           : undefined;
         return {
@@ -74,7 +77,16 @@ export const assignmentPlugin: AssistantPlugin = {
     getAssignmentContext: tool({
       description: "Read one Course-owned Assignment, its Knowledge coverage, direct Assignment dependencies, the learner's Assignment state, and the learner's full owned Attempt history (including withdrawn Attempts). submissionSummary contains authoritative totalSubmissions, withdrawnSubmissions, countingSubmissions and latestCountingSubmission; transcribe those numbers, never count mySubmissions yourself. Call this tool before answering any question about submission counts, history or which Attempt currently counts.",
       inputSchema: z.object({ courseId: assistantToolId, assignmentId: assistantToolId }),
-      execute: ({ courseId, assignmentId }: { courseId: string; assignmentId: string }) => safeTool(() => getAssignmentContext(client, user, courseId, assignmentId))
+      execute: ({ courseId, assignmentId }: { courseId: string; assignmentId: string }) => safeTool(async () => {
+        // An archived receipt has its own title and result. A live task with
+        // the same ID cannot describe it, or be used to count today's work.
+        if(context.attemptId){
+          if(courseId!==context.courseId || assignmentId!==context.assignmentId)return historyOnly;
+          return {historyOnly:true,practiceReview:await practiceReceiptSummary(client,user.id,context)};
+        }
+        if(context.actionRunId)return actionOnly;
+        return getAssignmentContext(client,user,courseId,assignmentId);
+      })
     }),
     getPracticeReviewContext: tool({
       description: "Read the authenticated learner's formal Practice submission, original file contents, Assignment scenario/criteria, Action/Edge and latest Result/feedback. Teaching feedback only; no grading or business writes.",
@@ -86,8 +98,9 @@ export const assignmentPlugin: AssistantPlugin = {
       inputSchema:z.object({courseId:assistantToolId.optional(),assignmentId:assistantToolId.optional(),attemptId:z.string().uuid()}),
       execute:({courseId,assignmentId,attemptId}:{courseId?:string;assignmentId?:string;attemptId:string})=>safeTool(async()=>{
         if(context.classEntryId)return {status:"classwork_required"};
-        const receipt=await withdrawPractice(client,user.id,{courseId,assignmentId,attemptId,source:"assistant"});
-        return {...receipt,status:receipt.alreadyWithdrawn?"already_withdrawn":"withdrawn",countedAsEvidence:false};
+        if(context.attemptId)return historyOnly;
+        const receipt=await withdrawPractice(client,user.id,{courseId,assignmentId,attemptId,source:"assistant",actionRunId:context.actionRunId});
+        return {...receipt,actionRunId:context.actionRunId,status:receipt.alreadyWithdrawn?"already_withdrawn":"withdrawn",countedAsEvidence:false};
       })
     }),
     submitAssignment: tool({
@@ -95,6 +108,8 @@ export const assignmentPlugin: AssistantPlugin = {
       inputSchema: z.object({ courseId: assistantToolId.optional(), assignmentId: assistantToolId.optional(), note: z.string().trim().max(8000).optional(), link: z.string().trim().max(2000).optional(), evaluator: z.enum(["ai", "teacher"]).optional() }),
       execute: ({ courseId, assignmentId, note, link, evaluator }: { courseId?: string; assignmentId?: string; note?: string; link?: string; evaluator?: "ai" | "teacher" }) => safeTool(async () => {
         if(context.classEntryId)return {status:"classwork_required"};
+        if(context.attemptId)return historyOnly;
+        if(context.actionRunId)return actionOnly;
         if(planCPreview() && courseId && courseId!==context.courseId && !assignmentId)return {status:"assignment_required"};
         const resolvedCourseId = courseId ?? context.courseId;
         let resolvedAssignmentId = assignmentId ?? context.assignmentId;

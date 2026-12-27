@@ -288,10 +288,11 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
 
 /** A withdrawal always names an owned receipt. Never guess the latest task. */
 export async function withdrawPractice(client:SupabaseClient,actor:string,target:{
-  courseId?:string;assignmentId?:string;attemptId:string;source:"panel"|"assistant";
+  courseId?:string;assignmentId?:string;attemptId:string;source:"panel"|"assistant";actionRunId?:string;
 }) {
   const query=client.from("learning_attempts").select("id,attempt_number,course_id,assignment_id")
     .eq("id",target.attemptId).eq("user_id",actor);
+  if(target.actionRunId)query.eq("action_run_id",target.actionRunId);
   if(target.courseId)query.eq("course_id",target.courseId);
   if(target.assignmentId)query.eq("assignment_id",target.assignmentId);
   const result=await query.maybeSingle();
