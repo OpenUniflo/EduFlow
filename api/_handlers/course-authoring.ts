@@ -11,6 +11,7 @@ import { planCPreview } from "../_lib/planCPreview.js";
 import { publishedBase, validateReferenceEdits } from "../_lib/courseReferences.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 import { schedulePublishedCatalogRefresh } from "../_lib/refreshPublishedCatalog.js";
+import { checkPracticeActionConflict } from "../_lib/practiceActionConflict.js";
 import { microEditConflict, courseReadiness, requireReviewedReadiness } from "../_lib/courseReadiness.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createServerSupabase, createUserSupabase } from "../_lib/supabase.js";
@@ -22,6 +23,7 @@ type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key]);
 
 function rpcRows(result: { data: unknown; error: any }, operation: string) {
+  checkPracticeActionConflict(result.error);
   if (result.error?.code === "42501") throw unavailableDraft();
   if (result.error?.code === "PT409" && result.error.message==="preview_draft") throw previewDraft();
   if (result.error?.code === "PT409") throw microEditConflict(result.error.message);

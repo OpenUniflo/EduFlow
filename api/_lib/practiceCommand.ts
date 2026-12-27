@@ -189,7 +189,9 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   const server = supplied??createServerSupabase();
   const contract=assignment.output_contract?outputContractSchema.parse(assignment.output_contract):undefined;
   const links=submissionReferences(contract?.references??[],definitionOnly?"definition":undefined);
-  if(links.length || Object.keys(practiceInputs).length){
+  // An Action does not import other work. An unselected optional source
+  // needs no binding, while required or supplied values still fail closed.
+  if((links.length && (!actionRun || links.some(link=>link.required))) || Object.keys(practiceInputs).length){
     if(!planCPreview() || actionRun || !links.length)
       throw new ApiError(409,"output_disabled","当前入口不能提交引用成果，请重新打开课程任务。");
     requireInputs(links,practiceInputs);

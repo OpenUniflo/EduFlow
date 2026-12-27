@@ -1,3 +1,4 @@
+import { checkPracticeActionConflict } from "../_lib/practiceActionConflict.js";
 import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
 import { activateCourse } from "../_lib/courseMembership.js";
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
@@ -273,6 +274,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const result=await server.rpc("publish_persisted_edition",{p_course:body.courseId,p_actor:user.id,
         p_stamp:stamp,p_map:prepared.map,p_tasks:prepared.tasks});
       if(result.error?.code==="40001")throw new ApiError(409,"course_changed","课程或使用许可已变化，请重新核对。");
+      checkPracticeActionConflict(result.error);
       dataOrThrow(result.data,result.error,"Publish catalog edition");
       schedulePublishedCatalogRefresh();
       json(response,200,{courseId:body.courseId,lifecycle:"published",revision:result.data});
@@ -283,6 +285,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       requireReviewedReadiness(await courseReadiness(server,body.courseId,false),body.readinessDigest);
     }
     const write = await server.from("courses").update({ lifecycle: body.lifecycle, generation_status: body.lifecycle === "published" ? "ready" : undefined, updated_at: new Date().toISOString() }).eq("id", body.courseId).select("id,lifecycle").maybeSingle();
+    checkPracticeActionConflict(write.error);
     const row = dataOrThrow(write.data as Row | null, write.error, "Course lifecycle update");
     if (!row) throw new ApiError(404, "course_not_found", "Course not found");
     if (body.lifecycle === "published" && personalOwner) {

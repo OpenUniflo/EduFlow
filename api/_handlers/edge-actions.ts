@@ -1,4 +1,4 @@
-import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
+import { checkPracticeActionConflict } from "../_lib/practiceActionConflict.js";
 import { z } from 'zod';
 import { readActiveVersion, readRouteInput, defaultConstraints } from '../_lib/routePlanning.js';
 import { buildCapabilityModel, planCourseRoute } from '../../src/shared/learning/routePlanning.js';
@@ -13,7 +13,7 @@ import { availableMicroPaths, executionScope, requireActionExecution } from '../
 import { requirePublishedCourse } from '../_lib/courseMembership.js';
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
-import { readAssignmentEligibility } from '../_lib/assignmentEligibility.js';
+import { readAssignmentEligibility, supportsActionPractice } from '../_lib/assignmentEligibility.js';
 import { readRouteActionOptions } from '../_lib/routeExecution.js';
 // A stopped run need not have been cancelled by the learner. A withdrawal
 // reason must be proved by this learner's exact run and withdrawn receipt.
@@ -23,7 +23,7 @@ async function readActionWithdrawals(client:SupabaseClient,actor:string,course:s
   const events=await fetchNavigationRowsByChunks([...stopped.keys()],ids=>client.from("learning_events")
     .select("attempt_id,assignment_id,payload,learning_attempts!inner(action_run_id,user_id,course_id,assignment_id,withdrawn_at)")
     .eq("user_id",actor).eq("course_id",course).eq("event_type","assignment_withdrawn")
-    .eq("payload->>actionRecovery","slot_in_use").in("payload->>actionRunId",ids).order("id"),"Action withdrawals");
+    .in("payload->>actionRecovery",["slot_in_use","executor_unavailable"]).in("payload->>actionRunId",ids).order("id"),"Action withdrawals");
   for(const event of events){
     const runId=(event.payload as Record<string,string>).actionRunId;
     const run=stopped.get(runId), attempt=event.learning_attempts as Record<string,unknown>;
@@ -76,7 +76,7 @@ export default handleApi(async (request, response) => {
       scopedNodes.size ? allRows(client.from('knowledge_edge_actions').select('*').eq('status','active').in('node_id',[...scopedNodes]).order('id'),'Project Node actions') : [],
       allRows(client.from('course_action_bindings').select('*').eq('course_id', courseId).order('id'), 'Course action resources'),
       availableMicroPaths(client, courseId),
-      allRows(client.from('course_assignments').select('id,mode,experience').eq('course_id', courseId).order('id'), 'Action Assignment executors'),
+      allRows(client.from('course_assignments').select('id,mode,experience,output_contract').eq('course_id', courseId).order('id'), 'Action Assignment executors'),
     ]);
     const actions=[...edgeActions,...nodeActions];
     const progress=version?.snapshot.executionSteps ? routeExecutionProgress({userId:user.id,courseId,steps:version.snapshot.executionSteps,runs:runs as import('../../src/shared/learning/routeExecution.js').ExecutionRunReference[],acquiredNodeIds:routeData.input.currentNodeIds,facts,selectedNodeIds:version.snapshot.selectedNodeIds,selectedPrerequisiteEdges:version.snapshot.prerequisiteEdges}) : null;
@@ -97,7 +97,7 @@ export default handleApi(async (request, response) => {
       const edge = edges.find(edge => edge.id === action.edge_id);
       const assignment = assignments.find(assignment => assignment.id === binding?.assignment_id);
       const scopeAvailable = edge && freshScope(edge.target,edge.source,edge.id) && !version?.constraints.excludeNodeIds.some(id => id === edge.source || id === edge.target) && (completedActions.has(action.id) || routeEdgeIds.has(edge.id) && plan.valid && plan.route.selectedNodeIds.includes(edge.source) && plan.route.selectedNodeIds.includes(edge.target));
-      if (!frontierAction(String(action.id)) || !edge || !version || !scopeAvailable || !isArtifactPracticeExecutor(assignment) || !binding?.available || !binding.assignment_id || binding.micro_path_id || !progress && hasUnmetHardPrerequisite(edge.target, acquired, routeData.input.prerequisiteEdges)) return null;
+      if (!frontierAction(String(action.id)) || !edge || !version || !scopeAvailable || !supportsActionPractice(assignment) || !binding?.available || !binding.assignment_id || binding.micro_path_id || !progress && hasUnmetHardPrerequisite(edge.target, acquired, routeData.input.prerequisiteEdges)) return null;
       if(!evaluateAction(action as EdgeAction,{sourceId:edge.source,acquiredIds:acquired,binding:binding as CourseActionBinding}).available) return null;
       const { coverage, eligibility } = await readAssignmentEligibility(client, user.id, courseId, String(binding.assignment_id), { targetId: edge.target, status: 'not_started', reachableNodeIds:[...acquired] });
       return !eligibility.reason && coverage.some(row => row.node_id === edge.target) ? action.id : null;
@@ -167,16 +167,16 @@ export default handleApi(async (request, response) => {
     if (profile.role !== 'admin') throw new ApiError(403, 'global_action_forbidden', 'Global administrator required');
     const value = { ...body.template, edge_id:body.template.edge_id??null,node_id:body.template.node_id??null, provenance: { kind: 'admin', actor_id: user.id } };
     const result = body.template.id ? await server.from('knowledge_edge_actions').update(value).eq('id', body.template.id).select().single() : await server.from('knowledge_edge_actions').insert(value).select().single();
+    checkPracticeActionConflict(result.error, false);
     if (result.error?.code === '23514') throw new ApiError(422, 'invalid_action_edge', '行动必须属于有效的全局能力关系，执行类型和关系不可更改。');
     json(response, 200, { action: dataOrThrow(result.data, result.error, 'Save global action') }); return;
   }
-  // Match the existing teacher/admin authoring role; also require visible course ownership context.
-  if (!['teacher', 'admin'].includes(profile.role)) throw new ApiError(403, 'binding_forbidden', 'Teacher or administrator required');
+  if (!['teacher', 'admin'].includes(profile.role)) throw new ApiError(403, 'binding_forbidden', '请联系课程作者调整行动。');
   await requirePublishedCourse(client, body.binding.course_id);
-  const templateResult = await client.from('knowledge_edge_actions').select('id,type,edge_id').eq('id', body.binding.action_id).eq('status', 'active').maybeSingle();
-  const action = dataOrThrow(templateResult.data, templateResult.error, 'Binding template');
-  if (!action) throw new ApiError(404, 'action_not_found', 'Active action not found');
-  if (body.binding.micro_path_id && (action.type !== 'micro_learning' || body.binding.assignment_id) || body.binding.assignment_id && action.type !== 'practice_task') throw new ApiError(422, 'executor_type_mismatch', '执行资源必须与行动类型一致。');
-  const result = await server.from('course_action_bindings').upsert({ ...body.binding, updated_at: new Date().toISOString() }, { onConflict: 'course_id,action_id' }).select().single();
+  const result = await server.rpc('save_owned_action_binding', { p_actor: user.id, p_binding: body.binding });
+  if (result.error?.code === '42501') throw new ApiError(403, 'binding_forbidden', '请联系课程作者调整行动。');
+  if (result.error?.code === 'P0002') throw new ApiError(404, 'action_not_found', '行动不存在或已停用。');
+  checkPracticeActionConflict(result.error);
+  if (result.error?.code === '23514') throw new ApiError(422, 'executor_type_mismatch', '执行资源必须与行动类型一致。');
   json(response, 200, { binding: dataOrThrow(result.data, result.error, 'Save course resources') });
 });

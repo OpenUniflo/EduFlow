@@ -1,4 +1,3 @@
-import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from './http.js';
 import { allRows, dataOrThrow } from './query.js';
@@ -9,7 +8,7 @@ import { routeExecutionProgress, isRouteNodeRoot, runMatchesStep } from '../../s
 import { hasUnmetHardPrerequisite } from '../../src/shared/learning/teachingPrerequisites.js';
 import { routeRelations } from '../../src/shared/learning/routePresentation.js';
 import { evaluateAction, type EdgeAction, type CourseActionBinding, type ActionRun } from '../../src/features/actions/model.js';
-import { readAssignmentEligibility } from './assignmentEligibility.js';
+import { readAssignmentEligibility, supportsActionPractice } from './assignmentEligibility.js';
 export async function availableMicroPaths(client: SupabaseClient, courseId: string) {
   return allRows(client.from('micro_learning_paths').select('id,knowledge_id,course_id').eq('status', 'published').eq('mode', 'learn').order('id'), 'Action Micro paths').then(paths => paths.filter(path => path.course_id == null || path.course_id === courseId));
 }
@@ -97,9 +96,9 @@ export async function requireActionExecution(client: SupabaseClient, userId: str
     microPathId = String(path.id);
   } else {
     if (!binding?.assignment_id || binding.micro_path_id) throw new ApiError(422, 'action_assignment_unavailable', '该行动尚未绑定具体实践任务，请选择其他行动。');
-    const assignmentResult = await client.from('course_assignments').select('mode,experience').eq('course_id', courseId).eq('id', binding.assignment_id).maybeSingle();
+    const assignmentResult = await client.from('course_assignments').select('mode,experience,output_contract').eq('course_id', courseId).eq('id', binding.assignment_id).maybeSingle();
     const assignment = dataOrThrow(assignmentResult.data, assignmentResult.error, 'Assignment executor');
-    if (!isArtifactPracticeExecutor(assignment)) throw new ApiError(422, 'action_assignment_unavailable', '该任务暂不支持从关系行动启动，请使用课程实践任务入口。');
+    if (!supportsActionPractice(assignment)) throw new ApiError(422, 'action_assignment_unavailable', '该任务暂不支持从关系行动启动，请使用课程实践任务入口。');
     const coverageResult = await client.from('assignment_coverages').select('node_id').eq('course_id', courseId).eq('assignment_id', binding.assignment_id).eq('node_id', targetId).maybeSingle();
     if (!dataOrThrow(coverageResult.data, coverageResult.error, 'Action Assignment target coverage')) throw new ApiError(422, 'action_assignment_unavailable', '绑定实践任务未覆盖该关系的目标能力。');
     const { eligibility } = await readAssignmentEligibility(client, userId, courseId, binding.assignment_id, { targetId: targetId, status: 'not_started', reachableNodeIds:[...reachable] });

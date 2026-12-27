@@ -1,3 +1,5 @@
+import { ApiError } from "./http.js";
+import { checkPracticeActionConflict } from "./practiceActionConflict.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CourseMappingRepository, PreparedCourseMapping } from "../../src/features/course/mapping/repository.js";
 import type { CourseMappingPlan } from "../../src/features/course/mapping/mappingPlan.js";
@@ -30,7 +32,7 @@ export class SupabaseCourseMappingRepository implements CourseMappingRepository 
       this.server.from("curriculum_sequences").select("*").eq("course_id", input.courseId).order("id"),
       this.server.from("materials").select("*").eq("course_id", input.courseId).order("display_order"),
       this.server.from("material_segments").select("*").eq("course_id", input.courseId).order("material_id").order("display_order"),
-      this.server.from("knowledge_generation_runs").select("id, owner_user_id, status").eq("course_id", input.courseId).eq("status", "completed").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      this.server.from("knowledge_generation_runs").select("id, owner_user_id, status").eq("course_id", input.courseId).eq("status", "completed").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle(),
       this.server.from("workflow_templates").select("id, name, description").order("id")
     ]);
     if (courseResult.error || !courseResult.data || !["curriculum-generated", "ready"].includes(courseResult.data.generation_status)) throw new Error("Course mapping requires a generated Course");
@@ -83,6 +85,8 @@ export class SupabaseCourseMappingRepository implements CourseMappingRepository 
 
   async persist(runId: string, plan: CourseMappingPlan) {
     const result = await this.server.rpc("persist_course_mapping", { target_run_id: runId, payload: plan });
+    if (result.error?.code === "42501") throw new ApiError(403, "course_mapping_forbidden", "课程归属或生成来源已变化，请重新核对。");
+    checkPracticeActionConflict(result.error);
     if (result.error) throw new Error(`Course mapping persistence failed: ${result.error.code}`);
   }
 

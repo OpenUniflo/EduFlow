@@ -1,3 +1,5 @@
+import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
+import { outputContractSchema } from '../../src/features/course/learningPoints/outputContract.js';
 import {practiceStates} from "./platformPractice.js";
 import {planCPreview} from "./planCPreview.js";
 import {learnerEdition} from "./platformEdition.js";
@@ -7,6 +9,15 @@ import { assignmentEligibility } from '../../src/shared/learning/assignmentEligi
 import { dataOrThrow } from './query.js';
 
 type Row = Record<string, unknown>;
+
+// Action runs can submit an answer or code, without selecting another task's
+// output. A retired trace stays readable as ordinary practice.
+export function supportsActionPractice(task: Row | null | undefined) {
+  if (!task || !isArtifactPracticeExecutor(task) || (task.experience as {type?:unknown} | null)?.type === "trace") return false;
+  if (task.output_contract == null) return true;
+  const contract = outputContractSchema.safeParse(task.output_contract);
+  return contract.success && !contract.data.references.some(link => link.required);
+}
 
 export function assignmentActionScope(run:Awaited<ReturnType<typeof import("./edgeActionRuns.js").requireAssignmentActionRun>>){
   return {
@@ -35,9 +46,11 @@ export async function readAssignmentEligibility(client: SupabaseClient, userId: 
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, 'Assignment Course Knowledge lookup');
   const knowledge = dataOrThrow(knowledgeResult.data as Row[] | null, knowledgeResult.error, 'Assignment readiness lookup');
   const gate=actionContext ? undefined : await assignmentPointGate(client,userId,courseId,assignmentId,ids,{edition,states:stateResult});
-  return { previous, coverage, eligibility: assignmentEligibility({
+  const actionSupported = !actionContext || !edition || (ids.includes(actionContext.targetId) &&
+    supportsActionPractice(edition.content.course_assignments.find(task => task.id === assignmentId)));
+  return { previous, coverage, actionSupported, eligibility: assignmentEligibility({
     // Caller has already revalidated published Course and owned Assignment.
-    positionIssue:gate?.positionIssue??(nodes.length<ids.length?"damaged":undefined),
+    positionIssue:gate?.positionIssue??(!actionSupported || nodes.length<ids.length?"damaged":undefined),
     verifiedPracticePoint: gate?.placed,
     blocked: gate?.blocked,
     pendingMicro: !browserReview && gate?.pendingMicro,

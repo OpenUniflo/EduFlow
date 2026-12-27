@@ -1,3 +1,4 @@
+import { checkPracticeActionConflict } from "./practiceActionConflict.js";
 import {requireDraftFormat} from "./courseDraftWrite.js";
 import {classroomSubmissionLabel} from "../../src/features/course/classroom/labels.js";
 import {buildCourseRelease} from "./courseRelease.js";
@@ -48,6 +49,7 @@ export async function courseReadiness(client: SupabaseClient, courseId: string, 
       : client.rpc("preview_owned_course_readiness",{p_course:courseId,p_revision:replacementRevision,
           p_actor:actor,...(prepared?.publicCopy?{p_copy:prepared.publicCopy}:{})});
     const result = await query.order("node_id").order("id").range(offset,offset+499);
+    checkPracticeActionConflict(result.error);
     if(result.error?.code==="42501")throw new ApiError(404,"course_not_found","课程不存在或无权编辑。");
     if(result.error?.code==="40001")throw new ApiError(409,"copy_changed","副本、来源许可或受众已变更，请重新核对。");
     if (replacementRevision !== undefined && result.error?.code === "PT409")
