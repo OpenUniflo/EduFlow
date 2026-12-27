@@ -93,6 +93,7 @@ export function ObjectPanelSwitch({
       session={session}
       courseId={practice.panel.courseId}
       assignmentId={practice.panel.assignmentId}
+      revision={practice.panel.revision}
       advice={practice.panel.advice} onAddress={practice.onAddress}
       {...(practice.panel.attemptId ? { attemptId: practice.panel.attemptId, resultId: practice.panel.resultId } : {})}
       size="panel"

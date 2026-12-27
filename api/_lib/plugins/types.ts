@@ -4,6 +4,7 @@ import type { AssistantContextSnapshot } from "../../../src/features/assistant/a
 import type { AssistantCardRef } from "../../../src/features/assistant/assistantCards.js";
 
 export type AssistantToolDependencies = {
+  practice?:import("../assistantPracticeTurn.js").AssistantPracticeTurn;
   goalLanguageResolver?: import("../goalPlanResolution.js").GoalLanguageResolver;
   onGoalPlan?: (plan: Awaited<ReturnType<typeof import("../goalPlanningService.js").planLearningGoal>>) => void;
   turnId?: string;

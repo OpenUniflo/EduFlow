@@ -1,6 +1,6 @@
 import type { AssistantContextSnapshot } from './assistantContract';
 
-type Selection = Pick<AssistantContextSnapshot, 'knowledgeId' | 'chapterId' | 'lessonId' | 'positionId' | 'assignmentId' | 'edgeId' | 'actionId' | 'actionRunId' | 'selectedObject'>;
+type Selection = Pick<AssistantContextSnapshot, 'knowledgeId' | 'chapterId' | 'lessonId' | 'positionId' | 'revision' | 'assignmentId' | 'edgeId' | 'actionId' | 'actionRunId' | 'selectedObject'>;
 
 /** Replace presentation identity in full; never merge a previous view's selection. */
 export function coursePresentationContext(input: {

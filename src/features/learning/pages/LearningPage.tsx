@@ -29,7 +29,7 @@ import { panelKey, panelBackLabel, previousRightPanel, reduceRightPanel, initial
 import { courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
 import { usePanelMaterial } from "@/features/home/usePanelMaterial";
 import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
-import { panelForTarget } from "@/features/home/panelForTarget";
+import { activePracticePanel,panelForTarget } from "@/features/home/panelForTarget";
 import { ActiveAssistantObjectContext, activeObjectKey, type ActiveAssistantObject } from "@/features/assistant/activeObject";
 import type { AssistantObjectTarget } from "@/features/assistant/objectTarget";
 import { decodePracticeLink } from "@/shared/learning/practiceLink";
@@ -345,8 +345,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       return { kind: "knowledge", nodeId: rightPanel.nodeId, title: node?.title ?? "学习点" };
     }
     if (rightPanel.kind === "practice") {
-      const assignment = applicationServices.courseRepository.getCourse(rightPanel.courseId)?.assignments.find((item) => item.id === rightPanel.assignmentId);
-      return { ...rightPanel, title: rightPanel.attemptId ? "历史提交" : rightPanel.title || assignment?.title || "实践任务" };
+      return activePracticePanel(rightPanel,searchParams.get("actionRunId") || undefined);
     }
     if (rightPanel.kind === "route") return { kind: "route", courseId: rightPanel.courseId, title: routeRuntime?.course.title ?? "课程路线" };
     if (rightPanel.kind === "material") {
@@ -359,7 +358,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       return { kind: "brief", messageId: rightPanel.messageId, title: brief?.goal ?? "课程简介" };
     }
     return null;
-  }, [assistant.messages, microHost.cardSlot, microHost.presence, microHost.slotOwner, microHost.slotVersion, panelMaterial, rightPanel, routeRuntime]);
+  }, [assistant.messages, microHost.cardSlot, microHost.presence, microHost.slotOwner, microHost.slotVersion, panelMaterial, rightPanel, routeRuntime, searchParams, revision]);
   const activeObjectIdentity = activeObjectKey(activeObject);
   const objectContextVisible = Boolean(activeObject) && activeObjectIdentity !== dismissedObjectKey;
   const contexts = objectContextVisible && activeObject ? [{ id: "active-object", label: activeObject.title }] : [];
@@ -465,7 +464,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
         next.delete("panel");
         return next;
       }, { replace: true });
-      const panel = { kind: "practice" as const, courseId, assignmentId, title: assignment.title };
+      const panel = { kind: "practice" as const, courseId, assignmentId, title: assignment.title,
+        ...(coursePreviewEnabled?{revision:runtime.revision}:{}) };
       setPracticeCache(panel);
       dispatchRightPanel({ type: "open-practice", panel });
       resolvedPracticeParam.current = practiceParam;
@@ -545,7 +545,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
         && !rightPanel.attemptId && !microHost.presence) {
       try {
         const runtime = applicationServices.courseRepository.getCourse(activeObject.courseId);
-        if (runtime?.assignments.some(item => item.id === activeObject.assignmentId)) {
+        if (runtime?.assignments.some(item => item.id === activeObject.assignmentId) && runtime.revision===activeObject.revision) {
           const { key } = practiceDraftAddress({
             account: session.userId, course: activeObject.courseId, task: activeObject.assignmentId,
             revision: runtime.revision, action: searchParams.get("actionRunId") || undefined,
@@ -579,7 +579,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       const assignmentId = typeof detail.assignmentId === "string" ? detail.assignmentId : undefined;
       const runtime = runtimes.find((item) => item.course.id === courseId);
       const assignment = assignmentId ? runtime?.assignments.find((item) => item.id === assignmentId) : undefined;
-      if (courseId && assignmentId && assignment) { openObject({ kind: "practice", courseId, assignmentId }); return; }
+      if (courseId && assignmentId && (assignment || detail.revision!==undefined)) {
+        openObject({ kind: "practice", courseId, assignmentId,
+          ...(typeof detail.revision==="string"?{revision:detail.revision}:coursePreviewEnabled?{revision:""}:{}) });
+        return;
+      }
     }
     if (panel === "route" && courseId) { openObject({ kind: "route", courseId }); return; }
     if (panel === "material" && courseId && typeof detail.materialId === "string") {
@@ -620,8 +624,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       const assignment = runtime?.assignments.find((item) => item.id === nextPanel.assignmentId);
       // An owned receipt can outlive its current task. The read-only viewer
       // checks the exact course, task and submission against the learner.
-      if (!assignment && !nextPanel.attemptId) return;
-      void openPractice(nextPanel.courseId, nextPanel.assignmentId, nextPanel.title || assignment?.title || "历史提交", origin, nextPanel.attemptId,nextPanel.advice,nextPanel.resultId);
+      if (!assignment && !nextPanel.attemptId && nextPanel.revision===undefined) return;
+      void openPractice(nextPanel.courseId, nextPanel.assignmentId, nextPanel.title || assignment?.title || "历史提交", origin, nextPanel.attemptId,nextPanel.advice,nextPanel.resultId,nextPanel.revision);
       return;
     }
     dispatchRightPanel({ type: "open-panel", panel: nextPanel });
@@ -733,13 +737,14 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     window.dispatchEvent(new Event("eduflow:learner-action-start"));
   }
 
-  async function openPractice(courseId: string, assignmentId: string, title: string, origin?: DOMRect, attemptId?: string,advice?:PracticeAdvice,resultId?:string) {
+  async function openPractice(courseId: string, assignmentId: string, title: string, origin?: DOMRect, attemptId?: string,advice?:PracticeAdvice,resultId?:string,taskRevision?:string) {
     announceLearnerActionStart();
     setPanelOrigin(origin ?? null);
     setDismissedObjectKey(null);
     panelLayoutGraceUntil.current = performance.now() + 500;
     practiceClosing.current = false;
-    showWorkspace({ kind: "practice", courseId, assignmentId, title, ...(resultId ? { resultId } : {}), ...(attemptId ? { attemptId } : advice?{advice}:{}) });
+    const shown=taskRevision ?? (coursePreviewEnabled && !attemptId && !advice ? applicationServices.courseRepository.getCourse(courseId)?.revision : undefined);
+    showWorkspace({ kind: "practice", courseId, assignmentId, title, ...(shown!==undefined?{revision:shown}:{}), ...(resultId ? { resultId } : {}), ...(attemptId ? { attemptId } : advice?{advice}:{}) });
   }
 
   async function openMicroInConversation(step: HomeNextStep) {

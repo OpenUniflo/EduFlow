@@ -138,7 +138,12 @@ export const ASSISTANT_REPLY_FAILURE = "回复没有完成，请重试。";
 export const ASSISTANT_NO_REPLY = "没有回答，可重试。";
 
 /** One learner-facing failure wording; the retry control is the only next step. */
-function friendlyError(_message: string): string {
+function friendlyError(message: string): string {
+  try {
+    const code=JSON.parse(message)?.error?.code;
+    if(code==="practice_terms_changed" || code==="practice_account_changed")
+      return "账号或任务版本已变化，请重新打开课程后再试。";
+  } catch { /* Never show provider errors or arbitrary response text. */ }
   return ASSISTANT_REPLY_FAILURE;
 }
 
@@ -251,6 +256,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
     body: () => ({
       sessionId: sessionIdRef.current ?? undefined,
       source: sourceRef.current,
+      expectedUserId:session.userId,
       context: lastContextRef.current,
       ...(sendExtrasRef.current.attachments?.length ? { attachments: sendExtrasRef.current.attachments.map((attachment) => attachment.id) } : {}),
       ...(sendExtrasRef.current.draft ? { draft: sendExtrasRef.current.draft } : {}),
@@ -287,7 +293,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
         if (sendAbortRef.current === requestAbort) sendAbortRef.current = null;
       }
     }
-  }), [rememberCreatedSession, rememberSession]);
+  }), [rememberCreatedSession, rememberSession, session.userId]);
 
   const chat = useChat<AssistantUIMessage>({
     id: `assistant-${session.userId}-${normalizedScope}`,

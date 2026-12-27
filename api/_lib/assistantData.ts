@@ -1,3 +1,4 @@
+import type { AssistantPracticeTurn } from "./assistantPracticeTurn.js";
 import { materialCourse } from "./materialSource.js";
 import {pointSections} from "../../src/features/course/classroom/coursePlacements.js";
 import {matchesLocation,type ChapterLocation} from "../../src/shared/learning/courseLocations.js";
@@ -121,12 +122,13 @@ export async function searchCourses(client: SupabaseClient, user: User, query: s
 }
 
 export async function getCourseContext(client: SupabaseClient, user: User, courseId: string, knowledgeId?: string,
-  request?:Partial<ChapterLocation> & {revision?:string}) {
+  request?:Partial<ChapterLocation> & {revision?:string},practice?:AssistantPracticeTurn) {
   const visible=await readableCourse(client,user,courseId);
   if (!visible) return null;
   const edition=await learnerEdition(client,user.id,courseId);
   const course=edition?.content.courses??visible;
   const revision=edition?.revision??(planCPreview()?optionalText(visible,"revision"):undefined);
+  practice?.observe(courseId,revision);
   if(request?.revision!==undefined && request.revision!==revision || !knowledgeId && (request?.lessonId || request?.positionId))return null;
   const [chaptersResult, lessonsResult, coverageResult, sequenceResult, assignmentsResult] = await Promise.all([
     edition?{data:ordered(edition,"curriculum_chapters"),error:null}:client.from("curriculum_chapters").select("id,title,description,display_order,outcome").eq("course_id", courseId).order("display_order"),
@@ -236,9 +238,12 @@ export async function searchMaterialContent(client: SupabaseClient, user: User, 
   }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || Number(a.row.display_order) - Number(b.row.display_order)).slice(0, 8).map(({ row, serialized }) => ({ id: text(row, "id"), order: Number(row.display_order), page: row.page == null ? undefined : Number(row.page), title: optionalText(row, "title"), excerpt: serialized.slice(0, 1_500) }));
 }
 
-export async function getAssignmentContext(client: SupabaseClient, user: User, courseId: string, assignmentId: string) {
-  if (!await readableCourse(client, user, courseId)) return null;
+export async function getAssignmentContext(client: SupabaseClient, user: User, courseId: string, assignmentId: string, practice?:AssistantPracticeTurn) {
+  const visible=await readableCourse(client,user,courseId);
+  if (!visible) return null;
   const edition=await learnerEdition(client,user.id,courseId);
+  const revision=edition?.revision??(planCPreview()?optionalText(visible,"revision"):undefined);
+  practice?.observe(courseId,revision,assignmentId);
   const assignmentResult = edition?{data:edition.content.course_assignments.find(r=>r.id===assignmentId)??null,error:null}:await client.from("course_assignments").select(assignmentFields("id,title,description,requirements,expected_output,acceptance_criteria,mode,workflow_template_id,practice_settings,estimated_minutes")).eq("course_id", courseId).eq("id", assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assistant Assignment lookup");
   if (!assignment) return null;
@@ -274,7 +279,7 @@ export async function getAssignmentContext(client: SupabaseClient, user: User, c
     evaluatorKind: latestResult.has(text(row, "id")) ? optionalText(latestResult.get(text(row, "id"))!, "evaluator_kind") : undefined
   }));
   return {
-    revision:edition?.revision,
+    revision,
     assignment: { completionCriterion:practiceCriterion(assignment.completion_criterion,state),...definitionContext(assignment.practice_settings),id: text(assignment, "id"), courseId, title: text(assignment, "title"), description: limitText(assignment.description), requirements: assignment.requirements, expectedOutput: text(assignment, "expected_output"), acceptanceCriteria: assignment.acceptance_criteria, mode: text(assignment, "mode"), workflowTemplateId: optionalText(assignment, "workflow_template_id"), estimatedMinutes: assignment.estimated_minutes == null ? undefined : Number(assignment.estimated_minutes) },
     knowledgeCoverage: coverage,
     knowledge: nodes.map((row) => ({ ...row, title: displayTitles.get(text(row, "id")) ?? text(row, "title") })),
@@ -385,7 +390,7 @@ export async function listReadableCourses(client: SupabaseClient, user: User) {
   return rows.map((row) => ({ id: text(row, "id"), title: text(row, "title"), description: limitText(row.description, 500), lifecycle: text(row, "lifecycle") }));
 }
 
-export async function navigationForAssistant(client: SupabaseClient, user: User, context: AssistantContextSnapshot, courseId?: string) {
+export async function navigationForAssistant(client: SupabaseClient, user: User, context: AssistantContextSnapshot, courseId?: string,practice?:AssistantPracticeTurn) {
   const resolvedCourseId = courseId ?? context.courseId;
   if (!resolvedCourseId) {
     return {
@@ -404,6 +409,8 @@ export async function navigationForAssistant(client: SupabaseClient, user: User,
     throw error;
   }
   const edition=await learnerEdition(client,user.id,resolvedCourseId);
+  if (decision.nextAction.resourceKind==="assignment")
+    practice?.observe(resolvedCourseId,edition?.revision??course.revision);
   const displayTitles = edition?new Map<string,string>():await microDisplayTitles(client, decision.path.map((item) => item.nodeId), resolvedCourseId);
   let nextTitle = displayTitles.get(decision.nextAction.nodeId ?? "") ?? decision.path.find((item) => item.nodeId === decision.nextAction.nodeId)?.title;
   if (decision.nextAction.resourceKind === "assignment" && decision.nextAction.resourceId) {

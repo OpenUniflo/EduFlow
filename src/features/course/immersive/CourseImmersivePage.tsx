@@ -1055,6 +1055,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       : knowledgeForDetail
         ? knowledgeForDetail.assignmentIds.flatMap((id) => assignmentById.get(id) ?? [])
         : [];
+  const displayedPractice = currentPractice ?? (currentGroup && groupAssignments.length===1 ? groupAssignments[0] : undefined);
   const prerequisiteIds = selectedKnowledgeId ? courseLayout?.edges.filter((edge) => edge.target === selectedKnowledgeId).map((edge) => edge.source) ?? [] : [];
   const capabilityIdsForKnowledge = selectedKnowledgeId ? [...capabilitySupports.entries()].filter(([, supports]) => supports.includes(selectedKnowledgeId)).map(([id]) => id) : [];
   const routeIndex = selectedKnowledgeId ? routeStepNumber(routeOrder, selectedKnowledgeId) : null;
@@ -1493,7 +1494,9 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
 
       {perfEnabled && perf ? <div className="ef-imm-perf" role="status">FPS {perf.fps} · 场景 {perf.nodes} · DOM {perf.dom}</div> : null}
 
-      {session && !classroom ? <EduFlowAssistant className="ef-imm-assistant" context={{ ...coursePresentationContext({ courseId: runtime.course.id, presentation: flat ? "capability" : "graph", design: false, routeVersionId: activeRoute?.id, graph: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, path: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, capability: currentCapability ? { knowledgeId: currentCapability.id } : {} }), userRole: session.role, capabilities: session.capabilities }} contextLabel={runtime.course.title} drawerOpen={false} /> : null}
+      {session && !classroom ? <EduFlowAssistant className="ef-imm-assistant" context={{ ...coursePresentationContext({ courseId: runtime.course.id, presentation: flat ? "capability" : "graph", design: false, routeVersionId: activeRoute?.id, graph: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, path: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, capability: currentCapability ? { knowledgeId: currentCapability.id } : {} }),
+        ...(displayedPractice ? {assignmentId:displayedPractice.id,revision:runtime.revision} : {}),
+        userRole: session.role, capabilities: session.capabilities }} contextLabel={runtime.course.title} drawerOpen={false} /> : null}
     </main>
   );
 }

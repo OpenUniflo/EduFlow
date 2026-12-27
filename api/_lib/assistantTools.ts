@@ -1,3 +1,4 @@
+import { AssistantPracticeTurn } from "./assistantPracticeTurn.js";
 import { readAssistantClasswork } from "./assistantClassroom.js";
 import { createServerSupabase } from "./supabase.js";
 import { tool } from "ai";
@@ -25,6 +26,8 @@ export type { AssistantToolDependencies } from "./plugins/types.js";
 export const assistantWriteTools = Object.assign({}, ...assistantPlugins.map((plugin) => plugin.writes ?? {}));
 
 export function createAssistantTools(client: SupabaseClient, user: User, context: AssistantContextSnapshot, dependencies: AssistantToolDependencies = {}) {
+  const practice = dependencies.practice ?? new AssistantPracticeTurn(context);
+  dependencies = { ...dependencies,practice };
   const pluginTools = Object.assign({}, ...assistantPlugins.map((plugin) => plugin.tools({ client, user, context, dependencies })));
   return {
     ...pluginTools,
@@ -39,14 +42,14 @@ export function createAssistantTools(client: SupabaseClient, user: User, context
         identity: context,
         evidence: context.diagnosisRunId ? await readEvidenceView(client, { view: "run", runId: context.diagnosisRunId }) : context.evidenceSourceId ? await readEvidenceView(client, { view: "source", sourceId: context.evidenceSourceId }) : undefined,
         knowledge: context.knowledgeId ? await getKnowledge(client, context.knowledgeId) : undefined,
-        course: context.courseId ? await getCourseContext(client, user, context.courseId, context.knowledgeId,context) : undefined,
+        course: context.courseId ? await getCourseContext(client, user, context.courseId, context.knowledgeId,context,practice) : undefined,
         material: context.courseId && context.materialId ? await getMaterialContext(client, user, context.courseId, context.materialId, context.segmentId) : undefined,
         practiceReview: context.actionRunId ? await (async () => {
           const found = await client.from("learning_attempts").select("id").eq("user_id", user.id).eq("action_run_id", context.actionRunId!).is("withdrawn_at", null).order("attempt_number", { ascending: false }).limit(1).maybeSingle();
           const attempt = dataOrThrow(found.data as Row | null, found.error, "Review Attempt");
           return attempt ? readPracticeReview(client, user.id, attempt.id as string, context) : undefined;
         })() : undefined,
-        assignment: !context.actionRunId && context.courseId && context.assignmentId ? await getAssignmentContext(client, user, context.courseId, context.assignmentId) : undefined,
+        assignment: !context.actionRunId && context.courseId && context.assignmentId ? await getAssignmentContext(client, user, context.courseId, context.assignmentId,practice) : undefined,
         micro: context.microPathId ? await getMicroContext(client, user, context.microPathId, context.microUnitId, context.microStepId, context.actionRunId?undefined:context.courseId) : undefined,
         learner: await getLearnerState(client, user, context.knowledgeId, context.courseId)
       }))().catch((error) => ({ error: { code: "tool_failed", message: error instanceof Error ? error.message : "Tool failed" } }))

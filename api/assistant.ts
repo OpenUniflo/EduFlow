@@ -30,6 +30,8 @@ import { resolveGoalPlan } from "./_lib/goalPlanResolution.js";
 import { generateCourseCreatorProposal, isCourseCreatorProviderUnavailable } from "./_lib/courseCreatorProposal.js";
 import { workspaceAssistantAction } from "./_lib/workspaceConversation.js";
 import { filterModelHistoryRows, hasAssistantProtocolLeak, historyWithoutUnansweredTail, invalidReasonForRow } from "../src/features/assistant/protocolGuard.js";
+import { AssistantPracticeTurn } from "./_lib/assistantPracticeTurn.js";
+import { requirePracticeAccount } from "./_lib/practiceStart.js";
 import { createDisplayCardTool, type AssistantDisplayCardState } from "./_lib/assistantDisplayTool.js";
 import { buildAssistantLearnerFacts, learnerFactsPrompt, type LearnerFacts } from "./_lib/assistantLearnerFacts.js";
 import { cardCatalogPrompt } from "../src/features/assistant/componentCatalog.js";
@@ -456,7 +458,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   }
   if (request.method !== "POST") return methodNotAllowed(response, ["GET", "POST"]);
 
-  const body = request.body as { action?: unknown; sessionId?: unknown; title?: unknown; messages?: unknown; kind?: unknown; pathId?: unknown; knowledgeId?: unknown; message?: unknown; clarificationMessageId?: unknown; planningMessageId?: unknown; briefMessageId?: unknown; stage?: unknown; instruction?: unknown; current?: unknown; goalText?: unknown; refinement?: unknown; courseId?: unknown; sourceCourseId?: unknown; requestedAdjustments?: unknown; referenceMaterialIntent?: unknown; context?: unknown; source?: unknown; attachments?: unknown; draft?: unknown; mentions?: unknown; links?: unknown; retry?: unknown };
+  const body = request.body as { expectedUserId?: unknown; action?: unknown; sessionId?: unknown; title?: unknown; messages?: unknown; kind?: unknown; pathId?: unknown; knowledgeId?: unknown; message?: unknown; clarificationMessageId?: unknown; planningMessageId?: unknown; briefMessageId?: unknown; stage?: unknown; instruction?: unknown; current?: unknown; goalText?: unknown; refinement?: unknown; courseId?: unknown; sourceCourseId?: unknown; requestedAdjustments?: unknown; referenceMaterialIntent?: unknown; context?: unknown; source?: unknown; attachments?: unknown; draft?: unknown; mentions?: unknown; links?: unknown; retry?: unknown };
   if (body.action === "workspace-session" || body.action === "workspace-event") {
     json(response, 200, await workspaceAssistantAction(client, user.id, request.body)); return;
   }
@@ -663,6 +665,15 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   try { source = normalizeAssistantSessionSource(body.source); }
   catch (error) { throw new ApiError(400, "invalid_assistant_source", error instanceof Error ? error.message : "Assistant conversation source is invalid"); }
 
+  requirePracticeAccount(user.id,body.expectedUserId);
+  const practice = new AssistantPracticeTurn(context);
+  if (practice.selected && context.experienceMode==="learn") {
+    const {courseId,assignmentId}=practice.selected;
+    if (!context.revision || !(await assistantReferences(client,user.id,[
+      {kind:"practice",course:courseId,id:assignmentId,expected:context.revision}
+    ]))[0]) throw new ApiError(409,"practice_terms_changed","无法核对当前任务版本，请重新打开课程。");
+  }
+
   const attachmentIds = parseAssistantAttachmentIds(body.attachments);
   const turnLinks = body.links == null ? [] : Array.isArray(body.links) && body.links.length <= 3 && body.links.every((link) => typeof link === "string" && /^https?:\/\/[^\s]+$/i.test(link) && link.length <= 2000) ? body.links as string[] : (() => { throw new ApiError(400, "invalid_assistant_links", "链接无效或超过 3 条"); })();
   const serverForAttachments = createServerSupabase();
@@ -690,7 +701,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   const resolvedMentions: Array<Record<string, unknown>> = [];
   const selected=[...new Set(mentionValues)];
   if(planCPreview()){
-    if(selected.length)resolvedMentions.push(...await directoryContext(client,serverForAttachments,user.id,selected,directory));
+    if(selected.length)resolvedMentions.push(...await directoryContext(client,serverForAttachments,user.id,selected,directory,practice));
   }else for (const value of selected) {
     const [kind, first, second] = value.split(":");
     if (kind === "task" && first && second) {
@@ -794,11 +805,12 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
         if(planCPreview())return null;
         throw error;
       });
-      if(details && (!planCPreview() || details.attempt.response.kind!=="workflow"))practiceReview=details;
+      if(details && (!planCPreview() || details.attempt.response.kind!=="workflow" &&
+        (!practice.selected || details.revision===context.revision)))practiceReview=details;
     }
   }
 
-  const cardState: AssistantDisplayCardState = { accepted: 0 };
+  const cardState: AssistantDisplayCardState = { accepted: 0, practice };
   let learnerFacts: LearnerFacts | null = null;
   try { learnerFacts = await buildAssistantLearnerFacts(client, user); }
   catch (error) { console.error("Assistant learner facts failed", error instanceof Error ? error.message.slice(0, 160) : "unknown"); }
@@ -810,6 +822,8 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     context.presentation==="practice" && context.courseId && context.assignmentId
       ? await readPlatformPractice(client,serverForAttachments,user.id,context.courseId,context.assignmentId)
         .catch(()=>({unavailable:true})) : undefined;
+  if (platformPractice && "revision" in platformPractice && context.courseId)
+    practice.observe(context.courseId,platformPractice.revision,context.assignmentId);
   sources?.facts(classroom);
   sources?.facts(platformPractice);
   sources?.facts(practiceReview);
@@ -846,7 +860,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     system,
     messages,
     abortSignal: abortController.signal,
-    tools: { ...createAssistantTools(client, user, context, { onGoalPlan: (plan) => { cardState.lastPlan = plan; }, turnId: clientUser.id ?? crypto.randomUUID(), attachmentSourceIds: turnAttachments.map((attachment) => attachment.sourceId), links: turnLinks, sessionId }), displayCard: createDisplayCardTool(client, user, context, cardState) },
+    tools: { ...createAssistantTools(client, user, context, { practice, onGoalPlan: (plan) => { cardState.lastPlan = plan; }, turnId: clientUser.id ?? crypto.randomUUID(), attachmentSourceIds: turnAttachments.map((attachment) => attachment.sourceId), links: turnLinks, sessionId }), displayCard: createDisplayCardTool(client, user, context, cardState) },
     stopWhen: stepCountIs(TOOL_LOOP_MAX_STEPS),
     // Every question ends with prose: the last step cannot call tools, so the
     // model must answer from the information it already gathered.

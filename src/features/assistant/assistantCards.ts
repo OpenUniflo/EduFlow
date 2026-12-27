@@ -27,8 +27,8 @@ export type AssistantCardType = (typeof assistantCardTypes)[number];
 export type AssistantCardRef =
   | { cardType: "route"; courseId: string }
   | { cardType: "micro"; pathId: string; knowledgeId: string; courseId?: string }
-  | { cardType: "practice"; courseId: string; assignmentId: string; compact?: boolean }
-  | { cardType: "submission"; courseId: string; assignmentId: string }
+  | { cardType: "practice"; courseId: string; assignmentId: string; revision?: string; compact?: boolean }
+  | { cardType: "submission"; courseId: string; assignmentId: string; revision?: string }
   | { cardType: "evaluation"; courseId: string; assignmentId: string; attemptId?: string; resultId?: string }
   | { cardType: "course_chapter"; courseId: string; chapterId: string }
   | { cardType: "course_match"; courseIds: string[]; targetKnowledgeIds: string[]; goalText: string }
@@ -108,15 +108,15 @@ export function parseAssistantCardRef(value: unknown): AssistantCardRef | null {
       const courseId = one("courseId");
       return { cardType: "micro", pathId, knowledgeId, ...(courseId ? { courseId } : {}) };
     }
-    case "practice": {
-      const courseId = one("courseId");
-      const assignmentId = one("assignmentId");
-      return courseId && assignmentId ? { cardType: "practice", courseId, assignmentId, ...(source.compact === true ? { compact: true } : {}) } : null;
-    }
+    case "practice":
     case "submission": {
       const courseId = one("courseId");
       const assignmentId = one("assignmentId");
-      return courseId && assignmentId ? { cardType: "submission", courseId, assignmentId } : null;
+      const revision = one("revision");
+      if (!courseId || !assignmentId || source.revision !== undefined && revision !== source.revision) return null;
+      const task = {courseId,assignmentId,...(revision ? {revision}:{})};
+      return source.cardType==="practice" ? {cardType:"practice",...task,...(source.compact===true?{compact:true}:{})} :
+        {cardType:"submission",...task};
     }
     case "evaluation": {
       const courseId = one("courseId");

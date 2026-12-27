@@ -21,7 +21,7 @@ export const coursesPlugin: AssistantPlugin = {
     getClasswork: "核对班级任务和学习进度",
     getCourseContext: "读取课程路线",
   },
-  tools: ({ client, user }) => ({
+  tools: ({ client, user, dependencies }) => ({
     ...(planCPreview()?{
       findClasswork:tool({
         description:"Search this student's issued courses, points, chapters, tasks, rounds and receipts. Ask which class, revision and round when ambiguous.",
@@ -44,7 +44,7 @@ export const coursesPlugin: AssistantPlugin = {
       inputSchema: z.object({ courseId: assistantToolId, knowledgeId: assistantToolId.optional(),
         revision: assistantToolId.optional(), chapterId: assistantToolId.optional(),
         lessonId: assistantToolId.optional(), positionId: assistantToolId.optional() }),
-      execute: ({ courseId, knowledgeId, ...location }) => safeTool(() => getCourseContext(client, user, courseId, knowledgeId, location))
+      execute: ({ courseId, knowledgeId, ...location }) => safeTool(() => getCourseContext(client, user, courseId, knowledgeId, location, dependencies.practice))
     })
   })
 };

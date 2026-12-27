@@ -1,7 +1,7 @@
 import {matchesLocation} from "@/shared/learning/courseLocations";
 import {pointAddresses} from "@/features/course/classroom/coursePlacements";
 import { type DirectoryItem } from "@/features/course/classroom/courseDirectory";
-import { accountReferences,checkAccount } from "./browserReferences";
+import { accountReferences,checkAccount,visibleCardSources } from "./browserReferences";
 import { ReplaySources, replayDirectory, type ReplayScope } from "./replayScope";
 import { allowAssistantHistory } from "./assistantSessionScope";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
@@ -77,6 +77,8 @@ async function readMentionContext(values:string[],account:string) {
   return items;
 }
 
+class PracticeChanged extends Error {}
+
 async function getContext(context: AssistantContextSnapshot, account: string, read:ReturnType<typeof accountDirectory>) {
   if(context.attemptId){
     if(!coursePreviewEnabled || context.classEntryId || !context.courseId || !context.assignmentId)return {unavailable:true};
@@ -95,9 +97,10 @@ async function getContext(context: AssistantContextSnapshot, account: string, re
     const {classEntryId,classDeliveryId,classPointId,classChapterId,classLessonId,classPositionId,classReceiptId}=context;
     await checkAccount(account);
     if(platform){
-      const platformPractice=await classRequest("platform-context",platform).catch(()=>({unavailable:true}));
+      const platformPractice=await classRequest<{revision:string}>("platform-context",platform).catch(()=>null);
       await checkAccount(account);
-      return {platformPractice};
+      if(platformPractice && platformPractice.revision!==context.revision)throw new PracticeChanged();
+      return {platformPractice:platformPractice??{unavailable:true}};
     }
     if(!classEntryId)return {};
     const classroom=await classRequest("assistant-context",{classEntryId,
@@ -224,6 +227,10 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
           else mentionIds=ids;
         }
       } catch { known=false; }
+      if(coursePreviewEnabled && context.courseId && context.assignmentId && !context.classEntryId &&
+         !context.attemptId && !context.actionRunId && (!context.revision ||
+         !await visibleCardSources(session.userId,[{kind:"practice",course:context.courseId,id:context.assignmentId,expected:context.revision}])))
+        throw new PracticeChanged();
       const read=accountDirectory(session.userId);
       const sources=coursePreviewEnabled && known ? new ReplaySources(read,accountReferences(session.userId)) : undefined;
       const mentions=await readMentionContext(mentionIds,session.userId);
@@ -257,7 +264,11 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       });
       await saveReply(id, result.text, context, { inputTokens: result.inputTokens, outputTokens: result.outputTokens, totalTokens: result.totalTokens },false,turnId,proof);
       return true;
-    } catch {
+    } catch (error) {
+      if (error instanceof PracticeChanged) {
+        if(mounted.current)setError("无法核对当前任务版本，请重新打开课程。");
+        return false;
+      }
       if (controller.signal.aborted && replyText) await saveReply(id, replyText, context, undefined, true,turnId,proof).catch(() => undefined);
       if (mounted.current && !controller.signal.aborted) setError("模型回复失败。请检查本机模型配置、跨域许可和服务额度后重试。");
       return false;

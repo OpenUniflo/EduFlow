@@ -1,3 +1,4 @@
+import type { AssistantPracticeTurn } from "./assistantPracticeTurn.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {selectedDirectoryItem,type DirectoryItem} from "../../src/features/course/classroom/courseDirectory.js";
 import { missing } from "./classStudent.js";
@@ -10,7 +11,7 @@ import { courseDirectory } from "./courseDirectory.js";
 /** Resolve only the exact selections against this turn's reader. Never accept
  * embedded metadata, artefacts or a previous conversation as authority. */
 export async function directoryContext(client:SupabaseClient,db:SupabaseClient,actor:string,ids:string[],
-  read:()=>Promise<readonly DirectoryItem[]> = ()=>courseDirectory(client,db,actor,true)){
+  read:()=>Promise<readonly DirectoryItem[]> = ()=>courseDirectory(client,db,actor,true),practice?:AssistantPracticeTurn){
   const selected=ids.filter(value=>value.startsWith("knowledge:")).map(value=>value.slice("knowledge:".length));
   const [directory,points]=await Promise.all([
     selected.length===ids.length ? [] : read(),
@@ -24,7 +25,11 @@ export async function directoryContext(client:SupabaseClient,db:SupabaseClient,a
     }
     const item=selectedDirectoryItem(directory,id);
     if(!item)return {unavailable:true};
-    try{return await selectedContext(client,db,actor,item);}
+    try{
+      const selected=await selectedContext(client,db,actor,item);
+      if(item.assignmentId && !item.classEntryId && !item.attemptId)practice?.observe(item.courseId,item.revision);
+      return selected;
+    }
     catch{return {unavailable:true};}
   }));
 }

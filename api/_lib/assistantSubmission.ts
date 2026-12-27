@@ -9,6 +9,7 @@ type Row = Record<string, unknown>;
 
 export type AssistantSubmissionInput = {
   client: SupabaseClient;
+  practice?:import("./assistantPracticeTurn.js").AssistantPracticeTurn;
   server: SupabaseClient;
   user: User;
   courseId: string;
@@ -58,7 +59,11 @@ export async function submitAssignmentFromAssistant(input: AssistantSubmissionIn
   const { client, server, user, courseId, assignmentId } = input;
   const receipt=await executePractice(client,user.id,{
     action:"submit-assignment",courseId,assignmentId,idempotencyKey:input.idempotencyKey,evaluator:input.evaluator,
-  },server,task=>buildResponse(task,input));
+    courseRevision:input.practice?.expected(courseId,assignmentId) || undefined,
+  },server,(task,revision)=>{
+    if(revision)input.practice?.observe(courseId,revision,assignmentId);
+    return buildResponse(task,input);
+  });
   if(!receipt.attemptId)throw new ApiError(500,"assignment_submission_failed","提交没有保存，请重试。");
   return receipt as AssistantSubmissionResult;
 }

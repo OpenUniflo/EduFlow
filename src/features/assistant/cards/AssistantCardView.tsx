@@ -372,14 +372,14 @@ function PracticeCard({ card, display, actions }: CardProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const active = useActiveAssistantObject();
   if (card.cardType !== "practice") return null;
-  const isActive = cardMatchesActiveObject(active, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId });
+  const isActive = cardMatchesActiveObject(active, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, revision:card.revision });
   if (card.compact) {
     return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} ref={frameRef} data-card-type="practice" data-compact="true" data-assignment-id={card.assignmentId} data-course-id={card.courseId}>
       <CompactCard
         card={card}
         display={display}
         icon={<Wrench size={17} />}
-        onAction={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId })}
+        onAction={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, revision:card.revision })}
         statusLabel={display.status?.label ?? "已更新"}
         statusTone={display.status?.tone ?? "ok"}
         actionLabel={display.actionLabel ?? "查看任务"}
@@ -388,16 +388,16 @@ function PracticeCard({ card, display, actions }: CardProps) {
     </div>;
   }
   return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} ref={frameRef} data-card-type="practice" data-assignment-id={card.assignmentId} data-course-id={card.courseId}>
-    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>{display.status?.label ?? "动手做一次"}</span><button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId })}>{display.actionLabel ?? "打开实践任务"}</button></div>} />
+    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>{display.status?.label ?? "动手做一次"}</span><button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, revision:card.revision })}>{display.actionLabel ?? "打开实践任务"}</button></div>} />
   </div>;
 }
 
 function SubmissionCard({ card, display, actions }: CardProps) {
   const active = useActiveAssistantObject();
   if (card.cardType !== "submission") return null;
-  const isActive = cardMatchesActiveObject(active, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId });
+  const isActive = cardMatchesActiveObject(active, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, revision:card.revision });
   return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="submission" data-assignment-id={card.assignmentId} data-course-id={card.courseId}>
-    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>{display.status?.label ?? "可提交"}</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId })}>{display.actionLabel ?? "打开提交表单"}</button></div>} />
+    <Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>{display.status?.label ?? "可提交"}</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "practice", courseId: card.courseId, assignmentId: card.assignmentId, revision:card.revision })}>{display.actionLabel ?? "打开提交表单"}</button></div>} />
   </div>;
 }
 
@@ -484,6 +484,8 @@ export function AssistantCardView({ output, session, actions, cardKey: ownerKey 
       return <p role="status">{card.attemptId ? "这份评价已不可查看。" : "无法核对这条旧评价对应的提交。"}
         <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32"
           onClick={event=>openTarget(event,actions,{kind:"records"})}>从学习记录重新选择</button></p>;
+    if (coursePreviewEnabled && (card.cardType === "practice" || card.cardType === "submission") && hydrated === null)
+      return <p role="status">无法核对原任务版本，请重新打开课程。</p>;
     if (coursePreviewEnabled && card.cardType === "material" && hydrated === null) return <p role="status">无法核对原资料版本，请重新查找。</p>;
     return hydrated === undefined && (card.cardType === "route" || card.cardType === "micro")
       ? <span hidden data-pending-micro-card={identity} />
@@ -518,7 +520,7 @@ function useHydratedCard(card: AssistantCardRef | null, initial: AssistantCardDi
   const refreshId=useRef(0);
   const pending=useRef<Promise<void>|undefined>(undefined);
   useEffect(() => {
-    if(!coursePreviewEnabled || !card || !["micro","knowledge","mini_map","material","evaluation"].includes(card.cardType))return;
+    if(!coursePreviewEnabled || !card || !["micro","knowledge","mini_map","material","evaluation","practice","submission"].includes(card.cardType))return;
     const owner=session.userId;
     const refresh=()=>{
       ++refreshId.current;
@@ -599,7 +601,10 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession, signal:
     case "submission": {
       const runtime = runtimeFor(card.courseId);
       const assignment = runtime?.assignments.find((item) => item.id === card.assignmentId);
-      if (!assignment) return null;
+      if (!assignment || card.revision!==undefined && runtime?.revision!==card.revision) return null;
+      if (coursePreviewEnabled && (!card.revision || !await visibleCardSources(session.userId,[
+        {kind:"practice",course:card.courseId,id:card.assignmentId,expected:card.revision}
+      ]))) return null;
       const state = applicationServices.learningProgressRepository.getCourseState(session.userId, card.courseId)?.assignmentStates[card.assignmentId]?.status;
       return practiceCardDisplay(card.cardType, {
         title: assignment.title,

@@ -80,11 +80,12 @@ describe("buildHomeAssistantContext active object", () => {
       currentKnowledgeId: "focus-knowledge",
       workspace: null,
       removedContextIds: [],
-      activeObject: { kind: "practice", courseId: "course-2", assignmentId: "assignment-9", title: "任务" },
+      activeObject: { kind: "practice", courseId: "course-2", assignmentId: "assignment-9", revision:"v1", title: "任务" },
       objectContextVisible: true
     });
     expect(practice).toMatchObject({ courseId: "course-2", assignmentId: "assignment-9", presentation: "practice" });
     expect(practice.knowledgeId).toBeUndefined();
+    expect(parseAssistantContext(practice)).toMatchObject({revision:"v1"});
 
     const route = buildHomeAssistantContext({
       selectedCourseId: "focus",
@@ -104,7 +105,7 @@ describe("buildHomeAssistantContext active object", () => {
       currentKnowledgeId: "focus-knowledge",
       workspace: { kind: "practice", courseId: "course-2", assignmentId: "assignment-9" },
       removedContextIds: [],
-      activeObject: { kind: "practice", courseId: "course-2", assignmentId: "assignment-9", title: "任务" },
+      activeObject: { kind: "practice", courseId: "course-2", assignmentId: "assignment-9", revision:"v1", title: "任务" },
       objectContextVisible: false
     });
     expect(context).toEqual({ workspace: "learning", experienceMode: "learn", presentation: "today" });

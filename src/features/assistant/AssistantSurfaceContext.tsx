@@ -26,13 +26,13 @@ export function GlobalAssistantSurface({session,children,onUpdateCapabilities,fo
     return {contextLabel:'当前页面',context:{...fallbackAssistantContext(location.pathname,coursePreviewEnabled?location.search:undefined),userRole:session.role,capabilities:session.capabilities}};
   },[location.pathname,location.search,session]);
   const active=useActiveAssistantObject();
-  const receipt:AssistantSurfaceProps|undefined=active?.kind==="practice" && active.attemptId ? {
-    contextLabel:"历史提交",
+  const practice:AssistantSurfaceProps|undefined=active?.kind==="practice" ? {
+    contextLabel:active.title,
     context:{workspace:"courses",experienceMode:"learn",presentation:"practice",userRole:session.role,
       capabilities:session.capabilities,courseId:active.courseId,assignmentId:active.assignmentId,
-      attemptId:active.attemptId,resultId:active.resultId}
+      attemptId:active.attemptId,resultId:active.resultId,revision:active.revision,actionRunId:active.actionRunId}
   } : undefined;
-  const props=foreground ?? receipt ?? (registration?.route===location.pathname?registration.props:fallback);
+  const props=foreground ?? practice ?? (registration?.route===location.pathname?registration.props:fallback);
   // Non-Home surfaces keep their own conversation source; Home keeps the mainline.
   const scope=foreground?'page:evidence':assistantSessionScopeForPath(location.pathname+(coursePreviewEnabled?location.search:""));
   // Home is the full-chat surface; every other page keeps the contextual

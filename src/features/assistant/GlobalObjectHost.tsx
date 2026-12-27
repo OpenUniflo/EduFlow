@@ -6,7 +6,7 @@ import { MicroHostLayer, MicroHostProvider, useMicroHostController } from "@/fea
 import { panelKey,type RightPanel } from "@/features/home/rightPanel";
 import { usePanelMaterial } from "@/features/home/usePanelMaterial";
 import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
-import { panelForTarget } from "@/features/home/panelForTarget";
+import { activePracticePanel, panelForTarget } from "@/features/home/panelForTarget";
 import type { CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
 import { courseEntrySourceForPath, courseEntryState } from "@/features/course/pages/courseEntry";
 import { useCourseProjection } from "@/features/course/path/useCourseProjection";
@@ -110,7 +110,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
       return { kind: "micro", pathId: presence.pathId, knowledgeId: presence.knowledgeId, ...(presence.courseId ? { courseId: presence.courseId } : {}), title: path?.title ?? "小练习" };
     }
     if (panel.kind === "knowledge") return { kind: "knowledge", nodeId: panel.nodeId, title: applicationServices.knowledgeRepository.getNode(panel.nodeId, { visibleScopes: ["global", "tenant", "user"], userId: session.userId })?.title ?? "学习点" };
-    if (panel.kind === "practice") return { ...panel, title: panel.attemptId ? "历史提交" : panel.title };
+    if (panel.kind === "practice") return activePracticePanel(panel,new URLSearchParams(location.search).get("actionRunId") || undefined);
     if (panel.kind === "route") return { kind: "route", courseId: panel.courseId, title: route.runtime?.course.title ?? "课程路线" };
     if (panel.kind === "material") return panelMaterial ? { ...panel, title: panelMaterial.material.title } : null;
     if (panel.kind === "records") return { kind: "records", title: "学习记录" };
@@ -120,7 +120,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
       return { kind: "brief", messageId: panel.messageId, title: brief?.goal ?? "课程简介" };
     }
     return null;
-  }, [assistant.messages, microHost.presence, panel, panelMaterial, route.runtime, session.userId]);
+  }, [assistant.messages, microHost.presence, panel, panelMaterial, route.runtime, session.userId,location.search]);
 
   function openRouteStep(action: CourseRouteStepAction, courseId: string) {
     closePanel();

@@ -17,7 +17,7 @@ export type RightPanel =
   | { kind: "none" }
   | { kind: "my" }
   | { kind: "route"; courseId: string; chapterId?: string; nodeId?: string }
-  | { kind: "practice"; courseId: string; assignmentId: string; title: string; attemptId?: string; resultId?:string; advice?:PracticeAdvice }
+  | { kind: "practice"; courseId: string; assignmentId: string; title: string; attemptId?: string; resultId?:string; revision?:string; advice?:PracticeAdvice }
   | { kind: "knowledge"; nodeId: string }
   | { kind: "material"; courseId: string; materialId: string; segmentId?: string; revision?: string }
   | { kind: "records" }
@@ -61,7 +61,7 @@ export function panelKey(panel: RightPanel): string {
     case "none": return "none";
     case "my": return "my";
     case "route": return `route:${panel.courseId}:${panel.chapterId ?? ""}:${panel.nodeId ?? ""}`;
-    case "practice": return `practice:${panel.courseId}:${panel.assignmentId}:${panel.attemptId ?? ""}${panel.resultId ? ":"+panel.resultId : ""}${adviceKey(panel.advice)}`;
+    case "practice": return panel.revision ? JSON.stringify(["practice",panel.courseId,panel.assignmentId,panel.revision]) : `practice:${panel.courseId}:${panel.assignmentId}:${panel.attemptId ?? ""}${panel.resultId ? ":"+panel.resultId : ""}${adviceKey(panel.advice)}`;
     case "knowledge": return `knowledge:${panel.nodeId}`;
     case "material": return panel.revision ? JSON.stringify(["material", panel.courseId, panel.revision, panel.materialId, panel.segmentId]) : `material:${panel.courseId}:${panel.materialId}:${panel.segmentId ?? ""}`;
     case "records": return "records";

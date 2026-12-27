@@ -1,5 +1,6 @@
 import { applicationServices } from "@/app/services/applicationServices";
 import type { AssistantObjectTarget } from "@/features/assistant/objectTarget";
+import type { ActiveAssistantObject } from "@/features/assistant/activeObject";
 import type { RightPanel } from "./rightPanel";
 
 /**
@@ -17,12 +18,15 @@ export function panelForTarget(target: AssistantObjectTarget): RightPanel {
     };
   }
   if (target.kind === "practice") {
-    const assignment = applicationServices.courseRepository.getCourse(target.courseId)?.assignments.find((item) => item.id === target.assignmentId);
+    const runtime = applicationServices.courseRepository.getCourse(target.courseId);
+    const assignment = !target.revision || runtime?.revision===target.revision
+      ? runtime?.assignments.find((item) => item.id === target.assignmentId) : undefined;
     return {
       kind: "practice",
       courseId: target.courseId,
       assignmentId: target.assignmentId,
       title: target.attemptId ? "历史提交" : assignment?.title ?? "实践任务",
+      ...(target.revision ? {revision:target.revision}:{}),
       ...(target.resultId ? { resultId:target.resultId } : {}),
       ...(target.attemptId ? { attemptId: target.attemptId } : target.advice?{advice:target.advice}:{})
     };
@@ -41,3 +45,12 @@ export function panelForTarget(target: AssistantObjectTarget): RightPanel {
   return { kind: "brief", messageId: target.messageId };
 }
 
+/** Keep the label, draft and assistant request on the edition shown by the
+ * panel. A missing or changed task cannot be filled in by its successor. */
+export function activePracticePanel(panel:Extract<RightPanel,{kind:"practice"}>, actionRunId?:string):ActiveAssistantObject {
+  if(panel.attemptId)return { ...panel, title:"历史提交" };
+  const runtime=applicationServices.courseRepository.getCourse(panel.courseId);
+  const revision=panel.revision ?? panel.advice?.edition ?? runtime?.revision;
+  const task=runtime?.revision===revision && runtime?.assignments.find(a=>a.id===panel.assignmentId);
+  return { ...panel, title:task ? task.title : "实践任务", revision:task ? revision : undefined, actionRunId };
+}

@@ -38,7 +38,7 @@ type Command={
 /** Panel and assistant share authorization, replay, start and the final write.
  * The adapter may format a text response only after resolving the real task. */
 export async function executePractice(client:SupabaseClient,actor:string,body:Command,
-  supplied?:SupabaseClient,assistant?:(assignment:Row)=>unknown):Promise<Record<string,unknown>> {
+  supplied?:SupabaseClient,assistant?:(assignment:Row,revision?:string)=>unknown):Promise<Record<string,unknown>> {
   requirePracticeAccount(actor,body.expectedUserId);
   const liveCourse=await requirePublishedCourse(client, body.courseId);
   const personal=liveCourse.course_type==="personal";
@@ -90,7 +90,8 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (!assignment) throw new ApiError(404, "assignment_not_found", "无法访问这项实践任务。");
   const actionRun = body.actionRunId ? await requireAssignmentActionRun(client, actor, body.courseId, body.assignmentId, body.actionRunId) : null;
   if (assistant) {
-    // Only the trusted adapter can bind a new command to the first lookup.
+    // A previous display or read in this turn takes precedence over a fresh lookup.
+    if(body.courseRevision!==undefined)checkDisplayedPractice(body.courseRevision,revision);
     body={...body,courseRevision:requirePracticeRevision(revision)};
   } else if (body.action!=="start-assignment" || actionRun?.status!=="completed") {
     checkDisplayedPractice(body.courseRevision,revision);
@@ -103,7 +104,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     if(assignment.mode==="workflow"||(assignment.experience as Row|null)?.type==="workflow")
       throw new ApiError(422,"workflow_submission_required",mode==="proofs" ? "请在实践任务中核对并提交本机运行证明。" : results ? "请在实践任务中逐案例核对并提交选定结果。" : definitionOnly
         ? "请在实践任务中核对并提交已保存的工作流定义，无需运行。" : "请在作品画布中提交工作流。");
-    body={...body,response:assistant(assignment)};
+    body={...body,response:assistant(assignment,requirePracticeRevision(revision))};
   }
   if (!isArtifactPracticeExecutor(assignment) && (assignment.experience as {type?:string}|null)?.type !== 'workflow' && assignment.mode !== 'workflow') throw new ApiError(422, 'practice_executor_unavailable', '理解检查不属于成果实践，请使用小练习。');
   let repeatAssignment=false;

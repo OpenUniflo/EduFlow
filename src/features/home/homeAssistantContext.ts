@@ -3,7 +3,7 @@ import type { ActiveAssistantObject } from "@/features/assistant/activeObject";
 
 export type HomeAssistantWorkspace =
   | { kind: "micro"; knowledgeId: string; courseId?: string; pathId: string }
-  | { kind: "practice"; courseId: string; assignmentId: string; attemptId?: string; resultId?:string }
+  | { kind: "practice"; courseId: string; assignmentId: string; attemptId?: string; resultId?:string; revision?:string }
   | null;
 
 export type HomeAssistantContextInput = {
@@ -33,6 +33,10 @@ export function buildHomeAssistantContext(input: HomeAssistantContextInput): Ass
       context.courseId = input.activeObject.courseId;
       context.assignmentId = input.activeObject.assignmentId;
       if (input.activeObject.attemptId) context.attemptId = input.activeObject.attemptId;
+      else {
+        if(input.activeObject.revision)context.revision=input.activeObject.revision;
+        if(input.activeObject.actionRunId)context.actionRunId=input.activeObject.actionRunId;
+      }
       if (input.activeObject.resultId) context.resultId = input.activeObject.resultId;
       context.presentation = "practice";
     } else if (input.activeObject.kind === "route") {
@@ -72,6 +76,7 @@ export function buildHomeAssistantContext(input: HomeAssistantContextInput): Ass
   }
   if (practice) {
     context.assignmentId = practice.assignmentId;
+    if (!practice.attemptId && practice.revision) context.revision=practice.revision;
     if (practice.attemptId) {
       context.attemptId = practice.attemptId;
       if (practice.resultId) context.resultId = practice.resultId;

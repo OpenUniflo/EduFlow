@@ -12,7 +12,7 @@ export const workspacePlugin: AssistantPlugin = {
     suggestFollowUps: "整理后续建议",
     openWorkspacePanel: "打开面板",
   },
-  tools: ({ client, user, context }) => ({
+  tools: ({ client, user, context, dependencies }) => ({
     suggestFollowUps: tool({
       description: "Offer zero to three short next-message suggestions after an answer. For a substantive learning answer with a useful next step, provide one to three; omit only for small talk, a plain fact, an error, or when there is genuinely nothing useful to suggest. The client only fills the chosen sentence into the input box; it never sends it automatically.",
       inputSchema: z.object({ suggestions: z.array(z.string().trim().min(2).max(80)).max(3) }),
@@ -30,9 +30,9 @@ export const workspacePlugin: AssistantPlugin = {
           if (context.attemptId || context.actionRunId) return { status: "unavailable" };
           const resolvedAssignmentId = assignmentId ?? context.assignmentId;
           if (!resolvedCourseId || !resolvedAssignmentId) return { status: "unavailable" };
-          const assignment = await getAssignmentContext(client, user, resolvedCourseId, resolvedAssignmentId);
+          const assignment = await getAssignmentContext(client, user, resolvedCourseId, resolvedAssignmentId,dependencies.practice);
           if (!assignment) return { status: "unavailable" };
-          return { status: "opened", panel, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId, title: assignment.assignment.title };
+          return { status: "opened", panel, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId, title: assignment.assignment.title, revision: assignment.revision };
         }
         if (panel === "route") {
           if (!resolvedCourseId || !await readableCourse(client, user, resolvedCourseId)) return { status: "unavailable" };

@@ -166,7 +166,7 @@ export class ReplaySources {
 
   private card(input:unknown){
     const data=row(input);
-    if(data.cardType==="material" && !text(data.revision)){this.invalid=true;return;}
+    if((data.cardType==="material" || data.cardType==="practice" || data.cardType==="submission") && !text(data.revision)){this.invalid=true;return;}
     if(Array.isArray(data.targetKnowledgeIds))data.targetKnowledgeIds.forEach(id=>this.point(id));
     if(Array.isArray(data.courseIds)){
       if(!data.courseIds.length)this.invalid=true;
@@ -229,7 +229,7 @@ export class ReplaySources {
       case "searchMaterials":
       case "searchMaterialContent":
         if(name==="getAssignmentContext" && value.practiceReview){this.facts(value.practiceReview);return;}
-        this.select(input);
+        this.select(value.revision?{...row(input),revision:value.revision}:input);
         if(name==="getClasswork")this.facts(value);
         if(name==="getAssignmentContext")this.assignment(value);
         return;

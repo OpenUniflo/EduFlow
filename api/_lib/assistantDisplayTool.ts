@@ -1,3 +1,4 @@
+import { AssistantPracticeTurn } from "./assistantPracticeTurn.js";
 import {ApiError} from "./http.js";
 import {inspectChapter,inspectNavigation} from "./navigationDecision.js";
 import {ownerAttemptLocations} from "./attemptLocations.js";
@@ -65,6 +66,7 @@ export const assistantDisplayCardInput = z.discriminatedUnion("cardType", [
 export type AssistantDisplayCardInput = z.infer<typeof assistantDisplayCardInput>;
 
 export type AssistantDisplayCardState = {
+  practice?:AssistantPracticeTurn;
   lastPlan?: GoalPlan;
   accepted: number;
 };
@@ -81,8 +83,8 @@ function orderedNodeIds(course: NonNullable<Awaited<ReturnType<typeof getCourseC
     .filter((nodeId, index, values) => values.indexOf(nodeId) === index);
 }
 
-async function routeFirstSegment(client: SupabaseClient, user: User, courseId: string): Promise<{ courseTitle: string; courseRevision?:string; nextTaskTitle?:string; next?:import("../../src/shared/learning/navigation.js").NavigationNextAction; courseStatus?:import("../../src/shared/learning/courseFrontier.js").CourseStatus; segment: ReturnType<typeof buildFirstSegment> } | null> {
-  const course = await getCourseContext(client, user, courseId);
+async function routeFirstSegment(client: SupabaseClient, user: User, courseId: string, practice:AssistantPracticeTurn): Promise<{ courseTitle: string; courseRevision?:string; nextTaskTitle?:string; next?:import("../../src/shared/learning/navigation.js").NavigationNextAction; courseStatus?:import("../../src/shared/learning/courseFrontier.js").CourseStatus; segment: ReturnType<typeof buildFirstSegment> } | null> {
+  const course = await getCourseContext(client, user, courseId, undefined, undefined, practice);
   if (!course) return null;
   if(planCPreview()){
     const [{segment},decision]=await Promise.all([readCourseSegment(client,user.id,courseId),inspectNavigation(client,user.id,courseId)]);
@@ -136,9 +138,9 @@ async function routeFirstSegment(client: SupabaseClient, user: User, courseId: s
   return segment.steps.length ? { courseTitle: course.course.title, segment } : null;
 }
 
-async function buildRouteCard(client: SupabaseClient, user: User, courseId: string): Promise<AssistantDisplayCardOutput | null> {
+async function buildRouteCard(client: SupabaseClient, user: User, courseId: string, practice:AssistantPracticeTurn): Promise<AssistantDisplayCardOutput | null> {
   if (!await readableCourse(client, user, courseId)) return null;
-  const route = await routeFirstSegment(client, user, courseId);
+  const route = await routeFirstSegment(client, user, courseId, practice);
   if (!route) return null;
   return {
     card: { cardType: "route", courseId },
@@ -236,12 +238,13 @@ async function buildMicroCard(client: SupabaseClient, user: User, input: Extract
   };
 }
 
-async function buildPracticeCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "practice" }>): Promise<AssistantDisplayCardOutput | null> {
-  const context = await getAssignmentContext(client, user, input.courseId, input.assignmentId);
+async function buildPracticeCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "practice" }>, practice:AssistantPracticeTurn): Promise<AssistantDisplayCardOutput | null> {
+  const context = await getAssignmentContext(client, user, input.courseId, input.assignmentId,practice);
+  if (input.revision!==undefined && context?.revision!==input.revision) return null;
   if (!context) return null;
   const state=context.assignmentState;
   return {
-    card: { cardType: "practice", courseId: input.courseId, assignmentId: input.assignmentId, ...(input.compact ? { compact: true } : {}) },
+    card: { cardType: "practice", courseId: input.courseId, assignmentId: input.assignmentId, ...(context.revision ? {revision:context.revision}:{}), ...(input.compact ? { compact: true } : {}) },
     display: practiceCardDisplay("practice", {
       title: context.assignment.title,
       ...(typeof context.assignment.description === "string" ? { description: context.assignment.description } : {}),
@@ -252,12 +255,13 @@ async function buildPracticeCard(client: SupabaseClient, user: User, input: Extr
   };
 }
 
-async function buildSubmissionCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "submission" }>): Promise<AssistantDisplayCardOutput | null> {
-  const context = await getAssignmentContext(client, user, input.courseId, input.assignmentId);
+async function buildSubmissionCard(client: SupabaseClient, user: User, input: Extract<AssistantDisplayCardInput, { cardType: "submission" }>, practice:AssistantPracticeTurn): Promise<AssistantDisplayCardOutput | null> {
+  const context = await getAssignmentContext(client, user, input.courseId, input.assignmentId,practice);
+  if (input.revision!==undefined && context?.revision!==input.revision) return null;
   if (!context) return null;
   const state=context.assignmentState;
   return {
-    card: { cardType: "submission", courseId: input.courseId, assignmentId: input.assignmentId },
+    card: { cardType: "submission", courseId: input.courseId, assignmentId: input.assignmentId, ...(context.revision ? {revision:context.revision}:{}) },
     display: practiceCardDisplay("submission", {
       title: context.assignment.title,
       description: "填写备注、附上文件或链接，提交后由评估者给出结果。",
@@ -473,11 +477,12 @@ async function buildMaterialCard(client: SupabaseClient, user: User, input: Extr
 }
 
 async function build(client: SupabaseClient, user: User, context: AssistantContextSnapshot, input: AssistantDisplayCardInput, state: AssistantDisplayCardState): Promise<AssistantDisplayCardOutput | null> {
+  const practice=state.practice ??= new AssistantPracticeTurn(context);
   switch (input.cardType) {
-    case "route": return buildRouteCard(client, user, input.courseId);
+    case "route": return buildRouteCard(client, user, input.courseId,practice);
     case "micro": return context.classEntryId ? null : buildMicroCard(client, user, input);
-    case "practice": return context.attemptId || context.actionRunId ? null : buildPracticeCard(client, user, input);
-    case "submission": return context.attemptId || context.actionRunId ? null : buildSubmissionCard(client, user, input);
+    case "practice": return context.attemptId || context.actionRunId ? null : buildPracticeCard(client, user, input,practice);
+    case "submission": return context.attemptId || context.actionRunId ? null : buildSubmissionCard(client, user, input,practice);
     case "evaluation": return buildEvaluationCard(client, user, input, context);
     case "course_chapter": return buildChapterCard(client, user, input);
     case "course_match": return buildCourseMatchCard(client, user, state);

@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ReplayObject } from "../../src/features/assistant/replayObjects.js";
 import { fetchNavigationRowsByChunks } from "./rowChunks.js";
+import { platformEditions, type PlatformEdition } from "./platformEdition.js";
+import { createServerSupabase } from "./supabase.js";
 import { issuedMicro, permitsIssuedPath } from "./issuedMicro.js";
 
 function version(actor:string,fields:unknown[]){
@@ -36,9 +38,20 @@ export async function assistantReferences(client:SupabaseClient,actor:string,tar
   const courseIds=targets.flatMap(target=>"course" in target && target.course?[target.course]:[]);
   for(const path of activities)if(path.course_id)courseIds.push(String(path.course_id));
   const courses=await fetchNavigationRowsByChunks(courseIds,ids=>client.from("courses")
-    .select("id,revision,course_type").eq("lifecycle","published").eq("class_scoped",false)
+    .select("id,revision,course_type,owner_user_id").eq("lifecycle","published").eq("class_scoped",false)
     .in("id",ids).order("id"),"Assistant source courses");
   const available=new Map(courses.map(course=>[course.id,course]));
+  const tasks=targets.filter(target=>target.kind==="practice");
+  const study=[...new Set(tasks.map(t=>t.course))].filter(id=>available.get(id)?.course_type==="standard");
+  const editions=study.length ? await platformEditions(createServerSupabase(),actor,study) : new Map<string,PlatformEdition>();
+  const live=tasks.filter(target=>{
+    const course=available.get(target.course);
+    return !editions.has(target.course) && course?.revision===target.expected &&
+      (course.course_type==="standard" || course.course_type==="personal" && course.owner_user_id===actor);
+  });
+  const assignments=await fetchNavigationRowsByChunks(live.map(t=>t.id),ids=>client.from("course_assignments")
+    .select("id,course_id").in("id",ids).in("course_id",[...new Set(live.map(t=>t.course))])
+    .order("course_id").order("id"),"Assistant task sources");
   const requiredCourses=new Set(targets.flatMap(target=>target.kind==="micro" && target.course?[target.course]:[]));
   for(const path of activities)if(path.course_id)requiredCourses.add(String(path.course_id));
   const ownCourses=courses.filter(row=>row.course_type==="personal").map(row=>String(row.id));
@@ -60,6 +73,13 @@ export async function assistantReferences(client:SupabaseClient,actor:string,tar
       return version(actor,["edge",edge.id,edge.source_node_id,edge.target_node_id,edge.relation]);
     }
     if(target.course && !available.has(target.course))return null;
+    if(target.kind==="practice"){
+      const issued=editions.get(target.course);
+      const rows:Record<string,unknown>[]=issued?.content.course_assignments ?? assignments;
+      if((issued?.revision??available.get(target.course)?.revision)!==target.expected ||
+        !rows.some(row=>row.id===target.id && row.course_id===target.course))return null;
+      return version(actor,["practice",target.course,target.id,target.expected]);
+    }
     if(target.kind==="action"){
       const run=actions.find(row=>row.id===target.id && row.course_id===target.course);
       if(!run || run.execution_version!==2 || !["selected","in_progress","completed"].includes(String(run.status))

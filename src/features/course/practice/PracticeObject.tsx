@@ -80,6 +80,7 @@ export type PracticeObjectProps = {
   session: MockSession;
   courseId: string;
   assignmentId: string;
+  revision?: string;
   /** Open one historical submission while keeping the same task panel. */
   attemptId?: string;
   resultId?: string;
@@ -169,6 +170,10 @@ export function PracticeObject(props:PracticeObjectProps){
   if(selected!=null) return <SelectedAttempt {...props}
     key={JSON.stringify([props.session.userId,props.courseId,props.assignmentId,selected,origin,run,evaluation])}
     attemptId={selected} resultId={evaluation} actionRunId={run}/>;
+  if(props.revision!==undefined && !matchesPublishedEdition(applicationServices.courseRepository.getCourse(props.courseId),props.session.userId,[props.revision]))
+    return <section className="ef-practice-disabled"><p role="alert">无法核对原任务版本，请重新打开课程。</p>
+      <Button size="32" variant="secondary" onClick={props.onReturn??props.onClose}>返回重新选择</Button>
+    </section>;
   if(params.has("actionRunId") && (origin || props.advice || params.getAll("actionRunId").length!==1 || !params.get("actionRunId")?.trim()))
     return <p className="ef-practice-empty" role="alert">行动执行记录不可用，请从原路线重新选择。</p>;
   if(origin && !params.has("recommended") && !["point","chapter","lesson","position"].some(key=>params.has(key))){
@@ -322,9 +327,14 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const actionRunId = searchParams.get("actionRunId") || undefined;
-  const requestedAttemptId = requestedAttemptProp || searchParams.get("attemptId") || undefined;
+  const requestedAttemptId = requestedAttemptProp || (size==="immersive"?searchParams.get("attemptId"):undefined) || undefined;
   const repeatAttemptId = requestedAttemptId ? undefined : searchParams.get("repeatAttemptId") || undefined;
   const requestedWorkflowRunId = searchParams.get("workflowRun") ?? "";
+  const assistantContext=useMemo(()=>({
+    workspace:"courses" as const,experienceMode:"learn" as const,presentation:"practice",
+    courseId,assignmentId,revision:runtime?.revision,actionRunId,repeatAttemptId,
+    userRole:session.role,capabilities:session.capabilities,
+  }),[courseId,assignmentId,runtime?.revision,actionRunId,repeatAttemptId,session.role,session.capabilities]);
   const displayed = useMemo(() => ({courseRevision:runtime?.revision, expectedUserId:session.userId}),
     [runtime?.revision,session.userId]);
   const liveEditor = useRef(true);
@@ -368,9 +378,9 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const [busy, setBusy] = useState(false);
   const [failure, setError] = useState("");
   const [conflict, setConflict] = useState<ApiRequestError>();
-  const error = conflict?.message ?? failure;
+  const error = conflict?.code==="practice_upgrade_pending" ? "实践服务正在升级，请稍后重新打开任务。输入内容仍会保留。" : conflict?.message ?? failure;
   const recordConflict = useCallback((reason:unknown) => {
-    if (reason instanceof ApiRequestError && ["practice_terms_changed","practice_account_changed"].includes(reason.code??"")) {
+    if (reason instanceof ApiRequestError && ["practice_terms_changed","practice_account_changed","practice_upgrade_pending"].includes(reason.code??"")) {
       setConflict(reason);
       return true;
     }
@@ -1556,6 +1566,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   if (size === "immersive") {
     const centerStage = viewState === "workflow" || viewState === "disabled" || (blocked && viewState === "draft");
     return <main className="ef-practice-page">
+      <EduFlowAssistant contextLabel={assignment.title} context={assistantContext}/>
       <ObjectShell size="immersive" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} overlay={overlay} stage={<div className={centerStage ? "ef-practice-stage-group is-centered" : "ef-practice-stage-group"}>{body}{resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}</div>} inspector={<>{requirements}{result ? <div className="ef-practice-evaluator-readonly"><span>评估者</span><strong>{evaluatorLabel}</strong></div> : evaluatorSection("inspector")}</>} inspectorTitle="任务与评估" footer={footer} />
       {createOpen ? <WorkflowCreateDialog onClose={() => setCreateOpen(false)} onCreated={(id) => {
         setCreateOpen(false);

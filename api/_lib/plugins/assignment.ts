@@ -40,7 +40,7 @@ export const assignmentPlugin: AssistantPlugin = {
         const ok = ["submitted", "accepted", "needs_revision"].includes(status);
         const title = status === "accepted" ? "提交已通过" : status === "needs_revision" ? "提交已保存，需要修改" : status === "submitted" ? "提交已保存，待评价" : "提交没有成功";
         const card = typeof output.courseId === "string" && typeof output.assignmentId === "string"
-          ? { cardType: "practice" as const, courseId: output.courseId, assignmentId: output.assignmentId, compact: true }
+          ? { cardType: "practice" as const, courseId: output.courseId, assignmentId: output.assignmentId, ...(typeof output.revision==="string"?{revision:output.revision}:{}), compact: true }
           : undefined;
         return {
           ok,
@@ -61,7 +61,7 @@ export const assignmentPlugin: AssistantPlugin = {
         const status = String(output.status ?? "");
         const ok = status === "withdrawn" || status === "already_withdrawn";
         const card = !output.actionRunId && typeof output.courseId === "string" && typeof output.assignmentId === "string"
-          ? { cardType: "practice" as const, courseId: output.courseId, assignmentId: output.assignmentId, compact: true }
+          ? { cardType: "practice" as const, courseId: output.courseId, assignmentId: output.assignmentId, ...(typeof output.revision==="string"?{revision:output.revision}:{}), compact: true }
           : undefined;
         return {
           ok,
@@ -85,7 +85,7 @@ export const assignmentPlugin: AssistantPlugin = {
           return {historyOnly:true,practiceReview:await practiceReceiptSummary(client,user.id,context)};
         }
         if(context.actionRunId)return actionOnly;
-        return getAssignmentContext(client,user,courseId,assignmentId);
+        return getAssignmentContext(client,user,courseId,assignmentId,dependencies.practice);
       })
     }),
     getPracticeReviewContext: tool({
@@ -124,13 +124,13 @@ export const assignmentPlugin: AssistantPlugin = {
         const idempotencyKey = `assistant:${turnId}:${resolvedAssignmentId}`.slice(0, 160);
         const resolvedLink = link ?? dependencies.links?.[0];
         const submitted = await submitAssignmentFromAssistant({
-          client, server: createServerSupabase(), user, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId,
+          client, server: createServerSupabase(), user, practice:dependencies.practice, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId,
           ...(note ? { note } : {}), ...(resolvedLink ? { link: resolvedLink } : {}),
           ...(evaluator ? { evaluator } : {}), idempotencyKey
         });
         if(submitted.historyOnly)return {...submitted,courseId:resolvedCourseId,assignmentId:resolvedAssignmentId};
         console.info(`assistant_submit attempt=${submitted.attemptId} status=${submitted.status} outcome=${submitted.outcome}`);
-        return { ...submitted, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId, attachmentCount: 0 };
+        return { ...submitted, revision:dependencies.practice?.expected(resolvedCourseId,resolvedAssignmentId), courseId: resolvedCourseId, assignmentId: resolvedAssignmentId, attachmentCount: 0 };
       })
     })
   })

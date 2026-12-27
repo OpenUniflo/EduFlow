@@ -1,3 +1,4 @@
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { completedCardRef, hasReplyContent } from "../assistantCards";
 import { learnerReceiptText } from "../learnerReceiptText";
 import { AlertTriangle, Check, RefreshCw, Sparkles } from "lucide-react";
@@ -32,11 +33,11 @@ function isTextPart(part: unknown): part is TimelineTextPart {
   return Boolean(part) && typeof part === "object" && (part as { type?: string }).type === "text" && typeof (part as { text?: unknown }).text === "string";
 }
 
-function WriteResultRow({ data, actions }: { data: { toolName: string; ok: boolean; title: string; detail?: string; card?: { courseId: string; assignmentId: string } }; actions: AssistantCardActions }) {
+function WriteResultRow({ data, actions }: { data: { toolName: string; ok: boolean; title: string; detail?: string; card?: { courseId: string; assignmentId: string; revision?:string } }; actions: AssistantCardActions }) {
   return <div className={`ef-assistant-write-result${data.ok ? " is-ok" : " is-failed"}`} data-write-result={data.toolName} role="status">
     <span className="ef-assistant-write-result-icon" aria-hidden="true">{data.ok ? <Check size={13} /> : <AlertTriangle size={13} />}</span>
     <span><strong>{data.title}</strong>{data.detail ? <small>{data.detail}</small> : null}</span>
-    {data.card ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => actions.openObject({ kind: "practice", courseId: data.card!.courseId, assignmentId: data.card!.assignmentId })}>查看任务</button> : null}
+    {data.card && (!coursePreviewEnabled || data.card.revision) ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => actions.openObject({ kind: "practice", courseId: data.card!.courseId, assignmentId: data.card!.assignmentId, revision:data.card!.revision })}>查看任务</button> : null}
   </div>;
 }
 
