@@ -1,11 +1,10 @@
 import { checkPracticeActionConflict } from "../_lib/practiceActionConflict.js";
-import { writeCourseDraft } from "../_lib/courseDraftWrite.js";
 
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
 import {publishedRouteIssue} from "../../src/features/course/runtime/courseAvailability.js";
 import {platformEditions,projectCourseIdentity,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
 import { assertPublicPoints, publishedBase, validateReferenceEdits } from "../_lib/courseReferences.js";
-import {courseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
+import {courseAuthor,namedCourseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
 import {planCPreview} from "../_lib/planCPreview.js";
 import { usesBrowserAI } from "../_lib/runtime.js";
 import {copyClassDraft} from "../_lib/copyClassDraft.js";
@@ -216,33 +215,32 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const profileRow = dataOrThrow(profile.data as Row | null, profile.error, "Course creation role lookup");
     if (!profileRow || !["teacher", "admin"].includes(text(profileRow, "role"))) throw new ApiError(403, "course_creation_forbidden", "Only teachers may create courses");
     const id = `course-${crypto.randomUUID()}`; const chapterId = `${id}:chapter:1`; const lessonId = `${id}:lesson:1`; const server = createServerSupabase();
-    let cloned: ReturnType<typeof copyClassDraft> | undefined;
-    let practiceCopy:{courseId:string;revision:number}|undefined;
     if (body.copyFrom && body.classScoped===true) {
-      const source=await server.from("courses").select("id").eq("id",body.copyFrom).eq("author_user_id",user.id).eq("class_scoped",true).maybeSingle();
-      if (!source.data || source.error) throw new ApiError(404,"not_found","找不到可复制的课程");
-      const draft=await server.from("course_authoring_drafts").select("revision,payload").eq("course_id",body.copyFrom).eq("author_user_id",user.id).maybeSingle();
+      const source=await namedCourseAuthor(server,user.id,body.copyFrom);
+      if (!source?.class_scoped) throw new ApiError(404,"not_found","找不到可复制的课程");
+      const draft=await server.from("course_authoring_drafts").select("revision,payload")
+        .eq("course_id",body.copyFrom).eq("author_user_id",user.id).maybeSingle();
       dataOrThrow(draft.data,draft.error,"Copy course draft");
-      if (draft.data) cloned=copyClassDraft(draft.data.payload as unknown as Parameters<typeof copyClassDraft>[0],id,title);
-      if(cloned?.state.practiceLinks?.length && draft.data)practiceCopy={courseId:body.copyFrom,revision:Number(draft.data.revision)};
+      const copyFailed=()=>new ApiError(409,"copy_failed","无法复制课程草稿，请刷新后重试。");
+      if ((draft.data?.revision??0)!==source.draft_revision) throw copyFailed();
+      const cloned=draft.data ? copyClassDraft(draft.data.payload as Parameters<typeof copyClassDraft>[0],id,title) : null;
       if (planCPreview() && cloned) {
         await validateReferenceEdits(server, user.id, cloned.state, cloned.state, undefined, "class");
       }
+      const copy=await server.rpc("copy_class_course",{
+        p_actor:user.id,p_source:body.copyFrom,p_revision:source.draft_revision,p_course:id,p_title:title,
+        p_description:body.description?.trim()||title,p_target:targetOutcome||null,
+        p_accent:body.accentColor?.trim()||"#7d6ee7",p_payload:cloned,
+      });
+      if(copy.error?.code==="42501")throw new ApiError(404,"not_found","找不到可复制的课程");
+      if(copy.error)throw copyFailed();
+      json(response, 201, { courseId: id }); return;
     }
     const createdAt = new Date().toISOString();
     const courseWrite = await server.from("courses").insert({ id, title, class_scoped:body.classScoped===true, description: body.description?.trim() || title, target_outcome: targetOutcome || null, accent_color: body.accentColor?.trim() || "#7d6ee7", generation_status: "draft", lifecycle: "draft", author_user_id: user.id, revision: "draft-1", created_at: createdAt, updated_at: createdAt }).select("id").maybeSingle();
     dataOrThrow(courseWrite.data as Row | null, courseWrite.error, "Course creation write");
     const curriculumWrite = await server.from("course_curricula").insert({ course_id: id, id: `${id}:curriculum`, generation_mode: "manual" }); dataOrThrow(curriculumWrite.data, curriculumWrite.error, "Curriculum creation write");
     if (body.classScoped === true) {
-      if (cloned) {
-        try {
-          const payload=practiceCopy ? {...cloned,practiceCopy} : cloned;
-          await writeCourseDraft(server,id,user.id,payload,0);
-        } catch {
-          await server.from("courses").delete().eq("id",id).eq("author_user_id",user.id).eq("lifecycle","draft");
-          throw new ApiError(409,"copy_failed","无法复制课程草稿，请刷新后重试。");
-        }
-      }
       json(response, 201, { courseId: id }); return;
     }
     const chapterWrite = await server.from("curriculum_chapters").insert({ course_id: id, id: chapterId, title: "开始设计", description: "先在本章添加学习点，再按需关联材料或安排实践任务。", display_order: 0, color: body.accentColor?.trim() || "#7d6ee7", outcome: targetOutcome || "" }); dataOrThrow(chapterWrite.data, chapterWrite.error, "Chapter creation write");
@@ -310,7 +308,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         return;
       }
     }
-    const write = await server.from("courses").update({ lifecycle: body.lifecycle, generation_status: body.lifecycle === "published" ? "ready" : undefined, updated_at: new Date().toISOString() }).eq("id", body.courseId).select("id,lifecycle").maybeSingle();
+    const write = courseRow.class_scoped
+      ? await server.rpc("set_class_course_lifecycle",{
+          p_actor:user.id,p_course:body.courseId,p_lifecycle:body.lifecycle,
+        }).maybeSingle()
+      : await server.from("courses").update({ lifecycle: body.lifecycle, generation_status: body.lifecycle === "published" ? "ready" : undefined, updated_at: new Date().toISOString() }).eq("id", body.courseId).select("id,lifecycle").maybeSingle();
+    if(courseRow.class_scoped && write.error?.code==="42501")throw unavailableDraft();
     checkPracticeActionConflict(write.error);
     const row = dataOrThrow(write.data as Row | null, write.error, "Course lifecycle update");
     if (!row) throw new ApiError(404, "course_not_found", "Course not found");

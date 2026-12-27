@@ -101,7 +101,7 @@ begin
     'record_conversation_assignment_attempt','record_conversation_action_assignment_attempt','practice_tasks','practice_coverages','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading','platform_reading','platform_reading_results','effective_class_readings',
     'open_platform_outputs','platform_output_task','platform_submitted_inputs','practice_input_candidates','platform_output_connections',
-    'practice_output_receipt','practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
+    'practice_output_receipt','practice_output_trace','practice_outputs_for','publish_class_course','copy_class_course','set_class_course_lifecycle','publish_platform_tasks','review_class_submission',
     'revoke_practice_output','save_linked_practice_output','save_practice_output','start_class_delivery',
     'submit_class_artifact','submit_with_practice_outputs','submitted_practice_outputs','withdraw_class_submission']
   loop

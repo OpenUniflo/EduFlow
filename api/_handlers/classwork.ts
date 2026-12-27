@@ -1,4 +1,4 @@
-import {standardAuthoringCatalog} from "../_lib/courseAuthoringScope.js";
+import {authoringCatalog,namedCourseAuthor} from "../_lib/courseAuthoringScope.js";
 import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {saveClassReview} from "../_lib/reviewDecision.js";
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
@@ -392,6 +392,10 @@ export default handleApi(async (req, res) => {
     const counts=points.length ? await allRows(db.from("class_point_audience")
       .select("class_id,node_id,visible_count").eq("teacher_id",actor).eq("course_id",courseId)
       .order("class_id").order("node_id"),"Read current point audience") : [];
+    const current=await namedCourseAuthor(db,actor,courseId);
+    if(!current)throw missing();
+    if(current.draft_revision!==source.revision)
+      throw new ApiError(409,"draft_changed","草稿已更新，请重新预览。");
     json(res, 200, { ...source,
       ...(preview ? {audience:{points,counts:counts.map(row=>({
         classId:row.class_id,pointId:row.node_id,visible:Number(row.visible_count),
@@ -609,9 +613,9 @@ export default handleApi(async (req, res) => {
     const maintenance=preview && req.query.scope==="management" ? (await maintainedText(db,actor)).map(({title,courseId,authority})=>({
       title,courseId,canEdit:authority.canEdit,expiresAt:authority.maintenance.expiresAt,remaining:authority.maintenance.remaining,
     })) : [];
-    const catalog=req.query.scope==="management" ? await standardAuthoringCatalog(db,actor) : undefined;
+    const {classIds,catalog}=await authoringCatalog(db,actor,req.query.scope==="management");
     const management=catalog ? {actor,...(maintenance.length?{maintenance}:{}),...catalog} : {};
-    const courses=catalog ? owned.filter(c=>c.class_scoped || catalog.standardIds.includes(c.id)) : owned;
+    const courses=owned.filter(c=>c.class_scoped ? classIds.has(c.id) : !catalog || catalog.standardIds.includes(c.id));
     const ids = courses.map(c => c.id);
     if (!ids.length) { json(res, 200, { ...management,courses: [] }); return; }
     const [drafts, editions] = await Promise.all([
@@ -943,8 +947,8 @@ export default handleApi(async (req, res) => {
     }
     if(req.query.scope!==undefined && req.query.scope!=="class")throw missing();
     const revision=parse(z.coerce.number().int().positive(),req.query.revision);
-    const author=()=>db.from("courses").select("id,class_scoped").eq("id",course).eq("author_user_id",actor).maybeSingle();
-    const owner=data(await author());
+    const author=()=>namedCourseAuthor(db,actor,course);
+    const owner=await author();
     if(!owner)throw missing();
     const edition=data(await db.from("class_course_editions").select("course_map,class_course_point_positions(chapter_id,position,node_revision_id,knowledge_node_revisions!inner(node_id))").eq("course_id",course).eq("revision",revision).maybeSingle());
     if(!edition)throw missing();
@@ -1016,7 +1020,7 @@ export default handleApi(async (req, res) => {
       // A complete original and the teacher's current access are required
       // to simulate a decision. There is no lookup of student submissions.
       const [current]=await Promise.all([author(),requireTeacher(db,actor),requireClassOwner(db,actor,classId)]);
-      if(!data(current))throw missing();
+      if(!current)throw missing();
       const reviewable=issues.filter(row=>row.canReview && latest.get(row.taskId)?.id===row.releaseId).map(row=>row.taskId);
       json(res,200,{map,requirements:snapshot,externalBlocks:externalBlocks??[],knowledgeRequirements:originalKnowledgeRequirements(edition),
         graph,classes,classId,revision,micro:micro??[],paths,reviewable,completion,incomplete,
@@ -1027,6 +1031,7 @@ export default handleApi(async (req, res) => {
       return;
     }
     const releases=data(await db.from("class_task_releases").select("task_id,requirements,teaching_classes!inner(teacher_id)").eq("course_id",course).eq("draft_revision",revision).eq("teaching_classes.teacher_id",actor))??[];
+    if(!await author())throw missing();
     json(res,200,{map:edition.course_map,tasks:[...new Map(releases.map(x=>[x.task_id,brief(x.requirements)])).values()]});return;
   }
   if (op === "task-editions") {

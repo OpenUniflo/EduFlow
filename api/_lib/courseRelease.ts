@@ -1,4 +1,5 @@
 import {arrangedPracticeIds} from "../../src/features/course/authoring/editionPractice.js";
+import {namedCourseAuthor} from "./courseAuthoringScope.js";
 import {requireDraftFormat} from "./courseDraftWrite.js";
 import {editionRelations} from "../../src/features/course/authoring/editionDraft.js";
 import {materialReferenceIssues} from "../../src/features/course/classroom/releaseMaterials.js";
@@ -93,16 +94,16 @@ export async function buildCourseRelease(...args:Parameters<typeof prepareCourse
 // drafts. Never spread those records into the publish response.
 export async function prepareCourseRelease(db: DB, actor: string, courseId: string, audience:"class"|"public"="class",expectedRevision?:number,
   catalog?:{payload:SavedCourseDraft;stamp:string;map:import("../../src/features/course/classroom/courseMap").ClassCourseMap|null}) {
-  const course = data(
+  const platform=audience==="public";
+  const course = platform ? data(
     await db
       .from("courses")
       .select("id,author_user_id,lifecycle,class_scoped,course_type")
       .eq("id", courseId)
       .maybeSingle(),
-  );
-  const platform=audience==="public";
-  if (!course || (platform ? course.class_scoped || course.course_type!=="standard" ||
-      (course.author_user_id && course.author_user_id!==actor) : course.author_user_id!==actor)) throw missing();
+  ) : await namedCourseAuthor(db,actor,courseId);
+  if (!course || (platform && (course.class_scoped || course.course_type!=="standard" ||
+      (course.author_user_id && course.author_user_id!==actor)))) throw missing();
   if (planCPreview() && course.lifecycle==="archived")
     throw new ApiError(409,"course_archived","课程已归档，请先恢复为草稿后再发布。");
   const row = catalog ? {author_user_id:actor,revision:0,payload:catalog.payload} : data(

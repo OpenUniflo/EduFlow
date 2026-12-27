@@ -16,16 +16,24 @@ export async function courseAuthor(db:SupabaseClient,actor:string,courseId:strin
   }|null,result.error,"Course author lookup");
 }
 
+// Publishing to a class and copying a class course both require a named
+// author. An unclaimed public draft or a text mandate cannot supply one.
+export async function namedCourseAuthor(db:SupabaseClient,actor:string,courseId:string) {
+  const scope=await courseAuthor(db,actor,courseId);
+  return scope?.course_id===courseId && scope.author_user_id===actor ? {...scope,id:scope.course_id} : null;
+}
+
 async function currentCourseTitle(db:SupabaseClient,courseId:string,revision:string) {
   const result=await db.from("courses").select("title").eq("id",courseId).eq("revision",revision)
     .eq("lifecycle","published").maybeSingle();
   return dataOrThrow(result.data,result.error,"Read standard course title")?.title;
 }
 
-export async function standardAuthoringCatalog(db:SupabaseClient,actor:string) {
-  const rows=await allRows(db.rpc("course_authoring_scope",{p_actor:actor,p_course:null})
-    .eq("class_scoped",false).eq("course_type","standard").order("course_id"),
-  "Standard course author lookup");
+export async function authoringCatalog(db:SupabaseClient,actor:string,management:boolean) {
+  const query=db.rpc("course_authoring_scope",{p_actor:actor,p_course:null}).eq("course_type","standard");
+  const granted=await allRows((management?query:query.eq("class_scoped",true)).order("course_id"),"Course author lookup");
+  const classIds=new Set(granted.filter(row=>row.class_scoped && row.author_user_id===actor).map(row=>String(row.course_id)));
+  const rows=granted.filter(row=>!row.class_scoped);
   const published=rows.filter(row=>row.lifecycle==="published");
   const issues:CourseIssue[]=[];
   for(let start=0;start<published.length;start+=40){
@@ -61,6 +69,6 @@ export async function standardAuthoringCatalog(db:SupabaseClient,actor:string) {
     }
   }
   const excluded=new Set(issues.map(item=>item.courseId));
-  return {standardIds:rows.map(row=>String(row.course_id)).filter(id=>!excluded.has(id)),
-    ...(issues.length?{issues}:{})};
+  const standardIds=rows.map(row=>String(row.course_id)).filter(id=>!excluded.has(id));
+  return {classIds,catalog:management?{standardIds,...(issues.length?{issues}:{})}:undefined};
 }

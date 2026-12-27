@@ -10,7 +10,6 @@ P2-workflow-version api/_handlers/classwork.ts teaching_workflow_versions insert
 
 P2-create-and-lifecycle api/_handlers/courses.ts courses insert 53940d513b4501701ebdfd0f93fe739d6be17fa5d47f122c204f5afc5cb59564
 P2-create-and-lifecycle api/_handlers/courses.ts course_curricula insert a2eba437ef1cd3e50b19c0d062e76c1ff56ab59b5150707dbdf176d6eda9981a
-P2-create-and-lifecycle api/_handlers/courses.ts courses delete 1fbcc661908635e2f54516460f5dc75b19fcb142049c9bb2ad96811f07bd629c
 P2-create-and-lifecycle api/_handlers/courses.ts curriculum_chapters insert b9adbbc9eb4046bd40086a482db1bf4c5a0b014219f7b86b5afd7588c7f6256f
 P2-create-and-lifecycle api/_handlers/courses.ts curriculum_lessons insert cbf2ba45b30427e21c78b41eecacb43beacec1f55169cf04f84028d6670f585f
 P2-create-and-lifecycle api/_handlers/courses.ts courses update 8b59811b01958127cfd817a718e1e6f776fd71a190dd1213d4b40fff80eae3b0
