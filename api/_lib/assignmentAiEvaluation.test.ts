@@ -5,6 +5,8 @@ import {
   buildAssignmentAiPrompt,
   deriveAssignmentAiFeedback,
   evaluateAssignmentAttempt,
+  handoffAssignmentEvaluation,
+  readAssignmentEvaluationStatus,
   expandAssignmentCriteria,
   quoteAppearsInSubmission,
   referencesKnowledgeMastery,
@@ -233,6 +235,10 @@ describe("Knowledge mastery criterion expansion", () => {
 });
 
 describe("AI evaluation attempt orchestration", () => {
+  const activeClaim = {
+    performance_results: [{ id: "result-1", attempt_id: "attempt-1", outcome: "pending", evaluator_kind: "ai", version: 1 }],
+    assignment_ai_evaluations: [{ id: "run-1", attempt_id: "attempt-1", status: "running" }],
+  };
   beforeEach(() => {
     // These orchestration tests inject the generator. Provide a complete fake
     // LLM configuration so a clean checkout without .env.local still reaches
@@ -296,12 +302,15 @@ describe("AI evaluation attempt orchestration", () => {
       .mockResolvedValueOnce({ object: judgments(), modelId: "deepseek-flash" });
     const response = await evaluateAssignmentAttempt({
       userClient: fakeClient({ learning_attempts: [attempt], course_assignments: [assignment] }, rpc),
-      serverClient: fakeClient({}, rpc), userId: "user-1", courseId: "course-1", assignmentId: "task-1", attemptId: "attempt-1", generator,
+      serverClient: fakeClient({ ...activeClaim, performance_results: [...activeClaim.performance_results,
+        { id: "result-2", attempt_id: "attempt-1", outcome: "passed", feedback: { message: "正式反馈" }, version: 2, evaluator_kind: "ai" },
+      ] }, rpc), userId: "user-1", courseId: "course-1", assignmentId: "task-1", attemptId: "attempt-1", generator,
     });
     expect(generator).toHaveBeenCalledTimes(2);
     expect(generator.mock.calls[1][0]).toMatchObject({ attempt: 2, attemptId: "attempt-1" });
     expect(generator.mock.calls[0][0]).toMatchObject({ attempt: 1, attemptId: "attempt-1" });
     expect(response.status).toBe("accepted");
+    expect(response.feedback).toEqual({ message: "正式反馈" });
     expect(calls.some((call) => call.name === "record_assignment_ai_evaluation")).toBe(true);
     expect(calls.some((call) => call.name === "fail_assignment_ai_evaluation")).toBe(false);
   });
@@ -317,7 +326,7 @@ describe("AI evaluation attempt orchestration", () => {
     const generator = vi.fn().mockRejectedValue(invalid);
     await expect(evaluateAssignmentAttempt({
       userClient: fakeClient({ learning_attempts: [attempt], course_assignments: [assignment] }, rpc),
-      serverClient: fakeClient({}, rpc), userId: "user-1", courseId: "course-1", assignmentId: "task-1", attemptId: "attempt-1", generator,
+      serverClient: fakeClient(activeClaim, rpc), userId: "user-1", courseId: "course-1", assignmentId: "task-1", attemptId: "attempt-1", generator,
     })).rejects.toMatchObject({ status: 503, code: "ai_evaluation_invalid_output" });
     expect(generator).toHaveBeenCalledTimes(2);
     expect(failed).toContainEqual({ p_user_id: "user-1", p_run_id: "run-1", p_error_code: "model_output_invalid" });
@@ -335,6 +344,19 @@ describe("AI evaluation attempt orchestration", () => {
     });
     expect(generator).not.toHaveBeenCalled();
     expect(response).toMatchObject({ status: "accepted", resultId: "result-1", outcome: "passed" });
+
+    const final = { id: "result-2", attempt_id: "attempt-1", outcome: "failed", feedback: { message: "请补充原始依据" }, version: 2, evaluator_kind: "manual" };
+    const closed = vi.fn((name: string) => ({
+      data: name === "handoff_assignment_ai_evaluation" ? "final" : [{ status: "final", result_id: final.id }], error: null,
+    }));
+    const request = {
+      userClient: fakeClient({ learning_attempts: [attempt], course_assignments: [assignment] }, closed),
+      serverClient: fakeClient({ performance_results: [final] }, closed),
+      userId: "user-1", courseId: "course-1", assignmentId: "task-1", attemptId: "attempt-1", generator,
+    };
+    await expect(evaluateAssignmentAttempt(request)).resolves.toMatchObject({ status: "needs_revision", resultId: final.id, feedback: final.feedback });
+    await expect(handoffAssignmentEvaluation(request)).resolves.toMatchObject({ status: "final", resultId: final.id, outcome: "failed" });
+    expect(generator).not.toHaveBeenCalled();
   });
 
   it("does not call the model while another request is running", async () => {
@@ -344,10 +366,29 @@ describe("AI evaluation attempt orchestration", () => {
     const generator = vi.fn();
     const response = await evaluateAssignmentAttempt({
       userClient: fakeClient({ learning_attempts: [attempt], course_assignments: [assignment] }, rpc),
-      serverClient: fakeClient({}, rpc), userId: "user-1", courseId: "course-1", assignmentId: "task-1", attemptId: "attempt-1", generator,
+      serverClient: fakeClient({ ...activeClaim, performance_results: [...activeClaim.performance_results,
+        { id: "result-2", attempt_id: "attempt-1", outcome: "passed", feedback: { message: "正式反馈" }, version: 2, evaluator_kind: "ai" },
+      ] }, rpc), userId: "user-1", courseId: "course-1", assignmentId: "task-1", attemptId: "attempt-1", generator,
     });
     expect(generator).not.toHaveBeenCalled();
     expect(response.status).toBe("evaluating");
+
+    // An older transfer can sort behind a stale worker. It still owns the
+    // pending result and also blocks automatic schema retries by that worker.
+    const transfer = { id: "transfer", attempt_id: "attempt-1", status: "handed_off" };
+    const started = vi.fn((name: string) => name === "claim_assignment_ai_evaluation"
+      ? { data: [{ status: "claimed", run_id: "run-1", attempt_id: "attempt-1" }], error: null }
+      : { data: null, error: { code: "PT409", message: "ai_evaluation_changed" } });
+    const current = fakeClient({ ...activeClaim, assignment_ai_evaluations: [...activeClaim.assignment_ai_evaluations, transfer] }, started);
+    expect(await readAssignmentEvaluationStatus(current, "attempt-1")).toMatchObject({ status: "handed_off" });
+    const late = { userClient: fakeClient({ learning_attempts: [attempt], course_assignments: [assignment] }, started),
+      serverClient: current, userId: "user-1", courseId: "course-1", assignmentId: "task-1", attemptId: "attempt-1" };
+    const invalid = vi.fn().mockRejectedValue(new Error("invalid model output"));
+    await expect(evaluateAssignmentAttempt({ ...late, generator: invalid })).rejects.toMatchObject({ status: 409, code: "ai_evaluation_changed" });
+    expect(invalid).toHaveBeenCalledTimes(1);
+    await expect(evaluateAssignmentAttempt({ ...late, generator: vi.fn().mockResolvedValue({ object: judgments() }) }))
+      .rejects.toMatchObject({ status: 409, code: "ai_evaluation_changed" });
+    expect(started).not.toHaveBeenCalledWith("fail_assignment_ai_evaluation", expect.anything());
   });
 
   it("rejects a non-owner before any claim or model call", async () => {

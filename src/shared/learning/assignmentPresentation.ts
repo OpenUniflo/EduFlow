@@ -1,3 +1,5 @@
+import { recordFeedbackComment } from "./recordsFeedback.js";
+
 /**
  * One learner-facing vocabulary for a Course Assignment (实践任务). Every card,
  * panel, task row and course view reads these labels instead of keeping its own
@@ -46,6 +48,38 @@ export function pendingAiEvaluation(status?: string) {
     default:
       return { tone: "pending", label: "待评价", detail: "提交已保存，等待评价。" } as const;
   }
+}
+
+/** Learner-facing copy is owned by feedback code, never by evaluator prose. */
+const PRACTICE_FEEDBACK_TEXT: Record<string, string> = {
+  manual_review_required: "提交内容已记录，等待老师验收。",
+  ai_evaluation_pending: pendingAiEvaluation().detail,
+  ai_evaluation_passed: "所有验收标准均已通过，正式结果已保存。",
+  ai_evaluation_needs_revision: "有验收标准尚未满足，请根据逐条反馈补充后再次提交。",
+  ai_evaluation_handed_off: "这次提交已改交老师验收，结果会保存在同一条提交里。",
+  ai_evaluation_unavailable: "AI 评估者暂时无法完成评价，本次提交仍然保留。可以重试或改交老师。",
+  teacher_accepted: "老师已通过这次提交，正式结果已保存。",
+  trace_response_invalid: "这次回答与任务要求不一致，请重新查看执行记录后再提交。",
+  trace_root_cause_found: "你找到了最早出错的步骤。",
+  trace_root_cause_missed: "还没有找到最早出错的步骤，请重新查看执行记录。",
+  response_kind_mismatch: "提交内容与任务要求不一致，请按任务要求重新提交。"
+};
+
+export function practiceFeedbackText(code?: string, outcome?: string) {
+  const mapped = code ? PRACTICE_FEEDBACK_TEXT[code] : undefined;
+  if (mapped) return mapped;
+  if (outcome === "passed") return "已通过验收，正式结果已保存。";
+  if (outcome === "failed" || outcome === "needs_revision") return "这次提交未通过，请根据反馈调整后再次提交。";
+  return "提交已记录，等待评估者验收。";
+}
+
+export function savedPracticeFeedback(message: unknown, code: unknown, outcome: unknown, trustedComment = true) {
+  if (typeof message !== "string" || !message.trim()) return undefined;
+  const feedbackCode = typeof code === "string" ? code : undefined;
+  // Preserve authored comments in any language. Known system defaults use
+  // the same description on the submission, its history and review cards.
+  return recordFeedbackComment(message, feedbackCode, trustedComment)
+    ?? practiceFeedbackText(feedbackCode, typeof outcome === "string" ? outcome : undefined);
 }
 
 export function hasStartedAssignment(status?: string): boolean {

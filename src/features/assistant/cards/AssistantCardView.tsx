@@ -1,5 +1,5 @@
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
-import { historicalPendingResult, pendingAiEvaluation } from "@/shared/learning/assignmentPresentation";
+import { historicalPendingResult, pendingAiEvaluation, savedPracticeFeedback } from "@/shared/learning/assignmentPresentation";
 import { assignmentReviewCriteria } from "@/shared/learning/assignmentAttempt";
 import { readPanelMaterial } from "@/features/home/usePanelMaterial";
 import { visibleCardSources } from "../browserReferences";
@@ -630,7 +630,8 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession, signal:
         assignmentTitle: title,
         ...(result.attemptNumber ? { attemptNumber: result.attemptNumber } : {}),
         outcome: result.outcome,
-        pendingLabel: pending?.label, feedbackMessage: pending?.detail ?? result.feedback?.message,
+        pendingLabel: pending?.label,
+        feedbackMessage: pending?.detail ?? savedPracticeFeedback(result.feedback?.message, result.feedback?.code, result.outcome),
         criteriaPassed: criteria.filter((criterion) => criterion.passed).length,
         criteriaTotal: criteria.length
       });

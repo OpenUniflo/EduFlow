@@ -396,26 +396,34 @@ export async function readSubmissionContent(userClient: SupabaseClient, userId: 
   return { content, attachments };
 }
 
+function evaluationChanged() {
+  return new ApiError(409, "ai_evaluation_changed", "这次提交的评价状态已变化，请刷新查看最新结果。");
+}
+
 async function failRun(serverClient: SupabaseClient, userId: string, runId: string, code: string) {
-  await serverClient.rpc("fail_assignment_ai_evaluation", { p_user_id: userId, p_run_id: runId, p_error_code: code });
+  const result = await serverClient.rpc("fail_assignment_ai_evaluation", { p_user_id: userId, p_run_id: runId, p_error_code: code });
+  if (!dataOrThrow(result.data, result.error, "AI evaluation failure")) throw evaluationChanged();
 }
 
-function loadLatestResult(serverClient: SupabaseClient, attemptId: string) {
-  return serverClient.from("performance_results")
-    .select("id,outcome,feedback,version,evaluator_kind,evaluated_at")
-    .eq("attempt_id", attemptId).order("version", { ascending: false }).limit(1).maybeSingle();
-}
-
-function responseFromResult(attemptId: string, result: Row): AssignmentAiEvaluationResponse {
-  const outcome = text(result, "outcome") as "passed" | "failed" | "pending";
+/** A late worker never reports its own prediction as the stored outcome.
+ * Both the claim and the write identify the exact Result on this attempt. */
+async function readFinalResult(serverClient: SupabaseClient, attemptId: string, resultId?: string): Promise<AssignmentAiEvaluationResponse> {
+  const query = serverClient.from("performance_results")
+    .select("id,outcome,feedback,version,evaluator_kind").eq("attempt_id", attemptId);
+  if (resultId) query.eq("id", resultId);
+  const latest = await query.order("version", { ascending: false }).limit(1).maybeSingle();
+  const result = dataOrThrow(latest.data as Row | null, latest.error, "AI evaluation final Result");
+  if (!result || (result.outcome !== "passed" && result.outcome !== "failed")) {
+    throw new ApiError(409, "ai_evaluation_result_unavailable", "这次提交的结果暂时无法读取，请刷新重试。");
+  }
   return {
-    status: outcome === "passed" ? "accepted" : outcome === "failed" ? "needs_revision" : "evaluating",
-    accepted: outcome === "passed",
+    status: result.outcome === "passed" ? "accepted" : "needs_revision",
+    accepted: result.outcome === "passed",
     attemptId,
     resultId: String(result.id),
-    outcome,
+    outcome: result.outcome,
     feedback: (result.feedback && typeof result.feedback === "object") ? result.feedback as Row : {},
-    evaluationStatus: outcome === "passed" || outcome === "failed" ? "succeeded" : "running",
+    ...(result.evaluator_kind === "ai" ? { evaluationStatus: "succeeded" } : {}),
   };
 }
 
@@ -469,12 +477,9 @@ export async function evaluateAssignmentAttempt(input: AssignmentAiEvaluationInp
   if (!claim) throw new ApiError(500, "ai_evaluation_claim_failed", "AI 评价暂时无法开始，请稍后重试。");
   const claimStatus = text(claim, "status");
   if (claimStatus === "final") {
-    const latest = await loadLatestResult(serverClient, input.attemptId);
-    const result = dataOrThrow(latest.data as Row | null, latest.error, "AI evaluation final Result");
-    if (!result) throw new ApiError(409, "ai_evaluation_result_unavailable", "这次提交的结果暂时无法读取，请刷新重试。");
-    // The Result is visible through the Assignment state; it does not append a
-    // conversation operation message.
-    return responseFromResult(input.attemptId, result);
+    const resultId = text(claim, "result_id");
+    if (!resultId) throw evaluationChanged();
+    return readFinalResult(serverClient, input.attemptId, resultId);
   }
   if (claimStatus === "handed_off") return { status: "handed_off", attemptId: input.attemptId, evaluationStatus: "handed_off" };
   if (claimStatus === "in_progress") return { status: "evaluating", attemptId: input.attemptId, evaluationStatus: "running" };
@@ -542,6 +547,19 @@ export async function evaluateAssignmentAttempt(input: AssignmentAiEvaluationInp
   // One automatic retry only for a schema/parse failure. Provider timeouts and
   // unavailability keep their own code and do not spend a second request.
   for (let attempt = 1; attempt <= 2; attempt += 1) {
+    if (attempt > 1) {
+      // A schema retry belongs to the same still-active claim. It must not
+      // restart work handed to a teacher while the first request was away.
+      const latest = await serverClient.from("performance_results").select("outcome,evaluator_kind")
+        .eq("attempt_id", input.attemptId).order("version", { ascending: false }).limit(1).maybeSingle();
+      const grade = dataOrThrow(latest.data as Row | null, latest.error, "AI retry result");
+      const current = await input.userClient.from("learning_attempts").select("id,withdrawn_at")
+        .eq("user_id", input.userId).eq("id", input.attemptId).maybeSingle();
+      const receipt = dataOrThrow(current.data as Row | null, current.error, "AI retry attempt");
+      const running = await currentEvaluationRun(serverClient, input.attemptId);
+      if (!receipt || receipt.withdrawn_at || grade?.outcome !== "pending" || grade.evaluator_kind !== "ai"
+        || running?.id !== runId || running.status !== "running") throw evaluationChanged();
+    }
     try {
       generated = await generator({ ...prompt, prompt:attempt===1 ? prompt.prompt : prompt.prompt+"\n上次输出未通过结构校验。只为以下明确编号生成判断："+evaluationCriteria.map(c=>String(c.index)).join("、")+"。只引用提交原文。", model: env.llmModel, attemptId: input.attemptId, attempt });
     } catch (error) {
@@ -588,23 +606,14 @@ export async function evaluateAssignmentAttempt(input: AssignmentAiEvaluationInp
     p_prompt_version: feedback.promptVersion,
   });
   if (recorded.error) {
+    if (recorded.error.code === "PT409" && recorded.error.message === "ai_evaluation_changed") throw evaluationChanged();
     await failRun(serverClient, input.userId, runId, "result_write_failed");
     if (recorded.error.code === "PT409" && recorded.error.message === "practice_terms_changed") throw changedTerms();
     throw new ApiError(500, "ai_evaluation_write_failed", "AI 评价结果暂时无法保存，本次提交仍然保留。可以重试。");
   }
   const written = (recorded.data as Row[] | null)?.[0];
-  if (!written) throw new ApiError(500, "ai_evaluation_write_failed", "AI 评价结果暂时无法保存，本次提交仍然保留。可以重试。");
-  // The Result is visible through the Assignment state; it does not append a
-  // conversation operation message (batch 1).
-  return {
-    status: outcome === "passed" ? "accepted" : "needs_revision",
-    accepted: outcome === "passed",
-    attemptId: input.attemptId,
-    resultId: String(written.result_id),
-    outcome,
-    feedback: feedback as unknown as Row,
-    evaluationStatus: "succeeded",
-  };
+  if (!written?.result_id) throw new ApiError(500, "ai_evaluation_write_failed", "AI 评价结果暂时无法保存，本次提交仍然保留。可以重试。");
+  return readFinalResult(serverClient, input.attemptId, String(written.result_id));
 }
 
 export async function handoffAssignmentEvaluation(input: {
@@ -625,14 +634,33 @@ export async function handoffAssignmentEvaluation(input: {
   const status = dataOrThrow(result.data as string | null, result.error, "AI evaluation handoff");
   if (status === "unavailable") throw new ApiError(404, "practice_attempt_unavailable", "本人正式实践不可用。");
   if (status === "not_ai") throw new ApiError(409, "ai_evaluation_not_requested", "这次提交没有选择 AI 评估者。");
+  if (status === "final") {
+    const result = await readFinalResult(serverClient, input.attemptId);
+    return { ...result, status, evaluationStatus: "final" };
+  }
+  if (status !== "handed_off") throw evaluationChanged();
   return { status, attemptId: input.attemptId, evaluationStatus: status };
 }
 
+/** Handoff is permanent, including on older rows with inverted transaction
+ * timestamps. Keep this read bounded to one run and one handoff on the owner-
+ * authorized receipt. Never expose the internal run ID to the assistant. */
+async function currentEvaluationRun(serverClient: SupabaseClient, attemptId: string) {
+  const read = (handoff: boolean) => {
+    const query = serverClient.from("assignment_ai_evaluations")
+      .select("id,status,error_code,model,prompt_version,started_at,completed_at").eq("attempt_id", attemptId);
+    if (handoff) query.eq("status", "handed_off");
+    return query.order("started_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+  };
+  const latest = await read(false);
+  const row = dataOrThrow(latest.data as Row | null, latest.error, "AI evaluation status");
+  if (!row || row.status === "handed_off") return row;
+  const transfer = await read(true);
+  return dataOrThrow(transfer.data as Row | null, transfer.error, "AI evaluation handoff status") ?? row;
+}
+
 export async function readAssignmentEvaluationStatus(serverClient: SupabaseClient, attemptId: string) {
-  const result = await serverClient.from("assignment_ai_evaluations")
-    .select("status,error_code,model,prompt_version,started_at,completed_at")
-    .eq("attempt_id", attemptId).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  const row = dataOrThrow(result.data as Row | null, result.error, "AI evaluation status");
+  const row = await currentEvaluationRun(serverClient, attemptId);
   return row ? {
     status: text(row, "status"),
     errorCode: row.error_code == null ? undefined : text(row, "error_code"),

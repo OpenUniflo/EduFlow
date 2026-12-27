@@ -2,7 +2,7 @@ import { assignmentReviewCriteria } from "../../src/shared/learning/assignmentAt
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dataOrThrow } from "./query.js";
 import { ApiError } from "./http.js";
-import { historicalPendingResult, pendingAiEvaluation } from "../../src/shared/learning/assignmentPresentation.js";
+import { historicalPendingResult, pendingAiEvaluation, savedPracticeFeedback } from "../../src/shared/learning/assignmentPresentation.js";
 import { readAssignmentEvaluationStatus } from "./assignmentAiEvaluation.js";
 import { createServerSupabase } from "./supabase.js";
 
@@ -42,7 +42,7 @@ export function projectedFeedback(value:unknown,outcome:unknown,status?:string) 
   const feedback=value && typeof value==="object" ? value as Record<string,unknown> : undefined;
   const note=outcome==="pending" && status==="historical" ? historicalPendingResult.detail :
     outcome==="pending" && feedback?.code==="ai_evaluation_pending"
-    ? pendingAiEvaluation(status).detail : typeof value==="string"?value:feedback?.message;
+    ? pendingAiEvaluation(status).detail : savedPracticeFeedback(typeof value==="string"?value:feedback?.message,feedback?.code,outcome);
   const criteria=assignmentReviewCriteria(feedback);
   return {
     feedback:typeof note==="string"?note.slice(0,3000):undefined,

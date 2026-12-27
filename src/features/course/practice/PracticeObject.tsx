@@ -22,7 +22,7 @@ import {freezeWork} from "../classroom/WorkPreview";
 import {classroomSubmissionLabel} from "../classroom/labels";
 import {practiceOperations} from "../learningPoints/outputContract";
 import {browserApi,openOutputWorkflow} from "../classroom/taskReview";
-import { historicalPendingResult } from "@/shared/learning/assignmentPresentation";
+import { historicalPendingResult, savedPracticeFeedback } from "@/shared/learning/assignmentPresentation";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {selectedPracticeRuns} from "../classroom/model";
 import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
@@ -332,7 +332,7 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
   });
   const feedbackMessage=pending && (result?.historicalResult || result?.feedback?.code==="ai_evaluation_pending")
     ? snapshot?.withdrawnAt ? "这份提交已撤回。" : pending.detail
-    : result?.feedback?.message ?? pending?.detail;
+    : savedPracticeFeedback(result?.feedback?.message, result?.feedback?.code, result?.outcome) ?? pending?.detail;
   const body=readFailed?<div className="ef-practice-empty" role="alert">暂时无法读取这份提交，请检查网络后重试。
       <Button size="32" variant="secondary" onClick={retry}>重试</Button></div>:
     data===undefined?<PracticeSkeleton/>:!snapshot?<p className="ef-practice-empty" role="alert">找不到这份提交或已无查看权限。</p>:

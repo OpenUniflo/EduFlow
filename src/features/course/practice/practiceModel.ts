@@ -1,8 +1,9 @@
 import { ATTACHMENT_LIMIT } from "@/shared/assistant/attachments";
 import type { AssignmentFeedback, AssignmentResponse } from "@/shared/learning/assignmentAttempt";
-import { pendingAiEvaluation } from "@/shared/learning/assignmentPresentation";
-import { recordFeedbackComment } from "@/shared/learning/recordsFeedback";
+import { pendingAiEvaluation, practiceFeedbackText, savedPracticeFeedback } from "@/shared/learning/assignmentPresentation";
 import type { CourseAssignment } from "@/features/course/types";
+
+export { practiceFeedbackText };
 
 /**
  * P2 presents every practice as one task: a description, an approach and one
@@ -197,29 +198,6 @@ export type PracticeOutcomeView = {
   detail: string;
 };
 
-/** Learner-facing copy is owned by feedback code, never by evaluator prose. */
-const PRACTICE_FEEDBACK_TEXT: Record<string, string> = {
-  manual_review_required: "提交内容已记录，等待老师验收。",
-  ai_evaluation_pending: pendingAiEvaluation().detail,
-  ai_evaluation_passed: "所有验收标准均已通过，正式结果已保存。",
-  ai_evaluation_needs_revision: "有验收标准尚未满足，请根据逐条反馈补充后再次提交。",
-  ai_evaluation_handed_off: "这次提交已改交老师验收，结果会保存在同一条提交里。",
-  ai_evaluation_unavailable: "AI 评估者暂时无法完成评价，本次提交仍然保留。可以重试或改交老师。",
-  teacher_accepted: "老师已通过这次提交，正式结果已保存。",
-  trace_response_invalid: "这次回答与任务要求不一致，请重新查看执行记录后再提交。",
-  trace_root_cause_found: "你找到了最早出错的步骤。",
-  trace_root_cause_missed: "还没有找到最早出错的步骤，请重新查看执行记录。",
-  response_kind_mismatch: "提交内容与任务要求不一致，请按任务要求重新提交。"
-};
-
-export function practiceFeedbackText(code?: string, outcome?: string) {
-  const mapped = code ? PRACTICE_FEEDBACK_TEXT[code] : undefined;
-  if (mapped) return mapped;
-  if (outcome === "passed") return "已通过验收，正式结果已保存。";
-  if (outcome === "failed" || outcome === "needs_revision") return "这次提交未通过，请根据反馈调整后再次提交。";
-  return "提交已记录，等待评估者验收。";
-}
-
 /** Internal delivery codes (e.g. CH01.R10.REACT_TRACE) are not learner copy. */
 export function referencesKnowledgeMasteryCriterion(criterion: string) {
   return /mastery[_\s-]*criteria/i.test(criterion);
@@ -271,7 +249,7 @@ export function practiceOutcomeView(input: {
   evaluationStatus?: string;
 }): PracticeOutcomeView {
   const ai = input.evaluator === "ai";
-  const comment = recordFeedbackComment(input.feedbackMessage, input.feedbackCode);
+  const comment = savedPracticeFeedback(input.feedbackMessage, input.feedbackCode, input.outcome, input.evaluator === "manual");
   // A recorded outcome belongs to this exact Result. AI status belongs to
   // the attempt and may describe an earlier evaluation before teacher review.
   if (input.outcome === "passed" || (!input.outcome && input.accepted)) {
