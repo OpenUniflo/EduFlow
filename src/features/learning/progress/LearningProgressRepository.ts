@@ -11,7 +11,7 @@ export type MaterialReadingWrite = {
 
 export interface LearningProgressRepository {
   getCourseState(userId: string, courseId: string): UserCourseState;
-  activateCourse(courseId: string, expectedUserId?: string): Promise<UserCourseState>;
+  activateCourse(courseId: string, expectedUserId?: string): Promise<UserCourseState & { activityMatched?: boolean }>;
   deactivateCourse(courseId: string): Promise<UserCourseState>;
   updateMaterialState(userId: string, courseId: string, materialId: string, state: Partial<UserMaterialState>): void;
   updateMaterialReadingState(userId: string, courseId: string, lessonId: string | undefined, materialId: string, state: Partial<UserMaterialState>, write?: MaterialReadingWrite): void;

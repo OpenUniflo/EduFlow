@@ -277,7 +277,7 @@ async function readLearnerProgress(userId: string, current: () => boolean) {
 }
 
 /** A cached write response cannot confirm that enrollment is still current. */
-export async function refreshCourseActivity(userId: string, expected?: { courseId: string; activityVersion?: string }) {
+export async function refreshCourseActivity(userId: string, expected?: { courseId: string; activityVersion?: string; activityMatched: boolean | undefined }) {
   const current = beginLearnerRefresh(userId);
   if (!current() || browserFirstRelease && browserAccount !== userId) throw activityConflict();
   const rows = browserFirstRelease
@@ -288,7 +288,9 @@ export async function refreshCourseActivity(userId: string, expected?: { courseI
   if (expected) {
     const stored = rows.find(row => row.userId === userId && row.courseId === expected.courseId);
     const visible = learningProgressRepository.getCourseState(userId, expected.courseId);
-    if (!stored?.isActive || !visible.isActive || observedActivity(stored) !== expected.activityVersion ||
+    // A stale no-op can read the new facts, but only the original matched
+    // intent and a still-current durable receipt may open the destination.
+    if (expected.activityMatched !== true || !stored?.isActive || !visible.isActive || observedActivity(stored) !== expected.activityVersion ||
         visible.activityVersion !== expected.activityVersion) throw activityConflict();
   }
 }

@@ -444,7 +444,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       const progress = applicationServices.learningProgressRepository;
       const state = await progress.activateCourse(courseId, session.userId);
       if (!live()) throw new Error("账号或对话已切换，请重新选择课程。");
-      await refreshCourseActivity(session.userId, { courseId, activityVersion: state.activityVersion });
+      await refreshCourseActivity(session.userId, { courseId, activityVersion: state.activityVersion, activityMatched: state.activityMatched });
       if (!live()) throw new Error("账号或对话已切换，请重新选择课程。");
       return courseId;
     },

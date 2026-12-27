@@ -665,7 +665,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       const result = await selectAssistantCourse({ planningMessageId, courseId, context, source: sourceRef.current,
         expectedUserId: session.userId, activityVersion: observedActivity(course()) });
       if (!live() || result.sessionId !== selected || result.courseId !== courseId) throw activityConflict();
-      await refreshCourseActivity(session.userId, { courseId, activityVersion: result.activityVersion });
+      await refreshCourseActivity(session.userId, { courseId, activityVersion: result.activityVersion, activityMatched: result.activityMatched });
       const confirmed = () => live() && course().isActive && course().activityVersion === result.activityVersion;
       if (!confirmed()) throw activityConflict();
       await loadSession(result.sessionId, confirmed);

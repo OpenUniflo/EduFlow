@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { applicationServices, captureLearnerSession, refreshCourseActivity, refreshLearnerState } from "@/app/services/applicationServices";
-import { activityConflict, observedActivity } from "./courseActivity";
+import { observedActivity } from "./courseActivity";
 
 type Launch = { courseId: string; revision: string; to: string; onError(error: unknown): void } &
   ({ assignmentId: string } | { materialId: string; nodeId: string; segmentId?: string; returnTo?: string });
@@ -34,10 +34,9 @@ export function useLearningLaunch(actor?: string) {
       const response = await learnerStateService.startMaterial(courseId, target.materialId, target.nodeId,
         revision, actor, target.segmentId, observed);
       if (!live()) return;
-      await refreshCourseActivity(actor, { courseId, activityVersion: response.activityVersion });
+      await refreshCourseActivity(actor, { courseId, activityVersion: response.activityVersion, activityMatched: response.activityMatched });
       if (!live()) return;
       const version = response.activityVersion;
-      if (response.activityMatched !== true && version !== observed) throw activityConflict();
       navigate(target.to, { state: { returnTo: target.returnTo, readingOwner: actor, activityVersion: version } });
     } catch (error) {
       if (live()) target.onError(error);

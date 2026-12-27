@@ -89,7 +89,8 @@ describe("Assistant structured Goal actions", () => {
     vi.clearAllMocks();
     resolveGoalLanguage.mockImplementation(async (_client, input: { goalText: string }) => ({ status: "ready", intentSummary: "Build an agent", primaryOutcome: input.goalText, refinementIntent: "preserve_outcome", practiceEmphasis: false, candidateKnowledgeIds: ["A"], targetReasons: [{ knowledgeId: "A", reason: "Direct outcome" }] }));
     planLearningGoal.mockResolvedValue(plan);
-    useExistingCourse.mockResolvedValue({ courseId: "standard-course", match: { courseTitle: "Standard Course" } });
+    useExistingCourse.mockResolvedValue({ courseId: "standard-course", match: { courseTitle: "Standard Course" },
+      activityVersion: "first-join", activityMatched: true, changed: true });
   });
 
   it("rejects cloud goal planning in browser execution before any provider or write", async () => {
@@ -253,14 +254,26 @@ describe("Assistant structured Goal actions", () => {
 
   it("uses the selected card snapshot instead of a mutable current Goal", async () => {
     const db = database(); const planningMessageId = seedPlanningMessage(db);
+    const before = db.messages.size;
     const result = await request(db, { action: "use-existing-course", planningMessageId, courseId: "standard-course", activityVersion: "none" });
     expect(result.status()).toBe(200);
+    expect(result.body()).toMatchObject({ activityVersion:"first-join", activityMatched:true, changed:true });
+    expect(db.messages.size).toBe(before + 2);
     expect(useExistingCourse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "learner" }), { goalText: "Agent", courseId: "standard-course", courseType: "standard", activityVersion: "none", candidateKnowledgeIds: ["A"] });
     const switched = await request(db, { action: "use-existing-course", planningMessageId, courseId: "standard-course", activityVersion: "none", expectedUserId: "other" });
     expect(switched.status()).toBe(409);
     const unavailable = await request(db, { action: "use-existing-course", planningMessageId, courseId: "another-course" });
     expect(unavailable.status()).toBe(409);
     expect(useExistingCourse).toHaveBeenCalledTimes(1);
+    for (const activityMatched of [false, true]) {
+      useExistingCourse.mockResolvedValueOnce({ courseId:"standard-course", match:{ courseTitle:"Standard Course" },
+        activityVersion:"rejoined", activityMatched, changed:false });
+      const readback = await request(db, { action:"use-existing-course", planningMessageId, courseId:"standard-course",
+        activityVersion:activityMatched ? "rejoined" : "first-join" });
+      expect(readback.status()).toBe(200);
+      expect(readback.body()).toMatchObject({ activityVersion:"rejoined", activityMatched, changed:false });
+      expect(db.messages.size).toBe(before + 2);
+    }
   });
 
   it("continues search by appending a refined card without overwriting the source", async () => {

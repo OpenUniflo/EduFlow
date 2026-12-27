@@ -258,7 +258,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     if (pending) pending.confirmed = { ...pending.confirmed, isActive: state.isActive, updatedAt: state.updatedAt, activityVersion: state.activityVersion };
     const current = this.states.get(courseId);
     if (current && this.localChanges.get(courseId)?.material !== version)
-      return { ...structuredClone(current), activityMatched, changed };
+      return { ...structuredClone(current), activityVersion: state.activityVersion, activityMatched, changed };
     const merged = {
       ...current, ...state,
       assignmentStates: current?.assignmentStates ?? state.assignmentStates,

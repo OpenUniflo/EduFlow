@@ -99,9 +99,12 @@ describe("Authenticated learner refresh", () => {
       isActive: true, activityVersion:"after-joining", materialStates: { article: { progress: 35 } }, assignmentStates: { work: { status: "accepted" } }
     });
 
-    const target = { courseId: "course", activityVersion: "after-joining" };
+    const target = { courseId: "course", activityVersion: "after-joining", activityMatched: true };
     const active = progress("mastered");
-    Object.assign(active.courseStates[0], target, { isActive: true });
+    Object.assign(active.courseStates[0], { activityVersion: target.activityVersion, isActive: true });
+    request.mockResolvedValueOnce(active);
+    await expect(refreshCourseActivity("learner", { ...target, activityMatched: false }))
+      .rejects.toMatchObject({ code: "course_activity_changed" });
     const confirmation = delayedRead();
     const late = refreshCourseActivity("learner", target);
     await confirmation.ready;

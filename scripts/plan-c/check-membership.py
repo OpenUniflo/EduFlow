@@ -145,12 +145,20 @@ def check(browser, bundle, micro):
       repo.updateMaterialReadingState('first','course','chapter-2','other',{progress:27});
       await repo.flush();
     }""")
+    # An old card can read back the active course but cannot navigate on
+    # another tab's activity. A fresh selection after review is still valid.
+    join = """async () => {
+      const receipt = await repo.activateCourse('course','first');
+      return [receipt.isActive, receipt.changed, receipt.activityMatched];
+    }"""
+    require(page.evaluate(join) == [True,False,False], 'a stale selection received a fresh confirmation')
     for tab in (page,peer):
         actual.append(tab.evaluate("""async () => {
           await repo.hydrateBrowserAccount('first',['course']);
           const row = repo.getCourseState('first','course');
           return [row.materialStates.article?.progress,row.materialStates.other?.progress,row.recentLessonId];
         }"""))
+    require(page.evaluate(join) == [True,False,True], 'a fresh selection could not confirm current enrollment')
     page.add_script_tag(path=str(micro))
     micro_facts = page.evaluate(MICRO)
     context.close()

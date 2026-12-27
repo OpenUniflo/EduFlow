@@ -635,9 +635,11 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
         goalText: snapshot.goalText, courseId, courseType: selected.courseType,
         activityVersion: body.activityVersion, candidateKnowledgeIds: targetIds(snapshot)
       });
-      const summary = selection.changed ? `已将「${selection.match.courseTitle}」加入我的课程。` : `可继续学习「${selection.match.courseTitle}」。`;
-      if (selection.changed) await persistAssistantExchange(client, sessionId, trace.turnId, `使用现有课程：${selection.match.courseTitle}`, summary, context, undefined, "action");
-      json(response, 200, { sessionId, courseId: selection.courseId, activityVersion: selection.activityVersion, changed: selection.changed, assistantMessage: summary });
+      const changed = selection.activityMatched && selection.changed;
+      const summary = !selection.activityMatched ? "选课或阅读进度已变化，请核对后重新选择课程。"
+        : changed ? `已将「${selection.match.courseTitle}」加入我的课程。` : `可继续学习「${selection.match.courseTitle}」。`;
+      if (changed) await persistAssistantExchange(client, sessionId, trace.turnId, `使用现有课程：${selection.match.courseTitle}`, summary, context, undefined, "action");
+      json(response, 200, { sessionId, courseId: selection.courseId, activityVersion: selection.activityVersion, activityMatched: selection.activityMatched, changed, assistantMessage: summary });
       return;
     }
     if (body.action === "prepare-course-brief") {
