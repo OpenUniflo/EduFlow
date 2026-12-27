@@ -23,6 +23,8 @@ export function data<T>(result: { data: T; error: DbError | null }): T {
         "class_forbidden",
         "你没有此班级或任务的操作权限。",
       );
+    if (code === "PT409" && result.error.message==="practice_input_changed")
+      throw new ApiError(409,"practice_input_changed","所选成果已失效，请重新选择。");
     if (code === "PT409" && result.error.message==="class_issue_changed")
       throw new ApiError(409,"class_issue_changed","作业授权、前置要求或回执已变化。请刷新核对，本次操作没有保存。");
     if (code === "40001" || code === "23505")

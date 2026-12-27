@@ -1023,6 +1023,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     if(busy || !ready || requestedAttemptId)return;
     setBusy(true);setError("");setFrozen(undefined);
     try {
+      if(outputScope)await linked.submission.verify(definitionOnly?activeWork:workflowRun?.workflowId);
       const next=await freezeSubmission();
       setFrozen(next);
       if(confirm)setConfirming(true);
@@ -1037,7 +1038,6 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     setBusy(true); setError("");
     try {
       if (!browserFirstRelease || actionRunId || practiceState?.unverifiedStart) await ensurePracticeStarted();
-      if(outputScope)await linked.submission.verify(definitionOnly?activeWork:workflowRun?.workflowId);
       const current=await freezeSubmission();
       if(!frozen)throw Error("请先查看并确认提交内容。");
       assertPreviewUnchanged(frozen,current);

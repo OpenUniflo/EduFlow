@@ -16,7 +16,11 @@ const receipt=z.strictObject({
 type Target={id:string;releaseId:string;task:PracticeTask};
 type Use={kind:"text";value:string}|{kind:"copy";workflowId:string}
   |{kind:"run";binding:unknown;runId?:string;caseId?:string;workflowId?:string;revision?:number};
-const invalid=()=>new ApiError(409,"practice_input_changed","请核对上游成果、字段和版本，工作流更换输入后需重新运行。");
+const changed="请核对上游成果、字段和版本，工作流更换输入后需重新运行。";
+const invalid=()=>new ApiError(409,"practice_input_changed",changed);
+export class UnavailableInputVersion extends ApiError {
+  constructor(){super(409,"practice_input_changed",changed);}
+}
 
 // Each submitted case must use the same pinned inputs. Resolve the versions
 // once after comparing the individual launch records, including earlier cases.
@@ -50,7 +54,8 @@ export async function checkOutputUse(db:SupabaseClient,actor:string,d:Target,inp
   if(use.kind==="run" && (!binding || !d.task.cases.some(c=>c.id===binding.caseId) ||
     (use.runId!==undefined && use.runId!==binding.runId) || (use.caseId!==undefined && use.caseId!==binding.caseId) ||
     (use.workflowId!==undefined && use.workflowId!==binding.workflowId) || (use.revision!==undefined && use.revision!==binding.revision) ||
-    Object.keys(binding.fields).length!==Object.keys(inputs).length))throw invalid();
+    Object.keys(binding.fields).length!==Object.keys(inputs).length ||
+    Object.entries(inputs).some(([field,id])=>binding.fields[field]?.snapshot!==id)))throw invalid();
   const seen=new Map<string,OutputVersion>();
   for(const [key,id] of Object.entries(inputs)){
     const link=links.find(item=>item.input===key);
@@ -58,13 +63,12 @@ export async function checkOutputUse(db:SupabaseClient,actor:string,d:Target,inp
       const result=await db.rpc("practice_outputs_for",{p_actor:actor,p_delivery:d.id,p_release:d.releaseId,p_snapshot:id});
       const rows=dataOrThrow(result.data as OutputVersion[]|null,result.error,"Verify output use");
       const row=rows?.find(item=>item.id===id);
-      if(!row)throw invalid();
+      if(!row)throw new UnavailableInputVersion();
       seen.set(id,row);
     }
     const source=seen.get(id)!;
     const body=source.body;
-    if(!body || !compatibleInput(d.task,key,body) || !link || !matchesSource(link,source,d.id) ||
-       (binding && binding.fields[key]?.snapshot!==id))throw invalid();
+    if(!body || !compatibleInput(d.task,key,body) || !link || !matchesSource(link,source,d.id))throw invalid();
     if(body.type==="workflow"){
       const workflowId=use.kind==="copy"?use.workflowId:binding?.workflowId;
       if(key!=="workflow" || workflowId!==workflowCopyId(d.id,id))throw invalid();

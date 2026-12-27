@@ -10,7 +10,7 @@ import type {OutputContext} from "../classroom/usePracticeInputs";
 
 type Props={
   d:Pick<OutputContext,"id"|"releaseId"|"task">; courseRevision?:string; owner:string; workflowId:string; inputs:Record<string,string>;
-  verify:(id:string)=>Promise<void>; disabled:boolean;
+  verify:(id:string,phase?:"launch")=>Promise<void>; disabled:boolean;
   syncHistory:(items:WorkflowRunV2[])=>void;
   selected?:PracticeRun[]; clear:(id:string)=>void;
   select:(run:WorkflowRunV2,row:PracticeRun)=>void;
@@ -126,6 +126,10 @@ export function PlatformCases({d,courseRevision,owner,workflowId,inputs,verify,d
     {canvas && current && createPortal(<div className="cw-run-workspace rf-work ef-platform-canvas" role="dialog" aria-modal="true" aria-label="运行课程案例">
       <WorkflowV2Route ownerId={owner} workflowId={workflowId} navigation={null}
         onBack={()=>show(false)} onOpen={()=>show(false)} assignmentRunLabel="选用本次运行"
+        verifyInputs={async()=>{
+          try {await verify(workflowId,"launch");}
+          catch(e){fail((e as Error).message);show(false);throw e;}
+        }}
         onAssignmentRun={id=>void accept(id)} launchContext={context} trialInput={current.input}/>
     </div>,document.body)}
   </>;

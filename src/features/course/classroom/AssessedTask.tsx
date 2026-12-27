@@ -274,8 +274,7 @@ export function AssessedTask({
     await busy("正在处理", async () => {
       if (confirm === "submit") {
         if (!wid || !artifact || artifact.workflowId!==wid || !linked.actions.canPrepareSubmit) return;
-        const {inputs,verify}=linked.submission;
-        await verify(wid);
+        const {inputs}=linked.submission;
         await verifyPreview(task,artifact,{owner,runs:historyRows,inputs,deliveryId:d.id,releaseId:d.releaseId});
         await submitDelivery(owner,d,artifact,inputs,task.submissionMode==="definition"?undefined:
           await submissionRun(artifact.caseResults ? historyRows : recent,artifact,inputs));
@@ -445,6 +444,7 @@ export function AssessedTask({
           onOpen={(id) => nav("/works/" + id)}
           focus={focus ? { nodeId: focus, graphPath: [] } : undefined}
           launchContext={sample ? { ...ctx, caseId: sample.id, workflowInput: sample.input } : undefined}
+          verifyInputs={launch ? () => linked.verifyRun(launch,"launch") : () => linked.verify(wid,"launch")}
           practice={{
             request: sample ? request : undefined,
             onFinish: finish,
@@ -531,7 +531,10 @@ export function AssessedTask({
         {d.latest && deliveryActions(d).viewOnly ? (
           <button onClick={() => nav(receiptUrl(d.id, d.latest!.id), {state:{fromReceiptButton:true}})}>查看提交</button>
         ) : (
-          <button className="rf-primary" disabled={blocked || !wid || !linked.actions.canPrepareSubmit} onClick={() => {setArtifact(undefined);confirming("submit")}}>
+          <button className="rf-primary" disabled={blocked || !wid || !linked.actions.canPrepareSubmit} onClick={() => void busy("核对提交内容",async()=>{
+            await linked.submission.verify(wid);
+            setArtifact(undefined);confirming("submit");
+          })}>
             <Send />
             {d.history.length ? "重新提交" : "提交作业"}
           </button>

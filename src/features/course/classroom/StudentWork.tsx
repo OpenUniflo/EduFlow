@@ -390,7 +390,8 @@ function TaskWorkspace({
     setBusy(true);
     setError("");
     try {
-      await ensureWorkflowId();
+      const id=await ensureWorkflowId();
+      await linked.submission.verify(id);
       setArtifact(undefined);
       setConfirm(true);
     } catch (e) {
@@ -404,8 +405,7 @@ function TaskWorkspace({
     setBusy(true);
     setError("");
     try {
-      const {inputs,verify}=linked.submission;
-      await verify(artifact.workflowId);
+      const {inputs}=linked.submission;
       await verifyPreview(task,artifact,{owner,runs,inputs,deliveryId:d.id,releaseId:d.releaseId});
       await submitDelivery(owner,d,artifact,inputs,task.submissionMode==="definition"?undefined:await submissionRun(runs,artifact,inputs));
       setConfirm(false);
@@ -453,6 +453,7 @@ function TaskWorkspace({
           onBack={leaveWorkflow}
           onOpen={(workflowId) => setActive(workflowId===active.workflowId?active:{workflowId})}
           launchContext={{ ...launch, workflowInput: sample?.input }}
+          verifyInputs={active.run ? () => linked.verifyRun(active.run!,"launch") : undefined}
           assignmentResources={sample ? (id) => (
             <LiveUsage runId={id} caseId={sample.id} launch={launch} />
           ) : undefined}

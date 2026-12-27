@@ -1,3 +1,4 @@
+import {ApiRequestError} from "@/shared/api/apiClient";
 import {bindRun,type RunBinding} from "../learningPoints/runBinding";
 import {startDelivery} from "./practiceCommands";
 import {OutputComparison,type OutputChange} from "./OutputComparison";
@@ -40,6 +41,11 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
   const [error,fail]=useState("");
   const [preview,show]=useState<{run?:RunBinding;body:OutputSnapshot;sources?:Record<string,string>;sourceVersions?:Record<string,number>;trace?:TraceRow[];version?:OutputVersion;output?:OutputDeclaration;requestId?:string}>();
   const [change,compare]=useState<OutputChange>();
+  const unavailable=linked?.unavailable;
+  useEffect(()=>{
+    if(!unavailable)return;
+    show(undefined);compare(undefined);refresh(x=>x+1);
+  },[unavailable]);
   const mounted=useRef(true);
   useEffect(()=>{
     mounted.current=true;
@@ -95,7 +101,8 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
       if(mounted.current) show({output,body,run:execution,sources:links.sources,sourceVersions:links.versions,requestId:crypto.randomUUID()});
       return;
     }
-    show({output,body,sources,requestId:crypto.randomUUID()});
+    if(linked)await linked.verifySources(sources,workflowId);
+    if(mounted.current)show({output,body,sources,requestId:crypto.randomUUID()});
   }
   function resume(item:PendingOutput) {
     const output=contract.outputs.find(o=>o.id===item.outputId);
@@ -115,7 +122,11 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
     versions.reload();show(undefined);report("成果已保存到本课程，未提交给教师。");
   }
   async function read(version:OutputVersion) {
-    const result=await classRequest<{outputs:OutputVersion[];trace?:TraceRow[]}>("outputs",{...scope,snapshot:version.id});
+    const result=await classRequest<{outputs:OutputVersion[];trace?:TraceRow[]}>("outputs",{...scope,snapshot:version.id}).catch(error=>{
+      if(mounted.current && error instanceof ApiRequestError && (error.status===403 || error.status===404))
+        linked?.expire(version.id);
+      throw error;
+    });
     const row=result.outputs.find(o=>o.id===version.id && o.digest===version.digest);
     if (!row?.body) throw Error("该版本已失效，请重新选择。");
     return {body:row.body,trace:result.trace};
@@ -162,7 +173,7 @@ function OutputPanel({owner,d,sources=d.outputSources,answer,workflowId,runs=[],
   function caseName(id?:string) {
     return task.cases?.find(c=>c.id===id)?.name;
   }
-  const list=versions.data?.outputs ?? [];
+  const list=versions.data?.outputs.filter(item=>item.id!==unavailable) ?? [];
   // A different browser cannot know whether a private run exists elsewhere.
   // Explain how to recover it without uploading draft metadata or inferring a loss.
   const missingLocal=d.started && contract.outputs.some(output=>

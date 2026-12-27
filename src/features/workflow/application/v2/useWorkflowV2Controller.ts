@@ -12,7 +12,7 @@ export const workflowApiV2: WorkflowApiV2 = browserWorkflow ? new BrowserWorkflo
 export type WorkflowRunOrigin = "current" | "history" | null;
 const terminal = new Set(["success", "failed", "cancelled", "continued"]);
 export const runSubmittedNotice = browserWorkflow ? "正在此浏览器运行。" : "运行已提交。编辑只影响下次运行。";
-export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchContext?: WorkflowLaunchContext, recovery?: WorkflowControllerRecovery, onRecoverySubmissionRejected?: (key: string) => void, initialEnvironmentRef?: string, detached = false) {
+export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchContext?: WorkflowLaunchContext, recovery?: WorkflowControllerRecovery, onRecoverySubmissionRejected?: (key: string) => void, initialEnvironmentRef?: string, detached = false, verifyInputs?:()=>Promise<void>) {
   const [definition, setDefinition] = useState(recovery?.timeline.present.definition ?? initial.definition);
   const [editor, setEditor] = useState(recovery?.timeline.present.editor ?? initial.editor);
   const edits = useRef(0);
@@ -420,7 +420,7 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
     changePreparationStage("submit");
     const attempt = pendingRunRequest.current;
     try {
-      const created: Awaited<ReturnType<WorkflowApiV2["createRun"]>> = workflowApiV2 instanceof BrowserWorkflowApi ? await workflowApiV2.createRun(activeWorkflowId, saved.revision, runInput, runEnvironment, pendingRunRequest.current.key, launchContext, variableEnvironmentRef.current ?? undefined,consent) : await workflowApiV2.createRun(activeWorkflowId, saved.revision, runInput, runEnvironment, pendingRunRequest.current.key, launchContext, variableEnvironmentRef.current ?? undefined);
+      const created: Awaited<ReturnType<WorkflowApiV2["createRun"]>> = workflowApiV2 instanceof BrowserWorkflowApi ? await workflowApiV2.createRun(activeWorkflowId, saved.revision, runInput, runEnvironment, pendingRunRequest.current.key, launchContext, variableEnvironmentRef.current ?? undefined,consent,verifyInputs) : await workflowApiV2.createRun(activeWorkflowId, saved.revision, runInput, runEnvironment, pendingRunRequest.current.key, launchContext, variableEnvironmentRef.current ?? undefined);
       pendingRunRequest.current = null; setSubmitUnknown(false);
       if (JSON.stringify(inputRef.current) === JSON.stringify(runInput)) setInputDirty(false);
       clearRunObservation("current"); setObservedRunId(created.historyExpired ? null : created.runId);
@@ -436,7 +436,9 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
   function confirmSubmission() { return operation(async () => {
     const pending = pendingRunRequest.current; if (!pending) return;
     const request = JSON.parse(pending.fingerprint) as { workflowId: string; revision: number; input: JsonValue; environmentRef: string; launchContext?: WorkflowLaunchContext; variableEnvironmentId?: string };
-    const created = await workflowApiV2.createRun(request.workflowId, request.revision, request.input, request.environmentRef, pending.key, request.launchContext, request.variableEnvironmentId);
+    const created: Awaited<ReturnType<WorkflowApiV2["createRun"]>> = workflowApiV2 instanceof BrowserWorkflowApi && request.workflowId===activeWorkflowId && sameWorkflowLaunch(launchContext,request.launchContext)
+      ? await workflowApiV2.createRun(request.workflowId, request.revision, request.input, request.environmentRef, pending.key, request.launchContext, request.variableEnvironmentId, undefined, verifyInputs)
+      : await workflowApiV2.createRun(request.workflowId, request.revision, request.input, request.environmentRef, pending.key, request.launchContext, request.variableEnvironmentId);
     if (JSON.stringify(inputRef.current) === JSON.stringify(request.input)) setInputDirty(false);
     pendingRunRequest.current = null; setSubmitUnknown(false); clearRunObservation("current"); setObservedRunId(created.historyExpired ? null : created.runId); setObservationEpoch(current => current + 1); if(created.historyExpired)setNotice("原提交的运行历史已清理；没有重复执行。");else setRunNotice({runId:created.runId,text:"已确认原提交；没有创建重复运行。"});
   }); }

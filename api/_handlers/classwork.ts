@@ -3,7 +3,7 @@ import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDec
 import {saveClassReview} from "../_lib/reviewDecision.js";
 import {allowedPracticePoints} from "../_lib/practicePlacement.js";
 import {learnerEdition} from "../_lib/platformEdition.js";
-import {checkOutputUse,submittedBindings} from "../_lib/outputOperation.js";
+import {checkOutputUse,requireInputs,submittedBindings,UnavailableInputVersion} from "../_lib/outputOperation.js";
 import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
 import {receiptReview,practiceConflict,deliveryActions} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
@@ -21,7 +21,7 @@ import { directoryContext } from "../_lib/directoryContext.js";
 import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, browserReviewPolicy, issuedTaskComplete, latestReceipts, releaseFor, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
 import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
-import { selfPort } from "../../src/features/course/learningPoints/outputContract.js";
+import { matchesSource,selfPort } from "../../src/features/course/learningPoints/outputContract.js";
 import { readOutputSnapshot,selfInputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
 import { readClassMapPage } from "../_lib/classMapPoints.js";
 import {activePointScope} from "../../src/features/course/classroom/issuedPractice.js";
@@ -713,6 +713,27 @@ export default handleApi(async (req, res) => {
       // This RPC also serves selectable upstream versions and self inputs.
       // A locked task can only replay an explicitly declared output of its own.
       const query=db.rpc("practice_outputs_for",{...scope,p_snapshot:snapshot});
+      if(req.query.bindings!==undefined){
+        if(req.query.snapshot!==undefined)throw missingOutput();
+        // One UUID or "-" per declared reference, never input names or content.
+        // The issued order and length also protect against truncated queries.
+        const refs=d.task.outputContract?.references??[];
+        const raw=parse(z.string().max(32*37-1),req.query.bindings);
+        const values=parse(z.array(z.union([uuid,z.literal("-")])).min(1).max(32),raw.split("."));
+        if(values.length!==refs.length)throw missingOutput();
+        const selected:Record<string,string>=Object.fromEntries(refs.flatMap((ref,i)=>values[i]==="-"?[]:[[ref.input,values[i]] as const]));
+        requireInputs(refs,selected);
+        const requested=[...new Set(Object.values(selected))];
+        if(!requested.length)throw missingOutput();
+        // All source deadlines are checked by the same database statement.
+        const rows=data(await query.select("id,digest,delivery_id,task_id,output_id").in("id",requested)) as
+          {id:string;digest:string;delivery_id:string;task_id:string;output_id:string}[];
+        const versions=rows.filter(row=>refs.every(ref=>selected[ref.input]!==row.id || matchesSource(ref,row,d.id)))
+          .map(({id,digest})=>({id,digest}));
+        const complete=versions.length===requested.length && requested.every(id=>versions.some(v=>v.id===id));
+        json(res,200,{verifiedBindings:versions,complete});
+        return;
+      }
       if(historyOnly){
         const declared=d.task.outputContract?.outputs.map(output=>output.id);
         if(!declared?.length)throw missingOutput();
@@ -739,11 +760,24 @@ export default handleApi(async (req, res) => {
     let body;
     try {body=readOutputSnapshot(d.task,input.outputId,input.body);}
     catch {throw new ApiError(422,"invalid_output","请检查成果字段、案例、版本及隐私信息。");}
-    await checkOutputUse(db,actor,d,input.sources??{},body.runId
-      ? {kind:"run",binding:input.run,runId:body.runId,caseId:body.caseId}
-      : body.type==="workflow" ? {kind:"copy",workflowId:(body.value as {workflowId:string}).workflowId}
-      : {kind:"text",value:String(body.value)});
-    const id=data(await db.rpc("save_linked_practice_output",{...scope,...basis,p_sources:input.sources??{},p_request:input.requestId,p_output:input.outputId,p_body:body}));
+    const request={...scope,p_sources:input.sources??{},p_request:input.requestId,p_output:input.outputId,p_body:body};
+    try {
+      await checkOutputUse(db,actor,d,request.p_sources,body.runId
+        ? {kind:"run",binding:input.run,runId:body.runId,caseId:body.caseId}
+        : body.type==="workflow" ? {kind:"copy",workflowId:(body.value as {workflowId:string}).workflowId}
+        : {kind:"text",value:String(body.value)});
+    } catch (error) {
+      if(!(error instanceof UnavailableInputVersion))throw error;
+      // A lost reply can predate expiry. Recover only the identical stored
+      // output; never run the save command without validating its inputs.
+      const previous=await db.rpc("practice_output_receipt",request);
+      if(previous.error?.code==="PGRST202")throw error;
+      const id=data(previous);
+      if(!id)throw error;
+      json(res,200,{id});
+      return;
+    }
+    const id=data(await db.rpc("save_linked_practice_output",{...request,...basis}));
     json(res,200,{id});
     return;
   }

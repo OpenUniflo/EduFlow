@@ -249,7 +249,7 @@ export type PracticeControls={
   onDirty:(value:boolean)=>void
   onSaved:()=>void
 }
-export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, navigation, launchContext, trialInput, assistantProposal, onBack, onOpen, onAssignmentRun, assignmentRunLabel, assignmentResources, reference, initialEnvironmentRef, initialFocus, forceReadOnly = false, snapshotRun, snapshotControls, onDirtyChange, historyKey }: { practice?:PracticeControls; initial: WorkflowDocumentV2; syncWarning?: boolean; ownerId: string; navigation: ReactNode; launchContext?: WorkflowLaunchContext; trialInput?:JsonValue; assistantProposal?: AssistantProposalPreview; onBack: () => void; onOpen: (id: string) => void; onAssignmentRun?: (runId: string) => void; assignmentRunLabel?:string; assignmentResources?:(runId:string)=>ReactNode; reference?: ReferenceEditorContext; initialEnvironmentRef?: string; initialFocus?: WorkflowEditorFocus; forceReadOnly?: boolean; snapshotRun?: WorkflowSnapshotRun; snapshotControls?: SnapshotControls; onDirtyChange?: (dirty: boolean) => void; historyKey?: string }) {
+export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarning, ownerId, navigation, launchContext, trialInput, assistantProposal, onBack, onOpen, onAssignmentRun, assignmentRunLabel, assignmentResources, reference, initialEnvironmentRef, initialFocus, forceReadOnly = false, snapshotRun, snapshotControls, onDirtyChange, historyKey }: { verifyInputs?:()=>Promise<void>; practice?:PracticeControls; initial: WorkflowDocumentV2; syncWarning?: boolean; ownerId: string; navigation: ReactNode; launchContext?: WorkflowLaunchContext; trialInput?:JsonValue; assistantProposal?: AssistantProposalPreview; onBack: () => void; onOpen: (id: string) => void; onAssignmentRun?: (runId: string) => void; assignmentRunLabel?:string; assignmentResources?:(runId:string)=>ReactNode; reference?: ReferenceEditorContext; initialEnvironmentRef?: string; initialFocus?: WorkflowEditorFocus; forceReadOnly?: boolean; snapshotRun?: WorkflowSnapshotRun; snapshotControls?: SnapshotControls; onDirtyChange?: (dirty: boolean) => void; historyKey?: string }) {
   const [operations, setOperations] = useState<import("../../domain/v2/types").TransformOperations>();
   useEffect(() => {
     let active = true;
@@ -265,7 +265,7 @@ export function LiveWorkflowEditor({ practice, initial, syncWarning, ownerId, na
   const tools: WorkspaceContext = reference || detached ? {} : workspace;
   const [sessionRecovery] = useState(() => detached ? undefined : peekWorkflowSessionRecovery(ownerId, initial.definition.workflowId));
   const rejectRecoverySubmission = useCallback((key: string) => rejectRecoveredWorkflowSubmission(ownerId, initial.definition.workflowId, key), [ownerId, initial.definition.workflowId]);
-  const rootController = useWorkflowV2Controller(initial, launchContext, sessionRecovery?.controller, rejectRecoverySubmission, initialEnvironmentRef, detached);
+  const rootController = useWorkflowV2Controller(initial, launchContext, sessionRecovery?.controller, rejectRecoverySubmission, initialEnvironmentRef, detached, verifyInputs);
   const suppliedInput = trialInput === undefined ? launchContext?.workflowInput : trialInput;
   const callerInputKey = suppliedInput === undefined ? "" : JSON.stringify(suppliedInput);
   const callerInputReadOnly = callerInputKey !== "";

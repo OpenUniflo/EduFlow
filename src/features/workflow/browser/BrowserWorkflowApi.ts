@@ -1047,12 +1047,12 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     return {models,plan:{...plan,signature:Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("")}};
   }
 
-  async createRun(id: string, revision: number, input: JsonValue, environmentRef: string, key: string, launchContext?: WorkflowLaunchContext, variableEnvironmentId?: string, consent?:string) {
+  async createRun(id: string, revision: number, input: JsonValue, environmentRef: string, key: string, launchContext?: WorkflowLaunchContext, variableEnvironmentId?: string, consent?:string, verifyInputs?:()=>Promise<void>) {
     const account = await owner();
     const snapshot = await this.get(id, revision);
     const workspace = await read(account);
     const definitions = freezeReferences(workspace, snapshot.definition);
-    return this.launchSnapshot(account, workspace, snapshot, definitions, id, input, environmentRef, key, launchContext, variableEnvironmentId, consent);
+    return this.launchSnapshot(account, workspace, snapshot, definitions, id, input, environmentRef, key, launchContext, variableEnvironmentId, consent, verifyInputs);
   }
 
   async trialSnapshot(snapshot: WorkflowDocumentV2, references: WorkflowDefinitionV2[], input: JsonValue) {
@@ -1065,14 +1065,31 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
 
   private async launchSnapshot(account: string, workspace: AccountData, snapshot: WorkflowDocumentV2,
     definitions: Record<string, WorkflowDefinitionV2>, id: string, input: JsonValue, environmentRef: string,
-    key: string, launchContext?: WorkflowLaunchContext, variableEnvironmentId?: string, consent?:string) {
+    key: string, launchContext?: WorkflowLaunchContext, variableEnvironmentId?: string, consent?:string, verifyInputs?:()=>Promise<void>) {
     const revision = snapshot.definition.revision;
+    const linked=Object.keys(launchContext?.outputInputs??{}).length>0;
+    if(linked){
+      const prior=Object.values(workspace.runs).find(entry=>entry.key===key)?.run;
+      if(prior){
+        if(prior.workflowId!==id || prior.revision!==revision || !sameWorkflowLaunch(prior.launchContext,launchContext))
+          throw requestError(409,"INPUT_CHANGED","原请求的作品或引用版本已变化，请回到实践任务核对。");
+        return {runId:prior.runId,revision,status:prior.status};
+      }
+      if(!verifyInputs)throw requestError(409,"INPUT_CHANGED","请回到实践任务核对引用版本后再运行。");
+    }
     const {checkBrowserWorkflow} = await import("./executeBrowserWorkflow");
     const {models,plan}=await this.preparePlan(account,snapshot.definition,definitions,input);
     checkBrowserWorkflow(snapshot.definition, undefined, { definitions, tools: (await this.tools()).items, models });
     const {approveRun}=await import("./runConsent");
     const approval=await approveRun(plan,consent);
     if(!approval || await owner()!==account)throw requestError(422,"CANCELLED","已取消，本次未启动。");
+    // The consent dialog may have stayed open after an input expired.
+    // Only the original course scope can revalidate these bindings.
+    if(linked && verifyInputs){
+      try {await verifyInputs();}
+      catch(error){throw requestError(409,"INPUT_CHANGED",error instanceof Error?error.message:"请重新核对引用版本。");}
+      if(await owner()!==account)throw requestError(409,"CANCELLED","账号已切换，本次未启动。");
+    }
     await pinFiles(input);
     const inputReuse = browserRunInput(input, [...Object.values(models).map(model => model.key ?? ""), ...browserToolCredentialValues(account)]);
     const variables = workspace.configuration;

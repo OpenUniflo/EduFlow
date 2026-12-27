@@ -28,6 +28,7 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
   const retained=useRef<InputState|undefined>(undefined);
   const selected=useMemo(()=>state?.key===identity && !d?.blocked ? state.selected : {},[state,identity,d?.blocked]);
   const [error,fail]=useState("");
+  const [unavailable,rejectVersion]=useState<string>();
   const generation=useRef(0);
   const scope=useMemo(()=>outputParams(d?.id??"",d?.releaseId??"",d?.platform),[d?.id,d?.releaseId,d?.platform]);
   useEffect(()=>()=>{retained.current=undefined;},[identity,d?.blocked]);
@@ -95,31 +96,74 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
   const {run:{missing,allowed},submitted,receipt}=actions;
   // A response may arrive after the learner selected another version or
   // switched deliveries. Only remove the exact failed selection.
-  function expire(name:string,version:string){
+  function expire(version:string){
     const current=retained.current;
-    if(current?.key!==identity || current.selected[name]?.version.id!==version)return;
-    const next={...current.selected};delete next[name];store(next);
+    if(current?.key!==identity)return;
+    rejectVersion(version);
+    const keep=Object.entries(current.selected).filter(([,item])=>item.version.id!==version);
+    if(keep.length!==Object.keys(current.selected).length)store(Object.fromEntries(keep));
   }
-  async function verify(workflowId?:string,submission=false) {
+  async function verifyBindings(sources:Record<string,string>){
+    const ids=[...new Set(Object.values(sources))];
+    const bindings=links?.map(ref=>Object.prototype.hasOwnProperty.call(sources,ref.input)?sources[ref.input]:"-").join(".");
+    if(!bindings)throw Error("请重新核对输入要求。");
+    const result=await classRequest<{verifiedBindings:{id:string;digest:string}[];complete:boolean}>(
+      "outputs",{...scope,bindings}
+    ).catch(error=>{
+      if(error instanceof ApiRequestError && (error.status===403 || error.status===404))ids.forEach(expire);
+      throw error;
+    });
+    // A previous service may ignore the new parameter and return an ordinary
+    // list. That response cannot authorize a run, even if all IDs are present.
+    if(!Array.isArray(result?.verifiedBindings) || typeof result.complete!=="boolean")
+      throw Error("暂时无法一起核对引用版本，请刷新页面后再运行。");
+    const checked=new Map(result.verifiedBindings.map(v=>[v.id,v.digest]));
+    const missing=ids.filter(id=>!checked.has(id));
+    if(!result.complete || checked.size!==ids.length || missing.length){
+      missing.forEach(expire);
+      throw Error("所选成果已失效或无法访问，请重新选择。");
+    }
+    return checked;
+  }
+  async function verifySources(sources:Record<string,string>,workflowId?:string,launch=false) {
     if(!d || d.blocked)throw Error("当前任务不可用，请重新进入。");
-    if(!(submission?receipt.allowed:allowed)) throw Error("请先选择必需的上游成果。");
-    for(const [name,item] of Object.entries(submission?submitted:selected)) {
+    const bindings=launch && Object.keys(sources).length ? await verifyBindings(sources) : undefined;
+    const checked=new Map<string,{outputs:OutputVersion[]}>();
+    for(const [name,id] of Object.entries(sources)) {
+      const item=selected[name];
+      if(item?.version.id!==id) throw Error("引用版本已变更，请重新选择。");
       if(item.body.type==="workflow" && workflowCopyId(d.id,item.version.id)!==workflowId)
         throw Error("当前作品与选中的工作流成果不一致，请重新选用或取消引用。");
-      const result=await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:item.version.id}).catch(error=>{
+      const link=links?.find(l=>l.input===name);
+      if(bindings){
+        if(!link || !matchesSource(link,item.version,d.id) || !compatibleInput(d.task,name,item.body) ||
+            bindings.get(id)!==item.version.digest){
+          expire(id);
+          throw Error("上游成果已失效，请重新选择。");
+        }
+        continue;
+      }
+      const result=checked.get(id)??await classRequest<{outputs:OutputVersion[]}>("outputs",{...scope,snapshot:id}).catch(error=>{
         if(error instanceof ApiRequestError && (error.status===404 || error.status===403)){
-          expire(name,item.version.id);
+          expire(item.version.id);
           throw Error("所选成果已失效或无法访问，请重新选择。");
         }
         throw error;
       });
-      const link=links?.find(l=>l.input===name);
+      checked.set(id,result);
       if(!link || !result.outputs.some(o=>o.id===item.version.id && o.digest===item.version.digest &&
         matchesSource(link,o,d.id) && o.body && compatibleInput(d.task,name,o.body) && sameInput(o.body.value,item.body.value))){
-        expire(name,item.version.id);
+        expire(item.version.id);
         throw Error("上游成果已失效，请重新选择。");
       }
     }
+    if(Object.entries(sources).some(([name,id])=>retained.current?.key!==identity || retained.current.selected[name]?.version.id!==id))
+      throw Error("引用版本已变更，请重新核对。");
+  }
+  async function verify(workflowId?:string,phase?:"submission"|"launch") {
+    const submission=phase==="submission";
+    if(!(submission?receipt.allowed:allowed)) throw Error("请先选择必需的上游成果。");
+    await verifySources(identifiers(submission?submitted:selected),workflowId,phase==="launch");
   }
   const inputs=identifiers(selected);
   const context=d && {courseId:d.task.courseId,assignmentId:d.task.id,workflowTemplateId:d.task.workflowTemplateId,
@@ -127,7 +171,7 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
   function matches(run:CaseLaunch) {
     return !!d && !d.blocked && owner===run.owner && sameWorkflowLaunch(context,run.context);
   }
-  async function verifyRun(run:CaseLaunch) {
+  async function verifyRun(run:CaseLaunch,phase?:"launch") {
     if(!matches(run))throw Error("任务或引用版本已变更，请重新运行。");
     for(const sample of run.cases){
       const input=sample.input;
@@ -135,7 +179,7 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
         item.body.type!=="workflow" && (!input || typeof input!=="object" || Array.isArray(input) ||
           !sameInput(input[field],item.body.value))))throw Error("案例与引用版本不一致，请重新选择。");
     }
-    await verify(run.workflowId);
+    await verify(run.workflowId,phase);
     if(signature!=="[]" && (retained.current?.key!==identity ||
       !sameInput(identifiers(retained.current.selected),run.context.outputInputs)))
       throw Error("引用版本已变更，请重新运行。");
@@ -158,7 +202,7 @@ export function usePracticeInputs<T extends OutputContext|undefined>(owner:strin
   const submission={
     selected:submitted,missing:receipt.missing,
     inputs:identifiers(submitted),
-    verify:(workflowId?:string)=>verify(workflowId,true),
+    verify:(workflowId?:string)=>verify(workflowId,"submission"),
   };
-  return {actions,selected,inputs,missing,verify,prepareRun,verifyRun,matches,submission,effective:effective as T,select,clear,error};
+  return {actions,selected,inputs,missing,verify,verifySources,prepareRun,verifyRun,matches,submission,effective:effective as T,select,clear,error,expire,unavailable};
 }
