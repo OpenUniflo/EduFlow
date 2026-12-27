@@ -1,6 +1,7 @@
 import type { UserAssignmentState, UserCourseState, UserMaterialState } from "@/features/course/types";
 import type { LearningProgressRepository, MaterialReadingWrite } from "./LearningProgressRepository";
 import { apiRequest } from "@/shared/api/apiClient";
+import { localActivity, observedActivity } from "./courseActivity";
 import { RecoverableWriteQueue } from "@/shared/api/RecoverableWriteQueue";
 
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
@@ -24,6 +25,28 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
   // While saves are queued, keep their last acknowledged position. A
   // rejected save must not leave the course joined in the browser either.
   private readonly pendingReadings = new Map<string, { confirmed: UserCourseState }>();
+
+  private readonly activities = new Map<string, { observed: string; current: string; pending: number; visit?: MaterialReadingWrite["visit"] }>();
+
+  // Capture the original version at the gesture. Only success in this same
+  // queue may advance it. Refreshes and other tabs do not rebase pending work.
+  private queueActivity(courseId: string, observed: string, visit?: MaterialReadingWrite["visit"]) {
+    const previous = this.activities.get(courseId);
+    const activity = previous && !visit && [previous.observed, previous.current].includes(observed)
+      ? previous : { observed, current: observed, pending: 0, visit };
+    activity.pending++;
+    this.activities.set(courseId, activity);
+    return {
+      get current() { return visit?.activityVersion ?? activity.current; },
+      set current(version: string) {
+        activity.current = version;
+        if (visit) visit.activityVersion = version;
+      },
+      release: () => {
+        if (--activity.pending === 0 && this.activities.get(courseId) === activity) this.activities.delete(courseId);
+      },
+    };
+  }
 
   async prepareRefresh() {
     const before = new Map(this.localChanges);
@@ -58,8 +81,9 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     const previous = new Map(this.states);
     this.states.clear();
     for (const courseId of courseIds) {
-      const state = incoming.get(courseId) ?? {
-        userId, courseId, isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: now()
+      const row = incoming.get(courseId);
+      const state = row ? { ...row, activityVersion: observedActivity(row) } : {
+        userId, courseId, isActive: false, activityVersion: "none", assignmentStates: {}, materialStates: {}, updatedAt: now()
       };
       const local = previous.get(courseId);
       const change = this.localChanges.get(courseId);
@@ -69,7 +93,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
         const material = before.get(courseId)?.material !== change?.material
           ? { recentLessonId: local.recentLessonId, materialStates: local.materialStates } : {};
         this.states.set(courseId, structuredClone({ ...state, ...material,
-          isActive: local.isActive, updatedAt: local.updatedAt }));
+          isActive: local.isActive, updatedAt: local.updatedAt, activityVersion: local.activityVersion }));
       } else {
         this.states.set(courseId, structuredClone(state));
       }
@@ -80,7 +104,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
   getCourseState(userId: string, courseId: string) {
     const existing = this.states.get(courseId);
     if (existing?.userId===userId) return existing;
-    const initial: UserCourseState = { userId, courseId, isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: now() };
+    const initial: UserCourseState = { userId, courseId, isActive: false, activityVersion: "none", assignmentStates: {}, materialStates: {}, updatedAt: now() };
     if(!this.owner || this.owner===userId) this.states.set(courseId, initial);
     return initial;
   }
@@ -102,6 +126,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     if (this.owner ? userId !== this.owner : this.session > 0) return;
     this.owner = userId;
     const current = this.getCourseState(userId, courseId);
+    const activity = this.queueActivity(courseId, write?.visit?.activityVersion ?? observedActivity(current), write?.visit);
     const updatedAt = now();
     const patch = structuredClone({ ...update, materialId, updatedAt: update.updatedAt ?? updatedAt });
     const apply = (base: UserCourseState): UserCourseState => ({
@@ -120,13 +145,14 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
       try {
         if (owner) {
           const saved = await updateAccountData<Record<string, UserCourseState>>(owner, "learning-progress", states => ({
-            ...states, [courseId]: apply(states?.[courseId] ?? current),
+            ...states, [courseId]: localActivity(states?.[courseId], owner, courseId, activity.current, true,
+              { lessonId, patch, total: write?.visit?.segmentCount }),
           }));
           pending.confirmed = saved[courseId];
         } else {
           const { state } = await apiRequest<{state: UserCourseState & {revision?: string}}>("/api/progress", {
             method: "PUT", body: JSON.stringify({
-              userId, courseId, revision: write?.revision, isActive: true, recentLessonId: lessonId,
+              userId, courseId, revision: write?.revision, activityVersion: activity.current, isActive: true, recentLessonId: lessonId,
               assignmentStates: {}, materialStates: { [materialId]: patch },
             }),
           });
@@ -134,19 +160,21 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
           if (state?.userId !== userId || state.courseId !== courseId || material?.materialId !== materialId ||
               (write && state.revision !== write.revision)) throw new Error("阅读位置未确认，请重新打开课程。");
           pending.confirmed = {
-            ...pending.confirmed, isActive: state.isActive, updatedAt: state.updatedAt, recentLessonId: state.recentLessonId,
+            ...pending.confirmed, activityVersion: state.activityVersion, isActive: state.isActive, updatedAt: state.updatedAt, recentLessonId: state.recentLessonId,
             materialStates: { ...pending.confirmed.materialStates, [materialId]: material },
           };
         }
+        activity.current = observedActivity(pending.confirmed);
       } catch (error) {
         failure = error;
         throw error;
       } finally {
+        activity.release();
         if (session === this.session && this.owner === userId && this.localChanges.get(courseId)?.material === version) {
           this.pendingReadings.delete(courseId);
           const latest = this.states.get(courseId);
-          const {isActive, updatedAt, recentLessonId, materialStates} = pending.confirmed;
-          if (latest) this.states.set(courseId, { ...latest, isActive, updatedAt, recentLessonId, materialStates });
+          const {isActive, updatedAt, recentLessonId, materialStates, activityVersion} = pending.confirmed;
+          if (latest) this.states.set(courseId, { ...latest, isActive, updatedAt, recentLessonId, materialStates, activityVersion });
           this.emit();
           write?.report(failure);
         }
@@ -171,6 +199,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     this.writes.cancel();
     this.localChanges.clear();
     this.pendingReadings.clear();
+    this.activities.clear();
     this.states.clear();
     this.emit();
   }
@@ -180,31 +209,29 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     const version = this.localChanges.get(courseId)?.material;
     const browser = this.browserAccount;
     const userId = this.owner;
+    const activity = this.queueActivity(courseId, observedActivity(this.states.get(courseId)));
     const state = await this.writes.run(async () => {
       if (browser) {
         const current = this.getCourseState(browser, courseId);
         const updated = await updateAccountData<Record<string, UserCourseState>>(browser, "learning-progress", (states) => ({
           ...states,
-          [courseId]: {
-            ...(states?.[courseId] ?? current),
-            readingResults: current.readingResults,
-            assignmentStates: current.assignmentStates,
-            isActive: action === "activate-course",
-            updatedAt: now(),
-          },
+          [courseId]: { ...localActivity(states?.[courseId], browser, courseId, activity.current, action === "activate-course"),
+            readingResults: current.readingResults, assignmentStates: current.assignmentStates },
         }));
+        activity.current = observedActivity(updated[courseId]);
         return updated[courseId];
       }
       const result = await apiRequest<{ state: UserCourseState }>("/api/progress", {
-        method: "POST", body: JSON.stringify({ action, courseId, expectedUserId: userId }),
+        method: "POST", body: JSON.stringify({ action, courseId, expectedUserId: userId, activityVersion: activity.current }),
       });
+      if (result.state?.userId === userId && result.state.courseId === courseId) activity.current = observedActivity(result.state);
       return result.state;
-    });
+    }).finally(activity.release);
     if (!state || this.session !== session || (this.owner && state.userId !== this.owner))
       throw new Error("账号已切换，请重新打开课程。");
     if (state.courseId !== courseId) throw new Error("课程与请求不匹配，请重新打开课程。");
     const pending = this.pendingReadings.get(courseId);
-    if (pending) pending.confirmed = { ...pending.confirmed, isActive: state.isActive, updatedAt: state.updatedAt };
+    if (pending) pending.confirmed = { ...pending.confirmed, isActive: state.isActive, updatedAt: state.updatedAt, activityVersion: state.activityVersion };
     const current = this.states.get(courseId);
     if (current && this.localChanges.get(courseId)?.material !== version) return structuredClone(current);
     const merged = {

@@ -1,7 +1,7 @@
 import {pointTimeLabel} from "./courseRelease";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
-import {browserFirstRelease} from "@/shared/browser/release";
+import { useLearningLaunch } from "@/features/learning/progress/useLearningLaunch";
 import {applicationServices,refreshLearnerState} from "@/app/services/applicationServices";
 import {EduFlowAssistant} from "@/features/assistant/components/EduFlowAssistant";
 import {coursePresentationContext} from "@/features/assistant/presentationContext";
@@ -40,6 +40,7 @@ import {PracticeRouteNext} from "../PracticeNextLinks";
 export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeData;session:MockSession|null}){
   const courseId=runtime.course.id;
   const owner=session?.userId;
+  const launch = useLearningLaunch(owner);
   const [params,setParams]=useSearchParams();
   const location=useLocation();
   const {chapterId}=useParams();
@@ -122,16 +123,10 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     if(!point || login() || !owner)return;
     const segmentId=point.materials.find(m=>m.id===id)?.segments?.[0]?.id??courseState?.materialStates[id]?.recentSegmentId;
     setFailure(undefined);
-    if(state?.wait!=="prerequisite"){
-      try{
-        await applicationServices.learnerStateService.startMaterial(courseId,id,point.id,runtime.revision,owner,segmentId);
-        if(!browserFirstRelease)await refreshLearnerState(owner);
-      }catch (error) {
-        setFailure({id:point.id,message:readingFailure(error, "open").message});
-        return;
-      }
-    }
-    navigate(buildMaterialDeepLink({courseId,materialId:id,segmentId,edition:runtime.revision}),{state:{returnTo}});
+    const to=buildMaterialDeepLink({courseId,materialId:id,segmentId,edition:runtime.revision});
+    if(state?.wait==="prerequisite") navigate(to,{state:{returnTo}});
+    else await launch({courseId,materialId:id,nodeId:point.id,revision:runtime.revision,segmentId,to,returnTo,
+      onError:error=>setFailure({id:point.id,message:readingFailure(error, "open").message})});
   }
   const focus=point?{knowledgeId:point.id,chapterId:selection.chapterId,
     lessonId:selection.selected?.lessonId,positionId:selection.selected?.positionId}:{};

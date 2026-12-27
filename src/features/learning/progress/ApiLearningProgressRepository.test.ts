@@ -15,7 +15,7 @@ function acknowledgedReading(_url: string, request: { body: string }) {
   const materialId = Object.keys(materialStates)[0];
   const { recentSegmentId, viewedSegmentIds } = materialStates[materialId];
   const updatedAt = "2026-12-01T00:00:00.000Z";
-  return { state: { userId, courseId, revision: "v1", recentLessonId, isActive: true,
+  return { state: { userId, courseId, activityVersion: "saved-" + materialId, revision: "v1", recentLessonId, isActive: true,
     materialStates: { [materialId]: { materialId, recentSegmentId, viewedSegmentIds, completedSegmentIds: [],
       progress: viewedSegmentIds.length * 10, updatedAt } }, assignmentStates: {}, updatedAt } };
 }
@@ -28,15 +28,17 @@ describe("ApiLearningProgressRepository write queue", () => {
     repository.hydrate("user-1", ["active", "placeholder"], [{ userId: "user-1", courseId: "active", isActive: true, assignmentStates: {}, materialStates: {}, updatedAt: "2026" }]);
     expect(repository.getCourseState("user-1", "active").isActive).toBe(true);
     expect(repository.getCourseState("user-1", "placeholder").isActive).toBe(false);
+    expect(repository.getCourseState("user-1", "placeholder").activityVersion).toBe("none");
+    expect(repository.getCourseState("user-1", "active").activityVersion).toBe("initial");
   });
 
   it("activates and deactivates membership without clearing hydrated progress", async () => {
     const repository = new ApiLearningProgressRepository();
     repository.hydrate("user-1", ["course-1"], [{ userId: "user-1", courseId: "course-1", isActive: true, assignmentStates: { assignment: { assignmentId: "assignment", status: "accepted" } }, materialStates: {}, updatedAt: "before" }]);
-    apiRequestMock.mockResolvedValueOnce({ state: { userId: "user-1", courseId: "course-1", isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: "after" } });
+    apiRequestMock.mockResolvedValueOnce({ state: { userId: "user-1", courseId: "course-1", isActive: false, assignmentStates: {}, materialStates: {}, updatedAt: "after", activityVersion:"left" } });
     await repository.deactivateCourse("course-1");
     expect(repository.getCourseState("user-1", "course-1")).toMatchObject({ isActive: false, assignmentStates: { assignment: { status: "accepted" } } });
-    expect(JSON.parse(apiRequestMock.mock.calls[0][1].body)).toEqual({ action: "deactivate-course", courseId: "course-1", expectedUserId:"user-1" });
+    expect(JSON.parse(apiRequestMock.mock.calls[0][1].body)).toEqual({ action: "deactivate-course", courseId: "course-1", expectedUserId:"user-1", activityVersion:"initial" });
   });
 
   it("keeps successful writes in enqueue order", async () => {
@@ -48,6 +50,7 @@ describe("ApiLearningProgressRepository write queue", () => {
 
     await expect(repository.flush()).resolves.toBeUndefined();
     expect(apiRequestMock).toHaveBeenCalledTimes(2);
+    expect(apiRequestMock.mock.calls.map(([,request])=>JSON.parse(request.body).activityVersion)).toEqual(["none","saved-material-a"]);
     expect(JSON.parse(apiRequestMock.mock.calls[0][1].body).materialStates).toHaveProperty("material-a");
     expect(JSON.parse(apiRequestMock.mock.calls[1][1].body).materialStates).toHaveProperty("material-b");
     expect(Object.keys(JSON.parse(apiRequestMock.mock.calls[1][1].body).materialStates)).toEqual(["material-b"]);
@@ -122,7 +125,7 @@ describe("course membership and learning in a single session", () => {
       order.push(request.method);
       if (order.length === 1) await first;
       stored = request.method === "PUT" || JSON.parse(request.body).action === "activate-course";
-      return request.method === "PUT" ? acknowledgedReading(_url,request) : { state: { ...initial, isActive: stored } };
+      return request.method === "PUT" ? acknowledgedReading(_url,request) : { state: { ...initial, isActive: stored, activityVersion:"after-membership" } };
     });
     return { repository, order, release, active: () => stored };
   }
@@ -138,6 +141,7 @@ describe("course membership and learning in a single session", () => {
     await leaving;
     await repository.flush();
     expect(order).toEqual(["PUT", "POST"]);
+    expect(JSON.parse(apiRequestMock.mock.calls[1][1].body).activityVersion).toBe("saved-chapter");
     expect(active()).toBe(false);
     expect(repository.getCourseState("one", "c")).toMatchObject({
       isActive: false, materialStates: { chapter: { progress: 20 } },
@@ -157,7 +161,7 @@ describe("course membership and learning in a single session", () => {
     await repository.flush();
     expect(order).toEqual(["POST", "PUT"]);
     expect(report).toHaveBeenCalledWith(undefined);
-    expect(JSON.parse(apiRequestMock.mock.calls[1][1].body)).toMatchObject({ userId: "one", revision: "v1" });
+    expect(JSON.parse(apiRequestMock.mock.calls[1][1].body)).toMatchObject({ userId: "one", revision: "v1", activityVersion: "after-membership" });
     expect(active()).toBe(true);
     expect(repository.getCourseState("one", "c")).toMatchObject({
       isActive: true, recentLessonId: "recent", materialStates: { chapter: { progress: 30 } },

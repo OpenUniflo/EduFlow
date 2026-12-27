@@ -74,12 +74,14 @@ describe("Authenticated learner refresh", () => {
     const pending = delayedRead();
     const older = refreshLearnerState("learner");
     await pending.ready;
+    request.mockResolvedValueOnce({ state: { ...progress("learning").courseStates[0], isActive: true,
+      activityVersion:"after-reading", materialStates:{article:{materialId:"article",progress:45}} } });
     courses.updateMaterialState("learner","course","article",{progress:45});
     await (courses as ApiLearningProgressRepository).flush();
     pending.finish(progress("mastered"));
     await older;
     expect(courses.getCourseState("learner","course")).toMatchObject({
-      isActive: true, materialStates: { article: { progress: 45 } },
+      isActive: true, activityVersion:"after-reading", materialStates: { article: { progress: 45 } },
       assignmentStates: { work: { status: "accepted" } }
     });
     expect(knowledge.getUserKnowledge("learner")).toEqual(progress("mastered").userKnowledge);
@@ -89,12 +91,12 @@ describe("Authenticated learner refresh", () => {
     const pending = delayedRead();
     const older = refreshLearnerState("learner");
     await pending.ready;
-    request.mockResolvedValueOnce({ state: { ...progress("learning").courseStates[0], isActive: true } });
+    request.mockResolvedValueOnce({ state: { ...progress("learning").courseStates[0], isActive: true, activityVersion:"after-joining" } });
     await courses.activateCourse("course");
     pending.finish(progress("mastered"));
     await older;
     expect(courses.getCourseState("learner","course")).toMatchObject({
-      isActive: true, materialStates: { article: { progress: 35 } }, assignmentStates: { work: { status: "accepted" } }
+      isActive: true, activityVersion:"after-joining", materialStates: { article: { progress: 35 } }, assignmentStates: { work: { status: "accepted" } }
     });
   });
 });

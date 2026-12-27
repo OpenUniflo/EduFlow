@@ -13,7 +13,7 @@ import { PlatformReferenceReview } from "../authoring/PlatformReferenceReview";
 import {createDraftWriter} from "../authoring/draftWriter";
 import { PublishPanel } from "../classroom/PublishPanel";
 import "../classroom/classroom.css";
-import { browserFirstRelease } from "@/shared/browser/release";
+import { useLearningLaunch } from "@/features/learning/progress/useLearningLaunch";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { PlanningNavigationGuard } from '../capability/PlanningNavigationGuard';
 import { coursePresentationContext } from '@/features/assistant/presentationContext';
@@ -37,7 +37,7 @@ import { buildCourseGraphData, type CourseRuntimeData } from "@/features/course/
 import { auditCourseAssetCoverage, courseAssetCoverageLabel } from "@/features/course/runtime/courseAssetCoverage";
 import { useOptionalUserCourseState } from "@/features/learning/progress/progressService";
 import type { AssignmentContext, CourseAssignment, CourseChapterProjection, CourseSkillTreeNode } from "@/features/course/types";
-import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
+import { applicationServices } from "@/app/services/applicationServices";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { readingFailure } from "@/features/material/pages/readingPersistence";
 import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
@@ -75,6 +75,7 @@ export function CourseStudioPage(props: CourseGraphPageProps) {
 }
 function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider, microLearningProvider }: CourseGraphPageProps) {
   const navigate = useNavigate();
+  const launch = useLearningLaunch(session?.userId);
   const location = useLocation();
   const { courseId = "", chapterId: routeChapterId } = useParams();
   const authority=useAuthoringAccess();
@@ -319,14 +320,9 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   async function launchMaterialLearning(nodeId:string,materialId:string) {
     if(!runtime || personalDraftPreview)return;
     if(executionEnabled && session && courseSkillTreeNodes.find(node=>node.id===nodeId)?.status !== "locked") {
-      try {
-        await applicationServices.learnerStateService.startMaterial(runtime.course.id,materialId,nodeId,runtime.revision,session.userId,
-          selectedNode?.materialContexts.find(context => context.materialId === materialId)?.primarySegmentId);
-        if (!browserFirstRelease) await refreshLearnerState(session.userId);
-      } catch (error) {
-        setDesignActionNotice(readingFailure(error, "open").message);
-        return;
-      }
+      return launch({ courseId:runtime.course.id, materialId, nodeId, revision:runtime.revision,
+        segmentId:selectedNode?.materialContexts.find(context => context.materialId === materialId)?.primarySegmentId,
+        to:materialLink(materialId), onError:error=>setDesignActionNotice(readingFailure(error, "open").message) });
     }
     navigate(materialLink(materialId));
   }

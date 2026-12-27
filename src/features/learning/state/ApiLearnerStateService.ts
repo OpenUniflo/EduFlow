@@ -52,15 +52,16 @@ export type LearnerStateRefresher = (userId: string) => Promise<void>;
 
 type DisplayedPractice = { courseRevision?: string; expectedUserId: string };
 
+type OpenMaterialResult = { status: string; activityVersion?: string; changed: boolean };
 export class ApiLearnerStateService {
   constructor(private readonly refreshLearnerState: LearnerStateRefresher = async () => undefined, private readonly browser?: {
-    startMaterial(courseId: string, expectedUserId?: string): Promise<{ status: string }>;
+    startMaterial(courseId: string, expectedUserId?: string): Promise<OpenMaterialResult>;
     getNavigation(courseId: string): Promise<NavigationDecision>;
     inspectNavigation?(courseId:string):Promise<NavigationPlan>;
   }) {}
-  startMaterial(courseId: string, materialId: string, nodeId: string, revision: string, expectedUserId: string, segmentId?: string) {
-    return this.browser?.startMaterial(courseId, expectedUserId) ?? apiRequest<{ status: string }>("/api/learning", {
-      method: "POST", body: JSON.stringify({ action: "start-material", courseId, materialId, nodeId, revision, expectedUserId, segmentId }),
+  startMaterial(courseId: string, materialId: string, nodeId: string, revision: string, expectedUserId: string, segmentId?: string, activityVersion?: string) {
+    return this.browser?.startMaterial(courseId, expectedUserId) ?? apiRequest<OpenMaterialResult>("/api/learning", {
+      method: "POST", body: JSON.stringify({ action: "start-material", courseId, materialId, nodeId, revision, expectedUserId, segmentId, activityVersion }),
     });
   }
   startAssignment(courseId: string, assignmentId: string, actionRunId?: string, conversation = false, repeatAttemptId?: string, displayed?: DisplayedPractice) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", ...displayed, courseId, assignmentId, actionRunId, conversation, ...(repeatAttemptId ? { repeatAttemptId } : {}) }) }); }

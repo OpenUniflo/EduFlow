@@ -17,7 +17,8 @@ import { MaterialOutline } from "@/features/material/reader/MaterialOutline";
 import { MaterialRenderer } from "@/features/material/reader/MaterialRenderer";
 import { useMaterialReaderState } from "@/features/material/reader/useMaterialReaderState";
 import { updateMaterialReadingState, useOptionalUserCourseState } from "@/features/learning/progress/progressService";
-import { applicationServices } from "@/app/services/applicationServices";
+import { applicationServices, captureLearnerSession, refreshCourseActivity } from "@/app/services/applicationServices";
+import { observedActivity } from "@/features/learning/progress/courseActivity";
 import type { Material, UserCourseState, UserMaterialState } from "@/features/course/types";
 import { sortMaterialSegments } from "@/features/material/materialOrdering";
 import { canDesignCourse } from "@/features/auth/capabilities";
@@ -63,6 +64,31 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
   const [visiblePdfSegment, setVisiblePdfSegment] = useState<string>();
   const [readingProblem, setReadingProblem] = useState<ReturnType<typeof readingFailure>>();
   const [retryReading, setRetryReading] = useState(0);
+  const [merge, setMerge] = useState<{ version: string; active: boolean }>();
+  const readingVisit = useRef({
+    activityVersion: typeof location.state?.activityVersion === "string"
+      ? location.state.activityVersion : observedActivity(userState),
+    segmentCount: material.segments.length,
+  });
+  const mergeCheck = useRef(0);
+  useLayoutEffect(() => () => { mergeCheck.current++; }, []);
+
+  async function checkProgress() {
+    if (!session) return;
+    const current = captureLearnerSession(session.userId);
+    const check = ++mergeCheck.current;
+    try {
+      await refreshCourseActivity(session.userId);
+      if (current() && check === mergeCheck.current) {
+        const state = applicationServices.learningProgressRepository.getCourseState(session.userId, runtime.course.id);
+        setMerge({ version: observedActivity(state), active: state.isActive });
+      }
+    } catch {
+      if (current() && check === mergeCheck.current) setReadingProblem({
+        message: "暂时无法核对阅读进度，本页记录已保留。", retry: false, conflict: true,
+      });
+    }
+  }
   const viewedSegmentIdsRef = useRef(new Set(savedState?.viewedSegmentIds ?? savedState?.completedSegmentIds ?? []));
 
   const replaceSegmentQuery = useCallback((segmentId: string) => {
@@ -120,17 +146,21 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
         !canPersistReading(runtime.course.lifecycle, experience, Boolean(draftState), material.id)) return;
     if (material.type === "pdf" && visiblePdfSegment !== reader.activeSegmentId) return;
     viewedSegmentIdsRef.current.add(reader.activeSegmentId);
+    const current = captureLearnerSession(session.userId);
     let live = true;
     const cancel = scheduleReadingSave(() => {
+      if (!live || !current()) return;
       const viewedSegmentIds = orderedSegments.map((segment) => segment.id).filter((id) => viewedSegmentIdsRef.current.has(id));
       updateMaterialReadingState(session.userId, runtime.course.id, lesson?.id, material.id, {
         recentSegmentId: reader.activeSegmentId,
         viewedSegmentIds,
         progress: Math.round((viewedSegmentIds.length / Math.max(1, material.segments.length)) * 100)
       }, {
-        revision: runtime.revision,
+        revision: runtime.revision, visit: readingVisit.current,
         report(error) {
-          if (live) setReadingProblem(error ? readingFailure(error, "read") : undefined);
+          if (!live || !current()) return;
+          if (!error) { mergeCheck.current++; setMerge(undefined); }
+          setReadingProblem(error ? readingFailure(error, "read") : undefined);
         },
       });
     }, PERSIST_DELAY_MS);
@@ -178,7 +208,14 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
     </header>
 
     {readingProblem && <div role="alert" className="atlas-toast">
-      {readingProblem.message} {readingProblem.retry
+      {readingProblem.message} {readingProblem.conflict
+        ? merge ? <button type="button" onClick={() => {
+          readingVisit.current.activityVersion = merge.version;
+          setMerge(undefined);
+          setRetryReading(value => value + 1);
+        }}>{merge.active ? "合并已读记录并保存当前位置" : "重新加入并保存当前位置"}</button>
+        : <button type="button" onClick={() => void checkProgress()}>核对最新进度</button>
+        : readingProblem.retry
         ? <button type="button" onClick={() => setRetryReading(value => value + 1)}>重试保存</button>
         : <button type="button" onClick={() => navigate(`/courses/${runtime.course.id}`)}>返回课程</button>}
     </div>}
@@ -234,11 +271,12 @@ export function LessonPage(props: LessonPageProps) {
   const [params] = useSearchParams();
   const runtime = applicationServices.courseRepository.getCourse(courseId);
   const actor = props.session?.userId ?? null;
+  const { state } = useLocation();
   const requested = params.getAll("edition");
   const design = params.get("experience") === "design" && canDesignCourse(props.session);
   const edition = runtime?.revision;
   const visit = useMemo(() => coursePreviewEnabled && edition ? { actor, edition, design } : undefined, [actor, edition, design]);
-  if (!runtime || runtime.course.id !== courseId ||
+  if ((state?.readingOwner && state.readingOwner !== actor) || !runtime || runtime.course.id !== courseId ||
     (requested.length && (!visit || design || !matchesPublishedEdition(runtime, actor ?? undefined, requested))) ||
     (coursePreviewEnabled && (!visit || ((!design || runtime.course.courseType === "personal") &&
       !matchesPublishedEdition(runtime, actor ?? undefined, [runtime.revision])))))

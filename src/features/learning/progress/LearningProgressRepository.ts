@@ -2,7 +2,12 @@ import type { UserCourseState, UserMaterialState } from "@/features/course/types
 
 export type UserCourseStateFactory = (userId: string, courseId: string) => UserCourseState;
 
-export type MaterialReadingWrite = { revision: string; report(error?: unknown): void };
+export type MaterialReadingWrite = {
+  revision: string;
+  // A single reader keeps the last version confirmed by its own saves.
+  visit?: { activityVersion: string; segmentCount: number };
+  report(error?: unknown): void;
+};
 
 export interface LearningProgressRepository {
   getCourseState(userId: string, courseId: string): UserCourseState;

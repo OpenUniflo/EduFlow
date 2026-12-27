@@ -64,8 +64,9 @@ if (browserFirstRelease) microLearningRepository.subscribe(() => {
 const learnerStateService = new ApiLearnerStateService(refreshLearnerState, browserFirstRelease ? {
   async startMaterial(courseId, expectedUserId) {
     if (!browserAccount || browserAccount !== expectedUserId) throw new Error("账号已切换，请重新打开课程。");
-    await learningProgressRepository.activateCourse(courseId, expectedUserId);
-    return { status: "started" };
+    const previous = learningProgressRepository.getCourseState(browserAccount, courseId);
+    const state = await learningProgressRepository.activateCourse(courseId, expectedUserId);
+    return { status: "started", activityVersion: state.activityVersion, changed: !previous.isActive };
   },
   inspectNavigation:coursePreviewEnabled ? undefined : async (courseId)=>getBrowserNavigation(courseId),
   async getNavigation(courseId) {
@@ -249,6 +250,21 @@ export async function refreshBrowserPublication() {
 
 export async function retryBrowserPrivateCourses(userId: string) {
   if (browserFirstRelease && browserAccount === userId) await hydrateCatalog(userId);
+}
+
+/** Invalidated on logout, a different login and a new session for the same account. */
+export function captureLearnerSession(userId: string) {
+  const session = learnerSession;
+  return () => session?.userId === userId && session === learnerSession;
+}
+
+export async function refreshCourseActivity(userId: string) {
+  if (!browserFirstRelease) return refreshLearnerState(userId);
+  if (browserAccount === userId) {
+    await learningProgressRepository.hydrateBrowserAccount(userId,
+      courseRepository.listCourseRuntimes().map(runtime => runtime.course.id));
+    if (browserAccount === userId) await refreshLearnerState(userId);
+  }
 }
 
 /** Refreshes durable learner projections after a state-machine action. */

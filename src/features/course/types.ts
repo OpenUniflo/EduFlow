@@ -366,6 +366,8 @@ export type UserCourseState = {
   readingResults?:{revision:string;grantedAt?:string;points:Record<string,string>};
   userId: string;
   courseId: string;
+  /** Opaque server or local activity revision, independent of the course edition. */
+  activityVersion?: string;
   /** Durable learner membership. Placeholder projection states are always inactive. */
   isActive: boolean;
   assignmentStates: Record<string, UserAssignmentState>;

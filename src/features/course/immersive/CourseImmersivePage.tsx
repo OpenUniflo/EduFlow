@@ -11,7 +11,8 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useReducedMotion } from "motion/react";
-import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
+import { useLearningLaunch } from "@/features/learning/progress/useLearningLaunch";
+import { applicationServices } from "@/app/services/applicationServices";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import { authGateState } from "@/features/auth/authRedirect";
 import type { MockSession } from "@/features/auth/types";
@@ -129,6 +130,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   const { courseId: routeCourseId = "" } = useParams();
   const courseId = classroom?.courseId ?? routeCourseId;
   const navigate = useNavigate();
+  const launch = useLearningLaunch(session?.userId);
   const location = useLocation();
   const reducedMotion = Boolean(useReducedMotion());
   const authenticated = Boolean(session);
@@ -371,17 +373,11 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     if (!runtime) return;
     const segmentId = node.materialContexts.find((context) => context.materialId === materialId)?.primarySegmentId ?? userCourseState?.materialStates[materialId]?.recentSegmentId;
     setReadingError("");
-    if (node.status !== "locked") {
-      try {
-        await applicationServices.learnerStateService.startMaterial(runtime.course.id, materialId, node.id, runtime.revision, session.userId, segmentId);
-        if (!browserFirstRelease) await refreshLearnerState(session.userId);
-      } catch (error) {
-        setReadingError(readingFailure(error, "open").message);
-        return;
-      }
-    }
-    navigate(buildMaterialDeepLink({ courseId: runtime.course.id, materialId, segmentId, edition: coursePreviewEnabled ? runtime.revision : undefined }));
-  }, [classroom, navigate, openLogin, runtime, session, userCourseState]);
+    const to = buildMaterialDeepLink({ courseId: runtime.course.id, materialId, segmentId, edition: coursePreviewEnabled ? runtime.revision : undefined });
+    if (node.status === "locked") navigate(to);
+    else await launch({ courseId: runtime.course.id, materialId, nodeId: node.id, revision: runtime.revision, segmentId,
+      to, onError: error => setReadingError(readingFailure(error, "open").message) });
+  }, [classroom, launch, navigate, openLogin, runtime, session, userCourseState]);
 
   const startKnowledge = useCallback((node: CourseSkillTreeNode) => {
     if (!session) { openLogin(); return; }

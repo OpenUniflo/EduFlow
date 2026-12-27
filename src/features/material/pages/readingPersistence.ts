@@ -2,6 +2,8 @@ import type { CourseLifecycle } from "@/features/course/types";
 
 export function readingFailure(error: unknown, action: "open" | "read") {
   if (error instanceof Error && "code" in error) {
+    if (error.code === "course_activity_changed")
+      return { message: error.message, retry: false, conflict: action === "read" };
     if (error.code === "course_activity_pending")
       return { message: error.message, retry: true };
     if (["reading_edition_changed", "invalid_material_progress", "progress_owner_changed",

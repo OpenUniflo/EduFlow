@@ -7,7 +7,8 @@ import { buildPersonalAtlasProjection } from "@/features/knowledge/projections/a
 import { resolveNodeDomain, useDomainGovernance } from "@/features/knowledge/domain/domainStore";
 import { buildPersonalKnowledgeGraph } from "@/features/profile/profileGraph";
 import type { PersonalKnowledgeNode } from "@/features/profile/types";
-import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
+import { useLearningLaunch } from "@/features/learning/progress/useLearningLaunch";
+import { applicationServices } from "@/app/services/applicationServices";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { readingFailure } from "@/features/material/pages/readingPersistence";
 import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
@@ -33,6 +34,7 @@ function initials(name: string) {
 
 export function PersonalKnowledgeView({ session, onLogout, embedded = false }: { session: MockSession; onLogout: () => void; embedded?: boolean }) {
   const navigate = useNavigate();
+  const launch = useLearningLaunch(session.userId);
   const governance = useDomainGovernance();
   const sceneRef = useRef<KnowledgeAtlasSceneHandle>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -104,28 +106,17 @@ export function PersonalKnowledgeView({ session, onLogout, embedded = false }: {
   }
 
   async function launchAssignment(context: KnowledgeAssignmentResource) {
-    try {
-      await applicationServices.learnerStateService.startAssignment(context.courseId, context.assignmentId, undefined, false, undefined, {
-        expectedUserId: session.userId, courseRevision: context.courseRevision,
-      });
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "暂时无法启动，请重新打开课程。");
-      return;
-    }
-    await refreshLearnerState(session.userId);
-    navigate(`/courses/${context.courseId}/assignments/${context.assignmentId}`);
+    await launch({ courseId: context.courseId, assignmentId: context.assignmentId, revision: context.courseRevision,
+      to: `/courses/${context.courseId}/assignments/${context.assignmentId}`,
+      onError: error => showToast(error instanceof Error ? error.message : "暂时无法启动，请重新打开课程。") });
   }
 
   async function openMaterial(node: PersonalKnowledgeNode, material: KnowledgeMaterialResource) {
-    try {
-      await applicationServices.learnerStateService.startMaterial(material.courseId, material.materialId, node.id, material.revision, session.userId, material.segmentId);
-      await refreshLearnerState(session.userId);
-    } catch (error) {
-      showToast(readingFailure(error, "open").message);
-      return;
-    }
-    navigate(buildMaterialDeepLink({ courseId: material.courseId, materialId: material.materialId, segmentId: material.segmentId,
-      edition: coursePreviewEnabled ? material.revision : undefined }));
+    await launch({ courseId: material.courseId, materialId: material.materialId, nodeId: node.id,
+      segmentId: material.segmentId, revision: material.revision,
+      to: buildMaterialDeepLink({ courseId: material.courseId, materialId: material.materialId, segmentId: material.segmentId,
+        edition: coursePreviewEnabled ? material.revision : undefined }),
+      onError: error => showToast(readingFailure(error, "open").message) });
   }
 
   async function openMicro(node: PersonalKnowledgeNode) {
