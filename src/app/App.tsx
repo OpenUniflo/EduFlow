@@ -1,7 +1,7 @@
 import { MicroSyncNotice } from "./integrations/MicroSyncNotice";
-import { browserFirstRelease, browserWorkflow } from "@/shared/browser/release";
+import { browserAI, browserFirstRelease, browserWorkflow } from "@/shared/browser/release";
 import { coursePreviewEnabled, atlasEnabled } from "@/shared/atlasVisibility";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route as RouterRoute, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
 import { Network } from "lucide-react";
 import { AuthProvider } from "@/features/auth/AuthContext";
@@ -29,7 +29,7 @@ import { resolveLegacyRoute } from "@/app/legacyRoutes";
 import { resolveKnowledgeUrlCompatibility } from "@/app/knowledgeUrlCompatibility";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import type { KnowledgeNode } from "@/features/knowledge/types";
-import { ApiRequestError, getApiAuthenticationFailure } from "@/shared/api/apiClient";
+import { ApiRequestError } from "@/shared/api/apiClient";
 import { CapabilityEvidenceBoundary } from "@/app/integrations/CapabilityEvidenceBoundary";
 import { AssistantRuntimeProvider } from "@/features/assistant/AssistantRuntimeContext";
 import { authGateState, resolveAuthRedirect } from "@/features/auth/authRedirect";
@@ -161,6 +161,13 @@ export default function App() {
   const [interruptedBrief, setInterruptedBrief] = useState<{ owner: string; id: string }>();
   const resumeBrief = interruptedBrief && location.pathname === "/courses/create" &&
     new URLSearchParams(location.search).get("localBriefId") === interruptedBrief.id;
+  // Sign-out can arrive from another tab before the first request is sent.
+  // Bind recovery to the visible workspace, including when no HTTP error exists.
+  const rememberBrief = useEffectEvent(() => {
+    const id = browserAI && location.pathname === "/courses/create" &&
+      new URLSearchParams(location.search).get("localBriefId");
+    if (session) setInterruptedBrief(id ? { owner: session.userId, id } : undefined);
+  });
   const [globalResources, setGlobalResources] = useState<GlobalResources | null>(null);
   const compatibilityKnowledgeNodes = useMemo(
     () => ready ? applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess).nodes : [],
@@ -218,10 +225,7 @@ export default function App() {
       if (event === "SIGNED_IN") authEpoch++;
       if (event === "SIGNED_OUT" && active) {
         const epoch = ++authEpoch;
-        const failure = getApiAuthenticationFailure();
-        const id = window.location.pathname === "/courses/create" && new URLSearchParams(window.location.search).get("localBriefId");
-        setInterruptedBrief(id && failure?.path === "/api/courses" && failure.method === "POST"
-          ? { owner: failure.sessionUserId, id } : undefined);
+        rememberBrief();
         clearBrowserToolCredentials();
         clearSavedResponseDrafts();
         resetAuthenticatedApplicationServices();
@@ -321,7 +325,7 @@ export default function App() {
     const restore = interruptedBrief && location.state?.resumeLocalBrief === interruptedBrief.id;
     if (restore) setStartupError("");
     setInterruptedBrief(undefined);
-    navigate(restore && data.user.id !== interruptedBrief?.owner ? "/" : resolveAuthRedirect(location.state), { replace: true });
+    navigate(resolveAuthRedirect(location.state, data.user.id), { replace: true });
   }
 
   async function signUp(input: { name: string; email: string; password: string }) {
@@ -387,7 +391,7 @@ export default function App() {
 
   function protectedElement(element: ReactNode) {
     const state = resumeBrief ? {
-      ...authGateState(location), resumeLocalBrief: interruptedBrief.id,
+      ...authGateState(location), resumeLocalBrief: interruptedBrief.id, resumeOwner: interruptedBrief.owner,
       notice: "创建草稿已暂停。请用原账号重新登录，可恢复本机简报并核对保存结果。",
     } : authGateState(location);
     return session ? element : <Navigate to="/login" replace state={state} />;
@@ -435,8 +439,8 @@ export default function App() {
         <AssistantRuntimeBoundary session={session}>
           <Suspense fallback={<main className="ef-connection" role="status">正在加载页面…</main>}>
             <Routes>
-              <RouterRoute path="/login" element={session ? <Navigate to={resolveAuthRedirect(location.state)} replace /> : <AuthPage mode="login" />} />
-              <RouterRoute path="/register" element={session ? <Navigate to={resolveAuthRedirect(location.state)} replace /> : <AuthPage mode="register" />} />
+              <RouterRoute path="/login" element={session ? <Navigate to={resolveAuthRedirect(location.state, session.userId)} replace /> : <AuthPage mode="login" />} />
+              <RouterRoute path="/register" element={session ? <Navigate to={resolveAuthRedirect(location.state, session.userId)} replace /> : <AuthPage mode="register" />} />
               <RouterRoute path="/forgot-password" element={session ? <Navigate to="/" replace /> : <ForgotPasswordPage enabled={passwordResetEnabled} />} />
               <RouterRoute path="/reset-password" element={<ResetPasswordPage enabled={passwordResetEnabled} />} />
               <RouterRoute path="/" element={session ? <LearningPage session={session} onLogout={logout} /> : <PublicHomePage />} />
