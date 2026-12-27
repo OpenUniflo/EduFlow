@@ -15,7 +15,7 @@ import {linkAssignment,planAssignmentUnlink} from "../authoring/assignmentEdit";
 import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
 import { chapterScope } from "./chapterScope";
-import { pointLabel, practiceLabel } from "./labels";
+import { pointLabel, practiceLabel, publicationLabel } from "./labels";
 import {planCoursePointRemoval} from "../authoring/pointRemoval";
 import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
@@ -136,7 +136,9 @@ function Editor({
   const [revision,setRevision]=useState(initialRevision);
   const [draftAudience,chooseAudience]=useState<"public"|"class">(unclaimed?"public":"class");
   const preview=params.has("student") || params.has("preview");
-  const catalog=preview && platform && !unclaimed && !!base.editionMap &&
+  const platformPublished=platform && base.course.courseType==="standard" && base.course.lifecycle==="published";
+  const canPreviewCatalog=platformPublished && !unclaimed && !!base.editionMap;
+  const catalog=preview && canPreviewCatalog &&
     (params.has("catalog") || !revision && !params.has("revision") && !params.has("classId"));
   const version=preview && params.has("revision")?params.get("revision"):null;
   const past=version && /^[1-9]\d*$/.test(version) && Number.isSafeInteger(Number(version))?Number(version):0;
@@ -177,7 +179,7 @@ function Editor({
   const recovery=useClassData<{id:string;title:string;description:string;revisionId:string;
     copiedFrom?:{nodeId:string;revisionId:string}}>("recover-point",{course:base.course.id,id:recover},revision,
     !!recover && !preview && !!owned.data?.learningPoints,owner);
-  const published=edition??owned.data?.courses.find(c=>c.id===base.course.id)?.edition;
+  const classEdition=edition??owned.data?.courses.find(c=>c.id===base.course.id)?.edition;
   const [materialId, setMaterialId] = useState("");
   const [query, type] = useState(""),
     [title, name] = useState("");
@@ -454,11 +456,11 @@ function Editor({
   const tools = (
     <>
       {preview ? (<>
-        {(published||past>0||platform&&!unclaimed&&base.editionMap)&&<select aria-label="预览课程版本" value={catalog?"public":past}
+        {(classEdition||past>0||canPreviewCatalog)&&<select aria-label="预览课程版本" value={catalog?"public":past}
           onChange={e=>switchEdition(Number(e.target.value)||0,undefined,e.target.value==="public")}>
-          {platform&&!unclaimed&&base.editionMap&&<option value="public">平台已发布版</option>}
+          {canPreviewCatalog&&<option value="public">平台已发布版</option>}
           <option value={0} disabled={coursePreviewEnabled && !revision}>当前草稿</option>
-          {[...new Set([published,past,...(issued?.versions??[])])].filter(Boolean).map(v=><option key={v} value={v}>已发布 v{v}</option>)}
+          {[...new Set([classEdition,past,...(issued?.versions??[])])].filter(Boolean).map(v=><option key={v} value={v}>已发布 v{v}</option>)}
         </select>}
         {unclaimed && prepare && <span>公开课草稿 · 课程未认领，暂不能模拟发给班级</span>}
         {platform && !unclaimed && prepare && !catalog && <label>草稿预览范围 <select value={draftAudience}
@@ -490,7 +492,7 @@ function Editor({
               fail("这门课有学习点尚未固定来源。请先核对旧版来源，保存后再发布。");
             }}
           >
-            <Send size={16}/>{published?"发布更新":"发布课程"}
+            <Send size={16}/>{platformPublished || classEdition ? "发布更新" : "发布课程"}
           </button>
         </>
       )}
@@ -859,7 +861,7 @@ function Editor({
       {error && <p role="alert">{error}</p>}
       <ClassCourseCanvas courseId={base.course.id} memory={memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(""):undefined}
         backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}
-        map={map} designStatus={busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":published ? (published===revision ? "已发布 · v"+published : "草稿 v"+revision+" · 班级 v"+published) : "课程草稿"}
+        map={map} designStatus={busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":publicationLabel(platformPublished,classEdition,revision)}
         initialTaskLayer={params.get("view")!=="route" && (panel==="task" || panel==="tasks")}
         edit={
           {

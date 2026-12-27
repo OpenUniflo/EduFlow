@@ -2,6 +2,17 @@
 export const pointLabel="学习点";
 export const practiceLabel="实践任务";
 
+/** A class issue keeps its source draft. Publishing to the platform consumes
+ * the draft and has a separate, opaque course revision. */
+export function publicationLabel(platformPublished:boolean, classEdition:number|undefined, draftRevision:number) {
+  const parts:string[]=[];
+  if(platformPublished) parts.push("平台已发布");
+  if(classEdition) parts.push("班级已发 v"+classEdition);
+  if(draftRevision && draftRevision!==classEdition)
+    parts.push((parts.length?"另有草稿 v":"课程草稿 v")+draftRevision);
+  return parts.join(" · ") || "课程草稿";
+}
+
 export function definitionContext(settings:unknown) {
   if(settings && typeof settings==="object" && "submissionMode" in settings && settings.submissionMode==="proofs")
     return {submissionMode:"proofs",submissionRequirement:"请由学生在实践页核对运行证明和版本摘要。不提交工作流定义或运行结果。"};
