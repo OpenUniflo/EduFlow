@@ -57,11 +57,25 @@ test("catalog checks include both arms of nested dispatch and forwarded RPC name
     db.rpc(visible ? (fresh ? "publish" : "retain") : "deny", data);
     db.rpc(ok ? "read" : name, data);
     Array.from(rows);
+    const submissionCommand=actionRun ? 'record_conversation_action_assignment_attempt' : 'record_conversation_assignment_attempt';
+    db.rpc(submissionCommand, data);
+    { const submissionCommand="shadow"; db.rpc(submissionCommand, data); }
+    const previous=submissionCommand;
+    const pending=ok ? previous : dynamic;
+    db.rpc(pending, data);
+    const cycle=outer, outer=ok ? cycle : "fallback";
+    db.rpc(cycle, data);
+    let changing="initial";
+    db.rpc(changing, data);
   `,"access");
   assert.deepEqual(access.map(x=>[x.kind,x.value,x.alternatives,x.unresolved]),[
     ["rpc",null,[],true],["rpc","save",["save"],false],
     ["rpc",null,["deny","publish","retain"],false],["rpc",null,["read"],true],
-    ["from",null,[],true]
+    ["from",null,[],true],
+    ["rpc",null,["record_conversation_action_assignment_attempt","record_conversation_assignment_attempt"],false],
+    ["rpc","shadow",["shadow"],false],
+    ["rpc",null,["record_conversation_action_assignment_attempt","record_conversation_assignment_attempt"],true],
+    ["rpc",null,["fallback"],true],["rpc",null,[],true]
   ]);
   assert.equal(access[4].receiver,"Array");
 });

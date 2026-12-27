@@ -59,10 +59,26 @@ export function inspect(file, text, files) {
   }
   function targets(node) {
     const options = new Set();
+    // Follow only immutable bindings in this source. A provisional false
+    // keeps cycles unresolved while allowing either arm to add known names.
+    const bindings = new Map();
     function visitOption(value) {
       if (!value) return false;
       if (ts.isStringLiteralLike(value)) { options.add(value.text); return true; }
       if (ts.isParenthesizedExpression(value) || ts.isAsExpression(value)) return visitOption(value.expression);
+      if (ts.isIdentifier(value)) {
+        const symbol=checker.getSymbolAtLocation(value);
+        if (symbol?.declarations?.length!==1) return false;
+        const item=symbol.declarations[0];
+        if (!ts.isVariableDeclaration(item) || item.getSourceFile()!==source ||
+            !ts.isIdentifier(item.name) || !ts.isVariableDeclarationList(item.parent) ||
+            !(item.parent.flags & ts.NodeFlags.Const)) return false;
+        if (bindings.has(symbol)) return bindings.get(symbol);
+        bindings.set(symbol,false);
+        const complete=visitOption(item.initializer);
+        bindings.set(symbol,complete);
+        return complete;
+      }
       if (!ts.isConditionalExpression(value)) return false;
       const yes=visitOption(value.whenTrue);
       const no=visitOption(value.whenFalse);
