@@ -57,10 +57,13 @@ it('retains owned execution outside the route when the server permits continuati
   } };
   vi.doMock('../../../../api/_lib/supabase.js', () => ({ createUserSupabase: async () => ({client, user: {id: run.user_id}}) }));
   try {
-    const {default: handler} = await import('../../../../api/_handlers/edge-actions');
+    const {default: handler} = await import('../../../../api/learner');
+    const {activeRelease,releaseHeaders} = await import('../../../../api/_lib/http');
     const read = async (courseId: string) => {
       const response = { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() };
-      await handler({method:'GET', query:{courseId, runId:run.id}} as unknown as Parameters<typeof handler>[0],
+      // Mirror the edge-actions rewrite into the learner handler in both releases.
+      const query = {resource:'edge-actions', courseId, runId:run.id, ...(activeRelease().courses ? {__paired:'1'} : {})};
+      await handler({method:'GET', query, headers:releaseHeaders()} as unknown as Parameters<typeof handler>[0],
         response as unknown as Parameters<typeof handler>[1]);
       return [response.status.mock.calls[0][0], response.json.mock.calls[0][0]];
     };
