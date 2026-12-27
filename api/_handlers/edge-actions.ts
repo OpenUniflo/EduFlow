@@ -10,6 +10,8 @@ import { createServerSupabase, createUserSupabase } from '../_lib/supabase.js';
 import { ApiError, handleApi, json, methodNotAllowed } from '../_lib/http.js';
 import { allRows, dataOrThrow } from '../_lib/query.js';
 import { availableMicroPaths, executionScope, requireActionExecution } from '../_lib/edgeActionRuns.js';
+import { startPractice } from '../_lib/practiceStart.js';
+import { learnerEdition } from '../_lib/platformEdition.js';
 import { requirePublishedCourse } from '../_lib/courseMembership.js';
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
@@ -147,14 +149,31 @@ export default handleApi(async (request, response) => {
     json(response, 200, { run: result.data }); return;
   }
   if (body.action === 'transition') {
-    const found = await client.from('edge_action_runs').select('*').eq('id', body.runId).maybeSingle();
+    const found = await client.from('edge_action_runs').select('*').eq('id', body.runId).eq('user_id',user.id).maybeSingle();
     const run = dataOrThrow(found.data, found.error, 'Owned action run');
     if (!run) throw new ApiError(404, 'run_not_found', '执行记录不存在。');
-    await requirePublishedCourse(client, run.course_id);
+    const course = await requirePublishedCourse(client, run.course_id);
+    if (body.operation === 'start' && run.execution_version === 2 && run.assignment_id) {
+      if (run.status === 'completed') { json(response, 200, { run }); return; }
+      if (!['selected', 'in_progress'].includes(run.status))
+        throw new ApiError(409, 'action_transition_rejected', '本次行动已停止，请重新选择。');
+    }
     let expectedVersionId = body.routeVersionId ?? null;
     if (body.operation === 'start' && ['selected', 'in_progress'].includes(run.status)) {
+      const edition = run.assignment_id ? await learnerEdition(client, user.id, run.course_id) : undefined;
       const context = await requireActionExecution(client, user.id, run.course_id, run.action_id, executionScope(run as ActionRun));
       expectedVersionId = body.routeVersionId ?? context.routeVersionId;
+      if (run.assignment_id || context.action.type === 'practice_task') {
+        const routeVersionId = run.execution_snapshot?.routeVersionId;
+        if (context.action.type !== 'practice_task' || !routeVersionId || expectedVersionId !== context.routeVersionId || expectedVersionId !== routeVersionId ||
+            !run.assignment_id || run.assignment_id !== context.binding?.assignment_id || run.micro_path_id)
+          throw new ApiError(409, 'action_transition_rejected', '行动绑定或执行版本已变化，请重新选择。');
+        const started = await startPractice(server, {
+          actor:user.id, course:run.course_id, task:run.assignment_id, revision:edition?.revision ?? course.revision,
+          execution:{id:run.id, routeVersionId},
+        });
+        json(response, 200, { run: started }); return;
+      }
       if (context.microPathId !== run.micro_path_id) throw new ApiError(409, 'micro_path_changed', '小练习内容已变化，请重新选择行动。');
     }
     const result = await server.rpc('transition_route_action_v3', { p_user_id: user.id, p_run_id: run.id, p_operation: body.operation, p_expected_version_id: expectedVersionId });

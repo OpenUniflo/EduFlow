@@ -101,7 +101,6 @@ P4-decision api/_lib/navigationDecision.ts navigation_decisions upsert 29160792f
 
 P2-personal-proposal api/_lib/personalCourseWork.ts personal_work_proposals upsert d1bb54e47ac9c8f9e163e55485cdbec702b7c874c0570c25cc6bda18ea06dda1
 
-P6-default-only-retire-stage-8 api/_lib/practiceCommand.ts user_assignment_states upsert a6b306da29ff5a3d9c9b8b4f6de980d8806e2c54e4539f14da02536638eab38d
 
 account-profile api/_lib/supabase.ts profiles upsert cbac3c29d6d8a471bcd22f228f06b7cf326e882806af1b6966ed4e5a0a9f34e7
 

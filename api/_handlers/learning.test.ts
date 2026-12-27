@@ -14,8 +14,7 @@ let tables: Record<string,Row[]>; let writes: string[];
 const preview = process.env.EDUFLOW_PLAN_C_PREVIEW === 'local';
 function unexpected(name: string): never { throw new Error('Unexpected RPC: ' + name); }
 function actionStart(name:string) {
-  if (name==='transition_route_action_v3') return {data:{id:'run',status:'in_progress'},error:null};
-  if (name==='start_assignment_learning_state') return {data:[],error:null};
+  if (name==='start_practice') return {data:{id:'run',status:'in_progress'},error:null};
   return unexpected(name);
 }
 function query(table:string, source?: Row[]) {
@@ -80,7 +79,7 @@ async function callGet(queryParams:Row={}) {
 }
 describe('Assignment API guard before all mutations', () => {
   beforeEach(() => {
-    writes=[]; tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}]};
+    writes=[]; tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published',revision:'v1'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}]};
     mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
     mocks.server.mockReturnValue({from:query,rpc:vi.fn((name:string,args:Row)=>{
       if(name==='issued_platform_micro'){
@@ -98,20 +97,17 @@ describe('Assignment API guard before all mutations', () => {
         return Promise.resolve({data:tables.edition,error:null});
       }
       if(name==='start_practice'){
-        expect(args).toEqual({p_actor:'learner',p_course:'course',p_task:'task',p_repeat:null});
+        expect(args).toEqual({p_actor:'learner',p_course:'course',p_task:'task',p_repeat:null,p_revision:'v1',p_run:null,p_route:null});
         writes.push('rpc:start_practice');
         return Promise.resolve({data:null,error:null});
       }
-      if(name==='start_assignment_learning_state'){writes.push('rpc:start_assignment_learning_state');return Promise.resolve({data:[],error:null});}
-      if(name==='transition_route_action_v3'){writes.push('rpc:transition_route_action_v3');return Promise.resolve({data:{id:'run'},error:null});}
       throw Error('Unexpected submission');
     })});
   });
   it.each(['not_started','started','needs_revision'])('allows ready %s', async status => {
     issuedStatus('task',status);
     expect(await call('start-assignment')).toMatchObject({status:200,body:{status:'started'}});
-    expect(writes).toEqual(preview ? ['user_course_states','rpc:start_practice']
-      : ['user_course_states',...(status==='started'?[]:['user_assignment_states']),'rpc:start_assignment_learning_state']);
+    expect(writes).toEqual(['rpc:start_practice']);
   });
   it.each(['submitted','accepted','completed'])('rejects %s restart without writes', async status => {
     issuedStatus('task',status);
@@ -312,12 +308,15 @@ describe('Assignment API guard before all mutations', () => {
     tables.user_knowledge_states = [];
     tables.knowledge_nodes = [{ id: 'node', status: 'active' }];
     tables.user_assignment_states = [{ user_id: 'learner', course_id: 'course', assignment_id: 'task', status: 'accepted' }];
-    mocks.actionRun.mockResolvedValue({ id: 'run', status: 'in_progress', execution_snapshot: { targetId: 'node' } });
+    mocks.actionRun.mockResolvedValue({ id: 'run', status: 'in_progress', execution_snapshot: { targetId: 'node',routeVersionId:'version' } });
     const rpc = vi.fn(actionStart);
     mocks.server.mockReturnValue({ from: query, rpc });
     expect((await call('start-assignment', { actionRunId: 'run' })).status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith('transition_route_action_v3', { p_user_id: 'learner', p_run_id: 'run', p_operation: 'start',p_expected_version_id:'version' });
-    expect(rpc).toHaveBeenCalledWith('start_assignment_learning_state', { p_user_id: 'learner', p_course_id: 'course', p_assignment_id: 'task' });
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledWith('start_practice',{
+      p_actor:'learner',p_course:'course',p_task:'task',p_repeat:null,p_revision:'v1',p_run:'run',p_route:'version',
+    });
+    expect(writes).not.toContain('user_course_states');
     expect(writes).not.toContain('user_knowledge_states');
     expect(writes).not.toContain('user_assignment_states');
     expect(tables.user_assignment_states[0].status).toBe('accepted');
@@ -325,12 +324,15 @@ describe('Assignment API guard before all mutations', () => {
   it('uses verified execution reachability for additional Assignment coverage and still raises practicing through the policy',async()=>{
     tables.assignment_coverages.push({course_id:'course',assignment_id:'task',node_id:'B'});
     tables.knowledge_nodes=[{id:'node',status:'active'},{id:'B',status:'active'}];tables.user_knowledge_states=[];
-    mocks.actionRun.mockResolvedValue({id:'run',status:'in_progress',execution_snapshot:{targetId:'node'},executionReachableNodeIds:['B']});
+    mocks.actionRun.mockResolvedValue({id:'run',status:'in_progress',execution_snapshot:{targetId:'node',routeVersionId:'version'},executionReachableNodeIds:['B']});
     const rpc=vi.fn(actionStart);
     mocks.server.mockReturnValue({from:query,rpc});
     expect((await call('start-assignment',{actionRunId:'run'})).status).toBe(200);
     expect(tables.user_knowledge_states).toEqual([]);expect(writes).not.toContain('user_knowledge_states');
-    expect(rpc).toHaveBeenCalledWith('start_assignment_learning_state',{p_user_id:'learner',p_course_id:'course',p_assignment_id:'task'});
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledWith('start_practice',{
+      p_actor:'learner',p_course:'course',p_task:'task',p_repeat:null,p_revision:'v1',p_run:'run',p_route:'version',
+    });
   });
   it('records an AI-addressed pending result and ignores browser-supplied outcome fields', async () => {
     writes=[];
@@ -378,22 +380,17 @@ it.each(['failed','pending','passed'])('a completed %s ActionRun does not report
   expect(await call('start-assignment',{actionRunId:'run'})).toMatchObject({status:200,body:{status:'completed'}});
 });
 it('explicitly repeats the latest standalone attempt without a fake Run or capability write',async()=>{
-  writes=[];tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}],user_assignment_states:[{user_id:'learner',course_id:'course',assignment_id:'task',status:'accepted'}],learning_attempts:[{id:'old',user_id:'learner',course_id:'course',assignment_id:'task',action_run_id:null}]};
+  writes=[];tables={knowledge_nodes:[{id:'node',status:'active'}],courses:[{id:'course',lifecycle:'published',revision:'v1'}],course_assignments:[{id:'task',course_id:'course'}],assignment_coverages:[{course_id:'course',assignment_id:'task',node_id:'node'}],curriculum_coverages:[{course_id:'course',node_id:'node'}],user_knowledge_states:[{user_id:'learner',node_id:'node',status:'learned'}],user_assignment_states:[{user_id:'learner',course_id:'course',assignment_id:'task',status:'accepted'}],learning_attempts:[{id:'old',user_id:'learner',course_id:'course',assignment_id:'task',action_run_id:null}]};
   mocks.user.mockResolvedValue({user:{id:'learner'},client:{from:query}});
   const rpc=vi.fn(async(name:string,args:Row)=>{
-    if(preview) {
-      expect(name).toBe('start_practice');
-      expect(args).toEqual({p_actor:'learner',p_course:'course',p_task:'task',p_repeat:'old'});
-    } else {
-      expect(name).toBe('start_assignment_learning_state');
-      expect(args).toEqual({p_user_id:'learner',p_course_id:'course',p_assignment_id:'task'});
-    }
+    expect(name).toBe('start_practice');
+    expect(args).toEqual({p_actor:'learner',p_course:'course',p_task:'task',p_repeat:'old',p_revision:'v1',p_run:null,p_route:null});
     return {data:[],error:null};
   });
   mocks.server.mockReturnValue({from:query,rpc});
   expect(await call('start-assignment',{repeatAttemptId:'old'})).toMatchObject({status:200,body:{status:'started'}});
   expect(rpc).toHaveBeenCalledOnce();
-  expect(writes).toEqual(preview?['user_course_states']:['user_course_states','user_assignment_states']);expect(tables.learning_attempts[0].id).toBe('old');
+  expect(writes).toEqual([]);expect(tables.learning_attempts[0].id).toBe('old');
   expect((await call('start-assignment',{repeatAttemptId:'foreign'})).status).toBe(409);
 });
 
