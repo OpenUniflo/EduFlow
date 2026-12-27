@@ -377,6 +377,145 @@ begin
   end loop;
 end $$;
 
+-- The original creation marker already expires on publication, deletion
+-- and ownership changes. Personal drafts can be generation inputs too,
+-- never credentials for standard-course publication. Do not backfill.
+do $$
+declare
+  body text:=pg_get_functiondef('private.capture_catalog_origin()'::regprocedure);
+  source constant text:=$old$new.source_course_id is null and not new.class_scoped and new.course_type='standard'$old$;
+begin
+  if strpos(body,source)=0 or strpos(body,'old.author_user_id,old.course_type')=0
+    or strpos(body,'new.author_user_id,new.course_type')=0 then
+    raise exception 'Unexpected course origin projection';
+  end if;
+  body:=replace(body,source,$new$not new.class_scoped and (
+        (new.course_type='standard' and new.source_course_id is null)
+        or (new.course_type='personal' and new.owner_user_id is not null))$new$);
+  body:=replace(body,'old.author_user_id,old.course_type','old.author_user_id,old.owner_user_id,old.course_type');
+  execute replace(body,'new.author_user_id,new.course_type','new.author_user_id,new.owner_user_id,new.course_type');
+end $$;
+drop trigger capture_catalog_origin on public.courses;
+create trigger capture_catalog_origin after insert or delete or update of id,source_course_id,lifecycle,
+  author_user_id,owner_user_id,course_type,class_scoped on public.courses
+  for each row execute function private.capture_catalog_origin();
+
+-- A run records server-validated input before generation. Null means an
+-- older run for which this information was not collected, never a request
+-- to infer a goal or parsing attempt from today's course.
+alter table public.course_mapping_runs
+  add column generation_run_id uuid,
+  add column target_outcome text;
+alter table public.knowledge_generation_runs
+  add column input_revision text,
+  add column parsing_job_id uuid,
+  add column parsing_attempt integer;
+
+-- Older service clients used two independent UPDATEs before calling the
+-- model. Reject those writes even during rollout. Creation/import (INSERT),
+-- lifecycle changes and the existing owner-checked definer commands remain
+-- unchanged. Row locking still uses the original table grants.
+create function private.guard_generation_update() returns trigger
+language plpgsql security invoker set search_path='' as $$
+begin
+  if current_user='service_role' and
+    (new.target_outcome is distinct from old.target_outcome or new.generation_status='parsed') then
+    raise insufficient_privilege;
+  end if;
+  return new;
+end $$;
+revoke all on function private.guard_generation_update() from public,anon,authenticated,service_role;
+create trigger course_generation_update before update of target_outcome,generation_status on public.courses
+  for each row execute function private.guard_generation_update();
+
+-- One decision before handing data to a model and again, under the same
+-- locks, inside each final write transaction. Only the server can create a
+-- run. A run ID never substitutes for current ownership and capability.
+create function public.check_course_generation_input(p_phase text,p_run_id uuid)
+returns void language plpgsql security definer set search_path='' as $$
+declare
+  mapping public.course_mapping_runs;
+  generation public.knowledge_generation_runs;
+  course public.courses;
+  actor uuid;
+  scope text;
+  base text;
+begin
+  if p_phase='mapping' then
+    select * into mapping from public.course_mapping_runs where id=p_run_id and status='running' for update;
+    actor:=mapping.owner_user_id;
+    scope:=mapping.course_id;
+    base:=mapping.input_revision;
+  elsif p_phase='knowledge' then
+    select * into generation from public.knowledge_generation_runs where id=p_run_id and status='running' for update;
+    actor:=generation.owner_user_id;
+    scope:=generation.course_id;
+    base:=generation.input_revision;
+  else
+    raise insufficient_privilege;
+  end if;
+  perform pg_advisory_xact_lock_shared(hashtextextended('artifact-practice-bindings',0));
+  perform from public.profiles where id=actor and 'global-domain-admin'=any(capabilities) for share;
+  if not found then raise insufficient_privilege; end if;
+  select * into course from public.courses c where c.id=scope and not c.class_scoped
+    and ((c.course_type='standard' and c.author_user_id=actor)
+      or (c.course_type='personal' and c.owner_user_id=actor)) for update;
+  if not found then raise insufficient_privilege; end if;
+  -- Returning a published course to draft does not make it a fresh input.
+  -- This branch already requires a named owner, so catalog_initial never
+  -- has to authorize an imported, unclaimed course from a content stamp.
+  if course.lifecycle<>'draft'
+    or (course.course_type='standard' and not private.catalog_initial(scope,null))
+    or (course.course_type='personal' and not exists(select from private.catalog_origins
+      where course_id=scope and creation_xid is not null and import_stamp is null))
+    or exists(select from private.platform_editions where course_id=scope)
+    or exists(select from public.class_course_editions where course_id=scope)
+    or exists(select from public.class_task_releases where course_id=scope)
+    or exists(select from public.learning_attempts where course_id=scope)
+    or exists(select from public.user_assignment_states where course_id=scope)
+    or exists(select from public.user_course_states where course_id=scope)
+    or exists(select from public.course_authoring_drafts where course_id=scope)
+    then raise check_violation using message='practice_mapping_published'; end if;
+  if base is null or course.revision is distinct from base
+    or not exists(select from public.course_curricula where course_id=scope) then
+    raise serialization_failure using message='course_generation_input_changed';
+  end if;
+  if p_phase='mapping' then
+    select * into generation from public.knowledge_generation_runs
+      where course_id=scope and status='completed' order by created_at desc,id desc limit 1 for share;
+    if generation.owner_user_id is distinct from actor then raise insufficient_privilege; end if;
+    if mapping.generation_run_id is distinct from generation.id or nullif(btrim(mapping.target_outcome),'') is null
+      or course.generation_status not in ('curriculum-generated','ready') then
+      raise serialization_failure using message='course_generation_input_changed';
+    end if;
+  else
+    -- Replacing the curriculum would also cascade its historical outcomes.
+    if exists(select from public.course_assignments where course_id=scope)
+      or exists(select from public.chapter_outcomes where course_id=scope)
+      then raise check_violation using message='practice_mapping_published'; end if;
+    perform from public.material_parsing_jobs j join public.materials m
+      on m.course_id=j.course_id and m.id=j.material_id and m.storage_path=j.source_storage_path
+      where j.id=generation.parsing_job_id and j.attempt=generation.parsing_attempt
+        and j.status='completed' and j.normalized_artifact_path is not null
+        and j.course_id=scope and j.material_id=generation.material_id for share of j,m;
+    if not found or (select count(*) from public.materials where course_id=scope)<>1 then
+      raise serialization_failure using message='course_generation_input_changed';
+    end if;
+  end if;
+end $$;
+revoke all on function public.check_course_generation_input(text,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.check_course_generation_input(text,uuid) to service_role;
+
+do $$
+declare
+  body text:=pg_get_functiondef('public.persist_knowledge_generation(uuid,jsonb)'::regprocedure);
+  opening constant text:='  select * into source_material';
+begin
+  if strpos(body,opening)=0 then raise exception 'Unexpected knowledge generation function'; end if;
+  execute replace(body,opening,
+    E'  perform public.check_course_generation_input(''knowledge'',target_run_id);\n'||opening);
+end $$;
+
 -- Both checks run before returning to the caller, including rollback-based
 -- previews and public-copy previews. Deferred work must not escape to COMMIT.
 do $$
@@ -397,28 +536,17 @@ begin
       scope:='mapping_run.course_id';
       opening:='  delete from public.material_knowledge_coverages where course_id = mapping_run.course_id;';
       closing:='  update public.courses set generation_status = ''ready'', updated_at = now() where id = mapping_run.course_id;';
+      if strpos(body,closing)=0 then raise exception 'Unexpected course mapping update'; end if;
+      -- The model never supplies the course goal. Advancing revision makes
+      -- a second run prepared from the same draft conflict under the lock.
+      body:=replace(body,closing,$finish$
+  update public.courses set generation_status='ready',target_outcome=mapping_run.target_outcome,
+    revision=target_run_id::text,updated_at=now() where id=mapping_run.course_id;$finish$);
+      closing:='  update public.courses set generation_status=''ready'',target_outcome=mapping_run.target_outcome,';
       body:=replace(body,'  if (select generation_status from public.courses where id = mapping_run.course_id)', $lock$
-  perform pg_advisory_xact_lock_shared(hashtextextended('artifact-practice-bindings',0));
-  perform from public.courses c where c.id=mapping_run.course_id for update;
-  if not exists(select from public.courses c where c.id=mapping_run.course_id and not c.class_scoped
-    and c.lifecycle<>'archived'
-    and (case when c.course_type='personal' then c.owner_user_id=mapping_run.owner_user_id
-              else c.author_user_id is null or c.author_user_id=mapping_run.owner_user_id end)
-    and (select g.owner_user_id from public.knowledge_generation_runs g
-      where g.course_id=c.id and g.status='completed' order by g.created_at desc,g.id desc limit 1)=mapping_run.owner_user_id)
-    then raise insufficient_privilege; end if;
-  -- A generated course may predate the draft lifecycle default. Never
-  -- overwrite a released edition or evidence by rerunning generation.
-  if exists(select from private.platform_editions where course_id=mapping_run.course_id)
-    or exists(select from public.class_course_editions where course_id=mapping_run.course_id)
-    or exists(select from public.class_task_releases where course_id=mapping_run.course_id)
-    or exists(select from public.learning_attempts where course_id=mapping_run.course_id)
-    or exists(select from public.user_assignment_states where course_id=mapping_run.course_id)
-    or exists(select from public.user_course_states where course_id=mapping_run.course_id)
-    or exists(select from public.course_authoring_drafts where course_id=mapping_run.course_id)
-    then raise check_violation using message='practice_mapping_published'; end if;
+  perform public.check_course_generation_input('mapping',target_run_id);
   if (select generation_status from public.courses where id = mapping_run.course_id)$lock$);
-      if strpos(body,'artifact-practice-bindings')=0 then raise exception 'Missing course mapping lock'; end if;
+      if strpos(body,'public.check_course_generation_input')=0 then raise exception 'Missing course mapping lock'; end if;
     else
       scope:='p_course_id';
       -- Rollback-only resource previews stop at this projection. Include

@@ -17,6 +17,8 @@ const server = createClient(url, required("SUPABASE_SECRET_KEY"), { auth: { auto
 const suffix = randomUUID().slice(0, 8);
 const courseId = `phase4-2-persistence-${suffix}`;
 const materialId = `material-${suffix}`;
+const parsingJobId = randomUUID();
+const storagePath = `courses/${courseId}/${materialId}.docx`;
 const nodeIds = [`uk-${suffix}-a`, `uk-${suffix}-b`];
 let userId = "";
 
@@ -25,8 +27,11 @@ type RelationInput =
   | { type: "enables"; strength: number; reason: string };
 
 async function insertRun() {
+  const course = await server.from("courses").select("revision").eq("id", courseId).single();
+  if (course.error || !course.data) throw new Error("missing course revision");
   const result = await server.from("knowledge_generation_runs").insert({
     course_id: courseId, material_id: materialId, owner_user_id: userId, status: "running", provider: "fake", model: "fake-model",
+    input_revision: course.data.revision, parsing_job_id: parsingJobId, parsing_attempt: 1,
     prompt_version: "phase4.2-v1", schema_versions: ["knowledge-candidates-v1", "knowledge-relations-v1", "generated-curriculum-v1"]
   }).select("id").single();
   if (result.error || !result.data) throw new Error(`run insert failed: ${result.error?.message}`);
@@ -59,11 +64,17 @@ try {
   if (auth.error || !auth.data.user) throw new Error(`auth setup failed: ${auth.error?.message}`);
   userId = auth.data.user.id;
   const setup = [
-    await server.from("courses").insert({ id: courseId, title: "Phase 4.2", description: "Persistence verification", revision: "draft", generation_status: "parsed" }),
+    await server.from("profiles").upsert({ id: userId, capabilities: ["global-domain-admin"] }),
+    await server.from("courses").insert({ id: courseId, title: "Phase 4.2", description: "Persistence verification", revision: "draft", generation_status: "parsed", lifecycle: "draft", author_user_id: userId }),
     await server.from("course_curricula").insert({ course_id: courseId, id: `curriculum-${suffix}`, generation_mode: "follow-source" }),
     await server.from("curriculum_chapters").insert({ course_id: courseId, id: `placeholder-chapter-${suffix}`, title: "Upload", description: "Upload", display_order: 0, color: "#000000", outcome: "Parsed" }),
     await server.from("curriculum_lessons").insert({ course_id: courseId, id: `placeholder-lesson-${suffix}`, chapter_id: `placeholder-chapter-${suffix}`, title: "Upload", display_order: 0 }),
-    await server.from("materials").insert({ course_id: courseId, id: materialId, display_order: 0, title: "Source", material_type: "docx", uploaded_by: userId })
+    await server.from("materials").insert({ course_id: courseId, id: materialId, display_order: 0, title: "Source", material_type: "docx", uploaded_by: userId, storage_path: storagePath }),
+    await server.from("material_parsing_jobs").insert({
+      id: parsingJobId, course_id: courseId, material_id: materialId, source_storage_path: storagePath,
+      parser_version: "fake", adapter_version: "fake", status: "completed", attempt: 1,
+      raw_artifact_path: `jobs/${parsingJobId}/attempt-1/raw.json`, normalized_artifact_path: `jobs/${parsingJobId}/attempt-1/normalized.json`
+    })
   ];
   setup.forEach((result) => { if (result.error) throw new Error(`setup failed: ${result.error.message}`); });
 

@@ -1,5 +1,4 @@
-import { ApiError } from "./http.js";
-import { checkPracticeActionConflict } from "./practiceActionConflict.js";
+import { checkCourseGenerationError, checkCourseGenerationInput } from "./courseGenerationInput.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CourseMappingRepository, PreparedCourseMapping } from "../../src/features/course/mapping/repository.js";
 import type { CourseMappingPlan } from "../../src/features/course/mapping/mappingPlan.js";
@@ -32,18 +31,15 @@ export class SupabaseCourseMappingRepository implements CourseMappingRepository 
       this.server.from("curriculum_sequences").select("*").eq("course_id", input.courseId).order("id"),
       this.server.from("materials").select("*").eq("course_id", input.courseId).order("display_order"),
       this.server.from("material_segments").select("*").eq("course_id", input.courseId).order("material_id").order("display_order"),
-      this.server.from("knowledge_generation_runs").select("id, owner_user_id, status").eq("course_id", input.courseId).eq("status", "completed").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle(),
+      this.server.from("knowledge_generation_runs").select("id").eq("course_id", input.courseId).eq("status", "completed").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle(),
       this.server.from("workflow_templates").select("id, name, description").order("id")
     ]);
     if (courseResult.error || !courseResult.data || !["curriculum-generated", "ready"].includes(courseResult.data.generation_status)) throw new Error("Course mapping requires a generated Course");
-    if (generationResult.error || !generationResult.data || generationResult.data.owner_user_id !== input.ownerId) throw new Error("Course mapping requires the owning Phase 4.2 generation result");
+    if (generationResult.error || !generationResult.data) throw new Error("Course mapping requires a completed knowledge generation result");
     if (curriculumResult.error || !curriculumResult.data) throw new Error("Course mapping requires a Course curriculum");
-    const targetOutcome = input.targetOutcome?.trim() || optionalText(courseResult.data, "target_outcome")?.trim();
+    const currentOutcome = optionalText(courseResult.data, "target_outcome");
+    const targetOutcome = input.targetOutcome?.trim() || currentOutcome?.trim();
     if (!targetOutcome) throw new Error("Course mapping requires a persisted targetOutcome");
-    if (input.targetOutcome?.trim() && input.targetOutcome.trim() !== optionalText(courseResult.data, "target_outcome")?.trim()) {
-      const outcomeUpdate = await this.server.from("courses").update({ target_outcome: targetOutcome }).eq("id", input.courseId);
-      if (outcomeUpdate.error) throw new Error(`Course target outcome persistence failed: ${outcomeUpdate.error.code}`);
-    }
     const chapters = rows(chapterResult, "Chapter query");
     const lessons = rows(lessonResult, "Lesson query");
     const coverages = rows(coverageResult, "CurriculumCoverage query");
@@ -78,16 +74,26 @@ export class SupabaseCourseMappingRepository implements CourseMappingRepository 
       materials: materials.map((row) => { const materialId = text(row, "id"); const type = text(row, "material_type"); return { id: materialId, courseId, order: number(row, "display_order"), title: text(row, "title"), type: (["pptx", "docx"].includes(type) ? "document" : type) as CourseRuntimeData["materials"][number]["type"], segments: segments.filter((segment) => text(segment, "material_id") === materialId).map((segment) => ({ id: text(segment, "id"), order: number(segment, "display_order"), page: segment.page == null ? undefined : number(segment, "page"), title: optionalText(segment, "title"), section: optionalText(segment, "section") })) }; }),
       materialKnowledgeCoverages: [], revision: text(courseResult.data, "revision")
     };
-    const run = await this.server.from("course_mapping_runs").insert({ course_id: courseId, owner_user_id: input.ownerId, input_revision: runtime.revision, status: "running", provider: input.provider, model: input.model, prompt_version: input.promptVersion, schema_versions: input.schemaVersions }).select("id").single();
+    const workflowTemplates = rows(templateResult, "Workflow template query").map((row) => ({ id: text(row, "id"), title: text(row, "name"), description: optionalText(row, "description") }));
+    const run = await this.server.from("course_mapping_runs").insert({
+      course_id: courseId, owner_user_id: input.ownerId, input_revision: runtime.revision,
+      generation_run_id: generationResult.data.id, target_outcome: targetOutcome === currentOutcome?.trim() ? currentOutcome : targetOutcome,
+      status: "running", provider: input.provider, model: input.model, prompt_version: input.promptVersion, schema_versions: input.schemaVersions
+    }).select("id").single();
     if (run.error || !run.data) throw new Error(`Course mapping run insert failed: ${run.error?.code ?? "unknown"}`);
-    return { runId: String(run.data.id), runtime, knowledgeNodes, knowledgeEdges, workflowTemplates: rows(templateResult, "Workflow template query").map((row) => ({ id: text(row, "id"), title: text(row, "name"), description: optionalText(row, "description") })) };
+    const runId = String(run.data.id);
+    try {
+      await checkCourseGenerationInput(this.server, "mapping", runId);
+      return { runId, runtime, knowledgeNodes, knowledgeEdges, workflowTemplates };
+    } catch (error) {
+      await this.fail(runId, error);
+      throw error;
+    }
   }
 
   async persist(runId: string, plan: CourseMappingPlan) {
     const result = await this.server.rpc("persist_course_mapping", { target_run_id: runId, payload: plan });
-    if (result.error?.code === "42501") throw new ApiError(403, "course_mapping_forbidden", "课程归属或生成来源已变化，请重新核对。");
-    checkPracticeActionConflict(result.error);
-    if (result.error) throw new Error(`Course mapping persistence failed: ${result.error.code}`);
+    checkCourseGenerationError(result.error);
   }
 
   async fail(runId: string, error: unknown) {

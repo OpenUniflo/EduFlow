@@ -6,12 +6,22 @@ import { resolveMaterialCoverage } from "../../../src/features/course/mapping/ma
 
 // Used only by check-sessions.py against its isolated, disposable instance.
 export async function checkLegacyMapping(query: (sql:string)=>string, teacher:string, source:string) {
+  const granted = query(`select 'global-domain-admin'=any(capabilities) from public.profiles where id='${teacher}'`) === "t";
+  try {
+    if (!granted) query(`update public.profiles set capabilities=array_append(capabilities,'global-domain-admin') where id='${teacher}'`);
+    await remap(query, teacher, source);
+  } finally {
+    if (!granted) query(`update public.profiles set capabilities=array_remove(capabilities,'global-domain-admin') where id='${teacher}'`);
+  }
+}
+
+async function remap(query: (sql:string)=>string, teacher:string, source:string) {
   const repo = new SupabaseCourseMappingRepository(createServerSupabase());
-  for (const legacy of [false, true]) {
+  for (const legacy of [undefined, false, true]) {
     const id = crypto.randomUUID();
     query(`begin;
-      insert into public.courses(id,title,description,revision,generation_status,target_outcome,author_user_id)
-        values('${id}','Sample','','1','ready','Apply','${teacher}');
+      insert into public.courses(id,title,description,revision,generation_status,target_outcome,author_user_id,lifecycle)
+        values('${id}','Sample','','1','ready','Apply','${teacher}',${legacy === undefined ? "default" : "'draft'"});
       insert into public.course_curricula(course_id,id,generation_mode) values('${id}','root','auto');
       insert into public.curriculum_chapters(course_id,id,title,description,display_order,color,outcome)
         values('${id}','ch','Sample','',0,'#333333','Current title');
@@ -24,6 +34,17 @@ export async function checkLegacyMapping(query: (sql:string)=>string, teacher:st
       insert into public.knowledge_generation_runs(course_id,material_id,owner_user_id,provider,model,prompt_version,schema_versions,status,completed_at)
         values('${id}','material','${teacher}','sample','sample','1','[]','completed',now());
       commit;`);
+    if (legacy === undefined) {
+      // The old fixture omitted lifecycle, which actually made it published.
+      const blocked = () => assert.rejects(repo.prepare({courseId:id,ownerId:teacher,targetOutcome:"Change",provider:"sample",model:"sample",promptVersion:"1",schemaVersions:[]}),
+        {status:409, code:"practice_mapping_published"});
+      await blocked();
+      query(`update public.courses set lifecycle='draft' where id='${id}'`);
+      await blocked();
+      assert.equal(query(`select target_outcome,revision from public.courses where id='${id}'`),"Apply|1");
+      assert.equal(query(`select count(*) from public.course_mapping_runs where course_id='${id}' and status='failed'`),"2");
+      continue;
+    }
     if (legacy) query(`begin;
       insert into public.chapter_outcomes(course_id,id,chapter_id,title) values('${id}','old','ch','Original title');
       insert into public.final_projects(course_id,id,title,description) values('${id}','p','Prior','Historical');
@@ -32,14 +53,16 @@ export async function checkLegacyMapping(query: (sql:string)=>string, teacher:st
       commit;`);
     for (let round=0;round<2;round++) {
       const {runtime,knowledgeNodes,runId} = await repo.prepare({
-        courseId:id,ownerId:teacher,provider:"sample",model:"sample",promptVersion:"1",schemaVersions:[],
+        courseId:id,ownerId:teacher,targetOutcome:round===0?"Practice":undefined,provider:"sample",model:"sample",promptVersion:"1",schemaVersions:[],
       });
       const plan = buildCourseMappingPlan(runtime,{
         materialCoverage:resolveMaterialCoverage(runtime,knowledgeNodes),steps:[],dependencies:[],executions:[],
         assignments:[{semanticKey:"sample",title:"Sample",description:"Apply",requirements:["Explain"],
           expectedOutput:"Text",acceptanceCriteria:["Answer"],mode:"instruction",knowledgeNodeIds:[source]}],
       });
+      assert.equal(query(`select target_outcome from public.courses where id='${id}'`),round===0?"Apply":"Practice");
       await repo.persist(runId,plan);
+      assert.equal(query(`select target_outcome,revision from public.courses where id='${id}'`),"Practice|"+runId);
       assert.equal(query(`select count(*) from public.final_projects where course_id='${id}'`),legacy?"1":"0");
       assert.equal(query(`select count(*) from public.final_project_outcome_compositions where course_id='${id}'`),legacy?"1":"0");
       if (legacy) {
