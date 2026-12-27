@@ -25,6 +25,15 @@ it('Draft details show explicit node, Edge and Action edits before Preview',()=>
   expect(html).not.toContain('最终能力');
 });
 it('formal Course Route does not load or render a legacy Practice authority',()=>{
-  const source=readFileSync('src/features/course/path/CourseNavigator.tsx','utf8');
-  for(const old of ['loadNavigation','buildCourseNavigator','pendingPractices','nextPractice','实训待办','<dialog']) expect(source).not.toContain(old);
+  for (const page of ['pages/CourseGraphPage','pages/CourseLearnerRoutePage','immersive/CourseImmersivePage','classroom/PlatformCourse']) {
+    const source=readFileSync('src/features/course/'+page+'.tsx','utf8');
+    for (const old of ['loadNavigation','buildCourseNavigator','pendingPractices','实训待办','<dialog']) {
+      expect(source,page).not.toContain(old);
+    }
+    if (page==='classroom/PlatformCourse') {
+      // Only the display slot bearing the server's positioned recommendation is allowed.
+      expect(source.match(/nextPractice/g)).toHaveLength(1);
+      expect(source).toMatch(/nextPractice\s*=\s*\{\s*next\s*\?\s*<PracticeRouteNext\s+next=\{next\}/);
+    } else expect(source,page).not.toContain('nextPractice');
+  }
 });

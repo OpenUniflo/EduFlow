@@ -1,10 +1,22 @@
-import { isNodeScope, sameActionScope } from '@/shared/learning/routeExecution';
+import { isNodeScope, sameActionScope, type RouteExecutionStep } from '@/shared/learning/routeExecution';
 import { Check, Circle, Play } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import type { CSSProperties } from 'react';
-import { isRecommendedRoute } from '@/shared/learning/routeVersion';
-import type { CourseExecutionModel } from './routeExecutionProjection';
+import { isRecommendedRoute, type RouteVersion } from '@/shared/learning/routeVersion';
+import type { ActionRun, EdgeAction } from '@/features/actions/model';
 import './coursePath.css';
+// Presentation only. The caller supplies all status and command availability.
+type CourseExecutionModel = {
+  version: RouteVersion | null;
+  steps: (RouteExecutionStep & {
+    title: string; action?: EdgeAction; run?: ActionRun;
+    state: 'completed' | 'in_progress' | 'satisfied' | 'available' | 'blocked';
+    completed: boolean; satisfied: boolean; unavailable: boolean; canExecute: boolean; reason: string;
+  })[];
+  recommendedStepIndex: number; progressionSatisfied: boolean; actionsCompleted: boolean;
+  needsAdjustment: boolean; issue: string;
+};
+
 // Restored from the pre-DAG CoursePathView. Geometry belongs only to Step order.
 const pathX=(index:number)=>50+Math.round(18*Math.sin(index*Math.PI/2));
 export function CoursePathView({model,targetOutcome,onInspectCapabilities,onSelect,onExecute,busy=false}: {
