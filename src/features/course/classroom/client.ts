@@ -42,6 +42,10 @@ export async function classRequest<T>(
     if (command && (classAccessDenied(error) || error instanceof ApiRequestError &&
         ["class_issue_changed","task_updated","class_task_locked","assignment_prerequisite_required"].includes(error.code ?? "")))
       recheck();
+    if (command && (error instanceof TypeError ||
+        error instanceof DOMException && ["NetworkError", "TimeoutError"].includes(error.name))) {
+      throw Object.assign(new TypeError("未收到操作结果。请检查网络，保持本次内容不变后重试。"), { cause: error });
+    }
     throw error;
   });
   // A retained receipt authorizes history only. Recheck any active course,

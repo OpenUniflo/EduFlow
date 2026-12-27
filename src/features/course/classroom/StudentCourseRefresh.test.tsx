@@ -68,6 +68,12 @@ it("retains only the authorized editor across start, focus and reconnect, then c
     };
     await reject(new ApiRequestError("class_not_found","different delivery",404),second.id);
     await reject(new Error("offline"));
+    const interrupted = new TypeError("Failed to fetch");
+    mocks.request.mockRejectedValueOnce(interrupted);
+    await act(async()=>{
+      await expect(classRequest("submit",{id:first.id},{releaseId:"release"}))
+        .rejects.toMatchObject({cause:interrupted,message:expect.stringMatching(/检查网络.*重试/)});
+    });
     await reject(new ApiRequestError("output_not_found","missing output",404));
     expect(button.closest("[inert]")).toBeNull();
     await reject(new ApiRequestError("class_forbidden","denied",403));
