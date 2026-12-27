@@ -5,6 +5,8 @@ import {createMemoryRouter,RouterProvider} from "react-router-dom";
 import {expect,it,vi} from "vitest";
 import type {MockSession} from "@/features/auth/types";
 import {StudentCourse} from "./StudentCourse";
+import {ApiRequestError} from "@/shared/api/apiClient";
+import {classRequest} from "./client";
 
 const mocks=vi.hoisted(()=>({request:vi.fn()}));
 vi.mock("@/shared/api/apiClient",async original=>({
@@ -12,9 +14,10 @@ vi.mock("@/shared/api/apiClient",async original=>({
 }));
 vi.mock("./StudentWork",async ()=>{
   const {useState}=await import("react");
-  const {classRequest}=await import("./client");
+  const {classRequest,useClassData}=await import("./client");
   return {StudentTask:({deliveryId}:{deliveryId:string})=>{
     const [opened,open]=useState(false);
+    useClassData("delivery",{id:deliveryId},0,true,"student");
     return <button onClick={async()=>{await classRequest("start",{id:deliveryId},{releaseId:"release"});open(true);}}>
       {opened?"editing":"open"} {deliveryId}
     </button>;
@@ -36,6 +39,7 @@ it("retains only the authorized editor across start, focus and reconnect, then c
   mocks.request.mockImplementation(async(url:string)=>{
     const action=new URL(url,"https://example.test").searchParams.get("action");
     if(action==="course-map")return map;
+    if(action==="delivery")return first;
     if(action==="start")return {started:true};
     if(action!=="mine")throw Error("unexpected request");
     if(initial){initial=false;return {deliveries:[first,second]};}
@@ -52,8 +56,25 @@ it("retains only the authorized editor across start, focus and reconnect, then c
     expect(button.textContent).toContain("editing first");
     expect(button.closest("[inert]")).toBeNull();
     await act(async()=>{window.dispatchEvent(new Event("focus"));});
-    const outdated=finish;
+    const firstCheck=finish;
     await act(async()=>{window.dispatchEvent(new Event("online"));});
+    await act(async()=>finish({deliveries:[first,second]}));
+    await act(async()=>firstCheck({deliveries:[]}));
+    expect(button.closest("[inert]")).toBeNull();
+    expect(host.querySelector("button")).toBe(button);
+    const reject=async (cause:Error,id=first.id)=>{
+      mocks.request.mockRejectedValueOnce(cause);
+      await act(async()=>{ await expect(classRequest("submit",{id},{releaseId:"release"})).rejects.toBe(cause); });
+    };
+    await reject(new ApiRequestError("class_not_found","different delivery",404),second.id);
+    await reject(new Error("offline"));
+    await reject(new ApiRequestError("output_not_found","missing output",404));
+    expect(button.closest("[inert]")).toBeNull();
+    await reject(new ApiRequestError("class_forbidden","denied",403));
+    expect(button.closest("[inert]")).not.toBeNull();
+    const outdated=finish;
+    await reject(new ApiRequestError("class_not_found","denied",404));
+    expect(finish).not.toBe(outdated);
     await act(async()=>finish({deliveries:[second]}));
     expect(host.textContent).toContain("此任务不属于当前班级课程");
     await act(async()=>outdated({deliveries:[first,second]}));

@@ -37,7 +37,7 @@ export function ResultTask({
     [error, setError] = useState("");
   const receipt = useClassData<ClassSubmission>(
     "own-submission",
-    { id: latest.id },
+    { id: latest.id, delivery: d.id },
     0,
     true,
     owner,
@@ -103,6 +103,12 @@ export function ResultTask({
       setBusy(false);
     }
   }
+  if (!receipt.data || receipt.data.historyOnly) return <main className="cw-page">
+    <button onClick={close}>返回课程</button>
+    {receipt.data?.historyOnly
+      ? <button onClick={()=>view(latest.id)}>仅可查看本人提交和评价</button>
+      : <p role={receipt.error ? "alert" : "status"}>{receipt.error ?? "正在核对提交权限…"}</p>}
+  </main>;
   return (
     <main className="rf rf-task">
       <header className="rf-line">

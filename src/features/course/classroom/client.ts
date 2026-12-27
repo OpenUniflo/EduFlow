@@ -1,18 +1,52 @@
 import { readMapPages } from "../learningPoints/mapPages";
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest,ApiRequestError } from "@/shared/api/apiClient";
+
+// A refused write does not generate the normal success notification. Recheck
+// only the learner views that still have the same scope as when it began.
+const learnerViews = new Set<{action:string; id?:string; reload():void}>();
+const deliveryWrites = new Set(["start","submit","withdraw","save-input","save-output","revoke-output"]);
+export function classAccessDenied(error: unknown): error is ApiRequestError {
+  return error instanceof ApiRequestError &&
+    (error.status === 404 && error.code === "class_not_found" ||
+     error.status === 403 && error.code === "class_forbidden");
+}
+
 export async function classRequest<T>(
   action: string,
   params: Record<string, string> = {},
   body?: unknown,
 ) {
+  const reading = (action === "reading-tick" || action === "complete-reading") &&
+    !!(body as {accessId?: string} | undefined)?.accessId;
+  const command = body !== undefined && !params.platform && (deliveryWrites.has(action) || reading);
+  const receipt = action === "own-submission" && !!params.delivery;
+  const views = command || receipt ? [...learnerViews] : [];
+  function recheck() {
+    const delivery = views.find(view => view.action === "delivery");
+    const target = receipt ? params.delivery : params.id;
+    if (receipt && !delivery) return;
+    if (delivery && (!learnerViews.has(delivery) || target && target !== delivery.id)) return;
+    for (const view of views) {
+      if (receipt && view.action === "own-submission") continue;
+      if (learnerViews.has(view)) view.reload();
+    }
+  }
   const result = await apiRequest<T>(
     "/api/learner?" +
       new URLSearchParams({ resource: "classwork", action, ...params }),
     body === undefined
       ? undefined
       : { method: "POST", body: JSON.stringify(body) },
-  );
+  ).catch((error: unknown) => {
+    if (command && (classAccessDenied(error) || error instanceof ApiRequestError &&
+        ["class_issue_changed","task_updated","class_task_locked","assignment_prerequisite_required"].includes(error.code ?? "")))
+      recheck();
+    throw error;
+  });
+  // A retained receipt authorizes history only. Recheck any active course,
+  // but never make an automatic GET retry itself.
+  if (receipt && (result as {historyOnly?:boolean})?.historyOnly) recheck();
   if (body !== undefined && action!=="pin-workflow" && action!=="reading-tick" && action!=="assistant-references" && typeof window !== "undefined") {
     window.dispatchEvent(new Event("classwork-change"));
     if (typeof BroadcastChannel !== "undefined") {
@@ -59,13 +93,20 @@ export function useClassData<T>(
   const [changes, refresh] = useState(0);
   const reload = useCallback(() => refresh(n => n + 1), []);
   useEffect(() => {
-    if (!enabled || (!management && !["counts","mine","delivery","groups","teaching-edition","task-editions","submission","roster","course-map","map-points","course-directory","platform-connections","recover-point","reusable-points"].includes(action))) return;
+    if (!enabled || (!management && !["counts","mine","delivery","groups","teaching-edition","task-editions","submission","own-submission","roster","course-map","map-points","course-directory","platform-connections","recover-point","reusable-points"].includes(action))) return;
     return observeClasswork(reload);
   }, [enabled, action, reload,management]);
   const keepEditor=retainWhileChecking && action==="mine" && !query && !!identity;
   const key =
     identity + ":" + action + "?" + query + "#" + generation +
-    (management || !keepEditor && ["submission","roster","groups","teaching-edition","task-editions","map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
+    (management || !keepEditor && ["submission","own-submission","roster","groups","teaching-edition","task-editions","map-points","course-directory","mine","recover-point","reusable-points"].includes(action) ? "#"+changes : "");
+  useEffect(() => {
+    if (!enabled || !["mine","course-map","delivery","own-submission"].includes(action)) return;
+    // A late response cannot invalidate a different account or location.
+    const view = {action, id:params.id, reload};
+    learnerViews.add(view);
+    return () => { learnerViews.delete(view); };
+  }, [action, enabled, key, reload, params.id]);
   const [result, setResult] = useState<{
     key: string;
     changes:number;

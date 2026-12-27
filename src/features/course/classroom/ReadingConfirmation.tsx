@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { classRequest } from "./client";
+import { classAccessDenied, classRequest } from "./client";
 
 type ReadingProps = ({accessId:string;courseId?:never;revision?:never}|{accessId?:never;courseId:string;revision:string}) &
   {onConfirmed?:()=>Promise<void>; pointId:string; minimum:number; locked:boolean; done:boolean};
@@ -44,9 +44,14 @@ export function ReadingConfirmation({onConfirmed,courseId,revision,accessId,poin
         setNotice("");
         setElapsed(result.elapsed);
         if(result.elapsed<result.required) schedule(Math.min(10000,1000*(result.required-result.elapsed)));
-      } catch {
+      } catch (reason) {
         if(!live || request!==epoch) return;
         token=undefined;
+        if (accessId && classAccessDenied(reason)) {
+          live=false;
+          setNotice("暂时无法访问此班级课程，请重新选择。");
+          return;
+        }
         setNotice("暂时无法核对时长，正在重试。");
         schedule(10000);
       } finally { pending=false; }

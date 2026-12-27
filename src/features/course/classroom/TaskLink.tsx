@@ -8,7 +8,7 @@ import { readAccountData, updateAccountData } from "@/shared/browser/accountStor
 import { browserWorkflow } from "@/shared/browser/release";
 import "./classroom.css";
 import { Modal } from "./RatingStudio";
-import { classRequest } from "./client";
+import { classAccessDenied, classRequest } from "./client";
 import { inspectWork, category, type Progress } from "./taskReview";
 import { currentTasks, roundLabel, studentTaskStatus } from "./studentCourseTasks";
 import type { StudentDelivery, PracticeDelivery } from "./model";
@@ -99,6 +99,7 @@ export function TaskLink({
       } else nav("/classwork/" + d.id + "/course?task=" + d.id + "&canvas=1");
       show(undefined);
     } catch (e) {
+      if (classAccessDenied(e)) show(items=>items?.filter(item=>item.id!==delivery));
       fail((e as Error).message);
     } finally {
       lock(false);
@@ -112,7 +113,7 @@ export function TaskLink({
         aria-label={name ? "关联任务 · " + name : "关联任务"}
         disabled={disabled || busy}
         title={disabled ? "请先保存当前修改并完成运行" :
-          name || related.map(([, item]) => item.title).join("、") || "选择评估任务"}
+          name || "选择评估任务"}
       >
         <Link2 size={15}/>
         <span>{name || "关联任务" + (related.length ? " · " + related.length : "")}</span>

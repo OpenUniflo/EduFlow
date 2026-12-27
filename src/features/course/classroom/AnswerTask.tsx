@@ -59,7 +59,8 @@ export function AnswerTask({d,owner,close}:{d:PracticeDelivery;owner:string;clos
     edit({note:"",link:""});
   }
   async function restore(id:string) {
-    const {submission} = await classRequest<ClassSubmission>("own-submission",{id});
+    const {submission,historyOnly} = await classRequest<ClassSubmission>("own-submission",{id,delivery:d.id});
+    if (historyOnly) throw Error("本次提交仅可作为历史记录查看。");
     if (submission.delivery_id!==d.id || !submission.response) throw Error("无法读取原回答。");
     if (!response || window.confirm("用上次提交的内容替换当前草稿？")) {
       const {note,link} = draftFromPracticeResult(submission.response);
