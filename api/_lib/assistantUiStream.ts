@@ -1,4 +1,5 @@
 import type { UIMessageChunk } from "ai";
+import { classNextAddress } from "../../src/features/assistant/presentationContext.js";
 import { completedCardRef } from "../../src/features/assistant/assistantCards.js";
 import type { TimelinePart } from "./assistantTimeline.js";
 import { assistantToolProgressLabel } from "./toolProgress.js";
@@ -26,6 +27,8 @@ export function createAssistantUiTimeline(options: { writeTools?: Record<string,
   const textByPart = new Map<string, number>();
   const toolNameByCall = new Map<string, string>();
   const followUps: FollowUpSuggestion[] = [];
+  let classNext: string | undefined;
+  let ambiguous = false;
 
   const transform = new TransformStream<UIMessageChunk, UIMessageChunk>({
     transform(chunk, controller) {
@@ -57,6 +60,17 @@ export function createAssistantUiTimeline(options: { writeTools?: Record<string,
       }
       if (chunk.type === "tool-output-available") {
         const toolName = toolNameByCall.get(chunk.toolCallId) ?? "";
+        if (!chunk.preliminary && !chunk.providerExecuted && (toolName === "getClasswork" || toolName === "getCurrentContext")) {
+          const output = chunk.output as Row | undefined;
+          const facts = (toolName === "getClasswork" ? output : output?.classroom) as Row | undefined;
+          const next = facts?.nextTask as Row | undefined;
+          if (output?.error || output?.unavailable || facts?.chooseChapter || facts?.unavailable || next?.chooseChapter) ambiguous = true;
+          if (next) {
+            const path = classNextAddress(next.path);
+            if (!path || classNext && classNext !== path) ambiguous = true;
+            else classNext = path;
+          }
+        }
         if (toolName === "displayCard") {
           const card = completedCardRef({ type: "tool-displayCard", output: chunk.output, preliminary: chunk.preliminary });
           if (card) recorder.parts.push({ type: "tool-displayCard", toolCallId: chunk.toolCallId, state: "output-available", input: card, output: { card } });
@@ -84,7 +98,16 @@ export function createAssistantUiTimeline(options: { writeTools?: Record<string,
         controller.enqueue(chunk);
         return;
       }
+      if (chunk.type === "error" || chunk.type === "abort") ambiguous = true;
+      if (chunk.type === "tool-output-error" && ["getClasswork","getCurrentContext"].includes(toolNameByCall.get(chunk.toolCallId) ?? "")) ambiguous = true;
       if (chunk.type === "finish") {
+        // Report this turn's unique issued destination, without copying the tool
+        // payload. A later task detail may have no recommendation of its own.
+        if (classNext && !ambiguous && (!chunk.finishReason || chunk.finishReason === "stop")) {
+          const part = { type: "data-class-next" as const, data: { path: classNext } };
+          recorder.parts.push(part);
+          controller.enqueue(part);
+        }
         if (followUps.length) {
           const items = followUps.filter((item, index, all) => all.findIndex((candidate) => candidate.text === item.text) === index).slice(0, 3);
           const part: TimelinePart = { type: "data-follow-ups", data: { items } };

@@ -1,3 +1,4 @@
+import { classNextAddress } from "./presentationContext";
 import {matchesLocation} from "@/shared/learning/courseLocations";
 import {pointAddresses} from "@/features/course/classroom/coursePlacements";
 import { type DirectoryItem } from "@/features/course/classroom/courseDirectory";
@@ -241,7 +242,16 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       const facts=individual && coursePreviewEnabled && !await sources?.proof() ? {unavailable:true} : await getContext(context,session.userId,read);
       for (const item of mentions) sources?.facts(item);
       sources?.facts(facts);
-      if ("classroom" in facts) sources?.facts(facts.classroom);
+      // Only this turn's authorized assistant-context response may supply
+      // the shortcut. Never infer a destination from a prior message or URL.
+      let nextPath: string | undefined;
+      if ("classroom" in facts) {
+        sources?.facts(facts.classroom);
+        const classroom = facts.classroom as { unavailable?: boolean; error?: unknown; chooseChapter?: unknown;
+          nextTask?: { path?: string; chooseChapter?: unknown } } | undefined;
+        if (classroom && !classroom.unavailable && !classroom.error && !classroom.chooseChapter && !classroom.nextTask?.chooseChapter)
+          nextPath = classNextAddress(classroom.nextTask?.path);
+      }
       if ("platformPractice" in facts) sources?.facts(facts.platformPractice);
       // Keep complete pairs within the original 30-message request budget.
       const previous=history.slice(-29,-1);
@@ -263,7 +273,8 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
         ],
         onText: (delta) => { replyText += delta; if (mounted.current) setPartial(replyText); },
       });
-      await saveReply(id, result.text, context, { inputTokens: result.inputTokens, outputTokens: result.outputTokens, totalTokens: result.totalTokens },false,turnId,proof);
+      signal.throwIfAborted();
+      await saveReply(id, result.text, context, { inputTokens: result.inputTokens, outputTokens: result.outputTokens, totalTokens: result.totalTokens },false,turnId,proof,nextPath);
       return true;
     } catch (error) {
       if (error instanceof PracticeChanged) {
@@ -281,7 +292,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
     }
   }
 
-  async function saveReply(id: string, text: string, context: AssistantContextSnapshot, usage?: NonNullable<AssistantUIMessage["metadata"]>["modelUsage"], stopped = false,turnId?:string,replay?:ReplayScope) {
+  async function saveReply(id: string, text: string, context: AssistantContextSnapshot, usage?: NonNullable<AssistantUIMessage["metadata"]>["modelUsage"], stopped = false,turnId?:string,replay?:ReplayScope,nextPath?:string) {
     const createdAt = new Date().toISOString();
     await update((previous) => {
       const conversation = previous.conversations[id];
@@ -292,7 +303,8 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
         ...previous,
         conversations: { ...previous.conversations, [id]: {
           ...conversation, updatedAt: createdAt, messages: [...paired, {
-            id: crypto.randomUUID(), role: "assistant", metadata: { createdAt, context, modelUsage: usage, stopped, replay }, parts: [{ type: "text", text }],
+            id: crypto.randomUUID(), role: "assistant", metadata: { createdAt, context, modelUsage: usage, stopped, replay },
+            parts: [{ type: "text", text }, ...(nextPath && !stopped ? [{ type:"data-class-next" as const, data:{ path:nextPath } }] : [])],
           }],
         } },
       };

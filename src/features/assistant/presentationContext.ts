@@ -24,6 +24,20 @@ export function learningPresentationContext(view: 'today' | 'knowledge' | 'histo
   return { workspace: 'learning', experienceMode: 'learn', presentation: view, ...(view === 'today' ? today : view === 'evidence' ? {evidenceSourceId:evidence?.sourceId,diagnosisRunId:evidence?.runId} : {}) };
 }
 
+// A stored answer can reference only a concrete issued recommendation.
+// Current access and the exact recommendation are checked by StudentCourse.
+export function classNextAddress(path: unknown) {
+  if (typeof path !== "string" || !/^\/classwork\/(?:access-)?[a-f0-9-]{36}\/course\?[^#\s\\]+$/i.test(path)) return;
+  const params = new URLSearchParams(path.slice(path.indexOf("?") + 1));
+  const required = ["point", "chapter", "station", "task", "nextRound", "edition"];
+  for (const [key, value] of params) {
+    if (!value || params.getAll(key).length !== 1 ||
+        !required.includes(key) && key !== "lesson" && key !== "position") return;
+  }
+  if (required.every(key => params.has(key)) && /^assignment:.+/.test(params.get("station")!) &&
+      /^\d+$/.test(params.get("edition")!) && ["task", "nextRound"].every(key => /^[a-f0-9-]{36}$/i.test(params.get(key)!))) return path;
+}
+
 export function fallbackAssistantContext(pathname: string, search?:string): AssistantContextSnapshot {
   const entry=/^\/classwork\/((?:access-)?[a-f0-9-]{36})\/course$/i.exec(pathname)?.[1];
   if(entry && search!==undefined){

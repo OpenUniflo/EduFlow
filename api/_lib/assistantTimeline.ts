@@ -1,3 +1,4 @@
+import { classNextAddress } from "../../src/features/assistant/presentationContext.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModelMessage, ToolCallPart, ToolResultPart } from "ai";
 import { cardHistoryLabel, completedCardRef, parseAssistantCardRef, type AssistantCardRef } from "../../src/features/assistant/assistantCards.js";
@@ -87,6 +88,11 @@ export function persistedParts(parts: readonly unknown[]): TimelinePart[] {
       output.push({ type: "text", text: value });
       continue;
     }
+    if (source.type === "data-class-next") {
+      const path = classNextAddress((source.data as Row | undefined)?.path);
+      if (path) output.push({ type: "data-class-next", data: { path } });
+      continue;
+    }
     if (source.type === "data-tool-progress" && source.data && typeof source.data === "object") {
       const data = source.data as Row;
       if (typeof data.label === "string" && data.label.trim()) output.push({ type: "data-tool-progress", data: { toolName: String(data.toolName ?? ""), label: data.label.slice(0, 80) } });
@@ -174,6 +180,11 @@ export function timelineParts(row: Row): TimelinePart[] {
         const value = stripCardHistoryMarkers(String(source.text ?? "")).trim();
         if (!value) continue;
         parts.push({ type: "text", text: row.role === "assistant" ? visibleAssistantContent({ role: "assistant", content: value, invalid_reason: row.invalid_reason }) : value });
+        continue;
+      }
+      if (source.type === "data-class-next") {
+        const path = classNextAddress((source.data as Row | undefined)?.path);
+        if (path && row.role === "assistant") parts.push({ type: "data-class-next", data: { path } });
         continue;
       }
       if (source.type === "data-tool-progress" && source.data && typeof source.data === "object") {

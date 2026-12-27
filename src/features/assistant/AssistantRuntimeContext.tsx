@@ -86,7 +86,7 @@ export type AssistantSendExtras = {
 
 const AssistantRuntimeContext = createContext<RuntimeValue | null>(null);
 
-const allowedPartTypes = new Set(["text", "tool-displayCard", "data-tool-progress", "data-follow-ups", "data-attachment", "data-write-result", "data-failed"]);
+const allowedPartTypes = new Set(["text", "tool-displayCard", "data-tool-progress", "data-class-next", "data-follow-ups", "data-attachment", "data-write-result", "data-failed"]);
 
 function textOfParts(parts: readonly AssistantTimelinePart[] | undefined): string {
   if (!parts?.length) return "";

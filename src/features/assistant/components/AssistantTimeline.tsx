@@ -1,10 +1,11 @@
 import { selectableGoalMatches } from "@/features/course/goal/goalPlanning";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
+import { classNextAddress } from "../presentationContext";
 import { completedCardRef, hasReplyContent } from "../assistantCards";
 import { learnerReceiptText } from "../learnerReceiptText";
 import { AlertTriangle, Check, RefreshCw, Sparkles } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
 import { ASSISTANT_REPLY_FAILURE, type AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
 import type { AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "@/features/assistant/assistantContract";
@@ -32,6 +33,30 @@ function StoppedMarker() {
 
 function isTextPart(part: unknown): part is TimelineTextPart {
   return Boolean(part) && typeof part === "object" && (part as { type?: string }).type === "text" && typeof (part as { text?: unknown }).text === "string";
+}
+
+function ClassNextLink({ path }: { path:string }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [duplicate, setDuplicate] = useState(false);
+  useLayoutEffect(() => {
+    const root = container.current;
+    const turn = root?.closest(".ef-assistant-turn");
+    if (!root || !turn) return;
+    const address = (href: string) => {
+      const url = new URL(href, window.location.origin);
+      url.searchParams.sort();
+      return url.href;
+    };
+    // Check rendered Markdown anchors. Plain text and code are not links.
+    const destination = address(path);
+    const linked = Array.from(turn.querySelectorAll<HTMLAnchorElement>(".ef-assistant-md a[href]"))
+      .some(link => {
+        if (root.contains(link)) return false;
+        try { return address(link.href) === destination; } catch { return false; }
+      });
+    if (linked !== duplicate) setDuplicate(linked);
+  });
+  return <div ref={container}>{!duplicate && <div className="ef-assistant-md"><Link to={path}>进入下一项实践任务</Link></div>}</div>;
 }
 
 function WriteResultRow({ data, actions }: { data: { toolName: string; ok: boolean; title: string; detail?: string; card?: { courseId: string; assignmentId: string; revision?:string } }; actions: AssistantCardActions }) {
@@ -143,6 +168,11 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
       ordered.push({ kind: "text", node: <AssistantText key={`text-${partIndex}`} meta={first ? formatTime(metadata?.createdAt) : undefined}>
         <AssistantMarkdown text={text} streaming={streaming && partIndex === parts.length - 1} />
       </AssistantText> });
+      continue;
+    }
+    if (part.type === "data-class-next" && coursePreviewEnabled && !hidden && !failed && !metadata?.stopped) {
+      const path = classNextAddress((part.data as { path?:unknown } | undefined)?.path);
+      if (path) ordered.push({ kind: "meta", node: <ClassNextLink key={`class-next-${partIndex}`} path={path} /> });
       continue;
     }
     if (part.type === "data-tool-progress" && part.data && typeof part.data === "object") {
