@@ -1,5 +1,6 @@
 import { ATTACHMENT_LIMIT } from "@/shared/assistant/attachments";
 import type { AssignmentFeedback, AssignmentResponse } from "@/shared/learning/assignmentAttempt";
+import { pendingAiEvaluation } from "@/shared/learning/assignmentPresentation";
 import { recordFeedbackComment } from "@/shared/learning/recordsFeedback";
 import type { CourseAssignment } from "@/features/course/types";
 
@@ -199,7 +200,7 @@ export type PracticeOutcomeView = {
 /** Learner-facing copy is owned by feedback code, never by evaluator prose. */
 const PRACTICE_FEEDBACK_TEXT: Record<string, string> = {
   manual_review_required: "提交内容已记录，等待老师验收。",
-  ai_evaluation_pending: "提交内容已记录，AI 评估者正在逐条核对验收标准。",
+  ai_evaluation_pending: pendingAiEvaluation().detail,
   ai_evaluation_passed: "所有验收标准均已通过，正式结果已保存。",
   ai_evaluation_needs_revision: "有验收标准尚未满足，请根据逐条反馈补充后再次提交。",
   ai_evaluation_handed_off: "这次提交已改交老师验收，结果会保存在同一条提交里。",
@@ -257,8 +258,8 @@ export function isLearnerFacingExpectedOutput(value?: string | null) {
   return /[\s\u4e00-\u9fff]/.test(trimmed);
 }
 
-export function practiceEvaluatorLabel(feedback?: AssignmentFeedback) {
-  return feedback?.evaluator === "ai" || feedback?.evaluatorKind === "ai" ? "AI 评估者" : "教师";
+export function practiceEvaluatorLabel(feedback?: AssignmentFeedback, evaluatorKind?: string) {
+  return evaluatorKind === "ai" || feedback?.evaluator === "ai" || feedback?.evaluatorKind === "ai" ? "AI 评估者" : "教师";
 }
 
 export function practiceOutcomeView(input: {
@@ -285,18 +286,7 @@ export function practiceOutcomeView(input: {
       detail: comment ?? practiceFeedbackText(input.feedbackCode, input.outcome)
     };
   }
-  if (ai && input.evaluationStatus === "not_started") {
-    return { tone: "pending", label: "待开始 AI 评价", detail: "提交已保存，尚未收到评价记录。" };
-  }
-  if (ai && input.evaluationStatus === "handed_off") {
-    return { tone: "handed_off", label: "已改交老师", detail: practiceFeedbackText("ai_evaluation_handed_off", input.outcome) };
-  }
-  if (ai && input.evaluationStatus === "failed") {
-    return { tone: "unavailable", label: "评价暂时不可用", detail: practiceFeedbackText("ai_evaluation_unavailable", input.outcome) };
-  }
-  if (ai) {
-    return { tone: "evaluating", label: "评价中", detail: "AI 评估者正在逐条核对验收标准，你可以先离开，结果会保存在这次提交里。" };
-  }
+  if (ai || input.feedbackCode === "ai_evaluation_pending") return pendingAiEvaluation(input.evaluationStatus);
   return { tone: "pending", label: "待教师评价", detail: practiceFeedbackText(input.feedbackCode, input.outcome) };
 }
 

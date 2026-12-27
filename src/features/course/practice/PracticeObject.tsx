@@ -282,9 +282,17 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
     userRole:session.role,capabilities:session.capabilities,
   } : undefined,[snapshot,result,session,courseId,assignmentId,attemptId]);
   const criteria=assignmentReviewCriteria(result?.feedback);
+  const pending=result?.outcome==="pending" ? practiceOutcomeView({
+    outcome:result.outcome, feedbackCode:result.feedback?.code,
+    evaluator:result.evaluatorKind ?? result.feedback?.evaluator,
+    evaluationStatus:result.evaluation?.status,
+  }) : undefined;
+  const feedbackMessage=pending && result?.feedback?.code==="ai_evaluation_pending"
+    ? snapshot?.withdrawnAt ? "这份提交已撤回。" : pending.detail
+    : result?.feedback?.message ?? pending?.detail;
   const body=data===undefined?<PracticeSkeleton/>:!snapshot?<p className="ef-practice-empty" role="alert">找不到这份提交或已无查看权限。</p>:
     <div className="ef-practice-result">
-      <p>{new Date(snapshot.submittedAt).toLocaleString("zh-CN")} · {snapshot.withdrawnAt?"已撤回":result?.outcome==="passed"?"已通过":result?.outcome==="failed"?"需修改":"待评价"}</p>
+      <p>{new Date(snapshot.submittedAt).toLocaleString("zh-CN")} · {snapshot.withdrawnAt?"已撤回":result?.outcome==="passed"?"已通过":result?.outcome==="failed"?"需修改":pending?.label??"待评价"}</p>
       {original && <ObjectShellSection title="提交时的任务要求" icon={<FileText size={15}/>}>
         {original.limitation && <p role="status">{original.limitation}</p>}
         {original.description && <p>{original.description}</p>}
@@ -293,11 +301,11 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
         {!!original.criteria?.length && <><h4>评价标准</h4><ol>{original.criteria.map((item,index)=><li key={index}>{item}</li>)}</ol></>}
       </ObjectShellSection>}
       <SubmissionSnapshot result={snapshot} attemptNumber={snapshot.attemptNumber} submittedOpen
-        evaluatorLabel={result?practiceEvaluatorLabel(result.feedback):"待评价"}
-        evaluatedLabel={result?.evaluatedAt?new Date(result.evaluatedAt).toLocaleString("zh-CN"):undefined}/>
+        evaluatorLabel={pending?.tone==="handed_off" ? "教师" : result?practiceEvaluatorLabel(result.feedback, result.evaluatorKind):"待评价"}
+        evaluatedLabel={snapshot.withdrawnAt?"已撤回":pending?.label??(result?.evaluatedAt?new Date(result.evaluatedAt).toLocaleString("zh-CN"):undefined)}/>
       {result?.attachments?.map(file=><p key={file.id}>{file.title}</p>)}
       {result && <ObjectShellSection title="反馈" icon={<FileText size={15}/>}>
-        <p>{result.feedback?.message}</p>
+        <p>{feedbackMessage}</p>
         {criteria.map(c=><article key={c.index}><b>{c.passed?"通过":"需修改"} · {c.criterion}</b>
           <p>{c.reason}</p>{c.quote && <blockquote>{c.quote}</blockquote>}</article>)}
       </ObjectShellSection>}
@@ -540,6 +548,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
             await refreshLearnerState(session.userId).catch(() => undefined);
             return;
           }
+          if (latest.evaluation?.status === "running") setResult(latest);
           if (latest.evaluation?.status === "failed") { setResult(latest); setEvaluationPhase("failed"); setEvaluationError(evaluationFailureCopy(latest.evaluation.errorCode)); return; }
           if (latest.evaluation?.status === "handed_off") { setResult(latest); setEvaluationPhase("handed_off"); return; }
         }
@@ -835,7 +844,12 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     try {
       const evaluated = await applicationServices.learnerStateService.evaluateAssignment(courseId, assignmentId, attemptId, session.userId);
       if (token !== evaluationToken.current) return;
-      if (evaluated.status === "evaluating") { setEvaluationPhase("evaluating"); return; }
+      if (evaluated.status === "evaluating") {
+        setResult(current => current?.attemptId === attemptId && current.outcome === "pending"
+          ? { ...current, evaluation: { status: "running" } } : current);
+        setEvaluationPhase("evaluating");
+        return;
+      }
       if (evaluated.status === "handed_off") { setEvaluationPhase("handed_off"); return; }
       const outcome = evaluated.outcome ?? (evaluated.status === "accepted" ? "passed" : evaluated.status === "needs_revision" ? "failed" : undefined);
       setResult((current) => current && current.attemptId === attemptId ? {
@@ -1401,9 +1415,9 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const evaluationHandedOff = evaluationPhase === "handed_off" || result?.evaluation?.status === "handed_off";
   const evaluationRunning = evaluationPhase === "evaluating";
   const awaitingEvaluation = result?.outcome === "pending" && result.evaluatorKind === "ai" &&
-    !evaluationFailed && !evaluationHandedOff && !evaluationRunning && !result.evaluation;
+    !evaluationFailed && !evaluationHandedOff && !evaluationRunning && result.evaluation?.status === "not_started";
   const evaluationStatus = evaluationFailed ? "failed" : evaluationHandedOff ? "handed_off" :
-    awaitingEvaluation ? "not_started" : evaluationRunning ? "running" : result?.evaluation?.status;
+    evaluationRunning && result?.evaluation?.status !== "running" ? undefined : result?.evaluation?.status;
   const resultView = result ? practiceOutcomeView({
     outcome: result.outcome,
     accepted: result.accepted,
@@ -1445,8 +1459,9 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     window.requestAnimationFrame(() => snapshotRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
   }
   const attemptNumber = result?.attemptNumber ?? editingAttemptNumber ?? ((latestAttemptNumber ?? 0) + 1);
-  const evaluatedLabel = result?.evaluatedAt ? new Date(result.evaluatedAt).toLocaleString("zh-CN") : undefined;
-  const evaluatorLabel = practiceEvaluatorLabel(feedback);
+  const evaluatedLabel = result?.outcome === "pending" ? resultView?.label
+    : result?.evaluatedAt ? new Date(result.evaluatedAt).toLocaleString("zh-CN") : undefined;
+  const evaluatorLabel = evaluationHandedOff ? "教师" : practiceEvaluatorLabel(feedback, result?.evaluatorKind);
 
   const resultBody = result && resultView ? <div className="ef-practice-result">
     <div className={`ef-practice-result-hero tone-${resultView.tone}`}>
@@ -1458,7 +1473,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
           <Pill tone={resultView.tone === "accepted" ? "ok" : resultView.tone === "revision" || resultView.tone === "unavailable" ? "warn" : "quiet"} dot>{resultView.label}</Pill>
           <span className="ef-practice-result-source">{evaluatorLabel}</span>
         </div>
-        <div className="ef-practice-result-meta">{evaluatedLabel ? <><span>{evaluatedLabel}</span><span aria-hidden="true">·</span></> : null}<span>第 {attemptNumber} 次提交{result?.attemptId===attemptHistory.find(item=>!item.withdrawn)?.attemptId?" · 最近未撤回":" · 历史评价"}</span></div>
+        <div className="ef-practice-result-meta">{evaluatedLabel && result.outcome !== "pending" ? <><span>{evaluatedLabel}</span><span aria-hidden="true">·</span></> : null}<span>第 {attemptNumber} 次提交{result?.attemptId===attemptHistory.find(item=>!item.withdrawn)?.attemptId?" · 最近未撤回":" · 历史评价"}</span></div>
       </div>
     </div>
     {historySection}
@@ -1469,20 +1484,20 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         <Button variant="primary" size="32" onClick={goToNextStep}>继续学习<ArrowRight size={14} /></Button>
       </div>
     </ObjectShellSection> : null}
-    {evaluationRunning ? <ObjectShellSection icon={<LoaderCircle size={15} className="ef-practice-spin" />} title="评价中" description={evaluationElapsed > 0 ? `已用时 ${evaluationElapsed} 秒` : "正在评价"}>
+    {evaluationRunning ? <ObjectShellSection icon={<LoaderCircle size={15} className="ef-practice-spin" />} title={resultView.label} description={evaluationElapsed > 0 ? `已等待 ${evaluationElapsed} 秒` : undefined}>
       <div className="ef-practice-evaluation-progress" role="status" aria-live="polite">
         <div className="ef-practice-evaluation-bar" aria-hidden="true"><span /></div>
-        <p>AI 评估者正在逐条核对验收标准。你可以先离开，结果会保存在这次提交里，回来即可查看。</p>
+        <p>{resultView.detail}你可以先离开，回来再查看。</p>
       </div>
     </ObjectShellSection> : null}
-    {!browserAI && !requestedAttemptId && (evaluationFailed || awaitingEvaluation) ? <ObjectShellSection icon={<AlertTriangle size={15} />} title={awaitingEvaluation ? "待开始 AI 评价" : "评价暂时不可用"} description="提交已保留">
+    {!browserAI && !requestedAttemptId && (evaluationFailed || awaitingEvaluation) ? <ObjectShellSection icon={<AlertTriangle size={15} />} title={resultView.label} description="提交已保留">
       <p className="ef-practice-feedback">{evaluationError || (awaitingEvaluation ? "尚未收到评价记录，可以开始评价或改交老师。" : "AI 评估者暂时无法完成评价，本次提交仍然保留。")}</p>
       <div className="ef-practice-result-actions">
         <Button variant="primary" size="32" icon={<RefreshCw size={14} />} loading={busy} onClick={() => void runEvaluation(result!.attemptId)}>{awaitingEvaluation ? "开始 AI 评价" : "重试 AI 评价"}</Button>
         <Button variant="secondary" size="32" icon={<Send size={14} />} loading={busy} onClick={() => void handOffEvaluation()}>改交老师</Button>
       </div>
     </ObjectShellSection> : null}
-    {evaluationHandedOff ? <ObjectShellSection icon={<Clock size={15} />} title="已改交老师" description="等待老师验收">
+    {evaluationHandedOff ? <ObjectShellSection icon={<Clock size={15} />} title={resultView.label} description="等待老师验收">
       <p className="ef-practice-feedback">这次提交已转给老师，结果会保存在同一条提交里。你可以先离开，回来即可查看。</p>
     </ObjectShellSection> : null}
     {criteria.length ? <ObjectShellSection icon={<FileText size={15} />} title="逐条验收标准" description={`${passedCriteria} / ${criteria.length} 项通过`}>

@@ -23,6 +23,25 @@ export type AssignmentPresentation = {
   detail: string;
 };
 
+/** A pending Result records the requested evaluator, not an evaluation run.
+ * Only a successful status lookup with no run establishes not_started. */
+export function pendingAiEvaluation(status?: string) {
+  switch (status) {
+    case "not_started":
+      return { tone: "pending", label: "待开始 AI 评价", detail: "提交已保存，AI 评价尚未开始。" } as const;
+    case "running":
+      return { tone: "evaluating", label: "评价中", detail: "AI 评估者正在逐条核对验收标准。" } as const;
+    case "failed":
+      return { tone: "unavailable", label: "评价暂时不可用", detail: "AI 评价未能完成，本次提交已保留。" } as const;
+    case "handed_off":
+      return { tone: "handed_off", label: "已改交老师", detail: "这次提交已转给老师验收。" } as const;
+    case "succeeded":
+      return { tone: "pending", label: "AI 评价已完成", detail: "这里显示的是评价前的提交记录。" } as const;
+    default:
+      return { tone: "pending", label: "待评价", detail: "提交已保存，等待评价。" } as const;
+  }
+}
+
 export function hasStartedAssignment(status?: string): boolean {
   return Boolean(status && status !== "not_started" && status !== "not-started");
 }

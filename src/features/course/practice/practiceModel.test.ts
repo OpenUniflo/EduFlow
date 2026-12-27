@@ -71,7 +71,12 @@ describe("practice submission payload", () => {
     expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai", evaluationStatus: "failed" }).tone).toBe("unavailable");
     expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai", evaluationStatus: "not_started" })).toMatchObject({ tone: "pending", label: "待开始 AI 评价" });
     expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai", evaluationStatus: "handed_off" }).tone).toBe("handed_off");
-    expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai" })).toMatchObject({ tone: "evaluating", label: "评价中" });
+    expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai" })).toMatchObject({ tone: "pending", label: "待评价" });
+    expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai", evaluationStatus: "running" })).toMatchObject({ tone: "evaluating", label: "评价中" });
+    for (const evaluationStatus of ["not_started", "failed", "handed_off", undefined]) {
+      const view = practiceOutcomeView({ outcome: "pending", evaluator: "ai", evaluationStatus, feedbackCode: "ai_evaluation_pending", feedbackMessage: "提交已保存，AI 评估者正在逐条核对。" });
+      expect(view.detail).not.toMatch(/正在|重试|可以/);
+    }
     expect(practiceSubmissionText({ note: "n", link: "l" })).toContain("n");
   });
 

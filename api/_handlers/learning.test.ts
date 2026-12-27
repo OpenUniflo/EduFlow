@@ -402,6 +402,7 @@ describe('Assignment API guard before all mutations', () => {
     expect(result).toMatchObject({status:200,body:{outcome:'pending',accepted:false}});
     const args=(rpc.mock.calls.find(call=>call[0]==='record_conversation_assignment_attempt')?.[1]??{}) as Row;
     expect(args).toMatchObject({p_revision:'v1',p_outcome:'pending',p_evaluator_kind:'ai',p_feedback:{code:'ai_evaluation_pending',requestedEvaluator:'ai'}});
+    expect(args.p_feedback).toMatchObject({message:'提交已保存，等待 AI 评价。'});
     expect(args.p_response).toMatchObject({requestedEvaluator:'ai'});
     expect(args.p_response).not.toHaveProperty('outcome');
     expect(args.p_response).not.toHaveProperty('accepted');

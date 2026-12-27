@@ -1,5 +1,5 @@
 import type { AssistantCardDisplay, AssistantCardRef, AssistantCardStatus } from "./assistantCards.js";
-import { assignmentActionLabel, assignmentStatusPresentation } from "../../shared/learning/assignmentPresentation.js";
+import { assignmentActionLabel, assignmentStatusPresentation, pendingAiEvaluation } from "../../shared/learning/assignmentPresentation.js";
 import {
   knowledgeScopeLabelFor,
   knowledgeStateLabelFor,
@@ -141,6 +141,7 @@ export type EvaluationCardSource = {
   attemptNumber?: number;
   outcome: "passed" | "failed" | "pending";
   feedbackMessage?: string;
+  pendingLabel?: string;
   criteriaPassed: number;
   criteriaTotal: number;
 };
@@ -158,7 +159,7 @@ export function evaluationCardDisplay(source: EvaluationCardSource): AssistantCa
       ? { label: "已通过", tone: "ok" }
       : source.outcome === "failed"
         ? { label: "需要修改", tone: "warn" }
-        : { label: "评价中", tone: "quiet" },
+        : { label: source.pendingLabel ?? pendingAiEvaluation().label, tone: "quiet" },
     actionLabel: "查看评价"
   };
 }

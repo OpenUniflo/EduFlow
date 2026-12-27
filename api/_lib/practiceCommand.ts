@@ -219,7 +219,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   }
   const ruleEvaluation = evaluateAssignmentResponse(assignment, submission);
   const evaluation = evaluator === "ai" && ruleEvaluation.outcome === "pending"
-    ? { outcome: "pending" as const, score: undefined, evaluatorKind: "ai" as const, feedback: { code: "ai_evaluation_pending", message: "提交已保存，AI 评估者正在逐条核对。", requestedEvaluator: "ai", evaluator: "ai" } }
+    ? { outcome: "pending" as const, score: undefined, evaluatorKind: "ai" as const, feedback: { code: "ai_evaluation_pending", message: "提交已保存，等待 AI 评价。", requestedEvaluator: "ai", evaluator: "ai" } }
     : ruleEvaluation;
   const server = supplied??createServerSupabase();
   const contract=assignment.output_contract?outputContractSchema.parse(assignment.output_contract):undefined;

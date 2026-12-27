@@ -6,7 +6,7 @@ import { fetchNavigationRowsByChunks as chunks } from './rowChunks.js';
 import { createServerSupabase } from './supabase.js';
 import { parseAssignmentResponse } from './assignmentEvaluator.js';
 import { MAX_FILE_CHARACTERS, MAX_TOTAL_CHARACTERS } from './assistantAttachments.js';
-import { projectedFeedback } from './assistantEvaluation.js';
+import { projectedFeedback, reviewedAttemptStatus } from './assistantEvaluation.js';
 import type { PracticeEvidenceContext } from '../../src/features/evidence/evidenceTypes.js';
 import type { AssignmentResponse } from '../../src/shared/learning/assignmentAttempt.js';
 
@@ -107,7 +107,7 @@ export async function ownerPracticeBrief(userId:string,attempt:Row) {
 /** RLS chooses the owned attempts and results. Ask the service for the
  * matching original terms last, so withdrawal and loss of course access win.
  * A file can be in several submissions; do not query each one separately. */
-async function contexts(client:SupabaseClient,userId:string,attempts:Row[],resultId?:string) {
+async function contexts(client:SupabaseClient,userId:string,attempts:Row[],selected?:{attemptId:string;resultId?:string}) {
   if(!attempts.length)return [];
   const ids=attempts.map(a=>a.id);
   const [results,runs]=await Promise.all([
@@ -120,12 +120,14 @@ async function contexts(client:SupabaseClient,userId:string,attempts:Row[],resul
   ]);
   const edges=await chunks(runs.flatMap(r=>r.edge_id?[String(r.edge_id)]:[]),batch=>client.from('knowledge_edges')
     .select('id,source_node_id,target_node_id,relation').in('id',batch).order('id'),'Practice relations');
-  const originals=await originalsFor(userId,ids);
   const executions=new Map(runs.map(row=>[row.id,row]));
+  const resultId=selected?.resultId;
   const latest=new Map<string,Row>();
   for(const result of results)if((!resultId || result.id===resultId) && !latest.has(String(result.attempt_id)))
     latest.set(String(result.attempt_id),result);
 
+  const status=selected ? await reviewedAttemptStatus(selected.attemptId,latest.get(selected.attemptId)) : undefined;
+  const originals=await originalsFor(userId,ids);
   return attempts.flatMap<PracticeEvidenceContext>(a=>{
     const original=originals.get(a.id);
     if(!original)return [];
@@ -134,7 +136,7 @@ async function contexts(client:SupabaseClient,userId:string,attempts:Row[],resul
     if(!result || result.course_id!==a.course_id || result.assignment_id!==a.assignment_id)throw incomplete();
     const {task,limitation,knowledgeIds}=originalTask(original,a);
     const action=actionContext(a,executions.get(a.action_run_id),edges,knowledgeIds);
-    const {feedback,criteria}=projectedFeedback(result.feedback);
+    const {feedback,criteria}=projectedFeedback(result.feedback,result.outcome,selected?.attemptId===a.id?status:undefined);
     return [{
       courseId:a.course_id,revision:typeof original.revision==='string'?original.revision:undefined,
       ...(limitation?{limitation}:{}),
@@ -163,7 +165,7 @@ async function ownedAttempt(client: SupabaseClient,userId:string,attemptId:strin
 }
 
 async function verifiedReceipt(client:SupabaseClient,userId:string,attempt:Row,resultId?:string) {
-  const [item]=await contexts(client,userId,[attempt],resultId);
+  const [item]=await contexts(client,userId,[attempt],{attemptId:attempt.id,resultId});
   if(!item)throw missing();
   return item;
 }

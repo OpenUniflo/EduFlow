@@ -302,7 +302,7 @@ async function buildEvaluationCard(client: SupabaseClient, user: User, input: Ex
       assignmentTitle: text(assignment, "title"),
       ...(Number(attempt.attempt_number) ? { attemptNumber: Number(attempt.attempt_number) } : {}),
       outcome: outcome === "passed" ? "passed" : outcome === "failed" ? "failed" : "pending",
-      feedbackMessage:result?.feedback,
+      feedbackMessage:result.feedback,pendingLabel:result.pendingLabel,
       criteriaPassed: criteria.filter((criterion) => criterion.passed === true).length,
       criteriaTotal: criteria.length
     })

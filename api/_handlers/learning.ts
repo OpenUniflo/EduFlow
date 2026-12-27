@@ -264,7 +264,9 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         ? await client.from("user_evidence_sources").select("id,title").eq("user_id", user.id).in("id", attachmentIds)
         : { data: [], error: null };
       const attachments = dataOrThrow(attachmentsResult.data as Row[] | null, attachmentsResult.error, "Practice attachment names");
-      const evaluation = await readAssignmentEvaluationStatus(createServerSupabase(), text(attempt,"id"));
+      const evaluation = await readAssignmentEvaluationStatus(createServerSupabase(), text(attempt,"id"))
+        ?? (performance.outcome === "pending" && performance.evaluator_kind === "ai" && !attempt.withdrawn_at
+          ? { status: "not_started" } : undefined);
       json(response,200,{history,summary,action,...(snapshot?{snapshot}:{}),result:{
         attemptId:text(attempt,"id"),attemptNumber:Number(attempt.attempt_number),resultId:text(performance,"id"),
         outcome:text(performance,"outcome"),accepted:text(performance,"outcome")==="passed",feedback:performance.feedback,
