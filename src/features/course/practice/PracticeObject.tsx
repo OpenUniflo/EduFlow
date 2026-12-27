@@ -22,6 +22,7 @@ import {freezeWork} from "../classroom/WorkPreview";
 import {classroomSubmissionLabel} from "../classroom/labels";
 import {practiceOperations} from "../learningPoints/outputContract";
 import {browserApi,openOutputWorkflow} from "../classroom/taskReview";
+import { historicalPendingResult } from "@/shared/learning/assignmentPresentation";
 import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {selectedPracticeRuns} from "../classroom/model";
 import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
@@ -53,7 +54,7 @@ import type { WorkflowRevisionSummary, WorkflowRunV2, WorkflowSummaryV2 } from "
 import { FrozenRunResult, readableAnswer } from "@/features/workflow/editor/v2/RunOutput";
 import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
 import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
-import { assignmentReviewCriteria, applyAttemptEvaluation, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem, type AssignmentFeedback, type AssignmentResponse, type AssignmentResult } from "@/shared/learning/assignmentAttempt";
+import { assignmentReviewCriteria, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem, type AssignmentFeedback, type AssignmentResponse, type AssignmentResult } from "@/shared/learning/assignmentAttempt";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { shouldHandleShellEscape } from "@/shared/ui/escapeLayer";
 import { ObjectShell, ObjectShellSection } from "@/shared/ui/ObjectShell";
@@ -73,7 +74,7 @@ import "./practice.css";
 type LoadedResult = AssignmentResult;
 
 const emptyDraft: PracticeDraft = { note: "", link: "", attachmentIds: [], attachmentNames: [] };
-type EvaluationPhase = "idle" | "evaluating" | "done" | "failed" | "handed_off";
+type EvaluationPhase = "idle" | "checking" | "evaluating" | "done" | "failed" | "handed_off";
 export type PracticeNextStep = { advice?:PracticeAdvice;title: string; minutes?: number; nodeId?: string; resourceKind: string; resourceId?: string; microPathId?: string };
 
 export type PracticeObjectProps = {
@@ -324,12 +325,12 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
     userRole:session.role,capabilities:session.capabilities,
   } : undefined,[snapshot,result,session,courseId,assignmentId,attemptId]);
   const criteria=assignmentReviewCriteria(result?.feedback);
-  const pending=result?.outcome==="pending" ? practiceOutcomeView({
+  const pending=result?.outcome!=="pending" ? undefined : result.historicalResult ? historicalPendingResult : practiceOutcomeView({
     outcome:result.outcome, feedbackCode:result.feedback?.code,
-    evaluator:result.evaluatorKind ?? result.feedback?.evaluator,
+    evaluator:result.evaluatorKind ?? result.feedback?.evaluatorKind ?? result.feedback?.evaluator,
     evaluationStatus:result.evaluation?.status,
-  }) : undefined;
-  const feedbackMessage=pending && result?.feedback?.code==="ai_evaluation_pending"
+  });
+  const feedbackMessage=pending && (result?.historicalResult || result?.feedback?.code==="ai_evaluation_pending")
     ? snapshot?.withdrawnAt ? "这份提交已撤回。" : pending.detail
     : result?.feedback?.message ?? pending?.detail;
   const body=readFailed?<div className="ef-practice-empty" role="alert">暂时无法读取这份提交，请检查网络后重试。
@@ -470,7 +471,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const [workflowRunRefresh, setWorkflowRunRefresh] = useState(0);
   const snapshotRef = useRef<HTMLDivElement | null>(null);
   const startPromiseRef = useRef<Promise<void> | null>(null);
-  const evaluationToken = useRef(0);
+  const evaluationRead = useRef<AbortController|null>(null);
+  useLayoutEffect(()=>()=>evaluationRead.current?.abort(),[]);
   const { key: draftKey, prefix, legacy } = practiceDraftAddress({
     account: session.userId, course: courseId, task: assignmentId, revision: runtime?.revision,
     action: actionRunId, versioned: coursePreviewEnabled && !browserFirstRelease,
@@ -483,6 +485,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   // Reading an existing receipt never starts a new assessment. Poll only an
   // assessment already in flight. An unclaimed request can be started explicitly.
   function showSavedResult(value: LoadedResult | null, justRequested = false) {
+    evaluationRead.current?.abort();
     setResult(value);
     setReadError(undefined);
     setEvaluationPhase("idle");
@@ -520,8 +523,22 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     return () => { live = false; };
   }, [definitionOnly, workflowTemplateId, courseId, assignmentId, requestedWorkflowRunId, workflowRunRefresh, courseRevision, versionedRuns, actionRunId]);
   const paused=Boolean(resultLoaded && (busy || startingRevision || revisionBase || confirming ||
-    withdrawingAttemptId || withdrawCandidateId || conflict || evaluationPhase==="evaluating" ||
+    withdrawingAttemptId || withdrawCandidateId || conflict || evaluationPhase==="checking" || evaluationPhase==="evaluating" ||
     (!result && !readError && (repeatAttemptId || draft!==restoredDraft || linkedWork || workPicker || previewOpen || createOpen))));
+  function receiveReceipt(data:OwnedHistory,notice?:ReceiptNotice){
+    const loaded=data.result?.attemptId===repeatAttemptId ? null : data.result;
+    const historyNumber=(data.history??[]).reduce((n,item)=>Math.max(n,item.attemptNumber),0);
+    applyOwnedHistory(data);
+    setLatestAttemptNumber(data.result?.attemptNumber ?? (historyNumber || undefined));
+    showSavedResult(loaded,notice?.evaluationPending && notice.attemptId===loaded?.attemptId);
+    if(!loaded)setNextStep(null);
+  }
+  function receiptReadFailure(error:unknown) {
+    if(receiptUnavailable(error)) {
+      showSavedResult(null);setAttemptHistory([]);setLatestAttemptNumber(undefined);setActionExecution(undefined);
+      setEarlierCounts({total:0,withdrawn:0});setNextStep(null);setReadError("unavailable");
+    } else setReadError("retry");
+  }
   const retryReceipt=useReceiptReads({
     courseId,assignmentId,actionRunId,currentAttempt:result?.attemptId,paused,
     resume:!resultLoaded || Boolean(result || readError),
@@ -530,22 +547,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     // after a withdrawal. A write notice never supplies a replacement result.
     void applicationServices.learnerStateService
       .getAssignmentResult(courseId,assignmentId,actionRunId,requestedAttemptId,undefined,undefined,signal)
-      .then(data=>{
-        if(signal.aborted)return;
-        const loaded=data.result?.attemptId===repeatAttemptId ? null : data.result;
-        const historyNumber=(data.history??[]).reduce((n,item)=>Math.max(n,item.attemptNumber),0);
-        applyOwnedHistory(data);
-        setLatestAttemptNumber(data.result?.attemptNumber ?? (historyNumber || undefined));
-        showSavedResult(loaded,notice?.evaluationPending && notice.attemptId===loaded?.attemptId);
-        if(!loaded)setNextStep(null);
-      })
-      .catch(error=>{
-        if(signal.aborted)return;
-        if(receiptUnavailable(error)) {
-          showSavedResult(null);setAttemptHistory([]);setLatestAttemptNumber(undefined);setActionExecution(undefined);
-          setEarlierCounts({total:0,withdrawn:0});setNextStep(null);setReadError("unavailable");
-        } else setReadError("retry");
-      })
+      .then(data=>{if(!signal.aborted) receiveReceipt(data,notice);})
+      .catch(error=>{if(!signal.aborted) receiptReadFailure(error);})
       .finally(()=>{if(!signal.aborted)setResultLoaded(true);});
   });
   useEffect(() => {
@@ -869,53 +872,43 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   }
 
 
-  async function runEvaluation(attemptId: string) {
-    if(requestedAttemptId)return;
-    const token = ++evaluationToken.current;
-    setEvaluationPhase("evaluating"); setEvaluationError("");
+  async function runEvaluation(attemptId: string, handoff = false) {
+    if (requestedAttemptId || !liveEditor.current) return;
+    evaluationRead.current?.abort();
+    const controller = new AbortController();
+    evaluationRead.current = controller;
+    const { signal } = controller;
+    const service = applicationServices.learnerStateService;
+    setEvaluationPhase("checking"); setEvaluationError("");
+    let commandError = "";
     try {
-      const evaluated = await applicationServices.learnerStateService.evaluateAssignment(courseId, assignmentId, attemptId, session.userId);
-      if (token !== evaluationToken.current) return;
-      if (evaluated.status === "evaluating") {
-        setResult(current => current?.attemptId === attemptId && current.outcome === "pending"
-          ? { ...current, evaluation: { status: "running" } } : current);
-        setEvaluationPhase("evaluating");
-        return;
-      }
-      if (evaluated.status === "handed_off") { setEvaluationPhase("handed_off"); return; }
-      const outcome = evaluated.outcome ?? (evaluated.status === "accepted" ? "passed" : evaluated.status === "needs_revision" ? "failed" : undefined);
-      setResult((current) => current && current.attemptId === attemptId ? {
-        ...current,
-        resultId: evaluated.resultId ?? current.resultId,
-        outcome: outcome ?? current.outcome,
-        accepted: Boolean(evaluated.accepted),
-        feedback: evaluated.feedback ?? current.feedback,
-        evaluatorKind: "ai",
-        evaluatedAt: new Date().toISOString(),
-        evaluation: { status: "succeeded" }
-      } : current);
-      if (outcome) setAttemptHistory((current) => applyAttemptEvaluation(current, attemptId, {
-        outcome,
-        ...(evaluated.resultId ? { resultId: evaluated.resultId } : {}),
-      }));
-      setEvaluationPhase("done");
-    } catch (evaluationFailure) {
-      if (token !== evaluationToken.current) return;
-      setEvaluationPhase("failed");
-      setEvaluationError(evaluationFailure instanceof Error ? evaluationFailure.message : "AI 评价暂时不可用，本次提交仍然保留。可以重试或改交老师。");
+      if (handoff) await service.handoffAssignmentEvaluation(courseId, assignmentId, attemptId);
+      else await service.evaluateAssignment(courseId, assignmentId, attemptId, session.userId);
+    } catch (failure) {
+      if (signal.aborted) return;
+      commandError = failure instanceof Error ? failure.message : "未收到评价操作的确认。";
     }
-  }
-
-  async function handOffEvaluation() {
-    if (!result || busy) return;
-    setBusy(true); setEvaluationError("");
+    if (signal.aborted) return;
+    // A handoff can return an already-final result. Neither command supplies
+    // a trustworthy reviewer, timestamp or current receipt after a race.
     try {
-      await applicationServices.learnerStateService.handoffAssignmentEvaluation(courseId, assignmentId, result.attemptId);
-      setEvaluationPhase("handed_off");
-      setResult((current) => current ? { ...current, evaluation: { status: "handed_off" } } : current);
-    } catch (handoffFailure) {
-      setEvaluationError(handoffFailure instanceof Error ? handoffFailure.message : "暂时无法改交老师，请稍后重试。");
-    } finally { setBusy(false); }
+      const read = (id?: string) => service.getAssignmentResult(courseId, assignmentId, actionRunId, id, undefined, undefined, signal);
+      const exact = await read(attemptId);
+      if (signal.aborted) return;
+      const same = exact.result?.attemptId === attemptId && exact.snapshot?.attemptId === attemptId &&
+        !exact.snapshot.withdrawnAt && exact.summary.latestCountingSubmission?.attemptId === attemptId;
+      const received = same ? { ...exact, action: actionExecution } : await read();
+      if (signal.aborted) return;
+      receiveReceipt(received);
+      if (commandError && same && received.result?.outcome === "pending" &&
+          !["handed_off", "running"].includes(received.result.evaluation?.status ?? "")) {
+        setEvaluationError(commandError);
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      setEvaluationPhase("idle");
+      receiptReadFailure(error);
+    }
   }
 
   function seedRevisionDraft() {
@@ -1054,6 +1047,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
 
   async function withdrawSubmission(attemptId: string) {
     if (withdrawingAttemptId) return;
+    evaluationRead.current?.abort();
+    if(evaluationPhase==="checking")setEvaluationPhase("idle");
     setWithdrawingAttemptId(attemptId); setError("");
     try {
       await applicationServices.learnerStateService.withdrawAssignmentAttempt(courseId, assignmentId, attemptId, "panel");
@@ -1440,24 +1435,24 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   </div>;
 
   const feedback: AssignmentFeedback | undefined = result?.feedback;
-  const aiEvaluator = feedback?.evaluator === "ai" || feedback?.evaluatorKind === "ai" || result?.evaluatorKind === "ai";
+  const resultEvaluator = result?.evaluatorKind ?? feedback?.evaluatorKind ?? feedback?.evaluator;
   const criteria = assignmentReviewCriteria(feedback);
   const passedCriteria = criteria.filter((criterion) => criterion.passed).length;
-  const evaluationFailed = evaluationPhase === "failed" || (evaluationPhase === "idle" && result?.evaluation?.status === "failed");
-  const evaluationHandedOff = evaluationPhase === "handed_off" || result?.evaluation?.status === "handed_off";
-  const evaluationRunning = evaluationPhase === "evaluating";
-  const awaitingEvaluation = result?.outcome === "pending" && result.evaluatorKind === "ai" &&
-    !evaluationFailed && !evaluationHandedOff && !evaluationRunning && result.evaluation?.status === "not_started";
-  const evaluationStatus = evaluationFailed ? "failed" : evaluationHandedOff ? "handed_off" :
-    evaluationRunning && result?.evaluation?.status !== "running" ? undefined : result?.evaluation?.status;
+  const evaluationStatus = evaluationPhase === "failed" || evaluationPhase === "handed_off" ? evaluationPhase :
+    evaluationPhase === "checking" || (evaluationPhase === "evaluating" && result?.evaluation?.status !== "running")
+      ? undefined : result?.evaluation?.status;
   const resultView = result ? practiceOutcomeView({
     outcome: result.outcome,
     accepted: result.accepted,
     feedbackCode: feedback?.code,
     feedbackMessage: feedback?.message,
-    evaluator: aiEvaluator ? "ai" : "teacher",
+    evaluator: resultEvaluator,
     evaluationStatus
   }) : null;
+  const evaluationFailed = resultView?.tone === "unavailable";
+  const evaluationHandedOff = resultView?.tone === "handed_off";
+  const evaluationRunning = resultView?.tone === "evaluating";
+  const awaitingEvaluation = resultView?.tone === "pending" && result?.evaluatorKind === "ai" && evaluationStatus === "not_started";
   const returnToLearning = onReturn ?? (() => navigate(`/courses/${encodeURIComponent(courseId)}`));
   function learnMissingKnowledge(nodeId: string) {
     const micro = applicationServices.microLearningRepository.getPath(nodeId, { courseId, mode: "learn",pathId:pendingPaths.get(nodeId) });
@@ -1524,11 +1519,11 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         <p>{resultView.detail}你可以先离开，回来再查看。</p>
       </div>
     </ObjectShellSection> : null}
-    {!browserAI && !requestedAttemptId && (evaluationFailed || awaitingEvaluation) ? <ObjectShellSection icon={<AlertTriangle size={15} />} title={resultView.label} description="提交已保留">
+    {!browserAI && !requestedAttemptId && !readError && (evaluationFailed || awaitingEvaluation) ? <ObjectShellSection icon={<AlertTriangle size={15} />} title={resultView.label} description="提交已保留">
       <p className="ef-practice-feedback">{evaluationError || (awaitingEvaluation ? "尚未收到评价记录，可以开始评价或改交老师。" : "AI 评估者暂时无法完成评价，本次提交仍然保留。")}</p>
       <div className="ef-practice-result-actions">
         <Button variant="primary" size="32" icon={<RefreshCw size={14} />} loading={busy} onClick={() => void runEvaluation(result!.attemptId)}>{awaitingEvaluation ? "开始 AI 评价" : "重试 AI 评价"}</Button>
-        <Button variant="secondary" size="32" icon={<Send size={14} />} loading={busy} onClick={() => void handOffEvaluation()}>改交老师</Button>
+        <Button variant="secondary" size="32" icon={<Send size={14} />} loading={busy} onClick={() => void runEvaluation(result!.attemptId, true)}>改交老师</Button>
       </div>
     </ObjectShellSection> : null}
     {evaluationHandedOff ? <ObjectShellSection icon={<Clock size={15} />} title={resultView.label} description="等待老师验收">
@@ -1585,7 +1580,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     if (viewState === "workflow") return <div className="ef-practice-footer"><span>老师验收</span><div><Button variant="secondary" onClick={returnToLearning}>返回课程</Button><Button variant="primary" disabled={!ready || !resultLoaded || Boolean(resultError) || !eligibility?.canStart || submitting} onClick={() => void previewSubmission(true)}>提交冻结版本</Button></div></div>;
     if (viewState === "result") {
       const actions = practiceResultActions(resultView?.tone ?? "pending");
-      const resultStatus = evaluationRunning ? "正式结果 · 评价中" : evaluationFailed ? "正式结果 · 待重试" : evaluationHandedOff ? "正式结果 · 待老师验收" : "正式结果 · 只读";
+      const resultStatus = `正式结果 · ${resultView?.label ?? "只读"}`;
       return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => navigate(`/?object=route&objectCourseId=${encodeURIComponent(courseId)}`)}><ArrowLeft size={14} />回首页看下一步</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={practiceAgain} loading={startingRevision} disabled={busy || !!conflict}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
     }
     return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />{storageError ? "本机保存异常" : draft === restoredDraft ? "本机草稿" : "自动保存于 " + savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => void previewSubmission(false)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => void previewSubmission(true)}>提交<ArrowRight size={14} /></Button></div></div>;

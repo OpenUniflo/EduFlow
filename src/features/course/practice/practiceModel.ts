@@ -259,7 +259,7 @@ export function isLearnerFacingExpectedOutput(value?: string | null) {
 }
 
 export function practiceEvaluatorLabel(feedback?: AssignmentFeedback, evaluatorKind?: string) {
-  return evaluatorKind === "ai" || feedback?.evaluator === "ai" || feedback?.evaluatorKind === "ai" ? "AI 评估者" : "教师";
+  return (evaluatorKind ?? feedback?.evaluatorKind ?? feedback?.evaluator) === "ai" ? "AI 评估者" : "教师";
 }
 
 export function practiceOutcomeView(input: {
@@ -272,7 +272,9 @@ export function practiceOutcomeView(input: {
 }): PracticeOutcomeView {
   const ai = input.evaluator === "ai";
   const comment = recordFeedbackComment(input.feedbackMessage, input.feedbackCode);
-  if (input.accepted || input.outcome === "passed") {
+  // A recorded outcome belongs to this exact Result. AI status belongs to
+  // the attempt and may describe an earlier evaluation before teacher review.
+  if (input.outcome === "passed" || (!input.outcome && input.accepted)) {
     return {
       tone: "accepted",
       label: ai ? "已通过 AI 评价" : "已通过教师验收",
@@ -286,7 +288,8 @@ export function practiceOutcomeView(input: {
       detail: comment ?? practiceFeedbackText(input.feedbackCode, input.outcome)
     };
   }
-  if (ai || input.feedbackCode === "ai_evaluation_pending") return pendingAiEvaluation(input.evaluationStatus);
+  if (input.outcome === "pending" && (ai || input.feedbackCode === "ai_evaluation_pending"))
+    return pendingAiEvaluation(input.evaluationStatus);
   return { tone: "pending", label: "待教师评价", detail: practiceFeedbackText(input.feedbackCode, input.outcome) };
 }
 

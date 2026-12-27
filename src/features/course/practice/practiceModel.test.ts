@@ -67,6 +67,15 @@ describe("practice submission payload", () => {
     expect(practiceOutcomeView({ outcome: "passed", feedbackCode: "teacher_accepted", feedbackMessage: "Teacher accepted the submitted evidence." }).detail).toBe("老师已通过这次提交，正式结果已保存。");
     expect(practiceOutcomeView({ outcome: "passed", feedbackCode: "teacher_accepted", feedbackMessage: "输出和映射符合要求。" }).detail).toBe("输出和映射符合要求。");
     expect(practiceOutcomeView({ outcome: "failed", evaluator: "ai", feedbackCode: "ai_evaluation_needs_revision" })).toMatchObject({ tone: "revision", label: "需要修改" });
+    for (const evaluationStatus of ["handed_off", "failed", "running", "not_started"]) {
+      const teacher = { evaluator: "manual", evaluationStatus, feedbackMessage: "教师已核对本次提交。" };
+      const accepted = practiceOutcomeView({ ...teacher, outcome: "passed" });
+      const returned = practiceOutcomeView({ ...teacher, outcome: "failed" });
+      expect(accepted).toEqual({ tone: "accepted", label: "已通过教师验收", detail: teacher.feedbackMessage });
+      expect(returned).toEqual({ tone: "revision", label: "需要修改", detail: teacher.feedbackMessage });
+      expect(practiceResultActions(accepted.tone).showPracticeAgain).toBe(false);
+      expect(practiceResultActions(returned.tone).showPracticeAgain).toBe(true);
+    }
     expect(practiceOutcomeView({ outcome: "pending", feedbackCode: "manual_review_required" }).tone).toBe("pending");
     expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai", evaluationStatus: "failed" }).tone).toBe("unavailable");
     expect(practiceOutcomeView({ outcome: "pending", evaluator: "ai", evaluationStatus: "not_started" })).toMatchObject({ tone: "pending", label: "待开始 AI 评价" });

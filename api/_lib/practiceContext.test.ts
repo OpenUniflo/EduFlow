@@ -30,6 +30,12 @@ it('dynamically resolves task, criteria, original response, latest outcome/feedb
  expect(context).toMatchObject({assignment:{scenario:'real scenario',expectedOutput:'table',acceptanceCriteria:['correct balance']},attempt:{id:'attempt',number:2,response:{text:'actual user work'}},performanceResult:{id:'result',outcome:'failed',feedback:{message:'incorrect balance'}},actionRun:{id:'run',status:'completed'},action:{id:'action'},edge:{id:'edge',source_node_id:'source',target_node_id:'target'}});
  expect(JSON.stringify(rows)).toBe(before);
  expect(JSON.stringify(context)).not.toMatch(/private binding|private source/);
+ const first={...rows.performance_results[0],id:'first',version:1,outcome:'pending',
+  feedback:{code:'ai_evaluation_pending',message:'等待评估'}};
+ const earlier=await readPracticeContext(client({...rows,performance_results:[...rows.performance_results,first]}),
+  'owner','attempt',{resultId:'first'});
+ expect(earlier.performanceResult).toMatchObject({id:'first',outcome:'pending',feedback:{message:expect.stringContaining('已有后续评价')}});
+ expect(JSON.stringify(earlier)).not.toMatch(/incorrect balance|等待评估/);
  const changed=await readPracticeContext(client({...rows,course_assignments:[{...rows.course_assignments[0],title:'New title'}],
   knowledge_edge_actions:[],assignment_coverages:[]}), 'owner','attempt');
  expect(changed.assignment).toEqual(context.assignment);

@@ -189,11 +189,14 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
           if(!allAttempts.length || !(error instanceof ApiError) || ![403,404,409].includes(error.status))throw error;
         }
       }
+      const resultId=typeof request.query.resultId==="string"?request.query.resultId:undefined;
       const historyIds = allAttempts.map(row => text(row,"id"));
       const resultRows: Row[] = [];
       for (let index = 0; index < historyIds.length; index += 100) {
         const ids = historyIds.slice(index, index + 100);
-        const historyResults=client.from("performance_results").select("id,attempt_id,outcome,feedback,evaluated_at,version,evaluator_kind")
+        const historyResults=client.from("performance_results").select(resultId
+          ? "id,attempt_id,outcome,evaluated_at,version,evaluator_kind"
+          : "id,attempt_id,outcome,feedback,evaluated_at,version,evaluator_kind")
           .eq("user_id",user.id).eq("course_id",learnerCourseId).eq("assignment_id",assignmentId)
           .in("attempt_id",ids).order("version",{ascending:false}).order("id");
         resultRows.push(...await allRows(historyResults,"Assignment Result history lookup"));
@@ -227,10 +230,24 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
           json(response,200,{result:null,history,summary});return;
         }
       }
-      const resultId=typeof request.query.resultId==="string"?request.query.resultId:undefined;
-      const performance=resultId===undefined ? latestResultByAttempt.get(text(attempt,"id")) :
-        resultRows.find(row=>text(row,"attempt_id")===attemptId && text(row,"id")===resultId);
-      if(resultId!==undefined && !performance){json(response,200,{result:null,history,summary,action});return}
+      const latest=latestResultByAttempt.get(text(attempt,"id"));
+      let performance=latest;
+      if(resultId){
+        if(!resultRows.some(row=>row.id===resultId && row.attempt_id===attemptId)){
+          json(response,200,{result:null,history,summary,action});return;
+        }
+        // Resolve the exact feedback independently. Newer rows are needed
+        // only for their identity and history, never as this review's text.
+        const exact=await client.from("performance_results")
+          .select("id,attempt_id,outcome,feedback,evaluated_at,version,evaluator_kind")
+          .eq("user_id",user.id).eq("course_id",learnerCourseId).eq("assignment_id",assignmentId)
+          .eq("attempt_id",text(attempt,"id")).eq("id",resultId).maybeSingle();
+        performance=dataOrThrow(exact.data as Row|null,exact.error,"Selected Result lookup")??undefined;
+        if(!performance){
+          json(response,200,{result:null,history,summary,action});return;
+        }
+      }
+      const historicalResult=!!resultId && latest?.id!==resultId;
       const {requestedEvaluator:_,...attemptResponse} = (attempt.response ?? {}) as Row;
       let snapshot;
       if(attemptId){
@@ -264,7 +281,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         ? await client.from("user_evidence_sources").select("id,title").eq("user_id", user.id).in("id", attachmentIds)
         : { data: [], error: null };
       const attachments = dataOrThrow(attachmentsResult.data as Row[] | null, attachmentsResult.error, "Practice attachment names");
-      const evaluation = await readAssignmentEvaluationStatus(createServerSupabase(), text(attempt,"id"))
+      const evaluation = historicalResult ? undefined : await readAssignmentEvaluationStatus(createServerSupabase(), text(attempt,"id"))
         ?? (performance.outcome === "pending" && performance.evaluator_kind === "ai" && !attempt.withdrawn_at
           ? { status: "not_started" } : undefined);
       json(response,200,{history,summary,action,...(snapshot?{snapshot}:{}),result:{
@@ -272,6 +289,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         outcome:text(performance,"outcome"),accepted:text(performance,"outcome")==="passed",feedback:performance.feedback,
         evaluatorKind:text(performance,"evaluator_kind"),evaluatedAt:text(performance,"evaluated_at"),
         response:attemptResponse,attachments:attachments.map(row => ({ id: text(row, "id"), title: text(row, "title") })),
+        ...(historicalResult ? {historicalResult:true} : {}),
         ...(evaluation ? { evaluation } : {})
       }}); return;
     }

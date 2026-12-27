@@ -180,6 +180,8 @@ export type AssignmentEvaluationInfo = {
 };
 
 export type AssignmentResult = AssignmentAttemptResult & {
+  /** A requested older result, not the current state of this attempt. */
+  historicalResult?: true;
   attemptNumber?: number;
   accepted: boolean;
   feedback: AssignmentFeedback;

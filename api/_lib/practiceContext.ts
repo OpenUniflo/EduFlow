@@ -110,10 +110,14 @@ export async function ownerPracticeBrief(userId:string,attempt:Row) {
 async function contexts(client:SupabaseClient,userId:string,attempts:Row[],selected?:{attemptId:string;resultId?:string}) {
   if(!attempts.length)return [];
   const ids=attempts.map(a=>a.id);
+  const resultId=selected?.resultId;
   const [results,runs]=await Promise.all([
-    chunks(ids,batch=>client.from('performance_results')
-      .select('id,attempt_id,course_id,assignment_id,version,outcome,score,feedback,evaluator_kind,evaluated_at')
-      .eq('user_id',userId).in('attempt_id',batch).order('attempt_id').order('version',{ascending:false}),'Practice results'),
+    chunks(ids,batch=>{
+      const query=client.from('performance_results')
+        .select('id,attempt_id,course_id,assignment_id,version,outcome,score,feedback,evaluator_kind,evaluated_at')
+        .eq('user_id',userId).in('attempt_id',batch).order('attempt_id').order('version',{ascending:false});
+      return resultId?query.eq('id',resultId):query;
+    },'Practice results'),
     chunks(attempts.flatMap(a=>a.action_run_id?[a.action_run_id]:[]),batch=>client.from('edge_action_runs')
       .select('id,user_id,action_id,binding_id,edge_id,node_id,course_id,assignment_id,status,execution_snapshot')
       .eq('user_id',userId).in('id',batch).order('id'),'Practice executions'),
@@ -121,12 +125,12 @@ async function contexts(client:SupabaseClient,userId:string,attempts:Row[],selec
   const edges=await chunks(runs.flatMap(r=>r.edge_id?[String(r.edge_id)]:[]),batch=>client.from('knowledge_edges')
     .select('id,source_node_id,target_node_id,relation').in('id',batch).order('id'),'Practice relations');
   const executions=new Map(runs.map(row=>[row.id,row]));
-  const resultId=selected?.resultId;
   const latest=new Map<string,Row>();
   for(const result of results)if((!resultId || result.id===resultId) && !latest.has(String(result.attempt_id)))
     latest.set(String(result.attempt_id),result);
 
-  const status=selected ? await reviewedAttemptStatus(selected.attemptId,latest.get(selected.attemptId)) : undefined;
+  const status=selected ? await reviewedAttemptStatus(selected.attemptId,latest.get(selected.attemptId),
+    resultId?{client,actor:userId,resultId}:undefined) : undefined;
   const originals=await originalsFor(userId,ids);
   return attempts.flatMap<PracticeEvidenceContext>(a=>{
     const original=originals.get(a.id);

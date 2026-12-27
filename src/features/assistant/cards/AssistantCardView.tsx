@@ -1,5 +1,5 @@
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
-import { pendingAiEvaluation } from "@/shared/learning/assignmentPresentation";
+import { historicalPendingResult, pendingAiEvaluation } from "@/shared/learning/assignmentPresentation";
 import { assignmentReviewCriteria } from "@/shared/learning/assignmentAttempt";
 import { readPanelMaterial } from "@/features/home/usePanelMaterial";
 import { visibleCardSources } from "../browserReferences";
@@ -623,8 +623,9 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession, signal:
         card.resultId && card.resultId!==result.resultId) return null;
       const title=snapshot.location?.title??"历史提交";
       const criteria = assignmentReviewCriteria(result.feedback);
-      const pending = result.outcome === "pending" && result.feedback?.code === "ai_evaluation_pending"
-        ? pendingAiEvaluation(result.evaluation?.status) : undefined;
+      const pending = result.outcome !== "pending" ? undefined : result.historicalResult
+        ? historicalPendingResult : result.feedback?.code === "ai_evaluation_pending"
+          ? pendingAiEvaluation(result.evaluation?.status) : undefined;
       return evaluationCardDisplay({
         assignmentTitle: title,
         ...(result.attemptNumber ? { attemptNumber: result.attemptNumber } : {}),

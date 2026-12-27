@@ -23,6 +23,12 @@ export type AssignmentPresentation = {
   detail: string;
 };
 
+export const historicalPendingResult = {
+  tone: "pending",
+  label: "历史结果",
+  detail: "这是当时的提交记录。本次提交已有后续评价。"
+} as const;
+
 /** A pending Result records the requested evaluator, not an evaluation run.
  * Only a successful status lookup with no run establishes not_started. */
 export function pendingAiEvaluation(status?: string) {
