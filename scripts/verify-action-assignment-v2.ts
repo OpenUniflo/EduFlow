@@ -2,12 +2,13 @@
  * The caller drops the entire cloned database, including all historical rows. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import { learningDataHash } from '../api/_lib/learningData.js';
 
-const { PLAN_C_SESSION_DB: database, PLAN_C_LOCAL_INSTANCE: instance = "", LOCAL_TOKEN, LOCAL_ANON, student, teacher } = process.env;
-assert.ok(database && LOCAL_ANON && LOCAL_TOKEN && student && teacher);
+const { PLAN_C_SESSION_DB: database, PLAN_C_LOCAL_INSTANCE: instance = "", LOCAL_TOKEN, LOCAL_ANON, student, teacher, stranger } = process.env;
+assert.ok(database && LOCAL_ANON && LOCAL_TOKEN && student && teacher && stranger);
 assert.match(database, /^eduflow_session_[0-9a-f]{32}$/);
 assert.match(instance, /^[0-9]{0,8}$/);
 const container = 'supabase_db_eduflow-plan-c-bootstrap' + (instance ? `-${instance}` : '');
@@ -98,6 +99,9 @@ async function rpc(name: string, args: object) { const result = await server.rpc
   const args = (i: number, expected: string | null = null) => ({ p_user_id: learner, p_course_id: courseId, p_action_id: templates[i].action.id, p_selection_key: randomUUID(), p_action_version: templates[i].action.updated_at, p_binding_version: templates[i].binding.updated_at, p_expected_active_run_id: expected });
   const pick = (i:number, repeat:string|null=null, expected:string|null=null) => ({
     ...args(i,expected),p_repeat_run_id:repeat,p_expected_version_id:initial.id });
+  const confirmedSwitch = (run:{id:string;status:string;updated_at:string}) => ({
+    p_expected_active_run_id:run.id,p_expected_active_status:run.status,p_expected_active_at:run.updated_at,
+  });
   const start = (id:string, version=initial.id, task=assignmentId) => ({
     p_actor:learner,p_course:courseId,p_task:task,p_repeat:null,p_revision:issued,p_run:id,p_route:version });
   const choice = 'select_route_action_v3', command = 'record_conversation_action_assignment_attempt';
@@ -120,6 +124,20 @@ async function rpc(name: string, args: object) { const result = await server.rpc
     }
   }
   await retired('record_assignment_attempt',ordinary);
+  await retired('select_edge_action_v2',args(0));
+  await retired('select_edge_action',{
+    p_user_id:learner,p_course_id:courseId,p_action_id:selection.p_action_id,p_selection_key:randomUUID(),
+    p_action_version:selection.p_action_version,p_binding_version:selection.p_binding_version,p_micro_path_id:null,
+  });
+  const direct={p_user_id:learner,p_run_id:parallel[0].id,p_operation:'start'};
+  await retired('transition_edge_action_run_v2',direct);
+  await retired('transition_edge_action_run',{...direct,p_operation:'submit',p_source_id:randomUUID()});
+  check((await server.rpc('transition_route_action_v3',{...direct,p_expected_version_id:initial.id})).error?.code==='PT409',
+    'Direct route transition cannot start a practice without authorized activation');
+  check((await server.rpc('transition_route_action_v3',{...direct,p_operation:'submit',p_expected_version_id:initial.id})).error?.code==='23514',
+    'A legacy file submission cannot be smuggled through the current route transition');
+  check((await server.from('edge_action_runs').select('status').eq('id',direct.p_run_id).single()).data?.status==='selected',
+    'Rejected direct route commands leave practice execution unchanged');
   const ordinaryReceipt=(await rpc('record_conversation_assignment_attempt',{...ordinary,p_revision:issued}))[0];
   check(!ordinaryReceipt.duplicate && ordinaryReceipt.outcome==='passed','Ordinary work independently supplies the accepted aggregate');
   let run = await rpc('start_practice',start(parallel[0].id));
@@ -139,15 +157,18 @@ async function rpc(name: string, args: object) { const result = await server.rpc
   check(await noMastery(),'Starting practice is not evidence of target mastery');
   const originalRun = run;
   const active = await rpc(choice,pick(0));
-  await rpc('start_practice',start(active.id));
+  const inProgress=await rpc('start_practice',start(active.id));
   check((await server.rpc(choice,pick(1,originalRun.id))).error?.code==='PT409','Unconfirmed switch rejected');
   check((await server.rpc(choice,pick(1,originalRun.id,randomUUID()))).error?.code==='PT409','Stale switch rejected');
-  const repeat = async (previous:string,expected:string|null=null) => {
-    const next = await rpc(choice,pick(1,previous,expected));
+  const outdated={...pick(1,originalRun.id),...confirmedSwitch(active)};
+  check((await server.rpc(choice,outdated)).error?.code==='PT409','A stale confirmation of a selected run cannot interrupt it after start');
+  check((await server.rpc(choice,pick(1,originalRun.id,inProgress.id))).error?.code==='PT409','A run id alone cannot confirm a switch');
+  const repeat = async (previous:string,prior?:{id:string;status:string;updated_at:string}) => {
+    const next = await rpc(choice,{...pick(1,previous),...(prior?confirmedSwitch(prior):{})});
     check(next.id!==previous,'Completed action creates a distinct repeated run');
     return rpc('start_practice',start(next.id));
   };
-  run = await repeat(originalRun.id,active.id);
+  run = await repeat(originalRun.id,inProgress);
   check((await server.from('edge_action_runs').select('status').eq('id', active.id).single()).data?.status === 'cancelled', 'Confirmed switch preserves cancelled history');
   check((await server.rpc(command, submit(run.id, firstKey))).error?.code==='23505', 'Another run cannot reuse or steal historical attempt');
   const failedKey = randomUUID();
@@ -229,6 +250,24 @@ async function rpc(name: string, args: object) { const result = await server.rpc
   assert.ifError((await server.from('micro_units').insert({ id: unitId, path_id: pathId, title: 'Local test unit', position: 0, estimated_minutes: 1, required: true })).error);
   assert.ifError((await server.from('micro_steps').insert(stepIds.map((id, position) => ({ id, unit_id: unitId, position, kind: 'explanation', title: `Local test step ${position}`, content: 'Local transaction fixture.' })))).error);
   const expected = { interaction: null, kind: 'explanation', revision: 1 };
+  // Run the existing rollback-only semantics control with another logged-in
+  // learner, the issued course and the same genuine first route, never a Run.
+  assert.ok(session[stranger] && stranger!==learner && stranger!==reviewer);
+  const semantics=readFileSync(new URL('./verify-practice-semantics.sql',import.meta.url),'utf8');
+  const fixture={learner:stranger,course:courseId,path:pathId,step:expected,stepHash:learningDataHash(expected)};
+  execFileSync('docker',psql,{stdio:['pipe','ignore','inherit'],input:`begin;
+    set local eduflow.practice_fixture=${sql(JSON.stringify(fixture))};
+    select public.record_course_activity(${sql(stranger)}::uuid,${sql(courseId)},${sql(issued)},'join',p_activity_version=>'none');
+    insert into public.user_knowledge_states(user_id,node_id,status,mastery_origin)
+      select ${sql(stranger)}::uuid,n,'learned','direct' from unnest(array[${edges.map(e=>sql(e.source_node_id))}]) n;
+    select public.adopt_personal_course_route(${sql(stranger)}::uuid,v.course_id,null,'initial',
+      v.include_node_ids,v.exclude_node_ids,v.snapshot,v.structure_fingerprint,null)
+      from public.personal_course_route_versions v where v.id=${sql(initial.id)}::uuid and
+        v.user_id=${sql(learner)}::uuid and v.course_id=${sql(courseId)} and v.version_number=1;
+    ${semantics}
+    rollback;`});
+  check((await server.from('learning_attempts').select('id').eq('user_id',stranger).eq('course_id',courseId)).data?.length===0,
+    'The second learner semantics regression rolled back all attempts');
   const step = (stepId: string) => ({ p_user_id: learner, p_path_id: pathId, p_unit_id: unitId, p_step_id: stepId, p_context_course_id: courseId, p_key: randomUUID(), p_response: null, p_correct: true, p_outcome: 'observed', p_step_hash: learningDataHash(expected), p_duration: 100, p_decision_id: null, p_expected_step: expected, p_route_node_ids: selectedNodeIds });
   for (const id of stepIds) {
     const saved = await rpc('record_micro_step_attempt_v2', { ...step(id), p_expected_version_id: initial.id });
@@ -266,7 +305,7 @@ async function rpc(name: string, args: object) { const result = await server.rpc
   check((await server.rpc('adopt_personal_course_route',adoption(microVersion.id,templates[0].action.id))).error?.code==='PT409',
     'Cannot discard a selected execution through Route adoption');
   const formal=await rpc('adopt_personal_course_route',adoption(microVersion.id,templates[0].action.id,template.data.id));
-  const chosen = { ...args(0,replay.id), p_expected_version_id: formal.id };
+  const chosen = { ...args(0), ...confirmedSwitch(replay), p_expected_version_id: formal.id };
   check((await clients[0].rpc('select_route_action_v3',chosen)).error,'Learner cannot invoke privileged route choice writer');
   check((await server.rpc('select_route_action_v3',{...args(1,replay.id),p_expected_version_id:formal.id})).error,'Unselected alternative cannot replace formal Action');
   check((await server.from('edge_action_runs').select('status').eq('id',replay.id).single()).data?.status==='selected','Adoption and rejected alternatives never cancel existing work');
@@ -274,7 +313,9 @@ async function rpc(name: string, args: object) { const result = await server.rpc
   check(selected[0].id===selected[1].id,'Concurrent V3 retries select one Run');
   check(selected[0].execution_snapshot.routeVersionId===formal.id,'New Run records adopted version reference');
   // Hold the adoption lock until the competing first start has entered the RPC.
-  const changed = adoption(formal.id,templates[0].action.id,templates[1].action.id);
+  const changed = adoption(formal.id,templates[0].action.id,template.data.id);
+  const [currentStep,laterStep,otherScope]=changed.p_snapshot.executionSteps;
+  changed.p_snapshot.executionSteps=[otherScope,currentStep,laterStep].map((step,order)=>({...step,order}));
   const lockedAdoption = spawn('docker',psql,{stdio:['pipe','pipe','pipe']});
   let lockedOutput=''; let lockedError='';
   lockedAdoption.stderr.on('data',chunk=>{lockedError+=chunk;});
@@ -294,8 +335,44 @@ async function rpc(name: string, args: object) { const result = await server.rpc
   check((await server.from('edge_action_runs').select('status').eq('id',selected[0].id).single()).data?.status==='selected','Rejected stale start never becomes in_progress');
   check((await rpc('select_route_action_v3',chosen)).id===selected[0].id,'Committed selection retry stays idempotent after adoption');
   const pointer = await server.from('personal_course_routes').select('active_version_id').eq('user_id',learner).eq('course_id',courseId).single();assert.ifError(pointer.error);
-  const nextChoice=await rpc(choice,{...args(1,selected[0].id),p_expected_version_id:pointer.data.active_version_id,p_repeat_run_id:runA.id});
+  const reopen={...args(0),p_expected_version_id:pointer.data.active_version_id};
+  check((await rpc(choice,reopen)).id===selected[0].id,
+    'Opening the same active practice on another eligible route keeps its original selection');
+  check((await server.rpc(choice,{...reopen,p_expected_active_run_id:replay.id})).error?.code==='PT409',
+    'Confirming a different execution cannot cancel the actual selection');
+  check((await server.rpc(choice,{...chosen,p_repeat_run_id:runA.id})).error?.code==='23514' &&
+    (await server.rpc(choice,{...chosen,p_expected_active_status:"in_progress"})).error?.code==='23514',
+    'A committed selection key cannot be rebound to another repeat or prior status');
+  check((await server.from('edge_action_runs').select('status').eq('id',selected[0].id).single()).data?.status==='selected',
+    'An unconfirmed route change leaves the selected practice unstarted');
+  const resumed=await rpc('start_practice',start(selected[0].id,pointer.data.active_version_id));
+  check(resumed.id===selected[0].id && resumed.execution_snapshot.routeVersionId===formal.id &&
+    resumed.status==='in_progress' && resumed.started_at,'A fresh page starts the original selection and preserves its origin');
+  const membership=async()=>{
+    const row=await server.from('user_course_states').select('activity_version,is_active').eq('course_id',courseId)
+      .eq('user_id',learner).single();
+    assert.ifError(row.error);return row.data;
+  };
+  await rpc('record_course_activity',{p_actor:learner,p_course:courseId,p_revision:issued,
+    p_operation:'leave',p_activity_version:(await membership()).activity_version??'initial'});
+  const left=await membership();
+  const reopened=await rpc('start_practice',start(resumed.id,pointer.data.active_version_id));
+  check(reopened.started_at===resumed.started_at && left.is_active===false &&
+    (await membership()).activity_version===left.activity_version,
+    'Read-only start replay preserves the original time and does not re-enroll a learner who left');
+  const switched={...args(1),p_expected_version_id:pointer.data.active_version_id,p_repeat_run_id:runA.id};
+  check((await server.rpc(choice,{...switched,...confirmedSwitch(selected[0])})).error?.code==='PT409',
+    'A stale selection confirmation cannot cancel a now-started execution');
+  const confirmed={...switched,...confirmedSwitch(resumed)};
+  const nextChoice=await rpc(choice,confirmed);
+  check(nextChoice.id!==resumed.id && nextChoice.execution_snapshot.routeVersionId===pointer.data.active_version_id &&
+    nextChoice.execution_snapshot.switchedFromRunId===resumed.id,'An explicit switch targets the exact live execution');
+  const original=await rpc(choice,chosen);
+  check(original.id===selected[0].id && original.status==='cancelled' && original.execution_snapshot.routeVersionId===formal.id,
+    'The original key replays its original cancelled snapshot even after deliberate replacement');
+  check((await rpc(choice,confirmed)).id===nextChoice.id,'Replacement retry never creates a second selection');
   await rpc('start_practice',start(nextChoice.id,pointer.data.active_version_id));
+  check((await membership()).is_active,'A new confirmed execution is a real course activity');
   await rpc(command,submit(nextChoice.id,randomUUID()));
   const newer=await rpc('adopt_personal_course_route',adoption(pointer.data.active_version_id,templates[0].action.id));
   const again=await rpc('select_route_action_v3',{...args(1),p_expected_version_id:newer.id,p_repeat_run_id:nextChoice.id});
@@ -303,8 +380,25 @@ async function rpc(name: string, args: object) { const result = await server.rpc
   await rpc('start_practice',start(again.id,newer.id));
   check((await server.from('personal_course_routes').select('active_version_id').eq('user_id',learner).eq('course_id',courseId).single()).data?.active_version_id===newer.id,'Repeat and start leave route selection/version unchanged');
   check(await noMastery(),'V3 execution still grants no capability');
+  const retained=await rpc('adopt_personal_course_route',adoption(newer.id,templates[1].action.id,templates[0].action.id));
+  const begunChoice={...args(1),p_expected_version_id:retained.id,p_repeat_run_id:nextChoice.id};
+  check((await rpc(choice,begunChoice)).id===again.id,
+    'A later adoption cannot replace a started execution of the same action');
+  const begun=await server.from('edge_action_runs').select('id,status,started_at,updated_at,execution_snapshot').eq('id',again.id).single();
+  check(begun.data?.status==='in_progress' && begun.data.execution_snapshot.routeVersionId===newer.id,
+    'A started execution retains its original route snapshot');
+  const [passedAgain]=await rpc(command,submit(again.id,randomUUID()));
+  await rpc('withdraw_learning_attempt',{p_user_id:learner,p_attempt_id:passedAgain.attempt_id,p_source:'panel'});
+  const afterWithdrawal=await server.from('edge_action_runs').select('status,started_at,execution_snapshot').eq('id',again.id).single();
+  check(afterWithdrawal.data?.status==='in_progress' && afterWithdrawal.data.execution_snapshot.routeVersionId===newer.id &&
+    afterWithdrawal.data.started_at===begun.data?.started_at,
+    'A valid execution on the newly adopted route can resume after its exact attempt was withdrawn');
+  const staleSwitch={...microArgs,...confirmedSwitch(begun.data!),p_selection_key:randomUUID(),
+    p_repeat_run_id:microRun.id,p_expected_version_id:retained.id};
+  check((await server.rpc(choice,staleSwitch)).error?.code==='PT409',
+    'A switch confirmed before completion is stale even when withdrawal restored the same run and status');
   await rpc(command,submit(again.id,randomUUID()));
-  const microFormal=await rpc('adopt_personal_course_route',adoption(newer.id,template.data.id));
+  const microFormal=await rpc('adopt_personal_course_route',adoption(retained.id,template.data.id));
   const microChosen={...microArgs,p_selection_key:randomUUID(),p_repeat_run_id:microRun.id,p_expected_version_id:microFormal.id};
   const concurrentMicro=await rpc('select_route_action_v3',microChosen);
   await rpc('transition_route_action_v3',{p_user_id:learner,p_run_id:concurrentMicro.id,p_operation:'start',p_expected_version_id:microFormal.id});
@@ -316,7 +410,7 @@ async function rpc(name: string, args: object) { const result = await server.rpc
     const done=new Promise<void>((resolve,reject)=>held.on('exit',code=>code===0?resolve():reject(new Error(errors))));
     held.stdin.end(`begin; set local statement_timeout='8s'; select pg_advisory_xact_lock(hashtextextended('criterion-evidence:${learner}',0)); select id from edge_action_runs where id=${sql(concurrentMicro.id)}::uuid for update; select 'micro-lock-held'; select pg_sleep(.3); select record_action_micro_step(${sql(learner)}::uuid,${sql(pathId)},${sql(unitId)},${sql(stepIds[0])},${sql(courseId)},${sql(stepArgs.p_key)},null,true,'observed',${sql(stepArgs.p_step_hash)},100,null,${sql(JSON.stringify(expected))}::jsonb,${sql('{'+selectedNodeIds.join(',')+'}')}::text[],${sql(microFormal.id)}::uuid,${sql(concurrentMicro.id)}::uuid); commit;`);
     await acquired;
-    const competed=operation==='select'?await server.rpc('select_route_action_v3',{...microChosen,p_selection_key:randomUUID(),p_expected_active_run_id:concurrentMicro.id}):await server.rpc('transition_route_action_v3',{p_user_id:learner,p_run_id:concurrentMicro.id,p_operation:operation,p_expected_version_id:microFormal.id});
+    const competed=operation==='select'?await server.rpc('select_route_action_v3',{...microChosen,p_selection_key:randomUUID()}):await server.rpc('transition_route_action_v3',{p_user_id:learner,p_run_id:concurrentMicro.id,p_operation:operation,p_expected_version_id:microFormal.id});
     await done;check(!competed.error,`Micro submission and V3 ${operation} share locks without deadlock`);
   }
   check((await server.from('personal_course_routes').select('active_version_id').eq('user_id',learner).eq('course_id',courseId).single()).data?.active_version_id===microFormal.id,'Concurrent Micro operations leave selected Action/version unchanged');

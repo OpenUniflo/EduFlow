@@ -6,6 +6,12 @@ const url = process.env.SUPABASE_URL!;
 assert.match(url, /^http:\/\/(localhost|127\.0\.0\.1):/);
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 const server = createClient(url, process.env.SUPABASE_SECRET_KEY!, options);
+// File submission and the pre-v2 path observer belong only to 20261003192721.
+// edge_action_runs is first created there. The immediately following migration
+// (20261004095510) adds execution_version. Refuse every other schema before writes.
+assert.ifError((await server.from('edge_action_runs').select('id').limit(0)).error);
+const successor = await server.from('edge_action_runs').select('execution_version').limit(0);
+assert.equal(successor.error?.code, '42703', 'This legacy-only rehearsal requires the exact 20261003192721 prefix');
 const users: string[] = [], actionIds: string[] = [], sourceIds: string[] = [], microIds: string[] = [];
 let assertions = 0;
 const check = (condition: unknown, message: string) => { assert.ok(condition, message); assertions++; };

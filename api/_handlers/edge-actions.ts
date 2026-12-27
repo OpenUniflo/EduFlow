@@ -38,7 +38,8 @@ async function readActionWithdrawals(client:SupabaseClient,actor:string,course:s
 const id = z.string().min(1).max(512);
 const template = z.object({ id: z.uuid().optional(), edge_id: id.nullable().optional(), node_id:id.nullable().optional(), type: z.enum(['micro_learning', 'practice_task']), title: z.string().trim().min(1).max(240), description: z.string().max(12000), estimated_minutes: z.number().int().min(1).max(10080), difficulty: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]), resource_requirements: z.array(id).max(30), required_capability_ids: z.array(id).max(30), expected_evidence: z.string().trim().min(1).max(12000), status: z.enum(['active', 'archived']) }).strict().refine(value=>Boolean(value.edge_id)!==Boolean(value.node_id),'Exactly one Node or Edge scope is required');
 const binding = z.object({ course_id: id, action_id: z.uuid(), context: z.string().max(12000), contact: z.string().max(2000), instructions: z.string().max(12000), resources: z.array(z.object({ key: id, label: z.string().max(240), reference: z.string().max(4000), available: z.boolean() }).strict()).max(30), available: z.boolean(), micro_path_id: id.nullable().optional(), assignment_id: id.nullable().optional() }).strict();
-const bodySchema = z.discriminatedUnion('action', [z.object({ action: z.literal('select'), courseId: id, actionId: z.uuid(), selectionKey: z.uuid(), expectedActiveRunId: z.uuid().nullable().optional(), repeatRunId: z.uuid().optional(), routeVersionId: z.uuid().optional(), courseRevision: id.optional(), expectedUserId: id.optional() }).strict(), z.object({ action: z.literal('transition'), runId: z.uuid(), operation: z.enum(['start', 'sync-micro']), routeVersionId: z.uuid().optional(), courseRevision: id.optional(), expectedUserId: id.optional() }).strict(), z.object({ action: z.literal('save-template'), template }).strict(), z.object({ action: z.literal('save-binding'), binding }).strict()]);
+const bodySchema = z.discriminatedUnion('action', [z.object({ action: z.literal('select'), courseId: id, actionId: z.uuid(), selectionKey: z.uuid(), expectedActiveRunId: z.uuid().nullable().optional(),
+  expectedActiveStatus:z.enum(['selected','in_progress']).optional(), expectedActiveAt:z.iso.datetime({offset:true}).optional(), repeatRunId: z.uuid().optional(), routeVersionId: z.uuid().optional(), expectedAssignmentId: id.optional(), courseRevision: id.optional(), expectedUserId: id.optional() }).strict(), z.object({ action: z.literal('transition'), runId: z.uuid(), operation: z.enum(['start', 'sync-micro']), routeVersionId: z.uuid().optional(), courseRevision: id.optional(), expectedUserId: id.optional() }).strict(), z.object({ action: z.literal('save-template'), template }).strict(), z.object({ action: z.literal('save-binding'), binding }).strict()]);
 export default handleApi(async (request, response) => {
   const { client, user } = await createUserSupabase(request);
   response.setHeader('Cache-Control', 'private, no-store');
@@ -113,8 +114,9 @@ export default handleApi(async (request, response) => {
     }))).filter((id):id is string=>id!==null);
     const continuableRunIds = (await Promise.all(runs.filter(run => run.execution_version === 2 && ['selected', 'in_progress'].includes(String(run.status))).map(async run => {
       try {
-        const snapshot = run.execution_snapshot as { repeatedFromRunId?: string; action?: { updated_at?: string }; binding?: { updated_at?: string } } | null;
+        const snapshot = run.execution_snapshot as { routeVersionId?:string; repeatedFromRunId?: string; action?: { updated_at?: string }; binding?: { updated_at?: string } } | null;
         const context = await requireActionExecution(client, user.id, courseId, String(run.action_id), executionScope(run as ActionRun));
+        if (run.assignment_id && (!version || context.routeVersionId !== version.id)) return null;
         if (context.action.updated_at !== snapshot?.action?.updated_at || context.binding?.updated_at !== snapshot?.binding?.updated_at || context.microPathId !== run.micro_path_id || (context.binding?.assignment_id ?? null) !== (run.assignment_id ?? null)) return null;
         return String(run.id);
       } catch (error) {
@@ -122,7 +124,7 @@ export default handleApi(async (request, response) => {
         throw error;
       }
     }))).filter((id): id is string => id !== null);
-    json(response, 200, { actions, bindings, runs, routeExecutionReachableNodeIds:progress?.reachableNodeIds, continuableRunIds, repeatableActionIds, availableMicroActionIds, availableActionIds: [...availableMicroActionIds, ...availablePractice.filter(Boolean),...availableNodeActions.filter(option=>option.type==='practice_task').map(option=>option.actionId)] }); return;
+    json(response, 200, { actions, bindings, runs, routeVersionId:version?.id, routeExecutionReachableNodeIds:progress?.reachableNodeIds, continuableRunIds, repeatableActionIds, availableMicroActionIds, availableActionIds: [...availableMicroActionIds, ...availablePractice.filter(Boolean),...availableNodeActions.filter(option=>option.type==='practice_task').map(option=>option.actionId)] }); return;
   }
   if (request.method !== 'POST') return methodNotAllowed(response, ['GET', 'POST']);
   const parsed = bodySchema.safeParse(request.body);
@@ -135,9 +137,21 @@ export default handleApi(async (request, response) => {
     const duplicateResult = await client.from('edge_action_runs').select('*').eq('user_id',user.id).eq('selection_key',body.selectionKey).maybeSingle();
     const duplicate = dataOrThrow(duplicateResult.data,duplicateResult.error,'Action selection retry');
     if (duplicate) {
-      if (duplicate.course_id !== body.courseId || duplicate.action_id !== body.actionId || duplicate.execution_version !== 2) throw new ApiError(409,'selection_key_conflict','此请求标识已用于其他行动。');
+      const proof=duplicate.execution_snapshot;
+      if (duplicate.course_id !== body.courseId || duplicate.action_id !== body.actionId || duplicate.execution_version !== 2 ||
+          (body.expectedAssignmentId && body.expectedAssignmentId !== duplicate.assignment_id) ||
+          (body.routeVersionId && body.routeVersionId !== proof?.routeVersionId) ||
+          (body.repeatRunId ?? null) !== (proof?.repeatedFromRunId ?? null) ||
+          (proof && Object.prototype.hasOwnProperty.call(proof,'switchedFromRunId') && (
+            (body.expectedActiveRunId ?? null) !== proof.switchedFromRunId ||
+            (body.expectedActiveStatus ?? null) !== proof.switchedFromStatus ||
+            (body.expectedActiveAt ?? null) !== proof.switchedFromUpdatedAt)))
+        throw new ApiError(409,'selection_key_conflict','这次选择的路线、行动或切换对象已变化，请重新核对。');
       json(response,200,{run:duplicate});return;
     }
+    if (body.expectedActiveRunId ? !body.expectedActiveStatus || !body.expectedActiveAt
+        : body.expectedActiveStatus || body.expectedActiveAt)
+      throw new ApiError(409,'action_selection_changed','请刷新当前路线，重新确认要停止的行动。');
     let retainedEdgeId: boolean | undefined;
     if (body.repeatRunId) {
       const previousResult = await client.from('edge_action_runs').select('edge_id').eq('id', body.repeatRunId).eq('user_id', user.id).eq('course_id', body.courseId).eq('action_id', body.actionId).eq('status', 'completed').maybeSingle();
@@ -146,12 +160,20 @@ export default handleApi(async (request, response) => {
       retainedEdgeId = true;
     }
     const context = await requireActionExecution(client, user.id, body.courseId, body.actionId, retainedEdgeId);
+    if (body.expectedAssignmentId && body.expectedAssignmentId !== context.binding?.assignment_id)
+      throw new ApiError(409, 'action_selection_changed', '本次行动关联的任务已变更，请回到当前路线重新选择。');
     if (context.action.type === 'practice_task') {
+      if (!body.routeVersionId || body.routeVersionId !== context.routeVersionId)
+        throw new ApiError(409, 'action_selection_changed', '请刷新当前路线，核对任务后再选择。');
       const course = await requirePublishedCourse(client, body.courseId);
       const edition = await learnerEdition(client, user.id, body.courseId);
       checkDisplayedPractice(body.courseRevision, edition?.revision ?? course.revision);
     }
-    const result = await server.rpc('select_route_action_v3', { p_user_id: user.id, p_course_id: body.courseId, p_action_id: body.actionId, p_selection_key: body.selectionKey, p_expected_version_id: body.routeVersionId ?? context.routeVersionId, p_action_version: context.action.updated_at, p_binding_version: context.binding?.updated_at ?? null, p_expected_active_run_id: body.expectedActiveRunId ?? null, p_repeat_run_id: body.repeatRunId ?? null });
+    const result = await server.rpc('select_route_action_v3', { p_user_id: user.id, p_course_id: body.courseId, p_action_id: body.actionId, p_selection_key: body.selectionKey, p_expected_version_id: body.routeVersionId ?? context.routeVersionId, p_action_version: context.action.updated_at, p_binding_version: context.binding?.updated_at ?? null, p_expected_active_run_id: body.expectedActiveRunId ?? null, p_repeat_run_id: body.repeatRunId ?? null,
+      ...(body.expectedActiveRunId ? {p_expected_active_status:body.expectedActiveStatus, p_expected_active_at:body.expectedActiveAt} : {}) });
+    if (result.error?.code === 'PGRST202' && body.expectedActiveRunId &&
+        result.error.message.includes('public.select_route_action_v3(') && /\bp_expected_active_status\b/.test(result.error.message))
+      throw new ApiError(409,'action_upgrade_pending','行动服务正在升级，请稍后刷新再确认切换。');
     if (result.error) throw new ApiError(409, 'action_selection_changed', '行动或执行条件已变化，请刷新后重新选择。');
     json(response, 200, { run: result.data }); return;
   }
@@ -169,16 +191,15 @@ export default handleApi(async (request, response) => {
     if (body.operation === 'start' && ['selected', 'in_progress'].includes(run.status)) {
       const edition = run.assignment_id ? await learnerEdition(client, user.id, run.course_id) : undefined;
       const context = await requireActionExecution(client, user.id, run.course_id, run.action_id, executionScope(run as ActionRun));
-      expectedVersionId = body.routeVersionId ?? context.routeVersionId;
+      expectedVersionId = body.routeVersionId ?? (run.assignment_id ? run.execution_snapshot?.routeVersionId : context.routeVersionId);
       if (run.assignment_id || context.action.type === 'practice_task') {
-        const routeVersionId = run.execution_snapshot?.routeVersionId;
-        if (context.action.type !== 'practice_task' || !routeVersionId || expectedVersionId !== context.routeVersionId || expectedVersionId !== routeVersionId ||
+        if (context.action.type !== 'practice_task' || !expectedVersionId || expectedVersionId !== context.routeVersionId ||
             !run.assignment_id || run.assignment_id !== context.binding?.assignment_id || run.micro_path_id)
           throw new ApiError(409, 'action_transition_rejected', '行动绑定或执行版本已变化，请重新选择。');
         checkDisplayedPractice(body.courseRevision, edition?.revision ?? course.revision);
         const started = await startPractice(server, {
           actor:user.id, course:run.course_id, task:run.assignment_id, revision:edition?.revision ?? course.revision,
-          execution:{id:run.id, routeVersionId},
+          execution:{id:run.id, routeVersionId:expectedVersionId},
         });
         json(response, 200, { run: started }); return;
       }

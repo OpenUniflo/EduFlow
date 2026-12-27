@@ -35,13 +35,16 @@ export type ActionRun = {
   status: 'selected' | 'in_progress' | 'completed' | 'cancelled';
   edge_id: string | null;
   node_id?: string | null;
-  execution_snapshot: { action: EdgeAction & {updated_at?:string}; binding: (CourseActionBinding & {updated_at?:string}) | null; routeVersionId?:string; sourceId: string | null; targetId: string; repeatedFromRunId?: string | null };
+  execution_snapshot: { action: EdgeAction & {updated_at?:string}; binding: (CourseActionBinding & {updated_at?:string}) | null; routeVersionId?:string; sourceId: string | null; targetId: string; repeatedFromRunId?: string | null;
+    switchedFromRunId?: string | null; switchedFromStatus?: string | null; switchedFromUpdatedAt?: string | null };
   created_at: string;
+  updated_at?: string;
   started_at: string | null;
   completed_at: string | null;
   evidence_source_id: string | null;
   micro_path_id: string | null;
   assignment_id?: string | null;
+  assignment_attempt_id?: string | null;
   execution_version?: number;
   withdrawnAttemptId?: string;
 };
@@ -96,7 +99,7 @@ export function projectEdgeActions(edgeIds: ReadonlySet<string>, actions: readon
     .sort((a, b) => a.action.id.localeCompare(b.action.id));
 }
 
-export type ActionData = { actions: EdgeAction[]; bindings: CourseActionBinding[]; runs: ActionRun[]; availableMicroActionIds: string[]; availableActionIds: string[]; routeExecutionReachableNodeIds?:string[]; repeatableActionIds?:string[]; continuableRunIds?: string[] };
+export type ActionData = { routeVersionId?:string; actions: EdgeAction[]; bindings: CourseActionBinding[]; runs: ActionRun[]; availableMicroActionIds: string[]; availableActionIds: string[]; routeExecutionReachableNodeIds?:string[]; repeatableActionIds?:string[]; continuableRunIds?: string[] };
 export function actionAlternatives(courseId: string, scope: { id: string; source: string } | { nodeId: string } | undefined, data: ActionData, acquiredIds: ReadonlySet<string>) {
   return rankActions((scope && 'nodeId' in scope ? data.actions.filter(action=>action.status==='active' && action.node_id===scope.nodeId).map(action=>({action,binding:data.bindings.find(binding=>binding.course_id===courseId&&binding.action_id===action.id)})) : projectEdgeActions(new Set(scope && 'id' in scope ? [scope.id] : []),data.actions,data.bindings,courseId)).map(item => ({ ...item,
     run: data.runs.find(run => run.action_id === item.action.id && run.status !== 'cancelled'),

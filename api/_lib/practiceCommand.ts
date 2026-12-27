@@ -31,7 +31,7 @@ const REVIEW_ATTEMPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 type Command={
   courseId:string;assignmentId:string;action:"start-assignment"|"submit-assignment";
   actionRunId?:string;repeatAttemptId?:string;idempotencyKey?:string;
-  courseRevision?:unknown;expectedUserId?:unknown;
+  courseRevision?:unknown;expectedUserId?:unknown;activeRouteVersionId?:unknown;
   response?:unknown;evaluator?:unknown;practiceInputs?:unknown;practiceRun?:unknown;
 };
 
@@ -160,9 +160,13 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (body.action === "start-assignment") {
     if (!eligibility.canStart) throw new ApiError(409, "assignment_state_conflict", practiceConflict.submitted);
     if (browserReview&&!personal&&!planCPreview()&&!previous?.unverifiedStart) { return { status: "started" }; }
+    const expectedRoute=actionRun && (body.activeRouteVersionId===undefined
+      ? actionRun.execution_snapshot.routeVersionId : body.activeRouteVersionId);
+    if(actionRun && (!expectedRoute || expectedRoute!==actionRun.activeRouteVersionId))
+      throw new ApiError(409,"action_transition_rejected","路线已变化，请重新打开原行动后再开始。");
     await startPractice(supplied??createServerSupabase(),{
       actor,course:body.courseId,task:body.assignmentId,revision,repeat:body.repeatAttemptId,
-      execution:actionRun ? {id:actionRun.id,routeVersionId:actionRun.execution_snapshot.routeVersionId} : undefined,
+      execution:actionRun ? {id:actionRun.id,routeVersionId:actionRun.activeRouteVersionId!} : undefined,
     });
     return { status: "started" };
   }

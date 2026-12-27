@@ -88,7 +88,7 @@ begin
     'class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','micro_edition_match','practice_review_courses','review_submission_basis','start_practice','record_browser_assignment_review',
     'record_conversation_assignment_attempt','record_conversation_action_assignment_attempt','practice_tasks','practice_coverages','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading','platform_reading','platform_reading_results','effective_class_readings',
-    'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability','platform_output_connections',
+    'open_platform_outputs','platform_output_task','platform_submitted_inputs','practice_input_candidates','platform_output_connections',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
     'revoke_practice_output','save_linked_practice_output','save_practice_output','start_class_delivery',
     'submit_class_artifact','submit_with_practice_outputs','submitted_practice_outputs','withdraw_class_submission']
@@ -112,6 +112,30 @@ begin
         'private.keep_issued_course(text,uuid)'::regprocedure,'private.unpinned_reading_source(text)'::regprocedure]) helper(id)
       where has_function_privilege(role_name,helper.id,'EXECUTE'))
     then raise exception 'Missing course activity command or unexpected direct helper access'; end if;
+  if to_regprocedure('public.select_edge_action(uuid,text,uuid,uuid,timestamptz,timestamptz,text)') is not null
+    or to_regprocedure('public.select_edge_action_v2(uuid,text,uuid,uuid,timestamptz,timestamptz,uuid,uuid)') is not null
+    or to_regprocedure('public.transition_edge_action_run(uuid,uuid,text,uuid)') is not null
+    or to_regprocedure('public.transition_edge_action_run_v2(uuid,uuid,text)') is not null
+    or to_regprocedure('public.is_capability_action_root(text)') is not null
+    or to_regprocedure('public.platform_input_availability(uuid,text,text)') is not null
+    or to_regprocedure('public.require_action_source(uuid,text)') is not null
+    then raise exception 'Obsolete action or availability signature'; end if;
+  if to_regprocedure('public.select_route_action_v3(uuid,text,uuid,uuid,timestamptz,timestamptz,uuid,uuid,uuid)') is not null
+      or (select count(*) from pg_proc where pronamespace='public'::regnamespace and proname='select_route_action_v3')<>1
+      or not exists(select from pg_proc where oid='public.select_route_action_v3(uuid,text,uuid,uuid,timestamptz,timestamptz,uuid,uuid,uuid,text,timestamptz)'::regprocedure and pronargdefaults=4)
+      then raise exception 'Unexpected v3 selection signature'; end if;
+  fn:='private.transition_authorized_action(uuid,uuid,text,uuid,text)'::regprocedure;
+  if exists(select from pg_proc p where p.oid in (
+        fn, 'public.select_route_action_v3(uuid,text,uuid,uuid,timestamptz,timestamptz,uuid,uuid,uuid,text,timestamptz)'::regprocedure,
+        'public.transition_route_action_v3(uuid,uuid,text,uuid)'::regprocedure,
+        'public.sync_action_micro_run(uuid,uuid)'::regprocedure)
+      and (p.prosecdef or not has_function_privilege('service_role',p.oid,'EXECUTE')
+        or has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('authenticated',p.oid,'EXECUTE')))
+    or not exists(select from pg_depend where classid='pg_proc'::regclass and refclassid='pg_proc'::regclass
+      and objid='public.transition_route_action_v3(uuid,uuid,text,uuid)'::regprocedure and refobjid=fn)
+    or not exists(select from pg_proc where oid='public.start_practice(uuid,text,text,uuid,text,uuid,uuid)'::regprocedure
+      and prosecdef and strpos(prosrc,'private.transition_authorized_action(p_actor,p_run,''start'',p_route,p_task)')>0)
+    then raise exception 'Route actions must use the service invoker and the authorized practice start'; end if;
   if to_regprocedure('public.start_practice(uuid,text,text,uuid,text,uuid,uuid)') is null
     or to_regprocedure('public.record_browser_assignment_review(uuid,text,text,text,jsonb,text)') is null
     or exists(select from unnest(array['anon','authenticated','service_role']) role_name

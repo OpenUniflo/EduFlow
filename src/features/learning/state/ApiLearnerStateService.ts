@@ -50,7 +50,7 @@ export type AssignmentSubmissionDetail = Pick<AssignmentSubmissionReview,"review
 
 export type LearnerStateRefresher = (userId: string) => Promise<void>;
 
-type DisplayedPractice = { courseRevision?: string; expectedUserId: string };
+type DisplayedPractice = { courseRevision?: string; expectedUserId: string; activeRouteVersionId?:string };
 
 type OpenMaterialResult = { status: string; activityVersion?: string; activityMatched?: boolean; changed: boolean };
 export class ApiLearnerStateService {
@@ -73,6 +73,8 @@ export class ApiLearnerStateService {
     if (resultId!==undefined)params.set("resultId",resultId);
     return apiRequest<{ action?:{
       status:"not_started"|"started"|"completed";
+      activeRouteVersionId?:string;
+      repeatedFromRunId?:string;
       eligibility:ReturnType<typeof import("@/shared/learning/assignmentEligibility").assignmentEligibility>;
     };snapshot?:{attemptId:string;attemptNumber:number;response:AssignmentResult["response"];submittedAt:string;
       withdrawnAt?:string|null;actionRunId?:string;location?:import("@/shared/learning/records").AttemptLocation;

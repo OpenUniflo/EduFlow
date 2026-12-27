@@ -350,7 +350,7 @@ describe('Assignment API guard before all mutations', () => {
     tables.user_knowledge_states = [];
     tables.knowledge_nodes = [{ id: 'node', status: 'active' }];
     tables.user_assignment_states = [{ user_id: 'learner', course_id: 'course', assignment_id: 'task', status: 'accepted' }];
-    mocks.actionRun.mockResolvedValue({ id: 'run', status: 'in_progress', execution_snapshot: { targetId: 'node',routeVersionId:'version' } });
+    mocks.actionRun.mockResolvedValue({ id: 'run', status: 'in_progress', activeRouteVersionId:'version', execution_snapshot: { targetId: 'node',routeVersionId:'version' } });
     const rpc = vi.fn(actionStart);
     mocks.server.mockReturnValue({ from: query, rpc });
     expect((await call('start-assignment', { actionRunId: 'run' })).status).toBe(200);
@@ -362,11 +362,17 @@ describe('Assignment API guard before all mutations', () => {
     expect(writes).not.toContain('user_knowledge_states');
     expect(writes).not.toContain('user_assignment_states');
     expect(tables.user_assignment_states[0].status).toBe('accepted');
+    mocks.actionRun.mockResolvedValue({ id: 'run', status: 'in_progress', activeRouteVersionId:'next', execution_snapshot: { targetId: 'node',routeVersionId:'version' } });
+    for(const activeRouteVersionId of [undefined,'version'])
+      expect((await call('start-assignment', { actionRunId: 'run',activeRouteVersionId })).status).toBe(409);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect((await call('start-assignment', { actionRunId: 'run',activeRouteVersionId:'next' })).status).toBe(200);
+    expect(rpc).toHaveBeenLastCalledWith('start_practice', expect.objectContaining({p_run:'run',p_route:'next'}));
   });
   it('uses verified execution reachability for additional Assignment coverage and still raises practicing through the policy',async()=>{
     tables.assignment_coverages.push({course_id:'course',assignment_id:'task',node_id:'B'});
     tables.knowledge_nodes=[{id:'node',status:'active'},{id:'B',status:'active'}];tables.user_knowledge_states=[];
-    mocks.actionRun.mockResolvedValue({id:'run',status:'in_progress',execution_snapshot:{targetId:'node',routeVersionId:'version'},executionReachableNodeIds:['B']});
+    mocks.actionRun.mockResolvedValue({id:'run',status:'in_progress',activeRouteVersionId:'version',execution_snapshot:{targetId:'node',routeVersionId:'version'},executionReachableNodeIds:['B']});
     const rpc=vi.fn(actionStart);
     mocks.server.mockReturnValue({from:query,rpc});
     expect((await call('start-assignment',{actionRunId:'run'})).status).toBe(200);

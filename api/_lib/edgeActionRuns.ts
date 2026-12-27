@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from './http.js';
 import { allRows, dataOrThrow } from './query.js';
 import { requirePublishedCourse, requireMicroTeachingEligibility } from './courseMembership.js';
-import { readActiveVersion, readRouteInput } from './routePlanning.js';
+import { readActiveVersion, readRouteInput, readVersion } from './routePlanning.js';
 import { buildCapabilityModel, planCourseRoute, PrerequisiteCycleError } from '../../src/shared/learning/routePlanning.js';
 import { routeExecutionProgress, isRouteNodeRoot, runMatchesStep } from '../../src/shared/learning/routeExecution.js';
 import { hasUnmetHardPrerequisite } from '../../src/shared/learning/teachingPrerequisites.js';
@@ -15,12 +15,13 @@ export async function availableMicroPaths(client: SupabaseClient, courseId: stri
 /** This identifies the persisted run to recheck. A retained scope by itself
  * never reopens a satisfied node for a new selection. */
 export function executionScope(run:ActionRun) {
-  if(run.node_id && run.assignment_id && ['selected','in_progress'].includes(run.status))return {practiceRunId:run.id};
+  if(run.assignment_id && ['selected','in_progress'].includes(run.status))
+    return {practiceRunId:run.id,repeatedFromRunId:run.execution_snapshot?.repeatedFromRunId};
   return run.status==='in_progress' || run.execution_snapshot?.repeatedFromRunId ? true : undefined;
 }
 
 export async function requireActionExecution(client: SupabaseClient, userId: string, courseId: string, actionId: string,
-  retainedScope?: string | boolean | {practiceRunId:string}) {
+  retainedScope?: string | boolean | {practiceRunId:string;repeatedFromRunId?:string|null}) {
   await requirePublishedCourse(client, courseId);
   const [actionResult, bindingResult, routeData] = await Promise.all([
     client.from('knowledge_edge_actions').select('*').eq('id', actionId).eq('status', 'active').maybeSingle(),
@@ -37,7 +38,8 @@ export async function requireActionExecution(client: SupabaseClient, userId: str
   if (!targetId || !routeData.input.nodeIds.includes(targetId)) throw new ApiError(422, 'action_outside_project', '该行动当前不在项目的真实能力关系中。');
   const version = await readActiveVersion(client, userId, courseId);
   if (version?.constraints.excludeNodeIds.some(id => id === sourceId || id === targetId)) throw new ApiError(422, 'action_excluded', '该关系的能力已从当前路线明确排除，请先调整路线。');
-  if (!retainedScope || typeof retainedScope==='object') {
+  const retained=typeof retainedScope==="object" ? retainedScope : undefined;
+  if (!retainedScope || (retained && !retained.repeatedFromRunId)) {
     let model;
     try { model=buildCapabilityModel(routeData.input); }
     catch (error) { if (error instanceof PrerequisiteCycleError) throw new ApiError(422,'project_model_invalid','真实前置关系存在循环，请修正后再调整路线。'); throw error; }
@@ -60,21 +62,35 @@ export async function requireActionExecution(client: SupabaseClient, userId: str
   const repeat=retainedScope && runs.some(run=>run.status==='completed'&&run.edge_id===action.edge_id&&
     (run.node_id??null)===(action.node_id??null)&&run.action_id===actionId);
   let resume=false;
-  if(typeof retainedScope==='object'){
-    const run=runs.find(r=>r.id===retainedScope.practiceRunId);
+  if(retained){
+    const run=runs.find(r=>r.id===retained.practiceRunId);
     const frozen=run?.execution_snapshot;
+    // Opening a new route revision does not move the original selection.
+    // Validate its source separately from today's execution frontier.
+    const origin=frozen?.routeVersionId && version && frozen.routeVersionId!==version.id
+      ? await readVersion(client,userId,courseId,frozen.routeVersionId) : version;
+    const prior=frozen?.repeatedFromRunId;
+    const source=prior ? runs.some(old=>old.id===prior && old.status==='completed' &&
+      old.user_id===userId && old.course_id===courseId && old.action_id===actionId &&
+      (old.node_id??null)===(action.node_id??null) && old.edge_id===action.edge_id)
+      : origin?.snapshot.executionSteps?.some(step=>runMatchesStep(matching,step) &&
+          (action.node_id ? true : step.sourceNodeId===sourceId && step.targetNodeId===targetId));
     if(!run || run.user_id!==userId || run.course_id!==courseId || run.execution_version!==2 ||
       !['selected','in_progress'].includes(run.status) || (run.status==='in_progress' && !run.started_at) ||
-      run.action_id!==actionId || run.edge_id!==null || run.micro_path_id!=null ||
-      action.type!=='practice_task' || !action.node_id || run.node_id!==action.node_id ||
+      run.action_id!==actionId || run.edge_id!==action.edge_id || run.micro_path_id!=null ||
+      action.type!=='practice_task' || (run.node_id??null)!==(action.node_id??null) ||
       !binding?.available || !binding.assignment_id || run.binding_id!==binding.id || run.assignment_id!==binding.assignment_id ||
-      !version?.id || frozen?.routeVersionId!==version.id || frozen.sourceId!==null || frozen.targetId!==targetId ||
+      !version?.snapshot.valid || !frozen?.routeVersionId || frozen.sourceId!==sourceId || frozen.targetId!==targetId ||
+      !origin?.snapshot.valid || !origin.snapshot.executionSteps || !formal || !source ||
+      origin.id!==frozen.routeVersionId || (origin.id!==version.id && (
+        origin.userId!==userId || origin.courseId!==courseId || origin.routeId!==version.routeId ||
+        !(origin.versionNumber<version.versionNumber))) ||
+      (prior??null)!==(retained.repeatedFromRunId??null) ||
       frozen.action?.id!==actionId || !action.updated_at || frozen.action.updated_at!==action.updated_at ||
       frozen.binding?.id!==binding.id || frozen.binding.assignment_id!==binding.assignment_id ||
-      !binding.updated_at || frozen.binding.updated_at!==binding.updated_at ||
-      !formal?.some(step=>runMatchesStep(run,step)))
+      !binding.updated_at || frozen.binding.updated_at!==binding.updated_at)
       throw new ApiError(409,'action_executor_changed','行动、资源绑定或正式路线版本已变化，请重新核对。');
-    resume=run.status==='in_progress';
+    resume=Boolean(action.node_id && run.status==='in_progress');
   }
   const frontier=resume?progress?.orderedNodeStepIndexes:progress?.availableStepIndexes;
   if(progress && !repeat && !frontier?.some(index=>runMatchesStep(matching,formal![index])))
@@ -134,11 +150,13 @@ export async function requireAssignmentActionRun(client: SupabaseClient, userId:
   const run = dataOrThrow(result.data, result.error, 'Assignment execution context') as ActionRun | null;
   if (!run || run.execution_version !== 2 || !['selected', 'in_progress', 'completed'].includes(run.status)) throw new ApiError(404, 'action_run_unavailable', '该实践任务执行记录不可用。');
   let executionReachableNodeIds:readonly string[]=[];
+  let activeRouteVersionId:string|null=null;
   // Completed runs remain readable even after route/content changes.
   if (run.status !== 'completed') {
     const context = await requireActionExecution(client, userId, courseId, run.action_id, executionScope(run));
     executionReachableNodeIds=context.executionReachableNodeIds;
+    activeRouteVersionId=context.routeVersionId;
     if (context.binding?.assignment_id !== assignmentId) throw new ApiError(409, 'action_executor_changed', '行动绑定已变化，请重新选择。');
   }
-  return {...run,executionReachableNodeIds};
+  return {...run,executionReachableNodeIds,activeRouteVersionId};
 }

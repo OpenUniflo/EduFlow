@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RoutePlanningInput } from '../../src/shared/learning/routePlanning';
-const mocks = vi.hoisted(() => ({ route: vi.fn(), version: vi.fn(), micro: vi.fn() }));
-vi.mock('./routePlanning.js', () => ({ readRouteInput: mocks.route, readActiveVersion: mocks.version }));
+const mocks = vi.hoisted(() => ({ route: vi.fn(), version: vi.fn(), origin:vi.fn(), micro: vi.fn() }));
+vi.mock('./routePlanning.js', () => ({ readRouteInput: mocks.route, readActiveVersion: mocks.version, readVersion:mocks.origin }));
 vi.mock('./courseMembership.js', () => ({ requirePublishedCourse: vi.fn(), requireMicroTeachingEligibility: mocks.micro }));
 import { requireActionExecution } from './edgeActionRuns';
 type Row = Record<string, unknown>;
@@ -141,7 +141,7 @@ it('accepts either independent hard incoming Action without waiting for the othe
 
 it('resumes only the current bound practice run on a satisfied root in its formal local order',async()=>{
   const step={scope:'node',nodeId:'target',actionId:'action',order:0};
-  const version={id:'version',snapshot:{valid:true,selectedNodeIds:['target'],executionSteps:[step]},
+  const version={id:'version',routeId:'route',versionNumber:1,userId:'learner',courseId:'course',snapshot:{valid:true,selectedNodeIds:['target'],executionSteps:[step]},
     constraints:{includeNodeIds:[],excludeNodeIds:[]}};
   mocks.version.mockResolvedValue(version);
   input.currentNodeIds=['target']; input.prerequisiteEdges=[];
@@ -163,8 +163,13 @@ it('resumes only the current bound practice run on a satisfied root in its forma
   tables.edge_action_runs[0].status='selected';
   await expect(resume()).rejects.toMatchObject({code:'route_step_not_available'});
   tables.edge_action_runs[0].status='in_progress';
+  mocks.origin.mockResolvedValueOnce(undefined);
   mocks.version.mockResolvedValueOnce({...version,id:'changed'});
   await expect(resume()).rejects.toMatchObject({code:'action_executor_changed'});
+  mocks.origin.mockResolvedValueOnce(version);
+  mocks.version.mockResolvedValueOnce({...version,id:'next',versionNumber:2});
+  expect((await resume()).routeVersionId).toBe('next');
+  expect(mocks.origin).toHaveBeenCalledWith(client,'learner','course','version');
   mocks.version.mockResolvedValueOnce({...version,snapshot:{...version.snapshot,executionSteps:[{...step,actionId:'prior'},{...step,order:1}]}});
   await expect(resume()).rejects.toMatchObject({code:'route_step_not_available'});
   tables.course_action_bindings[0].updated_at='changed';

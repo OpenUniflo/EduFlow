@@ -183,7 +183,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
           const run=await requireAssignmentActionRun(client,user.id,learnerCourseId,assignmentId,actionRunId);
           const scope=assignmentActionScope(run);
           const {eligibility}=await readAssignmentEligibility(client,user.id,learnerCourseId,assignmentId,scope);
-          action={status:scope.status,eligibility};
+          action={status:scope.status,eligibility,activeRouteVersionId:run.activeRouteVersionId??undefined,
+            repeatedFromRunId:run.execution_snapshot?.repeatedFromRunId??undefined};
         }catch(error){
           // Losing the execution slot does not erase owned historical work.
           if(!allAttempts.length || !(error instanceof ApiError) || ![403,404,409].includes(error.status))throw error;
@@ -396,6 +397,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     throw new ApiError(409,"review_receipt_required","请打开原提交，按原验收标准批阅。");
   const result=await executePractice(client,user.id,{
     courseRevision:request.body.courseRevision,expectedUserId:request.body.expectedUserId,
+    activeRouteVersionId:request.body.activeRouteVersionId,
     courseId:body.courseId,assignmentId:body.assignmentId,action:body.action==="start-assignment"?"start-assignment":"submit-assignment",
     actionRunId:body.actionRunId,repeatAttemptId:body.repeatAttemptId,idempotencyKey:body.idempotencyKey,
     response:body.response,evaluator:body.evaluator,practiceInputs:request.body?.practiceInputs,practiceRun:request.body?.practiceRun,
