@@ -15,7 +15,8 @@ function acknowledgedReading(_url: string, request: { body: string }) {
   const materialId = Object.keys(materialStates)[0];
   const { recentSegmentId, viewedSegmentIds } = materialStates[materialId];
   const updatedAt = "2026-12-01T00:00:00.000Z";
-  return { state: { userId, courseId, activityVersion: "saved-" + materialId, revision: "v1", recentLessonId, isActive: true,
+  return { state: { userId, courseId, activityVersion: "saved-" + materialId, activityMatched: true,
+    changed: false, revision: "v1", recentLessonId, isActive: true,
     materialStates: { [materialId]: { materialId, recentSegmentId, viewedSegmentIds, completedSegmentIds: [],
       progress: viewedSegmentIds.length * 10, updatedAt } }, assignmentStates: {}, updatedAt } };
 }
@@ -57,6 +58,24 @@ describe("ApiLearningProgressRepository write queue", () => {
     expect(Object.keys(repository.getCourseState("user-1", "course-1").materialStates).sort()).toEqual(["material-a","material-b"]);
     expect(repository).not.toHaveProperty("updateAssignmentState");
     expect(JSON.parse(apiRequestMock.mock.calls[1][1].body).isActive).toBe(true);
+
+    // The first write is now redundant with a different tab's activity.
+    // Its readback does not authorize the next queued or later visit write.
+    const visit = { activityVersion: "saved-material-b", segmentCount: 10 };
+    const write = { revision:"v1", visit, report:vi.fn() };
+    const conflict = { code:"course_activity_changed" };
+    apiRequestMock.mockImplementationOnce((url, request) => {
+      const { state } = acknowledgedReading(url, request);
+      return { state:{ ...state, activityMatched:false, activityVersion:"other-tab" } };
+    }).mockRejectedValueOnce(conflict);
+    repository.updateMaterialReadingState("user-1","course-1",undefined,"material-b",readPages(2),write);
+    repository.updateMaterialReadingState("user-1","course-1",undefined,"material-b",readPages(3),write);
+    await expect(repository.flush()).rejects.toBe(conflict);
+    expect(write.report).toHaveBeenCalledWith(conflict);
+    expect(visit.activityVersion).toBe("saved-material-b");
+    expect(apiRequestMock.mock.calls.slice(2).map(([,request]) => JSON.parse(request.body).activityVersion))
+      .toEqual(["saved-material-b","saved-material-b"]);
+    expect(repository.getCourseState("user-1","course-1").materialStates["material-b"].progress).toBe(20);
   });
 
   it("runs a later write after a rejected write and reports the failure through flush", async () => {
@@ -124,8 +143,11 @@ describe("course membership and learning in a single session", () => {
     apiRequestMock.mockImplementation(async (_url, request) => {
       order.push(request.method);
       if (order.length === 1) await first;
+      const previous = stored;
       stored = request.method === "PUT" || JSON.parse(request.body).action === "activate-course";
-      return request.method === "PUT" ? acknowledgedReading(_url,request) : { state: { ...initial, isActive: stored, activityVersion:"after-membership" } };
+      return request.method === "PUT" ? acknowledgedReading(_url,request) : { state: {
+        ...initial, isActive: stored, activityVersion:"after-membership", activityMatched:true, changed:previous !== stored,
+      } };
     });
     return { repository, order, release, active: () => stored };
   }
@@ -146,6 +168,18 @@ describe("course membership and learning in a single session", () => {
     expect(repository.getCourseState("one", "c")).toMatchObject({
       isActive: false, materialStates: { chapter: { progress: 20 } },
     });
+
+    // Someone else already joined. A redundant join must not lend their
+    // activity version to a queued leave.
+    const conflict = { code:"course_activity_changed" };
+    apiRequestMock.mockResolvedValueOnce({state:{userId:"one",courseId:"c",isActive:true,
+      activityMatched:false,changed:false,activityVersion:"other-tab"}}).mockRejectedValueOnce(conflict);
+    const join = repository.activateCourse("c");
+    const leave = repository.deactivateCourse("c");
+    await expect(join).resolves.toMatchObject({ isActive:true, changed:false });
+    await expect(leave).rejects.toBe(conflict);
+    expect(apiRequestMock.mock.calls.slice(2).map(([,request]) => JSON.parse(request.body).activityVersion))
+      .toEqual(["after-membership","after-membership"]);
   });
 
   it("keeps later learning active even when a previous removal response is delayed", async () => {

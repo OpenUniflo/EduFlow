@@ -65,9 +65,8 @@ if (browserFirstRelease) microLearningRepository.subscribe(() => {
 const learnerStateService = new ApiLearnerStateService(refreshLearnerState, browserFirstRelease ? {
   async startMaterial(courseId, expectedUserId) {
     if (!browserAccount || browserAccount !== expectedUserId) throw new Error("账号已切换，请重新打开课程。");
-    const previous = learningProgressRepository.getCourseState(browserAccount, courseId);
     const state = await learningProgressRepository.activateCourse(courseId, expectedUserId);
-    return { status: "started", activityVersion: state.activityVersion, changed: !previous.isActive };
+    return { status: "started", activityVersion: state.activityVersion, activityMatched: state.activityMatched, changed: state.changed === true };
   },
   inspectNavigation:coursePreviewEnabled ? undefined : async (courseId)=>getBrowserNavigation(courseId),
   async getNavigation(courseId) {

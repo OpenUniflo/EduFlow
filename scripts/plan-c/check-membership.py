@@ -125,6 +125,17 @@ def check(browser, bundle, micro):
       catch (error) { return error.code; }
     }""")
     require(conflict == 'course_activity_changed', 'stale visit did not report an activity conflict')
+    later = peer.evaluate("""async () => {
+      const version = repo.getCourseState('first','course').activityVersion;
+      const visit = { activityVersion:version, segmentCount:100 };
+      const write = { revision:'v1', visit, report() {} };
+      repo.updateMaterialReadingState('first','course','chapter-1','article',{progress:82},write);
+      await repo.flush();
+      repo.updateMaterialReadingState('first','course','chapter-2','other',{progress:27},write);
+      try { await repo.flush(); }
+      catch (error) { return [visit.activityVersion === version, error.code]; }
+    }""")
+    require(later == [True,'course_activity_changed'], 'a redundant read advanced an earlier visit')
     current = peer.evaluate("""async () => await repo.hydrateBrowserAccount('first',['course'])""")
     require(current == saved and current[0]['recentLessonId'] == 'chapter-1'
             and current[0]['materialStates']['article']['progress'] == 82

@@ -234,6 +234,7 @@ begin
   return jsonb_strip_nulls(jsonb_build_object(
     'userId',p_actor,'courseId',p_course,'revision',issued,'isActive',membership.is_active,
     'activityVersion',coalesce(membership.activity_version::text,'initial'),
+    'activityMatched',p_activity_version is not distinct from observed,
     'updatedAt',membership.updated_at,'recentLessonId',membership.recent_lesson_id,'changed',changed,
     'materialStates',case when p_operation='read' then jsonb_build_object(p_material,jsonb_build_object(
       'materialId',p_material,'recentSegmentId',saved.recent_segment_id,'viewedSegmentIds',saved.viewed_segment_ids,

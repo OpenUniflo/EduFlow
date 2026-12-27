@@ -340,7 +340,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       activityVersion: request.body.activityVersion,
       operation: "open", materialId: body.materialId, nodeId: body.nodeId, revision: body.revision, segmentId: body.segmentId,
     });
-    json(response, 200, { status: "learning", activityVersion: activity.activityVersion, changed: activity.changed }); return;
+    json(response, 200, { status: "learning", activityVersion: activity.activityVersion, activityMatched: activity.activityMatched, changed: activity.changed }); return;
   }
   if (body.action === "withdraw-attempt") {
     if (!body.courseId || !body.assignmentId || !body.attemptId) throw new ApiError(400, "invalid_learning_action", "courseId, assignmentId and attemptId are required");

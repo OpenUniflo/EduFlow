@@ -11,6 +11,24 @@ const now = () => new Date().toISOString();
 // A material write also activates the course. A membership action alone
 // should still accept material updates from the server.
 type LocalChange = { readonly material?: symbol; readonly membership?: symbol };
+type ActivityResponse = UserCourseState & { revision?: string; activityMatched?: boolean; changed?: boolean };
+
+// Keep the transaction receipt out of persisted course and material states.
+async function saveBrowserActivity(userId: string, courseId: string, expected: string, active: boolean,
+  reading?: Parameters<typeof localActivity>[5], reviews?: UserCourseState) {
+  let activityMatched = false;
+  let changed = false;
+  const saved = await updateAccountData<Record<string, UserCourseState>>(userId, "learning-progress", states => {
+    const previous = states?.[courseId];
+    const next = localActivity(previous, userId, courseId, expected, active, reading);
+    activityMatched = expected === observedActivity(previous);
+    changed = previous?.isActive !== next.isActive;
+    if (states && previous && observedActivity(next) === observedActivity(previous)) return states;
+    return { ...states, [courseId]: reviews
+      ? { ...next, readingResults: reviews.readingResults, assignmentStates: reviews.assignmentStates } : next };
+  });
+  return { ...saved[courseId], activityVersion: observedActivity(saved[courseId]), activityMatched, changed };
+}
 
 export class ApiLearningProgressRepository implements LearningProgressRepository {
   private owner?:string;
@@ -32,15 +50,19 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
   // queue may advance it. Refreshes and other tabs do not rebase pending work.
   private queueActivity(courseId: string, observed: string, visit?: MaterialReadingWrite["visit"]) {
     const previous = this.activities.get(courseId);
-    const activity = previous && !visit && [previous.observed, previous.current].includes(observed)
+    const activity = previous && (!visit || previous.visit === visit) && [previous.observed, previous.current].includes(observed)
       ? previous : { observed, current: observed, pending: 0, visit };
     activity.pending++;
     this.activities.set(courseId, activity);
     return {
-      get current() { return visit?.activityVersion ?? activity.current; },
-      set current(version: string) {
-        activity.current = version;
-        if (visit) visit.activityVersion = version;
+      get current() { return activity.current; },
+      acknowledge(receipt: ActivityResponse) {
+        // An equivalent replay can read another tab's more recent state,
+        // but cannot advance the precondition of this visit or its queue.
+        if (receipt.activityMatched !== true || !receipt.activityVersion) return;
+        if (visit && (visit.activityVersion === observed || visit.activityVersion === activity.current))
+          visit.activityVersion = receipt.activityVersion;
+        activity.current = receipt.activityVersion;
       },
       release: () => {
         if (--activity.pending === 0 && this.activities.get(courseId) === activity) this.activities.delete(courseId);
@@ -152,13 +174,13 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
       let failure: unknown;
       try {
         if (owner) {
-          const saved = await updateAccountData<Record<string, UserCourseState>>(owner, "learning-progress", states => ({
-            ...states, [courseId]: localActivity(states?.[courseId], owner, courseId, activity.current, true,
-              { lessonId, patch, total: write?.visit?.segmentCount }),
-          }));
-          pending.confirmed = saved[courseId];
+          const receipt = await saveBrowserActivity(owner, courseId, activity.current, true,
+            { lessonId, patch, total: write?.visit?.segmentCount });
+          activity.acknowledge(receipt);
+          const { activityMatched: _matched, changed: _changed, ...state } = receipt;
+          pending.confirmed = state;
         } else {
-          const { state } = await apiRequest<{state: UserCourseState & {revision?: string}}>("/api/progress", {
+          const { state } = await apiRequest<{state: ActivityResponse}>("/api/progress", {
             method: "PUT", body: JSON.stringify({
               userId, courseId, revision: write?.revision, activityVersion: activity.current, isActive: true, recentLessonId: lessonId,
               assignmentStates: {}, materialStates: { [materialId]: patch },
@@ -167,12 +189,12 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
           const material = state?.materialStates?.[materialId];
           if (state?.userId !== userId || state.courseId !== courseId || material?.materialId !== materialId ||
               (write && state.revision !== write.revision)) throw new Error("阅读位置未确认，请重新打开课程。");
+          activity.acknowledge(state);
           pending.confirmed = {
             ...pending.confirmed, activityVersion: state.activityVersion, isActive: state.isActive, updatedAt: state.updatedAt, recentLessonId: state.recentLessonId,
             materialStates: { ...pending.confirmed.materialStates, [materialId]: material },
           };
         }
-        activity.current = observedActivity(pending.confirmed);
       } catch (error) {
         failure = error;
         throw error;
@@ -218,30 +240,25 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     const browser = this.browserAccount;
     const userId = this.owner;
     const activity = this.queueActivity(courseId, observedActivity(this.states.get(courseId)));
-    const state = await this.writes.run(async () => {
-      if (browser) {
-        const current = this.getCourseState(browser, courseId);
-        const updated = await updateAccountData<Record<string, UserCourseState>>(browser, "learning-progress", (states) => ({
-          ...states,
-          [courseId]: { ...localActivity(states?.[courseId], browser, courseId, activity.current, action === "activate-course"),
-            readingResults: current.readingResults, assignmentStates: current.assignmentStates },
-        }));
-        activity.current = observedActivity(updated[courseId]);
-        return updated[courseId];
-      }
-      const result = await apiRequest<{ state: UserCourseState }>("/api/progress", {
-        method: "POST", body: JSON.stringify({ action, courseId, expectedUserId: userId, activityVersion: activity.current }),
-      });
-      if (result.state?.userId === userId && result.state.courseId === courseId) activity.current = observedActivity(result.state);
-      return result.state;
+    const receipt = await this.writes.run(async () => {
+      const result = browser
+        ? await saveBrowserActivity(browser, courseId, activity.current, action === "activate-course", undefined,
+          this.getCourseState(browser, courseId))
+        : (await apiRequest<{ state: ActivityResponse }>("/api/progress", {
+          method: "POST", body: JSON.stringify({ action, courseId, expectedUserId: userId, activityVersion: activity.current }),
+        })).state;
+      if (result?.userId === userId && result.courseId === courseId) activity.acknowledge(result);
+      return result;
     }).finally(activity.release);
-    if (!state || this.session !== session || (this.owner && state.userId !== this.owner))
+    if (!receipt || this.session !== session || (this.owner && receipt.userId !== this.owner))
       throw new Error("账号已切换，请重新打开课程。");
-    if (state.courseId !== courseId) throw new Error("课程与请求不匹配，请重新打开课程。");
+    if (receipt.courseId !== courseId) throw new Error("课程与请求不匹配，请重新打开课程。");
+    const { activityMatched, changed, ...state } = receipt;
     const pending = this.pendingReadings.get(courseId);
     if (pending) pending.confirmed = { ...pending.confirmed, isActive: state.isActive, updatedAt: state.updatedAt, activityVersion: state.activityVersion };
     const current = this.states.get(courseId);
-    if (current && this.localChanges.get(courseId)?.material !== version) return structuredClone(current);
+    if (current && this.localChanges.get(courseId)?.material !== version)
+      return { ...structuredClone(current), activityMatched, changed };
     const merged = {
       ...current, ...state,
       assignmentStates: current?.assignmentStates ?? state.assignmentStates,
@@ -250,7 +267,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     this.localChanges.set(courseId, { material: version, membership: Symbol() });
     this.states.set(courseId, structuredClone(merged));
     this.emit();
-    return merged;
+    return { ...merged, activityMatched, changed };
   }
 
   private emit() {

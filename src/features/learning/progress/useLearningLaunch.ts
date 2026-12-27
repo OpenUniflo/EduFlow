@@ -37,7 +37,7 @@ export function useLearningLaunch(actor?: string) {
       await refreshCourseActivity(actor, { courseId, activityVersion: response.activityVersion });
       if (!live()) return;
       const version = response.activityVersion;
-      if (!response.changed && version !== observed) throw activityConflict();
+      if (response.activityMatched !== true && version !== observed) throw activityConflict();
       navigate(target.to, { state: { returnTo: target.returnTo, readingOwner: actor, activityVersion: version } });
     } catch (error) {
       if (live()) target.onError(error);

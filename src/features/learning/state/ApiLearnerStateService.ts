@@ -52,7 +52,7 @@ export type LearnerStateRefresher = (userId: string) => Promise<void>;
 
 type DisplayedPractice = { courseRevision?: string; expectedUserId: string };
 
-type OpenMaterialResult = { status: string; activityVersion?: string; changed: boolean };
+type OpenMaterialResult = { status: string; activityVersion?: string; activityMatched?: boolean; changed: boolean };
 export class ApiLearnerStateService {
   constructor(private readonly refreshLearnerState: LearnerStateRefresher = async () => undefined, private readonly browser?: {
     startMaterial(courseId: string, expectedUserId?: string): Promise<OpenMaterialResult>;

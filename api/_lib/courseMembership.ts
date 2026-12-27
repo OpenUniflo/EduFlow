@@ -35,6 +35,7 @@ type ActivityResult = {
   courseId: string;
   revision: string;
   activityVersion: string;
+  activityMatched: boolean;
   isActive: boolean;
   changed: boolean;
   updatedAt: string;
