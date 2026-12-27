@@ -618,7 +618,7 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession, signal:
     case "evaluation": {
       if (!card.attemptId) return null;
       const { result,snapshot } = await applicationServices.learnerStateService.getAssignmentResult(
-        card.courseId, card.assignmentId, undefined, card.attemptId,card.resultId);
+        card.courseId, card.assignmentId, undefined, card.attemptId,card.resultId,undefined,signal);
       if (snapshot?.attemptId!==card.attemptId || result?.attemptId!==card.attemptId || snapshot.withdrawnAt ||
         card.resultId && card.resultId!==result.resultId) return null;
       const title=snapshot.location?.title??"历史提交";

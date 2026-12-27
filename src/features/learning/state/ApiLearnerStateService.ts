@@ -66,7 +66,7 @@ export class ApiLearnerStateService {
   }
   startAssignment(courseId: string, assignmentId: string, actionRunId?: string, conversation = false, repeatAttemptId?: string, displayed?: DisplayedPractice) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", ...displayed, courseId, assignmentId, actionRunId, conversation, ...(repeatAttemptId ? { repeatAttemptId } : {}) }) }); }
   submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey: string = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string, practiceInputs?:Record<string,string>,practiceRun?:unknown,displayed?:DisplayedPractice) { return apiRequest<HistoricalPracticeReceipt | AssignmentAttemptResult & { historyOnly?:false; attemptNumber:number; submittedAt:string; evaluatedAt:string; status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", ...displayed, practiceInputs, practiceRun, courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
-  getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string,resultId?:string,origin?:import("@/shared/learning/courseLocations").PracticeOrigin) {
+  getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string,resultId?:string,origin?:import("@/shared/learning/courseLocations").PracticeOrigin,signal?:AbortSignal) {
     const params = new URLSearchParams({ ...origin,courseId, assignmentId });
     if (actionRunId!==undefined) params.set("actionRunId", actionRunId);
     if (attemptId!==undefined) params.set("attemptId", attemptId);
@@ -77,7 +77,7 @@ export class ApiLearnerStateService {
     };snapshot?:{attemptId:string;attemptNumber:number;response:AssignmentResult["response"];submittedAt:string;
       withdrawnAt?:string|null;actionRunId?:string;location?:import("@/shared/learning/records").AttemptLocation;
       original?:{title?:string;description?:string;requirements?:string[];expectedOutput?:string;criteria?:string[];limitation?:string}};
-      result: AssignmentResult | null; history: AssignmentAttemptHistoryItem[]; summary: AssignmentSubmissionSummary }>(`/api/learning?${params.toString()}`);
+      result: AssignmentResult | null; history: AssignmentAttemptHistoryItem[]; summary: AssignmentSubmissionSummary }>(`/api/learning?${params.toString()}`, ...(signal ? [{signal}] : []));
   }
   withdrawAssignmentAttempt(courseId: string, assignmentId: string, attemptId: string, source: "panel" | "assistant" = "panel") {
     return apiRequest<{ withdrawn: boolean; attemptId: string; alreadyWithdrawn: boolean; restoredStatus: string | null }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "withdraw-attempt", courseId, assignmentId, attemptId, source }) });

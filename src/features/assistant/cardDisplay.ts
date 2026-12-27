@@ -153,7 +153,7 @@ export function evaluationCardDisplay(source: EvaluationCardSource): AssistantCa
     ...(source.feedbackMessage ? { description: source.feedbackMessage } : {}),
     meta: [
       source.attemptNumber ? `第 ${source.attemptNumber} 次提交` : "这次提交",
-      source.criteriaTotal ? `${source.criteriaPassed} / ${source.criteriaTotal} 条标准通过` : "等待逐条评价"
+      ...(source.criteriaTotal ? [`${source.criteriaPassed} / ${source.criteriaTotal} 条标准通过`] : [])
     ],
     status: source.outcome === "passed"
       ? { label: "已通过", tone: "ok" }

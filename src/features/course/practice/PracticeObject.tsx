@@ -26,7 +26,7 @@ import {workflowCopyId} from "../learningPoints/outputSnapshot";
 import {selectedPracticeRuns} from "../classroom/model";
 import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
 import {usePracticeInputs,type OutputContext} from "../classroom/usePracticeInputs";
-import {classRequest} from "../classroom/client";
+import {classRequest, observeClasswork} from "../classroom/client";
 import { courseMicroAsset, pendingLearnPath } from "../requiredMicro";
 import { matchesPublishedEdition, type CourseRuntimeData } from "../runtime/courseRuntime";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
@@ -39,7 +39,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock, FileText, GitBranch, PenLine,
   Link2, LoaderCircle, Lock, Plus, RefreshCw, RotateCcw, Search, Send, Wrench, X
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -258,19 +258,61 @@ function PracticeVisit({address,original,...props}:PracticeObjectProps & {
   return <CurrentPractice {...props} issuedPosition={position} onSubmitted={submitted}/>;
 }
 
+type ReceiptNotice = { ok?:boolean; attemptId?:string; evaluationPending?:boolean; card?:{courseId?:string;assignmentId?:string} };
+type ReceiptObserver = {
+  courseId:string; assignmentId:string; actionRunId?:string; attemptId?:string;
+  currentAttempt?:string; paused?:boolean; resume?:boolean;
+};
+
+// Both surfaces are keyed by account, task and exact route address. A newer
+// check, a local operation or leaving that scope invalidates the prior GET.
+function useReceiptReads(scope:ReceiptObserver, read:(signal:AbortSignal, notice?:ReceiptNotice)=>void) {
+  const request=useRef<AbortController|null>(null);
+  const [retry, setRetry]=useState(0);
+  const refresh=useEffectEvent((source:"initial"|"resume"|"write",notice?:ReceiptNotice)=>{
+    if (scope.paused || (source==="resume" && scope.resume===false)) return;
+    if (source==="write") {
+      if (!notice?.attemptId || notice.ok===false) return;
+      const card=notice.card;
+      if (card && (card.courseId!==scope.courseId || card.assignmentId!==scope.assignmentId)) return;
+      if (scope.attemptId ? notice.attemptId!==scope.attemptId
+        : (!card || scope.actionRunId) && notice.attemptId!==scope.currentAttempt) return;
+    }
+    request.current?.abort();
+    request.current=new AbortController();
+    read(request.current.signal,notice);
+  });
+  useLayoutEffect(()=>{
+    if (scope.paused) request.current?.abort();
+    return ()=>request.current?.abort();
+  },[scope.paused]);
+  useEffect(()=>{
+    const onWrite=(event:Event)=>refresh("write",(event as CustomEvent<ReceiptNotice>).detail);
+    const stop=observeClasswork(()=>refresh("resume"));
+    window.addEventListener("eduflow:write-result",onWrite);
+    refresh("initial");
+    return ()=>{request.current?.abort();stop();window.removeEventListener("eduflow:write-result",onWrite);};
+  },[retry]);
+  return ()=>setRetry(value=>value+1);
+}
+
+function receiptUnavailable(error:unknown) {
+  return error instanceof ApiRequestError && [401,403,404].includes(error.status);
+}
+
 function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,resultId,size,onClose,onReturn,returnLabel}:
     PracticeObjectProps & {attemptId:string;actionRunId?:string;resultId?:string}) {
   const service=applicationServices.learnerStateService;
   const [params]=useSearchParams();
   const [data,setData]=useState<Awaited<ReturnType<typeof service.getAssignmentResult>>|null>();
-  useEffect(()=>{
+  const [readFailed,setReadFailed]=useState(false);
+  const retry=useReceiptReads({courseId,assignmentId,actionRunId,attemptId}, (signal)=>{
     if(!attemptId || actionRunId==="" || resultId===""){setData(null);return}
-    let live=true;
     const origin=coursePreviewEnabled && size==="immersive"?practiceOrigin(params):undefined;
-    void service.getAssignmentResult(courseId,assignmentId,actionRunId,attemptId,resultId,origin)
-      .then(value=>{if(live)setData(value)}).catch(()=>{if(live)setData(null)});
-    return()=>{live=false};
-  },[courseId,assignmentId,attemptId,actionRunId,resultId,service,params,size]);
+    void service.getAssignmentResult(courseId,assignmentId,actionRunId,attemptId,resultId,origin,signal)
+      .then(value=>{if(!signal.aborted){setData(value);setReadFailed(false);}})
+      .catch(error=>{if(!signal.aborted){setData(null);setReadFailed(!receiptUnavailable(error));}});
+  });
   const snapshot=data?.snapshot?.attemptId===attemptId && (!actionRunId || data.snapshot.actionRunId===actionRunId)
     && (!resultId || data.result?.resultId===resultId) ? data.snapshot : undefined;
   const location=snapshot?.location;
@@ -290,7 +332,9 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
   const feedbackMessage=pending && result?.feedback?.code==="ai_evaluation_pending"
     ? snapshot?.withdrawnAt ? "这份提交已撤回。" : pending.detail
     : result?.feedback?.message ?? pending?.detail;
-  const body=data===undefined?<PracticeSkeleton/>:!snapshot?<p className="ef-practice-empty" role="alert">找不到这份提交或已无查看权限。</p>:
+  const body=readFailed?<div className="ef-practice-empty" role="alert">暂时无法读取这份提交，请检查网络后重试。
+      <Button size="32" variant="secondary" onClick={retry}>重试</Button></div>:
+    data===undefined?<PracticeSkeleton/>:!snapshot?<p className="ef-practice-empty" role="alert">找不到这份提交或已无查看权限。</p>:
     <div className="ef-practice-result">
       <p>{new Date(snapshot.submittedAt).toLocaleString("zh-CN")} · {snapshot.withdrawnAt?"已撤回":result?.outcome==="passed"?"已通过":result?.outcome==="failed"?"需修改":pending?.label??"待评价"}</p>
       {original && <ObjectShellSection title="提交时的任务要求" icon={<FileText size={15}/>}>
@@ -379,6 +423,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const [latestAttemptNumber, setLatestAttemptNumber] = useState<number | undefined>(undefined);
   const [resultLoaded, setResultLoaded] = useState(false);
   const [resultError, setResultError] = useState("");
+  const [readError,setReadError]=useState<"unavailable"|"retry">();
   const [confirming, setConfirming] = useState(false);
   const [frozen,setFrozen]=useState<{payload:AssignmentResponse;inputs?:Record<string,string>}>();
   const [evaluator, setEvaluator] = useState<PracticeEvaluator>(aiAvailable ? "ai" : "teacher");
@@ -439,6 +484,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   // assessment already in flight. An unclaimed request can be started explicitly.
   function showSavedResult(value: LoadedResult | null, justRequested = false) {
     setResult(value);
+    setReadError(undefined);
     setEvaluationPhase("idle");
     setEvaluationError("");
     if (requestedAttemptId || browserAI || value?.outcome !== "pending" || value.evaluatorKind !== "ai") return;
@@ -473,54 +519,35 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     }).catch(() => { if (live) setWorkflowRunList("failed"); });
     return () => { live = false; };
   }, [definitionOnly, workflowTemplateId, courseId, assignmentId, requestedWorkflowRunId, workflowRunRefresh, courseRevision, versionedRuns, actionRunId]);
-  useEffect(() => {
-    let live = true;
-    setResultLoaded(false); setResultError(""); setResult(null); setAttemptHistory([]); setLatestAttemptNumber(undefined);
-    setEvaluationPhase("idle"); setEvaluationError(""); setEvaluationElapsed(0);
-    void applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId)
-      .then((data) => {
-        const {result:value,history}=data;
-        if (!live) return;
-        const historyItems = Array.isArray(history) ? history : [];
+  const paused=Boolean(resultLoaded && (busy || startingRevision || revisionBase || confirming ||
+    withdrawingAttemptId || withdrawCandidateId || conflict || evaluationPhase==="evaluating" ||
+    (!result && !readError && (repeatAttemptId || draft!==restoredDraft || linkedWork || workPicker || previewOpen || createOpen))));
+  const retryReceipt=useReceiptReads({
+    courseId,assignmentId,actionRunId,currentAttempt:result?.attemptId,paused,
+    resume:!resultLoaded || Boolean(result || readError),
+  }, (signal,notice)=>{
+    // Read the current effective receipt, which may be an earlier submission
+    // after a withdrawal. A write notice never supplies a replacement result.
+    void applicationServices.learnerStateService
+      .getAssignmentResult(courseId,assignmentId,actionRunId,requestedAttemptId,undefined,undefined,signal)
+      .then(data=>{
+        if(signal.aborted)return;
+        const loaded=data.result?.attemptId===repeatAttemptId ? null : data.result;
+        const historyNumber=(data.history??[]).reduce((n,item)=>Math.max(n,item.attemptNumber),0);
         applyOwnedHistory(data);
-        const attemptNumber = typeof value?.attemptNumber === "number" ? value.attemptNumber : undefined;
-        const historyNumber = historyItems.reduce((maximum, item) => Math.max(maximum, item.attemptNumber), 0);
-        if (attemptNumber) setLatestAttemptNumber(attemptNumber);
-        else if (historyNumber) setLatestAttemptNumber(historyNumber);
-        const loaded = value && value.attemptId !== repeatAttemptId ? value as LoadedResult : null;
-        showSavedResult(loaded);
+        setLatestAttemptNumber(data.result?.attemptNumber ?? (historyNumber || undefined));
+        showSavedResult(loaded,notice?.evaluationPending && notice.attemptId===loaded?.attemptId);
+        if(!loaded)setNextStep(null);
       })
-      .catch(() => { if (live) setResultError("已保存的实践任务结果暂时无法读取，请重试。"); })
-      .finally(() => { if (live) setResultLoaded(true); });
-    return () => { live = false; };
-  }, [courseId, assignmentId, actionRunId, repeatAttemptId, requestedAttemptId]);
-
-  useEffect(() => {
-    let live = true;
-    function onWriteResult(event: Event) {
-      const detail = (event as CustomEvent<{ evaluationPending?: boolean; attemptId?: string; card?: { courseId?: string; assignmentId?: string } }>).detail ?? {};
-      const card = detail.card;
-      if (card?.courseId && card.courseId !== courseId) return;
-      if (card?.assignmentId && card.assignmentId !== assignmentId) return;
-      void applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId)
-        .then((loaded) => {
-          if (!live) return;
-          const historyItems = loaded.history ?? [];
-          applyOwnedHistory(loaded);
-          showSavedResult(loaded.result ?? null, detail.evaluationPending && detail.attemptId === loaded.result?.attemptId);
-          const historyNumber = historyItems.reduce((maximum, item) => Math.max(maximum, item.attemptNumber), 0);
-          setLatestAttemptNumber(loaded.result?.attemptNumber ?? (historyNumber || undefined));
-          if (!loaded.result) setNextStep(null);
-        })
-        .catch(() => undefined);
-    }
-    window.addEventListener("eduflow:write-result", onWriteResult);
-    return () => { live = false; window.removeEventListener("eduflow:write-result", onWriteResult); };
-  }, [actionRunId, assignmentId, courseId, requestedAttemptId]);
-
-  useEffect(() => {
-  }, [actionRunId, repeatAttemptId]);
-
+      .catch(error=>{
+        if(signal.aborted)return;
+        if(receiptUnavailable(error)) {
+          showSavedResult(null);setAttemptHistory([]);setLatestAttemptNumber(undefined);setActionExecution(undefined);
+          setEarlierCounts({total:0,withdrawn:0});setNextStep(null);setReadError("unavailable");
+        } else setReadError("retry");
+      })
+      .finally(()=>{if(!signal.aborted)setResultLoaded(true);});
+  });
   useEffect(() => {
     if (evaluationPhase !== "evaluating") { setEvaluationElapsed(0); return; }
     const startedAt = Date.now();
@@ -792,6 +819,11 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     && !!completeCases && (!contract || operations.canPrepareSubmit) && !opening;
   const submitting = busy;
 
+  if(readError==="unavailable" || (readError && !result)) return <div className="ef-practice-empty" role="alert">
+    {readError==="unavailable"?"找不到这项实践任务或已无查看权限。":"暂时无法读取提交，请检查网络后重试。"}
+    <Button size="32" variant="secondary" onClick={retryReceipt}>重新读取</Button>
+    {onClose && <Button size="32" variant="secondary" onClick={onClose}>关闭</Button>}
+  </div>;
   if (!runtime || !assignment) {
     return <ObjectShell size={size === "immersive" ? "immersive" : "panel"} title="实践任务不存在" kicker="实践任务" context="页面数据" stage={<p className="ef-practice-empty">当前课程或实践任务不存在，无法开始提交。</p>}><p className="ef-practice-empty">当前课程或实践任务不存在，无法开始提交。</p></ObjectShell>;
   }
@@ -1464,6 +1496,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const evaluatorLabel = evaluationHandedOff ? "教师" : practiceEvaluatorLabel(feedback, result?.evaluatorKind);
 
   const resultBody = result && resultView ? <div className="ef-practice-result">
+    {readError==="retry" && <p className="ef-practice-error" role="alert">暂时无法更新提交，当前显示上次读取的结果。
+      <Button size="32" variant="secondary" disabled={paused} onClick={retryReceipt}>重新读取</Button></p>}
     <div className={`ef-practice-result-hero tone-${resultView.tone}`}>
       <span className="ef-practice-result-icon" aria-hidden="true">
         {evaluationRunning ? <LoaderCircle size={24} className="ef-practice-spin" /> : resultView.tone === "accepted" ? <Check size={24} /> : resultView.tone === "handed_off" ? <Clock size={22} /> : <AlertTriangle size={22} />}
