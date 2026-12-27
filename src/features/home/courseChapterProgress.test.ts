@@ -3,7 +3,9 @@ import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime"
 import type { CourseAssignment, CurriculumChapter, CurriculumCoverage, CurriculumLesson } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
 import { buildCoursePreview } from "./coursePreviewProjection";
-import { buildChapterProgress } from "./courseChapterProgress";
+import { buildHomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
+import { curriculumLocations } from "@/shared/learning/courseLocations";
+import { localActivity } from "@/features/learning/progress/courseActivity";
 
 function chapter(id: string, order: number): CurriculumChapter {
   return { id, courseId: "course", title: `章节 ${order + 1}`, description: "", order, color: "", outcome: "" };
@@ -24,6 +26,7 @@ function runtime(chapters: CurriculumChapter[], lessons: CurriculumLesson[], cov
     chapters,
     lessons,
     curriculumCoverages: coverages,
+    targetKnowledge: coverages.map(({courseId, nodeId}) => ({courseId, nodeId, required:true})),
     curriculumSequences: [],
     assignments,
     assignmentCoverages: [],
@@ -42,6 +45,10 @@ function record(nodeId: string, status: UserKnowledgeRecord["status"]): UserKnow
   return { nodeId, status };
 }
 
+const courseState = {
+  userId:"learner", courseId:"course", isActive:true, assignmentStates:{}, materialStates:{}, updatedAt:"2026-01-01"
+};
+
 describe("buildCoursePreview", () => {
   it("reports the real chapter and node totals even when the preview is truncated", () => {
     const chapters = Array.from({ length: 6 }, (_, index) => chapter(`chapter-${index + 1}`, index));
@@ -49,11 +56,13 @@ describe("buildCoursePreview", () => {
     const firstChapterNodes = Array.from({ length: 5 }, (_, index) => `node-1-${index + 1}`);
     const coverages = firstChapterNodes.map((nodeId, index) => coverage(`coverage-1-${index + 1}`, lessons[0].id, nodeId, index));
     coverages.push(coverage("coverage-2-1", lessons[1].id, "node-2-1", 10));
-    const preview = buildCoursePreview({
-      course: runtime(chapters, lessons, coverages),
-      records: [record("node-1-1", "learned"), record("node-1-2", "learned"), record("node-2-1", "learning")],
-      currentKnowledgeId: "node-2-1"
-    });
+    const course = runtime(chapters, lessons, coverages);
+    const records = [record("node-1-1", "learned"), record("node-1-2", "learned"), record("node-2-1", "learning")];
+    const projection = buildHomeCourseProjection({microFor:()=>undefined, runtime:course, records, courseState});
+    const preview = buildCoursePreview(projection);
+    expect(projection.pointStates?.get("node-2-1")).toMatchObject({inProgress:true,complete:false});
+    expect(buildHomeCourseProjection({microFor:()=>undefined, runtime:{...course,targetKnowledge:[]}, records, courseState}).courseStatus)
+      .toMatchObject({state:"elective",completedCount:0});
 
     expect(preview.totalChapters).toBe(6);
     expect(preview.chapters).toHaveLength(3);
@@ -76,17 +85,24 @@ describe("buildChapterProgress", () => {
   ]);
 
   it("marks a chapter done only when every node is learned and another chapter current when learning", () => {
-    const progress = buildChapterProgress({
-      course,
-      statusByNode: new Map([["node-1", "learned"], ["node-2", "mastered"], ["node-3", "learning"]]),
-      currentKnowledgeId: "node-3"
+    const records = [record("node-1","learned"), record("node-2","mastered"), record("node-3","learning")];
+    // A learner record alone doesn't authorize another step. The third point has an issued, unfinished path.
+    const progress = buildHomeCourseProjection({ runtime:course, records, courseState,
+      microFor: nodeId => nodeId === "node-3" ? { pathId:"path-3", required:true, pendingRequired:true, started:true } : undefined
     });
-    expect(progress.map((item) => item.state)).toEqual(["done", "current"]);
-    expect(progress.map((item) => item.doneCount)).toEqual([2, 0]);
+    expect(progress.chapters.map(item => item.learnedCount)).toEqual([2, 0]);
+    expect(progress.chapters[0].nodeIds).toEqual(["node-1", "node-2"]);
+    expect(progress.currentChapterId).toBe("chapter-2");
+    expect(progress.pointStates?.get("node-3")).toMatchObject({inProgress:true,complete:false});
   });
 
   it("uses the real recent lesson as the current chapter when no knowledge is active", () => {
-    const progress = buildChapterProgress({ course, statusByNode: new Map(), recentLessonId: "lesson-2" });
-    expect(progress.map((item) => item.state)).toEqual(["quiet", "current"]);
+    const reading = localActivity(courseState, "learner", "course", "initial", true, {
+      lessonId:"lesson-2", patch:{materialId:"text", recentSegmentId:"s1", updatedAt:"2026-01-02"}
+    });
+    expect(curriculumLocations(course).filter(place => place.lessonId === reading.recentLessonId))
+      .toEqual([expect.objectContaining({chapterId:"chapter-2",pointId:"node-3",positionId:"c3"})]);
+    const progress = buildHomeCourseProjection({microFor:()=>undefined, runtime:course, records:[], courseState:reading});
+    expect(progress.chapters.map(item=>item.learnedCount)).toEqual([0,0]);
   });
 });

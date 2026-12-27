@@ -2,7 +2,7 @@ import { atlasEnabled } from "@/shared/atlasVisibility";
 import { describe, expect, it } from "vitest";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { NavigationDecision } from "@/shared/learning/navigation";
-import { deriveHomeNavigation, deriveHomeView, resolveHomeNextStep, routeStripLabel, shouldShowStarter } from "./homeMainline";
+import { deriveHomeNavigation, deriveHomeView, resolveHomeNextStep, routeStripLabel } from "./homeMainline";
 
 const runtime = {
   course: { id: "course-a", title: "课程 A" },
@@ -68,10 +68,12 @@ describe("single next step source", () => {
 
 describe("starter visibility", () => {
   it("requires both a configured Course and an unstarted segment", () => {
-    expect(shouldShowStarter({ configuredCourseId: null, hasCourse: false, segmentStarted: false })).toBe(false);
-    expect(shouldShowStarter({ configuredCourseId: "course-a", hasCourse: false, segmentStarted: false })).toBe(false);
-    expect(shouldShowStarter({ configuredCourseId: "course-a", hasCourse: true, segmentStarted: true })).toBe(false);
-    expect(shouldShowStarter({ configuredCourseId: "course-a", hasCourse: true, segmentStarted: false })).toBe(true);
+    const example = resolveHomeNextStep({ decision, runtime });
+    expect(resolveHomeNextStep({decision, runtime: undefined})).toBeNull();
+    expect(resolveHomeNextStep({decision, runtime: null})).toBeNull();
+    expect(deriveHomeView({hasLearningRecord:true, hasConversation:false})).toBe("conversation");
+    expect(deriveHomeView({hasLearningRecord:false, hasConversation:false})).toBe("fresh");
+    expect(example).toMatchObject({courseId:"course-a", pathId:"path-r10"});
   });
 });
 

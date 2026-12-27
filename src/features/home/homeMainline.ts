@@ -1,7 +1,4 @@
 import { atlasEnabled } from "@/shared/atlasVisibility";
-import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
-import type { NavigationDecision } from "@/shared/learning/navigation";
-import type { FirstSegment } from "@/shared/learning/firstSegment";
 export { resolveHomeNextStep, type HomeNextStep } from "@/features/course/path/mainlineNext";
 
 /**
@@ -43,18 +40,6 @@ export function deriveHomeNavigation(input: {
   ];
 }
 
-export function homeRouteProgress(segment: FirstSegment): string {
-  return `${segment.completedCount} / ${segment.steps.length} 步`;
-}
-
-export function shouldShowStarter(input: {
-  configuredCourseId?: string | null;
-  hasCourse: boolean;
-  segmentStarted: boolean;
-}): boolean {
-  return Boolean(input.configuredCourseId && input.hasCourse && !input.segmentStarted);
-}
-
 /**
  * Next-step strip progress label. The first segment keeps its route-card
  * denominator (`segment.completedCount / segment.steps.length`) until it is
@@ -68,9 +53,4 @@ export function routeStripLabel(
   if (!segment.complete) return `第一段 ${segment.completedCount}/${segment.steps.length}`;
   if (chapter) return `路线 ${chapter.learnedCount}/${chapter.nodeIds.length}`;
   return `路线 ${segment.completedCount}/${segment.steps.length}`;
-}
-
-/** A first segment is complete only after every real step (Micro + task) passed. */
-export function firstSegmentComplete(segment: FirstSegment): boolean {
-  return segment.complete;
 }

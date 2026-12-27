@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import { NAVIGATION_POLICY_VERSION, type NavigationDecision } from "@/shared/learning/navigation";
-import { nextLearningLabel, resolveNextLearningSummary } from "./nextLearning";
+import { resolveHomeNextStep } from "@/features/course/path/mainlineNext";
+import { nextLearningLabel } from "./nextLearning";
 
 const runtime = {
   course: { id: "course" },
@@ -16,22 +17,24 @@ const decision: NavigationDecision = {
 
 describe("next learning summary", () => {
   it("uses the navigation target title and real Micro duration", () => {
-    const summary = resolveNextLearningSummary({ decision, runtime, microMinutes: () => 8 });
-    expect(summary).toEqual({ title: "下一个知识", minutes: 8 });
+    const summary = resolveHomeNextStep({ decision, runtime, microMinutes: 8 });
+    expect(summary).toMatchObject({ title: "下一个知识", minutes: 8 });
     expect(nextLearningLabel(summary)).toBe("下一步「下一个知识」 · 约 8 分钟");
   });
   it("reads Assignment and Material durations from the selected resource", () => {
-    expect(resolveNextLearningSummary({ decision: { ...decision, nextAction: { ...decision.nextAction, resourceKind: "assignment", resourceId: "assignment" } }, runtime })).toEqual({ title: "下一个知识", minutes: 20 });
-    expect(resolveNextLearningSummary({ decision: { ...decision, nextAction: { ...decision.nextAction, resourceKind: "material", resourceId: "material" } }, runtime })).toEqual({ title: "下一个知识", minutes: 12 });
+    expect(resolveHomeNextStep({ decision: { ...decision, nextAction: { ...decision.nextAction, resourceKind: "assignment", resourceId: "assignment" } }, runtime })).toMatchObject({ title: "下一个知识", minutes: 20 });
+    expect(resolveHomeNextStep({ decision: { ...decision, nextAction: { ...decision.nextAction, resourceKind: "material", resourceId: "material" } }, runtime })).toMatchObject({ title: "下一个知识", minutes: 12 });
   });
   it("shows no label when the decision is missing, foreign, or has no knowledge", () => {
-    expect(resolveNextLearningSummary({ decision: null, runtime })).toBeNull();
-    expect(resolveNextLearningSummary({ decision: { ...decision, courseId: "other" }, runtime })).toBeNull();
-    expect(resolveNextLearningSummary({ decision: { ...decision, nextAction: { ...decision.nextAction, nodeId: undefined, resourceKind: "course" } }, runtime })).toBeNull();
+    expect(resolveHomeNextStep({ decision: null, runtime })).toBeNull();
+    expect(resolveHomeNextStep({ decision: { ...decision, courseId: "other" }, runtime })).toBeNull();
+    expect(resolveHomeNextStep({ decision: { ...decision, nextAction: { ...decision.nextAction, nodeId: undefined, resourceKind: "course" } }, runtime })).toBeNull();
     expect(nextLearningLabel(null)).toBe("");
   });
   it("does not invent a duration or title", () => {
-    expect(resolveNextLearningSummary({ decision, runtime, microMinutes: () => undefined })).toEqual({ title: "下一个知识" });
-    expect(resolveNextLearningSummary({ decision: { ...decision, path: [] }, runtime })).toBeNull();
+    const target = resolveHomeNextStep({ decision, runtime });
+    expect(target?.title).toBe("下一个知识");
+    expect(target?.minutes).toBeUndefined();
+    expect(resolveHomeNextStep({ decision: { ...decision, path: [] }, runtime })).toBeNull();
   });
 });

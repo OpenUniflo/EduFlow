@@ -82,10 +82,6 @@ export function savedPracticeFeedback(message: unknown, code: unknown, outcome: 
     ?? practiceFeedbackText(feedbackCode, typeof outcome === "string" ? outcome : undefined);
 }
 
-export function hasStartedAssignment(status?: string): boolean {
-  return Boolean(status && status !== "not_started" && status !== "not-started");
-}
-
 export function assignmentStatusPresentation(
   status?: string,
   evaluation?: { status?: string; evaluator?: string; outcome?: string } | null

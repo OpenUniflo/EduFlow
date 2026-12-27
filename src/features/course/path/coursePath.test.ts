@@ -1,8 +1,7 @@
 import { computeNavigationPlan } from "../../../../api/_lib/navigationEngine";
 import { evaluatePrerequisiteReachability } from "../runtime/courseUnlockPolicy";
-import type { UserKnowledgeRecord } from "@/features/profile/types";
 import { describe, expect, it } from "vitest";
-import { buildCoursePath } from "./coursePath";
+import type { NavigationEngineInput } from "@/shared/learning/navigation";
 import type { CourseGraphData } from "../runtime/courseRuntime";
 
 const graph = { knowledgeNodes: [
@@ -11,43 +10,62 @@ const graph = { knowledgeNodes: [
   { id:"c", title:"C", primaryCoverage:{lessonOrder:3,order:0} }
 ], knowledgeEdges:[{id:"a-b",source:"a",target:"b",relation:"prerequisite",strength:"hard"},{id:"b-c",source:"b",target:"c",relation:"prerequisite",strength:"hard"}] } as unknown as CourseGraphData;
 
+function plan(graph: CourseGraphData, knowledgeStatuses: NavigationEngineInput["knowledgeStatuses"], microPaths: NavigationEngineInput["microPaths"] = []) {
+  return computeNavigationPlan({
+    courseId: "course", targetNodeIds: graph.knowledgeNodes.map(node => node.id),
+    nodes: graph.knowledgeNodes.map(({ id, title, primaryCoverage }) => ({
+      id, title, lessonOrder: primaryCoverage.lessonOrder, coverageOrder: primaryCoverage.order
+    })),
+    prerequisiteEdges: graph.knowledgeEdges.filter(edge => edge.relation === "prerequisite"),
+    knowledgeStatuses, microPaths, completedMicroPathIds: [], assignments: [], assignmentOutcomes: {}, materials: []
+  });
+}
+
 describe("Course Path", () => {
   it("uses curriculum order while factual prerequisites explain blocking", () => {
-    expect(buildCoursePath(graph, []).map((item) => [item.node.id,item.state,item.blockedBy])).toEqual([["a","available",[]],["b","blocked",["A"]],["c","blocked",["B"]]]);
+    const reversed = { ...graph, knowledgeNodes: [...graph.knowledgeNodes].reverse() };
+    expect(plan(reversed, {}).path.map(item => [item.nodeId, item.state, item.blockedBy])).toEqual([
+      ["a", "eligible", []], ["b", "blocked", ["A"]], ["c", "blocked", ["B"]]
+    ]);
   });
   it("shares durable knowledge state and advances availability after mastery", () => {
-    expect(buildCoursePath(graph, [{nodeId:"a",status:"mastered"},{nodeId:"b",status:"learning"}] as any).map((item) => item.state)).toEqual(["completed","underway","blocked"]);
+    const decision = plan(graph, { a: "mastered", b: "learning" });
+    expect(evaluatePrerequisiteReachability("mastered", [])).toBe("completed");
+    expect(decision.skippedNodeIds).toEqual(["a"]);
+    expect(decision.path.map(item => item.state)).toEqual(["skipped", "underway", "blocked"]);
   });
-  it.each(["learning", "practicing"])("maps %s to underway", (status) => {
-    expect(buildCoursePath(graph, [{ nodeId: "a", status }] as any)[0].state).toBe("underway");
+  it.each(["learning", "practicing"] as const)("maps %s to underway", (status) => {
+    expect(evaluatePrerequisiteReachability(status, [])).toBe("learning");
+    // An unfinished required step is still underway, even when the point already satisfies a prerequisite.
+    expect(plan(graph, { a: status }, [{ id: "path", order: 0, nodeId: "a", required: true }]).path[0].state).toBe("underway");
   });
   it("keeps learned distinct from mastery after a completed learning activity", () => {
-    expect(buildCoursePath(graph, [{ nodeId: "a", status: "learned" }] as any)[0].state).toBe("learned");
+    const decision = plan(graph, { a: "learned" });
+    expect(decision.path[0].state).toBe("learned");
+    expect(decision.skippedNodeIds).not.toContain("a");
   });
   it("uses the same prerequisite reachability as the runtime graph", () => {
-    expect(buildCoursePath(graph, [{ nodeId: "a", status: "learning" }] as any)[1].state).toBe("blocked");
-    expect(buildCoursePath(graph, [{ nodeId: "a", status: "mastered" }] as any)[1].state).toBe("available");
+    expect(plan(graph, { a: "learning" }).path[1].state).toBe("blocked");
+    expect(plan(graph, { a: "mastered" }).path[1].state).toBe("eligible");
   });
 });
 
-// Exercise consumers together: presentation labels may differ, eligibility must not.
 it.each(["explore", "learning", "learned", "practicing", "mastered"] as const)("Graph/Path/Navigation prerequisite parity for %s", (status) => {
   const satisfied = ["learned", "practicing", "mastered"].includes(status);
-  const records = [{ nodeId: "a", status }] as UserKnowledgeRecord[];
-  const path = buildCoursePath(graph, records);
-  const plan = computeNavigationPlan({ courseId: "course", targetNodeIds: [], nodes: graph.knowledgeNodes.map((node)=>({id:node.id,title:node.title,lessonOrder:node.primaryCoverage.lessonOrder,coverageOrder:node.primaryCoverage.order})), prerequisiteEdges: graph.knowledgeEdges.filter(edge => edge.relation === 'prerequisite'), knowledgeStatuses: { a: status }, microPaths: [], completedMicroPathIds: [], assignments: [], assignmentOutcomes: {}, materials: [] });
-  expect(evaluatePrerequisiteReachability(undefined,[status])).toBe(satisfied ? "available" : "locked");
-  expect(path[1].state).toBe(satisfied ? "available" : "blocked");
-  expect(plan.path[1].state).toBe(satisfied ? "eligible" : "blocked");
+  const decision = plan(graph, { a: status });
+  expect(evaluatePrerequisiteReachability(undefined, [status])).toBe(satisfied ? "available" : "locked");
+  expect(decision.path[1].blockedBy).toEqual(satisfied ? [] : ["A"]);
+  expect(decision.path[1].state).toBe(satisfied ? "eligible" : "blocked");
 });
+
 it("does not gate a Course Path on an external prerequisite", () => {
-  const external = { ...graph, knowledgeEdges: [{ ...graph.knowledgeEdges[0], id:"external-a",source:"external",target:"a" }] };
-  expect(buildCoursePath(external, [])[0]).toMatchObject({state:"available",blockedBy:[]});
+  const external = { ...graph, knowledgeEdges: [{ ...graph.knowledgeEdges[0], id: "external-a", source: "external", target: "a" }] };
+  expect(plan(external, {}).path[0]).toMatchObject({ state: "eligible", blockedBy: [] });
 });
 
 it("soft prerequisites do not block Path or Navigation", () => {
   const soft = { ...graph, knowledgeEdges: graph.knowledgeEdges.filter(edge => edge.relation === "prerequisite").map(edge => ({ ...edge, strength: "soft" as const })) };
-  expect(buildCoursePath(soft, []).map(item => item.state)).toEqual(["available", "available", "available"]);
-  const plan = computeNavigationPlan({ courseId: "course", targetNodeIds: [], nodes: soft.knowledgeNodes.map(node => ({id: node.id, title: node.title, lessonOrder: node.primaryCoverage.lessonOrder, coverageOrder: node.primaryCoverage.order})), prerequisiteEdges: soft.knowledgeEdges, knowledgeStatuses: {}, microPaths: [], completedMicroPathIds: [], assignments: [], assignmentOutcomes: {}, materials: [] });
-  expect(plan.path.every(item => item.state === "eligible" && item.blockedBy.length === 0)).toBe(true);
+  const path = plan(soft, {}).path;
+  expect(path.map(item => item.state)).toEqual(["eligible", "eligible", "eligible"]);
+  expect(path.every(item => item.blockedBy.length === 0)).toBe(true);
 });

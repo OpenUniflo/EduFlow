@@ -43,7 +43,9 @@ export function resolveHomeNextStep(input: {
     ? input.microMinutes
     : action.resourceKind === "assignment"
       ? assignment?.estimatedMinutes
-      : undefined;
+      : action.resourceKind === "material" && action.resourceId
+        ? Number.parseInt(runtime.materials.find(material => material.id === action.resourceId)?.duration ?? "", 10)
+        : undefined;
   return {
     courseId: runtime.course.id,
     courseTitle: runtime.course.title,
@@ -55,4 +57,3 @@ export function resolveHomeNextStep(input: {
     ...(action.resourceKind === "assignment" && action.resourceId ? { assignmentId: action.resourceId } : {})
   };
 }
-

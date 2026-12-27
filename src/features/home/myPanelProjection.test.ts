@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildHomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
-import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
+import { buildHomeCourseProjection, projectCourseProgress } from "@/features/course/path/courseLearnerProjection";
+import { buildCourseGraphData, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserAssignmentState, UserAssignmentStatus, UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord } from "@/features/profile/types";
-import { buildMyCourses, buildMyTaskRows, isMyCourseInProgress } from "./myPanelProjection";
+import { buildMyCourses } from "./myPanelProjection";
+import { platformNextPractice } from "@/features/course/path/platformNextPractice";
+import { practiceDraftAddress, parsePracticeDraft } from "@/features/course/practice/practiceDraftStorage";
+import { routeOnlyKnowledgeGraph } from "@/features/course/runtime/courseFoundation.fixture";
+import { NAVIGATION_POLICY_VERSION } from "@/shared/learning/navigation";
 
 type AssignmentFixture = { id: string; title: string; order: number };
 
@@ -120,10 +124,14 @@ describe("My current Courses", () => {
   it("keeps a Course current while an Assignment is unfinished even when all Knowledge is learned", () => {
     const unmarked = runtime("course", "Course", ["node"], [{ id: "task", title: "Task", order: 0 }]);
     const course = requiredCourse(unmarked);
-    expect(isMyCourseInProgress(unmarked,state("course",[assignmentState("task","accepted")],"2026-01-01"),[learned("node")])).toBe(true);
-    expect(isMyCourseInProgress(course, state("course", [assignmentState("task", "submitted")], "2026-01-01"), [learned("node")])).toBe(true);
-    expect(isMyCourseInProgress(course, state("course", [assignmentState("task", "accepted")], "2026-01-01"), [learned("node")])).toBe(false);
-    expect(isMyCourseInProgress(course, state("course", [assignmentState("task", "accepted")], "2026-01-01", false), [learned("node")])).toBe(false);
+    const rows = (runtime: CourseRuntimeData, status: UserAssignmentStatus, active = true) => buildMyCourses({
+      courses:[{ runtime, state: state("course", [assignmentState("task", status)], "2026-01-01", active) }],
+      records:[learned("node")]
+    });
+    expect(rows(unmarked, "accepted").map(row => row.id)).toEqual(["course"]);
+    expect(rows(course, "submitted").map(row => row.id)).toEqual(["course"]);
+    expect(rows(course, "accepted")).toEqual([]);
+    expect(rows(course, "accepted", false)).toEqual([]);
   });
 });
 
@@ -137,68 +145,102 @@ describe("My required task rows", () => {
     { id: "b-wait", title: "B wait", order: 1 }
   ]);
 
-  it("lists only each Course's next Assignment when every real task is untouched", () => {
-    const rows = buildMyTaskRows({
-      courses: [
-        { runtime: first, state: state("course-a", [], "2026-01-01"), nextAssignmentId: "a-next" },
-        { runtime: second, state: state("course-b", [], "2026-01-02"), nextAssignmentId: "b-next" }
-      ]
+  const records = [learned("a-node"), learned("b-node")];
+  function point(runtime: CourseRuntimeData, courseState: UserCourseState) {
+    return projectCourseProgress({runtime: requiredCourse(runtime), courseState, records});
+  }
+  function advice(course: CourseRuntimeData, task: string) {
+    return platformNextPractice(course, {
+      policyVersion: NAVIGATION_POLICY_VERSION, courseId: course.course.id, courseRevision: course.revision,
+      path: [], skippedNodeIds: [], nextAction: {
+        kind: "practice", nodeId: course.curriculumCoverages[0].nodeId, resourceId: task, resourceKind: "assignment",
+        reasonCode: "complete_required_assignment", reason: "开始实践任务"
+      }
     });
-    expect(rows.map((row) => row.id)).toEqual(["course-b:b-next", "course-a:a-next"]);
-    expect(rows.every((row) => row.kind === "next")).toBe(true);
+  }
+
+  it("lists only each Course's next Assignment when every real task is untouched", () => {
+    const courses = [
+      { runtime: first, state: state("course-a", [], "2026-01-01") },
+      { runtime: second, state: state("course-b", [], "2026-01-02") }
+    ];
+    const summaries = buildMyCourses({ courses, records, nextStepByCourse: new Map([
+      ["course-a", {kind: "assignment", title: "A next", nextPractice: advice(first, "a-next")}],
+      ["course-b", {kind: "assignment", title: "B next", nextPractice: advice(second, "b-next")}]
+    ]) });
+    expect(summaries.map(row => row.id)).toEqual(["course-b", "course-a"]);
+    expect(summaries.map(row => row.nextStep?.nextPractice)).toMatchObject([
+      { courseId: "course-b", assignmentId: "b-next", title: "B next" },
+      { courseId: "course-a", assignmentId: "a-next", title: "A next" }
+    ]);
   });
 
   it("orders needs_revision > in_progress > next > pending and keeps Courses on the row", () => {
-    const rows = buildMyTaskRows({
-      courses: [
-        { runtime: first, state: state("course-a", [
-          assignmentState("a-fix", "needs_revision", "2026-01-01T00:00:00Z"),
-          assignmentState("a-next", "not_started")
-        ], "2026-01-01"), nextAssignmentId: "a-next" },
-        { runtime: second, state: state("course-b", [
-          assignmentState("b-next", "started", "2026-01-05T00:00:00Z"),
-          assignmentState("b-wait", "submitted", "2026-01-06T00:00:00Z")
-        ], "2026-01-06") }
-      ]
-    });
-    expect(rows.map((row) => `${row.kind}:${row.id}`)).toEqual([
-      "needs_revision:course-a:a-fix",
-      "in_progress:course-b:b-next",
-      "next:course-a:a-next",
-      "pending:course-b:b-wait"
+    const a = state("course-a", [
+      assignmentState("a-fix", "needs_revision", "2026-01-01T00:00:00Z"),
+      assignmentState("a-next", "not_started")
+    ], "2026-01-01");
+    const b = state("course-b", [
+      assignmentState("b-next", "started", "2026-01-05T00:00:00Z"),
+      assignmentState("b-wait", "submitted", "2026-01-06T00:00:00Z")
+    ], "2026-01-06");
+    // Each course has its own frontier. A waiting receipt cannot displace a ready task.
+    const left = point(first, a), right = point(second, b);
+    expect(left.assignments).toMatchObject([
+      {assignment: {courseId: "course-a", id: "a-next"}, status: "not_started", eligibility: {cta:"开始实践任务", canStart:true}},
+      {assignment: {courseId: "course-a", id: "a-fix"}, status: "needs_revision", eligibility: {cta:"继续修改", canStart:true}}
     ]);
-    expect(rows.find((row) => row.assignmentId === "a-fix")?.courseTitle).toBe("Course A");
+    expect(right.assignments).toMatchObject([
+      {assignment: {courseId: "course-b", id: "b-next"}, status: "started", eligibility: {cta:"继续实践任务", canStart:true}},
+      {assignment: {courseId: "course-b", id: "b-wait"}, status: "submitted", eligibility: {cta:"查看提交", viewOnly:true, canStart:false}}
+    ]);
+    expect(left.frontier.current?.taskId).toBe("a-next");
+    expect(right.frontier.current?.taskId).toBe("b-next");
+    expect(buildMyCourses({courses:[{runtime:first,state:a},{runtime:second,state:b}],records}).map(row => row.title))
+      .toEqual(["Course B", "Course A"]);
   });
 
   it("sorts the same urgency by the latest task update, then deterministically", () => {
-    const rows = buildMyTaskRows({
-      courses: [
-        { runtime: first, state: state("course-a", [
-          assignmentState("a-fix", "started", "2026-01-02T00:00:00Z"),
-          assignmentState("a-next", "started", "2026-01-04T00:00:00Z")
-        ], "2026-01-04") },
-        { runtime: second, state: state("course-b", [
-          assignmentState("b-next", "started", "2026-01-03T00:00:00Z")
-        ], "2026-01-03") }
-      ]
-    });
-    expect(rows.map((row) => row.assignmentId)).toEqual(["a-next", "b-next", "a-fix"]);
+    const courses = [
+      { runtime: first, state: state("course-a", [
+        assignmentState("a-fix", "started", "2026-01-02T00:00:00Z"),
+        assignmentState("a-next", "started", "2026-01-04T00:00:00Z")
+      ], "2026-01-04") },
+      { runtime: second, state: state("course-b", [
+        assignmentState("b-next", "started", "2026-01-03T00:00:00Z")
+      ], "2026-01-03") }
+    ];
+    const graph = {...routeOnlyKnowledgeGraph, nodes: records.map(record => ({...routeOnlyKnowledgeGraph.nodes[0], id: record.nodeId}))};
+    const contexts = courses.flatMap(({runtime, state}) => buildCourseGraphData(runtime,state,graph,records).knowledgeNodes[0].assignmentContexts);
+    expect(contexts.filter(item => item.state).map(item => [item.assignment.courseId,item.assignmentId,item.state?.status,item.state?.updatedAt]))
+      .toEqual([["course-a","a-next","started","2026-01-04T00:00:00Z"], ["course-a","a-fix","started","2026-01-02T00:00:00Z"], ["course-b","b-next","started","2026-01-03T00:00:00Z"]]);
+    expect(courses.flatMap(({runtime, state}) => point(runtime, state).assignments)
+      .filter(row => row.eligibility.cta === "继续实践任务").map(row => row.assignmentId)).toEqual(["a-next","a-fix","b-next"]);
+    expect(buildMyCourses({courses:[...courses].reverse(),records}).map(row=>row.id)).toEqual(["course-a","course-b"]);
   });
 
   it("treats an unsubmitted draft as in progress and never duplicates the route's next task", () => {
-    const rows = buildMyTaskRows({
-      courses: [{ runtime: first, state: state("course-a", [assignmentState("a-next", "not_started")], "2026-01-01"), nextAssignmentId: "a-next" }],
-      draftAssignmentKeys: new Set(["course-a:a-next"])
-    });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: "course-a:a-next", kind: "in_progress", status: "not_started" });
+    const scope = {account:"learner", course:"course-a", task:"a-next", revision:first.revision, versioned:true};
+    const drafts = new Map([[practiceDraftAddress(scope).key,{note:"partial work",link:""}]]);
+    expect(parsePracticeDraft(drafts.get(practiceDraftAddress(scope).key))?.note).toBe("partial work");
+    expect(drafts.has(practiceDraftAddress({...scope, account:"other"}).key)).toBe(false);
+    expect(drafts.has(practiceDraftAddress({...scope, revision:"v2"}).key)).toBe(false);
+    const projection = point(first, state("course-a",[assignmentState("a-next","not_started")],"2026-01-01"));
+    const target = projection.frontier.current?.taskId;
+    expect(target).toBe("a-next");
+    expect(projection.assignments.filter(item => item.assignmentId === target)).toMatchObject([{ status:"not_started" }]);
+    expect(advice(first, "a-next")?.links).toHaveLength(1);
   });
 
   it("returns no rows when nothing needs action, including an already accepted next Assignment", () => {
-    const rows = buildMyTaskRows({
-      courses: [{ runtime: second, state: state("course-b", [assignmentState("b-next", "accepted")], "2026-01-01"), nextAssignmentId: "b-next" }]
-    });
-    expect(rows).toEqual([]);
+    const b = state("course-b",[assignmentState("b-next","accepted")],"2026-01-01");
+    const projection = point(second, b);
+    expect(projection.assignments[0]).toMatchObject({assignmentId:"b-next", eligibility:{canStart:false,viewOnly:true}});
+    expect(projection.frontier.current?.taskId).toBe("b-wait");
+    const single = requiredCourse(second);
+    single.assignmentCoverages[1].required = false;
+    expect(buildMyCourses({courses:[{runtime:single,state:b}],records,
+      nextStepByCourse:new Map([["course-b",{kind:"assignment",title:"B next",nextPractice:advice(second,"b-next")}]])})).toEqual([]);
   });
 });
 
