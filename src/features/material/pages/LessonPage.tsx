@@ -129,7 +129,13 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
 
   const lessonAssistantActions = lessonAssistantProvider?.listActions(material) ?? [];
   const designEnabled = experience === "design" && canDesignCourse(session);
-  const assistantContext = session ? {workspace:"material" as const,experienceMode:experience,userRole:session.role,capabilities:session.capabilities,courseId:runtime.course.id,lessonId:lesson?.id,materialId:material.id,segmentId:reader.activeSegmentId,knowledgeId:effectiveKnowledgeId??undefined,assignmentId:activeAssignmentId??undefined} : undefined;
+  const assistantContext = session ? {workspace:"material" as const,experienceMode:experience,userRole:session.role,capabilities:session.capabilities,courseId:runtime.course.id,lessonId:lesson?.id,materialId:material.id,segmentId:reader.activeSegmentId,knowledgeId:effectiveKnowledgeId??undefined,
+    ...(activeAssignment ? {
+      assignmentId: activeAssignment.assignment.id,
+      revision: !visit?.design && canPersistReading(runtime.course.lifecycle, experience, Boolean(draftState), material.id)
+        ? visit?.edition : undefined,
+    } : {}),
+  } : undefined;
 
   return <main className={`atlas-lesson-page material-reader-current ${leftCollapsed ? "left-collapsed" : ""} ${rightCollapsed ? "right-collapsed" : ""}`} data-experience={experience}>
 
