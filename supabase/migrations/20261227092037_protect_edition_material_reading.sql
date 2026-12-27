@@ -234,7 +234,7 @@ $$;
 create function public.publish_personal_and_join(
   p_actor uuid,p_course text,p_revision text,p_lifecycle text,p_stamp text,p_gaps_reviewed boolean
 ) returns void language plpgsql security definer set search_path='' as $$
-declare c public.courses; required_count integer; gaps boolean;
+declare c public.courses; required_count integer; gaps boolean; first_publication boolean;
 begin
   perform pg_advisory_xact_lock_shared(hashtextextended('artifact-practice-bindings',0));
   select * into c from public.courses where id=p_course and course_type='personal'
@@ -257,9 +257,21 @@ begin
     or exists(select from public.curriculum_coverages cv where cv.course_id=c.id and not exists(
       select from public.knowledge_nodes k where k.id=cv.node_id and k.status='active'))
     then raise exception 'personal_publication_changed' using errcode='PT409'; end if;
+  -- A publication receipt never overrides a later choice to leave. The
+  -- course lock serializes this check with explicit joins and withdrawals.
+  if c.lifecycle='published' then return; end if;
+  -- An inactive membership is still the owner's explicit choice. Also
+  -- preserve prior reading or submission history if the membership is gone.
+  first_publication:=c.lifecycle='draft' and not exists(
+    select from public.user_course_states where user_id=p_actor and course_id=c.id
+    union all select from public.material_reading_history where user_id=p_actor and course_id=c.id
+    union all select from public.learning_attempts where user_id=p_actor and course_id=c.id
+  );
   update public.courses set lifecycle='published',generation_status='ready',updated_at=now()
-    where id=c.id and (lifecycle<>'published' or generation_status is distinct from 'ready');
-  perform public.record_course_activity(p_actor,c.id,c.revision,'join');
+    where id=c.id;
+  if first_publication then
+    perform public.record_course_activity(p_actor,c.id,c.revision,'join');
+  end if;
 end $$;
 revoke all on function public.personal_publication_stamp(uuid,text),
   public.publish_personal_and_join(uuid,text,text,text,text,boolean)

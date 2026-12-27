@@ -281,8 +281,8 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       return;
     }
     if (body.lifecycle === "published") {
-      // Capture before reading the structural checks. Publishing the same
-      // private course also joins it, never in a second HTTP transaction.
+      // Only a first personal publication can enroll the owner. A replay
+      // confirms the lifecycle alone, independently of current membership.
       let stamp:string|undefined;
       if(personalOwner) {
         const source=await server.rpc("personal_publication_stamp",{p_actor:user.id,p_course:body.courseId});
@@ -305,7 +305,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         if(result.error?.code==="42501")throw new ApiError(404,"course_not_found","课程不存在或已无法发布。");
         if(result.error && ["40001","PT409"].includes(result.error.code))
           throw new ApiError(409,"course_changed","课程、目标或标准已变化，请重新检查后发布。");
-        dataOrThrow(result.data,result.error,"Publish personal course and join");
+        dataOrThrow(result.data,result.error,"Confirm personal course publication");
         json(response,200,{courseId:body.courseId,lifecycle:"published"});
         return;
       }
