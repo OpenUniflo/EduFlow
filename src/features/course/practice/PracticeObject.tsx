@@ -896,7 +896,17 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
       .startAssignment(courseId, assignmentId, actionRunId, true, undefined, {
         ...displayed, activeRouteVersionId: actionExecution?.activeRouteVersionId,
       })
-      .then(() => liveEditor.current ? refreshLearnerState(session.userId) : undefined)
+      .then(({status}) => {
+        if (!liveEditor.current) return;
+        if (!actionRunId || status !== "started") return refreshLearnerState(session.userId);
+        // Ordinary progress has no Run status. Apply the confirmed start only
+        // to the exact execution read by this editor, never over a newer receipt.
+        setActionExecution(current => current === actionExecution && current?.status === "not_started"
+          ? { ...current, status } : current);
+        return refreshLearnerState(session.userId).catch(() => {
+          if (liveEditor.current) setError("行动已开始，暂时无法刷新学习进度。请稍后刷新页面。");
+        });
+      })
       .catch(error => { if (!recordConflict(error)) startPromiseRef.current = null; throw error; });
     startPromiseRef.current = request;
     return request;
