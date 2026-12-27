@@ -10,7 +10,7 @@ import type { AssistantContextSnapshot, AssistantMessage, AssistantSession, Assi
 import { deleteAssistantSession, getAssistantSession, listAssistantSessions, planAssistantGoal, prepareAssistantCourseBrief, refineAssistantGoal, renameAssistantSession, selectAssistantCourse } from "./assistantClient";
 import { ASSISTANT_HOME_SOURCE, normalizeAssistantSessionSource } from "./assistantSessionScope";
 import { ApiRequestError, apiRequest } from "@/shared/api/apiClient";
-import { applicationServices, captureLearnerSession, refreshLearnerState } from "@/app/services/applicationServices";
+import { applicationServices, captureLearnerSession, refreshCourseActivity, refreshLearnerState } from "@/app/services/applicationServices";
 import { activityConflict, observedActivity } from "@/features/learning/progress/courseActivity";
 
 type AssistantMetadata = {
@@ -656,14 +656,16 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
     const epoch = sessionEpochRef.current;
     const selected = sessionIdRef.current;
     const live = () => owner() && sessionEpochRef.current === epoch && sessionIdRef.current === selected;
-    setPendingAction(true); setManualError("");
+    // The course card handles this command's errors. Retrying a model
+    // reply cannot recover or confirm a course selection.
+    setPendingAction(true);
     try {
       if (!live()) throw activityConflict();
       const course = () => applicationServices.learningProgressRepository.getCourseState(session.userId, courseId);
       const result = await selectAssistantCourse({ planningMessageId, courseId, context, source: sourceRef.current,
         expectedUserId: session.userId, activityVersion: observedActivity(course()) });
       if (!live() || result.sessionId !== selected || result.courseId !== courseId) throw activityConflict();
-      await refreshLearnerState(session.userId);
+      await refreshCourseActivity(session.userId, { courseId, activityVersion: result.activityVersion });
       const confirmed = () => live() && course().isActive && course().activityVersion === result.activityVersion;
       if (!confirmed()) throw activityConflict();
       await loadSession(result.sessionId, confirmed);
@@ -671,10 +673,6 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       await reloadSessions();
       if (!confirmed()) throw activityConflict();
       return courseId;
-    } catch (selectionError) {
-      const errorMessage = selectionError instanceof Error ? friendlyError(selectionError.message) : "课程选择失败";
-      if (live()) setManualError(errorMessage);
-      throw selectionError;
     } finally { setPendingAction(false); }
   }, [session.userId, loadSession, reloadSessions]);
 

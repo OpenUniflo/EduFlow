@@ -55,7 +55,7 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     return before;
   }
 
-  async hydrateBrowserAccount(userId: string, courseIds: string[]) {
+  async hydrateBrowserAccount(userId: string, courseIds: string[], current?: () => boolean) {
     if(this.owner!==userId) this.resetAuthenticatedState();
     this.owner=userId;
     const session=this.session;
@@ -63,7 +63,10 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     const before = await this.prepareRefresh();
     if (this.session!==session || this.browserAccount!==userId) return;
     const saved = await readAccountData<Record<string, UserCourseState>>(userId, "learning-progress");
-    if (this.session===session && this.browserAccount === userId) this.hydrate(userId, courseIds, Object.values(saved ?? {}), before);
+    if (this.session!==session || this.browserAccount!==userId || current && !current()) return;
+    const rows = Object.values(saved ?? {});
+    this.hydrate(userId, courseIds, rows, before);
+    return rows;
   }
 
   mergeBrowserReviews(userId: string, reviews: Record<string, Record<string, UserAssignmentState>>,readings?:Record<string,UserCourseState["readingResults"]>) {
@@ -82,10 +85,15 @@ export class ApiLearningProgressRepository implements LearningProgressRepository
     this.states.clear();
     for (const courseId of courseIds) {
       const row = incoming.get(courseId);
-      const state = row ? { ...row, activityVersion: observedActivity(row) } : {
+      const state: UserCourseState = row ? { ...row, activityVersion: observedActivity(row) } : {
         userId, courseId, isActive: false, activityVersion: "none", assignmentStates: {}, materialStates: {}, updatedAt: now()
       };
       const local = previous.get(courseId);
+      if (this.browserAccount === userId && local?.userId === userId) {
+        // Re-reading local activity cannot replace the server's reviews.
+        state.assignmentStates = local.assignmentStates;
+        state.readingResults = local.readingResults;
+      }
       const change = this.localChanges.get(courseId);
       if (before && local?.userId === userId && before.get(courseId) !== change) {
         // Membership and material edits are local. Reviews and verified reading

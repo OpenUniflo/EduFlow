@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applicationServices, hydrateApplicationServices, refreshLearnerState, resetAuthenticatedApplicationServices } from "./applicationServices";
+import { applicationServices, hydrateApplicationServices, refreshCourseActivity, refreshLearnerState, resetAuthenticatedApplicationServices } from "./applicationServices";
 import type { ApiLearningProgressRepository } from "@/features/learning/progress/ApiLearningProgressRepository";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 
@@ -98,5 +98,20 @@ describe("Authenticated learner refresh", () => {
     expect(courses.getCourseState("learner","course")).toMatchObject({
       isActive: true, activityVersion:"after-joining", materialStates: { article: { progress: 35 } }, assignmentStates: { work: { status: "accepted" } }
     });
+
+    const target = { courseId: "course", activityVersion: "after-joining" };
+    const active = progress("mastered");
+    Object.assign(active.courseStates[0], target, { isActive: true });
+    const confirmation = delayedRead();
+    const late = refreshCourseActivity("learner", target);
+    await confirmation.ready;
+    request.mockResolvedValueOnce(active);
+    await refreshCourseActivity("learner", target);
+    confirmation.finish(active);
+    await expect(late).rejects.toMatchObject({ code: "course_activity_changed" });
+
+    request.mockResolvedValueOnce(progress("mastered"));
+    await expect(refreshCourseActivity("learner", target)).rejects.toMatchObject({ code: "course_activity_changed" });
+    expect(courses.getCourseState("learner", "course").isActive).toBe(false);
   });
 });

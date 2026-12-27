@@ -13,6 +13,7 @@ import { globalKnowledgeAccess, type KnowledgeRepository } from "@/features/know
 import type { UserKnowledgeRepository } from "@/features/profile/UserKnowledgeRepository";
 import { ApiUserKnowledgeRepository } from "@/features/profile/ApiUserKnowledgeRepository";
 import type { LearningProgressRepository } from "@/features/learning/progress/LearningProgressRepository";
+import { activityConflict, observedActivity } from "@/features/learning/progress/courseActivity";
 import { ApiLearningProgressRepository } from "@/features/learning/progress/ApiLearningProgressRepository";
 import { ApiMicroLearningRepository } from "@/features/learning/micro/ApiMicroLearningRepository";
 import type { MicroLearningPath, MicroLearningRepository } from "@/features/learning/micro/microLearning";
@@ -258,33 +259,51 @@ export function captureLearnerSession(userId: string) {
   return () => session?.userId === userId && session === learnerSession;
 }
 
-export async function refreshCourseActivity(userId: string) {
-  if (!browserFirstRelease) return refreshLearnerState(userId);
-  if (browserAccount === userId) {
-    await learningProgressRepository.hydrateBrowserAccount(userId,
-      courseRepository.listCourseRuntimes().map(runtime => runtime.course.id));
-    if (browserAccount === userId) await refreshLearnerState(userId);
-  }
-}
-
-/** Refreshes durable learner projections after a state-machine action. */
-export async function refreshLearnerState(userId: string) {
+function beginLearnerRefresh(userId: string) {
   const session=learnerSession;
-  if(session?.userId!==userId) return;
+  if(session?.userId!==userId) return () => false;
   const refresh = Symbol();
   session.refresh = refresh;
-  const current = () => session === learnerSession && session.refresh === refresh;
-  if (browserFirstRelease) {
-    const { reviews,readings } = await apiRequest<{ readings?:Record<string,UserCourseState["readingResults"]>;reviews?: Record<string, Record<string, UserAssignmentState>> }>("/api/progress?view=reviews");
-    if (current() && reviews) learningProgressRepository.mergeBrowserReviews(userId, reviews,readings);
-    return;
-  }
+  return () => session === learnerSession && session.refresh === refresh;
+}
+
+async function readLearnerProgress(userId: string, current: () => boolean) {
   const before = await learningProgressRepository.prepareRefresh();
   if (!current()) return;
   const progress = await apiRequest<{ userKnowledge: UserKnowledgeRecord[]; courseStates: UserCourseState[] }>("/api/progress");
   if (!current()) return;
   userKnowledgeRepository.hydrate(progress.userKnowledge);
   learningProgressRepository.hydrate(userId, courseRepository.listCourseRuntimes().map((runtime) => runtime.course.id), progress.courseStates, before);
+  return progress.courseStates;
+}
+
+/** A cached write response cannot confirm that enrollment is still current. */
+export async function refreshCourseActivity(userId: string, expected?: { courseId: string; activityVersion?: string }) {
+  const current = beginLearnerRefresh(userId);
+  if (!current() || browserFirstRelease && browserAccount !== userId) throw activityConflict();
+  const rows = browserFirstRelease
+    ? await learningProgressRepository.hydrateBrowserAccount(userId,
+      courseRepository.listCourseRuntimes().map(runtime => runtime.course.id), current)
+    : await readLearnerProgress(userId, current);
+  if (!current() || !rows) throw activityConflict();
+  if (expected) {
+    const stored = rows.find(row => row.userId === userId && row.courseId === expected.courseId);
+    const visible = learningProgressRepository.getCourseState(userId, expected.courseId);
+    if (!stored?.isActive || !visible.isActive || observedActivity(stored) !== expected.activityVersion ||
+        visible.activityVersion !== expected.activityVersion) throw activityConflict();
+  }
+}
+
+/** Refreshes durable learner projections after a state-machine action. */
+export async function refreshLearnerState(userId: string) {
+  const current = beginLearnerRefresh(userId);
+  if (!current()) return;
+  if (browserFirstRelease) {
+    const { reviews,readings } = await apiRequest<{ readings?:Record<string,UserCourseState["readingResults"]>;reviews?: Record<string, Record<string, UserAssignmentState>> }>("/api/progress?view=reviews");
+    if (current() && reviews) learningProgressRepository.mergeBrowserReviews(userId, reviews,readings);
+    return;
+  }
+  await readLearnerProgress(userId, current);
 }
 
 /** Synchronously drops every user-scoped projection before another identity can hydrate. */

@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchMentions,type ComposerMentionPage } from "@/shared/ui/HomeComposer";
 import type { MockSession } from "@/features/auth/types";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
-import { applicationServices, captureLearnerSession } from "@/app/services/applicationServices";
+import { applicationServices, captureLearnerSession, refreshCourseActivity } from "@/app/services/applicationServices";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { readBrowserModelConfiguration, streamBrowserModel } from "@/shared/browser/modelClient";
 import type { AssistantContextSnapshot, AssistantSession, AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "./assistantContract";
@@ -443,8 +443,9 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       if (!live()) throw new Error("账号或对话已切换，请重新选择课程。");
       const progress = applicationServices.learningProgressRepository;
       const state = await progress.activateCourse(courseId, session.userId);
-      if (!live() || !state.isActive || state.activityVersion !== progress.getCourseState(session.userId, courseId).activityVersion)
-        throw new Error("选课状态已更新，请重新打开课程。");
+      if (!live()) throw new Error("账号或对话已切换，请重新选择课程。");
+      await refreshCourseActivity(session.userId, { courseId, activityVersion: state.activityVersion });
+      if (!live()) throw new Error("账号或对话已切换，请重新选择课程。");
       return courseId;
     },
     async prepareCourseBrief(input, context) {
