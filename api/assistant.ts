@@ -459,7 +459,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   }
   if (request.method !== "POST") return methodNotAllowed(response, ["GET", "POST"]);
 
-  const body = request.body as { expectedUserId?: unknown; action?: unknown; sessionId?: unknown; title?: unknown; messages?: unknown; kind?: unknown; pathId?: unknown; knowledgeId?: unknown; message?: unknown; clarificationMessageId?: unknown; planningMessageId?: unknown; briefMessageId?: unknown; stage?: unknown; instruction?: unknown; current?: unknown; goalText?: unknown; refinement?: unknown; courseId?: unknown; sourceCourseId?: unknown; requestedAdjustments?: unknown; referenceMaterialIntent?: unknown; context?: unknown; source?: unknown; attachments?: unknown; draft?: unknown; mentions?: unknown; links?: unknown; retry?: unknown };
+  const body = request.body as { activityVersion?: unknown; expectedUserId?: unknown; action?: unknown; sessionId?: unknown; title?: unknown; messages?: unknown; kind?: unknown; pathId?: unknown; knowledgeId?: unknown; message?: unknown; clarificationMessageId?: unknown; planningMessageId?: unknown; briefMessageId?: unknown; stage?: unknown; instruction?: unknown; current?: unknown; goalText?: unknown; refinement?: unknown; courseId?: unknown; sourceCourseId?: unknown; requestedAdjustments?: unknown; referenceMaterialIntent?: unknown; context?: unknown; source?: unknown; attachments?: unknown; draft?: unknown; mentions?: unknown; links?: unknown; retry?: unknown };
   if (body.action === "workspace-session" || body.action === "workspace-event") {
     json(response, 200, await workspaceAssistantAction(client, user.id, request.body)); return;
   }
@@ -631,11 +631,12 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       const selected = selectableGoalMatches(snapshot.plan).find(match => match.courseId === courseId);
       if (!selected) throw new ApiError(409, "course_selection_changed", "所选课程不在原规划中，请重新查找课程。");
       const selection = await useExistingCourse(client, user, {
-        goalText: snapshot.goalText, courseId, courseType: selected.courseType, candidateKnowledgeIds: targetIds(snapshot)
+        goalText: snapshot.goalText, courseId, courseType: selected.courseType,
+        activityVersion: body.activityVersion, candidateKnowledgeIds: targetIds(snapshot)
       });
       const summary = selection.changed ? `已将「${selection.match.courseTitle}」加入我的课程。` : `可继续学习「${selection.match.courseTitle}」。`;
       if (selection.changed) await persistAssistantExchange(client, sessionId, trace.turnId, `使用现有课程：${selection.match.courseTitle}`, summary, context, undefined, "action");
-      json(response, 200, { sessionId, courseId: selection.courseId, assistantMessage: summary });
+      json(response, 200, { sessionId, courseId: selection.courseId, activityVersion: selection.activityVersion, changed: selection.changed, assistantMessage: summary });
       return;
     }
     if (body.action === "prepare-course-brief") {

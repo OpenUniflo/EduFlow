@@ -336,10 +336,11 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (typeof body.nodeId !== "string" || !body.nodeId || typeof body.courseId !== "string" || !body.courseId ||
         typeof body.materialId !== "string" || !body.materialId ||
         (body.segmentId !== undefined && (typeof body.segmentId !== "string" || !body.segmentId))) throw new ApiError(400, "invalid_learning_action", "请选择课程、学习点和资料。");
-    await writeCourseMembership(client, user.id, body.courseId, {
+    const activity = await writeCourseMembership(client, user.id, body.courseId, {
+      activityVersion: request.body.activityVersion,
       operation: "open", materialId: body.materialId, nodeId: body.nodeId, revision: body.revision, segmentId: body.segmentId,
     });
-    json(response, 200, { status: "learning" }); return;
+    json(response, 200, { status: "learning", activityVersion: activity.activityVersion, changed: activity.changed }); return;
   }
   if (body.action === "withdraw-attempt") {
     if (!body.courseId || !body.assignmentId || !body.attemptId) throw new ApiError(400, "invalid_learning_action", "courseId, assignmentId and attemptId are required");

@@ -110,18 +110,38 @@ begin
   return new;
 end $$;
 
+-- Keep one concurrency token per learner and course. Existing rows retain a
+-- NULL token ("initial") until the first change. A missing row is "none".
+alter table public.user_course_states add column activity_version uuid;
+
+create function private.advance_course_activity_version() returns trigger
+language plpgsql set search_path='' as $$
+begin
+  if tg_op='INSERT' or (new.user_id,new.course_id,new.is_active,new.recent_lesson_id,new.updated_at)
+      is distinct from (old.user_id,old.course_id,old.is_active,old.recent_lesson_id,old.updated_at) then
+    new.activity_version:=gen_random_uuid();
+  else
+    new.activity_version:=old.activity_version;
+  end if;
+  return new;
+end $$;
+revoke all on function private.advance_course_activity_version() from public,anon,authenticated,service_role;
+create trigger user_course_activity_version before insert or update on public.user_course_states
+  for each row execute function private.advance_course_activity_version();
+
 -- The command is called only after a session/RLS read. Lock the selected
 -- course before its membership, as in publication. The actor, version and
 -- location are independently checked here, including on a repeated request.
 create function public.record_course_activity(
   p_actor uuid,p_course text,p_revision text,p_operation text,
   p_material text default null,p_node text default null,p_segment text default null,
-  p_lesson text default null,p_viewed text[] default null
+  p_lesson text default null,p_viewed text[] default null,p_activity_version text default null
 ) returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   issued text; source jsonb; all_segments text[]; at_node boolean; at_lesson boolean;
   previous public.user_material_states; saved public.user_material_states; membership public.user_course_states;
   seen jsonb; fraction integer; touched boolean:=false; changed boolean:=false; stamp timestamptz;
+  position_changed boolean; observed text;
 begin
   select * into strict issued,source from private.progress_source(p_actor,p_course);
   if p_revision is distinct from issued then
@@ -176,14 +196,22 @@ begin
     touched:=previous.material_id is null or previous.recent_segment_id is distinct from p_segment
       or not coalesce(previous.viewed_segment_ids @> seen,false);
   end if;
-  stamp:=clock_timestamp();
   changed:=membership.course_id is null or membership.is_active is distinct from (p_operation<>'leave');
+  position_changed:=p_lesson is not null and membership.recent_lesson_id is distinct from p_lesson;
+  observed:=case when membership.course_id is null then 'none'
+    else coalesce(membership.activity_version::text,'initial') end;
+  -- A delayed first delivery and a retry both refer to the original state.
+  -- Allow a redundant readback, but never replay a superseded change.
+  if (changed or touched or position_changed) and p_activity_version is distinct from observed then
+    raise exception 'course_activity_changed' using errcode='PT409';
+  end if;
+  stamp:=clock_timestamp();
   if p_operation='leave' then
     if changed then
       update public.user_course_states set is_active=false,updated_at=stamp
         where user_id=p_actor and course_id=p_course returning * into strict membership;
     end if;
-  elsif changed or touched or (p_lesson is not null and membership.recent_lesson_id is distinct from p_lesson) then
+  elsif changed or touched or position_changed then
     insert into public.user_course_states(user_id,course_id,is_active,updated_at,recent_lesson_id)
       values(p_actor,p_course,true,stamp,p_lesson)
       on conflict(user_id,course_id) do update set is_active=true,updated_at=stamp,
@@ -205,14 +233,15 @@ begin
   else saved:=previous; end if;
   return jsonb_strip_nulls(jsonb_build_object(
     'userId',p_actor,'courseId',p_course,'revision',issued,'isActive',membership.is_active,
+    'activityVersion',coalesce(membership.activity_version::text,'initial'),
     'updatedAt',membership.updated_at,'recentLessonId',membership.recent_lesson_id,'changed',changed,
     'materialStates',case when p_operation='read' then jsonb_build_object(p_material,jsonb_build_object(
       'materialId',p_material,'recentSegmentId',saved.recent_segment_id,'viewedSegmentIds',saved.viewed_segment_ids,
       'completedSegmentIds',saved.completed_segment_ids,'progress',saved.progress,'updatedAt',saved.updated_at
     )) else '{}'::jsonb end));
 end $$;
-revoke all on function public.record_course_activity(uuid,text,text,text,text,text,text,text,text[]) from public,anon,authenticated,service_role;
-grant execute on function public.record_course_activity(uuid,text,text,text,text,text,text,text,text[]) to service_role;
+revoke all on function public.record_course_activity(uuid,text,text,text,text,text,text,text,text[],text) from public,anon,authenticated,service_role;
+grant execute on function public.record_course_activity(uuid,text,text,text,text,text,text,text,text[],text) to service_role;
 
 -- Personal publishing previously changed lifecycle and membership in
 -- separate requests. Bind the server's existing structural and readiness
@@ -270,7 +299,7 @@ begin
   update public.courses set lifecycle='published',generation_status='ready',updated_at=now()
     where id=c.id;
   if first_publication then
-    perform public.record_course_activity(p_actor,c.id,c.revision,'join');
+    perform public.record_course_activity(p_actor,c.id,c.revision,'join',p_activity_version=>'none');
   end if;
 end $$;
 revoke all on function public.personal_publication_stamp(uuid,text),

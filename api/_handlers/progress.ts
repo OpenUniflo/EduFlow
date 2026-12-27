@@ -11,7 +11,7 @@ type Row = Record<string, unknown>;
 
 const id = z.string().min(1);
 const materialUpdate = z.object({
-  courseId: id, revision: id.optional(), recentLessonId: id.optional(),
+  courseId: id, revision: id.optional(), activityVersion: id.optional(), recentLessonId: id.optional(),
   materialStates: z.record(id, z.object({
     materialId: id, recentSegmentId: id, viewedSegmentIds: z.array(id).optional(),
   })),
@@ -72,17 +72,17 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         viewedSegmentIds: row.viewed_segment_ids, completedSegmentIds: row.completed_segment_ids,
         progress: row.progress == null ? undefined : Number(row.progress), updatedAt: String(row.updated_at)
       }]));
-      return { userId: user.id, courseId, readingResults:readings[courseId], isActive: Boolean(course.is_active), assignmentStates, materialStates, recentLessonId: course.recent_lesson_id ?? undefined, updatedAt: String(course.updated_at) };
+      return { userId: user.id, courseId, activityVersion:course.activity_version ?? "initial", readingResults:readings[courseId], isActive: Boolean(course.is_active), assignmentStates, materialStates, recentLessonId: course.recent_lesson_id ?? undefined, updatedAt: String(course.updated_at) };
     });
     json(response, 200, { userKnowledge: knowledge, courseStates });
     return;
   }
   if (request.method === "POST") {
-    const body = request.body as { action?: "activate-course" | "deactivate-course"; courseId?: string; revision?: string };
+    const body = request.body as { action?: "activate-course" | "deactivate-course"; courseId?: string; revision?: string; activityVersion?: unknown };
     if (typeof body?.courseId !== "string" || !body.courseId || !["activate-course", "deactivate-course"].includes(body.action ?? ""))
       throw new ApiError(400, "invalid_membership_action", "请选择课程和有效操作。");
     const state = await writeCourseMembership(client, user.id, body.courseId,
-      { operation: body.action === "activate-course" ? "join" : "leave", revision:body.revision });
+      { operation: body.action === "activate-course" ? "join" : "leave", revision:body.revision, activityVersion:body.activityVersion });
     json(response, 200, { state: { ...state, assignmentStates: {} } });
     return;
   }
@@ -104,7 +104,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     const assignmentStates=Object.fromEntries(savedAssignments.map(row=>[String(row.assignment_id),assignmentState(row)]));
     const verified=await readingResults(user.id,courseId);
     const state = await writeCourseMembership(client, user.id, courseId, {
-      operation: "read", revision, materialId, segmentId: update.recentSegmentId,
+      operation: "read", revision, activityVersion: input.data.activityVersion, materialId, segmentId: update.recentSegmentId,
       lessonId: recentLessonId, viewed: update.viewedSegmentIds,
     });
     json(response, 200, { state: { ...state, readingResults:verified[state.courseId],assignmentStates } });

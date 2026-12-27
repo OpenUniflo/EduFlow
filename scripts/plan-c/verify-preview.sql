@@ -99,12 +99,16 @@ begin
       raise exception 'Incorrect API permissions for %',fn;
     end if;
   end loop;
-  if to_regprocedure('public.record_course_activity(uuid,text,text,text,text,text,text,text,text[])') is null
+  if to_regprocedure('public.record_course_activity(uuid,text,text,text,text,text,text,text,text[],text)') is null
+    or not exists(select from pg_trigger where tgrelid='public.user_course_states'::regclass
+        and tgname='user_course_activity_version' and tgfoid='private.advance_course_activity_version()'::regprocedure
+        and tgenabled in ('O','A'))
     or to_regprocedure('public.personal_publication_stamp(uuid,text)') is null
     or to_regprocedure('public.publish_personal_and_join(uuid,text,text,text,text,boolean)') is null
     or exists(select from unnest(array['anon','authenticated','service_role']) role_name
       cross join unnest(array['private.progress_source(uuid,text)'::regprocedure,
         'private.reading_segments(text,text,jsonb)'::regprocedure,'private.check_recent_lesson()'::regprocedure,
+        'private.advance_course_activity_version()'::regprocedure,
         'private.keep_issued_course(text,uuid)'::regprocedure,'private.unpinned_reading_source(text)'::regprocedure]) helper(id)
       where has_function_privilege(role_name,helper.id,'EXECUTE'))
     then raise exception 'Missing course activity command or unexpected direct helper access'; end if;

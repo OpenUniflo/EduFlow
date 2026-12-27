@@ -12,7 +12,7 @@ function client(input: { lifecycle?: string; classScoped?: boolean; covered?: bo
     const changed = active !== (args.p_operation !== "leave");
     active = args.p_operation !== "leave";
     if (args.p_lesson) recentLessonId = args.p_lesson;
-    return { data: { userId:args.p_actor, courseId:args.p_course, revision:"r1", isActive:active, changed,
+    return { data: { activityVersion: "confirmed", userId:args.p_actor, courseId:args.p_course, revision:"r1", isActive:active, changed,
       recentLessonId, updatedAt:"2026-01-12T10:00:00.000Z", materialStates:{} }, error:null };
   });
   server.mockReturnValue({rpc:(name:string,args:Record<string,string>)=>{
@@ -43,7 +43,7 @@ describe("Course membership server boundary", () => {
   });
   it("activates membership without deleting any progress row", async () => {
     const { fake, command } = client({ lifecycle: "published" });
-    expect(await writeCourseMembership(fake, "user", "course", {operation:"join"})).toMatchObject({isActive:true});
+    expect(await writeCourseMembership(fake, "user", "course", {operation:"join",activityVersion:"none"})).toMatchObject({isActive:true});
     expect(command).toHaveBeenCalledWith(expect.objectContaining({ p_actor:"user", p_course:"course", p_operation:"join", p_revision:"r1" }));
   });
   it("rejects all membership changes when the course is no longer published", async () => {
@@ -59,27 +59,27 @@ describe("Course membership server boundary", () => {
   it("reports a change only for a new or resumed course selection", async () => {
     for(const previous of [undefined, false, true]) {
       const {fake,command}=client({lifecycle:"published",active:previous});
-      const select=()=>writeCourseMembership(fake,"learner","course",{operation:"join"});
+      const select=()=>writeCourseMembership(fake,"learner","course",{operation:"join",activityVersion:previous==null?"none":"initial"});
       expect((await select()).changed).toBe(previous!==true);
       expect(command).toHaveBeenCalledOnce();
       expect(command).toHaveBeenCalledWith({p_actor:"learner",p_course:"course",p_revision:"r1",p_operation:"join",
-        p_material:null,p_node:null,p_segment:null,p_lesson:null,p_viewed:null});
+        p_activity_version:previous==null?"none":"initial",p_material:null,p_node:null,p_segment:null,p_lesson:null,p_viewed:null});
       expect((await select()).changed).toBe(false);
     }
   });
   it("scopes exit to one membership without clearing the last material lesson", async () => {
     const {fake,command}=client({lifecycle:"published"});
-    const read={operation:"read",materialId:"article",segmentId:"page",lessonId:"lesson"} as const;
+    const read={operation:"read",activityVersion:"none",materialId:"article",segmentId:"page",lessonId:"lesson"} as const;
     await expect(writeCourseMembership(fake,"learner","course",{...read,viewed:["page"],revision:"r0"}))
       .rejects.toMatchObject({status:409,code:"reading_edition_changed"});
     expect(command).not.toHaveBeenCalled();
     expect((await writeCourseMembership(fake,"learner","course",{...read,viewed:["page"],revision:"r1"})).updatedAt)
       .toBe("2026-01-12T10:00:00.000Z");
     expect(command).toHaveBeenCalledWith({p_actor:"learner",p_course:"course",p_revision:"r1",p_operation:"read",
-      p_material:"article",p_node:null,p_segment:"page",p_lesson:"lesson",p_viewed:["page"]});
-    expect(await writeCourseMembership(fake,"learner","course",{operation:"leave"}))
+      p_activity_version:"none",p_material:"article",p_node:null,p_segment:"page",p_lesson:"lesson",p_viewed:["page"]});
+    expect(await writeCourseMembership(fake,"learner","course",{operation:"leave",activityVersion:"confirmed"}))
       .toMatchObject({isActive:false,recentLessonId:"lesson"});
     expect(command).toHaveBeenLastCalledWith({p_actor:"learner",p_course:"course",p_revision:"r1",p_operation:"leave",
-      p_material:null,p_node:null,p_segment:null,p_lesson:null,p_viewed:null});
+      p_activity_version:"confirmed",p_material:null,p_node:null,p_segment:null,p_lesson:null,p_viewed:null});
   });
 });

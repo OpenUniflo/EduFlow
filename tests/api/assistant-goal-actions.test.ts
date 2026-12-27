@@ -253,9 +253,9 @@ describe("Assistant structured Goal actions", () => {
 
   it("uses the selected card snapshot instead of a mutable current Goal", async () => {
     const db = database(); const planningMessageId = seedPlanningMessage(db);
-    const result = await request(db, { action: "use-existing-course", planningMessageId, courseId: "standard-course" });
+    const result = await request(db, { action: "use-existing-course", planningMessageId, courseId: "standard-course", activityVersion: "none" });
     expect(result.status()).toBe(200);
-    expect(useExistingCourse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "learner" }), { goalText: "Agent", courseId: "standard-course", courseType: "standard", candidateKnowledgeIds: ["A"] });
+    expect(useExistingCourse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "learner" }), { goalText: "Agent", courseId: "standard-course", courseType: "standard", activityVersion: "none", candidateKnowledgeIds: ["A"] });
     const unavailable = await request(db, { action: "use-existing-course", planningMessageId, courseId: "another-course" });
     expect(unavailable.status()).toBe(409);
     expect(useExistingCourse).toHaveBeenCalledTimes(1);

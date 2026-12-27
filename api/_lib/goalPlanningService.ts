@@ -42,13 +42,14 @@ export async function planLearningGoal(client: SupabaseClient, goalText: string,
   return { resolution, prerequisiteKnowledge, prerequisiteCycleDetected: closure.cycleDetected, matches };
 }
 
-export async function useExistingCourse(client: SupabaseClient, user: User, input: { goalText: string; courseId: string; courseType: CourseMatch["courseType"]; candidateKnowledgeIds?: string[] }) {
+export async function useExistingCourse(client: SupabaseClient, user: User, input: { goalText: string; courseId: string; courseType: CourseMatch["courseType"]; activityVersion?: unknown; candidateKnowledgeIds?: string[] }) {
   const plan = await planLearningGoal(client, input.goalText, input.candidateKnowledgeIds);
   if (plan.resolution.status !== "ready" || plan.prerequisiteCycleDetected) throw new ApiError(409, "goal_not_ready", "The learning goal is not ready for Course selection");
   const match = selectableGoalMatches(plan).find(candidate => candidate.courseId === input.courseId && candidate.courseType === input.courseType);
   if (!match) throw new ApiError(404, "course_not_available", "The selected Course is unavailable");
-  const { changed } = await writeCourseMembership(client, user.id, input.courseId, { operation: "join" });
-  return { courseId: input.courseId, match, changed };
+  const { changed, activityVersion } = await writeCourseMembership(client, user.id, input.courseId,
+    { operation: "join", activityVersion: input.activityVersion });
+  return { courseId: input.courseId, match, changed, activityVersion };
 }
 
 export async function createPersonalCourse(server: SupabaseClient, client: SupabaseClient, user: User, input: { goalText: string; sourceCourseId?: string }) {

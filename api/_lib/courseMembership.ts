@@ -24,15 +24,17 @@ export async function requireCourseKnowledge(client: SupabaseClient, courseId: s
   if (!coverage) throw new ApiError(400, "knowledge_not_in_course", "Knowledge is not covered by this Course");
 }
 
-type Activity =
+type Activity = { activityVersion?: unknown } & (
   | { operation: "join" | "leave"; revision?: string }
   | { operation: "open"; materialId: string; nodeId: string; segmentId?: string; revision?: string }
-  | { operation: "read"; materialId: string; segmentId: string; lessonId?: string; viewed?: string[]; revision?: string };
+  | { operation: "read"; materialId: string; segmentId: string; lessonId?: string; viewed?: string[]; revision?: string }
+);
 
 type ActivityResult = {
   userId: string;
   courseId: string;
   revision: string;
+  activityVersion: string;
   isActive: boolean;
   changed: boolean;
   updatedAt: string;
@@ -53,6 +55,7 @@ export async function writeCourseMembership(client: SupabaseClient, userId: stri
   const reading = action.operation === "read";
   const { data, error } = await createServerSupabase().rpc("record_course_activity", {
     p_actor: userId, p_course: courseId, p_operation: action.operation,
+    p_activity_version: typeof action.activityVersion === "string" && action.activityVersion.length <= 36 ? action.activityVersion : null,
     p_revision: reading && action.revision === undefined ? null : course.revision,
     p_material: opening || reading ? action.materialId : null,
     p_node: opening ? action.nodeId : null, p_segment: reading || opening ? action.segmentId ?? null : null,
@@ -60,6 +63,8 @@ export async function writeCourseMembership(client: SupabaseClient, userId: stri
   });
   if (error?.code === "PGRST202" && error.message.includes("public.record_course_activity("))
     throw new ApiError(409, "course_activity_pending", "课程服务正在升级，请稍后重试。");
+  if (error?.code === "PT409" && error.message === "course_activity_changed")
+    throw new ApiError(409, "course_activity_changed", "选课或阅读进度已变化，请刷新课程后重新确认。");
   if (error?.code === "PT409") throw changedReading();
   if (error?.code === "42501") throw new ApiError(404, "published_course_not_found", "课程未发布或已无法访问。");
   if (error?.code === "P0002") {

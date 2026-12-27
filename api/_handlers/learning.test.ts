@@ -422,13 +422,13 @@ it('opening Material records activity membership without writing formal capabili
    if(name==='platform_course_editions')return {data:[],error:null};
    expect(name).toBe('record_course_activity');
    expect(args).toEqual({p_actor:'learner',p_course:'course',p_revision:'v1',p_operation:'open',
-     p_material:'material',p_node:'node',p_segment:'page-a',p_lesson:null,p_viewed:null});
+     p_activity_version:'none',p_material:'material',p_node:'node',p_segment:'page-a',p_lesson:null,p_viewed:null});
    writes.push('rpc:'+name);
-   return {data:{isActive:true},error:null};
+   return {data:{isActive:true,activityVersion:'confirmed',changed:true},error:null};
  }});
  if(process.env.EDUFLOW_PLAN_C_PREVIEW)
    expect((await call('start-material',{materialId:'material',nodeId:'node'})).status).toBe(409);
- expect((await call('start-material',{materialId:'material',nodeId:'node',segmentId:'page-a',revision:'v1'})).status).toBe(200);
+ expect(await call('start-material',{materialId:'material',nodeId:'node',segmentId:'page-a',revision:'v1',activityVersion:'none'})).toMatchObject({status:200,body:{status:'learning',activityVersion:'confirmed',changed:true}});
  expect((await call('start-material',{materialId:'material',nodeId:'node',segmentId:'',revision:'v1'})).status).toBe(400);
  expect((await call('start-material',{materialId:'material',nodeId:'node',revision:'v0'})).status).toBe(409);
  expect(writes).toEqual(['rpc:record_course_activity']);

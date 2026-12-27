@@ -163,7 +163,13 @@ try {
   assert.ok(candidate, "Goal planning must expose at least one readable Course candidate");
   const personalBefore = await server.from("courses").select("id").eq("course_type", "personal");
   assert.ifError(personalBefore.error);
-  const existingSelection = await invoke(assistantHandler, "POST", ordinaryUser.token, { action: "use-existing-course", planningMessageId: goalPlan.body.messageId, courseId: candidate.courseId, context: assistantContext });
+  const observedActivity = async (token: string, courseId: string) => {
+    const response = await invoke(progressHandler, "GET", token);
+    assertStatus(response, 200, "member activity read");
+    const row = response.body.courseStates.find((state: {courseId: string}) => state.courseId === courseId);
+    return row ? row.activityVersion : "none";
+  };
+  const existingSelection = await invoke(assistantHandler, "POST", ordinaryUser.token, { action: "use-existing-course", planningMessageId: goalPlan.body.messageId, courseId: candidate.courseId, activityVersion:await observedActivity(ordinaryUser.token,candidate.courseId), context: assistantContext });
   assertStatus(existingSelection, 200, "explicit existing Course selection");
   assert.equal(existingSelection.body.courseId, candidate.courseId, "existing Course identity must be reused regardless of advisory match level");
   const personalAfterExisting = await server.from("courses").select("id").eq("course_type", "personal");
@@ -502,6 +508,7 @@ try {
   assertStatus(await invoke(progressHandler, "PUT", adminUser.token, { ...progressBody, userId: adminUser.user.id }), 400, "empty reading denial");
   const joined = await invoke(progressHandler, "POST", adminUser.token, {
     action: "activate-course", courseId: progressBody.courseId, expectedUserId: adminUser.user.id,
+    activityVersion: await observedActivity(adminUser.token,progressBody.courseId),
   });
   assertStatus(joined, 200, "join published course");
   assert.equal(joined.body.state.userId, adminUser.user.id);
