@@ -47,7 +47,7 @@ export const assignmentPlugin: AssistantPlugin = {
           title,
           ...(typeof output.attemptNumber === "number" ? { detail: `第 ${output.attemptNumber} 次提交` } : typeof output.attemptId === "string" ? { detail: `提交编号 ${output.attemptId.slice(0, 8)}` } : {}),
           ...(typeof output.attemptId === "string" ? { attemptId: output.attemptId } : {}),
-          ...(status === "submitted" && output.evaluatorKind === "ai" ? { evaluationPending: true } : {}),
+          ...(status === "submitted" && output.evaluatorKind === "ai" && output.duplicate === false ? { evaluationPending: true } : {}),
           ...(card ? { card } : {})
         };
       }

@@ -41,7 +41,7 @@ function withoutSnapshot(stored: Row) {
 async function reviewAttemptResponse(value: unknown) {
   const raw=objectRow(value);
   if(!raw)return null;
-  const {practiceInputs:_,...stored}=raw;
+  const {practiceInputs:_,requestedEvaluator:__,...stored}=raw;
   if (stored.kind !== "workflow" || stored.workflowSnapshot == null) return stored;
   const snapshot = objectRow(stored.workflowSnapshot);
   if (!snapshot) return withoutSnapshot(stored);
@@ -231,6 +231,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       const performance=resultId===undefined ? latestResultByAttempt.get(text(attempt,"id")) :
         resultRows.find(row=>text(row,"attempt_id")===attemptId && text(row,"id")===resultId);
       if(resultId!==undefined && !performance){json(response,200,{result:null,history,summary,action});return}
+      const {requestedEvaluator:_,...attemptResponse} = (attempt.response ?? {}) as Row;
       let snapshot;
       if(attemptId){
         const address=new URLSearchParams();
@@ -250,13 +251,12 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
           location.positions=matches;location.chapterNumber=matches[0].chapterNumber;
         }
         const original=await ownerPracticeBrief(user.id,{...attempt,course_id:learnerCourseId,assignment_id:assignmentId});
-        snapshot={attemptId,attemptNumber:Number(attempt.attempt_number),response:attempt.response,
+        snapshot={attemptId,attemptNumber:Number(attempt.attempt_number),response:attemptResponse,
           ...(original?{original}:{}),
           submittedAt:text(attempt,"submitted_at"),withdrawnAt:attempt.withdrawn_at,location,
           ...(attempt.action_run_id?{actionRunId:attempt.action_run_id}:{})};
       }
       if (!performance) { json(response,200,{result:null,history,summary,action,...(snapshot?{snapshot}:{})}); return; }
-      const attemptResponse = (attempt.response ?? {}) as Row;
       const attachmentIds = Array.isArray(attemptResponse.attachmentSourceIds)
         ? attemptResponse.attachmentSourceIds.filter((id): id is string => typeof id === "string")
         : [];
@@ -269,7 +269,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
         attemptId:text(attempt,"id"),attemptNumber:Number(attempt.attempt_number),resultId:text(performance,"id"),
         outcome:text(performance,"outcome"),accepted:text(performance,"outcome")==="passed",feedback:performance.feedback,
         evaluatorKind:text(performance,"evaluator_kind"),evaluatedAt:text(performance,"evaluated_at"),
-        response:attempt.response,attachments:attachments.map(row => ({ id: text(row, "id"), title: text(row, "title") })),
+        response:attemptResponse,attachments:attachments.map(row => ({ id: text(row, "id"), title: text(row, "title") })),
         ...(evaluation ? { evaluation } : {})
       }}); return;
     }

@@ -285,6 +285,9 @@ export function practiceOutcomeView(input: {
       detail: comment ?? practiceFeedbackText(input.feedbackCode, input.outcome)
     };
   }
+  if (ai && input.evaluationStatus === "not_started") {
+    return { tone: "pending", label: "待开始 AI 评价", detail: "提交已保存，尚未收到评价记录。" };
+  }
   if (ai && input.evaluationStatus === "handed_off") {
     return { tone: "handed_off", label: "已改交老师", detail: practiceFeedbackText("ai_evaluation_handed_off", input.outcome) };
   }

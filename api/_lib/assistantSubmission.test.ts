@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { assignmentPlugin } from "./plugins/assignment.js";
 import { AssistantPracticeTurn } from "./assistantPracticeTurn.js";
 import { planCPreview } from "./planCPreview.js";
 import { submitAssignmentFromAssistant } from "./assistantSubmission.js";
@@ -81,7 +82,12 @@ describe("assistant submission boundary", () => {
     expect(result).toMatchObject({ status: "submitted", attemptId: "attempt", duplicate: false });
     expect(rpc).toHaveBeenCalledWith("record_conversation_assignment_attempt", expect.objectContaining({
       p_learner_user_id: "learner", p_revision: "edition-1", p_idempotency_key: "assistant-turn-task",
-      p_response: expect.objectContaining({ submissionMode: "conversation" })
+      p_response: expect.objectContaining({ submissionMode: "conversation", requestedEvaluator: "teacher" })
     }));
+    const write = assignmentPlugin.writes!.submitAssignment;
+    const pending = { ...result, evaluatorKind: "ai" };
+    expect(write.result(pending).evaluationPending).toBe(true);
+    expect(write.result({ ...pending, duplicate: true })).not.toHaveProperty("evaluationPending");
+    expect(write.result(result)).not.toHaveProperty("evaluationPending");
   });
 });

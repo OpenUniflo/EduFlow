@@ -35,6 +35,27 @@ type Command={
   response?:unknown;evaluator?:unknown;practiceInputs?:unknown;practiceRun?:unknown;
 };
 
+// A later assessment or handoff changes the displayed result, never the
+// learner's original choice. Legacy automatic grading proves no such choice.
+async function originalEvaluator(client:SupabaseClient,actor:string,body:Command,
+  attemptId:string,response:Row,latest:Row):Promise<"teacher"|"ai"|undefined> {
+  const selected=response.requestedEvaluator;
+  if(response.kind==="workflow")return selected===undefined || selected==="teacher" ? "teacher" : undefined;
+  if(selected!==undefined)return selected==="teacher" || selected==="ai" ? selected : undefined;
+  let first:Row|null=latest;
+  if(latest.version!==1){
+    const result=await client.from("performance_results").select("outcome,evaluator_kind,feedback")
+      .eq("attempt_id",attemptId).eq("version",1).eq("user_id",actor)
+      .eq("course_id",body.courseId).eq("assignment_id",body.assignmentId).maybeSingle();
+    first=dataOrThrow(result.data as Row|null,result.error,"Original submission evaluator");
+  }
+  if(!first || first.outcome!=="pending")return;
+  const candidate=first.evaluator_kind==="manual" ? "teacher" : first.evaluator_kind==="ai" ? "ai" : undefined;
+  const feedback=first.feedback as Row|null;
+  if([feedback?.requestedEvaluator,feedback?.evaluator].some(hint=>hint!==undefined && hint!==candidate))return;
+  return candidate;
+}
+
 /** Panel and assistant share authorization, replay, start and the final write.
  * The adapter may format a text response only after resolving the real task. */
 export async function executePractice(client:SupabaseClient,actor:string,body:Command,
@@ -42,6 +63,14 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   requirePracticeAccount(actor,body.expectedUserId);
   const liveCourse=await requirePublishedCourse(client, body.courseId);
   const personal=liveCourse.course_type==="personal";
+  const evaluator=body.evaluator??"teacher";
+  if(evaluator!=="teacher" && evaluator!=="ai")
+    throw new ApiError(400,"invalid_evaluator","请选择教师或 AI 评估者。");
+  if(usesBrowserAI() && evaluator==="ai")
+    throw new ApiError(410,"CLOUD_EVALUATION_DISABLED","私人模型仅提供建议，请提交给教师批阅。");
+  if(body.response && typeof body.response==="object" &&
+      ("requestedEvaluator" in body.response || "evaluator" in body.response))
+    throw new ApiError(400,"invalid_assignment_response","请在提交选项中选择评估者。");
   const resultContext=(releaseId:string,templateId:string,inputs:Record<string,string>)=>({
     owner:actor,task:{courseId:body.courseId,id:body.assignmentId,workflowTemplateId:templateId},
     releaseId,inputs,bindings:body.practiceRun,
@@ -73,8 +102,12 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
         const issued=personal ? undefined : await learnerEdition(client,actor,body.courseId);
         historyOnly=personal ? !original.personalCurrent : original.revision!==(issued?.revision??liveCourse.revision);
       }
-      const result = await client.from('performance_results').select('id,outcome,feedback,evaluated_at,evaluator_kind').eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).single();
+      const result = await client.from('performance_results').select('id,version,outcome,feedback,evaluated_at,evaluator_kind')
+        .eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).maybeSingle();
       const persisted = dataOrThrow(result.data, result.error, 'Saved Action result');
+      const original=persisted && await originalEvaluator(client,actor,body,saved.id,saved.response,persisted);
+      if(!original)throw new ApiError(409,"assignment_evaluator_unverified","原提交的评估者无法核实，请在学习记录中查看原回执。");
+      if(original!==evaluator)throw new ApiError(409,"assignment_idempotency_conflict",practiceConflict.key);
       // A lost reply may be recovered after reissue. Do not treat that read
       // as a submission or an evaluation request against the replacement task.
       if(historyOnly)return {historyOnly:true,status:"history_only",duplicate:true,attemptId:saved.id,resultId:persisted.id};
@@ -177,9 +210,6 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
       : new ApiError(409,"assignment_not_started",practiceConflict.start);
   }
   if (submission.kind === "code" && !submission.code?.trim()) throw new ApiError(400, "file_content_required", "请提交实际代码。");
-  if(usesBrowserAI()&&body.evaluator==="ai")
-    throw new ApiError(410,"CLOUD_EVALUATION_DISABLED","私人模型仅提供建议，请提交给教师批阅。");
-  const evaluator: "teacher" | "ai" = body.evaluator === "ai" ? "ai" : "teacher";
   if (evaluator === "ai") {
     if (workflowAssignment) throw new ApiError(422, "ai_evaluation_unsupported_submission", "工作流提交需要老师验收，不能使用 AI 评估者。");
     const criteria = Array.isArray(assignment.acceptance_criteria)
@@ -249,7 +279,12 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
       persistedSubmission = { ...response, workflowSnapshot: await freezeAssignmentWorkflow(server, actor, body.courseId, body.assignmentId, templateId, response.runId) };
     }
   }
-  const responseFields = { p_idempotency_key: body.idempotencyKey, p_response: { ...persistedSubmission,...(Object.keys(practiceInputs).length?{practiceInputs}:{}), submissionMode: "conversation" } };
+  // The existing transaction compares the complete response under its lock.
+  // Workflow delivery is teacher-only and retains its strict disclosure schema.
+  const responseFields = { p_idempotency_key: body.idempotencyKey, p_response: {
+    ...persistedSubmission,...(Object.keys(practiceInputs).length?{practiceInputs}:{}), submissionMode: "conversation",
+    ...(submission.kind==="workflow" ? {} : {requestedEvaluator:evaluator}),
+  } };
   const assignmentIdentity = { p_learner_user_id: actor, p_course_id: body.courseId, p_assignment_id: body.assignmentId };
   const submissionCommand=actionRun ? 'record_conversation_action_assignment_attempt' : 'record_conversation_assignment_attempt';
   const recorded = browserReview

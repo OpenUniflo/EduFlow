@@ -418,7 +418,6 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const snapshotRef = useRef<HTMLDivElement | null>(null);
   const startPromiseRef = useRef<Promise<void> | null>(null);
   const evaluationToken = useRef(0);
-  const evaluationStartedFor = useRef<string | null>(null);
   const { key: draftKey, prefix, legacy } = practiceDraftAddress({
     account: session.userId, course: courseId, task: assignmentId, revision: runtime?.revision,
     action: actionRunId, versioned: coursePreviewEnabled && !browserFirstRelease,
@@ -427,6 +426,21 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const [storageError, setStorageError] = useState("");
   const [restoredDraft, setRestoredDraft] = useState<PracticeDraft>(emptyDraft);
   const historySummary = useMemo(() => summarizeAssignmentAttempts(attemptHistory), [attemptHistory]);
+
+  // Reading an existing receipt never starts a new assessment. Poll only an
+  // assessment already in flight. An unclaimed request can be started explicitly.
+  function showSavedResult(value: LoadedResult | null, justRequested = false) {
+    setResult(value);
+    setEvaluationPhase("idle");
+    setEvaluationError("");
+    if (requestedAttemptId || browserAI || value?.outcome !== "pending" || value.evaluatorKind !== "ai") return;
+    setEvaluator("ai");
+    if (value.evaluation?.status === "failed") {
+      setEvaluationPhase("failed");
+      setEvaluationError(evaluationFailureCopy(value.evaluation.errorCode));
+    } else if (value.evaluation?.status === "handed_off") setEvaluationPhase("handed_off");
+    else if (value.evaluation?.status === "running" || justRequested) setEvaluationPhase("evaluating");
+  }
 
   useEffect(() => {
     if (browserFirstRelease && navigator.onLine) void refreshLearnerState(session.userId).catch(() => undefined);
@@ -455,7 +469,6 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     let live = true;
     setResultLoaded(false); setResultError(""); setResult(null); setAttemptHistory([]); setLatestAttemptNumber(undefined);
     setEvaluationPhase("idle"); setEvaluationError(""); setEvaluationElapsed(0);
-    evaluationStartedFor.current = null;
     void applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId)
       .then((data) => {
         const {result:value,history}=data;
@@ -467,13 +480,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         if (attemptNumber) setLatestAttemptNumber(attemptNumber);
         else if (historyNumber) setLatestAttemptNumber(historyNumber);
         const loaded = value && value.attemptId !== repeatAttemptId ? value as LoadedResult : null;
-        setResult(loaded);
-        if (!requestedAttemptId && !browserAI && (loaded?.feedback?.evaluator === "ai" || loaded?.feedback?.requestedEvaluator === "ai")) {
-          setEvaluator("ai");
-          if (loaded.evaluation?.status === "failed") { setEvaluationPhase("failed"); setEvaluationError(evaluationFailureCopy(loaded.evaluation.errorCode)); }
-          else if (loaded.evaluation?.status === "handed_off") setEvaluationPhase("handed_off");
-          else if (loaded.outcome === "pending") setEvaluationPhase("evaluating");
-        }
+        showSavedResult(loaded);
       })
       .catch(() => { if (live) setResultError("已保存的实践任务结果暂时无法读取，请重试。"); })
       .finally(() => { if (live) setResultLoaded(true); });
@@ -481,24 +488,26 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   }, [courseId, assignmentId, actionRunId, repeatAttemptId, requestedAttemptId]);
 
   useEffect(() => {
+    let live = true;
     function onWriteResult(event: Event) {
-      const detail = (event as CustomEvent<{ card?: { courseId?: string; assignmentId?: string } }>).detail ?? {};
+      const detail = (event as CustomEvent<{ evaluationPending?: boolean; attemptId?: string; card?: { courseId?: string; assignmentId?: string } }>).detail ?? {};
       const card = detail.card;
       if (card?.courseId && card.courseId !== courseId) return;
       if (card?.assignmentId && card.assignmentId !== assignmentId) return;
       void applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId)
         .then((loaded) => {
+          if (!live) return;
           const historyItems = loaded.history ?? [];
           applyOwnedHistory(loaded);
-          setResult((loaded.result as LoadedResult | null) ?? null);
+          showSavedResult(loaded.result ?? null, detail.evaluationPending && detail.attemptId === loaded.result?.attemptId);
           const historyNumber = historyItems.reduce((maximum, item) => Math.max(maximum, item.attemptNumber), 0);
           setLatestAttemptNumber(loaded.result?.attemptNumber ?? (historyNumber || undefined));
-          if (!loaded.result) { setEvaluationPhase("idle"); setEvaluationError(""); setNextStep(null); }
+          if (!loaded.result) setNextStep(null);
         })
         .catch(() => undefined);
     }
     window.addEventListener("eduflow:write-result", onWriteResult);
-    return () => window.removeEventListener("eduflow:write-result", onWriteResult);
+    return () => { live = false; window.removeEventListener("eduflow:write-result", onWriteResult); };
   }, [actionRunId, assignmentId, courseId, requestedAttemptId]);
 
   useEffect(() => {
@@ -548,16 +557,6 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     passedNotified.current = result.attemptId;
     onResultPassed?.(result.attemptId);
   }, [onResultPassed, result?.attemptId, result?.outcome]);
-
-  useEffect(() => {
-    if (requestedAttemptId || browserAI || !result || result.outcome !== "pending") return;
-    const feedback = result.feedback;
-    if (feedback?.evaluator !== "ai" && feedback?.requestedEvaluator !== "ai") return;
-    if (evaluationPhase === "failed" || evaluationPhase === "handed_off") return;
-    if (evaluationStartedFor.current === result.attemptId) return;
-    evaluationStartedFor.current = result.attemptId;
-    void runEvaluation(result.attemptId);
-  }, [evaluationPhase, result?.attemptId, result?.outcome, result?.evaluation?.status, result?.feedback?.evaluator, result?.feedback?.requestedEvaluator]);
 
   useEffect(() => {
     let active = true;
@@ -977,6 +976,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         resultId: submitted.resultId, outcome: submitted.outcome,
         ...(submitted.evaluatorKind ? { evaluatorKind: submitted.evaluatorKind } : {})
       }, ...current.filter((item) => item.attemptId !== submitted.attemptId)]);
+      const beginEvaluation = submitted.duplicate === false && submissionEvaluator === "ai" &&
+        submitted.outcome === "pending" && submitted.evaluatorKind === "ai";
       const loaded: LoadedResult = {
         ...submitted,
         attemptNumber: nextAttemptNumber,
@@ -986,16 +987,19 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         evaluatedAt: submitted.evaluatedAt,
         response: submitted.response ?? payload,
         attachments: [],
-        ...(submissionEvaluator === "ai" ? { evaluation: { status: "running" } } : {})
       };
-      evaluationStartedFor.current = submissionEvaluator === "ai" ? submitted.attemptId : null;
-      setResult(loaded);
+      if (submitted.duplicate && submitted.outcome === "pending" && submitted.evaluatorKind === "ai") {
+        const receipt = await applicationServices.learnerStateService
+          .getAssignmentResult(courseId, assignmentId, actionRunId, submitted.attemptId).catch(() => null);
+        if (!liveEditor.current) return;
+        if (receipt?.result?.attemptId === submitted.attemptId) Object.assign(loaded, receipt.result);
+      }
+      showSavedResult(loaded, beginEvaluation);
       setRevisionBase(null);
       setEditingAttemptNumber(undefined);
       setConfirming(false);
-      setEvaluationPhase(submissionEvaluator === "ai" ? "evaluating" : "idle");
       await refreshLearnerState(session.userId).catch(() => undefined);
-      if (liveEditor.current && submissionEvaluator === "ai") await runEvaluation(submitted.attemptId);
+      if (liveEditor.current && beginEvaluation) await runEvaluation(submitted.attemptId);
     } catch (submitError) {
       recordConflict(submitError);
       setError(submitError instanceof Error ? submitError.message : "提交失败，未确认保存结果。请检查网络后重试。");
@@ -1010,10 +1014,10 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
       const loaded = await applicationServices.learnerStateService.getAssignmentResult(courseId, assignmentId, actionRunId, requestedAttemptId);
       const historyItems = loaded.history ?? [];
       applyOwnedHistory(loaded);
-      setResult((loaded.result as LoadedResult | null) ?? null);
+      showSavedResult(loaded.result ?? null);
       const historyNumber = historyItems.reduce((maximum, item) => Math.max(maximum, item.attemptNumber), 0);
       setLatestAttemptNumber(loaded.result?.attemptNumber ?? (historyNumber || undefined));
-      if (!loaded.result) { setEvaluationPhase("idle"); setNextStep(null); }
+      if (!loaded.result) setNextStep(null);
       await refreshLearnerState(session.userId).catch(() => undefined);
     } catch (withdrawError) {
       setError(withdrawError instanceof Error ? withdrawError.message : "这次提交暂时无法撤回，请稍后重试。");
@@ -1393,10 +1397,13 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const aiEvaluator = feedback?.evaluator === "ai" || feedback?.evaluatorKind === "ai" || result?.evaluatorKind === "ai";
   const criteria = assignmentReviewCriteria(feedback);
   const passedCriteria = criteria.filter((criterion) => criterion.passed).length;
-  const evaluationFailed = evaluationPhase === "failed" || result?.evaluation?.status === "failed";
+  const evaluationFailed = evaluationPhase === "failed" || (evaluationPhase === "idle" && result?.evaluation?.status === "failed");
   const evaluationHandedOff = evaluationPhase === "handed_off" || result?.evaluation?.status === "handed_off";
-  const evaluationRunning = Boolean(result && result.outcome === "pending" && aiEvaluator && !evaluationFailed && !evaluationHandedOff);
-  const evaluationStatus = evaluationFailed ? "failed" : evaluationHandedOff ? "handed_off" : result?.evaluation?.status;
+  const evaluationRunning = evaluationPhase === "evaluating";
+  const awaitingEvaluation = result?.outcome === "pending" && result.evaluatorKind === "ai" &&
+    !evaluationFailed && !evaluationHandedOff && !evaluationRunning && !result.evaluation;
+  const evaluationStatus = evaluationFailed ? "failed" : evaluationHandedOff ? "handed_off" :
+    awaitingEvaluation ? "not_started" : evaluationRunning ? "running" : result?.evaluation?.status;
   const resultView = result ? practiceOutcomeView({
     outcome: result.outcome,
     accepted: result.accepted,
@@ -1468,10 +1475,10 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         <p>AI 评估者正在逐条核对验收标准。你可以先离开，结果会保存在这次提交里，回来即可查看。</p>
       </div>
     </ObjectShellSection> : null}
-    {evaluationFailed ? <ObjectShellSection icon={<AlertTriangle size={15} />} title="评价暂时不可用" description="提交已保留">
-      <p className="ef-practice-feedback">{evaluationError || "AI 评估者暂时无法完成评价，本次提交仍然保留。"}</p>
+    {!browserAI && !requestedAttemptId && (evaluationFailed || awaitingEvaluation) ? <ObjectShellSection icon={<AlertTriangle size={15} />} title={awaitingEvaluation ? "待开始 AI 评价" : "评价暂时不可用"} description="提交已保留">
+      <p className="ef-practice-feedback">{evaluationError || (awaitingEvaluation ? "尚未收到评价记录，可以开始评价或改交老师。" : "AI 评估者暂时无法完成评价，本次提交仍然保留。")}</p>
       <div className="ef-practice-result-actions">
-        <Button variant="primary" size="32" icon={<RefreshCw size={14} />} loading={busy} onClick={() => void runEvaluation(result!.attemptId)}>重试 AI 评价</Button>
+        <Button variant="primary" size="32" icon={<RefreshCw size={14} />} loading={busy} onClick={() => void runEvaluation(result!.attemptId)}>{awaitingEvaluation ? "开始 AI 评价" : "重试 AI 评价"}</Button>
         <Button variant="secondary" size="32" icon={<Send size={14} />} loading={busy} onClick={() => void handOffEvaluation()}>改交老师</Button>
       </div>
     </ObjectShellSection> : null}
@@ -1491,7 +1498,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         </article>)}
       </div>
     </ObjectShellSection> : null}
-    {!evaluationRunning && !evaluationFailed && !evaluationHandedOff ? <ObjectShellSection icon={<FileText size={15} />} title="反馈" description={evaluatedLabel}>
+    {!evaluationRunning && !evaluationFailed && !evaluationHandedOff && !awaitingEvaluation ? <ObjectShellSection icon={<FileText size={15} />} title="反馈" description={evaluatedLabel}>
       <p className="ef-practice-feedback">{resultView.detail}</p>
     </ObjectShellSection> : null}
     <div ref={snapshotRef}>

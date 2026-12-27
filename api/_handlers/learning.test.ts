@@ -12,6 +12,7 @@ import {requireMicroTeachingEligibility} from '../_lib/courseMembership.js';
 type Row = Record<string, unknown>;
 let tables: Record<string,Row[]>; let writes: string[];
 const preview = process.env.EDUFLOW_PLAN_C_PREVIEW === 'local';
+const browserAI = process.env.VITE_EDUFLOW_BROWSER_RUNTIME === 'true' || process.env.EDUFLOW_BROWSER_RUNTIME === '1';
 function unexpected(name: string): never { throw new Error('Unexpected RPC: ' + name); }
 function actionStart(name:string) {
   if (name==='start_practice') return {data:{id:'run',status:'in_progress'},error:null};
@@ -300,11 +301,16 @@ describe('Assignment API guard before all mutations', () => {
   });
   it('returns an exact saved conversation submission before checking an archived attachment without ActionRun',async()=>{
     tables.learning_attempts=[{id:'attempt',user_id:'learner',course_id:'course',assignment_id:'task',action_run_id:null,idempotency_key:'saved-key',response:{kind:'answer',text:'Response',attachmentSourceIds:['10000000-0000-4000-8000-000000000002'],submissionMode:'conversation'}}];
-    tables.performance_results=[{id:'result',attempt_id:'attempt',version:1,outcome:'pending',feedback:{message:'Saved manual result'}}];
+    tables.performance_results=[{id:'result',attempt_id:'attempt',version:1,outcome:'pending',evaluator_kind:'manual',feedback:{message:'Saved manual result'}}];
     const body={conversation:true,idempotencyKey:'saved-key',response:{kind:'answer',text:'Response',attachmentSourceIds:['10000000-0000-4000-8000-000000000002']}};
     expect(await call('submit-assignment',body)).toMatchObject({status:200,body:{duplicate:true,attemptId:'attempt',outcome:'pending'}});
     expect(writes).toEqual([]);
     expect((await call('submit-assignment',{...body,conversation:false})).status).toBe(200);
+    expect((await call('submit-assignment',{...body,evaluator:'teacher'})).status).toBe(200);
+    expect(await call('submit-assignment',{...body,evaluator:'ai'})).toMatchObject(browserAI
+      ? {status:410,body:{error:{code:'CLOUD_EVALUATION_DISABLED'}}}
+      : {status:409,body:{error:{code:'assignment_idempotency_conflict'}}});
+    expect((await call('submit-assignment',{...body,response:{...body.response,requestedEvaluator:'teacher'}})).status).toBe(400);
     tables.courses[0].revision='v2';
     tables.course_assignments=[];
     expect((await call('submit-assignment',{...body,courseRevision:'v2'})).status).toBe(409);
@@ -318,12 +324,27 @@ describe('Assignment API guard before all mutations', () => {
   });
   it('returns a saved Action response despite later execution changes without another write', async () => {
     tables.learning_attempts = [{ id: 'attempt', user_id: 'learner', course_id: 'course', assignment_id: 'task', action_run_id: 'run', idempotency_key: 'saved-key', response: { kind: 'answer', text: 'Response' } }];
-    tables.performance_results = [{ id: 'result', attempt_id: 'attempt', outcome: 'pending', feedback: { message: 'Saved review' } }];
+    const identity = {attempt_id:'attempt',user_id:'learner',course_id:'course',assignment_id:'task'};
+    tables.performance_results = [{ ...identity, id: 'result', version: 1, outcome: 'pending', evaluator_kind:'manual', feedback: { message: 'Saved review' } }];
     mocks.actionRun.mockRejectedValue(new Error('Action archived'));
     const result = await call('submit-assignment', { actionRunId: 'run', idempotencyKey: 'saved-key', response: { kind: 'answer', text: 'Response' } });
     expect(result).toMatchObject({ status: 200, body: { duplicate: true, attemptId: 'attempt', resultId: 'result' } });
     expect(writes).toEqual([]);
     expect((await call('submit-assignment', { actionRunId: 'other', idempotencyKey: 'saved-key', response: { kind: 'answer', text: 'Response' } })).status).toBe(409);
+    const body={actionRunId:'run',idempotencyKey:'saved-key',response:{kind:'answer',text:'Response'}};
+    // The final teacher review after a handoff does not change the original choice.
+    tables.performance_results[0].evaluator_kind='ai';
+    tables.performance_results.push({...identity,id:'final',version:2,outcome:'passed',evaluator_kind:'manual'});
+    expect(await call('submit-assignment',body)).toMatchObject({status:409,body:{error:{code:'assignment_idempotency_conflict'}}});
+    if(!browserAI)expect(await call('submit-assignment',{...body,evaluator:'ai'})).toMatchObject({
+      status:200,body:{duplicate:true,resultId:'final',outcome:'passed',evaluatorKind:'manual'},
+    });
+    tables.performance_results=[{...identity,id:'rule',version:1,outcome:'passed',evaluator_kind:'rule'}];
+    expect(await call('submit-assignment',body)).toMatchObject({status:409,body:{error:{code:'assignment_evaluator_unverified'}}});
+    tables.learning_attempts[0].response={...body.response,requestedEvaluator:'teacher'};
+    expect(await call('submit-assignment',body)).toMatchObject({status:200,body:{duplicate:true,resultId:'rule'}});
+    expect((await call('submit-assignment',{...body,evaluator:'ai'})).status).toBe(browserAI?410:409);
+    expect(writes).toEqual([]);
   });
   it('raises a verified Action target to practicing without resetting the accepted aggregate', async () => {
     tables.user_knowledge_states = [];
@@ -372,7 +393,7 @@ describe('Assignment API guard before all mutations', () => {
     mocks.server.mockReturnValue({from:query,rpc});
     const result=await call('submit-assignment',{idempotencyKey:'abcdefgh',evaluator:'ai',outcome:'passed',accepted:true,
       feedback:{code:'ai_evaluation_passed'},response:{kind:'answer',text:'只写了一半'}});
-    if (process.env.VITE_EDUFLOW_BROWSER_RUNTIME === 'true' || process.env.EDUFLOW_BROWSER_RUNTIME === '1') {
+    if (browserAI) {
       expect(result).toMatchObject({status:410,body:{error:{code:'CLOUD_EVALUATION_DISABLED'}}});
       expect(rpc).not.toHaveBeenCalled();
       expect(writes).toEqual([]);
@@ -381,6 +402,7 @@ describe('Assignment API guard before all mutations', () => {
     expect(result).toMatchObject({status:200,body:{outcome:'pending',accepted:false}});
     const args=(rpc.mock.calls.find(call=>call[0]==='record_conversation_assignment_attempt')?.[1]??{}) as Row;
     expect(args).toMatchObject({p_revision:'v1',p_outcome:'pending',p_evaluator_kind:'ai',p_feedback:{code:'ai_evaluation_pending',requestedEvaluator:'ai'}});
+    expect(args.p_response).toMatchObject({requestedEvaluator:'ai'});
     expect(args.p_response).not.toHaveProperty('outcome');
     expect(args.p_response).not.toHaveProperty('accepted');
   });
