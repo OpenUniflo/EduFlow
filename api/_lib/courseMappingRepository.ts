@@ -39,7 +39,6 @@ export class SupabaseCourseMappingRepository implements CourseMappingRepository 
     if (curriculumResult.error || !curriculumResult.data) throw new Error("Course mapping requires a Course curriculum");
     const currentOutcome = optionalText(courseResult.data, "target_outcome");
     const targetOutcome = input.targetOutcome?.trim() || currentOutcome?.trim();
-    if (!targetOutcome) throw new Error("Course mapping requires a persisted targetOutcome");
     const chapters = rows(chapterResult, "Chapter query");
     const lessons = rows(lessonResult, "Lesson query");
     const coverages = rows(coverageResult, "CurriculumCoverage query");

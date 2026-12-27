@@ -5,6 +5,8 @@ import { checkPracticeActionConflict } from "./practiceActionConflict.js";
 export function checkCourseGenerationError(error: { code?: string; message?: string; details?: string } | null) {
   if (!error) return;
   if (error.code === "42501") throw new ApiError(403, "course_mapping_forbidden", "课程归属或生成权限已变化，请重新核对。");
+  if (error.code === "22023" && error.message === "course_target_outcome_required")
+    throw new ApiError(422, "course_target_outcome_required", "请先填写课程目标，再生成实践任务。");
   if (error.code === "40001" && error.message === "course_generation_input_changed")
     throw new ApiError(409, "course_generation_input_changed", "课程或生成依据已变化，请刷新并重新生成。");
   checkPracticeActionConflict(error);

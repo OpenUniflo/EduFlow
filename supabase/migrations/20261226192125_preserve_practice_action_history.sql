@@ -484,9 +484,12 @@ begin
     select * into generation from public.knowledge_generation_runs
       where course_id=scope and status='completed' order by created_at desc,id desc limit 1 for share;
     if generation.owner_user_id is distinct from actor then raise insufficient_privilege; end if;
-    if mapping.generation_run_id is distinct from generation.id or nullif(btrim(mapping.target_outcome),'') is null
+    if mapping.generation_run_id is distinct from generation.id
       or course.generation_status not in ('curriculum-generated','ready') then
       raise serialization_failure using message='course_generation_input_changed';
+    end if;
+    if nullif(btrim(mapping.target_outcome),'') is null then
+      raise invalid_parameter_value using message='course_target_outcome_required';
     end if;
   else
     -- Replacing the curriculum would also cascade its historical outcomes.
