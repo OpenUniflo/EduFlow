@@ -17,7 +17,6 @@ P2-create-and-lifecycle api/_handlers/courses.ts courses update 8b59811b01958127
 
 P2-edge-bindings api/_handlers/edge-actions.ts knowledge_edge_actions update 0b66f0e532196b822b1030a739797ba113f6abdaa647e54f9e42241856a86dd7
 P2-edge-bindings api/_handlers/edge-actions.ts knowledge_edge_actions insert aed0f8fb4be13cf6fba578a80e5d6d3b0eac3866f894fbf765ec1602260fd4d5
-P2-edge-bindings api/_handlers/edge-actions.ts course_action_bindings upsert 49e07d115b207e8b1f63ffc107a40643e1e6fac940474d9e29aa5bc8dfe6352a
 
 capability-sources api/_handlers/evidence.ts knowledge_node_revision_embeddings upsert e86f7f07ca05040ad5d0ed0243802a2773515221a65d9403bee9cb4faa6bc652
 capability-sources api/_handlers/evidence.ts user_evidence_sources insert febc2c6f7258aa189790cf25ee7465c963c4241c679ac199d8948dcaa2eaf62e
