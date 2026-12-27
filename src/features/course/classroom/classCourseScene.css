@@ -314,6 +314,9 @@
   width: calc(100% - 88px);
   height: 50px;
 }
+.st-chapter-title-hit:has(+ .st-chapter-heading-controls button:nth-child(3)) {
+  width: calc(100% - 116px);
+}
 .st-canvas-chapter button.st-chapter-title-hit {
   border: 0;
   background: transparent;

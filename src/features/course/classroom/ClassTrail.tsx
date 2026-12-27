@@ -14,7 +14,7 @@ import { CourseRouteView } from "../immersive/CourseRouteView";
 import { buildWindingRoute } from "../immersive/courseTreeLayout";
 import type { ClassCourseMap } from "./courseMap";
 import { ChapterAdd, RouteTools } from "./ClassRouteTools";
-import type { ChapterActions } from "./ClassChapterTools";
+import { RemoveChapter, type ChapterActions } from "./ClassChapterTools";
 import type { courseStops } from "./courseStops";
 import type { EditorView } from "./editorView";
 import "./trail.css";
@@ -210,6 +210,8 @@ export function ClassTrail({
                             >
                               <Pencil />
                             </button>
+                            <RemoveChapter actions={actions} id={id}
+                              name={chapters.find(c=>c.chapterId===id)?.chapterTitle ?? "本章"}/>
                             <ChapterAdd
                               chapter={id}
                               label={

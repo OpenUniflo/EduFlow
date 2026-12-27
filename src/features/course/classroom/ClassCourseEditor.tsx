@@ -16,7 +16,7 @@ import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
 import { chapterScope } from "./chapterScope";
 import { pointLabel, practiceLabel, publicationLabel } from "./labels";
-import {planCoursePointRemoval} from "../authoring/pointRemoval";
+import {planCourseChapterRemoval,planCoursePointRemoval} from "../authoring/pointRemoval";
 import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
 import {Eye,Send,ArrowLeft,Workflow,FilePenLine,Info,Undo2,ClipboardCheck} from "lucide-react"
@@ -328,6 +328,19 @@ function Editor({
         dropBuffer(id);
         setParams(panelParams(params),{replace:true});
         open("");select("");selectTask("");
+      }
+    } catch(error) {fail((error as Error).message);}
+  }
+  async function removeChapter(id:string) {
+    if (busy || unsaved || preview) return;
+    try {
+      const plan=planCourseChapterRemoval(draft,runtime,id,map.relations??[]);
+      if(!window.confirm(plan.details.join("\n"))) return;
+      if(await commit(plan.draft)) {
+        const next=panelParams(params);
+        for(const key of ["anchor","station","position","chapter","lesson"])next.delete(key);
+        setParams(next,{replace:true});
+        open("");select("");selectTask("");chooseChapter("");connect("");setNameEdit(null);
       }
     } catch(error) {fail((error as Error).message);}
   }
@@ -886,6 +899,8 @@ function Editor({
                   if(await commit(updateDraftChapter(draft,id,{title})))setNameEdit(null);
                 },
                 addChapter: newChapter,
+                removeChapter: coursePreviewEnabled && owned.data?.learningPoints
+                  ? {disabled:busy || unsaved || !!nameEdit,apply:removeChapter} : undefined,
                 addNode: picker,
                 move, linkDraft, addConnection,
                 reorderChapter:(id,before)=>{

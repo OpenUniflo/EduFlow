@@ -3,7 +3,7 @@ import { restoreDraft } from "../authoring/restoreDraft";
 import { attachCopyPaths } from "../authoring/copyMicro";
 import { readingRequirement, setReadingRequirement } from "../authoring/readingRequirement";
 import {editCourseMicro} from "../authoring/microEdits";
-import {planCoursePointRemoval} from "../authoring/pointRemoval";
+import {planCourseChapterRemoval,planCoursePointRemoval} from "../authoring/pointRemoval";
 import { ArticleDraftForm } from "../authoring/ArticleDraftForm";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { upgradePinnedReference, type PointReference } from "../learningPoints/reference";
@@ -425,8 +425,19 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
 
   function deleteSelectedChapter() {
     if (!selectedChapter || !runtime || !effectiveBaseRuntime) return;
+    if(coursePreviewEnabled){
+      if(!draftState || draftState!==draftRef.current)return;
+      try {
+        const plan=planCourseChapterRemoval(draftState,runtime,selectedChapter.id,courseSkillTreeEdges);
+        if(window.confirm(plan.details.join("\n")) && updateAuthoringDraft(()=>plan.draft)){
+          setDrawerVisible(false);
+          setDesignActionNotice("已从课程草稿移除本章的安排，保留其他章节和历史提交。");
+        }
+      } catch(error){setDesignActionNotice((error as Error).message);}
+      return;
+    }
     const outcomeIds=effectiveBaseRuntime.chapterOutcomes.filter((outcome)=>outcome.chapterId===selectedChapter.id).map((outcome)=>outcome.id);
-    if(!coursePreviewEnabled && effectiveBaseRuntime.finalProjectOutcomeCompositions.some((composition)=>outcomeIds.includes(composition.outcomeId))){setDesignActionNotice("旧版项目仍在使用本章成果，暂时无法删除。");return;}
+    if(effectiveBaseRuntime.finalProjectOutcomeCompositions.some((composition)=>outcomeIds.includes(composition.outcomeId))){setDesignActionNotice("旧版项目仍在使用本章成果，暂时无法删除。");return;}
     const nodeIds=courseSkillTreeNodes.filter((node)=>node.chapterId===selectedChapter.id).map((node)=>node.id);
     if(!window.confirm(`删除“${selectedChapter.title}”？其中 ${nodeIds.length} 个学习点将移到“未分组”。原学习点会保留。`))return;
     updateAuthoringDraft((state)=>removeDraftChapter(state,selectedChapter.id,nodeIds));

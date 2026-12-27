@@ -38,6 +38,7 @@ export type MapEdit = {
   editName(id: string | null): void;
   renameChapter(id: string, title: string): void;
   addChapter(after?: string): void;
+  removeChapter?: import("./ClassChapterTools").ChapterActions["removeChapter"];
   reorderChapter(id: string, before: string): void;
   linkDraft(task: string, node: string): void;
   addNode(chapter: string, before?: string): void;

@@ -5,7 +5,7 @@ import {
   useState,
   type DragEvent,
 } from "react";
-import { GitBranch, GripVertical, Pencil, Plus } from "lucide-react";
+import { GitBranch, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import type { StageChapter } from "@/features/course/immersive/CourseImmersiveStage";
 import type { CourseMapNode } from "./courseMap";
 
@@ -15,6 +15,7 @@ export type ChapterActions = PositionActions & {
   addConnection(from:string,to:string):void;
   create(after?: string): void;
   editName(name: string | null): void;
+  removeChapter?: {disabled:boolean; apply(id:string):void};
   rename(from: string, to: string): void;
   reorder(from: string, to: string): void;
   naming: string | null;
@@ -24,6 +25,15 @@ export type ChapterActions = PositionActions & {
   linkTask(point: string, task: string): void;
   insertAt(chapter: string, anchor: HTMLElement): void;
 };
+
+export function RemoveChapter({actions,id,name}:{actions:ChapterActions;id:string;name:string}){
+  const remove=actions.removeChapter;
+  if(!remove)return null;
+  return <button type="button" disabled={remove.disabled} title="从课程移除章节"
+    aria-label={"从课程移除章节："+name} onClick={()=>remove.apply(id)}>
+    <Trash2 size={14}/>
+  </button>;
+}
 
 export type CardPoint = { id: string; x: number; y: number };
 const chapterMime = "application/x-course-chapter";
@@ -124,6 +134,7 @@ export function ChapterCanvasTools({
               >
                 <GripVertical size={16} />
               </button>
+              <RemoveChapter actions={actions} id={frame.id} name={name}/>
               <button
                 aria-label={"编辑章名：" + name}
                 title="编辑章名"

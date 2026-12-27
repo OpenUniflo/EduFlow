@@ -21,6 +21,8 @@ export type CourseAuthoringDraftState = {
   addedChapters: CurriculumChapter[];
   chapterUpdates: Record<string, Partial<Pick<CurriculumChapter, "title" | "description" | "outcome">>>;
   removedChapterIds: string[];
+  /** Explicitly withdrawn lesson placements. Legacy regrouping keeps its positions. */
+  removedPositionIds?: string[];
   chapterOrder: string[];
   addedKnowledgeNodeIds: Array<{ nodeId: string; chapterId: string }>;
   addedKnowledgeCandidates: DraftKnowledgeCandidate[];
@@ -118,6 +120,14 @@ export function addGeneratedMaterial(state: CourseAuthoringDraftState, material:
 export function addDraftChapter(state: CourseAuthoringDraftState, chapter: CurriculumChapter) { return state.addedChapters.some((item) => item.id === chapter.id) ? state : { ...state, addedChapters: [...state.addedChapters, chapter] }; }
 export function updateDraftChapter(state: CourseAuthoringDraftState, chapterId: string, changes: CourseAuthoringDraftState["chapterUpdates"][string]) { return { ...state, chapterUpdates: { ...state.chapterUpdates, [chapterId]: { ...state.chapterUpdates[chapterId], ...changes } } }; }
 export function reorderDraftChapter(state: CourseAuthoringDraftState, orderedIds: string[]) { return { ...state, chapterOrder: unique(orderedIds) }; }
+export function withoutChapterHeader(state:CourseAuthoringDraftState,chapterId:string) {
+  return {
+    ...state,
+    addedChapters:state.addedChapters.filter(chapter=>chapter.id!==chapterId),
+    chapterOrder:state.chapterOrder.filter(id=>id!==chapterId),
+    openChapterIds:state.openChapterIds?.filter(id=>id!==chapterId),
+  };
+}
 export function removeDraftChapter(state: CourseAuthoringDraftState, chapterId: string, nodeIds: string[] = []) {
   const displaced = new Set([
     ...nodeIds,
@@ -126,12 +136,9 @@ export function removeDraftChapter(state: CourseAuthoringDraftState, chapterId: 
     ...Object.entries(state.knowledgeChapterOverrides).filter(([,id])=>id===chapterId).map(([node])=>node),
   ]);
   return {
-    ...state,
-    addedChapters:state.addedChapters.filter(chapter=>chapter.id!==chapterId),
+    ...withoutChapterHeader(state,chapterId),
     removedChapterIds:state.addedChapters.some(chapter=>chapter.id===chapterId)
       ? state.removedChapterIds : unique([...state.removedChapterIds,chapterId]),
-    chapterOrder:state.chapterOrder.filter(id=>id!==chapterId),
-    openChapterIds:state.openChapterIds?.filter(id=>id!==chapterId),
     addedKnowledgeCandidates:state.addedKnowledgeCandidates.map(item=>displaced.has(item.id)
       ? {...item,chapterId:UNASSIGNED_CHAPTER_ID} : item),
     addedKnowledgeNodeIds:state.addedKnowledgeNodeIds.map(item=>displaced.has(item.nodeId)
@@ -165,7 +172,7 @@ export function removeDraftDependency(state: CourseAuthoringDraftState, edgeId: 
 
 const chapterLessonId = (chapterId: string) => `authoring-lesson:${chapterId}`;
 function structuralRevision(state: CourseAuthoringDraftState) {
-  const structural = { addedChapters: state.addedChapters, chapterUpdates: state.chapterUpdates, removedChapterIds: state.removedChapterIds, chapterOrder: state.chapterOrder, addedKnowledgeNodeIds: state.addedKnowledgeNodeIds, addedKnowledgeCandidates: state.addedKnowledgeCandidates, removedKnowledgeNodeIds: state.removedKnowledgeNodeIds, knowledgeChapterOverrides: state.knowledgeChapterOverrides, addedDependencies: state.addedDependencies, removedDependencyIds: state.removedDependencyIds };
+  const structural = { addedChapters: state.addedChapters, chapterUpdates: state.chapterUpdates, removedChapterIds: state.removedChapterIds, removedPositionIds: state.removedPositionIds, chapterOrder: state.chapterOrder, addedKnowledgeNodeIds: state.addedKnowledgeNodeIds, addedKnowledgeCandidates: state.addedKnowledgeCandidates, removedKnowledgeNodeIds: state.removedKnowledgeNodeIds, knowledgeChapterOverrides: state.knowledgeChapterOverrides, addedDependencies: state.addedDependencies, removedDependencyIds: state.removedDependencyIds };
   let hash = 2166136261; for (const character of JSON.stringify(structural)) { hash ^= character.charCodeAt(0); hash = Math.imul(hash, 16777619); } return (hash >>> 0).toString(36);
 }
 
@@ -183,6 +190,12 @@ export function applyCourseAuthoringDraft(runtime: CourseRuntimeData, state: Cou
       const nodeId=materialTargets.get(link.nodeId);
       return nodeId ? {...link,nodeId} : link;
     })};
+  }
+  if(state.removedPositionIds?.length){
+    // Remove the exact positions before choosing the primary one to move. A
+    // surviving occurrence of the same point keeps its own lesson and role.
+    const withdrawn=new Set(state.removedPositionIds);
+    runtime={...runtime,curriculumCoverages:runtime.curriculumCoverages.filter(c=>!withdrawn.has(c.id))};
   }
   const removedChapterIds = new Set(state.removedChapterIds);
   let chapters = [...runtime.chapters.filter((chapter) => !removedChapterIds.has(chapter.id)), ...state.addedChapters.filter((chapter) => !removedChapterIds.has(chapter.id) && !runtime.chapters.some((base) => base.id === chapter.id))].map((chapter) => ({ ...chapter, ...state.chapterUpdates[chapter.id] }));
