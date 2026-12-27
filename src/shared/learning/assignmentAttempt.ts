@@ -76,6 +76,14 @@ export type AssignmentResponse = (
 
 export type PerformanceOutcome = "passed" | "failed" | "pending";
 
+export type HistoricalPracticeReceipt = {
+  historyOnly: true;
+  status: "history_only";
+  duplicate: true;
+  attemptId: string;
+  resultId: string;
+};
+
 export type AssignmentAttemptResult = {
   attemptId: string;
   resultId: string;

@@ -954,6 +954,11 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         courseId,assignmentId,payload,key,actionRunId,true,submissionEvaluator,assistantSessionId,inputs,execution,displayed
       ) : Promise.reject(new Error("课程已切换，请重新打开任务。")));
       if (!liveEditor.current) return;
+      if (submitted.historyOnly) {
+        navigate(practiceDestination({kind:"platform",courseId,assignmentId,actionRunId,
+          attemptId:submitted.attemptId,resultId:submitted.resultId}));
+        return;
+      }
       onSubmitted?.(submitted.attemptId);
       const nextAttemptNumber = submitted.attemptNumber;
       setLatestAttemptNumber(nextAttemptNumber);

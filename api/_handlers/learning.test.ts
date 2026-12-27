@@ -310,6 +310,10 @@ describe('Assignment API guard before all mutations', () => {
     expect((await call('submit-assignment',{...body,courseRevision:'v2'})).status).toBe(409);
     expect((await call('submit-assignment',{...body,courseRevision:undefined})).status).toBe(200);
     expect((await call('submit-assignment',body)).status).toBe(200);
+    tables.courses[0].course_type="personal";
+    expect((await call('submit-assignment',body)).body).toEqual({
+      historyOnly:true,status:"history_only",duplicate:true,attemptId:"attempt",resultId:"result",
+    });
     expect(writes).toEqual([]);
   });
   it('returns a saved Action response despite later execution changes without another write', async () => {

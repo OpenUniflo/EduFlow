@@ -3,7 +3,7 @@ import { requireSafeSubmission } from "./submissionPrivacy.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { ApiError } from "./http.js";
 import { parseAssignmentResponse } from "./assignmentEvaluator.js";
-import type { AssignmentResponse } from "../../src/shared/learning/assignmentAttempt.js";
+import type { AssignmentResponse, HistoricalPracticeReceipt } from "../../src/shared/learning/assignmentAttempt.js";
 
 type Row = Record<string, unknown>;
 
@@ -20,7 +20,8 @@ export type AssistantSubmissionInput = {
   idempotencyKey: string;
 };
 
-export type AssistantSubmissionResult = {
+export type AssistantSubmissionResult = HistoricalPracticeReceipt | {
+  historyOnly?:false;
   status: "accepted" | "needs_revision" | "submitted";
   attemptId: string;
   resultId: string;

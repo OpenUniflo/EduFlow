@@ -113,6 +113,7 @@ export const assignmentPlugin: AssistantPlugin = {
           ...(note ? { note } : {}), ...(resolvedLink ? { link: resolvedLink } : {}),
           ...(evaluator ? { evaluator } : {}), idempotencyKey
         });
+        if(submitted.historyOnly)return {...submitted,courseId:resolvedCourseId,assignmentId:resolvedAssignmentId};
         console.info(`assistant_submit attempt=${submitted.attemptId} status=${submitted.status} outcome=${submitted.outcome}`);
         return { ...submitted, courseId: resolvedCourseId, assignmentId: resolvedAssignmentId, attachmentCount: 0 };
       })

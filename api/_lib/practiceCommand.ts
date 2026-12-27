@@ -7,7 +7,7 @@ import {ApiError} from "./http.js";
 import {requirePublishedCourse} from "./courseMembership.js";
 import {freezeAssignmentWorkflow,freezeBrowserReferences} from "./assignmentWorkflowSnapshot.js";
 import {workflowDigest,workflowSecretProjection} from "./workflowV2Protocol.js";
-import {matchesPracticeReceipt} from "./practiceContext.js";
+import {practiceReceiptScope} from "./practiceContext.js";
 import {practiceConflict} from "../../src/shared/learning/practiceLifecycle.js";
 import {learnerEdition} from "./platformEdition.js";
 import { validatePlatformCases } from "./platformCaseResults.js";
@@ -64,13 +64,20 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
         (saved.response?.workflowSnapshot?.delivery==="definition" && body.practiceRun!==undefined) ||
         !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) ||
         !isDeepStrictEqual(parseAssignmentResponse(saved.response,true), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', practiceConflict.key);
-      if((personal || planCPreview() || body.courseRevision!==undefined) &&
-        !await matchesPracticeReceipt(actor,body.courseId,body.assignmentId,saved.id,{
-          revision:body.courseRevision,run:body.actionRunId,personal,
-        }))
-        throw new ApiError(409,"practice_terms_changed","原提交属于其他版本，请查看原记录或为当前任务重新提交。");
+      let historyOnly=false;
+      if (personal || planCPreview() || body.courseRevision!==undefined) {
+        const original=await practiceReceiptScope(actor,body.courseId,body.assignmentId,saved.id,{
+          revision:body.courseRevision,run:body.actionRunId,
+        });
+        if(!original)throw new ApiError(409,"practice_terms_changed","无法核对原提交，请查看原记录或为当前任务重新提交。");
+        const issued=personal ? undefined : await learnerEdition(client,actor,body.courseId);
+        historyOnly=personal ? !original.personalCurrent : original.revision!==(issued?.revision??liveCourse.revision);
+      }
       const result = await client.from('performance_results').select('id,outcome,feedback,evaluated_at,evaluator_kind').eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).single();
       const persisted = dataOrThrow(result.data, result.error, 'Saved Action result');
+      // A lost reply may be recovered after reissue. Do not treat that read
+      // as a submission or an evaluation request against the replacement task.
+      if(historyOnly)return {historyOnly:true,status:"history_only",duplicate:true,attemptId:saved.id,resultId:persisted.id};
       return { status: persisted.outcome === 'passed' ? 'accepted' : persisted.outcome === 'failed' ? 'needs_revision' : 'submitted', accepted: persisted.outcome === 'passed', attemptId: saved.id, attemptNumber:saved.attempt_number,submittedAt:saved.submitted_at,evaluatedAt:persisted.evaluated_at,evaluatorKind:persisted.evaluator_kind, resultId: persisted.id, outcome: persisted.outcome, duplicate: true, feedback: persisted.feedback, ...(saved.response?.kind === "workflow" ? { response: saved.response } : {}) };
     }
   }
