@@ -1,5 +1,5 @@
 import type { UIMessageChunk } from "ai";
-import type { AssistantCardRef } from "../../src/features/assistant/assistantCards.js";
+import { completedCardRef } from "../../src/features/assistant/assistantCards.js";
 import type { TimelinePart } from "./assistantTimeline.js";
 import { assistantToolProgressLabel } from "./toolProgress.js";
 import { normalizeFollowUps, type FollowUpSuggestion } from "./assistantSuggestions.js";
@@ -25,7 +25,6 @@ export function createAssistantUiTimeline(options: { writeTools?: Record<string,
   const recorder: { parts: TimelinePart[] } = { parts: [] };
   const textByPart = new Map<string, number>();
   const toolNameByCall = new Map<string, string>();
-  const toolInputByCall = new Map<string, unknown>();
   const followUps: FollowUpSuggestion[] = [];
 
   const transform = new TransformStream<UIMessageChunk, UIMessageChunk>({
@@ -48,7 +47,6 @@ export function createAssistantUiTimeline(options: { writeTools?: Record<string,
       if (chunk.type === "tool-input-available") {
         const toolName = String(chunk.toolName ?? "");
         toolNameByCall.set(chunk.toolCallId, toolName);
-        toolInputByCall.set(chunk.toolCallId, chunk.input);
         if (!PRESENTATION_TOOLS.has(toolName)) {
           const part: TimelinePart = { type: "data-tool-progress", data: { toolName, label: assistantToolProgressLabel(toolName) } };
           recorder.parts.push(part);
@@ -60,9 +58,7 @@ export function createAssistantUiTimeline(options: { writeTools?: Record<string,
       if (chunk.type === "tool-output-available") {
         const toolName = toolNameByCall.get(chunk.toolCallId) ?? "";
         if (toolName === "displayCard") {
-          const input = toolInputByCall.get(chunk.toolCallId);
-          const output = chunk.output && typeof chunk.output === "object" ? chunk.output as Row : {};
-          const card = (output.card ?? input) as AssistantCardRef | undefined;
+          const card = completedCardRef({ type: "tool-displayCard", output: chunk.output, preliminary: chunk.preliminary });
           if (card) recorder.parts.push({ type: "tool-displayCard", toolCallId: chunk.toolCallId, state: "output-available", input: card, output: { card } });
         }
         if (toolName === "suggestFollowUps") {

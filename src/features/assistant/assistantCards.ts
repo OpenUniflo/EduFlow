@@ -172,6 +172,23 @@ export function parseAssistantCardRef(value: unknown): AssistantCardRef | null {
   }
 }
 
+/** Only a final tool result identifies a displayed object. Older saved
+ * results can omit state, but nominations and skips never identify a card. */
+export function completedCardRef(part: unknown): AssistantCardRef | null {
+  if (!part || typeof part !== "object") return null;
+  const source = part as Record<string, unknown>;
+  if (source.type !== "tool-displayCard" || source.preliminary === true ||
+    (source.state !== undefined && source.state !== "output-available")) return null;
+  const output = source.output as Record<string, unknown> | undefined;
+  if (!output || typeof output !== "object" || "skipped" in output || output.shown === false) return null;
+  return parseAssistantCardRef(output.card);
+}
+
+export function hasReplyContent(part: unknown): boolean {
+  const source = part as { type?: unknown; text?: unknown } | undefined;
+  return source?.type === "text" ? typeof source.text === "string" && Boolean(source.text.trim()) : Boolean(completedCardRef(part));
+}
+
 export function isDisplayCardPartType(type: string): boolean {
   return type === "tool-displayCard" || type === "dynamic-tool";
 }

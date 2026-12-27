@@ -11,6 +11,7 @@ vi.mock('../../api/_lib/supabase.js', () => ({ createUserSupabase: mocks.client,
 vi.mock('../../api/_lib/env.js', () => ({ readLlmEnvironment: () => ({ llmModel: 'test-model', llmBaseUrl: 'https://test.invalid', llmApiKey: 'test-only' }) }));
 vi.mock('../../api/_lib/assistantTools.js', () => ({ createAssistantTools: mocks.tools, assistantPlugins: [], assistantWriteTools: {} }));
 import handler from '../../api/assistant';
+import { modelHistoryMessages, timelineContent } from '../../api/_lib/assistantTimeline';
 import { planCPreview } from '../../api/_lib/planCPreview';
 
 // This contract exercises hosted streaming, including when the surrounding
@@ -241,7 +242,9 @@ it('persists a failed row for a protocol leak without storing protocol text', as
   expect(model.doStreamCalls).toHaveLength(2);
   const assistant = records.filter((record) => record.role === 'assistant');
   expect(assistant).toHaveLength(1);
-  expect(assistant[0].content).toBe('');
+  expect(assistant[0].content).toBe('回复未完成');
+  expect(timelineContent(assistant[0])).toBe('');
+  expect(modelHistoryMessages(assistant[0])).toEqual([]);
   expect(assistant[0].parts).toEqual([{ type: 'data-failed', data: { reason: 'protocol' } }]);
 });
 
@@ -276,6 +279,8 @@ it('persists an empty final answer as one failed turn', async () => {
   expect(recorder.status()).toBe(200);
   const assistant = records.filter((record) => record.role === 'assistant');
   expect(assistant).toHaveLength(1);
+  expect(assistant[0].content).toBe('回复未完成');
+  expect(timelineContent(assistant[0])).toBe('');
   expect(assistant[0].parts).toEqual([{ type: 'data-failed', data: { reason: 'empty' } }]);
 });
 

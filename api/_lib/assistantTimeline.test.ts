@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insertAssistantRowOnce, isVisibleTimelineRow, modelHistoryMessages, persistedParts, timelineParts } from "./assistantTimeline";
+import { insertAssistantRowOnce, isVisibleTimelineRow, modelHistoryMessages, persistedParts, storedReplyContent, timelineContent, timelineParts } from "./assistantTimeline";
 
 type Row = Record<string, unknown>;
 
@@ -127,6 +127,24 @@ describe("assistant timeline persistence", () => {
     expect(serialized).not.toContain("此回复展示的卡片");
     expect(serialized).not.toContain("p1");
     expect(serialized).not.toContain("n1");
+
+    const task = { cardType: "evaluation", courseId: "c", assignmentId: "a" };
+    const selected = { ...task, attemptId: "one", resultId: "original" };
+    const card = (ref: object) => ({ type: "tool-displayCard", input: ref, output: { card: ref } });
+    const row = { role: "assistant", content: "原件", context_snapshot: selected, parts: [
+      card({ ...task, attemptId: "two" }),
+      card({ ...selected, resultId: "other" }),
+      { ...card(task), input: { ...task, attemptId: "two" } },
+      { ...card(task), input: selected },
+      card({ cardType: "knowledge", nodeId: "n" })
+    ] };
+    expect(timelineParts(row)).toMatchObject([{ output: { card: selected } }, { output: { card: { nodeId: "n" } } }]);
+    expect(modelHistoryMessages(row)[1].content).toHaveLength(2);
+    const onlyCards = { ...row, content: storedReplyContent("", row.parts) };
+    expect(onlyCards.content).toBe("卡片回复");
+    expect(timelineContent(onlyCards)).toBe("");
+    expect(JSON.stringify(modelHistoryMessages(onlyCards))).not.toContain("卡片回复");
+    expect(modelHistoryMessages(onlyCards)[1].content).toHaveLength(2);
   });
 
   it("removes a legacy card-history marker from text and model history", () => {

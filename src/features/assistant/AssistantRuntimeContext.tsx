@@ -1,3 +1,4 @@
+import { hasReplyContent } from "./assistantCards";
 import { browserAI } from "@/shared/browser/release";
 import { useBrowserAssistantRuntime } from "./browserAssistant";
 import { DefaultChatTransport, type UIMessage } from "ai";
@@ -130,10 +131,7 @@ function toLegacy(message: AssistantUIMessage, sessionId: string | null): Assist
 }
 
 function hasVisibleReply(message: AssistantUIMessage | undefined): boolean {
-  if (!message) return false;
-  return (message.parts ?? []).some((part) => (
-    (part.type === "text" && Boolean((part as { text?: string }).text?.trim())) || part.type === "tool-displayCard"
-  ));
+  return Boolean(message?.parts?.some(hasReplyContent));
 }
 
 export const ASSISTANT_REPLY_FAILURE = "回复没有完成，请重试。";
@@ -309,10 +307,8 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       }
       void reloadSessions().catch(() => undefined);
       const last = chatRef.current?.messages[chatRef.current.messages.length - 1];
-      const hasText = Boolean(last?.parts?.some((part) => part.type === "text" && (part as { text?: string }).text?.trim()));
-      const hasCard = Boolean(last?.parts?.some((part) => part.type === "tool-displayCard"));
       const failed = Boolean(last?.parts?.some((part) => part.type === "data-failed"));
-      if (!last || last.role !== "assistant" || failed || (!hasText && !hasCard)) {
+      if (!last || last.role !== "assistant" || failed || !hasVisibleReply(last)) {
         // The failed turn renders its own inline reason and retry control; a
         // second page-level banner would duplicate it.
         setManualError("");

@@ -1,3 +1,5 @@
+import { completedCardRef } from "./assistantCards.js";
+
 /**
  * A learner-stopped reply is persisted with the text and completed cards that
  * already existed. The stop marker lives in the existing `parts` JSON column,
@@ -24,15 +26,9 @@ export function appendStoppedMarker<T>(parts: readonly T[]): Array<T | StoppedMa
   return hasStoppedMarker(parts) ? [...parts] : [...parts, stoppedMarkerPart()];
 }
 
-type ReplyPart = { type?: unknown; output?: unknown };
-
 /** A completed display card is the only tool part that may be persisted. */
 export function completedCardCount(parts: readonly unknown[]): number {
-  return parts.filter((part): part is ReplyPart => {
-    if (!part || typeof part !== "object" || Array.isArray(part)) return false;
-    const source = part as ReplyPart;
-    return source.type === "tool-displayCard" && Boolean(source.output) && typeof source.output === "object";
-  }).length;
+  return parts.filter(completedCardRef).length;
 }
 
 /**

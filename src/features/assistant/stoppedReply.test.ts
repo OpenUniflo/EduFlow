@@ -6,7 +6,7 @@ const card = {
   toolCallId: "card-1",
   state: "output-available",
   input: { cardType: "micro", pathId: "p1" },
-  output: { card: { cardType: "micro", pathId: "p1" } }
+  output: { card: { cardType: "micro", pathId: "p1", knowledgeId: "n1" } }
 };
 
 describe("stopped reply persistence", () => {
@@ -31,6 +31,8 @@ describe("stopped reply persistence", () => {
 
   it("writes no assistant row when nothing was generated", () => {
     expect(canPersistStoppedReply("   ", [])).toBe(false);
+    expect(canPersistStoppedReply("", [{ ...card, output: { card: card.input } }])).toBe(false);
+    expect(canPersistStoppedReply("", [{ ...card, output: { skipped: "card_not_available" } }])).toBe(false);
     expect(stoppedReplyContent("   ", [])).toBe("");
   });
 });

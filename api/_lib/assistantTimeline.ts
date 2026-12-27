@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModelMessage, ToolCallPart, ToolResultPart } from "ai";
-import { cardHistoryLabel, parseAssistantCardRef, type AssistantCardRef } from "../../src/features/assistant/assistantCards.js";
+import { cardHistoryLabel, completedCardRef, parseAssistantCardRef, type AssistantCardRef } from "../../src/features/assistant/assistantCards.js";
 import { assistantToolProgressLabel } from "./toolProgress.js";
 import { normalizeFollowUps, type FollowUpSuggestion } from "./assistantSuggestions.js";
 import { hasAssistantProtocolLeak, stripCardHistoryMarkers, visibleAssistantContent, type AssistantHistoryRow } from "../../src/features/assistant/protocolGuard.js";
@@ -55,10 +55,23 @@ function followUpPart(part: Row): TimelineFollowUpPart | null {
   return items.length ? { type: "data-follow-ups", data: { items } } : null;
 }
 
-function isCardPart(part: unknown): part is TimelineCardPart {
-  if (!part || typeof part !== "object" || Array.isArray(part)) return false;
-  const source = part as Row;
-  return source.type === "tool-displayCard" && Boolean(source.output) && typeof source.output === "object" && Boolean((source.output as Row).card);
+/** Use this row's original selection for both the restored timeline and
+ * compact model history. A conflicting receipt cannot be retargeted. */
+function storedCard(part: unknown, context: unknown): AssistantCardRef | null {
+  let card = completedCardRef(part);
+  if (card?.cardType !== "evaluation") return card;
+  // Some successful legacy results kept the receipt ID only in the
+  // matching input. Never use an input without an actual card result.
+  if (!card.attemptId) {
+    const input = parseAssistantCardRef((part as Row).input);
+    if (input?.cardType === "evaluation" && input.courseId === card.courseId &&
+        input.assignmentId === card.assignmentId && input.attemptId) card = input;
+  }
+  const original = context as Row | null;
+  if (card.attemptId && original?.courseId === card.courseId && original.assignmentId === card.assignmentId &&
+    ((original.attemptId && original.attemptId !== card.attemptId) ||
+     (original.resultId && original.resultId !== card.resultId))) return null;
+  return card;
 }
 
 /** Persist only object references for a card part. Display data is rebuilt. */
@@ -108,8 +121,8 @@ export function persistedParts(parts: readonly unknown[]): TimelinePart[] {
     if (progress) { output.push(progress); continue; }
     const followUps = followUpPart(source);
     if (followUps) { output.push(followUps); continue; }
-    if (isCardPart(part)) {
-      const card = (source.output as Row).card as AssistantCardRef;
+    const card = completedCardRef(part);
+    if (card) {
       output.push({
         type: "tool-displayCard",
         toolCallId: String(source.toolCallId ?? crypto.randomUUID()),
@@ -120,6 +133,25 @@ export function persistedParts(parts: readonly unknown[]): TimelinePart[] {
     }
   }
   return output;
+}
+
+// The legacy content column cannot be empty. The ordered parts remain the
+// source for card-only or failed replies, so never replay this summary as prose.
+function replySummary(parts: readonly unknown[]) {
+  if (hasFailureMarker(parts)) return "回复未完成";
+  if (parts.some(completedCardRef)) return "卡片回复";
+  return "";
+}
+
+export function storedReplyContent(body: string, parts: readonly unknown[]) {
+  return body.trim() ? body : replySummary(parts);
+}
+
+export function timelineContent(row: Row) {
+  const body = visibleAssistantContent(row as unknown as AssistantHistoryRow);
+  if (row.role === "assistant" && Array.isArray(row.parts) && body === replySummary(row.parts) &&
+      !row.parts.some(part => part?.type === "text" && typeof part.text === "string" && part.text.trim())) return "";
+  return body;
 }
 
 /** API response parts: persisted parts, or a synthetic text part for legacy rows. */
@@ -175,22 +207,12 @@ export function timelineParts(row: Row): TimelinePart[] {
       if (progress) { parts.push(progress); continue; }
       const followUps = followUpPart(source);
       if (followUps) { parts.push(followUps); continue; }
-      if (isCardPart(part)) {
-        let card = (source.output as Row).card;
-        // Some older tool rows preserved the selected receipt only in the
-        // same card's input. Never borrow one from another turn or task.
-        const saved=parseAssistantCardRef(card);
-        if(saved?.cardType==="evaluation" && !saved.attemptId) {
-          const input=parseAssistantCardRef(source.input);
-          if(input?.cardType==="evaluation" && input.courseId===saved.courseId &&
-            input.assignmentId===saved.assignmentId && input.attemptId)card=input;
-        }
-        parts.push({ type: "tool-displayCard", toolCallId: String(source.toolCallId ?? ""), state: "output-available", input: card as AssistantCardRef, output: { card: card as AssistantCardRef } });
-      }
+      const card = storedCard(part, row.context_snapshot);
+      if (card) parts.push({ type: "tool-displayCard", toolCallId: String(source.toolCallId ?? ""), state: "output-available", input: card, output: { card } });
     }
     if (parts.length) return parts;
   }
-  return [{ type: "text", text: visibleAssistantContent(row as unknown as AssistantHistoryRow) }];
+  return [{ type: "text", text: timelineContent(row) }];
 }
 
 function historyToolCallId(row: Row, index: number): string {
@@ -205,9 +227,13 @@ function historyToolCallId(row: Row, index: number): string {
  */
 export function modelHistoryMessages(row: Row): ModelMessage[] {
   const role = String(row.role);
-  const content = stripCardHistoryMarkers(String(row.content ?? "")).trim();
+  const content = timelineContent(row);
   const parts = Array.isArray(row.parts) ? row.parts : [];
-  const cards = parts.filter(isCardPart).map((part) => part.output.card);
+  if (role === "assistant" && hasFailureMarker(parts)) return [];
+  const cards = parts.flatMap((part) => {
+    const card = storedCard(part, row.context_snapshot);
+    return card ? [card] : [];
+  });
   const writes = parts.flatMap((part) => {
     if (!part || typeof part !== "object" || (part as Row).type !== "data-write-result" || !(part as Row).data || typeof (part as Row).data !== "object") return [];
     const data = (part as Row).data as Row;

@@ -74,6 +74,19 @@ describe("assistant UI timeline keeps the actual order", () => {
       finish
     ]);
     expect(parts.map((part) => part.type)).toEqual(["text", "tool-displayCard", "text"]);
+
+    const task = { cardType: "evaluation", courseId: "c", assignmentId: "a" };
+    const accepted = { ...task, attemptId: "one", resultId: "original" };
+    const mixed = await run([
+      { type: "tool-input-available", toolName: "displayCard", toolCallId: "wrong", input: { ...task, attemptId: "two" } },
+      { type: "tool-output-available", toolCallId: "wrong", output: { skipped: "card_not_available" } },
+      { type: "tool-input-available", toolName: "displayCard", toolCallId: "right", input: task },
+      { type: "tool-output-available", toolCallId: "right", output: { card: accepted } },
+      { type: "tool-input-available", toolName: "displayCard", toolCallId: "missing", input: { cardType: "knowledge", nodeId: "n" } },
+      { type: "tool-output-available", toolCallId: "missing", output: { skipped: "card_lookup_failed" } },
+      finish
+    ]);
+    expect(mixed.parts).toEqual([{ type: "tool-displayCard", toolCallId: "right", state: "output-available", input: accepted, output: { card: accepted } }]);
   });
 
   it("keeps adjacent text blocks exactly as they were written", async () => {

@@ -1,4 +1,5 @@
 import { showSocialPreview } from "@/shared/browser/socialPreview";
+import { hasReplyContent } from "@/features/assistant/assistantCards";
 import { mentionDirectory } from "@/features/assistant/mentionDirectory";
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
 import { browserAI } from "@/shared/browser/release";
@@ -167,9 +168,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
   const lastStopped = Boolean(lastMessage?.metadata?.stopped);
   const awaitingReply = !sending && !lastStopped && messages.length > 0 && lastMessage?.role === "user";
   const lastFailed = lastMessage?.role === "assistant" && (lastMessage.parts ?? []).some((part) => part.type === "data-failed");
-  const emptyAssistant = !sending && !lastStopped && !lastFailed && lastMessage?.role === "assistant" && !(lastMessage.parts ?? []).some((part) => (
-    (part.type === "text" && Boolean((part as { text?: string }).text?.trim())) || part.type === "tool-displayCard"
-  ));
+  const emptyAssistant = !sending && !lastStopped && !lastFailed && lastMessage?.role === "assistant" && !(lastMessage.parts ?? []).some(hasReplyContent);
   // A persisted failed turn renders its own inline reason and retry control;
   // only a trailing user turn (no assistant row at all) uses the page banner.
   const visibleError = error || (awaitingReply ? ASSISTANT_NO_REPLY : emptyAssistant ? ASSISTANT_REPLY_FAILURE : "");

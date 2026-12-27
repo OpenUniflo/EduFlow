@@ -29,13 +29,13 @@ import { isGoalLanguageProviderUnavailable, resolveGoalLanguage } from "./_lib/g
 import { resolveGoalPlan } from "./_lib/goalPlanResolution.js";
 import { generateCourseCreatorProposal, isCourseCreatorProviderUnavailable } from "./_lib/courseCreatorProposal.js";
 import { workspaceAssistantAction } from "./_lib/workspaceConversation.js";
-import { filterModelHistoryRows, hasAssistantProtocolLeak, historyWithoutUnansweredTail, invalidReasonForRow, visibleAssistantContent } from "../src/features/assistant/protocolGuard.js";
+import { filterModelHistoryRows, hasAssistantProtocolLeak, historyWithoutUnansweredTail, invalidReasonForRow } from "../src/features/assistant/protocolGuard.js";
 import { createDisplayCardTool, type AssistantDisplayCardState } from "./_lib/assistantDisplayTool.js";
 import { buildAssistantLearnerFacts, learnerFactsPrompt, type LearnerFacts } from "./_lib/assistantLearnerFacts.js";
 import { cardCatalogPrompt } from "../src/features/assistant/componentCatalog.js";
 import { createProtocolGuardTransform, AssistantProtocolLeakError } from "./_lib/streamProtocolGuard.js";
-import { hasFailureMarker, insertAssistantRowOnce, isVisibleTimelineRow, modelHistoryMessages, persistedParts, timelineParts, failureReasonFromParts, touchSession, type TimelinePart } from "./_lib/assistantTimeline.js";
-import { appendStoppedMarker, canPersistStoppedReply, hasStoppedMarker, stoppedReplyContent } from "../src/features/assistant/stoppedReply.js";
+import { hasFailureMarker, insertAssistantRowOnce, isVisibleTimelineRow, modelHistoryMessages, persistedParts, storedReplyContent, timelineContent, timelineParts, failureReasonFromParts, touchSession, type TimelinePart } from "./_lib/assistantTimeline.js";
+import { appendStoppedMarker, canPersistStoppedReply, completedCardCount, hasStoppedMarker, stoppedReplyContent } from "../src/features/assistant/stoppedReply.js";
 import { decodeSessionCursor, encodeSessionCursor, escapeLikePattern, isCourseReferenceConflict, normalizeSessionId, normalizeSessionTitle, sessionListLimit } from "./_lib/assistantSessions.js";
 import { allowAssistantHistory, ASSISTANT_HOME_SOURCE, normalizeAssistantSessionSource, optionalAssistantSessionSource } from "../src/features/assistant/assistantSessionScope.js";
 import { readAssistantWorkflowContext } from "./_lib/assistantWorkflowContext.js";
@@ -121,7 +121,7 @@ function messageJson(row: Row) {
   const invalidReason = invalidReasonForRow(historyRow);
   return {
     id: String(row.id), sessionId: String(row.session_id), role: String(row.role),
-    content: visibleAssistantContent(historyRow),
+    content: timelineContent(historyRow),
     ...(invalidReason ? { invalidReason } : {}),
     messageKind: String(row.message_kind ?? "utterance"),
     ...(typeof row.dedupe_key === "string" && row.dedupe_key ? { dedupeKey: row.dedupe_key } : {}),
@@ -222,13 +222,14 @@ async function markUserMessageStopped(
 async function persistAssistantReplyOnce(
   client: Awaited<ReturnType<typeof createUserSupabase>>["client"],
   sessionId: string,
-  content: string,
+  body: string,
   context: AssistantContextSnapshot,
   parts: TimelinePart[],
   clientMessageId?: string,
   assistantMessageId?: string,
   replaceFailedMessageId?: string
 ) {
+  const content = storedReplyContent(body, parts);
   // A retry replaces the persisted failed turn instead of appending a second
   // answer (and never inserts a second user turn).
   if (replaceFailedMessageId) {
@@ -516,7 +517,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       const conversationRows = existingSessionId && await mayReplay(recent,existingSessionId,sources) ? recent : [];
       let resolved;
       try {
-        resolved = await resolveGoalPlan(client, { goalText, conversationContext: conversationRows.map((row) => ({ role: String(row.role), content: String(row.content) })) });
+        resolved = await resolveGoalPlan(client, { goalText, conversationContext: conversationRows.map((row) => ({ role: String(row.role), content: timelineContent(row) })).filter(item => item.content) });
       } catch (error) {
         console.error("Goal language resolution failed", error instanceof Error ? error.message : "Unknown Goal language error");
         if (isGoalLanguageProviderUnavailable(error)) throw new ApiError(503, "goal_provider_unavailable", "学习目标理解服务暂时不可用，当前对话没有发生变化。请稍后重试。");
@@ -882,12 +883,10 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   // one failure marker, so a reload shows exactly the same state.
   const quality: { finishReason: string; failureReason: string | null } = { finishReason: "", failureReason: null };
   let seenText = "";
-  let seenCards = 0;
   let failureSent = false;
   const qualityStream = uiStream.pipeThrough(timeline.transform).pipeThrough(new TransformStream<UIMessageChunk, UIMessageChunk>({
     transform(chunk, controller) {
       if (chunk.type === "text-delta") seenText += chunk.delta;
-      if (chunk.type === "tool-output-available" && (chunk as { toolName?: string }).toolName === "displayCard") seenCards += 1;
       if (chunk.type === "error" && !quality.failureReason) {
         quality.failureReason = "provider";
         failureSent = true;
@@ -895,6 +894,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       }
       if (chunk.type === "finish") {
         const finishReason = (chunk as { finishReason?: string }).finishReason ?? "";
+        const seenCards = completedCardCount(timeline.recorder.parts);
         quality.finishReason = finishReason;
         if (finishReason === "length") quality.failureReason = "length";
         else if (finishReason === "content-filter" || finishReason === "error" || finishReason === "tool-calls") quality.failureReason = "provider";
@@ -969,7 +969,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       console.info(`assistant_reply_stopped_persisted session=${sessionId} chars=${text.length} parts=${parts.length}`);
       return;
     }
-    const hasCards = parts.some((part) => part.type === "tool-displayCard");
+    const hasCards = completedCardCount(parts) > 0;
     const failureReason = quality.failureReason
       ?? outcome.failure
       ?? (!text.trim() && !hasCards ? "empty" : null);

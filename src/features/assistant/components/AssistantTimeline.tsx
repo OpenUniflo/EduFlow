@@ -1,3 +1,4 @@
+import { completedCardRef, hasReplyContent } from "../assistantCards";
 import { learnerReceiptText } from "../learnerReceiptText";
 import { AlertTriangle, Check, RefreshCw, Sparkles } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
@@ -156,7 +157,7 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
       }
       continue;
     }
-    if (part.type === "tool-displayCard") {
+    if (completedCardRef(part)) {
       const output = (part as { output?: unknown }).output;
       const toolCallId = (part as { toolCallId?: unknown }).toolCallId;
       const cardKey = typeof toolCallId === "string" && toolCallId ? toolCallId : `${message.id}:${partIndex}`;
@@ -196,9 +197,7 @@ export function AssistantTimelineMessage({ message, session, actions, streaming 
 
 function hasAssistantPayload(message: AssistantUIMessage) {
   return (message.parts ?? []).some((part) => (
-    (part.type === "text" && Boolean((part as { text?: string }).text?.trim()))
-    || part.type === "tool-displayCard"
-    || part.type === "data-follow-ups"
+    hasReplyContent(part) || part.type === "data-follow-ups"
   ));
 }
 
