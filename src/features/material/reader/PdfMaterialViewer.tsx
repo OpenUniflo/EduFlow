@@ -1,12 +1,13 @@
 import { readPublishedPdf } from "@/shared/browser/publishedCatalog";
 import { AlertTriangle, LoaderCircle, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { MaterialSegment } from "@/features/course/types";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { getMaterialSourceUrl, type MaterialVisit } from "@/features/material/ApiMaterialStorageService";
-import { selectPageAtReadingAnchor, type MaterialNavigationRequest, type VisiblePageCandidate } from "./materialReaderState";
+import type { MaterialNavigationRequest } from "./materialReaderState";
+import { observeMaterialPages } from "./observeMaterialPages";
 import { createPdfPageRecoveryGuard, loadPdfWithFreshSource, resolvePdfSourceUrl } from "./pdfSourceLifecycle";
 import { windowedRange } from "./virtualWindow";
 
@@ -111,7 +112,7 @@ export function PdfMaterialViewer({ courseId, materialId, visit, staticSourceUrl
   if (!pageRecoveryGuardRef.current) {
     pageRecoveryGuardRef.current = createPdfPageRecoveryGuard(() => setReloadKey((value) => value + 1));
   }
-  const pageBySegmentId = useMemo(() => new Map(segments.map((segment) => [segment.id, segment.page ?? segment.order])), [segments]);
+  const reportPage = useEffectEvent(onVisiblePageChange);
   const visible = windowedRange(activePage - 1, segments.length, 2);
   const recoverDocumentAfterPageFailure = useCallback((reason: unknown) => {
     if (pageRecoveryGuardRef.current!.recover(reason)) pendingRecoveryPageRef.current = activePageRef.current;
@@ -187,38 +188,9 @@ export function PdfMaterialViewer({ courseId, materialId, visit, staticSourceUrl
 
   useEffect(() => {
     const root = rootRef.current;
-    if (!root || !document || typeof IntersectionObserver === "undefined") return;
-    const visible = new Map<Element, IntersectionObserverEntry>();
-    let safetyTimer: number | null = null;
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => entry.isIntersecting ? visible.set(entry.target, entry) : visible.delete(entry.target));
-      const rootRect = root.getBoundingClientRect();
-      const candidates: VisiblePageCandidate[] = Array.from(visible.values()).flatMap((entry) => {
-        const element = entry.target as HTMLElement;
-        const segmentId = element.dataset.segmentId;
-        const page = Number(element.dataset.pageNumber);
-        return segmentId && Number.isFinite(page) ? [{ page, segmentId, top: entry.boundingClientRect.top, bottom: entry.boundingClientRect.bottom, intersectionRatio: entry.intersectionRatio }] : [];
-      });
-      const selected = selectPageAtReadingAnchor(candidates, rootRect.top, rootRect.height);
-      if (selected) onVisiblePageChange(selected.page);
-      if (navigationRequest && candidates.some((candidate) => candidate.page === navigationRequest.page && (candidate.intersectionRatio >= 0.2 || (candidate.top <= rootRect.top + rootRect.height * 0.42 && candidate.bottom >= rootRect.top + rootRect.height * 0.42)))) {
-        if (safetyTimer) window.clearTimeout(safetyTimer);
-        window.requestAnimationFrame(() => window.requestAnimationFrame(() => onNavigationSettled(navigationRequest.token)));
-      }
-    }, { root, threshold: [0.05, 0.2, 0.4, 0.65, 0.85] });
-    root.querySelectorAll<HTMLElement>("[data-segment-id]").forEach((element) => observer.observe(element));
-    if (navigationRequest) {
-      const target = root.querySelector<HTMLElement>(`[data-segment-id="${CSS.escape(navigationRequest.segmentId)}"]`);
-      if (target && pageBySegmentId.get(navigationRequest.segmentId) === navigationRequest.page) {
-        window.requestAnimationFrame(() => target.scrollIntoView({ behavior: navigationRequest.behavior, block: "center" }));
-        safetyTimer = window.setTimeout(() => onNavigationSettled(navigationRequest.token), 1800);
-      }
-    }
-    return () => {
-      observer.disconnect();
-      if (safetyTimer) window.clearTimeout(safetyTimer);
-    };
-  }, [document, navigationRequest, onNavigationSettled, onVisiblePageChange, pageBySegmentId]);
+    if (!root || !document) return;
+    return observeMaterialPages(root, navigationRequest, page => reportPage(page.page), onNavigationSettled);
+  }, [document, navigationRequest, onNavigationSettled]);
 
   return <section className="atlas-lesson-scroll atlas-pdf-scroll" ref={rootRef}>
     {error ? <div className="atlas-pdf-state atlas-pdf-error"><AlertTriangle size={28} /><h2>课件 PDF 加载失败</h2><p>{error}</p><button className="atlas-primary" onClick={reloadManually}><RotateCcw size={15} />重新加载</button></div> : !document ? <div className="atlas-pdf-state"><LoaderCircle size={30} className="atlas-spin" /><h2>正在加载原始 PDF</h2><p>首次打开可能需要几秒钟。</p></div> : <div className="atlas-pdf-pages" style={{ "--pdf-zoom": zoom } as React.CSSProperties}>

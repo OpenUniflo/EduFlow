@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { Material } from "@/features/course/types";
-import { selectPageAtReadingAnchor, type MaterialNavigationRequest, type VisiblePageCandidate } from "./materialReaderState";
+import type { MaterialNavigationRequest } from "./materialReaderState";
+import { observeMaterialPages } from "./observeMaterialPages";
 import { sortMaterialSegments } from "../materialOrdering";
 import { windowedRange } from "./virtualWindow";
 
@@ -18,33 +19,10 @@ export function DocumentMaterialViewer({ material, activeSegmentId, zoom, naviga
   const visible = windowedRange(activeIndex, segments.length, 2);
 
   useEffect(() => {
-    if (!navigationRequest) return;
-    const target = rootRef.current?.querySelector<HTMLElement>(`[data-segment-id="${CSS.escape(navigationRequest.segmentId)}"]`);
-    if (!target) return;
-    target.scrollIntoView({ behavior: navigationRequest.behavior, block: "center" });
-    const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(() => onNavigationSettled(navigationRequest.token)));
-    return () => window.cancelAnimationFrame(frame);
-  }, [navigationRequest, onNavigationSettled]);
-
-  useEffect(() => {
     const root = rootRef.current;
-    if (!root || typeof IntersectionObserver === "undefined") return;
-    const visible = new Map<Element, IntersectionObserverEntry>();
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => entry.isIntersecting ? visible.set(entry.target, entry) : visible.delete(entry.target));
-      const rootRect = root.getBoundingClientRect();
-      const candidates: VisiblePageCandidate[] = Array.from(visible.values()).flatMap((entry) => {
-        const element = entry.target as HTMLElement;
-        const segmentId = element.dataset.segmentId;
-        const page = Number(element.dataset.pageNumber);
-        return segmentId && Number.isFinite(page) ? [{ page, segmentId, top: entry.boundingClientRect.top, bottom: entry.boundingClientRect.bottom, intersectionRatio: entry.intersectionRatio }] : [];
-      });
-      const selected = selectPageAtReadingAnchor(candidates, rootRect.top, rootRect.height);
-      if (selected) onVisibleSegmentChange(selected.segmentId);
-    }, { root, threshold: [0.1, 0.25, 0.5, 0.75] });
-    root.querySelectorAll<HTMLElement>("[data-segment-id]").forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
-  }, [material, onVisibleSegmentChange]);
+    if (!root) return;
+    return observeMaterialPages(root, navigationRequest, page => onVisibleSegmentChange(page.segmentId), onNavigationSettled);
+  }, [material, navigationRequest, onVisibleSegmentChange, onNavigationSettled]);
 
   return <section className="atlas-lesson-scroll" ref={rootRef}>
     <div className="atlas-lesson-pages" style={{ "--lesson-zoom": zoom } as React.CSSProperties}>

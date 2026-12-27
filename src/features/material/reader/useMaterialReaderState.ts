@@ -65,7 +65,7 @@ export function useMaterialReaderState({ material, requestedSegmentId, recentSeg
   }, [validSegmentIds]);
 
   const settleNavigation = useCallback((token: number) => {
-    if (!navigationRequest || navigationRequest.token !== token) return;
+    if (!navigationRequest || navigationRequest.token !== token || tokenRef.current !== token) return;
     setActiveSegmentId(navigationRequest.segmentId);
     isProgrammaticNavigationRef.current = false;
     setNavigationRequest(null);
