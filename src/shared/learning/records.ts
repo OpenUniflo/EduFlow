@@ -795,7 +795,11 @@ export type RecordMappingInput = {
 
 /** Maps only persisted facts to timeline events. Missing joins are omitted, not invented. */
 export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
-  const platformHistory=new Set(input.courses.filter(c=>c.course_type==="standard" && !c.class_scoped).map(c=>c.id));
+  function recordedTask(attemptId:string):AttemptLocation|undefined {
+    if (!input.history) return;
+    const original=input.history.get(attemptId);
+    return {...original,title:original?.title||"原任务名称待核对"};
+  }
   const courseTitle = new Map<string, string>(input.courses.map((course) => [text(course, "id"), text(course, "title")] as const).filter(([id]) => Boolean(id)));
   const knowledgeTitle = new Map<string, string>(input.knowledge.map((node) => [text(node, "id"), text(node, "title")] as const).filter(([id]) => Boolean(id)));
   const assignmentTitle = new Map<string, string>(input.assignments.map((assignment) => [key(text(assignment, "course_id"), text(assignment, "id")), text(assignment, "title")] as const).filter(([identity]) => !identity.startsWith(":")));
@@ -882,10 +886,10 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const assignmentId = text(attempt, "assignment_id");
     const assignmentKey = key(courseId, assignmentId);
     const actionRunId=text(attempt,"action_run_id")||undefined;
-    const frozen:AttemptLocation|undefined=input.history?.get(attemptId)??(input.history&&platformHistory.has(courseId)?{title:"原任务名称待核对"}:undefined);
+    const frozen=recordedTask(attemptId);
     const assignmentExists = !!frozen || assignmentTitle.has(assignmentKey);
     const withdrawnAt=text(attempt,"withdrawn_at");
-    const originalCourse=frozen?.courseTitle || (input.history&&platformHistory.has(courseId)?"原课程名称待核对":courseTitle.get(courseId));
+    const originalCourse=frozen?.courseTitle || (input.history?"原课程名称待核对":courseTitle.get(courseId));
     const latest = latestResult.get(attemptId);
     const status = outcomeStatus(latest ? text(latest, "outcome") : "pending");
     const response = objectValue(attempt.response);
@@ -937,10 +941,10 @@ export function mapRecordEvents(input: RecordMappingInput): RecordEvent[] {
     const assignmentKey = key(courseId, assignmentId);
     if(courseId!==text(attempt,"course_id") || assignmentId!==text(attempt,"assignment_id"))continue;
     const actionRunId=text(attempt,"action_run_id")||undefined;
-    const frozen:AttemptLocation|undefined=input.history?.get(attemptId)??(input.history&&platformHistory.has(courseId)?{title:"原任务名称待核对"}:undefined);
+    const frozen=recordedTask(attemptId);
     const assignmentExists = !!frozen || assignmentTitle.has(assignmentKey);
     const withdrawnAt=text(attempt,"withdrawn_at");
-    const originalCourse=frozen?.courseTitle || (input.history&&platformHistory.has(courseId)?"原课程名称待核对":courseTitle.get(courseId));
+    const originalCourse=frozen?.courseTitle || (input.history?"原课程名称待核对":courseTitle.get(courseId));
     const response = objectValue(attempt.response);
     const placement=actionRunId?undefined:frozen??(input.issuedLinks?.has(courseId)?undefined:locations.get(assignmentKey));
     const chapterNumber=placement?.chapterNumber;

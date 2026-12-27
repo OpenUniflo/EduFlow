@@ -154,7 +154,10 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
   const editions=published.length?await selectedPlatformEditions(createServerSupabase(),userId,published.map(c=>String(c.id))):undefined;
   const positions=new Map([...editions??[]].flatMap(([id,e])=>planCPreview() && e.course_map?
     [[id,issuedPositions(e.course_map).byTask] as const]:[]));
-  const historical=await ownerAttemptLocations(userId,[...latestAttempt.values()],editions);
+  const historical=await ownerAttemptLocations(userId,attempts.filter(row=>{
+    const key=JSON.stringify([row.course_id,row.assignment_id]);
+    return row.id===(latestAttempt.get(key)?.id??withdrawn.get(key));
+  }),editions);
   const placed=assignments.flatMap(a=>{
     const id=(a.point_placement as {nodeId?:string}|null)?.nodeId;
     return id?[id]:[];
@@ -185,9 +188,10 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
       const attemptId = attempt ? text(attempt, "id") : undefined;
       const content = attempt ? practiceSubmissionContent(attempt.response) : undefined;
       const score = attemptId ? scores.get(attemptId) : undefined;
-      const snapshot=attemptId?historical.get(attemptId):undefined;
-      const chapterNumber = snapshot ? snapshot.chapterNumber : chapterNumbers.get(courseId+":"+assignmentId);
-      const original=attemptId?snapshot:!edition||!task?undefined:{
+      const receiptId=attemptId??withdrawn.get(key);
+      const snapshot=receiptId?historical.get(receiptId):undefined;
+      const chapterNumber = receiptId ? snapshot?.chapterNumber : chapterNumbers.get(courseId+":"+assignmentId);
+      const original=receiptId?snapshot:!edition||!task?undefined:{
         title:text(task,"title"),courseTitle:text(edition.content.courses,"title"),revision:edition.revision,
         positions:positions.get(courseId)?.get(assignmentId),
       };
@@ -199,8 +203,8 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
         ...(withdrawn.has(key)?{withdrawnAttemptId:withdrawn.get(key)}:{}),
         ...(original?.revision ? {courseRevision:original.revision} : {}),
         ...(original?.positions ? {positions:original.positions} : {}),
-        courseTitle: original?.courseTitle ?? (edition || attemptId && published.some(c=>c.id===courseId)?"原课程名称待核对":courseTitle.get(courseId) ?? "课程"),
-        assignmentTitle: original?.title ?? (edition || attemptId && published.some(c=>c.id===courseId)?"原任务名称待核对":assignmentTitle.get(key) ?? "实践任务"),
+        courseTitle: original?.courseTitle ?? (edition || receiptId?"原课程名称待核对":courseTitle.get(courseId) ?? "课程"),
+        assignmentTitle: original?.title ?? (edition || receiptId?"原任务名称待核对":assignmentTitle.get(key) ?? "实践任务"),
         status,
         attemptNumber: attempt ? Number(attempt.attempt_number) : null,
         updatedAt: text(state, "updated_at"),

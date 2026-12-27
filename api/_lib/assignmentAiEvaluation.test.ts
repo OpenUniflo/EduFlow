@@ -187,6 +187,7 @@ const attempt = {
   response: { kind: "answer", text: "我执行了搜索工具。随后读取了工具结果，并完成复核。", submissionMode: "conversation" },
 };
 const assignment = {
+  courses: { course_type: "standard" },
   id: "task-1", course_id: "course-1", title: "任务", description: "执行", requirements: ["记录"], expected_output: "轨迹",
   acceptance_criteria: criteria, experience: { type: "answer" }, mode: "instruction",
 };

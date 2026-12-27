@@ -305,21 +305,46 @@ function arrayOfText(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && Boolean(item.trim())) : [];
 }
 
+const changedTerms = () => new ApiError(409, "practice_terms_changed", "这份提交的原题或标准已变化，请改交老师按原件评阅。");
+
+// This receipt is read only after the user's own AI claim has been checked.
+// Never mix the original task with mastery criteria from a later point revision.
+async function personalEvaluationRevisions(server: SupabaseClient, attemptId: string, assignment: Row) {
+  const row = await server.from("private_workflow_reviews").select("assignment_title,criteria,original_task")
+    .eq("attempt_id", attemptId).maybeSingle();
+  const receipt = dataOrThrow(row.data as Row | null, row.error, "AI evaluation original task");
+  const original = receipt?.original_task as Row | null;
+  const revisions = z.record(z.string(), z.string().min(1)).safeParse(original?.knowledgeRevisions);
+  const coverage = z.array(z.tuple([z.string().min(1), z.string(), z.boolean()])).safeParse(original?.coverage);
+  if (!receipt || !original || !revisions.success || !coverage.success ||
+      !Array.isArray(receipt.criteria) || receipt.assignment_title !== assignment.title ||
+      original.description !== assignment.description || original.expectedOutput !== assignment.expected_output ||
+      JSON.stringify(original.requirements) !== JSON.stringify(assignment.requirements) ||
+      JSON.stringify(receipt.criteria.map(item => item?.rubric)) !== JSON.stringify(assignment.acceptance_criteria) ||
+      coverage.data.some(([id]) => !revisions.data[id])) throw changedTerms();
+  return new Map(coverage.data.map(([id]) => [id, revisions.data[id]]));
+}
+
 async function readCoveredKnowledgeMastery(
-  userClient: SupabaseClient, courseId: string, assignmentId: string,
+  userClient: SupabaseClient, courseId: string, assignmentId: string, revisions?: ReadonlyMap<string, string>,
 ): Promise<CoveredKnowledgeMastery[]> {
-  const coverageResult = await userClient.from("assignment_coverages")
-    .select("node_id").eq("course_id", courseId).eq("assignment_id", assignmentId);
-  const coverage = dataOrThrow(coverageResult.data as Row[] | null, coverageResult.error, "AI evaluation coverage");
-  const ids = [...new Set(coverage.map((row) => text(row, "node_id")).filter(Boolean))];
+  let ids: string[];
+  if (revisions) ids = [...revisions.keys()];
+  else {
+    const coverageResult = await userClient.from("assignment_coverages")
+      .select("node_id").eq("course_id", courseId).eq("assignment_id", assignmentId);
+    const coverage = dataOrThrow(coverageResult.data as Row[] | null, coverageResult.error, "AI evaluation coverage");
+    ids = [...new Set(coverage.map((row) => text(row, "node_id")).filter(Boolean))];
+  }
   if (!ids.length) throw new ApiError(422, "ai_evaluation_criteria_unavailable", "这个实践没有可用的知识掌握标准，请改交老师验收。");
   const nodesResult = await userClient.from("knowledge_nodes")
-    .select("id,title,mastery_criteria,status").in("id", ids);
+    .select("id,title,mastery_criteria,status,current_revision_id").in("id", ids);
   const nodes = dataOrThrow(nodesResult.data as Row[] | null, nodesResult.error, "AI evaluation Knowledge mastery");
   if (nodes.length !== ids.length) throw new ApiError(422, "ai_evaluation_criteria_unavailable", "知识掌握标准暂时无法读取，请改交老师验收。");
   return ids.map((id) => {
     const node = nodes.find((row) => text(row, "id") === id);
     if (!node || text(node, "status") !== "active") throw new ApiError(422, "ai_evaluation_criteria_unavailable", "知识掌握标准暂时无法读取，请改交老师验收。");
+    if (revisions && revisions.get(id) !== node.current_revision_id) throw changedTerms();
     return { id, title: text(node, "title"), criteria: arrayOfText(node.mastery_criteria) };
   });
 }
@@ -431,7 +456,7 @@ export async function evaluateAssignmentAttempt(input: AssignmentAiEvaluationInp
   const attempt = dataOrThrow(attemptResult.data as Row | null, attemptResult.error, "AI evaluation Attempt");
   if (!attempt || attempt.withdrawn_at) throw new ApiError(404, "practice_attempt_unavailable", "本人正式实践不可用。");
   const assignmentResult = await input.userClient.from("course_assignments")
-    .select("id,title,description,requirements,expected_output,acceptance_criteria,experience,mode")
+    .select("id,title,description,requirements,expected_output,acceptance_criteria,experience,mode,courses!inner(course_type)")
     .eq("course_id", input.courseId).eq("id", input.assignmentId).maybeSingle();
   const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "AI evaluation Assignment");
   if (!assignment) throw new ApiError(404, "assignment_not_found", "实践不可用。");
@@ -453,6 +478,7 @@ export async function evaluateAssignmentAttempt(input: AssignmentAiEvaluationInp
   }
   if (claimStatus === "handed_off") return { status: "handed_off", attemptId: input.attemptId, evaluationStatus: "handed_off" };
   if (claimStatus === "in_progress") return { status: "evaluating", attemptId: input.attemptId, evaluationStatus: "running" };
+  if (claimStatus === "terms_changed") throw changedTerms();
   if (claimStatus === "rate_limited") throw new ApiError(429, "ai_evaluation_rate_limited", "AI 评价请求过于频繁，请稍后再试，或改交老师。");
   if (claimStatus === "not_ai") throw new ApiError(409, "ai_evaluation_not_requested", "这次提交没有选择 AI 评估者，请交给老师验收。");
   if (claimStatus !== "claimed") throw new ApiError(409, "ai_evaluation_unavailable", "这次提交暂时无法使用 AI 评价，请改交老师。");
@@ -466,8 +492,11 @@ export async function evaluateAssignmentAttempt(input: AssignmentAiEvaluationInp
   let knowledgeMastery: CoveredKnowledgeMastery[] = [];
   let evaluationCriteria: AssignmentEvaluationCriterion[];
   try {
+    const type = (assignment.courses as Row | null)?.course_type;
+    if (type !== "personal" && type !== "standard") throw changedTerms();
+    const revisions = type === "personal" ? await personalEvaluationRevisions(serverClient, input.attemptId, assignment) : undefined;
     if (rawCriteria.some(referencesKnowledgeMastery)) {
-      knowledgeMastery = await readCoveredKnowledgeMastery(input.userClient, input.courseId, input.assignmentId);
+      knowledgeMastery = await readCoveredKnowledgeMastery(input.userClient, input.courseId, input.assignmentId, revisions);
     }
     evaluationCriteria = expandAssignmentCriteria(rawCriteria, knowledgeMastery);
   } catch (error) {
@@ -560,6 +589,7 @@ export async function evaluateAssignmentAttempt(input: AssignmentAiEvaluationInp
   });
   if (recorded.error) {
     await failRun(serverClient, input.userId, runId, "result_write_failed");
+    if (recorded.error.code === "PT409" && recorded.error.message === "practice_terms_changed") throw changedTerms();
     throw new ApiError(500, "ai_evaluation_write_failed", "AI 评价结果暂时无法保存，本次提交仍然保留。可以重试。");
   }
   const written = (recorded.data as Row[] | null)?.[0];
