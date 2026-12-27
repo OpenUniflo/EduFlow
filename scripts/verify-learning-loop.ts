@@ -25,8 +25,16 @@ try {
   const created = await server.auth.admin.createUser({ email, password, email_confirm: true }); assert.ifError(created.error); userId = created.data.user!.id;
   const signedIn = await browser.auth.signInWithPassword({ email, password }); assert.ifError(signedIn.error); const token = signedIn.data.session!.access_token;
   const courseId = "ai-agents-in-depth"; const assignmentId = "book-v1-node-r10";
-  const directWrite = await browser.rpc("record_assignment_attempt", { p_learner_user_id: userId, p_course_id: courseId, p_assignment_id: assignmentId, p_idempotency_key: `bypass-${suffix}`, p_response: { kind: "trace", selectedStepId: "skip-observation" }, p_outcome: "passed", p_score: 1, p_feedback: {}, p_evaluator_kind: "rule" });
+  const bypass = { p_learner_user_id: userId, p_course_id: courseId, p_assignment_id: assignmentId, p_idempotency_key: `bypass-${suffix}`, p_response: { kind: "trace", selectedStepId: "skip-observation" }, p_outcome: "passed", p_score: 1, p_feedback: {}, p_evaluator_kind: "rule" };
+  const directWrite = await browser.rpc("record_assignment_attempt", bypass);
   assert.ok(directWrite.error, "authenticated clients must not call the result-writing RPC directly");
+  const visible = await browser.from("courses").select("revision").eq("id", courseId).single();
+  assert.ifError(visible.error);
+  const currentWrite = await browser.rpc("record_conversation_assignment_attempt", {
+    ...bypass, p_revision: visible.data!.revision,
+    p_response: { ...bypass.p_response, submissionMode: "conversation" },
+  });
+  assert.ok(currentWrite.error, "authenticated clients must not call the current result-writing RPC directly");
   const microComplete=await invoke(microHandler,"POST",token,{action:"complete-step",pathId:"aiad-rt01-agent-loop",unitId:"aiad-rt01-agent-loop-unit",stepId:"aiad-rt01-trace",submission:"skip"});
   assert.equal(microComplete.correct,true);
   const membership=await server.from("user_course_states").select("is_active").eq("user_id",userId).eq("course_id",courseId).single();assert.ifError(membership.error);assert.equal(membership.data?.is_active,true,"direct Course Micro completion must activate membership");

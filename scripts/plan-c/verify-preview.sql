@@ -127,7 +127,20 @@ begin
     then raise exception 'Missing atomic practice start or unexpected direct access'; end if;
   if to_regprocedure('public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text)') is not null
     or to_regprocedure('public.record_conversation_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text)') is not null
+    or to_regprocedure('public.record_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text)') is not null
+    or to_regprocedure('public.record_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text)') is not null
+    or to_regprocedure('private.write_practice_attempt(uuid,text,text,uuid,boolean,text,jsonb,text,numeric,jsonb,text)') is not null
     then raise exception 'Obsolete practice write signature'; end if;
+  if has_schema_privilege('service_role','private','usage') or exists(
+    select from pg_proc p where p.oid in (
+      'private.write_practice_attempt(uuid,text,text,uuid,text,jsonb,text,numeric,jsonb,text)'::regprocedure,
+      'public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text,text)'::regprocedure,
+      'public.record_conversation_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text,text)'::regprocedure,
+      'public.record_browser_assignment_review(uuid,text,text,text,jsonb,text)'::regprocedure)
+      and (p.prosecdef or has_function_privilege('anon',p.oid,'execute')
+        or has_function_privilege('authenticated',p.oid,'execute')
+        or not has_function_privilege('service_role',p.oid,'execute'))
+  ) then raise exception 'Practice commands must use the original service-only invoker permissions'; end if;
   fn:='private.checked_practice_receipt(uuid,text,text,uuid,text,text,uuid,boolean)'::regprocedure;
   if has_function_privilege('anon',fn,'EXECUTE') or has_function_privilege('authenticated',fn,'EXECUTE')
     or not has_function_privilege('service_role',fn,'EXECUTE')
@@ -136,7 +149,7 @@ begin
         'public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text,text)'::regprocedure,
         'public.record_conversation_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text,text)'::regprocedure
       ]) command(id)
-      cross join unnest(array[fn,'private.write_practice_attempt(uuid,text,text,uuid,boolean,text,jsonb,text,numeric,jsonb,text)'::regprocedure]) dependency(id)
+      cross join unnest(array[fn,'private.write_practice_attempt(uuid,text,text,uuid,text,jsonb,text,numeric,jsonb,text)'::regprocedure]) dependency(id)
       where not exists(select from pg_depend where classid='pg_proc'::regclass and refclassid='pg_proc'::regclass
         and objid=command.id and refobjid=dependency.id)
     ) or not exists(select from pg_depend

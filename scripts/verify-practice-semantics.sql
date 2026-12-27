@@ -3,7 +3,7 @@ do $$
 declare
  actor uuid; course text:='enterprise-vietnam-supply-collaboration'; route uuid;
  item record; chosen edge_action_runs; submitted record; duplicated record;
- prior uuid; quality text; before_uks text; after_uks text; before_history integer;
+ prior uuid; quality text; issued text; before_uks text; after_uks text; before_history integer;
  tested integer:=0; micro record; micro_step_row record; path_nodes text[]; micro_before text; micro_after text;
 begin
  select id into strict actor from auth.users where email='project-capability-a@eduflow.test';
@@ -11,6 +11,8 @@ begin
  select md5(coalesce(jsonb_agg(s order by s.node_id)::text,'')) into before_uks from user_knowledge_states s where user_id=actor;
  select count(*) into before_history from personal_course_route_versions where user_id=actor;
  insert into user_course_states(user_id,course_id,is_active) values(actor,course,true) on conflict do nothing;
+ select coalesce(e.revision,c.revision) into strict issued from public.courses c
+ left join public.platform_course_editions(actor,array[course]) e on e.course_id=c.id where c.id=course;
  -- Only existing adopted Actions, original factual Edges and genuine learned sources.
  for item in select a.id as action_id,a.updated_at as action_version,b.id as binding_id,b.updated_at as binding_version
    from personal_course_route_versions v cross join lateral jsonb_array_elements(v.snapshot->'executionSteps') step
@@ -28,13 +30,13 @@ begin
  foreach quality in array array['failed','pending','passed'] loop
    select * into chosen from select_route_action_v3(actor,course,item.action_id,gen_random_uuid(),item.action_version,item.binding_version,route,null,prior);
    perform transition_route_action_v3(actor,chosen.id,'start',route);
-   select * into submitted from record_conversation_action_assignment_attempt(actor,chosen.id,'practice-semantics-'||quality,jsonb_build_object('kind','trace','selectedStepId','decision','submissionMode','conversation'),quality,case when quality='passed' then 1 else 0 end,jsonb_build_object('code','test','message','Formal '||quality||' feedback'),'rule');
+   select * into submitted from record_conversation_action_assignment_attempt(actor,chosen.id,'practice-semantics-'||quality,jsonb_build_object('kind','trace','selectedStepId','decision','submissionMode','conversation'),quality,case when quality='passed' then 1 else 0 end,jsonb_build_object('code','test','message','Formal '||quality||' feedback'),'rule',issued);
    select * into chosen from edge_action_runs where id=chosen.id;
    if chosen.status<>'completed' or chosen.completed_at is null or chosen.assignment_attempt_id<>submitted.attempt_id then raise exception 'Submission did not complete % Run',quality;end if;
-   select * into duplicated from record_conversation_action_assignment_attempt(actor,chosen.id,'practice-semantics-'||quality,jsonb_build_object('kind','trace','selectedStepId','decision','submissionMode','conversation'),quality,0,'{}','rule');
+   select * into duplicated from record_conversation_action_assignment_attempt(actor,chosen.id,'practice-semantics-'||quality,jsonb_build_object('kind','trace','selectedStepId','decision','submissionMode','conversation'),quality,0,'{}','rule',issued);
    if not duplicated.duplicate or duplicated.attempt_id<>submitted.attempt_id then raise exception 'Submission not idempotent';end if;
    begin
-     perform record_conversation_action_assignment_attempt(actor,chosen.id,'different-key-'||quality,jsonb_build_object('kind','trace','selectedStepId','input','submissionMode','conversation'),quality,0,'{}','rule');
+     perform record_conversation_action_assignment_attempt(actor,chosen.id,'different-key-'||quality,jsonb_build_object('kind','trace','selectedStepId','input','submissionMode','conversation'),quality,0,'{}','rule',issued);
      raise exception 'Completed Run reopened';
    exception when check_violation then null;
    end;

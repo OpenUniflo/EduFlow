@@ -49,13 +49,13 @@ begin
  reordered:=jsonb_build_array((steps->2)||'{"order":0}',(steps->0)||'{"order":1}',(steps->1)||'{"order":2}',steps->3,steps->4);
  v:=(adopt_personal_course_route(u,c,v,'adjustment','{}','{}',jsonb_build_object('valid',true,'prerequisiteEdges',jsonb_build_array(jsonb_build_object('id','frontier-ab','source','frontier-A','target','frontier-B','strength','hard'),jsonb_build_object('id','frontier-cb','source','frontier-C','target','frontier-B','strength','hard')),'executionSteps',reordered),'test')->>'id')::uuid;
  perform pg_temp.reject_frontier(format('select adopt_personal_course_route(%L,%L,%L,''adjustment'',''{}'',''{}'',%L::jsonb,''test'')',u,c,v,jsonb_build_object('valid',true,'prerequisiteEdges',jsonb_build_array(jsonb_build_object('id','frontier-ab','source','frontier-A','target','frontier-B','strength','hard'),jsonb_build_object('id','frontier-cb','source','frontier-C','target','frontier-B','strength','hard')),'executionSteps',jsonb_build_array((steps->1)||'{"order":0}',(steps->0)||'{"order":1}',(steps->2)||'{"order":2}',steps->3,steps->4))));
- perform record_action_assignment_attempt(u,run_parallel,'parallel','{"kind":"answer","text":"Independent work"}','pending',null,'{}','manual');
+ perform record_conversation_action_assignment_attempt(u,run_parallel,'parallel','{"kind":"answer","submissionMode":"conversation","text":"Independent work"}','pending',null,'{}','manual',(select revision from public.courses where id=c));
  if 'frontier-B'=any(route_execution_reachable_nodes(u,c)) then raise exception 'Hard conjunction bypassed';end if;
- perform record_action_assignment_attempt(u,run_first,'first-submit','{"kind":"answer","text":"First work"}','failed',null,'{}','manual');
+ perform record_conversation_action_assignment_attempt(u,run_first,'first-submit','{"kind":"answer","submissionMode":"conversation","text":"First work"}','failed',null,'{}','manual',(select revision from public.courses where id=c));
  if 'frontier-B'=any(route_execution_reachable_nodes(u,c)) then raise exception 'Partial same-Edge group reached target';end if;
  r:=select_route_action_v3(u,c,actions[2],gen_random_uuid(),(select updated_at from knowledge_edge_actions where id=actions[2]),(select updated_at from course_action_bindings where id=bindings[2]),v);
  r:=transition_route_action_v3(u,r.id,'start',v);
- perform record_action_assignment_attempt(u,r.id,'second-submit','{"kind":"answer","text":"Second work"}','pending',null,'{}','manual');
+ perform record_conversation_action_assignment_attempt(u,r.id,'second-submit','{"kind":"answer","submissionMode":"conversation","text":"Second work"}','pending',null,'{}','manual',(select revision from public.courses where id=c));
  if not('frontier-B'=any(route_execution_reachable_nodes(u,c))) then raise exception 'All hard groups failed to propagate';end if;
  update knowledge_edges set lifecycle_status='deprecated' where id='frontier-ab';
  if 'frontier-B'=any(route_execution_reachable_nodes(u,c)) then raise exception 'Archived selected hard group dropped from conjunction';end if;
@@ -64,7 +64,7 @@ begin
  -- A performed independent late group propagates despite an unfinished earlier one.
  r:=select_route_action_v3(u,c,actions[5],gen_random_uuid(),(select updated_at from knowledge_edge_actions where id=actions[5]),(select updated_at from course_action_bindings where id=bindings[5]),v);
  r:=transition_route_action_v3(u,r.id,'start',v);
- perform record_action_assignment_attempt(u,r.id,'optional','{"kind":"answer","text":"Independent optional work"}','pending',null,'{}','manual');
+ perform record_conversation_action_assignment_attempt(u,r.id,'optional','{"kind":"answer","submissionMode":"conversation","text":"Independent optional work"}','pending',null,'{}','manual',(select revision from public.courses where id=c));
  if not('frontier-E'=any(route_execution_reachable_nodes(u,c))) then raise exception 'Global prefix still gates propagation';end if;
  select jsonb_agg(to_jsonb(s) order by node_id) into after_uks from user_knowledge_states s where user_id=u;
  if before_uks is distinct from after_uks then raise exception 'Route execution changed formal UKS';end if;

@@ -41,12 +41,12 @@ begin
  perform pg_temp.expect_node_rejection(format('insert into edge_action_runs(user_id,course_id,action_id,node_id,status,selection_key,execution_snapshot) values(%L,%L,%L,%L,''selected'',gen_random_uuid(),''{}'')',u,c,n2,root));
  perform pg_temp.expect_node_rejection(format('insert into edge_action_runs(user_id,course_id,action_id,node_id,status,selection_key,execution_snapshot) values(%L,%L,%L,%L,''selected'',gen_random_uuid(),''{}'')',u,c,e1,root));
  r:=transition_route_action_v3(u,r.id,'start',v);
- select * into saved from record_action_assignment_attempt(u,r.id,'node-first','{"kind":"answer","text":"First actual artifact"}','pending',null,'{}','manual');
+ select * into saved from record_conversation_action_assignment_attempt(u,r.id,'node-first','{"kind":"answer","submissionMode":"conversation","text":"First actual artifact"}','pending',null,'{}','manual',(select revision from public.courses where id=c));
  done_id:=r.id;
  if root=any(route_execution_reachable_nodes(u,c)) then raise exception 'Partial Node group cannot reach root';end if;
  r:=select_route_action_v3(u,c,n2,gen_random_uuid(),(select updated_at from knowledge_edge_actions where id=n2),(select updated_at from course_action_bindings where id=b2),v);
  r:=transition_route_action_v3(u,r.id,'start',v);
- select * into saved from record_action_assignment_attempt(u,r.id,'node-second','{"kind":"answer","text":"Second actual artifact"}','failed',0,'{}','manual');
+ select * into saved from record_conversation_action_assignment_attempt(u,r.id,'node-second','{"kind":"answer","submissionMode":"conversation","text":"Second actual artifact"}','failed',0,'{}','manual',(select revision from public.courses where id=c));
  if not(root=any(route_execution_reachable_nodes(u,c))) then raise exception 'Completed Node group must grant execution reachability';end if;
  perform assert_route_action_choice(u,c,e1,v,false);
  perform pg_temp.expect_node_rejection(format('select select_route_action_v3(%L,%L,%L,gen_random_uuid(),%L,%L,%L)',u,c,n1,(select updated_at from knowledge_edge_actions where id=n1),(select updated_at from course_action_bindings where id=b1),v));

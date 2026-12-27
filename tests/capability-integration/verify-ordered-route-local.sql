@@ -27,17 +27,17 @@ begin
  -- Simulate an old future Run; both start and new submission must revalidate.
  insert into edge_action_runs(user_id,course_id,action_id,edge_id,binding_id,assignment_id,status,selection_key,execution_version,execution_snapshot) values(u,c,a2,'knowledge-prerequisite-a01-a02',b2,'task-2','in_progress',gen_random_uuid(),2,jsonb_build_object('action',(select to_jsonb(a) from knowledge_edge_actions a where id=a2),'binding',(select to_jsonb(b) from course_action_bindings b where id=b2))) returning id into future;
  perform pg_temp.expect_route_rejection(format('select transition_route_action_v3(%L,%L,''start'',%L)',u,future,v));
- perform pg_temp.expect_route_rejection(format('select record_action_assignment_attempt(%L,%L,''future-submit'',''{"kind":"answer","text":"Work"}'',''pending'',null,''{}'',''manual'')',u,future));
+ perform pg_temp.expect_route_rejection(format('select record_conversation_action_assignment_attempt(%L,%L,''future-submit'',''{"kind":"answer","submissionMode":"conversation","text":"Work"}'',''pending'',null,''{}'',''manual'',%L)',u,future,(select revision from public.courses where id=c)));
  delete from edge_action_runs where id=future;
  r:=select_route_action_v3(u,c,a1,gen_random_uuid(),(select updated_at from knowledge_edge_actions where id=a1),(select updated_at from course_action_bindings where id=b1),v);
  r:=transition_route_action_v3(u,r.id,'start',v);
- select * into saved from record_action_assignment_attempt(u,r.id,'first-submit','{"kind":"answer","text":"First real work"}','pending',null,'{}','manual');
+ select * into saved from record_conversation_action_assignment_attempt(u,r.id,'first-submit','{"kind":"answer","submissionMode":"conversation","text":"First real work"}','pending',null,'{}','manual',(select revision from public.courses where id=c));
  if saved.outcome<>'pending' or (select status from edge_action_runs where id=r.id)<>'completed' then raise exception 'Pending submission must complete Run';end if;
  if 'A02'=any(route_execution_reachable_nodes(u,c)) then raise exception 'Partial Edge group cannot reach target';end if;
  perform pg_temp.expect_route_rejection(format('select assert_route_action_choice(%L,%L,%L,%L,false)',u,c,a3,v));
  r:=select_route_action_v3(u,c,a2,gen_random_uuid(),(select updated_at from knowledge_edge_actions where id=a2),(select updated_at from course_action_bindings where id=b2),v);
  r:=transition_route_action_v3(u,r.id,'start',v);
- select * into saved from record_action_assignment_attempt(u,r.id,'second-submit','{"kind":"answer","text":"Second real work"}','failed',0,'{}','manual');
+ select * into saved from record_conversation_action_assignment_attempt(u,r.id,'second-submit','{"kind":"answer","submissionMode":"conversation","text":"Second real work"}','failed',0,'{}','manual',(select revision from public.courses where id=c));
  if not('A02'=any(route_execution_reachable_nodes(u,c))) then raise exception 'Completed Edge group must reach target without UKS';end if;
  r:=select_route_action_v3(u,c,a3,gen_random_uuid(),(select updated_at from knowledge_edge_actions where id=a3),(select updated_at from course_action_bindings where id=b3),v);
  r:=transition_route_action_v3(u,r.id,'start',v);
