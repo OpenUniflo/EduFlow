@@ -376,6 +376,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
   if (body.action === "accept-assignment")
     throw new ApiError(409,"review_receipt_required","请打开原提交，按原验收标准批阅。");
   const result=await executePractice(client,user.id,{
+    courseRevision:request.body.courseRevision,expectedUserId:request.body.expectedUserId,
     courseId:body.courseId,assignmentId:body.assignmentId,action:body.action==="start-assignment"?"start-assignment":"submit-assignment",
     actionRunId:body.actionRunId,repeatAttemptId:body.repeatAttemptId,idempotencyKey:body.idempotencyKey,
     response:body.response,evaluator:body.evaluator,practiceInputs:request.body?.practiceInputs,practiceRun:request.body?.practiceRun,

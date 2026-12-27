@@ -10,7 +10,7 @@ import { createServerSupabase, createUserSupabase } from '../_lib/supabase.js';
 import { ApiError, handleApi, json, methodNotAllowed } from '../_lib/http.js';
 import { allRows, dataOrThrow } from '../_lib/query.js';
 import { availableMicroPaths, executionScope, requireActionExecution } from '../_lib/edgeActionRuns.js';
-import { startPractice } from '../_lib/practiceStart.js';
+import { checkDisplayedPractice, requirePracticeAccount, startPractice } from '../_lib/practiceStart.js';
 import { learnerEdition } from '../_lib/platformEdition.js';
 import { requirePublishedCourse } from '../_lib/courseMembership.js';
 import type {SupabaseClient} from "@supabase/supabase-js";
@@ -38,7 +38,7 @@ async function readActionWithdrawals(client:SupabaseClient,actor:string,course:s
 const id = z.string().min(1).max(512);
 const template = z.object({ id: z.uuid().optional(), edge_id: id.nullable().optional(), node_id:id.nullable().optional(), type: z.enum(['micro_learning', 'practice_task']), title: z.string().trim().min(1).max(240), description: z.string().max(12000), estimated_minutes: z.number().int().min(1).max(10080), difficulty: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]), resource_requirements: z.array(id).max(30), required_capability_ids: z.array(id).max(30), expected_evidence: z.string().trim().min(1).max(12000), status: z.enum(['active', 'archived']) }).strict().refine(value=>Boolean(value.edge_id)!==Boolean(value.node_id),'Exactly one Node or Edge scope is required');
 const binding = z.object({ course_id: id, action_id: z.uuid(), context: z.string().max(12000), contact: z.string().max(2000), instructions: z.string().max(12000), resources: z.array(z.object({ key: id, label: z.string().max(240), reference: z.string().max(4000), available: z.boolean() }).strict()).max(30), available: z.boolean(), micro_path_id: id.nullable().optional(), assignment_id: id.nullable().optional() }).strict();
-const bodySchema = z.discriminatedUnion('action', [z.object({ action: z.literal('select'), courseId: id, actionId: z.uuid(), selectionKey: z.uuid(), expectedActiveRunId: z.uuid().nullable().optional(), repeatRunId: z.uuid().optional(), routeVersionId: z.uuid().optional() }).strict(), z.object({ action: z.literal('transition'), runId: z.uuid(), operation: z.enum(['start', 'sync-micro']), routeVersionId: z.uuid().optional() }).strict(), z.object({ action: z.literal('save-template'), template }).strict(), z.object({ action: z.literal('save-binding'), binding }).strict()]);
+const bodySchema = z.discriminatedUnion('action', [z.object({ action: z.literal('select'), courseId: id, actionId: z.uuid(), selectionKey: z.uuid(), expectedActiveRunId: z.uuid().nullable().optional(), repeatRunId: z.uuid().optional(), routeVersionId: z.uuid().optional(), courseRevision: id.optional(), expectedUserId: id.optional() }).strict(), z.object({ action: z.literal('transition'), runId: z.uuid(), operation: z.enum(['start', 'sync-micro']), routeVersionId: z.uuid().optional(), courseRevision: id.optional(), expectedUserId: id.optional() }).strict(), z.object({ action: z.literal('save-template'), template }).strict(), z.object({ action: z.literal('save-binding'), binding }).strict()]);
 export default handleApi(async (request, response) => {
   const { client, user } = await createUserSupabase(request);
   response.setHeader('Cache-Control', 'private, no-store');
@@ -129,6 +129,8 @@ export default handleApi(async (request, response) => {
   if (!parsed.success) throw new ApiError(400, 'invalid_action_request', 'Invalid edge action request');
   const server = createServerSupabase();
   const body = parsed.data;
+  if (body.action === 'select' || body.action === 'transition')
+    requirePracticeAccount(user.id, body.expectedUserId);
   if (body.action === 'select') {
     const duplicateResult = await client.from('edge_action_runs').select('*').eq('user_id',user.id).eq('selection_key',body.selectionKey).maybeSingle();
     const duplicate = dataOrThrow(duplicateResult.data,duplicateResult.error,'Action selection retry');
@@ -144,6 +146,11 @@ export default handleApi(async (request, response) => {
       retainedEdgeId = true;
     }
     const context = await requireActionExecution(client, user.id, body.courseId, body.actionId, retainedEdgeId);
+    if (context.action.type === 'practice_task') {
+      const course = await requirePublishedCourse(client, body.courseId);
+      const edition = await learnerEdition(client, user.id, body.courseId);
+      checkDisplayedPractice(body.courseRevision, edition?.revision ?? course.revision);
+    }
     const result = await server.rpc('select_route_action_v3', { p_user_id: user.id, p_course_id: body.courseId, p_action_id: body.actionId, p_selection_key: body.selectionKey, p_expected_version_id: body.routeVersionId ?? context.routeVersionId, p_action_version: context.action.updated_at, p_binding_version: context.binding?.updated_at ?? null, p_expected_active_run_id: body.expectedActiveRunId ?? null, p_repeat_run_id: body.repeatRunId ?? null });
     if (result.error) throw new ApiError(409, 'action_selection_changed', '行动或执行条件已变化，请刷新后重新选择。');
     json(response, 200, { run: result.data }); return;
@@ -168,6 +175,7 @@ export default handleApi(async (request, response) => {
         if (context.action.type !== 'practice_task' || !routeVersionId || expectedVersionId !== context.routeVersionId || expectedVersionId !== routeVersionId ||
             !run.assignment_id || run.assignment_id !== context.binding?.assignment_id || run.micro_path_id)
           throw new ApiError(409, 'action_transition_rejected', '行动绑定或执行版本已变化，请重新选择。');
+        checkDisplayedPractice(body.courseRevision, edition?.revision ?? course.revision);
         const started = await startPractice(server, {
           actor:user.id, course:run.course_id, task:run.assignment_id, revision:edition?.revision ?? course.revision,
           execution:{id:run.id, routeVersionId},

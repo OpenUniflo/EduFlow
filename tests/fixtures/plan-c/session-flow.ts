@@ -1591,7 +1591,7 @@ async function run() {
     const practiceContext=await call("second-login","platform-context",{task:practiceId},undefined,200,standalone);
     assert.equal(practiceContext.description,"Answer");
     assert.equal(practiceContext.prerequisiteBlock,null);
-    const publicPractice={courseId:standalone,assignmentId:practiceId};
+    const publicPractice={courseId:standalone,assignmentId:practiceId,courseRevision:practiceContext.revision};
     const recordCount=()=>query(`select (select count(*) from public.user_knowledge_states where node_id='${practicePoint}') +
       (select count(*) from public.knowledge_evidence where node_id='${practicePoint}')`);
     assert.equal(recordCount(),"0");
@@ -1684,7 +1684,7 @@ async function run() {
     const canPractice=async()=>(await readAssignmentEligibility(learnerClient,student!,standalone,followTask)).eligibility.canStart;
     await canLearn();
     assert.equal(await canPractice(),true);
-    const lifted={action:"start-assignment",courseId:standalone,assignmentId:followTask};
+    const lifted={...publicPractice,action:"start-assignment",assignmentId:followTask};
     await call(student,"learning",null,lifted);
     await call(student,"learning",null,{...publicPractice,action:"withdraw-attempt",attemptId:onPlatform.result.attemptId,source:"panel"});
     await assert.rejects(canLearn,{code:"teaching_prerequisite_required"});
@@ -1910,7 +1910,8 @@ async function run() {
     assert.equal((await check()).eligibility.canStart,false);
     query(`update public.knowledge_edges set prerequisite_strength='soft' where id='${exercise}'`);
     assert.equal((await check()).eligibility.canStart,true);
-    const platformContext={courseId:platform,assignmentId:exercise};
+    const platformContext={courseId:platform,assignmentId:exercise,
+      courseRevision:query(`select revision from public.courses where id='${platform}'`)};
     const start={...platformContext,action:"start-assignment"};
     await call(student,"learning",null,start);
     const submit={...platformContext,action:"submit-assignment",response:{kind:"answer",text:"Sample work"},idempotencyKey:crypto.randomUUID()};
@@ -2038,7 +2039,7 @@ async function run() {
     const historical=withFile(file);
     const legacyAttempt=()=>query(`select attempt_id from public.record_conversation_assignment_attempt(
       '${student}','${platform}','${exercise}','${historical.idempotencyKey}',
-      '${JSON.stringify({...historical.response,submissionMode:"conversation"})}','pending',null,'{}','manual')`);
+      '${JSON.stringify({...historical.response,submissionMode:"conversation"})}','pending',null,'{}','manual','${platformContext.courseRevision}')`);
     const thirdPractice={attemptId:legacyAttempt()};
     assert.equal(legacyAttempt(),thirdPractice.attemptId);
     await checkAttachment(platform,thirdPractice.attemptId);
@@ -2323,13 +2324,14 @@ async function run() {
         const draft=await save();
         await call(teacher,"publish",null,{...publication,course:id,revision:draft.revision,taskIds:[],expectedRounds:{},requestId:crypto.randomUUID()},200,id);
       }
-      const practice={courseId:id,assignmentId:before};
+      const practice={courseId:id,assignmentId:before,
+        courseRevision:query(`select revision from public.courses where id='${id}'`)};
       await call(student,"learning",null,{...practice,action:"start-assignment"});
       const attempt=await call(student,"learning",null,{...practice,action:"submit-assignment",
         idempotencyKey:crypto.randomUUID(),response:{kind:"answer",text:"Sample work"}});
       const review=await call(teacher,"learning",null,await platformDecision(teacher!,attempt.attemptId,"Sample rubric",true,"Complete"));
       assert.equal(review.result.outcome,"passed");
-      const next={courseId:id,assignmentId:after,action:"start-assignment"};
+      const next={...practice,assignmentId:after,action:"start-assignment"};
       const eligibility=async()=> (await readAssignmentEligibility(learnerClient,student!,id,after)).eligibility;
       const steps=async()=> (await readCourseSegment(learnerClient,student!,id)).segment.steps
         .filter(step=>step.kind==="micro" && step.nodeId===source);

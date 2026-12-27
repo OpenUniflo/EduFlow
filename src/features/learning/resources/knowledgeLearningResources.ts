@@ -4,7 +4,7 @@ import type { MicroLearningPath, MicroLearningRepository, MicroPathProgress } fr
 import { resolveKnowledgeMaterialEntries, type KnowledgeMaterialEntry } from "@/features/material/materialNavigation";
 
 export type KnowledgeMaterialResource = KnowledgeMaterialEntry & { courseId: string; courseTitle: string; chapterTitle?: string; lessonTitle?: string };
-export type KnowledgeAssignmentResource = { courseId: string; courseTitle: string; assignmentId: string; title: string; status: string };
+export type KnowledgeAssignmentResource = { courseId: string; courseRevision: string; courseTitle: string; assignmentId: string; title: string; status: string };
 export type KnowledgeMicroResource = { available: boolean; path: MicroLearningPath | null; source: "course" | "global" | "none"; progressStatus: MicroPathProgress["status"] };
 export type StandaloneKnowledgeLearningContext = { kind: "standalone"; id: "standalone"; title: "不绑定课程"; isActive: false; micro: KnowledgeMicroResource; materials: []; assignments: [] };
 export type CourseKnowledgeLearningContext = { kind: "course"; id: string; courseId: string; courseTitle: string; courseType: "standard" | "personal"; updatedAt?: string; sourceGoal?: string; isActive: boolean; chapterTitle?: string; lessonTitle?: string; micro: KnowledgeMicroResource; materials: KnowledgeMaterialResource[]; assignments: KnowledgeAssignmentResource[] };
@@ -29,7 +29,7 @@ export function projectKnowledgeLearningResources(input: { knowledgeId: string; 
     const materials = resolveKnowledgeMaterialEntries(runtime, input.knowledgeId).map((entry) => ({ ...entry, courseId: runtime.course.id, courseTitle: runtime.course.title, lessonTitle: runtime.lessons.find((item) => item.id === entry.lessonId)?.title, chapterTitle: runtime.chapters.find((item) => item.id === runtime.lessons.find((lessonItem) => lessonItem.id === entry.lessonId)?.chapterId)?.title }));
     const assignments = runtime.assignmentCoverages.filter((item) => item.nodeId === input.knowledgeId).flatMap((item) => {
       const assignment = runtime.assignments.find((candidate) => candidate.id === item.assignmentId);
-      return assignment ? [{ courseId: runtime.course.id, courseTitle: runtime.course.title, assignmentId: assignment.id, title: assignment.title, status: state?.assignmentStates[assignment.id]?.status ?? "not_started", order: assignment.order }] : [];
+      return assignment ? [{ courseId: runtime.course.id, courseRevision: runtime.revision, courseTitle: runtime.course.title, assignmentId: assignment.id, title: assignment.title, status: state?.assignmentStates[assignment.id]?.status ?? "not_started", order: assignment.order }] : [];
     }).sort((left, right) => (assignmentPriority[left.status] ?? 99) - (assignmentPriority[right.status] ?? 99) || left.order - right.order || left.assignmentId.localeCompare(right.assignmentId)).map(({ order: _order, ...assignment }) => assignment);
     return { kind: "course", id: runtime.course.id, courseId: runtime.course.id, courseTitle: runtime.course.title, courseType: runtime.course.courseType ?? "standard", updatedAt: runtime.course.updatedAt, sourceGoal: runtime.course.targetOutcome, isActive: state?.isActive === true, chapterTitle: chapter?.title, lessonTitle: lesson?.title, micro: micro(input.microRepository, input.knowledgeId, runtime.course.id), materials, assignments };
   });

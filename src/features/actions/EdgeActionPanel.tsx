@@ -8,7 +8,7 @@ import './edgeActions.css';
 export { actionAlternatives } from './model';
 export type { ActionData } from './model';
 const emptyData: ActionData = { actions: [], bindings: [], runs: [], availableMicroActionIds: [], availableActionIds: [] };
-export function useEdgeActions(courseId: string, authenticated: boolean, executionRevision = '') {
+export function useEdgeActions(courseId: string, authenticated: boolean, executionRevision = '', courseRevision?:string, expectedUserId?:string) {
   const navigate = useNavigate();
   const [data, setData] = useState<ActionData>(emptyData);
   const [error, setError] = useState('');
@@ -16,33 +16,36 @@ export function useEdgeActions(courseId: string, authenticated: boolean, executi
   const [loading, setLoading] = useState(authenticated);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const scope = useRef(courseId); scope.current = courseId;
+  const key = JSON.stringify([courseId, courseRevision, expectedUserId, authenticated]);
+  const scope = useRef(key); scope.current = key;
+  const current = () => mounted.current && scope.current === key;
   const keys = useRef(new Map<string, string>());
   const read = useCallback(() => apiRequest<ActionData>(`/api/edge-actions?courseId=${encodeURIComponent(courseId)}`), [courseId]);
-  const reload = useCallback(async () => { const next = await read(); if (mounted.current && scope.current === courseId) setData(next); }, [read, courseId]);
+  const reload = useCallback(async () => { const next = await read(); if (mounted.current && scope.current === key) setData(next); }, [read, key]);
   useEffect(() => {
     let active = true;
-    setData(emptyData); setError(''); setLoading(authenticated); keys.current.clear();
+    setData(emptyData); setError(''); setLoading(authenticated); setBusy(false); keys.current.clear();
     if (authenticated) read().then(value => { if (active) setData(value); }).catch(() => { if (active) setError('行动暂时无法加载，请刷新结果重试。'); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [read, authenticated, executionRevision]);
+  }, [read, authenticated, executionRevision, key]);
   async function perform(body: unknown) {
+    if (!current()) return null;
     setBusy(true); setError('');
     try {
       const result = await apiRequest<{ run: ActionRun }>('/api/edge-actions', { method: 'POST', body: JSON.stringify(body) });
-      if (!mounted.current) return null;
-      await reload(); return mounted.current ? result.run : null;
-    } catch (error) { if (!mounted.current) return null; setError(error instanceof Error ? error.message : '行动操作失败'); try { await reload(); } catch { /* Preserve the action error. */ } return null; }
-    finally { if (mounted.current) setBusy(false); }
+      if (!current()) return null;
+      await reload(); return current() ? result.run : null;
+    } catch (error) { if (!current()) return null; setError(error instanceof Error ? error.message : '行动操作失败'); try { await reload(); } catch { /* Preserve the action error. */ } return null; }
+    finally { if (current()) setBusy(false); }
   }
   return { ...data, error, busy, loading, reload,
-    select: async (actionId: string, expectedActiveRunId?: string, repeatRunId?: string, routeVersionId?:string) => { let key = keys.current.get(actionId); if (!key) { key = crypto.randomUUID(); keys.current.set(actionId, key); } const run = await perform({ action: 'select', courseId, actionId, selectionKey: key, expectedActiveRunId: expectedActiveRunId ?? null, repeatRunId,routeVersionId }); if (run) keys.current.delete(actionId); return run; },
+    select: async (actionId: string, expectedActiveRunId?: string, repeatRunId?: string, routeVersionId?:string) => { let key = keys.current.get(actionId); if (!key) { key = crypto.randomUUID(); keys.current.set(actionId, key); } const run = await perform({ action: 'select', courseRevision, expectedUserId, courseId, actionId, selectionKey: key, expectedActiveRunId: expectedActiveRunId ?? null, repeatRunId,routeVersionId }); if (run) keys.current.delete(actionId); return run; },
     start: async (run: ActionRun,routeVersionId?:string) => {
-      const next = await perform({ action: 'transition', runId: run.id, operation: 'start',routeVersionId });
+      const next = await perform({ action: 'transition', courseRevision, expectedUserId, runId: run.id, operation: 'start',routeVersionId });
       if (next?.micro_path_id) navigate(`/learn/micro/${encodeURIComponent(next.execution_snapshot.targetId)}?courseId=${encodeURIComponent(courseId)}&actionRunId=${encodeURIComponent(next.id)}&pathId=${encodeURIComponent(next.micro_path_id)}`);
       else if (next?.assignment_id) navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(next.assignment_id)}?actionRunId=${encodeURIComponent(next.id)}`);
     },
-    transition: (runId: string, operation: 'start' | 'sync-micro') => perform({ action: 'transition', runId, operation }),
+    transition: (runId: string, operation: 'start' | 'sync-micro') => perform({ action: 'transition', runId, operation, ...(operation === 'start' ? { courseRevision, expectedUserId } : {}) }),
   };
 }
 export function EdgeActionPanel({ alternatives, title, control, courseId, focusedId, onFocus, onClose, embedded = false,planningOnly=false,formalChoice=false,onAdjust,routeVersionId }: {

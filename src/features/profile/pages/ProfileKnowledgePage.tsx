@@ -102,7 +102,14 @@ export function PersonalKnowledgeView({ session, onLogout, embedded = false }: {
   }
 
   async function launchAssignment(context: KnowledgeAssignmentResource) {
-    await applicationServices.learnerStateService.startAssignment(context.courseId, context.assignmentId);
+    try {
+      await applicationServices.learnerStateService.startAssignment(context.courseId, context.assignmentId, undefined, false, undefined, {
+        expectedUserId: session.userId, courseRevision: context.courseRevision,
+      });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "暂时无法启动，请重新打开课程。");
+      return;
+    }
     await refreshLearnerState(session.userId);
     navigate(`/courses/${context.courseId}/assignments/${context.assignmentId}`);
   }

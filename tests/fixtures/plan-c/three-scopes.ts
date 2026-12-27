@@ -29,7 +29,8 @@ export async function observeThreeScopes({
   const catalog=await mine();
   const issued=rooms.map(id=>catalog.deliveries.find(d=>d.classId===id && d.courseId===course && d.taskId===task));
   assert.equal(new Set(issued.map(d=>d.id)).size,2);
-  const practice={courseId:course,assignmentId:task};
+  const practice={courseId:course,assignmentId:task,
+    courseRevision:query(`select revision from public.courses where id='${course}'`)};
   const learn=(action,body={},expected=200)=>call(student,"learning",null,{...practice,action,...body},expected,course);
   const snapshots=async()=>Promise.all(issued.map(d=>call("second-login","delivery",d.id)));
   const original=await snapshots();

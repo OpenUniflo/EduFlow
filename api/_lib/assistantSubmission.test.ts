@@ -25,7 +25,7 @@ function fakeClient(tables: Record<string, Row[]>, rpc: (name: string, args: Row
 }
 
 const baseTables = (): Record<string, Row[]> => ({
-  courses: [{ id: "course", lifecycle: "published" }],
+  courses: [{ id: "course", lifecycle: "published", revision: "edition-1" }],
   course_assignments: [{ id: "task", course_id: "course", title: "任务", description: "说明", requirements: [], expected_output: "结果", acceptance_criteria: ["有证据"], experience: { type: "answer" }, mode: "instruction" }],
   assignment_coverages: [{ course_id: "course", assignment_id: "task", node_id: "node" }],
   assignment_dependencies: [],
@@ -66,7 +66,7 @@ describe("assistant submission boundary", () => {
     expect(JSON.stringify(rpc.mock.calls)).not.toContain("attachmentSourceIds");
     expect(result).toMatchObject({ status: "submitted", attemptId: "attempt", duplicate: false });
     expect(rpc).toHaveBeenCalledWith("record_conversation_assignment_attempt", expect.objectContaining({
-      p_learner_user_id: "learner", p_idempotency_key: "assistant-turn-task",
+      p_learner_user_id: "learner", p_revision: "edition-1", p_idempotency_key: "assistant-turn-task",
       p_response: expect.objectContaining({ submissionMode: "conversation" })
     }));
   });

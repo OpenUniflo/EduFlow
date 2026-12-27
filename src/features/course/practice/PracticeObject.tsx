@@ -28,7 +28,7 @@ import {PracticeOutputs,SelectedInputs} from "../classroom/PracticeOutputs";
 import {usePracticeInputs,type OutputContext} from "../classroom/usePracticeInputs";
 import {classRequest} from "../classroom/client";
 import { courseMicroAsset, pendingLearnPath } from "../requiredMicro";
-import { matchesPublishedEdition } from "../runtime/courseRuntime";
+import { matchesPublishedEdition, type CourseRuntimeData } from "../runtime/courseRuntime";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { checkFileCopies } from "@/features/workflow/browser/localFiles";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
@@ -39,7 +39,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clock, FileText, GitBranch, PenLine,
   Link2, LoaderCircle, Lock, Plus, RefreshCw, RotateCcw, Search, Send, Wrench, X
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useId, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -52,7 +52,7 @@ import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2C
 import type { WorkflowRevisionSummary, WorkflowRunV2, WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
 import { FrozenRunResult, readableAnswer } from "@/features/workflow/editor/v2/RunOutput";
 import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
-import { apiRequest } from "@/shared/api/apiClient";
+import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
 import { assignmentReviewCriteria, applyAttemptEvaluation, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem, type AssignmentFeedback, type AssignmentResponse, type AssignmentResult } from "@/shared/learning/assignmentAttempt";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { shouldHandleShellEscape } from "@/shared/ui/escapeLayer";
@@ -307,7 +307,17 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
   </main>:shell;
 }
 
-function CurrentPractice({ session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep,issuedPosition }: PracticeObjectProps & {issuedPosition?:ReturnType<typeof practiceOrigin>}) {
+type CurrentPracticeProps = PracticeObjectProps & {issuedPosition?:ReturnType<typeof practiceOrigin>};
+
+function CurrentPractice(props: CurrentPracticeProps) {
+  const [params] = useSearchParams();
+  const runtime = applicationServices.courseRepository.getCourse(props.courseId);
+  const identity = JSON.stringify([props.session.userId, props.courseId, props.assignmentId,
+    runtime?.revision, params.get("actionRunId"), params.get("repeatAttemptId")]);
+  return <PracticeEditor key={identity} {...props} runtime={runtime}/>;
+}
+
+function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep,issuedPosition }: CurrentPracticeProps & {runtime:CourseRuntimeData|null}) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -315,7 +325,13 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const requestedAttemptId = requestedAttemptProp || searchParams.get("attemptId") || undefined;
   const repeatAttemptId = requestedAttemptId ? undefined : searchParams.get("repeatAttemptId") || undefined;
   const requestedWorkflowRunId = searchParams.get("workflowRun") ?? "";
-  const runtime = applicationServices.courseRepository.getCourse(courseId);
+  const displayed = useMemo(() => ({courseRevision:runtime?.revision, expectedUserId:session.userId}),
+    [runtime?.revision,session.userId]);
+  const liveEditor = useRef(true);
+  useLayoutEffect(() => {
+    liveEditor.current = true;
+    return () => { liveEditor.current = false; };
+  }, []);
   const assignment = runtime?.assignments.find((item) => item.id === assignmentId);
   const evaluatorGroupId = useId();
   const compatibility = practiceCompatibility(assignment);
@@ -350,7 +366,16 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const [evaluator, setEvaluator] = useState<PracticeEvaluator>(aiAvailable ? "ai" : "teacher");
   const [draft, setDraft] = useState<PracticeDraft>(emptyDraft);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [failure, setError] = useState("");
+  const [conflict, setConflict] = useState<ApiRequestError>();
+  const error = conflict?.message ?? failure;
+  const recordConflict = useCallback((reason:unknown) => {
+    if (reason instanceof ApiRequestError && ["practice_terms_changed","practice_account_changed"].includes(reason.code??"")) {
+      setConflict(reason);
+      return true;
+    }
+    return false;
+  }, []);
   const [evaluationPhase, setEvaluationPhase] = useState<EvaluationPhase>("idle");
   const [evaluationError, setEvaluationError] = useState("");
   const [evaluationElapsed, setEvaluationElapsed] = useState(0);
@@ -612,14 +637,19 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   }, [confirming, previewOpen, withdrawCandidateId, workPicker]);
 
   useEffect(() => {
-    if (!repeatAttemptId || actionRunId) return;
-    window.dispatchEvent(new Event("eduflow:learner-action-start"));
+    if (!repeatAttemptId || actionRunId || !assignment) return;
+    if (!startPromiseRef.current) {
+      window.dispatchEvent(new Event("eduflow:learner-action-start"));
+      startPromiseRef.current = applicationServices.learnerStateService
+        .startAssignment(courseId, assignmentId, undefined, true, repeatAttemptId, displayed)
+        .then(() => liveEditor.current ? refreshLearnerState(session.userId) : undefined);
+    }
     let live = true;
-    void apiRequest("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", courseId, assignmentId, repeatAttemptId }) })
-      .then(() => refreshLearnerState(session.userId))
-      .catch(() => { if (live) setResultError("再次实践暂时无法启动，请稍后重试。"); });
+    void startPromiseRef.current.catch(reason => {
+      if (live && !recordConflict(reason)) setResultError("再次实践暂时无法启动，请重新打开任务。");
+    });
     return () => { live = false; };
-  }, [actionRunId, assignmentId, courseId, repeatAttemptId, session.userId]);
+  }, [actionRunId, assignment, assignmentId, courseId, displayed, recordConflict, repeatAttemptId, session.userId]);
 
   useEffect(() => {
     if (!workPicker) return;
@@ -740,7 +770,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     : buildPracticeResponse(compatibility, draft);
   const [opening,setOpening]=useState(false);
   const operations=practiceOperations(eligibility,contract?.references??[],assignment?.classPractice?.submissionMode,linked.selected);
-  const ready = loadedDraftKey === draftKey && (definitionOnly ? Boolean(activeWork && localCases) : Boolean(response))
+  const ready = !conflict && loadedDraftKey === draftKey && (definitionOnly ? Boolean(activeWork && localCases) : Boolean(response))
     && !!completeCases && (!contract || operations.canPrepareSubmit) && !opening;
   const submitting = busy;
 
@@ -762,18 +792,21 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
   const linkedVersionLabel = linkedWork ? `v${linkedVersion} · 提交时保存` : "";
 
   function ensurePracticeStarted(): Promise<void> {
+    if (conflict) return Promise.reject(conflict);
     if (startPromiseRef.current) return startPromiseRef.current;
     if (requestedAttemptId || !shouldStartPracticeOnInput({ status: assignmentStatus, canStart: Boolean(eligibility?.canStart), alreadyRequested: false })) return Promise.resolve();
     const request = applicationServices.learnerStateService
-      .startAssignment(courseId, assignmentId, actionRunId, true)
-      .then(() => refreshLearnerState(session.userId))
-      .catch(error => { startPromiseRef.current = null; throw error; });
+      .startAssignment(courseId, assignmentId, actionRunId, true, undefined, displayed)
+      .then(() => liveEditor.current ? refreshLearnerState(session.userId) : undefined)
+      .catch(error => { if (!recordConflict(error)) startPromiseRef.current = null; throw error; });
     startPromiseRef.current = request;
     return request;
   }
 
   function beginPracticeOnInput() {
-    if (!browserFirstRelease || actionRunId || practiceState?.unverifiedStart) void ensurePracticeStarted().catch(()=>setError("任务启动失败，提交时将重试。"));
+    if (!browserFirstRelease || actionRunId || practiceState?.unverifiedStart) void ensurePracticeStarted().catch(reason=>{
+      if (!recordConflict(reason)) setError("任务启动失败，提交时将重试。");
+    });
   }
 
   function pickWork(item: WorkflowSummaryV2) {
@@ -913,12 +946,14 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
         ? await submissionRun(rows,payload.resultArtifact,inputs??{})
         : !definitionOnly && matchingRun && inputs && Object.keys(inputs).length
         ? await Promise.all(matches.map(({row})=>bindRun(row,inputs))) : undefined;
+      if (!liveEditor.current) return;
       const submitted=await submitPractice({
         owner:session.userId,course:courseId,task:assignmentId,revision:runtime?.revision,
         action:actionRunId,previous:attemptHistory[0]?.attemptId,
-      },{payload,inputs,execution,submissionEvaluator},key=>applicationServices.learnerStateService.submitAssignment(
-        courseId,assignmentId,payload,key,actionRunId,true,submissionEvaluator,assistantSessionId,inputs,execution
-      ));
+      },{payload,inputs,execution,submissionEvaluator},key=>liveEditor.current ? applicationServices.learnerStateService.submitAssignment(
+        courseId,assignmentId,payload,key,actionRunId,true,submissionEvaluator,assistantSessionId,inputs,execution,displayed
+      ) : Promise.reject(new Error("课程已切换，请重新打开任务。")));
+      if (!liveEditor.current) return;
       onSubmitted?.(submitted.attemptId);
       const nextAttemptNumber = submitted.attemptNumber;
       setLatestAttemptNumber(nextAttemptNumber);
@@ -945,8 +980,9 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       setConfirming(false);
       setEvaluationPhase(submissionEvaluator === "ai" ? "evaluating" : "idle");
       await refreshLearnerState(session.userId).catch(() => undefined);
-      if (submissionEvaluator === "ai") await runEvaluation(submitted.attemptId);
+      if (liveEditor.current && submissionEvaluator === "ai") await runEvaluation(submitted.attemptId);
     } catch (submitError) {
+      recordConflict(submitError);
       setError(submitError instanceof Error ? submitError.message : "提交失败，未确认保存结果。请检查网络后重试。");
     } finally { setBusy(false); }
   }
@@ -974,7 +1010,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
 
   async function practiceAgain() {
     const previous = result;
-    if (requestedAttemptId || !previous || startingRevision) return;
+    if (requestedAttemptId || !previous || startingRevision || conflict) return;
     window.dispatchEvent(new Event("eduflow:learner-action-start"));
     const previousEvaluator: PracticeEvaluator = previous.feedback?.evaluator === "ai" ? "ai" : "teacher";
     setStartingRevision(true); setError("");
@@ -983,13 +1019,16 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
         seedRevisionDraft();
         setBusy(true);
         const history = await apiRequest<{ runs: import("@/features/actions/model").ActionRun[] }>(`/api/edge-actions?courseId=${encodeURIComponent(courseId)}`);
+        if (!liveEditor.current) return;
         const old = history.runs.find((run) => run.id === actionRunId && run.status === "completed");
         if (!old) throw new Error("本次执行尚未完成，请重新读取正式结果。");
-        const next = await apiRequest<{ run: import("@/features/actions/model").ActionRun }>("/api/edge-actions", { method: "POST", body: JSON.stringify({ action: "select", courseId, actionId: old.action_id, selectionKey: crypto.randomUUID(), repeatRunId: old.id }) });
+        const next = await apiRequest<{ run: import("@/features/actions/model").ActionRun }>("/api/edge-actions", { method: "POST", body: JSON.stringify({ action: "select", ...displayed, courseId, actionId: old.action_id, selectionKey: crypto.randomUUID(), repeatRunId: old.id }) });
+        if (!liveEditor.current) return;
         navigate(`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}?actionRunId=${encodeURIComponent(next.run.id)}`, { state: location.state });
         return;
       }
-      await applicationServices.learnerStateService.startAssignment(courseId, assignmentId, undefined, true, previous.attemptId);
+      await applicationServices.learnerStateService.startAssignment(courseId, assignmentId, undefined, true, previous.attemptId, displayed);
+      if (!liveEditor.current) return;
       startPromiseRef.current = Promise.resolve();
       const nextDraft = draftFromPracticeResult(previous.response, previous.attachments);
       setDraft(nextDraft);
@@ -999,6 +1038,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
       setResult(null); setResultError(""); setConfirming(false); setPreviewOpen(false);
       setEvaluationPhase("idle"); setEvaluationError(""); setEvaluationElapsed(0); setNextStep(null);
     } catch (againError) {
+      recordConflict(againError);
       setError(againError instanceof Error ? againError.message : "再次实践暂未启动，请重试。");
     } finally {
       setStartingRevision(false); setBusy(false);
@@ -1475,7 +1515,7 @@ function CurrentPractice({ session, courseId, assignmentId, attemptId: requested
     if (viewState === "result") {
       const actions = practiceResultActions(resultView?.tone ?? "pending");
       const resultStatus = evaluationRunning ? "正式结果 · 评价中" : evaluationFailed ? "正式结果 · 待重试" : evaluationHandedOff ? "正式结果 · 待老师验收" : "正式结果 · 只读";
-      return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => navigate(`/?object=route&objectCourseId=${encodeURIComponent(courseId)}`)}><ArrowLeft size={14} />回首页看下一步</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={practiceAgain} loading={startingRevision} disabled={busy}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
+      return <div className="ef-practice-footer"><span>{resultStatus}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => navigate(`/?object=route&objectCourseId=${encodeURIComponent(courseId)}`)}><ArrowLeft size={14} />回首页看下一步</Button>{actions.showViewSubmission ? <Button variant="secondary" size="32" onClick={revealSubmission} disabled={!result}>查看提交</Button> : null}{actions.showPracticeAgain ? <Button variant="primary" size="32" onClick={practiceAgain} loading={startingRevision} disabled={busy || !!conflict}>补充后再交<ArrowRight size={14} /></Button> : null}</div></div>;
     }
     return <div className="ef-practice-footer"><span>{blocked && eligibility ? <><AlertTriangle size={13} aria-hidden="true" />{eligibilityReason}</> : <><RotateCcw size={13} aria-hidden="true" />{storageError ? "本机保存异常" : draft === restoredDraft ? "本机草稿" : "自动保存于 " + savedLabel}</>}</span><div>{panelExpand}<Button variant="secondary" size="32" onClick={() => void previewSubmission(false)} disabled={!ready || blocked}>查看提交</Button><Button variant="primary" size="32" disabled={!canSubmit || !ready || submitting || blocked || (eligibility ? !eligibility.canStart && !assignmentStatus : false)} onClick={() => void previewSubmission(true)}>提交<ArrowRight size={14} /></Button></div></div>;
   })();

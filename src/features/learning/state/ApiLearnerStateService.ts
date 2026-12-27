@@ -50,6 +50,8 @@ export type AssignmentSubmissionDetail = Pick<AssignmentSubmissionReview,"review
 
 export type LearnerStateRefresher = (userId: string) => Promise<void>;
 
+type DisplayedPractice = { courseRevision?: string; expectedUserId: string };
+
 export class ApiLearnerStateService {
   constructor(private readonly refreshLearnerState: LearnerStateRefresher = async () => undefined, private readonly browser?: {
     startMaterial(courseId: string): Promise<{ status: string }>;
@@ -57,8 +59,8 @@ export class ApiLearnerStateService {
     inspectNavigation?(courseId:string):Promise<NavigationPlan>;
   }) {}
   startMaterial(courseId: string, materialId: string, nodeId: string) { return this.browser?.startMaterial(courseId) ?? apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-material", courseId, materialId, nodeId }) }); }
-  startAssignment(courseId: string, assignmentId: string, actionRunId?: string, conversation = false, repeatAttemptId?: string) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", courseId, assignmentId, actionRunId, conversation, ...(repeatAttemptId ? { repeatAttemptId } : {}) }) }); }
-  submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey: string = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string, practiceInputs?:Record<string,string>,practiceRun?:unknown) { return apiRequest<AssignmentAttemptResult & { attemptNumber:number; submittedAt:string; evaluatedAt:string; status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", practiceInputs, practiceRun, courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
+  startAssignment(courseId: string, assignmentId: string, actionRunId?: string, conversation = false, repeatAttemptId?: string, displayed?: DisplayedPractice) { return apiRequest<{ status: string }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "start-assignment", ...displayed, courseId, assignmentId, actionRunId, conversation, ...(repeatAttemptId ? { repeatAttemptId } : {}) }) }); }
+  submitAssignment(courseId: string, assignmentId: string, response: AssignmentResponse, idempotencyKey: string = crypto.randomUUID(), actionRunId?: string, conversation = false, evaluator: "teacher" | "ai" = "teacher", assistantSessionId?: string, practiceInputs?:Record<string,string>,practiceRun?:unknown,displayed?:DisplayedPractice) { return apiRequest<AssignmentAttemptResult & { attemptNumber:number; submittedAt:string; evaluatedAt:string; status: string; accepted: boolean; evaluatorKind?: string; feedback: AssignmentFeedback; response?: AssignmentResponse }>("/api/learning", { method: "POST", body: JSON.stringify({ action: "submit-assignment", ...displayed, practiceInputs, practiceRun, courseId, assignmentId, response, idempotencyKey, actionRunId, conversation, evaluator, ...(assistantSessionId ? { assistantSessionId } : {}) }) }); }
   getAssignmentResult(courseId: string, assignmentId: string, actionRunId?: string, attemptId?: string,resultId?:string,origin?:import("@/shared/learning/courseLocations").PracticeOrigin) {
     const params = new URLSearchParams({ ...origin,courseId, assignmentId });
     if (actionRunId!==undefined) params.set("actionRunId", actionRunId);

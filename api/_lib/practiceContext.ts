@@ -68,7 +68,16 @@ async function originalsFor(userId:string, ids:string[]) {
   return new Map(sources.map(source=>[source.attempt_id,source]));
 }
 
-// Idempotent submission and an unqualified "current result" may only
+export async function matchesPracticeReceipt(userId:string,course:string,task:string,receipt:string,
+  scope:{revision?:unknown;run?:string;personal:boolean}) {
+  const row=(await originalsFor(userId,[receipt])).get(receipt);
+  return row?.course_id===course && row.assignment_id===task &&
+    (row.action_run_id??null)===(scope.run??null) && typeof row.revision==="string" && !!row.revision.trim() &&
+    (scope.revision===undefined || row.revision===scope.revision) &&
+    (!scope.personal || (row.brief as Row|null)?.current===true);
+}
+
+// An unqualified "current result" may only
 // represent the owner's current question. Explicit history can read old work.
 export async function personalReceiptMatches(userId:string,course:string,task:string,receipt:string) {
   const row=(await originalsFor(userId,[receipt])).get(receipt);

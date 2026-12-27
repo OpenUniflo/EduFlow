@@ -7,7 +7,7 @@ import {ApiError} from "./http.js";
 import {requirePublishedCourse} from "./courseMembership.js";
 import {freezeAssignmentWorkflow,freezeBrowserReferences} from "./assignmentWorkflowSnapshot.js";
 import {workflowDigest,workflowSecretProjection} from "./workflowV2Protocol.js";
-import {personalReceiptMatches} from "./practiceContext.js";
+import {matchesPracticeReceipt} from "./practiceContext.js";
 import {practiceConflict} from "../../src/shared/learning/practiceLifecycle.js";
 import {learnerEdition} from "./platformEdition.js";
 import { validatePlatformCases } from "./platformCaseResults.js";
@@ -19,7 +19,7 @@ import {inputSelection,platformOutputTask} from "./platformOutputs.js";
 import {planCPreview} from "./planCPreview.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
 import { usesBrowserAI } from "./runtime.js";
-import { practiceGateConflict, requirePracticeRevision, startPractice } from "./practiceStart.js";
+import { checkDisplayedPractice, requirePracticeAccount, practiceGateConflict, requirePracticeRevision, startPractice } from "./practiceStart.js";
 import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
 import { isDeepStrictEqual } from "node:util";
 import { evaluateAssignmentResponse, parseAssignmentResponse } from "./assignmentEvaluator.js";
@@ -31,6 +31,7 @@ const REVIEW_ATTEMPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 type Command={
   courseId:string;assignmentId:string;action:"start-assignment"|"submit-assignment";
   actionRunId?:string;repeatAttemptId?:string;idempotencyKey?:string;
+  courseRevision?:unknown;expectedUserId?:unknown;
   response?:unknown;evaluator?:unknown;practiceInputs?:unknown;practiceRun?:unknown;
 };
 
@@ -38,28 +39,13 @@ type Command={
  * The adapter may format a text response only after resolving the real task. */
 export async function executePractice(client:SupabaseClient,actor:string,body:Command,
   supplied?:SupabaseClient,assistant?:(assignment:Row)=>unknown):Promise<Record<string,unknown>> {
+  requirePracticeAccount(actor,body.expectedUserId);
   const liveCourse=await requirePublishedCourse(client, body.courseId);
   const personal=liveCourse.course_type==="personal";
-  const edition=await learnerEdition(client,actor,body.courseId);
-  const publishedCourse=edition?.content.courses??liveCourse;
-  const assignmentResult = edition ? {data:edition.content.course_assignments.find(row=>row.id===body.assignmentId)??null,error:null}
-    : await client.from("course_assignments").select("*").eq("course_id", body.courseId).eq("id", body.assignmentId).maybeSingle();
-  const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assignment lookup");
-  if (!assignment) throw new ApiError(404, "assignment_not_found", "无法访问这项实践任务。");
-  const definitionOnly=(assignment.practice_settings as Row|null)?.submissionMode==="definition";
-
-  const mode=(assignment.practice_settings as Row|null)?.submissionMode;
-  const results=projectedDelivery(mode);
   const resultContext=(releaseId:string,templateId:string,inputs:Record<string,string>)=>({
     owner:actor,task:{courseId:body.courseId,id:body.assignmentId,workflowTemplateId:templateId},
     releaseId,inputs,bindings:body.practiceRun,
   });
-  if(assistant) {
-    if(assignment.mode==="workflow"||(assignment.experience as Row|null)?.type==="workflow")
-      throw new ApiError(422,"workflow_submission_required",mode==="proofs" ? "请在实践任务中核对并提交本机运行证明。" : results ? "请在实践任务中逐案例核对并提交选定结果。" : definitionOnly
-        ? "请在实践任务中核对并提交已保存的工作流定义，无需运行。" : "请在作品画布中提交工作流。");
-    body={...body,response:assistant(assignment)};
-  }
   const selected=inputSelection.safeParse(body.practiceInputs??{});
   if(!selected.success || Object.keys(selected.data).length>32)throw new ApiError(400,"invalid_practice_inputs","请选择有效的成果版本。");
   const practiceInputs=selected.data;
@@ -69,21 +55,50 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     const saved = dataOrThrow(savedResult.data, savedResult.error, 'Saved Action submission');
     if (saved) {
       if (saved.withdrawn_at != null) throw new ApiError(409, 'attempt_withdrawn', practiceConflict.withdrawn);
-      const replay = parseAssignmentResponse(body.response);
+      // The assistant only formats the learner's answer, using the type of
+      // the acknowledged submission rather than a possible replacement task.
+      const replay = parseAssignmentResponse(assistant
+        ? assistant({experience:{type:saved.response?.kind}}) : body.response);
       if (!replay || (replay.kind==="workflow" && replay.resultArtifact &&
         !await unchangedResults(replay.resultArtifact,resultContext(replay.resultArtifact.releaseId,replay.resultArtifact.templateId,practiceInputs))) ||
         (saved.response?.workflowSnapshot?.delivery==="definition" && body.practiceRun!==undefined) ||
         !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) ||
         !isDeepStrictEqual(parseAssignmentResponse(saved.response,true), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', practiceConflict.key);
-      if(personal && !await personalReceiptMatches(actor,body.courseId,body.assignmentId,saved.id))
+      if((personal || planCPreview() || body.courseRevision!==undefined) &&
+        !await matchesPracticeReceipt(actor,body.courseId,body.assignmentId,saved.id,{
+          revision:body.courseRevision,run:body.actionRunId,personal,
+        }))
         throw new ApiError(409,"practice_terms_changed","原提交属于其他版本，请查看原记录或为当前任务重新提交。");
       const result = await client.from('performance_results').select('id,outcome,feedback,evaluated_at,evaluator_kind').eq('attempt_id', saved.id).order('version', { ascending: false }).limit(1).single();
       const persisted = dataOrThrow(result.data, result.error, 'Saved Action result');
       return { status: persisted.outcome === 'passed' ? 'accepted' : persisted.outcome === 'failed' ? 'needs_revision' : 'submitted', accepted: persisted.outcome === 'passed', attemptId: saved.id, attemptNumber:saved.attempt_number,submittedAt:saved.submitted_at,evaluatedAt:persisted.evaluated_at,evaluatorKind:persisted.evaluator_kind, resultId: persisted.id, outcome: persisted.outcome, duplicate: true, feedback: persisted.feedback, ...(saved.response?.kind === "workflow" ? { response: saved.response } : {}) };
     }
   }
-  if (!isArtifactPracticeExecutor(assignment) && (assignment.experience as {type?:string}|null)?.type !== 'workflow' && assignment.mode !== 'workflow') throw new ApiError(422, 'practice_executor_unavailable', '理解检查不属于成果实践，请使用小练习。');
+  const edition=await learnerEdition(client,actor,body.courseId);
+  const revision=edition?.revision??liveCourse.revision;
+  const publishedCourse=edition?.content.courses??liveCourse;
+  const assignmentResult = edition ? {data:edition.content.course_assignments.find(row=>row.id===body.assignmentId)??null,error:null}
+    : await client.from("course_assignments").select("*").eq("course_id", body.courseId).eq("id", body.assignmentId).maybeSingle();
+  const assignment = dataOrThrow(assignmentResult.data as Row | null, assignmentResult.error, "Assignment lookup");
+  if (!assignment) throw new ApiError(404, "assignment_not_found", "无法访问这项实践任务。");
   const actionRun = body.actionRunId ? await requireAssignmentActionRun(client, actor, body.courseId, body.assignmentId, body.actionRunId) : null;
+  if (assistant) {
+    // Only the trusted adapter can bind a new command to the first lookup.
+    body={...body,courseRevision:requirePracticeRevision(revision)};
+  } else if (body.action!=="start-assignment" || actionRun?.status!=="completed") {
+    checkDisplayedPractice(body.courseRevision,revision);
+  }
+  const definitionOnly=(assignment.practice_settings as Row|null)?.submissionMode==="definition";
+
+  const mode=(assignment.practice_settings as Row|null)?.submissionMode;
+  const results=projectedDelivery(mode);
+  if(assistant) {
+    if(assignment.mode==="workflow"||(assignment.experience as Row|null)?.type==="workflow")
+      throw new ApiError(422,"workflow_submission_required",mode==="proofs" ? "请在实践任务中核对并提交本机运行证明。" : results ? "请在实践任务中逐案例核对并提交选定结果。" : definitionOnly
+        ? "请在实践任务中核对并提交已保存的工作流定义，无需运行。" : "请在作品画布中提交工作流。");
+    body={...body,response:assistant(assignment)};
+  }
+  if (!isArtifactPracticeExecutor(assignment) && (assignment.experience as {type?:string}|null)?.type !== 'workflow' && assignment.mode !== 'workflow') throw new ApiError(422, 'practice_executor_unavailable', '理解检查不属于成果实践，请使用小练习。');
   let repeatAssignment=false;
   if(body.action==='start-assignment' && body.repeatAttemptId && !actionRun) {
     const latest=await client.from('learning_attempts').select('id,action_run_id').eq('user_id',actor).eq('course_id',body.courseId).eq('assignment_id',body.assignmentId).is('action_run_id',null).is('withdrawn_at',null).order('attempt_number',{ascending:false}).limit(1).maybeSingle();
@@ -98,10 +113,9 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   if (body.action === 'start-assignment' && actionRun?.status === 'completed') { return { status: 'completed' }; }
   if (eligibility.reason) throw new ApiError(403, "assignment_prerequisite_required", eligibility.reason);
   if(assistant && (personal || !browserReview || planCPreview()) && eligibility.canStart && !eligibility.canSubmit) {
-    await executePractice(client,actor,{courseId:body.courseId,assignmentId:body.assignmentId,action:"start-assignment"},supplied);
+    await executePractice(client,actor,{courseId:body.courseId,assignmentId:body.assignmentId,action:"start-assignment",courseRevision:revision},supplied);
     return executePractice(client,actor,body,supplied);
   }
-  const revision=edition?.revision??liveCourse.revision;
   if (body.action === "start-assignment") {
     if (!eligibility.canStart) throw new ApiError(409, "assignment_state_conflict", practiceConflict.submitted);
     if (browserReview&&!personal&&!planCPreview()&&!previous?.unverifiedStart) { return { status: "started" }; }
@@ -229,14 +243,16 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   }
   const responseFields = { p_idempotency_key: body.idempotencyKey, p_response: { ...persistedSubmission,...(Object.keys(practiceInputs).length?{practiceInputs}:{}), submissionMode: "conversation" } };
   const assignmentIdentity = { p_learner_user_id: actor, p_course_id: body.courseId, p_assignment_id: body.assignmentId };
+  const submissionCommand=actionRun ? 'record_conversation_action_assignment_attempt' : 'record_conversation_assignment_attempt';
   const recorded = browserReview
     ? await server.rpc("record_browser_assignment_review", { ...assignmentIdentity, ...responseFields, p_revision:requirePracticeRevision(revision) })
-    : await server.rpc(actionRun ? 'record_conversation_action_assignment_attempt' : 'record_conversation_assignment_attempt', {
+    : await server.rpc(submissionCommand, {
+        p_revision:requirePracticeRevision(revision),
         ...(actionRun ? { p_user_id: actor, p_run_id: actionRun.id } : assignmentIdentity), ...responseFields,
         p_outcome: evaluation.outcome, p_score: evaluation.score ?? null,
         p_feedback: evaluation.feedback, p_evaluator_kind: evaluation.evaluatorKind,
       });
-  practiceGateConflict(recorded.error,browserReview ? "record_browser_assignment_review" : undefined);
+  practiceGateConflict(recorded.error,browserReview ? "record_browser_assignment_review" : submissionCommand);
   if(recorded.error?.message==="assignment_not_started")
     throw new ApiError(409,"assignment_not_started",practiceConflict.start);
   if(recorded.error?.message==="Definition delivery changed")

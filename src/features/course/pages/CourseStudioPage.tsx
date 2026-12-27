@@ -188,7 +188,7 @@ function CourseGraphWorkspace({ session, onLogout, courseDesignAssistantProvider
   const knowledgeKey = `${session?.userId ?? "anonymous"}:` + JSON.stringify(learnerKnowledge.map(record => [record.nodeId, record.status, record.updatedAt]).sort());
   const executionEnabled = Boolean(session && runtime && !personalDraftPreview && !designEnabled);
   const routeControl = useRoutePlanning(courseId, executionEnabled, knowledgeKey);
-  const actionControl = useEdgeActions(courseId, executionEnabled, `${routeControl.view?.activeVersion?.id ?? ''}:${knowledgeKey}`);
+  const actionControl = useEdgeActions(courseId, executionEnabled, `${routeControl.view?.activeVersion?.id ?? ''}:${knowledgeKey}`, runtime?.revision, session?.userId);
   const selectedRoute = routeControl.view?.plan.valid ? routeControl.view.plan.route : null;
   const visibleSupportEdges = useMemo(() => baseKnowledgeGraph.edges.flatMap((edge): CapabilityRelation[] => edge.relation === 'prerequisite' ? [{ ...edge, relation: 'prerequisite' }] : edge.relation === 'enables' ? [{ ...edge, relation: 'enables' }] : []), [baseKnowledgeGraph]);
   const detailRelations: CapabilityRelation[] = presentation === 'path'
