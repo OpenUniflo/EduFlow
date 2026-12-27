@@ -8,6 +8,19 @@ declare
   prior public.learning_attempts; course public.courses; issued text; original jsonb; prerequisites text[];
 begin
   if p_actor is null then raise insufficient_privilege; end if;
+  -- Existing browser keys do not reactivate membership. The shared writer
+  -- verifies the exact payload and original receipt under this task lock.
+  if p_review_key is not null then
+    select * into prior from public.learning_attempts a where a.user_id=p_actor
+      and a.course_id=p_course and a.assignment_id=p_task and a.idempotency_key=p_review_key;
+    if found then
+      if prior.withdrawn_at is not null then raise exception 'attempt_withdrawn' using errcode='PT409'; end if;
+      if prior.action_run_id is not null then
+        raise exception 'idempotency_key_reused_with_different_response' using errcode='23505';
+      end if;
+      return;
+    end if;
+  end if;
   if nullif(btrim(p_revision),'') is null then
     raise exception 'practice_terms_changed' using errcode='PT409';
   end if;
@@ -40,23 +53,7 @@ begin
     raise exception 'practice_terms_changed' using errcode='PT409';
   end if;
 
-  -- Keep the receipt writer's own key/response comparison. Do not retry
-  -- withdrawn work or attribute a new task's request to an earlier edition.
   if p_review_key is not null then
-    select * into prior from public.learning_attempts a where a.user_id=p_actor
-      and a.course_id=p_course and a.assignment_id=p_task and a.idempotency_key=p_review_key;
-    if found then
-      if prior.withdrawn_at is not null then raise exception 'attempt_withdrawn' using errcode='PT409'; end if;
-      if prior.action_run_id is not null then
-        raise exception 'idempotency_key_reused_with_different_response' using errcode='23505';
-      end if;
-      if (course.course_type='personal' and private.personal_attempt_current(prior.id) is not true)
-        or (course.course_type='standard' and not exists(
-          select from private.platform_attempt_terms t where t.attempt_id=prior.id and t.course_revision=p_revision
-        ))
-      then raise exception 'practice_terms_changed' using errcode='PT409'; end if;
-      return;
-    end if;
     if exists(select from public.user_assignment_states s where s.user_id=p_actor and s.course_id=p_course
         and s.assignment_id=p_task and s.status in ('submitted','accepted'))
     then raise exception 'assignment_review_already_submitted' using errcode='23514'; end if;
@@ -189,9 +186,87 @@ grant execute on function public.start_practice(uuid,text,text,uuid,text,uuid,uu
 -- Only the authenticated start transaction may call the knowledge policy.
 revoke execute on function public.start_assignment_learning_state(uuid,text,text) from service_role;
 
+drop function public.record_browser_assignment_review(uuid,text,text,text,jsonb);
+
+-- These API wrappers retain the original invoker and lock order. Before
+-- entry, a missing version can only name an already recorded request.
+-- After entry, check the exact immutable receipt, still in this transaction.
+-- A failed check throws, including when the caller ignores the result rows.
+create function private.checked_practice_receipt(
+  actor uuid,course_ref text,task_ref text,run_ref uuid,request_key text,
+  expected_revision text,receipt uuid,duplicate boolean
+) returns uuid language plpgsql volatile security invoker set search_path='' as $$
+declare issued text;
+begin
+  if receipt is null and duplicate is null then
+    if expected_revision is null and exists(
+      select from public.learning_attempts a
+      where a.user_id=actor and a.idempotency_key=request_key
+        and a.action_run_id is not distinct from run_ref
+        and (run_ref is not null or (a.course_id=course_ref and a.assignment_id=task_ref))
+    ) then return null; end if;
+    if nullif(btrim(expected_revision),'') is null then
+      raise exception 'practice_terms_changed' using errcode='PT409';
+    end if;
+    return null;
+  end if;
+  select h.revision into issued
+    from public.owner_practice_context(actor,array[receipt]) h
+    where h.attempt_id=receipt and h.action_run_id is not distinct from run_ref
+      and (run_ref is not null or (h.course_id=course_ref and h.assignment_id=task_ref));
+  if nullif(btrim(issued),'') is null or
+      (expected_revision is null and duplicate is not true) or
+      (expected_revision is not null and expected_revision is distinct from issued)
+    then raise exception 'practice_terms_changed' using errcode='PT409'; end if;
+  return receipt;
+end $$;
+revoke all on function private.checked_practice_receipt(uuid,text,text,uuid,text,text,uuid,boolean)
+  from public,anon,authenticated,service_role;
+grant execute on function private.checked_practice_receipt(uuid,text,text,uuid,text,text,uuid,boolean)
+  to service_role;
+
+drop function public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text);
+create function public.record_conversation_assignment_attempt(
+  p_learner_user_id uuid,p_course_id text,p_assignment_id text,
+  p_idempotency_key text,p_response jsonb,p_outcome text,p_score numeric,
+  p_feedback jsonb,p_evaluator_kind text,p_revision text default null
+) returns table(attempt_id uuid,result_id uuid,outcome text,duplicate boolean)
+language sql volatile security invoker set search_path='' begin atomic
+  select private.checked_practice_receipt(p_learner_user_id,p_course_id,p_assignment_id,null,
+    p_idempotency_key,p_revision,null,null);
+  select private.checked_practice_receipt(p_learner_user_id,p_course_id,p_assignment_id,null,
+    p_idempotency_key,p_revision,saved.attempt_id,saved.duplicate),
+    saved.result_id,saved.outcome,saved.duplicate
+  from private.write_practice_attempt(p_learner_user_id,p_course_id,p_assignment_id,null,true,
+    p_idempotency_key,p_response,p_outcome,p_score,p_feedback,p_evaluator_kind) saved;
+end;
+revoke all on function public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text,text)
+  from public,anon,authenticated,service_role;
+grant execute on function public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text,text)
+  to service_role;
+
+drop function public.record_conversation_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text);
+create function public.record_conversation_action_assignment_attempt(
+  p_user_id uuid,p_run_id uuid,
+  p_idempotency_key text,p_response jsonb,p_outcome text,p_score numeric,
+  p_feedback jsonb,p_evaluator_kind text,p_revision text default null
+) returns table(attempt_id uuid,result_id uuid,outcome text,duplicate boolean)
+language sql volatile security invoker set search_path='' begin atomic
+  select private.checked_practice_receipt(p_user_id,null,null,p_run_id,
+    p_idempotency_key,p_revision,null,null);
+  select private.checked_practice_receipt(p_user_id,null,null,p_run_id,
+    p_idempotency_key,p_revision,saved.attempt_id,saved.duplicate),
+    saved.result_id,saved.outcome,saved.duplicate
+  from private.write_practice_attempt(p_user_id,null,null,p_run_id,true,
+    p_idempotency_key,p_response,p_outcome,p_score,p_feedback,p_evaluator_kind) saved;
+end;
+revoke all on function public.record_conversation_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text,text)
+  from public,anon,authenticated,service_role;
+grant execute on function public.record_conversation_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text,text)
+  to service_role;
+
 -- A local browser start does not activate a course. Only a new, accepted
 -- request for review can restore inactive membership. A replay stays read-only.
-drop function public.record_browser_assignment_review(uuid,text,text,text,jsonb);
 create function public.record_browser_assignment_review(
   p_learner_user_id uuid,p_course_id text,p_assignment_id text,
   p_idempotency_key text,p_response jsonb,p_revision text default null
@@ -214,7 +289,7 @@ language sql security invoker set search_path='' begin atomic
     where not user_course_states.is_active;
   select * from public.record_conversation_assignment_attempt(
     p_learner_user_id,p_course_id,p_assignment_id,p_idempotency_key,p_response,
-    'pending',null,jsonb_build_object('message','已提交，等待老师审查。'),'manual'
+    'pending',null,jsonb_build_object('message','已提交，等待老师审查。'),'manual',p_revision
   );
 end;
 revoke all on function public.record_browser_assignment_review(uuid,text,text,text,jsonb,text) from public,anon,authenticated,service_role;

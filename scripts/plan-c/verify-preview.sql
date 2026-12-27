@@ -84,7 +84,8 @@ begin
     then raise exception 'Class Micro access invariant failed'; end if;
   foreach name in array array['platform_grant_times','assert_micro_context','require_micro_context',
     'start_micro_for_route_v2','record_micro_step_attempt_v2','record_micro_step_completion_v2',
-    'class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','micro_edition_match','practice_review_courses','review_submission_basis','start_practice','record_browser_assignment_review','practice_tasks','practice_coverages','class_output_connections',
+    'class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','micro_edition_match','practice_review_courses','review_submission_basis','start_practice','record_browser_assignment_review',
+    'record_conversation_assignment_attempt','record_conversation_action_assignment_attempt','practice_tasks','practice_coverages','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading','platform_reading','platform_reading_results','effective_class_readings',
     'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability','platform_output_connections',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
@@ -110,6 +111,25 @@ begin
         and objid='public.record_browser_assignment_review(uuid,text,text,text,jsonb,text)'::regprocedure
         and refobjid='private.assert_practice_start_scope(uuid,text,text,text,text)'::regprocedure)
     then raise exception 'Missing atomic practice start or unexpected direct access'; end if;
+  if to_regprocedure('public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text)') is not null
+    or to_regprocedure('public.record_conversation_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text)') is not null
+    then raise exception 'Obsolete practice write signature'; end if;
+  fn:='private.checked_practice_receipt(uuid,text,text,uuid,text,text,uuid,boolean)'::regprocedure;
+  if has_function_privilege('anon',fn,'EXECUTE') or has_function_privilege('authenticated',fn,'EXECUTE')
+    or not has_function_privilege('service_role',fn,'EXECUTE')
+    or exists(
+      select from unnest(array[
+        'public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text,text)'::regprocedure,
+        'public.record_conversation_action_assignment_attempt(uuid,uuid,text,jsonb,text,numeric,jsonb,text,text)'::regprocedure
+      ]) command(id)
+      cross join unnest(array[fn,'private.write_practice_attempt(uuid,text,text,uuid,boolean,text,jsonb,text,numeric,jsonb,text)'::regprocedure]) dependency(id)
+      where not exists(select from pg_depend where classid='pg_proc'::regclass and refclassid='pg_proc'::regclass
+        and objid=command.id and refobjid=dependency.id)
+    ) or not exists(select from pg_depend
+      where classid='pg_proc'::regclass and refclassid='pg_proc'::regclass
+        and objid='public.record_browser_assignment_review(uuid,text,text,text,jsonb,text)'::regprocedure
+        and refobjid='public.record_conversation_assignment_attempt(uuid,text,text,text,jsonb,text,numeric,jsonb,text,text)'::regprocedure)
+    then raise exception 'Incorrect practice receipt binding or access'; end if;
   if exists(select from unnest(array['anon','authenticated','service_role']) role_name
     where has_function_privilege(role_name,'private.matches_practice_source(jsonb,text,text,boolean)','EXECUTE')) then
     raise exception 'Input matching is internal only';
