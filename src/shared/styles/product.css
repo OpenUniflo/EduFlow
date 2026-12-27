@@ -578,6 +578,46 @@
     height: 48vh;
   }.personal-toolbar,.personal-toolbar.drawer-open{ top: 82px; right: 18px; }.personal-ai{ bottom: 16px; width: calc(100vw - 28px); }.personal-ai-suggestions{ display: none; }}/* Current Material Reader. Legacy reader rules elsewhere are scoped to
    .legacy-material-reader and cannot determine this layout. */
+/* Share the space below the header. The save prompt can wrap without
+   covering the viewport, either side panel or the page controls. */
+.material-reader-current .atlas-lesson-body {
+  position: fixed;
+  inset: var(--material-content-top) 0 var(--material-shell-margin);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.material-reader-current .atlas-lesson-body > :is(.atlas-lesson-outline, .atlas-lesson-scroll, .atlas-lesson-knowledge) {
+  position: absolute;
+  grid-row: 2;
+  top: 0;
+  bottom: 0;
+}
+
+.material-reader-current .atlas-reading-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  margin: 0 var(--material-shell-margin) var(--sp-12) var(--material-header-left);
+  padding: var(--sp-8) var(--sp-12);
+  border-radius: var(--r-12);
+  background: var(--warn-soft);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  line-height: var(--lh-14);
+  overflow-wrap: anywhere;
+}
+
+.material-reader-current .atlas-reading-problem button {
+  padding: var(--sp-8) var(--sp-12);
+  border-radius: var(--r-8);
+  background: var(--surface);
+  color: var(--warn);
+  font-weight: var(--fw-600);
+}
+
 .atlas-lesson-page.material-reader-current{
   --material-left: 238px;
   --material-right: 320px;

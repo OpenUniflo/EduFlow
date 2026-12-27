@@ -207,21 +207,24 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
       {canDesignCourse(session) ? <ExperienceModeToggle value={experience} onChange={setExperience} /> : null}
     </header>
 
-    {readingProblem && <div role="alert" className="atlas-toast">
-      {readingProblem.message} {readingProblem.conflict
-        ? merge ? <button type="button" onClick={() => {
-          readingVisit.current.activityVersion = merge.version;
-          setMerge(undefined);
-          setRetryReading(value => value + 1);
-        }}>{merge.active ? "合并已读记录并保存当前位置" : "重新加入并保存当前位置"}</button>
-        : <button type="button" onClick={() => void checkProgress()}>核对最新进度</button>
-        : readingProblem.retry
-        ? <button type="button" onClick={() => setRetryReading(value => value + 1)}>重试保存</button>
-        : <button type="button" onClick={() => navigate(`/courses/${runtime.course.id}`)}>返回课程</button>}
-    </div>}
-    <MaterialOutline material={renderedMaterial} activeSegmentId={reader.activeSegmentId} collapsed={leftCollapsed} onToggle={() => setLeftCollapsed((value) => !value)} onSelect={(segmentId) => reader.navigateToSegment(segmentId, "outline", "smooth")} />
-    <MaterialRenderer visit={visit} onViewedSegment={setVisiblePdfSegment} material={renderedMaterial} activeSegmentId={reader.activeSegmentId} zoom={zoom} navigationRequest={reader.navigationRequest} onVisibleSegmentChange={reader.observeSegment} onNavigationSettled={reader.settleNavigation} />
-    <MaterialKnowledgeContext projection={projection} selectedKnowledgeId={knowledgeContextState.selectedKnowledgeId} pinnedKnowledgeId={knowledgeContextState.pinnedKnowledgeId} effectiveKnowledge={effectiveKnowledge} knowledgeAssignmentContexts={knowledgeAssignmentContexts} collapsed={rightCollapsed} onToggle={() => setRightCollapsed((value) => !value)} onSelect={(nodeId) => dispatchKnowledgeContext({ type: "select", nodeId })} onTogglePin={() => dispatchKnowledgeContext(knowledgeContextState.pinnedKnowledgeId ? { type: "unpin", currentPagePrimaryKnowledgeId } : { type: "pin" })} onAssignment={setActiveAssignmentId} />
+    <div className="atlas-lesson-body">
+      {readingProblem && <div role="alert" className="atlas-reading-problem">
+        <span>{readingProblem.message}</span>
+        {readingProblem.conflict
+          ? merge ? <button type="button" onClick={() => {
+            readingVisit.current.activityVersion = merge.version;
+            setMerge(undefined);
+            setRetryReading(value => value + 1);
+          }}>{merge.active ? "合并已读记录并保存当前位置" : "重新加入并保存当前位置"}</button>
+          : <button type="button" onClick={() => void checkProgress()}>核对最新进度</button>
+          : readingProblem.retry
+          ? <button type="button" onClick={() => setRetryReading(value => value + 1)}>重试保存</button>
+          : <button type="button" onClick={() => navigate(`/courses/${runtime.course.id}`)}>返回课程</button>}
+      </div>}
+      <MaterialOutline material={renderedMaterial} activeSegmentId={reader.activeSegmentId} collapsed={leftCollapsed} onToggle={() => setLeftCollapsed((value) => !value)} onSelect={(segmentId) => reader.navigateToSegment(segmentId, "outline", "smooth")} />
+      <MaterialRenderer visit={visit} onViewedSegment={setVisiblePdfSegment} material={renderedMaterial} activeSegmentId={reader.activeSegmentId} zoom={zoom} navigationRequest={reader.navigationRequest} onVisibleSegmentChange={reader.observeSegment} onNavigationSettled={reader.settleNavigation} />
+      <MaterialKnowledgeContext projection={projection} selectedKnowledgeId={knowledgeContextState.selectedKnowledgeId} pinnedKnowledgeId={knowledgeContextState.pinnedKnowledgeId} effectiveKnowledge={effectiveKnowledge} knowledgeAssignmentContexts={knowledgeAssignmentContexts} collapsed={rightCollapsed} onToggle={() => setRightCollapsed((value) => !value)} onSelect={(nodeId) => dispatchKnowledgeContext({ type: "select", nodeId })} onTogglePin={() => dispatchKnowledgeContext(knowledgeContextState.pinnedKnowledgeId ? { type: "unpin", currentPagePrimaryKnowledgeId } : { type: "pin" })} onAssignment={setActiveAssignmentId} />
+    </div>
     <MaterialControls current={activeIndex + 1} total={draftSegments.length} zoom={zoom} onZoom={setZoom} onFit={() => setZoom(1)} onPrevious={() => previous && reader.navigateToSegment(previous.id, "previous", "smooth")} onNext={() => next && reader.navigateToSegment(next.id, "next", "smooth")} />
     <EduFlowAssistant className="lesson-design-assistant" dialogHost={activeAssignment ? dialogHost : null} context={assistantContext} locked={!session} contextLabel={activeAssignment?.assignment.title ?? effectiveKnowledge?.title ?? material.title}>{designEnabled?<><p className="lesson-assistant-note">{assistantNote}</p><div className="course-design-assistant-actions">{lessonAssistantProvider?lessonAssistantActions.map((action)=><button key={action.id} onClick={()=>{const result=lessonAssistantProvider.resolveAction(material,action.id);setAssistantPreview(result);setAssistantNote(result.message);}}>{action.label}</button>):null}</div>{assistantPreview?.mutation?<div className="lesson-assistant-preview"><strong>修改预览</strong><span>{assistantPreview.mutation.segment.title}</span><p>{assistantPreview.mutation.segment.content?.lead}</p><button onClick={applyAssistantPreview}>应用修改</button></div>:null}{lessonAssistantProvider?<><div className="course-design-assistant-input"><input value={assistantInput} onChange={(event)=>setAssistantInput(event.target.value)} onKeyDown={(event)=>{if(event.key==="Enter"&&assistantInput.trim()){const result=lessonAssistantProvider.resolveText(material,assistantInput);setAssistantPreview(result);setAssistantNote(result.message);}}} placeholder="描述你想怎样修改课件…"/><button onClick={()=>{if(!assistantInput.trim())return;const result=lessonAssistantProvider.resolveText(material,assistantInput);setAssistantPreview(result);setAssistantNote(result.message);}} aria-label="发送课件修改要求"><Send size={15}/></button></div><button className="lesson-assistant-undo" onClick={()=>{setDraftSegments(undoSegments);setAssistantNote("已撤销本次修改。");setAssistantPreview(null);}}>撤销本次修改</button><small className="lesson-assistant-footnote">专用设计助手 · 预览 / 校验 / 应用 / 撤销</small></>:null}</>:undefined}</EduFlowAssistant>
 
