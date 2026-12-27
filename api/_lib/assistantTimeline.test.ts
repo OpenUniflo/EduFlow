@@ -145,6 +145,17 @@ describe("assistant timeline persistence", () => {
     expect(timelineContent(onlyCards)).toBe("");
     expect(JSON.stringify(modelHistoryMessages(onlyCards))).not.toContain("卡片回复");
     expect(modelHistoryMessages(onlyCards)[1].content).toHaveLength(2);
+
+    const write = { type: "data-write-result", data: { toolName: "startAssignment", ok: true, title: "已开始" } };
+    const mixed = { ...onlyCards, parts: [...onlyCards.parts, write] };
+    const batch = [mixed, mixed, { ...mixed, id: "private-row" }].flatMap(modelHistoryMessages);
+    const ids = (type: "tool-call" | "tool-result") => batch.flatMap(({ content }) =>
+      Array.isArray(content) ? content.flatMap(part => part.type === type ? [part.toolCallId] : []) : []);
+    const calls = ids("tool-call");
+    expect(calls).toHaveLength(9);
+    expect(new Set(calls).size).toBe(calls.length);
+    expect(ids("tool-result")).toEqual(calls);
+    expect(JSON.stringify(batch)).not.toContain("private-row");
   });
 
   it("removes a legacy card-history marker from text and model history", () => {

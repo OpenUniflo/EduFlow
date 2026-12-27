@@ -215,17 +215,15 @@ export function timelineParts(row: Row): TimelinePart[] {
   return [{ type: "text", text: timelineContent(row) }];
 }
 
-function historyToolCallId(row: Row, index: number): string {
-  const identity = String(row.id ?? "row").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || `row${index}`;
-  return `card_${identity}_${index}`.slice(0, 64);
-}
-
 /**
  * Standard AI SDK model history for one persisted row. Cards are replayed as
  * tool-call/tool-result content; the result contains only a compact label, so
  * no learner-facing marker text is available for the next model turn to copy.
  */
-export function modelHistoryMessages(row: Row): ModelMessage[] {
+export function modelHistoryMessages(row: Row, rowIndex = 0): ModelMessage[] {
+  // Use the position in this authorized batch. Database identities never
+  // enter a call ID, even when a stored row contains one.
+  const callId = (kind: "card" | "write", index: number) => `${kind}_${rowIndex}_${index}`;
   const role = String(row.role);
   const content = timelineContent(row);
   const parts = Array.isArray(row.parts) ? row.parts : [];
@@ -246,13 +244,13 @@ export function modelHistoryMessages(row: Row): ModelMessage[] {
   const calls: ToolCallPart[] = [
     ...cards.map((card, index) => ({
       type: "tool-call" as const,
-      toolCallId: historyToolCallId(row, index),
+      toolCallId: callId("card", index),
       toolName: "displayCard",
       input: { cardType: card.cardType, label: cardHistoryLabel(card) }
     })),
     ...writes.map((write, index) => ({
       type: "tool-call" as const,
-      toolCallId: `write_${historyToolCallId(row, index)}`.slice(0, 64),
+      toolCallId: callId("write", index),
       toolName: String(write.toolName),
       input: {
         ...(write.card && typeof write.card === "object" ? { courseId: String((write.card as Row).courseId ?? ""), assignmentId: String((write.card as Row).assignmentId ?? "") } : {}),
@@ -263,13 +261,13 @@ export function modelHistoryMessages(row: Row): ModelMessage[] {
   const results: ToolResultPart[] = [
     ...cards.map((card, index) => ({
       type: "tool-result" as const,
-      toolCallId: historyToolCallId(row, index),
+      toolCallId: callId("card", index),
       toolName: "displayCard",
       output: { type: "json" as const, value: { shown: true, cardType: card.cardType, label: cardHistoryLabel(card) } }
     })),
     ...writes.map((write, index) => ({
       type: "tool-result" as const,
-      toolCallId: `write_${historyToolCallId(row, index)}`.slice(0, 64),
+      toolCallId: callId("write", index),
       toolName: String(write.toolName),
       output: { type: "json" as const, value: { ok: Boolean(write.ok), title: String(write.title), ...(typeof write.detail === "string" ? { detail: write.detail } : {}) } }
     }))
