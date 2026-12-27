@@ -32,15 +32,18 @@ function recordingClient() {
 describe("confirmed browser course briefs", () => {
   it("accepts only the data the user confirms for course creation", () => {
     const parsed = parseBrowserCourseDraft({
-      browserBriefId,
+      browserBriefId, expectedUserId: "owner",
       requirements: { goal: "示例目标", learnerFoundation: "初学", timeConstraint: "四周", preferences: [], rawPrompt: "private" },
       scope: { targetKnowledgeIds: ["public-node"], prerequisiteKnowledgeIds: [], optionalKnowledgeIds: [] },
       curriculum: { chapters: [{ title: "目标", knowledgeIds: ["public-node"] }] },
       creatorMetadata: { desiredMaterialKnowledgeIds: [], desiredMicroKnowledgeIds: [], desiredAssignmentKnowledgeIds: [], requestedAdjustments: "private" },
       apiKey: "not-a-course-field",
-    });
+    }, "owner");
     expect(JSON.stringify(parsed)).not.toMatch(/private|apiKey/);
-    expect(() => parseBrowserCourseDraft({ ...parsed, scope: { ...parsed.scope, targetKnowledgeIds: [""] } })).toThrow();
+    expect(parsed).not.toHaveProperty("expectedUserId");
+    expect(() => parseBrowserCourseDraft(parsed, "owner")).toThrow(/原账号/);
+    expect(() => parseBrowserCourseDraft({ ...parsed, expectedUserId: "owner" }, "other")).toThrow(/原账号/);
+    expect(() => parseBrowserCourseDraft({ ...parsed, expectedUserId: "owner", scope: { ...parsed.scope, targetKnowledgeIds: [""] } }, "owner")).toThrow(/知识范围/);
   });
 
   it("reuses a brief on retry and partitions the same request id by the authenticated owner", async () => {

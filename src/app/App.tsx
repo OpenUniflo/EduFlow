@@ -29,7 +29,7 @@ import { resolveLegacyRoute } from "@/app/legacyRoutes";
 import { resolveKnowledgeUrlCompatibility } from "@/app/knowledgeUrlCompatibility";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import type { KnowledgeNode } from "@/features/knowledge/types";
-import { ApiRequestError } from "@/shared/api/apiClient";
+import { ApiRequestError, getApiAuthenticationFailure } from "@/shared/api/apiClient";
 import { CapabilityEvidenceBoundary } from "@/app/integrations/CapabilityEvidenceBoundary";
 import { AssistantRuntimeProvider } from "@/features/assistant/AssistantRuntimeContext";
 import { authGateState, resolveAuthRedirect } from "@/features/auth/authRedirect";
@@ -147,6 +147,8 @@ function ConnectionScreen({ error, onRetry }: { error?: string; onRetry?: () => 
   );
 }
 
+const publicCatalogFailure = "公开学习内容加载失败，请重试。";
+
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -156,6 +158,9 @@ export default function App() {
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [retryingPrivateCourses, setRetryingPrivateCourses] = useState(false);
   const [startupError, setStartupError] = useState("");
+  const [interruptedBrief, setInterruptedBrief] = useState<{ owner: string; id: string }>();
+  const resumeBrief = interruptedBrief && location.pathname === "/courses/create" &&
+    new URLSearchParams(location.search).get("localBriefId") === interruptedBrief.id;
   const [globalResources, setGlobalResources] = useState<GlobalResources | null>(null);
   const compatibilityKnowledgeNodes = useMemo(
     () => ready ? applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess).nodes : [],
@@ -208,13 +213,24 @@ export default function App() {
       }
     }
     void restore();
+    let authEpoch = 0;
     const { data } = supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN") authEpoch++;
       if (event === "SIGNED_OUT" && active) {
+        const epoch = ++authEpoch;
+        const failure = getApiAuthenticationFailure();
+        const id = window.location.pathname === "/courses/create" && new URLSearchParams(window.location.search).get("localBriefId");
+        setInterruptedBrief(id && failure?.path === "/api/courses" && failure.method === "POST"
+          ? { owner: failure.sessionUserId, id } : undefined);
         clearBrowserToolCredentials();
         clearSavedResponseDrafts();
         resetAuthenticatedApplicationServices();
         setSession(null);
-        void hydratePublicApplicationServices().catch((error) => { console.error("Public catalog rehydration failed", error); setStartupError("公开学习内容加载失败，请重试。"); });
+        void hydratePublicApplicationServices().catch(error => {
+          if (!active || authEpoch !== epoch) return;
+          console.error("Public catalog rehydration failed", error);
+          setStartupError(publicCatalogFailure);
+        });
       }
     });
     return () => { active = false; data.subscription.unsubscribe(); };
@@ -302,7 +318,10 @@ export default function App() {
     }
     const name = profile.displayName || data.user.email?.split("@")[0] || "学习者";
     setSession({ userId: data.user.id, name, email: data.user.email ?? "", role: profile.role, capabilities: profile.capabilities, createdAt: data.user.created_at, emailVerified: Boolean(data.user.email_confirmed_at) });
-    navigate(resolveAuthRedirect(location.state), { replace: true });
+    const restore = interruptedBrief && location.state?.resumeLocalBrief === interruptedBrief.id;
+    if (restore) setStartupError("");
+    setInterruptedBrief(undefined);
+    navigate(restore && data.user.id !== interruptedBrief?.owner ? "/" : resolveAuthRedirect(location.state), { replace: true });
   }
 
   async function signUp(input: { name: string; email: string; password: string }) {
@@ -367,7 +386,11 @@ export default function App() {
   }
 
   function protectedElement(element: ReactNode) {
-    return session ? element : <Navigate to="/login" replace state={authGateState(location)} />;
+    const state = resumeBrief ? {
+      ...authGateState(location), resumeLocalBrief: interruptedBrief.id,
+      notice: "创建草稿已暂停。请用原账号重新登录，可恢复本机简报并核对保存结果。",
+    } : authGateState(location);
+    return session ? element : <Navigate to="/login" replace state={state} />;
   }
 
   if (oauthWindowResult) {
@@ -399,7 +422,12 @@ export default function App() {
 
   const editor = routeWorkflowId && session && !assignmentContext ? <WorkWithLinks owner={session.userId} id={routeWorkflowId}>{workEditor}</WorkWithLinks> : workEditor;
   if (!ready) return <ConnectionScreen />;
-  if (startupError) return <ConnectionScreen error={startupError} onRetry={() => void retryStartup()} />;
+  // An anonymous catalog failure must not strand an interrupted confirmation
+  // before login. It still applies to any other guest page.
+  const recovering = !session && interruptedBrief && (resumeBrief ||
+    location.pathname === "/login" && location.state?.resumeLocalBrief === interruptedBrief.id);
+  if (startupError && !(recovering && startupError === publicCatalogFailure))
+    return <ConnectionScreen error={startupError} onRetry={() => void retryStartup()} />;
 
   return (
     <AuthProvider value={{ session, signIn, signUp, logout, changePassword, requestPasswordReset, updatePassword }}>

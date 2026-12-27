@@ -121,7 +121,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
     if (payload?.browserBriefId !== undefined && (!usesBrowserAI() || payload.creationBriefMessageId)) {
       throw new ApiError(400, "invalid_browser_course_draft", "当前入口不支持此课程草稿请求。");
     }
-    const body: typeof payload = payload?.browserBriefId !== undefined ? parseBrowserCourseDraft(payload) : payload ?? {};
+    const body: typeof payload = payload?.browserBriefId !== undefined ? parseBrowserCourseDraft(payload, user.id) : payload ?? {};
     if (body.creationBriefMessageId || body.browserBriefId) {
       let brief: Extract<ReturnType<typeof parseAssistantStructuredContent>, { type: "course_creation_brief" }> | undefined;
       if (body.creationBriefMessageId) {

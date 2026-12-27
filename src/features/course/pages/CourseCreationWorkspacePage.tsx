@@ -1,9 +1,9 @@
 import { atlasEnabled, coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { CourseReadinessPanel } from "../authoring/CourseReadinessPanel";
 import { ArrowLeft, Bot, Check, ChevronRight, FileText, GitCompare, Network, Rocket, Sparkles, Upload, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { applicationServices } from "@/app/services/applicationServices";
+import { applicationServices, captureLearnerSession } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
 import { getAssistantTimelineMessage, proposeCourseCreatorAdjustment } from "@/features/assistant/assistantClient";
 import type { CourseCreationScenario, CourseCreationScenarioResolver } from "@/features/course/creation/demoScenario";
@@ -47,8 +47,9 @@ function creatorPublishValidation(runtime:CourseRuntimeData) { const knowledgeCo
 
 type CreationProps={ session: MockSession; onLogout(): void; resolver?: CourseCreationScenarioResolver; entryMode?:"learner"|"teacher" };
 export function CourseCreationWorkspacePage(props:CreationProps){
-  const courseId=new URLSearchParams(useLocation().search).get("courseId");
-  const workspace=<CreationWorkspace key={props.session.userId} {...props}/>;
+  const params = new URLSearchParams(useLocation().search);
+  const courseId = params.get("courseId");
+  const workspace=<CreationWorkspace key={JSON.stringify([props.session.userId, params.get("localBriefId")])} {...props}/>;
   return courseId && props.entryMode==="teacher"
     ? <AuthoringAccess actor={props.session.userId} courseId={courseId}>{workspace}</AuthoringAccess> : workspace;
 }
@@ -81,6 +82,8 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
   const [draftRevision,setDraftRevision]=useState(0);
   type Checkpoint={stage:number;confirmed:number;design:Pick<CourseCreatorDesign,"requirements"|"scope"|"curriculum"> & {assets:Partial<CourseCreatorDesign["assets"]>}};
   const checkpointKey = localBriefId ? `course-creator:${localBriefId}` : null;
+  const draftEpoch = useRef(0);
+  useLayoutEffect(() => () => { draftEpoch.current++; }, [location.key, session.userId]);
   const [checkpoint,setCheckpoint]=useState<Checkpoint|null>(null);
   const [checkpointRevision,setCheckpointRevision]=useState(0);
   const [recoveryChecked, setRecoveryChecked] = useState(false);
@@ -262,6 +265,10 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
   }
   async function createDraft() {
     if (!design || (!isTeacher&&!briefMessageId&&!localBriefId) || !validation.valid || publishing) return;
+    const epoch = draftEpoch.current;
+    const owner = captureLearnerSession(session.userId);
+    const live = () => !localBriefId || (owner() && epoch === draftEpoch.current);
+    if (!live()) return;
     setPublishing(true); setAssistantError("");
     try {
       if(isTeacher){
@@ -280,8 +287,13 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
       const { targetKnowledgeIds, prerequisiteKnowledgeIds, optionalKnowledgeIds } = design.scope;
       const metadata = courseCreatorMetadata(design);
       const { desiredMaterialKnowledgeIds, desiredMicroKnowledgeIds, desiredAssignmentKnowledgeIds } = metadata;
+      if (localBriefId && checkpointKey) {
+        await updateAccountData<Checkpoint>(session.userId, checkpointKey,
+          () => ({ design, stage: stageIndex, confirmed: confirmedThrough }));
+        if (!live()) return;
+      }
       const payload = localBriefId ? {
-        browserBriefId: localBriefId,
+        browserBriefId: localBriefId, expectedUserId: session.userId,
         requirements: { goal, learnerFoundation, timeConstraint, preferences, referenceCourseId },
         scope: { targetKnowledgeIds, prerequisiteKnowledgeIds, optionalKnowledgeIds },
         curriculum: { chapters: design.curriculum.chapters.map(({ title, knowledgeIds }) => ({ title, knowledgeIds })) },
@@ -293,6 +305,7 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
       const result = await apiRequest<{ courseId: string; lifecycle: "draft" | "published"; briefMessageId?: string }>("/api/courses", {
         method: "POST", body: JSON.stringify(payload),
       });
+      if (!live()) return;
       if (localBriefId && result.briefMessageId) {
         window.location.replace(`/courses/create?briefId=${encodeURIComponent(result.briefMessageId)}`);
         return;
@@ -305,8 +318,9 @@ function CreationWorkspace({session,onLogout,resolver,entryMode="learner"}:Creat
       setPublishValidation(check.validation);
       if (result.lifecycle === "published") { setPublished(true); setConfirmedThrough(5); setStageIndex(5); }
       else { setConfirmedThrough(3); setStageIndex(4); }
-    } catch (error) { setAssistantError(error instanceof Error ? error.message : "Course Draft 创建失败"); }
-    finally { setPublishing(false); }
+    } catch (error) {
+      if (live()) setAssistantError(error instanceof Error ? error.message : "课程草稿创建失败。");
+    } finally { if (live()) setPublishing(false); }
   }
   async function publishCourse() {
     if (!draftCourseId || published) return;

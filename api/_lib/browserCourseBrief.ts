@@ -23,7 +23,11 @@ const browserDraft = z.object({
   }),
 });
 
-export function parseBrowserCourseDraft(input: unknown) {
+export function parseBrowserCourseDraft(input: unknown, actor: string) {
+  // The caller can only restrict a request to the account that confirmed it.
+  // Ownership and every subsequent write still use the authenticated actor.
+  if (!input || typeof input !== "object" || !("expectedUserId" in input) || input.expectedUserId !== actor)
+    throw new ApiError(409, "brief_account_changed", "请使用原账号重新打开本机简报，核对后再创建草稿。");
   const parsed = browserDraft.safeParse(input);
   if (!parsed.success) throw new ApiError(422, "invalid_browser_course_draft", "请检查课程目标、知识范围和章节后再保存草稿。");
   return parsed.data;
