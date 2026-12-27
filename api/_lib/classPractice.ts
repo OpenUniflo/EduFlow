@@ -2,20 +2,9 @@ import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDec
 import {releaseMaterials} from "../../src/features/course/classroom/releaseMaterials.js";
 import { practiceSettings } from "../../src/features/course/classroom/practiceSettings.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
-import { submissionRun } from "../../src/features/course/classroom/submission.js";
-import {sameCaseInput} from "../../src/features/workflow/domain/v2/files.js";
-import { checkMarks, calculate, executionShape, ruleMarks, reportSchema } from "../../src/features/course/classroom/assessment.js";
 import { z } from "zod";
 import { ApiError } from "./http.js";
-import { workflowSecretProjection } from "./workflowV2Protocol.js";
-import {
-  selectedPracticeRuns,
-  practiceMetrics,
-  sameInput,
-  type PracticeRun,
-  type PracticeTask,
-  type TaskExclusion,
-} from "../../src/features/course/classroom/model.js";
+import type { PracticeTask, TaskExclusion } from "../../src/features/course/classroom/model.js";
 import type { CourseRuntimeData } from "../../src/features/course/runtime/courseRuntime.js";
 import type { CourseAuthoringDraftState } from "../../src/features/course/authoring/courseAuthoringDraft.js";
 
@@ -85,137 +74,9 @@ export type SavedCourseDraft = {
   state: CourseAuthoringDraftState;
   previewRuntime: CourseRuntimeData;
 };
-const id = z.string().min(1).max(180);
-const node = z
-  .object({
-    id,
-    label: z.string(),
-    type: id,
-    config: z.record(z.string(), z.json()),
-    inputs: z.record(z.string(), z.json()),
-    writes: z.record(z.string(), z.string()),
-  })
-  .passthrough();
-const definition = z
-  .object({
-    schemaVersion: z.literal("2.0"),
-    workflowId: id,
-    revision: z.number().int(),
-    name: id,
-    entryNodeId: id,
-    nodes: z.array(node).min(1).max(600),
-    transitions: z
-      .array(z.object({ id, from: id, to: id, outlet: id }))
-      .max(1500),
-    inputSchema: z.record(z.string(), z.json()),
-    outputSchema: z.record(z.string(), z.json()),
-  })
-  .passthrough();
-const stamp = z.iso.datetime({ offset: true });
-const runSchema = z.object({
-  selfReview:reportSchema.optional(),
-  caseId: id,
-  runId: z.uuid(),
-  startedAt: stamp,
-  finishedAt: stamp,
-  input: z.json(),
-  output: z.json(),
-  references: z.array(definition).max(100),
-  document: z.object({
-    definition,
-    editor: z
-      .object({
-        nodes: z.record(
-          z.string(),
-          z.object({ x: z.number(), y: z.number() }).passthrough(),
-        ),
-        edges: z.record(z.string(), z.json()),
-      })
-      .passthrough(),
-  }),
-  steps: z
-    .array(
-      z
-        .object({
-          stepId: id,
-          nodeId: id,
-          runId: id,
-          invocation: z.number().int(),
-          attempt: z.number().int(),
-          status: id,
-          input: z.json().optional(),
-          output: z.json().optional(),
-        })
-        .passthrough(),
-    )
-    .min(1)
-    .max(2000),
-});
-export const maxClassSubmissionRuns = 12;
 
-export function validateClassRuns(task: PracticeTask, value: unknown, releaseId?:string) {
-  if (Buffer.byteLength(JSON.stringify(value ?? null)) > 1024 * 1024)
-    throw new ApiError(
-      413,
-      "too_large",
-      "选中的运行超过 1 MiB，请缩短节点输出后重新运行。",
-    );
-  const parsed = z.array(runSchema).min(1).max(maxClassSubmissionRuns).safeParse(value);
-  if (!parsed.success)
-    throw new ApiError(
-      422,
-      "invalid_run",
-      "运行记录不完整，请重新运行后选择。",
-    );
-  requireSafeSubmission(value);
-  const runs = (parsed.data as unknown as PracticeRun[]).map(submissionRun);
-  if (runs.some(run => run.document.definition.workflowId !== runs[0].document.definition.workflowId))
-    throw new ApiError(422, "mixed_workflows", "请选择同一个工作流的案例运行。");
-  if (!selectedPracticeRuns(task,runs))
-    throw new ApiError(
-      422,
-      "incomplete_cases",
-      "请覆盖全部指定案例，并选够要求的不同运行。",
-    );
-  const first=executionShape(runs[0].document.definition,runs[0].references)
-  if(task.rubric && runs.length!==task.cases.length)throw new ApiError(422,"extra_run","每个案例仅提交当前版本的一次运行。")
-  for (const run of runs) {
-    const sample = task.cases.find((c) => c.id === run.caseId);
-    if (
-      !sample ||
-      !sameCaseInput(sample.input,run.input,sameInput) ||
-      Date.parse(run.finishedAt) < Date.parse(run.startedAt) ||
-      run.steps.some((s) => s.runId !== run.runId) ||
-      new Set(run.steps.map((s) => s.stepId)).size !== run.steps.length
-    )
-      throw new ApiError(
-        422,
-        "changed_run",
-        "测试输入或节点记录与选中的运行不一致。",
-      );
-    const r=task.rubric, report=run.selfReview
-    if(!r){delete run.selfReview;continue}
-    if(!report||report.caseId!==sample.id||report.runId!==run.runId||!releaseId||report.releaseId!==releaseId||
-       !sameInput(first,executionShape(run.document.definition,run.references)))throw new ApiError(422,"invalid_report","报告与任务或工作流版本不一致。")
-    const rules=ruleMarks(r,sample,run.output)
-    const ai=r.criteria.filter(c=>c.method==="ai")
-    const supplied=report.marks.filter(m=>ai.some(c=>c.id===m.id))
-    if(report.status==="complete" && !checkMarks(ai,supplied,run.output))throw new ApiError(422,"invalid_review","请检查学生自评依据。")
-    const complete=!ai.length||report.status==="complete"
-    const marks=complete?[...rules,...supplied]:rules
-    const grade=complete?calculate(r,marks):null
-    run.selfReview={...report,marks,status:complete?"complete":"pending",score:grade?.score,passed:grade?.passed}
-    if(!grade){delete run.selfReview.score;delete run.selfReview.passed}
-  }
-  const projected = workflowSecretProjection(runs);
-  if (!sameInput(projected, runs))
-    throw new ApiError(
-      422,
-      "sensitive_run",
-      "运行记录含有凭据或私密配置，请移除后重新运行。",
-    );
-  return { runs, metrics: practiceMetrics(runs) };
-}
+// Historical receipts can contain up to twelve individually addressable runs.
+export const maxClassSubmissionRuns = 12;
 
 const answerSchema = z.strictObject({
   version:z.literal(2),

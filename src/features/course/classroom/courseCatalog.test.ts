@@ -1,4 +1,5 @@
-import {selectDelivery} from "@/shared/learning/deliveryVersion";
+import { studentPractice } from "./studentPractice";
+import { prerequisiteStatuses } from "./classPointProgress";
 import type { KnowledgeGraph } from "@/features/knowledge/types";
 import { describe, expect, it } from "vitest";
 import { buildCourseGraphData } from "../runtime/courseRuntime";
@@ -121,9 +122,10 @@ describe("class Course catalog", () => {
       .assignmentStates["task-1"]).toMatchObject({status:"accepted",acceptedAt:"2026-01-03",submittedAt:claim.latest.created_at});
     expect(read({...reviewed,completion:{source:"unknown"}}).status).toBe("started");
     const scope={classId:"class-a",courseId:"course-a"};
-    expect(selectDelivery(rows,scope,2,"task-1")?.id).toBe("new");
-    expect(selectDelivery(rows,scope,2,"task-1","old")?.id).toBe("old");
-    expect(selectDelivery(rows,{...scope,classId:"other"},2,"task-1","old")).toBeUndefined();
+    const practice = studentPractice(map, scope, rows, 2);
+    expect(practice.byId.get("task-1")?.deliveryId).toBe("new");
+    expect(practice.scoped.find(row => row.id === "old")).toBe(rows[1]);
+    expect(studentPractice(map, { ...scope, classId: "other" }, rows, 2).scoped).toEqual([]);
   });
 
   it("uses a class-scoped archive id so the same course in two classes cannot collide", () => {
@@ -138,16 +140,33 @@ it("resolves current round independently of the URL and supports explicit histor
     delivery({id:"current",taskId:"task-1",roundNumber:2})
   ];
   const scope={classId:"class-a",courseId:"course-a"};
-  expect(selectDelivery(rows,scope,1,"task-1")?.id).toBe("current");
-  expect(selectDelivery(rows,scope,1,"task-1","past")?.id).toBe("past");
-  expect(selectDelivery(rows,scope,1,"task-1","unknown")).toBeUndefined();
+  const practice = studentPractice(map, scope, rows, 1);
+  expect(practice.byId.get("task-1")?.deliveryId).toBe("current");
+  expect(practice.scoped.find(row => row.id === "past")).toBe(rows[0]);
+  expect(practice.scoped.find(row => row.id === "unknown")).toBeUndefined();
+
+  const past = { ...rows[0], releaseId: "r1", completion: { source: "explicit" as const, criterion: "accepted" as const },
+    latest: { status: "accepted" as const, created_at: "2026-01-02", reviewed_at: "2026-01-03" } };
+  const current = { ...rows[1], releaseId: "r2" };
+  const target = { ...delivery({ id: "next", taskId: "task-2" }), releaseId: "rb" };
+  const check = (issuePeers?: unknown) => {
+    const issued = { ...target, issuePeers };
+    return prerequisiteStatuses([past, current, issued], issued, ["task-1"], 1, "class");
+  };
+  expect(check({ "task-1": ["past", "r1"], "task-2": ["next", "rb"] })).toEqual(["accepted"]);
+  expect(check({ "task-1": ["current", "r2"], "task-2": ["next", "rb"] })).toEqual(["not_started"]);
+  expect(check()).toEqual(["unverified_issue"]);
 });
 
 it("preserves the active assignment when only a sibling task gets a newer edition",()=>{
   const rows=[delivery({id:"a",taskId:"task-1",started:true}),delivery({id:"b",taskId:"task-2",revision:2,publishedAt:"2026-01-02T00:00:00Z"})];
   const scope={classId:"class-a",courseId:"course-a"};
   expect(classroomCourseState(map,rows,"student",1).assignmentStates["task-1"].status).toBe("started");
-  expect(selectDelivery(rows,scope,2,"task-1","a")).toBe(rows[0]);
+  const latest = studentPractice(map, scope, rows, 2);
+  expect(latest.scoped.find(row => row.id === "a")).toBe(rows[0]);
+  expect(latest.carried.has("a")).toBe(true);
+  expect(latest.byId.has("task-1")).toBe(false);
+  expect(latest.total).toBe(0);
   expect(classroomCourseState(map,rows,"student",2).assignmentStates["task-1"]).toBeUndefined();
   const sameEdition=[rows[0],{...rows[1],revision:1,roundNumber:2}];
   expect(classroomCourseState(map,sameEdition,"student",1).assignmentStates["task-1"].status).toBe("started");

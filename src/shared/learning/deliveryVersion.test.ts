@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentDeliveries, deliveriesForTask, selectDelivery, issuedOutputSources, prerequisiteDeliveries } from "./deliveryVersion";
+import { currentDeliveries, deliveriesForTask, deliveriesForEdition, issuedOutputSources } from "./deliveryVersion";
 
 describe("class prerequisite identity", () => {
   const old = { taskId: "a", revision: 2, id: "old", publishedAt: "2026-01-02", roundNumber: 1 };
@@ -13,12 +13,13 @@ describe("class prerequisite identity", () => {
     expect(issuedOutputSources(rows,2,2,references)).toEqual([{id:"a",title:"redo"}]);
     expect(issuedOutputSources(rows,3,1,references)).toEqual([]);
     expect(issuedOutputSources(rows,2,1,[])).toEqual([]);
-    expect(prerequisiteDeliveries(rows,3,["a"])).toEqual(["redo"]);
+    expect(deliveriesForEdition(rows, 3).get("a")?.id).toBe("redo");
+    expect(deliveriesForTask(rows, next).has("a")).toBe(false);
   });
 
   it("uses the current round even when only a previous round passed", () => {
     for (const rows of [[old, redo], [redo, old]]) {
-      expect(prerequisiteDeliveries(rows, 2, ["a"])).toEqual(["redo"]);
+      expect(deliveriesForEdition(rows, 2).get("a")).toBe(redo);
     }
     const first={...old,releaseId:"r1"};
     const second={...redo,releaseId:"r2"};
@@ -36,12 +37,17 @@ describe("class prerequisite identity", () => {
   });
 
   it("keeps earlier issued work on the latest map and respects dependency order", () => {
-    expect(prerequisiteDeliveries([next, redo, old], 3, ["missing", "a"])).toEqual([undefined, "redo"]);
+    const rows = [next, redo, old];
+    const display = deliveriesForEdition(rows, 3);
+    expect(["missing", "a"].map(id => display.get(id)?.id)).toEqual([undefined, "redo"]);
+    expect(deliveriesForTask(rows, next).has("a")).toBe(false);
   });
 
   it("cannot satisfy a historical edition with newer or unrelated work", () => {
-    expect(prerequisiteDeliveries([old, next], 2, ["b", "a"])).toEqual([undefined, "old"]);
-    expect(prerequisiteDeliveries([old, next], 1, ["a"])).toEqual([undefined]);
+    const rows = [old, next];
+    const issued = deliveriesForTask(rows, old);
+    expect(["b", "a"].map(id => issued.get(id)?.id)).toEqual([undefined, "old"]);
+    expect(deliveriesForEdition(rows, 1).get("a")).toBeUndefined();
   });
 });
 
@@ -52,8 +58,9 @@ it("isolates two classes and keeps an explicit historic delivery or fails closed
   const other = {...first, id:"other", classId:"b"};
   const rows = [first, other, second];
   expect(currentDeliveries(rows)).toEqual([second, other]);
-  expect(selectDelivery(rows, base, 1, "t")).toEqual(second);
-  expect(selectDelivery(rows, base, 1, "t", "first")).toEqual(first);
-  for (const id of ["", "missing", "other"]) expect(selectDelivery(rows, base, 1, "t", id)).toBeUndefined();
-  expect(selectDelivery(rows, base, 1, "different", "first")).toBeUndefined();
+  expect(currentDeliveries(rows).find(row => row.classId === base.classId)).toBe(second);
+  expect(deliveriesForTask(rows, first).get("t")).toBe(first);
+  for (const id of ["", "missing", "other"])
+    expect(deliveriesForTask(rows, { ...first, id }).size).toBe(0);
+  expect(deliveriesForTask(rows, { ...first, taskId: "different" }).size).toBe(0);
 });

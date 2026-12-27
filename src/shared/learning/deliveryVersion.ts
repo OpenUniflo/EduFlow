@@ -88,13 +88,6 @@ export function deliveriesForEdition<T extends DeliveryVersion & { taskId: strin
   return result;
 }
 
-export function prerequisiteDeliveries<T extends DeliveryVersion & { taskId: string }>(
-  rows: readonly T[], revision: number, prerequisites: readonly string[],
-) {
-  const selected = deliveriesForEdition(rows, revision);
-  return prerequisites.map(taskId => selected.get(taskId)?.id);
-}
-
 // Inputs share the exact edition and round of the consumer (available_output_tasks).
 // A teaching prerequisite binding never grants permission to use an output.
 export function issuedOutputSources(
@@ -127,17 +120,4 @@ export function currentDeliveries<T extends IssuedTask>(rows: readonly T[]) {
     const revision = [...scoped].sort(newestFirst)[0].revision;
     return [...deliveriesForEdition(scoped, revision).values()];
   });
-}
-
-/** Resolve only within the authorized course. Never substitute a newer
- * delivery for a missing explicit selection, including on a stale bookmark. */
-export function selectDelivery<T extends IssuedTask>(
-  rows: readonly T[], scope: CourseScope, revision: number, taskId: string,
-  deliveryId?: string, grantedRevision = 0,
-) {
-  const scoped = rows.filter(row => row.classId === scope.classId && row.courseId === scope.courseId);
-  if (deliveryId !== undefined) {
-    return scoped.find(row => row.taskId === taskId && row.id === deliveryId);
-  }
-  return deliveriesForEdition(scoped, revision, grantedRevision).get(taskId);
 }

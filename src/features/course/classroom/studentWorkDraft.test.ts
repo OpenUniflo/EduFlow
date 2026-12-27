@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { PracticeDelivery, PracticeDraft, PracticeRun, PracticeTask } from "./model";
+import { caseDeclarations } from "./workArtifact";
+import { caseSelectionComplete, type PracticeDelivery, type PracticeDraft, type PracticeRun, type PracticeTask } from "./model";
 import {
   beginPracticeDraft,
   legacyPracticeDraftCategory,
   practiceDraftCategory,
-  practiceDraftReady,
   readLegacyPracticeDraft,
   readOrMigratePracticeDraft,
   readPracticeDraft,
@@ -60,6 +60,10 @@ const delivery = (overrides: Partial<PracticeDelivery> = {}): PracticeDelivery =
 });
 
 describe("classwork draft work selection", () => {
+  const proofs = (draft: PracticeDraft, revision = 1) => caseDeclarations(
+    { ...task, submissionMode: "runs" }, { workflowId: draft.workflowId!, revision },
+    draft.runs, {}, draft.releaseId,
+  ) ?? [];
   it("reopens the same selected work and only its runs after a reload", () => {
     const stored = readPracticeDraft({
       releaseId: "release-1", workflowId: "work-b",
@@ -100,12 +104,16 @@ describe("classwork draft work selection", () => {
       ...beginPracticeDraft("release-1", "work-a"),
       runs: [run("case-a", "work-a", 1), run("case-b", "work-a", 2)],
     };
-    expect(practiceDraftReady(task, draft)).toBe(true);
+    expect(proofs(draft).map(p => p.runId)).toEqual(["case-a:work-a", "case-b:work-a"]);
+    expect(caseSelectionComplete(task, proofs(draft), () => true)).toBe(true);
+    expect(proofs(draft, 2)).toEqual([]);
     const switched = switchPracticeWorkflow(draft, "work-b");
     expect(switched).toMatchObject({ workflowId: "work-b", releaseId: "release-1" });
     expect(switched.runs).toEqual([]);
-    expect(practiceDraftReady(task, switched)).toBe(false);
-    expect(practiceDraftReady(task, { ...switched, runs: [run("case-a", "work-b", 1), run("case-b", "work-b", 2)] })).toBe(true);
+    expect(caseSelectionComplete(task, proofs(switched), () => true)).toBe(false);
+    const next = proofs({ ...switched, runs: [run("case-a", "work-b", 1), run("case-b", "work-b", 2)] });
+    expect(next.map(p => p.runId)).toEqual(["case-a:work-b", "case-b:work-b"]);
+    expect(caseSelectionComplete(task, next, () => true)).toBe(true);
   });
 
   it("does not count a mixed-work or incomplete selection as ready", () => {
@@ -113,8 +121,10 @@ describe("classwork draft work selection", () => {
       ...beginPracticeDraft("release-1", "work-a"),
       runs: [run("case-a", "work-a", 1), run("case-b", "work-b", 2)],
     };
-    expect(practiceDraftReady(task, draft)).toBe(false);
-    expect(practiceDraftReady(task, { ...draft, runs: [run("case-a", "work-a", 1)] })).toBe(false);
+    expect(proofs(draft).map(p => p.runId)).toEqual(["case-a:work-a"]);
+    expect(caseSelectionComplete(task, proofs(draft), () => true)).toBe(false);
+    const incomplete = { ...draft, runs: [run("case-a", "work-a", 1)] };
+    expect(caseSelectionComplete(task, proofs(incomplete), () => true)).toBe(false);
   });
 });
 

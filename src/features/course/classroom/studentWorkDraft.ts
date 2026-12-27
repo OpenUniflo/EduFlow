@@ -1,10 +1,8 @@
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import {
-  selectedPracticeRuns,
   type PracticeDelivery,
   type PracticeDraft,
   type PracticeRun,
-  type PracticeTask,
 } from "./model";
 
 /** The one draft key used by current browsers. */
@@ -183,14 +181,6 @@ export function switchPracticeWorkflow(
 
 export function removePracticeRun(draft: PracticeDraft, runId: string): PracticeDraft {
   return { ...draft, runs: draft.runs.filter((run) => run.runId !== runId) };
-}
-
-export function practiceDraftReady(task: PracticeTask, draft?: PracticeDraft | null) {
-  if (!draft?.workflowId) return false;
-  if (!selectedPracticeRuns(task,draft.runs)) return false;
-  return draft.runs.every(
-    (run) => run.document.definition.workflowId === draft.workflowId,
-  );
 }
 
 function isPracticeRun(value: unknown): value is PracticeRun {
