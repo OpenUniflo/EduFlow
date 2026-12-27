@@ -444,8 +444,9 @@ function ProgressCard({ card, display, actions }: CardProps) {
 function MaterialCard({ card, display, actions }: CardProps) {
   const active = useActiveAssistantObject();
   if (card.cardType !== "material") return null;
-  const isActive = cardMatchesActiveObject(active, { kind: "material", courseId: card.courseId, materialId: card.materialId });
-  return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="material" data-course-id={card.courseId} data-material-id={card.materialId}><Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>只读资料</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "material", courseId: card.courseId, materialId: card.materialId, ...(card.revision ? { revision: card.revision } : {}), ...(card.segmentId ? { segmentId: card.segmentId } : {}) })}>{display.actionLabel ?? "查看资料"}</button></div>} /></div>;
+  const target: AssistantObjectTarget = { kind: "material", courseId: card.courseId, materialId: card.materialId, ...(card.revision ? { revision: card.revision } : {}), ...(card.segmentId ? { segmentId: card.segmentId } : {}) };
+  const isActive = cardMatchesActiveObject(active, target);
+  return <div className={`ef-assistant-card-frame${isActive ? " is-context-active" : ""}`} data-card-type="material" data-course-id={card.courseId} data-material-id={card.materialId}><Frame card={card} display={display} footer={<div className="ef-assistant-card-foot"><span>只读资料</span><button type="button" className="ef-ui-btn ef-ui-btn--primary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, target)}>{display.actionLabel ?? "查看资料"}</button></div>} /></div>;
 }
 
 /** Micro card: the Host owns the runner; this card owns the inline slot. */

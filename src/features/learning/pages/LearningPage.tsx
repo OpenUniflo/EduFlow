@@ -350,7 +350,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     }
     if (rightPanel.kind === "route") return { kind: "route", courseId: rightPanel.courseId, title: routeRuntime?.course.title ?? "课程路线" };
     if (rightPanel.kind === "material") {
-      return panelMaterial ? { kind: "material", courseId: rightPanel.courseId, materialId: rightPanel.materialId, title: panelMaterial.material.title } : null;
+      return panelMaterial ? { ...rightPanel, title: panelMaterial.material.title } : null;
     }
     if (rightPanel.kind === "records") return { kind: "records", title: "学习记录" };
     if (rightPanel.kind === "brief") {

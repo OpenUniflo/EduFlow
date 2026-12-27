@@ -11,6 +11,12 @@ describe("active assistant object identity", () => {
     expect(cardMatchesActiveObject(practice, { kind: "route", courseId: "c1" })).toBe(false);
     expect(cardMatchesActiveObject({ kind: "material", courseId: "c1", materialId: "m1", title: "资料" }, { kind: "material", courseId: "c1", materialId: "m1" })).toBe(true);
     expect(cardMatchesActiveObject({ kind: "material", courseId: "c1", materialId: "m1", title: "资料" }, { kind: "material", courseId: "c1", materialId: "m2" })).toBe(false);
+    const segment = { kind: "material" as const, courseId: "c1", materialId: "m1", title: "资料", revision: "v1", segmentId: "end" };
+    expect(cardMatchesActiveObject(segment, segment)).toBe(true);
+    for (const other of [{ ...segment, segmentId: "first" }, { ...segment, revision: "v2" }, { ...segment, revision: undefined }]) {
+      expect(cardMatchesActiveObject(segment, other)).toBe(false);
+      expect(activeObjectKey(segment)).not.toBe(activeObjectKey(other));
+    }
     expect(cardMatchesActiveObject({ kind: "brief", messageId: "b1", title: "简报" }, { kind: "brief", messageId: "b1" })).toBe(true);
   });
 

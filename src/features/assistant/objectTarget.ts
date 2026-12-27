@@ -17,7 +17,7 @@ export type AssistantObjectTarget =
 export function objectTargetKey(target: AssistantObjectTarget): string {
   switch (target.kind) {
     case "route": return `route:${target.courseId}`;
-    case "material": return target.revision ? JSON.stringify(["material", target.courseId, target.revision, target.materialId, target.segmentId]) : `material:${target.courseId}:${target.materialId}`;
+    case "material": return target.revision || target.segmentId ? JSON.stringify(["material", target.courseId, target.revision, target.materialId, target.segmentId]) : `material:${target.courseId}:${target.materialId}`;
     case "practice": return `practice:${target.courseId}:${target.assignmentId}`;
     case "knowledge": return `knowledge:${target.nodeId}`;
     case "records": return "records";
