@@ -73,13 +73,18 @@ begin
   end loop;
   if not exists(select from pg_policies where schemaname='public' and tablename='micro_learning_paths'
       and policyname='issued_class_micro_read' and cmd='SELECT' and roles=array['authenticated'::name])
-    or exists(select from pg_proc where pronamespace='public'::regnamespace and proname in
+    or (select count(distinct proname) from pg_proc where pronamespace='public'::regnamespace and proname in
       ('start_micro_for_route_v2','record_micro_step_attempt_v2','record_micro_step_completion_v2')
-      and strpos(prosrc,'public.assert_micro_context(')=0)
+      and strpos(prosrc,'issued_access:=public.require_micro_context(p_user_id,effective_course,'||
+        case when proname='record_micro_step_completion_v2' then 'path_record' else 'p' end||
+        '.knowledge_id,p_expected_version_id,p_route_node_ids,p_path_id,'||
+        case when proname='start_micro_for_route_v2' then 'null' else 'p_step_id' end||');')>0)<>3
     or exists(select from public.micro_learning_paths p join public.courses c on c.id=p.course_id
       where p.class_edition and not c.class_scoped)
     then raise exception 'Class Micro access invariant failed'; end if;
-  foreach name in array array['platform_grant_times','assert_micro_context','class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','micro_edition_match','practice_review_courses','review_submission_basis','start_practice','practice_tasks','practice_coverages','class_output_connections',
+  foreach name in array array['platform_grant_times','assert_micro_context','require_micro_context',
+    'start_micro_for_route_v2','record_micro_step_attempt_v2','record_micro_step_completion_v2',
+    'class_external_blocks','class_micro_progress','class_issued_micro_progress','teacher_issued_micro','micro_progress_gaps','micro_edition_match','practice_review_courses','review_submission_basis','start_practice','record_browser_assignment_review','practice_tasks','practice_coverages','class_output_connections',
     'classwork_latest_receipts','classwork_navigation','complete_class_point_reading','observe_class_reading','platform_reading','platform_reading_results','effective_class_readings',
     'open_platform_outputs','platform_output_task','platform_submitted_inputs','platform_input_availability','platform_output_connections',
     'practice_output_trace','practice_outputs_for','publish_class_course','publish_platform_tasks','review_class_submission',
@@ -92,6 +97,19 @@ begin
       raise exception 'Incorrect API permissions for %',fn;
     end if;
   end loop;
+  if to_regprocedure('public.start_practice(uuid,text,text,uuid,text,uuid,uuid)') is null
+    or to_regprocedure('public.record_browser_assignment_review(uuid,text,text,text,jsonb,text)') is null
+    or exists(select from unnest(array['anon','authenticated','service_role']) role_name
+      where has_function_privilege(role_name,'public.start_assignment_learning_state(uuid,text,text)','EXECUTE')
+        or has_schema_privilege(role_name,'private','USAGE'))
+    or exists(select from unnest(array['anon','authenticated']) role_name
+      where has_function_privilege(role_name,'private.assert_practice_start_scope(uuid,text,text,text,text)','EXECUTE'))
+    or not has_function_privilege('service_role','private.assert_practice_start_scope(uuid,text,text,text,text)','EXECUTE')
+    or not exists(select from pg_depend
+      where classid='pg_proc'::regclass and refclassid='pg_proc'::regclass
+        and objid='public.record_browser_assignment_review(uuid,text,text,text,jsonb,text)'::regprocedure
+        and refobjid='private.assert_practice_start_scope(uuid,text,text,text,text)'::regprocedure)
+    then raise exception 'Missing atomic practice start or unexpected direct access'; end if;
   if exists(select from unnest(array['anon','authenticated','service_role']) role_name
     where has_function_privilege(role_name,'private.matches_practice_source(jsonb,text,text,boolean)','EXECUTE')) then
     raise exception 'Input matching is internal only';
