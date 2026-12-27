@@ -56,7 +56,7 @@ async function confirm(release: ReleaseContract) {
   let response: Response;
   try {
     response = await fetch("/api/learner?resource=release", {
-      method:"GET", credentials:"omit", redirect:"error", mode:"same-origin", cache:"no-store",
+      method:"GET", credentials:"same-origin", redirect:"error", mode:"same-origin", cache:"no-store",
       signal:AbortSignal.timeout(12_000), headers:{[releaseHeader]:releaseToken(release)}
     });
   } catch {

@@ -23,7 +23,7 @@ self.addEventListener("message", (event) => {
     // Cache only the public shell which still points to that exact entry.
     const entry = event.data.entry;
     if (!paths.includes(entry) || !await cache.match(entry)) return;
-    const shell = await fetch("/", { credentials:"omit", redirect:"error", cache:"no-store" });
+    const shell = await fetch("/", { credentials:"same-origin", mode:"same-origin", redirect:"error", cache:"no-store" });
     if (shell.ok && shell.headers.get("content-type")?.includes("text/html") &&
         (await shell.clone().text()).includes('src="' + entry + '"')) await cache.put("/", shell);
   })());

@@ -3,7 +3,8 @@
 export async function readReleaseHeaders(loopback = false) {
   const base = loopback ? "http://127.0.0.1:5173" : location.origin;
   const result = await fetch(new URL("/api/learner?resource=release", base), {
-    credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12000)
+    ...(loopback ? {credentials: "omit"} : {credentials: "same-origin", mode: "same-origin"}),
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12000)
   });
   const release = result.ok && await result.json();
   const token = result.headers.get("x-eduflow-release");
