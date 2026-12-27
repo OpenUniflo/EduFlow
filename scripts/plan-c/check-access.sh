@@ -36,5 +36,8 @@ probe 'grant update(title) on public.courses to anon;' 'anon|courses|UPDATE|unex
 probe 'grant delete on public.user_course_states to public;' 'authenticated|user_course_states|DELETE|unexpected'
 probe 'grant usage on sequence public.assistant_messages_sequence_seq to anon;' 'anon|assistant_messages_sequence_seq|sequence|unexpected'
 probe 'revoke insert on public.assistant_sessions from authenticated;' 'authenticated|assistant_sessions|INSERT|missing grant or RLS'
-probe 'alter table public.user_material_states disable row level security;' 'authenticated|user_material_states|UPDATE|missing grant or RLS'
+probe 'alter table public.user_material_states disable row level security;' 'authenticated|user_material_states|SELECT|missing grant or RLS'
+probe 'grant update(progress) on public.user_material_states to authenticated;' 'authenticated|user_material_states|UPDATE|unexpected'
+probe 'grant select on public.user_course_states to anon;' 'anon|user_course_states|SELECT|unexpected'
+probe 'create policy example_activity_write on public.user_course_states for insert to authenticated with check (true);' 'authenticated|user_course_states|INSERT|legacy activity policy'
 check_local_candidate

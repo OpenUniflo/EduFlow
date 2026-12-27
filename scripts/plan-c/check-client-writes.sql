@@ -6,7 +6,7 @@ relations as (
   where relnamespace='public'::regnamespace and relkind in ('r','p','v','m','f')
 ), allowed as (
   select 'authenticated' as role_name, name, op from
-    (values ('assistant_sessions'),('assistant_messages'),('user_course_states'),('user_material_states')) names(name)
+    (values ('assistant_sessions'),('assistant_messages')) names(name)
     cross join (values ('INSERT'),('UPDATE')) operations(op)
   union all select 'authenticated','assistant_sessions','DELETE'
 ), privileges as (
@@ -28,4 +28,16 @@ where relnamespace='public'::regnamespace and relkind='S' and has_sequence_privi
 union all
 select 'authenticated',tablename,cmd,'legacy course policy' from pg_policies
 where schemaname='public' and tablename='courses' and cmd<>'SELECT' and roles && array['public','authenticated','anon']::name[]
+union all
+select 'authenticated',relname,'SELECT','missing grant or RLS' from relations
+where relname in ('user_course_states','user_material_states')
+  and (not relrowsecurity or not has_table_privilege('authenticated',oid,'SELECT'))
+union all
+select 'anon',relname,'SELECT','unexpected' from relations
+where relname in ('user_course_states','user_material_states')
+  and has_any_column_privilege('anon',oid,'SELECT')
+union all
+select 'authenticated',tablename,cmd,'legacy activity policy' from pg_policies
+where schemaname='public' and tablename in ('user_course_states','user_material_states')
+  and cmd<>'SELECT' and roles && array['public','authenticated','anon']::name[]
 order by 1,2,3;
