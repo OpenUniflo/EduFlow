@@ -840,6 +840,7 @@
 
 .ef-archive-error-card {
   position: absolute;
+  z-index: 3;
   top: 50%;
   left: 50%;
   display: grid;
