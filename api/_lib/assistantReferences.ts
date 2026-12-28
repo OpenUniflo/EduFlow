@@ -19,7 +19,8 @@ export async function assistantReferences(client:SupabaseClient,actor:string,tar
   const paths=targets.flatMap(t=>t.kind==="micro"?[t.id]:t.kind==="action" && t.path?[t.path]:[]);
   const runs=targets.flatMap(t=>t.kind==="action"?[t.id]:[]);
   const attempts=targets.flatMap(t=>t.kind==="action" && t.attempt?[t.attempt]:[]);
-  const [nodes,edges,activities,actions,receipts]=await Promise.all([
+  const selected=targets.filter(t=>t.kind==="receipt");
+  const [nodes,edges,activities,actions,receipts,originals,results]=await Promise.all([
     fetchNavigationRowsByChunks(pointIds,ids=>client.from("knowledge_nodes")
       .select("id,current_revision_id").eq("status","active").in("id",ids).order("id"),"Assistant point sources"),
     fetchNavigationRowsByChunks(edgeIds,ids=>client.from("knowledge_edges")
@@ -34,6 +35,13 @@ export async function assistantReferences(client:SupabaseClient,actor:string,tar
     fetchNavigationRowsByChunks(attempts,ids=>client.from("learning_attempts")
       .select("id,course_id,assignment_id,action_run_id").eq("user_id",actor).is("withdrawn_at",null)
       .in("id",ids).order("id"),"Assistant Action submissions"),
+    // Use the same owner, publication and withdrawal checks as the history
+    // page. Only the original identifiers are needed, never the task or feedback.
+    fetchNavigationRowsByChunks(selected.map(t=>t.id),ids=>createServerSupabase()
+      .rpc("owner_practice_context",{p_actor:actor,p_attempts:ids})
+      .select("attempt_id,course_id,assignment_id,action_run_id,revision").order("attempt_id"),"Assistant receipt sources"),
+    fetchNavigationRowsByChunks(selected.flatMap(t=>t.result?[t.result]:[]),ids=>client.from("performance_results")
+      .select("id,attempt_id,course_id,assignment_id").eq("user_id",actor).in("id",ids).order("id"),"Assistant evaluation sources"),
   ]);
   const courseIds=targets.flatMap(target=>"course" in target && target.course?[target.course]:[]);
   for(const path of activities)if(path.course_id)courseIds.push(String(path.course_id));
@@ -73,6 +81,14 @@ export async function assistantReferences(client:SupabaseClient,actor:string,tar
       return version(actor,["edge",edge.id,edge.source_node_id,edge.target_node_id,edge.relation]);
     }
     if(target.course && !available.has(target.course))return null;
+    if(target.kind==="receipt"){
+      const original=originals.find(row=>row.attempt_id===target.id && row.course_id===target.course &&
+        row.assignment_id===target.task && row.action_run_id===null);
+      if(!original?.revision || target.expected && original.revision!==target.expected)return null;
+      if(target.result && !results.some(row=>row.id===target.result && row.attempt_id===target.id &&
+        row.course_id===target.course && row.assignment_id===target.task))return null;
+      return version(actor,["receipt",target.id,target.course,target.task,original.revision,target.result]);
+    }
     if(target.kind==="practice"){
       const issued=editions.get(target.course);
       const rows:Record<string,unknown>[]=issued?.content.course_assignments ?? assignments;

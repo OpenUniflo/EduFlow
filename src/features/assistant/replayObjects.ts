@@ -3,6 +3,8 @@ import { z } from "zod";
 export const replayLimit = 32;
 const identity = z.string().min(1).max(240).regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
 export const replayObject = z.discriminatedUnion("kind", [
+  z.object({kind:z.literal("receipt"), id:z.uuid(), course:identity, task:identity,
+    result:z.uuid().optional(),expected:identity.optional()}).strict(),
   z.object({kind:z.literal("practice"), id:identity, course:identity, expected:identity}).strict(),
   z.object({kind:z.literal("point"), id:identity,expected:identity.optional()}).strict(),
   z.object({kind:z.literal("edge"), id:identity,source:identity,target:identity,relation:identity.optional()}).strict(),

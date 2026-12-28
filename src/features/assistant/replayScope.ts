@@ -128,7 +128,9 @@ export class ReplaySources {
       const assignmentId=text(value.assignmentId);
       const pointId=text(value.knowledgeId);
       const revision=text(value.revision);
-      if(assignmentId)this.add({courseId,revision,assignmentId,attemptId:text(value.attemptId)});
+      if(assignmentId && value.attemptId)this.remember({kind:"receipt",id:value.attemptId,course:courseId,
+        task:assignmentId,result:value.resultId,expected:revision});
+      else if(assignmentId)this.add({courseId,revision,assignmentId});
       else if(value.materialId)this.add({courseId,revision,materialId:text(value.materialId),kind:"material"});
       else if(pointId)this.add({courseId,revision,pointId,chapterId:text(value.chapterId),lessonId:text(value.lessonId),positionId:text(value.positionId)});
       else this.add({courseId,kind:"course",revision:text(value.revision)});
@@ -152,7 +154,9 @@ export class ReplaySources {
     const attemptId=text(row(data.attempt).id);
     if(attemptId){
       if(this.action)this.remember({...this.action,attempt:attemptId});
-      else this.add({attemptId});
+      // A selected receipt already has its exact proof. Personal submissions
+      // deliberately have no entry in the searchable directory.
+      else if(![...this.requested.values()].some(t=>t.kind==="receipt" && t.id===attemptId))this.add({attemptId});
     }
     const path=text(row(data.receipt).path);
     if(path)this.add({path});
