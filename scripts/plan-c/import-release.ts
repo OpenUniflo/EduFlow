@@ -17,13 +17,51 @@ export function validateImportedCourse({content,relations,denied,required}:Impor
   platformTasks({...course,relations},undefined,new Set(required));
 }
 
+// An import may add identities and reference an already published revision. It
+// cannot publish a replacement for an existing source by incrementing a number.
+// Compare the same documents and assessment proofs used to pin course references.
+// The document includes optional units, ordering and duration, while the step
+// proof also covers external criteria and H5P grading.
+const originals=`select kind,id,sha256(convert_to(body::text,'UTF8')) as proof from (
+  select 'point' as kind,n.id,jsonb_build_array(n.scope,n.owner_id,n.current_revision_id,
+    n.status,n.title,n.description,n.node_type,n.mastery_criteria) as body
+    from public.knowledge_nodes n
+  union all select 'revision',r.id,to_jsonb(r) from public.knowledge_node_revisions r
+  union all select 'path',p.id,p.document from private.global_micro_documents p
+  union all select 'step',v.step_id,to_jsonb(v) from private.micro_step_versions v where v.course_id is null
+) as sources`;
+
+// The official exporter writes upserts, including snapshots without courses.
+// Hold the source tables only for this local transaction. Compare the final
+// state after deferred checks, both in the dry run and in the actual import.
+function protectOriginals(sql:string){
+  return sql.replace(/\nbegin;\s/i,()=>`
+begin;
+lock table public.knowledge_nodes,public.knowledge_node_revisions,public.micro_learning_paths,
+  public.micro_units,public.micro_steps,public.micro_step_criteria,public.h5p_contents in share row exclusive mode;
+create temporary table import_originals on commit drop as ${originals};
+`).replace(/\ncommit;\s*$/i,()=>`
+set constraints all immediate;
+do $$begin
+  if exists(select * from import_originals except (${originals})) then
+    raise exception '导入不能覆盖已有学习点、原版练习或通过条件。请保留原件，使用独立副本。';
+  end if;
+end $$;
+commit;
+`);
+}
+
 // Local snapshots are trusted, transaction-delimited SQL produced by the
 // exporter. Roll back the full projection before any persistent import.
 // Compare the same input stamp on replay and stage imports for teacher review.
 export function importRelease(sql:string,execute:(sql:string)=>string){
-  if(!/\binsert into public\.courses\s*\(/i.test(sql))return execute(sql);
+  const courses=/\binsert into public\.courses\s*\(/i.test(sql);
+  const sources=/\bpublic\.(knowledge_nodes|knowledge_node_revisions|micro_learning_paths|micro_units|micro_steps|micro_step_criteria|h5p_contents)\b/i.test(sql);
+  if(!courses && !sources)return execute(sql);
   if(!/\nbegin;\s/i.test(sql) || !/\ncommit;\s*$/i.test(sql))throw Error("Expected a transactional course snapshot");
-  const staged=sql.replace(/\nbegin;\s/i,()=>`
+  const checked=sources ? protectOriginals(sql) : sql;
+  if(!courses)return execute(checked);
+  const staged=checked.replace(/\nbegin;\s/i,()=>`
 begin;
 create temporary table incoming(id text primary key) on commit drop;
 create function pg_temp.stage_course() returns trigger language plpgsql as $$
