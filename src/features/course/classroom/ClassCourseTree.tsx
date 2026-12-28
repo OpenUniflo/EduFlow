@@ -126,18 +126,19 @@ function TreeScene({
       meta: section.completed + "/" + section.items.length,
     };
     const chapter = map.chapters.find((c) => c.id === frame.id);
-    const unique=[...new Map(editorPath.filter(n=>n.chapterId===chapter?.id).map(n=>[n.nodeId,n])).values()];
-    const positions = pointsOnly ? unique : chapter?.nodes??[];
-    const rows = positions.filter(n=>!optional?.has(n.id));
+    const pointIds = pointsOnly
+      ? [...new Set(editorPath.filter(n => n.chapterId === chapter?.id).map(n => n.nodeId))]
+      : (chapter?.nodes ?? []).map(n => n.id);
+    const required = pointIds.filter(id => !optional?.has(id));
     return {
       ...frame,
       tone: 1,
       displayNumber: i + 1,
       title: chapter?.title ?? "",
       meta: chapterActions
-        ? rows.length + ` 个${pointLabel}`
-        : rows.length ? rows.filter((n) => learned.has(n.id)).length + "/" + rows.length
-        : positions.length ? "选学" : chapter?.nodes.length ? "重复引用" : "",
+        ? required.length + ` 个${pointLabel}`
+        : required.length ? required.filter(id => learned.has(id)).length + "/" + required.length
+        : pointIds.length ? "选学" : chapter?.nodes.length ? "重复引用" : "",
     };
   });
   const geometry = { frames, points: layout.points };
