@@ -260,6 +260,7 @@ export function useWorkflowV2Controller(initial: WorkflowDocumentV2, launchConte
         if (!current()) return;
         setObservationComplete(false);
         if (reason instanceof ApiRequestError && reason.status === 410) {
+          if (reason.code !== "HISTORY_EXPIRED") { setError(workflowErrorMessage(reason)); return; }
           const threadId=observationThread.current;
           if(threadId){
             try{const durable=await workflowApiV2.thread(threadId);if(!current())return;setThreadView(durable);setHistoryExpired(true);setRun(null);setSteps([]);setEvents([]);setNotice('较早的步骤日志已清理；此执行的持久状态仍可查看。');return;}

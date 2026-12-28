@@ -49,6 +49,7 @@ import { courseAssignmentEligibility } from "@/features/course/assignmentExperie
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import type { CourseAssignment } from "@/features/course/types";
 import { workflowLaunchUrl } from "@/features/learning/progress/progressService";
+import { cloudWorkflowDisabledMessage } from "@/features/workflow/repository/v2/WorkflowApiV2";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import type { WorkflowRunV2 } from "@/features/workflow/domain/v2/types";
 import { FrozenRunResult, readableAnswer } from "@/features/workflow/editor/v2/RunOutput";
@@ -1454,8 +1455,9 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
         disabled={!operations.canPrepareSubmit || busy} report={setError} open={ensurePracticeStarted}/>
         : <p role="alert">当前入口未读取到可提交的作品版本，请重新打开课程。</p>}
     </> : <>
+    {!browserWorkflow && <p role="status">{cloudWorkflowDisabledMessage}</p>}
     {selectedResults && assignment.classPractice?<p>{classroomSubmissionLabel(assignment.classPractice)}</p>
-      : <p>运行完成后，选择本作业的运行并提交对应版本，由老师验收。</p>}
+      : browserWorkflow && <p>运行完成后，选择本作业的运行并提交对应版本，由老师验收。</p>}
     {scopedCases ? null : workflowTemplateId ? <Button variant={workflowRun ? "secondary" : "primary"} icon={<ArrowRight size={16} aria-hidden="true" />} disabled={!eligibility?.canStart} onClick={() => navigate(workflowLaunchUrl({ courseId, assignmentId, workflowTemplateId }, actionRunId))}>进入工作流画布</Button> : <p className="ef-practice-error">该实践任务尚未配置可用的工作流模板。</p>}
     {workflowTemplateId && eligibility?.canStart ? <section className="ef-practice-workflow-runs" aria-label="可提交的工作流运行">
       {!scopedCases && workflowRunList === "loading" ? <p role="status">正在读取本作业的运行…</p> : null}

@@ -36,7 +36,7 @@ export function RunPreparationDialog({ draftId, fileScope, schema, value, onChan
   focusErrorRequest?: number;
   focusPointer?: string | null;
   onCancel: () => void;
-  onRun: () => void;
+  onRun?: () => void;
   onIssue?: (issue: RunPreflightIssue) => void;
   /** A run is already active or finished: the one close action reads 关闭. */
   hasRun?: boolean;
@@ -138,7 +138,7 @@ export function RunPreparationDialog({ draftId, fileScope, schema, value, onChan
     {consent ? <ConsentSummary plan={consent}/> : warning ? <p role="alert">{warning}</p> : null}
     <div className="wf-dialog-actions">
       <button type="button" onClick={onCancel}>{closeLabel}</button>
-      <button type="button" className="primary" disabled={!valid || busy || readingFile} onClick={onRun}>{busy ? "正在准备…" : confirmOutbound?"确认并运行":"运行"}</button>
+      {onRun && <button type="button" className="primary" disabled={!valid || busy || readingFile} onClick={onRun}>{busy ? "正在准备…" : confirmOutbound?"确认并运行":"运行"}</button>}
     </div>
   </WorkflowDialog>;
 }

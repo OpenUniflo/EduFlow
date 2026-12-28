@@ -27,6 +27,8 @@ import {
 } from "./model";
 import { TaskScreen, CaseProgress } from "./TaskScreen";
 import { WorkflowV2Route } from "@/features/workflow/pages/WorkflowV2Entry";
+import { browserWorkflow } from "@/shared/browser/release";
+import { cloudWorkflowDisabledMessage } from "@/features/workflow/repository/v2/WorkflowApiV2";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import { BrowserWorkflowApi } from "@/features/workflow/browser/BrowserWorkflowApi";
 import type { WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
@@ -309,7 +311,7 @@ function TaskWorkspace({
     }
   }
   async function run(caseId: string,confirmed=false) {
-    if(!linked.actions.canRun) return;
+    if (!browserWorkflow || !linked.actions.canRun) return;
     if(!confirmed&&uploadKeys(d.task.cases.find(c=>c.id===caseId)?.input).length){ask(caseId);return}
     if(uploading)return;
     const selected=task.cases.find(c=>c.id===caseId);
@@ -574,12 +576,13 @@ function TaskWorkspace({
                   )}
                 </small>
               </div>
+              {!browserWorkflow && task.cases.length > 0 && <p role="status">{cloudWorkflowDisabledMessage}</p>}
               <CaseProgress
                 task={task}
                 counts={counts}
                 open={run}
                 missingInputs={linked.missing.map(link=>link.input)}
-                disabled={!draft || busy || !linked.actions.canStart}
+                disabled={!browserWorkflow || !draft || busy || !linked.actions.canStart}
                 suppressPrimary
               />
               <h3>

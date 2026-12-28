@@ -15,10 +15,14 @@ export class WorkflowRequestError extends Error {
     this.name = "WorkflowRequestError";
   }
 }
+export const cloudWorkflowDisabledMessage = "当前版本未启用工作流执行，无法启动或继续运行。";
+
 // Presentation only: keep the original status/code/details for submission certainty and diagnostics.
 export function workflowErrorMessage(reason: unknown): string {
   if (!(reason instanceof ApiRequestError)) return reason instanceof Error ? reason.message : "操作未完成，请检查连接后重试。";
   const byCode: Record<string, string> = {
+    CLOUD_WORKFLOW_DISABLED: cloudWorkflowDisabledMessage,
+    HISTORY_EXPIRED: "此运行的调试历史已清理，不会因此重新执行。",
     MEMORY_VERSION_CONFLICT: "记忆已更新，请先读取最新版本再保存。",
     P5_OPERATION_FAILED: "此操作暂未完成，原历史保持不变，请刷新后检查。",
     CHECKPOINT_MISSING: "来源检查点已不存在，不能从初始状态代替重放。",
@@ -99,7 +103,7 @@ export function workflowErrorMessage(reason: unknown): string {
   const message = byCode[reason.code ?? ""] ?? (reason.status === 401 ? "登录状态已失效，请重新登录后继续。"
     : reason.status === 403 ? "当前账号没有此操作权限，请检查授权。"
     : reason.status === 404 ? "所需工作流或运行记录不存在，请返回列表检查。"
-    : reason.status === 410 ? "此运行的调试历史已清理，不会因此重新执行。"
+    : reason.status === 410 ? "此操作已不可用。"
     : reason.status === 429 ? "当前运行数量或请求频率已达上限，请等待已有运行结束后重试。"
     : reason.status >= 500 ? "执行服务暂不可用，请稍后重试。"
     : reason.status === 408 ? "请求超时，请检查连接后重试。"

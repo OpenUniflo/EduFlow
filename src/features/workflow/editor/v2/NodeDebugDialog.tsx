@@ -41,6 +41,7 @@ export type NodeDebugDialogProps = {
   useBindingHint?: string;
   /** This node's own preflight problem; other nodes' conflicts never disable the test. */
   testBlockReason?: string;
+  testUnavailable?: string;
   variableEnvironmentId?: string;
   toolMayWrite?: boolean;
   onClose: () => void;
@@ -185,7 +186,7 @@ export function NodeDebugDialog(props: NodeDebugDialogProps) {
             <h4>{data ? `${data.status} · 第 ${data.stepIndex + 1} 步` : "运行数据"}</h4>
             {data ? <><ReadableRunOutput value={data.output} text={data.output === undefined ? "此步骤没有输出记录" : ""} /><h4>写入流程数据</h4>{data.writes.length ? <ul className="wf-workbench-writes">{data.writes.map(write => <li key={write.field}><code>{write.field}</code><span>{write.value === undefined ? "未产生值" : sampleText(write.value)}</span></li>)}</ul> : <p className="wf-field-note">此节点没有写入映射。</p>}</> : <p className="wf-field-note">本次运行未经过此节点，或还没有选择运行。</p>}
             {runId ? <small>所选运行 · {runTime(runCreatedAt)}{runStatus ? ` · ${runStatus}` : ""}</small> : null}
-          </section> : <NodeTestRunner key={`${node.id}:${environmentRef}:${runId ?? "draft"}:${runSteps?.length?"loaded":"empty"}:${JSON.stringify(runInput).slice(0, 80)}`} definition={definition} node={node} environmentRef={environmentRef} input={runInput ?? {}} history={props.history} graphPath={graphPath} initialState={runSteps?.length?testSource(definition,node,runSteps,graphPath):definition.state.initial} blocked={false} blockedReason={testBlockReason} variableEnvironmentId={variableEnvironmentId} toolMayWrite={toolMayWrite} />}
+          </section> : props.testUnavailable ? <p role="status">{props.testUnavailable}</p> : <NodeTestRunner key={`${node.id}:${environmentRef}:${runId ?? "draft"}:${runSteps?.length?"loaded":"empty"}:${JSON.stringify(runInput).slice(0, 80)}`} definition={definition} node={node} environmentRef={environmentRef} input={runInput ?? {}} history={props.history} graphPath={graphPath} initialState={runSteps?.length?testSource(definition,node,runSteps,graphPath):definition.state.initial} blocked={false} blockedReason={testBlockReason} variableEnvironmentId={variableEnvironmentId} toolMayWrite={toolMayWrite} />}
         </aside>
       </div>
     </section>

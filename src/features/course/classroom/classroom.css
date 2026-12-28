@@ -629,6 +629,10 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-run-workspace>header { padding:6px 16px; border-bottom:1px solid var(--line); background:var(--surface); font-size:var(--fs-13); }
 .cw-run-workspace>header button { color:var(--brand-ink); background:transparent; border:0; cursor:pointer; }
 .cw-run-workspace>.wf-unified { flex:1; min-height:0; }
+@media (max-width: 900px) {
+  /* The narrow shell has no fixed height. The canvas reserves its own navigation clearance. */
+  .cw-run-workspace:not(.rf-work) { height:100dvh; }
+}
 .cw-page .cw-card p,.cw-page .ef-ui-obj-section p { white-space:pre-line; }
 .cw-task-shell .ef-ui-obj-stage { padding:var(--sp-16); }
 .cw-task-shell .ef-ui-obj-section { max-width:740px; border:0; border-radius:0; background:transparent; padding:12px 16px; margin:0 auto; }

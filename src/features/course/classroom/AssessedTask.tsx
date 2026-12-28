@@ -19,6 +19,8 @@ import { useEffect, useState, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { History, ArrowLeft, Play, Send, X } from "lucide-react";
 import { WorkflowV2Route } from "@/features/workflow/pages/WorkflowV2Entry";
+import { browserWorkflow } from "@/shared/browser/release";
+import { cloudWorkflowDisabledMessage } from "@/features/workflow/repository/v2/WorkflowApiV2";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { receiptUrl } from "./receiptLinks";
 import { loadStudentWorks, studentWorkMeta } from "./studentWorks";
@@ -52,6 +54,7 @@ export function AssessedTask({
 }) {
   const [artifact,setArtifact]=useState<WorkArtifact>();
   const linked=usePracticeInputs(owner,d);
+  const canRun = browserWorkflow && linked.actions.canRun;
   const {task,ui:fileInputs,uploading,ready}=useCaseFiles(owner,linked.effective),
     r = (task.guidance??task.rubric)!,
     key = category(d);
@@ -202,7 +205,7 @@ export function AssessedTask({
     }));
   }
   async function prepare(cases:PracticeCase[],confirmedFiles=false) {
-    if (pending || uploading || !wid || !cases.length || !linked.actions.canRun) return;
+    if (pending || uploading || !wid || !cases.length || !canRun) return;
     if(cases&&wid&&!canvas&&work?.pending){
       await busy("检查资源",async()=>{
         const api=browserApi();
@@ -284,7 +287,7 @@ export function AssessedTask({
     });
   }
   const all = task.cases.length>0 && (
-    <button className="rf-primary" disabled={blocked || !wid || !linked.actions.canRun} onClick={() => void prepare(task.cases)}>
+    <button className="rf-primary" disabled={blocked || !wid || !canRun} onClick={() => void prepare(task.cases)}>
       <Play />
       {work?.pending?"配置我的资源":"运行全部案例"}
     </button>
@@ -411,7 +414,7 @@ export function AssessedTask({
       <div className="cw-run-workspace rf-work">
         <WorkflowWorkspace.Provider value={{
           back: `返回${practiceLabel}`,
-          rerunCase: sample && !blocked ? () => void prepare([sample]) : undefined,
+          rerunCase: canRun && sample && !blocked ? () => void prepare([sample]) : undefined,
           caseName: sample?.name, pending, assessment,
           link: disabled => <TaskLink id={wid} owner={owner} current={d.id} name={task.title} disabled={disabled || pending || dirty}/>,
           badge: <span className="wf-context-caption" role="status">
@@ -433,7 +436,7 @@ export function AssessedTask({
                 enqueue(item=>item && {...item});
               }}>{stopAfterCase.current ? "已安排停止" : "本例后停止"}</button>}
             </div> :
-            <CaseRunButton disabled={blocked || !linked.actions.canRun} run={() => void prepare([sample])} all={() => void prepare(task.cases)}/>),
+            <CaseRunButton disabled={blocked || !canRun} run={() => void prepare([sample])} all={() => void prepare(task.cases)}/>),
         }}>
         <WorkflowV2Route
           key={wid + (focus ?? "")}
@@ -492,7 +495,8 @@ export function AssessedTask({
             linked.select(input,item,body);
           }}/>
          {!!linked.missing.length && <p role="status">运行前请选择必需的成果 · {linked.missing.map(link=>link.input).join("、")}</p>}
-         <AssessedBody canRun={linked.actions.canRun} setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id} hasWork={!!wid}
+         {!browserWorkflow && task.cases.length > 0 && <p role="status">{cloudWorkflowDisabledMessage}</p>}
+         <AssessedBody canRun={canRun} setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id} hasWork={!!wid}
            workName={work?work.definition.name+" v"+work.definition.revision:progress?"请选择兼容的工作流":"读取作品中…"}
            onChoose={()=>void busy("读取作品", async () => pick((await loadStudentWorks(browserApi())).items))}
             edit={edit} all={all} run={c=>void prepare([c])} report={report}

@@ -52,6 +52,11 @@ describe("Workflow request failures", () => {
     expect(result).toBe(rejection);
     expect(result).not.toBeInstanceOf(WorkflowRequestError);
     expect(request).toHaveBeenCalledTimes(1);
+    const disabled = new ApiRequestError("CLOUD_WORKFLOW_DISABLED", "disabled", 410);
+    const expired = new ApiRequestError("HISTORY_EXPIRED", "pruned", 410);
+    expect(workflowErrorMessage(disabled)).toContain("未启用工作流执行");
+    expect(workflowErrorMessage(disabled)).not.toContain("已清理");
+    expect(workflowErrorMessage(expired)).toContain("调试历史已清理");
   });
 
   it("keeps a transport-interrupted submission uncertain and never fabricates a Run", async () => {
