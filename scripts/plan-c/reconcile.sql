@@ -1,6 +1,83 @@
 -- Post-upgrade, read only. Compare the single JSON result on each side of
 -- restore/replay. No names, learner identifiers, raw submissions or answers.
-with class_history as (
+-- Reconcile the original task, not a delivery per learner or today's task of
+-- the same name. Legacy maps stored order in arrays, before teaching.lessons.
+-- This is a private audit of positions only, never grounds for a new grant.
+with class_sources as (
+  select r.class_id,r.course_id,r.draft_revision::text as revision,r.task_id,r.round_id,r.id release_id,
+    e.course_map
+  from public.class_task_releases r
+  left join public.class_course_editions e on (e.course_id,e.revision)=(r.course_id,r.draft_revision)
+  where jsonb_typeof(e.course_map->'teaching') is distinct from 'object'
+), map_tasks as (
+  select class_id,course_id,revision,t->>'id' task_id,
+    jsonb_agg(jsonb_build_object('chapterId',chapter_id,'chapterOrdinal',ci,
+      'pointId',point_id,'pointOrdinal',ni,'taskOrdinal',ti) order by ci,ni,ti) positions,
+    bool_and(nullif(btrim(chapter_id),'') is not null and nullif(btrim(point_id),'') is not null) valid
+  from (select distinct class_id,course_id,revision,course_map from class_sources) e
+    cross join lateral jsonb_path_query(course_map,'strict $.chapters[*]','{}',true) with ordinality chapters(ch,ci)
+    cross join lateral jsonb_path_query(ch,'strict $.nodes[*]','{}',true) with ordinality points(n,ni)
+    cross join lateral jsonb_path_query(n,'strict $.tasks[*]','{}',true) with ordinality tasks(t,ti)
+    cross join lateral (select
+      case when jsonb_typeof(ch->'id')='string' then ch->>'id' end chapter_id,
+      case when jsonb_typeof(n->'id')='string' then n->>'id' end point_id) ids
+  where jsonb_typeof(t->'id')='string'
+  group by class_id,course_id,revision,t->>'id'
+), platform_sources as materialized (
+  -- An unfrozen current catalog is a separate source, never evidence about
+  -- an earlier edition. No draft or private unassigned practice is included.
+  select course_id,revision,'frozen' as origin,content from private.platform_editions
+    where jsonb_typeof(course_map->'teaching') is distinct from 'object'
+  union all
+  select c.id,c.revision,'catalog',private.platform_content(c.id)
+  from public.courses c where c.course_type='standard' and not c.class_scoped and c.lifecycle='published'
+    and not exists(select from private.platform_editions e where (e.course_id,e.revision)=(c.id,c.revision))
+), legacy_tasks as (
+  select 'class' as origin,class_id,course_id,revision,task_id,round_id,release_id,null::jsonb task_order,positions,
+    case when release_id is null then 'not-issued'
+      when r.course_map is null then 'missing-edition'
+      when positions is null then 'missing-from-map'
+      when not valid then 'invalid-position' end as issue
+  from class_sources r full join map_tasks using(class_id,course_id,revision,task_id)
+  union all
+  select origin,null,course_id,revision,a->>'id',null,null,a->'display_order',p.positions,
+    case when (content#>>'{courses,id}',content#>>'{courses,revision}',a->>'course_id')
+        is distinct from (course_id,revision,course_id) then 'invalid-source'
+      when p.positions is null then 'unplaced'
+      when p.invalid or (p.placed and p.covered) then 'invalid-coverage' end
+  from platform_sources
+    cross join lateral jsonb_path_query(content,'strict $.course_assignments[*]','{}',true) a
+    cross join lateral (
+      select jsonb_agg(jsonb_build_object('chapterId',ch->>'id','chapterOrder',ch->'display_order',
+        'lessonId',l->>'id','lessonOrder',l->'display_order','positionId',cc->>'id',
+        'pointId',link.node_id,'pointOrder',cc->'display_order',
+        'required',link.required) order by ch->'display_order',l->'display_order',cc->'display_order',cc->>'id',link.node_id) positions,
+        bool_or(ch is null or cc is null or l is null) invalid,
+        bool_or(link.placement) placed,bool_or(not link.placement) covered
+      from (
+        select case when jsonb_typeof(a#>'{point_placement,nodeId}')='string'
+          then a#>>'{point_placement,nodeId}' end node_id,
+          case when jsonb_typeof(a#>'{point_placement,required}')='boolean' then a#>'{point_placement,required}' end required,
+          true placement
+          where a->'point_placement'<>'null'::jsonb
+        union all
+        select ac->>'node_id',ac->'required',false
+        from jsonb_path_query(content,'strict $.assignment_coverages[*]','{}',true) ac
+        where ac->>'course_id'=course_id and ac->>'assignment_id'=a->>'id'
+      ) link
+      left join lateral jsonb_path_query(content,'strict $.curriculum_coverages[*]','{}',true) cc
+        on cc->>'course_id'=course_id and cc->>'node_id'=link.node_id
+      left join lateral jsonb_path_query(content,'strict $.curriculum_lessons[*]','{}',true) l
+        on l->>'course_id'=course_id and l->>'id'=cc->>'lesson_id'
+      left join lateral jsonb_path_query(content,'strict $.curriculum_chapters[*]','{}',true) ch
+        on ch->>'course_id'=course_id and ch->>'id'=l->>'chapter_id'
+    ) p
+), task_audit as (
+  select origin,class_id,course_id,revision,task_id,round_id,release_id,task_order,
+    coalesce(positions,'[]'::jsonb) positions,
+    coalesce(issue,case when jsonb_array_length(positions)>1 then 'ambiguous' end) reason
+  from legacy_tasks
+), class_history as (
   select s.id,d.student_id,r.class_id,r.course_id,r.draft_revision,d.round_id,r.task_id,s.status,
     s.withdrawn_at is not null withdrawn, v.id is not null visible,
     s.artifact is null legacy,
@@ -47,6 +124,9 @@ with class_history as (
   select m.* from progress x cross join lateral public.class_issued_micro_progress(x.student_id) m
 )
 select jsonb_build_object(
+  'legacyTaskPositions',(select coalesce(jsonb_agg(to_jsonb(t)||jsonb_build_object(
+    'decision',case when reason is null or reason='not-issued' then 'history-only' else 'review' end)
+    order by origin,class_id,course_id,revision,task_order,task_id,round_id,release_id),'[]') from task_audit t),
   'class', (select jsonb_build_object('receipts',count(*),'withdrawn',count(*) filter(where withdrawn),
     'visible',count(*) filter(where visible),'legacy',count(*) filter(where legacy),
     'withoutAttribution',count(*) filter(where unattributed),

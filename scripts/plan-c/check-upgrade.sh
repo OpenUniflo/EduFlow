@@ -39,10 +39,14 @@ for run in 1 2;do
   migrate
   check_local_candidate
   [[ $(fingerprint) == "$before" ]]
+  report=$(sql <scripts/plan-c/reconcile.sql | sha256sum)
+  if [[ $run == 1 ]]; then first_report=$report; else [[ $report == "$first_report" ]]; fi
   sql <<'SQL'
 do $$
 begin
-  if (select count(*) from public.visible_class_deliveries)<>2
+  if (select count(*) from public.visible_class_deliveries)<>4
+    or (select count(*) from public.visible_class_deliveries d join public.class_task_releases r on r.id=d.release_id
+        where r.task_id='legacy' and r.draft_revision=1)<>2
     or (select count(*) from public.class_task_submissions)<>2
     or exists(select from public.class_task_submissions where reviewed_at is not null)
     or exists(select from public.class_course_access)
@@ -64,6 +68,8 @@ sql <tests/fixtures/plan-c/legacy-archive.sql
   echo 'create temporary table first_review on commit drop as select * from private.learning_point_migration_ledger;'
   echo 'drop table pg_temp.audited_positions,pg_temp.batch;'
   cat scripts/plan-c/{legacy-class-review,stage-mappings,replay-ledger}.sql
+  echo 'create temporary table upgrade_report on commit drop as'
+  cat scripts/plan-c/reconcile.sql
   cat scripts/plan-c/check-legacy-review.sql
 } | sql
 [[ $(fingerprint) == "$before" ]]

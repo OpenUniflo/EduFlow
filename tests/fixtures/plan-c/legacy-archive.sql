@@ -5,7 +5,9 @@ declare
   course text;
 begin
   select id into strict course from public.courses where id like 'sample-upgrade-%';
-  if (select count(*) from public.visible_class_deliveries)<>2
+  if (select count(*) from public.visible_class_deliveries)<>4
+    or (select count(*) from public.visible_class_deliveries d join public.class_task_releases r on r.id=d.release_id
+        where r.task_id='legacy' and r.draft_revision=1)<>2
     or not exists(select from public.active_class_editions where course_id=course) then
     raise exception 'Expected prior publication and both original rounds';
   end if;
