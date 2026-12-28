@@ -126,10 +126,23 @@ export async function checkReferenceUpgrade(call, query, base) {
   // versions. Resolve the actual map links, not a hand-picked delivery ID.
   const catalog=await call("second-login","mine");
   const courses=classroomArchiveCourses(groupStudentDeliveries(catalog.deliveries,catalog.access),catalog.counts);
-  const entries=classroomPointEntries([],courses,catalog.counts,source);
+  const links=classroomPointEntries([],courses,catalog.counts,source);
+  const address=(entry:typeof links[number])=>new URL(entry.path,"https://example.invalid");
+  const entries=links.filter(entry=>!address(entry).searchParams.has("station"));
+  const actions=links.map(address).filter(url=>url.searchParams.has("station"));
+  assert.equal(actions.length,2);
   assert.equal(entries.length,2);
   assert.equal((await call(teacher,"reusable-knowledge",source)).reference.revisionId,source+":2");
   for(const [index,version] of [1,3].entries()) {
+    const next=catalog.counts.find(c=>c.classId===rooms[index] && c.courseId===course && c.revision===version)?.points?.nextPractice;
+    assert.ok(next?.accessId && next.roundId);
+    assert.equal(next.taskId,ids[0]);
+    assert.equal(next.deliveryId,(index===0?first:upgraded).from.id);
+    assert.equal(next.pointId,source);
+    const action=actions.find(url=>url.pathname==="/classwork/"+next.accessId+"/course");
+    assert.ok(action);
+    for(const [key,expected] of Object.entries({point:source,station:"assignment:"+next.taskId,task:next.deliveryId,
+      nextRound:next.roundId,edition:String(version)})) assert.deepEqual(action.searchParams.getAll(key),[expected]);
     const entry=entries.find(e=>e.label.includes("Upgrade "+index+" · v"+version+" · "));
     assert.ok(entry);
     const url=new URL(entry.path,"https://example.invalid");
