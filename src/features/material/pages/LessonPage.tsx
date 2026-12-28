@@ -2,7 +2,7 @@ import { canPersistReading, readingFailure, scheduleReadingSave } from "./readin
 import { resolveMicroLearningReturnTarget } from "@/features/learning/micro/microLearning";
 import { ArrowLeft, ArrowRight, Check, Send, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MockSession } from "@/features/auth/types";
 import { matchesPublishedEdition, type CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
@@ -274,7 +274,8 @@ export function LessonPage(props: LessonPageProps) {
   const [params] = useSearchParams();
   const runtime = applicationServices.courseRepository.getCourse(courseId);
   const actor = props.session?.userId ?? null;
-  const { state } = useLocation();
+  const location = useLocation();
+  const { state } = location;
   const requested = params.getAll("edition");
   const design = params.get("experience") === "design" && canDesignCourse(props.session);
   const edition = runtime?.revision;
@@ -284,6 +285,9 @@ export function LessonPage(props: LessonPageProps) {
     (coursePreviewEnabled && (!visit || ((!design || runtime.course.courseType === "personal") &&
       !matchesPublishedEdition(runtime, actor ?? undefined, [runtime.revision])))))
     return <MaterialUnavailable/>;
+  // Pin a direct visit to this history entry before the reader can save progress.
+  if (actor && !state?.readingOwner)
+    return <Navigate replace to={location} state={{ ...state, readingOwner: actor }} />;
   // Changes of identity, edition or authoring mode discard every local draft,
   // pending verification and PDF document. Segment-only changes keep the reader.
   return <MaterialEntry key={JSON.stringify([actor, courseId, materialId, edition, design])}

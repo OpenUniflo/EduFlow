@@ -1,14 +1,18 @@
-export type AuthDestination = { pathname: string; search?: string; hash?: string };
+export type AuthDestination = { pathname: string; search?: string; hash?: string; state?: unknown };
 
 export function authGateState(destination: AuthDestination) {
-  return { from: { pathname: destination.pathname, search: destination.search ?? "", hash: destination.hash ?? "" } };
+  const { pathname, search = "", hash = "", state } = destination;
+  const from = { pathname, search, hash };
+  if (state && typeof state === "object" && "readingOwner" in state && typeof state.readingOwner === "string")
+    return { from, resumeOwner: state.readingOwner };
+  return { from };
 }
 
 export function resolveAuthRedirect(state: unknown, userId?: string) {
   if (!state || typeof state !== "object" || !("from" in state)) return "/";
-  // An interrupted personal workspace is not a generic guest destination.
+  // Returning to a reading visit or local brief can resume work for its original owner.
   // Check both form sign-in and session restoration after a login-page reload.
-  if ("resumeLocalBrief" in state &&
+  if (("resumeLocalBrief" in state || "resumeOwner" in state) &&
       (!userId || !("resumeOwner" in state) || state.resumeOwner !== userId)) return "/";
   const from = (state as { from?: unknown }).from;
   if (!from || typeof from !== "object" || !("pathname" in from)) return "/";
