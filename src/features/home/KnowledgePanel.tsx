@@ -19,7 +19,7 @@ export function KnowledgePanel({ session, nodeId, archiveHref, onClose, onOpenCo
   onOpenCourse(courseId: string, origin?: DOMRect): void;
   onSelectNode(nodeId: string): void;
 }) {
-  const { model } = useArchiveModelData(session);
+  const { model, classPoints } = useArchiveModelData(session);
   const [selectedId, setSelectedId] = useState(nodeId);
   useEffect(() => setSelectedId(nodeId), [nodeId]);
   const node = model?.nodeById.get(selectedId) ?? null;
@@ -30,6 +30,7 @@ export function KnowledgePanel({ session, nodeId, archiveHref, onClose, onOpenCo
   return <aside className="ef-home-knowledge-panel" aria-label={`${node.title} 知识详情`}>
     <ArchiveNodePanel
       node={node}
+      classPoints={classPoints}
       model={model}
       edges={model.edges}
       topicName={communities.get(node.id)?.name ?? "未分类"}

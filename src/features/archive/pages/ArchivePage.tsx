@@ -29,7 +29,7 @@ import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDi
 import { filterPointIds } from "../model/pointFilter";
 import { mapLearningEntries } from "../model/mapLearning";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
-import { classroomArchiveCourses, classroomPointEntries } from "../model/classroomCourses";
+import { archivePointContext, classroomArchiveCourses, classroomPointEntries } from "../model/classroomCourses";
 import { rememberCourseEnterSnapshot, rememberCourseOrigin, readArchiveCourseView, rememberArchiveCourseView } from "@/features/course/immersive/courseTransition";
 import { useDomainGovernance } from "@/features/knowledge/domain/domainStore";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -937,6 +937,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       {searchOpen ? (
         <ArchiveSearchPanel
           catalog={catalog}
+          pointContext={node=>archivePointContext(node,catalog,classPoints,classCatalog.counts)}
           pointFilter={mapLearning && session ? {value:filter,change:value=>{setSourceFilter(value);setLimit(20);},
             more:()=>setLimit(n=>n+20)} : undefined}
           guest={!session}
@@ -992,8 +993,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
             navigate(entry.to,{state:entry.state});
           }}
           pointEntries={pointEntries}
-          authorOnly={selectedContexts.some(item=>item.authored)}
-          chooseRevision={!selectedContexts.some(item=>item.authored) && new Set(selectedContexts.map(item=>item.revisionId)).size>1}
+          classPoints={selectedContexts}
           onPointEntry={path=>navigate(path,{state:courseEntryState("archive",location.pathname+location.search)})}
           model={{...model,courses:catalog}}
           edges={model.edges}

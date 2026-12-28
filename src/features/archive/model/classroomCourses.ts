@@ -2,7 +2,9 @@ import {classNextLinks} from "@/features/course/classroom/classNextPractice";
 import {courseStatusLabel} from "@/shared/learning/courseFrontier";
 import { classPointLabel, pointTimeLabel } from "@/features/course/classroom/courseRelease";
 import { classroomArchiveCourseId, type StudentCourseGroup } from "@/features/course/classroom/courseCatalog";
-import type { ArchiveCourse } from "./atlasModel";
+import type { ArchiveCourse, ArchiveNode } from "./atlasModel";
+import type { ClassMapPoint } from "@/features/course/learningPoints/classMap";
+import { knowledgeScopeLabelFor } from "@/shared/learning/knowledgePresentation";
 
 import { directoryPointPath } from "@/features/course/classroom/courseDirectory";
 export type ClassroomCourseCount = import("@/features/course/classroom/useStudentCourseCatalog").ClassCourseCount;
@@ -60,8 +62,8 @@ export function classroomArchiveCourses(
   });
 }
 
-export function classroomPointEntries(
-  points:readonly import("@/features/course/learningPoints/classMap").ClassMapPoint[],
+function pointSources(
+  points:readonly ClassMapPoint[],
   courses:readonly ArchiveCourse[],
   counts:readonly ClassroomCourseCount[],
   globalPointId?:string,
@@ -71,11 +73,52 @@ export function classroomPointEntries(
   const entries=globalPointId ? counts.flatMap(count=>count.points?.references?.includes(globalPointId)
     ? [{id:globalPointId,courseId:count.courseId,classId:count.classId,revision:count.revision,
         authored:false,draft:false,detached:false}] : []) : points;
-  return entries.flatMap(point=>{
+  return entries.map(point=>({point,course:courses.find(c=>c.classroom?.courseId===point.courseId &&
+    c.classroom.classId===point.classId && c.classroom.revision===point.revision)}));
+}
+
+// Ownership and visibility differ for a private point issued to a class.
+// Count each course once, independently of its editions, places and actions.
+export function archivePointContext(
+  node:Pick<ArchiveNode,"id"|"scope"|"courseContexts">,
+  catalog:readonly ArchiveCourse[],
+  points:readonly ClassMapPoint[]=[],
+  counts:readonly ClassroomCourseCount[]=[],
+){
+  const contexts=points.filter(point=>point.id===node.id);
+  const authorOnly=contexts.some(point=>point.authored);
+  const courses=node.courseContexts.flatMap(context=>{
+    const course=catalog.find(c=>!c.classroom && c.id===context.courseId);
+    return course ? [course] : [];
+  });
+  const ids=new Set(courses.map(course=>course.id));
+  for(const {point,course} of pointSources(contexts,catalog,counts,node.scope==="global"?node.id:undefined)){
+    if(!point.detached && (point.authored || course?.classroom)) ids.add(point.courseId);
+  }
+  // A focused class map is also a verified source, even before the general
+  // directory arrives. Never infer membership merely from the current focus.
+  let granted=contexts.some(point=>!point.authored && point.classId);
+  for(const course of catalog){
+    if(course.classroom && course.coveredKnowledgeIds.includes(node.id)){
+      granted=true;
+      ids.add(course.classroom.courseId);
+    }
+  }
+  const scope=authorOnly ? "我的学习点 · 仅本人可编辑" :
+    node.scope==="user" && granted ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
+  const chooseRevision=!authorOnly && new Set(contexts.map(point=>point.revisionId)).size>1;
+  return {scope,courseCount:ids.size,courses,authorOnly,chooseRevision};
+}
+
+export function classroomPointEntries(
+  points:readonly ClassMapPoint[],
+  courses:readonly ArchiveCourse[],
+  counts:readonly ClassroomCourseCount[],
+  globalPointId?:string,
+){
+  return pointSources(points,courses,counts,globalPointId).flatMap(({point,course})=>{
     if(point.authored) return [{label:point.detached ? "我创建的 · 已移出课程 · 找回学习点" : point.draft ? "我创建的 · 草稿 · 返回课程编辑" : "在我的课程中编辑",
       path:"/teaching/courses/"+encodeURIComponent(point.courseId)+(point.detached?"?recover=":"?node=")+encodeURIComponent(point.id)}];
-    const course=courses.find(c=>c.classroom?.courseId===point.courseId &&
-      c.classroom.classId===point.classId && c.classroom.revision===point.revision);
     if(!course?.classroom) return [];
     const {className,deliveryId}=course.classroom;
     const count=counts.find(c=>c.courseId===point.courseId && c.classId===point.classId &&

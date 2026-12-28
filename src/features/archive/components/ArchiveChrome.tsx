@@ -6,7 +6,9 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type { ArchiveCourse, ArchiveEdge, ArchiveModel, ArchiveNode } from "../model/atlasModel";
 import { anchoredPopoverPosition, type PopoverAnchor } from "../model/anchoredPopover";
 import { PreviewBadge } from "@/shared/ui/PreviewBadge";
-import { knowledgeScopeLabelFor, knowledgeStateLabelFor } from "@/shared/learning/knowledgePresentation";
+import { archivePointContext } from "../model/classroomCourses";
+import type { ClassMapPoint } from "@/features/course/learningPoints/classMap";
+import { knowledgeStateLabelFor } from "@/shared/learning/knowledgePresentation";
 
 export function ArchiveLevelChip({ level, onSelect }: { level: number; onSelect(level: 0 | 1 | 2): void }) {
   return (
@@ -144,14 +146,13 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
 
 const RELATION_LABEL: Record<string, string> = { prerequisite: "前置", enables: "使能", related: "相关" };
 
-export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPractice, pointEntries, chooseRevision, authorOnly, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
+export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPractice, pointEntries, classPoints, onPointEntry, edges, topicName, learners, onClose, onSelectNode, onOpenCourse, focusedCourseId, onOpenFocusCourse }: {
   node: ArchiveNode;
   learningEntries?: {id:string;label:string;completed:boolean}[];
   onPractice?: ()=>void;
   onLearn?: (pathId:string)=>void;
   pointEntries?: {label:string;path:string}[];
-  chooseRevision?:boolean;
-  authorOnly?:boolean;
+  classPoints?:readonly ClassMapPoint[];
   onPointEntry?: (path:string)=>void;
   model: ArchiveModel;
   edges: readonly ArchiveEdge[];
@@ -173,11 +174,7 @@ export function ArchiveNodePanel({ node, model, learningEntries, onLearn, onPrac
     .sort((left, right) => left.relation.localeCompare(right.relation) || left.node.title.localeCompare(right.node.title))
     .slice(0, 8);
   const issued = focusedCourseId && model.courses.some(course => course.id === focusedCourseId && course.classroom);
-  const courses=node.courseContexts.flatMap(context=>{
-    const course=model.courses.find(c=>c.id===context.courseId);
-    return course ? [course] : [];
-  });
-  const scope = authorOnly ? "我的学习点 · 仅本人可编辑" : node.scope!=="global" && (issued || pointEntries?.length) ? "班级课程 · 获发课程的师生可见" : knowledgeScopeLabelFor(node.scope);
+  const {courses,scope,authorOnly,chooseRevision}=archivePointContext(node,model.courses,classPoints);
   return (
     <aside className="ef-atlas-detail ef-ui-glass ef-ui-glass--regular" data-floating-panel aria-label={`${node.title} 学习点详情`}>
       <header>

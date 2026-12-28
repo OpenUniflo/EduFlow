@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { groupStudentDeliveries } from "@/features/course/classroom/courseCatalog";
 import type { StudentDelivery } from "@/features/course/classroom/model";
 import { searchArchive, type ArchiveModel } from "./atlasModel";
-import { classroomArchiveCourses } from "./classroomCourses";
+import { archivePointContext, classroomArchiveCourses } from "./classroomCourses";
 
 const delivery = (id: string, classId: string, className: string): StudentDelivery => ({
   id,
@@ -65,6 +65,17 @@ it("links one private identity to the right course revisions and independent pro
   expect(rows[0]).toMatchObject({label:expect.stringContaining("Alpha · v2 · 待发放"),path:"/classwork/first/course?point=n"});
   expect(rows[1]).toMatchObject({label:expect.stringContaining("Beta · v4 · 已完成"),path:"/classwork/second/course?point=n"});
   expect(classroomPointEntries([{...points[0],revision:4}],courses,counts)).toEqual([]);
+  const node={id:"n",scope:"user" as const,courseContexts:[]};
+  // Two grants for one course are separate destinations, not two courses.
+  expect(archivePointContext(node,courses,points,counts)).toMatchObject({
+    scope:"班级课程 · 获发课程的师生可见",courseCount:1,
+  });
+  const separate=[grants[0],{...grants[1],courseId:"course-b"}];
+  const catalog=classroomArchiveCourses(groupStudentDeliveries([],separate),[]);
+  const contexts=[points[0],{...points[1],courseId:"course-b"}];
+  expect(archivePointContext(node,catalog,contexts).courseCount).toBe(2);
+  expect(archivePointContext(node,catalog,contexts.slice(1)).courseCount).toBe(1);
+  expect(archivePointContext(node,catalog,[]).courseCount).toBe(0);
 });
 
 it("keeps global points discoverable while showing only granted course contexts",async()=>{
@@ -79,6 +90,9 @@ it("keeps global points discoverable while showing only granted course contexts"
   expect(entries[1].label).toContain("Beta · v2 · 待评价");
   expect(classroomPointEntries([],courses,counts.slice(1),"shared")).toEqual([entries[1]]);
   expect(classroomPointEntries([],courses,counts,"other")).toEqual([]);
+  const node={id:"shared",scope:"global" as const,courseContexts:[]};
+  expect(archivePointContext(node,courses,[],counts)).toMatchObject({scope:"公开可见",courseCount:1});
+  expect(archivePointContext(node,courses,[],[]).courseCount).toBe(0);
 });
 
 it("A74 opens recovery only for the author and retains the original point ID",async()=>{
@@ -87,4 +101,6 @@ it("A74 opens recovery only for the author and retains the original point ID",as
     title:"Draft",description:"Body",type:"conceptual" as const,detached:true,authored:true,draft:true};
   expect(classroomPointEntries([removed],[],[])[0].path).toBe("/teaching/courses/a?recover=private%261");
   expect(classroomPointEntries([{...removed,authored:false}],[],[])).toEqual([]);
+  expect(archivePointContext({...removed,scope:"user",courseContexts:[]},[],[removed]))
+    .toMatchObject({scope:"我的学习点 · 仅本人可编辑",courseCount:0});
 });

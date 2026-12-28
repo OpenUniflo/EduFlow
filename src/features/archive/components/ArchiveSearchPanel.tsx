@@ -2,16 +2,17 @@ import { ArrowRight, BookOpen, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
 import { ArchiveCourseRows } from "./ArchiveChrome";
-import type { ArchiveCourse, ArchiveSearchResults } from "../model/atlasModel";
+import type { ArchiveCourse, ArchiveNode, ArchiveSearchResults } from "../model/atlasModel";
 import { Avatar } from "@/shared/ui/Avatar";
 import { PreviewBadge } from "@/shared/ui/PreviewBadge";
-import { knowledgeScopeLabelFor, knowledgeStateLabelFor } from "@/shared/learning/knowledgePresentation";
+import { knowledgeStateLabelFor } from "@/shared/learning/knowledgePresentation";
 
 function shortName(person: FollowedPerson) {
   return person.displayName.replace(/^示例\s*·\s*/, "");
 }
 
-export function ArchiveSearchPanel({ pointFilter, belowStrip, catalog, guest, query, results, searching, onQueryChange, onClose, onSelectNode, onFocusCourse, onOpenCourse, onSelectPerson, onAskAssistant }: {
+export function ArchiveSearchPanel({ pointContext, pointFilter, belowStrip, catalog, guest, query, results, searching, onQueryChange, onClose, onSelectNode, onFocusCourse, onOpenCourse, onSelectPerson, onAskAssistant }: {
+  pointContext: (node:ArchiveNode)=>{scope:string;courseCount:number};
   pointFilter?:{value:string;change:(value:string)=>void;more:()=>void};
   belowStrip?: boolean;
   catalog?: readonly ArchiveCourse[];
@@ -79,13 +80,15 @@ export function ArchiveSearchPanel({ pointFilter, belowStrip, catalog, guest, qu
           {results.knowledge.items.length ? (
             <section className="ef-archive-result-group" aria-label="学习点">
               <div className="ef-archive-result-head"><b>学习点</b><span>{results.knowledge.total} 个命中</span></div>
-              {results.knowledge.items.slice(0, filtered ? undefined : 3).map(({ node, hitIndex }) => (
-                <button type="button" key={node.id} className="ef-archive-result-row" onClick={() => onSelectNode(node.id)}>
+              {results.knowledge.items.slice(0, filtered ? undefined : 3).map(({ node, hitIndex }) => {
+                const {scope,courseCount}=pointContext(node);
+                const meta=[`命中 ${courseCount} 门课程`,scope,node.isMine && knowledgeStateLabelFor(node.status),node.domainTitle].filter(Boolean).join(" · ");
+                return <button type="button" key={node.id} className="ef-archive-result-row" onClick={() => onSelectNode(node.id)}>
                   <span className="ef-archive-result-number">{String(hitIndex + 1).padStart(2, "0")}</span>
-                  <span><b>{node.title}</b><small>{node.domainTitle} · {node.isMine ? knowledgeStateLabelFor(node.status) : knowledgeScopeLabelFor(node.scope)} · 命中 {node.courseContexts.length} 门课程</small></span>
+                  <span><b>{node.title}</b><small title={meta}>{meta}</small></span>
                   <ArrowRight size={13} aria-hidden />
-                </button>
-              ))}
+                </button>;
+              })}
               {filtered && results.knowledge.total>results.knowledge.items.length &&
                 <button type="button" className="ef-archive-result-row" onClick={pointFilter?.more}>加载更多学习点</button>}
               {!filtered && results.knowledge.total > 3 ? <p className="ef-archive-result-more">地图上还有 {Math.min(5, results.knowledge.total) - 3} 个命中学习点</p> : null}
