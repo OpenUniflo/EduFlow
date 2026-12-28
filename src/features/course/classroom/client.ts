@@ -2,8 +2,8 @@ import { readMapPages } from "../learningPoints/mapPages";
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest,ApiRequestError,rethrowCommandFailure } from "@/shared/api/apiClient";
 
-// A refused write does not generate the normal success notification. Recheck
-// only the learner views that still have the same scope as when it began.
+// A refused command or output read has no success notification. Recheck only
+// the learner views that still have the same scope as when the request began.
 const learnerViews = new Set<{action:string; id?:string; reload():void}>();
 const deliveryWrites = new Set(["start","submit","withdraw","save-input","save-output","revoke-output"]);
 export function classAccessDenied(error: unknown): error is ApiRequestError {
@@ -21,11 +21,12 @@ export async function classRequest<T>(
     !!(body as {accessId?: string} | undefined)?.accessId;
   const command = body !== undefined && !params.platform && (deliveryWrites.has(action) || reading);
   const receipt = action === "own-submission" && !!params.delivery;
-  const views = command || receipt ? [...learnerViews] : [];
+  const outputRead = action === "outputs" && !params.platform && !!params.id;
+  const views = command || receipt || outputRead ? [...learnerViews] : [];
   function recheck() {
     const delivery = views.find(view => view.action === "delivery");
     const target = receipt ? params.delivery : params.id;
-    if (receipt && !delivery) return;
+    if ((receipt || outputRead) && !delivery) return;
     if (delivery && (!learnerViews.has(delivery) || target && target !== delivery.id)) return;
     for (const view of views) {
       if (receipt && view.action === "own-submission") continue;
@@ -39,8 +40,10 @@ export async function classRequest<T>(
       ? undefined
       : { method: "POST", body: JSON.stringify(body) },
   ).catch((error: unknown) => {
-    if (command && (classAccessDenied(error) || error instanceof ApiRequestError &&
-        ["class_issue_changed","task_updated","class_task_locked","assignment_prerequisite_required"].includes(error.code ?? "")))
+    // output_not_found concerns an individual source, not the delivery.
+    if ((command || outputRead) && classAccessDenied(error) ||
+        command && error instanceof ApiRequestError &&
+        ["class_issue_changed","task_updated","class_task_locked","assignment_prerequisite_required"].includes(error.code ?? ""))
       recheck();
     if (command) rethrowCommandFailure(error);
     throw error;

@@ -76,6 +76,24 @@ it("retains only the authorized editor across start, focus and reconnect, then c
     });
     await reject(new ApiRequestError("output_not_found","missing output",404));
     expect(button.closest("[inert]")).toBeNull();
+    const denyOutput=async(cause:Error,params:Record<string,string>)=>{
+      mocks.request.mockRejectedValueOnce(cause);
+      await act(async()=>{await expect(classRequest("outputs",{releaseId:"release",...params})).rejects.toBe(cause);});
+    };
+    const denied=new ApiRequestError("class_not_found","denied",404);
+    await denyOutput(denied,{id:second.id,snapshot:"source"});
+    await denyOutput(denied,{id:first.id,platform:"1"});
+    await denyOutput(new ApiRequestError("output_not_found","missing output",404),{id:first.id,snapshot:"source"});
+    await denyOutput(new TypeError("Failed to fetch"),{id:first.id});
+    expect(button.closest("[inert]")).toBeNull();
+    await denyOutput(denied,{id:first.id,snapshot:"source"});
+    expect(button.closest("[inert]")).not.toBeNull();
+    await act(async()=>finish({deliveries:[first,second]}));
+    expect(button.closest("[inert]")).toBeNull();
+    await denyOutput(new ApiRequestError("class_forbidden","denied",403),{id:first.id,bindings:"source"});
+    expect(button.closest("[inert]")).not.toBeNull();
+    await act(async()=>finish({deliveries:[first,second]}));
+    expect(button.closest("[inert]")).toBeNull();
     await reject(new ApiRequestError("class_forbidden","denied",403));
     expect(button.closest("[inert]")).not.toBeNull();
     const outdated=finish;
