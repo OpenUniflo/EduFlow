@@ -10,7 +10,7 @@ import type { AssistantSurfaceCapability } from './assistantContract';
 import { assistantSessionScopeForPath } from './assistantSessionScope';
 import { AssistantSurface } from './components/EduFlowAssistant';
 
-export type AssistantSurfaceProps={context?:AssistantContext;contextLabel:string;children?:ReactNode;drawerOpen?:boolean;className?:string;locked?:boolean;ownedCapabilities?:readonly AssistantSurfaceCapability[]};
+export type AssistantSurfaceProps={context?:AssistantContext;contextLabel:string;children?:ReactNode;drawerOpen?:boolean;className?:string;locked?:boolean;composerDisabled?:boolean;ownedCapabilities?:readonly AssistantSurfaceCapability[]};
 type Registration={id:string;route:string;props:AssistantSurfaceProps;dialogHost?:HTMLElement|null};
 const RegistrationContext=createContext<((registration:Registration|null,id:string)=>void)|null>(null);
 export const useAssistantRegistration=()=>useContext(RegistrationContext);

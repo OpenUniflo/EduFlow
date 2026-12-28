@@ -13,7 +13,7 @@ import { ConversationWorkspace } from "../conversation/ConversationWorkspace";
  * Floating Assistant surface. It shares the Home timeline renderer and the
  * same Global Assistant runtime; it never owns a second message format.
  */
-export function AssistantConversation({ context, open = true, ownedCapabilities = [] }: { context: AssistantContext; open?: boolean; ownedCapabilities?: readonly AssistantSurfaceCapability[] }) {
+export function AssistantConversation({ context, open = true, composerDisabled, ownedCapabilities = [] }: { context: AssistantContext; open?: boolean; composerDisabled?: boolean; ownedCapabilities?: readonly AssistantSurfaceCapability[] }) {
   const runtime = useAssistantRuntime();
   const location = useLocation();
   const [goalMode, setGoalMode] = useState(false);
@@ -42,6 +42,7 @@ export function AssistantConversation({ context, open = true, ownedCapabilities 
     <ConversationWorkspace
       mode="assistant"
       loading={runtime.loading}
+      composerDisabled={composerDisabled}
       sending={runtime.sending}
       replying={runtime.replying}
       onStop={runtime.stop}

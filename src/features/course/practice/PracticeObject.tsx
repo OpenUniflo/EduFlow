@@ -160,6 +160,17 @@ function SubmissionSnapshot({result,attemptNumber,submittedOpen,evaluatorLabel,e
       </ObjectShellSection>;
 }
 
+// A selected receipt must not fall back to a generic conversation while its
+// identity is unverified. Leave the composer mounted so a retry keeps its draft.
+function UnverifiedReceiptAssistant({session,loading=false}:{session:MockSession;loading?:boolean}) {
+  const context=useMemo(()=>({
+    workspace:"courses" as const,experienceMode:"learn" as const,
+    userRole:session.role,capabilities:session.capabilities,
+  }),[session]);
+  return <EduFlowAssistant context={context} composerDisabled
+    contextLabel={loading?"正在核对历史提交…":"无法核对提交，请重试或从记录中重新选择"}/>;
+}
+
 export function PracticeObject(props:PracticeObjectProps){
   const [params]=useSearchParams();
   // A floating panel can be opened on top of another submission page.
@@ -171,7 +182,8 @@ export function PracticeObject(props:PracticeObjectProps){
   const origin=coursePreviewEnabled && props.size==="immersive"?practiceOrigin(params):undefined;
   if(evaluation!=null && selected==null || link && selected!=null && (["attemptId","resultId","actionRunId"].some(key=>params.getAll(key).length>1) ||
     (params.has("attemptId") && params.get("attemptId")!==selected)))
-    return <p className="ef-practice-empty" role="alert">无法核对这项历史提交，请从记录中重新选择。</p>;
+    return <>{link && <UnverifiedReceiptAssistant session={props.session}/>}
+      <p className="ef-practice-empty" role="alert">无法核对这项历史提交，请从记录中重新选择。</p></>;
   // Historical reads are independent of today's editable course, workflow
   // bindings, draft autosave, navigation and evaluation side effects.
   if(selected!=null) return <SelectedAttempt {...props}
@@ -320,16 +332,18 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
       .then(value=>{if(!signal.aborted){setData(value);setReadFailed(false);}})
       .catch(error=>{if(!signal.aborted){setData(null);setReadFailed(!receiptUnavailable(error));}});
   });
+  const result=data?.result?.attemptId===attemptId?data.result:undefined;
   const snapshot=data?.snapshot?.attemptId===attemptId && (!actionRunId || data.snapshot.actionRunId===actionRunId)
-    && (!resultId || data.result?.resultId===resultId) ? data.snapshot : undefined;
+    && (!data.result || result) && (!resultId || result?.resultId===resultId) ? data.snapshot : undefined;
   const location=snapshot?.location;
   const original=snapshot?.original;
-  const result=data?.result?.attemptId===attemptId?data.result:undefined;
-  const selectedContext=useMemo(()=>snapshot?.original && !snapshot.withdrawnAt && result ? {
+  // Withdrawal revokes evaluation access. Keep the verified identity so
+  // assistant tools cannot substitute another attempt on the same task.
+  const selectedContext=useMemo(()=>snapshot && (snapshot.withdrawnAt || (snapshot.original && result)) ? {
     workspace:"courses" as const,experienceMode:"learn" as const,presentation:"practice",
-    courseId,assignmentId,attemptId,resultId:result.resultId,actionRunId:snapshot.actionRunId,
+    courseId,assignmentId,attemptId:snapshot.attemptId,resultId:result?.resultId,actionRunId:snapshot.actionRunId,
     userRole:session.role,capabilities:session.capabilities,
-  } : undefined,[snapshot,result,session,courseId,assignmentId,attemptId]);
+  } : undefined,[snapshot,result,session,courseId,assignmentId]);
   const criteria=assignmentReviewCriteria(result?.feedback);
   const pending=result?.outcome!=="pending" ? undefined : result.historicalResult ? historicalPendingResult : practiceOutcomeView({
     outcome:result.outcome, feedbackCode:result.feedback?.code,
@@ -366,7 +380,8 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
     kicker={snapshot?.actionRunId?"行动提交 · 只读":"历史提交 · 只读"} tools={<Button size="32" variant="secondary" onClick={onReturn??onClose}>{returnLabel??"返回"}</Button>}
     stage={size==="immersive"?body:undefined}>{size==="panel"?body:null}</ObjectShell>;
   return size==="immersive"?<main className="ef-practice-page">
-    {selectedContext && <EduFlowAssistant contextLabel="历史提交" context={selectedContext}/>}
+    {selectedContext ? <EduFlowAssistant contextLabel="历史提交" context={selectedContext}/>
+      : <UnverifiedReceiptAssistant session={session} loading={data===undefined}/>}
     {shell}
   </main>:shell;
 }
