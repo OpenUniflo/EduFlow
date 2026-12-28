@@ -354,7 +354,7 @@ type Attachment = { id: string; title: string; contentType: string; lines: strin
 export async function readSubmissionContent(userClient: SupabaseClient, userId: string, response: Row) {
   const parsed = parseAssignmentResponse(response);
   if (!parsed) throw new ApiError(422, "ai_evaluation_unsupported_submission", "这次提交的格式无法由 AI 评估者阅读，请改交老师。");
-  if (parsed.kind === "workflow") throw new ApiError(422, "ai_evaluation_unsupported_submission", "工作流提交需要老师验收，不能使用 AI 评估者。");
+  if (parsed.kind === "workflow" || (parsed.kind==="answer" && parsed.linkedWork)) throw new ApiError(422, "ai_evaluation_unsupported_submission", "工作流提交需要老师验收，不能使用 AI 评估者。");
   const textParts: string[] = [];
   if (parsed.kind === "answer") textParts.push(parsed.text);
   if (parsed.kind === "code") {

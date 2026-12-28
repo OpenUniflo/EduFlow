@@ -1234,10 +1234,10 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     const { definition } = value.document;
     return { items: [definition,...(value.previous??[]).map(entry=>entry.definition).reverse()].map(item=>({ revision: item.revision, name: item.name, createdAt: value.updatedAt, definitionHash: "", availability: "available" as const })) };
   }
-  async taskDefinition(id:string) {
+  async taskDefinition(id:string,revision?:number) {
     const data=await read(await owner())
-    const document=data.documents[id]?.document
-    if(!document||document.archived)throw Error("本机未找到该工作流，请重新选择作品。")
+    const document=savedDocument(data,id,revision)
+    if(!document||document.archived||data.documents[id]?.document.archived)throw Error("本机未找到该工作流，请重新选择作品。")
     return {document,references:Object.values(freezeReferences(data,document.definition))}
   }
   async classRun(runId:string,caseId:string,context:WorkflowLaunchContext) {

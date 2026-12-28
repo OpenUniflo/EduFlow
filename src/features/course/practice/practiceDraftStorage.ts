@@ -1,4 +1,4 @@
-import type { PracticeDraft } from "./practiceModel";
+import { workFields, type PracticeDraft } from "./practiceModel";
 
 export type PracticeAddress = {
   account: string;
@@ -33,18 +33,19 @@ export function practiceDraftAddress(scope: PracticeAddress) {
 
 export function parsePracticeDraft(value: unknown): PracticeDraft | undefined {
   if (!value || typeof value !== "object") return;
-  const { note, link, linkedWorkName, linkedWorkVersion } =
+  const { note, link, linkedWorkName, linkedWorkVersion, linkedWork } =
     value as Partial<PracticeDraft>;
   if (typeof note !== "string" || typeof link !== "string") return;
+  const valid=linkedWork && (linkedWork.origin==="server" || linkedWork.origin==="browser") &&
+    typeof linkedWork.workflowId==="string" && Number.isSafeInteger(linkedWork.revision) && linkedWork.revision>0 && typeof linkedWork.name==="string";
+  const legacy=!valid && typeof linkedWorkName==="string" && typeof linkedWorkVersion==="string";
   return {
     note,
     link,
     attachmentIds: [],
     attachmentNames: [],
-    ...(typeof linkedWorkName === "string" &&
-    typeof linkedWorkVersion === "string"
-      ? { linkedWorkName, linkedWorkVersion }
-      : {}),
+    ...(valid ? workFields({workflowId:linkedWork.workflowId,origin:linkedWork.origin,name:linkedWork.name,revision:linkedWork.revision})
+      : legacy ? {linkedWorkName,linkedWorkVersion} : {}),
   };
 }
 

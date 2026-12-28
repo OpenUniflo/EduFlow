@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from "node:util";
+import { linkedWorkSchema } from "../../src/features/course/practice/linkedAnswer.js";
 import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {releaseMaterials} from "../../src/features/course/classroom/releaseMaterials.js";
 import { practiceSettings } from "../../src/features/course/classroom/practiceSettings.js";
@@ -82,6 +84,7 @@ const answerSchema = z.strictObject({
   version:z.literal(2),
   response:z.strictObject({
     kind:z.literal("answer"),
+    linkedWork:linkedWorkSchema.optional(),
     text:z.string().trim().min(1).max(12000).refine(text => !text.includes("\0")),
   }),
 });
@@ -89,6 +92,8 @@ const answerSchema = z.strictObject({
 export function readAnswerArtifact(raw:unknown) {
   const result = answerSchema.safeParse(raw);
   if (!result.success) throw new ApiError(422,"invalid_answer","请提交 1 至 12000 字的文字或链接。");
+  if(result.data.response.linkedWork && !isDeepStrictEqual((raw as typeof result.data).response.linkedWork,result.data.response.linkedWork))
+    throw new ApiError(422,"invalid_linked_work","请检查关联作品的定义和版本。");
   const {text} = result.data.response;
   requireSafeSubmission(result.data);
   for (const match of text.matchAll(/(?:^链接：[ \t]*(\S*)|\b(https?:\/\/\S+))/gim)) {

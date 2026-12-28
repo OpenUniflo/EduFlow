@@ -18,6 +18,7 @@ import { definitionConfirmation } from "../../src/features/course/practice/defin
 import {inputSelection,platformOutputTask} from "./platformOutputs.js";
 import {planCPreview} from "./planCPreview.js";
 import { requireSafeSubmission } from "./submissionPrivacy.js";
+import { requireAnswerWork } from "./linkedAnswer.js";
 import { usesBrowserAI } from "./runtime.js";
 import { checkDisplayedPractice, requirePracticeAccount, practiceGateConflict, requirePracticeRevision, startPractice } from "./practiceStart.js";
 import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
@@ -90,7 +91,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
         ? assistant({experience:{type:saved.response?.kind}}) : body.response);
       if (!replay || (replay.kind==="workflow" && replay.resultArtifact &&
         !await unchangedResults(replay.resultArtifact,resultContext(replay.resultArtifact.releaseId,replay.resultArtifact.templateId,practiceInputs))) ||
-        (saved.response?.workflowSnapshot?.delivery==="definition" && body.practiceRun!==undefined) ||
+        ((saved.response?.workflowSnapshot?.delivery==="definition" || saved.response?.linkedWork) && body.practiceRun!==undefined) ||
         !isDeepStrictEqual(saved.response?.practiceInputs??{},practiceInputs) || (saved.action_run_id??null) !== (body.actionRunId??null) ||
         !isDeepStrictEqual(parseAssignmentResponse(saved.response,true), replay)) throw new ApiError(409, 'assignment_idempotency_conflict', practiceConflict.key);
       let historyOnly=false;
@@ -226,6 +227,14 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
     ? { outcome: "pending" as const, score: undefined, evaluatorKind: "ai" as const, feedback: { code: "ai_evaluation_pending", message: "提交已保存，等待 AI 评价。", requestedEvaluator: "ai", evaluator: "ai" } }
     : ruleEvaluation;
   const server = supplied??createServerSupabase();
+  if(submission.kind==="answer" && submission.linkedWork){
+    if(assignment.mode!=="instruction" || (assignment.experience as Row|null)?.type!=null ||
+        body.practiceRun!==undefined || assistant || evaluator!=="teacher")
+      throw new ApiError(422,"linked_work_unavailable","关联作品只能在普通实践任务中确认后交给教师批阅。");
+    await requireAnswerWork(server,{owner:actor,task:{courseId:body.courseId,id:body.assignmentId},
+      releaseId:requirePracticeRevision(revision),inputs:practiceInputs,...(actionRun?{actionRunId:actionRun.id}:{})},
+      submission.text,submission.linkedWork);
+  }
   const contract=assignment.output_contract?outputContractSchema.parse(assignment.output_contract):undefined;
   const links=submissionReferences(contract?.references??[],definitionOnly?"definition":undefined);
   // An Action does not import other work. An unselected optional source

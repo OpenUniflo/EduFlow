@@ -1,3 +1,4 @@
+import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
 import {ReviewQueueControls} from "../review/ReviewControls";
 import {filterReviews,reviewStatusLabel} from "../review/reviewQueue";
@@ -276,7 +277,7 @@ export function ComparePage() {
         <section className="cw-card"><h2>作品对比</h2>{[a,b].map(item=>{
           const doc=item.submission.artifact?.pack.root ?? item.submission.runs[0]?.document;
           return <article key={item.submission.id}><h3>{item.student} · 题面 v{item.revision}</h3>
-            {item.submission.selectedResults ? <SelectedResults receipt={item.submission.selectedResults}/> : item.submission.response ? <p className="cw-answer-text">{item.submission.response.text}</p>
+            {item.submission.selectedResults ? <SelectedResults receipt={item.submission.selectedResults}/> : item.submission.response ? <><p className="cw-answer-text">{item.submission.response.text}</p><LinkedWorkDetails work={item.submission.response.linkedWork}/></>
               : doc && <p>{doc.definition.name} · {doc.definition.nodes.map(n=>n.label).join(" → ")}</p>}
             <Link to={teacherSubmissionUrl(item.submission.id,undefined,query)}>查看提交作品</Link>
           </article>

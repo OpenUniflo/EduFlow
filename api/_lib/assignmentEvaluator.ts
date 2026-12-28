@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from "node:util";
+import { linkedWorkSchema } from "../../src/features/course/practice/linkedAnswer.js";
 import { z } from "zod";
 import {resultResponse} from "../../src/features/course/practice/resultDelivery.js";
 import { definitionResponse } from "../../src/features/course/practice/definitionDelivery.js";
@@ -62,6 +63,13 @@ function parseCoreResponse(value: unknown): AssignmentResponse | null {
 
 export function parseAssignmentResponse(value: unknown,stored=false): AssignmentResponse | null {
   const source=object(value);const ids=source?.attachmentSourceIds;
+  if(source && "linkedWork" in source){
+    const linked=linkedWorkSchema.safeParse(source.linkedWork);
+    if(!linked.success || !isDeepStrictEqual(linked.data,source.linkedWork) ||
+       source.kind!=="answer" || typeof source.text!=="string" || !source.text.trim() ||
+       (!stored && Object.keys(source).some(key=>!["kind","text","linkedWork"].includes(key))))return null;
+    return {kind:"answer",text:source.text.trim(),linkedWork:linked.data};
+  }
   const snapshot=stored ? object(source?.workflowSnapshot) : null;
   if((snapshot?.delivery==="results" || snapshot?.delivery==="proofs") && snapshot.origin==="browser")
     return resultResponse.safeParse({kind:source?.kind,runId:source?.runId,resultArtifact:snapshot.selectedResults}).data??null;

@@ -68,8 +68,19 @@ export type AssignmentWorkflowSnapshot = {
   resultPresentation?: ResultPresentation;
 };
 
+/** Read-only definition disclosed with an ordinary answer. Never a run or a grading claim. */
+export type LinkedAnswerWork = {
+  origin: "browser" | "server";
+  workflowId: string;
+  name: string;
+  revision: number;
+  definition: Record<string, unknown>;
+  references: Record<string, unknown>[];
+  confirmation: string;
+};
+
 export type AssignmentResponse = (
-  | { kind: "answer"; text: string }
+  | { kind: "answer"; text: string; linkedWork?: LinkedAnswerWork }
   | { kind: "code"; code?: string; fileName?: string; attachmentSourceIds?: string[] }
   | { kind: "trace"; selectedStepId: string }
   | { kind: "workflow"; runId?: string; resultArtifact?: SelectedResultSubmission; workflowSnapshot?: AssignmentWorkflowSnapshot; browserArtifact?: BrowserSubmissionArtifact }) & { attachmentSourceIds?: string[] };

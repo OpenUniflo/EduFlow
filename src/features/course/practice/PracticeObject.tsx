@@ -50,9 +50,12 @@ import { createMicroLearningNavigation } from "@/features/learning/micro/microLe
 import type { CourseAssignment } from "@/features/course/types";
 import { workflowLaunchUrl } from "@/features/learning/progress/progressService";
 import { workflowApiV2 } from "@/features/workflow/application/v2/useWorkflowV2Controller";
-import type { WorkflowRevisionSummary, WorkflowRunV2, WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
+import type { WorkflowRunV2 } from "@/features/workflow/domain/v2/types";
 import { FrozenRunResult, readableAnswer } from "@/features/workflow/editor/v2/RunOutput";
-import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
+import { AnswerWorkPicker, CreateAnswerWork } from "./AnswerWorkPicker";
+import { LinkedWorkDetails } from "./LinkedWorkDetails";
+import { freezeAnswerWork } from "./answerSelection";
+import type { WorkSelection } from "./linkedAnswer";
 import type { ActionData, ActionRun } from "@/features/actions/model";
 import { apiRequest, ApiRequestError } from "@/shared/api/apiClient";
 import { assignmentReviewCriteria, summarizeAssignmentAttempts, type AssignmentAttemptHistoryItem, type AssignmentFeedback, type AssignmentResponse, type AssignmentResult } from "@/shared/learning/assignmentAttempt";
@@ -64,7 +67,7 @@ import { Pill } from "@/shared/ui/Pill";
 import { PanelActions } from "@/features/home/PanelActions";
 import { Textarea, TextField } from "@/shared/ui/Field";
 import {
-  aiEvaluationAvailable, buildPracticeResponse, canSubmitPractice, draftFromPracticeResult, evaluatorOptions, practiceAttemptKicker,
+  aiEvaluationAvailable, workFields, buildPracticeResponse, canSubmitPractice, draftFromPracticeResult, evaluatorOptions, practiceAttemptKicker,
   practiceChecklist, practiceChecklistCounts, practiceCompatibility, practiceEvaluatorLabel, practiceOutcomeView, practiceWithdrawConfirmation,
   learnerPracticeBrief, practiceResultActions, practiceViewState, shouldStartPracticeOnInput,
   type PracticeDraft, type PracticeEvaluator
@@ -143,11 +146,12 @@ function SubmissionSnapshot({result,attemptNumber,submittedOpen,evaluatorLabel,e
   const attachmentCount = result?.response.attachmentSourceIds?.length ?? 0;
   return <ObjectShellSection icon={<Lock size={15} />} title="提交快照" description={`第 ${attemptNumber} 次尝试 · 只读`} actions={<Pill tone="quiet">只读</Pill>}>
         <dl className="ef-practice-snapshot">
-          <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? "文字提交" : result.response.kind === "code" ? (attachmentCount ? "文件 / 链接提交" : "文字 / 链接提交") : result.response.kind === "workflow" ? "工作流冻结版本" : result.response.kind}</dd></div>
+          <div><dt>响应类型</dt><dd>{result.response.kind === "answer" ? result.response.linkedWork ? "关联作品" : "文字提交" : result.response.kind === "code" ? (attachmentCount ? "文件 / 链接提交" : "文字 / 链接提交") : result.response.kind === "workflow" ? "工作流冻结版本" : result.response.kind}</dd></div>
           <div><dt>提交内容</dt><dd className={submittedOpen ? "ef-practice-full-text" : undefined}>{submittedText ? (submittedOpen ? submittedText : submittedText.slice(0, 240)) : attachmentCount ? "仅附件" : "无文字内容"}</dd></div>
           <SubmissionAttachments count={attachmentCount} />
           <div><dt>评估者</dt><dd>{evaluatorLabel} · {evaluatedLabel ?? "结果已保存"}</dd></div>
         </dl>
+        {result.response.kind==="answer" && <LinkedWorkDetails work={result.response.linkedWork}/>}
         <SubmittedCases rows={workflowSnapshot?.caseResults}/>
         {workflowSnapshot?.resultPresentation ? <FrozenRunResult snapshot={workflowSnapshot}/> : null}
         {workflowSnapshot?.selectedResults ? <SelectedResults receipt={workflowSnapshot.selectedResults}/> : workflowSnapshot ? <details className="ef-practice-workflow-snapshot"><summary>{workflowSnapshot.delivery==="definition"?"查看冻结定义和子流程":"查看冻结定义和运行输出"}</summary><pre>{JSON.stringify({ output: workflowSnapshot.output, definition: workflowSnapshot.definition, references: workflowSnapshot.references }, null, 2)}</pre></details> : null}
@@ -405,7 +409,9 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const versionedRuns = coursePreviewEnabled && browserWorkflow && !browserFirstRelease;
   const courseRevision = versionedRuns ? runtime?.revision : undefined;
   const isInstruction = assignment?.mode === "instruction";
-  const aiAvailable = !browserAI && aiEvaluationAvailable(compatibility, assignment?.acceptanceCriteria);
+  const canLinkWork = coursePreviewEnabled && !browserFirstRelease && isInstruction && compatibility==="unified";
+  const [draft, setDraft] = useState<PracticeDraft>(emptyDraft);
+  const aiAvailable = !browserAI && !draft.linkedWork && aiEvaluationAvailable(compatibility, assignment?.acceptanceCriteria);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<LoadedResult | null>(null);
   const [attemptHistory, setAttemptHistory] = useState<AssignmentAttemptHistoryItem[]>([]);
@@ -429,7 +435,6 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const [confirming, setConfirming] = useState(false);
   const [frozen,setFrozen]=useState<{payload:AssignmentResponse;inputs?:Record<string,string>}>();
   const [evaluator, setEvaluator] = useState<PracticeEvaluator>(aiAvailable ? "ai" : "teacher");
-  const [draft, setDraft] = useState<PracticeDraft>(emptyDraft);
   const [busy, setBusy] = useState(false);
   const [failure, setError] = useState("");
   const [conflict, setConflict] = useState<ApiRequestError>();
@@ -453,17 +458,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [submittedOpen, setSubmittedOpen] = useState(false);
   const [workPicker, setWorkPicker] = useState(false);
-  const [works, setWorks] = useState<WorkflowSummaryV2[]>([]);
-  const [worksLoading, setWorksLoading] = useState(false);
-  const [worksError, setWorksError] = useState("");
-  const [workQuery, setWorkQuery] = useState("");
-  const [workRefresh, setWorkRefresh] = useState(0);
-  const [linkedWork, setLinkedWork] = useState<WorkflowSummaryV2 | null>(null);
-  const [linkedVersion, setLinkedVersion] = useState("latest");
-  const [revisions, setRevisions] = useState<Record<string, WorkflowRevisionSummary[]>>({});
-  const [revisionsLoading, setRevisionsLoading] = useState(false);
-  const [pickerWorkId, setPickerWorkId] = useState<string | null>(null);
-  const [pickerRevision, setPickerRevision] = useState<number | null>(null);
+  const linkedWork=draft.linkedWork;
   const [previewOpen, setPreviewOpen] = useState(false);
   const [loadedDraftKey, setLoadedDraftKey] = useState("");
   const [savedAt, setSavedAt] = useState(() => new Date());
@@ -691,28 +686,6 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   }, [draft, draftKey, loadedDraftKey, resultLoaded, restoredDraft, session.userId]);
 
   useEffect(() => {
-    if (!workPicker || !works.length) return;
-    let live = true;
-    setRevisionsLoading(true);
-    void Promise.all(works.slice(0, 8).map(async (work) => {
-      try {
-        const page = await workflowApiV2.revisions(work.workflowId);
-        return [work.workflowId, page.items] as const;
-      } catch {
-        return [work.workflowId, [{ revision: work.revision, name: work.name, createdAt: work.updatedAt ?? "", definitionHash: "", availability: "available" as const }]] as const;
-      }
-    })).then((entries) => { if (live) setRevisions(Object.fromEntries(entries)); }).finally(() => { if (live) setRevisionsLoading(false); });
-    return () => { live = false; };
-  }, [workPicker, works]);
-
-  useEffect(() => {
-    if (!workPicker) return;
-    const first = works[0];
-    const selected = works.find((item) => item.workflowId === pickerWorkId);
-    if (first && !selected) { setPickerWorkId(first.workflowId); setPickerRevision(first.revision); }
-  }, [pickerWorkId, workPicker, works]);
-
-  useEffect(() => {
     if (!confirming && !workPicker && !previewOpen && !withdrawCandidateId && !repeatSwitch) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -742,17 +715,6 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     });
     return () => { live = false; };
   }, [actionRunId, assignment, assignmentId, courseId, displayed, recordConflict, repeatAttemptId, session.userId]);
-
-  useEffect(() => {
-    if (!workPicker) return;
-    let live = true;
-    setWorksLoading(true); setWorksError("");
-    void workflowApiV2.listPage({ search: workQuery, scope: "all", sort: "updated", page: 1, pageSize: 24 })
-      .then((page) => { if (live) setWorks(page.items.filter((item) => !item.archived)); })
-      .catch(() => { if (live) setWorksError("作品暂时无法加载，请重试。"); })
-      .finally(() => { if (live) setWorksLoading(false); });
-    return () => { live = false; };
-  }, [workPicker, workQuery, workRefresh]);
 
   useEffect(() => {
     if (size !== "immersive" || typeof window === "undefined") return;
@@ -886,7 +848,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     (requestedPosition.edition===runtime.revision && matchesOrigin({...place,pointId:place.id},requestedPosition))));
   const chapterIds=new Set(positions.map(place=>place.chapterId));
   const chapter=chapterIds.size===1?runtime.chapters.find(ch=>chapterIds.has(ch.id)):undefined;
-  const linkedVersionLabel = linkedWork ? `v${linkedVersion} · 提交时保存` : "";
+  const linkedVersionLabel = draft.linkedWorkVersion;
 
   function ensurePracticeStarted(): Promise<void> {
     if (conflict) return Promise.reject(conflict);
@@ -918,15 +880,12 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     });
   }
 
-  function pickWork(item: WorkflowSummaryV2) {
+  function pickWork(item?: WorkSelection) {
     beginPracticeOnInput();
-    const revision = pickerRevision ?? item.revision;
-    setLinkedWork(item);
-    setLinkedVersion(String(revision));
     setWorkPicker(false);
-    setDraft((current) => ({ ...current, linkedWorkName: item.name, linkedWorkVersion: `v${revision} · 提交时保存` }));
+    setCreateOpen(false);
+    setDraft(current=>({...current,...workFields(item)}));
   }
-
 
   async function runEvaluation(attemptId: string, handoff = false) {
     if (requestedAttemptId || !liveEditor.current) return;
@@ -975,7 +934,13 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
 
   async function freezeSubmission() {
       let payload = response;
-      if(selectedResults){
+      if(linkedWork) {
+        if(!canLinkWork || !runtime?.revision || payload?.kind!=="answer")throw Error("请重新打开原课程核对关联作品。");
+        payload={...payload,linkedWork:await freezeAnswerWork({
+          owner:session.userId,task:{courseId,id:assignmentId},releaseId:runtime.revision,
+          inputs:outputScope?linked.submission.inputs:{},...(actionRunId?{actionRunId}:{}),
+        },payload.text,linkedWork)};
+      }else if(selectedResults){
         if(!caseScope || !activeWork || !courseRevision || !completeCases || actionRunId)
           throw Error("请从当前课程选择指定案例的有效运行。");
         const inputs=linked.submission.inputs;
@@ -1045,7 +1010,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
       if (caseResults || selectedResults) {
         for (const item of submittedMatches) await checkFileCopies(item.row.input,payload);
       } else if (workflowRun) await checkFileCopies(workflowRun.inputReuse, payload);
-      const submissionEvaluator = browserAI || payload.kind === "workflow" ? "teacher" : evaluator;
+      const submissionEvaluator = browserAI || linkedWork || payload.kind === "workflow" ? "teacher" : evaluator;
       const execution=payload.kind==="workflow" && payload.resultArtifact
         ? await submissionRun(rows,payload.resultArtifact,inputs??{})
         : !definitionOnly && matchingRun && inputs && Object.keys(inputs).length
@@ -1211,7 +1176,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   }] : practiceChecklist(checklistDraft);
   const checklistCounts = practiceChecklistCounts(checklist);
   const savedLabel = savedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-  const pickerWork = works.find((item) => item.workflowId === pickerWorkId) ?? works[0] ?? null;
+
 
   const placement=assignment.pointPlacement;
   const pointTitle=placement ? nodeTitle.get(placement.nodeId) : undefined;
@@ -1257,10 +1222,11 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const submissionItems = <><ul className="ef-practice-submission-list">
     {workflowRun && !selectedResults ? <li><GitBranch size={15} aria-hidden="true"/><span><strong>工作流 v{workflowRun.revision}</strong><small>{formatTime(workflowRun.finishedAt ?? workflowRun.createdAt)}{!proofOnly && " · "+workflowRunSummary(workflowRun, 160)}</small></span><Pill tone="quiet">冻结版本</Pill></li> : null}
     {workflowRun && !selectedResults && !artifact?.caseResults && !proofOnly && <li><details><summary>教师可见的运行结果</summary><pre>{JSON.stringify(workflowRun.output ?? null, null, 2)}</pre></details></li>}
-    {linkedWork ? <li><GitBranch size={15} aria-hidden="true" /><span><strong>作品 · {linkedWork.name}</strong><small>{linkedVersionLabel} · 工作流 {linkedWork.nodeCount ?? 0} 个节点</small></span><Pill tone="quiet">已选</Pill></li> : null}
+    {linkedWork ? <li><GitBranch size={15} aria-hidden="true" /><span><strong>作品 · {linkedWork.name}</strong><small>{linkedVersionLabel}</small></span><Pill tone="quiet">已选</Pill></li> : null}
     {!definitionOnly && !selectedResults && draft.link.trim() ? <li><Link2 size={15} aria-hidden="true" /><span><strong>{draft.link.trim()}</strong><small>外部链接会随这次尝试一起保存</small></span><Pill tone="quiet">已附</Pill></li> : null}
     {!definitionOnly && !selectedResults && draft.note.trim() ? <li><FileText size={15} aria-hidden="true" /><span><strong>备注</strong><small>{draft.note.trim()}</small></span><Pill tone="quiet">已附</Pill></li> : null}
   </ul>
+    {frozen?.payload.kind==="answer" && <LinkedWorkDetails work={frozen.payload.linkedWork} preview/>}
     {artifact && <section>
       <h3>{artifact.name} · v{artifact.revision} · {artifact.references?.length??0} 个固定子流程</h3>
       <p>教师将看到流程定义、脚本、提示词、固定参数{definitionOnly ? "和固定版本子流程。个人连接、运行输入、结果和日志留在本机" : proofOnly ? "和运行证明，不会看到运行结果" : "和选定的运行结果"}。请检查是否含私人信息。</p>
@@ -1291,35 +1257,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const withdrawConfirmation = practiceWithdrawConfirmation(withdrawAttempt?.attemptNumber);
   const withdrawOverlay = withdrawCandidateId ? <PracticeConfirmDialog titleId="practice-withdraw-title" kicker={withdrawConfirmation.kicker} title={withdrawConfirmation.title} description={withdrawConfirmation.description} cancelLabel="保留提交" confirmLabel="确认撤回" busy={withdrawingAttemptId === withdrawCandidateId} onCancel={() => setWithdrawCandidateId(null)} onConfirm={() => void withdrawSubmission(withdrawCandidateId)} /> : null;
 
-  const workPickerOverlay = <div className="ef-practice-work-picker ef-practice-overlay-card" role="dialog" aria-modal="true" aria-labelledby="practice-pick-title">
-    <div className="ef-practice-work-picker-head">
-      <div><span className="ef-practice-overlay-kicker">{assignment.title} · 本次尝试</span><h3 id="practice-pick-title">从我的作品选择</h3></div>
-      <button type="button" className="ef-home-icon" aria-label="关闭作品选择" onClick={() => setWorkPicker(false)}><X size={14} /></button>
-    </div>
-    <TextField aria-label="搜索作品" placeholder="搜索作品" value={workQuery} onChange={(event) => setWorkQuery(event.target.value)} icon={<Search size={15} />} />
-    <div className="ef-practice-work-results">
-      {worksLoading ? <p role="status">正在加载作品…</p> : worksError ? <p role="alert">{worksError}<button type="button" onClick={() => setWorkRefresh((value) => value + 1)}>重试</button></p> : works.map((item) => <article className={`ef-practice-pick-work ${item.workflowId === pickerWork?.workflowId ? "is-selected" : ""}`} key={item.workflowId}>
-        <span className="ef-practice-pick-icon" aria-hidden="true"><GitBranch size={16} /></span>
-        <div className="ef-practice-pick-main">
-          <b title={item.name}>{item.name}</b>
-          <span>工作流 · {item.nodeCount ?? 0} 个节点</span>
-          <div className="ef-practice-versions" role="radiogroup" aria-label={`${item.name} 版本`}>
-            {(revisions[item.workflowId] ?? [{ revision: item.revision, name: item.name, createdAt: item.updatedAt ?? "", definitionHash: "", availability: "available" as const }]).map((revision) => <label key={revision.revision} className={`ef-practice-version-option ${item.workflowId === pickerWork?.workflowId && revision.revision === pickerRevision ? "is-selected" : ""}`}>
-              <input type="radio" name="practice-work-version" checked={item.workflowId === pickerWork?.workflowId && revision.revision === pickerRevision} onChange={() => { setPickerWorkId(item.workflowId); setPickerRevision(revision.revision); }} />
-              <b>v{revision.revision}</b>
-              <span>{formatTime(revision.createdAt)}</span>
-            </label>)}
-          </div>
-        </div>
-      </article>)}
-      {!worksLoading && !worksError && !works.length ? <p>没有匹配的作品。可以新建一个工作流并关联。</p> : null}
-    </div>
-    <div className="ef-practice-pick-foot">
-      <span>选中的版本会在提交时保存，之后修改作品不影响这次提交。</span>
-      <Button variant="primary" size="32" disabled={!pickerWork || !pickerRevision} onClick={() => pickerWork && pickWork(pickerWork)}>选择 v{pickerRevision ?? pickerWork?.revision ?? 1}</Button>
-    </div>
-    {revisionsLoading ? <p className="ef-practice-note" role="status">正在读取作品版本…</p> : null}
-  </div>;
+  const workPickerOverlay = <AnswerWorkPicker key={draftKey} title={assignment.title}
+    close={()=>setWorkPicker(false)} choose={pickWork}/>;
 
   const previewOverlay = <div className="ef-practice-confirm ef-practice-overlay-card" role="dialog" aria-modal="true" aria-labelledby="practice-preview-title">
     <div className="ef-practice-confirm-head">
@@ -1396,14 +1335,15 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const workBlock = <div className="ef-practice-work">
     {linkedWork ? <div className="ef-practice-linked-work">
       <GitBranch size={18} aria-hidden="true" />
-      <div className="ef-practice-linked-copy"><strong>{linkedWork.name}</strong><small>工作流 · {linkedWork.nodeCount ?? 0} 个节点 · 已关联本次实践任务</small><span>{linkedVersionLabel}</span></div>
+      <div className="ef-practice-linked-copy"><strong>{linkedWork.name}</strong><small>已关联本次实践任务</small><span>{linkedVersionLabel}</span></div>
       <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => setWorkPicker(true)}>更换</button>
+      <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => pickWork()}>取消关联</button>
     </div> : <div className="ef-practice-work-actions">
       <Button variant={isInstruction ? "secondary" : "primary"} size="32" icon={<Plus size={15} aria-hidden="true" />} onClick={() => setCreateOpen(true)}>新建工作流并关联</Button>
       <Button variant="secondary" size="32" icon={<Search size={15} aria-hidden="true" />} onClick={() => setWorkPicker(true)}>从我的作品选择</Button>
     </div>}
   </div>;
-  const draftHint = <p className="ef-practice-note"><Lock size={13} aria-hidden="true" />备注、链接或关联作品至少提供一项。草稿会自动保存在当前浏览器；正式提交后才会成为可审查的记录。</p>;
+  const draftHint = <p className="ef-practice-note"><Lock size={13} aria-hidden="true" />{canLinkWork ? "备注、链接或关联作品至少提供一项。" : "请填写备注或链接。"}草稿会自动保存在当前浏览器；正式提交后才会成为可审查的记录。</p>;
 
   const draftSection = <ObjectShellSection icon={<PenLine size={15} />} title="我的提交草稿" description="只有你可见" actions={<Pill tone="quiet">草稿</Pill>}>
     {storageError && <p className="ef-practice-error" role="alert">{storageError}</p>}
@@ -1422,16 +1362,17 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
       {noteField}
       {linkField}
       {error && <p className="ef-practice-error" role="alert">{error}</p>}
-      <details className="ef-practice-work-secondary">
+      {canLinkWork && <details className="ef-practice-work-secondary" open={!!linkedWork}>
         <summary>关联作品（可选）</summary>
         {workBlock}
-      </details>
+      </details>}
     </> : <>
-      {workBlock}
+      {canLinkWork && workBlock}
       {error && <p className="ef-practice-error" role="alert">{error}</p>}
       {linkField}
       {noteField}
     </>}
+    {draft.linkedWorkName && !linkedWork && <p role="status">旧草稿仅保留作品名称，需重新选择版本才能附上作品。</p>}
     {draftHint}
     {browserAI ? <BrowserEvaluation key={draftKey} accountId={session.userId} contextId={draftKey}
       title={assignment.title} submission={[draft.note, draft.link].filter(Boolean).join("\n")}
@@ -1720,28 +1661,14 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
     return <main className="ef-practice-page">
       <EduFlowAssistant contextLabel={assignment.title} context={assistantContext}/>
       <ObjectShell size="immersive" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} overlay={overlay} stage={<div className={centerStage ? "ef-practice-stage-group is-centered" : "ef-practice-stage-group"}>{body}{resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}</div>} inspector={<>{requirements}{result ? <div className="ef-practice-evaluator-readonly"><span>评估者</span><strong>{evaluatorLabel}</strong></div> : evaluatorSection("inspector")}</>} inspectorTitle="任务与评估" footer={footer} />
-      {createOpen ? <WorkflowCreateDialog onClose={() => setCreateOpen(false)} onCreated={(id) => {
-        setCreateOpen(false);
-        void workflowApiV2.listPage({ search: "", scope: "all", sort: "updated", page: 1, pageSize: 24 }).then((page) => {
-          const created = page.items.find((item) => item.workflowId === id);
-          if (created) pickWork(created);
-          else setLinkedWork({ workflowId: id, revision: 1, name: "新建工作流", description: "" });
-        }).catch(() => setLinkedWork({ workflowId: id, revision: 1, name: "新建工作流", description: "" }));
-      }} /> : null}
+      {createOpen && <CreateAnswerWork close={()=>setCreateOpen(false)} choose={pickWork} fail={setError}/>}
     </main>;
   }
 
   return <ObjectShell size="panel" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} footer={footer} overlay={overlay}>
     {body}
     {resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}
-    {createOpen ? <WorkflowCreateDialog onClose={() => setCreateOpen(false)} onCreated={(id) => {
-      setCreateOpen(false);
-      void workflowApiV2.listPage({ search: "", scope: "all", sort: "updated", page: 1, pageSize: 24 }).then((page) => {
-        const created = page.items.find((item) => item.workflowId === id);
-        if (created) pickWork(created);
-        else setLinkedWork({ workflowId: id, revision: 1, name: "新建工作流", description: "" });
-      }).catch(() => setLinkedWork({ workflowId: id, revision: 1, name: "新建工作流", description: "" }));
-    }} /> : null}
+    {createOpen && <CreateAnswerWork close={()=>setCreateOpen(false)} choose={pickWork} fail={setError}/>}
   </ObjectShell>;
 }
 

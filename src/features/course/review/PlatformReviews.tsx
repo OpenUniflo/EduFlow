@@ -1,3 +1,4 @@
+import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
 import {SubmittedCases} from "../practice/SubmittedCases";
 import {inputOrigin} from "../learningPoints/outputContract";
@@ -112,8 +113,8 @@ function ReviewSubmissionDetails({submission,accountId,version,selected,reload}:
           />)}</ul>
         </> : null}
       </>
-    </> : response?.kind === "answer" ? <p className="ef-teach-answer">{response.text}</p> : response ? <pre>{JSON.stringify(response, null, 2)}</pre> : null}
-    {detail.review?.canGrade && browserAI && response ? <BrowserEvaluation accountId={accountId} contextId={`review:${attemptId}`}
+    </> : response?.kind === "answer" ? <><p className="ef-teach-answer">{response.text}</p><LinkedWorkDetails work={response.linkedWork}/></> : response ? <pre>{JSON.stringify(response, null, 2)}</pre> : null}
+    {detail.review?.canGrade && browserAI && response && !(response.kind==="answer" && response.linkedWork) ? <BrowserEvaluation accountId={accountId} contextId={`review:${attemptId}`}
       title="提交内容反馈" criteria={detail.criteria?.map(item => item.rubric)}
       submission={JSON.stringify({ response, attachments: detail?.attachments?.map(file => file.lines.map(line => line.text).join("\n")) })} /> : null}
       {(detail.review?.canGrade || detail.review?.canSupplement) &&

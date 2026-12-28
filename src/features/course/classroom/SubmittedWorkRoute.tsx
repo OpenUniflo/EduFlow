@@ -1,3 +1,4 @@
+import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
 import {matchesOrigin,practiceOrigin} from "@/shared/learning/courseLocations";
 import {practiceLifecycle,submittedRun} from "@/shared/learning/practiceLifecycle";
@@ -126,7 +127,7 @@ export function SubmittedWorkRoute({owner, submissionId, teacher = false, expect
       <h2>提交内容 · {submission.withdrawn_at ? "已撤回" : statusText(submission.status)}</h2>
       {withdrawal}
       <SubmittedInputs entry={entry}/>
-      {submission.selectedResults?<SelectedResults receipt={submission.selectedResults}/>:<p className="cw-answer-text">{submission.response?.text}</p>}
+      {submission.selectedResults?<SelectedResults receipt={submission.selectedResults}/>:<><p className="cw-answer-text">{submission.response?.text}</p><LinkedWorkDetails work={submission.response?.linkedWork}/></>}
       {!teacher && <ReviewFeedback feedback={{criterionReview:submission.criterionReview}}/>}
       {teacher && !submission.withdrawn_at
         ? <SubmissionGrade key={owner+submissionId} entry={entry} actor={owner} onSaved={result.reload}/>

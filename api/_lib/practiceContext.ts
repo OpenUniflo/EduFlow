@@ -30,6 +30,7 @@ function shareableAnswer(body:Row):AssignmentResponse {
   if(body?.kind==='workflow')return {kind:'workflow'};
   const value=parseAssignmentResponse(body,true);
   if(!value || value.kind==='workflow')throw incomplete();
+  if(value.kind==="answer" && value.linkedWork)return {kind:"answer",text:value.text};
   return value;
 }
 

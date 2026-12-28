@@ -1,3 +1,4 @@
+import type { WorkSelection } from "./linkedAnswer";
 import { ATTACHMENT_LIMIT } from "@/shared/assistant/attachments";
 import type { AssignmentFeedback, AssignmentResponse } from "@/shared/learning/assignmentAttempt";
 import { pendingAiEvaluation, practiceFeedbackText, savedPracticeFeedback } from "@/shared/learning/assignmentPresentation";
@@ -44,11 +45,20 @@ export function practiceAttemptKicker(attemptNumber: number) {
 export type PracticeDraft = {
   note: string;
   link: string;
+  linkedWork?: WorkSelection;
   linkedWorkName?: string;
   linkedWorkVersion?: string;
   attachmentIds: string[];
   attachmentNames: string[];
 };
+
+export function workFields(work?: WorkSelection){
+  return {
+    linkedWork:work,
+    linkedWorkName:work?.name,
+    linkedWorkVersion:work ? `v${work.revision} · 提交时保存` : undefined,
+  };
+}
 
 export type PracticeViewState = "draft" | "confirm" | "result" | "disabled" | "workflow";
 
@@ -138,22 +148,23 @@ export function draftFromPracticeResult(
   attachments: ReadonlyArray<{ id: string; title: string }> = []
 ): PracticeDraft {
   const rawText = response.kind === "answer" ? response.text : response.kind === "code" ? response.code ?? "" : "";
-  const noteLines: string[] = [];
-  let link = "";
-  for (const line of rawText.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    if (trimmed.startsWith("链接：")) { link = trimmed.slice("链接：".length).trim(); continue; }
-    if (trimmed.startsWith("关联作品：")) continue;
-    noteLines.push(line);
-  }
+  // A legacy “关联作品” line is learner text, not authority to recover
+  // any document by name. Remove our suffix only with the actual receipt.
+  const work = response.kind==="answer" ? response.linkedWork : undefined;
+  const fields = work && workFields({origin:work.origin,workflowId:work.workflowId,revision:work.revision,name:work.name});
+  const marker = fields && practiceSubmissionText({note:"",link:"",...fields});
+  const source = marker && (rawText===marker || rawText.endsWith("\n"+marker)) ? rawText.slice(0,-marker.length).trimEnd() : rawText;
+  const tail=source.match(/(?:^|\r?\n)链接：(https?:\/\/[^\s]+)$/i);
+  const note=tail?source.slice(0,tail.index):source;
+  const link=tail?.[1]??"";
   const ids = [...new Set(response.attachmentSourceIds ?? [])].slice(0, ATTACHMENT_LIMIT);
   const attachmentNames = ids.map((id, index) => attachments.find((attachment) => attachment.id === id)?.title ?? `附件 ${index + 1}`);
   return {
-    note: noteLines.join("\n").trim(),
+    note,
     link,
     attachmentIds: ids,
-    attachmentNames
+    attachmentNames,
+    ...fields
   };
 }
 

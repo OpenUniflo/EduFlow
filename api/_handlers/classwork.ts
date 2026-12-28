@@ -33,6 +33,7 @@ import { issuedMicroVersion, originalKnowledgeRequirements, courseAccessForStude
 import { releaseIssueMessage } from "../../src/features/course/learningPoints/dependencies.js";
 import {remapDocuments} from "../../src/features/workflow/domain/v2/workflowPackage.js";
 import { deploymentFeatures } from "../_lib/runtime.js";
+import { requireAnswerWork } from "../_lib/linkedAnswer.js";
 import { readWorkArtifact, type WorkArtifact } from "../../src/features/course/classroom/workArtifact.js";
 import {projectedDelivery} from "../../src/features/course/practice/resultContract.js";
 import {checkSelectedSubmission,selectedReceipt} from "../../src/features/course/practice/resultDelivery.js";
@@ -843,6 +844,11 @@ export default handleApi(async (req, res) => {
       }
     }else if (d.task.mode === "instruction") {
       artifact = readAnswerArtifact(body.artifact);
+      if(artifact.response.linkedWork){
+        if(body.run!==undefined)throw new ApiError(422,"unexpected_run","关联作品仅提交定义。");
+        if(!replay)await requireAnswerWork(db,{owner:actor,task:d.task,releaseId:d.releaseId,
+          deliveryId:d.id,inputs:body.inputs??{}},artifact.response.text,artifact.response.linkedWork);
+      }
     } else try {
       artifact = readWorkArtifact(body.artifact,d.task);
     } catch {

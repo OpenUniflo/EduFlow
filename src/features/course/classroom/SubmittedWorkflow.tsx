@@ -29,7 +29,7 @@ export type ClassSubmission = {
   releaseId?:string;
   roundId: string; studentId: string; student: string;
   task: PracticeTask; revision: number;
-  submission: PracticeReceipt & { delivery_id: string; response?: {kind:"answer";text:string}; artifact?: import("./workArtifact").WorkArtifact; selectedResults?:import("@/shared/learning/assignmentAttempt").SelectedResultReceipt; runs: PracticeRun[] };
+  submission: PracticeReceipt & { delivery_id: string; response?: Extract<import("@/shared/learning/assignmentAttempt").AssignmentResponse,{kind:"answer"}>; artifact?: import("./workArtifact").WorkArtifact; selectedResults?:import("@/shared/learning/assignmentAttempt").SelectedResultReceipt; runs: PracticeRun[] };
 };
 type Props = {
   showResult?: boolean; withdrawal?: ReactNode;
