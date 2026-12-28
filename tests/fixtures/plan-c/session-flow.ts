@@ -2627,14 +2627,32 @@ async function run() {
       return id;
     }
     const scopes=[await assignPoint(independentPoint,"submitted"),await assignPoint(independentPoint,"accepted")];
-    async function compareScopes(expected:string[]) {
+    async function compareScopes(expected:string[],actionCourses:string[]) {
       const catalog=await call("second-login","mine");
-      const entries=classroomPointEntries([],classroomArchiveCourses(
+      const links=classroomPointEntries([],classroomArchiveCourses(
         groupStudentDeliveries(catalog.deliveries,catalog.access),catalog.counts),catalog.counts,independentPoint);
+      const address=(entry:typeof links[number])=>new URL(entry.path,"https://example.invalid");
+      const entries=links.filter(entry=>!address(entry).searchParams.has("station"));
+      const actions=links.map(address).filter(url=>url.searchParams.has("station"));
       assert.equal(entries.length,2);
+      assert.equal(actions.length,actionCourses.length);
       await Promise.all(scopes.map(async(id,i)=>{
         const access=catalog.access.find(g=>g.courseId===id);
         const count=catalog.counts.find(c=>c.courseId===id);
+        const delivery=catalog.deliveries.find(d=>d.courseId===id);
+        const next=count.points.nextPractice;
+        const action=actions.find(url=>url.pathname==="/classwork/"+access.id+"/course");
+        if(actionCourses.includes(id)){
+          assert.ok(action && next && delivery.roundId);
+          assert.deepEqual([next.accessId,next.classId,next.courseId,next.revision,next.pointId],
+            [access.id,access.classId,id,1,independentPoint]);
+          assert.deepEqual([next.taskId,next.deliveryId,next.roundId,next.roundNumber],["repeat",delivery.id,delivery.roundId,1]);
+          for(const [key,value] of Object.entries({point:independentPoint,station:"assignment:repeat",task:delivery.id,
+            nextRound:delivery.roundId,edition:"1"})) assert.deepEqual(action.searchParams.getAll(key),[value]);
+        }else{
+          assert.equal(next,undefined);
+          assert.equal(action,undefined);
+        }
         const [tree,assistant]=await Promise.all([
           call(student,"course-map",access.id),
           call(student,"assistant-context",{classEntryId:access.id,classPointId:independentPoint}),
@@ -2651,7 +2669,7 @@ async function run() {
       assert.equal(baseRecord(),originalState);
       return scopes.map(id=>catalog.deliveries.find(d=>d.courseId===id));
     }
-    const delivered=await compareScopes(["本课待补实践","本课待补实践"]);
+    const delivered=await compareScopes(["本课待补实践","本课待补实践"],scopes);
     async function handIn(delivery:{id:string}){
       const item=await call(student,"delivery",delivery.id);
       if(!item.started)await call(student,"start",item.id,{releaseId:item.releaseId});
@@ -2660,20 +2678,22 @@ async function run() {
     }
     const direct=await handIn(delivered[0]);
     const held=await handIn(delivered[1]);
-    await compareScopes(["已完成","待评价"]);
+    await compareScopes(["已完成","待评价"],[]);
     await call(teacher,"review",held.id,await classDecision(teacher,held.id,false,"Revise"));
-    await compareScopes(["已完成","需修改"]);
+    await compareScopes(["已完成","需修改"],[scopes[1]]);
     const again=await handIn(delivered[1]);
+    await compareScopes(["已完成","待评价"],[]);
     await call(teacher,"review",again.id,await classDecision(teacher,again.id,true,"OK"));
-    await compareScopes(["已完成","已完成"]);
+    await compareScopes(["已完成","已完成"],[]);
     await call(student,"withdraw",undefined,{id:direct.id});
-    await compareScopes(["本课待补实践","已完成"]);
+    await compareScopes(["本课待补实践","已完成"],[scopes[0]]);
     console.log("PASS A24/A34 map, course, catalog and assistant agree across two criteria, return, resubmission and withdrawal");
     // An optional original contributes no completion. Issuing or delaying a
     // required course task must never create a shared completion record.
     const optionalPoint=crypto.randomUUID(),requiredPoint=crypto.randomUUID();
     createMapReading(optionalPoint,crypto.randomUUID(),false);
-    createMapReading(requiredPoint,crypto.randomUUID(),true);
+    const requiredReading=crypto.randomUUID();
+    createMapReading(requiredPoint,requiredReading,true);
     const localOnly=await assignPoint(optionalPoint,"submitted",true,crypto.randomUUID(),requiredPoint);
     const deferred=await assignPoint(requiredPoint,"accepted",false);
     const before=await call(student,"mine");
@@ -2712,7 +2732,13 @@ async function run() {
       assert.ok(!openMap.learned.includes(requiredPoint));
       assert.equal(local.points.times?.[optionalPoint]?.baseCompletedAt,undefined);
       assert.equal(classPointLabel(local.points,optionalPoint),done?"已完成":"未开始");
-      assert.equal(classPointLabel(delayed.points,requiredPoint),"待发放");
+      assert.deepEqual(delayed.points.pending,[requiredPoint]);
+      assert.equal(delayed.points.courseStatus.state,"open");
+      assert.equal(delayed.points.nextPointId,requiredPoint);
+      assert.equal(delayed.points.nextTaskId,undefined);
+      assert.equal(delayed.points.waits?.[requiredPoint],undefined);
+      assert.equal(classPointLabel(delayed.points,requiredPoint),"未开始");
+      assert.ok(!mine.deliveries.some(d=>d.courseId===deferred));
       assert.equal(delayed.learnedCount,0);
       assert.equal(query(`select count(*) from public.user_knowledge_states where user_id='${student}'
         and node_id in ('${optionalPoint}','${requiredPoint}') and status in ('learned','mastered')`),"0");
@@ -2741,6 +2767,22 @@ async function run() {
     }
     await handIn(optionalDelivery);
     await checkBoundaries(true);
+    // Only after the required original is complete is the unissued task the sole remaining step.
+    {
+      const path={pathId:requiredReading,expectedRevision:1,expectedUserId:student};
+      await call(student,"micro",null,{...path,action:"start"});
+      const result=await call(student,"micro",null,{...path,action:"complete-step",unitId:requiredReading,
+        stepId:requiredReading,idempotencyKey:crypto.randomUUID()});
+      assert.equal(result.completed,true);
+      const mine=await call("second-login","mine");
+      const delayed=mine.counts.find(c=>c.courseId===deferred);
+      assert.ok(!mine.deliveries.some(d=>d.courseId===deferred));
+      assert.deepEqual(delayed.points.pending,[requiredPoint]);
+      assert.equal(delayed.points.waits?.[requiredPoint],"issue");
+      assert.equal(delayed.points.courseStatus.state,"waiting");
+      assert.equal(classPointLabel(delayed.points,requiredPoint),"待发放");
+      assert.equal(delayed.learnedCount,0);
+    }
     if(process.env.PLAN_C_RESTORE_SESSIONS==="1"){
       await assignPoint(independentPoint,"accepted",true,process.env.recovery_course);
     }
