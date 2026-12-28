@@ -6,6 +6,20 @@ import { platformEditions, type PlatformEdition } from "./platformEdition.js";
 import { createServerSupabase } from "./supabase.js";
 import { issuedMicro, permitsIssuedPath } from "./issuedMicro.js";
 
+type ReceiptSource = {
+  attempt_id: string;
+  course_id: string;
+  assignment_id: string;
+  action_run_id: string | null;
+  revision: string | null;
+};
+type ReceiptSet = {
+  Row: ReceiptSource;
+  Result: ReceiptSource[];
+  RelationName: "owner_practice_context";
+  Relationships: null;
+};
+
 function version(actor:string,fields:unknown[]){
   return createHash("sha256").update(JSON.stringify([actor,...fields])).digest("base64url");
 }
@@ -38,7 +52,8 @@ export async function assistantReferences(client:SupabaseClient,actor:string,tar
     // Use the same owner, publication and withdrawal checks as the history
     // page. Only the original identifiers are needed, never the task or feedback.
     fetchNavigationRowsByChunks(selected.map(t=>t.id),ids=>createServerSupabase()
-      .rpc("owner_practice_context",{p_actor:actor,p_attempts:ids})
+      .rpc<ReceiptSet["RelationName"], { p_actor: string; p_attempts: string[] }, ReceiptSet>(
+        "owner_practice_context",{p_actor:actor,p_attempts:ids})
       .select("attempt_id,course_id,assignment_id,action_run_id,revision").order("attempt_id"),"Assistant receipt sources"),
     fetchNavigationRowsByChunks(selected.flatMap(t=>t.result?[t.result]:[]),ids=>client.from("performance_results")
       .select("id,attempt_id,course_id,assignment_id").eq("user_id",actor).in("id",ids).order("id"),"Assistant evaluation sources"),
