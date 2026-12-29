@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/plan-c/local-candidate.sh bootstrap
 check_local_candidate
+transfer=$(cat scripts/plan-c/restore-pgmq.sh)
+[[ -n $transfer ]]
 fixture=tests/fixtures/plan-c/course-release.sql
 [[ $(tail -1 "$fixture") == "rollback;" ]]
 # Commit only in the scratch database. The database and archive never leave Docker.
@@ -26,7 +28,8 @@ fixture=tests/fixtures/plan-c/course-release.sql
   cat scripts/plan-c/reconcile.sql
   echo "-- end report"
   cat scripts/plan-c/check-client-writes.sql
-} | docker exec -i -e "REHEARSAL_MODE=${1:-}" "$container" bash -c "$(cat <<'INNER'
+} | docker exec -i -e "REHEARSAL_MODE=${1:-}" "$container" bash -c "$transfer
+$(cat <<'INNER'
 set -euo pipefail
 export PGUSER=supabase_admin PGHOST=/var/run/postgresql
 export PGOPTIONS="-c lock_timeout=3s -c statement_timeout=60s"
@@ -78,18 +81,12 @@ restore(){
   started=${EPOCHREALTIME/./}
   createdb -T template0 "$db"
   created+=("$db")
-  local pattern=' (SCHEMA|EXTENSION) - pgmq '
-  pg_restore -l "$image" | grep -E "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$db" "$image"
-  sql "$db" -c "set role postgres;select pgmq.create('workflow_v2');"
-  pg_restore -l "$image" | grep -Ev "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$db" "$image"
+  restore_local "$db" "$image" "${pgmq_proofs[$image]}"
   local acl
   acl=$(sql "$db" -f "$dir/acl")
   [[ -z $acl ]] || { echo 'Restored client write privileges differ from contract' >&2; exit 1; }
   echo "image=${image##*/} restore_ms=$(( (${EPOCHREALTIME/./} - started) / 1000 )) archive_bytes=$(stat -c %s "$image")"
   sample_capacity "${image##*/}"
-}
-dump(){
-  pg_dump -Fc --no-publications --no-subscriptions "$1" >"$2"
 }
 fingerprint(){
   sql "$1" -v ignore_ledger="${2:-false}" <<'SQL' | sha256sum
@@ -102,7 +99,7 @@ order by schemaname,tablename
 SQL
 }
 name=eduflow_rehearsal_$(date +%s)_$$
-dump postgres "$dir/base"
+dump_local postgres "$dir/base"
 restore "$name" "$dir/base"
 [[ $(fingerprint postgres) == "$(fingerprint "$name")" ]]
 echo "bootstrap restored in ${SECONDS}s"
@@ -117,7 +114,7 @@ SQL
   }
   [[ $(sql "$name" -c 'select count(*) from public.class_task_releases') -gt 0 ]]
   sql "$name" -c "select count(distinct r.id) releases,count(d.id) deliveries,count(d.started_at) started,count(v.id) visible from public.class_task_releases r left join public.class_task_deliveries d on d.release_id=r.id left join public.visible_class_deliveries v on v.id=d.id"
-  dump "$name" "$dir/current"
+  dump_local "$name" "$dir/current"
   for pass in 1 2; do
     copy="${name}_legacy_$pass"
     restore "$copy" "$dir/current"
@@ -132,7 +129,7 @@ fi
 [[ $(sql "$name" -c 'select count(*) from public.class_task_submissions') -gt 0 ]]
 # Restore the old cut and keep it separate. If submissions arrived, only
 # the later consistent dump can be used. Never overwrite or merge attempts.
-dump "$name" "$dir/before"
+dump_local "$name" "$dir/before"
 baseline=$(fingerprint "$name")
 sql "$name" -c "set role postgres" -f "$dir/changes"
 restore "${name}_before" "$dir/before"
@@ -235,7 +232,7 @@ parallel_calls "set role postgres; delete from public.teaching_class_members whe
   "set role postgres; do \$\$ begin perform public.start_micro_for_route_v2('$learner','race-path','$course','$access',array['$point']);
      raise exception 'Revoked class access accepted'; exception when insufficient_privilege then null; end \$\$" revoke-micro
 [[ $(sql "$race_db" -c "select count(*) from public.user_micro_path_progress where path_id='race-path'") == 0 ]]
-dump "$name" "$dir/current"
+dump_local "$name" "$dir/current"
 restore "${name}_recovered" "$dir/current"
 [[ $(fingerprint "$name") == "$(fingerprint "${name}_recovered")" ]]
 for db in "$name" "${name}_recovered"; do

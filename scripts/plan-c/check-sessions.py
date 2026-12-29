@@ -207,15 +207,13 @@ def copy_database(source, target):
         raise RuntimeError("Unexpected queue inventory")
     if read(source, "select (select count(*) from pgmq.q_workflow_v2)+(select count(*) from pgmq.a_workflow_v2)") != "0":
         raise RuntimeError("Rehearsal cannot replay queued or archived work")
-    pg("bash", "-s", target, source, sql="""set -euo pipefail
+    transfer = (ROOT / "scripts/plan-c/restore-pgmq.sh").read_text()
+    pg("bash", "-s", target, source, sql=transfer + """set -euo pipefail
 export PGOPTIONS="-c lock_timeout=3s -c statement_timeout=60s"
 image=$(mktemp)
 trap 'rm -f "$image"' EXIT
-pg_dump -Fc --no-publications --no-subscriptions "$2" >"$image"
-pattern=' (SCHEMA|EXTENSION) - pgmq '
-pg_restore -l "$image" | grep -E "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$1" "$image"
-psql -v ON_ERROR_STOP=1 -d "$1" -c "set role postgres;select pgmq.create('workflow_v2');"
-pg_restore -l "$image" | grep -Ev "$pattern" | pg_restore -L /dev/stdin --exit-on-error -d "$1" "$image"
+dump_local "$2" "$image"
+restore_local "$1" "$image" "${pgmq_proofs[$image]}"
 """)
     contract = (ROOT / "scripts/plan-c/check-client-writes.sql").read_text()
     if not contract.strip() or read(target, contract):
@@ -226,7 +224,49 @@ def read(database, sql):
     return pg("psql", "-XqAt", "-d", database, "-v", "ON_ERROR_STOP=1", sql=sql).strip()
 
 
-def verify_restore(binary, session, credentials, source=DATABASE, previous=None):
+def write_watermark(*, sealed=True):
+    # The two HTTP services are down. Observe from outside the source so even
+    # our own probes cannot mask live sessions or run after the final seal.
+    return read("postgres", f"""
+      select d.oid,s.stats_reset,s.tup_inserted,s.tup_updated,s.tup_deleted
+      from pg_database d join pg_stat_database s on s.datid=d.oid
+      where d.datname='{DATABASE}' and d.datdba=current_user::regrole
+        and d.datallowconn={'false' if sealed else 'true'} and d.datconnlimit=0
+        and current_setting('track_counts')::boolean
+        and not exists(select from pg_stat_activity where datid=d.oid)
+        and not exists(select from pg_prepared_xacts where database=d.datname);
+    """)
+
+
+def stop_session_writers(created_source_oid):
+    # Only the new, randomly named test database may be closed. The local
+    # superuser can still inspect and dump it, but HTTP roles cannot connect.
+    if not created_source_oid.isdigit() or read(DATABASE, """
+      select oid from pg_database where datname=current_database()
+        and datdba=current_user::regrole and (select rolsuper from pg_roles where rolname=current_user)
+    """) != created_source_oid:
+        raise RuntimeError("Unexpected session source")
+    read("postgres", f'alter database "{DATABASE}" connection limit 0')
+    watermark = write_watermark(sealed=False)
+    pending = read(DATABASE, """
+      select exists(select from pgmq.q_workflow_v2)
+          or exists(select from pgmq.a_workflow_v2)
+          or exists(select from public.workflow_run_jobs)
+          or exists(select from public.workflow_live_runs where status in ('queued','running'))
+          or exists(select from public.assignment_ai_evaluations where status='running')
+          or exists(select from public.workflow_run_evaluations where status in ('queued','running'))
+          or exists(select from public.material_parsing_jobs where status in ('pending','running'))
+          or exists(select from storage.s3_multipart_uploads);
+    """)
+    if not watermark or pending != "f":
+        return None
+    print("Session writers stopped, queues empty, pre-backup watermark", watermark)
+    return watermark
+
+
+def verify_restore(binary, session, credentials, source=DATABASE, previous=None, cutoff=None):
+    if source != (DATABASE if previous is None else FIRST_RESTORE):
+        raise ValueError("Unexpected session database")
     # Both HTTP services have stopped. Compare the full logical contents before
     # reopening Auth, which can legitimately update session metadata.
     fingerprint = r"""
@@ -248,7 +288,15 @@ order by schemaname,tablename
     if (class_count < 3 or f"class-position|{class_count}" not in micro_before.splitlines()
             or "review-class-location|" in micro_before):
         raise RuntimeError("Issued Micro path placement mismatch")
-    baseline = read(source, fingerprint), read(source, report)
+    sequence_state = r"""
+      select format('select %L,last_value,is_called from %I.%I',schemaname||'.'||sequencename,
+                    schemaname,sequencename)
+      from pg_sequences where schemaname in ('public','private','workflow_archive','workflow_memory',
+                    'workflow_private','workflow_checkpoints','pgmq','storage','auth','supabase_migrations')
+      order by schemaname,sequencename
+      \gexec
+    """
+    baseline = read(source, fingerprint), read(source, report), read(source, sequence_state)
     if not all(baseline):
         raise RuntimeError("Missing source inventory")
     counts = json.loads(baseline[1])
@@ -288,24 +336,8 @@ order by schemaname,tablename
                     or review.get("release_id") != row["release"] or review.get("decision") != row["status"]
                     or review.get("feedback") != row["feedback"] or review.get("reviewed_at") != row["reviewed"]):
                 raise RuntimeError("Review attribution differs from the resumed submission")
-    recovered = FIRST_RESTORE if previous is None else SECOND_RESTORE
-    pg("createdb", "-T", "template0", recovered)
-    try:
-        started = time.monotonic()
-        copy_database(source, recovered)
-        elapsed = round((time.monotonic() - started) * 1000)
-        restored_tables = read(recovered, fingerprint)
-        def tables(raw):
-            return {line.split("|")[0]: line.split("|")[1:] for line in raw.splitlines()}
-        left, right = tables(baseline[0]), tables(restored_tables)
-        changes = [name for name in sorted(left.keys() | right.keys()) if left.get(name) != right.get(name)]
-        print("RESTORE",json.dumps({"tables":len(left),"changed":changes,"counts":counts,
-                                    "bytes":int(read(recovered,"select pg_database_size(current_database())"))}))
-        if changes or read(recovered, report) != baseline[1]:
-            raise RuntimeError("Restored session database differs from the source")
-        if read(recovered, micro) != micro_before:
-            raise RuntimeError("Restored Micro inventory differs from the source")
-        print("PASS restored Micro placement inventory", class_count, "distinct class paths")
+
+    def check_history(recovered):
         history = read(recovered, """
           select json_build_object('course',a.course_id,'attempt',a.id,'attachment',(
             select json_build_object('attemptId',f.id,'assignmentId',f.assignment_id,
@@ -323,11 +355,51 @@ order by schemaname,tablename
             run_flow(fresh, RESTORE_BUDGET)
             return fresh
 
-        renewed = run(binary, recovered, check)
+        return run(binary, recovered, check)
+
+    # The first restore received the two deliberate writes. A second login
+    # on that target must still verify both receipts and all earlier history.
+    if previous is not None and source == FIRST_RESTORE and cutoff and write_watermark() == cutoff:
+        run_started = time.monotonic()
+        check_history(source)
+        if write_watermark() != cutoff:
+            raise RuntimeError("Source changed during the resumed history check")
+        print("PASS A10 fresh login and exact two-receipt delta on first restore",
+              "read_ms=", round((time.monotonic() - run_started) * 1000))
+        print("Second copy not required: sealed source watermark unchanged", cutoff)
+        return
+    recovered = FIRST_RESTORE if previous is None else SECOND_RESTORE
+    pg("createdb", "-T", "template0", recovered)
+    try:
+        started = time.monotonic()
+        copy_database(source, recovered)
+        elapsed = round((time.monotonic() - started) * 1000)
+        if previous is None:
+            if (read(source, fingerprint), read(source, report), read(source, sequence_state)) != baseline:
+                raise RuntimeError("Session source changed during backup")
+            read("postgres", f'alter database "{DATABASE}" allow_connections false')
+            if not cutoff or write_watermark() != cutoff:
+                cutoff = None
+                print("No stable source watermark: retaining the second restore")
+        restored_tables = read(recovered, fingerprint)
+        def tables(raw):
+            return {line.split("|")[0]: line.split("|")[1:] for line in raw.splitlines()}
+        left, right = tables(baseline[0]), tables(restored_tables)
+        changes = [name for name in sorted(left.keys() | right.keys()) if left.get(name) != right.get(name)]
+        print("RESTORE",json.dumps({"tables":len(left),"changed":changes,"counts":counts,
+                                    "bytes":int(read(recovered,"select pg_database_size(current_database())"))}))
+        if changes or read(recovered, report) != baseline[1]:
+            raise RuntimeError("Restored session database differs from the source")
+        if read(recovered, micro) != micro_before:
+            raise RuntimeError("Restored Micro inventory differs from the source")
+        print("PASS restored Micro placement inventory", class_count, "distinct class paths")
+        if read(recovered, sequence_state) != baseline[2]:
+            raise RuntimeError("Restored sequences differ from the source")
+        renewed = check_history(recovered)
         print("PASS recovered login and history", "dump_restore_ms=", elapsed,
               "through_api_check_ms=", round((time.monotonic() - started) * 1000))
         if previous is None:
-            verify_restore(binary, renewed, credentials, recovered, inventory)
+            verify_restore(binary, renewed, credentials, recovered, inventory, cutoff)
         else:
             print("PASS A10 second recovery preserved earlier receipts, two new writes, reviews and withdrawal")
     finally:
@@ -352,9 +424,10 @@ if __name__ == "__main__":
         raise SystemExit("Run the map load and history restore checks separately")
     pg("createdb", "-T", "template0", DATABASE)
     try:
+        created_source_oid = read(DATABASE, "select oid from pg_database where datname=current_database()")
         copy_database("postgres", DATABASE)
         session, credentials = run(binary, DATABASE, seed)
         if os.getenv("PLAN_C_RESTORE_SESSIONS") == "1":
-            verify_restore(binary, session, credentials)
+            verify_restore(binary, session, credentials, cutoff=stop_session_writers(created_source_oid))
     finally:
         pg("dropdb", "--if-exists", DATABASE)
