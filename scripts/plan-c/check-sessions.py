@@ -215,6 +215,12 @@ trap 'rm -f "$image"' EXIT
 dump_local "$2" "$image"
 restore_local "$1" "$image" "${pgmq_proofs[$image]}"
 """)
+    # Native pgmq installs as postgres and needs CREATE on the empty database.
+    # Return the copy to the local administrator before any sessions can start.
+    read(target, f'alter database "{target}" owner to supabase_admin')
+    if read(target, "select datdba=current_user::regrole and datacl is null "
+                    "from pg_database where datname=current_database()") != "t":
+        raise RuntimeError("Unexpected restored database owner or privileges")
     contract = (ROOT / "scripts/plan-c/check-client-writes.sql").read_text()
     if not contract.strip() or read(target, contract):
         raise RuntimeError("Restored client writes differ from contract")
@@ -369,7 +375,7 @@ order by schemaname,tablename
         print("Second copy not required: sealed source watermark unchanged", cutoff)
         return
     recovered = FIRST_RESTORE if previous is None else SECOND_RESTORE
-    pg("createdb", "-T", "template0", recovered)
+    pg("createdb", "-T", "template0", "-O", "postgres", recovered)
     try:
         started = time.monotonic()
         copy_database(source, recovered)
@@ -422,7 +428,7 @@ if __name__ == "__main__":
         raise SystemExit("Requires an empty synthetic bootstrap")
     if os.getenv("PLAN_C_MAP_LOAD") == "1" and os.getenv("PLAN_C_RESTORE_SESSIONS") == "1":
         raise SystemExit("Run the map load and history restore checks separately")
-    pg("createdb", "-T", "template0", DATABASE)
+    pg("createdb", "-T", "template0", "-O", "postgres", DATABASE)
     try:
         created_source_oid = read(DATABASE, "select oid from pg_database where datname=current_database()")
         copy_database("postgres", DATABASE)

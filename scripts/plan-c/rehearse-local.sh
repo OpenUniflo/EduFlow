@@ -79,9 +79,12 @@ sample_capacity(){
 restore(){
   local db=$1 image=$2 started
   started=${EPOCHREALTIME/./}
-  createdb -T template0 "$db"
+  # Only the empty restore target needs postgres ownership for native pgmq.
+  createdb -T template0 -O postgres "$db"
   created+=("$db")
   restore_local "$db" "$image" "${pgmq_proofs[$image]}"
+  sql "$db" -c "alter database \"$db\" owner to supabase_admin"
+  [[ $(sql "$db" -c 'select datdba=current_user::regrole and datacl is null from pg_database where datname=current_database()') == t ]]
   local acl
   acl=$(sql "$db" -f "$dir/acl")
   [[ -z $acl ]] || { echo 'Restored client write privileges differ from contract' >&2; exit 1; }
