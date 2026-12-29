@@ -1,4 +1,4 @@
-import type { UIMessageChunk } from "ai";
+import { createUIMessageStream, type UIMessageChunk } from "ai";
 import { classNextAddress } from "../../src/features/assistant/presentationContext.js";
 import { completedCardRef } from "../../src/features/assistant/assistantCards.js";
 import type { TimelinePart } from "./assistantTimeline.js";
@@ -8,6 +8,28 @@ import type { WriteToolDefinition } from "./plugins/types.js";
 
 type Row = Record<string, unknown>;
 const PRESENTATION_TOOLS = new Set(["displayCard", "suggestFollowUps"]);
+
+/** Send the same filtered parts as the history view. Never execute a tool or
+ * repeat a transient instruction such as starting evaluation on receipt. */
+export function restoredAssistantStream(id: string, parts: TimelinePart[]) {
+  return createUIMessageStream({ execute({ writer }) {
+    writer.write({ type: "start", messageId: id });
+    for (const [index, part] of parts.entries()) {
+      if (part.type === "text" && typeof part.text === "string") {
+        const textId = String(index);
+        writer.write({ type: "text-start", id: textId });
+        writer.write({ type: "text-delta", id: textId, delta: part.text });
+        writer.write({ type: "text-end", id: textId });
+      } else if (part.type === "tool-displayCard" && typeof part.toolCallId === "string") {
+        writer.write({ type: "tool-input-available", toolName: "displayCard", toolCallId: part.toolCallId, input: part.input });
+        writer.write({ type: "tool-output-available", toolCallId: part.toolCallId, output: part.output });
+      } else if (part.type.startsWith("data-")) {
+        writer.write(part as UIMessageChunk);
+      }
+    }
+    writer.write({ type: "finish", finishReason: "stop" });
+  } });
+}
 
 export type AssistantUiTimeline = {
   /** The exact ordered parts that will be persisted and re-read after refresh. */

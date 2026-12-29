@@ -68,7 +68,9 @@ function usage() {
   return { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
 }
 
-function harness(mode: Mode, source = 'home', answer = 'Natural final answer.') {
+function harness(mode: Mode, source = 'home', answer = 'Natural final answer.', sessionId = 'owned-session') {
+  const sessions: string[] = [];
+  const session = { id: sessionId, user_id: 'owned', source };
   const records: Array<Record<string, any>> = [];
   const tables: string[] = [];
   const client = {
@@ -76,27 +78,48 @@ function harness(mode: Mode, source = 'home', answer = 'Natural final answer.') 
       tables.push(table);
       const filters: Array<[string, unknown]> = [];
       let updateValue: Record<string, any> | undefined;
+      const match = (record: Record<string, unknown>) => filters.every(([key, value]) => record[key] === value);
+      let columns = '*';
       const query: any = {
-        select() { return query; },
-        eq(column: string, value: unknown) { filters.push([column, value]); return query; },
+        select(value = '*') { columns = value; return query; },
+        eq(column: string, value: unknown) {
+          if (table === 'assistant_messages' && column === 'id' && !z.uuid().safeParse(value).success) throw new Error('22P02');
+          filters.push([column, value]); return query;
+        },
+        like(column: string, pattern: string) {
+          filters.push([column, pattern.replace('________-____-____-____-____________',session.id)]);
+          return query;
+        },
         in() { return query; },
         or() { return query; },
         order() { return query; },
         limit() { return query; },
         insert(value: Record<string, any> | Array<Record<string, any>>) {
-          for (const row of Array.isArray(value) ? value : [value]) records.push({ ...row, id: String(records.length), sequence: records.length });
+          if (table === 'assistant_sessions' && !Array.isArray(value)) {
+            session.id = value.id ?? sessionId;
+            sessions.push(session.id);
+          }
+          else for (const row of Array.isArray(value) ? value : [value]) records.push({ ...row, id: crypto.randomUUID(), sequence: records.length });
           return query;
         },
         update(value: Record<string, any>) { updateValue = value; return query; },
-        maybeSingle: async () => ({ data: table === 'assistant_sessions' ? { id: 'owned-session', user_id: 'owned', source } : null, error: null }),
-        single: async () => ({ data: table === 'assistant_sessions' ? { id: 'owned-session', user_id: 'owned', source } : table === 'assistant_messages' ? records[records.length - 1] : null, error: null }),
+        maybeSingle: async () => ({ data: table === 'assistant_sessions' && match(session) ? session
+          : table === 'assistant_messages' ? records.find(match) ?? null : null, error: null }),
+        single: async () => {
+          const row = updateValue ? records.find(match) : records.at(-1);
+          if (updateValue && row) Object.assign(row, updateValue);
+          return { data: table === 'assistant_sessions' ? session : table === 'assistant_messages' ? row : null, error: null };
+        },
         then(resolve: (result: unknown) => unknown) {
           if (updateValue && table === 'assistant_messages') {
             for (const record of records) {
               if (filters.every(([column, value]) => record[column] === value)) Object.assign(record, updateValue);
             }
           }
-          const data = table === 'assistant_messages' ? [...records].reverse() : null;
+          const data = table === 'assistant_messages'
+            ? records.filter(row => match({session_id: session.id, ...row})).reverse().map(row =>
+              columns === '*' ? row : Object.fromEntries(columns.split(',').map(key => [key, row[key]])))
+            : null;
           return Promise.resolve({ data, error: null }).then(resolve);
         }
       };
@@ -124,7 +147,7 @@ function harness(mode: Mode, source = 'home', answer = 'Natural final answer.') 
     }
   });
   mocks.provider.mockReturnValue(model);
-  return { records, tables, read, model };
+  return { records, tables, read, model, sessions, respondWith(next: Mode) { mode = next; } };
 }
 
 async function call(response: ReturnType<typeof responseRecorder>, body: Record<string, unknown> = {}) {
@@ -145,7 +168,7 @@ function responseRecorder() {
     status(code: number) { status = code; return response; },
     json(value: unknown) { body = value; return response; },
     setHeader(key: string, value: string) { headers[key.toLocaleLowerCase()] = value; },
-    setHeaders(values: Record<string, string>) { for (const [key, value] of Object.entries(values)) response.setHeader(key, value); },
+    setHeaders(values: Headers) { values.forEach((value, key) => response.setHeader(key, value)); },
     writeHead(code: number) { status = code; },
     write(chunk: Uint8Array | string) { output += typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk); return true; },
     flush() { return undefined; },
@@ -202,6 +225,57 @@ it('streams an answer with no tool call', async () => {
   expect(recorder.status()).toBe(200);
   expect(recorder.output()).toContain('Natural final answer.');
   expect(model.doStreamCalls).toHaveLength(1);
+
+  // A first send that was cut before dispatch and one whose entire reply
+  // was lost both retry without a session header. Only the former generates.
+  const run = harness('natural-text', 'home', 'Original answer');
+  const id = 'SDKquestion12345';
+  const question = { id, role:'user', parts:[{type:'text',text:'Original question'}] };
+  const retry = { sessionId:undefined, expectedUserId:'owned', messages:[question], retry:{userId:id} };
+  const cut = responseRecorder();
+  await call(cut, retry);
+  expect(cut.status()).toBe(200);
+  const sid = run.sessions[0];
+  expect(sid).toMatch(/^[0-9a-f-]{36}$/);
+  // A stored write acknowledgement stays visible but carries no instruction
+  // to evaluate the submitted work a second time.
+  run.records[1].parts.unshift({ type:'data-write-result', data:{
+    id:'stored-receipt', toolName:'submitAssignment', ok:true, title:'已保存', evaluationPending:true
+  } });
+  delete run.records[1].context_snapshot.replay;
+  const saved = structuredClone(run.records);
+  const lost = responseRecorder();
+  await call(lost, retry);
+  expect(lost.status()).toBe(200);
+  expect(lost.headers()['x-assistant-session-id']).toBe(sid);
+  expect(lost.headers()['x-eduflow-turn-id']).toBe(run.records[0].id);
+  expect(lost.output()).toContain('Original answer');
+  expect(lost.output()).toContain(run.records[1].id);
+  expect(lost.output()).toContain('stored-receipt');
+  expect(lost.output()).not.toContain('evaluationPending');
+  for (const change of [{ expectedUserId:'someone-else' }, { source:'page:records' }, { sessionId:crypto.randomUUID() },
+    { context:{workspace:'courses', experienceMode:'design'} }, { messages:[{...question, parts:[{type:'text',text:'Changed'}]}] }]) {
+    const denied = responseRecorder();
+    await call(denied, {...retry, ...change});
+    expect(denied.status()).toBe(409);
+  }
+  const refused = async () => {
+    const denied = responseRecorder();
+    await call(denied, retry);
+    expect(denied.status()).toBe(409);
+    expect(denied.output()).not.toContain('stored-receipt');
+  };
+  run.records[1].invalid_reason = 'protocol_leak';
+  await refused();
+  delete run.records[1].invalid_reason;
+  // Structured course actions are visible turns, unlike silent audit rows.
+  run.records.push({session_id:sid, role:'assistant', message_kind:'action', structured_content:{type:'course_search'}});
+  await refused();
+  run.records.pop();
+  expect(run.records).toEqual(saved);
+  expect(run.sessions).toEqual([sid]);
+  expect(run.records.map(row=>row.role)).toEqual(['user','assistant']);
+  expect(run.model.doStreamCalls).toHaveLength(1);
 });
 
 it('does not send a marked protocol leak back to the model', async () => {
@@ -272,6 +346,29 @@ it('marks a finish reason of length as failed and keeps the partial answer', asy
   expect(assistant).toHaveLength(1);
   expect(assistant[0].content).toBe('这是被截断的半句话，推理还在展开而纯行动的');
   expect(assistant[0].parts).toContainEqual({ type: 'data-failed', data: { reason: 'length' } });
+
+  // Both the in-memory assistant id and the id after reload must stay
+  // paired with the original question and its original business key.
+  const sessionId = crypto.randomUUID();
+  const failed = harness('length-final','home',undefined,sessionId);
+  const id = 'OriginalSDKkey12';
+  const user = {id,role:'user',parts:[{type:'text',text:'Please submit'}]};
+  await call(responseRecorder(),{sessionId,messages:[user]});
+  const [first,reply] = failed.records;
+  for (const [userId, assistantMessageId] of [[id,'SDKassistant1234'], [first.id,reply.id]]) {
+    if (userId === first.id) failed.respondWith('natural-text');
+    const again = responseRecorder();
+    await call(again,{sessionId,messages:[{...user,id:userId}],retry:{userId,assistantMessageId}});
+    expect(again.status()).toBe(200);
+    expect(mocks.tools.mock.calls.at(-1)?.[3].turnId).toBe(id);
+    expect(failed.records.map(row=>row.id)).toEqual([first.id,reply.id]);
+  }
+  expect(reply.content).toBe('Natural final answer.');
+  expect(reply.parts).toEqual([{type:'text',text:'Natural final answer.'}]);
+  const mismatch = responseRecorder();
+  await call(mismatch,{sessionId,messages:[user],retry:{userId:id,assistantMessageId:crypto.randomUUID()}});
+  expect(mismatch.status()).toBe(409);
+  expect(failed.model.doStreamCalls).toHaveLength(3);
 });
 
 it('persists an empty final answer as one failed turn', async () => {
@@ -306,6 +403,10 @@ it('marks the user turn as stopped when the client disconnects before any text',
   const user = records.find((record) => record.role === 'user') as Record<string, any>;
   expect(user.parts).toContainEqual({ type: 'data-stopped', data: { reason: 'learner' } });
   expect(records.filter((record) => record.role === 'assistant')).toEqual([]);
+  const retry = responseRecorder();
+  await call(retry, {sessionId:undefined, messages:[user], retry:{userId:user.id}});
+  expect(retry.status()).toBe(409);
+  expect(model.doStreamCalls).toHaveLength(1);
 });
 
 it('persists partial text and a stopped marker when the client stops mid-stream', async () => {

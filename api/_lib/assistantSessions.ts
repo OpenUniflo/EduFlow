@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import type { AssistantContextSnapshot } from "../../src/features/assistant/assistantContract.js";
 import type { PostgrestError } from "@supabase/supabase-js";
 import { ApiError } from "./http.js";
 
@@ -25,16 +27,28 @@ export function decodeSessionCursor(value: unknown): AssistantSessionCursor | nu
   try {
     const parsed = JSON.parse(Buffer.from(value.trim(), "base64url").toString("utf8")) as Record<string, unknown>;
     if (typeof parsed.updatedAt !== "string" || Number.isNaN(Date.parse(parsed.updatedAt))) return null;
-    if (typeof parsed.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parsed.id)) return null;
+    if (typeof parsed.id !== "string" || !isAssistantRowId(parsed.id)) return null;
     return { updatedAt: parsed.updatedAt, id: parsed.id };
   } catch {
     return null;
   }
 }
 
+export function isAssistantRowId(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+/** Stable only for this account's exact initial send. The session may
+ * already exist even if the connection failed before the question insert.
+ * UUIDv8 names the candidate, never authorizes access to it. */
+export function firstTurnSessionId(actor: string, sdkId: string, source: string, text: string, context: AssistantContextSnapshot) {
+  const hex = createHash("sha256").update(JSON.stringify(["assistant", actor, sdkId, source, text, context])).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 export function normalizeSessionId(value: unknown): string {
   const sessionId = typeof value === "string" ? value.trim() : "";
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
+  if (!isAssistantRowId(sessionId)) {
     throw new ApiError(400, "invalid_assistant_session", "A valid conversation is required");
   }
   return sessionId;

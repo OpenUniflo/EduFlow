@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { usesBrowserAI } from "./_lib/runtime.js";
 import { courseCreatorProposal } from "../src/features/course/creation/courseCreatorProposal.js";
 import type { CourseCreatorStage } from "../src/features/course/creation/courseCreator.js";
@@ -39,10 +40,10 @@ import { cardCatalogPrompt } from "../src/features/assistant/componentCatalog.js
 import { createProtocolGuardTransform, AssistantProtocolLeakError } from "./_lib/streamProtocolGuard.js";
 import { hasFailureMarker, insertAssistantRowOnce, isVisibleTimelineRow, modelHistoryMessages, persistedParts, storedReplyContent, timelineContent, timelineParts, failureReasonFromParts, touchSession, type TimelinePart } from "./_lib/assistantTimeline.js";
 import { appendStoppedMarker, canPersistStoppedReply, completedCardCount, hasStoppedMarker, stoppedReplyContent } from "../src/features/assistant/stoppedReply.js";
-import { decodeSessionCursor, encodeSessionCursor, escapeLikePattern, isCourseReferenceConflict, normalizeSessionId, normalizeSessionTitle, sessionListLimit } from "./_lib/assistantSessions.js";
+import { decodeSessionCursor, encodeSessionCursor, escapeLikePattern, firstTurnSessionId, isAssistantRowId, isCourseReferenceConflict, normalizeSessionId, normalizeSessionTitle, sessionListLimit } from "./_lib/assistantSessions.js";
 import { allowAssistantHistory, ASSISTANT_HOME_SOURCE, normalizeAssistantSessionSource, optionalAssistantSessionSource } from "../src/features/assistant/assistantSessionScope.js";
 import { readAssistantWorkflowContext } from "./_lib/assistantWorkflowContext.js";
-import { createAssistantUiTimeline } from "./_lib/assistantUiStream.js";
+import { createAssistantUiTimeline, restoredAssistantStream } from "./_lib/assistantUiStream.js";
 
 type Row = Record<string, unknown>;
 const text = (row: Row, key: string) => String(row[key] ?? "");
@@ -143,9 +144,18 @@ async function ownedSession(client: Awaited<ReturnType<typeof createUserSupabase
   return session;
 }
 
-async function getOrCreateSession(client: Awaited<ReturnType<typeof createUserSupabase>>["client"], userId: string, sessionId: unknown, title: string, source: string, newSessionId?: string) {
+async function getOrCreateSession(client: Awaited<ReturnType<typeof createUserSupabase>>["client"], userId: string, sessionId: unknown, title: string, source: string, newSessionId?: string, retryEmpty?: boolean) {
   if (typeof sessionId === "string" && sessionId.trim()) return ownedSession(client, userId, sessionId.trim());
   const result = await client.from("assistant_sessions").insert({ ...(newSessionId ? { id: newSessionId } : {}), user_id: userId, title: title.slice(0, 80), source }).select("*").single();
+  if (newSessionId && retryEmpty !== undefined && result.error?.code === "23505") {
+    if (!retryEmpty) retryConflict();
+    const session = await ownedSession(client, userId, newSessionId);
+    assertSessionSource(session, source);
+    const rows = await client.from("assistant_messages").select("id").eq("session_id", newSessionId).limit(1);
+    if (session.title !== title.slice(0, 80) ||
+        dataOrThrow(rows.data, rows.error, "Assistant first turn lookup").length) retryConflict();
+    return session;
+  }
   return dataOrThrow(result.data as Row | null, result.error, "Assistant session creation");
 }
 
@@ -154,6 +164,62 @@ function assertSessionSource(session: Row, source: string) {
   if (String(session.source ?? ASSISTANT_HOME_SOURCE) !== source) {
     throw new ApiError(409, "assistant_session_source_mismatch", "This conversation belongs to another page");
   }
+}
+
+function retryConflict(): never {
+  throw new ApiError(409, "assistant_retry_mismatch", "无法核对原问题和回复，请重新打开原对话。");
+}
+
+function sameQuestionContext(snapshot: unknown, context: AssistantContextSnapshot) {
+  try { return isDeepStrictEqual(parseAssistantContext(snapshot), context); }
+  catch { return false; }
+}
+
+/** Live messages use SDK ids. After a reload they carry the database UUIDs.
+ * Both halves were saved under the SDK id of the *question*. */
+async function readRetryQuestion(
+  client: Awaited<ReturnType<typeof createUserSupabase>>["client"],
+  retry: unknown, current: { id?: string; text: string }, message: string,
+  context: AssistantContextSnapshot, sessionId?: string
+) {
+  const { userId, assistantMessageId } = (retry ?? {}) as Row;
+  const validId = (id: unknown): id is string => typeof id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(id);
+  if (!validId(userId) || userId !== current.id || current.text !== message ||
+      (assistantMessageId !== undefined && !validId(assistantMessageId))) retryConflict();
+
+  const questions = () => client.from("assistant_messages").select("*").eq("role", "user");
+  const persisted = isAssistantRowId(userId);
+  let question: Row | undefined;
+  if (persisted || sessionId) {
+    const result = await (persisted ? questions().eq("id", userId)
+      : questions().eq("dedupe_key", `utterance:${sessionId}:${userId}:user`)).maybeSingle();
+    question = dataOrThrow(result.data as Row | null, result.error, "Assistant retry user lookup") ?? undefined;
+  }
+  if (!persisted && !question) {
+    // A lost first response can also lose the session id. Only the fixed
+    // UUID slot varies. Match the entire SDK id literally in the owner's
+    // RLS view and reject ambiguous or different-session matches.
+    const result = await questions().like("dedupe_key",
+      `utterance:________-____-____-____-____________:${escapeLikePattern(userId)}:user`).limit(2);
+    const rows = dataOrThrow(result.data as Row[] | null, result.error, "Assistant retry original session");
+    if (rows.length > 1) retryConflict();
+    question = rows[0];
+  }
+  if (!question) {
+    // A disconnected first send may have reached neither storage nor the
+    // model. A persisted id or an answer, however, requires its original.
+    if (persisted || assistantMessageId) retryConflict();
+    return;
+  }
+
+  const originalSession = String(question.session_id);
+  const key = String(question.dedupe_key);
+  const turnId = key.slice(`utterance:${originalSession}:`.length, -":user".length);
+  if (!validId(turnId) || key !== `utterance:${originalSession}:${turnId}:user` ||
+      (sessionId && sessionId !== originalSession) || (question.id !== userId && turnId !== userId) ||
+      question.message_kind !== "utterance" || question.content !== message || question.invalid_reason ||
+      hasStoppedMarker(question.parts) || !sameQuestionContext(question.context_snapshot, context)) retryConflict();
+  return { question, turnId, sessionId: originalSession, assistantMessageId };
 }
 
 // ownedSession and assertSessionSource fence the account and page first.
@@ -684,7 +750,21 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     ]))[0]) throw new ApiError(409,"practice_terms_changed","无法核对当前任务版本，请重新打开课程。");
   }
 
-  const attachmentIds = parseAssistantAttachmentIds(body.attachments);
+  const requestedSession = typeof body.sessionId === "string" ? body.sessionId.trim() : undefined;
+  if (body.retry !== undefined && body.sessionId != null) normalizeSessionId(body.sessionId);
+  const retry = body.retry !== undefined
+    ? await readRetryQuestion(client, body.retry, clientUser, message, context, requestedSession) : undefined;
+  if (body.retry !== undefined && !retry && body.expectedUserId !== user.id) retryConflict();
+  const originalSessionId = retry?.sessionId ?? requestedSession;
+  const existingSession = originalSessionId ? await ownedSession(client, user.id, originalSessionId) : undefined;
+  if (existingSession) assertSessionSource(existingSession, source);
+
+  // On reload the user row retains the original file references. The
+  // attachment reader below still verifies their current ownership.
+  const originalFiles = retry && timelineParts(retry.question).flatMap(part =>
+    part.type === "data-attachment" ? [(part.data as Row).id] : []);
+  const attachmentIds = parseAssistantAttachmentIds(body.attachments ?? originalFiles);
+  if (originalFiles && !isDeepStrictEqual(originalFiles, attachmentIds)) retryConflict();
   const turnLinks = body.links == null ? [] : Array.isArray(body.links) && body.links.length <= 3 && body.links.every((link) => typeof link === "string" && /^https?:\/\/[^\s]+$/i.test(link) && link.length <= 2000) ? body.links as string[] : (() => { throw new ApiError(400, "invalid_assistant_links", "链接无效或超过 3 条"); })();
   const serverForAttachments = createServerSupabase();
   let workflowContext: Awaited<ReturnType<typeof readAssistantWorkflowContext>> = null;
@@ -730,21 +810,49 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     }
   }
 
-  const existingSession = typeof body.sessionId === "string" && body.sessionId.trim()
-    ? await ownedSession(client, user.id, body.sessionId.trim())
-    : undefined;
-  if (existingSession) assertSessionSource(existingSession, source);
-  const env = readLlmEnvironment();
-  const providerOptions = { [ASSISTANT_PROVIDER_NAME]: { thinking: { type: "disabled" as const } } };
-
   for (const mention of resolvedMentions) sources?.facts(mention);
   const userScope = await sources?.proof();
   const userContext = userScope ? { ...context, replay:userScope } : context;
+  const originalScope = retry && (retry.question.context_snapshot as Row).replay;
+  if (body.retry !== undefined && ((context.workflowId && !workflowContext) ||
+      (sources && (!userScope || (originalScope && !isDeepStrictEqual(userScope, originalScope)))))) retryConflict();
   const messages: ModelMessage[] = [];
   let historyRows: Row[] = [];
+  let priorReply: Row | undefined;
   if (existingSession) {
-    const historyResult = await client.from("assistant_messages").select("session_id,role,content,context_snapshot,parts,message_kind,invalid_reason").eq("session_id", String(existingSession.id)).order("sequence", { ascending: false }).limit(60);
+    const fields = "session_id,role,content,context_snapshot,parts,message_kind,invalid_reason";
+    const historyResult = await client.from("assistant_messages")
+      .select(retry ? `id,dedupe_key,structured_content,${fields}` : fields)
+      .eq("session_id", String(existingSession.id)).order("sequence", { ascending: false }).limit(60);
     const rawHistory = sources && historyResult.error ? [] : dataOrThrow(historyResult.data as Row[] | null, historyResult.error, "Assistant model history").reverse();
+    if (retry) {
+      // Only the current pair is retryable. Never pick the next assistant
+      // by sequence or take a client-generated reply id as a database id.
+      const visible = rawHistory.filter(isVisibleTimelineRow);
+      const last = visible.at(-1);
+      if (last?.role === "assistant") {
+        if (visible.at(-2)?.id !== retry.question.id ||
+            last.dedupe_key !== `utterance:${retry.sessionId}:${retry.turnId}:assistant` ||
+            last.message_kind !== "utterance" || hasStoppedMarker(last.parts) ||
+            invalidReasonForRow({ role: last.role, content: last.content, invalid_reason: last.invalid_reason }) ||
+            !sameQuestionContext(last.context_snapshot, context)) retryConflict();
+        if (sources) {
+          if ((last.context_snapshot as Row).replay) {
+            if (!await mayReplay([retry.question, last], retry.sessionId, sources)) retryConflict();
+          } else {
+            // Write acknowledgements deliberately carry no model-history
+            // proof. Recheck their referenced tasks for this account too.
+            for (const part of timelineParts(last)) {
+              if (part.type === "data-write-result") sources.select((part.data as Row).card);
+            }
+            if (!await sources.proof()) retryConflict();
+          }
+        }
+        priorReply = last;
+      } else if (last?.id !== retry.question.id) retryConflict();
+      if (retry.assistantMessageId && isAssistantRowId(retry.assistantMessageId) &&
+          retry.assistantMessageId !== priorReply?.id) retryConflict();
+    }
     const filteredHistory = filterModelHistoryRows(rawHistory).slice(-30);
     // A persisted user turn without an assistant reply is a failed or stopped
     // question and must not be answered again on the next turn. The current
@@ -753,10 +861,49 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     const filteredCount = rawHistory.length - historyRows.length;
     if (filteredCount > 0) console.info(`assistant_history_filtered rows=${filteredCount}`);
   }
+  let practiceReview;
+  if(context.attemptId) {
+    practiceReview=await practiceReceiptSummary(client,user.id,context).catch(()=>({unavailable:true}));
+  }
+  const classroom = context.classEntryId && planCPreview()
+    ? await readAssistantClasswork(serverForAttachments,user.id,{...context,classEntryId:context.classEntryId})
+      .catch(()=>({unavailable:true})) : undefined;
+  if (body.retry !== undefined && !allowAssistantHistory(source, {
+    classroom, platformPractice: context.attemptId ? practiceReview : undefined, mentions: resolvedMentions
+  })) retryConflict();
+
+  const identifyTurn = (sessionId: string, userMessageId: string) => {
+    trace.turnId = userMessageId;
+    if (!response.headersSent) response.setHeader("X-EduFlow-Turn-Id", trace.turnId);
+    trace.sessionId = sessionId;
+    trace.refreshResource?.();
+  };
+  // A delivered turn whose response got lost is a history read. A write
+  // acknowledgement must not be fed back to the model or repeated.
+  if (retry && priorReply && !hasFailureMarker(priorReply.parts)) {
+    identifyTurn(retry.sessionId, String(retry.question.id));
+    await pipeUIMessageStreamToResponse({
+      response, stream: restoredAssistantStream(String(priorReply.id), timelineParts(priorReply)),
+      status: 200, headers: { "X-Assistant-Session-Id": retry.sessionId }
+    });
+    return;
+  }
+  const replaceFailedMessageId = priorReply ? String(priorReply.id) : undefined;
+  const env = readLlmEnvironment();
+  const providerOptions = { [ASSISTANT_PROVIDER_NAME]: { thinking: { type: "disabled" as const } } };
   // The session and learner turn exist before the provider is called. A refresh,
   // navigation or closed tab cannot lose the question while the model is busy.
-  const session = existingSession ?? await getOrCreateSession(client, user.id, undefined, message, source);
+  const candidate = !existingSession && clientUser.id && body.expectedUserId === user.id
+    ? firstTurnSessionId(user.id, clientUser.id, source, message, context) : undefined;
+  const session = existingSession ?? await getOrCreateSession(client, user.id, undefined, message, source, candidate, body.retry !== undefined);
   const sessionId = String(session.id);
+  const turnId = retry?.turnId ?? clientUser.id;
+  const userRow = retry?.question ?? await persistUserMessageOnce(client, sessionId, message, userContext, turnId,
+    turnAttachments.map((attachment) => ({ id: attachment.sourceId, title: attachment.title })));
+  if (!userRow || typeof userRow.id !== "string") throw new Error("Assistant user message identity is missing");
+  identifyTurn(sessionId, userRow.id);
+  console.info(`assistant_user_persisted session=${sessionId}`);
+
   // The real session identity (existing or just created) keeps the provider
   // session stable from the first turn through every later turn.
   const provider = createOpenAICompatible({
@@ -768,43 +915,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     headers: llmRequestHeaders(sessionId)
   });
   const model = provider(env.llmModel);
-  // A retry of a failed turn reuses its user row and replaces the failed
-  // assistant row. It must never append a second copy of the question or a
-  // second answer, before or after a refresh.
-  const retryBody = body.retry && typeof body.retry === "object" && !Array.isArray(body.retry) ? body.retry as Row : null;
-  const retryUserId = typeof retryBody?.userId === "string" ? retryBody.userId.slice(0, 80) : undefined;
-  const retryAssistantId = typeof retryBody?.assistantMessageId === "string" ? retryBody.assistantMessageId.slice(0, 80) : undefined;
-  let userRow: Row | null = null;
-  let replaceFailedMessageId: string | undefined;
-  if (retryUserId) {
-    const byId = await client.from("assistant_messages").select("*").eq("id", retryUserId).eq("session_id", sessionId).eq("role", "user").maybeSingle();
-    userRow = dataOrThrow(byId.data as Row | null, byId.error, "Assistant retry user lookup");
-    if (!userRow) {
-      const byKey = await client.from("assistant_messages").select("*").eq("dedupe_key", `utterance:${sessionId}:${retryUserId}:user`).maybeSingle();
-      userRow = dataOrThrow(byKey.data as Row | null, byKey.error, "Assistant retry user dedupe lookup");
-    }
-    if (userRow) {
-      const failedLookup = retryAssistantId
-        ? await client.from("assistant_messages").select("*").eq("id", retryAssistantId).eq("session_id", sessionId).eq("role", "assistant").maybeSingle()
-        : await client.from("assistant_messages").select("*").eq("session_id", sessionId).eq("role", "assistant").gt("sequence", userRow.sequence).order("sequence", { ascending: true }).limit(1).maybeSingle();
-      const failedRow = dataOrThrow(failedLookup.data as Row | null, failedLookup.error, "Assistant retry failed-row lookup");
-      if (failedRow && hasFailureMarker(failedRow.parts)) replaceFailedMessageId = String(failedRow.id);
-    }
-  }
-  if (!userRow) {
-    userRow = await persistUserMessageOnce(client, sessionId, message, userContext, clientUser.id, turnAttachments.map((attachment) => ({ id: attachment.sourceId, title: attachment.title })));
-  }
-  if (!userRow || typeof userRow.id !== "string") throw new Error("Assistant user message identity is missing");
-  trace.turnId = userRow.id;
-  if (!response.headersSent) response.setHeader("X-EduFlow-Turn-Id",trace.turnId);
-  trace.sessionId = sessionId;
-  trace.refreshResource?.();
-  console.info(`assistant_user_persisted session=${sessionId}`);
-
-  let practiceReview;
-  if(context.attemptId) {
-    practiceReview=await practiceReceiptSummary(client,user.id,context).catch(()=>({unavailable:true}));
-  } else if(!context.classEntryId && context.presentation==='practice' && context.courseId && context.assignmentId) {
+  if(!context.attemptId && !context.classEntryId && context.presentation==='practice' && context.courseId && context.assignmentId) {
     let attempts=client.from('learning_attempts').select('id').eq('user_id',user.id).eq('course_id',context.courseId).eq('assignment_id',context.assignmentId).is('withdrawn_at',null);
     if(context.actionRunId)attempts=attempts.eq('action_run_id',context.actionRunId);
     else attempts=attempts.is('action_run_id',null);
@@ -825,9 +936,6 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
   try { learnerFacts = await buildAssistantLearnerFacts(client, user); }
   catch (error) { console.error("Assistant learner facts failed", error instanceof Error ? error.message.slice(0, 160) : "unknown"); }
   if (learnerFacts) console.info(`assistant_learner_facts started=${learnerFacts.started} active=${learnerFacts.activeCourses.length}`);
-  const classroom = context.classEntryId && planCPreview()
-    ? await readAssistantClasswork(serverForAttachments,user.id,{...context,classEntryId:context.classEntryId})
-      .catch(()=>({unavailable:true})) : undefined;
   const platformPractice=planCPreview() && !context.classEntryId && !context.actionRunId && !context.attemptId &&
     context.presentation==="practice" && context.courseId && context.assignmentId
       ? await readPlatformPractice(client,serverForAttachments,user.id,context.courseId,context.assignmentId)
@@ -870,7 +978,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
     system,
     messages,
     abortSignal: abortController.signal,
-    tools: { ...createAssistantTools(client, user, context, { practice, onGoalPlan: (plan) => { cardState.lastPlan = plan; }, turnId: clientUser.id ?? crypto.randomUUID(), attachmentSourceIds: turnAttachments.map((attachment) => attachment.sourceId), links: turnLinks, sessionId }), displayCard: createDisplayCardTool(client, user, context, cardState) },
+    tools: { ...createAssistantTools(client, user, context, { practice, onGoalPlan: (plan) => { cardState.lastPlan = plan; }, turnId: turnId ?? crypto.randomUUID(), attachmentSourceIds: turnAttachments.map((attachment) => attachment.sourceId), links: turnLinks, sessionId }), displayCard: createDisplayCardTool(client, user, context, cardState) },
     stopWhen: stepCountIs(TOOL_LOOP_MAX_STEPS),
     // Every question ends with prose: the last step cannot call tools, so the
     // model must answer from the information it already gathered.
@@ -976,7 +1084,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       // turn is still persisted as one failed answer so retry and reload agree.
       console.error(`assistant_response_failed reason=protocol_leak_persist model=${env.llmModel}`);
       if (stopped) { await markUserMessageStopped(client, userRow); return; }
-      await persistAssistantReplyOnce(client, sessionId, "", answerContext, [{ type: "data-failed", data: { reason: "protocol" } }], clientUser.id, outcome.message?.id, replaceFailedMessageId);
+      await persistAssistantReplyOnce(client, sessionId, "", answerContext, [{ type: "data-failed", data: { reason: "protocol" } }], turnId, outcome.message?.id, replaceFailedMessageId);
       return;
     }
     if (stopped) {
@@ -989,7 +1097,7 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
         return;
       }
       const content = stoppedReplyContent(text, parts);
-      await persistAssistantReplyOnce(client, sessionId, content, answerContext, appendStoppedMarker(parts), clientUser.id, outcome.message?.id, replaceFailedMessageId);
+      await persistAssistantReplyOnce(client, sessionId, content, answerContext, appendStoppedMarker(parts), turnId, outcome.message?.id, replaceFailedMessageId);
       console.info(`assistant_reply_stopped_persisted session=${sessionId} chars=${text.length} parts=${parts.length}`);
       return;
     }
@@ -1001,11 +1109,11 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       // Keep everything that was generated; a failed answer is never silently
       // discarded and never shown as complete.
       const failedParts: TimelinePart[] = [...parts, { type: "data-failed", data: { reason: failureReason } }];
-      await persistAssistantReplyOnce(client, sessionId, text, answerContext, failedParts, clientUser.id, outcome.message?.id, replaceFailedMessageId);
+      await persistAssistantReplyOnce(client, sessionId, text, answerContext, failedParts, turnId, outcome.message?.id, replaceFailedMessageId);
       console.error(`assistant_response_failed reason=${failureReason} chars=${text.length} cards=${hasCards ? "yes" : "no"} model=${env.llmModel}`);
       return;
     }
-    await persistAssistantReplyOnce(client, sessionId, text, answerContext, parts, clientUser.id, outcome.message?.id, replaceFailedMessageId);
+    await persistAssistantReplyOnce(client, sessionId, text, answerContext, parts, turnId, outcome.message?.id, replaceFailedMessageId);
   } catch (error) {
     console.error("Assistant timeline persistence failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
   }

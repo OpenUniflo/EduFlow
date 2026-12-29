@@ -143,6 +143,8 @@ export const ASSISTANT_NO_REPLY = "没有回答，可重试。";
 function friendlyError(message: string): string {
   try {
     const code=JSON.parse(message)?.error?.code;
+    if(code==="assistant_retry_mismatch" || code==="assistant_session_source_mismatch")
+      return "无法核对原问题和回复，请重新打开原对话。";
     if(code==="practice_terms_changed" || code==="practice_account_changed")
       return "账号或任务版本已变化，请重新打开课程后再试。";
   } catch { /* Never show provider errors or arbitrary response text. */ }
@@ -450,6 +452,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       markStoppedLocally();
     }
     sessionEpochRef.current += 1;
+    sendExtrasRef.current = {};
     if (!sessionId) {
       newChatEpoch.current += 1;
       window.localStorage.setItem(newChatKey, "1");
@@ -582,7 +585,8 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       return false;
     } finally {
       pendingSendRef.current = false;
-      sendExtrasRef.current = {};
+      // Keep the failed question's original inputs for an in-place retry.
+      if (lastSendOkRef.current || stoppedRef.current) sendExtrasRef.current = {};
       setPendingSend(false);
     }
   }, [reloadSessions]);
@@ -620,6 +624,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       // the failed assistant row, so a reload never shows a duplicate.
       // A restored conversation carries its own context. The last send in
       // memory may belong to another turn or there may not have been one yet.
+      if (lastUser.metadata?.context) sendExtrasRef.current = {};
       const context = lastUser.metadata?.context ?? lastContextRef.current;
       await api.regenerate({ body: { context } });
       return true;
