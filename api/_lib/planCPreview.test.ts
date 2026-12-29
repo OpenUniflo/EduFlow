@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { acceptsRelease, releaseKey, releaseToken } from "../../src/shared/releaseContract";
+import { activeRelease } from "./http";
 import { planCPreview } from "./planCPreview";
 const target = "a".repeat(20);
 const url = "https://" + target + ".supabase.co";
@@ -9,6 +11,26 @@ describe("plan C release isolation", () => {
   it("keeps existing deployments unchanged unless explicitly enabled", () => {
     expect(planCPreview({})).toBe(false);
     expect(planCPreview(preview)).toBe(true);
+
+    const revision = "b".repeat(40);
+    const hosted = { VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main", VERCEL_GIT_COMMIT_SHA: revision,
+      SUPABASE_URL: url, VITE_SUPABASE_URL: url };
+    expect(planCPreview(hosted)).toBe(false);
+    const enabled = { ...hosted, EDUFLOW_PLAN_C_RELEASE: "production:" + target, EDUFLOW_RELEASE_REVISION: revision };
+    const current = activeRelease(enabled);
+    expect(current).toMatchObject({ mode: "production", target, revision, courses: true, rules: "2.4" });
+    expect(acceptsRelease(current, releaseToken(current))).toBe(true);
+    expect(acceptsRelease(current, releaseKey(current))).toBe(false);
+    expect(acceptsRelease(current, releaseToken({ ...current, revision: "c".repeat(40) }))).toBe(false);
+    expect(acceptsRelease(current, releaseToken(activeRelease({ ...preview, VERCEL_GIT_COMMIT_SHA: revision })))).toBe(false);
+    for (const invalid of [
+      { EDUFLOW_PLAN_C_PREVIEW: target }, { EDUFLOW_PLAN_C_RELEASE: "isolated" },
+      { EDUFLOW_PLAN_C_RELEASE: "production:" + target.slice(1) }, { VERCEL_ENV: "preview" },
+      { VERCEL_GIT_COMMIT_REF: "prototype" }, { VERCEL_GIT_COMMIT_SHA: undefined },
+      { EDUFLOW_RELEASE_REVISION: undefined }, { EDUFLOW_RELEASE_REVISION: "c".repeat(40) },
+      { VERCEL_GIT_COMMIT_SHA: "wrong", EDUFLOW_RELEASE_REVISION: "wrong" },
+      { SUPABASE_URL: url + ".invalid" }, { VITE_SUPABASE_URL: url + ".invalid" }
+    ]) expect(() => planCPreview({ ...enabled, ...invalid })).toThrow();
   });
   it.each([{ VERCEL_ENV: "production" }, { VERCEL_GIT_COMMIT_REF: "main" },
     { SUPABASE_URL: url + ".invalid" }, { VITE_SUPABASE_URL: "https://example.invalid" },

@@ -42,8 +42,16 @@ function selectedTarget(env: Settings) {
   const pair = (address: string) => env.SUPABASE_URL === address && env.VITE_SUPABASE_URL === address;
   const hosted = Object.keys(env).some(key => (key === 'VERCEL' || key.startsWith('VERCEL_')) && env[key]);
   if (release) {
+    if (preview) return null;
+    const production = /^production:([a-z]{20})$/.exec(release)?.[1];
+    if (production) {
+      if (env.VERCEL_ENV !== 'production' || env.VERCEL_GIT_COMMIT_REF !== 'main' ||
+          !env.EDUFLOW_RELEASE_REVISION || env.EDUFLOW_RELEASE_REVISION !== env.VERCEL_GIT_COMMIT_SHA ||
+          !pair('https://' + production + '.supabase.co')) return null;
+      return { mode:'production' as const, target:production };
+    }
     // The deployment harness additionally enforces loopback-only networking.
-    if (release !== 'isolated' || preview || hosted || !pair(local)) return null;
+    if (release !== 'isolated' || hosted || !pair(local)) return null;
     return { mode:'isolated' as const, target:'local' };
   }
   if (preview === 'local' && !hosted && pair(local)) return { mode:'preview' as const, target:'local' };
@@ -54,7 +62,7 @@ function selectedTarget(env: Settings) {
   return null;
 }
 
-/** Both paired targets execute the same course rules. No production target is enabled. */
+/** Every enabled target uses the same course rules. Deployment selection is explicit. */
 export function releaseContract(env: Settings, modelSync: boolean) {
   const target = selectedTarget(env);
   if (!target) return null;
@@ -88,6 +96,7 @@ export function releaseToken(r: ReleaseContract) {
 export function acceptsRelease(r: ReleaseContract, token: unknown) {
   if (typeof token !== 'string') return false;
   const [key, revision, ...extra] = token.split('/');
+  if (r.mode === 'production' && (!revision || !r.revision)) return false;
   return !extra.length && key === releaseKey(r) && (revision === undefined ||
     (!!r.courses && /^[a-f0-9]{40}$/.test(revision) && (!r.revision || r.revision === revision)));
 }
