@@ -829,9 +829,9 @@ async function handleAuthenticated(request: VercelRequest, response: VercelRespo
       // Only the current pair is retryable. Never pick the next assistant
       // by sequence or take a client-generated reply id as a database id.
       const visible = rawHistory.filter(isVisibleTimelineRow);
-      const last = visible.at(-1);
+      const last = visible[visible.length - 1];
       if (last?.role === "assistant") {
-        if (visible.at(-2)?.id !== retry.question.id ||
+        if (visible[visible.length - 2]?.id !== retry.question.id ||
             last.dedupe_key !== `utterance:${retry.sessionId}:${retry.turnId}:assistant` ||
             last.message_kind !== "utterance" || hasStoppedMarker(last.parts) ||
             invalidReasonForRow({ role: last.role, content: last.content, invalid_reason: last.invalid_reason }) ||
