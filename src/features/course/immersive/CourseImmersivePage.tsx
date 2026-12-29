@@ -24,6 +24,8 @@ import { readingFailure } from "@/features/material/pages/readingPersistence";
 import { buildMaterialDeepLink } from "@/features/material/materialNavigation";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { chapterNumberLabel } from "@/shared/learning/chapterNumbering";
+import { matchesLocation, positionLinks } from "@/shared/learning/courseLocations";
+import { pointAddresses } from "../classroom/coursePlacements";
 import { routeDiff } from "@/shared/learning/routeDiff";
 import { isRecommendedRoute } from "@/shared/learning/routeVersion";
 import { SceneZoomToolbar } from "@/shared/scene/SceneZoomToolbar";
@@ -393,9 +395,34 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     return microLearningProvider?.getLesson(knowledgeId, { courseId: node?.chapterId ? courseId : undefined }) ?? microLearningProvider?.getLesson(knowledgeId) ?? null;
   }, [classroom, courseId, displayNodes, microLearningProvider]);
 
+  // A shared point has one scene marker. Resolve its requested occurrence
+  // against the learner's published personal course, without moving that marker.
+  const personalPlaces = useMemo(() => coursePreviewEnabled && !classroom &&
+    runtime?.course.courseType === "personal" && runtime.course.lifecycle === "published"
+    ? pointAddresses(runtime) : undefined, [classroom, runtime]);
+  const destination = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    const point = params.get("point");
+    if (!personalPlaces || point === null) return;
+    const request = {
+      chapterId: params.get("chapter") ?? undefined,
+      lessonId: params.get("lesson") ?? undefined,
+      positionId: params.get("position") ?? undefined
+    };
+    const repeated = ["point", "chapter", "lesson", "position"].some(key => params.getAll(key).length > 1);
+    const places = repeated ? [] : personalPlaces.filter(place => place.id === point && matchesLocation(place, request));
+    return { point, places };
+  }, [location.search, personalPlaces]);
+
   // Focus from Archive click / deep link / chapter route.
   useEffect(() => {
     if (!graphData) return;
+    if (destination) {
+      setSelection(destination.places.length ? { kind: "knowledge", id: destination.point } : null);
+      setSelectionPinned(false);
+      setSwapped(false);
+      return;
+    }
     const requested = selectedPathFocus(location.search);
     if (requested) {
       const node = graphData.knowledgeNodes.find((item) => item.id === requested);
@@ -403,7 +430,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       if (node) { setSelection({ kind: "knowledge", id: node.id }); setSelectionPinned(false); return; }
       if (chapter) { setSelection(null); setSelectionPinned(false); return; }
     }
-  }, [graphData, location.search]);
+  }, [destination, graphData, location.search]);
 
   useLayoutEffect(() => {
     const page = pageRef.current;
@@ -702,7 +729,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       return {
         ...chapter,
         meta: chapter.empty
-          ? `综合实践任务 · ${Math.max(1, chapter.lessonCount || chapter.assignmentCount || 1)} 项`
+          ? `${chapter.lessonCount ?? 0} 课时 · ${chapter.assignmentCount} 实践任务`
           : swapped ? `${chapter.assignmentCount} 实践任务` : authenticated ? `${chapterNodes.filter((node) => node.learner.category === "acquired").length}/${chapterNodes.length}` : `${chapterNodes.length} 知识`
       };
     });
@@ -1069,8 +1096,19 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   const capabilityTitle = currentCapability ? (knowledgeTitleById.get(currentCapability.id) ?? currentCapability.title) : null;
   const detailTitle = currentGroup ? currentGroup.title : currentPractice?.title ?? capabilityTitle ?? currentKnowledge?.title ?? "课程节点";
   const detailKicker = currentCapability ? "前置能力 · 课程外" : currentPractice || currentGroup ? "实践任务" : "学习点";
-  const detailChapter = knowledgeForDetail ? courseChapters.find((chapter) => chapter.id === knowledgeForDetail.chapterId) : undefined;
-  const detailContext = knowledgeForDetail ? [chapterNumberLabel(detailChapter?.displayNumber), detailChapter?.title].filter(Boolean).join(" · ") : currentCapability?.bridge ? "位于课程学习点后方" : "";
+  const places = currentKnowledge && personalPlaces
+    ? (destination?.point === currentKnowledge.id && destination.places.length
+        ? destination.places : personalPlaces.filter(item => item.id === currentKnowledge.id)) : [];
+  const place = places.length === 1 ? places[0] : undefined;
+  const detailChapter = knowledgeForDetail ? courseChapters.find(chapter => chapter.id === (place?.chapterId ?? knowledgeForDetail.chapterId)) : undefined;
+  const detailContext = places.length > 1 ? "请选择课程位置" : knowledgeForDetail
+    ? [chapterNumberLabel(detailChapter?.displayNumber), detailChapter?.title, place?.lesson].filter(Boolean).join(" · ")
+    : currentCapability?.bridge ? "位于课程学习点后方" : "";
+  const positionChoices = places.length > 1 ? positionLinks(places.flatMap(item => {
+    const chapter = courseChapters.find(section => section.id === item.chapterId);
+    return chapter ? [{ pointId: item.id, chapterId: item.chapterId, chapterTitle: item.chapter,
+      chapterNumber: chapter.displayNumber, lessonId: item.lessonId, lessonTitle: item.lesson, positionId: item.positionId }] : [];
+  }), { courseId, edition: runtime.revision }) : [];
   const currentCapabilityAcquired = Boolean(currentCapability && capabilityAcquiredIds.has(currentCapability.id));
   const detailLabel = currentCapability ? (authenticated ? (currentCapabilityAcquired ? "已具备" : "未具备") : "前置能力") : authenticated ? (selectedKnowledgeId && coursePoints?.get(selectedKnowledgeId)?.label) || selectedLearner?.label || "未开始" : "公开";
   const detailTone = currentCapability ? (currentCapabilityAcquired ? "acquired" : "quiet") : authenticated ? learnerTone(selectedLearner) : "target";
@@ -1195,6 +1233,8 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
         </>
       }
     >
+      {positionChoices.map(link => <button key={link.to} type="button" className="ef-imm-detail-link"
+        onClick={() => navigate(link.to, { state: location.state })}>{link.label}</button>)}
       <div className="ef-imm-detail-chips">
         {currentPractice ? <span className="ef-imm-detail-chip">{assignmentStatusLabel(userCourseState?.assignmentStates[currentPractice.id]?.status ?? "not_started")}</span> : null}
         {currentGroup ? <span className="ef-imm-detail-chip">{groupAssignments.filter((assignment) => ["accepted", "completed"].includes(userCourseState?.assignmentStates[assignment.id]?.status ?? "")).length} / {groupAssignments.length} 已完成</span> : null}
@@ -1474,6 +1514,8 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
           {showingOutputs && (connections.error ? <button type="button" onClick={connections.reload}>读取失败，重试</button>
             : <span role="status">{connections.data ? savedLinks.length+" 项已保存的引用" : "正在读取成果引用…"}</span>)}
           {authenticated && !showingOutputs ? <button type="button" aria-pressed={routeOn} onClick={() => setRouteOn((value) => !value)}><span className="ef-imm-switch" aria-hidden="true" />显示学习路线</button> : null}
+          {destination && !destination.places.length && !selection &&
+            <span role="alert">当前位置不可用，请重新选择。</span>}
           <label className="ef-course-locate">定位节点
             <select value={selectedKnowledgeId ?? ""} onChange={event=>{
               if(event.target.value)openKnowledge(event.target.value);
@@ -1500,6 +1542,7 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
       {perfEnabled && perf ? <div className="ef-imm-perf" role="status">FPS {perf.fps} · 场景 {perf.nodes} · DOM {perf.dom}</div> : null}
 
       {session && !classroom ? <EduFlowAssistant className="ef-imm-assistant" context={{ ...coursePresentationContext({ courseId: runtime.course.id, presentation: flat ? "capability" : "graph", design: false, routeVersionId: activeRoute?.id, graph: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, path: selectedKnowledgeId ? { knowledgeId: selectedKnowledgeId } : {}, capability: currentCapability ? { knowledgeId: currentCapability.id } : {} }),
+        ...(!flat && place ? { chapterId: place.chapterId, lessonId: place.lessonId, positionId: place.positionId, revision: runtime.revision } : {}),
         ...(displayedPractice ? {assignmentId:displayedPractice.id,revision:runtime.revision} : {}),
         userRole: session.role, capabilities: session.capabilities }} contextLabel={runtime.course.title} drawerOpen={false} /> : null}
     </main>
