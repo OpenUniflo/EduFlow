@@ -11,6 +11,7 @@ import {pointAddresses} from "../classroom/coursePlacements";
 import {practiceDestination} from "@/shared/learning/practiceLink";
 import {assertPreviewUnchanged,submitPractice} from "./practiceCommand";
 import {completionLabel,practiceCriterion,practiceStatus} from "@/shared/learning/assignmentCompletion";
+import {practiceOutputText} from "@/shared/learning/practiceBoundary";
 import {practiceLifecycle} from "@/shared/learning/practiceLifecycle";
 import { definitionHasFixedReferences } from "../../workflow/domain/v2/runReferences";
 import { sameWorkflowLaunch } from "@/shared/learning/workflowLaunch";
@@ -1322,7 +1323,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   }
   const outputPanel=hasOutputs || scopedCases ? <section aria-label={hasOutputs?"课程成果":"运行案例"}>
     {!hasOutputs ? null : outputScope ? <PracticeOutputs owner={session.userId} d={outputScope} sources={runtime?.assignments} linked={linked}
-      answer={response?.kind==="answer"?response.text:undefined} workflowId={activeWork} runs={outputRuns}
+      answer={practiceOutputText(assignment,response)} workflowId={activeWork} runs={outputRuns}
       onSelect={async(input,version,body)=>{
         if(compatibility==="workflow" && (scopedCases || definitionOnly)){
           if(body.type==="workflow")await openOutputWorkflow(outputScope,version.id,body);

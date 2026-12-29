@@ -2245,7 +2245,36 @@ async function run() {
       await revoke(runs[0]);
       console.log("PASS A38 same point, two-input merge, fan-out, shared provenance and independent revocation");
     }
+    // The unified editor submits the note as code for both historical task types.
+    const textReceipts=[];
+    for(const [index,experience] of [
+      {type:"code",prompt:"Revise",starterCode:"print(1)"},
+      {type:"trace",traceSteps:[{id:"a",label:"Read",status:"error"},{id:"b",label:"Write",status:"warning"}],faultyStepId:"a"},
+    ].entries()){
+      const assignmentId=crypto.randomUUID();
+      const contract={outputs:[output],references:[{...reference,required:index===0}]};
+      query(`insert into public.course_assignments(course_id,id,display_order,title,description,requirements,expected_output,acceptance_criteria,mode,point_placement,experience,output_contract)
+        values('${platform}','${assignmentId}',${101+index},'Sample','','[]','','[]','instruction','{"nodeId":"${index===0?source:prior}","required":true}',
+          '${JSON.stringify(experience)}','${JSON.stringify(contract)}')`);
+      await call(student,"learning",null,{...start,assignmentId});
+      const operation={...submit,assignmentId,idempotencyKey:crypto.randomUUID(),practiceInputs:selection,
+        response:{kind:"code",code:keep.body.value}};
+      const mismatch=await call(student,"learning",null,{...operation,
+        response:{kind:"code",code:"Different",text:keep.body.value,fileName:keep.body.value}},409);
+      assert.equal(mismatch.error.code,"practice_input_changed");
+      const receipt=await call(student,"learning",null,operation);
+      assert.equal(receipt.outcome,"pending");
+      textReceipts.push({operation,attemptId:receipt.attemptId});
+    }
     await call(student,"revoke-output",fromQuery,{releaseId:from.releaseId,snapshot:originalVersion.id});
+    for(const {operation,attemptId} of textReceipts){
+      assert.equal((await call("second-login","learning",null,operation)).attemptId,attemptId);
+      const {submission}=await call(teacher,"learning",{reviewAttemptId:attemptId},undefined,200,platform);
+      assert.equal(submission.response.kind,"code");
+      assert.equal(submission.response.code,keep.body.value);
+      assert.deepEqual(submission.inputs.map(i=>[i.input,i.task_id,i.output_id,i.version,i.body.value]),
+        [["answer",sourceTask,output.id,1,keep.body.value]]);
+    }
     await call(student,"outputs",pick,undefined,404);
     assert.equal((await contextFor(student)).inputs[0].available,false);
     assert.deepEqual((await connections(student)).uses,[]);

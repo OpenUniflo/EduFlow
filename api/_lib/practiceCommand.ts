@@ -21,7 +21,7 @@ import { requireSafeSubmission } from "./submissionPrivacy.js";
 import { requireAnswerWork } from "./linkedAnswer.js";
 import { usesBrowserAI } from "./runtime.js";
 import { checkDisplayedPractice, requirePracticeAccount, practiceGateConflict, requirePracticeRevision, startPractice } from "./practiceStart.js";
-import { isArtifactPracticeExecutor } from '../../src/shared/learning/practiceBoundary.js';
+import { isArtifactPracticeExecutor, practiceOutputText } from '../../src/shared/learning/practiceBoundary.js';
 import { isDeepStrictEqual } from "node:util";
 import { evaluateAssignmentResponse, parseAssignmentResponse } from "./assignmentEvaluator.js";
 import { assignmentActionScope, readAssignmentEligibility } from "./assignmentEligibility.js";
@@ -253,9 +253,11 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
         if(!active)throw new ApiError(409,"practice_run_required","请重新运行当前案例。");
         await checkOutputUse(server,actor,target,practiceInputs,{kind:"run",binding:submittedBindings(body.practiceRun,work),
           runId:submission.runId,caseId:active.caseId,workflowId:work.workflowId,revision:work.revision});
-      }else if(submission.kind==="answer"){
-        await checkOutputUse(server,actor,target,practiceInputs,{kind:"text",value:submission.text});
-      }else throw new ApiError(409,"practice_input_changed","请核对本次输入类型。");
+      }else{
+        const value=practiceOutputText(assignment,submission);
+        if(value===undefined)throw new ApiError(409,"practice_input_changed","请核对本次输入类型。");
+        await checkOutputUse(server,actor,target,practiceInputs,{kind:"text",value});
+      }
     }
   }
   let persistedSubmission = submission;
