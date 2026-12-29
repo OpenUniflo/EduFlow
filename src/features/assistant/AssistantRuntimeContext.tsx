@@ -602,19 +602,26 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
   }, [markStoppedLocally]);
 
   const retry = useCallback(async () => {
+    const api = chatApiRef.current.current();
+    if (retryTargetRef.current || pendingSendRef.current || api.status === "streaming" || api.status === "submitted") return false;
+    const lastUser = [...api.messages].reverse().find((message) => message.role === "user");
+    const last = api.messages[api.messages.length - 1];
+    if (!lastUser || lastUser.metadata?.stopped || last?.metadata?.stopped) return false;
     setManualError("");
-    const messages = chatApiRef.current.current().messages;
-    const lastUser = [...messages].reverse().find((message) => message.role === "user");
-    const lastAssistant = [...messages].reverse().find((message) => message.role === "assistant");
-    if (!lastUser) return false;
+    stoppedRef.current = false;
+    streamSessionRef.current = sessionIdRef.current;
+    streamEpochRef.current = sessionEpochRef.current;
     retryTargetRef.current = {
       userId: lastUser.id,
-      ...(lastAssistant?.id ? { assistantMessageId: lastAssistant.id } : {})
+      ...(last?.role === "assistant" ? { assistantMessageId: last.id } : {})
     };
     try {
       // Regenerate the same turn; the server reuses its user row and replaces
       // the failed assistant row, so a reload never shows a duplicate.
-      await chatApiRef.current.current().regenerate();
+      // A restored conversation carries its own context. The last send in
+      // memory may belong to another turn or there may not have been one yet.
+      const context = lastUser.metadata?.context ?? lastContextRef.current;
+      await api.regenerate({ body: { context } });
       return true;
     } catch {
       return false;

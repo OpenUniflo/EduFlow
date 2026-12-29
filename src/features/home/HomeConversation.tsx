@@ -1,13 +1,12 @@
 import { showSocialPreview } from "@/shared/browser/socialPreview";
-import { hasReplyContent } from "@/features/assistant/assistantCards";
 import { mentionDirectory } from "@/features/assistant/mentionDirectory";
 import { searchBrowserAssistantMentions } from "@/features/assistant/browserAssistant";
 import { browserAI } from "@/shared/browser/release";
 import { AlertTriangle, ArrowRight, PanelLeft, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ASSISTANT_NO_REPLY, ASSISTANT_REPLY_FAILURE, type AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
+import type { AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
 import type { AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
-import { AssistantTimeline } from "@/features/assistant/components/AssistantTimeline";
+import { AssistantTimeline, lastReplyIssue } from "@/features/assistant/components/AssistantTimeline";
 import type { MockSession } from "@/features/auth/types";
 import { ConversationCard } from "@/shared/ui/Conversation";
 import { HomeComposer, type ComposerAttachment, type ComposerContext, type ComposerExtras } from "@/shared/ui/HomeComposer";
@@ -164,14 +163,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
   }, [cancelAnchorLock, captureAnchor, layoutEpoch, scrollerRef]);
   useEffect(() => cancelAnchorLock, [cancelAnchorLock]);
 
-  const lastMessage = messages[messages.length - 1];
-  const lastStopped = Boolean(lastMessage?.metadata?.stopped);
-  const awaitingReply = !sending && !lastStopped && messages.length > 0 && lastMessage?.role === "user";
-  const lastFailed = lastMessage?.role === "assistant" && (lastMessage.parts ?? []).some((part) => part.type === "data-failed");
-  const emptyAssistant = !sending && !lastStopped && !lastFailed && lastMessage?.role === "assistant" && !(lastMessage.parts ?? []).some(hasReplyContent);
-  // A persisted failed turn renders its own inline reason and retry control;
-  // only a trailing user turn (no assistant row at all) uses the page banner.
-  const visibleError = error || (awaitingReply ? ASSISTANT_NO_REPLY : emptyAssistant ? ASSISTANT_REPLY_FAILURE : "");
+  const visibleError = error || lastReplyIssue(messages[messages.length - 1], sending)?.banner || "";
 
   async function addFiles(files: File[]) {
     setAttachmentError("");

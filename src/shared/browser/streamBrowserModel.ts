@@ -1,5 +1,5 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { jsonSchema, stepCountIs, streamText, tool, type ModelMessage, type ToolSet } from "ai";
+import { APICallError, jsonSchema, stepCountIs, streamText, tool, type ModelMessage, type ToolSet } from "ai";
 import { browserNetworkAddressSpace } from "./networkAddressSpace";
 import { modelEndpoint } from "./modelEndpoint";
 import type { BrowserModelConfiguration } from "./modelClient";
@@ -54,6 +54,14 @@ export async function streamBrowserModel(options: {
     abortSignal: options.signal,
     maxOutputTokens: options.maxOutputTokens,
     maxRetries: 0,
+    // The SDK default prints the full error, including private request and
+    // response data. The fullStream loop below still throws the original.
+    onError: ({ error }) => {
+      const status = APICallError.isInstance(error) ? error.statusCode : undefined;
+      const category = status && Number.isInteger(status) && status >= 400 && status <= 599
+        ? `http_${status}` : APICallError.isInstance(error) ? "connection" : "stream";
+      console.error(`Browser model request failed reason=${category}`);
+    },
     ...(Object.keys(tools).length ? { tools } : {}),
     ...(options.maxSteps ? { stopWhen: stepCountIs(options.maxSteps) } : {}),
     // DeepSeek thinking mode requires replaying every prior private reasoning turn with tools.

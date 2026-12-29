@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { checkBrowserModelConnection, streamBrowserModel } from "./streamBrowserModel";
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it("uses an opaque OpenCode session only on the provider host", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const sent: Headers[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     sent.push(new Headers(init.headers));
@@ -23,12 +24,15 @@ it("uses an opaque OpenCode session only on the provider host", async () => {
   expect(ids[0]).not.toBe(ids[2]);
   expect(ids[3]).not.toBe(ids[4]);
   expect(ids[5]).toBeNull();
+  expect(logged.mock.calls).toEqual(sent.map(() => ["Browser model request failed reason=http_400"]));
 });
 
 it("gives the connection probe room for reasoning but requires visible text", async () => {
   const configuration = { endpoint: "https://example.invalid/v1", model: "sample", key: "" };
   let empty = false;
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    urls.push(String(url));
     const body = JSON.parse(String(init.body));
     expect(body.messages).toEqual([{ role: "user", content: "Reply with OK." }]);
     expect(body.max_tokens).toBe(256);
@@ -39,6 +43,10 @@ it("gives the connection probe room for reasoning but requires visible text", as
     });
   });
   await expect(checkBrowserModelConnection(configuration)).resolves.toMatchObject({ text: "OK" });
+  const chat = configuration.endpoint + "/chat/completions";
+  await expect(checkBrowserModelConnection({ ...configuration, endpoint: chat })).resolves.toMatchObject({ text: "OK" });
+  await expect(checkBrowserModelConnection({ ...configuration, endpoint: configuration.endpoint + "/responses/" })).rejects.toThrow("Chat Completions");
+  expect(urls).toEqual([chat, chat]);
   empty = true;
   await expect(checkBrowserModelConnection(configuration)).rejects.toThrow("模型未返回可显示的内容");
 });

@@ -7,7 +7,7 @@ import { AlertTriangle, Check, RefreshCw, Sparkles } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { applicationServices } from "@/app/services/applicationServices";
-import { ASSISTANT_REPLY_FAILURE, type AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
+import { ASSISTANT_NO_REPLY, ASSISTANT_REPLY_FAILURE, type AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
 import type { AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "@/features/assistant/assistantContract";
 import { AssistantCardView, CourseMatchCard, type AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
 import { AssistantMarkdown } from "@/features/assistant/cards/AssistantMarkdown";
@@ -65,6 +65,15 @@ function WriteResultRow({ data, actions }: { data: { toolName: string; ok: boole
     <span><strong>{data.title}</strong>{data.detail ? <small>{data.detail}</small> : null}</span>
     {data.card && (!coursePreviewEnabled || data.card.revision) ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => actions.openObject({ kind: "practice", courseId: data.card!.courseId, assignmentId: data.card!.assignmentId, revision:data.card!.revision })}>查看任务</button> : null}
   </div>;
+}
+
+/** A failed assistant row already shows an inline alert. Only missing replies need a banner. */
+export function lastReplyIssue(last: AssistantUIMessage | undefined, sending: boolean) {
+  if (sending || !last || last.metadata?.stopped) return null;
+  if (last.role === "user") return { inline: false, banner: ASSISTANT_NO_REPLY };
+  if (last.role !== "assistant") return null;
+  if (last.parts?.some((part) => part.type === "data-failed")) return { inline: true, banner: "" };
+  return last.parts?.some(hasReplyContent) ? null : { inline: false, banner: ASSISTANT_REPLY_FAILURE };
 }
 
 export function AssistantTimeline({ messages, session, actions, sending, showDaySeparators = false, onSuggestion, onRetry }: {

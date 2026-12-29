@@ -14,6 +14,7 @@ import type { MockSession } from "@/features/auth/types";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { applicationServices, captureLearnerSession, refreshCourseActivity } from "@/app/services/applicationServices";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
+import { browserModelAccessHelp, UnsupportedResponsesEndpoint } from "@/shared/browser/modelEndpoint";
 import { readBrowserModelConfiguration, streamBrowserModel } from "@/shared/browser/modelClient";
 import type { AssistantContextSnapshot, AssistantSession, AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "./assistantContract";
 import type { AssistantGoalPlanResult, AssistantSendExtras, AssistantUIMessage, RuntimeValue } from "./AssistantRuntimeContext";
@@ -79,6 +80,7 @@ async function readMentionContext(values:string[],account:string) {
 }
 
 class PracticeChanged extends Error {}
+class RetryTurnChanged extends Error {}
 
 async function getContext(context: AssistantContextSnapshot, account: string, read:ReturnType<typeof accountDirectory>) {
   if(context.attemptId){
@@ -175,7 +177,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
     return () => { mounted.current = false; activeRequest.current?.abort(); };
   }, [session.userId, storage]);
 
-  async function generate(value: string, context: AssistantContextSnapshot, extras?: AssistantSendExtras, retry = false) {
+  async function generate(value: string, context: AssistantContextSnapshot, extras?: AssistantSendExtras, retryId?: string) {
     const content = value.trim() || (extras?.attachments?.length || extras?.links?.length ? "请根据附加内容提供帮助。" : "");
     if (!content || activeRequest.current || loading) return false;
     if (coursePreviewEnabled && (extras?.mentions?.length ?? 0) > 6) {
@@ -207,11 +209,12 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
         const existing = previous.conversations[id];
         if (existing && (existing.id !== id || existing.source !== scope)) throw Error("对话来源已改变，请重新选择。");
         const prior = existing?.messages ?? [];
-        const existingUser = retry && prior[prior.length - 1]?.role === "user";
+        const last = prior[prior.length - 1];
+        if (retryId && (last?.role !== "user" || last.id !== retryId || last.metadata?.stopped)) throw new RetryTurnChanged();
         const conversation: Conversation = {
           id, source: scope, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp,
           title: existing?.title ?? content.slice(0, 45),
-          messages: existingUser ? prior : [...prior, input],
+          messages: retryId ? prior : [...prior, input],
         };
         return { active: id, conversations: { ...previous.conversations, [id]: conversation } };
       });
@@ -281,8 +284,14 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
         if(mounted.current)setError("无法核对当前任务版本，请重新打开课程。");
         return false;
       }
-      if (controller.signal.aborted && replyText) await saveReply(id, replyText, context, undefined, true,turnId,proof).catch(() => undefined);
-      if (mounted.current && !controller.signal.aborted) setError("模型回复失败。请检查本机模型配置、跨域许可和服务额度后重试。");
+      if (controller.signal.aborted && turnId && (replyText || mounted.current)) {
+        await saveReply(id, replyText, context, undefined, true, turnId, proof).catch(() => undefined);
+      }
+      if (mounted.current && !controller.signal.aborted) {
+        if (error instanceof RetryTurnChanged) setError("对话已更新，请重新打开后核对原问题。");
+        else if (error instanceof UnsupportedResponsesEndpoint) setError(error.message);
+        else setError("模型回复失败。请检查网络、模型配置和服务额度后重试。" + browserModelAccessHelp);
+      }
       return false;
     } finally {
       if (activeRequest.current === controller) {
@@ -297,12 +306,14 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
     await update((previous) => {
       const conversation = previous.conversations[id];
       if (!conversation || conversation.source!==scope || conversation.messages[conversation.messages.length-1]?.id!==turnId) return previous;
-      const paired=conversation.messages.map(message=>message.id===turnId && message.role==="user" && replay
-        ? {...message,metadata:{...message.metadata,replay}} : message);
+      // Stopping before the first token leaves only the original question.
+      const stoppedBeforeReply = stopped && !text;
+      const paired = conversation.messages.map(message => message.id === turnId && message.role === "user" && (replay || stoppedBeforeReply)
+        ? { ...message, metadata: { ...message.metadata, replay, ...(stoppedBeforeReply ? { stopped: true } : {}) } } : message);
       return {
         ...previous,
         conversations: { ...previous.conversations, [id]: {
-          ...conversation, updatedAt: createdAt, messages: [...paired, {
+          ...conversation, updatedAt: createdAt, messages: stoppedBeforeReply ? paired : [...paired, {
             id: crypto.randomUUID(), role: "assistant", metadata: { createdAt, context, modelUsage: usage, stopped, replay },
             parts: [{ type: "text", text }, ...(nextPath && !stopped ? [{ type:"data-class-next" as const, data:{ path:nextPath } }] : [])],
           }],
@@ -429,7 +440,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
     async retry() {
       const entries = current?.messages ?? [];
       const last = entries[entries.length - 1];
-      return last?.role === "user" ? generate(textOf(last), last.metadata?.context ?? { workspace: "learning", experienceMode: "learn" }, undefined, true) : false;
+      return last?.role === "user" && !last.metadata?.stopped ? generate(textOf(last), last.metadata?.context ?? { workspace: "learning", experienceMode: "learn" }, undefined, last.id) : false;
     },
     planGoal,
     async refineGoal(id, refinement, context) {

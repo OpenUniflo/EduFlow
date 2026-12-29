@@ -1,3 +1,4 @@
+import { browserModelAccessHelp } from "@/shared/browser/modelEndpoint";
 import { deployment } from "@/shared/browser/deploymentFeatures";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -127,7 +128,7 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
         setStatus("云端配置已更新。");
       }
       closePanel();
-    }, testing ? "连接失败。请检查模型地址、名称、API Key 和浏览器访问权限。" : "配置保存失败，请重试。");
+    }, testing ? "连接失败。请检查网络、模型地址、名称和 API Key。" + browserModelAccessHelp : "配置保存失败，请重试。");
   }
 
   function switchSource(source: BrowserModelSource) {
@@ -238,6 +239,7 @@ export function BrowserModelSettingsCard({ accountId }: { accountId: string }) {
         {editor && <form className="ef-set-password ef-set-model-form" aria-labelledby="browser-model-form-title" onSubmit={submit}>
           <div className="ef-set-subhead"><b id="browser-model-form-title">{sourceLabel[editor]}的配置</b></div>
           <TextField label="模型 API 地址" type="url" value={draft.endpoint} onChange={(event) => changeEndpoint(event.target.value)}
+            hint="填写 OpenAI 兼容基础地址，例如 https://api.openai.com/v1。系统自动追加 /chat/completions，不支持仅提供 /responses 的模型。"
             placeholder="https://example.com/v1" disabled={working} required autoFocus autoCapitalize="none" spellCheck={false} />
           <TextField label="模型名称" value={draft.model} onChange={(event) => setDraft({ ...draft, model: event.target.value })}
             disabled={working} required spellCheck={false} />

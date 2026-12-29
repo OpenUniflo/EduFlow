@@ -6,7 +6,7 @@ import { snapshotAssistantContext, type AssistantContext } from "../assistantCon
 import type { AssistantSurfaceCapability } from "../assistantContract";
 import type { AssistantCardActions } from "../cards/AssistantCardView";
 import type { AssistantObjectTarget } from "../objectTarget";
-import { AssistantTimelineMessage } from "./AssistantTimeline";
+import { AssistantTimelineMessage, lastReplyIssue } from "./AssistantTimeline";
 import { ConversationWorkspace } from "../conversation/ConversationWorkspace";
 
 /**
@@ -21,6 +21,12 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
   const ownsGoalPlanning = ownedCapabilities.includes("goal-planning");
   const visible = runtime.chatMessages.slice(-8);
   const contextSnapshot = snapshotAssistantContext(context);
+  const last = visible[visible.length - 1];
+  const question = last?.role === "user" ? last : visible[visible.length - 2];
+  const issue = !runtime.loading && !composerDisabled && question?.role === "user" && !question.metadata?.stopped
+    && (!question.metadata?.messageKind || question.metadata.messageKind === "utterance")
+    ? lastReplyIssue(last, runtime.sending) : null;
+  const retry = issue ? () => void runtime.retry() : undefined;
 
   // Goal mode belongs to one opening and one page, never to the next surface.
   useEffect(() => { setGoalMode(false); }, [location.pathname, open, ownsGoalPlanning]);
@@ -48,11 +54,13 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
       onStop={runtime.stop}
       insertText={suggestionInsertion?.text}
       insertKey={suggestionInsertion?.id}
-      error={runtime.error}
+      error={runtime.error || issue?.banner}
+      onRetry={issue?.inline ? undefined : retry}
       messages={visible.map((message) => ({
         id: message.id,
         role: message.role === "user" ? "user" : "assistant",
-        content: <AssistantTimelineMessage message={message} session={runtime.session} actions={actions} streaming={runtime.sending && message.id === visible[visible.length - 1]?.id} onSuggestion={(text) => setSuggestionInsertion({ id: crypto.randomUUID(), text })} />
+        content: <AssistantTimelineMessage message={message} session={runtime.session} actions={actions} streaming={runtime.sending && message === last}
+          isLast={message === last} onRetry={retry} onSuggestion={(text) => setSuggestionInsertion({ id: crypto.randomUUID(), text })} />
       }))}
       placeholder={goalMode ? "用自己的话描述你想做到什么…" : "询问 EduFlow…"}
       onSend={async (value) => {
