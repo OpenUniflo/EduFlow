@@ -16,8 +16,9 @@ begin
       else greatest(user_assignment_states.progress,excluded.progress) end,$new$);
 
   -- Repair only the currently authorized, proven pending -> AI return.
-  -- The receipt projection checks the frozen terms or the owner's exact
-  -- personal task. An old state alone cannot establish an enrollment.
+  -- The receipt projection matches frozen or live terms and the exact
+  -- personal task. Start can use a live standard task only without a pin
+  -- or an issued edition; never substitute it for a missing frozen version.
   update public.user_assignment_states s set progress=50
   where s.status='needs_revision' and s.progress=75 and s.accepted_at is null
     and exists (
@@ -42,9 +43,14 @@ begin
         and f.submitted_at=s.submitted_at and f.reviewed_at=s.updated_at
         and ((f.task_term in ('submitted','accepted') and f.attempt_term=f.task_term)
           or (f.original_platform and f.task_term is null and f.attempt_term is null))
-        and ((c.course_type='standard' and exists (
-          select from private.platform_enrollments p
-          where (p.student_id,p.course_id,p.revision)=(s.user_id,s.course_id,f.revision)))
+        and ((c.course_type='standard' and (
+          exists (select from private.platform_enrollments p
+            where (p.student_id,p.course_id,p.revision)=(s.user_id,s.course_id,f.revision))
+          or (c.revision=f.revision
+            and not exists (select from private.platform_enrollments p
+              where (p.student_id,p.course_id)=(s.user_id,s.course_id))
+            and not exists (select from private.platform_editions d
+              where (d.course_id,d.revision)=(s.course_id,f.revision)))))
           or (c.course_type='personal' and c.owner_user_id=s.user_id and c.revision=f.revision))
         and (first_result.user_id,first_result.course_id,first_result.assignment_id)=(s.user_id,s.course_id,s.assignment_id)
         and (r.user_id,r.course_id,r.assignment_id)=(s.user_id,s.course_id,s.assignment_id)
