@@ -1,5 +1,5 @@
 import { apiFetch, waitForRelease } from "./releaseClient";
-import { sessionForView, sessionViewSignal } from "./sessionView";
+import { beginSessionRead, sessionViewSignal } from "./sessionView";
 import { supabaseClient } from "./supabaseClient";
 
 type ApiErrorBody = { error?: { code?: string; message?: string; details?: unknown; diagnostics?: unknown } };
@@ -96,7 +96,9 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   const signal = sessionViewSignal(init?.signal);
   await waitForRelease();
   signal?.throwIfAborted();
-  const session = await sessionForView();
+  const read = beginSessionRead();
+  const session = read.checked(await read.request);
+  signal?.throwIfAborted();
   const token = session?.access_token;
   const failureAtStart = getApiAuthenticationFailure();
   const alreadyExpiring = Boolean(token && expiredSessionSignOut?.token === token);

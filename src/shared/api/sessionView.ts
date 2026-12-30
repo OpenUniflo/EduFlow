@@ -20,16 +20,26 @@ export function sessionViewSignal(caller?: AbortSignal | null) {
   return current && caller ? AbortSignal.any([current, caller]) : current ?? caller;
 }
 
-export async function sessionForView() {
+/** Capture the view before starting the SDK read. Its result can then be
+ * checked and used in the same turn, without a second asynchronous gap. */
+export function beginSessionRead() {
   const current = view;
   // An open login form stays anonymous when a different tab signs in.
-  if (current?.owner === null) return null;
-  const { data } = await supabaseClient.auth.getSession();
-  current?.requests.signal.throwIfAborted();
-  if (current && current.owner !== data.session?.user.id) {
-    throw new DOMException("登录账号已变更。", "AbortError");
+  const request = current?.owner === null ? null : supabaseClient.auth.getSession();
+  function checked(result: Awaited<typeof request>) {
+    current?.requests.signal.throwIfAborted();
+    if (!result) return null;
+    if (current && current.owner !== result.data.session?.user.id) {
+      throw new DOMException("登录账号已变更。", "AbortError");
+    }
+    return result.data.session;
   }
-  return data.session;
+  return { request, checked };
+}
+
+export async function sessionForView() {
+  const read = beginSessionRead();
+  return read.checked(await read.request);
 }
 
 export async function sessionViewHeaders(): Promise<Record<string, string>> {
