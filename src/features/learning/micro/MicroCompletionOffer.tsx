@@ -1,11 +1,46 @@
 import { ArrowRight } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { NavigationDecision } from "@/shared/learning/navigation";
-import type { MicroCompletionPrimary } from "./microCompletionContext";
+import type { MicroCompletionAction, MicroCompletionPrimary } from "./microCompletionContext";
 import { useActivityOffer, type ActivityChoice } from "./useActivityOffer";
 
-export function MicroCompletionOffer({primary,decision,choice,courseId,returnTo}:{
+type CompletionProps = {
   primary:MicroCompletionPrimary; decision:NavigationDecision|null; choice?:ActivityChoice; courseId?:string; returnTo:string;
+};
+
+export function MicroCompletionActions({ actions, loading, error, onRetry, ...offer }: CompletionProps & {
+  actions: readonly MicroCompletionAction[];
+  loading: boolean;
+  error: boolean;
+  onRetry(): void;
+}) {
+  const navigate = useNavigate();
+  const { pathname, search, hash } = useLocation();
+  const returnTo = pathname + search + hash;
+  const related = actions.filter(action => action.kind !== "next");
+  const origin = {
+    returnTo,
+    returnState: returnTo !== offer.returnTo ? { returnTo: offer.returnTo } : undefined
+  };
+  return <>
+    {loading
+      ? <button type="button" className="atlas-primary micro-completion-next" disabled>正在读取下一步…<ArrowRight size={17} aria-hidden /></button>
+      : <MicroCompletionOffer {...offer} origin={origin} />}
+    {(related.length > 0 || error) && <section className="micro-completion-context" aria-label="继续学习与相关内容">
+      <h2>继续学习 / 相关内容</h2>
+      {related.map(action => <button type="button" key={action.href} className="atlas-secondary micro-completion-related"
+        onClick={() => navigate(action.href, { state: origin })}>
+        <span>{action.kind === "material" ? "相关资料" : "相关练习"}<strong>{action.title}</strong></span><ArrowRight size={15} aria-hidden />
+      </button>)}
+      {error && <div className="micro-feedback retry" role="alert">
+        下一步暂时无法加载。学习进度已保存。<button type="button" className="atlas-secondary" onClick={onRetry}>重试下一步</button>
+      </div>}
+    </section>}
+  </>;
+}
+
+function MicroCompletionOffer({primary,decision,choice,courseId,returnTo,origin}:CompletionProps & {
+  origin: { returnTo: string; returnState?: {returnTo: string} };
 }) {
   const navigate=useNavigate();
   const check=choice?.posttest;
@@ -20,6 +55,10 @@ export function MicroCompletionOffer({primary,decision,choice,courseId,returnTo}
     if (activeDecision && target && !selected) return;
     const href=selectingCheck && check && courseId
       ? `/learn/micro/${encodeURIComponent(check.nodeId)}?${new URLSearchParams({courseId,pathId:check.pathId})}` : primary.href;
+    if (!selectingCheck && primary.kind==="next" && decision?.nextAction.resourceKind==="material") {
+      navigate(href,{state:origin});
+      return;
+    }
     if (href === returnTo && !target) { navigate(href); return; }
     navigate(href,{state:{returnTo,microPathId:target,recommendationDecisionId:selected?.decisionId,activityChoice:selected}});
   }

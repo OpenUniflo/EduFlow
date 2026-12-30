@@ -1,6 +1,6 @@
 import {MicroPendingError,onMicroResolution} from "./microOutbox";
 import { browserFirstRelease } from "@/shared/browser/release";
-import { MicroCompletionOffer } from "./MicroCompletionOffer";
+import { MicroCompletionActions } from "./MicroCompletionOffer";
 import type { ActivityChoice } from "./useActivityOffer";
 import { useStepObservation } from "./useStepObservation";
 import { classMicroReturn, resolveMicroCompletionContext, resolveMicroCompletionPrimary } from "./microCompletionContext";
@@ -142,7 +142,15 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const returnTarget=classReturn?.href ?? sourceTarget;
   const progress=path&&!actionRunId?repository.getPathProgress(path.id):undefined;
   const actionReady = !actionRunId || Boolean(actionProgress);
-  useEffect(()=>{if(path&&!actionRunId&&actionReady&&progress?.status!=="completed"&&progress?.status!=="in_progress"){setStartError(false);void (classScope?repository.start(path.id,courseId,classScope):repository.start(path.id,courseId)).catch(()=>setStartError(true));}},[courseId,classScope,path,progress?.status,repository,actionReady,actionRunId]);
+  const [startAttempt, setStartAttempt] = useState(0);
+  useEffect(() => {
+    setStartError(false);
+    if (!path || actionRunId || !actionReady || progress?.status === "completed" || progress?.status === "in_progress") return;
+    let active = true;
+    const start = classScope ? repository.start(path.id, courseId, classScope) : repository.start(path.id, courseId);
+    void start.catch(() => { if (active) setStartError(true); });
+    return () => { active = false; };
+  }, [courseId, classScope, path, progress?.status, repository, actionReady, actionRunId, startAttempt]);
   useEffect(()=>{
     let active=true;
     setNavigationDecision(null);setNavigationError(false);setNavigationLoading(false);
@@ -226,16 +234,13 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   </div>;
   const stage = <div className="ef-micro-stage">
     <div className="ef-micro-content">
-    {startError ? <div className="micro-feedback retry" role="alert">学习尚未成功启动；当前步骤不会被记录。<button type="button" onClick={() => { setStartError(false); void repository.start(path.id, courseId).catch(() => setStartError(true)); }}>重试启动</button></div> : null}
+    {startError ? <div className="micro-feedback retry" role="alert">学习尚未成功启动；当前步骤不会被记录。<button type="button" onClick={() => setStartAttempt(value => value + 1)}>重试启动</button></div> : null}
     {showCompleted ? <section className="micro-step-complete">
       <MicroStepList path={path} repository={repository} completedStepIds={completedStepIds} onSelect={(unitId, stepId) => setReviewCursor({ unitId, stepId })} />
-      {navigationLoading
-        ? <button className="atlas-primary micro-completion-next" disabled>正在读取下一步…<ArrowRight size={17} /></button>
-        : <MicroCompletionOffer primary={completionPrimary} decision={navigationDecision} choice={choice} courseId={courseId} returnTo={returnTarget}/>}
-      {completionActions.length || navigationError ? <section className="micro-completion-context" aria-label="继续学习与相关内容"><h2>继续学习 / 相关内容</h2>
-      {completionActions.filter((action) => action.kind !== "next").map((action) => <button key={action.href} className="atlas-secondary micro-completion-related" onClick={() => navigate(action.href, { state: { returnTo: `${location.pathname}${location.search}`, returnState: { returnTo: returnTarget } } })}><span>{action.kind === "material" ? "相关资料" : "相关练习"}<strong>{action.title}</strong></span><ArrowRight size={15} /></button>)}
-      {navigationError ? <div className="micro-feedback retry" role="alert">下一步暂时无法加载；学习进度已保存。<button className="atlas-secondary" onClick={() => setNavigationAttempt((value) => value + 1)}>重试下一步</button></div> : null}
-      </section> : null}<div className="micro-completion-footer"><button className="atlas-secondary" onClick={() => navigate(returnTarget)}>{courseId && returnTarget === `/courses/${encodeURIComponent(courseId)}` ? "返回课程" : "返回来源"}<ArrowRight size={15} /></button></div></section> : null}
+      <MicroCompletionActions primary={completionPrimary} actions={completionActions} decision={navigationDecision}
+        choice={choice} courseId={courseId} returnTo={returnTarget}
+        loading={navigationLoading} error={navigationError} onRetry={() => setNavigationAttempt(value => value + 1)} />
+      <div className="micro-completion-footer"><button className="atlas-secondary" onClick={() => navigate(returnTarget)}>{courseId && returnTarget === `/courses/${encodeURIComponent(courseId)}` ? "返回课程" : "返回来源"}<ArrowRight size={15} /></button></div></section> : null}
     {!showCompleted ? <>
       {materialCourse && readingMaterials.length > 0 && <nav className="micro-source-materials" aria-label="本节阅读资料">
         {readingMaterials.map(entry => <button key={entry.materialId} className="atlas-secondary" onClick={() => navigate(
@@ -260,7 +265,7 @@ export function MicroStepPanel({classScope,choiceId,contextCourseId,path,unitId,
   useEffect(()=>{
     if(grading==="pending" && pendingKey && session?.userId)return onMicroResolution(pendingKey,setGrading,session.userId);
   },[grading,pendingKey,session?.userId]);
-  const observation=useStepObservation(active && path.revision ? session?.userId : undefined,contextCourseId ?? path.courseId,path.id,path.revision ?? 0,step.id,whyOpen,choiceId,classScope?.classAccessId);
+  const observation=useStepObservation(active && !review && path.revision ? session?.userId : undefined,contextCourseId ?? path.courseId,path.id,path.revision ?? 0,step.id,whyOpen,choiceId,classScope?.classAccessId);
   const inFlight=useRef(false),interaction=step.interaction,feedbackRef=useRef<HTMLDivElement>(null),lastFeedbackRef=useRef<string|null>(null);
   // Client-reported visible elapsed time only; never used as an attainment signal.
   const elapsed=useRef({total:0,since:performance.now()});

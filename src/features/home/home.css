@@ -2527,9 +2527,9 @@
   box-shadow: var(--sh-1);
 }
 
-/* Completion actions inside the right Micro panel reuse the immersive rhythm. */
-.ef-home-micro-panel-state .micro-completion-context,
-.ef-home-micro-completion-context{
+/* The embedded host needs a compact stack. Action styles are shared
+   with the immersive runner in microImmersive.css. */
+.ef-home-micro-shell .micro-completion-context{
   display: flex;
   width: 100%;
   flex-direction: column;
@@ -2537,38 +2537,8 @@
   padding-top: var(--sp-12);
   border-top: 1px solid var(--line);
 }
-.ef-home-micro-panel-state .micro-completion-context h2,
-.ef-home-micro-completion-context h2{
-  margin: 0 0 var(--sp-4);
-  color: var(--ink);
-  font-size: var(--fs-16);
-  line-height: var(--lh-16);
-}
-.ef-home-micro-panel-state .micro-completion-context > button,
-.ef-home-micro-completion-context > button{
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-12);
-  text-align: left;
-}
-.ef-home-micro-panel-state .micro-completion-context button span,
-.ef-home-micro-completion-context button span{
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-4);
-  font-size: var(--fs-12);
-  line-height: var(--lh-12);
-}
-.ef-home-micro-panel-state .micro-completion-context button span strong,
-.ef-home-micro-completion-context button span strong{
-  font-size: var(--fs-14);
-  line-height: var(--lh-14);
-}
-.ef-home-micro-panel-state .micro-completion-context button svg,
-.ef-home-micro-completion-context button svg{ flex: 0 0 auto; }
+.ef-home-micro-shell .micro-completion-context h2{ margin-bottom: var(--sp-4); }
+.ef-home-micro-shell .micro-completion-context > button{ width: 100%; }
 
 /* Inline Micro: fixed action row in the shell footer (panel) and a stable
  * feedback slot + sticky actions inside the conversation card. */

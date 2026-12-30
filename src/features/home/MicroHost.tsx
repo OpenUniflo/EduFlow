@@ -687,6 +687,7 @@ export function useMicroEntry(input: { pathId?: string; knowledgeId?: string; co
   const host = useMicroHost();
   const { pathId, knowledgeId, courseId, userId, cardKey } = input;
   const [starting, setStarting] = useState(false);
+  const [failedStart, setFailedStart] = useState<string>();
   const path = useMemo(() => {
     if (!knowledgeId) return null;
     return applicationServices.microLearningRepository.getPath(knowledgeId, {
@@ -696,6 +697,7 @@ export function useMicroEntry(input: { pathId?: string; knowledgeId?: string; co
     });
   }, [knowledgeId, pathId, courseId, host.revision]);
   const actualPathId = path?.id ?? pathId ?? "";
+  const startKey = JSON.stringify([userId, courseId, actualPathId, cardKey]);
   const progress = actualPathId ? applicationServices.microLearningRepository.getPathProgress(actualPathId) : undefined;
   const completed = progress?.status === "completed";
   const active = Boolean(host.presence && actualPathId && host.presence.pathId === actualPathId);
@@ -710,20 +712,21 @@ export function useMicroEntry(input: { pathId?: string; knowledgeId?: string; co
   /** The card's primary/secondary entries get the real runner started first. */
   const openWithStart = useCallback(async (nextForm?: MicroForm) => {
     if (!path || !knowledgeId || starting) return;
+    setFailedStart(undefined);
     if (!progress || progress.status === "not_started") {
       setStarting(true);
       try {
         await applicationServices.microLearningRepository.start(path.id, courseId);
         if (userId) void refreshLearnerState(userId).catch(() => undefined);
       } catch {
-        setStarting(false);
+        setFailedStart(startKey);
         return;
-      }
-      setStarting(false);
+      } finally { setStarting(false); }
     }
     host.open({ pathId: path.id, knowledgeId, ...(courseId ? { courseId } : {}), ...(cardKey ? { cardKey } : {}) }, nextForm);
-  }, [cardKey, courseId, host, knowledgeId, path, progress, starting, userId]);
-  return { path, pathId: actualPathId, knowledgeId: knowledgeId ?? "", courseId, progress, completed, active, form, starting, totalSteps, completeSteps, doneSteps, open, openWithStart, collapse: host.close, dismiss: host.dismissSide };
+  }, [cardKey, courseId, host, knowledgeId, path, progress, starting, startKey, userId]);
+  const startError = failedStart === startKey && (!progress || progress.status === "not_started");
+  return { path, pathId: actualPathId, knowledgeId: knowledgeId ?? "", courseId, progress, completed, active, form, starting, startError, totalSteps, completeSteps, doneSteps, open, openWithStart, collapse: host.close, dismiss: host.dismissSide };
 }
 
 /** Registers the latest mounted card as the inline slot for a path. */

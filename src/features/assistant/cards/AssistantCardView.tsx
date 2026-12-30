@@ -168,9 +168,15 @@ function MicroFormTools({ entry, title }: { entry: MicroEntry; title: string }) 
   </span>;
 }
 
+function MicroStartNote({entry, children}: {entry: MicroEntry; children: ReactNode}) {
+  return entry.startError
+    ? <span role="alert">小练习未能启动，请重试。</span>
+    : <span>{children}</span>;
+}
+
 function MicroEntryActions({ entry, label, note, extra }: { entry: MicroEntry; label: string; note?: ReactNode; extra?: ReactNode }) {
   return <div className="ef-assistant-card-foot">
-    <span>{note}</span>
+    <MicroStartNote entry={entry}>{note}</MicroStartNote>
     <span className="ef-assistant-card-actions">
       {extra}
       <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => void entry.openWithStart("focus")}><Maximize2 size={14} aria-hidden="true" />沉浸</button>
@@ -342,7 +348,7 @@ function RouteCard({ card, display, actions, session, cardKey }: CardProps & { c
     </div>;
   }
   const footer = inline ? undefined : <div className="ef-assistant-card-foot">
-    <span>{display.steps?.length ?? 0} 步</span>
+    <MicroStartNote entry={entry}>{display.steps?.length ?? 0} 步</MicroStartNote>
     <span className="ef-assistant-card-actions">
       <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={(event) => openTarget(event, actions, { kind: "route", courseId: card.courseId })}>查看完整路线</button>
       {entry.path ? <>

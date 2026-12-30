@@ -1,9 +1,9 @@
 import { browserFirstRelease } from "@/shared/browser/release";
-import { MicroCompletionOffer } from "@/features/learning/micro/MicroCompletionOffer";
+import { MicroCompletionActions } from "@/features/learning/micro/MicroCompletionOffer";
 import type { ActivityChoice } from "@/features/learning/micro/useActivityOffer";
-import { ArrowRight, BookOpen, Maximize2, PanelRight, Play, X } from "lucide-react";
+import { BookOpen, Maximize2, PanelRight, Play, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
 import { microStepPosition, microStepPositionLabel, nextMicroReviewStep, previousMicroReviewStep, resolveDisplayedMicroStep, resolveMicroResumeStep, type MicroLearningPath } from "@/features/learning/micro/microLearning";
@@ -41,8 +41,9 @@ export type InlineMicroProps = {
  * MicroLearningRepository and expand to the immersive route in place.
  */
 export function InlineMicro({ path, knowledgeId, courseId, session, surface, hideHeader = false, onCompleted, onClose, onContext, formControls, onFormChange, onStepChange, onContentChange }: InlineMicroProps) {
-  const navigate = useNavigate();
-  const launched=useLocation().state?.activityChoice as ActivityChoice | undefined;
+  const location = useLocation();
+  const returnTo = location.pathname + location.search + location.hash;
+  const launched = location.state?.activityChoice as ActivityChoice | undefined;
   const choice=launched?.pathId===path.id ? launched : undefined;
   const [revision, setRevision] = useState(0);
   const [started, setStarted] = useState(false);
@@ -100,7 +101,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
   const activePosition = !completed && (progress?.status === "in_progress" || started) ? displayedPosition : null;
   const progressLabel = completed
     ? completedPosition ? `${microStepPositionLabel(completedPosition)} · 已完成` : `共 ${steps} 步 · 已完成`
-    : activePosition ? `${microStepPositionLabel(activePosition)} · 进度已保存`
+    : activePosition ? microStepPositionLabel(activePosition)
     : `共 ${steps} 步 · 约 ${path.estimatedMinutes} 分钟`;
   const metaPosition = completed ? completedPosition : activePosition;
   const metaPositionLabel = metaPosition ? microStepPositionLabel(metaPosition) : completed ? `${steps} / ${steps} 步` : `共 ${steps} 步`;
@@ -138,9 +139,6 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
         onCompleted?.();
       }
       return result.correct;
-    } catch {
-      setError("保存失败，进度没有被推进。请重试。");
-      return false;
     } finally { setBusy(false); }
   }
 
@@ -169,16 +167,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
     decision: completionDecision,
     hasMicro: (nodeId) => Boolean(applicationServices.microLearningRepository.getPath(nodeId, { courseId, mode: "learn" }))
   });
-  const completionPrimary = resolveMicroCompletionPrimary({ actions: completionActions, courseId, returnTo: "/" });
-
-  function openCompletionAction(action: (typeof completionActions)[number]) {
-    const state = {
-      returnTo: "/",
-      recommendationDecisionId: completionDecision?.decisionId,
-      microPathId: action.kind === "next" && completionDecision?.nextAction.resourceKind === "micro" ? completionDecision.nextAction.resourceId : undefined
-    };
-    navigate(action.href, { state });
-  }
+  const completionPrimary = resolveMicroCompletionPrimary({ actions: completionActions, courseId, returnTo });
 
   const titleTools = <div className="ef-home-micro-tools">
     {formControls}
@@ -249,56 +238,42 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
   }
 
   if (showCompleted) {
-    if (panel) return panelShell(<div className="ef-home-micro-panel-state">
+    const completion = <>
       <MicroStepList path={path} repository={applicationServices.microLearningRepository} onSelect={(unitId, stepId) => setReviewing({ unitId, stepId })} />
-      {completionNavigationLoading
-        ? <button type="button" className="atlas-primary micro-completion-next" disabled>正在读取下一步…<ArrowRight size={17} aria-hidden="true" /></button>
-        : <MicroCompletionOffer primary={completionPrimary} decision={completionDecision} choice={choice} courseId={courseId} returnTo="/"/>}
-      {completionActions.length || completionNavigationError ? <section className="micro-completion-context" aria-label="继续学习与相关内容">
-        <h2>继续学习 / 相关内容</h2>
-        {completionActions.filter((action) => action.kind !== "next").map((action) => <button type="button" key={action.href} className="atlas-secondary micro-completion-related" onClick={() => openCompletionAction(action)}><span>{action.kind === "material" ? "相关资料" : "相关练习"}<strong>{action.title}</strong></span><ArrowRight size={15} aria-hidden="true" /></button>)}
-        {completionNavigationError ? <div className="micro-feedback retry" role="alert">下一步暂时无法加载；学习进度已保存。<button type="button" className="atlas-secondary" onClick={() => setCompletionAttempt((value) => value + 1)}>重试下一步</button></div> : null}
-      </section> : null}
-    </div>);
+      <MicroCompletionActions primary={completionPrimary} actions={completionActions} decision={completionDecision}
+        choice={choice} courseId={courseId} returnTo={returnTo}
+        loading={completionNavigationLoading} error={completionNavigationError}
+        onRetry={() => setCompletionAttempt(value => value + 1)} />
+    </>;
+    if (panel) return panelShell(<div className="ef-home-micro-panel-state">{completion}</div>);
     return shell(<div className="ef-home-micro is-inline">
       {hideHeader ? null : header}
       <div className="ef-home-micro-done-row"><span>已完成</span>{inlineFormActions}</div>
-      <MicroStepList path={path} repository={applicationServices.microLearningRepository} onSelect={(unitId, stepId) => setReviewing({ unitId, stepId })} />
-      {completionNavigationLoading
-        ? <button type="button" className="atlas-primary micro-completion-next" disabled>正在读取下一步…<ArrowRight size={17} aria-hidden="true" /></button>
-        : <MicroCompletionOffer primary={completionPrimary} decision={completionDecision} choice={choice} courseId={courseId} returnTo="/"/>}
-      {completionActions.length || completionNavigationError ? <section className="micro-completion-context ef-home-micro-completion-context" aria-label="继续学习与相关内容">
-        <h2>继续学习 / 相关内容</h2>
-        {completionActions.filter((action) => action.kind !== "next").map((action) => <button type="button" key={action.href} className="atlas-secondary micro-completion-related" onClick={() => openCompletionAction(action)}><span>{action.kind === "material" ? "相关资料" : "相关练习"}<strong>{action.title}</strong></span><ArrowRight size={15} aria-hidden="true" /></button>)}
-        {completionNavigationError ? <div className="micro-feedback retry" role="alert">下一步暂时无法加载；学习进度已保存。<button type="button" className="atlas-secondary" onClick={() => setCompletionAttempt((value) => value + 1)}>重试下一步</button></div> : null}
-      </section> : null}
+      {completion}
     </div>, false);
   }
 
-  if (!started && !progress) {
+  if (!started && (!progress || progress.status === "not_started")) {
+    const startActions = <>
+      {error && <p className="ef-home-micro-error" role="alert">{error}<button type="button" disabled={busy} onClick={() => void start()}>重试启动</button></p>}
+      <div className="ef-home-micro-cta">
+        <button type="button" className="ef-ui-btn ef-ui-btn--primary" disabled={busy} onClick={() => void start()}><Play size={15} aria-hidden="true" />{busy ? "正在启动…" : panel ? "开始" : "开始这道小练习"}</button>
+        <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={openFocus}>沉浸</button>
+      </div>
+      <p className="ef-home-micro-note">按顺序完成即可。</p>
+    </>;
     if (panel) return panelShell(<div className="ef-home-micro-panel-state">
       <p className="ef-home-micro-panel-description">{path.description ?? `这条路径共 ${steps} 个步骤，完成后只记为已学。`}</p>
       {meta}
-      {error ? <p className="ef-home-micro-error" role="alert">{error}<button type="button" onClick={() => void start()}>重试启动</button></p> : null}
-      <div className="ef-home-micro-cta">
-        <button type="button" className="ef-ui-btn ef-ui-btn--primary" disabled={busy} onClick={() => void start()}><Play size={15} aria-hidden="true" />{busy ? "正在启动…" : "开始"}</button>
-        <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={openFocus}>沉浸</button>
-      </div>
-      <p className="ef-home-micro-note">按顺序完成即可。</p>
+      {startActions}
     </div>);
     return shell(<div className="ef-home-micro is-inline">
       {hideHeader ? null : header}
-      {error ? <p className="ef-home-micro-error" role="alert">{error}<button type="button" onClick={() => void start()}>重试启动</button></p> : null}
-      <div className="ef-home-micro-cta">
-        <button type="button" className="ef-ui-btn ef-ui-btn--primary" disabled={busy} onClick={() => void start()}><Play size={15} aria-hidden="true" />{busy ? "正在启动…" : "开始这道小练习"}</button>
-        <button type="button" className="ef-ui-btn ef-ui-btn--ghost ef-ui-btn--32" onClick={openFocus}>沉浸</button>
-      </div>
-      <p className="ef-home-micro-note">按顺序完成即可。</p>
+      {startActions}
     </div>, false);
   }
 
   const body = <div ref={stepRegionRef} className={`ef-home-micro ${panel ? "is-panel" : "is-inline"}${panel && complex ? " is-panel-complex" : ""}`}>
-    {error ? <p className="ef-home-micro-error" role="alert">{error}</p> : null}
     {panel && complex ? <div className="ef-home-micro-rail"><MicroUnitRail path={path} currentUnitId={displayedUnit?.id ?? currentUnit?.id} repository={applicationServices.microLearningRepository} /></div> : null}
     {displayedUnit && displayedStep ? <MicroStepPanel choiceId={choice?.eventId} contextCourseId={courseId} key={`home:${path.id}:${displayedUnit.id}:${displayedStep.id}`} path={path} unitId={displayedUnit.id} step={displayedStep} repository={applicationServices.microLearningRepository} session={session} review={false} active busy={busy} previous={null} footerMount={panel ? footerMount : null} progressLabel={progressLabel} inlineFormActions={inlineFormActions} onFeedbackShown={onContentChange} onBack={() => undefined} onNext={() => setPinned(null)} onReturn={() => undefined} onComplete={complete} /> : <p className="ef-home-micro-error">该小练习内容尚未完整发布。</p>}
   </div>;
