@@ -10,6 +10,7 @@ type MaterialTarget = Extract<AssistantObjectTarget, { kind: "material" }>;
 export type ActiveAssistantObject =
   | { kind: "practice"; courseId: string; assignmentId: string; attemptId?: string; resultId?:string; revision?: string; actionRunId?: string; title: string }
   | { kind: "route"; courseId: string; title: string }
+  | { kind: "class-route"; classEntryId: string; title: string }
   | { kind: "micro"; courseId?: string; knowledgeId: string; pathId: string; title: string }
   | { kind: "knowledge"; nodeId: string; title: string }
   | (MaterialTarget & { title: string })
@@ -26,6 +27,7 @@ export function activeObjectKey(object: ActiveAssistantObject | null): string | 
   if (!object) return null;
   if (object.kind === "practice") return objectTargetKey(object);
   if (object.kind === "route") return `route:${object.courseId}`;
+  if (object.kind === "class-route") return `class-route:${object.classEntryId}`;
   if (object.kind === "knowledge") return `knowledge:${object.nodeId}`;
   if (object.kind === "material") return objectTargetKey(object);
   if (object.kind === "records") return "records";

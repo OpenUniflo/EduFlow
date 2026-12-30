@@ -16,7 +16,8 @@ import {adviceKey,type PracticeAdvice} from "@/features/course/path/platformNext
 export type RightPanel =
   | { kind: "none" }
   | { kind: "my" }
-  | { kind: "route"; courseId: string; chapterId?: string; nodeId?: string }
+  | { kind: "route"; courseId: string; chapterId?: string; nodeId?: string; edition?: string; myScroll?: number }
+  | { kind: "class-route"; courseId: string; classId: string; deliveryId: string; revision: number; myScroll?: number }
   | { kind: "practice"; courseId: string; assignmentId: string; title: string; attemptId?: string; resultId?:string; revision?:string; advice?:PracticeAdvice }
   | { kind: "knowledge"; nodeId: string }
   | { kind: "material"; courseId: string; materialId: string; segmentId?: string; revision?: string }
@@ -24,6 +25,11 @@ export type RightPanel =
   | { kind: "brief"; messageId: string }
   /** The side form of the running Micro; its presence lives in MicroHost. */
   | { kind: "micro"; pathId: string; knowledgeId: string; courseId?: string; cardKey?: string };
+
+export type CoursePanel = Extract<RightPanel, { kind: "route" | "class-route" }>;
+export function isCoursePanel(panel: RightPanel): panel is CoursePanel {
+  return panel.kind === "route" || panel.kind === "class-route";
+}
 
 export type RightPanelAction =
   | { type: "close" }
@@ -60,7 +66,9 @@ export function panelKey(panel: RightPanel): string {
   switch (panel.kind) {
     case "none": return "none";
     case "my": return "my";
-    case "route": return `route:${panel.courseId}:${panel.chapterId ?? ""}:${panel.nodeId ?? ""}`;
+    case "route": return panel.edition ? JSON.stringify(["route", panel.courseId, panel.edition, panel.chapterId, panel.nodeId])
+      : `route:${panel.courseId}:${panel.chapterId ?? ""}:${panel.nodeId ?? ""}`;
+    case "class-route": return JSON.stringify([panel.kind, panel.courseId, panel.classId, panel.deliveryId, panel.revision]);
     case "practice": return panel.revision ? JSON.stringify(["practice",panel.courseId,panel.assignmentId,panel.revision]) : `practice:${panel.courseId}:${panel.assignmentId}:${panel.attemptId ?? ""}${panel.resultId ? ":"+panel.resultId : ""}${adviceKey(panel.advice)}`;
     case "knowledge": return `knowledge:${panel.nodeId}`;
     case "material": return panel.revision ? JSON.stringify(["material", panel.courseId, panel.revision, panel.materialId, panel.segmentId]) : `material:${panel.courseId}:${panel.materialId}:${panel.segmentId ?? ""}`;
@@ -74,6 +82,7 @@ export function panelKey(panel: RightPanel): string {
 export function panelBackLabel(panel: RightPanel): string {
   switch (panel.kind) {
     case "my": return "返回我的";
+    case "class-route":
     case "route": return "返回路线";
     case "practice": return "返回实践任务";
     case "knowledge": return "返回学习点";

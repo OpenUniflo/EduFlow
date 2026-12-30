@@ -14,6 +14,7 @@ export function useStudentCourseCatalog(session: MockSession | null, enabled = t
   groups: StudentCourseGroup[];
   deliveries: StudentDelivery[];
   counts: ClassCourseCount[];
+  loading?: boolean;
   error?: string;
 } {
   const active = Boolean(session && enabled);
@@ -26,5 +27,6 @@ export function useStudentCourseCatalog(session: MockSession | null, enabled = t
   );
   const deliveries = result.data?.deliveries ?? noDeliveries;
   const groups = useMemo(() => groupStudentDeliveries(deliveries, result.data?.access), [deliveries, result.data?.access]);
-  return { groups, deliveries, counts: result.data?.counts ?? noCounts, error: result.error };
+  return { groups, deliveries, counts: result.data?.counts ?? noCounts, error: result.error,
+    loading: active && !result.data && !result.error };
 }

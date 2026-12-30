@@ -21,11 +21,13 @@ import { MyPanel } from "@/features/home/MyPanel";
 import { EMPTY_HOME_MAINLINE_CONFIG, type HomeMainlineConfig } from "@/features/home/HomeMainlineConfigRepository";
 import { deriveHomeView, resolveHomeNextStep, type HomeNextStep } from "@/features/home/homeMainline";
 import { courseEntryState } from "@/features/course/pages/courseEntry";
+import { matchesPublishedEdition } from "@/features/course/runtime/courseRuntime";
 import { buildHomeCourseProjection, type HomeMicroAsset } from "@/features/course/path/courseLearnerProjection";
 import type { CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
 import { buildHomeAssistantContext } from "@/features/home/homeAssistantContext";
 import { openPanelParams, openWorkspaceParams, removeWorkspaceParam } from "@/features/home/learningWorkspace";
-import { panelKey, panelBackLabel, previousRightPanel, reduceRightPanel, initialRightPanelState, type RightPanel } from "@/features/home/rightPanel";
+import { isCoursePanel, panelKey, panelBackLabel, previousRightPanel, reduceRightPanel, initialRightPanelState, type CoursePanel, type RightPanel } from "@/features/home/rightPanel";
+import { useClassRoute } from "@/features/home/useClassRoute";
 import { courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
 import { usePanelMaterial } from "@/features/home/usePanelMaterial";
 import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
@@ -57,10 +59,10 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   }, [assistant.loading, searchParams, setSearchParams]);
   const [panelHistory, dispatchRightPanel] = useReducer(reduceRightPanel, searchParams, params => {
     const state = initialRightPanelState(rightPanelFromParams(params));
-    if (state.current.kind === "route" && params.get("from") === "my") return { ...state, history: [{ kind: "my" as const }] };
+    if (isCoursePanel(state.current) && params.get("from") === "my") return { ...state, history: [{ kind: "my" as const }] };
     return state;
   });
-  const [returnCourseId, setReturnCourseId] = useState<string>();
+  const [returning, setReturning] = useState<CoursePanel>();
   const messageOrigin = useRef(searchParams.get("fromMessage"));
   const rightPanel = panelHistory.current;
   const previousPanel = previousRightPanel(panelHistory);
@@ -72,7 +74,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const practicePanelRef = useRef<HTMLDivElement>(null);
   const practiceClosing = useRef(false);
   const panelOpen = rightPanel.kind === "my";
-  const routePanelOpen = rightPanel.kind === "route";
+  const routePanelOpen = isCoursePanel(rightPanel);
+  const classroom = useClassRoute(session, rightPanel);
   const routeCourseId = rightPanel.kind === "route" ? rightPanel.courseId : null;
   const knowledgeNodeId = rightPanel.kind === "knowledge" ? rightPanel.nodeId : null;
   const knowledgePanelOpen = Boolean(knowledgeNodeId);
@@ -84,7 +87,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const [config, setConfig] = useState<HomeMainlineConfig>(EMPTY_HOME_MAINLINE_CONFIG);
   const [revision, setRevision] = useState(0);
   const [navigationDecision, setNavigationDecision] = useState<NavigationPlan | null>(null);
-  const [routeDecision, setRouteDecision] = useState<NavigationDecision | null>(null);
+  const [decisionForRoute, setRouteDecision] = useState<NavigationDecision | null>(null);
   const narrow = useMediaQuery("(max-width: 900px)");
   const historyPreferenceKey = `eduflow:home:history:${session.userId}`;
   const [historyPreference, setHistoryPreference] = useState(() => readHistoryPreference(historyPreferenceKey));
@@ -216,12 +219,18 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     const previous = lastAddress.current;
     lastAddress.current = { addressedKey, activeKey };
     if (previous.addressedKey !== addressedKey && previous.activeKey === activeKey && addressedKey !== activeKey) {
+      if (isCoursePanel(addressedPanel) && searchParams.get("from") === "my" && rightPanel.kind !== "my") {
+        dispatchRightPanel({ type: "open-my" });
+      }
       dispatchRightPanel(addressedPanel.kind === "none" ? { type: "close" } : { type: "open-panel", panel: addressedPanel });
       return;
     }
     const next = rightPanelParams(searchParams, rightPanel);
-    if (rightPanel.kind === "route") {
-      if (previousPanel.kind === "my") next.set("from", "my");
+    if (isCoursePanel(rightPanel)) {
+      if (previousPanel.kind === "my") {
+        next.set("from", "my");
+        setReturning(rightPanel);
+      }
       else if (messageOrigin.current) next.set("fromMessage", messageOrigin.current);
     }
     if (!assistant.loading && !urlSessionSelecting.current && (!sessionParam || urlSessionApplied.current === sessionParam)) {
@@ -233,8 +242,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     const current = new URLSearchParams(searchParams);
     current.sort();
     next.sort();
-    if (next.toString() !== current.toString()) setSearchParams(next, { replace: true, state: location.state });
-  }, [location.state, addressedKey, addressedPanel, activeKey, rightPanel, searchParams, sessionParam, assistant.activeSessionId, assistant.loading, setSearchParams]);
+    if (next.toString() !== current.toString()) navigate({ search: next.toString(), hash: location.hash }, { replace: true, state: location.state });
+  }, [location.hash, location.state, addressedKey, addressedPanel, activeKey, rightPanel, previousPanel.kind, searchParams, sessionParam, assistant.activeSessionId, assistant.loading, navigate]);
 
   const records = useMemo(() => applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId), [revision, session.userId]);
   const graph = useMemo(() => applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId)), [revision, session.userId]);
@@ -247,8 +256,13 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const starterRuntime = config.starterCourseId ? applicationServices.courseRepository.getCourse(config.starterCourseId) : undefined;
   const focusRuntime = activeCourses[0]?.runtime ?? starterRuntime;
   const focusCourseId = focusRuntime?.course.id;
-  const routeRuntime = routeCourseId ? applicationServices.courseRepository.getCourse(routeCourseId) : undefined;
-  const routeCourseState = routeCourseId
+  const runtime = routeCourseId ? applicationServices.courseRepository.getCourse(routeCourseId) : undefined;
+  const routeRuntime = rightPanel.kind === "route" && !runtime?.course.classScoped &&
+    (!rightPanel.edition || (coursePreviewEnabled ? matchesPublishedEdition(runtime, session.userId, [rightPanel.edition])
+      : runtime?.revision === rightPanel.edition)) ? runtime : undefined;
+  const routeDecision = routeRuntime && decisionForRoute?.courseId === routeCourseId &&
+    (!decisionForRoute.courseRevision || decisionForRoute.courseRevision === routeRuntime.revision) ? decisionForRoute : null;
+  const routeCourseState = routeCourseId && routeRuntime
     ? applicationServices.learningProgressRepository.getCourseState(session.userId, routeCourseId)
     : undefined;
 
@@ -347,7 +361,10 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     if (rightPanel.kind === "practice") {
       return activePracticePanel(rightPanel,searchParams.get("actionRunId") || undefined);
     }
-    if (rightPanel.kind === "route") return { kind: "route", courseId: rightPanel.courseId, title: routeRuntime?.course.title ?? "课程路线" };
+    if (rightPanel.kind === "route" && routeRuntime) return { kind: "route", courseId: rightPanel.courseId, title: routeRuntime.course.title };
+    if (rightPanel.kind === "class-route" && classroom.data && coursePreviewEnabled) {
+      return { kind: "class-route", classEntryId: rightPanel.deliveryId, title: classroom.data.title + " · " + classroom.data.subtitle };
+    }
     if (rightPanel.kind === "material") {
       return panelMaterial ? { ...rightPanel, title: panelMaterial.material.title } : null;
     }
@@ -358,7 +375,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       return { kind: "brief", messageId: rightPanel.messageId, title: brief?.goal ?? "课程简介" };
     }
     return null;
-  }, [assistant.messages, microHost.cardSlot, microHost.presence, microHost.slotOwner, microHost.slotVersion, panelMaterial, rightPanel, routeRuntime, searchParams, revision]);
+  }, [assistant.messages, microHost.cardSlot, microHost.presence, microHost.slotOwner, microHost.slotVersion, panelMaterial, rightPanel, routeRuntime, classroom.data, searchParams, revision]);
   const activeObjectIdentity = activeObjectKey(activeObject);
   const objectContextVisible = Boolean(activeObject) && activeObjectIdentity !== dismissedObjectKey;
   const contexts = objectContextVisible && activeObject ? [{ id: "active-object", label: activeObject.title }] : [];
@@ -495,8 +512,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       ? { kind: "micro" as const, pathId: presence.pathId, knowledgeId: presence.knowledgeId, ...(presence.courseId ? { courseId: presence.courseId } : {}) }
       : null;
     return buildHomeAssistantContext({
-      selectedCourseId: focusCourseId,
-      currentKnowledgeId: nextStep?.knowledgeId,
+      selectedCourseId: routePanelOpen ? undefined : focusCourseId,
+      currentKnowledgeId: routePanelOpen ? undefined : nextStep?.knowledgeId,
       workspace: microWorkspace ?? workspace,
       removedContextIds: [],
       activeObject,
@@ -616,7 +633,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     const nextPanel = panelForTarget(target);
     if (nextPanel.kind === "route") {
       const focusNodeId = nextPanel.nodeId ?? firstNodeForChapter(nextPanel.courseId, nextPanel.chapterId);
-      showRoutePanel(nextPanel.courseId, origin, focusNodeId, nextPanel.chapterId);
+      showRoutePanel({ ...nextPanel, nodeId: focusNodeId }, origin);
       return;
     }
     if (nextPanel.kind === "practice") {
@@ -645,25 +662,25 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     return runtime.curriculumCoverages.find((coverage) => lessonIds.has(coverage.lessonId))?.nodeId;
   }
 
-  function showRoutePanel(courseId = focusCourseId, origin?: DOMRect, nodeId?: string, chapterId?: string) {
-    if (!courseId) return;
+  function showRoutePanel(panel: CoursePanel, origin?: DOMRect) {
+    if (!panel.courseId) return;
     setPanelOrigin(origin ?? null);
     panelLayoutGraceUntil.current = performance.now() + 500;
     // Commit the address first. The address effect opens this panel after the browser has saved its predecessor.
     setDismissedObjectKey(null);
-    const params = rightPanelParams(searchParams, {kind:"route",courseId,nodeId,chapterId});
+    const params = rightPanelParams(searchParams, panel);
     if (rightPanel.kind === "my") params.set("from", "my");
     else if (messageOrigin.current) params.set("fromMessage", messageOrigin.current);
-    setSearchParams(params, {state:location.state});
+    navigate({ search: params.toString(), hash: location.hash }, {state:location.state});
   }
 
   function goBackPanel() {
     if (previousPanel.kind === "none") return;
-    if (previousPanel.kind === "my" && rightPanel.kind === "route") {
-      setReturnCourseId(rightPanel.courseId);
+    if (previousPanel.kind === "my" && isCoursePanel(rightPanel)) {
+      setReturning(rightPanel);
       setDismissedObjectKey(null);
       const params = rightPanelParams(searchParams, previousPanel);
-      setSearchParams(params, { replace: true, state: location.state });
+      navigate({ search: params.toString(), hash: location.hash }, { replace: true, state: location.state });
       return;
     }
     dispatchRightPanel({ type: "back" });
@@ -695,7 +712,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     if (open) {
       // Preserve the trigger of an object My opens over, so Back can contract
       // to the card that started it. My itself opens from its top toggle.
-      setReturnCourseId(undefined);
+      setReturning(undefined);
       messageOrigin.current = null;
       if (rightPanel.kind === "none") panelTriggerRef.current = panelToggleRef.current;
     }
@@ -823,10 +840,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   function selectSession(sessionId: string) {
     void assistant.selectSession(sessionId);
     dispatchRightPanel({ type: "close" });
-  }
-
-  function openMyCourse(courseId: string, origin?: DOMRect) {
-    showRoutePanel(courseId, origin);
   }
 
   function removeContext(id: string) {
@@ -958,8 +971,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       onClose={closeActivePanel}
       onBack={previousPanel.kind === "none" ? undefined : goBackPanel}
       backLabel={panelBackLabel(previousPanel)}
-      returnCourseId={returnCourseId}
-      onOpenCourse={openMyCourse}
+      returning={returning}
+      onOpenCourse={showRoutePanel}
     /> : null}
 
     <ObjectPanelSwitch
@@ -970,23 +983,29 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       onClose={closeActivePanel}
       onOpenCourse={(courseId) => navigate(`/courses/${encodeURIComponent(courseId)}`, { state: courseEntryState("home", `${location.pathname}${location.search}`) })}
       onSelectNode={(nodeId) => dispatchRightPanel({ type: "open-knowledge", nodeId })}
-      route={routePanelOpen && routeProjection && routeRuntime && routeCourseId && rightPanel.kind === "route" ? {
-        panel: rightPanel,
+      route={routePanelOpen ? {
         ...courseRouteEntry(location, previousPanel),
-        runtime: routeRuntime,
-        projection: routeProjection,
-        decision: routeDecision,
-        continueAction: routeNext ?? undefined,
-        onGoalSaved: (updated) => {
-          setRouteDecision(updated);
-          if (updated.courseId === focusCourseId) setNavigationDecision(updated);
-        },
+        ...(rightPanel.kind === "route" && routeProjection && routeRuntime ? {
+          panel: rightPanel,
+          runtime: routeRuntime,
+          projection: routeProjection,
+          decision: routeDecision,
+          continueAction: routeNext ?? undefined,
+          onGoalSaved: (updated: NavigationDecision) => {
+            setRouteDecision(updated);
+            if (updated.courseId === focusCourseId) setNavigationDecision(updated);
+          },
+          onStart: openRouteStep
+        } : {
+          panel: rightPanel,
+          issued: classroom.data,
+          error: rightPanel.kind === "class-route" ? classroom.error : "此课程版本已不可访问。"
+        }),
         onModeChange: setRouteMode,
         originRect: panelOrigin,
-        originElement: panelTriggerRef.current,
+        originElement: previousPanel.kind === "my" ? null : panelTriggerRef.current,
         onBack: previousPanel.kind !== "none" ? goBackPanel : closeActivePanel,
         backLabel: previousPanel.kind !== "none" ? panelBackLabel(previousPanel) : messageOrigin.current ? "返回对话" : "返回首页",
-        onStart: (action) => openRouteStep(action, routeCourseId),
         onInteract: () => setDismissedObjectKey(null)
       } : null}
       practice={practiceCache ? {

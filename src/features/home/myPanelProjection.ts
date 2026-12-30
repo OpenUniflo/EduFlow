@@ -13,6 +13,7 @@ export type MyCourseNextStep = {
 export type MyCourseOverview = {
   id: string;
   title: string;
+  source?: "personal" | "platform";
   learned: number;
   total: number;
   updatedAt: string;
@@ -41,8 +42,11 @@ export function buildMyCourses(input: {
         microFor:id=>input.microFor?.(runtime.course.id,id)});
       if (progress.complete) return [];
       const nextStep = input.nextStepByCourse?.get(runtime.course.id);
+      const source: MyCourseOverview["source"] = runtime.course.courseType === "personal" ? "personal"
+        : runtime.editionMap && runtime.course.courseType === "standard" && runtime.course.lifecycle === "published" ? "platform" : undefined;
       return [{
         id: runtime.course.id,
+        source,
         ...(runtime.revision?{revision:runtime.revision}:{}),
         title: runtime.course.title,
         courseStatus:courseStatus(progress.frontier),

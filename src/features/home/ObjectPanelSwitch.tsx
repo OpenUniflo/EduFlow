@@ -13,7 +13,8 @@ import { HomeRoutePanel } from "./HomeRoutePanel";
 import { KnowledgePanel } from "./KnowledgePanel";
 import { MaterialPanel } from "./MaterialPanel";
 import { RecordsPanel } from "./RecordsPanel";
-import type { RightPanel } from "./rightPanel";
+import { isCoursePanel, panelKey, type CoursePanel, type RightPanel } from "./rightPanel";
+import type { ClassRoute } from "./useClassRoute";
 
 /** A host-owned wrapper around one panel kind. Home and GlobalObjectHost only
  * differ in these surfaces and in their state/history lifecycle. */
@@ -25,12 +26,6 @@ export type ObjectPanelSurface = {
 };
 
 export type ObjectPanelRoute = {
-  panel: Extract<RightPanel, { kind: "route" }>;
-  runtime: CourseRuntimeData;
-  projection: HomeCourseProjection;
-  decision: NavigationDecision | null;
-  continueAction?: { title: string; run(): void };
-  onGoalSaved?(decision: NavigationDecision): void;
   onModeChange?(mode: CourseRouteMode): void;
   originRect?: DOMRect | null;
   originElement?: HTMLElement | null;
@@ -38,9 +33,16 @@ export type ObjectPanelRoute = {
   backLabel?: string;
   entrySource?: CourseEntrySource;
   entryReturnTo?: string;
-  onStart(action: CourseRouteStepAction, courseId: string): void;
   onInteract?(): void;
-};
+} & ({
+  panel: Extract<RightPanel, { kind: "route" }>;
+  runtime: CourseRuntimeData;
+  projection: HomeCourseProjection;
+  decision: NavigationDecision | null;
+  continueAction?: { title: string; run(): void };
+  onGoalSaved?(decision: NavigationDecision): void;
+  onStart(action: CourseRouteStepAction, courseId: string): void;
+} | { panel: CoursePanel; issued?: ClassRoute; error?: string });
 
 export type ObjectPanelPractice = {
   onBack?(): void;
@@ -108,26 +110,30 @@ export function ObjectPanelSwitch({
   if (panel.kind === "practice") return practiceNode;
 
   let active: ReactNode = null;
-  if (panel.kind === "route" && route) {
+  if (isCoursePanel(panel) && route) {
     active = <Surface surface={surfaces?.route}>
       <HomeRoutePanel
+        key={panelKey(route.panel)}
         courseId={route.panel.courseId}
-        {...(route.panel.chapterId ? { chapterId: route.panel.chapterId } : {})}
-        {...(route.panel.nodeId ? { focusNodeId: route.panel.nodeId } : {})}
+        {...("runtime" in route ? {
+          courseTitle: route.runtime.course.title,
+          chapterId: route.panel.chapterId,
+          edition: route.panel.edition,
+          focusNodeId: route.panel.nodeId,
+          projection: route.projection,
+          decision: route.decision,
+          continueAction: route.continueAction,
+          onGoalSaved: route.onGoalSaved,
+          onStart: (action: CourseRouteStepAction) => route.onStart(action, route.panel.courseId)
+        } : { issued: route.issued, error: route.error, courseTitle: route.issued?.title ?? "课程路线" })}
         originRect={route.originRect}
         originElement={route.originElement}
-        courseTitle={route.runtime.course.title}
-        projection={route.projection}
-        decision={route.decision}
-        continueAction={route.continueAction}
-        onGoalSaved={route.onGoalSaved}
         {...(route.onBack ? { onBack: route.onBack } : {})}
         {...(route.backLabel ? { backLabel: route.backLabel } : {})}
         {...(route.entrySource ? { entrySource: route.entrySource } : {})}
         {...(route.entryReturnTo ? { entryReturnTo: route.entryReturnTo } : {})}
         {...(route.onModeChange ? { onModeChange: route.onModeChange } : {})}
         onClose={onClose}
-        onStart={(action) => route.onStart(action, route.panel.courseId)}
         {...(route.onInteract ? { onInteract: route.onInteract } : {})}
       />
     </Surface>;

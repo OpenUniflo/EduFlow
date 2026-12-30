@@ -10,7 +10,8 @@ import { Button } from "@/shared/ui/Button";
 import { PanelActions } from "./PanelActions";
 import { courseEntryState, type CourseEntrySource } from "@/features/course/pages/courseEntry";
 import type { NavigationDecision } from "@/shared/learning/navigation";
-import { CourseRoutePanel, type CourseRouteMode, type CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
+import type { ClassRoute } from "./useClassRoute";
+import { CourseRoutePanel, CourseRouteTrack, type CourseRouteMode, type CourseRouteStepAction } from "@/features/course/path/CourseRoutePanel";
 import {courseStatusBadge} from "@/shared/learning/courseFrontier";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import type { HomeCourseProjection } from "@/features/course/path/courseLearnerProjection";
@@ -30,14 +31,17 @@ const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
  * container that is moved between the side slot and a native modal dialog, so
  * switching 侧边 / 整页 never remounts the route or loses its scroll/selection.
  */
-export function HomeRoutePanel({ courseId, chapterId, originRect, originElement, focusNodeId, courseTitle, projection, decision, continueAction, onGoalSaved, onClose, onBack, backLabel = "返回", entrySource = "home", entryReturnTo, onInteract, onStart, onModeChange }: {
+export function HomeRoutePanel({ courseId, chapterId, edition, originRect, originElement, focusNodeId, courseTitle, projection, issued, error, decision, continueAction, onGoalSaved, onClose, onBack, backLabel = "返回", entrySource = "home", entryReturnTo, onInteract, onStart, onModeChange }: {
   courseId: string;
   chapterId?: string;
+  edition?: string;
   originRect?: DOMRect | null;
   originElement?: HTMLElement | null;
   focusNodeId?: string;
   courseTitle: string;
-  projection: HomeCourseProjection;
+  projection?: HomeCourseProjection;
+  issued?: ClassRoute;
+  error?: string;
   decision?: NavigationDecision | null;
   continueAction?: { title: string; run(): void };
   onGoalSaved?(decision: NavigationDecision): void;
@@ -48,12 +52,15 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
   entrySource?: CourseEntrySource;
   entryReturnTo?: string;
   onInteract?(): void;
-  onStart(action: CourseRouteStepAction): void;
+  onStart?(action: CourseRouteStepAction): void;
   onModeChange?(mode: CourseRouteMode): void;
 }) {
   const navigate = useNavigate();
-  const summary=coursePreviewEnabled ? projection.courseStatus : undefined;
-  const status = summary ? courseStatusBadge(summary) : ROUTE_STATUS[projection.routeStatus];
+  const summary = issued?.status ?? (coursePreviewEnabled ? projection?.courseStatus : undefined);
+  const status = summary ? courseStatusBadge(summary) : projection && ROUTE_STATUS[projection.routeStatus];
+  const subtitle = issued?.subtitle ?? (projection ? "你的学习路线 · 共 " + projection.chapters.length + " 章" : undefined);
+  const trail = useRef<{ scroll?: number }>({});
+  const available = !!(projection || issued);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [mode, setMode] = useState<CourseRouteMode>("side");
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 900px)").matches);
@@ -179,8 +186,9 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
     // The panel is already mounted and the conversation has taken its new
     // width. Measure the card now, not at click time, so the morph starts
     // exactly where the card sits.
+    if (entrySource === "my") container.querySelector<HTMLButtonElement>(".ef-home-route-panel-head button")?.focus({preventScroll:true});
     void expandPanelFromRect(container, measuredOrigin(), reducedMotion);
-  }, [container, originElement, originRect, reducedMotion]);
+  }, [container, originElement, originRect, reducedMotion, entrySource]);
 
   const closeWithMorph = useCallback(async () => {
     if (closing.current) return;
@@ -191,16 +199,28 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
 
   // 放大 stays inside Home as the panel's page form; entering the Course page
   // is an explicit, separate action.
-  const enterCourse = useCallback(() => {
-    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    const returnTo = entryReturnTo ?? current;
-    const href = chapterId
-      ? `/courses/${encodeURIComponent(courseId)}/chapters/${encodeURIComponent(chapterId)}`
-      : `/courses/${encodeURIComponent(courseId)}`;
-    navigate(href, {
-      state: { ...courseEntryState(entrySource, returnTo), returnTo }
-    });
-  }, [chapterId, courseId, entryReturnTo, entrySource, navigate]);
+  function openPage(href: string) {
+    const returnTo = entryReturnTo ?? window.location.pathname + window.location.search + window.location.hash;
+    navigate(href, { state: { ...courseEntryState(entrySource, returnTo), returnTo } });
+  }
+  function enterCourse() {
+    if (issued) openPage(issued.href);
+    else if (projection) {
+      const href = chapterId
+        ? `/courses/${encodeURIComponent(courseId)}/chapters/${encodeURIComponent(chapterId)}`
+        : `/courses/${encodeURIComponent(courseId)}`;
+      openPage(coursePreviewEnabled && edition ? href + "?" + new URLSearchParams({edition}) : href);
+    }
+  }
+  const next = issued?.next;
+  const actions = next ? next.links.map(link => ({
+    title: [next.action, next.title, next.links.length > 1 && link.label].filter(Boolean).join(" · "),
+    run: () => openPage(link.path)
+  })) : continueAction ? [{ title: (decision?.nextAction.cta ?? "继续学习") + " · " + continueAction.title, run: continueAction.run }] : [];
+  function openStep(step: { id: string }) {
+    const target = issued?.steps.find(item => item.id === step.id);
+    if (target && target.status !== "locked") openPage(target.href);
+  }
 
   // The side panel owns its close so it contracts back before unmount. Page
   // mode keeps its existing Esc-to-side behaviour.
@@ -250,19 +270,19 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
         {onBack ? <Button variant="ghost" size="32" icon={<ArrowLeft size={14} aria-hidden="true" />} onClick={onBack} aria-label={backLabel}>{backLabel}</Button> : null}
         <span className="ef-home-route-panel-icon" aria-hidden="true"><Route size={16} /></span>
         <div className="ef-home-route-panel-title">
-          <span className="ef-home-route-panel-subtitle" title={`你的学习路线 · 共 ${projection.chapters.length} 章`}>你的学习路线 · 共 {projection.chapters.length} 章</span>
+          {subtitle && <span className="ef-home-route-panel-subtitle" title={subtitle}>{subtitle}</span>}
           <h2>{courseTitle}</h2>
         </div>
-        <Pill tone={status.tone} dot>{status.label}</Pill>
+        {status && <Pill tone={status.tone} dot>{status.label}</Pill>}
         <div className="ef-home-route-panel-tools">
-          {mode === "page" ? <Button variant="ghost" size="32" icon={<ArrowRight size={14} aria-hidden="true" />} onClick={enterCourse}>进入课程</Button> : null}
+          {mode === "page" ? <Button variant="ghost" size="32" disabled={!available} icon={<ArrowRight size={14} aria-hidden="true" />} onClick={enterCourse}>进入课程</Button> : null}
           <button type="button" className="ef-home-icon" onClick={() => void closeWithMorph()} aria-label="关闭路线面板"><X size={16} /></button>
         </div>
       </header>
       {!detailsOpen && !!summary?.reasons.length && decision?.nextAction.reason &&
         <div className="ef-route-continue"><small>{decision.nextAction.reason}</small></div>}
-      {!detailsOpen && continueAction && (!summary || summary.state==="open") && <div className="ef-route-continue">
-        <Button variant="primary" size="32" onClick={continueAction.run}>{decision?.nextAction.cta??"继续学习"} · {continueAction.title}</Button>
+      {!detailsOpen && !!actions.length && (!summary || summary.state==="open") && <div className="ef-route-continue">
+        {actions.map(action => <Button key={action.title} variant="primary" size="32" onClick={action.run}>{action.title}</Button>)}
         {decision?.nextAction.reason && <small>{decision.nextAction.reason}</small>}
       </div>}
       {decision?.personalLearning?.length ? <div className="ef-route-tabs" aria-label="课程视图">
@@ -273,7 +293,19 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
         <PersonalGoalRoute decision={decision} courseTitle={courseTitle} onGoalSaved={onGoalSaved} />
       </div>}
       <div className="ef-home-route-panel-body" hidden={detailsOpen}>
-        <CourseRoutePanel
+        {issued ? <CourseRouteTrack
+          steps={issued.steps}
+          courseTitle={courseTitle}
+          width={500}
+          labelWidth={140}
+          mode={mode}
+          measureEpoch={settleEpoch}
+          showHeader={false}
+          microActionLabel={() => "查看学习点"}
+          trail={issued.tasksOnly ? trail.current : undefined}
+          onSelect={issued.tasksOnly ? openStep : undefined}
+          onStart={openStep}
+        /> : projection && onStart ? <CourseRoutePanel
           projection={projection}
           decision={decision}
           courseTitle={courseTitle}
@@ -284,14 +316,14 @@ export function HomeRoutePanel({ courseId, chapterId, originRect, originElement,
           focusNodeId={focusNodeId}
           showHeader={false}
           onStart={onStart}
-        />
+        /> : <p role={error ? "alert" : "status"}>{error ?? "正在读取课程…"}</p>}
       </div>
       <footer className="ef-home-route-panel-foot">
         {decision?.adoptedStudyPlan && <span>个人路线 V{decision.adoptedStudyPlan.version}</span>}
-        <div className="ef-home-route-panel-actions">
+        {available && <div className="ef-home-route-panel-actions">
           <PanelActions expand={{ kind: "in-place", onOpen: () => changeMode("page") }} variant="secondary" />
           <Button variant="primary" size="32" icon={<ArrowRight size={14} aria-hidden="true" />} onClick={enterCourse}>进入课程</Button>
-        </div>
+        </div>}
       </footer>
     </section>, container)}
   </>;

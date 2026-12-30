@@ -1,4 +1,4 @@
-import {Fragment} from "react";
+import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import {courseEditionLabel} from "@/shared/learning/courseLocations";
 import {ClassPracticeNextLinks,PracticeNextLinks} from "@/features/course/PracticeNextLinks";
 import {courseStatusLabel} from "@/shared/learning/courseFrontier";
@@ -8,10 +8,11 @@ import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {useStudentCourseCatalog} from "@/features/course/classroom/useStudentCourseCatalog";
 import {courseEntryState} from "@/features/course/pages/courseEntry";
 import { ArrowLeft, BookOpen, ChevronRight, Lock, UserRound, X } from "lucide-react";
-import {Link} from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/shared/ui/Button";
 import type { MockSession } from "@/features/auth/types";
 import type { MyCourseNextStep } from "./myPanelProjection";
+import { panelKey, type CoursePanel } from "./rightPanel";
 import { useMyPanelModel } from "./useMyPanelModel";
 import "./home.css";
 
@@ -23,14 +24,79 @@ type PanelProps = {
   onClose: () => void;
   onBack?: () => void;
   backLabel?: string;
-  returnCourseId?: string;
-  onOpenCourse(courseId: string, origin?: DOMRect): void;
+  returning?: CoursePanel;
+  onOpenCourse(panel: CoursePanel, origin: DOMRect): void;
 };
 
-export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returnCourseId, onOpenCourse }: PanelProps) {
+type CourseRowProps = {
+  title: string;
+  groupTitle?: string;
+  source: string;
+  next?: string;
+  note?: string;
+  progress?: { learned: number; total: number; label: "已完成" | "已学" };
+  status?: string;
+  detail?: string;
+  children?: ReactNode;
+  target: CoursePanel;
+  returning?: CoursePanel;
+  onOpenCourse: PanelProps["onOpenCourse"];
+};
+
+function MyCourseRow(props: CourseRowProps) {
+  const { title, groupTitle, source, next, note, progress, status, detail, target, returning } = props;
+  const { pathname, search, hash } = useLocation();
+  const selected = returning && panelKey(returning) === panelKey(target);
+  function open(event: MouseEvent<HTMLElement>) {
+    // A modified link click keeps the dedicated page as its native target.
+    if (target.kind === "class-route" && (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) return;
+    event.preventDefault();
+    const row = event.currentTarget;
+    const myScroll = Math.max(0, row.closest(".ef-my-panel-body")?.scrollTop ?? 0);
+    props.onOpenCourse({ ...target, myScroll }, row.getBoundingClientRect());
+  }
+  const control = { className: "ef-my-row", "aria-current": selected, onClick: open };
+  const count = progress && progress.total > 0 ? progress : undefined;
+  const summary = [count && `${count.label} ${count.learned} / ${count.total} 个学习点`, status].filter(Boolean).join(" · ");
+  const content = <>
+    <span className="ef-my-row-main">
+      <BookOpen size={14} aria-hidden="true" />
+      <span>
+        {title === groupTitle ? <span className="ef-sr">{title}</span> : <strong>{title}</strong>}
+        {source && <small>{source}</small>}
+        {next && <small className="ef-my-course-next">下一步 · {next}</small>}
+        {note && <small>{note}</small>}
+        {summary && <small>{summary}</small>}
+        {detail && <small>{detail}</small>}
+      </span>
+    </span>
+    {count && <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${Math.round(count.learned / count.total * 100)}%` }} /></span>}
+    <ChevronRight size={14} aria-hidden="true" />
+  </>;
+
+  return <div className="ef-my-entry">
+    {target.kind === "class-route"
+      ? <Link {...control} to={`/classwork/${encodeURIComponent(target.deliveryId)}/course`} state={courseEntryState("my", pathname + search + hash)}>{content}</Link>
+      : <button {...control} type="button">{content}</button>}
+    {props.children}
+  </div>;
+}
+
+export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returning, onOpenCourse }: PanelProps) {
   const { courses } = useMyPanelModel(session);
-  const { groups: classCourses, counts, error } = useStudentCourseCatalog(session, open && session.role === "student");
+  const { groups: classCourses, counts, error, loading: catalogLoading } = useStudentCourseCatalog(session, open && session.role === "student");
   const ordinaryCourses = coursePreviewEnabled ? courses : courses.filter(course => !classCourses.some(group => group.courseId === course.id));
+  const list = useRef<HTMLDivElement>(null);
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (!returning || !list.current || restored.current || catalogLoading) return;
+    const row = list.current.querySelector<HTMLElement>('.ef-my-row[aria-current="true"]');
+    if (!row) return;
+    restored.current = true;
+    list.current.scrollTop = returning.myScroll ?? 0;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+  }, [returning, catalogLoading, courses, classCourses]);
 
   if (!open) return null;
   const grouped=courseGroups([
@@ -44,65 +110,65 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
       <div><h2>我的</h2><p>{session.name}</p></div>
       <div className="ef-my-panel-tools">
         {onBack ? <Button variant="ghost" size="32" icon={<ArrowLeft size={14} aria-hidden="true" />} onClick={onBack} aria-label={backLabel}>{backLabel}</Button> : null}
-        <button type="button" className="ef-home-icon" autoFocus={integrated && !returnCourseId} onClick={onClose} aria-label="关闭我的面板"><X size={15} /></button>
+        <button type="button" className="ef-home-icon" autoFocus={integrated} onClick={onClose} aria-label="关闭我的面板"><X size={15} /></button>
       </div>
     </header>
 
-    <div className="ef-my-panel-body">
+    <div className="ef-my-panel-body" ref={list}>
       <section className="ef-my-section" aria-labelledby="my-courses">
         <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{grouped.length} 门</small></div>
         {error && <small role="alert">班级课程暂时无法读取，请稍后重试。</small>}
-        {grouped.map(entry=>{
-          const multiple=entry.items.length>1;
-          return <div key={entry.id} role="group" aria-label={entry.title}>
-          {multiple && <strong>{entry.title}</strong>}
-          {entry.items.map(item=>{
-          if("group" in item){
-          const group=item.group;
-          const count=counts.find(row=>row.classId===group.classId && row.courseId===group.courseId && row.revision===group.revision);
-          const next=count?.sections?.find(section=>section.id===count.points?.nextPointId);
-          const single = count?.sections?.length===1 ? count.sections[0] : undefined;
-          const status=count?.points?.courseStatus;
-          const gaps=count?.points;
-          const pointSummary = single && count?.points
-            ? [classPointLabel(count.points,single.id),pointTimeLabel(count.points.times?.[single.id])].filter(Boolean).join(" · ")
-            : undefined;
-          return <Fragment key={group.key}><Link to={"/classwork/"+group.deliveryId+"/course"} state={courseEntryState("my","/?panel=1")} className="ef-my-row">
-            <span>{(!multiple||entry.title!==group.courseTitle) && <strong>{group.courseTitle}</strong>}<small>班级课程 · {group.className} · v{group.revision}</small>
-              {count?.points && <small>{count.knowledgeCount ? "已完成 "+count.learnedCount+" / "+count.knowledgeCount+" 个学习点" :
-                  count.sections?.length ? "仅选学" : "暂无学习内容"}
-                {status && count.knowledgeCount && (status.state==="open" || !pointSummary && status.reasons.length) ? " · "+courseStatusLabel(status) : ""}
-                {gaps?.pending.length && (status ? !status.reasons.includes("issue") : !pointSummary) ? " · 有任务待发放" : ""}
-                {gaps?.awaitingReview?.length && (status ? !status.reasons.includes("review") : !pointSummary) ? " · 有实践待评价" : ""}</small>}
-            {next && !count?.points?.nextPractice && <small>下一步 · {next.title}</small>}
-            {pointSummary && <small>{pointSummary}</small>}
-            </span><ChevronRight size={14}/>
-          </Link>
-          {count?.points?.nextPractice && <ClassPracticeNextLinks source="my" next={count.points.nextPractice}
-            scope={group.className+" · "+group.courseTitle}/>}
-          </Fragment>;
-          }
-          const course=item.course;
-          const next=course.nextStep?.nextPractice;
-          return <Fragment key={course.id}><button autoFocus={returnCourseId === course.id} type="button" className="ef-my-row" onClick={(event) => onOpenCourse(course.id, event.currentTarget.getBoundingClientRect())}>
-          <span className="ef-my-row-main"><BookOpen size={14} aria-hidden="true" /><span>
-            {(!multiple||entry.title!==course.title) && <strong>{course.title}</strong>}
-            {multiple && <small>自主学习{course.revision && " · "+courseEditionLabel(course.revision)}</small>}
-            {course.unavailable && <small>下一步暂时无法读取</small>}
-            {course.nextStep && !next ? <small className="ef-my-course-next">下一步 · {nextStepKindLabel(course.nextStep.kind)}：{course.nextStep.title}</small> : null}
-            {coursePreviewEnabled && course.nextStep?.kind==="assignment" && !next && <small>请进入课程核对版本和学习位置</small>}
-            <small>{course.total ? <>{coursePreviewEnabled ? "已完成" : "已学"} {course.learned} / {course.total} 个学习点</> : null}
-              {course.courseStatus && (!course.total || course.courseStatus.reasons.length>0 || course.courseStatus.started) &&
-                (course.total ? " · " : "")+courseStatusLabel(course.courseStatus)}</small>
-          </span></span>
-          {course.total>0 && <span className="ef-my-course-bar" aria-hidden="true"><i style={{ width: `${Math.round(course.learned / course.total * 100)}%` }} /></span>}
-          <ChevronRight size={14} aria-hidden="true" />
-        </button>
-        {next && <PracticeNextLinks next={next} source="my" scope={"自主学习 · "+course.title}/>}
-        </Fragment>;
-        })}</div>;
+        {grouped.map(entry => {
+          const groupTitle = entry.items.length > 1 ? entry.title : undefined;
+          return <div key={entry.id} className="ef-my-group" role="group" aria-label={entry.title}>
+            {groupTitle && <strong>{groupTitle}</strong>}
+            {entry.items.map(item => {
+              if ("group" in item) {
+                const { group } = item;
+                const count = counts.find(row => row.classId === group.classId && row.courseId === group.courseId && row.revision === group.revision);
+                const points = count?.points;
+                const status = points?.courseStatus;
+                const next = points?.nextPractice;
+                const single = count?.sections?.length === 1 ? count.sections[0] : undefined;
+                const detail = single && points
+                  ? [classPointLabel(points, single.id), pointTimeLabel(points.times?.[single.id])].filter(Boolean).join(" · ")
+                  : undefined;
+                const state = points && count && [
+                  count.knowledgeCount === 0 && count.sections && (count.sections.length ? "仅选学" : "暂无学习内容"),
+                  status && count.knowledgeCount > 0 && (status.state === "open" || !detail && status.reasons.length) && courseStatusLabel(status),
+                  points.pending.length && (status ? !status.reasons.includes("issue") : !detail) && "有任务待发放",
+                  points.awaitingReview?.length && (status ? !status.reasons.includes("review") : !detail) && "有实践待评价"
+                ].filter(Boolean).join(" · ");
+                const { courseId, classId, deliveryId, revision } = group;
+                return <MyCourseRow key={group.key} target={{ kind: "class-route", courseId, classId, deliveryId, revision }}
+                  returning={returning} onOpenCourse={onOpenCourse} title={group.courseTitle} groupTitle={groupTitle}
+                  source={`班级课程 · ${group.className} · v${group.revision}`}
+                  next={!next ? count?.sections?.find(section => section.id === points?.nextPointId)?.title : undefined}
+                  progress={points && count ? { learned: count.learnedCount, total: count.knowledgeCount, label: "已完成" } : undefined}
+                  status={state} detail={detail}>
+                  {next && <ClassPracticeNextLinks source="my" next={next} scope={group.className + " · " + group.courseTitle} />}
+                </MyCourseRow>;
+              }
+
+              const { course } = item;
+              const step = course.nextStep;
+              const next = step?.nextPractice;
+              const source = course.source === "personal" ? "个人课程" : course.source === "platform" ? "平台课程" : undefined;
+              const selfStudy = groupTitle || (!source && course.revision) ? "自主学习" : undefined;
+              const status = course.courseStatus;
+              return <MyCourseRow key={course.id} target={{ kind: "route", courseId: course.id, edition: course.revision }}
+                returning={returning} onOpenCourse={onOpenCourse} title={course.title} groupTitle={groupTitle}
+                source={[source, selfStudy, courseEditionLabel(course.revision)].filter(Boolean).join(" · ")}
+                next={step && !next ? `${nextStepKindLabel(step.kind)}：${step.title}` : undefined}
+                note={course.unavailable ? "下一步暂时无法读取" : coursePreviewEnabled && step?.kind === "assignment" && !next ? "请进入课程核对版本和学习位置" : undefined}
+                progress={{ learned: course.learned, total: course.total, label: coursePreviewEnabled ? "已完成" : "已学" }}
+                status={status && (!course.total || status.reasons.length > 0 || status.started) ? courseStatusLabel(status) : undefined}>
+                {next && <PracticeNextLinks next={next} source="my" scope={"自主学习 · " + course.title} />}
+              </MyCourseRow>;
+            })}
+          </div>;
         })}
-        {!grouped.length && <p className="ef-my-muted">还没有正在学的课程。</p>}
+        {!grouped.length && !catalogLoading && !error && <p className="ef-my-muted">还没有正在学的课程。</p>}
       </section>
     </div>
 

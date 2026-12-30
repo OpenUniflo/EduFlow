@@ -3111,27 +3111,41 @@
   padding-left: 0;
 }
 
-.ef-my-row {
+.ef-my-group { min-width: 0; overflow-wrap: anywhere; }
+.ef-my-group > strong { display: block; padding-top: var(--sp-8); font-size: var(--fs-13); font-weight: var(--fw-600); }
+.ef-my-group + .ef-my-group,
+.ef-my-entry + .ef-my-entry { border-top: 1px solid var(--line); }
+
+.ef-my-panel .ef-my-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   width: 100%;
   align-items: center;
-  gap: var(--sp-12);
+  gap: var(--sp-4) var(--sp-8);
   padding: var(--sp-8) 0;
   border: 0;
-  border-bottom: 1px solid var(--line);
   background: transparent;
   color: var(--ink-2);
+  font: inherit;
   text-align: left;
+  text-decoration: none;
+  border-radius: var(--r-8);
   transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
-.ef-my-row:last-child {
-  border-bottom: 0;
+.ef-my-row:is(:hover, :focus-visible, [aria-current="true"]) {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
 }
 
-.ef-my-row:hover {
-  color: var(--brand-ink);
+.ef-my-panel .ef-my-row:is(:disabled, [aria-disabled="true"]) {
+  color: var(--muted);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ef-my-panel .ef-my-row { transition: none; }
 }
 
 /* Only copy rows stack; the course row owns an explicit icon/title/progress
@@ -3426,11 +3440,6 @@
 }
 .ef-home.has-panel .ef-my-panel {
   top: var(--sp-12);
-}
-.ef-my-row:has(.ef-my-course-bar) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--sp-4) var(--sp-8);
 }
 .ef-my-row > .ef-my-course-bar {
   grid-column: 1;

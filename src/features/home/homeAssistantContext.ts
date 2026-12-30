@@ -39,6 +39,9 @@ export function buildHomeAssistantContext(input: HomeAssistantContextInput): Ass
       }
       if (input.activeObject.resultId) context.resultId = input.activeObject.resultId;
       context.presentation = "practice";
+    } else if (input.activeObject.kind === "class-route") {
+      context.workspace = "courses";
+      context.classEntryId = input.activeObject.classEntryId;
     } else if (input.activeObject.kind === "route") {
       context.courseId = input.activeObject.courseId;
       context.presentation = "route";

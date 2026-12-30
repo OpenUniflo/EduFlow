@@ -1,6 +1,6 @@
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {meetsAssignmentRequirement} from "@/shared/learning/assignmentCompletion";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { satisfiesTeachingPrerequisite } from "@/shared/learning/teachingPrerequisites";
 import { buildWindingRoute, type WindingStep, type WindingStepInput } from "@/features/course/immersive/courseTreeLayout";
@@ -108,40 +108,6 @@ export function CourseRoutePanel({
     }));
   }, [decision, projection]);
 
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [hostWidth, setHostWidth] = useState<number | null>(null);
-  const lastSideWidth = useRef<number | null>(null);
-
-  // The route must follow the real container, including the 460px side panel
-  // at 1280 and the 420px one below it. Reserve 16px for a classic scrollbar.
-  useLayoutEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const measure = () => {
-      // A hidden tab has no layout box. Keep the last real width and its chapter positions.
-      if (!host.clientWidth) return;
-      const next = Math.max(280, Math.floor(host.clientWidth / 8) * 8 - 16);
-      setHostWidth((current) => current === next ? current : next);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(host);
-    return () => observer.disconnect();
-  }, []);
-
-  const fittedWidth = Math.min(width, hostWidth ?? width);
-  // Switching side/page moves the same instance into a wider host; keep the
-  // side-form coordinates so scroll and selection cannot jump with the morph.
-  const effectiveWidth = mode === "page" && lastSideWidth.current ? lastSideWidth.current : fittedWidth;
-  useLayoutEffect(() => {
-    if (mode !== "page") lastSideWidth.current = fittedWidth;
-  }, [fittedWidth, mode]);
-
-  const cardWidth = effectiveWidth < 400 ? 120 : effectiveWidth < 480 ? 140 : effectiveWidth < 540 ? 160 : 200;
-  const maxLabelWidth = effectiveWidth < 400 ? 90 : effectiveWidth < 480 ? 110 : effectiveWidth < 540 ? 130 : 140;
-  const resolvedLabelWidth = Math.min(labelWidth ?? maxLabelWidth, maxLabelWidth);
-  const layout = useMemo(() => buildWindingRoute(steps, effectiveWidth, undefined, !!detailHost), [effectiveWidth, steps, detailHost]);
   function actionFor(step: WindingStep): CourseRouteStepAction {
     const task = assignmentByStepId.get(step.id);
     if(task){
@@ -155,7 +121,7 @@ export function CourseRoutePanel({
     return micro?.pathId ? { step, nodeId: step.id, kind: "micro", pathId: micro.pathId } : { step, nodeId: step.id, kind: "none" };
   }
 
-  function detailsFor(step: WindingStep, close: () => void, anchor?: HTMLButtonElement) {
+  function detailsFor(step: WindingStep, close: () => void, anchor: HTMLButtonElement | undefined, layout: ReturnType<typeof buildWindingRoute>) {
     const action = actionFor(step);
     const task = assignmentByStepId.get(step.id);
     const resource = task && projection.routeResources.get(task.assignmentId);
@@ -193,32 +159,69 @@ export function CourseRoutePanel({
     return detailHost ? createPortal(<RouteNodeInspector anchor={anchor} title={step.title} onClose={close}>{shell}</RouteNodeInspector>, detailHost) : shell;
   }
 
-  return <div className={detailHost?"ef-course-route-host ct-road":"ef-course-route-host"} ref={hostRef}>
-    <CourseRouteView
-      layout={layout}
-      steps={steps}
-      mode={mode}
-      measureEpoch={measureEpoch}
-      focusStepId={focusNodeId}
-      courseTitle={courseTitle}
-      cardWidth={cardWidth}
-      usingActiveRoute
-      routeRecommended
-      reducedMotion={false}
-      sidebar={!!detailHost}
-      showHeader={showHeader}
-      showAdjust={false}
-      labelWidth={resolvedLabelWidth}
-      microActionLabel={microButtonLabel ? step => {
-        const micro = projection.microByNode.get(step.id);
-        return micro?.pathId ? microButtonLabel(micro.pathId) : undefined;
-      } : undefined}
-      renderDetails={detailsFor}
-      onSelect={step=>{
-        const node=actionFor(step).nodeId;
-        if(node)onLocate?.(node,step.id);
-      }}
-      onStart={(step) => onStart(actionFor(step))}
+  return <CourseRouteTrack steps={steps} courseTitle={courseTitle} mode={mode} measureEpoch={measureEpoch}
+    width={width} labelWidth={labelWidth} focusStepId={focusNodeId} sidebar={!!detailHost} showHeader={showHeader}
+    microActionLabel={microButtonLabel ? step => {
+      const micro = projection.microByNode.get(step.id);
+      return micro?.pathId ? microButtonLabel(micro.pathId) : undefined;
+    } : undefined}
+    renderDetails={detailsFor}
+    onSelect={step=>{
+      const node=actionFor(step).nodeId;
+      if(node)onLocate?.(node,step.id);
+    }}
+    onStart={(step) => onStart(actionFor(step))}
+  />;
+}
+
+/** Shares the road and its measured scrollport without sharing course facts or actions. */
+type TrackProps = Pick<ComponentProps<typeof CourseRouteView>, "steps" | "courseTitle" | "mode" | "measureEpoch" |
+  "focusStepId" | "showHeader" | "labelWidth" | "microActionLabel" | "sidebar" | "onStart" | "onSelect" | "trail"> & {
+  width: number;
+  renderDetails?(step: WindingStep, close: () => void, anchor: HTMLButtonElement | undefined,
+    layout: ReturnType<typeof buildWindingRoute>): React.ReactNode;
+};
+
+export function CourseRouteTrack({ steps, mode, width, labelWidth, sidebar, renderDetails, ...props }: TrackProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [hostWidth, setHostWidth] = useState<number | null>(null);
+  const lastSideWidth = useRef<number | null>(null);
+
+  // The route must follow the real container, including the 460px side panel
+  // at 1280 and the 420px one below it. Reserve 16px for a classic scrollbar.
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const measure = () => {
+      // A hidden tab has no layout box. Keep the last real width and its chapter positions.
+      if (!host.clientWidth) return;
+      const next = Math.max(280, Math.floor(host.clientWidth / 8) * 8 - 16);
+      setHostWidth((current) => current === next ? current : next);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
+
+  const fittedWidth = Math.min(width, hostWidth ?? width);
+  // Switching side/page moves the same instance into a wider host; keep the
+  // side-form coordinates so scroll and selection cannot jump with the morph.
+  const effectiveWidth = mode === "page" && lastSideWidth.current ? lastSideWidth.current : fittedWidth;
+  useLayoutEffect(() => {
+    if (mode !== "page") lastSideWidth.current = fittedWidth;
+  }, [fittedWidth, mode]);
+
+  const cardWidth = effectiveWidth < 400 ? 120 : effectiveWidth < 480 ? 140 : effectiveWidth < 540 ? 160 : 200;
+  const maxLabelWidth = effectiveWidth < 400 ? 90 : effectiveWidth < 480 ? 110 : effectiveWidth < 540 ? 130 : 140;
+  const resolvedLabelWidth = Math.min(labelWidth ?? maxLabelWidth, maxLabelWidth);
+  const layout = useMemo(() => buildWindingRoute(steps, effectiveWidth, undefined, !!sidebar), [effectiveWidth, steps, sidebar]);
+  return <div className={sidebar ? "ef-course-route-host ct-road" : "ef-course-route-host"} ref={hostRef}>
+    <CourseRouteView {...props} layout={layout} steps={steps} mode={mode} sidebar={sidebar}
+      cardWidth={cardWidth} labelWidth={resolvedLabelWidth}
+      usingActiveRoute routeRecommended reducedMotion={false} showAdjust={false}
+      renderDetails={renderDetails ? (step, close, anchor) => renderDetails(step, close, anchor, layout) : undefined}
     />
   </div>;
 }

@@ -3,6 +3,9 @@ import type { RightPanel } from "./rightPanel";
 const OBJECT_KEYS = [
   "object",
   "objectCourseId",
+  "objectClassId",
+  "objectDeliveryId",
+  "myScroll",
   "objectChapterId",
   "objectNodeId",
   "objectMaterialId",
@@ -27,10 +30,24 @@ const OBJECT_KEYS = [
 export function rightPanelFromParams(params: URLSearchParams): RightPanel {
   const object = params.get("object");
   const courseId = params.get("objectCourseId") ?? undefined;
-  if (object === "route" && courseId) {
+  if (object === "route" || object === "class-route") {
+    if (!courseId?.trim() || ["object", "objectCourseId", "objectEdition", "objectClassId", "objectDeliveryId"]
+      .some(key => params.getAll(key).length > 1)) return { kind: "none" };
+    const edition = params.get("objectEdition");
+    const scroll = Number(params.get("myScroll"));
+    const origin = params.has("myScroll") && params.get("from") === "my" && Number.isFinite(scroll) && scroll >= 0
+      ? { myScroll: scroll } : {};
+    if (object === "class-route") {
+      const classId = params.get("objectClassId");
+      const deliveryId = params.get("objectDeliveryId");
+      if (!classId?.trim() || !deliveryId?.trim() || !edition || !/^(0|[1-9]\d*)$/.test(edition) ||
+          !Number.isSafeInteger(Number(edition))) return { kind: "none" };
+      return { kind: "class-route", courseId, classId, deliveryId, revision: Number(edition), ...origin };
+    }
+    if (params.has("objectClassId") || params.has("objectDeliveryId") || (edition !== null && !edition.trim())) return { kind: "none" };
     const chapterId = params.get("objectChapterId") ?? undefined;
     const nodeId = params.get("objectNodeId") ?? undefined;
-    return { kind: "route", courseId, ...(chapterId ? { chapterId } : {}), ...(nodeId ? { nodeId } : {}) };
+    return { kind: "route", courseId, ...(chapterId ? { chapterId } : {}), ...(nodeId ? { nodeId } : {}), ...(edition ? { edition } : {}), ...origin };
   }
   if (object === "practice" && courseId) {
     if(["object","objectCourseId","objectAssignmentId","objectTaskRevision","objectAttemptId","objectResultId","objectEdition","objectNodeId",
@@ -77,9 +94,18 @@ export function rightPanelParams(params: URLSearchParams, panel: RightPanel): UR
   next.delete("panel");
   switch (panel.kind) {
     case "my": next.set("panel", "1"); break;
+    case "class-route":
     case "route":
-      next.set("object", "route");
+      next.set("object", panel.kind);
       next.set("objectCourseId", panel.courseId);
+      if (panel.myScroll !== undefined) next.set("myScroll", String(panel.myScroll));
+      if (panel.kind === "class-route") {
+        next.set("objectClassId", panel.classId);
+        next.set("objectDeliveryId", panel.deliveryId);
+        next.set("objectEdition", String(panel.revision));
+        break;
+      }
+      if (panel.edition) next.set("objectEdition", panel.edition);
       if (panel.chapterId) next.set("objectChapterId", panel.chapterId);
       if (panel.nodeId) next.set("objectNodeId", panel.nodeId);
       break;
@@ -126,11 +152,16 @@ export function rightPanelParams(params: URLSearchParams, panel: RightPanel): UR
   return next;
 }
 
-/** Entering a Course from My returns to its list, not the intermediate route. */
+/** A row bookmark returns through the same route before restoring My.
+ * Addresses without a row bookmark retain their direct return to the list. */
 export function courseRouteEntry(location: { pathname: string; search: string; hash: string }, previous: RightPanel) {
   const { pathname, search, hash } = location;
   if (previous.kind !== "my") {
     return { entrySource: "home", entryReturnTo: pathname + search + hash } as const;
+  }
+  const route = rightPanelFromParams(new URLSearchParams(search));
+  if (route.kind === "class-route" || (route.kind === "route" && route.myScroll !== undefined)) {
+    return { entrySource: "my", entryReturnTo: pathname + search + hash } as const;
   }
   const params = rightPanelParams(new URLSearchParams(search), previous);
   return { entrySource: "my", entryReturnTo: pathname + "?" + params.toString() + hash } as const;
