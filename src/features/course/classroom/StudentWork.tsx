@@ -46,13 +46,8 @@ import {
   switchPracticeWorkflow,
   type StoredPracticeDraft,
 } from "./studentWorkDraft";
-import {
-  loadStudentWorkSummary,
-  loadStudentWorks,
-  pageStudentWorks,
-  STUDENT_WORK_PAGE_SIZE,
-  studentWorkMeta,
-} from "./studentWorks";
+import { loadStudentWorkSummary, studentWorkMeta } from "./studentWorks";
+import { WorkChoices } from "../practice/WorkChoices";
 import "./classroom.css";
 type Selection = {workflowId:string;run?:CaseLaunch};
 export function StudentTask({ owner, deliveryId, close }: { owner: string; deliveryId: string; close(): void }) {
@@ -128,13 +123,7 @@ function TaskWorkspace({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [workPicker, setWorkPicker] = useState(false),
-    [works, setWorks] = useState<WorkflowSummaryV2[]>([]),
-    [worksLoading, setWorksLoading] = useState(false),
-    [worksError, setWorksError] = useState(""),
-    [worksWarning, setWorksWarning] = useState(""),
-    [workQuery, setWorkQuery] = useState(""),
-    [workPage, setWorkPage] = useState(1),
-    [workRefresh, setWorkRefresh] = useState(0),
+    workSearch = useState(""),
     [currentWork, setCurrentWork] = useState<WorkflowSummaryV2>(),
     [currentWorkError, setCurrentWorkError] = useState(""),
     [currentWorkRefresh, setCurrentWorkRefresh] = useState(0),
@@ -177,31 +166,6 @@ function TaskWorkspace({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [confirm, workPicker, withdrawCandidateId]);
-  useEffect(() => {
-    if (!workPicker) return;
-    let live = true;
-    setWorksLoading(true);
-    setWorksError("");
-    setWorksWarning("");
-    void loadStudentWorks(workflowApiV2)
-      .then((result) => {
-        if (!live) return;
-        setWorks(result.items);
-        setWorksWarning(result.warning ?? "");
-      })
-      .catch(() => {
-        if (live) setWorksError("作品暂时无法加载，请重试。");
-      })
-      .finally(() => {
-        if (live) setWorksLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [workPicker, workRefresh]);
-  useEffect(() => {
-    setWorkPage(1);
-  }, [workPicker, workQuery]);
   useEffect(() => {
     const workflowId = draft?.workflowId;
     if (!workflowId) {
@@ -251,12 +215,6 @@ function TaskWorkspace({
   const currentWorkName = currentWork?.name ?? currentRunDefinition?.name;
   const currentWorkRevision =
     currentWork?.revision ?? currentRunDefinition?.revision;
-  const workPageResult = pageStudentWorks(
-    works,
-    workQuery,
-    workPage,
-    STUDENT_WORK_PAGE_SIZE,
-  );
   async function save(change: (current: StoredPracticeDraft) => StoredPracticeDraft) {
     if (!draft) return;
     const updated = await updateAccountData<StoredPracticeDraft>(
@@ -657,24 +615,11 @@ function TaskWorkspace({
               <button onClick={() => setWorkPicker(false)}>关闭</button>
             </header>
             <p>只显示你自己的工作流。更换后会移除其他作品的练习记录，案例输入规则不变。{classroomSubmissionLabel(task)}</p>
-            <label className="cw-work-search">
-              搜索作品
-              <input value={workQuery} onChange={(event) => setWorkQuery(event.target.value)} placeholder="搜索全部个人作品" />
-            </label>
-            {worksWarning && (
-              <p role="status">
-                {worksWarning}
-                <button onClick={() => setWorkRefresh((value) => value + 1)}>
-                  重试同步
-                </button>
-              </p>
-            )}
-            {worksLoading ? <p role="status">正在加载作品…</p> : worksError ? (
-              <p role="alert">{worksError}<button onClick={() => setWorkRefresh((value) => value + 1)}>重试</button></p>
-            ) : (
-              <>
+            <WorkChoices api={workflowApiV2} source="portfolio" search={workSearch}
+              empty={<p>还没有可用作品。可以先编辑当前工作流或新建一个作品。</p>}>
+              {items => (
                 <ul className="cw-list cw-work-list">
-                  {workPageResult.items.map((item) => {
+                  {items.map((item) => {
                     const current = item.workflowId === draft?.workflowId;
                     return (
                       <li key={item.workflowId} className={current ? "is-current" : undefined}>
@@ -692,38 +637,9 @@ function TaskWorkspace({
                       </li>
                     );
                   })}
-                  {!workPageResult.items.length && (
-                    <li>
-                      <span>
-                        {workQuery
-                          ? "没有匹配的作品，可换个名称搜索。"
-                          : "还没有可用作品。可以先编辑当前工作流或新建一个作品。"}
-                      </span>
-                    </li>
-                  )}
                 </ul>
-                {workPageResult.total > STUDENT_WORK_PAGE_SIZE && (
-                  <footer className="cw-work-pagination">
-                    <button
-                      disabled={workPageResult.page <= 1}
-                      onClick={() => setWorkPage(workPageResult.page - 1)}
-                    >
-                      上一页
-                    </button>
-                    <small>
-                      第 {workPageResult.page}/{workPageResult.pages} 页 · 共{" "}
-                      {workPageResult.total} 个作品
-                    </small>
-                    <button
-                      disabled={workPageResult.page >= workPageResult.pages}
-                      onClick={() => setWorkPage(workPageResult.page + 1)}
-                    >
-                      下一页
-                    </button>
-                  </footer>
-                )}
-              </>
-            )}
+              )}
+            </WorkChoices>
             {error && <p role="alert">{error}</p>}
           </section>
         </div>

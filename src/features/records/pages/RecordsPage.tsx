@@ -28,6 +28,7 @@ import {
   type RecordDay,
   type RecordEvent,
   type RecordEventType,
+  type RecordLink,
   type RecordRange,
   type RecordsResponse
 } from "@/shared/learning/records";
@@ -67,13 +68,15 @@ function errorMessage(error: unknown): string {
   return "记录暂时无法加载，请稍后重试。";
 }
 
-type TimelinePosition = { owner:string; key:string; id:string; count:number; top:number; expanded:boolean };
+const ordinaryWorkPath = /^\/works\/[^/?#]+$/;
+type TimelinePosition = { owner:string; key:string; search:string; id:string; count:number; top:number; expanded:boolean; workPath?:string };
 let lastPosition: TimelinePosition | undefined;
 
 export function RecordsPage({owner}:{owner?:string}) {
   const restore = useRef<TimelinePosition | undefined>(undefined);
   const location = useLocation();
   const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const recordKey = (location.state as { recordKey?: unknown } | null)?.recordKey;
   const returnTo = typeof requestedReturn === "string" && /^\/(?!\/)/.test(requestedReturn) ? requestedReturn : null;
   const [params, setParams] = useSearchParams();
   const timeZone = useMemo(browserTimeZone, []);
@@ -107,7 +110,8 @@ export function RecordsPage({owner}:{owner?:string}) {
     setData(null);
     setExpandedId(null);
     setMoreError("");
-    const anchor = lastPosition?.key === location.key && lastPosition.owner === owner ? lastPosition : undefined;
+    const anchor = lastPosition && lastPosition.owner === owner && lastPosition.search === location.search
+      && (lastPosition.key === location.key || lastPosition.key === recordKey) ? lastPosition : undefined;
     restore.current = undefined;
     fetchRecordWindow(request, anchor, () => active).then((result) => {
       if (!active) return;
@@ -123,7 +127,7 @@ export function RecordsPage({owner}:{owner?:string}) {
       setLoading(false);
     });
     return () => { generation.current++;active = false; };
-  }, [request, retry, owner, location.key]);
+  }, [request, retry, owner, location.key, location.search, recordKey]);
 
   useEffect(() => {
     const anchor = restore.current;
@@ -132,6 +136,10 @@ export function RecordsPage({owner}:{owner?:string}) {
       const row = Array.from(document.querySelectorAll<HTMLElement>(".ef-rec-event-block"))
         .find(item => item.dataset.eventId === anchor.id);
       if (row) window.scrollBy({top:row.getBoundingClientRect().top - anchor.top,behavior:"instant"});
+      if (row && anchor.workPath) {
+        Array.from(row.querySelectorAll("a")).find(link => link.getAttribute("href") === anchor.workPath)
+          ?.focus({preventScroll:true});
+      }
       restore.current = undefined;
     });
     return () => cancelAnimationFrame(frame);
@@ -139,10 +147,13 @@ export function RecordsPage({owner}:{owner?:string}) {
 
   function rememberPosition(event: ReactMouseEvent<HTMLElement>) {
     if (!owner || !data || !(event.target instanceof Element) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const row = event.target.closest("a")?.closest<HTMLElement>(".ef-rec-event-block");
+    const link = event.target.closest("a");
+    const href = link?.getAttribute("href");
+    const row = link?.closest<HTMLElement>(".ef-rec-event-block");
     const id = row?.dataset.eventId;
-    if (row && id) lastPosition = {owner, key:location.key, id, count:data.events.length,
-      top:row.getBoundingClientRect().top, expanded:expandedId === id};
+    if (row && id) lastPosition = {owner, key:location.key, search:location.search, id, count:data.events.length,
+      top:row.getBoundingClientRect().top, expanded:expandedId === id,
+      workPath:href && ordinaryWorkPath.test(href) ? href : undefined};
   }
 
   const groups = useMemo(() => groupRecordEventsByDay(data?.events ?? [], timeZone), [data?.events, timeZone]);
@@ -416,6 +427,10 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
   onToggle: () => void;
 }) {
   const location=useLocation();
+  const linkState = (link: RecordLink) => ({
+    ...link.state, returnTo:location.pathname+location.search,
+    ...(link.kind === "workflow" && ordinaryWorkPath.test(link.to) ? {recordKey:location.key} : {}),
+  });
   const meta = recordMetaParts(event);
   const isEvaluation = event.type === "evaluation";
   const primary = event.links[0];
@@ -437,7 +452,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
         ? <button type="button" className="ef-rec-view" aria-expanded={expanded} aria-controls={expandId} onClick={onToggle}>
           {isEvaluation?"查看":"选择章节"}</button>
         : primary
-          ? <Link className="ef-rec-view" to={primary.to} state={{...primary.state,returnTo:location.pathname+location.search}}>查看</Link>
+          ? <Link className="ef-rec-view" to={primary.to} state={linkState(primary)}>查看</Link>
           : <span className="ef-rec-view ef-rec-view--disabled" aria-disabled="true">查看</span>}
     </div>
     {!isEvaluation && positions.length>0 && (choose?expanded:!primary?.coursePosition) &&
@@ -456,7 +471,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
       </ul> : null}
       {!event.feedback?.summary && !event.feedback?.comment && !event.feedback?.items.length ? <p>本次评价没有附带文字依据，可打开实践任务查看完整结果。</p> : null}
       {event.links.length ? <div className="ef-rec-expand-actions">
-        {event.links.map((link) => <Link key={`${link.kind}:${link.to}`} to={link.to} state={{...link.state,returnTo:location.pathname+location.search}}>
+        {event.links.map((link) => <Link key={`${link.kind}:${link.to}`} to={link.to} state={linkState(link)}>
           {isEvaluation && link.kind === "practice" ? "查看评价" : link.label}
           <ChevronRight size={12} aria-hidden="true" />
         </Link>)}

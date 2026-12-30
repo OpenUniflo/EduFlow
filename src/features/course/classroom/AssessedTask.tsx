@@ -23,7 +23,8 @@ import { browserWorkflow } from "@/shared/browser/release";
 import { cloudWorkflowDisabledMessage } from "@/features/workflow/repository/v2/WorkflowApiV2";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { receiptUrl } from "./receiptLinks";
-import { loadStudentWorks, studentWorkMeta } from "./studentWorks";
+import { studentWorkMeta } from "./studentWorks";
+import { WorkChoices } from "../practice/WorkChoices";
 import { Modal } from "./RatingStudio";
 import { TaskLink, linkWork } from "./TaskLink";
 import {RunSummary} from "./FrozenRunViewer";
@@ -39,7 +40,6 @@ import {
 } from "./taskReview";
 import { statusText } from "./client";
 import { sameInput, type PracticeDelivery, type PracticeCase } from "./model";
-import type { WorkflowSummaryV2 } from "@/features/workflow/domain/v2/types";
 
 export function AssessedTask({
   owner,
@@ -70,7 +70,7 @@ export function AssessedTask({
   const [request, signal] = useState<string>();
   const [error, fail] = useState("");
   const [loading, lock] = useState("");
-  const [works, pick] = useState<WorkflowSummaryV2[]>();
+  const [workApi, pick] = useState<ReturnType<typeof browserApi>>();
   const stopAfterCase = useRef(false);
   const [detail, report] = useState<string>();
   const [history, inspect] = useState(false);
@@ -320,7 +320,7 @@ export function AssessedTask({
             }}>运行</button>
         </div>
       </WorkflowDialog>}
-      {works && (
+      {workApi && (
         <Modal title="选择我的工作流" close={() => pick(undefined)}>
           <small>更换后按所选作品的执行版本汇总。历史结果将保留。</small>
           {task.starter && (
@@ -337,18 +337,20 @@ export function AssessedTask({
               使用教师预设副本
             </button>
           )}
-          {works.map((w) => (
-            <button
-              key={w.workflowId}
-              className="rf-option"
-              disabled={pending}
-              onClick={() => void select(w.workflowId)}
-            >
-              {w.name}
-              <small>{studentWorkMeta(w)}</small>
-            </button>
-          ))}
-          {!works.length && <button onClick={() => nav("/works")}>前往作品库创建工作流</button>}
+          <WorkChoices api={workApi} source="portfolio"
+            empty={<button onClick={() => nav("/works")}>前往作品库创建工作流</button>}>
+            {works => works.map((w) => (
+              <button
+                key={w.workflowId}
+                className="rf-option"
+                disabled={pending}
+                onClick={() => void select(w.workflowId)}
+              >
+                {w.name}
+                <small>{studentWorkMeta(w)}</small>
+              </button>
+            ))}
+          </WorkChoices>
           {message}
         </Modal>
       )}
@@ -498,7 +500,7 @@ export function AssessedTask({
          {!browserWorkflow && task.cases.length > 0 && <p role="status">{cloudWorkflowDisabledMessage}</p>}
          <AssessedBody canRun={canRun} setup={work?.pending} task={task} recent={recent} blocked={blocked} preset={wid===d.id} hasWork={!!wid}
            workName={work?work.definition.name+" v"+work.definition.revision:progress?"请选择兼容的工作流":"读取作品中…"}
-           onChoose={()=>void busy("读取作品", async () => pick((await loadStudentWorks(browserApi())).items))}
+           onChoose={()=>void busy("读取作品", async () => pick(browserApi()))}
             edit={edit} all={all} run={c=>void prepare([c])} report={report}
             stateFor={c=>pending&&sample?.id===c.id?"运行中":progress?.lastFailure?.workflowId===wid&&progress?.lastFailure?.digest===work?.digest&&progress?.lastFailure?.caseId===c.id?(progress.lastFailure.status==="cancelled"?"已取消":"运行失败"):!recent.some(a=>a.caseId===c.id)&&historyRows.some(a=>a.caseId===c.id&&a.document.definition.workflowId===wid)?"旧版本结果":undefined}/>
           {d.latest && (

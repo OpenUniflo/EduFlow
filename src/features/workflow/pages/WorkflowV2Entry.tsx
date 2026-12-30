@@ -3,17 +3,19 @@ import type { SyncConflict } from "../browser/browserDraftSync";
 import { BrowserWorkflowApi } from "../browser/BrowserWorkflowApi";
 import { peekWorkflowSessionRecovery } from "../editor/v2/workflowSessionRecovery";
 import { ApiRequestError } from "@/shared/api/apiClient";
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { workflowErrorMessage } from "../repository/v2/WorkflowApiV2";
 import { workflowApiV2 } from "../application/v2/useWorkflowV2Controller";
 import type { JsonValue, WorkflowDocumentV2, WorkflowEditorFocus, WorkflowLaunchContext } from "../domain/v2/types";
 import { WorkflowCreateDialog } from "./WorkflowCreateDialog";
 import { LiveWorkflowEditor } from "../editor/v2/LiveWorkflowEditor";
 import type { AssistantProposalPreview } from "../editor/v2/assistantProposalPreview";
+import { WorkflowWorkspace } from "../editor/v2/WorkflowWorkspace";
 import { LoadingCard } from "../editor/v2/LoadingCard";
 import "../editor/v2/workflowV2.css";
 
-export function WorkflowV2Route({ verifyInputs, practice, workflowId, ownerId, navigation, onBack, onOpen, onAssignmentRun, assignmentRunLabel, assignmentResources, trialInput, launchContext, assistantProposal, focus }: { verifyInputs?:()=>Promise<void>; practice?:import("../editor/v2/LiveWorkflowEditor").PracticeControls; workflowId: string; ownerId: string; navigation: ReactNode; onBack: () => void; onOpen: (id: string) => void; onAssignmentRun?: (runId: string) => void; assignmentRunLabel?:string; assignmentResources?:(runId:string)=>ReactNode; trialInput?:JsonValue; launchContext?: WorkflowLaunchContext; assistantProposal?: AssistantProposalPreview; focus?: WorkflowEditorFocus }) {
+export function WorkflowV2Route({ verifyInputs, practice, workflowId, ownerId, navigation, backLabel, onBack, onOpen, onAssignmentRun, assignmentRunLabel, assignmentResources, trialInput, launchContext, assistantProposal, focus }: { verifyInputs?:()=>Promise<void>; practice?:import("../editor/v2/LiveWorkflowEditor").PracticeControls; workflowId: string; ownerId: string; navigation: ReactNode; backLabel?: string; onBack: () => void; onOpen: (id: string) => void; onAssignmentRun?: (runId: string) => void; assignmentRunLabel?:string; assignmentResources?:(runId:string)=>ReactNode; trialInput?:JsonValue; launchContext?: WorkflowLaunchContext; assistantProposal?: AssistantProposalPreview; focus?: WorkflowEditorFocus }) {
+  const workspace = useContext(WorkflowWorkspace);
   const [document, setDocument] = useState<WorkflowDocumentV2 | null>(null);
   const [template, setTemplate] = useState<{workflowId:string;name:string;description:string}|null>(null);
   const [error, setError] = useState("");
@@ -46,6 +48,8 @@ export function WorkflowV2Route({ verifyInputs, practice, workflowId, ownerId, n
       }}/></main>;
   }
   if(template)return <main className="wf-v2-loading">{navigation}<WorkflowCreateDialog initialTemplate={template} courseLaunch onClose={onBack} onCreated={id=>{setTemplate(null);if(id===workflowId)setRetry(value=>value+1);else onOpen(id);}}/></main>;
-  if (document) return <LiveWorkflowEditor syncWarning={syncWarning} verifyInputs={verifyInputs} practice={practice} key={`${ownerId}:${document.definition.workflowId}`} ownerId={ownerId} initial={document} trialInput={trialInput} initialFocus={focus} navigation={navigation} launchContext={launchContext} assistantProposal={assistantProposal} onBack={onBack} onOpen={onOpen} onAssignmentRun={onAssignmentRun} assignmentRunLabel={assignmentRunLabel} assignmentResources={assignmentResources} />;
-  return <main className="wf-v2-loading">{navigation}{error ? <section className="wf-loading-error"><h1>工作流暂时无法打开</h1><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>重新加载</button><button onClick={onBack}>{launchContext ? "返回实践任务" : "返回工作流库"}</button></section> : <LoadingCard/>}</main>;
+  if (document) return <WorkflowWorkspace.Provider value={backLabel ? {...workspace, back:backLabel} : workspace}>
+    <LiveWorkflowEditor syncWarning={syncWarning} verifyInputs={verifyInputs} practice={practice} key={`${ownerId}:${document.definition.workflowId}`} ownerId={ownerId} initial={document} trialInput={trialInput} initialFocus={focus} navigation={navigation} launchContext={launchContext} assistantProposal={assistantProposal} onBack={onBack} onOpen={onOpen} onAssignmentRun={onAssignmentRun} assignmentRunLabel={assignmentRunLabel} assignmentResources={assignmentResources} />
+  </WorkflowWorkspace.Provider>;
+  return <main className="wf-v2-loading">{navigation}{error ? <section className="wf-loading-error"><h1>工作流暂时无法打开</h1><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>重新加载</button><button onClick={onBack}>{backLabel ?? (launchContext ? "返回实践任务" : "返回工作流库")}</button></section> : <LoadingCard/>}</main>;
 }

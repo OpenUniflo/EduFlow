@@ -410,15 +410,21 @@ export default function App() {
   const review = workQuery.get("review") === "1";
   const launchActionRun = workQuery.get("actionRunId");
   const practicePoint = location.state?.practiceReturnPoint;
+  const recordReturn = !assignmentContext && !submissionId && !review && typeof location.state?.returnTo === "string"
+    && /^\/records\/?(?:[?#]|$)/.test(location.state.returnTo) ? location.state.returnTo : undefined;
   const libraryReturn = atlasEnabled && typeof practicePoint==="string" && practicePoint
     ? "/archive?"+new URLSearchParams({focus:"knowledge:"+practicePoint})
-    : typeof location.state?.workflowLibraryReturn === "string" && /^\/works(?:\?|$)/.test(location.state.workflowLibraryReturn) ? location.state.workflowLibraryReturn : "/works";
+    : typeof location.state?.workflowLibraryReturn === "string" && /^\/works(?:\?|$)/.test(location.state.workflowLibraryReturn) ? location.state.workflowLibraryReturn : recordReturn ?? "/works";
+  const fromRecords = recordReturn !== undefined && libraryReturn === recordReturn;
+  const recordKey = fromRecords && typeof location.state?.recordKey === "string" ? location.state.recordKey : undefined;
   const workEditor = routeWorkflowId && session
     ? <WorkflowV2Route
       key={JSON.stringify([session.userId, routeWorkflowId, assignmentContext?.courseId, assignmentContext?.assignmentId, assignmentContext?.courseRevision, assignmentContext?.actionRunId])}
       ownerId={session.userId} workflowId={routeWorkflowId} navigation={null} focus={workflowFocus}
-      onBack={() => navigate(assignmentContext ? workflowAssignmentUrl(assignmentContext, launchActionRun) : libraryReturn)}
-      onOpen={(id) => navigate(`/works/${id}`, { state: { workflowLibraryReturn: libraryReturn } })}
+      backLabel={fromRecords ? "返回记录" : undefined}
+      onBack={() => navigate(assignmentContext ? workflowAssignmentUrl(assignmentContext, launchActionRun) : libraryReturn,
+        recordKey ? {state:{recordKey}} : undefined)}
+      onOpen={(id) => navigate(`/works/${id}`, { state: fromRecords ? {returnTo: recordReturn, recordKey} : { workflowLibraryReturn: libraryReturn } })}
       onAssignmentRun={assignmentContext ? runId => navigate(workflowAssignmentUrl(assignmentContext, launchActionRun, runId)) : undefined}
       launchContext={assignmentContext ?? undefined} assistantProposal={applicationServices.preview?.assistantProposal ?? undefined}
     />

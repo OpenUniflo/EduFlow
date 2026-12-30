@@ -721,13 +721,10 @@ body:has(.cw-class-course, .cw-page, .cw-course, .rf-task) {
 .cw-submission-actions button { min-height:28px; background:transparent; border:0; color:var(--brand-ink); font-size:var(--fs-13); }
 .cw-danger { color:var(--danger) !important; }
 .cw-work-picker { width:min(680px,100%); }
-.cw-work-search { display:grid; gap:6px; margin:12px 0; font-size:var(--fs-13); }
-.cw-work-search input { width:100%; }
+.cw-work-picker > .ef-practice-work-search { margin-block: var(--sp-12); }
 .cw-work-list li > span { display:grid; gap:2px; min-width:0; }
 .cw-work-list li strong { overflow-wrap:anywhere; }
 .cw-work-list li.is-current { border-color:var(--brand); background:var(--brand-soft); }
-.cw-work-pagination { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; }
-.cw-work-pagination small { color:var(--muted); }
 
 .ct-classes .cw-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}
 .ct-classes .cw-grid .cw-class{display:grid;align-items:center;grid-template-columns:auto 1fr;gap:7px 14px;white-space:normal;text-align:left;padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-16);box-shadow:var(--sh-1)}

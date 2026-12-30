@@ -1042,6 +1042,21 @@
   margin-top: 2px;
 }
 
+.ef-practice-work-search .ef-ui-field .ef-ui-input {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ef-practice-work-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+  color: var(--muted);
+}
+
 .ef-practice-work-results {
   display: flex;
   min-height: 0;
