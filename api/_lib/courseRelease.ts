@@ -1,3 +1,4 @@
+import {curriculumOrderErrors} from "../../src/features/course/curriculum/curriculumOrdering.js";
 import {arrangedPracticeIds} from "../../src/features/course/authoring/editionPractice.js";
 import {namedCourseAuthor} from "./courseAuthoringScope.js";
 import {requireDraftFormat} from "./courseDraftWrite.js";
@@ -129,6 +130,8 @@ export async function prepareCourseRelease(db: DB, actor: string, courseId: stri
     (n) => covered.includes(n.id) && (platform || n.id.startsWith("draft-")),
   );
   const preview = planCPreview();
+  if (preview && curriculumOrderErrors(runtime).length)
+    throw new ApiError(422,"invalid_positions","请使用非负整数排序。章节序号和课时序号各自在全课内不能重复，同一课时内的学习点序号不能重复。");
   const {assigned,pending}=practiceScope(runtime);
   if(platform) {
     const privateTask=runtime.assignments.find(task=>assigned.has(task.id) && task.mode==="workflow" &&

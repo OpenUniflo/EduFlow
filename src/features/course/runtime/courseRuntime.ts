@@ -11,7 +11,7 @@ import type {
   CurriculumLesson, CurriculumSequence, FinalProject, FinalProjectOutcomeComposition, Material, MaterialKnowledgeCoverage, UserAssignmentState, UserCourseState
 } from "@/features/course/types";
 import { defaultCourseUnlockPolicy, type CourseUnlockPolicy } from "./courseUnlockPolicy";
-import { compareCourseCurriculumContexts, compareCourseKnowledgeOrder, selectPrimaryCurriculumCoverage } from "../curriculum/curriculumOrdering";
+import { compareCourseCurriculumContexts, compareCourseKnowledgeOrder, selectPrimaryCurriculumCoverage, curriculumOrderErrors, validateNonNegativeIntegerOrder, validateUniqueOrders } from "../curriculum/curriculumOrdering";
 import { sortAssignments } from "../../material/materialOrdering";
 import { MATERIAL_COVERAGE_ROLE_PRIORITY } from "../../material/materialCoverageOrdering";
 import { chapterDisplayNumbers } from "@/shared/learning/chapterNumbering";
@@ -60,14 +60,6 @@ function groupBy<T>(items: T[], key: (item: T) => string) {
   const grouped = new Map<string, T[]>();
   items.forEach((item) => grouped.set(key(item), [...(grouped.get(key(item)) ?? []), item]));
   return grouped;
-}
-
-function validateNonNegativeIntegerOrder(errors: string[], entity: string, id: string, order: number) {
-  if (!Number.isInteger(order) || order < 0) errors.push(`${entity} ${id} has invalid order`);
-}
-
-function validateUniqueOrders<T>(errors: string[], items: readonly T[], order: (item: T) => number, label: string) {
-  if (new Set(items.map(order)).size !== items.length) errors.push(`${label} orders must be unique`);
 }
 
 /** Validates owned data and references without requiring a learner-usable route. */
@@ -127,22 +119,17 @@ export function validateCourseIntegrity(runtime: CourseRuntimeData, knowledgeRep
 
   runtime.chapters.forEach((chapter) => {
     if (chapter.courseId !== runtime.course.id) errors.push(`Chapter ${chapter.id} belongs to another Course`);
-    validateNonNegativeIntegerOrder(errors, "Chapter", chapter.id, chapter.order);
   });
-  validateUniqueOrders(errors, runtime.chapters, (chapter) => chapter.order, "Chapter");
   runtime.lessons.forEach((lesson) => {
     if (lesson.courseId !== runtime.course.id) errors.push(`Lesson ${lesson.id} belongs to another Course`);
     if (!chapterIds.has(lesson.chapterId)) errors.push(`Lesson ${lesson.id} references unknown Chapter ${lesson.chapterId}`);
-    validateNonNegativeIntegerOrder(errors, "Lesson", lesson.id, lesson.order);
   });
-  validateUniqueOrders(errors, runtime.lessons, (lesson) => lesson.order, "Lesson");
   runtime.curriculumCoverages.forEach((coverage) => {
     if (coverage.courseId !== runtime.course.id) errors.push(`Coverage ${coverage.id} belongs to another Course`);
     if (!lessonIds.has(coverage.lessonId)) errors.push(`Coverage ${coverage.id} references unknown Lesson ${coverage.lessonId}`);
     if (!nodeIds.has(coverage.nodeId)) errors.push(`Coverage ${coverage.id} references unknown or invisible KnowledgeNode ${coverage.nodeId}`);
-    if (!Number.isInteger(coverage.order) || coverage.order < 0) errors.push(`Coverage ${coverage.id} has invalid Lesson order`);
   });
-  groupBy(runtime.curriculumCoverages, (coverage) => coverage.lessonId).forEach((coverages, lessonId) => validateUniqueOrders(errors, coverages, (coverage) => coverage.order, `CurriculumCoverage in Lesson ${lessonId}`));
+  curriculumOrderErrors(runtime).forEach((error) => errors.push(error));
   const sequencePairs = new Set<string>();
   runtime.curriculumSequences.forEach((sequence) => {
     if (sequence.courseId !== runtime.course.id) errors.push(`CurriculumSequence ${sequence.id} belongs to another Course`);

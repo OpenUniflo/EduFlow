@@ -10,6 +10,7 @@ const createServerSupabase = vi.hoisted(() => vi.fn());
 vi.mock("../../api/_lib/supabase.js", () => ({ createUserSupabase, createServerSupabase }));
 
 import { emptyPointMicro, preview, publishedPoint, queryResult, resolvePoint, responseRecorder } from "../fixtures/plan-c/publication";
+import classwork from "../../api/_handlers/classwork";
 import courses from "../../api/_handlers/courses";
 import handler from "../../api/_handlers/course-authoring";
 
@@ -224,16 +225,49 @@ describe("course authoring lifecycle validation", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it("rejects one saved draft with duplicate lesson order across chapters in both class and platform preflight", async () => {
+    vi.stubEnv("EDUFLOW_PLAN_C_PREVIEW", "local");
+    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("VITE_SUPABASE_URL", "http://127.0.0.1:54321");
+    try {
+      const runtime = {
+        ...previewRuntime,
+        chapters: [...previewRuntime.chapters, { id: "second", title: "Second", order: 2 }],
+        lessons: [...previewRuntime.lessons, { id: "next", chapterId: "second", order: 1 }],
+        curriculumCoverages: [
+          { id: "first-position", lessonId: "lesson", nodeId: "knowledge", role: "introduce", order: 0 },
+          { id: "second-position", lessonId: "next", nodeId: "knowledge", role: "reinforce", order: 1 },
+        ],
+      };
+      const db = serverFor({ payload: { state, previewRuntime: runtime } });
+      const rpc = vi.spyOn(db, "rpc");
+      createServerSupabase.mockReturnValue(db);
+      for (const [preflight, query] of [
+        [classwork, { action: "preview", course: "course" }],
+        [courses, { readinessCourseId: "course", draft: "1" }],
+      ] as const) {
+        const report = responseRecorder();
+        await preflight({ method: "GET", query, headers: releaseHeaders() } as unknown as VercelRequest, report.response);
+        expect(report.statusCode()).toBe(422);
+        expect(report.body()).toMatchObject({ error: { code: "invalid_positions" } });
+      }
+      expect(rpc).not.toHaveBeenCalledWith("preview_owned_course_readiness", expect.anything());
+      expect(db.writes).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("allows a route-only saved Draft without targetOutcome to reach the transactional publish RPC", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: [{ revision: "published-1" }], error: null });
-    const routeOnlyPreview = { ...previewRuntime, curriculumCoverages: [{ id: "coverage", lessonId: "lesson", nodeId: "knowledge" }] };
+    const routeOnlyPreview = { ...previewRuntime, curriculumCoverages: [{ id: "coverage", lessonId: "lesson", nodeId: "knowledge", role: "introduce", order: 0 }] };
     createServerSupabase.mockReturnValue(serverFor({ payload: { state, previewRuntime: routeOnlyPreview } }, rpc));
     await publishReviewed(rpc);
   });
 
   it("preserves publishing behavior when targetOutcome is present", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: [{ revision: "published-1" }], error: null });
-    const routeOnlyPreview = { ...previewRuntime, course: { ...previewRuntime.course, targetOutcome: "Optional authoring metadata" }, curriculumCoverages: [{ id: "coverage", lessonId: "lesson", nodeId: "knowledge" }] };
+    const routeOnlyPreview = { ...previewRuntime, course: { ...previewRuntime.course, targetOutcome: "Optional authoring metadata" }, curriculumCoverages: [{ id: "coverage", lessonId: "lesson", nodeId: "knowledge", role: "introduce", order: 0 }] };
     createServerSupabase.mockReturnValue(serverFor({ payload: { state, previewRuntime: routeOnlyPreview } }, rpc));
     await publishReviewed(rpc);
   });
