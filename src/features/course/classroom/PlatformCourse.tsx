@@ -178,7 +178,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
             onClick={()=>{
               if(login())return;
               const target=createMicroLearningNavigation(point.id,{courseId,pathId:path.id,revision:path.revision,returnTo});
-              navigate(target.to,{state:{...target.state,reviewPathId:done?path.id:undefined}});
+              navigate(target.to,{state:{...target.state,returnState:{courseEntry:entry},reviewPathId:done?path.id:undefined}});
             }}>{path.courseId && "本课追加 · "}{path.title} · {path.required?"必修":"选学"} · {done?"已完成":"开始学习"}</button></div>;
         })}/>}/>
     {session && <EduFlowAssistant className="ef-imm-assistant" context={{...coursePresentationContext({

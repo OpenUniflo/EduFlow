@@ -16,6 +16,7 @@ import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRe
 import { ConversationHistory } from "@/features/home/ConversationHistory";
 import { HomeAssistantError, HomeConversation } from "@/features/home/HomeConversation";
 import { MicroHostLayer, MicroHostProvider, useMicroHostController } from "@/features/home/MicroHost";
+import { createMicroLearningNavigation, resolveMicroLearningReturnTarget } from "@/features/learning/micro/microLearning";
 import { formatMicroParam, parseMicroParam, parseMicroView } from "@/features/home/microPresence";
 import { MyPanel } from "@/features/home/MyPanel";
 import { EMPTY_HOME_MAINLINE_CONFIG, type HomeMainlineConfig } from "@/features/home/HomeMainlineConfigRepository";
@@ -385,7 +386,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const view = deriveHomeView({ hasLearningRecord, hasConversation });
   useEffect(() => {
     if (!microParam) { resolvedMicroParam.current = null; return; }
-    if (resolvedMicroParam.current === microParam) return;
     const input = parseMicroParam(microParam);
     if (!input) return;
     const path = applicationServices.microLearningRepository.getPath(input.knowledgeId, {
@@ -393,7 +393,17 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       pathId: input.pathId,
       ...(input.courseId ? { courseId: input.courseId } : {})
     });
-    if (!path) return;
+    const origin = location.state?.microAddress === microParam ? location.state : undefined;
+    if (origin?.microRevision && String(path?.revision) !== origin.microRevision) {
+      // A minimized published path must still resolve to the issued version.
+      const target = createMicroLearningNavigation(input.knowledgeId, {
+        courseId:input.courseId, pathId:input.pathId, revision:Number(origin.microRevision),
+        standalone:!input.courseId, returnTo:resolveMicroLearningReturnTarget(origin,input.courseId)
+      });
+      navigate(target.to, { replace:true, state:origin });
+      return;
+    }
+    if (!path || resolvedMicroParam.current === microParam) return;
     // Resolve an inline address against the loaded conversation before moving the runner.
     const view = parseMicroView(searchParams.get("view")) ?? "inline";
     if (view === "inline" && (assistant.loading || (sessionParam && sessionParam !== assistant.activeSessionId && !assistant.error))) return;
@@ -418,7 +428,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     const observer = new MutationObserver(() => { if (restore()) observer.disconnect(); });
     observer.observe(document.querySelector(".ef-home") ?? document.body, {childList: true, subtree: true});
     return () => observer.disconnect();
-  }, [microParam, revision, searchParams, setSearchParams, microHost.open, assistant.loading, assistant.activeSessionId, assistant.error, sessionParam, assistant.chatMessages]);
+  }, [microParam, location.state, navigate, revision, searchParams, setSearchParams, microHost.open, assistant.loading, assistant.activeSessionId, assistant.error, sessionParam, assistant.chatMessages]);
 
   // One address for the one running instance: form and path are shareable, and
   // an immersive reload restores the dialog. Closed removes the address.
@@ -446,8 +456,9 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     // clears it once the address is actually gone.
     const nextMicro = next.get("micro");
     if (nextMicro) resolvedMicroParam.current = nextMicro;
-    setSearchParams(next, { replace: true });
-  }, [microHost.presence, searchParams, setSearchParams]);
+    const state = nextMicro && nextMicro === location.state?.microAddress ? location.state : undefined;
+    setSearchParams(next, { replace: true, state });
+  }, [location.state, microHost.presence, searchParams, setSearchParams]);
 
   // The side Micro is one panel kind in the same history stack as My, the
   // route and a task. MicroHost still owns its presence; this effect only keeps

@@ -3,10 +3,11 @@ import { MicroCompletionActions } from "@/features/learning/micro/MicroCompletio
 import type { ActivityChoice } from "@/features/learning/micro/useActivityOffer";
 import { BookOpen, Maximize2, PanelRight, Play, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { formatMicroParam } from "./microPresence";
 import { applicationServices, refreshLearnerState } from "@/app/services/applicationServices";
 import type { MockSession } from "@/features/auth/types";
-import { microStepPosition, microStepPositionLabel, nextMicroReviewStep, previousMicroReviewStep, resolveDisplayedMicroStep, resolveMicroResumeStep, type MicroLearningPath } from "@/features/learning/micro/microLearning";
+import { resolveMicroLearningReturnTarget, microStepPosition, microStepPositionLabel, nextMicroReviewStep, previousMicroReviewStep, resolveDisplayedMicroStep, resolveMicroResumeStep, type MicroLearningPath } from "@/features/learning/micro/microLearning";
 import { resolveMicroCompletionContext, resolveMicroCompletionPrimary } from "@/features/learning/micro/microCompletionContext";
 import { MicroStepPanel } from "@/features/learning/micro/MicroLearningExperience";
 import { MicroUnitRail } from "@/features/learning/micro/MicroUnitRail";
@@ -42,7 +43,14 @@ export type InlineMicroProps = {
  */
 export function InlineMicro({ path, knowledgeId, courseId, session, surface, hideHeader = false, onCompleted, onClose, onContext, formControls, onFormChange, onStepChange, onContentChange }: InlineMicroProps) {
   const location = useLocation();
-  const returnTo = location.pathname + location.search + location.hash;
+  const navigate = useNavigate();
+  const here = location.pathname + location.search + location.hash;
+  const origin = location.state?.microAddress === formatMicroParam({knowledgeId, pathId:path.id, courseId}) ? location.state : undefined;
+  const returnTo = origin?.returnTo ? resolveMicroLearningReturnTarget(origin, courseId) : here;
+  const close = () => {
+    onClose?.();
+    if (origin?.returnTo === returnTo && returnTo !== here) navigate(returnTo, {replace:true, state:origin.returnState});
+  };
   const launched = location.state?.activityChoice as ActivityChoice | undefined;
   const choice=launched?.pathId===path.id ? launched : undefined;
   const [revision, setRevision] = useState(0);
@@ -171,7 +179,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
 
   const titleTools = <div className="ef-home-micro-tools">
     {formControls}
-    {onClose ? <button type="button" className="ef-home-icon" onClick={onClose} aria-label="关闭小练习，进度保留" title="关闭，进度保留"><X size={15} aria-hidden="true" /></button> : null}
+    {onClose ? <button type="button" className="ef-home-icon" onClick={close} aria-label="关闭小练习，进度保留" title="关闭，进度保留"><X size={15} aria-hidden="true" /></button> : null}
   </div>;
   const inlineFormActions = !panel && onFormChange ? <span className="ef-micro-inline-actions">
     <button type="button" className="ef-home-icon" onClick={() => onFormChange("side")} aria-label="切换到侧边" title="切换到侧边"><PanelRight size={15} aria-hidden="true" /></button>

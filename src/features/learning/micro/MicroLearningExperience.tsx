@@ -6,6 +6,7 @@ import { useStepObservation } from "./useStepObservation";
 import { classMicroReturn, resolveMicroCompletionContext, resolveMicroCompletionPrimary } from "./microCompletionContext";
 import { apiRequest } from "@/shared/api/apiClient";
 import type { ActionRun } from "@/features/actions/model";
+import { formatMicroParam } from "@/features/home/microPresence";
 import { buildMaterialDeepLink, resolveKnowledgeMaterialEntries } from "@/features/material/materialNavigation";
 import { MicroBody } from "./MicroBody";
 import { mechanismFeedback, mechanismMessage } from "@/shared/learning/microMechanisms";
@@ -140,6 +141,8 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const sourceTarget=resolveMicroLearningReturnTarget(location.state,courseId);
   const classReturn=classMicroReturn(sourceTarget,classRequested || path?.classEdition);
   const returnTarget=classReturn?.href ?? sourceTarget;
+  const returnState=location.state?.returnTo===returnTarget ? location.state.returnState : undefined;
+  const exit=()=>navigate(returnTarget,{state:returnState});
   const progress=path&&!actionRunId?repository.getPathProgress(path.id):undefined;
   const actionReady = !actionRunId || Boolean(actionProgress);
   const [startAttempt, setStartAttempt] = useState(0);
@@ -190,15 +193,15 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     finally { setBusy(false); }
   },[courseId,classScope,path,repository,session,recommendationDecisionId,actionRunId,choice?.eventId,actionScope]);
   if(classRequested && !path)return <MicroShellFallback title={classLoading?"正在核对班级发放…":"班级小练习不可用"}
-    body={classLoading?"正在读取指定版本。":"请返回原班级课程，重新选择获准的发放版本并核对前置学习要求。"} onBack={()=>navigate(returnTarget)}/>;
-  if(actionRunId&&!path)return <MicroShellFallback title="无法继续本次行动" body="这份小练习与当前行动不匹配，请返回行动核对。" onBack={()=>navigate(returnTarget)}/>;
-  if(actionRunId&&!actionProgress)return <MicroShellFallback title={actionError?'无法继续本次行动':'正在读取本次行动…'} body={actionError||'正在核对执行资源和起点能力。'} onBack={()=>navigate(returnTarget)}/>;
-  if(!path&&(standalone || pinnedRevision!==null || courseId && repository.issuedPoint?.(courseId,knowledgeId)))return <MicroShellFallback title="小练习版本不可用" body="请返回学习点，核对当前可学习的版本。" onBack={()=>navigate(returnTarget)}/>;
-  if(!path&&pathCandidates.length>1)return <MicroShellFallback title="选择一个小练习" body={`这个学习点有 ${pathCandidates.length} 份已发布的小练习，请选择一份继续。`} note="请选择一份小练习；选择前不会记录进度。" onBack={()=>navigate(returnTarget)}>
+    body={classLoading?"正在读取指定版本。":"请返回原班级课程，重新选择获准的发放版本并核对前置学习要求。"} onBack={exit}/>;
+  if(actionRunId&&!path)return <MicroShellFallback title="无法继续本次行动" body="这份小练习与当前行动不匹配，请返回行动核对。" onBack={exit}/>;
+  if(actionRunId&&!actionProgress)return <MicroShellFallback title={actionError?'无法继续本次行动':'正在读取本次行动…'} body={actionError||'正在核对执行资源和起点能力。'} onBack={exit}/>;
+  if(!path&&(standalone || pinnedRevision!==null || courseId && repository.issuedPoint?.(courseId,knowledgeId)))return <MicroShellFallback title="小练习版本不可用" body="请返回学习点，核对当前可学习的版本。" onBack={exit}/>;
+  if(!path&&pathCandidates.length>1)return <MicroShellFallback title="选择一个小练习" body={`这个学习点有 ${pathCandidates.length} 份已发布的小练习，请选择一份继续。`} note="请选择一份小练习；选择前不会记录进度。" onBack={exit}>
     <div className="micro-unsupported-choices">{pathCandidates.map(candidate=><button key={candidate.id} type="button" className="atlas-secondary" onClick={()=>navigate(`/learn/micro/${encodeURIComponent(knowledgeId)}?pathId=${encodeURIComponent(candidate.id)}${candidate.courseId?`&courseId=${encodeURIComponent(candidate.courseId)}`:""}`)}><span>{candidate.title}<small>{candidate.courseId?applicationServices.courseRepository.getCourse(candidate.courseId)?.course.title??"课程小练习":"小练习"} · 约 {candidate.estimatedMinutes} 分钟</small></span><ArrowRight size={15}/></button>)}</div>
   </MicroShellFallback>;
-  if(!path)return <MicroShellFallback title="该知识暂不支持小练习" body="当前还没有已发布的 MicroLearningPath。你仍然可以返回来源，或继续查看关联课件。" onBack={()=>navigate(returnTarget)}/>;
-  if(!unit||!step||!formalUnit||!formalStep)return <MicroShellFallback title="该小练习内容尚未完整发布" body="这条学习内容还没有完整发布。" onBack={()=>navigate(returnTarget)}/>;
+  if(!path)return <MicroShellFallback title="该知识暂不支持小练习" body="当前还没有已发布的 MicroLearningPath。你仍然可以返回来源，或继续查看关联课件。" onBack={exit}/>;
+  if(!unit||!step||!formalUnit||!formalStep)return <MicroShellFallback title="该小练习内容尚未完整发布" body="这条学习内容还没有完整发布。" onBack={exit}/>;
   const total=path.units.reduce((sum,item)=>sum+item.steps.length,0);
   const formalCompleted=actionRunId?Boolean(actionProgress?.complete):progress?.status==="completed";
   const actionUnits=completedStepIds?new Map(path.units.map(item=>{
@@ -219,10 +222,18 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const previous=previousMicroReviewStep(path,{unitId:unit.id,stepId:step.id});
   const nextReview=()=>{if(!reviewCursor)return;const next=nextMicroReviewStep(path,reviewCursor);setReviewCursor(next&&!((!formalCompleted||pinned)&&next.unitId===formalUnit.id&&next.stepId===formalStep.id)&&!(next.unitId===progress?.currentUnitId&&next.stepId===progress?.currentStepId&&!formalCompleted)?next:null);};
   const courseTitle=owningCourse?.course.title;
-  const minimize=()=>navigate(`/?micro=${encodeURIComponent(knowledgeId)}:${encodeURIComponent(path.id)}:${encodeURIComponent(courseId??"")}&view=side`,{state:{activityChoice:choice}});
+  // The conversation runner has no class grant or action-run context.
+  const minimize=()=>{
+    const micro=formatMicroParam({knowledgeId,pathId:path.id,courseId});
+    navigate(`/?${new URLSearchParams({micro,view:"side"})}`,{replace:true,state:{
+      microAddress:micro,microRevision:pinnedRevision,activityChoice:choice,recommendationDecisionId,
+      returnTo:location.state?.returnTo===returnTarget ? returnTarget : undefined,returnState
+    }});
+  };
   const shellTools = <>
-    <button type="button" className="ef-micro-icon" onClick={minimize} aria-label="缩小为侧面板" title="缩小为侧面板"><Minimize2 size={16} aria-hidden="true" /></button>
-    <button type="button" className="ef-micro-icon" onClick={() => navigate(returnTarget)} aria-label="退出小练习"><X size={16} aria-hidden="true" /></button>
+    {!classRequested && !path.classEdition && !actionRunId &&
+      <button type="button" className="ef-micro-icon" onClick={minimize} aria-label="缩小为侧面板" title="缩小为侧面板"><Minimize2 size={16} aria-hidden="true" /></button>}
+    <button type="button" className="ef-micro-icon" onClick={exit} aria-label="退出小练习"><X size={16} aria-hidden="true" /></button>
   </>;
   const footerMeta = <div className="ef-micro-foot-progress" aria-label={actionRunId ? `本次行动进度 ${completedCount}/${total}` : `${browserFirstRelease ? "本机" : "正式"}学习进度 ${completedCount}/${total}`}>
     <span className="ef-micro-segments" aria-hidden="true">{path.units.map((item) => {
@@ -240,12 +251,12 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
       <MicroCompletionActions primary={completionPrimary} actions={completionActions} decision={navigationDecision}
         choice={choice} courseId={courseId} returnTo={returnTarget}
         loading={navigationLoading} error={navigationError} onRetry={() => setNavigationAttempt(value => value + 1)} />
-      <div className="micro-completion-footer"><button className="atlas-secondary" onClick={() => navigate(returnTarget)}>{courseId && returnTarget === `/courses/${encodeURIComponent(courseId)}` ? "返回课程" : "返回来源"}<ArrowRight size={15} /></button></div></section> : null}
+      <div className="micro-completion-footer"><button className="atlas-secondary" onClick={exit}>{courseId && returnTarget === `/courses/${encodeURIComponent(courseId)}` ? "返回课程" : "返回来源"}<ArrowRight size={15} /></button></div></section> : null}
     {!showCompleted ? <>
       {materialCourse && readingMaterials.length > 0 && <nav className="micro-source-materials" aria-label="本节阅读资料">
         {readingMaterials.map(entry => <button key={entry.materialId} className="atlas-secondary" onClick={() => navigate(
           buildMaterialDeepLink({ courseId: materialCourse.course.id, materialId: entry.materialId, segmentId: entry.segmentId }),
-          { state: { returnTo: location.pathname + location.search, returnState: { returnTo: returnTarget, microPathId: path.id, activityChoice:choice,recommendationDecisionId } } }
+          { state: { returnTo: location.pathname + location.search, returnState: { returnTo: returnTarget, returnState, microPathId: path.id, activityChoice:choice,recommendationDecisionId } } }
         )}><BookOpen size={15} />阅读《{entry.materialTitle}》</button>)}
       </nav>}
       {!formalCompleted || pinned ? <div hidden={Boolean(reviewCursor)} className="micro-step-slot"><MicroStepPanel classScope={classScope} choiceId={choice?.eventId} contextCourseId={courseId} variant="immersive" footerMount={footerMount} footerMeta={footerMeta} key={`${actionRunId ?? "learning"}:${path.id}:${formalStep.id}`} path={path} unitId={formalUnit.id} step={formalStep} repository={repository} session={session} review={false} active={!reviewCursor} busy={busy} previous={previousMicroReviewStep(path, { unitId: formalUnit.id, stepId: formalStep.id })} onBack={(cursor) => setReviewCursor(cursor)} onNext={() => setPinned(null)} onReturn={() => setReviewCursor(null)} onComplete={(submission, duration,visit) => complete(formalUnit.id, formalStep.id, submission, duration,visit)} /></div> : null}

@@ -15,12 +15,14 @@ export function MicroCompletionActions({ actions, loading, error, onRetry, ...of
   onRetry(): void;
 }) {
   const navigate = useNavigate();
-  const { pathname, search, hash } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
   const returnTo = pathname + search + hash;
   const related = actions.filter(action => action.kind !== "next");
   const origin = {
     returnTo,
-    returnState: returnTo !== offer.returnTo ? { returnTo: offer.returnTo } : undefined
+    returnState: returnTo !== offer.returnTo
+      ? state?.returnTo === offer.returnTo ? state : { returnTo: offer.returnTo }
+      : undefined
   };
   return <>
     {loading
@@ -40,7 +42,7 @@ export function MicroCompletionActions({ actions, loading, error, onRetry, ...of
 }
 
 function MicroCompletionOffer({primary,decision,choice,courseId,returnTo,origin}:CompletionProps & {
-  origin: { returnTo: string; returnState?: {returnTo: string} };
+  origin: { returnTo: string; returnState?: {returnTo: string; returnState?: unknown} };
 }) {
   const navigate=useNavigate();
   const check=choice?.posttest;
@@ -59,7 +61,7 @@ function MicroCompletionOffer({primary,decision,choice,courseId,returnTo,origin}
       navigate(href,{state:origin});
       return;
     }
-    if (href === returnTo && !target) { navigate(href); return; }
+    if (href === returnTo && !target) { navigate(href,{state:origin.returnState?.returnState}); return; }
     navigate(href,{state:{returnTo,microPathId:target,recommendationDecisionId:selected?.decisionId,activityChoice:selected}});
   }
   return <><button type="button" className="atlas-primary micro-completion-next" onClick={()=>void open()}><span>

@@ -355,21 +355,25 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
   }), [acquiredNodeIds, assignmentKnowledge, capabilityModel, capabilitySupports, courseLayout?.edges, courseNodes, effectiveSelection, knowledgeAssignments, routeOrder]);
 
   const openLogin = useCallback(() => navigate("/login", { state: authGateState(location) }), [location, navigate]);
+  const courseOrigin = useMemo(() => ({
+    returnTo: location.pathname + location.search + location.hash,
+    returnState: { courseEntry: resolveCourseEntry(location.state, courseId) }
+  }), [location, courseId]);
   const launchMicro = useCallback(async (node: CourseSkillTreeNode) => {
     if (classroom) return;
     if (!session) { openLogin(); return; }
     if (!runtime || node.status === "locked") return;
     const micro = microLearningProvider?.getLesson(node.id, { courseId: runtime.course.id }) ?? microLearningProvider?.getLesson(node.id);
     if (!micro) return;
-    const target = createMicroLearningNavigation(node.id, { courseId: runtime.course.id, returnTo: `${location.pathname}${location.search}` });
-    navigate(target.to, { state: target.state });
-  }, [classroom, courseId, location.pathname, location.search, microLearningProvider, navigate, openLogin, runtime, session]);
+    const target = createMicroLearningNavigation(node.id, { courseId: runtime.course.id, returnTo: courseOrigin.returnTo });
+    navigate(target.to, { state: { ...target.state, returnState: courseOrigin.returnState } });
+  }, [classroom, courseOrigin, microLearningProvider, navigate, openLogin, runtime, session]);
   const launchAssignment = useCallback(async (assignment: CourseAssignment) => {
     if (classroom) { classroom.openTask(assignment.id); return; }
     if (!session) { openLogin(); return; }
     if (!runtime) return;
-    navigate(`/courses/${runtime.course.id}/assignments/${assignment.id}`, { state: { returnTo: `${location.pathname}${location.search}` } });
-  }, [classroom, navigate, openLogin, runtime, session]);
+    navigate(`/courses/${runtime.course.id}/assignments/${assignment.id}`, { state: courseOrigin });
+  }, [classroom, courseOrigin, navigate, openLogin, runtime, session]);
   const launchMaterial = useCallback(async (materialId: string, node: CourseSkillTreeNode) => {
     if (classroom) return;
     if (!session) { openLogin(); return; }
@@ -377,12 +381,10 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     const segmentId = node.materialContexts.find((context) => context.materialId === materialId)?.primarySegmentId ?? userCourseState?.materialStates[materialId]?.recentSegmentId;
     setReadingError("");
     const to = buildMaterialDeepLink({ courseId: runtime.course.id, materialId, segmentId, edition: coursePreviewEnabled ? runtime.revision : undefined });
-    const origin = { returnTo: location.pathname + location.search + location.hash,
-      returnState: { courseEntry: resolveCourseEntry(location.state, runtime.course.id) } };
-    if (node.status === "locked") navigate(to, { state: origin });
+    if (node.status === "locked") navigate(to, { state: courseOrigin });
     else await launch({ courseId: runtime.course.id, materialId, nodeId: node.id, revision: runtime.revision, segmentId,
-      to, ...origin, onError: error => setReadingError(readingFailure(error, "open").message) });
-  }, [classroom, launch, location, navigate, openLogin, runtime, session, userCourseState]);
+      to, ...courseOrigin, onError: error => setReadingError(readingFailure(error, "open").message) });
+  }, [classroom, courseOrigin, launch, navigate, openLogin, runtime, session, userCourseState]);
 
   const startKnowledge = useCallback((node: CourseSkillTreeNode) => {
     if (!session) { openLogin(); return; }
