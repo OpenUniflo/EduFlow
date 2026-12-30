@@ -1,3 +1,4 @@
+import { practiceOutcomeStatus } from "../../src/shared/learning/assignmentCompletion.js";
 import {outputContractSchema,submissionReferences} from "../../src/features/course/learningPoints/outputContract.js";
 import {checkOutputUse,requireInputs,submittedBindings} from "./outputOperation.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
@@ -112,7 +113,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
       // A lost reply may be recovered after reissue. Do not treat that read
       // as a submission or an evaluation request against the replacement task.
       if(historyOnly)return {historyOnly:true,status:"history_only",duplicate:true,attemptId:saved.id,resultId:persisted.id};
-      return { status: persisted.outcome === 'passed' ? 'accepted' : persisted.outcome === 'failed' ? 'needs_revision' : 'submitted', accepted: persisted.outcome === 'passed', attemptId: saved.id, attemptNumber:saved.attempt_number,submittedAt:saved.submitted_at,evaluatedAt:persisted.evaluated_at,evaluatorKind:persisted.evaluator_kind, resultId: persisted.id, outcome: persisted.outcome, duplicate: true, feedback: persisted.feedback, ...(saved.response?.kind === "workflow" ? { response: saved.response } : {}) };
+      return { status: practiceOutcomeStatus(persisted.outcome) ?? 'submitted', accepted: persisted.outcome === 'passed', attemptId: saved.id, attemptNumber:saved.attempt_number,submittedAt:saved.submitted_at,evaluatedAt:persisted.evaluated_at,evaluatorKind:persisted.evaluator_kind, resultId: persisted.id, outcome: persisted.outcome, duplicate: true, feedback: persisted.feedback, ...(saved.response?.kind === "workflow" ? { response: saved.response } : {}) };
     }
   }
   const edition=await learnerEdition(client,actor,body.courseId);
@@ -334,7 +335,7 @@ export async function executePractice(client:SupabaseClient,actor:string,body:Co
   const attempt=dataOrThrow(attemptRow.data as Row|null,attemptRow.error,"Submission receipt clock");
   const persisted = dataOrThrow(persistedResult.data as Row | null, persistedResult.error, "Persisted PerformanceResult lookup");
   const outcome = text(persisted,"outcome");
-  return { status: outcome === "passed" ? "accepted" : outcome === "failed" ? "needs_revision" : "submitted", accepted: outcome === "passed", attemptId: text(result, "attempt_id"), attemptNumber:attempt.attempt_number,submittedAt:attempt.submitted_at,evaluatedAt:persisted.evaluated_at, resultId: text(result, "result_id"), outcome, evaluatorKind: text(persisted,"evaluator_kind"), duplicate: Boolean(result.duplicate), feedback: persisted.feedback, ...(persistedSubmission.kind === "workflow" ? { response: persistedSubmission } : {}) };
+  return { status: practiceOutcomeStatus(outcome) ?? "submitted", accepted: outcome === "passed", attemptId: text(result, "attempt_id"), attemptNumber:attempt.attempt_number,submittedAt:attempt.submitted_at,evaluatedAt:persisted.evaluated_at, resultId: text(result, "result_id"), outcome, evaluatorKind: text(persisted,"evaluator_kind"), duplicate: Boolean(result.duplicate), feedback: persisted.feedback, ...(persistedSubmission.kind === "workflow" ? { response: persistedSubmission } : {}) };
 }
 
 /** A withdrawal always names an owned receipt. Never guess the latest task. */

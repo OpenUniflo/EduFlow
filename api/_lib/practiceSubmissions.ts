@@ -1,3 +1,4 @@
+import { practiceOutcomeStatus } from "../../src/shared/learning/assignmentCompletion.js";
 import {selectedSubmission} from "../../src/shared/learning/submissionHistory.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {chapterNumbersByAssignment} from "../../src/shared/learning/records.js";
@@ -192,8 +193,8 @@ export async function readMyPracticeSubmissions(client: SupabaseClient, userId: 
       const receipt=personal.has(courseId) && !!attemptId;
       const review=receipt ? reviews.get(attemptId) : undefined;
       const outcome=review?.course_id===courseId && review.assignment_id===assignmentId ? review.outcome : undefined;
-      const status = practiceSubmissionStatus(receipt ? outcome==="passed"?"accepted":outcome==="failed"?"needs_revision":
-        outcome==="pending"?"submitted":"unverified" : withdrawn.has(key) && state.status==="not_started"?"unverified":text(state,"status"));
+      const status = practiceSubmissionStatus(receipt ? (practiceOutcomeStatus(outcome) ?? "unverified")
+        : withdrawn.has(key) && state.status==="not_started"?"unverified":text(state,"status"));
       if (!status) return [];
       const acceptedAt=receipt ? outcome==="passed"?review?.evaluated_at:null : state.accepted_at;
       const content = attempt ? practiceSubmissionContent(attempt.response) : undefined;

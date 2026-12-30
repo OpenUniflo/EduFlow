@@ -1,3 +1,4 @@
+import { practiceOutcomeStatus } from "../../src/shared/learning/assignmentCompletion.js";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {reviewText,validWorkCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {receiptReview} from "../../src/shared/learning/practiceLifecycle.js";
@@ -35,7 +36,8 @@ function workflowSummary(row:Row){
 function describe(attempt:Row,current:boolean,result:Row|undefined,terms:Terms,standards:unknown[],invited=false,
   recorded:(ReviewStandard & {location:unknown})[]=[]){
   const scope=invited?"invitation":attempt.action_run_id?"action":"platform";
-  const status=result?.outcome==="passed"?"accepted":result?.outcome==="failed"?"needs_revision":"submitted";
+  const outcomeStatus=practiceOutcomeStatus(result?.outcome);
+  const status=outcomeStatus??"submitted";
   const {available,assignmentTitle,criteria,brief,...frozen}=terms;
   const title=reviewText(assignmentTitle)?assignmentTitle:undefined;
   const original=brief && typeof brief==="object" && !Array.isArray(brief)?brief as Row:undefined;
@@ -43,7 +45,7 @@ function describe(attempt:Row,current:boolean,result:Row|undefined,terms:Terms,s
   const review=receiptReview({scope,status,current,withdrawnAt:attempt.withdrawn_at,
     hasQuestion:!!title && (invited || !!original),
     criteria:rubric,termsChanged:!!terms.termsChanged,standardsAvailable:!!standards.length,
-    resultAvailable:!!result?.id && ["pending","failed","passed"].includes(String(result.outcome))});
+    resultAvailable:!!result?.id && !!outcomeStatus});
   return {...frozen,assignmentTitle:title,criteria:rubric,review,status,readOnlyReason:review.readOnlyReason,
     ...(original?{brief:{...original,
       description:typeof original.description==="string"?original.description:undefined,

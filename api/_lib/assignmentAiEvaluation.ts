@@ -1,3 +1,4 @@
+import { practiceOutcomeStatus } from "../../src/shared/learning/assignmentCompletion.js";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { llmRequestHeaders } from "./llm.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -417,7 +418,7 @@ async function readFinalResult(serverClient: SupabaseClient, attemptId: string, 
     throw new ApiError(409, "ai_evaluation_result_unavailable", "这次提交的结果暂时无法读取，请刷新重试。");
   }
   return {
-    status: result.outcome === "passed" ? "accepted" : "needs_revision",
+    status: practiceOutcomeStatus(result.outcome),
     accepted: result.outcome === "passed",
     attemptId,
     resultId: String(result.id),

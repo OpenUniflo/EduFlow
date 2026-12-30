@@ -31,6 +31,14 @@ export function completionLabel(criterion:unknown){
   return criterion==="accepted"?"评价通过后完成":criterion==="submitted"?"有效提交即完成":"完成条件待核对";
 }
 
+/** Only a persisted PerformanceResult maps to a receipt status. An AI job's
+ * failure, handoff and retry state describe execution, never the result. */
+export function practiceOutcomeStatus(outcome:"passed"|"failed"):"accepted"|"needs_revision";
+export function practiceOutcomeStatus(outcome:unknown):"accepted"|"needs_revision"|"submitted"|undefined;
+export function practiceOutcomeStatus(outcome:unknown) {
+  return outcome==="passed"?"accepted":outcome==="failed"?"needs_revision":outcome==="pending"?"submitted":undefined;
+}
+
 export function satisfiesReceipt(status:string|undefined,withdrawn:boolean,criterion:CompletionCriterion) {
   return !withdrawn && (status==="accepted" || (criterion==="submitted" && status==="submitted"));
 }
@@ -81,8 +89,7 @@ export function platformReceiptFacts(row:PlatformPracticeEvidence,originalVerifi
   }
   if(row.state_status==="completed" && !row.attempt_present && completion.source==="legacy-platform")
     return {...unverified,status:"completed" as const};
-  const outcome=row.result_outcome;
-  const status=outcome==="passed"?"accepted":outcome==="failed"?"needs_revision":outcome==="pending"?"submitted":undefined;
+  const status=practiceOutcomeStatus(row.result_outcome);
   if(!row.matched || !row.attempt_present || !status || row.state_status!==status)
     return {...unverified,completion:{source:"unknown" as const}};
   const facts=practiceReceiptFacts({status},completion,false);
