@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createEditorV2, createWorkflowV2 } from "../../domain/v2/factory";
 import type { Binding, JsonSchema, JsonValue, WorkflowDefinitionV2, WorkflowDocumentV2, WorkflowNodeV2 } from "../../domain/v2/types";
 import { workflowReferenceUsages } from "../../domain/v2/workflowReferences";
-import { ReferenceDocumentStore, referenceDocumentKey, type ReferenceDocumentLoadResult } from "./referenceDocuments";
+import { ReferenceDocumentStore, referenceDocumentKey, frozenReferences, type ReferenceDocumentLoadResult } from "./referenceDocuments";
 import { firstBlockingReferenceUsage, referenceDocumentPlan, validateWorkflowReferences } from "./referenceValidation";
 
 const objectSchema = (properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema => ({ type: "object", properties, required, additionalProperties: false });
@@ -80,6 +80,29 @@ function rootGraph(inner = innerGraph()): WorkflowDefinitionV2 {
 const ready = { [targetKey]: { status: "ready" as const, document: targetDocument, latestRevision: 1 } };
 
 describe("whole-document fixed-reference validation", () => {
+  it("follows only the submitted child and grandchild revisions without a Run or a live head", () => {
+    const root = { ...createWorkflowV2(), workflowId: "root", revision: 4 };
+    root.nodes.push(referenceNode("first", "parent", 1, {}, {}), referenceNode("second", "target", 2, {}, {}));
+    const childDefinition = innerGraph();
+    for (const node of [...root.nodes, ...childDefinition.nodes]) {
+      if (node.type === "core.subgraph") node.config.environmentRef = "browser";
+    }
+    const child = { definition: childDefinition, editor: createEditorV2(childDefinition) };
+    const newer = { ...targetDefinition, revision: 2, name: "另一版本" };
+    const other = { definition: newer, editor: createEditorV2(newer) };
+    const submitted = frozenReferences([other, child, targetDocument], "submission").resolve;
+    const [first, second] = workflowReferenceUsages(root);
+    const open = submitted(first.workflowId, first.revision);
+    expect(open).toEqual({ status: "ready", document: child });
+    expect(submitted(second.workflowId, second.revision)).toEqual({ status: "ready", document: other });
+    if (open.status !== "ready") throw Error(open.message);
+    const [ref] = workflowReferenceUsages(open.document.definition);
+    expect(submitted(ref.workflowId, ref.revision)).toEqual({ status: "ready", document: targetDocument });
+    expect(frozenReferences([child, other], "submission").resolve(ref.workflowId, ref.revision)).toMatchObject({ status: "error", missing: true });
+    expect(frozenReferences([targetDocument, targetDocument], "submission").resolve(ref.workflowId, ref.revision)).toMatchObject({ status: "error", missing: true });
+    expect(frozenReferences([{ ...targetDocument, editor: other.editor }], "submission").resolve(ref.workflowId, ref.revision)).toMatchObject({ status: "error", missing: true });
+  });
+
   it("uses each usage's own graph schema, so different root and nested fields are both legal", () => {
     const validation = validateWorkflowReferences(rootGraph(), ready);
     expect(validation.loading).toBe(false);

@@ -51,7 +51,7 @@ import { WorkflowReferenceUpgradeDialog, type ReferenceUpgradeSelection } from "
 import { WorkflowArchiveDialog } from "./WorkflowArchiveDialog";
 import { WorkflowReferenceTarget } from "./WorkflowReferenceTarget";
 import { WorkflowReferenceSummary } from "./WorkflowReferenceSummary";
-import { referenceDocumentKey, ReferenceDocumentStore, type ReferenceDocumentState } from "./referenceDocuments";
+import { referenceDocumentKey, ReferenceDocumentStore, type ReferenceDocumentState, type FrozenReferences } from "./referenceDocuments";
 import { firstBlockingReferenceUsage, referenceDocumentPlan, validateWorkflowReferenceUsages } from "./referenceValidation";
 import "./workflowReference.css";
 import { referenceChildAncestors, referenceBreadcrumb, referenceOverlayKey, type ReferenceEditorContext, type ReferenceOpenRequest } from "./referenceNavigation";
@@ -248,7 +248,7 @@ export type PracticeControls={
   onDirty:(value:boolean)=>void
   onSaved:()=>void
 }
-export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarning, ownerId, navigation, launchContext, trialInput, assistantProposal, onBack, onOpen, onAssignmentRun, assignmentRunLabel, assignmentResources, reference, initialEnvironmentRef, initialFocus, forceReadOnly = false, snapshotRun, snapshotControls, onDirtyChange, historyKey }: { verifyInputs?:()=>Promise<void>; practice?:PracticeControls; initial: WorkflowDocumentV2; syncWarning?: boolean; ownerId: string; navigation: ReactNode; launchContext?: WorkflowLaunchContext; trialInput?:JsonValue; assistantProposal?: AssistantProposalPreview; onBack: () => void; onOpen: (id: string) => void; onAssignmentRun?: (runId: string) => void; assignmentRunLabel?:string; assignmentResources?:(runId:string)=>ReactNode; reference?: ReferenceEditorContext; initialEnvironmentRef?: string; initialFocus?: WorkflowEditorFocus; forceReadOnly?: boolean; snapshotRun?: WorkflowSnapshotRun; snapshotControls?: SnapshotControls; onDirtyChange?: (dirty: boolean) => void; historyKey?: string }) {
+export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarning, ownerId, navigation, launchContext, trialInput, assistantProposal, onBack, onOpen, onAssignmentRun, assignmentRunLabel, assignmentResources, reference, initialEnvironmentRef, initialFocus, forceReadOnly = false, frozenRefs, snapshotRun, snapshotControls, onDirtyChange, historyKey }: { verifyInputs?:()=>Promise<void>; practice?:PracticeControls; initial: WorkflowDocumentV2; syncWarning?: boolean; ownerId: string; navigation: ReactNode; launchContext?: WorkflowLaunchContext; trialInput?:JsonValue; assistantProposal?: AssistantProposalPreview; onBack: () => void; onOpen: (id: string) => void; onAssignmentRun?: (runId: string) => void; assignmentRunLabel?:string; assignmentResources?:(runId:string)=>ReactNode; reference?: ReferenceEditorContext; initialEnvironmentRef?: string; initialFocus?: WorkflowEditorFocus; forceReadOnly?: boolean; frozenRefs?: FrozenReferences; snapshotRun?: WorkflowSnapshotRun; snapshotControls?: SnapshotControls; onDirtyChange?: (dirty: boolean) => void; historyKey?: string }) {
   const [operations, setOperations] = useState<import("../../domain/v2/types").TransformOperations>();
   useEffect(() => {
     let active = true;
@@ -260,7 +260,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     return () => { active = false; };
   }, []);
   const executionBlocked = browserWorkflow ? undefined : cloudWorkflowDisabledMessage;
-  const detached = Boolean(snapshotRun || (forceReadOnly && snapshotControls));
+  const detached = Boolean(frozenRefs || snapshotRun || (forceReadOnly && snapshotControls));
   const workspace = useContext(WorkflowWorkspace);
   const tools: WorkspaceContext = reference || detached ? {} : workspace;
   const [sessionRecovery] = useState(() => detached ? undefined : peekWorkflowSessionRecovery(ownerId, initial.definition.workflowId));
@@ -445,7 +445,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   const canvasIdentity = `${definition.workflowId}:${canvasModeKey}:${definition.revision}:${JSON.stringify(safePath)}`;
   // Autosave bumps the revision without changing what the user is looking at.
   const canvasViewKey = `${definition.workflowId}:${canvasModeKey}:${JSON.stringify(safePath)}`;
-  const readOnly = executionView || safePath.length > 0 || Boolean(initial.archived) || forceReadOnly;
+  const readOnly = executionView || safePath.length > 0 || Boolean(initial.archived) || forceReadOnly || !!frozenRefs;
   const referenceCrumbs = reference ? referenceBreadcrumb({ ancestors: reference.ancestors, currentName: workflowName, currentRevision: definition.revision, pinnedRevision: reference.pinnedRevision }) : [];
   const executionByNode = useMemo(() => latestNodeSteps(visibleSteps), [visibleSteps]);
   const [inputReuseOmissions, setInputReuseOmissions] = useState<RunInputReuseOmission[]>([]);
@@ -795,9 +795,9 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   const referenceDocuments = useSyncExternalStore(referenceStore.subscribe, referenceStore.getSnapshot);
   const [referenceSummaries, setReferenceSummaries] = useState<Record<string, WorkflowReferenceTargetInfo>>({});
   const [referenceSummaryRefresh, setReferenceSummaryRefresh] = useState(0);
-  // History reads only the Run's frozen targets. Do not resolve current source
-  // references or target heads while a read-only Run is open.
-  const rootReferenceUsages = useMemo(() => executionView ? [] : workflowReferenceUsages(rootController.definition), [executionView, rootController.definition]);
+  // Runs and read-only packages have their own frozen targets. Only a live
+  // document needs the viewer's library to validate its references.
+  const rootReferenceUsages = useMemo(() => executionView || frozenRefs ? [] : workflowReferenceUsages(rootController.definition), [executionView, frozenRefs, rootController.definition]);
   const referenceDocumentsToLoad = useMemo(() => referenceDocumentPlan(rootReferenceUsages), [rootReferenceUsages]);
   const referenceValidation = useMemo(
     () => validateWorkflowReferenceUsages(rootReferenceUsages, rootController.definition, referenceDocuments),
@@ -811,7 +811,9 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   }, [referenceSaveBlocked, referenceNotice]);
   const referenceDocumentFor = (node: WorkflowNodeV2): ReferenceDocumentState | undefined => {
     const reference = workflowReferenceInNode(node);
-    return reference ? referenceDocuments[`${reference.workflowId}@${reference.revision}`] : undefined;
+    if (!reference) return undefined;
+    return frozenRefs ? frozenRefs.resolve(reference.workflowId, reference.revision)
+      : referenceDocuments[referenceDocumentKey(reference.workflowId, reference.revision)];
   };
   const referenceSummaryFor = (node: WorkflowNodeV2): WorkflowReferenceTargetInfo | undefined => referenceSummaries[`${JSON.stringify(safePath)}:${node.id}`];
   const referenceNameFor = (node: WorkflowNodeV2): string | undefined => {
@@ -865,6 +867,9 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   }, [referenceTarget]);
   useEffect(() => {
     if (!referenceTarget) { referenceTargetDirty.current = false; return; }
+    if (snapshotRun) { setReferenceTarget(null); return; }
+    // A packaged child has no independent /works route. Keep the original URL.
+    if (frozenRefs) return;
     openReferenceHistory({
       key: referenceOverlayKey(referenceTarget),
       targetWorkflowId: referenceTarget.workflowId,
@@ -875,7 +880,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       },
     });
     return () => releaseReferenceHistory(referenceOverlayKey(referenceTarget));
-  }, [referenceTarget]);
+  }, [referenceTarget, frozenRefs, snapshotRun]);
   useEffect(() => {
     if (!historyKey) return;
     // Browser Back uses this editor's ordinary leave dialog. The global history
@@ -1029,7 +1034,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
           .map((edge, index, list) => ({ id: edge.id, placement: displayedEditor.edges[edge.id]?.routing?.target ?? { side: "left", offset: (index + 1) / (list.length + 1) } })),
       },
     };
-  }), [detached, requiredConnections, missingModels, visibleSteps, displayedDefinition, displayedTransitions, displayedEditor, selection, spotlightNodeId, highlightedEdgeTarget, activeNodeIds, showRun, failureTarget?.nodeId, controller.definitionDirty, controller.tools, run?.revision, definition.revision, measurements, executionByNode, readOnly, showExecution, reportPortsReady, pendingInterrupt?.nodeId, pendingInterrupt?.graphPath, nestedWaiting, activeEnvironment, nodePreflightIssues, referenceDocuments, referenceSummaries, operations]);
+  }), [detached, requiredConnections, missingModels, visibleSteps, displayedDefinition, displayedTransitions, displayedEditor, selection, spotlightNodeId, highlightedEdgeTarget, activeNodeIds, showRun, failureTarget?.nodeId, controller.definitionDirty, controller.tools, run?.revision, definition.revision, measurements, executionByNode, readOnly, showExecution, reportPortsReady, pendingInterrupt?.nodeId, pendingInterrupt?.graphPath, nestedWaiting, activeEnvironment, nodePreflightIssues, referenceDocuments, referenceSummaries, frozenRefs, operations]);
   const hints=useMemo(()=>edgeHints(displayedDefinition),[displayedDefinition]);
   const edges = useMemo<Edge[]>(() => displayedTransitions.map(edge => ({ id: edge.id, reconnectable: readOnly ? false : edge.id===sendTargetEdgeId(edge.from)?"target":true, source: edge.from, target: edge.to, sourceHandle: edge.outlet, targetHandle: `target-${edge.id}`, label: transitionLabel(displayedDefinition.nodes.find(node => node.id === edge.from), edge.outlet)||hints.get(edge.id), type: "editable", markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 }, style: edge.id===sendTargetEdgeId(edge.from)?{strokeDasharray:"6 5"}:undefined, selected: edge.id === edgeSelection, animated: showRun && activeNodeIds.has(edge.from), data: { routing: displayedEditor.edges[edge.id]?.routing, zoom: viewZoom, hovered: hoveredEdgeId === edge.id, insertable: edge.id !== sendTargetEdgeId(edge.from), sourceBounds: nodeBounds(displayedDefinition, displayedEditor, edge.from, measurements), targetBounds: nodeBounds(displayedDefinition, displayedEditor, edge.to, measurements) }, className: edge.id === edgeSelection ? "wf-v2-diagnostic-edge" : undefined })), [displayedDefinition, displayedTransitions, displayedEditor, measurements, readOnly, activeNodeIds, showRun, edgeSelection, viewZoom, hoveredEdgeId, controller.definitionDirty, run?.revision]);
   // Root canvases open in overview. An embedded graph can author a readable
@@ -1296,7 +1301,9 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
         const frozen=executionView?inspection:null;
         if(executionView&&!frozen)throw Error("正在读取历史版本，请稍后重试。");
         const doc=frozen??{definition:rootController.definition,editor:rootController.editor};
-        const pack=await localApi.packageSource(doc,true);
+        const pack = frozenRefs
+          ? await localApi.packageSource(initial, true, { fixed: frozenRefs.fixed })
+          : await localApi.packageSource(doc, true);
         setTransfer({mode,pack,version:!frozen&&rootController.dirty?"当前草稿":"版本 "+doc.definition.revision});
         return;
       }
@@ -1470,6 +1477,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   }
   function openToolSettings() { openResourceCenter("apis"); }
   function refreshReferenceDocument(workflowId: string, revision: number) {
+    if (frozenRefs) return;
     referenceStore.retry(referenceDocumentKey(workflowId, revision), loadReferenceDocument(workflowId, revision));
     setReferenceSummaryRefresh(value => value + 1);
   }
@@ -1478,6 +1486,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     if (!targetReference) return;
     const caller = { workflowId: rootController.definition.workflowId, revision: rootController.definition.revision, nodeId: node.id, nodeLabel: node.label, graphPath: [...safePath] };
     setReferenceTarget({
+      dialog: frozenRefs ? editorRoot.current?.closest("dialog") : undefined,
       workflowId: targetReference.workflowId,
       revision: targetReference.revision,
       environmentRef: targetReference.environmentRef,
@@ -2345,7 +2354,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     const referenceDocument = referenceState?.status === "ready" ? referenceState.document : undefined;
     const referenceMapping = reference && referenceDocument ? referenceMappingIssues(referenceDocument.definition, node.inputs, node.writes, { inputSchema: definition.inputSchema, stateSchema: definition.state.schema }) : [];
     if (reference) {
-      const latestRevision = Math.max(referenceState?.status === "ready" ? referenceState.latestRevision : 0, referenceSummaryFor(node)?.currentRevision ?? 0);
+      const latestRevision = Math.max(referenceState?.status === "ready" ? referenceState.latestRevision ?? 0 : 0, referenceSummaryFor(node)?.currentRevision ?? 0);
       if (executionView) {
         sections.push({
           id: "reference",
@@ -2362,6 +2371,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
           title: "调用目标",
           description: "固定版本引用 · 独立工作流",
           content: <WorkflowReferenceSummary
+            frozenLabel={frozenRefs?.label}
             reference={reference}
             summary={referenceSummaryFor(node)}
             state={referenceState}
@@ -2566,6 +2576,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   const selectedNodeTool = controller.tools.find(tool => tool.ref === selectedNode?.config.toolRef);
   function nodeFooter(node: WorkflowNodeV2) {
     if (executionBlocked) return <p className="wf-field-note">{executionBlocked}</p>;
+    if (frozenRefs) return <p className="wf-field-note">只读查看{frozenRefs.label}的工作流定义。</p>;
     if (readOnly) return <p className="wf-field-note">正在查看运行记录；返回流程编辑后可配置和测试节点。</p>;
     const features = frontendCapabilities({ ...definition, nodes: [node] }, environment?.capabilities ?? []);
     if (features.length) return <p className="wf-field-note">当前执行环境缺少以下能力：{features.join("、")}。配置会保存；请检查环境后再运行。</p>;
@@ -2656,7 +2667,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   return <JsonDraftProvider drafts={providerValue} onPending={pending}>{referenceTarget || detached ? null : <WorkflowLeaveBlocker dirty={controller.dirty || controller.inputDirty} pendingFields={pendingFields.length} allowLeave={allowLeave} control={blockerControl} onBlockedChange={setBlockerBlocked} />}<main ref={editorRoot} className={`wf-v2-workspace wf-unified ${readOnly ? "read-only" : ""}`} style={{ "--wf-inspector-width": tab === "state" ? "640px" : tab === "run" && !narrow ? "clamp(314px, calc(100% - 632px), 500px)" : tab==="node" && selectedNode ? (["core.function","core.llm","core.confirm"].includes(selectedNode.type)?"440px":"396px") : "460px", "--wf-result-right": resourcePanelOpen ? "484px" : inspectorVisible ? "calc(var(--wf-inspector-width) + 24px)" : "16px" } as CSSProperties} tabIndex={-1} onBlur={controller.endEditGroup} onPointerUp={controller.endEditGroup}>{navigation}
     {!detached && <EduFlowAssistant className={inspectorVisible || resourcePanelOpen || historyOpen ? "wf-assistant-clear" : ""} context={assistantWorkflowContext} contextLabel={assistantWorkflowLabel} />}
     <header className={"wf-v2-topbar" + (detached ? "" : " wf-compact-bar")}>
-      <button className="wf-topbar-back" disabled={tools.pending} aria-label={snapshotControls?.backLabel ?? tools.back ?? (reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回实践任务" : "返回工作流库")} title={snapshotControls?.backLabel ?? tools.back ?? (reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回实践任务" : "返回工作流库")} onClick={requestBack}><ArrowLeft size={18}/></button><div className="wf-name"><small>工作流</small><div className="wf-name-line"><span ref={nameMeasureRef} className="wf-name-measure" aria-hidden="true">{workflowName || " "}</span><input ref={nameInputRef} aria-label="工作流名称" title={workflowName} style={{ width: workflowNameWidth }} value={workflowName} readOnly={readOnly} onChange={event => rootController.editDefinition(current => ({...current,name:event.target.value}),"name")} /><span className="wf-revision-badge">{detached && !rootController.definition.revision ? "模板" : (executionView ? "流程版本 " : "v") + (inspection?.definition.revision ?? rootController.definition.revision)}</span></div></div><div className="wf-bar-status">{snapshotControls?.source==="submission" ? <span className="wf-save-state ready" role="status">提交版本 · 只读</span> : snapshotRun ? <span className="wf-save-state ready" role="status">{snapshotControls?.source==="teaching"?"教学试运行":"运行版本 · 只读"}</span> : executionView ? <span className={`wf-save-state ${executionTone(observedState.phase)}`} role="status">{observationStatus}</span> : readOnly ? <span className="wf-save-state ready" role="status">只读 · {observationStatus}</span> : <span className={`wf-save-state ${autoSaveFailed ? "failed" : autoSaving || (controller.busy && controller.dirty) ? "saving" : controller.dirty ? "dirty" : "ready"}`} role="status" aria-live="polite"><i aria-hidden="true" />{autoSaveFailed ? "保存失败" : autoSaving || (controller.busy && controller.dirty) ? "保存中…" : controller.dirty ? "有未保存修改" : "已保存"}</span>}</div>
+      <button className="wf-topbar-back" disabled={tools.pending} aria-label={snapshotControls?.backLabel ?? tools.back ?? (reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回实践任务" : "返回工作流库")} title={snapshotControls?.backLabel ?? tools.back ?? (reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回实践任务" : "返回工作流库")} onClick={requestBack}><ArrowLeft size={18}/></button><div className="wf-name"><small>工作流</small><div className="wf-name-line"><span ref={nameMeasureRef} className="wf-name-measure" aria-hidden="true">{workflowName || " "}</span><input ref={nameInputRef} aria-label="工作流名称" title={workflowName} style={{ width: workflowNameWidth }} value={workflowName} readOnly={readOnly} onChange={event => rootController.editDefinition(current => ({...current,name:event.target.value}),"name")} /><span className="wf-revision-badge">{detached && !rootController.definition.revision ? "模板" : (executionView ? "流程版本 " : "v") + (inspection?.definition.revision ?? rootController.definition.revision)}</span></div></div><div className="wf-bar-status">{frozenRefs || snapshotControls?.source==="submission" ? <span className="wf-save-state ready" role="status">{frozenRefs?.label ?? "提交版本"} · 只读</span> : snapshotRun ? <span className="wf-save-state ready" role="status">{snapshotControls?.source==="teaching"?"教学试运行":"运行版本 · 只读"}</span> : executionView ? <span className={`wf-save-state ${executionTone(observedState.phase)}`} role="status">{observationStatus}</span> : readOnly ? <span className="wf-save-state ready" role="status">只读 · {observationStatus}</span> : <span className={`wf-save-state ${autoSaveFailed ? "failed" : autoSaving || (controller.busy && controller.dirty) ? "saving" : controller.dirty ? "dirty" : "ready"}`} role="status" aria-live="polite"><i aria-hidden="true" />{autoSaveFailed ? "保存失败" : autoSaving || (controller.busy && controller.dirty) ? "保存中…" : controller.dirty ? "有未保存修改" : "已保存"}</span>}</div>
       {!narrow && contextLink}
       {!tools.pending && tools.badge}
       {narrow && tools.link && !tools.picker && !caseKey && <span className="wf-debug-mobile">调试不计入任务</span>}
@@ -2695,10 +2706,10 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       <nav className="wf-reference-context-trail" aria-label="调用路径">
         {referenceCrumbs.map((part, index) => <span key={`${part.kind}-${index}`} className={`wf-reference-context-part ${part.kind}`}>{index ? <span className="wf-reference-context-sep" aria-hidden="true">›</span> : null}{part.label}</span>)}
       </nav>
-      <span className="wf-reference-context-environment" data-availability={envAvailability} role="status">目标运行环境：{environment ? `${environment.name} · ${environment.environmentRef}` : controller.environmentRef}{envAvailability === "loading" ? " · 正在读取环境目录" : envAvailability === "unavailable" ? " · 当前不可用或无权访问" : ""}</span>
+      {!frozenRefs && <span className="wf-reference-context-environment" data-availability={envAvailability} role="status">目标运行环境：{environment ? `${environment.name} · ${environment.environmentRef}` : controller.environmentRef}{envAvailability === "loading" ? " · 正在读取环境目录" : envAvailability === "unavailable" ? " · 当前不可用或无权访问" : ""}</span>}
       <div className="wf-reference-context-state">
         {reference.pinnedReadOnly
-          ? <><span role="status">{reference.archived ? `目标已归档，只读查看版本 ${reference.pinnedRevision}` : `只读查看固定版本 ${reference.pinnedRevision}${reference.latestRevision !== reference.pinnedRevision ? `（目标最新版本 ${reference.latestRevision}）` : ""}`}</span>{reference.onEditLatest ? <button type="button" className="primary" onClick={reference.onEditLatest}>编辑最新版本</button> : null}</>
+          ? <><span role="status">{reference.archived ? `目标已归档，只读查看版本 ${reference.pinnedRevision}` : `只读查看固定版本 ${reference.pinnedRevision}${reference.latestRevision !== undefined && reference.latestRevision !== reference.pinnedRevision ? `（目标最新版本 ${reference.latestRevision}）` : ""}`}</span>{reference.onEditLatest ? <button type="button" className="primary" onClick={reference.onEditLatest}>编辑最新版本</button> : null}</>
           : definition.revision > reference.pinnedRevision
             ? <span role="status">正在编辑最新版本 {definition.revision}；父引用仍为版本 {reference.pinnedRevision}，保存不会改变父引用。</span>
             : <span role="status">固定引用版本 {reference.pinnedRevision} · 目标当前最新</span>}
@@ -2735,7 +2746,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     <nav className="wf-floating-tools" aria-label="工作区工具">
       {resourceUpdates.length ? <button type="button" className="wf-resource-updates" onClick={()=>showTab("environment")} title="打开本流程资源，逐个升级">已有 {resourceUpdates.length} 个资源新版本</button> : null}
       <button aria-label="打开数据面板" aria-pressed={inspectorOpen&&tab==="state"} onClick={()=>{snapshotControls?.onInspect();toggleTab("state");}}><Braces size={16}/>数据</button>
-      <details className="wf-canvas-more"><summary aria-label="更多画布操作" title="更多画布操作"><MoreHorizontal size={16}/></summary><div className="wf-canvas-more-menu" role="menu"><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");exportDocument();}}><Download size={14}/>导出</button><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");showTab("graph");}}><Settings2 size={14}/>流程设置</button>{!snapshotRun && <button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void openVersions();}}><History size={14}/>版本与恢复</button>}</div></details>
+      <details className="wf-canvas-more"><summary aria-label="更多画布操作" title="更多画布操作"><MoreHorizontal size={16}/></summary><div className="wf-canvas-more-menu" role="menu"><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");exportDocument();}}><Download size={14}/>导出</button><button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");showTab("graph");}}><Settings2 size={14}/>流程设置</button>{!snapshotRun && !frozenRefs && <button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");void openVersions();}}><History size={14}/>版本与恢复</button>}</div></details>
     </nav>
     {startCardsDismissed && !readOnly && !inspectorOpen && !paletteOpen && definition.nodes.length===2 && definition.transitions.length===1 && <div className="wf-quick-start">
       <strong>开始 → 添加步骤 → 结束</strong>
@@ -2788,7 +2799,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       <div className="wf-flow-shortcuts">
         <button type="button" onClick={()=>{setStartCardsDismissed(true);setPendingNodeFocus({nodeId:definition.entryNodeId,graphPath:safePath})}}><Play size={16}/>运行时要提供什么<ChevronLeft size={14}/></button>
         {definition.nodes.filter(node=>node.type==="core.end").map(node=><button key={node.id} type="button" onClick={()=>{setStartCardsDismissed(true);setPendingNodeFocus({nodeId:node.id,graphPath:safePath})}}><CheckCircle2 size={16}/>最终显示什么 · {node.label}<ChevronLeft size={14}/></button>)}
-        <button type="button" onClick={openResourcePanel}><Layers3 size={16}/>我的资源<ChevronLeft size={14}/></button>
+        {!frozenRefs && <button type="button" onClick={openResourcePanel}><Layers3 size={16}/>我的资源<ChevronLeft size={14}/></button>}
         {pendingCount>0&&!readOnly&&<button type="button" onClick={()=>void prepareTransfer("configure")}>配置导入的资源 · {pendingCount} 项</button>}
       </div><button onClick={()=>setRunDialogOpen(true)} disabled={readOnly || !environment || callerInputReadOnly} title={callerInputReadOnly?"启动输入由课程实践任务提供，运行时只读":undefined}>{callerInputReadOnly?"调用方输入只读":"填写本次运行输入"}</button><fieldset className="wf-node-form" disabled={readOnly}><label>流程说明<textarea value={definition.description} onChange={e=>controller.editDefinition(current=>({...current,description:e.target.value}))}/></label><details><summary>高级设置 · 接口与运行限制</summary><GraphInterfaceFields definition={definition} onChange={controller.editDefinition}/><GraphRuntimeFields persistent={environment?.capabilities.includes("checkpoint")} definition={definition} onChange={controller.editDefinition}/><details><summary>高级接口定义</summary><JsonField<JsonSchema> label="启动输入 Schema" value={definition.inputSchema} onChange={inputSchema=>controller.editDefinition(current=>({...current,inputSchema}))}/><JsonField<JsonSchema> label="图输出 Schema" value={definition.outputSchema} onChange={outputSchema=>controller.editDefinition(current=>({...current,outputSchema}))}/><JsonField<Record<string,Binding>> label="图输出映射" value={definition.outputBindings} validate={validateForm(bindingMapSchema)} onChange={outputBindings=>controller.editDefinition(current=>({...current,outputBindings}))}/></details><JsonField label="运行限制" value={definition.policy} validate={validateForm(executionPolicySchema)} onChange={policy=>rootController.editDefinition(current=>({...current,policy}))}/>{environment?.connectors.map(connector=><button className="wf-text-button" key={connector.ref} onClick={()=>void controller.discover(connector.ref)}>发现 {connector.name} 工具</button>)}</details></fieldset></div>
     <div hidden={tab !== "node"}>{selectedNode ? <><NodePanel key={selectedNode.id+":"+panelReset.index} reveal={panelReset.nodeId===selectedNode.id} node={selectedNode} issue={nodeIssueReason(nodePreflightIssues.get(selectedNode.id))} subgraphNav={nodeSubgraphNav(selectedNode)} readOnly={readOnly} activeTab={nodeTab==="execution"?"runData":"config"} onTabChange={next=>setNodeTab(next==="runData"?"execution":"config")} showRunData={Boolean(currentRunId)} sections={sectionNames(selectedNode.type,nodeSections(selectedNode, "inspector"))} onRename={label=>updateNode({label})} onClose={()=>setInspectorOpen(false)} onLocate={()=>locateNodeOnCanvas(selectedNode.id)} onExpandDebug={()=>openNodeWorkbench("config")} onDuplicate={()=>duplicateNode(selectedNode.id)} onDelete={()=>deleteNode(selectedNode.id)} runData={<NodeRunDataTab selectedStepId={snapshotRun && visibleSteps.some(step => step.stepId === selectedStepId && step.nodeId === selectedNode.id) ? selectedStepId : undefined} definition={projectionRoot.definition} nodeId={selectedNode.id} graphPath={safePath} runId={currentRunId} runStatus={currentRunRecord?.status ?? controller.run?.status} runCreatedAt={snapshotRun?.startedAt ?? currentRunRecord?.createdAt ?? controller.run?.createdAt} runError={failureTarget&&failureTarget.nodeId===selectedNode.id&&JSON.stringify(failureTarget.graphPath)===JSON.stringify(safePath) ? run?.error : undefined} runEnvironment={currentRunRecord?.variableEnvironment ?? controller.run?.variableEnvironment} steps={snapshotRun?.steps ?? (controller.observedRunId ? controller.steps : undefined)} onErrorAction={handleErrorAction}/>}/></>: selectedEdge ? <><h2>连线编辑</h2>{selectedSend ? <p>动态分发 · {definition.nodes.find(node => node.id === selectedEdge.from)?.label} → {definition.nodes.find(node => node.id === selectedEdge.to)?.label}</p> : <><p>调整连接会改变执行路径；显示布局只整理线条。</p>{!readOnly ? <div className="wf-insertion-actions"><button type="button" onClick={() => openInsertion(selectedEdge.id)}><Plus size={14} aria-hidden="true"/>在线上插入步骤</button></div> : null}<label>来源节点<select disabled={readOnly} aria-label="连线来源" value={selectedEdge.from} onChange={event=>{const node=definition.nodes.find(node=>node.id===event.target.value);if(node)connect({source:node.id,sourceHandle:outlets(node)[0],target:selectedEdge.to,targetHandle:"input"},selectedEdge.id);}}>{definition.nodes.filter(node=>outlets(node).length).map(node=><option key={node.id} value={node.id}>{node.label}</option>)}</select></label><label>来源出口<select disabled={readOnly} aria-label="连线出口" value={selectedEdge.outlet} onChange={event=>connect({source:selectedEdge.from,sourceHandle:event.target.value,target:selectedEdge.to,targetHandle:"input"},selectedEdge.id)}>{outlets(definition.nodes.find(node=>node.id===selectedEdge.from)!).map(outlet=><option key={outlet} value={outlet}>{transitionLabel(definition.nodes.find(node=>node.id===selectedEdge.from), outlet)}</option>)}</select></label><label>目标节点<select disabled={readOnly} aria-label="连线目标" value={selectedEdge.to} onChange={event=>connect({source:selectedEdge.from,sourceHandle:selectedEdge.outlet,target:event.target.value,targetHandle:"input"},selectedEdge.id)}>{definition.nodes.filter(node=>node.type!=="core.start").map(node=><option key={node.id} value={node.id}>{node.label}</option>)}</select></label></>}<h3>显示布局（不改变执行）</h3>
@@ -2901,9 +2912,9 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
       onArchived={onBack}
       onOpenWorkflow={id => { setDialog(null); onOpen(id); }}
     /> : null}
-    {referenceTarget ? <WorkflowReferenceTarget key={referenceOverlayKey(referenceTarget)} request={referenceTarget} ownerId={ownerId} assistantProposal={assistantProposal} onDirtyChange={dirty => { referenceTargetDirty.current = dirty; }} onClose={() => {
+    {referenceTarget && !snapshotRun ? <WorkflowReferenceTarget frozenRefs={frozenRefs} key={referenceOverlayKey(referenceTarget)} request={referenceTarget} ownerId={ownerId} assistantProposal={assistantProposal} onDirtyChange={dirty => { referenceTargetDirty.current = dirty; }} onClose={() => {
       const target = referenceTarget;
-      if (closeReferenceHistory(referenceOverlayKey(target))) return;
+      if (!frozenRefs && closeReferenceHistory(referenceOverlayKey(target))) return;
       setReferenceTarget(null);
       refreshReferenceDocument(target.workflowId, target.revision);
     }} /> : null}

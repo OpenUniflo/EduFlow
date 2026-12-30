@@ -360,8 +360,15 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     return { editorRevision: result.documents[id].document.editor.editorRevision };
   }
   currentOwner(){return owner()}
-  async packageSource(root:WorkflowDocumentV2, share:boolean,identity:"component"|"pinned"="component"):Promise<WorkflowPackage>{
-    const account=await owner(), data=await read(account);
+  async packageSource(root:WorkflowDocumentV2, share:boolean,identity:"component"|"pinned"|{fixed:(id:string, revision:number)=>WorkflowDocumentV2|undefined}="component"):Promise<WorkflowPackage>{
+    const account=await owner();
+    if(typeof identity==="object"){
+      // A read-only package supplies its own closure, never the viewer's documents or tools.
+      const children=[...fixedDrafts(root,identity.fixed).values()];
+      const source:WorkflowPackage={format:"eduflow.workflow",version:2,root:{...root,resourceHints:root.resourceHints??[]},children};
+      return share ? this.sharePackage(account,source,"component") : portableFiles(source);
+    }
+    const data=await read(account);
     const children=[...fixedDrafts(root,(id,revision)=>data.documents[id]?.document.archived?undefined:savedDocument(data,id,revision)).values()];
     const original=savedDocument(data,root.definition.workflowId,root.definition.revision);
     const full={...root,resourceHints:original?.resourceHints??root.resourceHints};
@@ -378,6 +385,10 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
       source.root=withHints(full,tools);
       source.children=children.map(d=>withHints(d,tools));
     }
+    return this.sharePackage(account,source,identity);
+  }
+
+  private async sharePackage(account:string,source:WorkflowPackage,identity:"component"|"pinned"){
     const pack=portableFiles(portablePackage(source,identity));
     const env=await readBrowserModelEnvironment(account);
     const secrets=[...browserToolCredentialValues(account),env.legacy?.key??"",...env.localProviders.map(p=>providerKey(account,p))];

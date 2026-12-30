@@ -1,8 +1,8 @@
 /**
  * Presentation-only navigation context for opening a fixed-reference target in
  * the editor. It lives in React state for one editor session; it is never a
- * Workflow parent field, a route identity or an authorization claim. The target
- * API still resolves the owner and exact revision from the authenticated user.
+ * Workflow parent field, a route identity or an authorization claim. Live
+ * targets use the authenticated API. Frozen packages supply their own targets.
  */
 
 export type ReferenceCaller = {
@@ -24,6 +24,8 @@ export type ReferenceTrailEntry = {
 };
 
 export type ReferenceOpenRequest = {
+  /** Native modal content must stay inside the dialog, outside the inert parent canvas. */
+  dialog?: HTMLDialogElement | null;
   workflowId: string;
   revision: number;
   environmentRef: string;
@@ -38,7 +40,7 @@ export type ReferenceEditorContext = {
   /** Revision frozen in the caller's node config. */
   pinnedRevision: number;
   /** Current head of the target, when known. */
-  latestRevision: number;
+  latestRevision?: number;
   /** The overlay is showing an older pinned snapshot read-only. */
   pinnedReadOnly: boolean;
   /** The target head is archived; this reference cannot run. */

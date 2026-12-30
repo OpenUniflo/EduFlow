@@ -10,7 +10,7 @@ import type { WorkflowDocumentV2 } from "../../domain/v2/types";
  */
 export type ReferenceDocumentState =
   | { status: "loading" }
-  | { status: "ready"; document: WorkflowDocumentV2; latestRevision: number }
+  | { status: "ready"; document: WorkflowDocumentV2; latestRevision?: number }
   | { status: "error"; message: string; missing: boolean };
 
 export type ReferenceDocumentLoadResult =
@@ -22,6 +22,30 @@ export type ReferenceDocumentLoader = () => Promise<ReferenceDocumentLoadResult>
 export function referenceDocumentKey(workflowId: string, revision: number): string {
   return `${workflowId}@${revision}`;
 }
+
+/** A frozen package is a closed set of revisions. Even an empty set must never fall back to the viewer's library. */
+export function frozenReferences(children: readonly WorkflowDocumentV2[], source: "submission" | "teaching") {
+  const documents = new Map<string, WorkflowDocumentV2 | null>();
+  for (const child of children) {
+    const { workflowId, revision } = child.definition;
+    const key = referenceDocumentKey(workflowId, revision);
+    const matches = child.editor.workflowId === workflowId && child.editor.definitionRevision === revision;
+    documents.set(key, matches && !documents.has(key) ? child : null);
+  }
+  const label = source === "teaching" ? "教学版本" : "提交版本";
+  const fixed = (id: string, revision: number) => documents.get(referenceDocumentKey(id, revision)) ?? undefined;
+  return {
+    label, fixed,
+    resolve(workflowId: string, revision: number) {
+      const document = fixed(workflowId, revision);
+      return document
+        ? { status: "ready" as const, document }
+        : { status: "error" as const, missing: true, message: `当前${label}无法确认子流程的固定版本 ${revision}，不能打开。` };
+    },
+  };
+}
+
+export type FrozenReferences = ReturnType<typeof frozenReferences>;
 
 export class ReferenceDocumentStore {
   private states: Record<string, ReferenceDocumentState> = {};

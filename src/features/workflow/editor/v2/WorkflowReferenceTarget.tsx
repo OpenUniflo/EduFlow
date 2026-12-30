@@ -6,12 +6,13 @@ import { workflowErrorMessage } from "../../repository/v2/WorkflowApiV2";
 import { workflowApiV2 } from "../../application/v2/useWorkflowV2Controller";
 import type { WorkflowDocumentV2 } from "../../domain/v2/types";
 import { LiveWorkflowEditor } from "./LiveWorkflowEditor";
+import type { FrozenReferences } from "./referenceDocuments";
 import { referenceOverlayKey, type ReferenceOpenRequest, type ReferenceEditorContext } from "./referenceNavigation";
 
 type LoadState =
   | { status: "loading" }
   | { status: "failed"; message: string; missing: boolean }
-  | { status: "ready"; latest: WorkflowDocumentV2; pinned: WorkflowDocumentV2 };
+  | { status: "ready"; latest?: WorkflowDocumentV2; pinned: WorkflowDocumentV2 };
 
 /** The bar shown while the exact target revision is loading or cannot be opened. */
 function ReferenceOverlayBar({ request, status, onClose }: { request: ReferenceOpenRequest; status: string; onClose: () => void }) {
@@ -31,19 +32,25 @@ function ReferenceOverlayBar({ request, status, onClose }: { request: ReferenceO
 }
 
 /** Presentation-only overlay loader for one exact fixed-revision target. */
-export function WorkflowReferenceTarget({ request, ownerId, assistantProposal, onDirtyChange, onClose }: {
+export function WorkflowReferenceTarget({ request, ownerId, frozenRefs, assistantProposal, onDirtyChange, onClose }: {
   request: ReferenceOpenRequest;
   ownerId: string;
+  frozenRefs?: FrozenReferences;
   assistantProposal?: Parameters<typeof LiveWorkflowEditor>[0]["assistantProposal"];
   onDirtyChange?: (dirty: boolean) => void;
   onClose: () => void;
 }) {
-  const [load, setLoad] = useState<LoadState>({ status: "loading" });
+  const [remote, setLoad] = useState<LoadState>({ status: "loading" });
+  const target = frozenRefs?.resolve(request.workflowId, request.revision);
+  const load: LoadState = !target ? remote : target.status === "ready"
+    ? { status: "ready", pinned: target.document }
+    : { status: "failed", missing: true, message: target.message };
   const [retry, setRetry] = useState(0);
   const [viewRevision, setViewRevision] = useState<number | null>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (frozenRefs) return;
     let active = true;
     setLoad({ status: "loading" });
     setViewRevision(null);
@@ -66,7 +73,7 @@ export function WorkflowReferenceTarget({ request, ownerId, assistantProposal, o
       setLoad({ status: "failed", message: missing ? "目标工作流或固定版本不存在、已删除，或当前账号无权访问。" : workflowErrorMessage(reason), missing });
     });
     return () => { active = false; };
-  }, [request.workflowId, request.revision, retry]);
+  }, [request.workflowId, request.revision, retry, frozenRefs]);
 
   const close = useCallback(() => onClose(), [onClose]);
   // The overlay is portaled outside the inert parent editor. Remember where
@@ -83,18 +90,18 @@ export function WorkflowReferenceTarget({ request, ownerId, assistantProposal, o
   if (load.status !== "ready") {
     const body = load.status === "loading"
       ? <div className="wf-reference-overlay-state"><Loader2 size={20} className="spin" aria-hidden="true"/><strong>正在打开固定版本 {request.revision}</strong><p>读取目标工作流修订与接口定义…</p></div>
-      : <div className="wf-reference-overlay-state error"><AlertTriangle size={20} aria-hidden="true"/><strong>无法打开调用目标</strong><p role="alert">{load.message}</p><p className="wf-field-note">未回退到当前父流程或其他版本。你可以返回调用节点并检查引用配置。</p><div className="wf-reference-state-actions"><button type="button" onClick={() => setRetry(value => value + 1)}><RefreshCw size={14}/>重新加载</button><button type="button" onClick={close}>返回调用节点</button></div></div>;
+      : <div className="wf-reference-overlay-state error"><AlertTriangle size={20} aria-hidden="true"/><strong>无法打开调用目标</strong><p role="alert">{load.message}</p><p className="wf-field-note">未回退到当前父流程或其他版本。你可以返回调用节点并检查引用配置。</p><div className="wf-reference-state-actions">{!frozenRefs && <button type="button" onClick={() => setRetry(value => value + 1)}><RefreshCw size={14}/>重新加载</button>}<button type="button" onClick={close}>返回调用节点</button></div></div>;
     if (typeof document === "undefined") return null;
     const state = createPortal(<div ref={overlayRef} tabIndex={-1} className="wf-reference-overlay" role="dialog" aria-modal="true" aria-label="调用工作流目标">
       <ReferenceOverlayBar request={request} status={load.status === "loading" ? "正在加载" : "打开失败"} onClose={close} />
       {body}
-    </div>, document.body);
+    </div>, request.dialog ?? document.body);
     return state;
   }
 
-  const latestRevision = load.latest.definition.revision;
-  const requestedDocument = viewRevision === latestRevision ? load.latest : load.pinned;
-  const pinnedReadOnly = requestedDocument.definition.revision < latestRevision || Boolean(requestedDocument.archived);
+  const latestRevision = load.latest?.definition.revision;
+  const requestedDocument = load.latest && viewRevision === latestRevision ? load.latest : load.pinned;
+  const pinnedReadOnly = latestRevision === undefined || requestedDocument.definition.revision < latestRevision || Boolean(requestedDocument.archived);
   const context: ReferenceEditorContext = {
     ancestors: request.ancestors,
     caller: request.caller,
@@ -102,26 +109,28 @@ export function WorkflowReferenceTarget({ request, ownerId, assistantProposal, o
     latestRevision,
     pinnedReadOnly,
     archived: Boolean(requestedDocument.archived),
-    ...(requestedDocument.definition.revision < latestRevision && !requestedDocument.archived ? { onEditLatest: () => setViewRevision(latestRevision) } : {}),
+    ...(latestRevision !== undefined && requestedDocument.definition.revision < latestRevision && !requestedDocument.archived ? { onEditLatest: () => setViewRevision(latestRevision) } : {}),
   };
   if (typeof document === "undefined") return null;
-  const overlay = <div ref={overlayRef} tabIndex={-1} className="wf-reference-overlay" role="dialog" aria-modal="true" aria-label="调用工作流目标">
+  const title = frozenRefs ? `调用工作流目标 · ${requestedDocument.definition.name} · ${frozenRefs.label} ${request.revision}` : "调用工作流目标";
+  const overlay = <div ref={overlayRef} tabIndex={-1} className="wf-reference-overlay" role="dialog" aria-modal="true" aria-label={title}>
     <LiveWorkflowEditor
       key={`${request.workflowId}:${requestedDocument.definition.revision}:${referenceOverlayIdentity(request)}`}
       ownerId={ownerId}
       initial={requestedDocument}
+      frozenRefs={frozenRefs}
       navigation={null}
       assistantProposal={assistantProposal}
       onBack={close}
-      onOpen={(id) => { window.location.assign(`/works/${id}`); }}
+      onOpen={(id) => { if (!frozenRefs) window.location.assign(`/works/${id}`); }}
       reference={context}
       initialEnvironmentRef={request.environmentRef}
       forceReadOnly={pinnedReadOnly}
       onDirtyChange={onDirtyChange}
-      historyKey={referenceOverlayKey(request)}
+      historyKey={frozenRefs ? undefined : referenceOverlayKey(request)}
     />
   </div>;
-  return createPortal(overlay, document.body);
+  return createPortal(overlay, request.dialog ?? document.body);
 }
 
 function referenceOverlayIdentity(request: ReferenceOpenRequest): string {
