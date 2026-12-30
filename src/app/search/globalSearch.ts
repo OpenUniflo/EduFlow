@@ -7,7 +7,7 @@ import type { KnowledgeGraph } from "@/features/knowledge/types";
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { UserCourseState } from "@/features/course/types";
 import type { UserKnowledgeRecord, UserKnowledgeStatus } from "@/features/profile/types";
-import { buildArchiveModel, type ArchiveCourse, type ArchiveNode } from "@/features/archive/model/atlasModel";
+import { archiveCourseProgress, buildArchiveModel, type ArchiveCourse, type ArchiveNode } from "@/features/archive/model/atlasModel";
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 import { chapterDisplayNumber } from "@/shared/learning/chapterNumbering";
 
@@ -100,7 +100,7 @@ export function buildPageSearchItems(session: Pick<MockSession, "role" | "capabi
 }
 
 function courseStateMeta(course: ArchiveCourse) {
-  if (course.state === "active") return `${course.chapterCount} 章 · ${course.progress}%`;
+  if (course.state === "active") return `${course.chapterCount} 章 · ${archiveCourseProgress(course) ?? "暂无进度"}`;
   if (course.state === "draft") return `${course.chapterCount} 章 · 草稿`;
   if (course.state === "recommended") return `${course.chapterCount} 章 · 可加入`;
   return `${course.chapterCount} 章 · 已发布`;

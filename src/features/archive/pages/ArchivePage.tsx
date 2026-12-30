@@ -24,12 +24,11 @@ import type { MockSession } from "@/features/auth/types";
 import { buildCourseGraphData, type CourseGraphData } from "@/features/course/runtime/courseRuntime";
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 import { courseEntryState } from "@/features/course/pages/courseEntry";
-import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
 import { WorkflowCreateDialog } from "@/features/workflow/pages/WorkflowCreateDialog";
 import { filterPointIds } from "../model/pointFilter";
 import { mapLearningEntries } from "../model/mapLearning";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
-import { archivePointContext, classroomArchiveCourses, classroomPointEntries } from "../model/classroomCourses";
+import { archivePointContext } from "../model/classroomCourses";
 import { rememberCourseEnterSnapshot, rememberCourseOrigin, readArchiveCourseView, rememberArchiveCourseView } from "@/features/course/immersive/courseTransition";
 import { useDomainGovernance } from "@/features/knowledge/domain/domainStore";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -52,7 +51,7 @@ import type { PersonLayout } from "../model/personLayout";
 import { buildCoursePlane, buildDraftPlane, type CoursePlaneLayout } from "../model/coursePlaneLayout";
 import { selectCurrentChapterId } from "../model/courseCurrentChapter";
 import { deriveAssistantPresentation, type ArchiveAssistantPresentation } from "../model/assistantPresentation";
-import { archiveHref, parseArchiveSearch, type ArchivePanel } from "../model/atlasParams";
+import { parseArchiveSearch, type ArchivePanel } from "../model/atlasParams";
 import "./archive.css";
 import "./archive3d.css";
 
@@ -191,9 +190,8 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       panel: ["people","share","notifications"].includes(parsed.panel ?? "") ? undefined : parsed.panel };
   }, [location.search]);
   const [refreshToken, setRefreshToken] = useState(0);
-  const { mapUnavailable, reloadMap, mapLearning, classPoints, governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
-  const classCatalog = useStudentCourseCatalog(session, Boolean(session && session.role === "student"));
-  const classroomCourses = useMemo<ArchiveCourse[]>(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts), [classCatalog.counts, classCatalog.groups]);
+  const { classCatalog, classroomCourses, pointEntriesFor, mapUnavailable, reloadMap, mapLearning, classPoints,
+    governance: atlasGovernance, model: baseModel, layout, layoutCached, error: dataError, revision, runtimes, graph, records, courseStates } = useArchiveData(session, refreshToken);
   // The URL owns the focus. A node deep link may keep its parent course.
   const focusedCourseId = urlState.focus.type === "course" ? urlState.focus.id
     : urlState.focus.type === "knowledge" ? searchParams.get("course") : null;
@@ -280,18 +278,12 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const currentChapterId = useMemo(() => focusedGraphData
     ? selectCurrentChapterId({ chapters: focusedGraphData.chapters, nodes: focusedGraphData.knowledgeNodes })
     : null, [focusedGraphData]);
-  // Class additions can change completion without changing global knowledge.
-  const focusedLearned = issued
-    ? classCatalog.counts.find(row=>row.classId===issued.classId && row.courseId===issued.courseId &&
-      row.revision===issued.revision)?.learnedCount ?? 0
-    : focusedCourse?.completedCount??0;
   // Collapsing the panel hides every trace of its result on the map; the
   // presentation itself stays available so reopening can restore valid hits.
   const visibleAssistant = assistantOpen ? assistant : EMPTY_PRESENTATION;
   const draftActive = Boolean(session) && visibleAssistant.state === "brief" && visibleAssistant.draftIds.length > 0 && !focusedCourse;
   const [practice,setPractice]=useState<{actor:string;point:string}|null>(null);
   const selectedNode = model && selectedId ? model.nodeById.get(selectedId) ?? null : null;
-  const selectedContexts = classPoints?.filter(point=>point.id===selectedNode?.id) ?? [];
   // Suggestions are display data only. A navigation refresh must not replace
   // the graph, restart the 3D layout or change the current selection.
   const ordinary = coursePreviewEnabled && session && (searchOpen || selectedNode)
@@ -310,8 +302,6 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       plan.courseStatus?courseStatusLabel(plan.courseStatus):"查看课程要求";
     return {...course,nextLabel,nextPractice};
   })??[],[model,runtimes,inspections]);
-  const pointEntries = classroomPointEntries(selectedContexts,classroomCourses,classCatalog.counts,
-    selectedNode?.scope==="global" ? selectedNode.id : undefined);
   const [sourceFilter,setSourceFilter]=useState("");
   const [limit,setLimit]=useState(20);
   const filter=mapLearning && session && searchOpen ? sourceFilter : "";
@@ -618,14 +608,14 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     setPanelParam(null);
   }, [setPanelParam]);
 
+  const returnTo = location.pathname + location.search + location.hash;
   const openClassroomCourse = useCallback((course: ArchiveCourse, knowledge?:string) => {
     if (!course.classroom || leavingForCourse) return;
-    const returnTo = archiveHref({ focus: `course:${course.id}` });
     setLeavingForCourse(true);
     navigate(`/classwork/${encodeURIComponent(course.classroom.deliveryId)}/course`+(knowledge?"?focus="+encodeURIComponent(knowledge):""), {
       state: courseEntryState("archive", returnTo)
     });
-  }, [leavingForCourse, navigate]);
+  }, [leavingForCourse, navigate, returnTo]);
 
   const openCourse = useCallback((courseId: string, origin?: DOMRect, focusKnowledgeId?: string) => {
     if (!courseId || leavingForCourse) return;
@@ -643,10 +633,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     // Keep the Archive cards visible until the course chunk has loaded; only
     // then navigate. This removes the empty lazy-route fallback frame.
     void preloadCourseImmersive().catch(() => undefined).then(() => {
-      const returnTo = archiveHref({ focus: `course:${courseId}` });
       window.setTimeout(() => navigate(`/courses/${encodeURIComponent(courseId)}${query}`, { state: courseEntryState("archive", returnTo) }), 120);
     });
-  }, [classroomCourseById, leavingForCourse, navigate, openClassroomCourse]);
+  }, [classroomCourseById, leavingForCourse, navigate, openClassroomCourse, returnTo]);
 
   const focusCourse = useCallback((courseId: string) => {
     if (!courseId) return;
@@ -971,7 +960,7 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
         <button type="button" onClick={clearCourseFocus}>返回星图</button>
         {focusedCourse && <button type="button" onClick={()=>openCourse(focusedCourse.id)}>进入课程</button>}
       </div>}
-      {focusedCourse && coursePlane ? <ArchiveCourseFocusBar chapters={scenePlaneChapters} course={focusedCourse} learned={focusedLearned} leftInset={leftInset} onOpen={(origin) => openCourse(focusedCourse.id, origin)} /> : null}
+      {focusedCourse && coursePlane ? <ArchiveCourseFocusBar chapters={scenePlaneChapters} course={focusedCourse} leftInset={leftInset} onOpen={(origin) => openCourse(focusedCourse.id, origin)} /> : null}
       {assistantDraft && visibleAssistant.brief ? <ArchiveDraftFocusBar title={visibleAssistant.brief.goal} knowledgeCount={visibleAssistant.draftIds.length} weeks={plannedWeeks(visibleAssistant.brief.requestedAdjustments, visibleAssistant.draftIds.length)} leftInset={leftInset} /> : null}
 
       {practice && mapLearning && session?.userId===practice.actor && selectedNode?.id===practice.point &&
@@ -992,9 +981,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
             const entry=createMicroLearningNavigation(selectedNode.id,{pathId,revision:current.revision,standalone:true,returnTo:location.pathname+location.search});
             navigate(entry.to,{state:entry.state});
           }}
-          pointEntries={pointEntries}
-          classPoints={selectedContexts}
-          onPointEntry={path=>navigate(path,{state:courseEntryState("archive",location.pathname+location.search)})}
+          pointEntries={pointEntriesFor(selectedNode)}
+          classPoints={classPoints}
+          onPointEntry={path=>navigate(path,{state:courseEntryState("archive",returnTo)})}
           model={{...model,courses:catalog}}
           edges={model.edges}
           topicName={communityByNode.get(selectedNode.id)?.name ?? "未分类"}

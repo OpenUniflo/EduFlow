@@ -1,7 +1,7 @@
 import { showSocialPreview } from "@/shared/browser/socialPreview";
 import { ArrowRight, BookOpen, ChevronRight, Eye, Link2, Lock, Minus, Users, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { ArchiveCourse, ArchiveModel, ArchiveNode } from "../model/atlasModel";
+import { archiveCourseProgress, type ArchiveCourse, type ArchiveModel, type ArchiveNode } from "../model/atlasModel";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
 import { Avatar } from "@/shared/ui/Avatar";
 import { PreviewBadge } from "@/shared/ui/PreviewBadge";
@@ -45,7 +45,7 @@ function CourseRow({ course, onFocus }: { course: ArchiveCourse; onFocus: (id: s
       <span className="ef-atlas-panel-course-mark" aria-hidden>{course.title.slice(0, 1)}</span>
       <span className="ef-atlas-panel-course-copy">
         <b>{course.title}</b>
-        <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个学习点` : `${course.progress}% · ${course.nextLabel}`}</small>
+        <small>{course.state === "draft" ? `草稿 · ${course.knowledgeCount} 个学习点` : [archiveCourseProgress(course),course.nextLabel].filter(Boolean).join(" · ")}</small>
       </span>
       <ChevronRight size={14} aria-hidden />
     </button>

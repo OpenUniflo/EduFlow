@@ -33,8 +33,10 @@ export function classroomArchiveCourses(
     const next=count.points?.nextPractice??count.sections?.find(s=>s.id===count.points?.nextPointId);
     const status=count.points?.courseStatus;
     const summary=next?"下一步「"+next.title+"」":status?courseStatusLabel(status):"";
-    const progress = count.knowledgeCount
-      ? Math.round(100 * count.learnedCount / count.knowledgeCount)
+    const {requiredCount,completedCount} = status ?? {};
+    const total = requiredCount ?? count.knowledgeCount;
+    const progress = total
+      ? Math.round(100 * (completedCount ?? count.learnedCount) / total)
       : 0;
     return [{
       id: classroomArchiveCourseId(group.classId, group.courseId),
@@ -43,11 +45,13 @@ export function classroomArchiveCourses(
       description: `${group.className} 的班级课程`,
       state: "active",
       progress,
+      requiredCount,
+      completedCount,
       chapterCount: count.chapterCount,
       knowledgeCount: count.knowledgeCount,
       assignmentCount: group.taskCount,
       coveredKnowledgeIds: [],
-      nextLabel: [`班级课程 · ${group.className}`,summary,count.knowledgeCount ? `已学 ${count.learnedCount}/${count.knowledgeCount}` : "",
+      nextLabel: [`班级课程 · ${group.className}`,summary,status && requiredCount ? `已学 ${completedCount}/${requiredCount}` : "",
         group.taskCount ? `${group.taskCount} 项任务` : ""].filter(Boolean).join(" · "),
       updatedAt: group.deliveredAt,
       classroom: {

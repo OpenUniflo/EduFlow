@@ -170,13 +170,19 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
     return filterGlobalSearch({...data,courses:[...data.courses.filter(c=>!replaced.has(c.id)),...extra]},query,{courses:query.trim()?20:5});
   }, [data, query, enabled, directory]);
 
+  const openCourse = useCallback((path: string) => {
+    const returnTo = location.pathname + location.search + location.hash;
+    const source = courseEntrySourceForPath(returnTo) ?? "home";
+    navigate(path, { state: { ...courseEntryState(source, returnTo), returnTo } });
+  }, [location.pathname, location.search, location.hash, navigate]);
+
   const runAction = useCallback((action: ActionSearchItem) => {
     if (action.id === "new-workflow") {
       navigate("/works?create=1");
       return;
     }
     if (action.id === "continue-course" && action.courseId) {
-      navigate(`/courses/${encodeURIComponent(action.courseId)}`);
+      openCourse(`/courses/${encodeURIComponent(action.courseId)}`);
       return;
     }
     if (action.id === "open-records") {
@@ -196,7 +202,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
       navigate("/");
       window.setTimeout(() => document.querySelector<HTMLTextAreaElement>(".ef-home-composer textarea, .ef-home-composer input")?.focus(), 160);
     }
-  }, [navigate]);
+  }, [navigate, openCourse]);
 
   const entries = useMemo<Entry[]>(() => {
     if (!results) return [];
@@ -208,16 +214,13 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
       icon: PAGE_ICONS[item.id],
       onSelect: () => navigate(item.path)
     }));
-    const source=courseEntrySourceForPath(location.pathname);
-    const returnTo=location.pathname+location.search;
     const courses: Entry[] = results.courses.items.map((item: CourseSearchItem) => ({
       key: `course:${item.id}`,
       group: "courses",
       title: item.title,
       meta: item.meta,
       icon: BookOpen,
-      onSelect: () => navigate(item.path ?? `/courses/${encodeURIComponent(item.id)}`,
-        item.path && source?{state:{...courseEntryState(source,returnTo),returnTo}}:undefined)
+      onSelect: () => openCourse(item.path ?? `/courses/${encodeURIComponent(item.id)}`)
     }));
     const knowledge: Entry[] = results.knowledge.items.map((item: KnowledgeSearchItem) => ({
       key: `knowledge:${item.id}`,
@@ -225,10 +228,10 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
       title: item.title,
       meta: item.meta,
       icon: CircleDot,
-      onSelect: () => navigate(atlasEnabled
-        ? archiveHref({ panel: "search", search: item.title, focus: `knowledge:${item.id}` })
-        : item.courseId
-          ? `/courses/${encodeURIComponent(item.courseId)}?focus=knowledge:${encodeURIComponent(item.id)}`
+      onSelect: () => !atlasEnabled && item.courseId
+        ? openCourse(`/courses/${encodeURIComponent(item.courseId)}?focus=knowledge:${encodeURIComponent(item.id)}`)
+        : navigate(atlasEnabled
+          ? archiveHref({ panel: "search", search: item.title, focus: `knowledge:${item.id}` })
           : knowledgePanelHref(item.id))
     }));
     const actions: Entry[] = results.actions.items.map((item: ActionSearchItem) => ({
@@ -242,7 +245,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
     // Keyboard order is the visual group order, not a fixed type list.
     const byGroup: Record<(typeof results.groupOrder)[number], Entry[]> = { pages, courses, knowledge, actions };
     return results.groupOrder.flatMap((group) => byGroup[group]);
-  }, [location.pathname, location.search, navigate, results, runAction]);
+  }, [location.pathname, navigate, openCourse, results, runAction]);
 
   const groups = useMemo(() => (results?.groupOrder ?? []).map((key) => ({
     key,

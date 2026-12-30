@@ -1,5 +1,7 @@
 import { atlasEnabled } from "@/shared/atlasVisibility";
 import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { courseEntrySourceForPath, courseEntryState } from "@/features/course/pages/courseEntry";
 import type { MockSession } from "@/features/auth/types";
 import { ArchiveNodePanel } from "@/features/archive/components/ArchiveChrome";
 import { PanelActions } from "./PanelActions";
@@ -19,7 +21,10 @@ export function KnowledgePanel({ session, nodeId, archiveHref, onClose, onOpenCo
   onOpenCourse(courseId: string, origin?: DOMRect): void;
   onSelectNode(nodeId: string): void;
 }) {
-  const { model, classPoints } = useArchiveModelData(session);
+  const { model, classPoints, pointEntriesFor } = useArchiveModelData(session);
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  const returnTo = pathname + search + hash;
   const [selectedId, setSelectedId] = useState(nodeId);
   useEffect(() => setSelectedId(nodeId), [nodeId]);
   const node = model?.nodeById.get(selectedId) ?? null;
@@ -31,6 +36,10 @@ export function KnowledgePanel({ session, nodeId, archiveHref, onClose, onOpenCo
     <ArchiveNodePanel
       node={node}
       classPoints={classPoints}
+      pointEntries={pointEntriesFor(node)}
+      onPointEntry={path => navigate(path, {
+        state: courseEntryState(courseEntrySourceForPath(returnTo) ?? "home", returnTo)
+      })}
       model={model}
       edges={model.edges}
       topicName={communities.get(node.id)?.name ?? "未分类"}

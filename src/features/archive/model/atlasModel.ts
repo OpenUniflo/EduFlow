@@ -70,6 +70,13 @@ export type ArchiveCourse = {
   };
 };
 
+// A task-only edition may report counts of known points without granting
+// access to the course's requirements. Neither that nor 0/0 is a percentage.
+export function archiveCourseProgress(course: ArchiveCourse) {
+  return course.completedCount !== undefined && (course.requiredCount ?? 0) > 0
+    ? `${course.progress}%` : null;
+}
+
 export type ArchiveStats = {
   totalNodes: number;
   totalEdges: number;

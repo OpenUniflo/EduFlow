@@ -53,7 +53,8 @@ function safeInternalPath(value: unknown): string | null {
 }
 
 export function courseEntrySourceForPath(path: string): CourseEntrySource | null {
-  const pathname = path.split(/[?#]/, 1)[0] ?? path;
+  const [pathname, search] = path.split("#", 1)[0].split("?", 2);
+  if (pathname === "/" && new URLSearchParams(search).get("panel") === "1") return "my";
   const match = SOURCE_BY_PATH.find((entry) => pathname === entry.prefix || pathname.startsWith(`${entry.prefix}/`));
   return match?.source ?? null;
 }

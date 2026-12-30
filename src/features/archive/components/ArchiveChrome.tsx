@@ -3,7 +3,7 @@ import {courseEditionLabel,directoryPointPath} from "@/features/course/classroom
 import { ArrowRight, BookOpen, ChevronRight, Lock, X } from "lucide-react";
 import {ClassPracticeNextLinks,PracticeNextLinks} from "@/features/course/PracticeNextLinks";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import type { ArchiveCourse, ArchiveEdge, ArchiveModel, ArchiveNode } from "../model/atlasModel";
+import { archiveCourseProgress, type ArchiveCourse, type ArchiveEdge, type ArchiveModel, type ArchiveNode } from "../model/atlasModel";
 import { anchoredPopoverPosition, type PopoverAnchor } from "../model/anchoredPopover";
 import { PreviewBadge } from "@/shared/ui/PreviewBadge";
 import { archivePointContext } from "../model/classroomCourses";
@@ -38,7 +38,7 @@ export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
             <b>{course.title}</b>
             <small>{course.classroom ? `班级课程 · ${course.classroom.className} · 版本 ${course.classroom.revision}${course.classroom.summary && !course.classroom.nextPractice ? " · "+course.classroom.summary:""}` : `${COURSE_STATE_LABEL[course.state]} · ${course.nextPractice ? courseEditionLabel(course.revision):course.nextLabel}`}</small>
           </button>
-          <em>{course.progress}%</em>
+          <em>{archiveCourseProgress(course) ?? "暂无进度"}</em>
           <button type="button" className="ef-archive-course-mini-go ef-atlas-course-enter" onClick={() => onOpenCourse(course.id)} aria-label={`进入课程 ${course.title}`}>进入<ArrowRight size={12} aria-hidden /></button>
         </div>
         {course.nextPractice && <PracticeNextLinks source="archive" next={course.nextPractice} scope={"自主学习 · "+course.title}/>}
@@ -87,13 +87,13 @@ export function ArchiveCourseMini({ model, anchor, onClose, onFocusCourse, onOpe
   );
 }
 
-export function ArchiveCourseFocusBar({ course, chapters, learned, leftInset = 0, onOpen }: {
+export function ArchiveCourseFocusBar({ course, chapters, leftInset = 0, onOpen }: {
   course: ArchiveCourse;
   chapters: readonly { title: string }[];
-  learned: number;
   leftInset?: number;
   onOpen: (origin?: DOMRect) => void;
 }) {
+  const progress = archiveCourseProgress(course);
   return (
     <div
       className="ef-atlas-coursebar ef-ui-glass ef-ui-glass--regular"
@@ -115,8 +115,10 @@ export function ArchiveCourseFocusBar({ course, chapters, learned, leftInset = 0
         <span><b>{course.title}</b><small>点空白处返回星图 · 右键平移 · 适配全图看全部</small></span>
       </div>
       <div className="ef-atlas-coursebar-progress">
-        <span className="ef-atlas-progress-track" aria-hidden><i style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></span>
-        <small>{learned} / {course.requiredCount??course.knowledgeCount} 已学 · {course.progress}%</small>
+        {progress ? <>
+          <span className="ef-atlas-progress-track" aria-hidden><i style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></span>
+          <small>{course.completedCount} / {course.requiredCount} 已学 · {progress}</small>
+        </> : <small>暂无进度</small>}
       </div>
       <button type="button" className="ef-atlas-primary" onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}>进入课程<ArrowRight size={14} aria-hidden /></button>
     </div>

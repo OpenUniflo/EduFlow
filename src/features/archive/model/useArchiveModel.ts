@@ -1,5 +1,6 @@
 import {courseMicroAsset} from "@/features/course/requiredMicro";
 import { useClassData } from "@/features/course/classroom/client";
+import { useStudentCourseCatalog } from "@/features/course/classroom/useStudentCourseCatalog";
 import { withClassPoints, type ClassMapPoint } from "@/features/course/learningPoints/classMap";
 import { useEffect, useMemo, useState } from "react";
 import { applicationServices } from "@/app/services/applicationServices";
@@ -7,7 +8,8 @@ import type { MockSession } from "@/features/auth/types";
 import { isCourseVisibleToViewer } from "@/features/course/runtime/courseVisibility";
 import { useDomainGovernance } from "@/features/knowledge/domain/domainStore";
 import { globalKnowledgeAccess, userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
-import { buildArchiveModel, type ArchiveModel } from "./atlasModel";
+import { buildArchiveModel, type ArchiveModel, type ArchiveNode } from "./atlasModel";
+import { classroomArchiveCourses, classroomPointEntries } from "./classroomCourses";
 
 /**
  * The Archive page's graph/model loading path, shared with the Home knowledge
@@ -36,6 +38,15 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
     return new Map(runtimes.map((runtime) => [runtime.course.id, applicationServices.learningProgressRepository.getCourseState(session.userId, runtime.course.id)]));
   }, [refreshToken, revision, runtimes, session]);
   const granted=useClassData<{points:ClassMapPoint[];learningPoints?:boolean}>("map-points",{},refreshToken,!!session,session?.userId??"");
+  const classCatalog = useStudentCourseCatalog(session, session?.role === "student");
+  const classroomCourses = useMemo(() => classroomArchiveCourses(classCatalog.groups, classCatalog.counts),
+    [classCatalog.groups, classCatalog.counts]);
+  // Both detail hosts must match the exact class and revision. Public points
+  // use the directory references, never a class inferred from the graph.
+  function pointEntriesFor(node: ArchiveNode) {
+    return classroomPointEntries(granted.data?.points.filter(point => point.id === node.id) ?? [],
+      classroomCourses, classCatalog.counts, node.scope === "global" ? node.id : undefined);
+  }
   const baseGraph = useMemo(() => session
     ? applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId))
     : applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess), [refreshToken, revision, session]);
@@ -49,5 +60,6 @@ export function useArchiveModelData(session: MockSession | null, refreshToken = 
       return { model: null, error };
     }
   }, [courseStates, governance, graph, records, runtimes]);
-  return { mapUnavailable:!!granted.error, reloadMap:granted.reload, mapLearning:granted.data?.learningPoints===true, classPoints:granted.data?.points, governance, revision, runtimes, courseStates, graph, records, model: built.model as ArchiveModel | null, error: built.error };
+  return { classCatalog, classroomCourses, pointEntriesFor,
+    mapUnavailable:!!granted.error, reloadMap:granted.reload, mapLearning:granted.data?.learningPoints===true, classPoints:granted.data?.points, governance, revision, runtimes, courseStates, graph, records, model: built.model as ArchiveModel | null, error: built.error };
 }
