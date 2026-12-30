@@ -1,7 +1,7 @@
 import { apiFetch } from "@/shared/api/releaseClient";
 import { DefaultChatTransport, readUIMessageStream, type UIMessage } from "ai";
 import { apiRequest } from "@/shared/api/apiClient";
-import { supabaseClient } from "@/shared/api/supabaseClient";
+import { sessionViewHeaders, sessionViewSignal } from "@/shared/api/sessionView";
 import type { AssistantContextSnapshot, AssistantMessage, AssistantSession, AssistantSessionDetail, CourseCreationBrief } from "./assistantContract";
 import type { GoalPlan } from "@/features/course/goal/goalPlanning";
 import type { CourseCreatorDesign, CourseCreatorProposal, CourseCreatorStage } from "@/features/course/creation/courseCreator";
@@ -72,13 +72,10 @@ export function proposeCourseCreatorAdjustment(input: { briefMessageId: string; 
 export async function streamAssistantMessage(input: { sessionId?: string; message: string; context: AssistantContextSnapshot }, onDelta: (delta: string) => void, onSession?: (sessionId: string) => void) {
   const transport = new DefaultChatTransport<UIMessage>({
     api: "/api/assistant",
-    headers: async () => {
-      const { data } = await supabaseClient.auth.getSession();
-      return (data.session?.access_token ? { Authorization: `Bearer ${data.session.access_token}` } : {}) as Record<string, string>;
-    },
+    headers: sessionViewHeaders,
     body: () => ({ sessionId: input.sessionId, context: input.context }),
     fetch: async (request, init) => {
-      const response = await apiFetch(request, init);
+      const response = await apiFetch(request, { ...init, signal: sessionViewSignal(init?.signal) });
       const sessionId = response.headers.get("X-Assistant-Session-Id");
       if (sessionId) onSession?.(sessionId);
       return response;

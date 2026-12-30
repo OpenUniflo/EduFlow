@@ -12,7 +12,7 @@ import {operateFile, pinFiles} from "./workflowFiles";
 import { BrowserStepTrace, browserStepEvents, type BrowserStep } from "./browserStepTrace";
 import { createEditorV2 } from "../domain/v2/factory";
 import { apiRequest as sharedApiRequest, ApiRequestError } from "@/shared/api/apiClient";
-import { supabaseClient } from "@/shared/api/supabaseClient";
+import { sessionForView } from "@/shared/api/sessionView";
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { readBrowserModelEnvironment, resolveBrowserWorkflowModels } from "@/shared/browser/modelClient";
 import { providerKey, type BrowserModelBinding } from "@/shared/browser/modelProviderStore";
@@ -56,9 +56,9 @@ const area = "workflows";
 const requestError = (status: number, code: string, message: string) => new ApiRequestError(code, message, status);
 
 async function owner() {
-  const { data } = await supabaseClient.auth.getSession();
-  if (!data.session?.user.id) throw requestError(401, "UNAUTHORIZED", "请重新登录。");
-  return data.session.user.id;
+  const session = await sessionForView();
+  if (!session?.user.id) throw requestError(401, "UNAUTHORIZED", "请重新登录。");
+  return session.user.id;
 }
 
 async function read(account:string) {

@@ -1,7 +1,7 @@
 import { formats, localExtensions } from "./localFormats";
 import type { JsonSchema, JsonValue } from "../domain/v2/types";
 import { assertSubmissionSafe } from "@/shared/learning/submissionPrivacy";
-import { supabaseClient } from "@/shared/api/supabaseClient";
+import { sessionForView } from "@/shared/api/sessionView";
 import { compactAccountCollection, readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { fileFields, fileIssue, obj, refs, isRef, MiB, type FileRef } from "../domain/v2/files";
 
@@ -16,8 +16,7 @@ function storageError(error: unknown) {
   return Error("无法访问本机文件存储，请检查浏览器设置后重试。");
 }
 async function account(expected?: string) {
-  const { data } = await supabaseClient.auth.getSession();
-  const id = data.session?.user.id;
+  const id = (await sessionForView())?.user.id;
   if (!id || (expected && expected !== id)) throw Error("账号已变更，请重新登录后选择文件。");
   return id;
 }

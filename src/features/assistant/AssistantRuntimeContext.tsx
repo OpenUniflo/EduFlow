@@ -6,7 +6,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useChat } from "@ai-sdk/react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MockSession } from "@/features/auth/types";
-import { supabaseClient } from "@/shared/api/supabaseClient";
+import { sessionViewHeaders, sessionViewSignal } from "@/shared/api/sessionView";
 import { workflowUnavailableMessage, type AssistantContextSnapshot, type AssistantMessage, type AssistantSession, type AssistantStructuredContent, type AssistantTimelinePart } from "./assistantContract";
 import { deleteAssistantSession, getAssistantSession, listAssistantSessions, planAssistantGoal, prepareAssistantCourseBrief, refineAssistantGoal, renameAssistantSession, selectAssistantCourse } from "./assistantClient";
 import { ASSISTANT_HOME_SOURCE, normalizeAssistantSessionSource } from "./assistantSessionScope";
@@ -254,10 +254,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
 
   const transport = useMemo(() => new DefaultChatTransport<AssistantUIMessage>({
     api: "/api/assistant",
-    headers: async () => {
-      const { data } = await supabaseClient.auth.getSession();
-      return (data.session?.access_token ? { Authorization: `Bearer ${data.session.access_token}` } : {}) as Record<string, string>;
-    },
+    headers: sessionViewHeaders,
     body: () => ({
       sessionId: sessionIdRef.current ?? undefined,
       source: sourceRef.current,
@@ -280,7 +277,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       if (upstreamSignal?.aborted) forwardAbort();
       else upstreamSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const response = await apiFetch(input, { ...init, signal: requestAbort.signal });
+        const response = await apiFetch(input, { ...init, signal: sessionViewSignal(requestAbort.signal) });
         const createdSessionId = response.headers.get("X-Assistant-Session-Id");
         if (createdSessionId && streamEpochRef.current === sessionEpochRef.current) {
           const isNewConversation = sessionIdRef.current == null;

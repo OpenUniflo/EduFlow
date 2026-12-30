@@ -1,4 +1,5 @@
 import { apiFetch, waitForRelease } from "./releaseClient";
+import { sessionForView, sessionViewSignal } from "./sessionView";
 import { supabaseClient } from "./supabaseClient";
 
 type ApiErrorBody = { error?: { code?: string; message?: string; details?: unknown; diagnostics?: unknown } };
@@ -92,14 +93,17 @@ async function clearExpiredLocalSession(token: string) {
 }
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const signal = sessionViewSignal(init?.signal);
   await waitForRelease();
-  const { data } = await supabaseClient.auth.getSession();
-  const token = data.session?.access_token;
+  signal?.throwIfAborted();
+  const session = await sessionForView();
+  const token = session?.access_token;
   const failureAtStart = getApiAuthenticationFailure();
   const alreadyExpiring = Boolean(token && expiredSessionSignOut?.token === token);
   if (!token || (expiredSessionSignOut && expiredSessionSignOut.token !== token)) expiredSessionSignOut = undefined;
   const response = await apiFetch(path, {
     ...init,
+    signal,
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -109,12 +113,14 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   let body: T & ApiErrorBody;
   try { body = await response.json() as T & ApiErrorBody; }
   catch {
+    signal?.throwIfAborted();
     // A successful but unreadable submission response cannot establish whether
     // a write happened. Keep this distinct from a definitive HTTP rejection.
     if (response.ok) throw new ApiResponseError();
     body = {} as T & ApiErrorBody;
   }
   await waitForRelease();
+  signal?.throwIfAborted();
   if (!response.ok) {
     const error = body && typeof body === "object" ? body.error : undefined;
     if (response.status === 401 && token) {
@@ -123,8 +129,8 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
       let currentSessionMatches = false;
       try { currentSessionMatches = (await supabaseClient.auth.getSession()).data.session?.access_token === token; }
       catch { /* Unconfirmed current identity cannot authorize clearing a newer session. */ }
-      if (currentSessionMatches) {
-        notifyAuthenticationFailure(data.session?.user?.id, path, init, error);
+      if (currentSessionMatches && !signal?.aborted) {
+        notifyAuthenticationFailure(session?.user?.id, path, init, error);
         await clearExpiredLocalSession(token);
       }
     }

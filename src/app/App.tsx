@@ -25,6 +25,8 @@ import { MicroLearningExperience } from "@/features/learning/micro/MicroLearning
 import { retireLegacyWorkflowStorage } from "@/features/workflow/editor/v2/retireLegacyStorage";
 import type { WorkflowEditorFocus } from "@/features/workflow/domain/v2/types";
 import { supabaseClient } from "@/shared/api/supabaseClient";
+import { bindSessionView, sessionForView, sessionViewOwner } from "@/shared/api/sessionView";
+import type { User } from "@supabase/supabase-js";
 import { resolveLegacyRoute } from "@/app/legacyRoutes";
 import { resolveKnowledgeUrlCompatibility } from "@/app/knowledgeUrlCompatibility";
 import { globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
@@ -149,11 +151,17 @@ function ConnectionScreen({ error, onRetry }: { error?: string; onRetry?: () => 
 
 const publicCatalogFailure = "公开学习内容加载失败，请重试。";
 
+function accountSession(user: User, profile: Awaited<ReturnType<typeof hydrateApplicationServices>>): MockSession {
+  const name = profile.displayName || user.email?.split("@")[0] || "学习者";
+  return { userId: user.id, name, email: user.email ?? "", role: profile.role, capabilities: profile.capabilities, createdAt: user.created_at, emailVerified: Boolean(user.email_confirmed_at) };
+}
+
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const routeWorkflowId = useMatch("/works/:id")?.params.id;
   const [session, setSession] = useState<MockSession | null>(null);
+  const authEpoch = useRef(0);
   const [ready, setReady] = useState(false);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [retryingPrivateCourses, setRetryingPrivateCourses] = useState(false);
@@ -169,6 +177,13 @@ export default function App() {
     if (session) setInterruptedBrief(id ? { owner: session.userId, id } : undefined);
   });
   const [globalResources, setGlobalResources] = useState<GlobalResources | null>(null);
+  function resetAccount() {
+    bindSessionView(null);
+    clearBrowserToolCredentials();
+    resetAuthenticatedApplicationServices();
+    setSession(null);
+    setGlobalResources(null);
+  }
   const compatibilityKnowledgeNodes = useMemo(
     () => ready ? applicationServices.knowledgeRepository.getVisibleGraph(globalKnowledgeAccess).nodes : [],
     [ready, catalogRevision]
@@ -189,11 +204,19 @@ export default function App() {
     }
     try { retireLegacyWorkflowStorage(localStorage); } catch { /* Storage may be unavailable; no runtime reads old keys. */ }
     let active = true;
+    const current = (epoch: number) => active && authEpoch.current === epoch;
     async function restore() {
-      const { data } = await supabaseClient.auth.getSession();
-      const authSession = data.session;
-      if (!active) return;
+      const epoch = authEpoch.current;
       try {
+        const { data } = await supabaseClient.auth.getSession();
+        if (!current(epoch)) return;
+        const authSession = data.session;
+        const owner = sessionViewOwner();
+        if (owner && owner !== authSession?.user.id) {
+          leaveAccount(!!authSession);
+          return;
+        }
+        bindSessionView(authSession?.user.id ?? null);
         // API requests carry the current Supabase session. Load the catalog
         // once under that identity so private paths never enter a guest cache.
         if (!authSession) {
@@ -201,43 +224,67 @@ export default function App() {
           return;
         }
         const profile = await hydrateApplicationServices(authSession.user.id);
-        if (!active) return;
-        const name = profile.displayName || authSession.user.email?.split("@")[0] || "学习者";
-        setSession({ userId: authSession.user.id, name, email: authSession.user.email ?? "", role: profile.role, capabilities: profile.capabilities, createdAt: authSession.user.created_at, emailVerified: Boolean(authSession.user.email_confirmed_at) });
+        if (current(epoch)) setSession(accountSession(authSession.user, profile));
       } catch (error) {
+        if (!current(epoch)) return;
         console.error("Post-login application initialization failed", error);
-        if (authSession && error instanceof ApiRequestError && error.status === 401) {
-          clearBrowserToolCredentials();
-          resetAuthenticatedApplicationServices();
-          setSession(null);
+        if (sessionViewOwner() && error instanceof ApiRequestError && error.status === 401) {
+          resetAccount();
           await hydratePublicApplicationServices();
-          if (active) navigate("/login", { replace: true, state: authGateState(location) });
+          if (current(epoch)) navigate("/login", { replace: true, state: authGateState(location) });
         } else {
           setStartupError("部分学习数据加载失败，请重试。");
         }
       } finally {
-        setReady(true);
+        if (current(epoch)) setReady(true);
       }
     }
     void restore();
-    let authEpoch = 0;
-    const { data } = supabaseClient.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN") authEpoch++;
-      if (event === "SIGNED_OUT" && active) {
-        const epoch = ++authEpoch;
-        rememberBrief();
-        clearBrowserToolCredentials();
-        clearSavedResponseDrafts();
-        resetAuthenticatedApplicationServices();
-        setSession(null);
-        void hydratePublicApplicationServices().catch(error => {
-          if (!active || authEpoch !== epoch) return;
-          console.error("Public catalog rehydration failed", error);
-          setStartupError(publicCatalogFailure);
-        });
+    function leaveAccount(switched: boolean) {
+      const epoch = ++authEpoch.current;
+      resetAccount();
+      if (switched) {
+        // The other tab owns the new login. Discard this page's callbacks and
+        // route before booting under it. Never sign out the shared SDK session.
+        setReady(false);
+        active = false;
+        window.location.replace("/");
+        return;
       }
+      rememberBrief();
+      clearSavedResponseDrafts();
+      void hydratePublicApplicationServices().catch(error => {
+        if (!current(epoch)) return;
+        console.error("Public catalog rehydration failed", error);
+        setStartupError(publicCatalogFailure);
+      }).finally(() => { if (current(epoch)) setReady(true); });
+    }
+    const { data } = supabaseClient.auth.onAuthStateChange((event, next) => {
+      if (!active) return;
+      const owner = sessionViewOwner();
+      if (event === "SIGNED_OUT") leaveAccount(false);
+      else if (next && owner && owner !== next.user.id) leaveAccount(true);
     });
-    return () => { active = false; data.subscription.unsubscribe(); };
+    // A suspended or restored tab can miss the SDK broadcast. Recheck the
+    // actual session on return without disturbing guest forms or token refresh.
+    const resume = () => {
+      const owner = sessionViewOwner();
+      if (!owner || document.hidden) return;
+      const epoch = authEpoch.current;
+      void supabaseClient.auth.getSession().then(({ data, error }) => {
+        if (!error && current(epoch) && data.session?.user.id !== owner) leaveAccount(!!data.session);
+      }).catch(() => { /* Transient failures cannot establish a change of owner. */ });
+    };
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, []);
   useEffect(() => {
     if (!ready) return;
@@ -300,28 +347,33 @@ export default function App() {
     await Promise.all([
       (applicationServices.learningProgressRepository as { flush?: () => Promise<unknown> }).flush?.()
     ]);
+    if (!session || (await sessionForView())?.user.id !== session.userId) return;
     await supabaseClient.auth.signOut();
     setSession(null);
     navigate("/", { replace: true });
   }
 
   async function signIn(input: { email: string; password: string }) {
+    const start = authEpoch.current;
     const { data, error } = await supabaseClient.auth.signInWithPassword(input);
+    if (authEpoch.current !== start) return;
     if (error || !data.session) {
       console.error("Authentication failed", error);
       const invalidCredentials = error?.code === "invalid_credentials" || error?.message === "Invalid login credentials";
       throw new Error(invalidCredentials ? "邮箱或密码错误，请检查后重试。" : "登录失败，请稍后重试。");
     }
-    let profile: Awaited<ReturnType<typeof hydrateApplicationServices>>;
+    const epoch = ++authEpoch.current;
     try {
-      profile = await hydrateApplicationServices(data.user.id);
+      bindSessionView(data.user.id);
+      const profile = await hydrateApplicationServices(data.user.id);
+      if (authEpoch.current !== epoch) return;
+      setSession(accountSession(data.user, profile));
     } catch (initializationError) {
+      if (authEpoch.current !== epoch) return;
       console.error("Post-login application initialization failed", initializationError);
       setStartupError("部分学习数据加载失败，请重试。");
       return;
     }
-    const name = profile.displayName || data.user.email?.split("@")[0] || "学习者";
-    setSession({ userId: data.user.id, name, email: data.user.email ?? "", role: profile.role, capabilities: profile.capabilities, createdAt: data.user.created_at, emailVerified: Boolean(data.user.email_confirmed_at) });
     const restore = interruptedBrief && location.state?.resumeLocalBrief === interruptedBrief.id;
     if (restore) setStartupError("");
     setInterruptedBrief(undefined);
@@ -337,12 +389,11 @@ export default function App() {
   }
 
   async function changePassword(input: { currentPassword: string; newPassword: string }) {
-    if (!session) throw new Error("登录状态已失效，请重新登录。");
+    if (!session || (await sessionForView())?.user.id !== session.userId) throw new Error("登录状态已失效，请重新登录。");
     // Re-verify the current password before allowing the update.
     const { error: verifyError } = await supabaseClient.auth.signInWithPassword({ email: session.email, password: input.currentPassword });
     if (verifyError) throw new Error("当前密码不正确，请重新输入。");
-    const { error } = await supabaseClient.auth.updateUser({ password: input.newPassword });
-    if (error) throw new Error("密码更新失败，请稍后重试。");
+    await updatePassword(input.newPassword, "密码更新失败，请稍后重试。");
   }
 
   async function requestPasswordReset(email: string) {
@@ -350,10 +401,10 @@ export default function App() {
     if (error) throw new Error("重置邮件发送失败，请稍后重试。");
   }
 
-  async function updatePassword(newPassword: string) {
-    if (!session) throw new Error("恢复会话已失效，请重新申请重置邮件。");
+  async function updatePassword(newPassword: string, message = "密码更新失败，请重新申请重置邮件。") {
+    if (!session || (await sessionForView())?.user.id !== session.userId) throw new Error("恢复会话已失效，请重新申请重置邮件。");
     const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
-    if (error) throw new Error("密码更新失败，请重新申请重置邮件。");
+    if (error) throw new Error(message);
   }
 
   async function reloadArchiveData() {
@@ -362,30 +413,40 @@ export default function App() {
   }
 
   async function retryStartup() {
+    const epoch = ++authEpoch.current;
     setReady(false);
     setStartupError("");
     try {
       const { data } = await supabaseClient.auth.getSession();
+      if (authEpoch.current !== epoch) return;
+      const owner = sessionViewOwner();
+      if (owner && data.session && owner !== data.session.user.id) {
+        ++authEpoch.current;
+        resetAccount();
+        window.location.replace("/");
+        return;
+      }
+      if (owner && !data.session) resetAccount();
+      bindSessionView(data.session?.user.id ?? null);
       if (!data.session) {
         setSession(null);
         await hydratePublicApplicationServices();
         return;
       }
       const profile = await hydrateApplicationServices(data.session.user.id);
-      const name = profile.displayName || data.session.user.email?.split("@")[0] || "学习者";
-      setSession({ userId: data.session.user.id, name, email: data.session.user.email ?? "", role: profile.role, capabilities: profile.capabilities, createdAt: data.session.user.created_at, emailVerified: Boolean(data.session.user.email_confirmed_at) });
+      if (authEpoch.current === epoch) setSession(accountSession(data.session.user, profile));
     } catch (error) {
+      if (authEpoch.current !== epoch) return;
       console.error("Post-login application initialization retry failed", error);
       if (error instanceof ApiRequestError && error.status === 401) {
-        resetAuthenticatedApplicationServices();
-        setSession(null);
+        resetAccount();
         await hydratePublicApplicationServices();
-        navigate("/login", { replace: true, state: authGateState(location) });
+        if (authEpoch.current === epoch) navigate("/login", { replace: true, state: authGateState(location) });
       } else {
         setStartupError("部分学习数据加载失败，请重试。");
       }
     } finally {
-      setReady(true);
+      if (authEpoch.current === epoch) setReady(true);
     }
   }
 
