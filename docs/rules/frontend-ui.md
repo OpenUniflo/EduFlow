@@ -23,6 +23,14 @@
 - Assistant answer cards are part of the answer, not page state. Text, tool progress and cards keep the message's real `parts` order; nothing written before a tool is discarded. The model decides whether a card is useful and there is no fixed per-answer count. Cards never disappear, merge, collapse or move because learning state changes; the same object updates in place. A completed 小练习 keeps its card and shows its real step list with green checks instead of a separate completion page. Page state MUST NOT append cards to the timeline tail, and opening, starting, submitting or completing an object MUST NOT append an operation message.
 - Retired surfaces: Course Center, Explore page and Assistant Messages page; their routes redirect to Archive / Home.
 
+<a id="shared-object-ui"></a>
+## Shared objects and navigation
+
+- 同一业务对象在同一使用场景下优先共享展示组件及交互实现。列表项、卡片和面板各按职责复用。用显式数据契约、作用域及可用能力表达来源、班级、发放、版本、要求、进度和操作。不得按来源复制等价 JSX、样式或导航逻辑，也不得在展示层补造或重算业务事实。缺少授权或数据时保留对应状态，禁止拿另一来源的数据兜底。
+- 同一操作共享图标、标题、信息层次、进度与下一步、间距、响应式布局和悬停、选中、禁用、键盘焦点样式。导航用链接，原地操作用按钮，元素语义不能造成默认样式分叉。教师管理、编辑与只读、正式任务与练习、直接链接及历史版本可保留各自的操作边界。
+- 同入口同对象共用打开、切换、关闭与返回约定。“我的 → 当前课程”中的平台、班级及适用的个人课程均先在原对话旁打开课程侧栏，再由用户选择进入完整课程。班级始终使用已授权的发放记录、班级和课程版本。保留完整页直链。浏览器前进、后退、刷新和深链接应能按授权恢复目标，返回应恢复原入口、对话、列表滚动、定位和焦点。
+- 改动这些链路时，在同一账号、视口和业务状态下比较代表性来源。用桌面及窄屏实图和“进入 → 查看 → 操作 → 返回 → 恢复原位置”的实际结果核对共享实现、上下文与权限隔离。
+
 ## Archive Chrome (2026-10-31)
 
 - Top-left people bar: `[people icon] | [me] [followed people…] [+]`. The people icon toggles the 人与分享 panel (followed people, profile visibility, revocable share link). Clicking a person's avatar opens that person's panel and applies person focus; clicking it again, blank space or Esc clears both; Shift-click adds a person for comparison.
