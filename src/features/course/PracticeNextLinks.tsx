@@ -1,6 +1,6 @@
 import {ArrowRight} from "lucide-react";
 import {Link,useLocation,useNavigate} from "react-router-dom";
-import {courseEntryState} from "./pages/courseEntry";
+import {courseEntryState,opensHere} from "./pages/courseEntry";
 import {classNextLinks,type ClassNextPractice} from "./classroom/classNextPractice";
 import "./practiceNextLinks.css";
 
@@ -8,14 +8,13 @@ export type PracticeNextAction={title:string;action:string;links:{label:string;p
 
 /** The overview acts on the same issued task as the course directory.
  * Normal clicks on the route remain lesson inspections. */
-export function PracticeRouteNext({next,open}:{next:PracticeNextAction;open:(link:PracticeNextAction["links"][number])=>void}){
+export function PracticeRouteNext({next,destination}:{next:PracticeNextAction;destination:(link:PracticeNextAction["links"][number])=>{to:string;state:unknown}}){
   const choose=next.links.length>1;
   return <>
     <strong>{next.title}</strong>
     {choose && <small>选择学习位置</small>}
-    {next.links.map(link=><button key={link.path} className="ct-next"
-      aria-label={[next.action,next.title,link.label].filter(Boolean).join(" · ")}
-      onClick={()=>open(link)}>{next.action}{choose && " · "+link.label}</button>)}
+    {next.links.map(link=><Link key={link.path} className="ct-next" {...destination(link)}
+      aria-label={[next.action,next.title,link.label].filter(Boolean).join(" · ")}>{next.action}{choose && " · "+link.label}</Link>)}
   </>;
 }
 
@@ -33,7 +32,7 @@ export function PracticeNextLinks({next,source,scope,rowAddress}:NextLinkProps &
     {next.links.length>1 && <small>选择「{next.title}」的学习位置</small>}
     {next.links.map(link=><Link key={link.path} to={link.path} state={entry(link.returnTo)}
       onClick={event=>{
-        if(!rowAddress || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)return;
+        if(!rowAddress || !opensHere(event))return;
         event.preventDefault();
         // Remember the actual scroll position for browser Back and for the course's own return.
         const origin=rowAddress();

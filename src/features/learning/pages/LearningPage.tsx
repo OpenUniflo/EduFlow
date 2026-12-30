@@ -1,5 +1,6 @@
 import { assistantDraftText, practiceDraftAddress } from "@/features/course/practice/practiceDraftStorage";
-import {assignedPracticePlaces,practiceAdvice,type PracticeAdvice} from "@/features/course/path/platformNextPractice";
+import {assignedPracticePlaces,practiceAddressPath,practiceAdvice,type PracticeAdvice} from "@/features/course/path/platformNextPractice";
+import { practiceDestination } from "@/shared/learning/practiceLink";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { readAccountData } from "@/shared/browser/accountStore";
@@ -334,7 +335,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       ? applicationServices.microLearningRepository.getPath(action.nodeId, {courseId: routeDecision.courseId, mode:"learn", pathId:action.resourceId})
       : undefined;
     const step = resolveHomeNextStep({decision:routeDecision, runtime:routeRuntime, microTitle:micro?.title, microMinutes:micro?.estimatedMinutes});
-    if(step?.kind==="reading" && step.nodeId)return {title:step.title,run:()=>navigate("/courses/"+encodeURIComponent(step.courseId)+"?"+new URLSearchParams({node:step.nodeId!}))};
+    const edition = coursePreviewEnabled ? routeDecision.courseRevision ?? routeRuntime.revision : undefined;
+    if (step?.kind === "reading" && step.nodeId) return {
+      title: step.title,
+      href: "/courses/" + encodeURIComponent(step.courseId) + "?" + new URLSearchParams({node: step.nodeId, ...(edition ? {edition} : {})})
+    };
     if (!step || !action.resourceId) return null;
     const resourceId = action.resourceId;
     if (step.kind === "micro" && micro) return {title:step.title, run:() => { void openMicroInConversation(step); }};
@@ -343,10 +348,12 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       const placed=chapter && step.nodeId && assignedPracticePlaces(routeRuntime,resourceId,step.nodeId).some(p=>p.chapterId===chapter);
       const advice=coursePreviewEnabled && routeRuntime.course.courseType!=="personal"?
         practiceAdvice(routeDecision,placed?{chapterId:chapter}:undefined):undefined;
-      return {title:step.title,run:()=>{void openPractice(step.courseId,resourceId,step.title,undefined,undefined,advice);}};
+      const href = advice ? practiceAddressPath(step.courseId, resourceId, advice)
+        : practiceDestination({kind:"platform",courseId:step.courseId,assignmentId:resourceId,revision:edition});
+      return {title:step.title,href,run:()=>{void openPractice(step.courseId,resourceId,step.title,undefined,undefined,advice);}};
     }
     if (step.kind === "material") return {title:step.title, run:() => dispatchRightPanel({type:"open-material", courseId:step.courseId,materialId:resourceId,
-      revision:coursePreviewEnabled ? routeDecision.courseRevision ?? routeRuntime.revision : undefined})};
+      revision:edition})};
     return null;
   }, [routeRuntime, routeDecision, revision,rightPanel]);
   const panelMaterial = usePanelMaterial(rightPanel, session.userId);

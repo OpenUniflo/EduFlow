@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { PanelActions } from "@/features/home/PanelActions";
-import { courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
+import { coursePageHref, courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import type { RightPanel } from "@/features/home/rightPanel";
 import { coursePlaneTarget } from "@/features/archive/model/courseFit";
 
@@ -14,10 +15,17 @@ const read = (path: string) => readFileSync(path, "utf8");
 
 describe("one panel expand action", () => {
   it("renders one 放大 button and no separate page-entry button", () => {
-    const html = renderToStaticMarkup(<MemoryRouter><PanelActions expand={{ kind: "page", href: "/records" }} /></MemoryRouter>);
+    const html = renderToStaticMarkup(<MemoryRouter><PanelActions expand={{ kind: "in-place", onOpen: vi.fn() }} /></MemoryRouter>);
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain("放大");
     expect(html).not.toContain("进入");
+    expect(html).not.toMatch(/<a\b/);
+    const page = renderToStaticMarkup(<MemoryRouter><PanelActions expand={{ kind: "page", href: "/records" }} /></MemoryRouter>);
+    expect(page.match(/<a\b/g)).toHaveLength(1);
+    expect(page).toContain('href="/records"');
+    expect(page).toContain("放大");
+    expect(page).not.toContain("进入");
+    expect(page).not.toContain("<button");
   });
 
   it("restores the full conversation URL after expanding a panel", async () => {
@@ -31,9 +39,9 @@ describe("one panel expand action", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
     try {
       await act(async () => root.render(<RouterProvider router={router} />));
-      const button = container.querySelector("button");
-      expect(button).not.toBeNull();
-      await act(async () => button!.click());
+      const link = container.querySelector<HTMLAnchorElement>('a[href="/records"]');
+      expect(link).not.toBeNull();
+      await act(async () => link!.click());
       expect(router.state.location.pathname).toBe("/records");
       expect(router.state.location.state?.returnTo).toBe(original);
       await act(async () => { await router.navigate(router.state.location.state.returnTo); });
@@ -93,9 +101,13 @@ describe("one panel expand action", () => {
 
   it("keeps the side route header to two lines and puts 进入课程 in the footer", () => {
     const route = read("src/features/home/HomeRoutePanel.tsx");
-    expect(route).toContain('{mode === "page" ? <Button variant="ghost"');
+    expect(route).toContain('{mode === "page" ? enterCourse : null}');
+    expect(route).toContain('<Link className={`ef-ui-btn ef-ui-btn--${mode === "page" ? "ghost" : "primary"} ef-ui-btn--32`} to={courseHref} state={pageState}>');
+    expect(route).toContain('const courseHref = issued?.href ??');
+    expect(route).toContain('const pageState = { ...courseEntryState(entrySource, returnTo), returnTo }');
+    expect(route).toMatch(/to=\{courseHref\} state=\{pageState\}>\s*<ArrowRight size=\{14\} aria-hidden="true" \/>进入课程\s*<\/Link>/);
     expect(route).toContain('<PanelActions expand={{ kind: "in-place", onOpen: () => changeMode("page") }} variant="secondary"');
-    expect(route).toContain('<Button variant="primary" size="32" icon={<ArrowRight size={14} aria-hidden="true" />} onClick={enterCourse}>进入课程</Button>');
+    expect(route).toMatch(/<footer className="ef-home-route-panel-foot">[\s\S]*\{mode === "side" \? enterCourse : null\}[\s\S]*<\/footer>/);
     const css = read("src/features/home/home.css");
     expect(css).toContain('.ef-home-route-panel[data-at="side"] .ef-home-route-panel-head h2');
     expect(css).toContain("-webkit-line-clamp: 2");
@@ -103,8 +115,15 @@ describe("one panel expand action", () => {
 
   it("keeps the route and task dedicated pages", () => {
     const route = read("src/features/home/HomeRoutePanel.tsx");
-    expect(route).toContain("/chapters/");
-    expect(route).toContain("/courses/${encodeURIComponent(courseId)}");
+    const destinations = read("src/features/home/panelParams.ts");
+    expect(destinations).toContain("/chapters/");
+    expect(destinations).toContain("/courses/${encodeURIComponent(courseId)}");
+    expect(route).toContain("issued?.href ?? coursePageHref({ courseId, chapterId, edition })");
+    expect(read("src/features/home/MyPanel.tsx")).toContain("to={coursePageHref(target)}");
+    expect(read("src/features/home/useClassRoute.ts")).toContain("coursePageHref({ deliveryId: entry.id })");
+    expect(coursePageHref({ courseId: "a/b", chapterId: "ch 1", edition: "v/2" }))
+      .toBe("/courses/a%2Fb/chapters/ch%201" + (coursePreviewEnabled ? "?edition=v%2F2" : ""));
+    expect(coursePageHref({ deliveryId: "d/2" })).toBe("/classwork/d%2F2/course");
     expect(route).not.toContain("立体视图");
     const practice = read("src/features/course/practice/PracticeObject.tsx");
     expect(practice).toContain("/assignments/");

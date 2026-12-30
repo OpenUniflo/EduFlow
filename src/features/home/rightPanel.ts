@@ -13,11 +13,13 @@
  */
 import {adviceKey,type PracticeAdvice} from "@/features/course/path/platformNextPractice";
 
+type MyPosition = { myScroll?: number; myPageScroll?: number };
+
 export type RightPanel =
   | { kind: "none" }
   | { kind: "my" }
-  | { kind: "route"; courseId: string; chapterId?: string; nodeId?: string; edition?: string; myScroll?: number }
-  | { kind: "class-route"; courseId: string; classId: string; deliveryId: string; revision: number; myScroll?: number }
+  | ({ kind: "route"; courseId: string; chapterId?: string; nodeId?: string; edition?: string } & MyPosition)
+  | ({ kind: "class-route"; courseId: string; classId: string; deliveryId: string; revision: number } & MyPosition)
   | { kind: "practice"; courseId: string; assignmentId: string; title: string; attemptId?: string; resultId?:string; revision?:string; advice?:PracticeAdvice }
   | { kind: "knowledge"; nodeId: string }
   | { kind: "material"; courseId: string; materialId: string; segmentId?: string; revision?: string }

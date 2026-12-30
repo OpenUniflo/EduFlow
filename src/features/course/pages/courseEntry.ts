@@ -42,6 +42,11 @@ export type CourseEntryState = {
 
 export type CourseView = "route" | "tree";
 
+/** Only an ordinary activation opens an in-place surface or updates its bookmark. */
+export function opensHere(event: Pick<MouseEvent, "defaultPrevented" | "button" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">) {
+  return !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+}
+
 function isSource(value: unknown): value is CourseEntrySource {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(COURSE_ENTRY_LABELS, value);
 }

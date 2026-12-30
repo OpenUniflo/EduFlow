@@ -9,7 +9,7 @@ import type { HomeCourseProjection } from "@/features/course/path/courseLearnerP
 import type { CourseRuntimeData } from "@/features/course/runtime/courseRuntime";
 import type { NavigationDecision } from "@/shared/learning/navigation";
 import { CourseBriefPanel } from "./CourseBriefPanel";
-import { HomeRoutePanel } from "./HomeRoutePanel";
+import { HomeRoutePanel, type RouteContinuation } from "./HomeRoutePanel";
 import { KnowledgePanel } from "./KnowledgePanel";
 import { MaterialPanel } from "./MaterialPanel";
 import { RecordsPanel } from "./RecordsPanel";
@@ -39,7 +39,7 @@ export type ObjectPanelRoute = {
   runtime: CourseRuntimeData;
   projection: HomeCourseProjection;
   decision: NavigationDecision | null;
-  continueAction?: { title: string; run(): void };
+  continueAction?: RouteContinuation;
   onGoalSaved?(decision: NavigationDecision): void;
   onStart(action: CourseRouteStepAction, courseId: string): void;
 } | { panel: CoursePanel; issued?: ClassRoute; error?: string });

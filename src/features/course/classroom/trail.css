@@ -27,7 +27,7 @@
 .ct-top div,
 .ct-top button,
 .ct-aside h3,
-.ct-aside button,
+.ct-aside :is(button, a:where(.ct-next)),
 .ct-chapter-tools form {
   display: flex;
   align-items: center;
@@ -48,7 +48,7 @@
   padding: 4px;
 }
 .ct-trail .ct-top button,
-.ct-trail .ct-aside button,
+.ct-trail .ct-aside :is(button, a:where(.ct-next)),
 .ct-trail .ct-chapter-tools button {
   justify-content: center;
   min-height: 36px;
@@ -60,7 +60,7 @@
   color: var(--ink-2);
   cursor: pointer;
 }
-.ct-trail :is(.ct-top div, .ct-aside, .ct-chapter-tools) button {
+.ct-trail :is(.ct-top div, .ct-aside, .ct-chapter-tools) :is(button, a:where(.ct-next)) {
   background: transparent;
   box-shadow: none;
   border: 1px solid transparent;
@@ -74,7 +74,7 @@
 }
 .ct-trail
   :is(.ct-top, .ct-aside, .ct-chapter-tools)
-  button:is([aria-pressed="true"], :hover, :focus-visible) {
+  :is(button, a:where(.ct-next)):is([aria-pressed="true"], :hover, :focus-visible) {
   background: var(--brand-soft);
   color: var(--brand-ink);
 }
@@ -275,10 +275,12 @@
   justify-content: start;
   text-align: left;
 }
-.ct-trail .ct-aside button.ct-next {
+.ct-trail .ct-aside :is(button, a).ct-next {
   background: var(--brand);
   color: var(--surface);
   justify-content: center;
+  text-decoration: none;
+  text-align: center;
 }
 @media (max-width: 900px) {
   .ct-trail {

@@ -151,7 +151,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
       connections={showOutputs?links:undefined}
       nextPractice={next?<PracticeRouteNext next={next}
-        open={link=>navigate(link.path,{state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:
+        destination={link=>({to:link.path,state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:
         inspectNext && !suggestions?<small role="status">正在核对学习建议…</small>:
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
       tools={owner && <OutputViewButton links={links} loading={!output.data} error={output.error}/>}

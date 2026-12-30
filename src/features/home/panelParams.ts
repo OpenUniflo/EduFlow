@@ -1,4 +1,15 @@
+import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { isCoursePanel, type CoursePanel, type RightPanel } from "./rightPanel";
+
+/** The native link and the route panel share the same authorized destination. */
+export function coursePageHref(target: { deliveryId: string } | { courseId: string; chapterId?: string; edition?: string }) {
+  if ("deliveryId" in target) return `/classwork/${encodeURIComponent(target.deliveryId)}/course`;
+  const { courseId, chapterId, edition } = target;
+  const path = chapterId
+    ? `/courses/${encodeURIComponent(courseId)}/chapters/${encodeURIComponent(chapterId)}`
+    : `/courses/${encodeURIComponent(courseId)}`;
+  return coursePreviewEnabled && edition ? path + "?" + new URLSearchParams({ edition }) : path;
+}
 
 const OBJECT_KEYS = [
   "object",
@@ -6,6 +17,7 @@ const OBJECT_KEYS = [
   "objectClassId",
   "objectDeliveryId",
   "myScroll",
+  "myPageScroll",
   "courseOrigin",
   "objectChapterId",
   "objectNodeId",
@@ -36,8 +48,9 @@ export function rightPanelFromParams(params: URLSearchParams): RightPanel {
       .some(key => params.getAll(key).length > 1)) return { kind: "none" };
     const edition = params.get("objectEdition");
     const scroll = Number(params.get("myScroll"));
-    const origin = params.has("myScroll") && params.get("from") === "my" && Number.isFinite(scroll) && scroll >= 0
-      ? { myScroll: scroll } : {};
+    const pageScroll = Number(params.get("myPageScroll"));
+    const origin = params.getAll("myScroll").length === 1 && params.get("from") === "my" && Number.isFinite(scroll) && scroll >= 0
+      ? { myScroll: scroll, ...(params.getAll("myPageScroll").length === 1 && Number.isFinite(pageScroll) && pageScroll >= 0 ? { myPageScroll: pageScroll } : {}) } : {};
     if (object === "class-route") {
       const classId = params.get("objectClassId");
       const deliveryId = params.get("objectDeliveryId");
@@ -100,6 +113,7 @@ export function rightPanelParams(params: URLSearchParams, panel: RightPanel): UR
       next.set("object", panel.kind);
       next.set("objectCourseId", panel.courseId);
       if (panel.myScroll !== undefined) next.set("myScroll", String(panel.myScroll));
+      if (panel.myPageScroll !== undefined) next.set("myPageScroll", String(panel.myPageScroll));
       if (panel.kind === "class-route") {
         next.set("objectClassId", panel.classId);
         next.set("objectDeliveryId", panel.deliveryId);

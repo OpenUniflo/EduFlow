@@ -284,7 +284,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             practicePlan={showPoints ? undefined : practice}
             nextPractice={recommendation && <PracticeRouteNext
               next={{...recommendation,links:classNextLinks(recommendation,selection.selected)}}
-              open={link=>navigate(link.path+"&view=route",{state:location.state})}/>}
+              destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
             nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
               taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}

@@ -1,5 +1,5 @@
 import { Maximize2 } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { courseEntryState, type CourseEntrySource } from "@/features/course/pages/courseEntry";
 
 /**
@@ -18,18 +18,15 @@ export type PanelExpandTarget =
   | { kind: "none" };
 
 export function PanelActions({ expand, variant = "primary", label = "放大" }: { expand: PanelExpandTarget; label?: string; variant?: "primary" | "secondary" }) {
-  const navigate = useNavigate();
   const location = useLocation();
   if (expand.kind === "none") return null;
-  const open = () => {
-    if (expand.kind === "overlay" || expand.kind === "in-place") { expand.onOpen(); return; }
-    const current = `${location.pathname}${location.search}${location.hash}`;
-    const returnTo = expand.courseEntry?.returnTo ?? current;
-    navigate(expand.href, {
-      state: expand.courseEntry ? { ...courseEntryState(expand.courseEntry.source, returnTo), returnTo } : { returnTo }
-    });
-  };
+  const className = `ef-ui-btn ef-ui-btn--${variant} ef-ui-btn--32`;
+  const content = <><Maximize2 size={13} aria-hidden="true" />{label}</>;
+  const entry = expand.kind === "page" ? expand.courseEntry : undefined;
+  const returnTo = entry?.returnTo ?? location.pathname + location.search + location.hash;
   return <div className="ef-object-panel-actions">
-    <button type="button" className={`ef-ui-btn ef-ui-btn--${variant} ef-ui-btn--32`} onClick={open}><Maximize2 size={13} aria-hidden="true" />{label}</button>
+    {expand.kind === "page"
+      ? <Link className={className} to={expand.href} state={entry ? { ...courseEntryState(entry.source, returnTo), returnTo } : { returnTo }}>{content}</Link>
+      : <button type="button" className={className} onClick={expand.onOpen}>{content}</button>}
   </div>;
 }

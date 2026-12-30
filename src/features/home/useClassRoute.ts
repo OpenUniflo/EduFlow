@@ -10,6 +10,7 @@ import type { StudentDelivery } from "@/features/course/classroom/model";
 import { studentPractice } from "@/features/course/classroom/studentPractice";
 import { directoryPointPath } from "@/shared/learning/courseLocations";
 import type { RightPanel } from "./rightPanel";
+import { coursePageHref } from "./panelParams";
 
 type IssuedPanel = Extract<RightPanel, { kind: "class-route" }>;
 type Roster = { deliveries: StudentDelivery[]; access?: CourseAccess[] };
@@ -25,7 +26,7 @@ function issuedRoute(target: IssuedPanel, roster: Roster, edition: Edition) {
   const grants = roster.access?.filter(row => row.courseId === courseId && row.classId === classId) ?? [];
   const grant = grants.find(row => row.revision === revision);
   const latest = Math.max(0, ...grants.map(row => row.revision));
-  const href = "/classwork/" + encodeURIComponent(entry.id) + "/course";
+  const href = coursePageHref({ deliveryId: entry.id });
   const base = { href, title: entry.courseTitle, subtitle: "班级课程 · " + entry.className + " · v" + revision };
 
   const practice = studentPractice(edition.map, entry, roster.deliveries, revision, latest);

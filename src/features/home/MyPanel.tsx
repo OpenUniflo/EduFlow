@@ -6,13 +6,13 @@ import {courseGroups} from "@/shared/learning/courseGroups";
 import {classPointLabel,pointTimeLabel} from "@/features/course/classroom/courseRelease";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {useStudentCourseCatalog} from "@/features/course/classroom/useStudentCourseCatalog";
-import {courseEntryState} from "@/features/course/pages/courseEntry";
+import {courseEntryState,opensHere} from "@/features/course/pages/courseEntry";
 import { ArrowLeft, BookOpen, ChevronRight, Lock, UserRound, X } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/shared/ui/Button";
 import type { MockSession } from "@/features/auth/types";
 import type { MyCourseNextStep } from "./myPanelProjection";
-import { rightPanelParams, setCourseOrigin } from "./panelParams";
+import { coursePageHref, rightPanelParams, setCourseOrigin } from "./panelParams";
 import { panelKey, type CoursePanel } from "./rightPanel";
 import { useMyPanelModel } from "./useMyPanelModel";
 import "./home.css";
@@ -44,17 +44,20 @@ type CourseRowProps = {
   onOpenCourse: PanelProps["onOpenCourse"];
 };
 
+function rowPosition(list: Element | null) {
+  return { myScroll: Math.max(0, list?.scrollTop ?? 0), myPageScroll: Math.max(0, window.scrollY) };
+}
+
 function MyCourseRow(props: CourseRowProps) {
   const { title, groupTitle, source, next, note, progress, status, detail, target, returning } = props;
   const { pathname, search, hash } = useLocation();
   const selected = returning && panelKey(returning) === panelKey(target);
   function open(event: MouseEvent<HTMLElement>) {
     // A modified link click keeps the dedicated page as its native target.
-    if (target.kind === "class-route" && (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) return;
+    if (!opensHere(event)) return;
     event.preventDefault();
     const row = event.currentTarget;
-    const myScroll = Math.max(0, row.closest(".ef-my-panel-body")?.scrollTop ?? 0);
-    props.onOpenCourse({ ...target, myScroll }, row.getBoundingClientRect());
+    props.onOpenCourse({ ...target, ...rowPosition(row.closest(".ef-my-panel-body")) }, row.getBoundingClientRect());
   }
   const control = { className: "ef-my-row", "aria-current": selected, onClick: open };
   const count = progress && progress.total > 0 ? progress : undefined;
@@ -76,9 +79,7 @@ function MyCourseRow(props: CourseRowProps) {
   </>;
 
   return <div className="ef-my-entry">
-    {target.kind === "class-route"
-      ? <Link {...control} to={`/classwork/${encodeURIComponent(target.deliveryId)}/course`} state={courseEntryState("my", pathname + search + hash)}>{content}</Link>
-      : <button {...control} type="button">{content}</button>}
+    <Link {...control} to={coursePageHref(target)} state={courseEntryState("my", pathname + search + hash)}>{content}</Link>
     {props.children}
   </div>;
 }
@@ -90,12 +91,13 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
   const { pathname, search, hash } = useLocation();
   const list = useRef<HTMLDivElement>(null);
   const restored = useRef<string | undefined>(undefined);
-  const restoreKey = returning && JSON.stringify([session.userId, panelKey(returning), returning.myScroll]);
+  const pageScroll = returning?.myPageScroll;
+  const restoreKey = returning && JSON.stringify([session.userId, panelKey(returning), returning.myScroll, pageScroll]);
   const scroll = returning?.myScroll ?? 0;
   const loadingRows = Boolean(catalogLoading || inspecting);
   function rowAddress(target: CoursePanel) {
     const params = rightPanelParams(new URLSearchParams(search), {kind:"my"});
-    setCourseOrigin(params, { ...target, myScroll: Math.max(0, list.current?.scrollTop ?? 0) }, true);
+    setCourseOrigin(params, { ...target, ...rowPosition(list.current) }, true);
     return pathname + "?" + params + hash;
   }
   useLayoutEffect(() => {
@@ -108,11 +110,16 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
     if (loadingRows) {
       const focus = body.ownerDocument.activeElement;
       const top = body.scrollTop;
+      const pageTop = window.scrollY;
+      const moved = () => { if (window.scrollY !== pageTop) finish(); };
       body.addEventListener("scroll", finish, { once: true });
+      window.addEventListener("scroll", moved);
       focus?.addEventListener("blur", finish, { once: true });
       return () => {
         body.removeEventListener("scroll", finish);
+        window.removeEventListener("scroll", moved);
         focus?.removeEventListener("blur", finish);
+        moved();
         if (body.scrollTop !== top || body.ownerDocument.activeElement !== focus) finish();
       };
     }
@@ -122,7 +129,9 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
     body.scrollTop = scroll;
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "nearest" });
-  }, [open, restoreKey, scroll, loadingRows]);
+    // The narrow panel scrolls independently above the Home document.
+    if (pageScroll !== undefined && window.scrollY !== pageScroll) window.scrollTo({ top: pageScroll });
+  }, [open, restoreKey, scroll, pageScroll, loadingRows]);
 
   if (!open) return null;
   const grouped=courseGroups([
@@ -130,7 +139,7 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
     ...ordinaryCourses.map(course=>({courseId:course.id,courseTitle:course.title,course}))
   ]);
 
-  return <aside id="ef-my-panel" className="ef-my-panel" aria-label="我的面板" aria-modal="false" data-open="true" aria-busy={loading || undefined}>
+  return <aside id="ef-my-panel" className="ef-my-panel" aria-label="我的面板" aria-modal="false" data-open="true" aria-busy={loading || loadingRows || undefined}>
     <header className="ef-my-panel-head">
       <span className="ef-my-panel-avatar" aria-hidden="true"><UserRound size={18} /></span>
       <div><h2>我的</h2><p>{session.name}</p></div>
@@ -142,7 +151,10 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
 
     <div className="ef-my-panel-body" ref={list}>
       <section className="ef-my-section" aria-labelledby="my-courses">
-        <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3><small>{grouped.length} 门</small></div>
+        <div className="ef-my-section-head"><h3 id="my-courses"><BookOpen size={14} aria-hidden="true" />当前课程</h3>
+          {!loadingRows && !error && <small>{grouped.length} 门</small>}
+        </div>
+        {loadingRows && <small role="status">{catalogLoading ? "正在读取班级课程…" : "正在核对课程进度与下一步…"}</small>}
         {error && <small role="alert">班级课程暂时无法读取，请稍后重试。</small>}
         {grouped.map(entry => {
           const groupTitle = entry.items.length > 1 ? entry.title : undefined;
@@ -196,7 +208,7 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
             })}
           </div>;
         })}
-        {!grouped.length && !catalogLoading && !error && <p className="ef-my-muted">还没有正在学的课程。</p>}
+        {!grouped.length && !loadingRows && !error && <p className="ef-my-muted">还没有正在学的课程。</p>}
       </section>
     </div>
 
