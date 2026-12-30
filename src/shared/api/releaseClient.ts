@@ -44,26 +44,33 @@ function halt(error = new ReleaseFailure()): never {
   throw stopped;
 }
 
-// Keep each refused response and its discard pipe alive after the caller has
-// stopped. Release both on settlement or at the original request deadline.
-const refusalDrains = new Map<Promise<void>, { response: Response; signal: AbortSignal }>();
-
-function rejectRelease(response: Response, signal: AbortSignal): never {
-  try {
+async function discardRefusal(response: Response, deadline: AbortSignal, transport?: AbortController) {
+  if (deadline.aborted) return;
+  const { headers, status } = response;
+  const length = headers.get("Content-Length") ?? "";
+  // Native consumption avoids a Chromium cancellation race at EOF. Only buffer
+  // a small, unencoded network refusal with an explicit HTTP message length.
+  const bounded = response.type === "basic" && [408, 409, 503].includes(status) &&
+    headers.get(releaseHeader) === "incompatible" &&
+    headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase() === "application/json" &&
+    !headers.has("Content-Encoding") && !headers.has("Transfer-Encoding") &&
+    /^[1-9]\d{0,3}$/.test(length) && Number(length) <= 4096;
+  if (!bounded) {
     const body = response.body;
-    if (body && !body.locked && !signal.aborted) {
-      const drain = body.pipeTo(new WritableStream(), { signal });
-      const release = () => {
-        refusalDrains.delete(drain);
-        signal.removeEventListener("abort", release);
-      };
-      void drain.then(release, release);
-      signal.addEventListener("abort", release, { once: true });
-      refusalDrains.set(drain, { response, signal });
-    }
-  } catch {
-    // A stream that cannot be drained must still suspend the app immediately.
+    if (body && !body.locked) await body.pipeTo(new WritableStream(), { signal: deadline });
+    return;
   }
+
+  // The probe already uses its deadline as the fetch signal. A paired request
+  // only gets a discard deadline after the response fails the version check.
+  const expire = () => transport?.abort(deadline.reason);
+  if (transport) deadline.addEventListener("abort", expire, { once: true });
+  try { await response.arrayBuffer(); }
+  finally { deadline.removeEventListener("abort", expire); }
+}
+
+function rejectRelease(response: Response, deadline: AbortSignal, transport?: AbortController): never {
+  void discardRefusal(response, deadline, transport).catch(() => undefined);
   return halt();
 }
 
@@ -155,10 +162,13 @@ export const apiFetch: typeof fetch = async (input, init) => {
   headers.set(releaseHeader, releaseToken(active));
   const path = pairedApiPath(url);
   const request = input instanceof Request ? new Request(path, input) : path;
-  const response = await fetch(request, { ...init, headers, mode:"same-origin", redirect:"error", cache:"no-store" });
+  const transport = new AbortController();
+  const caller = init?.signal === undefined && request instanceof Request ? request.signal : init?.signal;
+  const signal = caller ? AbortSignal.any([caller, transport.signal]) : transport.signal;
+  const response = await fetch(request, { ...init, headers, signal, mode:"same-origin", redirect:"error", cache:"no-store" });
   await waitForRelease();
   if (!acceptsRelease(active, response.headers.get(releaseHeader))) {
-    return rejectRelease(response, AbortSignal.timeout(releaseTimeoutMs));
+    return rejectRelease(response, AbortSignal.timeout(releaseTimeoutMs), transport);
   }
   return response;
 };
