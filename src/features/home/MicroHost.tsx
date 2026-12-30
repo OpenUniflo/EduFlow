@@ -844,7 +844,7 @@ export function MicroHostLayer({ host, session, sideVisible = true }: { host: Mi
       formControls={panelForm ? <MicroFormSwitch current={form} onChange={host.setForm} label={`切换 ${path.title} 的形态`} allowInline={Boolean(inlineCardKey(presence))} /> : undefined}
       onFormChange={host.setForm}
       onCompleted={host.handleCompleted}
-      onClose={panelForm ? host.close : undefined}
+      onClose={panelForm ? destination => destination === "origin" ? host.clear() : host.close() : undefined}
       onStepChange={alignStep}
       onContentChange={alignContent}
     /> : null, host.container)}

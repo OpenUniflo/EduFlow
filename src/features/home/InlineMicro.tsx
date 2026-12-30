@@ -27,7 +27,7 @@ export type InlineMicroProps = {
   hideHeader?: boolean;
   /** Called once when this path reaches completed. */
   onCompleted?: () => void;
-  onClose?: () => void;
+  onClose?: (destination: "origin" | "here") => void;
   onContext?: (label: string) => void;
   /** Form switch control rendered in the panel title bar (side and immersive). */
   formControls?: ReactNode;
@@ -48,8 +48,12 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
   const origin = location.state?.microAddress === formatMicroParam({knowledgeId, pathId:path.id, courseId}) ? location.state : undefined;
   const returnTo = origin?.returnTo ? resolveMicroLearningReturnTarget(origin, courseId) : here;
   const close = () => {
-    onClose?.();
-    if (origin?.returnTo === returnTo && returnTo !== here) navigate(returnTo, {replace:true, state:origin.returnState});
+    if (origin?.returnTo === returnTo && returnTo !== here) {
+      // The return target owns this replacement. A closed Home presence
+      // would also rewrite the old Micro query after we leave the page.
+      onClose?.("origin");
+      navigate(returnTo, {replace:true, state:origin.returnState});
+    } else onClose?.("here");
   };
   const launched = location.state?.activityChoice as ActivityChoice | undefined;
   const choice=launched?.pathId===path.id ? launched : undefined;
