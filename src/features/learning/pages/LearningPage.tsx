@@ -1,6 +1,6 @@
 import { assistantDraftText, practiceDraftAddress } from "@/features/course/practice/practiceDraftStorage";
 import {assignedPracticePlaces,practiceAddressPath,practiceAdvice,type PracticeAdvice} from "@/features/course/path/platformNextPractice";
-import { practiceDestination } from "@/shared/learning/practiceLink";
+import { practiceDestination, decodePracticeLink } from "@/shared/learning/practiceLink";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { courseMicroAsset } from "@/features/course/requiredMicro";
 import { readAccountData } from "@/shared/browser/accountStore";
@@ -36,7 +36,6 @@ import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
 import { activePracticePanel,panelForTarget } from "@/features/home/panelForTarget";
 import { ActiveAssistantObjectContext, activeObjectKey, type ActiveAssistantObject } from "@/features/assistant/activeObject";
 import type { AssistantObjectTarget } from "@/features/assistant/objectTarget";
-import { decodePracticeLink } from "@/shared/learning/practiceLink";
 import { useReducedMotion } from "motion/react";
 import { expandPanelFromRect, contractPanelToRect } from "@/shared/ui/panelMorph";
 import type { NavigationDecision,NavigationPlan } from "@/shared/learning/navigation";
