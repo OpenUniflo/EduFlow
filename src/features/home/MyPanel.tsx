@@ -12,6 +12,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/shared/ui/Button";
 import type { MockSession } from "@/features/auth/types";
 import type { MyCourseNextStep } from "./myPanelProjection";
+import { rightPanelParams, setCourseOrigin } from "./panelParams";
 import { panelKey, type CoursePanel } from "./rightPanel";
 import { useMyPanelModel } from "./useMyPanelModel";
 import "./home.css";
@@ -86,13 +87,19 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
   const { courses } = useMyPanelModel(session);
   const { groups: classCourses, counts, error, loading: catalogLoading } = useStudentCourseCatalog(session, open && session.role === "student");
   const ordinaryCourses = coursePreviewEnabled ? courses : courses.filter(course => !classCourses.some(group => group.courseId === course.id));
+  const { pathname, search, hash } = useLocation();
   const list = useRef<HTMLDivElement>(null);
-  const restored = useRef(false);
+  const restored = useRef<string | undefined>(undefined);
+  function rowAddress(target: CoursePanel) {
+    const params = rightPanelParams(new URLSearchParams(search), {kind:"my"});
+    setCourseOrigin(params, { ...target, myScroll: Math.max(0, list.current?.scrollTop ?? 0) }, true);
+    return pathname + "?" + params + hash;
+  }
   useLayoutEffect(() => {
-    if (!returning || !list.current || restored.current || catalogLoading) return;
+    if (!returning || !list.current || restored.current === panelKey(returning) || catalogLoading) return;
     const row = list.current.querySelector<HTMLElement>('.ef-my-row[aria-current="true"]');
     if (!row) return;
-    restored.current = true;
+    restored.current = panelKey(returning);
     list.current.scrollTop = returning.myScroll ?? 0;
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "nearest" });
@@ -140,13 +147,14 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
                   points.awaitingReview?.length && (status ? !status.reasons.includes("review") : !detail) && "有实践待评价"
                 ].filter(Boolean).join(" · ");
                 const { courseId, classId, deliveryId, revision } = group;
-                return <MyCourseRow key={group.key} target={{ kind: "class-route", courseId, classId, deliveryId, revision }}
+                const target: CoursePanel = { kind: "class-route", courseId, classId, deliveryId, revision };
+                return <MyCourseRow key={group.key} target={target}
                   returning={returning} onOpenCourse={onOpenCourse} title={group.courseTitle} groupTitle={groupTitle}
                   source={`班级课程 · ${group.className} · v${group.revision}`}
                   next={!next ? count?.sections?.find(section => section.id === points?.nextPointId)?.title : undefined}
                   progress={points && count ? { learned: count.learnedCount, total: count.knowledgeCount, label: "已完成" } : undefined}
                   status={state} detail={detail}>
-                  {next && <ClassPracticeNextLinks source="my" next={next} scope={group.className + " · " + group.courseTitle} />}
+                  {next && <ClassPracticeNextLinks source="my" rowAddress={() => rowAddress(target)} next={next} scope={group.className + " · " + group.courseTitle} />}
                 </MyCourseRow>;
               }
 
@@ -156,14 +164,15 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
               const source = course.source === "personal" ? "个人课程" : course.source === "platform" ? "平台课程" : undefined;
               const selfStudy = groupTitle || (!source && course.revision) ? "自主学习" : undefined;
               const status = course.courseStatus;
-              return <MyCourseRow key={course.id} target={{ kind: "route", courseId: course.id, edition: course.revision }}
+              const target: CoursePanel = { kind: "route", courseId: course.id, edition: course.revision };
+              return <MyCourseRow key={course.id} target={target}
                 returning={returning} onOpenCourse={onOpenCourse} title={course.title} groupTitle={groupTitle}
                 source={[source, selfStudy, courseEditionLabel(course.revision)].filter(Boolean).join(" · ")}
                 next={step && !next ? `${nextStepKindLabel(step.kind)}：${step.title}` : undefined}
                 note={course.unavailable ? "下一步暂时无法读取" : coursePreviewEnabled && step?.kind === "assignment" && !next ? "请进入课程核对版本和学习位置" : undefined}
                 progress={{ learned: course.learned, total: course.total, label: coursePreviewEnabled ? "已完成" : "已学" }}
                 status={status && (!course.total || status.reasons.length > 0 || status.started) ? courseStatusLabel(status) : undefined}>
-                {next && <PracticeNextLinks next={next} source="my" scope={"自主学习 · " + course.title} />}
+                {next && <PracticeNextLinks next={next} source="my" rowAddress={() => rowAddress(target)} scope={"自主学习 · " + course.title} />}
               </MyCourseRow>;
             })}
           </div>;

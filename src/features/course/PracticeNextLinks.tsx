@@ -1,5 +1,5 @@
 import {ArrowRight} from "lucide-react";
-import {Link,useLocation} from "react-router-dom";
+import {Link,useLocation,useNavigate} from "react-router-dom";
 import {courseEntryState} from "./pages/courseEntry";
 import {classNextLinks,type ClassNextPractice} from "./classroom/classNextPractice";
 import "./practiceNextLinks.css";
@@ -19,13 +19,27 @@ export function PracticeRouteNext({next,open}:{next:PracticeNextAction;open:(lin
   </>;
 }
 
-export function PracticeNextLinks({next,source,scope}:{next:PracticeNextAction;source:"my"|"archive";scope:string}){
-  const {pathname,search}=useLocation();
+type NextLinkProps={source:"my"|"archive";scope:string;rowAddress?:()=>string};
+
+export function PracticeNextLinks({next,source,scope,rowAddress}:NextLinkProps & {next:PracticeNextAction}){
+  const location=useLocation();
+  const navigate=useNavigate();
   if(!next.links.length)return null;
-  const state=courseEntryState(source,source==="my"?"/?panel=1":pathname+search);
+  function entry(returnTo?:string, origin=location.pathname+location.search+location.hash){
+    const state=courseEntryState(source,origin);
+    return returnTo?{...state,returnTo}:state;
+  }
   return <nav className="ef-practice-next" aria-label={scope+" · 下一步"}>
     {next.links.length>1 && <small>选择「{next.title}」的学习位置</small>}
-    {next.links.map(link=><Link key={link.path} to={link.path} state={link.returnTo?{...state,returnTo:link.returnTo}:state}
+    {next.links.map(link=><Link key={link.path} to={link.path} state={entry(link.returnTo)}
+      onClick={event=>{
+        if(!rowAddress || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)return;
+        event.preventDefault();
+        // Remember the actual scroll position for browser Back and for the course's own return.
+        const origin=rowAddress();
+        navigate(origin,{replace:true,state:location.state});
+        navigate(link.path,{state:entry(link.returnTo,origin)});
+      }}
       aria-label={[scope,next.action,next.title,link.label].filter(Boolean).join(" · ")}>
       <span>{next.action} · {next.title}{link.label && <small>{link.label}</small>}</span>
       <ArrowRight size={15} aria-hidden/>
@@ -33,8 +47,8 @@ export function PracticeNextLinks({next,source,scope}:{next:PracticeNextAction;s
   </nav>;
 }
 
-export function ClassPracticeNextLinks({next,source,scope}:{next:ClassNextPractice;source:"my"|"archive";scope:string}){
+export function ClassPracticeNextLinks({next,...props}:NextLinkProps & {next:ClassNextPractice}){
   const links=classNextLinks(next);
-  return <PracticeNextLinks source={source} scope={scope} next={{action:next.action,title:next.title,
+  return <PracticeNextLinks {...props} next={{action:next.action,title:next.title,
     links:links.map(link=>({...link,label:"第 "+next.roundNumber+" 轮 · "+link.label}))}}/>;
 }

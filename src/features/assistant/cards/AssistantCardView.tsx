@@ -1,5 +1,6 @@
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { historicalPendingResult, pendingAiEvaluation, savedPracticeFeedback } from "@/shared/learning/assignmentPresentation";
+import { practiceStatus } from "@/shared/learning/assignmentCompletion";
 import { assignmentReviewCriteria } from "@/shared/learning/assignmentAttempt";
 import { readPanelMaterial } from "@/features/home/usePanelMaterial";
 import { visibleCardSources } from "../browserReferences";
@@ -612,13 +613,13 @@ async function hydrateCard(card: AssistantCardRef, session: MockSession, signal:
       if (coursePreviewEnabled && (!card.revision || !await visibleCardSources(session.userId,[
         {kind:"practice",course:card.courseId,id:card.assignmentId,expected:card.revision}
       ]))) return null;
-      const state = applicationServices.learningProgressRepository.getCourseState(session.userId, card.courseId)?.assignmentStates[card.assignmentId]?.status;
+      const state = applicationServices.learningProgressRepository.getCourseState(session.userId, card.courseId)?.assignmentStates[card.assignmentId];
       return practiceCardDisplay(card.cardType, {
         title: assignment.title,
         ...(assignment.description ? { description: assignment.description } : {}),
         ...(assignment.estimatedMinutes != null ? { estimatedMinutes: assignment.estimatedMinutes } : {}),
         knowledgeCount: runtime?.assignmentCoverages.filter((coverage) => coverage.assignmentId === card.assignmentId).length ?? 0,
-        status: state
+        status: practiceStatus(state, runtime?.revision, assignment.completionCriterion)
       });
     }
     case "evaluation": {

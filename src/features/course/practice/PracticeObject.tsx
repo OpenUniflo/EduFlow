@@ -172,10 +172,15 @@ function UnverifiedReceiptAssistant({session,loading=false}:{session:MockSession
     contextLabel={loading?"正在核对历史提交…":"无法核对提交，请重试或从记录中重新选择"}/>;
 }
 
+// A floating practice owns its address. The underlying page may be a
+// different action, resubmission, workflow run or historical receipt.
+function usePracticeParams(size: PracticeObjectProps["size"]) {
+  const [page] = useSearchParams();
+  return size === "immersive" ? page : new URLSearchParams();
+}
+
 export function PracticeObject(props:PracticeObjectProps){
-  const [params]=useSearchParams();
-  // A floating panel can be opened on top of another submission page.
-  // Its receipt must not inherit the underlying page's request parameters.
+  const params=usePracticeParams(props.size);
   const link=props.size==="immersive";
   const selected=props.attemptId??(link?params.get("attemptId"):undefined);
   const evaluation=props.resultId??(link?params.get("resultId")??undefined:undefined);
@@ -203,7 +208,7 @@ export function PracticeObject(props:PracticeObjectProps){
         <p role="alert">这份课程中的任务已不可访问，请重新查找。</p>
         <Button size="32" variant="secondary" onClick={props.onReturn??props.onClose}>返回重新选择</Button>
       </section></main>;
-    return <CurrentPractice {...props}/>;
+    return <CurrentPractice {...props} revision={origin.edition}/>;
   }
   const address=coursePreviewEnabled && props.size==="panel"?props.advice:
     coursePreviewEnabled && params.has("recommended")?{
@@ -323,7 +328,7 @@ function receiptUnavailable(error:unknown) {
 function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,resultId,size,onClose,onReturn,returnLabel}:
     PracticeObjectProps & {attemptId:string;actionRunId?:string;resultId?:string}) {
   const service=applicationServices.learnerStateService;
-  const [params]=useSearchParams();
+  const params=usePracticeParams(size);
   const [data,setData]=useState<Awaited<ReturnType<typeof service.getAssignmentResult>>|null>();
   const [readFailed,setReadFailed]=useState(false);
   const retry=useReceiptReads({courseId,assignmentId,actionRunId,attemptId}, (signal)=>{
@@ -390,17 +395,17 @@ function SelectedAttempt({session,courseId,assignmentId,attemptId,actionRunId,re
 type CurrentPracticeProps = PracticeObjectProps & {issuedPosition?:ReturnType<typeof practiceOrigin>};
 
 function CurrentPractice(props: CurrentPracticeProps) {
-  const [params] = useSearchParams();
+  const params = usePracticeParams(props.size);
   const runtime = applicationServices.courseRepository.getCourse(props.courseId);
   const identity = JSON.stringify([props.session.userId, props.courseId, props.assignmentId,
     runtime?.revision, params.get("actionRunId"), params.get("repeatAttemptId")]);
   return <PracticeEditor key={identity} {...props} runtime={runtime}/>;
 }
 
-function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep,issuedPosition }: CurrentPracticeProps & {runtime:CourseRuntimeData|null}) {
+function PracticeEditor({ runtime, session, courseId, assignmentId, revision: requestedRevision, attemptId: requestedAttemptProp, size, onClose, onReturn, returnLabel, assistantSessionId, onSubmitted, onResultPassed, onOpenNextStep,issuedPosition }: CurrentPracticeProps & {runtime:CourseRuntimeData|null}) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const searchParams = usePracticeParams(size);
   const actionRunId = searchParams.get("actionRunId") || undefined;
   const requestedAttemptId = requestedAttemptProp || (size==="immersive"?searchParams.get("attemptId"):undefined) || undefined;
   const repeatAttemptId = requestedAttemptId ? undefined : searchParams.get("repeatAttemptId") || undefined;
@@ -1526,16 +1531,21 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   function goToNextStep() {
     if (!nextStep) return;
     if (size === "panel" && onOpenNextStep) { onOpenNextStep(nextStep); return; }
+    const origin = { returnTo: location.pathname + location.search + location.hash, returnState: location.state };
     if (nextStep.resourceKind === "assignment" && nextStep.resourceId) {
       navigate(nextStep.advice?practiceAddressPath(courseId,nextStep.resourceId,nextStep.advice):
-        practiceDestination({kind:"platform",courseId,assignmentId:nextStep.resourceId}), { state: { returnTo: "/" } });
+        practiceDestination({kind:"platform",courseId,assignmentId:nextStep.resourceId,
+          revision:issuedPosition?.edition ?? requestedRevision}), { state: origin });
       return;
     }
-    if (nextStep.nodeId) {
-      const micro = applicationServices.microLearningRepository.getPath(nextStep.nodeId, { courseId, mode: "learn" });
+    if (nextStep.nodeId && nextStep.microPathId) {
+      const micro = applicationServices.microLearningRepository.getPath(nextStep.nodeId,
+        { courseId, mode: "learn", pathId: nextStep.microPathId });
       if (micro) {
-        const target = createMicroLearningNavigation(nextStep.nodeId, { courseId, returnTo: size === "panel" ? "/" : `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}` });
-        navigate(target.to, { state: target.state });
+        const target = createMicroLearningNavigation(nextStep.nodeId, {
+          courseId, pathId: micro.id, revision: micro.revision, returnTo: origin.returnTo
+        });
+        navigate(target.to, { state: { ...target.state, returnState: origin.returnState } });
         return;
       }
     }
@@ -1628,7 +1638,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, attemptId: r
   const panelExpand = size === "panel"
     ? <PanelActions expand={{ kind: "page", href: issuedPosition && !requestedAttemptId ?
       practiceAddressPath(courseId,assignmentId,{edition:issuedPosition.edition,point:issuedPosition.point,chapterId:issuedPosition.chapter,lessonId:issuedPosition.lesson,positionId:issuedPosition.position,direct:true}):
-      practiceDestination({kind:"platform",courseId,assignmentId,attemptId:requestedAttemptId??undefined}) }} />
+      practiceDestination({kind:"platform",courseId,assignmentId,revision:requestedRevision,attemptId:requestedAttemptId??undefined}) }} />
     : null;
   const footer = (() => {
     if(requestedAttemptId)return <div className="ef-practice-footer"><span>

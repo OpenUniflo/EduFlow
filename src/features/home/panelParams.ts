@@ -1,4 +1,4 @@
-import type { RightPanel } from "./rightPanel";
+import { isCoursePanel, type CoursePanel, type RightPanel } from "./rightPanel";
 
 const OBJECT_KEYS = [
   "object",
@@ -6,6 +6,7 @@ const OBJECT_KEYS = [
   "objectClassId",
   "objectDeliveryId",
   "myScroll",
+  "courseOrigin",
   "objectChapterId",
   "objectNodeId",
   "objectMaterialId",
@@ -150,6 +151,24 @@ export function rightPanelParams(params: URLSearchParams, panel: RightPanel): UR
     case "none": break;
   }
   return next;
+}
+
+/** A presentation bookmark, never part of the task address or its authorization.
+ * Serialize just the course panel, without the conversation or another bookmark. */
+export function setCourseOrigin(params: URLSearchParams, course: CoursePanel, fromMy: boolean) {
+  const origin = rightPanelParams(new URLSearchParams(), course);
+  if (fromMy) origin.set("from", "my");
+  params.set("courseOrigin", origin.toString());
+}
+
+export function courseOrigin(params: URLSearchParams, current: RightPanel) {
+  if ((current.kind !== "practice" && current.kind !== "my") || params.getAll("courseOrigin").length !== 1) return;
+  const origin = new URLSearchParams(params.get("courseOrigin")!);
+  const course = rightPanelFromParams(origin);
+  if (!isCoursePanel(course)) return;
+  const fromMy = origin.get("from") === "my";
+  if (current.kind === "my" ? !fromMy : course.kind !== "route" || current.courseId !== course.courseId) return;
+  return { course, fromMy };
 }
 
 /** A row bookmark returns through the same route before restoring My.

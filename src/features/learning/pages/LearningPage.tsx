@@ -29,7 +29,7 @@ import { buildHomeAssistantContext } from "@/features/home/homeAssistantContext"
 import { openPanelParams, openWorkspaceParams, removeWorkspaceParam } from "@/features/home/learningWorkspace";
 import { isCoursePanel, panelKey, panelBackLabel, previousRightPanel, reduceRightPanel, initialRightPanelState, type CoursePanel, type RightPanel } from "@/features/home/rightPanel";
 import { useClassRoute } from "@/features/home/useClassRoute";
-import { courseRouteEntry, rightPanelFromParams, rightPanelParams } from "@/features/home/panelParams";
+import { courseOrigin, courseRouteEntry, rightPanelFromParams, rightPanelParams, setCourseOrigin } from "@/features/home/panelParams";
 import { usePanelMaterial } from "@/features/home/usePanelMaterial";
 import { ObjectPanelSwitch } from "@/features/home/ObjectPanelSwitch";
 import { activePracticePanel,panelForTarget } from "@/features/home/panelForTarget";
@@ -61,6 +61,10 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const [panelHistory, dispatchRightPanel] = useReducer(reduceRightPanel, searchParams, params => {
     const state = initialRightPanelState(rightPanelFromParams(params));
     if (isCoursePanel(state.current) && params.get("from") === "my") return { ...state, history: [{ kind: "my" as const }] };
+    const origin = courseOrigin(params, state.current);
+    if (origin && state.current.kind === "practice") return {
+      ...state, history: origin.fromMy ? [{ kind: "my" as const }, origin.course] : [origin.course]
+    };
     return state;
   });
   const [returning, setReturning] = useState<CoursePanel>();
@@ -73,7 +77,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const [dismissedObjectKey, setDismissedObjectKey] = useState<string | null>(null);
   const reducedMotion = Boolean(useReducedMotion());
   const practicePanelRef = useRef<HTMLDivElement>(null);
-  const practiceClosing = useRef(false);
+  const practiceClosing = useRef<symbol | null>(null);
   const panelOpen = rightPanel.kind === "my";
   const routePanelOpen = isCoursePanel(rightPanel);
   const classroom = useClassRoute(session, rightPanel);
@@ -216,17 +220,28 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const addressedKey = panelKey(addressedPanel);
   const activeKey = panelKey(rightPanel);
   const lastAddress = useRef({ addressedKey, activeKey });
+  useLayoutEffect(() => { practiceClosing.current = null; }, [activeKey]);
   useEffect(() => {
     const previous = lastAddress.current;
     lastAddress.current = { addressedKey, activeKey };
     if (previous.addressedKey !== addressedKey && previous.activeKey === activeKey && addressedKey !== activeKey) {
-      if (isCoursePanel(addressedPanel) && searchParams.get("from") === "my" && rightPanel.kind !== "my") {
+      const origin = courseOrigin(searchParams, addressedPanel);
+      if (addressedPanel.kind === "practice" && origin) {
+        if (origin.fromMy) dispatchRightPanel({ type: "open-my" });
+        dispatchRightPanel({ type: "open-panel", panel: origin.course });
+      } else if (isCoursePanel(addressedPanel) && searchParams.get("from") === "my" && rightPanel.kind !== "my") {
         dispatchRightPanel({ type: "open-my" });
       }
       dispatchRightPanel(addressedPanel.kind === "none" ? { type: "close" } : { type: "open-panel", panel: addressedPanel });
       return;
     }
     const next = rightPanelParams(searchParams, rightPanel);
+    if (rightPanel.kind === "practice" && previousPanel.kind === "route" && previousPanel.courseId === rightPanel.courseId) {
+      setCourseOrigin(next, previousPanel, panelHistory.history[panelHistory.history.length - 2]?.kind === "my");
+    } else if (rightPanel.kind === "my") {
+      const origin = courseOrigin(searchParams, rightPanel);
+      if (origin) setCourseOrigin(next, origin.course, true);
+    }
     if (isCoursePanel(rightPanel)) {
       if (previousPanel.kind === "my") {
         next.set("from", "my");
@@ -244,7 +259,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     current.sort();
     next.sort();
     if (next.toString() !== current.toString()) navigate({ search: next.toString(), hash: location.hash }, { replace: true, state: location.state });
-  }, [location.hash, location.state, addressedKey, addressedPanel, activeKey, rightPanel, previousPanel.kind, searchParams, sessionParam, assistant.activeSessionId, assistant.loading, navigate]);
+  }, [location.hash, location.state, addressedKey, addressedPanel, activeKey, rightPanel, previousPanel, panelHistory.history, searchParams, sessionParam, assistant.activeSessionId, assistant.loading, navigate]);
 
   const records = useMemo(() => applicationServices.userKnowledgeRepository.getUserKnowledge(session.userId), [revision, session.userId]);
   const graph = useMemo(() => applicationServices.knowledgeRepository.getVisibleGraph(userKnowledgeAccess(session.userId)), [revision, session.userId]);
@@ -691,6 +706,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       setReturning(rightPanel);
       setDismissedObjectKey(null);
       const params = rightPanelParams(searchParams, previousPanel);
+      setCourseOrigin(params, rightPanel, true);
       navigate({ search: params.toString(), hash: location.hash }, { replace: true, state: location.state });
       return;
     }
@@ -737,7 +753,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     const params = openWorkspaceParams(searchParams);
     params.delete("micro");
     params.delete("practice");
-    if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
+    if (rightPanel.kind === "route" && rightPanel.courseId === next.courseId) {
+      const target = rightPanelParams(params, next);
+      setCourseOrigin(target, rightPanel, previousPanel.kind === "my");
+      navigate({ search: target.toString(), hash: location.hash }, {state:location.state});
+    } else if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
     setPracticeCache(next);
     dispatchRightPanel({ type: "open-practice", panel: next });
   }
@@ -750,10 +770,12 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       dispatchRightPanel({ type: "close" });
     };
     if (practiceClosing.current) return;
-    practiceClosing.current = true;
+    const closing = Symbol();
+    practiceClosing.current = closing;
     const origin = panelTriggerRef.current?.isConnected ? panelTriggerRef.current.getBoundingClientRect() : panelOrigin;
     void contractPanelToRect(practicePanelRef.current, origin, reducedMotion).then(() => {
-      practiceClosing.current = false;
+      if (practiceClosing.current !== closing) return;
+      practiceClosing.current = null;
       finish();
       const trigger = panelTriggerRef.current;
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
@@ -770,7 +792,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     setPanelOrigin(origin ?? null);
     setDismissedObjectKey(null);
     panelLayoutGraceUntil.current = performance.now() + 500;
-    practiceClosing.current = false;
+    practiceClosing.current = null;
     const shown=taskRevision ?? (coursePreviewEnabled && !attemptId && !advice ? applicationServices.courseRepository.getCourse(courseId)?.revision : undefined);
     showWorkspace({ kind: "practice", courseId, assignmentId, title, ...(shown!==undefined?{revision:shown}:{}), ...(resultId ? { resultId } : {}), ...(attemptId ? { attemptId } : advice?{advice}:{}) });
   }
@@ -799,11 +821,11 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   }
 
   function openRouteStep(action: CourseRouteStepAction, courseId: string) {
-    dispatchRightPanel({ type: "close" });
     const courseRuntime = applicationServices.courseRepository.getCourse(courseId);
     if (action.kind === "micro" && action.pathId) {
       const path = applicationServices.microLearningRepository.getPath(action.nodeId, { courseId, mode: "learn", pathId: action.pathId });
       if (path) {
+        dispatchRightPanel({ type: "close" });
         void openMicroInConversation({ courseId, courseTitle: courseRuntime?.course.title ?? "", kind: "micro", title: path.title, nodeId: action.nodeId, knowledgeId: action.nodeId, pathId: path.id, minutes: path.estimatedMinutes });
         return;
       }
@@ -813,22 +835,23 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
         courseRuntime?.course.courseType==="personal"?undefined:action.advice);
       return;
     }
-    navigate(`/courses/${encodeURIComponent(courseId)}`, { state: courseEntryState("home", `${location.pathname}${location.search}`) });
+    navigate(`/courses/${encodeURIComponent(courseId)}`, { state: courseEntryState("home", location.pathname + location.search + location.hash) });
   }
 
   function openPracticeNext(step:import("@/features/course/practice/PracticeObject").PracticeNextStep) {
     const course=workspace?.courseId;
     if(!course)return;
-    closeWorkspace();
     if (step.microPathId && step.nodeId) {
+      dispatchRightPanel({type:"close"});
       microHost.open({ pathId: step.microPathId, knowledgeId: step.nodeId, courseId: course });
       return;
     }
     if (step.resourceKind === "assignment" && step.resourceId) {
+      dispatchRightPanel({type:"back"});
       void openPractice(course,step.resourceId,step.title,undefined,undefined,step.advice);
       return;
     }
-    navigate(`/courses/${encodeURIComponent(course)}`, { state: courseEntryState("home", `${location.pathname}${location.search}`) });
+    navigate(`/courses/${encodeURIComponent(course)}`, { state: courseEntryState("home", location.pathname + location.search + location.hash) });
   }
 
   function toggleHistory(open: boolean) {
@@ -982,7 +1005,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       onClose={closeActivePanel}
       onBack={previousPanel.kind === "none" ? undefined : goBackPanel}
       backLabel={panelBackLabel(previousPanel)}
-      returning={returning}
+      returning={courseOrigin(searchParams, rightPanel)?.course ?? returning}
       onOpenCourse={showRoutePanel}
     /> : null}
 
@@ -992,7 +1015,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       session={session}
       messages={assistant.messages}
       onClose={closeActivePanel}
-      onOpenCourse={(courseId) => navigate(`/courses/${encodeURIComponent(courseId)}`, { state: courseEntryState("home", `${location.pathname}${location.search}`) })}
+      onOpenCourse={(courseId) => navigate(`/courses/${encodeURIComponent(courseId)}`, { state: courseEntryState("home", location.pathname + location.search + location.hash) })}
       onSelectNode={(nodeId) => dispatchRightPanel({ type: "open-knowledge", nodeId })}
       route={routePanelOpen ? {
         ...courseRouteEntry(location, previousPanel),
