@@ -83,7 +83,7 @@ import { ModelStreamFeed } from "./ModelStreamFeed";
 import { EnvironmentPanel } from "./EnvironmentPanel";
 import { applyConnectionUpdates, applyCapabilityBindings, referencedResourceUpdates, unresolvedCapabilities } from "../../domain/v2/connectionReferences";
 import { GRAPH_OUTPUT_NODE_ID, pointerFieldName, stateFieldConsumers, stateFieldProducers } from "../../domain/v2/dataFlow";
-import { readOutputPointer } from "../../domain/v2/runData";
+import { readOutputPointer, stepSucceeded } from "../../domain/v2/runData";
 import { reconcileToolInputs, toolParamRows } from "../../domain/v2/toolParams";
 import { NodeRunDataTab } from "./NodeRunDataTab";
 import { browserFunctionTemplate, FunctionContractFields, useExtensions } from "./FunctionExecutionFields";
@@ -433,21 +433,31 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   useEffect(() => { setRunBlockedIssues(current => current.length ? [] : current); }, [definition]);
   const displayedDefinition = definition;
   const displayedEditor = editor;
-  const assistantLatestRun = rootController.history[0] ?? run ?? null;
+  const exactView = executionView || forceReadOnly || !!initial.archived || graphPath.length > 0;
+  const rootRevision = projectionRoot.definition.revision;
+  const assistantUnavailable = exactView && (rootRevision < 1 || safePath !== graphPath ||
+    (executionView && (!inspection || !run || run.runId !== rootController.observedRunId ||
+      run.workflowId !== rootController.definition.workflowId || run.revision !== rootRevision)));
+  const assistantRun = executionView ? run : exactView ? null : rootController.history[0] ?? run;
   const assistantSelectedNode = displayedDefinition.nodes.find(node => node.id === selection) ?? null;
   const assistantWorkflowContext = useMemo<AssistantContext>(() => ({
     workspace: "canvas",
     experienceMode: "learn",
     workflowId: rootController.definition.workflowId,
-    ...(selection ? { workflowNodeId: selection } : {}),
-    ...(assistantLatestRun?.runId ? { runId: assistantLatestRun.runId } : {}),
+    ...(assistantSelectedNode ? { workflowNodeId: assistantSelectedNode.id } : {}),
+    ...(exactView ? { workflowRevision: rootRevision, workflowGraphPath: graphPath } : {}),
+    ...(assistantRun?.runId ? { runId: assistantRun.runId } : {}),
     userRole: assistantRuntime.session.role,
     capabilities: assistantRuntime.session.capabilities
-  }), [assistantLatestRun?.runId, assistantRuntime.session.capabilities, assistantRuntime.session.role, rootController.definition.workflowId, selection]);
+  }), [assistantRun?.runId, assistantRuntime.session.capabilities, assistantRuntime.session.role,
+    rootController.definition.workflowId, assistantSelectedNode?.id, exactView, graphPath, rootRevision]);
   const assistantWorkflowLabel = useMemo(() => {
-    const status = assistantLatestRun ? runStatusLabels[assistantLatestRun.status] ?? assistantLatestRun.status : "还没有运行";
-    return `工作流 · ${displayedDefinition.nodes.length} 个节点 · ${assistantSelectedNode ? `已选：${assistantSelectedNode.label}` : "未选节点"} · 最近运行：${status}`;
-  }, [assistantLatestRun, assistantSelectedNode, displayedDefinition.nodes.length]);
+    if (assistantUnavailable) return "当前工作流版本或运行记录暂不可用";
+    const status = assistantRun ? runStatusLabels[assistantRun.status] ?? assistantRun.status : "还没有运行";
+    const scope = exactView ? `${displayedDefinition.name} · 版本 ${displayedDefinition.revision}` : "工作流";
+    const runLabel = executionView ? ` · 所选运行：${status}` : exactView ? "" : ` · 最近运行：${status}`;
+    return `${scope} · ${displayedDefinition.nodes.length} 个节点 · ${assistantSelectedNode ? `已选：${assistantSelectedNode.label}` : "未选节点"}${runLabel}`;
+  }, [assistantUnavailable, assistantRun, assistantSelectedNode, displayedDefinition, exactView, executionView]);
   const canvasModeKey = executionView ? `run:${rootController.observedRunId ?? "loading"}` : "draft";
   const canvasIdentity = `${definition.workflowId}:${canvasModeKey}:${definition.revision}:${JSON.stringify(safePath)}`;
   // Autosave bumps the revision without changing what the user is looking at.
@@ -1004,15 +1014,15 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
     const batch= node.type==="control.send"?node:displayedDefinition.nodes.find(n=>n.type==="control.send"&&n.config.target===node.id);
     const total=batch&&showRun?Number((executionByNode.get(batch.id)?.output as {batchCount?:number}|undefined)?.batchCount):0;
     const jobs=total&&batch?visibleSteps.filter(s=>s.nodeId===batch.config.target):[];
-    const finished=jobs.filter(s=>s.status==="completed"||s.status==="success").length;
+    const finished=jobs.filter(stepSucceeded).length;
     const failed=jobs.filter(s=>s.status==="failed").length;
     const progress=total&&jobs.length<=total?("完成 "+finished+"/"+total+" 批"+(failed?" · 失败 "+failed:"")):"";
     const waiting = (pendingInterrupt?.nodeId === node.id && JSON.stringify(pendingInterrupt.graphPath ?? []) === JSON.stringify(safePath))
       || nestedWaiting?.some(item => item.graphPath?.[safePath.length] === node.id);
     const joinPredecessors = node.type === "control.join" && node.config.strategy !== "any" && Array.isArray(node.config.waitFor)
       ? node.config.waitFor.filter((item): item is string => typeof item === "string") : [];
-    const completed = showRun && !step ? joinPredecessors.filter(id => executionByNode.get(id)?.status === "completed").length : 0;
-    const retried = showRun && step?.status === "completed" ? Math.max(step.attempt - 1, 0) : 0;
+    const completed = showRun && !step ? joinPredecessors.filter(id => stepSucceeded(executionByNode.get(id))).length : 0;
+    const retried = showRun && step && stepSucceeded(step) ? Math.max(step.attempt - 1, 0) : 0;
     return {
       id: node.id,
       type: "workflowV2",
@@ -1027,7 +1037,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
         outletLabels: Object.fromEntries(outlets(node).map(outlet => [outlet, visibleOutletLabel(node, outlet)])),
         label: node.label, type: node.type, summary: progress || (connection?.state==="待验证"?summary.text+" · 待验证":summary.text), summaryMono: summary.mono,
         active: showRun && activeNodeIds.has(node.id),
-        status: waiting ? "waiting" : showRun ? (activeNodeIds.has(node.id) ? "running" : step?.status === "success" ? "completed" : step?.status) : undefined,
+        status: waiting ? "waiting" : showRun ? (activeNodeIds.has(node.id) ? "running" : stepSucceeded(step) ? "completed" : step?.status) : undefined,
         statusText: step?.recovery?(step.recovery.mode==="failure"?"已转失败分支":"暂不可用"):completed > 0 ? `已完成 ${completed}/${joinPredecessors.length}` : retried ? `成功 · 重试 ${retried} 次` : undefined,
         onConfigure: () => { setSelection(node.id); setEdgeSelection(null); setNodeTab("config"); showTab("node"); },
         onDelete: readOnly ? undefined : () => deleteNode(node.id),
@@ -2672,7 +2682,7 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   </div>:null;
   const compactTransfer=narrow||Boolean(tools.picker);
   return <JsonDraftProvider drafts={providerValue} onPending={pending}>{referenceTarget || detached ? null : <WorkflowLeaveBlocker dirty={controller.dirty || controller.inputDirty} pendingFields={pendingFields.length} allowLeave={allowLeave} control={blockerControl} onBlockedChange={setBlockerBlocked} />}<main ref={editorRoot} className={`wf-v2-workspace wf-unified ${readOnly ? "read-only" : ""}`} style={{ "--wf-inspector-width": tab === "state" ? "640px" : tab === "run" && !narrow ? "clamp(314px, calc(100% - 632px), 500px)" : tab==="node" && selectedNode ? (["core.function","core.llm","core.confirm"].includes(selectedNode.type)?"440px":"396px") : "460px", "--wf-result-right": resourcePanelOpen ? "484px" : inspectorVisible ? "calc(var(--wf-inspector-width) + 24px)" : "16px" } as CSSProperties} tabIndex={-1} onBlur={controller.endEditGroup} onPointerUp={controller.endEditGroup}>{navigation}
-    {!detached && <EduFlowAssistant className={inspectorVisible || resourcePanelOpen || historyOpen ? "wf-assistant-clear" : ""} context={assistantWorkflowContext} contextLabel={assistantWorkflowLabel} />}
+    {!detached && <EduFlowAssistant className={inspectorVisible || resourcePanelOpen || historyOpen ? "wf-assistant-clear" : ""} context={assistantWorkflowContext} contextLabel={assistantWorkflowLabel} composerDisabled={assistantUnavailable} />}
     <header className={"wf-v2-topbar" + (detached ? "" : " wf-compact-bar")}>
       <button className="wf-topbar-back" disabled={tools.pending} aria-label={snapshotControls?.backLabel ?? tools.back ?? (reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回实践任务" : "返回工作流库")} title={snapshotControls?.backLabel ?? tools.back ?? (reference ? `返回调用节点：${reference.caller.nodeLabel}` : launchContext ? "返回实践任务" : "返回工作流库")} onClick={requestBack}><ArrowLeft size={18}/></button><div className="wf-name"><small>工作流</small><div className="wf-name-line"><span ref={nameMeasureRef} className="wf-name-measure" aria-hidden="true">{workflowName || " "}</span><input ref={nameInputRef} aria-label="工作流名称" title={workflowName} style={{ width: workflowNameWidth }} value={workflowName} readOnly={readOnly} onChange={event => rootController.editDefinition(current => ({...current,name:event.target.value}),"name")} /><span className="wf-revision-badge">{detached && !rootController.definition.revision ? "模板" : (executionView ? "流程版本 " : "v") + (inspection?.definition.revision ?? rootController.definition.revision)}</span></div></div><div className="wf-bar-status">{frozenRefs || snapshotControls?.source==="submission" ? <span className="wf-save-state ready" role="status">{frozenRefs?.label ?? "提交版本"} · 只读</span> : snapshotRun ? <span className="wf-save-state ready" role="status">{snapshotControls?.source==="teaching"?"教学试运行":"运行版本 · 只读"}</span> : executionView ? <span className={`wf-save-state ${executionTone(observedState.phase)}`} role="status">{observationStatus}</span> : readOnly ? <span className="wf-save-state ready" role="status">只读 · {observationStatus}</span> : <span className={`wf-save-state ${autoSaveFailed ? "failed" : autoSaving || (controller.busy && controller.dirty) ? "saving" : controller.dirty ? "dirty" : "ready"}`} role="status" aria-live="polite"><i aria-hidden="true" />{autoSaveFailed ? "保存失败" : autoSaving || (controller.busy && controller.dirty) ? "保存中…" : controller.dirty ? "有未保存修改" : "已保存"}</span>}</div>
       {!narrow && contextLink}

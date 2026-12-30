@@ -1,11 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { nodeCardSummary } from "../../src/features/workflow/domain/v2/nodeSummary.js";
 import { presentExecutionError } from "../../src/features/workflow/editor/v2/errorPresentation.js";
+import type { AssistantContextSnapshot } from "../../src/features/assistant/assistantContract.js";
+import { graphAtRevision, type RunReferenceSnapshot } from "../../src/features/workflow/domain/v2/runReferences.js";
+import { workflowRunReferencesDto } from "./workflowV2RunReferences.js";
 import type { WorkflowNodeV2 } from "../../src/features/workflow/domain/v2/types.js";
 
 type Row = Record<string, unknown>;
 
 export type AssistantWorkflowNode = { id: string; type: string; title: string; summary: string };
+type AssistantRun = {
+  runId: string;
+  status: string;
+  revision?: number;
+  createdAt?: string;
+  finishedAt?: string;
+  error?: { title: string; message: string };
+};
 export type AssistantWorkflowContext = {
   workflowId: string;
   name: string;
@@ -15,14 +26,10 @@ export type AssistantWorkflowContext = {
   nodes: AssistantWorkflowNode[];
   truncated: boolean;
   selectedNode?: AssistantWorkflowNode;
-  latestRun?: {
-    runId: string;
-    status: string;
-    revision?: number;
-    createdAt?: string;
-    finishedAt?: string;
-    error?: { title: string; message: string };
-  };
+  latestRun?: AssistantRun;
+  selectedRun?: AssistantRun;
+  root?: {workflowId: string; revision: number};
+  graphPath?: string[];
 };
 
 function objectValue(value: unknown): Row | undefined {
@@ -88,21 +95,47 @@ export function buildAssistantWorkflowContext(definition: unknown, latestRun: un
   };
 }
 
-/**
- * Re-reads the Workflow from the authenticated owner's persisted revision and
- * the latest run. Browser context only supplies identities; product data is
- * always loaded server-side again.
- */
-export async function readAssistantWorkflowContext(client: SupabaseClient, ownerId: string, workflowId: string, selectedNodeId?: string): Promise<AssistantWorkflowContext | null> {
-  const head = await client.from("workflow_v2_definitions").select("current_revision,archived").eq("owner_user_id", ownerId).eq("workflow_id", workflowId).maybeSingle();
+/** Browser identities only locate the owner's immutable records. A selected
+ * Run or pinned graph never falls back to the current draft or latest Run. */
+export async function readAssistantWorkflowContext(client: SupabaseClient, ownerId: string, workflowId: string,
+  selectedNodeId?: string, view?: Pick<AssistantContextSnapshot, "workflowRevision" | "workflowGraphPath" | "runId">): Promise<AssistantWorkflowContext | null> {
+  const exact = view?.workflowRevision !== undefined;
+  const head = await client.from("workflow_v2_definitions").select(exact ? "archived" : "current_revision,archived")
+    .eq("owner_user_id", ownerId).eq("workflow_id", workflowId).maybeSingle();
   const headRow = head.data as Row | null;
   if (head.error || !headRow) return null;
-  const revision = typeof headRow.current_revision === "number" ? headRow.current_revision : Number(headRow.current_revision);
-  if (!Number.isFinite(revision) || revision < 1) return null;
-  const revisionResult = await client.from("workflow_revisions").select("definition").eq("owner_user_id", ownerId).eq("workflow_id", workflowId).eq("revision", revision).maybeSingle();
+  const revision = view?.workflowRevision ?? Number(headRow.current_revision);
+  if (!Number.isSafeInteger(revision) || revision < 1) return null;
+  const revisionResult = await client.from("workflow_revisions").select("definition").eq("owner_user_id", ownerId)
+    .eq("workflow_id", workflowId).eq("revision", revision).maybeSingle();
   const revisionRow = revisionResult.data as Row | null;
   if (revisionResult.error || !revisionRow) return null;
-  const runResult = await client.from("workflow_live_runs").select("run_id,status,revision,created_at,finished_at,error").eq("owner_user_id", ownerId).eq("workflow_id", workflowId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const fields = "run_id,status,revision,created_at,finished_at,error";
+  if (exact) {
+    const graphPath = view.workflowGraphPath ?? [];
+    let run: Row | null = null;
+    let references: RunReferenceSnapshot | undefined;
+    if (view.runId) {
+      const result = await client.from("workflow_live_runs")
+        .select("run_id,status,revision,created_at,finished_at,error,environment_ref,refs:registry_snapshot->workflowReferences")
+        .eq("owner_user_id", ownerId).eq("workflow_id", workflowId).eq("revision", revision).eq("run_id", view.runId).maybeSingle();
+      run = result.data as Row | null;
+      if (result.error || !run || run.run_id !== view.runId || run.revision !== revision) return null;
+      if (graphPath.length) {
+        const snapshot = workflowRunReferencesDto({workflowReferences: run.refs});
+        if (snapshot.available && snapshot.rootEnvironmentRef !== run.environment_ref) return null;
+        references = snapshot as RunReferenceSnapshot;
+      }
+    }
+    const graph = graphAtRevision(revisionRow.definition, workflowId, revision, graphPath, references);
+    if (!graph) return null;
+    const projected = buildAssistantWorkflowContext({ ...graph, archived: headRow.archived === true }, run, selectedNodeId);
+    if (!projected || (selectedNodeId && !projected.selectedNode)) return null;
+    const { latestRun, ...target } = projected;
+    return { ...target, root: { workflowId, revision }, graphPath, ...(latestRun ? {selectedRun: latestRun} : {}) };
+  }
+  const runResult = await client.from("workflow_live_runs").select(fields).eq("owner_user_id", ownerId)
+    .eq("workflow_id", workflowId).order("created_at", { ascending: false }).limit(1).maybeSingle();
   return buildAssistantWorkflowContext(
     { ...(objectValue(revisionRow.definition) ?? {}), archived: headRow.archived === true, revision },
     runResult.error ? null : runResult.data,

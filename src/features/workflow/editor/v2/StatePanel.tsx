@@ -1,11 +1,10 @@
+import { executionDataLabels } from "./executionObservation";
 import { useState } from "react";
 import { Copy } from "lucide-react";
 import type { JsonValue, WorkflowDefinitionV2 } from "../../domain/v2/types";
 import { formatRunDuration, relativeRunTime, runElapsed, runStatusTone } from "../../domain/v2/runSummary";
 import { RunValueList } from "./RunValueList";
 import { StateFields } from "./StateFields";
-
-const statusNames: Record<string, string> = { completed: "已完成", success: "已完成", failed: "失败", running: "运行中", waiting: "等待回应", cancelled: "已停止", interrupted: "执行中断", queued: "排队中", continued: "已继续" };
 
 /**
  * Data panel with two tabs. “字段” owns the State definition; “最近运行的值” is
@@ -48,7 +47,7 @@ export function StatePanel({ definition, onChange, readOnly = false, onLocateNod
           <span>{relativeRunTime(runCreatedAt) || "时间未知"}</span>{elapsed ? <><span aria-hidden="true">·</span><span className="wf-run-data-duration">{elapsed}</span></> : null}
           <span className="wf-run-env-tag">{runEnvironment?.trim() || "默认"}</span>
           <span className="wf-run-data-meta-spacer" />
-          <span className={`wf-run-status ${tone}`}><i aria-hidden="true" />{statusNames[runStatus ?? ""] ?? "已完成"}</span>
+          <span className={`wf-run-status ${tone}`}><i aria-hidden="true" />{executionDataLabels[runStatus ?? ""] ?? "已完成"}</span>
         </div>
         <div className="wf-state-values-card"><RunValueList value={latestValues} layout="inline" emptyText="这次运行没有写入值。"/></div>
         <div className="wf-run-data-footer">

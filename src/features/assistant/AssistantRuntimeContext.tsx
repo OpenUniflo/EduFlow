@@ -7,7 +7,7 @@ import { useChat } from "@ai-sdk/react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MockSession } from "@/features/auth/types";
 import { supabaseClient } from "@/shared/api/supabaseClient";
-import type { AssistantContextSnapshot, AssistantMessage, AssistantSession, AssistantStructuredContent, AssistantTimelinePart } from "./assistantContract";
+import { workflowUnavailableMessage, type AssistantContextSnapshot, type AssistantMessage, type AssistantSession, type AssistantStructuredContent, type AssistantTimelinePart } from "./assistantContract";
 import { deleteAssistantSession, getAssistantSession, listAssistantSessions, planAssistantGoal, prepareAssistantCourseBrief, refineAssistantGoal, renameAssistantSession, selectAssistantCourse } from "./assistantClient";
 import { ASSISTANT_HOME_SOURCE, normalizeAssistantSessionSource } from "./assistantSessionScope";
 import { ApiRequestError, apiRequest } from "@/shared/api/apiClient";
@@ -143,6 +143,7 @@ export const ASSISTANT_NO_REPLY = "没有回答，可重试。";
 function friendlyError(message: string): string {
   try {
     const code=JSON.parse(message)?.error?.code;
+    if(code==="assistant_workflow_unavailable") return workflowUnavailableMessage;
     if(code==="assistant_retry_mismatch" || code==="assistant_session_source_mismatch")
       return "无法核对原问题和回复，请重新打开原对话。";
     if(code==="practice_terms_changed" || code==="practice_account_changed")

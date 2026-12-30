@@ -1,3 +1,4 @@
+import { stepSucceeded } from "../../domain/v2/runData";
 import type { JsonValue, WorkflowDefinitionV2, WorkflowPathEntry, WorkflowStepV2 } from "../../domain/v2/types";
 import { nodeAtGraphPath } from "../../domain/v2/authoring";
 import { runReferenceKey, runReferenceTargetMap, type RunReferenceSnapshot, type RunReferenceTarget } from "../../domain/v2/runReferences";
@@ -160,7 +161,7 @@ type InvocationOutcome = { status: string; error?: WorkflowStepV2["error"] };
  */
 function outcomeFromCallStep(callStep: WorkflowStepV2, steps: readonly WorkflowStepV2[]): InvocationOutcome {
   const status = callStep.status || "unknown";
-  if (status === "completed" || status === "success") return { status };
+  if (stepSucceeded(callStep)) return { status };
   if (!failureStatuses.has(status)) return { status };
   const error = callStep.error ?? latestFailure(latestAttemptsByNode(steps))?.error;
   return { status, ...(error ? { error } : {}) };
@@ -176,7 +177,7 @@ function outcomeFromSteps(steps: readonly WorkflowStepV2[]): InvocationOutcome {
   const failure = latestFailure(latest);
   if (failure) return { status: failure.status, ...(failure.error ? { error: failure.error } : {}) };
   if (latest.some(step => step.status === "cancelled")) return { status: "cancelled" };
-  if (latest.every(step => step.status === "completed" || step.status === "success")) return { status: "completed" };
+  if (latest.every(stepSucceeded)) return { status: "completed" };
   return { status: "unknown" };
 }
 

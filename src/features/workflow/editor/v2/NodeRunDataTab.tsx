@@ -1,3 +1,4 @@
+import { executionDataLabels } from "./executionObservation";
 import {obj} from "../../domain/v2/files";
 import { useEffect, useMemo, useState } from "react";
 import { Copy } from "lucide-react";
@@ -31,8 +32,6 @@ export type NodeRunDataTabProps = {
 function toRunStep(step: WorkflowStepV2): RunStepInput {
   return { stepId: step.stepId, runId: step.runId, nodeId: step.nodeId, status: step.status, ...(step.input === undefined ? {} : { input: step.input }), ...(step.output === undefined ? {} : { output: step.output }), ...(step.startedAt ? { startedAt: step.startedAt } : {}), ...(step.finishedAt ? { finishedAt: step.finishedAt } : {}), ...(step.graphPath ? { graphPath: step.graphPath } : {}), ...(step.error ? { error: step.error } : {}) };
 }
-
-const statusNames: Record<string, string> = { completed: "已完成", success: "已完成", failed: "失败", running: "运行中", waiting: "等待回应", cancelled: "已停止", interrupted: "执行中断", queued: "排队中", prepared: "结果已暂存", continued: "已继续" };
 
 /**
  * “运行数据” tab (batch 3): the node's input and written State values for the
@@ -92,7 +91,7 @@ export function NodeRunDataTab({ definition, nodeId, graphPath, runId, runStatus
       <span className="wf-run-data-duration">{data.elapsedMs === undefined ? "耗时未记录" : formatRunDuration(data.elapsedMs)}</span><span aria-hidden="true">·</span>
       <span className="wf-run-env-tag">{runEnvironment?.trim() || "默认"}</span>
       <span className="wf-run-data-meta-spacer" />
-      <span className={`wf-run-status ${tone}`}><i aria-hidden="true" />{statusNames[data.status] ?? data.status}</span>
+      <span className={`wf-run-status ${tone}`}><i aria-hidden="true" />{executionDataLabels[data.status] ?? data.status}</span>
     </div>
     {presentedError ? <ExecutionErrorCard error={presentedError} onAction={onErrorAction}/> : null}
     <section className="wf-run-data-block">

@@ -1,3 +1,4 @@
+import { stepSucceeded } from "../../domain/v2/runData";
 import { useEffect, useState } from "react";
 import type { JsonValue, WorkflowStepV2 } from "../../domain/v2/types";
 import { gridRows, row, unwrap } from "./resultContent";
@@ -14,7 +15,7 @@ export function matchReplies(value:JsonValue, steps:WorkflowStepV2[]){
   const replies = new Map(value.map(item=>[item.toolCallId,item]));
   if (replies.size !== value.length) return;
   for(const step of steps){
-    if(step.status!=="success" && step.status!=="completed") continue;
+    if(!stepSucceeded(step)) continue;
     const calls=row(step.input) && step.input.toolCalls;
     const messages=row(step.output) && step.output.toolMessages;
     if(!Array.isArray(calls)||!Array.isArray(messages)||calls.length!==value.length||messages.length!==calls.length) continue;

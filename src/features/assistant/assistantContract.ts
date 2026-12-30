@@ -1,3 +1,7 @@
+import { MAX_WORKFLOW_REFERENCE_DEPTH } from "../workflow/domain/v2/workflowReferences.js";
+
+export const workflowUnavailableMessage = "无法核对所选工作流版本或运行记录，请重新打开。";
+
 export const assistantWorkspaces = ["learning", "explore", "courses", "canvas", "teaching", "system", "material", "messages"] as const;
 export type AssistantWorkspace = (typeof assistantWorkspaces)[number];
 
@@ -27,6 +31,9 @@ export type AssistantContextSnapshot = {
   assignmentId?: string;
   workflowId?: string;
   workflowNodeId?: string;
+  /** Exact root revision. Only in this view does runId identify a selected historical run. */
+  workflowRevision?: number;
+  workflowGraphPath?: string[];
   runId?: string;
   actionId?: string;
   classEntryId?:string;
@@ -181,6 +188,19 @@ export function parseAssistantContext(value: unknown): AssistantContextSnapshot 
     if (typeof source[key] !== "string" || !source[key].trim() || source[key].length > 240) throw new Error(`Assistant context ${key} is invalid`);
     if (key !== "selectedObject" && !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(source[key])) throw new Error(`Assistant context ${key} is invalid`);
     context[key] = source[key].trim();
+  }
+  if (source.workflowRevision !== undefined || source.workflowGraphPath !== undefined) {
+    const revision = source.workflowRevision;
+    if (context.workspace !== "canvas" || !context.workflowId || typeof revision !== "number" ||
+      !Number.isSafeInteger(revision) || revision < 1) throw new Error("Assistant Workflow revision is invalid");
+    context.workflowRevision = revision;
+    if (source.workflowGraphPath !== undefined) {
+      const path = source.workflowGraphPath;
+      if (!Array.isArray(path) || path.length > MAX_WORKFLOW_REFERENCE_DEPTH ||
+        !path.every(id => typeof id === "string" && id.length <= 240 && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(id)))
+        throw new Error("Assistant Workflow path is invalid");
+      context.workflowGraphPath = path;
+    }
   }
   if (context.resultId && !context.attemptId) throw new Error("Assistant submission result is invalid");
   if (context.attemptId && (!context.courseId || !context.assignmentId || context.classEntryId ||

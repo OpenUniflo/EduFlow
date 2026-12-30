@@ -1,3 +1,4 @@
+import { stepSucceeded } from "../domain/v2/runData";
 import type { WorkflowEventV2, WorkflowStepV2 } from "../domain/v2/types";
 import type { BrowserStepStart } from "./executeBrowserWorkflow";
 
@@ -17,7 +18,7 @@ export function browserStepEvents(steps: BrowserStep[], createdAt: string, after
     if(step.recovery && step.handlerSeq && step.handlerSeq>afterSeq)events.push({...base,eventId:stepId+":handled",seq:step.handlerSeq,type:"node.handler.completed",occurredAt:step.finishedAt??createdAt,payload:{failureOutlet:step.recovery.mode==="failure",error:step.recovery}});
     const seq = step.finishSeq ?? index + 1; // Older runs stored one event per finished step.
     if (step.status === "running" || seq <= afterSeq) continue;
-    const type = step.status === "success" || step.status === "completed" ? "step.completed" : "step." + step.status;
+    const type = stepSucceeded(step) ? "step.completed" : "step." + step.status;
     events.push({ ...base, eventId: stepId, seq, type, occurredAt: step.finishedAt ?? createdAt, payload: step.output ?? null });
   }
   return events.sort((a, b) => a.seq - b.seq);

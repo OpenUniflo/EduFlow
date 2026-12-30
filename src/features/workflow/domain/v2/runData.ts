@@ -1,5 +1,10 @@
 import type { JsonValue, WorkflowDefinitionV2, WorkflowNodeV2 } from "./types";
 
+/** Step events use completed and browser traces use success. Runs and evaluations have their own lifecycles. */
+export function stepSucceeded(step: Pick<RunStepInput, "status"> | undefined) {
+  return step?.status === "completed" || step?.status === "success";
+}
+
 /** The subset of a Run Step that node run data needs. */
 export type RunStepInput = {
   stepId: string; runId: string; nodeId: string; status: string;

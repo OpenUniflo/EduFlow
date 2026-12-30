@@ -3,7 +3,7 @@ import type {
   WorkflowNodeV2,
   JsonValue,
 } from "../../domain/v2/types";
-import { readOutputPointer, type RunStepInput } from "../../domain/v2/runData";
+import { readOutputPointer, stepSucceeded, type RunStepInput } from "../../domain/v2/runData";
 import { obj } from "../../domain/v2/files";
 import { putValue } from "./SchemaForm";
 
@@ -40,7 +40,7 @@ export function testSource(
     )
       continue;
     for (const step of [...prior].reverse()) {
-      if (!["success", "completed"].includes(step.status)) continue;
+      if (!stepSucceeded(step)) continue;
       const output = graph.nodes.find((n) => n.id === step.nodeId)?.writes[
         field
       ];

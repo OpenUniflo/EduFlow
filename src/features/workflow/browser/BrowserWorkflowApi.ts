@@ -29,7 +29,7 @@ import { readBrowserMcpMarket } from "./browserMcpCatalog";
 import { approvalEpoch, browserToolConnections, browserToolCredentialValues, browserToolUrl, runBrowserTool } from "./browserTools";
 
 import type { BrowserToolConnection, BrowserToolRequest } from "./browserToolTypes";
-import type { RunReferenceSnapshot } from "../domain/v2/runReferences";
+import { graphAtRevision, type RunReferenceSnapshot } from "../domain/v2/runReferences";
 import { browserRunInput, containsBrowserRunSecret } from "./browserRunInput";
 import { browserRunEvaluation } from "./browserRunEvaluation";
 import canonicalize from "canonicalize";
@@ -161,6 +161,30 @@ function savedDocument(data: AccountData, id: string, revision?: number) {
   if(revision===undefined || entry.document.definition.revision===revision) return entry.document;
   return entry.previous?.find(item=>item.definition.revision===revision)
     ?? Object.values(data.runs).find(item=>item.run.workflowId===id && item.run.revision===revision)?.snapshot;
+}
+
+function browserRunReferences({ run, definitions, snapshot }: LocalRun): RunReferenceSnapshot {
+  if (!definitions && workflowReferenceUsages(snapshot.definition).length) {
+    return { available: false, reason: "missing", targets: [], environments: [] };
+  }
+  const targets = Object.values(definitions ?? {}).map(definition => ({
+    workflowId: definition.workflowId, revision: definition.revision, name: definition.name,
+    definition, environmentRef: run.environmentRef,
+  }));
+  return { available: true, version: 1 as const, root: { workflowId: run.workflowId, revision: run.revision },
+    rootEnvironmentRef: run.environmentRef, targetCount: targets.length, targets,
+    environments: [{ environmentRef: run.environmentRef, environmentRevision: run.environmentRevision }] };
+}
+
+/** A scoped read must never restore a missing local version from a submission or a cloud draft. */
+export async function readBrowserWorkflowGraph(account: string, id: string, revision: number, path: string[], runId?: string) {
+  if (await owner() !== account) return;
+  const data = await readAccountData<AccountData>(account, area);
+  if (!data || await owner() !== account) return;
+  if (!runId) return graphAtRevision(savedDocument(data, id, revision)?.definition, id, revision, path);
+  const entry = data.runs[runId];
+  if (entry?.run?.runId !== runId || entry.run.workflowId !== id || entry.run.revision !== revision) return;
+  return graphAtRevision(entry.snapshot.definition, id, revision, path, browserRunReferences(entry));
 }
 
 function freezeReferences(data: AccountData, definition: WorkflowDefinitionV2) {
@@ -1225,17 +1249,7 @@ export class BrowserWorkflowApi extends WorkflowApiV2 {
     return this.presentRun(entry, [...Object.values(models ?? {}).map(model => model.key ?? ""), ...browserToolCredentialValues(account)]);
   }
   async runReferences(id: string): Promise<RunReferenceSnapshot> {
-    const { run, definitions, snapshot } = await this.localRun(id);
-    if (!definitions && workflowReferenceUsages(snapshot.definition).length) {
-      return { available: false, reason: "missing", targets: [], environments: [] };
-    }
-    const targets = Object.values(definitions ?? {}).map(definition => ({
-      workflowId: definition.workflowId, revision: definition.revision, name: definition.name,
-      definition, environmentRef: run.environmentRef,
-    }));
-    return { available: true, version: 1 as const, root: { workflowId: run.workflowId, revision: run.revision },
-      rootEnvironmentRef: run.environmentRef, targetCount: targets.length, targets,
-      environments: [{ environmentRef: run.environmentRef, environmentRevision: run.environmentRevision }] };
+    return browserRunReferences(await this.localRun(id));
   }
   async revisions(id: string) {
     const value = (await read(await owner())).documents[id];

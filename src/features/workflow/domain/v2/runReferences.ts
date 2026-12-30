@@ -1,5 +1,6 @@
 import type { JsonValue, WorkflowDefinitionV2, WorkflowNodeV2 } from "./types";
-import { workflowReferenceInNode, workflowReferenceUsages } from "./workflowReferences";
+import { graphAtPath } from "./authoring.js";
+import { workflowReferenceInNode, workflowReferenceUsages } from "./workflowReferences.js";
 
 /**
  * Presentation-only view of a Run's frozen fixed-reference closure.
@@ -85,6 +86,21 @@ export function expandRunDefinition(root: WorkflowDefinitionV2, snapshot: RunRef
     }),
   });
   return expandGraph(root, 0);
+}
+
+/** Resolve a read-only selection just as on the canvas, without falling back to the root. */
+export function graphAtRevision(root: unknown, workflowId: string, revision: number, path: string[],
+  snapshot?: RunReferenceSnapshot): WorkflowDefinitionV2 | undefined {
+  const definition = objectValue(root);
+  if (!definition || definition.workflowId !== workflowId || definition.revision !== revision ||
+    !Array.isArray(definition.nodes)) return;
+  if (snapshot?.available && (snapshot.root?.workflowId !== workflowId || snapshot.root.revision !== revision)) return;
+  try {
+    const graph = definition as WorkflowDefinitionV2;
+    return path.length ? graphAtPath(expandRunDefinition(graph, snapshot), path) : graph;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Every fixed call site declared by a Definition, including nested embedded graphs. */

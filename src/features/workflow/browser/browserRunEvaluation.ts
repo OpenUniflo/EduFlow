@@ -1,3 +1,4 @@
+import { stepSucceeded } from "../domain/v2/runData";
 import type {
   JsonValue, WorkflowDefinitionV2, WorkflowEvaluation, WorkflowEvaluationConfig, WorkflowEvaluationDimension,
   WorkflowEvaluationReport, WorkflowRunV2, WorkflowStepV2,
@@ -8,7 +9,6 @@ import { browserStepEvents } from "./browserStepTrace";
 import { containsBrowserRunSecret } from "./browserRunInput";
 
 const promptVersion = "browser-1";
-const success = (step: WorkflowStepV2) => step.status === "success" || step.status === "completed";
 const terminal = new Set(["success", "failed", "cancelled", "continued"]);
 const safeLabel = (value: string) => containsBrowserRunSecret(value) ? "本机步骤" : value.slice(0, 120);
 
@@ -25,7 +25,7 @@ export function browserRunEvaluation(entry: {
   const completed = run.status === "success";
   const failed = run.status === "failed";
   const schema = completed && run.output !== undefined ? validateSchemaValue(definition.outputSchema, run.output) : undefined;
-  const failedSteps = steps.filter(step => !success(step));
+  const failedSteps = steps.filter(step => !stepSucceeded(step));
   const stepRecords = steps.map(step => {
     let graph = definition;
     for (const id of step.graphPath ?? []) {
@@ -39,8 +39,8 @@ export function browserRunEvaluation(entry: {
     return { step, node: graph.nodes.find(item => item.id === step.nodeId) };
   });
   const toolNodes = stepRecords.filter(({ node }) => node?.type === "core.tool" || node?.type === "core.tool_dispatch");
-  const toolFailures = toolNodes.filter(({ step }) => !success(step)).length;
-  const returnedTools = toolNodes.filter(({ step }) => success(step)).reduce((count, { step, node }) => {
+  const toolFailures = toolNodes.filter(({ step }) => !stepSucceeded(step)).length;
+  const returnedTools = toolNodes.filter(({ step }) => stepSucceeded(step)).reduce((count, { step, node }) => {
     const value = step.output;
     const messages = value && typeof value === "object" && !Array.isArray(value) ? value.toolMessages : undefined;
     return count + (node?.type === "core.tool_dispatch" ? (Array.isArray(messages) ? messages.length : 0) : 1);
@@ -58,7 +58,7 @@ export function browserRunEvaluation(entry: {
   const statusText = statuses[run.status] ?? run.status;
   const toolEvidence = toolNodes.slice(0, 30).map(({ step, node }) => ({
     label: safeLabel(node?.label ?? step.nodeId),
-    value: success(step) ? "步骤已完成" : step.error?.httpStatus ? "请求失败 · HTTP " + step.error.httpStatus : "工具步骤未完成",
+    value: stepSucceeded(step) ? "步骤已完成" : step.error?.httpStatus ? "请求失败 · HTTP " + step.error.httpStatus : "工具步骤未完成",
   }));
   const dimensions = [
     dimension("execution", "运行状态", completed ? "passed" : failed ? "failed" : "not_evaluated", statusText,
@@ -68,7 +68,7 @@ export function browserRunEvaluation(entry: {
       schema?.issues.slice(0, 12).map(issue => ({ label: "结构规则", value: issue.keyword })) ?? []),
     dimension("steps", "执行步骤", failedSteps.length ? "failed" : traceComplete ? "passed" : "not_evaluated",
       failedSteps.length ? "运行记录中有未完成的步骤。" : traceComplete ? "已记录的实际执行步骤均已完成。" : "可核对的执行轨迹不足。",
-      stepRecords.slice(0, 30).map(({ step, node }) => ({ label: safeLabel(node?.label ?? step.nodeId), value: success(step) ? "已完成" : "未完成" }))),
+      stepRecords.slice(0, 30).map(({ step, node }) => ({ label: safeLabel(node?.label ?? step.nodeId), value: stepSucceeded(step) ? "已完成" : "未完成" }))),
     dimension("tools", "工具调用", toolFailures ? "failed" : returnedTools ? "passed" : traceComplete ? "not_applicable" : "not_evaluated",
       toolFailures ? "有工具步骤执行失败。" : returnedTools ? "已找到工具实际返回的记录。" : toolNodes.length ? "历史记录中没有工具结果。" : "本次运行未调用工具。",
       toolEvidence),

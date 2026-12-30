@@ -4,7 +4,7 @@ import { CheckCircle2, CircleAlert } from "lucide-react";
 import type { JsonValue, WorkflowDefinitionV2, WorkflowDocumentV2, WorkflowRunV2, WorkflowStepV2 } from "../../domain/v2/types";
 import { runUsage } from "../../domain/v2/runUsage";
 import { FinalRunResult, ToolStepOutput, type PresentedResult } from "./RunOutput";
-import { runStatusLabels } from "./executionObservation";
+import { executionDataLabels } from "./executionObservation";
 import { RunInputSnapshot } from "./RunInputSnapshot";
 
 // A retained result is presentation data. It cannot authorize a replay or a new grade.
@@ -40,7 +40,7 @@ export function FeedbackSteps({ steps, definition, onLocate }: {
   return <>
     <h3>执行步骤</h3>
     {!steps.length&&<p>未记录执行步骤。</p>}
-    {steps.map(step => <StepDisclosure key={step.stepId + "-" + step.attempt} title={<>{definition.nodes.find(node => node.id === step.nodeId)?.label ?? step.nodeId} · 执行序号 {step.invocation} · {runStatusLabels[step.status] ?? (step.status === "completed" ? "完成" : step.status)} · {runTime(step) ?? "耗时未记录"}</>}>
+    {steps.map(step => <StepDisclosure key={step.stepId + "-" + step.attempt} title={<>{definition.nodes.find(node => node.id === step.nodeId)?.label ?? step.nodeId} · 执行序号 {step.invocation} · {executionDataLabels[step.status] ?? step.status} · {runTime(step) ?? "耗时未记录"}</>}>
       {onLocate && !step.graphPath?.length && definition.nodes.some(n=>n.id===step.nodeId) && <button type="button" onClick={()=>onLocate(step)}>定位节点</button>}
       {step.error&&<p>{step.error.message}</p>}
       {step.recovery&&<p>{step.recovery.message}</p>}

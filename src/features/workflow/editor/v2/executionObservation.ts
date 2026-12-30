@@ -4,6 +4,10 @@ export const runStatusLabels: Record<string, string> = {
   queued: '排队中', running: '运行中', waiting: '等待回应', continued: '已继续执行',
   prepared: '结果已暂存', success: '已完成', failed: '执行失败', cancelled: '已取消',
 };
+
+/** Compact badges in the read-only Run State and Step data views. */
+export const executionDataLabels: Record<string, string> = { completed: "已完成", success: "已完成", failed: "失败", running: "运行中", waiting: "等待回应", cancelled: "已停止", interrupted: "执行中断", queued: "排队中", prepared: "结果已暂存", continued: "已继续" };
+
 const ended = new Set(['success', 'failed', 'cancelled', 'continued']);
 
 export type ExecutionTone = 'ready' | 'running' | 'waiting' | 'failed' | 'cancelled' | 'neutral';

@@ -16,7 +16,7 @@ import { applicationServices, captureLearnerSession, refreshCourseActivity } fro
 import { readAccountData, updateAccountData } from "@/shared/browser/accountStore";
 import { browserModelAccessHelp, UnsupportedResponsesEndpoint } from "@/shared/browser/modelEndpoint";
 import { readBrowserModelConfiguration, streamBrowserModel } from "@/shared/browser/modelClient";
-import type { AssistantContextSnapshot, AssistantSession, AssistantStructuredContent, CourseCreationBrief, CourseSearchTimelineContent } from "./assistantContract";
+import { workflowUnavailableMessage, type AssistantContextSnapshot, type AssistantSession, type AssistantStructuredContent, type CourseCreationBrief, type CourseSearchTimelineContent } from "./assistantContract";
 import type { AssistantGoalPlanResult, AssistantSendExtras, AssistantUIMessage, RuntimeValue } from "./AssistantRuntimeContext";
 import { buildBrowserGoalPlan, resolveBrowserGoal } from "./browserGoalPlanning";
 import { noMatchGoalPlan, selectableGoalMatches } from "@/features/course/goal/goalPlanning";
@@ -80,6 +80,7 @@ async function readMentionContext(values:string[],account:string) {
 }
 
 class PracticeChanged extends Error {}
+class WorkflowUnavailable extends Error {}
 class RetryTurnChanged extends Error {}
 
 async function getContext(context: AssistantContextSnapshot, account: string, read:ReturnType<typeof accountDirectory>) {
@@ -130,14 +131,24 @@ async function getContext(context: AssistantContextSnapshot, account: string, re
     : applicationServices.courseRepository.listCourseRuntimes().map(({ course }) => ({ title: course.title, id: course.id }));
   let workflow;
   if (browserWorkflow && context.workflowId) {
-    const { BrowserWorkflowApi } = await import("@/features/workflow/browser/BrowserWorkflowApi");
-    const document = await new BrowserWorkflowApi().get(context.workflowId).catch(() => undefined);
-    const { data } = await import("@/shared/api/supabaseClient").then(({ supabaseClient }) => supabaseClient.auth.getSession());
-    if (document && data.session?.user.id === account) workflow = {
-      title: document.definition.name,
-      nodes: document.definition.nodes.slice(0, 60).map(node => ({ type: node.type, label: node.label, selected: node.id === context.workflowNodeId })),
+    const { BrowserWorkflowApi, readBrowserWorkflowGraph } = await import("@/features/workflow/browser/BrowserWorkflowApi");
+    const { workflowId, workflowRevision, workflowGraphPath, runId } = context;
+    const graph = workflowRevision === undefined
+      ? await new BrowserWorkflowApi().get(workflowId).then(doc => doc.definition).catch(() => undefined)
+      : await readBrowserWorkflowGraph(account, workflowId, workflowRevision, workflowGraphPath ?? [], runId).catch(() => undefined);
+    await checkAccount(account);
+    const selected = graph?.nodes.find(node => node.id === context.workflowNodeId);
+    if (graph && (workflowRevision === undefined || !context.workflowNodeId || selected)) workflow = {
+      title: graph.name,
+      ...(workflowRevision === undefined ? {} : {
+        root: { workflowId, revision: workflowRevision }, runId, graphPath: workflowGraphPath,
+        workflowId: graph.workflowId, revision: graph.revision,
+      }),
+      nodes: graph.nodes.slice(0, 60).map(node => ({ type: node.type, label: node.label, selected: node === selected })),
+      ...(workflowRevision !== undefined && selected ? {selectedNode: {type: selected.type, label: selected.label}} : {}),
     };
   }
+  if (context.workflowRevision !== undefined && !workflow) throw new WorkflowUnavailable();
   const material = coursePreviewEnabled ?
     available?.find(item=>item.courseId===selected?.courseId && item.kind==="material" && item.materialId===context.materialId) :
     selectedCourse?.materials.find(item => item.id === context.materialId);
@@ -280,6 +291,10 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
       await saveReply(id, result.text, context, { inputTokens: result.inputTokens, outputTokens: result.outputTokens, totalTokens: result.totalTokens },false,turnId,proof,nextPath);
       return true;
     } catch (error) {
+      if (error instanceof WorkflowUnavailable) {
+        if (mounted.current) setError(workflowUnavailableMessage);
+        return false;
+      }
       if (error instanceof PracticeChanged) {
         if(mounted.current)setError("无法核对当前任务版本，请重新打开课程。");
         return false;
