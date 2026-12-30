@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
 import { classroomCourseRuntime } from "../../src/features/course/classroom/courseCatalog";
-import { courseMap, type ClassCourseMap } from "../../src/features/course/classroom/courseMap";
+import { courseMap, teachingOrder, type ClassCourseMap } from "../../src/features/course/classroom/courseMap";
+import { issuedCourseMap } from "./classCourseGraph";
+import { classPointProgress } from "./classPointProgress";
+import { projectPlatformCourse, releaseTables } from "./platformEdition";
 import { platformTasks } from "./platformTasks";
 import { buildClassTasks, readAnswerArtifact } from "./classPractice";
 
@@ -28,6 +31,33 @@ it("retains placement through both projections without a knowledge target",()=>{
   expect(result.tasks[0]).toMatchObject({practicePointId:"draft-p",knowledge:[]});
   const projected=courseMap(runtime,new Map([["draft-p",{title:"Practice",description:""}]]));
   expect(projected.chapters[0].nodes[0].tasks).toEqual(map.chapters[0].nodes[0].tasks);
+});
+it("uses the edition’s teaching order for co-located practices despite reversed storage and delivery order",()=>{
+  const runtime=sample();
+  const later={...runtime.assignments[0],order:1,mode:"instruction" as const,completionCriterion:"submitted" as const};
+  const first={...later,id:"z",title:"First",order:0};
+  runtime.assignments=[later,first];
+  const tasks=buildClassTasks(runtime,titles,{},privatePoints,true).tasks;
+  const projected=courseMap(runtime,new Map([["draft-p",{title:"Practice",description:""}]]));
+  const ids=(m:ClassCourseMap)=>m.chapters[0].nodes[0].tasks.map(t=>t.id);
+  const frozen={...structuredClone(projected),teaching:teachingOrder(runtime)};
+  frozen.chapters[0].nodes[0].tasks=runtime.assignments.map(({id,title,completionCriterion})=>
+    ({id,title,mode:"instruction" as const,required:true,practiceOnly:true,completionCriterion}));
+  const grant={id:"grant",courseId:runtime.course.id,courseTitle:map.title,classId:"room",className:"Room",revision:1,publishedAt:"2026-01-01"};
+  const rows=runtime.assignments.map(({id,title})=>({taskId:id,title,id:"delivery-"+id,roundId:"round-"+id,
+    roundNumber:1,revision:1,publishedAt:grant.publishedAt}));
+  const next=classPointProgress("student",grant,frozen,rows,1,new Set());
+  const platform=projectPlatformCourse({id:grant.courseId},releaseTables.map(key=>
+    key==="course_curricula"?[{course_id:grant.courseId}]:
+    key==="course_assignments"?[first,later].map(task=>({...task,course_id:grant.courseId,display_order:task.order})):[]),frozen);
+  expect(next).toMatchObject({nextTaskId:"z",nextPractice:{taskId:"z",deliveryId:"delivery-z"}});
+  expect(ids(issuedCourseMap(frozen,rows,1))).toEqual(["z","a"]);
+  expect(ids(issuedCourseMap(frozen,rows.slice(0,1),1))).toEqual(["a"]);
+  expect(ids(platform!.editionMap!)).toEqual(["z","a"]);
+  expect(ids(projected)).toEqual(["z","a"]);
+  expect(tasks.map(t=>t.id)).toEqual(["z","a"]);
+  expect(ids(frozen)).toEqual(["a","z"]);
+  expect(ids(issuedCourseMap({...frozen,teaching:undefined},rows,1))).toEqual(["a","z"]);
 });
 it("rejects unverified, detached and conflicting positions",()=>{
   const runtime=sample();

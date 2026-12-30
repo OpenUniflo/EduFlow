@@ -1,3 +1,4 @@
+import {compareAssignments} from "../../material/materialOrdering.js";
 import {activePracticeLinks,type PracticeLink} from "../authoring/practiceLinks.js";
 import {releaseMaterials,type IssuedMaterial} from "./releaseMaterials.js";
 import type { CourseRuntimeData } from "../runtime/courseRuntime";
@@ -72,7 +73,36 @@ export function linkedPractices(map:ClassCourseMap,node:CourseMapNode){
     t.practiceOnly && n.id!==node.id && ids.delete(t.id)?[{id:t.id,title:t.title,point:n.title}]:[])));
 }
 
-export function courseMap(
+/** Placement arrays and delivery timestamps carry no teaching rank. Only
+ * compare tasks whose order is declared by this particular edition. */
+export function teachingTaskOrder(assignments:TeachingOrder["assignments"] = []) {
+  const byId=new Map(assignments.filter(task=>Number.isFinite(task.order)).map(task=>[task.id,task]));
+  return <T extends {id:string}>(tasks:T[])=>{
+    if(tasks.length<2 || byId.size<2)return tasks;
+    // Retained deliveries without a rank in this edition keep their slots.
+    const ranked=tasks.filter(task=>byId.has(task.id));
+    ranked.sort((a,b)=>compareAssignments(byId.get(a.id)!,byId.get(b.id)!));
+    let index=0;
+    return tasks.map(task=>byId.has(task.id)?ranked[index++]:task);
+  };
+}
+
+export function orderedCourseMap(map:ClassCourseMap,draft?:TeachingOrder["assignments"]):ClassCourseMap {
+  const assignments=map.teaching?.assignments??draft;
+  if(!assignments?.length)return map;
+  const order=teachingTaskOrder(assignments);
+  return {...map,chapters:map.chapters.map(chapter=>({...chapter,
+    nodes:chapter.nodes.map(node=>({...node,tasks:order(node.tasks)})),
+  }))};
+}
+
+export function courseMap(...args:Parameters<typeof courseMapSnapshot>):ClassCourseMap {
+  return orderedCourseMap(courseMapSnapshot(...args),args[0].assignments);
+}
+
+// A class reissue compares the whole stored map. Keep the saved placement
+// arrays intact here and project the teaching order when reading them.
+export function courseMapSnapshot(
   runtime: CourseRuntimeData,
   knowledge: Map<string, { title: string; description: string }>,
   notes: Record<string, string> = {},

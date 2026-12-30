@@ -8,7 +8,7 @@ import { deliveriesForEdition, newestFirst } from "../../src/shared/learning/del
 import type { UserKnowledgeStatus } from "../../src/features/profile/types.js";
 import {taskProjection,type IssuedTask} from "../../src/features/course/classroom/issuedCourseMap.js";
 export {issuedCourseMap} from "../../src/features/course/classroom/issuedCourseMap.js";
-import {type ClassCourseMap,type CourseMapNode,type CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
+import {orderedCourseMap,type ClassCourseMap,type CourseMapNode,type CourseMapRelation } from "../../src/features/course/classroom/courseMap.js";
 import type { KnowledgeEdge, KnowledgeGraph, KnowledgeNode } from "../../src/features/knowledge/types.js";
 import type { createServerSupabase } from "./supabase.js";
 import { allRows, dataOrThrow } from "./query.js";
@@ -166,7 +166,7 @@ export async function readClassCourseCounts(db: ClassDB, actor: string, deliveri
   for (const [courseId, revisions] of versions) {
     const result = await db.from("class_course_editions").select("revision,course_map").eq("course_id", courseId).in("revision", [...revisions]);
     for (const row of dataOrThrow(result.data, result.error, "Issued course counts") ?? []) {
-      const chapters = (row.course_map as ClassCourseMap).chapters;
+      const chapters = orderedCourseMap(row.course_map as ClassCourseMap).chapters;
       // A single delivery can be required at one point and optional at another.
       // Merge only for the course summary. Point progress uses the original map.
       const tasks = new Map<string, CourseMapNode["tasks"][number]>();

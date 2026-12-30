@@ -1,5 +1,5 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
-import type {ClassCourseMap} from "../../src/features/course/classroom/courseMap.js";
+import {orderedCourseMap,type ClassCourseMap} from "../../src/features/course/classroom/courseMap.js";
 import {dataOrThrow} from "./query.js";
 import {planCPreview} from "./planCPreview.js";
 import {ApiError} from "./http.js";
@@ -89,7 +89,7 @@ export function projectPlatformCourse(courseRow:Row,queries:Row[][],editionMap?:
       materials,
       materialKnowledgeCoverages: materialCoverageRows.filter((row) => text(row, "course_id") === id).map((row) => ({ id: text(row, "id"), materialId: text(row, "material_id"), segmentId: text(row, "segment_id"), nodeId: text(row, "node_id"), role: text(row, "role") })),
       targetKnowledge: targetKnowledgeRows.filter((row) => text(row, "course_id") === id).map((row) => ({ courseId: id, nodeId: text(row, "knowledge_id"), required: Boolean(row.required) })),
-      ...(editionMap ? {editionMap} : {}),
+      ...(editionMap ? {editionMap:orderedCourseMap(editionMap)} : {}),
       revision: text(courseRow, "revision")
     };
 }

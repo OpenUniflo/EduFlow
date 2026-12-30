@@ -28,7 +28,7 @@ import type {
   WorkflowDefinitionV2,
   WorkflowDocumentV2,
 } from "../../src/features/workflow/domain/v2/types.js";
-import { courseMap, teachingOrder, filterTeachingOrder, visiblePracticeLinks } from "../../src/features/course/classroom/courseMap.js";
+import { courseMapSnapshot, orderedCourseMap, teachingOrder, filterTeachingOrder, visiblePracticeLinks } from "../../src/features/course/classroom/courseMap.js";
 import {createHash} from 'node:crypto';
 
 const missingTemplate={field:"template" as const,reason:"所选工作流不可用，请重新选择"};
@@ -188,7 +188,7 @@ export async function prepareCourseRelease(db: DB, actor: string, courseId: stri
   const local=releaseRelations.safeParse(includedEdges);
   if(!local.success || local.data.some(e=>!e.id || !covered.includes(e.source) || !covered.includes(e.target) || e.source===e.target))
     throw new ApiError(422,"invalid_teaching_order","请检查学习前置的起点、终点及达成条件。");
-  const projection = courseMap(
+  const projection = courseMapSnapshot(
     runtime,
     facts,
     notes,
@@ -329,6 +329,8 @@ export async function prepareCourseRelease(db: DB, actor: string, courseId: stri
     throw new ApiError(422,"invalid_course_resources","请为学习点补充正文、小练习或可发布的实践。");
   const digest=createHash("sha256").update(stableJson({audience,courseId,revision:row.revision,
     map,tasks:source.tasks,bindings,materials:runtime.materials,state,stamp:catalog?.stamp,publicCopy:publicCopy?.aliases})).digest("hex");
-  const publication={ ...source, ...content,issuedMap,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks, ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title), map, revision: row.revision };
+  const publication={ ...source, ...content,publicCopy, ...(preview ? {issues,digest} : {}),projectionTasks,
+    ...(open?{openChapters:map.chapters.map(c=>c.title)}:{}), drafts:source.excluded.map(item=>item.title),
+    issuedMap:issuedMap??map, map:orderedCourseMap(map,runtime.assignments), revision:row.revision };
   return {publication,bindings,state};
 }

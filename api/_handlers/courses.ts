@@ -2,6 +2,7 @@ import { checkPracticeActionConflict } from "../_lib/practiceActionConflict.js";
 
 import {prepareCatalogPublication} from "../_lib/catalogPublication.js";
 import {publishedRouteIssue} from "../../src/features/course/runtime/courseAvailability.js";
+import {orderedCourseMap} from "../../src/features/course/classroom/courseMap.js";
 import {platformEditions,projectCourseIdentity,projectPlatformCourse,releaseTables} from "../_lib/platformEdition.js";
 import { assertPublicPoints, publishedBase, validateReferenceEdits } from "../_lib/courseReferences.js";
 import {courseAuthor,namedCourseAuthor,unavailableDraft} from "../_lib/courseAuthoringScope.js";
@@ -404,7 +405,7 @@ export default handleApi(async (request: VercelRequest, response: VercelResponse
       if(editor.revision!==selected.revision)throw new ApiError(409,"edition_changed","课程版本已更新，请重新打开。");
       // Restore only an already authorised draft. Never serve a broken
       // runtime or the teacher's draft to a learner as the public edition.
-      draftBase={course:projectCourseIdentity(selected),revision:editor.revision,editionMap:edition?.course_map};
+      draftBase={course:projectCourseIdentity(selected),revision:editor.revision,editionMap:edition?.course_map && orderedCourseMap(edition.course_map)};
       return null;
     }
     if(onlyPrivate && edition)excluded.push(id);

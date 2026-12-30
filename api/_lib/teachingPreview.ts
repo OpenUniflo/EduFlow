@@ -59,9 +59,10 @@ async function externalTargets(db:DB,course:string,map:ClassCourseMap,platform:b
 async function published(db:DB,actor:string,course:string,revision:string) {
   const edition=(await platformEditions(db,undefined,[course])).get(course);
   if(!edition?.course_map || edition.revision!==revision)throw changed();
-  const {course_map:map,content}=edition;
-  const runtime=projectPlatformCourse(content.courses,releaseTables.map(key=>content[key]??[]),map,true);
-  if(!runtime)throw changed();
+  const {content}=edition;
+  const runtime=projectPlatformCourse(content.courses,releaseTables.map(key=>content[key]??[]),edition.course_map,true);
+  if(!runtime?.editionMap)throw changed();
+  const map=runtime.editionMap;
   const titles=new Map(map.chapters.flatMap(ch=>ch.nodes.map(n=>[n.id,n.title] as const)));
   const {tasks,excluded}=buildClassTasks(runtime as CourseRuntimeData,titles,{},new Set(titles.keys()),true,true);
   const summary=await allRows(db.rpc("teaching_platform_micro",{p_actor:actor,p_course:course,p_revision:revision})

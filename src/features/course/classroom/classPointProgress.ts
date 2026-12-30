@@ -3,7 +3,7 @@ import {issuedEligibility,issuedPracticeRules} from "./issuedPractice.js";
 import {classPracticeFacts,issuedDependencyStatus,positionRule,practicePositions,type ClassPracticeDelivery} from "./classPracticeFacts.js";
 import {courseFrontier,courseStatus,pointAction,type CourseWait} from "../../../shared/learning/courseFrontier.js";
 import { applyCourseGates,evaluateCoursePoint,pointTimes,type CoursePosition } from "../../learning/state/pointProgress.js";
-import type { ClassCourseMap } from "./courseMap.js";
+import { teachingTaskOrder, type ClassCourseMap } from "./courseMap.js";
 import type { CourseAccess, PointTimes } from "./courseRelease.js";
 import { deliveriesForEdition,deliveriesForTask,type IssueScope } from "../../../shared/learning/deliveryVersion.js";
 
@@ -31,6 +31,7 @@ export function classPointProgress(
 ) {
   const source=preview?.platform?"platform":"class";
   const positions=practicePositions(snapshot);
+  const order=teachingTaskOrder(snapshot.teaching?.assignments);
   const readyTasks=new Map<string,{id:string;action:string}>();
   const resolveActions:((blocked:ReadonlySet<string>)=>void)[]=[];
   const waits=new Map<string,CourseWait>();
@@ -73,7 +74,7 @@ export function classPointProgress(
       const prior = taskById.get(task.id);
       if (!prior || (task.required && (!prior.required || task.completionCriterion==="accepted"))) taskById.set(task.id,task);
     }
-    const issued = [...taskById.values()].map(task => {
+    const issued = order([...taskById.values()]).map(task => {
       const delivery = selected.get(task.id);
       const row = delivery?.revision === grant.revision ? delivery : undefined;
       const facts=classPracticeFacts(row,grant.revision,positionRule(positions.get(task.id),undefined,pointId),source);

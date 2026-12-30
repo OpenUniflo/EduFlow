@@ -7,7 +7,7 @@ import {checkOutputUse,requireInputs,submittedBindings,UnavailableInputVersion} 
 import {fetchNavigationRowsByChunks} from "../_lib/rowChunks.js";
 import {receiptReview,practiceConflict,deliveryActions} from "../../src/shared/learning/practiceLifecycle.js";
 import { buildCourseRelease as draft, templateIssue, safePack, ownPack } from "../_lib/courseRelease.js";
-import type {courseMap} from "../../src/features/course/classroom/courseMap.js";
+import {orderedCourseMap,teachingTaskOrder,type ClassCourseMap} from "../../src/features/course/classroom/courseMap.js";
 import {requirePublishedCourse} from "../_lib/courseMembership.js";
 import {teachingPreview} from "../_lib/teachingPreview.js";
 import {releaseFields,releaseRule,frozenPracticeEdition,type FrozenRelease} from "../_lib/classPracticeTerms.js";
@@ -577,7 +577,7 @@ export default handleApi(async (req, res) => {
         .eq("revision", r.draft_revision)
         .single(),
     );
-    const snapshot=edition?.course_map as ReturnType<typeof courseMap>|undefined;
+    const snapshot=edition?.course_map as ClassCourseMap|undefined;
     if (!snapshot) throw missing();
     const grants = preview ? await courseAccessForStudent(db, actor) : [];
     const grantedRevision = grants.reduce((latest, grant) =>
@@ -958,6 +958,8 @@ export default handleApi(async (req, res) => {
     if(!owner)throw missing();
     const edition=data(await db.from("class_course_editions").select("course_map,class_course_point_positions(chapter_id,position,node_revision_id,knowledge_node_revisions!inner(node_id))").eq("course_id",course).eq("revision",revision).maybeSingle());
     if(!edition)throw missing();
+    const snapshot=edition.course_map as ClassCourseMap;
+    const order=teachingTaskOrder(snapshot.teaching?.assignments);
     if (req.query.scope === "class") {
       // Derive the available classes from the authenticated teacher's actual
       // releases. A course edition may be delivered to classes in subsets.
@@ -992,7 +994,6 @@ export default handleApi(async (req, res) => {
         if(!original)throw missing();
         latest.set(original.task_id,original);
       }
-      const snapshot = edition.course_map as ReturnType<typeof courseMap>;
       const published=publicationClasses.has(classId);
       const basis=frozenPracticeEdition(course,revision,snapshot);
       const selected=[...latest.values()];
@@ -1005,13 +1006,13 @@ export default handleApi(async (req, res) => {
           title:task?.title??"原题面不完整",completion:releaseRule(row,basis,published,requirements),
           canReview:!!task && classReview(requirements,true,{status:"submitted"}).canGrade};
       });
-      const tasks=issues.flatMap(({task,releaseId,taskId,roundNumber})=>
-        task && latest.get(taskId)?.id===releaseId?[{...task,releaseId,roundNumber}]:[]);
+      const tasks=order(issues.flatMap(({task,releaseId,taskId,roundNumber})=>
+        task && latest.get(taskId)?.id===releaseId?[{...task,releaseId,roundNumber}]:[]));
       const incomplete=selected.filter(row=>!issuedTaskComplete(row)).map(row=>row.task_id);
       const completion=Object.fromEntries(issues.filter(row=>latest.get(row.taskId)?.id===row.releaseId).map(row=>[row.taskId,row.completion]));
       const map = preview ? issuedCourseMap(snapshot, selected.map(row=>({
         id:row.id,taskId:row.task_id,title:row.title,revision,publishedAt:row.published_at,completion:completion[row.task_id],
-      })),revision) : snapshot;
+      })),revision) : orderedCourseMap(snapshot);
       const graph = await readClassCourseGraph(db, course, map, preview ? revision : undefined);
       const micro=preview ? (await allRows(db.rpc("teacher_issued_micro",{
         p_teacher:actor,p_class:classId,p_course:course,p_revision:revision
@@ -1028,7 +1029,7 @@ export default handleApi(async (req, res) => {
       const [current]=await Promise.all([author(),requireTeacher(db,actor),requireClassOwner(db,actor,classId)]);
       if(!current)throw missing();
       const reviewable=issues.filter(row=>row.canReview && latest.get(row.taskId)?.id===row.releaseId).map(row=>row.taskId);
-      json(res,200,{map,requirements:snapshot,externalBlocks:externalBlocks??[],knowledgeRequirements:originalKnowledgeRequirements(edition),
+      json(res,200,{map,requirements:orderedCourseMap(snapshot),externalBlocks:externalBlocks??[],knowledgeRequirements:originalKnowledgeRequirements(edition),
         graph,classes,classId,revision,micro:micro??[],paths,reviewable,completion,incomplete,
         ...(!published ? {legacyReview:{policy:policy==="point"&&!legacy?"none":policy,
           required}} : {}),
@@ -1038,7 +1039,7 @@ export default handleApi(async (req, res) => {
     }
     const releases=data(await db.from("class_task_releases").select("task_id,requirements,teaching_classes!inner(teacher_id)").eq("course_id",course).eq("draft_revision",revision).eq("teaching_classes.teacher_id",actor))??[];
     if(!await author())throw missing();
-    json(res,200,{map:edition.course_map,tasks:[...new Map(releases.map(x=>[x.task_id,brief(x.requirements)])).values()]});return;
+    json(res,200,{map:orderedCourseMap(snapshot),tasks:order([...new Map(releases.map(x=>[x.task_id,brief(x.requirements)])).values()])});return;
   }
   if (op === "task-editions") {
     const course = parse(text, req.query.course), task = parse(text, req.query.task);

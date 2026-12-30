@@ -16,7 +16,9 @@ export function sortMaterials(materials: readonly Material[]) {
   return [...materials].sort(compareMaterials);
 }
 
-export function compareAssignments(left: CourseAssignment, right: CourseAssignment) {
+type AssignmentOrder = Pick<CourseAssignment, "id" | "order">;
+
+export function compareAssignments(left: AssignmentOrder, right: AssignmentOrder) {
   return left.order - right.order || left.id.localeCompare(right.id);
 }
 

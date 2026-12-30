@@ -1,3 +1,4 @@
+import {sortAssignments} from "../../src/features/material/materialOrdering.js";
 import {isDeepStrictEqual} from "node:util";
 import { linkedWorkSchema } from "../../src/features/course/practice/linkedAnswer.js";
 import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDecision.js";
@@ -20,7 +21,7 @@ export function buildClassTasks(
 ) {
   const tasks: PracticeTask[] = [];
   const excluded: TaskExclusion[] = [];
-  for (const a of runtime.assignments) {
+  for (const a of sortAssignments(runtime.assignments)) {
     const ids = [...new Set(runtime.assignmentCoverages.filter(c => c.assignmentId === a.id).map(c => c.nodeId))];
     const position = a.pointPlacement;
     const point = position?.nodeId;
