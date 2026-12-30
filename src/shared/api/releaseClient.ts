@@ -44,10 +44,26 @@ function halt(error = new ReleaseFailure()): never {
   throw stopped;
 }
 
+// Keep each refused response and its discard pipe alive after the caller has
+// stopped. Release both on settlement or at the original request deadline.
+const refusalDrains = new Map<Promise<void>, { response: Response; signal: AbortSignal }>();
+
 function rejectRelease(response: Response, signal: AbortSignal): never {
-  // Chromium may keep an unread refusal pending until the timeout aborts it.
-  // Discard chunks without parsing or retaining them. Never wait to suspend.
-  void response.body?.pipeTo(new WritableStream(), { signal }).catch(() => undefined);
+  try {
+    const body = response.body;
+    if (body && !body.locked && !signal.aborted) {
+      const drain = body.pipeTo(new WritableStream(), { signal });
+      const release = () => {
+        refusalDrains.delete(drain);
+        signal.removeEventListener("abort", release);
+      };
+      void drain.then(release, release);
+      signal.addEventListener("abort", release, { once: true });
+      refusalDrains.set(drain, { response, signal });
+    }
+  } catch {
+    // A stream that cannot be drained must still suspend the app immediately.
+  }
   return halt();
 }
 
