@@ -22,7 +22,7 @@ import type {
   WorkflowDocumentV2, WorkflowEnvironment, WorkflowEvaluation, WorkflowEvaluationConfig, WorkflowLaunchContext, WorkflowLibraryQuery, WorkflowRunV2,
   WorkflowExecutionError, WorkflowReferenceBlock, WorkflowReferenceItem, WorkflowSummaryV2, WorkflowTemplateBinding, WorkflowThreadV2, WorkflowTool,
 } from "../domain/v2/types";
-import { browserWorkflowCapabilities, validateBrowserAnswer, type BrowserCheckpoint, type BrowserMemoryRequest, type BrowserWorkflowVisit } from "./executeBrowserWorkflow";
+import { browserWorkflowCapabilities, checkpointNamespace, validateBrowserAnswer, type BrowserCheckpoint, type BrowserMemoryRequest, type BrowserWorkflowVisit } from "./executeBrowserWorkflow";
 import { workflowReferenceInNode, fixedReferenceIssue, MAX_WORKFLOW_REFERENCE_DEPTH, workflowReferenceUsages } from "../domain/v2/workflowReferences";
 import { applyCapabilityBindings, templateToolCompatible, unresolvedCapabilities, type CapabilityBinding } from "../domain/v2/connectionReferences";
 import { readBrowserMcpMarket } from "./browserMcpCatalog";
@@ -222,8 +222,6 @@ function activeRunUses(data: AccountData, workflowId: string) {
   return Object.values(data.runs).filter(item => (item.run.status === "running" || item.run.status === "waiting")
     && (item.run.workflowId === workflowId || Object.values(item.definitions ?? {}).some(definition => definition.workflowId === workflowId)));
 }
-
-const checkpointNamespace = (path: string[]) => path.length ? encodeURIComponent(JSON.stringify(path)) : "";
 
 function readThread(entry:LocalRun):WorkflowThreadV2{
   const {run,checkpoint,waitExpiresAt}=entry;

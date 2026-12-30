@@ -348,11 +348,18 @@ export function LiveWorkflowEditor({ verifyInputs, practice, initial, syncWarnin
   const historyInvocationDetails = useMemo(() => executionView && run ? subgraphInvocationDetails(rootController.steps, runTabDefinition, runReferences) : [], [executionView, run?.runId, rootController.steps, runTabDefinition, runReferences]);
   const currentScopeReference = useMemo(() => {
     if (!executionView || !safePath.length) return undefined;
+    // A frozen canvas identifies its target even if no distinct call task
+    // was recorded. Showing that revision does not imply an invocation.
+    if (inspection && callerNode?.config.workflowRef && runReferences?.available) {
+      const target = runReferences.targets.find(item => item.workflowId === definition.workflowId
+        && item.revision === definition.revision && item.environmentRef === callerNode.config.environmentRef);
+      if (target) return { revision: target.revision, environmentRef: target.environmentRef, targetAvailable: true };
+    }
     const match = historyInvocationDetails
       .filter(detail => detail.graphPath.length <= safePath.length && detail.graphPath.every((id, index) => safePath[index] === id))
       .sort((left, right) => right.graphPath.length - left.graphPath.length)[0];
     return match?.declaredTarget ? { ...match.declaredTarget, targetAvailable: match.targetAvailable } : undefined;
-  }, [executionView, historyInvocationDetails, safePath]);
+  }, [executionView, historyInvocationDetails, safePath, inspection, callerNode, runReferences, definition]);
   const assistantRuntime = useAssistantRuntime();
   const visibleDiagnostics = controller.diagnostics;
   const selectedInvocationGroup = selectedSubgraphInvocation ? subgraphInvocations(rootController.steps).find(group => group.key === selectedSubgraphInvocation) : undefined;

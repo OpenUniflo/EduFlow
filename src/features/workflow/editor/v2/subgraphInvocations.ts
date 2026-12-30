@@ -113,7 +113,10 @@ function declaredTarget(step: WorkflowStepV2, definition: WorkflowDefinitionV2, 
 
 function callStepFor(steps: readonly WorkflowStepV2[], graphPath: readonly string[], nodeId: string, invocationId?: string): WorkflowStepV2 | undefined {
   const callerPath = graphPath.slice(0, -1);
-  const candidates = steps.filter(step => samePath(step.graphPath, callerPath) && step.nodeId === nodeId && (!invocationId || step.execution?.taskId === invocationId));
+  // A browser checkpoint may carry the exact open call step from before
+  // execution metadata was recorded. Never substitute another call at this path.
+  const candidates = steps.filter(step => samePath(step.graphPath, callerPath) && step.nodeId === nodeId
+    && (!invocationId || (step.execution?.taskId ?? step.stepId) === invocationId));
   // A loop may call the same node repeatedly. The Worker's task id is the exact
   // invocation identity; only fall back to the newest call when legacy rows have
   // no task identity.

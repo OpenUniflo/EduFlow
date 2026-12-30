@@ -11,7 +11,7 @@ import { HumanMessage, RemoveMessage } from "@langchain/core/messages";
 import { modelFailure } from "./modelFailure";
 import type { ModelMessage } from "ai";
 import Ajv from "ajv";
-import type { StepRecovery, Binding, JsonSchema, JsonValue, Predicate, WorkflowDefinitionV2, WorkflowNodeV2, WorkflowTool } from "../domain/v2/types";
+import type { StepRecovery, WorkflowStepExecutionV2, Binding, JsonSchema, JsonValue, Predicate, WorkflowDefinitionV2, WorkflowNodeV2, WorkflowTool } from "../domain/v2/types";
 import type { BrowserModelConfiguration } from "@/shared/browser/modelClient";
 import { streamBrowserModel } from "@/shared/browser/streamBrowserModel";
 import { browserModelBindingKey } from "@/shared/browser/modelProviderStore";
@@ -21,7 +21,8 @@ import type { BrowserToolRequest } from "./browserToolTypes";
 
 type RecordValue = Record<string, JsonValue>;
 type Context = { input: JsonValue; state: RecordValue; environment: RecordValue };
-export type BrowserStepStart = { stepId: string; nodeId: string; graphPath: string[] };
+export const checkpointNamespace = (path: string[]) => path.length ? encodeURIComponent(JSON.stringify(path)) : "";
+export type BrowserStepStart = { stepId: string; nodeId: string; graphPath: string[]; execution?: WorkflowStepExecutionV2 };
 export type BrowserWorkflowVisit = { recovery?:StepRecovery; stepId: string; modelUsage?: {model?:string;inputTokens?:number;outputTokens?:number;totalTokens?:number}; nodeId: string; input: RecordValue; output: RecordValue; tokens?: number; graphPath?: string[] };
 
 export class BrowserWorkflowNodeFailure extends Error {
@@ -607,9 +608,33 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
   const run = previous ?? { frames:[makeFrame(definition, input, environment)], visits:0, toolCalls:0, computeMs:0 };
   const started = performance.now();
 
-  function startStep(nodeId: string, graphPath: string[]) {
+  const checkpointId = previous?.waiting?.id ?? "";
+  function startStep(node: WorkflowNodeV2, frame: BrowserFrame) {
     const stepId = crypto.randomUUID();
-    options.onStepStart?.({ stepId, nodeId, graphPath });
+    const { graphPath } = frame;
+    const step: BrowserStepStart = { stepId, nodeId: node.id, graphPath };
+    // The checkpoint stack keeps the open call step across a pause. Each
+    // execution of the same call node has its own step, even on the same path.
+    if (frame.parent?.stepId || (!frame.parent && node.type === "core.subgraph")) {
+      const graphNamespace = checkpointNamespace(graphPath);
+      const taskId = node.type === "core.confirm" ? checkpointId : stepId;
+      const graph = known.get(frame.workflow)!;
+      step.execution = {
+        taskId, checkpointId, attempt: 1, graphPath, graphNamespace, parentTaskId: frame.parent?.stepId,
+        namespace: graphNamespace ? graphNamespace + "|" + taskId : taskId,
+        workflowId: graph.workflowId, revision: graph.revision,
+        workflowPath: run.frames.slice(1).map((child, index) => {
+          const caller = known.get(run.frames[index].workflow)!;
+          const target = known.get(child.workflow)!;
+          return {
+            parentWorkflowId: caller.workflowId, parentRevision: caller.revision,
+            nodeId: child.parent!.task.nodeId, invocationId: child.parent!.stepId,
+            workflowId: target.workflowId, revision: target.revision, environmentRef: "browser",
+          };
+        }),
+      };
+    }
+    options.onStepStart?.(step);
     return stepId;
   }
 
@@ -627,7 +652,7 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
     const task = frame.tasks.shift()!;
     const node = graph.nodes.find(item => item.id === task.nodeId)!;
     if (options.answer === undefined) throw new Error("请提交确认表单后继续。");
-    const stepId = startStep(node.id, frame.graphPath);
+    const stepId = startStep(node, frame);
     try {
       frame.state = applyAnswer(node, frame.state, options.answer);
       if (size(frame.state)>graph.policy.maxStateBytes || !ajv.validate(graph.state.schema,frame.state)) throw new Error("确认写入的数据不符合流程状态定义。");
@@ -655,7 +680,7 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
       const next = run.frames[run.frames.length-1]!;
       const parentGraph = known.get(next.workflow)!;
       const parent = parentGraph.nodes.find(node=>node.id===frame.parent!.task.nodeId)!;
-      const stepId = frame.parent.stepId ?? startStep(parent.id, next.graphPath);
+      const stepId = frame.parent.stepId ?? startStep(parent, next);
       try {
         next.state = applyWrites(parentGraph,parent,next.state,output);
         if (size(next.state)>parentGraph.policy.maxStateBytes || !ajv.validate(parentGraph.state.schema,next.state)) throw new Error("子流程输出不符合父流程状态定义。");
@@ -692,14 +717,14 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
       const node = byId.get(task.nodeId)!;
       const context = {input:frame.input,state:{ ...state, ...task.item },environment};
       // A join only executes when its arrival policy releases it.
-      let stepId = node.type === "control.join" ? undefined : startStep(node.id, frame.graphPath);
+      let stepId = node.type === "control.join" ? undefined : startStep(node, frame);
       let resolved: RecordValue | undefined;
       try {
         resolved = bindings(node.inputs,context);
         const outcome = control.has(node.type) ? {output:{},outlets:["next"],tokens:undefined,modelUsage:undefined,recovery:undefined} : await processNode(graph, node, resolved, state, context, { deadline, options, configuration, tools, invoke });
         return {task,node,context,resolved,stepId,...outcome};
       } catch (cause) {
-        stepId ??= startStep(node.id, frame.graphPath);
+        stepId ??= startStep(node, frame);
         throw new BrowserWorkflowNodeFailure(node.id, frame.graphPath, cause, resolved, stepId);
       }
     }));
@@ -723,7 +748,7 @@ export async function executeBrowserWorkflow(definition: WorkflowDefinitionV2, i
         if (arrivals.includes("*")) continue;
         if (task.from && !arrivals.includes(task.from)) arrivals.push(task.from);
         if (node.config.strategy === "any" || waitFor.every(source=>arrivals.includes(String(source)))) {
-          stepId = startStep(node.id, frame.graphPath);
+          stepId = startStep(node, frame);
           frame.joins[id]=["*"];
           following.push(...route(graph,node,{...task,groups:task.groups.slice(0,-1)},outlets));
         } else {

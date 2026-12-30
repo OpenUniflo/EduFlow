@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAuthoringNode } from "../domain/v2/authoring";
+import { expandRunDefinition } from "../domain/v2/runReferences";
+import { subgraphInvocationDetails } from "../editor/v2/subgraphInvocations";
+import { BrowserStepTrace } from "./browserStepTrace";
 import { createNodeV2, createWorkflowV2, stateBinding } from "../domain/v2/factory";
 import type { JsonSchema, WorkflowTool } from "../domain/v2/types";
 import { browserModelBindingKey } from "@/shared/browser/modelProviderStore";
@@ -298,8 +301,13 @@ describe("browser workflow", () => {
     let stored: number | undefined;
     const visited: string[] = [];
     const current = { ...child, revision: 3, outputBindings: { value: literal(200) } };
+    const trace = new BrowserStepTrace("run", [], 0);
     const done = await executeBrowserWorkflow(root, { numbers: [4, 5, 6] }, undefined, new AbortController().signal,
-      visit => visited.push([...visit.graphPath ?? [], visit.nodeId].join("/")), {}, {
+      visit => {
+        visited.push([...visit.graphPath ?? [], visit.nodeId].join("/"));
+        trace.finish(visit.stepId, "success", { input: visit.input, output: visit.output });
+      }, {}, {
+        onStepStart: step => trace.start(step),
         definitions: { "child@2": child, "child@3": current },
         memory: async request => {
           if (request.operation === "put") stored = Number(request.value);
@@ -310,5 +318,21 @@ describe("browser workflow", () => {
     expect(visited.filter(node => node === "child/end")).toHaveLength(3);
     expect(visited.indexOf("progress")).toBeGreaterThan(visited.lastIndexOf("child/end"));
     expect(visited.filter(node => node === "join")).toHaveLength(1);
+
+    const snapshot = { available: true, environments: [], targets: [
+      { workflowId: child.workflowId, revision: 2, environmentRef: "browser", name: child.name, definition: child },
+    ] };
+    const calls = subgraphInvocationDetails(trace.steps, expandRunDefinition(root, snapshot), snapshot);
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls.map(call => call.taskId)).size).toBe(3);
+    for (const call of calls) {
+      expect(call.graphPath).toEqual(["child"]);
+      expect(call.namespace).toBe(encodeURIComponent(JSON.stringify(["child"])));
+      expect(call.taskId).toBe(call.callStep?.stepId);
+      expect(call.steps.map(step => step.nodeId)).toEqual(["start", "end"]);
+      expect(call.target).toBe(snapshot.targets[0]);
+      expect(call.declaredTarget).toEqual({ workflowId: "child", revision: 2, environmentRef: "browser" });
+    }
+    expect(calls.map(call => call.output)).toEqual(expect.arrayContaining([{ value: 4 }, { value: 5 }, { value: 6 }]));
   });
 });
