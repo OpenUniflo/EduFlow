@@ -75,8 +75,17 @@ describe("Micro Learning navigation", () => {
     });
     expect(resolveMicroLearningReturnTarget({ returnTo: "/courses/fixture-course-alpha/chapters/fixture-chapter?mode=knowledge" }, "fixture-course-alpha"))
       .toBe("/courses/fixture-course-alpha/chapters/fixture-chapter?mode=knowledge");
+    const address = "/courses/fixture-course-alpha/chapters/fixture-chapter?mode=knowledge&edition=2#syn-a";
+    const target = createMicroLearningNavigation("syn-a", { courseId: "fixture-course-alpha", returnTo: address });
+    expect(target.state).toEqual({ returnTo: address });
+    expect(resolveMicroLearningReturnTarget(target.state, "fixture-course-alpha")).toBe(address);
     const coursePage = readFileSync(join(process.cwd(), "src/features/course/immersive/CourseImmersivePage.tsx"), "utf8");
-    expect(coursePage).toContain("returnTo: `${location.pathname}${location.search}`");
+    const origin = coursePage.slice(coursePage.indexOf("const courseOrigin ="), coursePage.indexOf("const launchMicro ="));
+    expect(origin).toContain("returnTo: location.pathname + location.search + location.hash");
+    expect(origin).toContain("returnState: { courseEntry: resolveCourseEntry(location.state, courseId) }");
+    const launch = coursePage.slice(coursePage.indexOf("const launchMicro ="), coursePage.indexOf("const launchAssignment ="));
+    expect(launch).toContain("const target = createMicroLearningNavigation(node.id, { courseId: runtime.course.id, returnTo: courseOrigin.returnTo })");
+    expect(launch).toContain("navigate(target.to, { state: { ...target.state, returnState: courseOrigin.returnState } })");
   });
 
   it("uses deterministic safe fallbacks for refreshes and rejects external targets", () => {
