@@ -1,6 +1,6 @@
 import type {IssuedMicroVersion} from "../../src/features/course/authoring/previewMicroChoices.js";
 import type {CourseRuntimeData} from "../../src/features/course/runtime/courseRuntime.js";
-import type {ClassCourseMap} from "../../src/features/course/classroom/courseMap.js";
+import {teachingTaskOrder,type ClassCourseMap} from "../../src/features/course/classroom/courseMap.js";
 import type {PracticeTask} from "../../src/features/course/classroom/model.js";
 import {editionEdges} from "../../src/features/course/learningPoints/editionEdges.js";
 import {publicTask} from "../../src/features/course/classroom/assessment.js";
@@ -121,7 +121,8 @@ export async function teachingPreview(db:DB,actor:string,course:string,source:Pr
       // An old public syllabus can be edited without claiming its points.
       // Show only saved text, never import today's point bodies or paths.
       const ids=arrangedPracticeIds(runtime);
-      const questions=runtime.assignments.filter(a=>ids.has(a.id)).map(({title,description})=>({title,description}));
+      const order=teachingTaskOrder(runtime.assignments);
+      const questions=order(runtime.assignments.filter(a=>ids.has(a.id))).map(({title,description})=>({title,description}));
       if(!(await verify(db,actor,course,source)))throw changed();
       return {source:"unverified",revision:source.revision,title:runtime.course.title,goal:runtime.course.targetOutcome,
         chapters:runtime.chapters.map(ch=>ch.title),questions};
