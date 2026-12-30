@@ -12,7 +12,7 @@ import {createMicroLearningNavigation} from "@/features/learning/micro/microLear
 import {useOptionalUserCourseState} from "@/features/learning/progress/progressService";
 import {satisfiesReceipt} from "@/features/learning/state/pointProgress";
 import { readingFailure } from "@/features/material/pages/readingPersistence";
-import {buildMaterialDeepLink} from "@/features/material/materialNavigation";
+import {buildMaterialDeepLink, resolveKnowledgeMaterialEntry} from "@/features/material/materialNavigation";
 import {waitLabel} from "@/shared/learning/courseFrontier";
 import {editionGraph,type CourseRuntimeData} from "../runtime/courseRuntime";
 import {platformConnections,type PlatformUse} from "../learningPoints/outputConnections";
@@ -84,7 +84,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
     a.status==="submitted"?"待评价":a.status==="needs_revision"?"需修改":a.eligibility.reason||a.eligibility.cta]));
   const receiptCount=(criterion:"submitted"|"accepted")=>progress.assignments.filter(a=>
     satisfiesReceipt(a.status,false,criterion)).length;
-  const returnTo=location.pathname+location.search;
+  const returnTo=location.pathname+location.search+location.hash;
   const inspectNext=!!owner && runtime.assignments.length>0 && (!tree || !!point?.tasks.length);
   const suggestions=useCourseInspections(owner,inspectNext?[{id:courseId,revision:runtime.revision}]:[],
     JSON.stringify([generation,courseState?.updatedAt]));
@@ -121,11 +121,17 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   }
   async function openMaterial(id:string){
     if(!point || login() || !owner)return;
-    const segmentId=point.materials.find(m=>m.id===id)?.segments?.[0]?.id??courseState?.materialStates[id]?.recentSegmentId;
+    const target=resolveKnowledgeMaterialEntry(runtime,point.id,id);
+    if (!target || !point.materials.some(material=>material.id===id)) {
+      setFailure({id:point.id,message:"无法核对这份资料的学习片段，请重新打开课程。"});
+      return;
+    }
+    const {segmentId}=target;
     setFailure(undefined);
     const to=buildMaterialDeepLink({courseId,materialId:id,segmentId,edition:runtime.revision});
-    if(state?.wait==="prerequisite") navigate(to,{state:{returnTo}});
-    else await launch({courseId,materialId:id,nodeId:point.id,revision:runtime.revision,segmentId,to,returnTo,
+    const origin={returnTo,returnState:{courseEntry:entry}};
+    if(state?.wait==="prerequisite") navigate(to,{state:origin});
+    else await launch({courseId,materialId:id,nodeId:point.id,revision:runtime.revision,segmentId,to,...origin,
       onError:error=>setFailure({id:point.id,message:readingFailure(error, "open").message})});
   }
   const focus=point?{knowledgeId:point.id,chapterId:selection.chapterId,

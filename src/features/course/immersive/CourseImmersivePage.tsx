@@ -12,6 +12,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useReducedMotion } from "motion/react";
 import { useLearningLaunch } from "@/features/learning/progress/useLearningLaunch";
+import { resolveCourseEntry } from "../pages/courseEntry";
 import { applicationServices } from "@/app/services/applicationServices";
 import { EduFlowAssistant } from "@/features/assistant/components/EduFlowAssistant";
 import { authGateState } from "@/features/auth/authRedirect";
@@ -376,10 +377,12 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     const segmentId = node.materialContexts.find((context) => context.materialId === materialId)?.primarySegmentId ?? userCourseState?.materialStates[materialId]?.recentSegmentId;
     setReadingError("");
     const to = buildMaterialDeepLink({ courseId: runtime.course.id, materialId, segmentId, edition: coursePreviewEnabled ? runtime.revision : undefined });
-    if (node.status === "locked") navigate(to);
+    const origin = { returnTo: location.pathname + location.search + location.hash,
+      returnState: { courseEntry: resolveCourseEntry(location.state, runtime.course.id) } };
+    if (node.status === "locked") navigate(to, { state: origin });
     else await launch({ courseId: runtime.course.id, materialId, nodeId: node.id, revision: runtime.revision, segmentId,
-      to, onError: error => setReadingError(readingFailure(error, "open").message) });
-  }, [classroom, launch, navigate, openLogin, runtime, session, userCourseState]);
+      to, ...origin, onError: error => setReadingError(readingFailure(error, "open").message) });
+  }, [classroom, launch, location, navigate, openLogin, runtime, session, userCourseState]);
 
   const startKnowledge = useCallback((node: CourseSkillTreeNode) => {
     if (!session) { openLogin(); return; }

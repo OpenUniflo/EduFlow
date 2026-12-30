@@ -1,5 +1,6 @@
 import { canPersistReading, readingFailure, scheduleReadingSave } from "./readingPersistence";
 import { resolveMicroLearningReturnTarget } from "@/features/learning/micro/microLearning";
+import { practiceDestination } from "@/shared/learning/practiceLink";
 import { ArrowLeft, ArrowRight, Check, Send, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -247,8 +248,18 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
         <div className="atlas-modal-actions">
           <button type="button" className="atlas-secondary" onClick={closeTask}>关闭</button>
           {readingPublished && <button type="button" className="atlas-primary" onClick={() => {
-            const destination = `/courses/${runtime.course.id}/assignments/${activeAssignment.assignment.id}`;
-            navigate(visit ? destination + "?" + new URLSearchParams({ edition: visit.edition }) : destination);
+            const params = new URLSearchParams(searchParams);
+            params.set("segment", reader.activeSegmentId);
+            if (visit) params.set("edition", visit.edition);
+            const destination = practiceDestination({ kind: "platform", courseId: runtime.course.id,
+              assignmentId: activeAssignment.assignment.id, revision: visit?.edition });
+            navigate(destination, { state: {
+              returnTo: location.pathname + "?" + params + location.hash,
+              returnState: {
+                returnTo: location.state?.returnTo, returnState: location.state?.returnState,
+                readingOwner: session?.userId, activityVersion: readingVisit.current.activityVersion
+              }
+            } });
           }}>进入实践任务 <ArrowRight size={15} /></button>}
         </div>
       </article>

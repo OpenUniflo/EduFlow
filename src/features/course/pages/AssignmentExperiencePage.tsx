@@ -3,6 +3,7 @@ import { Lock } from "lucide-react";
 import type { MockSession } from "@/features/auth/types";
 import { authGateState } from "@/features/auth/authRedirect";
 import { PracticeObject } from "@/features/course/practice/PracticeObject";
+import { resolveMicroLearningReturnTarget } from "@/features/learning/micro/microLearning";
 import { Button } from "@/shared/ui/Button";
 
 /**
@@ -13,8 +14,9 @@ export function AssignmentExperiencePage({ session, onLogout: _onLogout }: { ses
   const navigate = useNavigate();
   const location = useLocation();
   const { courseId = "", assignmentId = "" } = useParams();
-  const requestedReturn = (location.state as { returnTo?: unknown } | null)?.returnTo;
-  const returnTo = typeof requestedReturn === "string" && /^\/(?!\/)/.test(requestedReturn) ? requestedReturn : `/courses/${encodeURIComponent(courseId)}`;
+  const returnTo = resolveMicroLearningReturnTarget(location.state, courseId);
+  const returnState = location.state?.returnTo === returnTo ? location.state.returnState : undefined;
+  const courseState = location.state?.courseEntry ? {courseEntry:location.state.courseEntry} : undefined;
   if (!session) {
     return <main className="ef-practice-page">
       <section className="ef-practice-disabled ef-practice-auth-card" aria-label="需要登录">
@@ -32,6 +34,6 @@ export function AssignmentExperiencePage({ session, onLogout: _onLogout }: { ses
     courseId={courseId}
     assignmentId={assignmentId}
     size="immersive"
-    onReturn={() => navigate(returnTo,location.state?.courseEntry?{state:{courseEntry:location.state.courseEntry}}:undefined)}
+    onReturn={() => navigate(returnTo, {state: returnState ?? courseState})}
   />;
 }
