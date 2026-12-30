@@ -27,6 +27,7 @@ This file holds only cross-cutting rules. Domain rules live in `docs/rules/`. **
 
 ## Product-wide Invariants
 
+- Give each business fact one authority and each operation one domain decision and transition contract. UI, APIs, Assistant tools, jobs and imports reuse it with explicit identity, scope, revision and capabilities. Retrying a write preserves the operation identity. Keep independent authorization and database integrity checks. Translate wire states at boundaries, preserve source identities in snapshots and invalidate derived views on account, authorization, version or fact changes.
 - One shared Knowledge Graph (`KnowledgeNode`, `KnowledgeEdge`, user-owned `UserKnowledgeState`); every map, course tree and capability view is a projection over it and MUST NOT keep separate knowledge facts or fabricate nodes/edges.
 - Knowledge mastery, Course progress, Material reading, Micro completion and Assignment evaluation are distinct states. Only the centralized learner-state policy changes `UserKnowledgeState`.
 - Assistant authority is risk-based. Learner-owned, reversible actions (for example starting a practice or submitting the learner's own hands-on task) MAY be performed by model-called tools after server-side permission and input validation. Publishing, deletion, and changes that affect other people's content still require Proposal → Preview → deterministic validation → explicit confirmation → Apply, revalidated server-side.

@@ -1,6 +1,8 @@
 # Workflow V2 StateGraph service
 
-The server compiles EduFlow Definition `2.0` to Python LangGraph. The TypeScript API authenticates users and persists immutable revisions; Python executes queued runs through Vercel Queues push on Vercel and through the local worker/watchdog under `pnpm workflow:local`. Supported capabilities include parallel/subgraph/checkpoint recovery, ordinary-node interrupts, versioned functions, isolated code, reducers, managed connections, execution policies, streaming, multi-turn Threads, scoped Store and history branches. See the [runtime contract](../../docs/architecture/WORKFLOW_STATEGRAPH_RUNTIME_CONTRACT.md), [execution ADR](../../docs/architecture/decisions/0004-workflow-p4-local-execution.md), [stream/state ADR](../../docs/architecture/decisions/0005-workflow-p5-stream-memory-history.md), and [delivery limits](../../docs/acceptance/DELIVERY_STATUS.md).
+**Current deployment.** Browser-first Workflow V2 executes on the device with LangGraph.js. The API still authenticates definition saves and authorized history reads. Hosted Run creation is disabled and the retired queue endpoint only acknowledges requests. Do not provision the Python compiler, queue or watchdog from this document. See the [workflow rules](../../docs/rules/workflow.md), [API](../../api/workflows.ts) and [deployment manifest](../../vercel.json).
+
+**Retained Python reference.** The sections below describe the historical executor and local development tools for Definition `2.0`. Supported capabilities include parallel/subgraph/checkpoint recovery, ordinary-node interrupts, versioned functions, isolated code, reducers, managed connections, execution policies, streaming, multi-turn Threads, scoped Store and history branches. See the [runtime contract](../../docs/architecture/WORKFLOW_STATEGRAPH_RUNTIME_CONTRACT.md), [execution ADR](../../docs/architecture/decisions/0004-workflow-p4-local-execution.md), [stream/state ADR](../../docs/architecture/decisions/0005-workflow-p5-stream-memory-history.md), and [delivery limits](../../docs/acceptance/DELIVERY_STATUS.md).
 
 ## Install and verify
 
@@ -56,7 +58,7 @@ The provider SDK supports trusted operator-configured `HTTP_PROXY`, `HTTPS_PROXY
 
 MCP discovery uses the official SDK, filters operator-registered tool names, and records raw Schema digests. The catalog is replaced atomically and read by each process. Editing the trusted environment file changes its revision and revokes incompatible accepted runs at the next guarded boundary. Credentials are resolved at invocation, never captured by compilation. Unsupported MCP Schema keywords make the tool unavailable rather than silently weakening validation.
 
-## Persistence and failure semantics
+## Historical persistence and failure semantics
 
 PGMQ records remain the durable local delivery mechanism. The API inserts the Run, idempotency reservation and job row in one database transaction. On Vercel, `api/_lib/workflowQueue.ts` then publishes a `runId`-only Vercel Queues message; the deployment's own consumer calls `claim_run`, which claims exactly that Run instead of the shared PGMQ rotation. The adapter adds run-specific fencing tokens and 30-second leases; heartbeat is 5 seconds. Local `pnpm workflow:local` keeps the independent watchdog that scans every 5 seconds and seals queue timeouts (60 seconds), expired leases, cancellation and total timeouts.
 
@@ -83,7 +85,7 @@ input fields separately from definition configuration and environment readiness.
 Tool display grouping comes only from operator catalog `group: "test" | "general"`
 metadata. Missing metadata does not imply a group or expand tool permissions.
 
-## P6 Hosted acceptance and operating boundaries
+## Historical p6 Hosted acceptance and operating boundaries
 
 Model completion requires an explicit successful official SDK finish reason. Length, missing final reason, filtering and empty text without valid tool calls fail before computed output or result commit. Valid tool-only responses remain supported. Optional `modelParameters.thinking={"type":"enabled"|"disabled"}` is validated and passed through official `ChatDeepSeek.extra_body`; omission preserves provider defaults. The existing advanced node parameters editor can set it. Requested token caps and actual SDK usage are separate evidence.
 
@@ -97,7 +99,7 @@ The existing frontend design is retained. Changes address actual Hosted findings
 
 Before signing a release, verify actual generated Function counts, authenticated APIs, browser flows, upgrade/drain/rollback, credential revocation, isolated backup restoration, bounded cleanup and the final stability window. Retention boundary tests do not establish seven days of continuous operation. See the [Hosted runbook](../../docs/architecture/WORKFLOW_HOSTED_RUNBOOK.md) for operator procedures.
 
-## Hosted topology (one `edu-flow` project)
+## Historical hosted topology (one `edu-flow` project)
 
 Per user instruction, Hosted uses only Vercel and Supabase. Since M14 ([ADR 0007](../../docs/architecture/decisions/0007-workflow-backend-in-main-project.md), which supersedes the two-project deployment decision in [ADR 0006](../../docs/architecture/decisions/0006-workflow-p6-hosted.md)) the Vite frontend, the authenticated TypeScript APIs, the Python Compiler Function and the Vercel Queues consumer all belong to the single `edu-flow` project. `api/workflow-compiler.py` adds this service's bundled `src` to `sys.path`, applies the same `assert_hosted_configuration()` as `main.py`, and mounts the authenticated FastAPI app under `/api/workflow-compiler`, so Hosted clients call `https://<edu-flow domain>/api/workflow-compiler/v1/...`. The retired `edu-flow-workflow` project is no longer part of the current runtime.
 

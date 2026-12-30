@@ -21,6 +21,8 @@
 
 ## Hosted Deployment Discipline
 
+- Use the shared `releaseContract` for build and API selection. A v2.4 production switch requires explicit `EDUFLOW_PLAN_C_RELEASE=production:<project-ref>`, no Preview selector, matching project URLs, production branch, revision and client/server contracts. Missing selectors mean classic. Reject that artifact for v2.4. Preview never authorizes production changes.
+
 - A READY frontend deployment does not imply that its target Hosted Supabase schema matches repository migrations.
 - Before Hosted Preview acceptance, identify the environment's Supabase project, compare migration history, apply pending migrations incrementally, synchronize only hosted-safe required fixtures, and smoke authenticated APIs before browser validation.
 - Shared Hosted databases MUST NOT be reset or migrated automatically by every Preview build.
