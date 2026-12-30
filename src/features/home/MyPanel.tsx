@@ -84,26 +84,45 @@ function MyCourseRow(props: CourseRowProps) {
 }
 
 export function MyPanel({ session, open, integrated = false, loading = false, onClose, onBack, backLabel = "返回", returning, onOpenCourse }: PanelProps) {
-  const { courses } = useMyPanelModel(session);
+  const { courses, inspecting } = useMyPanelModel(session);
   const { groups: classCourses, counts, error, loading: catalogLoading } = useStudentCourseCatalog(session, open && session.role === "student");
   const ordinaryCourses = coursePreviewEnabled ? courses : courses.filter(course => !classCourses.some(group => group.courseId === course.id));
   const { pathname, search, hash } = useLocation();
   const list = useRef<HTMLDivElement>(null);
   const restored = useRef<string | undefined>(undefined);
+  const restoreKey = returning && JSON.stringify([session.userId, panelKey(returning), returning.myScroll]);
+  const scroll = returning?.myScroll ?? 0;
+  const loadingRows = Boolean(catalogLoading || inspecting);
   function rowAddress(target: CoursePanel) {
     const params = rightPanelParams(new URLSearchParams(search), {kind:"my"});
     setCourseOrigin(params, { ...target, myScroll: Math.max(0, list.current?.scrollTop ?? 0) }, true);
     return pathname + "?" + params + hash;
   }
   useLayoutEffect(() => {
-    if (!returning || !list.current || restored.current === panelKey(returning) || catalogLoading) return;
-    const row = list.current.querySelector<HTMLElement>('.ef-my-row[aria-current="true"]');
+    const body = list.current;
+    if (!restoreKey || !body) { restored.current = undefined; return; }
+    if (restored.current === restoreKey) return;
+    const finish = () => { restored.current = restoreKey; };
+    // Both the catalogue and the course decisions can add rows or next-step
+    // links. Wait for both before the browser can clamp the saved offset.
+    if (loadingRows) {
+      const focus = body.ownerDocument.activeElement;
+      const top = body.scrollTop;
+      body.addEventListener("scroll", finish, { once: true });
+      focus?.addEventListener("blur", finish, { once: true });
+      return () => {
+        body.removeEventListener("scroll", finish);
+        focus?.removeEventListener("blur", finish);
+        if (body.scrollTop !== top || body.ownerDocument.activeElement !== focus) finish();
+      };
+    }
+    finish();
+    const row = body.querySelector<HTMLElement>('.ef-my-row[aria-current="true"]');
     if (!row) return;
-    restored.current = panelKey(returning);
-    list.current.scrollTop = returning.myScroll ?? 0;
+    body.scrollTop = scroll;
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "nearest" });
-  }, [returning, catalogLoading, courses, classCourses]);
+  }, [open, restoreKey, scroll, loadingRows]);
 
   if (!open) return null;
   const grouped=courseGroups([

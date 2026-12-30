@@ -9,7 +9,7 @@ import {useCourseInspections} from "@/features/course/path/useCourseInspections"
 import {platformNextPractice} from "@/features/course/path/platformNextPractice";
 import { buildMyCourses, type MyCourseNextStep, type MyCourseOverview } from "./myPanelProjection";
 
-export function useMyPanelModel(session: MockSession): { courses: MyCourseOverview[] } {
+export function useMyPanelModel(session: MockSession): { courses: MyCourseOverview[]; inspecting?: boolean } {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const unsubscribers = [
@@ -77,5 +77,5 @@ export function useMyPanelModel(session: MockSession): { courses: MyCourseOvervi
       nextStep:nextStepByCourse.get(course.id),unavailable:decisions?.get(course.id)===null};
   }),[summaries,nextStepByCourse,decisions]);
 
-  return { courses };
+  return { courses, inspecting: Boolean(session.userId && summaries.length && !decisions) };
 }
