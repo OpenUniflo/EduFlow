@@ -1441,6 +1441,14 @@ main.atlas-page-shell.wf-library-page{padding:0}
 .wf-v2-topbar .wf-v2-topbar-actions{margin-inline-start:auto}
 .wf-v2-inspector .wf-nodepanel-header{position:sticky;top:0;z-index:3;background:var(--surface)}
 .wf-unified.read-only .wf-floating-left{display:none}
+/* A loaded Run has its own history banner. Keep only its path, never the draft tools or assistant. */
+.wf-unified.read-only .wf-floating-left:has(> .wf-graph-crumb):has(~ .wf-v2-canvas:not(.loading-snapshot) > .wf-history-banner){display:flex}
+.wf-unified.read-only .wf-floating-left:not(.wf-show-playback)>:not(.wf-graph-crumb){display:none}
+.wf-unified.read-only .wf-floating-left:not(.wf-show-playback)>.wf-graph-crumb{max-width:100%}
+.wf-unified.read-only .wf-floating-left:not(.wf-show-playback) .wf-graph-current{flex:none}
+@media(min-width:901px){
+  .wf-unified.read-only .wf-floating-left:not(.wf-show-playback){max-width:max(var(--sp-48),calc(100% - var(--wf-result-right,16px) - 184px))}
+}
 .wf-unified.read-only .wf-v2-topbar-actions [aria-label="撤销"],.wf-unified.read-only .wf-v2-topbar-actions [aria-label="重做"],.wf-unified.read-only .wf-v2-topbar-actions>button.primary{display:none}
 .wf-waiting-bubble-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8)}
 .wf-waiting-bubble-heading button{display:grid;place-items:center;min-width:32px;min-height:32px;background:transparent;border:0;padding:0}
