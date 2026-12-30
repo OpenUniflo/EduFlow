@@ -27,7 +27,7 @@ import type { MockSession } from "@/features/auth/types";
 import { applicationServices } from "@/app/services/applicationServices";
 import { userKnowledgeAccess, globalKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { archiveHref } from "@/features/archive/model/atlasParams";
-import { COMMAND_PALETTE_OPEN_EVENT, type CommandPaletteOpenDetail } from "@/shared/ui/commandPaletteEvents";
+import { COMMAND_PALETTE_COURSE_EVENT, COMMAND_PALETTE_OPEN_EVENT, type CommandPaletteOpenDetail } from "@/shared/ui/commandPaletteEvents";
 import {
   buildGlobalSearchData,
   filterGlobalSearch,
@@ -173,6 +173,7 @@ export function GlobalCommandPalette({ session }: { session: MockSession | null 
   const openCourse = useCallback((path: string) => {
     const returnTo = location.pathname + location.search + location.hash;
     const source = courseEntrySourceForPath(returnTo) ?? "home";
+    if (source === "works") returnFocusRef.current?.dispatchEvent(new Event(COMMAND_PALETTE_COURSE_EVENT, { bubbles: true }));
     navigate(path, { state: { ...courseEntryState(source, returnTo), returnTo } });
   }, [location.pathname, location.search, location.hash, navigate]);
 

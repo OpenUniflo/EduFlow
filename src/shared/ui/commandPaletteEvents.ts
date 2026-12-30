@@ -1,5 +1,7 @@
 /** Cross-feature entry point for the single app-owned ⌘K surface. */
 export const COMMAND_PALETTE_OPEN_EVENT = "eduflow:command-palette-open";
+/** Sent to the original control only when the palette leaves for a course. */
+export const COMMAND_PALETTE_COURSE_EVENT = "eduflow:command-palette-course";
 
 export type CommandPaletteOpenDetail = {
   query?: string;
