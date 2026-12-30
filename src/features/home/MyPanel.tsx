@@ -105,33 +105,40 @@ export function MyPanel({ session, open, integrated = false, loading = false, on
     if (!restoreKey || !body) { restored.current = undefined; return; }
     if (restored.current === restoreKey) return;
     const finish = () => { restored.current = restoreKey; };
-    // Both the catalogue and the course decisions can add rows or next-step
-    // links. Wait for both before the browser can clamp the saved offset.
+    // The selected link can arrive before other rows' progress. Focus it
+    // after the close button's autofocus, before watching for user moves.
+    const row = body.querySelector<HTMLAnchorElement>('a.ef-my-row[aria-current="true"]');
+    if (row) {
+      if (body.ownerDocument.activeElement !== row) row.focus({ preventScroll: true });
+      // The narrow panel and the document have independent scroll ranges.
+      // Apply each offset as soon as it fits, then settle against the full list.
+      if (!loadingRows || body.scrollHeight - body.clientHeight >= scroll) body.scrollTop = scroll;
+      if (!loadingRows) row.scrollIntoView({ block: "nearest" });
+      const page = body.ownerDocument.scrollingElement;
+      if (pageScroll !== undefined && window.scrollY !== pageScroll &&
+          (!loadingRows || page && page.scrollHeight - page.clientHeight >= pageScroll)) {
+        window.scrollTo({ top: pageScroll });
+      }
+    }
     if (loadingRows) {
       const focus = body.ownerDocument.activeElement;
       const top = body.scrollTop;
       const pageTop = window.scrollY;
-      const moved = () => { if (window.scrollY !== pageTop) finish(); };
-      body.addEventListener("scroll", finish, { once: true });
+      // Scroll events for our own writes can arrive after these listeners.
+      const moved = () => { if (body.scrollTop !== top || window.scrollY !== pageTop) finish(); };
+      body.addEventListener("scroll", moved);
       window.addEventListener("scroll", moved);
       focus?.addEventListener("blur", finish, { once: true });
       return () => {
-        body.removeEventListener("scroll", finish);
+        body.removeEventListener("scroll", moved);
         window.removeEventListener("scroll", moved);
         focus?.removeEventListener("blur", finish);
         moved();
-        if (body.scrollTop !== top || body.ownerDocument.activeElement !== focus) finish();
+        if (body.ownerDocument.activeElement !== focus) finish();
       };
     }
     finish();
-    const row = body.querySelector<HTMLElement>('.ef-my-row[aria-current="true"]');
-    if (!row) return;
-    body.scrollTop = scroll;
-    row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: "nearest" });
-    // The narrow panel scrolls independently above the Home document.
-    if (pageScroll !== undefined && window.scrollY !== pageScroll) window.scrollTo({ top: pageScroll });
-  }, [open, restoreKey, scroll, pageScroll, loadingRows]);
+  }, [open, restoreKey, scroll, pageScroll, loadingRows, courses, classCourses]);
 
   if (!open) return null;
   const grouped=courseGroups([
