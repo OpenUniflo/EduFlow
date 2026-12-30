@@ -3,6 +3,7 @@ import { acceptsRelease, pairedApiPath, releaseHeader, releaseKey, releaseToken,
 declare const __EDUFLOW_RELEASE__: ReleaseContract;
 const compiled = typeof __EDUFLOW_RELEASE__ === "undefined" ? undefined : __EDUFLOW_RELEASE__;
 const lastConfirmed = "eduflow:last-confirmed-release";
+const releaseTimeoutMs = 12_000;
 let active: ReleaseContract | undefined;
 let checking: Promise<void> | undefined;
 let stopped: ReleaseFailure | undefined;
@@ -43,6 +44,13 @@ function halt(error = new ReleaseFailure()): never {
   throw stopped;
 }
 
+function rejectRelease(response: Response, signal: AbortSignal): never {
+  // Chromium may keep an unread refusal pending until the timeout aborts it.
+  // Discard chunks without parsing or retaining them. Never wait to suspend.
+  void response.body?.pipeTo(new WritableStream(), { signal }).catch(() => undefined);
+  return halt();
+}
+
 function confirmedOffline(release: ReleaseContract) {
   if (navigator.onLine) return false;
   if (confirmed) return true;
@@ -54,17 +62,19 @@ function confirmedOffline(release: ReleaseContract) {
 async function confirm(release: ReleaseContract) {
   if (confirmedOffline(release)) { offlineBoot = true; return; }
   let response: Response;
+  let signal: AbortSignal;
   try {
+    signal = AbortSignal.timeout(releaseTimeoutMs);
     response = await fetch("/api/learner?resource=release", {
       method:"GET", credentials:"same-origin", redirect:"error", mode:"same-origin", cache:"no-store",
-      signal:AbortSignal.timeout(12_000), headers:{[releaseHeader]:releaseToken(release)}
+      signal, headers:{[releaseHeader]:releaseToken(release)}
     });
   } catch {
     if (confirmedOffline(release)) { offlineBoot = true; return; }
     return halt(new ReleaseFailure("暂时无法核对服务版本。请在网络恢复后刷新页面。"));
   }
   const token = response.headers.get(releaseHeader);
-  if (!response.ok || !acceptsRelease(release, token)) return halt();
+  if (!response.ok || !acceptsRelease(release, token)) return rejectRelease(response, signal);
   const remote = await response.json().catch(() => null);
   if (!remote || typeof remote.revision !== "string" || releaseToken(remote) !== token ||
     Object.entries(release).some(([key, value]) => key !== "revision" && remote[key] !== value)) return halt();
@@ -131,6 +141,8 @@ export const apiFetch: typeof fetch = async (input, init) => {
   const request = input instanceof Request ? new Request(path, input) : path;
   const response = await fetch(request, { ...init, headers, mode:"same-origin", redirect:"error", cache:"no-store" });
   await waitForRelease();
-  if (!acceptsRelease(active, response.headers.get(releaseHeader))) halt();
+  if (!acceptsRelease(active, response.headers.get(releaseHeader))) {
+    return rejectRelease(response, AbortSignal.timeout(releaseTimeoutMs));
+  }
   return response;
 };

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { acceptsRelease, releaseKey, releaseToken } from "../../src/shared/releaseContract";
+import { describe, expect, it, vi } from "vitest";
+import { acceptsRelease, releaseHeader, releaseKey, releaseToken } from "../../src/shared/releaseContract";
 import { activeRelease } from "./http";
 import { planCPreview } from "./planCPreview";
 const target = "a".repeat(20);
@@ -8,6 +8,52 @@ const preview = { EDUFLOW_PLAN_C_PREVIEW: target, VERCEL_ENV: "preview", VERCEL_
   SUPABASE_URL: url, VITE_SUPABASE_URL: url };
 
 describe("plan C release isolation", () => {
+  it("suspends immediately and drains rejected release probes and paired responses without parsing them", async () => {
+    const release = activeRelease(preview);
+    const input = { courses: true, atlas: true, browserRuntime: false, device: false, endpoint: url };
+    try {
+      vi.stubGlobal("__EDUFLOW_RELEASE__", release);
+      vi.stubGlobal("navigator", { onLine: true });
+      vi.stubGlobal("location", new URL("https://app.invalid"));
+      vi.stubGlobal("localStorage", { removeItem: vi.fn(), setItem: vi.fn() });
+      for (const probe of [true, false]) {
+        vi.resetModules();
+        vi.stubGlobal("window", new EventTarget());
+        vi.stubGlobal("document", new EventTarget());
+        const { apiFetch, startRelease, ReleaseFailure } = await import("../../src/shared/api/releaseClient");
+        const pause = vi.fn();
+        const cancel = vi.fn();
+        let finish!: () => void;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            finish = () => { controller.enqueue(new Uint8Array(129)); controller.close(); };
+          },
+          cancel,
+        });
+        const refused = new Response(body, { status: probe ? 503 : 409, headers: { [releaseHeader]: "incompatible" } });
+        const parse = vi.spyOn(refused, "json");
+        const request = vi.fn().mockResolvedValue(refused);
+        vi.stubGlobal("fetch", request);
+        if (!probe) {
+          request.mockResolvedValueOnce(Response.json(release, { headers: { [releaseHeader]: releaseToken(release) } }));
+          await startRelease(input, pause);
+        }
+        await expect(probe ? startRelease(input, pause) : apiFetch("/api/courses")).rejects.toBeInstanceOf(ReleaseFailure);
+        expect(pause).toHaveBeenCalledOnce();
+        await expect(apiFetch("/api/courses")).rejects.toBeInstanceOf(ReleaseFailure);
+        expect(request).toHaveBeenCalledTimes(probe ? 1 : 2);
+        expect(refused.bodyUsed).toBe(true);
+        finish();
+        await vi.waitFor(() => expect(body.locked).toBe(false));
+        expect(cancel).not.toHaveBeenCalled();
+        expect(parse).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it("keeps existing deployments unchanged unless explicitly enabled", () => {
     expect(planCPreview({})).toBe(false);
     expect(planCPreview(preview)).toBe(true);
