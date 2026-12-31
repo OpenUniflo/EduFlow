@@ -9,14 +9,13 @@ import type { AssistantCardActions } from "@/features/assistant/cards/AssistantC
 import { AssistantTimeline, replyNotice } from "@/features/assistant/components/AssistantTimeline";
 import type { MockSession } from "@/features/auth/types";
 import { ConversationCard } from "@/shared/ui/Conversation";
-import { HomeComposer, type ComposerAttachment, type ComposerContext, type ComposerExtras } from "@/shared/ui/HomeComposer";
+import { HomeComposer, type ComposerContext } from "@/shared/ui/HomeComposer";
 import { PreviewBadge } from "@/shared/ui/PreviewBadge";
 import type { FollowedPerson } from "@/features/profile/people/PeopleRepository";
 import { archiveHref } from "@/features/archive/model/atlasParams";
 import { Link, useNavigate } from "react-router-dom";
 import { useConversationScroll } from "./useConversationScroll";
-import { uploadEvidence } from "@/features/evidence/evidenceClient";
-import { attachmentCountMessage, attachmentFileError, attachmentRoom } from "@/shared/assistant/attachments";
+import type { useHomeComposer } from "./useHomeComposer";
 
 export type HomeConversationProps = {
   messages: AssistantUIMessage[];
@@ -31,7 +30,8 @@ export type HomeConversationProps = {
   planningControl?: ReactNode;
   contexts: ComposerContext[];
   onRemoveContext: (id: string) => void;
-  onSend: (message: string, extras?: ComposerExtras & { attachments?: ComposerAttachment[] }) => Promise<boolean> | boolean;
+  editor: ReturnType<typeof useHomeComposer>;
+  onSend: (text: string) => Promise<boolean>;
   suggestions: string[];
   /** Database-configured fresh-state example questions. */
   emptyExamples?: Array<{ id: string; label: string; onSelect(): void }>;
@@ -52,13 +52,11 @@ export type HomeConversationProps = {
 };
 
 /** Home conversation workbench. It renders the Global Assistant timeline and never writes directly. */
-export function HomeConversation({ messages, session, cardActions, loading, sending, replying = false, error, onStop = () => undefined, planningControl, starter, contexts, onRemoveContext, onSend, suggestions, emptyExamples, emptyTitle, emptyDescription, previewPerson, onRetry, title, conversationKey = null, onExpandHistory, layoutEpoch = "", onSuggestion }: HomeConversationProps) {
+export function HomeConversation({ messages, session, cardActions, loading, sending, replying = false, error, onStop = () => undefined, planningControl, starter, contexts, onRemoveContext, editor, onSend, suggestions, emptyExamples, emptyTitle, emptyDescription, previewPerson, onRetry, title, conversationKey = null, onExpandHistory, layoutEpoch = "", onSuggestion }: HomeConversationProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const titleBarRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const tailRef = useRef<HTMLDivElement>(null);
-  const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
-  const [attachmentError, setAttachmentError] = useState("");
   const [suggestionInsertion, setSuggestionInsertion] = useState<{ id: string; text: string } | null>(null);
   const { showJump, onScroll, onWheel, onTouchMove, onPointerDown, scrollToLatest, syncComposer } = useConversationScroll({
     conversationKey,
@@ -165,49 +163,11 @@ export function HomeConversation({ messages, session, cardActions, loading, send
 
   const issue = replyNotice(messages, sending || loading, error);
 
-  async function addFiles(files: File[]) {
-    setAttachmentError("");
-    const room = attachmentRoom(attachments.filter((attachment) => !attachment.uploading).length);
-    if (room <= 0) { setAttachmentError(attachmentCountMessage()); return; }
-    const accepted: Array<{ file: File; key: string }> = [];
-    for (const file of files.slice(0, room)) {
-      const fileError = attachmentFileError(file);
-      if (fileError) { setAttachmentError(fileError); continue; }
-      accepted.push({ file, key: `upload:${crypto.randomUUID()}` });
-    }
-    if (!accepted.length) return;
-    setAttachments((current) => [...current, ...accepted.map(({ file, key }) => ({ id: key, name: file.name, uploading: true }))]);
-    for (const { file, key } of accepted) {
-      try {
-        const sourceId = browserAI ? key : await uploadEvidence(file, {});
-        const localText = browserAI ? (await file.text()).slice(0, 7000) : undefined;
-        setAttachments((current) => current.map((attachment) => attachment.id === key ? { id: sourceId, name: file.name, ...(localText === undefined ? {} : { localText }) } : attachment));
-      } catch (uploadFailure) {
-        setAttachments((current) => current.filter((attachment) => attachment.id !== key));
-        setAttachmentError(uploadFailure instanceof Error ? uploadFailure.message : "文件上传失败，请重试。");
-      }
-    }
-  }
-
-  function removeAttachment(id: string) {
-    setAttachments((current) => current.filter((attachment) => attachment.id !== id));
-  }
-
-  function send(value: string, extras: ComposerExtras) {
-    if (loading) return;
-    const ready = attachments.filter((attachment) => !attachment.uploading);
-    void Promise.resolve(onSend(value, { ...extras, attachments: ready })).then((ok) => {
-      if (ok === false) return;
-      setAttachments([]);
-      setAttachmentError("");
-    });
-  }
-
   return <section
     className={loading ? "ef-home-conversation ef-home-conversation-skeleton" : "ef-home-conversation"}
     aria-label={loading ? "正在加载对话" : "EduFlow 对话"}
     onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
-    onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); if (!loading) void addFiles(Array.from(event.dataTransfer.files)); }}
+    onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); if (!loading) void editor.onAddFiles(Array.from(event.dataTransfer.files)); }}
   >
       <div
         className="ef-home-scroller"
@@ -264,19 +224,14 @@ export function HomeConversation({ messages, session, cardActions, loading, send
           </div>
           {planningControl}
           <HomeComposer
-            key={session.userId} mentionDirectory={mentionDirectory}
+            key={JSON.stringify([session.userId, conversationKey])} mentionDirectory={mentionDirectory}
             loadMentions={browserAI ? searchBrowserAssistantMentions : undefined}
             contexts={contexts}
             onRemoveContext={onRemoveContext}
-            onSubmit={send}
+            {...editor}
             onStop={() => void onStop()}
             disabled={loading || (sending && !replying)}
             replying={replying}
-            attachments={attachments}
-            onAddFiles={(files) => void addFiles(files)}
-            onRemoveAttachment={removeAttachment}
-            attachmentError={attachmentError}
-            uploadingAttachments={attachments.some((attachment) => attachment.uploading)}
             insertText={suggestionInsertion?.text ?? starter}
             insertKey={suggestionInsertion?.id ?? starter}
             placeholder="说说你最近想做的事，或者问我一个问题"
@@ -293,7 +248,7 @@ export function HomeAssistantError({ message, onRetry }: { message: string; onRe
     <AlertTriangle size={15} aria-hidden="true" />
     <span>{message}</span>
     {message.includes("配置本机 AI 模型")
-      ? <Link to="/settings#browser-model-settings">配置模型</Link>
+      ? <Link className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" to="/settings#browser-model-settings">配置模型<ArrowRight size={14} aria-hidden /></Link>
       : onRetry && <button type="button" onClick={onRetry}><RefreshCw size={13} />重试</button>}
   </div>;
 }

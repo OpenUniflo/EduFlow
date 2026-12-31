@@ -41,8 +41,7 @@ import { expandPanelFromRect, usePanelContraction } from "@/shared/ui/panelMorph
 import type { NavigationDecision,NavigationPlan } from "@/shared/learning/navigation";
 import type { AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
 import { HomeComposer, type ComposerAttachment, type ComposerExtras } from "@/shared/ui/HomeComposer";
-import { uploadEvidence } from "@/features/evidence/evidenceClient";
-import { attachmentCountMessage, attachmentFileError, attachmentRoom } from "@/shared/assistant/attachments";
+import { useHomeComposer } from "@/features/home/useHomeComposer";
 import { shouldHandleShellEscape } from "@/shared/ui/escapeLayer";
 import "@/features/home/home.css";
 
@@ -553,34 +552,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   }
 
   const [planningGoal, setPlanningGoal] = useState(false);
-  const [freshDraft, setFreshDraft] = useState("");
-  const [freshAttachments, setFreshAttachments] = useState<ComposerAttachment[]>([]);
-  const [freshAttachmentError, setFreshAttachmentError] = useState("");
-
-  async function addFreshFiles(files: File[]) {
-    setFreshAttachmentError("");
-    const room = attachmentRoom(freshAttachments.filter((attachment) => !attachment.uploading).length);
-    if (room <= 0) { setFreshAttachmentError(attachmentCountMessage()); return; }
-    const accepted: Array<{ file: File; key: string }> = [];
-    for (const file of files.slice(0, room)) {
-      const fileError = attachmentFileError(file);
-      if (fileError) { setFreshAttachmentError(fileError); continue; }
-      accepted.push({ file, key: `upload:${crypto.randomUUID()}` });
-    }
-    if (!accepted.length) return;
-    setFreshAttachments((current) => [...current, ...accepted.map(({ file, key }) => ({ id: key, name: file.name, uploading: true }))]);
-    for (const { file, key } of accepted) {
-      try {
-        const sourceId = browserAI ? key : await uploadEvidence(file, {});
-        const localText = browserAI ? (await file.text()).slice(0, 7000) : undefined;
-        setFreshAttachments((current) => current.map((attachment) => attachment.id === key ? { id: sourceId, name: file.name, ...(localText === undefined ? {} : { localText }) } : attachment));
-      } catch (uploadFailure) {
-        setFreshAttachments((current) => current.filter((attachment) => attachment.id !== key));
-        setFreshAttachmentError(uploadFailure instanceof Error ? uploadFailure.message : "文件上传失败，请重试。");
-      }
-    }
-  }
-
   async function send(message: string, extras?: ComposerExtras & { attachments?: ComposerAttachment[] }) {
     if (planningGoal && !extras?.attachments?.length && !extras?.mentions?.length && !extras?.links?.length) {
       const result = await assistant.planGoal(message, assistantContext());
@@ -888,32 +859,17 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const conversationTitle = assistant.activeSessionTitle.trim() || assistant.sessions.find((item) => item.id === assistant.activeSessionId)?.title?.trim() || "新对话";
   const composerPlaceholder = planningGoal ? "输入你想学习的目标" : "说说你最近想做的事，或者问我一个问题";
 
-  async function submitFreshMessage(value: string, extras: ComposerExtras) {
-    const attachments = freshAttachments.filter((attachment) => !attachment.uploading);
-    const ok = await send(value, { ...extras, attachments });
-    if (!ok) return;
-    setFreshDraft((draft) => draft.trim() === value ? "" : draft);
-    setFreshAttachments([]);
-    setFreshAttachmentError("");
-  }
-
+  const editor = useHomeComposer(assistant.activeSessionId, send);
   const composer = <HomeComposer
     key={session.userId} mentionDirectory={mentionDirectory}
     loadMentions={browserAI ? searchBrowserAssistantMentions : undefined}
     insertText={starter} insertKey={starter}
     contexts={contexts}
     onRemoveContext={removeContext}
-    value={freshDraft}
-    onChange={setFreshDraft}
-    onSubmit={(value, extras) => void submitFreshMessage(value, extras)}
+    {...editor}
     onStop={() => void assistant.stop()}
     disabled={assistant.loading || (assistant.sending && !assistant.replying)}
     replying={assistant.replying && !assistant.loading}
-    attachments={freshAttachments}
-    onAddFiles={(files) => void addFreshFiles(files)}
-    onRemoveAttachment={(id) => setFreshAttachments((current) => current.filter((attachment) => attachment.id !== id))}
-    attachmentError={freshAttachmentError}
-    uploadingAttachments={freshAttachments.some((attachment) => attachment.uploading)}
     placeholder={composerPlaceholder}
     hint={<span>Enter 发送 · Shift + Enter 换行 · @ 提及 · / 功能</span>}
   />;
@@ -985,6 +941,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
             onRemoveContext={removeContext}
             starter={starter}
             planningControl={planningControl}
+            editor={editor}
             onSend={send}
             suggestions={[]}
             emptyExamples={emptyExamples}

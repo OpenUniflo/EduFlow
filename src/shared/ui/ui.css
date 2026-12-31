@@ -1624,6 +1624,9 @@ a.ef-ui-seg-option:hover { color: var(--brand-ink); }
   font: inherit;
 }
 .ef-ui-composer-error {
+  overflow-wrap: anywhere;
+  max-height: 5lh;
+  overflow-y: auto;
   margin: var(--sp-8) var(--sp-4) 0;
   color: var(--danger);
   font-size: var(--fs-12);

@@ -28,7 +28,8 @@ export function GlobalAssistantSurface({session,children,onUpdateCapabilities,fo
   }, [host, portalContainer]);
   const register=useCallback((next:Registration|null,id:string)=>setRegistration(current=>next??(current?.id===id?null:current)),[]);
   const fallback=useMemo<AssistantSurfaceProps>(()=>{
-    return {contextLabel:'当前页面',context:{...fallbackAssistantContext(location.pathname,coursePreviewEnabled?location.search:undefined),userRole:session.role,capabilities:session.capabilities}};
+    const classCourse = /^\/classwork\/[^/]+\/course$/.test(location.pathname);
+    return {contextLabel:classCourse ? '班级课程' : '当前页面', context:{...fallbackAssistantContext(location.pathname,coursePreviewEnabled?location.search:undefined),userRole:session.role,capabilities:session.capabilities}};
   },[location.pathname,location.search,session]);
   const active=useActiveAssistantObject();
   const practice:AssistantSurfaceProps|undefined=active?.kind==="practice" ? {

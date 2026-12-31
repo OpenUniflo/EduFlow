@@ -7,7 +7,7 @@
 .eduflow-assistant .eduflow-assistant-panel > header > div:first-child { min-width: 0; justify-content: flex-start; }
 .eduflow-assistant .eduflow-assistant-panel > header span { min-width: 0; gap: 5px; }
 .eduflow-assistant .eduflow-assistant-panel > header strong { font-size: 14px; color: var(--atlas-ink); }
-.eduflow-assistant .eduflow-assistant-panel > header small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--atlas-muted); }
+.eduflow-assistant .eduflow-assistant-panel > header small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; font-size: 12px; line-height: 1.45; color: var(--atlas-muted); }
 .eduflow-assistant .assistant-window-controls { flex-shrink: 0; gap: 4px; }
 .eduflow-assistant .assistant-window-controls button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; color: var(--atlas-muted); background: transparent; cursor: pointer; }
 .eduflow-assistant .assistant-window-controls button:hover, .eduflow-assistant .assistant-window-controls button[aria-pressed="true"] { color: var(--atlas-brand); background: #eef1ff; }

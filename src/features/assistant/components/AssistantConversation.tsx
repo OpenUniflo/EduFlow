@@ -1,3 +1,4 @@
+import { useComposerDraft } from "../conversation/composerDrafts";
 import { useEffect, useState } from "react";
 import { Target } from "lucide-react";
 import { useLocation } from "react-router-dom";
@@ -16,6 +17,7 @@ import { ConversationWorkspace } from "../conversation/ConversationWorkspace";
  */
 export function AssistantConversation({ context, open = true, composerDisabled, ownedCapabilities = [] }: { context: AssistantContext; open?: boolean; composerDisabled?: boolean; ownedCapabilities?: readonly AssistantSurfaceCapability[] }) {
   const runtime = useAssistantRuntime();
+  const { draft, setText } = useComposerDraft(runtime.scope, runtime.activeSessionId);
   const location = useLocation();
   const [goalMode, setGoalMode] = useState(false);
   const [suggestionInsertion, setSuggestionInsertion] = useState<{ id: string; text: string } | null>(null);
@@ -46,6 +48,7 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
   return <div className="assistant-conversation compact">
     <ConversationWorkspace
       mode="assistant"
+      editor={{ value: draft.text, setValue: setText }}
       loading={runtime.loading}
       composerDisabled={composerDisabled}
       sending={runtime.sending}

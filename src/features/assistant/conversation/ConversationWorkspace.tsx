@@ -1,20 +1,24 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type SetStateAction, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Loader2, Upload } from 'lucide-react';
 import { ComposerActionButton, onComposerKeyDown } from '@/shared/ui/ComposerAction';
 import './conversationWorkspace.css';
 
 export type ConversationItem = { id: string; role: 'user' | 'assistant'; content: ReactNode };
-export function ConversationWorkspace({ mode, messages, loading = false, sending = false, replying = false, composerDisabled = false, error, onRetry, onSend, onStop, onAttachment, composerActions, children, placeholder = '发消息，继续讨论…', insertText, insertKey }: {
+export function ConversationWorkspace({ mode, editor, messages, loading = false, sending = false, replying = false, composerDisabled = false, error, onRetry, onSend, onStop, onAttachment, composerActions, children, placeholder = '发消息，继续讨论…', insertText, insertKey }: {
+  editor?: { value: string; setValue(text: SetStateAction<string>): void };
   mode: 'assistant' | 'practice' | 'capability-update'; messages: ConversationItem[]; loading?: boolean; sending?: boolean; replying?: boolean; composerDisabled?: boolean;
   error?: string; onRetry?: () => void; onSend: (text: string) => Promise<boolean | void>; onStop?: () => void; onAttachment?: (file: File) => void;
   composerActions?: ReactNode; children?: ReactNode; placeholder?: string; insertText?: string; insertKey?: string;
 }) {
   const reduced = useReducedMotion();
-  const [draft, setDraft] = useState(''); const bottom = useRef<HTMLDivElement>(null); const timeline = useRef<HTMLDivElement>(null); const lastInsertKey = useRef<string | null>(null);
+  const [localDraft, setLocalDraft] = useState('');
+  const draft = editor?.value ?? localDraft;
+  const setDraft = editor?.setValue ?? setLocalDraft;
+  const bottom = useRef<HTMLDivElement>(null); const timeline = useRef<HTMLDivElement>(null); const lastInsertKey = useRef<string | null>(null);
   const nearBottom = useRef(false); const input = useRef<HTMLTextAreaElement>(null); const file = useRef<HTMLInputElement>(null);
   useEffect(() => { if (nearBottom.current) timeline.current?.scrollTo({ top: timeline.current.scrollHeight, behavior: 'instant' }); }, [messages, sending]);
-  useEffect(() => { if (!insertText || !insertKey || lastInsertKey.current === insertKey) return; lastInsertKey.current = insertKey; setDraft(current => current.trim() ? `${current.trimEnd()}\n${insertText}` : insertText); window.requestAnimationFrame(() => { input.current?.focus(); const next = input.current?.value.length ?? 0; input.current?.setSelectionRange(next, next); }); }, [insertKey, insertText]);
+  useEffect(() => { if (!insertText || !insertKey || lastInsertKey.current === insertKey) return; lastInsertKey.current = insertKey; setDraft(current => current.trim() ? `${current.trimEnd()}\n${insertText}` : insertText); window.requestAnimationFrame(() => { input.current?.focus(); const next = input.current?.value.length ?? 0; input.current?.setSelectionRange(next, next); }); }, [insertKey, insertText, setDraft]);
   async function send() {
     const original = draft;
     const text = original.trim();

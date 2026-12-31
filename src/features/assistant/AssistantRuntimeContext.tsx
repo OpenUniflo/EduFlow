@@ -1,3 +1,4 @@
+import { AssistantDraftBoundary, useAssistantDrafts } from "./conversation/composerDrafts";
 import { apiFetch } from "@/shared/api/releaseClient";
 import { hasReplyContent } from "./assistantCards";
 import { browserAI } from "@/shared/browser/release";
@@ -159,6 +160,7 @@ function visibleMessages(messages: AssistantMessage[]): AssistantMessage[] {
 
 function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE, children }: { session: MockSession; scope?: string; children: ReactNode }) {
   const normalizedScope = useMemo(() => normalizeAssistantSessionSource(scope), [scope]);
+  const drafts = useAssistantDrafts();
   const isHome = normalizedScope === ASSISTANT_HOME_SOURCE;
   const storageKey = isHome ? `eduflow:assistant:active:${session.userId}` : `eduflow:assistant:active:${session.userId}:${normalizedScope}`;
   const newChatKey = isHome ? `eduflow:assistant:new:${session.userId}` : `eduflow:assistant:new:${session.userId}:${normalizedScope}`;
@@ -283,6 +285,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
           const isNewConversation = sessionIdRef.current == null;
           streamSessionRef.current = createdSessionId;
           if (isNewConversation) {
+            drafts?.created(normalizedScope, createdSessionId);
             const title = lastMessageRef.current.slice(0, 80).trim() || "新对话";
             rememberCreatedSession(createdSessionId, title, sourceRef.current);
             setActiveSessionTitle(title);
@@ -295,7 +298,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
         if (sendAbortRef.current === requestAbort) sendAbortRef.current = null;
       }
     }
-  }), [rememberCreatedSession, rememberSession, session.userId]);
+  }), [drafts, normalizedScope, rememberCreatedSession, rememberSession, session.userId]);
 
   const chat = useChat<AssistantUIMessage>({
     id: `assistant-${session.userId}-${normalizedScope}`,
@@ -513,6 +516,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
     }
     try {
       await deleteAssistantSession(sessionId);
+      drafts?.remove(normalizedScope, sessionId);
     } catch (error) {
       return sessionError(error, "删除失败，请重试。");
     }
@@ -534,7 +538,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
     }
     void reloadSessions().catch(() => undefined);
     return { ok: true };
-  }, [markStoppedLocally, reloadSessions, selectSession, sessionError]);
+  }, [drafts, normalizedScope, markStoppedLocally, reloadSessions, selectSession, sessionError]);
 
   useEffect(() => {
     let active = true;
@@ -728,7 +732,10 @@ function BrowserAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURC
 
 export function AssistantRuntimeProvider(props: AssistantProviderProps) {
   const Provider = browserAI ? BrowserAssistantRuntimeProvider : CloudAssistantRuntimeProvider;
-  return <Provider key={`${props.session.userId}:${props.scope ?? ""}`} {...props} />;
+  const runtime = <Provider key={`${props.session.userId}:${props.scope ?? ""}`} {...props} />;
+  if (props.scope) return runtime;
+  const { userId, role, capabilities } = props.session;
+  return <AssistantDraftBoundary key={JSON.stringify([userId, role, capabilities])}>{runtime}</AssistantDraftBoundary>;
 }
 
 export function useAssistantRuntime() {

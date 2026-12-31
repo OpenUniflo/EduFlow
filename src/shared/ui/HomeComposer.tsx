@@ -38,6 +38,8 @@ export type HomeComposerProps = {
   onRemoveContext?: (id: string) => void;
   value?: string;
   defaultValue?: string;
+  links?: string[];
+  onLinksChange?: (links: string[]) => void;
   onChange?: (value: string) => void;
   onSubmit?: (value: string, extras: ComposerExtras) => void;
   onStop?: () => void;
@@ -70,6 +72,8 @@ export function HomeComposer({
   onRemoveContext,
   value,
   defaultValue = "",
+  links: suppliedLinks,
+  onLinksChange,
   onChange,
   onSubmit,
   onStop,
@@ -93,7 +97,9 @@ export function HomeComposer({
   const [selectedMentions, setMentions] = useState<MentionCandidate[]>([]);
   // The directory caption identifies a location on screen. Submit the existing reference only.
   const mentions = selectedMentions.map(({ id, kind, label, value }) => ({ id, kind, label, value }));
-  const [links, setLinks] = useState<string[]>([]);
+  const [localLinks, setLocalLinks] = useState<string[]>([]);
+  const links = suppliedLinks ?? localLinks;
+  const setLinks = onLinksChange ?? setLocalLinks;
   const [menu, setMenu] = useState<Menu>(null);
   const [candidates, setCandidates] = useState<MentionCandidate[]>([]);
   const [menuLoading, setMenuLoading] = useState(false);
@@ -273,7 +279,7 @@ export function HomeComposer({
   function addLink() {
     const url = (linkDraft ?? "").trim();
     if (!/^https?:\/\/[^\s]+$/i.test(url)) { setLocalError("链接需要以 http:// 或 https:// 开头。"); return; }
-    setLinks((items) => items.includes(url) ? items : [...items, url].slice(0, 3));
+    if (!links.includes(url)) setLinks([...links, url].slice(0, 3));
     setLinkDraft(null);
     setAddOpen(false);
     setLocalError("");
@@ -293,7 +299,7 @@ export function HomeComposer({
     if (value === undefined) setDraft("");
     setMentions([]);
     dismissedMention.current = null;
-    setLinks([]);
+    if (suppliedLinks === undefined) setLocalLinks([]);
     setMenu(null);
     setAddOpen(false);
     setLinkDraft(null);
@@ -362,7 +368,7 @@ export function HomeComposer({
             </span>)}
             {links.map((link) => <span key={link} className="ef-ui-composer-chip" data-kind="link">
               <Link2 size={12} aria-hidden="true" />{hostOf(link)}
-              <button type="button" aria-label={`移除链接 ${link}`} onClick={() => setLinks((items) => items.filter((item) => item !== link))}><X size={11} /></button>
+              <button type="button" aria-label={`移除链接 ${link}`} onClick={() => setLinks(links.filter((item) => item !== link))}><X size={11} /></button>
             </span>)}
           </div>
         ) : null}

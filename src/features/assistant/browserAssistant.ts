@@ -1,3 +1,4 @@
+import { useAssistantDrafts } from "./conversation/composerDrafts";
 import { studyDestination, studyPart } from "./presentationContext";
 import {matchesLocation} from "@/shared/learning/courseLocations";
 import {pointAddresses} from "@/features/course/classroom/coursePlacements";
@@ -165,6 +166,7 @@ async function getContext(context: AssistantContextSnapshot, account: string, re
 }
 
 export function useBrowserAssistantRuntime(session: MockSession, scope: string): RuntimeValue {
+  const drafts = useAssistantDrafts();
   const storage = `assistant:${scope}`;
   const [data, setData] = useState<AccountConversations>(empty);
   const [loading, setLoading] = useState(true);
@@ -236,6 +238,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
         };
         return { active: id, conversations: { ...previous.conversations, [id]: conversation } };
       });
+      if (!current) drafts?.created(scope, id);
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
       const history=saved.conversations[id].messages;
       const turn=history[history.length-1];
@@ -451,6 +454,7 @@ export function useBrowserAssistantRuntime(session: MockSession, scope: string):
     async deleteSession(id) {
       if (activeRequest.current) return { ok: false, code: "busy", message: "请先结束当前回复。" };
       await update(previous => ({ active: previous.active === id ? null : previous.active, conversations: Object.fromEntries(Object.entries(previous.conversations).filter(([key]) => key !== id)) }));
+      drafts?.remove(scope, id);
       return { ok: true };
     },
     send: generate,

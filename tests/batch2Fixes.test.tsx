@@ -120,9 +120,14 @@ describe("batch 2: no hard-coded tool or count rules", () => {
   it("shares one attachment limit and validator", () => {
     const policy = read("src/shared/assistant/attachments.ts");
     expect(policy).toContain("ATTACHMENT_LIMIT = 4");
-    for (const file of ["src/features/home/HomeConversation.tsx", "src/features/learning/pages/LearningPage.tsx"]) {
-      expect(read(file)).toContain("@/shared/assistant/attachments");
-    }
+    const composer = read("src/features/home/useHomeComposer.ts");
+    expect(composer).toContain("@/shared/assistant/attachments");
+    expect(composer).toContain("attachmentRoom(");
+    expect(composer).toContain("attachmentFileError(");
+    const page = read("src/features/learning/pages/LearningPage.tsx");
+    expect(page).toContain("useHomeComposer(");
+    expect(page).toContain("editor={editor}");
+    expect(read("src/features/home/HomeConversation.tsx")).toContain("editor.onAddFiles(");
     expect(read("api/_lib/assistantAttachments.ts")).toContain("ATTACHMENT_LIMIT");
     expect(read("api/_handlers/evidence.ts")).toContain("ATTACHMENT_MAX_BYTES");
   });
