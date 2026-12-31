@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS3DObject, CSS3DRenderer } from "three/examples/jsm/renderers/CSS3DRenderer.js";
@@ -155,6 +155,7 @@ type EngineApi = {
   rebuildChapters(): void;
   rebuildEdges(): void;
   rebuildBeams(): void;
+  drawLayer(delta: number): void;
   reveal(id: string): void;
 };
 
@@ -323,12 +324,6 @@ export function TiltedCourseStage({
   const labelsRef = useRef<HTMLDivElement>(null);
   const exRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<EngineApi | null>(null);
-  const selectedIdRef = useRef(selectedId);
-  selectedIdRef.current = selectedId;
-  const externalHoverRef = useRef(externalHoverId);
-  externalHoverRef.current = externalHoverId;
-  const hoverIdRef = useRef(hoverId);
-  hoverIdRef.current = hoverId;
   const beamMaterialsRef = useRef<LineMaterial[]>([]);
   const runtimeRef = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -440,13 +435,17 @@ export function TiltedCourseStage({
   }>(null);
 
   const propsRef = useRef({ nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, chapterActionWidth, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady });
-  propsRef.current = { nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, chapterActionWidth, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady };
+  // A router transition may render for several frames before it commits.
+  // Keep the running scene on the same selection as the visible controls.
+  useLayoutEffect(() => {
+    propsRef.current = { nodes, chapters, edges, beams, layer, selectedId, hoverId, reducedMotion, detailOpen, externalHoverId, rightInset, chapterActionWidth, keepTitleOnSelectedCard, editingPlane, onSelect, onBackground, onPoseChange, onCapabilityReveal, onSemanticZoom, onFps, onHoverNode, onReady };
+  });
   const cancelDetailReveal = useCallback(() => {
     const engine = runtimeRef.current;
     if (engine) engine.detailReveal = cancelDetailCameraRestore(engine.detailReveal);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     const canvas = canvasRef.current;
     const labelsLayer = labelsRef.current;
@@ -1719,7 +1718,6 @@ export function TiltedCourseStage({
       engine.lastSizeStage = state.sizeStage;
       const xray = xrayFor();
       const offsets = layerOffsetsAt(engine.layerMix);
-      const mix = engine.layerMix;
       // Between ~35° and ~58° the plane is read through screen-facing names,
       // not through foreshortened card bodies. The WebGL marker owns the node
       // and the card is hidden, so one node still has exactly one marker.
@@ -1735,7 +1733,9 @@ export function TiltedCourseStage({
         const distance = camera.position.distanceTo(world);
         const pxPerWorld = engine.height / (2 * Math.max(1, distance) * FOV_T);
         const screen = project({ x: world.x, y: world.y, z: world.z });
-        const ghost = knowledge ? mix > 0.5 : assignment ? mix < 0.5 : false;
+        // The selected face owns labels, focus, picking and edges immediately.
+        // Only its position and opacity interpolate, including on reversal.
+        const ghost = knowledge ? engine.layer === "practice" : assignment && engine.layer === "skill";
         card.screen = screen;
         card.distance = distance;
         card.angle = state;
@@ -1861,8 +1861,7 @@ export function TiltedCourseStage({
         element.classList.toggle("is-dot", state.dot > 0.6);
         element.classList.toggle("is-ghost", ghost);
         // The rear reflection is decorative. Only the active, visible face can take focus.
-        const inactiveFace = ghost || (knowledge && engine.layer === "practice") || (assignment && engine.layer === "skill")
-          || opacity < 0.05 || screen.z >= 1;
+        const inactiveFace = ghost || opacity < 0.05 || screen.z >= 1;
         if (element.inert !== inactiveFace) element.inert = inactiveFace;
         element.classList.toggle("is-dim", Boolean(node.dim));
         element.classList.toggle("is-sel", node.id === selected);
@@ -2681,19 +2680,8 @@ export function TiltedCourseStage({
       pointMaterial.uniforms.uSize.value = semantic === "far" ? 0.7 : 1;
       pointMaterial.uniforms.uAlpha.value = semantic === "far" ? 0.75 : 1;
       engine.emitZoom();
-      engine.selected = selectedIdRef.current;
-      engine.externalHover = externalHoverRef.current;
-      engine.layer = propsRef.current.layer;
-      engine.reduced = propsRef.current.reducedMotion;
-      engine.detailOpen = propsRef.current.detailOpen;
       // Skill / practice swap: both layers interpolate their offset and
       // opacity over 420ms. No layout, camera or React data is rebuilt.
-      const layerTarget = engine.layer === "practice" ? 1 : 0;
-      if (layerTarget !== engine.layerTarget) {
-        engine.layerSwapFrom = engine.layerMix;
-        engine.layerSwapStarted = now;
-        engine.layerTarget = layerTarget;
-      }
       engine.layerMix = layerMixAt(engine.layerSwapFrom, engine.layerTarget, now - engine.layerSwapStarted, LAYER_SWAP_MS, engine.reduced);
       // The list rail is a ~35° affordance, not the first faint pixels of
       // the deeper plane.
@@ -2702,6 +2690,19 @@ export function TiltedCourseStage({
         engine.capabilityReveal = capReveal;
         propsRef.current.onCapabilityReveal?.(capReveal);
       }
+      drawLayer(delta);
+      const domCount = hostEl.querySelectorAll("[data-stage-node]").length;
+      engine.frameCount += 1;
+      if (now - engine.fpsStarted > 800) {
+        const fps = Math.round(engine.frameCount * 1000 / Math.max(1, now - engine.fpsStarted));
+        propsRef.current.onFps?.(fps, engine.currentNodes.length, domCount);
+        engine.frameCount = 0;
+        engine.fpsStarted = now;
+      }
+      engine.frame = requestAnimationFrame(tick);
+      void delta; void lastDomSync;
+    };
+    function drawLayer(delta: number) {
       updateHoverRing();
       updateCards();
       updateChapters();
@@ -2713,19 +2714,9 @@ export function TiltedCourseStage({
       updateChapterLabelElement();
       drawXray();
       updateBeams(delta);
-      const domCount = hostEl.querySelectorAll("[data-stage-node]").length;
-      engine.frameCount += 1;
-      if (now - engine.fpsStarted > 800) {
-        const fps = Math.round(engine.frameCount * 1000 / Math.max(1, now - engine.fpsStarted));
-        propsRef.current.onFps?.(fps, engine.currentNodes.length, domCount);
-        engine.frameCount = 0;
-        engine.fpsStarted = now;
-      }
       renderer.render(scene, camera);
       cssRenderer.render(cssScene, camera);
-      engine.frame = requestAnimationFrame(tick);
-      void delta; void lastDomSync;
-    };
+    }
     function updateEdgeHighlights() {
       const hover = engine.hover ?? engine.externalHover;
       const selected = engine.selected;
@@ -2924,7 +2915,7 @@ export function TiltedCourseStage({
     const resizeObserver = new ResizeObserver(() => resize());
     resizeObserver.observe(hostEl);
     resize();
-    apiRef.current = { animateCamera, fit, frontView, capPresetView: capsView, markLabelsDirty, rebuildCards, rebuildChapters, rebuildEdges, rebuildBeams, reveal: revealNode };
+    apiRef.current = { animateCamera, fit, frontView, capPresetView: capsView, markLabelsDirty, rebuildCards, rebuildChapters, rebuildEdges, rebuildBeams, drawLayer, reveal: revealNode };
     if (import.meta.env.DEV) {
       (window as unknown as { __efTilt?: unknown }).__efTilt = {
         angle: () => tiltAngleDegrees(camera.position.clone().sub(controls.target)),
@@ -3278,7 +3269,7 @@ export function TiltedCourseStage({
   }, [editingPlane]);
 
   // Keep the imperative engine in sync with React data without rebuilding it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const engine = runtimeRef.current;
     if (!engine) return;
     const wasEmpty = !engine.currentNodes.length && (!editingPlane || !engine.currentChapters.length);
@@ -3302,21 +3293,25 @@ export function TiltedCourseStage({
     if (wasEmpty && (nodes.length || (editingPlane && chapters.length))) api.fit(false);
   }, [beams, chapters, edges, instantFit, nodes, editingPlane]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const engine = runtimeRef.current;
     if (!engine) return;
     engine.selected = selectedId;
     engine.externalHover = externalHoverId;
-    engine.labelsDirty = true;
-  }, [externalHoverId, hoverId, selectedId]);
-
-  useEffect(() => {
-    if (!selectedId) return;
-    const engine = runtimeRef.current;
-    if (!engine) return;
     engine.detailOpen = detailOpen;
+    engine.reduced = reducedMotion;
     engine.labelsDirty = true;
-  }, [detailOpen, selectedId]);
+    if (engine.layer !== layer || (reducedMotion && engine.layerMix !== engine.layerTarget)) {
+      engine.layer = layer;
+      engine.layerTarget = layer === "practice" ? 1 : 0;
+      engine.layerSwapFrom = engine.layerMix;
+      engine.layerSwapStarted = performance.now();
+      if (reducedMotion) engine.layerMix = engine.layerTarget;
+      // Paint the committed edges and active face together before the browser
+      // can present the new panel beside the preceding WebGL frame.
+      apiRef.current?.drawLayer(0);
+    }
+  }, [detailOpen, externalHoverId, hoverId, layer, reducedMotion, selectedId]);
 
   const detailWasOpen = useRef(false);
   useEffect(() => {
