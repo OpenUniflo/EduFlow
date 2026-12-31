@@ -13,7 +13,7 @@ import { ownerAttemptLocations } from "./attemptLocations.js";
 
 export async function classDirectory(db:DB,actor:string){
   if(!planCPreview())throw missing();
-  const [{access,deliveries,counts},receipts]=await Promise.all([studentCatalog(db,actor,true),listOwnClassReceipts(db,actor)]);
+  const [{access,deliveries,counts},receipts]=await Promise.all([studentCatalog(db,actor,true,true),listOwnClassReceipts(db,actor)]);
   return classSearchItems(groupStudentDeliveries(deliveries,access),counts??[],true,receipts)
     .map(item=>item.positionId?{...item,id:"classpoint:"+addressKey(item)}:item);
 }

@@ -222,6 +222,7 @@ export type StudentDelivery = RoundInfo & {
   courseId: string;
   taskId: string;
   classId: string;
+  taskSummary?: string;
   title: string;
   courseTitle: string;
   publishedAt: string;

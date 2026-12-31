@@ -243,7 +243,7 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
     blocked: titles?.length ? eligibility.reason + "待通过：" + titles.join("、") : eligibility.reason,
   };
 }
-export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
+export async function studentCatalog(db:DB,actor:string,catalog:boolean, forDirectory = false) {
     const preview=planCPreview();
     const memberships =
       data(
@@ -258,7 +258,7 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
     const ds = await allRows(db
           .from("visible_class_deliveries")
           .select(
-            "issue_peers,id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+",mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
+            "issue_peers,id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+(forDirectory?",description:requirements->>description":"")+",mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
           )
           .eq("student_id", actor)
           .in(
@@ -276,6 +276,7 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
             task_id: string;
             class_id: string;
             title: string;
+            description?: string;
             courseTitle: string;
             published_at: string;
             mode?:string; reviewVersion?:string; guidanceSource?:string;
@@ -292,6 +293,7 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean) {
             taskId: r.task_id,
             classId: r.class_id,
             title: r.title,
+            ...(forDirectory && r.description ? {taskSummary: r.description.trim().replace(/\s+/g," ").slice(0,56)} : {}),
             courseTitle: r.courseTitle,
             className: r.teaching_classes.name,
             publishedAt: r.published_at,
