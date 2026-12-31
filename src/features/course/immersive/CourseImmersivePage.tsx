@@ -582,14 +582,18 @@ export default function CourseImmersivePage({ coursePoints, session, microLearni
     if (!courseLayout || flat) return [];
     return courseLayout.chapters.map((chapter) => {
       const chapterNodes = displayNodes.filter((node) => node.chapterId === chapter.id);
+      const required = coursePoints ? chapterNodes.filter(node => !coursePoints.get(node.id)?.optional) : chapterNodes;
       return {
         ...chapter,
         meta: chapter.empty
           ? `${chapter.lessonCount ?? 0} 课时 · ${chapter.assignmentCount} 实践任务`
-          : swapped ? `${chapter.assignmentCount} 实践任务` : authenticated ? `${chapterNodes.filter((node) => node.learner.category === "acquired").length}/${chapterNodes.length}` : `${chapterNodes.length} 知识`
+          : swapped ? `${chapter.assignmentCount} 实践任务`
+          : !authenticated ? `${chapterNodes.length} 知识`
+          : chapterNodes.length && !required.length ? "选学"
+          : `${required.filter(node => node.learner.category === "acquired").length}/${required.length}`
       };
     });
-  }, [authenticated, courseLayout, displayNodes, flat, swapped]);
+  }, [authenticated, courseLayout, coursePoints, displayNodes, flat, swapped]);
 
   /** One card-sized primary action; the detail panel still lists every asset. */
   const primaryActionFor = useCallback((node: CourseSkillTreeNode): { key: string; text: string } | null => {

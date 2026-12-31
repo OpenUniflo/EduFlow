@@ -194,7 +194,8 @@ function LegacyCoursePage(props: CourseGraphPageProps) {
             />
           </Suspense>
         ) : (
-          <CourseLearnerRoutePage onLocate={locate} courseId={courseId} focusChapterId={chapterId} session={props.session} />
+          <CourseLearnerRoutePage onLocate={locate} courseId={courseId} focusChapterId={chapterId}
+            pointProgress={coursePoints ? headerModel : undefined} session={props.session} />
         )}
       </div>
     </div>

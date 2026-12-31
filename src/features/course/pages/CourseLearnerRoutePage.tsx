@@ -11,7 +11,7 @@ import type { MockSession } from "@/features/auth/types";
 import { userKnowledgeAccess } from "@/features/knowledge/repository/KnowledgeRepository";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import type { NavigationDecision } from "@/shared/learning/navigation";
-import { buildCourseHeaderModel } from "./courseHeaderModel";
+import { buildCourseHeaderModel, type CourseHeaderModel } from "./courseHeaderModel";
 import { buildHomeCourseProjection, type HomeMicroAsset } from "../path/courseLearnerProjection";
 import { CourseRoutePanel, type CourseRouteStepAction } from "../path/CourseRoutePanel";
 
@@ -58,8 +58,9 @@ function MissingRoute({courseId}:{courseId:string}){
  * same navigation decision as Home and never mounts the three.js scene. The
  * shared CoursePageHeader owns the view switch and the back target.
  */
-export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLocate }: {
+export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLocate, pointProgress }: {
   onLocate?(node:string,step:string):void;
+  pointProgress?: CourseHeaderModel;
   courseId: string;
   focusChapterId?: string;
   session: MockSession | null;
@@ -162,7 +163,7 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
   const goal = decision?.personalLearning?.find(item => !item.assignmentId);
   const pendingStandards = goal?.steps.filter(step => !step.proof).length ?? 0;
   const showWork = authenticated && runtime.course.courseType === "personal";
-  const summary = buildCourseHeaderModel(runtime, records);
+  const summary = pointProgress ?? buildCourseHeaderModel(runtime, records);
   const returnTo = `/courses/${encodeURIComponent(courseId)}${searchParams.size ? "?" + searchParams : ""}`;
   const goalText = runtime.course.courseType === "personal" ? courseTitle : runtime.course.description;
   const personalDetails = <>
@@ -204,7 +205,9 @@ export function CourseLearnerRoutePage({ courseId, focusChapterId, session, onLo
         <h2><Target size={17} aria-hidden="true" />{goal || showWork ? "课程目标" : "课程概览"}</h2>
         {goalText && <p className="route-goal-text">{goalText}</p>}
         <dl>
-          <div><dt>课程学习点</dt><dd>{authenticated ? `${summary.learned} / ${summary.total} 已学` : `${summary.total} 个`}</dd></div>
+          {(!pointProgress || summary.total > 0) && <div><dt>课程学习点</dt><dd>{pointProgress
+            ? `已完成 ${summary.learned} / ${summary.total}`
+            : authenticated ? `${summary.learned} / ${summary.total} 已学` : `${summary.total} 个`}</dd></div>}
           {goal && goal.steps.length > 0 && <div><dt>目标标准</dt><dd>{goal.steps.filter(step => step.proof).length} / {goal.steps.length} 已证明</dd></div>}
         </dl>
         {(decision?.personalLearning?.length || showWork) ? <details ref={evidencePanel} className="route-evidence" onToggle={event => setEvidenceOpen(event.currentTarget.open)}>
