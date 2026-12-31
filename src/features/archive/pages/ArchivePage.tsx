@@ -975,10 +975,11 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
       </div>}
       {issued && !coursePlane && <div className="ef-archive-error-card" role="status">
         {edition.error || (edition.data && !focusedGraphData ? "当前班级版本无法生成课程图" : "正在载入班级课程…")}
-        <button type="button" onClick={clearCourseFocus}>返回星图</button>
+        <button type="button" onClick={clearCourseFocus}>{canRenderMap ? "返回星图" : "关闭课程摘要"}</button>
         {focusedCourse && <button type="button" onClick={()=>openCourse(focusedCourse.id)}>进入课程</button>}
       </div>}
-      {focusedCourse && coursePlane ? <ArchiveCourseFocusBar chapters={scenePlaneChapters} course={focusedCourse} leftInset={leftInset} onOpen={(origin) => openCourse(focusedCourse.id, origin)} /> : null}
+      {focusedCourse && coursePlane ? <ArchiveCourseFocusBar chapters={scenePlaneChapters} course={focusedCourse} leftInset={leftInset}
+        onOpen={(origin) => openCourse(focusedCourse.id, origin)} onClose={canRenderMap ? undefined : clearCourseFocus} /> : null}
       {assistantDraft && visibleAssistant.brief ? <ArchiveDraftFocusBar title={visibleAssistant.brief.goal} knowledgeCount={visibleAssistant.draftIds.length} weeks={plannedWeeks(visibleAssistant.brief.requestedAdjustments, visibleAssistant.draftIds.length)} leftInset={leftInset} /> : null}
 
       {practice && mapLearning && session?.userId===practice.actor && selectedNode?.id===practice.point &&

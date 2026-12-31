@@ -1,4 +1,5 @@
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
+import { hasWebGL2 } from "@/shared/browser/webgl";
 import {courseEditionLabel,directoryPointPath} from "@/features/course/classroom/courseDirectory";
 import { ArrowRight, BookOpen, ChevronRight, Lock, X } from "lucide-react";
 import {ClassPracticeNextLinks,PracticeNextLinks} from "@/features/course/PracticeNextLinks";
@@ -38,11 +39,12 @@ export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
             courseEditionLabel(course.revision),COURSE_STATE_LABEL[course.state]].filter(Boolean).join(" · ");
         const next = issued ? !issued.nextPractice && issued.summary : !course.nextPractice && course.nextLabel;
         const label = `${course.title} · ${source}`;
+        const focusLabel = `${hasWebGL2() ? "在地图中定位" : "查看课程摘要"} ${label}`;
         return (
         <Fragment key={course.id}>
         <div className="ef-archive-course-mini-row">
           <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)}
-            aria-label={`在地图中定位 ${label}`} title={`在地图中定位 ${label}`}>
+            aria-label={focusLabel} title={focusLabel}>
             <b>{course.title}</b>
             <small>{source}</small>
             {next && <small title={next}>{next}</small>}
@@ -98,11 +100,12 @@ export function ArchiveCourseMini({ model, anchor, onClose, onFocusCourse, onOpe
   );
 }
 
-export function ArchiveCourseFocusBar({ course, chapters, leftInset = 0, onOpen }: {
+export function ArchiveCourseFocusBar({ course, chapters, leftInset = 0, onOpen, onClose }: {
   course: ArchiveCourse;
   chapters: readonly { title: string }[];
   leftInset?: number;
   onOpen: (origin?: DOMRect) => void;
+  onClose?: () => void;
 }) {
   const progress = archiveCourseProgress(course);
   return (
@@ -123,7 +126,7 @@ export function ArchiveCourseFocusBar({ course, chapters, leftInset = 0, onOpen 
           <summary>章节</summary>
           <ol>{chapters.map((chapter, index) => <li key={index}>{chapter.title}</li>)}</ol>
         </details>
-        <span><b>{course.title}</b><small>点空白处返回星图 · 右键平移 · 适配全图看全部</small></span>
+        <span><b>{course.title}</b>{!onClose && <small>点空白处返回星图 · 右键平移 · 适配全图看全部</small>}</span>
       </div>
       <div className="ef-atlas-coursebar-progress">
         {progress ? <>
@@ -132,6 +135,7 @@ export function ArchiveCourseFocusBar({ course, chapters, leftInset = 0, onOpen 
         </> : <small>暂无进度</small>}
       </div>
       <button type="button" className="ef-atlas-primary" onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}>进入课程<ArrowRight size={14} aria-hidden /></button>
+      {onClose && <button type="button" className="ef-atlas-icon-btn" onClick={onClose} aria-label="关闭课程摘要"><X size={15} aria-hidden /></button>}
     </div>
   );
 }
@@ -152,7 +156,7 @@ export function ArchiveDraftFocusBar({ title, knowledgeCount, weeks, leftInset =
         <span>学习点范围 <b>{knowledgeCount}</b></span>
         <span>预计 <b>{weeks}</b> 周</span>
       </div>
-      <span className="ef-atlas-draft-hint">点空白处返回星图</span>
+      {hasWebGL2() && <span className="ef-atlas-draft-hint">点空白处返回星图</span>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { showSocialPreview } from "@/shared/browser/socialPreview";
+import { hasWebGL2 } from "@/shared/browser/webgl";
 import { ArrowRight, BookOpen, ChevronRight, Eye, Link2, Lock, Minus, Users, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { archiveCourseProgress, type ArchiveCourse, type ArchiveModel, type ArchiveNode } from "../model/atlasModel";
@@ -137,7 +138,7 @@ export function ArchivePersonPanel({ model, people, view, sessionName, collapsed
         <h3>{view === "me" ? "正在学习" : "相关课程"}</h3>
         {listedCourses.slice(0, 4).map((course) => <CourseRow key={course.id} course={course} onFocus={onFocusCourse} />)}
         {!listedCourses.length ? <p className="ef-atlas-panel-empty">{view === "me" ? "还没有在学课程。" : "还没有关联课程。"}</p> : null}
-        {view === "me" && listedCourses.length ? <button type="button" className="ef-atlas-panel-more" onClick={() => onFocusCourse(listedCourses[0].id)}>在星图中查看第一门课 <ArrowRight size={12} aria-hidden /></button> : null}
+        {view === "me" && listedCourses.length ? <button type="button" className="ef-atlas-panel-more" onClick={() => onFocusCourse(listedCourses[0].id)}>{hasWebGL2() ? "在星图中查看第一门课" : "查看第一门课摘要"} <ArrowRight size={12} aria-hidden /></button> : null}
       </section>
 
       <section className="ef-atlas-panel-section">
