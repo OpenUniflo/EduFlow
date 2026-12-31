@@ -3,6 +3,40 @@ import type {ReceiptReview} from "@/shared/learning/practiceLifecycle";
 
 export type ReviewItem={id:string;status:string;revision?:string|number;review?:ReceiptReview};
 
+export function reviewScope(query:URLSearchParams) {
+  const source=query.get("source");
+  return source==="platform"||source==="invited"?source:"class";
+}
+
+type ReviewScope=ReturnType<typeof reviewScope>;
+const context=["course","task","node","pending","status"];
+const selection=["group","version","receipt","pick"];
+
+// Keep inactive filters in the link for reloads and new tabs. Only the active
+// scope's own selection may narrow its authorized queue.
+export function reviewScopeSearch(query:URLSearchParams,target:ReviewScope) {
+  const current=reviewScope(query);
+  if(target===current)return query.toString();
+  const next=new URLSearchParams(query);
+  const saved=new URLSearchParams();
+  const resume=query.get(target+"Filters");
+  const previous=resume===null?null:new URLSearchParams(resume);
+  for(const field of [...context,...selection]){
+    const value=query.get(field);
+    const classOnly=field==="group"||field==="pick";
+    if(value!==null && (!classOnly||current==="class"))saved.set(field,value);
+    const restored=previous?previous.get(field):context.includes(field)?value:null;
+    if(restored===null || (target!=="class" && (classOnly || (field==="status" && restored==="none"))))
+      next.delete(field);
+    else next.set(field,restored);
+  }
+  next.delete(target+"Filters");
+  if(saved.size)next.set(current+"Filters",saved.toString());
+  else next.delete(current+"Filters");
+  if(target==="class")next.delete("source");else next.set("source",target);
+  return next.toString();
+}
+
 export function reviewStatusLabel(status:string|undefined,review:ReceiptReview|undefined,fallback:string) {
   return status==="submitted"?(review?.canGrade?"待批阅":"已提交 · 只读"):fallback;
 }

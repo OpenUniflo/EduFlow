@@ -4,7 +4,7 @@ import {createRoot} from "react-dom/client";
 import {MemoryRouter,useSearchParams} from "react-router-dom";
 import {expect,it,vi} from "vitest";
 import {receiptReview} from "@/shared/learning/practiceLifecycle";
-import {filterReviews} from "./reviewQueue";
+import {filterReviews,reviewScopeSearch} from "./reviewQueue";
 import {ReviewCounts,ReviewStatus} from "./ReviewControls";
 import {PersonalGoalReview} from "../pages/PersonalGoalReview";
 import {SubmissionGrade} from "../classroom/SubmissionGrade";
@@ -67,6 +67,26 @@ it("keeps historical receipts addressable without increasing the current counts 
   expect(filter("receipt=").visible).toHaveLength(0);
   expect(filter("receipt=unknown").visible).toHaveLength(0);
   expect(filter("receipt=previous&version=2").visible).toHaveLength(0);
+});
+
+it("restores the selected class round across review links without applying another queue's version or receipt",()=>{
+  const context={course:"demo",task:"second",node:"sample"};
+  const original={...context,group:"release-乙",version:"2",status:"none"};
+  const roster=new URLSearchParams(original);
+  const platform=new URLSearchParams(reviewScopeSearch(roster,"platform"));
+  expect(Object.fromEntries(platform)).toMatchObject({...context,source:"platform"});
+  for(const key of ["group","version","status"])expect(platform.has(key)).toBe(false);
+  platform.set("version","platform-3");
+  platform.set("receipt","old&attempt");
+  const invited=new URLSearchParams(reviewScopeSearch(platform,"invited"));
+  expect(invited.get("source")).toBe("invited");
+  expect(invited.has("receipt")||invited.has("version")).toBe(false);
+  const back=new URLSearchParams(reviewScopeSearch(invited,"class"));
+  expect(Object.fromEntries(back)).toMatchObject(original);
+  expect(back.has("source")||back.has("receipt")).toBe(false);
+  const again=new URLSearchParams(reviewScopeSearch(back,"platform"));
+  expect(Object.fromEntries(again)).toMatchObject({version:"platform-3",receipt:"old&attempt"});
+  expect(filterReviews(rows,again).visible).toEqual([]);
 });
 
 it.each(["platform","class"])("A57 binds feedback to the exact %s task and original criterion",source=>page(async(host,render)=>{

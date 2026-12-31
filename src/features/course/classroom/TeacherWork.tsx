@@ -1,7 +1,7 @@
 import { LinkedWorkDetails } from "../practice/LinkedWorkDetails";
 import {SelectedResults} from "../practice/SelectedResults";
 import {ReviewQueueControls} from "../review/ReviewControls";
-import {filterReviews,reviewStatusLabel} from "../review/reviewQueue";
+import {filterReviews,reviewScope,reviewScopeSearch,reviewStatusLabel} from "../review/reviewQueue";
 import {PlatformReviews} from "../review/PlatformReviews";
 import {IssuedTaskPreview} from "./TeacherTaskPreview";
 import { CaseInput, TaskBrief } from "./PublishPanel";
@@ -26,15 +26,10 @@ function Notice({ error }: { error?: string }) {
 }
 export function SubmissionsPage({owner}:{owner:string}) {
   const [query, setQuery] = useSearchParams();
-  const scope=query.get("source")==="invited"?"invited":query.get("source")==="platform"?"platform":"class";
+  const scope=reviewScope(query);
   const scopes={class:"班级作业",platform:"平台作业",invited:"受邀评审"} as const;
   function scopeUrl(target:keyof typeof scopes){
-    const next=new URLSearchParams(query);
-    if(scope!==target){
-      for(const field of ["group","version","receipt","pick"])next.delete(field);
-      if(target==="class")next.delete("source");else next.set("source",target);
-    }
-    return {pathname:"/teaching/submissions",search:next.toString()};
+    return {pathname:"/teaching/submissions",search:reviewScopeSearch(query,target)};
   }
   const [preview, setPreview] = useState<{ taskId:string;version:number;roundId:string }>();
   const { data, error } = useClassData<{ groups: PracticeGroup[] }>(
@@ -247,10 +242,13 @@ export function ComparePage() {
     });
   const scope=useClassData<{groups:PracticeGroup[]}>("groups",{},0,query.has("group"));
   const caseId = query.get("case");
+  const rosterQuery = new URLSearchParams(query);
+  for(const key of ["left","right","case","run"]) rosterQuery.delete(key);
+  const back="/teaching/submissions?"+rosterQuery;
   const a = left.data && !("audit" in left.data) ? left.data : undefined,
     b = right.data && !("audit" in right.data) ? right.data : undefined;
   if ((left.data && "audit" in left.data)||(right.data && "audit" in right.data))
-    return <main className="cw-page"><Link to="/teaching/submissions">返回班级提交</Link><p>提交已撤回，无法对比。</p></main>;
+    return <main className="cw-page"><Link to={back}>返回班级提交</Link><p>提交已撤回，无法对比。</p></main>;
   if(query.has("group") && !scope.data)return <Notice error={scope.error}/>;
   const comparable =
     a &&
@@ -272,11 +270,9 @@ export function ComparePage() {
         )
       : [];
   const sample=caseId===null?samples[0]:samples.find(c=>c.id===caseId);
-  const rosterQuery = new URLSearchParams(query);
-  for(const key of ["left","right","case","run"]) rosterQuery.delete(key);
   return (
     <main className="cw-page">
-      <Link className="cw-back" to={"/teaching/submissions?" + rosterQuery}>
+      <Link className="cw-back" to={back}>
         <ChevronLeft size={16} />
         班级提交
       </Link>
