@@ -1,6 +1,6 @@
 import { readMapPages } from "../learningPoints/mapPages";
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest,ApiRequestError,rethrowCommandFailure } from "@/shared/api/apiClient";
+import { apiRequest,ApiRequestError,isTransportFailure,rethrowCommandFailure } from "@/shared/api/apiClient";
 
 // A refused command or output read has no success notification. Recheck only
 // the learner views that still have the same scope as when the request began.
@@ -46,6 +46,9 @@ export async function classRequest<T>(
         ["class_issue_changed","task_updated","class_task_locked","assignment_prerequisite_required"].includes(error.code ?? ""))
       recheck();
     if (command) rethrowCommandFailure(error);
+    if ((body === undefined || action === "resolve") && isTransportFailure(error)) {
+      throw Object.assign(new Error("暂时无法读取数据，请检查网络后重试。"), { cause: error });
+    }
     throw error;
   });
   // A retained receipt authorizes history only. Recheck any active course,

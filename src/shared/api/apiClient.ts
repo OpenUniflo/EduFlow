@@ -18,9 +18,13 @@ export class ApiResponseError extends Error {
   }
 }
 
+export function isTransportFailure(error: unknown) {
+  return error instanceof TypeError ||
+    error instanceof DOMException && ["NetworkError", "TimeoutError"].includes(error.name);
+}
+
 export function rethrowCommandFailure(error: unknown): never {
-  if (error instanceof TypeError ||
-      error instanceof DOMException && ["NetworkError", "TimeoutError"].includes(error.name)) {
+  if (isTransportFailure(error)) {
     throw Object.assign(new TypeError("未收到操作结果。请检查网络，保持本次内容不变后重试。"), { cause: error });
   }
   throw error;

@@ -29,6 +29,9 @@ describe("Course entry return target", () => {
     expect(resolveCourseEntry({ returnTo: archiveHref({ focus: "course:course-a" }) }, "course-a")).toMatchObject(fallback);
     expect(resolveCourseEntry({ returnTo: "/works?filter=practice" }, "course-a")).toMatchObject({ source: "works", label: "作品", returnTo: "/works?filter=practice" });
     expect(resolveCourseEntry({ returnTo: "/records" }, "course-a")).toMatchObject({ source: "records", label: "记录" });
+    for (const returnTo of ["/courses/other?edition=1", "/classwork/delivery/course?view=route"]) {
+      expect(resolveCourseEntry({ returnTo }, "course-a")).toEqual({ source: "course", label: "原课程", returnTo });
+    }
   });
 
   it("rejects foreign or unsafe return paths", () => {
@@ -38,7 +41,7 @@ describe("Course entry return target", () => {
   });
 
   it("has one label for every source", () => {
-    expect(Object.keys(COURSE_ENTRY_LABELS).sort()).toEqual(["archive", "home", "my", "records", "teaching", "works"]);
+    expect(Object.keys(COURSE_ENTRY_LABELS).sort()).toEqual(["archive", "course", "home", "my", "records", "teaching", "works"]);
   });
 });
 

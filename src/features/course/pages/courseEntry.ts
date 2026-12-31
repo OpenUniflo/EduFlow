@@ -6,7 +6,7 @@ import { archiveHref } from "@/features/archive/model/atlasParams";
  * The entry carries its own return address and a stable source identity; the
  * Course header only ever renders the source's label from this one map.
  */
-export type CourseEntrySource = "home" | "my" | "archive" | "works" | "records" | "teaching";
+export type CourseEntrySource = "home" | "my" | "archive" | "works" | "records" | "teaching" | "course";
 
 export const COURSE_ENTRY_LABELS: Record<CourseEntrySource, string> = {
   home: "首页",
@@ -14,11 +14,14 @@ export const COURSE_ENTRY_LABELS: Record<CourseEntrySource, string> = {
   archive: "档案",
   works: "作品",
   records: "记录",
+  course: "原课程",
   teaching: "教学"
 };
 
 /** Longest prefix wins; `/works/...` still returns to 作品. */
 const SOURCE_BY_PATH: ReadonlyArray<{ prefix: string; source: CourseEntrySource }> = [
+  { prefix: "/courses", source: "course" },
+  { prefix: "/classwork", source: "course" },
   { prefix: "/works", source: "works" },
   { prefix: "/archive", source: "archive" },
   { prefix: "/records", source: "records" },
