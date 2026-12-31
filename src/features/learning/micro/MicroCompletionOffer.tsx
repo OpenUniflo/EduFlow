@@ -5,6 +5,7 @@ import type { MicroCompletionAction, MicroCompletionPrimary } from "./microCompl
 import { useActivityOffer, type ActivityChoice } from "./useActivityOffer";
 
 type CompletionProps = {
+  onReturn?():void;
   primary:MicroCompletionPrimary; decision:NavigationDecision|null; choice?:ActivityChoice; courseId?:string; returnTo:string;
 };
 
@@ -41,7 +42,7 @@ export function MicroCompletionActions({ actions, loading, error, onRetry, ...of
   </>;
 }
 
-function MicroCompletionOffer({primary,decision,choice,courseId,returnTo,origin}:CompletionProps & {
+function MicroCompletionOffer({primary,decision,choice,courseId,returnTo,origin,onReturn}:CompletionProps & {
   origin: { returnTo: string; returnState?: {returnTo: string; returnState?: unknown} };
 }) {
   const navigate=useNavigate();
@@ -61,7 +62,11 @@ function MicroCompletionOffer({primary,decision,choice,courseId,returnTo,origin}
       navigate(href,{state:origin});
       return;
     }
-    if (href === returnTo && !target) { navigate(href,{state:origin.returnState?.returnState}); return; }
+    if (href === returnTo && !target) {
+      if(onReturn)onReturn();
+      else navigate(href,{state:origin.returnState?.returnState});
+      return;
+    }
     navigate(href,{state:{returnTo,microPathId:target,recommendationDecisionId:selected?.decisionId,activityChoice:selected}});
   }
   return <><button type="button" className="atlas-primary micro-completion-next" onClick={()=>void open()}><span>

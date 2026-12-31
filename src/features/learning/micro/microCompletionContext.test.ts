@@ -61,15 +61,21 @@ describe("Micro optional completion context", () => {
   it("falls back to the route only when no next step is available", () => {
     expect(resolveMicroCompletionPrimary({ actions: [], courseId: runtime.course.id, returnTo: "/" })).toEqual({
       kind: "route",
-      title: "回到路线",
+      title: "返回课程",
       href: "/courses/route-only-course"
     });
     expect(resolveMicroCompletionPrimary({ actions: [], returnTo: "/learn/micro/route-knowledge" })).toEqual({
       kind: "route",
-      title: "回到路线",
+      title: "返回来源",
       href: "/learn/micro/route-knowledge"
     });
-    expect(microCompletionPrimaryLabel(resolveMicroCompletionPrimary({ actions: [], courseId: runtime.course.id, returnTo: "/" }))).toBe("回到路线");
+    expect(microCompletionPrimaryLabel(resolveMicroCompletionPrimary({ actions: [], courseId: runtime.course.id, returnTo: "/" }))).toBe("返回课程");
+    for (const view of ["route","course"]) {
+      const returnTo = "/courses/route-only-course?point=one&chapter=alpha&view="+view;
+      expect(resolveMicroCompletionPrimary({actions:[],courseId:runtime.course.id,returnTo})).toEqual({
+        kind:"route",title:view==="route"?"返回学习路线":"返回课程树",href:returnTo
+      });
+    }
   });
 
   it("omits absent assets, unavailable Micro, and completed or foreign decisions", () => {

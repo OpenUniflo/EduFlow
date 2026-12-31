@@ -1,3 +1,6 @@
+import { Button } from "@/shared/ui/Button";
+import { ApiRequestError } from "@/shared/api/apiClient";
+import { useLearningReturn } from "@/features/learning/progress/useLearningReturn";
 import { canPersistReading, readingFailure, scheduleReadingSave } from "./readingPersistence";
 import { resolveMicroLearningReturnTarget } from "@/features/learning/micro/microLearning";
 import { practiceDestination } from "@/shared/learning/practiceLink";
@@ -32,6 +35,15 @@ import { materialSegmentCountLabel, materialTypeLabel } from "@/shared/learning/
 
 const PERSIST_DELAY_MS = 350;
 
+function useReaderReturn() {
+  const { courseId = "" } = useParams();
+  const { state } = useLocation();
+  const source = resolveMicroLearningReturnTarget(state, courseId);
+  const direct = state?.returnTo !== source;
+  const back = useLearningReturn(direct ? `/courses/${encodeURIComponent(courseId)}?view=course` : source);
+  return {back, backLabel: direct ? "返回课程树" : "返回学习来源"};
+}
+
 function MaterialReaderShell({ runtime, material, visit, userState, savedState, session, lessonAssistantProvider, onLogout, draftState }: {
   runtime: CourseRuntimeData;
   material: Material;
@@ -45,6 +57,7 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { back, backLabel } = useReaderReturn();
   const [searchParams, setSearchParams] = useSearchParams();
   const governance = useDomainGovernance();
   const requestedSegmentId = searchParams.get("segment");
@@ -195,15 +208,9 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
   return <main className={`atlas-lesson-page material-reader-current ${leftCollapsed ? "left-collapsed" : ""} ${rightCollapsed ? "right-collapsed" : ""}`} data-experience={experience}>
 
     <header className="atlas-lesson-header">
-      <div className="atlas-lesson-header-left"><button className="atlas-lesson-back" onClick={() => {
-        const state = location.state as { returnTo?: unknown; returnState?: unknown } | null;
-        // The label and the destination are one contract: with no explicit
-        // source, "返回课程树" opens the Course tree, not the route page.
-        const returnTarget = typeof state?.returnTo === "string"
-          ? resolveMicroLearningReturnTarget(state, runtime.course.id)
-          : `/courses/${encodeURIComponent(runtime.course.id)}?view=course`;
-        navigate(returnTarget, { state: state?.returnState });
-      }} aria-label={location.state?.returnTo ? "返回学习来源" : "返回课程树"}><ArrowLeft size={16} /></button><div className="atlas-lesson-breadcrumb"><button onClick={() => navigate(`/courses/${runtime.course.id}`)}>{runtime.course.title}</button><span>/</span><span>{lesson?.title ?? material.title}</span></div></div>
+      <div className="atlas-lesson-header-left"><button className="atlas-lesson-back" onClick={back}
+        aria-label={backLabel}><ArrowLeft size={16} /></button><div className="atlas-lesson-breadcrumb">
+        <button onClick={back} aria-label={backLabel + " · " + runtime.course.title}>{runtime.course.title}</button><span>/</span><span>{lesson?.title ?? material.title}</span></div></div>
       <div className="atlas-lesson-title"><strong>{material.title}</strong><small>{materialTypeLabel(material.type)} · {materialSegmentCountLabel(material.type, draftSegments.length)} · {material.duration ?? "自定进度"}</small></div>
       {canDesignCourse(session) ? <ExperienceModeToggle value={experience} onChange={setExperience} /> : null}
     </header>
@@ -220,7 +227,7 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
           : <button type="button" onClick={() => void checkProgress()}>核对最新进度</button>
           : readingProblem.retry
           ? <button type="button" onClick={() => setRetryReading(value => value + 1)}>重试保存</button>
-          : <button type="button" onClick={() => navigate(`/courses/${runtime.course.id}`)}>返回课程</button>}
+          : <button type="button" onClick={back}>{backLabel}</button>}
       </div>}
       <MaterialOutline material={renderedMaterial} activeSegmentId={reader.activeSegmentId} collapsed={leftCollapsed} onToggle={() => setLeftCollapsed((value) => !value)} onSelect={(segmentId) => reader.navigateToSegment(segmentId, "outline", "smooth")} />
       <MaterialRenderer visit={visit} onViewedSegment={setVisiblePdfSegment} material={renderedMaterial} activeSegmentId={reader.activeSegmentId} zoom={zoom} navigationRequest={reader.navigationRequest} onVisibleSegmentChange={reader.observeSegment} onNavigationSettled={reader.settleNavigation} />
@@ -270,12 +277,14 @@ function MaterialReaderShell({ runtime, material, visit, userState, savedState, 
 
 type LessonPageProps = { session: MockSession | null; onLogout: () => void; lessonAssistantProvider?: LessonAssistantProvider };
 
-function MaterialUnavailable() {
-  const navigate = useNavigate();
+function MaterialUnavailable({retry}: {retry?: () => void}) {
+  const { back, backLabel } = useReaderReturn();
   return <main className="atlas-lesson-page material-reader-current">
-    <section className="atlas-empty-state"><h1>无法打开课件</h1>
-      <p role="alert">课件或指定的课程版本不可访问，请重新选择。</p>
-      <button className="atlas-primary" onClick={() => navigate("/courses")}>返回课程</button>
+    <section className="atlas-empty-state">
+      <h1>{retry ? "课件暂时无法加载" : "无法打开课件"}</h1>
+      <p role="alert">{retry ? "未能核对课件版本，请检查网络后重试。" : "课件或指定的课程版本不可访问，请重新选择。"}</p>
+      <Button icon={<ArrowLeft size={16} />} onClick={back}>{backLabel}</Button>
+      {retry && <Button variant="primary" onClick={retry}>重试</Button>}
     </section>
   </main>;
 }
@@ -309,6 +318,8 @@ function MaterialEntry({ baseRuntime, materialId, visit, design, ...props }: Les
   baseRuntime: CourseRuntimeData; materialId: string; visit?: MaterialVisit; design: boolean;
 }) {
   const courseId = baseRuntime.course.id;
+  const [attempt, retry] = useState(0);
+  const [transient, setTransient] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(visit || design ? null : true);
   const [draftState, setDraftState] = useState<CourseAuthoringDraftState | null>(null);
   useEffect(() => {
@@ -332,11 +343,15 @@ function MaterialEntry({ baseRuntime, materialId, visit, design, ...props }: Les
       pending?.abort();
       const { signal } = pending = new AbortController();
       void authorize(signal).then(valid => {
-        if (!signal.aborted) setAllowed(valid);
-      }).catch(() => {
+        if (!signal.aborted) {
+          setTransient(false);
+          setAllowed(valid);
+        }
+      }).catch((error: unknown) => {
         if (signal.aborted) return;
         setDraftState(null);
-        setAllowed(!visit);
+        setTransient(!(error instanceof ApiRequestError && [400,401,403,404,409,410].includes(error.status)));
+        setAllowed(false);
       });
     }
     check();
@@ -349,12 +364,13 @@ function MaterialEntry({ baseRuntime, materialId, visit, design, ...props }: Les
       window.removeEventListener("focus", check);
       window.removeEventListener("classwork-change", check);
     };
-  }, [courseId, design, materialId, visit]);
+  }, [courseId, design, materialId, visit, attempt]);
   const runtime = useMemo(() => draftState ? applyCourseAuthoringDraft(baseRuntime, draftState) : baseRuntime, [baseRuntime, draftState]);
   const material = getCourseMaterial(runtime, materialId);
   const userState = useOptionalUserCourseState(allowed ? props.session?.userId : undefined, courseId);
   if (allowed === null) return <main className="atlas-lesson-page material-reader-current"><p role="status">正在核对课件版本…</p></main>;
-  if (!allowed || !material || material.courseId !== courseId) return <MaterialUnavailable/>;
+  if (!allowed || !material || material.courseId !== courseId)
+    return <MaterialUnavailable retry={transient ? () => { setAllowed(null); retry(count=>count+1); } : undefined}/>;
   return <MaterialReaderShell {...props} runtime={runtime} material={material} visit={visit} userState={userState}
     savedState={userState?.materialStates[material.id]} draftState={draftState}/>;
 }

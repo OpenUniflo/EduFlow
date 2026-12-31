@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { applicationServices, captureLearnerSession, refreshCourseActivity, refreshLearnerState } from "@/app/services/applicationServices";
+import { learningOrigin } from "./useLearningReturn";
 import { observedActivity } from "./courseActivity";
 import type { CourseEntryState } from "@/features/course/pages/courseEntry";
 
@@ -38,7 +39,7 @@ export function useLearningLaunch(actor?: string) {
       await refreshCourseActivity(actor, { courseId, activityVersion: response.activityVersion, activityMatched: response.activityMatched });
       if (!live()) return;
       const version = response.activityVersion;
-      navigate(target.to, { state: { returnTo: target.returnTo, returnState: target.returnState, readingOwner: actor, activityVersion: version } });
+      navigate(target.to, { state: { returnTo: target.returnTo, learningOrigin: learningOrigin(target.returnTo), returnState: target.returnState, readingOwner: actor, activityVersion: version } });
     } catch (error) {
       if (live()) target.onError(error);
     }

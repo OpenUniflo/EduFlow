@@ -136,7 +136,7 @@ describe("batch 1: interactions", () => {
     const entry = read("src/features/course/pages/courseEntry.ts");
     const header = read("src/features/course/pages/CoursePageHeader.tsx");
     expect(entry).toContain("archiveHref({ focus: `course:${courseId}` })");
-    expect(entry).toContain('archive: "档案"');
+    expect(entry).toContain('archive: "地图"');
     expect(header).toContain("返回{backLabel}");
   });
 

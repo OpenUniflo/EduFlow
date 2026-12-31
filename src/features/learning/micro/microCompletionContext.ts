@@ -56,7 +56,7 @@ export function resolveMicroCompletionContext(input: {
 
 export type MicroCompletionPrimary =
   | { kind: "next"; title: string; href: string }
-  | { kind: "route"; title: "回到路线" | "返回班级课程" | "返回我的课程"; href: string };
+  | { kind: "route"; title: "返回学习路线" | "返回课程树" | "返回班级课程" | "返回我的课程" | "返回来源" | "返回课程"; href: string };
 
 /** A class entry carries its exact grant, edition and selected point. */
 export function classMicroReturn(returnTo: string, classEdition = false) {
@@ -74,11 +74,14 @@ export function resolveMicroCompletionPrimary(input: {
 }): MicroCompletionPrimary {
   const next = input.actions.find((action) => action.kind === "next");
   if (next) return { kind: "next", title: next.title, href: next.href };
-  return {
-    kind: "route",
-    title: "回到路线",
-    href: input.courseId ? `/courses/${encodeURIComponent(input.courseId)}` : input.returnTo || "/"
-  };
+  const course = input.courseId && `/courses/${encodeURIComponent(input.courseId)}`;
+  if (!course) return { kind:"route", title:"返回来源", href:input.returnTo || "/" };
+  const [path, search] = input.returnTo.split("#")[0].split("?");
+  if (path === course || path.startsWith(course + "/chapters/")) {
+    const view = new URLSearchParams(search).get("view");
+    return {kind: "route", title: view === "route" ? "返回学习路线" : "返回课程树", href: input.returnTo};
+  }
+  return { kind:"route", title:"返回课程", href:course };
 }
 
 export function microCompletionPrimaryLabel(primary: MicroCompletionPrimary) {

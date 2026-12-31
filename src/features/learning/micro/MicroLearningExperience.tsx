@@ -14,7 +14,9 @@ import { mechanismFeedback, mechanismMessage } from "@/shared/learning/microMech
 import { NativeInteraction, initialAnswer } from "./NativeInteraction";
 import { isTokenLab, tokenLabWasExplored } from "@/shared/learning/tokenLabs";
 import { ArrowLeft,ArrowRight,BookOpen,Check,Minimize2,RotateCcw,X } from "lucide-react";
-import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from "react";
+import { useLearningReturn, learningOrigin } from "../progress/useLearningReturn";
+import { shouldHandleShellEscape } from "@/shared/ui/escapeLayer";
+import { lazy,Suspense,useId,useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation,useNavigate,useParams,useSearchParams } from "react-router-dom";
 import { applicationServices,refreshLearnerState } from "@/app/services/applicationServices";
@@ -144,7 +146,7 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const classReturn=classMicroReturn(sourceTarget,classRequested || path?.classEdition);
   const returnTarget=classReturn?.href ?? sourceTarget;
   const returnState=location.state?.returnTo===returnTarget ? location.state.returnState : undefined;
-  const exit=()=>navigate(returnTarget,{state:returnState});
+  const exit=useLearningReturn(returnTarget);
   const progress=path&&!actionRunId?repository.getPathProgress(path.id):undefined;
   const actionReady = !actionRunId || Boolean(actionProgress);
   const [startAttempt, setStartAttempt] = useState(0);
@@ -168,10 +170,11 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   useEffect(()=>{
     const reviewPath = path && location.state?.reviewPathId === path.id && !actionRunId && !requestedStepId
       && repository.getPathProgress(path.id)?.status === "completed";
-    setReviewCursor(reviewPath ? microReviewSteps(path)[0] ?? null : null);
-    if (requestedUnitId && requestedStepId && path?.units.some((item) => item.id === requestedUnitId && item.steps.some((stepItem) => stepItem.id === requestedStepId))) setPinned({ unitId: requestedUnitId, stepId: requestedStepId });
-    else setPinned(null);
-  },[path?.id,actionRunId,requestedUnitId,requestedStepId,location.state?.reviewPathId,repository]);
+    const requested = path && !actionRunId && requestedUnitId && requestedStepId && creditedSteps(path,repository).has(requestedStepId)
+      ? microReviewSteps(path).find(item => item.unitId===requestedUnitId && item.stepId===requestedStepId) : null;
+    setReviewCursor(requested ?? (reviewPath ? microReviewSteps(path)[0] ?? null : null));
+    setPinned(null);
+  },[path?.id,path?.revision,session?.userId,actionRunId,requestedUnitId,requestedStepId,location.state?.reviewPathId,repository]);
   const actionSteps = path && actionRunId ? microReviewSteps(path) : [];
   const credited=actionRunId?new Set(actionProgress?.stepIds):undefined;
   const completedStepIds=credited?new Set(actionSteps.filter(item=>credited.has(item.stepId)).map(item=>item.stepId)):undefined;
@@ -184,10 +187,10 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
 
   useEffect(()=>{
     if(typeof window==="undefined")return;
-    function onKeyDown(event:KeyboardEvent){if(event.key==="Escape"&&!event.defaultPrevented){event.preventDefault();navigate(returnTarget);}}
+    function onKeyDown(event:KeyboardEvent){if(!event.repeat && shouldHandleShellEscape(event)){event.preventDefault();exit();}}
     window.addEventListener("keydown",onKeyDown);
     return()=>window.removeEventListener("keydown",onKeyDown);
-  },[navigate,returnTarget]);
+  },[exit]);
   const context=session?{workspace:"learning" as const,experienceMode:"learn" as const,userRole:session.role,capabilities:session.capabilities,...(owningCourse?{courseId:owningCourse.course.id}:{}),knowledgeId}:undefined;
   const complete=useCallback(async(unitId:string,stepId:string,submission?:Parameters<MicroLearningRepository["completeStep"]>[3],clientDurationMs?:number,visit?:{visitId:string;hintSeen:boolean})=>{
     if(!path)return false;
@@ -212,7 +215,8 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     const status=count===0?"not_started":count===item.steps.length?"completed":"in_progress";
     return [item.id,status] as const;
   })):undefined;
-  const completedCount=(completedStepIds??creditedSteps(path,repository)).size;
+  const learnedSteps=completedStepIds??creditedSteps(path,repository);
+  const completedCount=learnedSteps.size;
   const showCompleted=formalCompleted&&!pinned&&!reviewCursor;
   const completionActions=classReturn ? [] : resolveMicroCompletionContext({knowledgeId,runtime:courseId?applicationServices.courseRepository.getCourse(courseId):undefined,decision:navigationDecision,actionExecution:Boolean(actionRunId),hasMicro:(nodeId)=>Boolean(repository.getPath(nodeId,{courseId,mode:"learn"}))});
   const materialCourse = path.courseId ? applicationServices.courseRepository.getCourse(path.courseId) : owningCourse;
@@ -222,8 +226,12 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
   const completionPrimary=classReturn ?? resolveMicroCompletionPrimary({actions:completionActions,courseId,returnTo:returnTarget});
   const currentStepPosition=microStepPosition(path,unit.id,step.id);
 
-  const previous=previousMicroReviewStep(path,{unitId:unit.id,stepId:step.id});
-  const nextReview=()=>{if(!reviewCursor)return;const next=nextMicroReviewStep(path,reviewCursor);setReviewCursor(next&&!((!formalCompleted||pinned)&&next.unitId===formalUnit.id&&next.stepId===formalStep.id)&&!(next.unitId===progress?.currentUnitId&&next.stepId===progress?.currentStepId&&!formalCompleted)?next:null);};
+  function learnedPrevious(cursor:MicroReviewCursor) {
+    const prior=previousMicroReviewStep(path!,cursor);
+    return prior && learnedSteps.has(prior.stepId) ? prior : null;
+  }
+  const previous=learnedPrevious({unitId:unit.id,stepId:step.id});
+  const nextReview=()=>{if(!reviewCursor)return;const next=nextMicroReviewStep(path,reviewCursor);setReviewCursor(next&&learnedSteps.has(next.stepId)&&!((!formalCompleted||pinned)&&next.unitId===formalUnit.id&&next.stepId===formalStep.id)&&!(next.unitId===progress?.currentUnitId&&next.stepId===progress?.currentStepId&&!formalCompleted)?next:null);};
   const courseTitle=owningCourse?.course.title;
   // The conversation runner has no class grant or action-run context.
   const minimize=()=>{
@@ -252,17 +260,19 @@ export function MicroLearningExperience({session,onLogout,repository}:{session:M
     {showCompleted ? <section className="micro-step-complete">
       <MicroStepList path={path} repository={repository} completedStepIds={completedStepIds} onSelect={(unitId, stepId) => setReviewCursor({ unitId, stepId })} />
       <MicroCompletionActions primary={completionPrimary} actions={completionActions} decision={navigationDecision}
-        choice={choice} courseId={courseId} returnTo={returnTarget}
+        choice={choice} courseId={courseId} returnTo={returnTarget} onReturn={exit}
         loading={navigationLoading} error={navigationError} onRetry={() => setNavigationAttempt(value => value + 1)} />
-      <div className="micro-completion-footer"><button className="atlas-secondary" onClick={exit}>{courseId && returnTarget === `/courses/${encodeURIComponent(courseId)}` ? "返回课程" : "返回来源"}<ArrowRight size={15} /></button></div></section> : null}
+      {(navigationLoading || choice?.posttest || completionPrimary.href!==returnTarget) &&
+        <div className="micro-completion-footer"><button className="atlas-secondary" onClick={exit}>{classReturn?.title ?? (returnTarget.startsWith("/courses/") ? "返回课程" : "返回来源")}<ArrowRight size={15} /></button></div>}
+    </section> : null}
     {!showCompleted ? <>
       {materialCourse && readingMaterials.length > 0 && <nav className="micro-source-materials" aria-label="本节阅读资料">
         {readingMaterials.map(entry => <button key={entry.materialId} className="atlas-secondary" onClick={() => navigate(
           buildMaterialDeepLink({ courseId: materialCourse.course.id, materialId: entry.materialId, segmentId: entry.segmentId }),
-          { state: { returnTo: location.pathname + location.search, returnState: { returnTo: returnTarget, returnState, microPathId: path.id, activityChoice:choice,recommendationDecisionId } } }
+          { state: { returnTo: location.pathname + location.search, learningOrigin: learningOrigin(location.pathname + location.search), returnState: { returnTo: returnTarget, returnState, microPathId: path.id, activityChoice:choice,recommendationDecisionId } } }
         )}><BookOpen size={15} />阅读《{entry.materialTitle}》</button>)}
       </nav>}
-      {!formalCompleted || pinned ? <div hidden={Boolean(reviewCursor)} className="micro-step-slot"><MicroStepPanel acceptStepAction={acceptStepAction} classScope={classScope} choiceId={choice?.eventId} contextCourseId={courseId} variant="immersive" footerMount={footerMount} footerMeta={footerMeta} key={`${actionRunId ?? "learning"}:${path.id}:${formalStep.id}`} path={path} unitId={formalUnit.id} step={formalStep} repository={repository} session={session} onSaveNote={setSaveNote} review={false} active={!reviewCursor} busy={busy} previous={previousMicroReviewStep(path, { unitId: formalUnit.id, stepId: formalStep.id })} onBack={(cursor) => setReviewCursor(cursor)} onNext={() => setPinned(null)} onReturn={() => setReviewCursor(null)} onComplete={(submission, duration,visit) => complete(formalUnit.id, formalStep.id, submission, duration,visit)} /></div> : null}
+      {!formalCompleted || pinned ? <div hidden={Boolean(reviewCursor)} className="micro-step-slot"><MicroStepPanel acceptStepAction={acceptStepAction} classScope={classScope} choiceId={choice?.eventId} contextCourseId={courseId} variant="immersive" footerMount={footerMount} footerMeta={footerMeta} key={`${actionRunId ?? "learning"}:${path.id}:${formalStep.id}`} path={path} unitId={formalUnit.id} step={formalStep} repository={repository} session={session} onSaveNote={setSaveNote} review={false} active={!reviewCursor} busy={busy} previous={learnedPrevious({ unitId: formalUnit.id, stepId: formalStep.id })} onBack={(cursor) => setReviewCursor(cursor)} onNext={() => setPinned(null)} onReturn={() => setReviewCursor(null)} onComplete={(submission, duration,visit) => complete(formalUnit.id, formalStep.id, submission, duration,visit)} /></div> : null}
       {reviewCursor ? <MicroStepPanel acceptStepAction={acceptStepAction} classScope={classScope} choiceId={choice?.eventId} contextCourseId={courseId} variant="immersive" footerMount={footerMount} footerMeta={footerMeta} key={`review:${path.id}:${step.id}`} path={path} unitId={unit.id} step={step} repository={repository} session={session} review active busy={busy} previous={previous} onBack={setReviewCursor} onNext={nextReview} onReturn={() => setReviewCursor(null)} /> : null}
     </> : null}
     </div>
@@ -318,12 +328,20 @@ export function MicroStepPanel({acceptStepAction,classScope,choiceId,contextCour
   const immersive=variant==="immersive";
   // Data-driven explanation: do not repeat the body when the only available
   // explanation is the same content the learner is already reading.
-  const whyContent=[mechanism?.teaching?.explanation,step.retryFeedback].find((content)=>content!=null&&JSON.stringify(content)!==JSON.stringify(step.body));
-  // One retry message has one visible home. If the explanation panel would
-  // repeat the active feedback verbatim, keep the feedback and hide the copy.
+  const whyContent=[mechanism?.teaching?.explanation,step.retryFeedback].find(content=>
+    (typeof content === "string" ? content.trim() : content?.content?.length) && JSON.stringify(content)!==JSON.stringify(step.body));
+  const explanationId=useId();
+  const explanation=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if (!active || !whyOpen || !whyContent) return;
+    const frame=window.requestAnimationFrame(()=>{ if(explanation.current)scrollFeedbackIntoView(explanation.current); });
+    return ()=>window.cancelAnimationFrame(frame);
+  },[active,whyOpen,whyContent]);
+  // Move a repeated retry into the open explanation rather than rendering it twice.
   const whyMatchesFeedback=Boolean(whyContent&&feedback&&JSON.stringify(whyContent)===JSON.stringify(feedback));
-  const whyButton=whyContent?<button className="atlas-secondary" onClick={()=>setWhyOpen((value)=>!value)}>{whyOpen?"收起解释":"为什么？"}</button>:null;
-  const previousButton=immersive||!previous?null:<button className="atlas-secondary" disabled={busy} onClick={()=>previous&&onBack(previous)}><ArrowLeft size={15}/>上一步</button>;
+  const visibleFeedback=whyOpen && whyMatchesFeedback ? null : feedback;
+  const whyButton=whyContent?<button className="atlas-secondary" aria-expanded={whyOpen} aria-controls={whyOpen ? explanationId : undefined} onClick={()=>setWhyOpen((value)=>!value)}>{whyOpen?"收起解释":"为什么？"}</button>:null;
+  const previousButton=!previous?null:<button className="atlas-secondary" disabled={busy} onClick={()=>previous&&onBack(previous)}><ArrowLeft size={15}/>上一步</button>;
   const primaryActions=grading==="pending"?<button className="atlas-primary" disabled>待同步</button>:review?<>{interaction&&!lab&&!demonstration&&interaction.type!=="h5p"?<button className="atlas-secondary" disabled={!hasAnswer(answer)} onClick={()=>void completeCurrent()}>检查答案</button>:null}<button className="atlas-primary" onClick={onNext}>下一步<ArrowRight size={15}/></button></>:grading==="success"?<button className="atlas-primary" disabled={busy} onClick={onNext}>下一步<ArrowRight size={15}/></button>:interaction?.type==="h5p"?<button className="atlas-primary" disabled>完成互动后继续<ArrowRight size={15}/></button>:lab?<button className="atlas-primary" disabled={busy||!labReady} onClick={()=>void completeCurrent()}>{busy?"保存中…":"记录观察"}<ArrowRight size={15}/></button>:<button className="atlas-primary" disabled={busy||Boolean(interaction&&(!hasAnswer(answer)||((interaction.type==="parameter-lab"||interaction.type==="matrix-tensor")&&!touched)))} onClick={()=>void completeCurrent()}>{busy?"保存中…":interaction&&!demonstration?"检查答案":"标记已读"}<ArrowRight size={15}/></button>;
   // Left: persisted progress. Right: secondary controls first, primary last.
   const footerContent=<><div className="ef-micro-foot-left">{immersive?footerMeta:<span className="ef-micro-foot-progress-text">{progressLabel}</span>}{inlineFormActions}</div><span className="ef-micro-foot-actions"
@@ -341,10 +359,10 @@ export function MicroStepPanel({acceptStepAction,classScope,choiceId,contextCour
     {interaction?.type==="h5p"?<H5PStep classScope={classScope} repository={repository} pathId={path.id} unitId={unitId} stepId={step.id} interaction={interaction} onResult={(eventId,result,loaded)=>void completeCurrent({kind:"h5p-result",contentRef:interaction.contentRef,eventId,result,
       ...(loaded.contentRevision ? {contentRevision:loaded.contentRevision,packageHash:loaded.packageHash,completionPolicy:loaded.completionPolicy} : {})})}/>:interaction?<NativeInteraction step={step} answer={answer} completed={!active||(!review&&grading==="success")} revealed={grading==="success"||grading==="retry"} demonstration={demonstration} onAnswer={(value)=>{setAnswer(value);setTouched(true);setGrading(null);}}/>:null}
     {immersive
-      ? (feedback?<div key="micro-step-feedback" ref={feedbackRef} className={`micro-feedback ${grading==="success"?"success":"retry"}`} role="status" aria-live="polite"><MicroBody body={feedback}/></div>:null)
-      : <div className="micro-feedback-slot" role="status" aria-live="polite">{feedback?<div key="micro-step-feedback" ref={feedbackRef} className={`micro-feedback ${grading==="success"?"success":"retry"}`}><MicroBody body={feedback}/></div>:null}</div>}
-    {whyOpen&&whyContent&&!whyMatchesFeedback?<div className="micro-inline-explanation"><strong>机制解释</strong><MicroBody body={whyContent}/><small>这是预先准备的教学解释；{session?"可以":"登录后可"}继续和 EduFlow 助手讨论当前步骤，不影响评分。</small></div>:null}
-    {footerMount ? createPortal(<div className="ef-micro-foot">{footerContent}</div>,footerMount) : <footer style={review ? { marginTop: "var(--sp-20)" } : undefined}>{footerContent}</footer>}
+      ? (visibleFeedback?<div key="micro-step-feedback" ref={feedbackRef} className={`micro-feedback ${grading==="success"?"success":"retry"}`} role="status" aria-live="polite"><MicroBody body={visibleFeedback}/></div>:null)
+      : <div className="micro-feedback-slot" role="status" aria-live="polite">{visibleFeedback?<div key="micro-step-feedback" ref={feedbackRef} className={`micro-feedback ${grading==="success"?"success":"retry"}`}><MicroBody body={visibleFeedback}/></div>:null}</div>}
+    {whyOpen&&whyContent?<div id={explanationId} ref={explanation} role="region" aria-label="步骤解释" className="micro-inline-explanation"><strong>{whyMatchesFeedback ? "本次作答说明" : "步骤解释"}</strong><MicroBody body={whyContent}/></div>:null}
+    {!active ? null : footerMount ? createPortal(<div className="ef-micro-foot">{footerContent}</div>,footerMount) : <footer style={review ? { marginTop: "var(--sp-20)" } : undefined}>{footerContent}</footer>}
   </article>;
 }
 
