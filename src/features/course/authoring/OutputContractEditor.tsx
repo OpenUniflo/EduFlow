@@ -1,3 +1,4 @@
+import {taskChoiceTitles} from "../classroom/labels";
 import type {CourseAssignment} from "../types";
 import {inputOperation,type OutputContract,type OutputDeclaration} from "../learningPoints/outputContract";
 
@@ -7,6 +8,7 @@ type Props={
 };
 
 export function OutputContractEditor({workflow,assignments,editing,value,change}:Props) {
+  const taskTitles=taskChoiceTitles(assignments);
   const {outputs,references}=value;
   const empty=inputOperation(references,{});
   const sources=assignments.filter(t=>t.id!==editing).flatMap(task=>
@@ -49,7 +51,7 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
             input:workflow ? selected.output.type==="workflow"?"workflow":"" : "answer"});
         }}>
           {!current && <option value={key}>请选择有效来源</option>}
-          {sources.map(s=><option key={s.key} value={s.key}>{s.task.title} · {s.output.name}</option>)}
+          {sources.map(s=><option key={s.key} value={s.key}>{taskTitles.get(s.task.id)??s.task.title} · {s.output.name}</option>)}
         </select></label>
         {workflow && current?.output.type!=="workflow" && <label>目标输入字段<input value={link.input} onChange={e=>update({input:e.target.value})}/></label>}
         {current && <details><summary>其他可选来源 · {link.alternatives?.length??0}</summary>
@@ -58,7 +60,7 @@ export function OutputContractEditor({workflow,assignments,editing,value,change}
             const selected=others.find(o=>o.taskId===s.task.id && o.outputId===s.output.id);
             return <label key={s.key}><input type="checkbox" checked={!!selected}
               onChange={e=>update({alternatives:e.target.checked?[...others,{taskId:s.task.id,outputId:s.output.id}]:others.filter(o=>o!==selected)})}/>
-              {s.task.title} · {s.output.name}</label>;
+              {taskTitles.get(s.task.id)??s.task.title} · {s.output.name}</label>;
           })}
         </details>}
         {current && current.output.type!=="workflow" && <label><input type="checkbox" checked={!!link.allowSelf}

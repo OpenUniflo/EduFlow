@@ -125,7 +125,7 @@ export function TaskLink({
           {list.map((item) => (
             <div className="rf-line" key={item.id}>
               <div>
-                <b>{item.title}</b>
+                <b>{item.choiceLabel ?? item.title}</b>
                 <p>
                   {item.courseTitle} · {item.className} · {roundLabel(item)} · {studentTaskStatus(item)}
                 </p>

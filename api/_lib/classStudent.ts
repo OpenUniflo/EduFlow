@@ -1,3 +1,4 @@
+import {taskSummary} from "../../src/features/course/classroom/labels.js";
 import {readClassRules,releaseFields,type IssuedRow} from "./classPracticeTerms.js";
 import {issuedDependencyStatus} from "../../src/features/course/classroom/classPracticeFacts.js";
 import {issuedEligibility} from "../../src/features/course/classroom/issuedPractice.js";
@@ -243,7 +244,7 @@ export async function deliveryFor(db: DB, actor: string, id: string, withHistory
     blocked: titles?.length ? eligibility.reason + "待通过：" + titles.join("、") : eligibility.reason,
   };
 }
-export async function studentCatalog(db:DB,actor:string,catalog:boolean, forDirectory = false) {
+export async function studentCatalog(db:DB,actor:string,catalog:boolean, withTaskSummaries = false) {
     const preview=planCPreview();
     const memberships =
       data(
@@ -258,7 +259,7 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean, forDire
     const ds = await allRows(db
           .from("visible_class_deliveries")
           .select(
-            "issue_peers,id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+(forDirectory?",description:requirements->>description":"")+",mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
+            "issue_peers,id,release_id,round_id,started_at,class_task_releases!inner("+releaseFields+(withTaskSummaries?",description:requirements->>description":"")+",mode:requirements->>mode,guidanceSource:requirements->guidance->>source,reviewVersion:requirements->rubric->>version,teaching_classes!inner(name))",
           )
           .eq("student_id", actor)
           .in(
@@ -293,7 +294,7 @@ export async function studentCatalog(db:DB,actor:string,catalog:boolean, forDire
             taskId: r.task_id,
             classId: r.class_id,
             title: r.title,
-            ...(forDirectory && r.description ? {taskSummary: r.description.trim().replace(/\s+/g," ").slice(0,56)} : {}),
+            ...(withTaskSummaries && r.description ? {taskSummary: taskSummary(r.description)} : {}),
             courseTitle: r.courseTitle,
             className: r.teaching_classes.name,
             publishedAt: r.published_at,

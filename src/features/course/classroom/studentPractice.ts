@@ -59,7 +59,7 @@ export function studentPractice(
       if (done) chapter.completed++;
       const step: PracticeStop = {
         id: "assignment:" + task.id, taskId: task.id, deliveryId: row.id,
-        nodeId: node.id, title: row.title || task.title,
+        nodeId: node.id, title: row.choiceLabel || row.title || task.title,
         chapterId, chapterTitle, chapterNumber: chapters.length,
         kind: "practice", meta: task.mode==="instruction" ? "一般实践" : "实践任务", status: done ? "done" : "ready",
         stateLabel: studentTaskStatus({...row,completion:facts.rule},source),

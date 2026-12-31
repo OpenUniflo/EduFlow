@@ -15,7 +15,7 @@ import {linkAssignment,planAssignmentUnlink} from "../authoring/assignmentEdit";
 import {ArticleDraftForm} from "../authoring/ArticleDraftForm";
 import {saveCourseDraft} from "../authoring/draftWriter";
 import { chapterScope } from "./chapterScope";
-import { pointLabel, practiceLabel, publicationLabel } from "./labels";
+import { pointLabel, practiceLabel, publicationLabel, taskChoiceTitles } from "./labels";
 import {planCourseChapterRemoval,planCoursePointRemoval} from "../authoring/pointRemoval";
 import { editPointBodies, upgradePinnedReference, copyReferencedPoint, updateReferencedPoint, referenceBody, type PointReference } from "../learningPoints/reference";
 import { draftPracticeNotice } from "./practicePresentation";
@@ -428,6 +428,7 @@ function Editor({
       knowledgeOrder: ordered,
     });
   }
+  const taskTitles=taskChoiceTitles(runtime.assignments);
   const orphan = runtime.assignments.filter(
     (a) => !a.pointPlacement && !runtime.assignmentCoverages.some((v) => v.assignmentId === a.id),
   );
@@ -543,7 +544,7 @@ function Editor({
     {linkPicker && <ul className="cw-list">{runtime.assignments.filter(a=>!a.pointPlacement && !selected.tasks.some(t=>t.id===a.id)).map(a=><li key={a.id}>
       <button disabled={busy} onClick={async()=>{
         if(await commit({...draft,assignmentCoverages:linkAssignment(runtime.assignmentCoverages,a,selected.id,crypto.randomUUID())}))setLinkPicker(false);
-      }}>{a.title}{orphan.some(t=>t.id===a.id)?" · 草稿":""}</button></li>)}
+      }}>{taskTitles.get(a.id)??a.title}{orphan.some(t=>t.id===a.id)?" · 草稿":""}</button></li>)}
       {runtime.assignments.every(a=>a.pointPlacement || selected.tasks.some(t=>t.id===a.id)) && <li>暂无可关联的任务</li>}</ul>}
   </div>;
   let detail;
@@ -642,7 +643,7 @@ function Editor({
           <ul className="cw-list">
             {orphan.map((a) => (
               <li key={a.id} draggable={!busy} onDragStart={e=>{e.dataTransfer.setData("application/x-eduflow-draft-task",a.id);dragTask(a.id)}} onDragEnd={()=>dragTask("")}>
-                <button onClick={()=>inspect("",a.id)}>{a.title} ›</button>
+                <button onClick={()=>inspect("",a.id)}>{taskTitles.get(a.id)??a.title} ›</button>
                 <label>关联{pointLabel}<select value="" onChange={e=>linkDraft(a.id,e.target.value)}
                   >
                     <option value="">请选择</option>
@@ -803,7 +804,7 @@ function Editor({
             </details><h3>{practiceLabel} · {selected.tasks.length}</h3>{taskActions}
           </>
         )}
-        {selected.tasks.map(t => <button key={t.id} onClick={()=>inspect(selected.id,t.id)}>{t.title} ›</button>)}
+        {selected.tasks.map(t => <button key={t.id} onClick={()=>inspect(selected.id,t.id)}>{taskTitles.get(t.id)??t.title} ›</button>)}
       </>
     );
   if(panel==="node" && selected){
@@ -824,7 +825,7 @@ function Editor({
           }}>
             <option value="completed">完成前置学习点</option>
             <option value="mastered">掌握前置学习点</option>
-            {source?.tasks.map(t=><option key={t.id} value={"task:"+t.id}>实践通过 · {t.title}</option>)}
+            {source?.tasks.map(t=><option key={t.id} value={"task:"+t.id}>实践通过 · {taskTitles.get(t.id)??t.title}</option>)}
             <option value="soft">建议先学，不限制进入</option>
           </select></label>
           <button disabled={busy} onClick={()=>void commit(removeDraftDependency(draft,r.id))}>解除</button></>}
@@ -836,7 +837,7 @@ function Editor({
       <button disabled={busy || unsaved} onClick={()=>void removePoint(node)}>从课程移除学习点</button>}
     </section></>;
   }
-  if(panel==="tasks"&&selected)detail=<><h2>{selected.title}的{practiceLabel}</h2>{selected.tasks.map(t=><button key={t.id} onClick={()=>inspect(node,t.id)}>{t.title} ›</button>)}{!selected.tasks.length&&<p>暂无对应{practiceLabel}</p>}{!preview&&taskActions}</>;
+  if(panel==="tasks"&&selected)detail=<><h2>{selected.title}的{practiceLabel}</h2>{selected.tasks.map(t=><button key={t.id} onClick={()=>inspect(node,t.id)}>{taskTitles.get(t.id)??t.title} ›</button>)}{!selected.tasks.length&&<p>暂无对应{practiceLabel}</p>}{!preview&&taskActions}</>;
   if (panel === "task" && activeTask && !past) detail=<>
     <small>{practiceLabel}{!covered.length ? " · 草稿" : ""}</small><h2>{activeTask.title}</h2>
     <p>{activeTask.description}</p><h3>预期产出</h3><p>{activeTask.expectedOutput}</p>

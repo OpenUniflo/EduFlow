@@ -2,6 +2,7 @@ import type {JsonValue} from "../../workflow/domain/v2/types.js";
 import {candidates,fieldKind,fieldSchema,matchingFieldSchema,type OutputReference} from "../learningPoints/outputContract.js";
 import {compatibleInput,validateSelfInput} from "../learningPoints/outputSnapshot.js";
 import type {PracticeTask} from "./model.js";
+import {taskChoiceTitles} from "./labels.js";
 
 export const inputExamples={
   missing:"未选择",available:"有候选，未选用",valid:"选用来源版本",provided:"自行提供",
@@ -24,6 +25,7 @@ export function previewSources(task:Task,link:OutputReference,tasks:readonly Tas
   ]);
   const options:InputOrigin[]=[];
   if(!task.courseId || !tasks.some(t=>t.id===task.id && t.courseId===task.courseId))return options;
+  const titles=taskChoiceTitles(tasks);
   for(const candidate of candidates(link)){
     const source=tasks.find(t=>t.courseId===task.courseId && t.id===candidate.taskId);
     const port=source?.outputContract?.outputs.find(o=>o.id===candidate.outputId);
@@ -32,7 +34,7 @@ export function previewSources(task:Task,link:OutputReference,tasks:readonly Tas
       if(link.input!=="workflow" || task.mode==="instruction" || source.mode==="instruction")continue;
     } else if(fieldKind(contract)!==port.type ||
       !matchingFieldSchema(contract,fieldSchema(source,"output",port.field)))continue;
-    options.push({key:key(source,port.id),taskId:source.id,title:source.title+(source.roundNumber?" · 第 "+source.roundNumber+" 轮":"")+" · "+port.name,kind:port.type,self:false});
+    options.push({key:key(source,port.id),taskId:source.id,title:(titles.get(source.id)??source.title)+(source.roundNumber?" · 第 "+source.roundNumber+" 轮":"")+" · "+port.name,kind:port.type,self:false});
   }
   const kind=fieldKind(contract);
   if(link.allowSelf && link.input!=="workflow" && kind)

@@ -22,6 +22,7 @@ import {projectCourseProgress} from "../path/courseLearnerProjection";
 import {courseMicroAsset,selectAsset} from "../requiredMicro";
 import {ReadingConfirmation} from "./ReadingConfirmation";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
+import {taskChoiceTitles} from "./labels";
 import {CourseExercise,CourseNodeReading} from "./CourseNodeReading";
 import {useClassData} from "./client";
 import {courseMap,teachingOrder} from "./courseMap";
@@ -160,7 +161,7 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
         inspectNext && !suggestions?<small role="status">正在核对学习建议…</small>:
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
       tools={owner && <RelationSwitch layer={relationLayer} relations={relations} issue={issue} retry={output.error?output.reload:undefined}/>}
-      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskChoiceTitles(runtime.assignments)}
         outputs={showOutputs?{relations,issue,inspect}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}

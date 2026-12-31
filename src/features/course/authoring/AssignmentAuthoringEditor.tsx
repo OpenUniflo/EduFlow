@@ -2,7 +2,7 @@ import { completionCriterion, completionLabel, DEFAULT_PRACTICE_CRITERION } from
 import { sortAssignments } from "@/features/material/materialOrdering";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { settingsSchema } from "../classroom/practiceSettings";
-import { classroomSubmissionLabel } from "../classroom/labels";
+import { classroomSubmissionLabel, taskChoiceTitles } from "../classroom/labels";
 import "../classroom/classroom.css";
 import {applyAssignmentEdit,linkAssignment,planAssignmentUnlink} from "./assignmentEdit";
 import {OutputContractEditor} from "./OutputContractEditor";
@@ -23,6 +23,7 @@ const splitLines = (value: string) => value.split("\n").map((line) => line.trim(
  * historical records remain readable through the runtime compatibility layer.
  */
 export function AssignmentAuthoringEditor({ assignments, dependencies=[], coverages, courseId, knowledgeId, focus, onChange, dialog, openTask }: { dependencies?:AssignmentDependency[]; openTask?:(id?:string)=>void; assignments: CourseAssignment[]; coverages: AssignmentCoverage[]; focus?: CourseAssignment; courseId: string; knowledgeId: string; onChange: (assignments: CourseAssignment[], coverages: AssignmentCoverage[]) => void | boolean | Promise<boolean | undefined>; dialog?: {allowCriterion?:boolean;allowPracticeOnly?:boolean; kind?:"workflow"|"instruction"; close():void; field?:string; nodeTitle?:string; error?:string} }) {
+  const taskTitles=useMemo(()=>taskChoiceTitles(assignments),[assignments]);
   const ordered = useMemo(() => sortAssignments(assignments), [assignments]);
   const linked = useMemo(() => ordered.filter((assignment) => assignment.pointPlacement?.nodeId===knowledgeId || coverages.some((coverage) => coverage.assignmentId === assignment.id && coverage.nodeId === knowledgeId)), [ordered, coverages, knowledgeId]);
   const [title, setTitle] = useState(focus?.title ?? "");
@@ -173,12 +174,12 @@ export function AssignmentAuthoringEditor({ assignments, dependencies=[], covera
       {requirementsFields}
       {workflow&&<PracticeSettingsEditor template={template} setTemplate={setTemplate} settings={settings} change={value=>{markDirty(true);setSettings(value);setError("");}}/>}
       {error&&<p role="alert">{error}</p>}{!dialog && <button onClick={create}>{editId?"保存任务修改":"添加任务"}</button>}</>}
-      {!dialog&&!focus&&unlinked.length>0&&<label>关联已有任务<select value="" onChange={e=>{const task=unlinked.find(row=>row.id===e.target.value);if(task)onChange(assignments,linkAssignment(coverages,task,knowledgeId,crypto.randomUUID()));}}><option value="">选择任务</option>{unlinked.map(a=><option value={a.id} key={a.id}>{a.title}{coverages.some(c=>c.assignmentId===a.id)?"":" · 草稿"}</option>)}</select></label>}
+      {!dialog&&!focus&&unlinked.length>0&&<label>关联已有任务<select value="" onChange={e=>{const task=unlinked.find(row=>row.id===e.target.value);if(task)onChange(assignments,linkAssignment(coverages,task,knowledgeId,crypto.randomUUID()));}}><option value="">选择任务</option>{unlinked.map(a=><option value={a.id} key={a.id}>{taskTitles.get(a.id)??a.title}{coverages.some(c=>c.assignmentId===a.id)?"":" · 草稿"}</option>)}</select></label>}
     </div>
     {!dialog && !focus && (linked.length ? <div className="atlas-assignment-switcher">{linked.map((assignment) => {
       const coverage = coverages.find((item) => item.assignmentId === assignment.id && item.nodeId === knowledgeId);
       const legacy = assignment.experience?.type;
-      return <div className="atlas-assignment-row" key={assignment.id}><span>{assignment.order + 1}</span><strong>{assignment.title}<small>统一实践 · {coverage?.role ?? "仅实践"} · {(coverage?.required ?? assignment.pointPlacement?.required) ? "必修" : "选修"}{legacy ? " · 含历史记录（只读）" : ""}</small></strong><button onClick={() => openTask ? openTask(assignment.id) : edit(assignment)}>编辑</button><button disabled={assignment === ordered[0]} onClick={() => move(assignment, -1)}>↑</button><button disabled={assignment === ordered[ordered.length - 1]} onClick={() => move(assignment, 1)}>↓</button><button className="danger" onClick={() => remove(assignment.id)}>解除关联</button></div>;
+      return <div className="atlas-assignment-row" key={assignment.id}><span>{assignment.order + 1}</span><strong>{taskTitles.get(assignment.id)??assignment.title}<small>统一实践 · {coverage?.role ?? "仅实践"} · {(coverage?.required ?? assignment.pointPlacement?.required) ? "必修" : "选修"}{legacy ? " · 含历史记录（只读）" : ""}</small></strong><button onClick={() => openTask ? openTask(assignment.id) : edit(assignment)}>编辑</button><button disabled={assignment === ordered[0]} onClick={() => move(assignment, -1)}>↑</button><button disabled={assignment === ordered[ordered.length - 1]} onClick={() => move(assignment, 1)}>↓</button><button className="danger" onClick={() => remove(assignment.id)}>解除关联</button></div>;
     })}</div> : <p>本学习点尚未关联实践任务。</p>)}
   </section>;
   if(!dialog)return fields;

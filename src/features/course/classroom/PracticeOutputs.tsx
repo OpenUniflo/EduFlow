@@ -13,6 +13,7 @@ import {sameInput,type PracticeRun,type PracticeTask} from "./model";
 import {classRequest,useClassData} from "./client";
 import {outputParams,type OutputContext,type SelectedOutputs,type usePracticeInputs} from "./usePracticeInputs";
 import {freezeWork} from "./WorkPreview";
+import {taskChoiceTitles} from "./labels";
 
 type TraceRow={id:string;title:string;version:number;source_id:string|null;input:string|null;basis:string|null};
 type Props = {
@@ -37,13 +38,14 @@ function SourceLink({to,title,outputId}:{to:string;title:string;outputId:string}
 }
 
 function SourceLinks({d,sources,courseRevision,link}:Pick<Props,"d"|"sources"|"courseRevision"> & {link:OutputReference}) {
+  const titles=taskChoiceTitles(sources??[]);
   const targets=candidates(link).flatMap(({taskId,outputId})=>{
     const source=sources?.find(item=>item.id===taskId);
     if(!source || taskId===d.task.id)return [];
     const to=d.platform
       ? courseRevision && practiceDestination({kind:"platform",courseId:d.task.courseId,assignmentId:taskId,revision:courseRevision})
       : source.deliveryId && practiceDestination({kind:"class",deliveryId:source.deliveryId});
-    return to?[{to,title:source.title,outputId}]:[];
+    return to?[{to,title:titles.get(source.id)??source.title,outputId}]:[];
   });
   if(!targets.length)return <p>当前版本没有可打开的来源实践，请联系教师核对。</p>;
   return <ul>{targets.map(target=>

@@ -3,7 +3,7 @@ import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
 import {learnerPracticeBrief} from "../practice/practiceModel";
 import {completionLabel} from "@/shared/learning/assignmentCompletion";
 import {releaseIssueMessage} from "../learningPoints/dependencies";
-import { classroomSubmissionLabel, pointLabel } from "./labels";
+import { classroomSubmissionLabel, pointLabel, taskChoiceTitles } from "./labels";
 import {newPointAudience,type ClassPointAudience} from "./courseRelease";
 import {resourceList} from "@/features/workflow/domain/v2/teachingPack";
 import {refs,isValueSlot,isSlot,isLocalFileUsed,obj} from "@/features/workflow/domain/v2/files";
@@ -237,6 +237,8 @@ export function PublishPanel({
     [sent, setSent] = useState(false),
     [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const titles=taskChoiceTitles(preview.data?.tasks??[]);
+  const taskName=(t:PracticeTask)=>titles.get(t.id)??t.title;
   const available = preview.data?.tasks.filter(t => !taskId || t.id === taskId) ?? [];
   const tasks = available.filter(t => !selection || selection.includes(t.id));
   const reading = !taskId && !!preview.data?.canPublishReading && mode === "update";
@@ -323,6 +325,7 @@ export function PublishPanel({
         </> : sent ? (
           <>
             <p>{targets.map(c=>c.name).join("、")} 的学生可以从“我的课程”进入学习。</p>
+            {tasks.some(t=>titles.has(t.id)) && <p>已发任务 · {tasks.map(taskName).join("、")}</p>}
             {tasks.length > 0 && <Link
               to={
                 "/teaching/submissions?" + new URLSearchParams({course:courseId,...(tasks.length===1 ? {task:tasks[0].id} : {})})
@@ -382,9 +385,9 @@ export function PublishPanel({
                   <div key={t.id} className="cw-issue-choice">
                     {!review && !taskId && <label>
                       <input type="checkbox" checked={tasks.includes(t)} onChange={e=>selectTasks(e.target.checked?[...tasks.map(x=>x.id),t.id]:tasks.filter(x=>x!==t).map(x=>x.id))}/>
-                      {t.title}
+                      {taskName(t)}
                     </label>}
-                    {(review || taskId) && <strong>{t.title}</strong>}
+                    {(review || taskId) && <strong>{taskName(t)}</strong>}
                     {preview.data?.issues && <small>{completionLabel(t.completionCriterion)}</small>}
                     {tasks.includes(t) && (snapshot||groups.data) && targets.map(target=>{
                       const group=groupFor(target.id,t.id);
@@ -398,7 +401,7 @@ export function PublishPanel({
                     <TaskBrief task={t} />
                   </details></div>
                 ))}
-                {available.length>tasks.length && <p>不变更 · {available.filter(t=>!tasks.includes(t)).map(t=>t.title).join("、")}</p>}
+                {available.length>tasks.length && <p>不变更 · {available.filter(t=>!tasks.includes(t)).map(taskName).join("、")}</p>}
                 {reading && !tasks.length && <p role="status">学生可先阅读学习内容，已布置的任务保持不变。</p>}
                 {!reading && available.length>0 && !tasks.length && <p role="status">请选择要发放的任务。</p>}
                 {!reading && !available.length && <p role="status">{taskId ? "这项任务暂时无法布置给班级。" : "请先添加可阅读的学习内容或可发布的实践任务。"}</p>}

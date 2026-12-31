@@ -5,16 +5,22 @@ import {MemoryRouter} from "react-router-dom";
 import {expect,it,vi} from "vitest";
 import {PublishPanel} from "./PublishPanel";
 import ClassesPage from "./ClassesPage";
+import {namesakeLabels,taskChoiceLabel} from "./labels";
 import {CourseReadinessPanel} from "../authoring/CourseReadinessPanel";
 
-const {send,preview,api,editions}=vi.hoisted(()=>({
+const {send,preview,api}=vi.hoisted(()=>({
   send:vi.fn(),api:vi.fn(),
-  editions:[{courseId:"course",revision:3,title:"History",fullCourse:true,tasks:[
-    {id:"first",title:"First task",roundId:"old",roundNumber:2},
-    {id:"second",title:"Other task",roundId:"other",roundNumber:3},
-  ]}],
   preview:{revision:2,digest:"first",issues:["optional:complete:a"],tasks:[],excluded:[],canPublishReading:true},
 }));
+const issued=[
+  {id:"first",title:"First task",roundId:"old",roundNumber:2,mode:"workflow",description:"Frozen   result"},
+  {id:"another",title:"First task",roundId:"same-number",roundNumber:2,mode:"instruction",description:"Written answer"},
+  {id:"second",title:"Other task",roundId:"other",roundNumber:3},
+];
+const tags=namesakeLabels(issued,t=>t.id,t=>t.title);
+const editions=[{courseId:"course",revision:3,title:"History",fullCourse:true,tasks:issued.map(t=>({
+  id:t.id,roundId:t.roundId,roundNumber:t.roundNumber,title:taskChoiceLabel(t.title,tags.get(t),t),
+}))}];
 vi.mock("./client",()=>({classRequest:send,useClassData:(action:string)=>({data:
   action==="preview"?preview:action==="groups"?{groups:[]}:action==="reissue-options"?{editions}
     :{classes:[{id:"class",name:"Sample",students:[{id:"s",name:"Original",number:""}]}]}})}));
@@ -98,13 +104,17 @@ it("deduplicates exact matches, preserves existing members and reissues only the
       select.value="0";
       select.dispatchEvent(new Event("change",{bubbles:true}));
     });
-    await act(async()=>host.querySelectorAll("fieldset")[1]!.querySelector("input")!.click());
+    const choices=host.querySelectorAll("fieldset")[1]!;
+    const chosen="First task · 同名任务 2 · 工作流 · Frozen result · 第 2 轮";
+    expect(choices.textContent).toContain(chosen);
+    expect(choices.textContent).toContain("First task · 同名任务 1 · 文字或链接 · Written answer · 第 2 轮");
+    await act(async()=>choices.querySelector("input")!.click());
     await click("核对补发信息");
     const confirmation=host.querySelector("dialog")!.textContent;
     expect(confirmation).toContain("New learner");
     expect(confirmation).toContain("History · v3");
-    expect(confirmation).toContain("First task · 第 2 轮");
-    expect(confirmation).not.toMatch(/Original|Other task/);
+    expect(confirmation).toContain(chosen);
+    expect(confirmation).not.toMatch(/Original|Other task|Written answer/);
     expect(send).toHaveBeenCalledTimes(2);
     await click("确认补发");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("网络异常");
@@ -114,6 +124,7 @@ it("deduplicates exact matches, preserves existing members and reissues only the
       recipients:["added"],students:["s","added"],taskIds:["first"],
       expectedRounds:{first:"old"},requestId:expect.any(String),
     });
+    expect(host.querySelector("dialog")!.textContent).toContain(chosen);
     const requests = send.mock.calls;
     expect(requests[requests.length - 1]).toEqual(requests[requests.length - 2]);
   }finally{await act(async()=>root.unmount());host.remove();send.mockClear();vi.unstubAllGlobals();}

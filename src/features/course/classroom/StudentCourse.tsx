@@ -293,11 +293,12 @@ export function StudentCourse({ session }: { session: MockSession }) {
             learned={showPoints ? new Set(data.learned) : undefined}
             practicePlan={showPoints ? undefined : practice}
             nextPractice={recommendation && <PracticeRouteNext
-              next={{...recommendation,links:classNextLinks(recommendation,selection.selected)}}
+              next={{...recommendation,title:byId.get(recommendation.taskId)?.title ?? recommendation.title,links:classNextLinks(recommendation,selection.selected)}}
               destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
             nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
               outputs={outputView?{relations,issue,inspect:inspectPoint}:undefined}
+              taskTitles={new Map([...byId].map(([id,step])=>[id,step.title]))}
               taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
               {prerequisiteBlocked && <p>{grant?.externalBlocks?.includes(point.id)
@@ -360,7 +361,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
                           key={delivery.id}
                           onClick={() => openDelivery(delivery.id)}
                         >
-                          {delivery.title} · {studentTaskStatus(delivery)} · {roundLabel(delivery)}
+                          {delivery.choiceLabel ?? delivery.title} · {studentTaskStatus(delivery)} · {roundLabel(delivery)}
                         </button>
                       ))}
                     </div>

@@ -66,7 +66,7 @@ function issuedRoute(target: IssuedPanel, roster: Roster, edition: Edition) {
   }
   const point = route.placements.find(step => step.nodeId === edition.nextPointId);
   const next = recommendation
-    ? { title: recommendation.title, action: recommendation.action, links: classNextLinks(recommendation) }
+    ? { title: practice.byId.get(recommendation.taskId)?.title ?? recommendation.title, action: recommendation.action, links: classNextLinks(recommendation) }
     : !nextPractice && point ? { title: point.title, action: "继续学习",
       links: [{ label: "", path: directoryPointPath(href, point.nodeId) }] } : undefined;
   return { ...base, tasksOnly: false, status: courseStatus, next, steps };

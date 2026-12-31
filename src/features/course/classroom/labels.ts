@@ -2,6 +2,54 @@
 export const pointLabel="学习点";
 export const practiceLabel="实践任务";
 
+export function taskSummary(description:string) {
+  return description.trim().replace(/\s+/g," ").slice(0,56);
+}
+
+/** Derive ordinals from the full authorized list, before filtering the selection.
+ * Multiple rounds of one task count as one name in a task picker. */
+export function namesakeLabels<T>(rows:readonly T[], id:(row:T)=>string, key:(row:T)=>string) {
+  const groups=new Map<string,T[]>();
+  for(const row of rows){
+    const name=key(row);
+    const matches=groups.get(name)??[];
+    matches.push(row);
+    groups.set(name,matches);
+  }
+  const labels=new Map<T,string>();
+  for(const matches of groups.values()){
+    if(matches.length<2)continue;
+    const ids=[...new Set(matches.map(id))].sort();
+    if(ids.length<2)continue;
+    const tags=new Map(ids.map((value,i)=>[value,"同名任务 "+(i+1)]));
+    for(const row of matches)labels.set(row,tags.get(id(row))!);
+  }
+  return labels;
+}
+
+export function taskQualifier(tag?:string, summary?:string, mode?:unknown) {
+  const kind=mode==="instruction"?"文字或链接":mode==="workflow"?"工作流":"";
+  return tag ? [tag,kind,summary].filter(Boolean).join(" · ") : "";
+}
+
+export function taskChoiceLabel(title:string, tag:string|undefined, task:{description?:unknown;mode?:unknown;workflowTemplateId?:unknown}) {
+  if(!tag)return title;
+  const summary=typeof task.description==="string" ? taskSummary(task.description) : "";
+  const mode=task.mode ?? (task.workflowTemplateId ? "workflow" : undefined);
+  return title+" · "+taskQualifier(tag,summary,mode);
+}
+
+/** Group only within the same issued scope, even when the inbox has many courses. */
+export function deliveryNames<T extends Pick<import("./model").StudentDelivery,
+  "classId"|"courseId"|"revision"|"roundNumber"|"taskId"|"title">>(rows:readonly T[]) {
+  return namesakeLabels(rows,d=>d.taskId,d=>JSON.stringify([d.classId,d.courseId,d.revision,d.roundNumber??1,d.title]));
+}
+
+export function taskChoiceTitles(tasks:readonly {id:string;title:string;description?:string;mode?:string;workflowTemplateId?:string}[]) {
+  const tags=namesakeLabels(tasks,t=>t.id,t=>t.title);
+  return new Map([...tags].map(([t,tag])=>[t.id,taskChoiceLabel(t.title,tag,t)]));
+}
+
 /** A class issue keeps its source draft. Publishing to the platform consumes
  * the draft and has a separate, opaque course revision. */
 export function publicationLabel(platformPublished:boolean, classEdition:number|undefined, draftRevision:number) {

@@ -47,7 +47,12 @@ export function SubmissionsPage({owner}:{owner:string}) {
     const next=new URLSearchParams(query);next.set("group",id);next.delete("version");next.delete("pick");next.delete("receipt");setQuery(next);
   }
   const inCourse=groups?.filter(g=>g.courseId===group?.courseId)??[];
-  const inClass=inCourse.filter(g=>g.classId===group?.classId);
+  // The selected round keeps its own brief. Other tasks open their first listed round.
+  const byTask=new Map<string,PracticeGroup>();
+  for(const candidate of inCourse){
+    if(candidate.classId===group?.classId && (candidate===group || !byTask.has(candidate.taskId)))
+      byTask.set(candidate.taskId,candidate);
+  }
 
   if (preview && group && preview.roundId===(group.roundId??"") && preview.taskId===group.taskId)
     return <IssuedTaskPreview key={JSON.stringify([owner,group.courseId,group.taskId,preview.roundId,preview.version])} owner={owner} course={group.courseId} task={group.taskId}
@@ -79,7 +84,7 @@ export function SubmissionsPage({owner}:{owner:string}) {
       ) : (
         <>
           {groups.length > 1 && !query.has("task") && <details className="cw-other-filters"><summary>切换课程或任务</summary><div className="cw-roster-filters">
-            {([["课程",groups,g=>g.courseId,g=>g.courseTitle],["班级",inCourse,g=>g.classId,g=>g.className],["任务",inClass,g=>g.taskId,g=>g.taskTitle]] as [string,PracticeGroup[],(g:PracticeGroup)=>string,(g:PracticeGroup)=>string][]).map(([name,options,id,label])=>
+            {([["课程",groups,g=>g.courseId,g=>g.courseTitle],["班级",inCourse,g=>g.classId,g=>g.className],["任务",[...byTask.values()],g=>g.taskId,g=>g.taskTitle]] as [string,PracticeGroup[],(g:PracticeGroup)=>string,(g:PracticeGroup)=>string][]).map(([name,options,id,label])=>
               <label key={name}>{name}<select aria-label={name} value={id(group)} onChange={e=>chooseGroup(options.find(g=>id(g)===e.target.value)!.id)}>{[...new Map(options.map(g=>[id(g),label(g)])).entries()].map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>)}
             </div></details>}
           <Roster key={owner+group.id} group={group} onPreview={(task, version) => setPreview({taskId:task.id,version,roundId:group.roundId??""})} />

@@ -8,6 +8,7 @@ import {linkedPractices,type ClassCourseMap} from "./courseMap";
 import {classPointLabel,pointTimeLabel} from "./courseRelease";
 import {initialScenario,simulateActivity,simulateReceipt} from "./simulationTimeline";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
+import {taskChoiceTitles} from "./labels";
 import {CourseNodeReading} from "./CourseNodeReading";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
 import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView,useRelationLayer} from "./courseSurface";
@@ -33,6 +34,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
     const task=draftTask(runtime,snapshot,key);
     return task?[task]:[];
   });
+  const taskTitles=taskChoiceTitles(tasks);
   const activity=simulationActivities(snapshot,paths,source?.micro);
   const {progress,map,practice,taskStates,eligibility,canReview}=simulateCourse(snapshot,tasks,id,version,activity,facts,source);
   const relations=relationView(map);
@@ -88,7 +90,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} placement={selection.selected} inspect={inspect} close={()=>inspect()}
       receiptCounts={practice.total?{submitted:practice.submitted,accepted:practice.accepted,total:practice.total}:undefined}
       tools={<><RelationSwitch layer={relationLayer} simulation relations={relations}/><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}{tools}<button onClick={()=>set(initialScenario())}>重置模拟</button></>}
-      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates}
+      nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates} taskTitles={taskTitles}
         outputs={showOutputs?{relations,issue:"只读模拟 · 不读取学生私人版本",inspect:(id,place)=>inspect(id,undefined,undefined,place)}:undefined}
         openNode={inspect} openTask={id=>inspect(key,id)} progress={[classPointLabel(progress,key),
           pointTimeLabel(progress.times?.[key],step=>"模拟第 "+step+" 步")].filter(Boolean).join(" · ")}
@@ -134,7 +136,7 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
                   第 {index+1} 步</label>)}
               </fieldset>;
             })}
-            {choices.map(t=><div key={t.id}><label>{t.title}{t.roundNumber && " · 第 "+t.roundNumber+" 轮"}<select value={facts.tasks?.[t.id]??"ready"}
+            {choices.map(t=><div key={t.id}><label>{taskTitles.get(t.id)??t.title}{t.roundNumber && " · 第 "+t.roundNumber+" 轮"}<select value={facts.tasks?.[t.id]??"ready"}
               onChange={e=>setPractice(t.id,e.target.value as NonNullable<SimulationFacts["tasks"]>[string])}>
               {pendingAllowed && <option value="pending">待发放</option>}<option value="ready">未开始</option><option value="started">已开始</option><option value="submitted">待评价</option>
               <option disabled={!canReview(t)} value="needs_revision">需修改</option><option disabled={!canReview(t)} value="accepted">已通过</option></select></label>

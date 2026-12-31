@@ -1,3 +1,4 @@
+import {deliveryNames,taskQualifier} from "./labels.js";
 import {directoryPointPath} from "../../../shared/learning/courseLocations.js";
 export {directoryPointPath,courseEditionLabel} from "../../../shared/learning/courseLocations.js";
 import type { StudentCourseGroup } from "./courseCatalog";
@@ -44,23 +45,14 @@ export function classSearchItems(groups:StudentCourseGroup[], counts:ClassCourse
         meta:[course.meta,courseTitle,chapter,lesson].filter(Boolean).join(" · "),path:directoryPointPath(course.path,id,place)});
     }
     const current=new Set(currentDeliveries(group.deliveries).map(task=>task.id));
-    const names=new Map<string,string[]>();
-    const nameKey=(d:StudentCourseGroup["deliveries"][number])=>JSON.stringify([d.revision,d.roundNumber??1,d.title]);
-    for(const row of group.deliveries){
-      const key=nameKey(row);
-      const matches=names.get(key)??[];
-      matches.push(row.taskId);
-      names.set(key,matches);
-    }
+    const names=deliveryNames(group.deliveries);
     for(const d of group.deliveries){
       const previous=!current.has(d.id);
       if(previous && !history)continue;
       const round=d.roundNumber??1;
       // The preview comes from this learner's frozen issue. A stable ordinal
       // keeps two identical briefs distinguishable without exposing task IDs.
-      const namesakes=names.get(nameKey(d))!;
-      const qualifier=namesakes.length>1 ?
-        ["同名任务 "+(namesakes.sort().indexOf(d.taskId)+1), d.taskSummary].filter(Boolean).join(" · ") : "";
+      const qualifier=taskQualifier(names.get(d),d.taskSummary);
       const task:DirectoryItem={...course,id:"classwork:"+d.id,title:d.title,kind:"task",updatedAt:d.publishedAt,
         course:d.courseTitle,revision:d.revision,round,classEntryId:d.id,classDeliveryId:d.id,
         meta:[qualifier,d.className,"第 "+d.revision+" 版",d.courseTitle,"第 "+round+" 轮",previous?"历史轮次":""].filter(Boolean).join(" · "),

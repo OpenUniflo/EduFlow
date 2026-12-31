@@ -36,6 +36,7 @@ export function CourseNodeReading({
   map,
   openTask,
   taskStates,
+  taskTitles,
   openNode,
   previousTasks,
   tasksOnly,
@@ -48,6 +49,7 @@ export function CourseNodeReading({
 }: DetailProps & {
   openTask(id: string): void;
   openNode(id: string): void;
+  taskTitles?: ReadonlyMap<string,string>;
   tasksOnly?: boolean;
   outputs?:Omit<ComponentProps<typeof TaskOutputs>,"id"|"map">;
   progress?: string;
@@ -117,7 +119,7 @@ export function CourseNodeReading({
           >
             <Workflow size={16} />
             <span>
-              {t.title}
+              {taskTitles?.get(t.id) ?? t.title}
               {t.required && t.completionCriterion==="accepted" ? " · 需评价通过" : ""}
               {taskStates ? " · " + (taskStates.get(t.id) ?? "尚未布置") : ""}
             </span>
@@ -130,7 +132,7 @@ export function CourseNodeReading({
       {!outputs && linked.length>0 && <section>
         <h3>相关实践</h3>
         {linked.map(task=><button className="cr-link" key={task.id} onClick={()=>openTask(task.id)}>
-          <Workflow size={16}/><span>{task.title} · 位于「{task.point}」</span><ChevronRight size={14}/>
+          <Workflow size={16}/><span>{taskTitles?.get(task.id) ?? task.title} · 位于「{task.point}」</span><ChevronRight size={14}/>
         </button>)}
       </section>}
       {!outputs && previousTasks}
@@ -146,7 +148,7 @@ export function CourseNodeReading({
               <span>{n.title}<small>{map.relations?.filter(edge=>edge.target===node.id && edge.source===n.id).map(edge=>{
                 const condition=edge.condition;
                 if(edge.strength==="soft")return "建议先学";
-                if(condition?.kind==="accepted")return "需通过实践 · "+(n.tasks.find(t=>t.id===condition.taskId)?.title??"指定任务");
+                if(condition?.kind==="accepted")return "需通过实践 · "+(taskTitles?.get(condition.taskId)??n.tasks.find(t=>t.id===condition.taskId)?.title??"指定任务");
                 return condition?.kind==="mastered"?"需掌握":"需完成学习";
               }).join(" · ")}</small></span>
               <ChevronRight size={14} />

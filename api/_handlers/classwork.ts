@@ -1,3 +1,4 @@
+import {deliveryNames,namesakeLabels,taskChoiceLabel} from "../../src/features/course/classroom/labels.js";
 import {authoringCatalog,namedCourseAuthor} from "../_lib/courseAuthoringScope.js";
 import {reviewText,validClassCriteria} from "../../src/shared/learning/reviewDecision.js";
 import {saveClassReview} from "../_lib/reviewDecision.js";
@@ -128,6 +129,22 @@ async function requireClassOwner(db:DB,actor:string,classId:string){
     )
   )
     throw missing();
+}
+// Only resolve collisions from releases already authorized for this picker.
+// Distinguish historical versions with the frozen brief, never today's draft.
+async function issuedTaskLabels<T>(db:DB,actor:string,tags:Map<T,string>,releaseId:(task:T)=>string) {
+  const rows=await fetchNavigationRowsByChunks([...tags.keys()].map(releaseId),batch=>
+    db.from("class_task_releases")
+      .select("id,description:requirements->>description,mode:requirements->>mode,workflowTemplateId:requirements->>workflowTemplateId,teaching_classes!inner(teacher_id)")
+      .eq("teaching_classes.teacher_id",actor).in("id",batch).order("id"),"Read issued task labels");
+  const byRelease=new Map(rows.map(row=>[String(row.id),row]));
+  return (task:T,title:string)=>{
+    const tag=tags.get(task);
+    if(!tag)return title;
+    const brief=byRelease.get(releaseId(task));
+    if(!brief)throw missing();
+    return taskChoiceLabel(title,tag,brief);
+  };
 }
 async function ownedRelease(db: DB, actor: string, id: string) {
   const r = await releaseFor(db, id);
@@ -347,7 +364,12 @@ export default handleApi(async (req, res) => {
   if (op === "reissue-options") {
     const classId=parse(uuid,req.query.classId);
     await requireClassOwner(db,actor,classId);
-    json(res,200,{editions:data(await db.rpc("class_reissue_options",{p_actor:actor,p_class:classId}))});
+    const editions=data(await db.rpc("class_reissue_options",{p_actor:actor,p_class:classId})) as
+      {tasks:{id:string;releaseId:string;title:string}[]}[];
+    const tags=new Map(editions.flatMap(({tasks})=>[...namesakeLabels(tasks,t=>t.id,t=>t.title)]));
+    const label=await issuedTaskLabels(db,actor,tags,t=>t.releaseId);
+    for(const {tasks} of editions)for(const task of tasks)task.title=label(task,task.title);
+    json(res,200,{editions});
     return;
   }
   if (op === "save-class") {
@@ -573,8 +595,13 @@ export default handleApi(async (req, res) => {
     return;
   }
   if (op === "mine") {
-    const catalog=await studentCatalog(db,actor,req.query.catalog==="1");
-    json(res,200,{...catalog,deliveries:catalog.deliveries.map(({issuePeers:_peers,releaseId:_release,...row})=>row)});
+    const catalog=await studentCatalog(db,actor,req.query.catalog==="1",true);
+    const names=deliveryNames(catalog.deliveries);
+    json(res,200,{...catalog,deliveries:catalog.deliveries.map(d=>{
+      const {issuePeers:_peers,releaseId:_release,taskSummary,...row}=d;
+      const tag=names.get(d);
+      return tag ? {...row,choiceLabel:taskChoiceLabel(row.title,tag,{description:taskSummary,mode:row.mode})} : row;
+    })});
     return;
   }
   if (op === "course-map") {
@@ -955,6 +982,9 @@ export default handleApi(async (req, res) => {
         pending: rows.filter(row=>row.canGrade).length,
       });
     }
+    const tags=namesakeLabels(groups,g=>g.taskId,g=>JSON.stringify([g.classId,g.courseId,g.taskTitle]));
+    const label=await issuedTaskLabels(db,actor,tags,g=>g.id);
+    for(const group of groups)group.taskTitle=label(group,group.taskTitle);
     json(res, 200, { groups });
     return;
   }
