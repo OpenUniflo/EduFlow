@@ -6,7 +6,7 @@ import { snapshotAssistantContext, type AssistantContext } from "../assistantCon
 import type { AssistantSurfaceCapability } from "../assistantContract";
 import type { AssistantCardActions } from "../cards/AssistantCardView";
 import type { AssistantObjectTarget } from "../objectTarget";
-import { AssistantTimelineMessage, lastReplyIssue } from "./AssistantTimeline";
+import { AssistantTimelineMessage, replyNotice } from "./AssistantTimeline";
 import { ConversationWorkspace } from "../conversation/ConversationWorkspace";
 
 /**
@@ -22,11 +22,8 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
   const visible = runtime.chatMessages.slice(-8);
   const contextSnapshot = snapshotAssistantContext(context);
   const last = visible[visible.length - 1];
-  const question = last?.role === "user" ? last : visible[visible.length - 2];
-  const issue = !runtime.loading && !composerDisabled && question?.role === "user" && !question.metadata?.stopped
-    && (!question.metadata?.messageKind || question.metadata.messageKind === "utterance")
-    ? lastReplyIssue(last, runtime.sending) : null;
-  const retry = issue ? () => void runtime.retry() : undefined;
+  const issue = replyNotice(visible, runtime.sending || runtime.loading, runtime.error);
+  const retry = issue.retryable && !composerDisabled ? () => void runtime.retry() : undefined;
 
   // Goal mode belongs to one opening and one page, never to the next surface.
   useEffect(() => { setGoalMode(false); }, [location.pathname, open, ownsGoalPlanning]);
@@ -34,11 +31,11 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
   const actions: AssistantCardActions = {
     // The page-owned Object Shell host is the only panel owner. A card never
     // navigates; it announces the object it describes and stays on this page.
-    openObject: (target: AssistantObjectTarget) => {
+    openObject: (target: AssistantObjectTarget, origin, trigger) => {
       // The object panel owns the screen while it is open; collapse the
       // floating surface instead of stacking a second right-hand column.
       window.dispatchEvent(new Event("eduflow:assistant-close"));
-      window.dispatchEvent(new CustomEvent("eduflow:open-object", { detail: target }));
+      window.dispatchEvent(new CustomEvent("eduflow:open-object", { detail: { target, origin, trigger } }));
     },
     useCourse: (planningMessageId, courseId, context) => runtime.useExistingCourse(planningMessageId, courseId, context),
     refineGoal: (planningMessageId, refinement, context) => runtime.refineGoal(planningMessageId, refinement, context),
@@ -54,8 +51,8 @@ export function AssistantConversation({ context, open = true, composerDisabled, 
       onStop={runtime.stop}
       insertText={suggestionInsertion?.text}
       insertKey={suggestionInsertion?.id}
-      error={runtime.error || issue?.banner}
-      onRetry={issue?.inline ? undefined : retry}
+      error={issue.banner}
+      onRetry={issue.inline ? undefined : retry}
       messages={visible.map((message) => ({
         id: message.id,
         role: message.role === "user" ? "user" : "assistant",

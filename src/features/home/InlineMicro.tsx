@@ -98,7 +98,7 @@ export function InlineMicro({ path, knowledgeId, courseId, session, surface, hid
       const zones = region?.querySelector<HTMLElement>(".micro-spatial-zones");
       if (!scroller || !zones) return;
       const top = Math.max(0, zones.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 72);
-      scroller.scrollTo({ top, behavior: "smooth" });
+      scroller.scrollTo({ top, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [displayedStep?.id]);

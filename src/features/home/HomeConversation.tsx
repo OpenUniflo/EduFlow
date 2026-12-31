@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowRight, PanelLeft, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AssistantUIMessage } from "@/features/assistant/AssistantRuntimeContext";
 import type { AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
-import { AssistantTimeline, lastReplyIssue } from "@/features/assistant/components/AssistantTimeline";
+import { AssistantTimeline, replyNotice } from "@/features/assistant/components/AssistantTimeline";
 import type { MockSession } from "@/features/auth/types";
 import { ConversationCard } from "@/shared/ui/Conversation";
 import { HomeComposer, type ComposerAttachment, type ComposerContext, type ComposerExtras } from "@/shared/ui/HomeComposer";
@@ -163,7 +163,7 @@ export function HomeConversation({ messages, session, cardActions, loading, send
   }, [cancelAnchorLock, captureAnchor, layoutEpoch, scrollerRef]);
   useEffect(() => cancelAnchorLock, [cancelAnchorLock]);
 
-  const visibleError = error || lastReplyIssue(messages[messages.length - 1], sending)?.banner || "";
+  const issue = replyNotice(messages, sending || loading, error);
 
   async function addFiles(files: File[]) {
     setAttachmentError("");
@@ -250,9 +250,9 @@ export function HomeConversation({ messages, session, cardActions, loading, send
             sending={sending}
             showDaySeparators
             onSuggestion={onSuggestion ?? ((text) => setSuggestionInsertion({ id: crypto.randomUUID(), text }))}
-            onRetry={onRetry}
+            onRetry={issue.retryable ? onRetry : undefined}
           />
-          <HomeAssistantError message={visibleError} onRetry={onRetry} />
+          <HomeAssistantError message={issue.banner} onRetry={issue.retryable && !issue.inline ? onRetry : undefined} />
           <div className="ef-home-tail-space" ref={tailRef} aria-hidden="true" />
         </div>}
         <div className="ef-home-composer" ref={composerRef} inert={loading}>

@@ -24,7 +24,7 @@ export function sessionViewSignal(caller?: AbortSignal | null) {
  * checked and used in the same turn, without a second asynchronous gap. */
 export function beginSessionRead() {
   const current = view;
-  // An open login form stays anonymous when a different tab signs in.
+  // A guest stays anonymous until the shell has verified and bound a new account.
   const request = current?.owner === null ? null : supabaseClient.auth.getSession();
   function checked(result: Awaited<typeof request>) {
     current?.requests.signal.throwIfAborted();

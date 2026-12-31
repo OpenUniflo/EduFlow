@@ -162,6 +162,8 @@ export default function App() {
   const routeWorkflowId = useMatch("/works/:id")?.params.id;
   const [session, setSession] = useState<MockSession | null>(null);
   const authEpoch = useRef(0);
+  const localSignIn = useRef(false);
+  const resumeGuest = useEffectEvent(() => { void retryStartup(); });
   const [ready, setReady] = useState(false);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [retryingPrivateCourses, setRetryingPrivateCourses] = useState(false);
@@ -259,27 +261,37 @@ export default function App() {
         setStartupError(publicCatalogFailure);
       }).finally(() => { if (current(epoch)) setReady(true); });
     }
+    let checkAfterBroadcast: number | undefined;
     const { data } = supabaseClient.auth.onAuthStateChange((event, next) => {
       if (!active) return;
       const owner = sessionViewOwner();
       if (event === "SIGNED_OUT") leaveAccount(false);
       else if (next && owner && owner !== next.user.id) leaveAccount(true);
+      else if (next && owner === null && !localSignIn.current) {
+        // Re-read outside the SDK callback, after its session lock is released.
+        window.clearTimeout(checkAfterBroadcast);
+        checkAfterBroadcast = window.setTimeout(resume, 0);
+      }
     });
     // A suspended or restored tab can miss the SDK broadcast. Recheck the
     // actual session on return without disturbing guest forms or token refresh.
-    const resume = () => {
+    function resume() {
       const owner = sessionViewOwner();
-      if (!owner || document.hidden) return;
+      if (!active || owner === undefined || localSignIn.current || document.hidden) return;
       const epoch = authEpoch.current;
       void supabaseClient.auth.getSession().then(({ data, error }) => {
-        if (!error && current(epoch) && data.session?.user.id !== owner) leaveAccount(!!data.session);
+        if (error || !current(epoch) || localSignIn.current || owner !== sessionViewOwner()) return;
+        if (owner === null) {
+          if (data.session) resumeGuest();
+        } else if (data.session?.user.id !== owner) leaveAccount(!!data.session);
       }).catch(() => { /* Transient failures cannot establish a change of owner. */ });
-    };
+    }
     window.addEventListener("focus", resume);
     window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", resume);
     return () => {
       active = false;
+      window.clearTimeout(checkAfterBroadcast);
       data.subscription.unsubscribe();
       window.removeEventListener("focus", resume);
       window.removeEventListener("pageshow", resume);
@@ -355,7 +367,9 @@ export default function App() {
 
   async function signIn(input: { email: string; password: string }) {
     const start = authEpoch.current;
-    const { data, error } = await supabaseClient.auth.signInWithPassword(input);
+    localSignIn.current = true;
+    const { data, error } = await supabaseClient.auth.signInWithPassword(input)
+      .finally(() => { localSignIn.current = false; });
     if (authEpoch.current !== start) return;
     if (error || !data.session) {
       console.error("Authentication failed", error);
@@ -381,7 +395,9 @@ export default function App() {
   }
 
   async function signUp(input: { name: string; email: string; password: string }) {
-    const { data, error } = await supabaseClient.auth.signUp({ email: input.email, password: input.password, options: { data: { display_name: input.name } } });
+    localSignIn.current = true;
+    const { data, error } = await supabaseClient.auth.signUp({ email: input.email, password: input.password, options: { data: { display_name: input.name } } })
+      .finally(() => { localSignIn.current = false; });
     if (error) throw new Error(error.message);
     if (!data.session) return { confirmationRequired: true };
     await signIn({ email: input.email, password: input.password });

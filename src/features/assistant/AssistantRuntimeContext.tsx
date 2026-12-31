@@ -559,7 +559,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
   const send = useCallback(async (content: string, context: AssistantContextSnapshot, extras: AssistantSendExtras = {}) => {
     const message = content.trim();
     const api = chatApiRef.current.current();
-    if (!message || pendingSendRef.current || api.status === "streaming" || api.status === "submitted") return false;
+    if (!message || loading || pendingSendRef.current || api.status === "streaming" || api.status === "submitted") return false;
     setManualError("");
     lastContextRef.current = context;
     sendExtrasRef.current = extras;
@@ -587,7 +587,7 @@ function CloudAssistantRuntimeProvider({ session, scope = ASSISTANT_HOME_SOURCE,
       if (lastSendOkRef.current || stoppedRef.current) sendExtrasRef.current = {};
       setPendingSend(false);
     }
-  }, [reloadSessions]);
+  }, [loading, reloadSessions]);
 
   const stop = useCallback(async () => {
     const api = chatApiRef.current.current();

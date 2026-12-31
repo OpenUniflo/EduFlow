@@ -18,7 +18,7 @@ export function ConversationWorkspace({ mode, messages, loading = false, sending
   async function send() {
     const original = draft;
     const text = original.trim();
-    if (!text || sending || replying || composerDisabled) return;
+    if (!text || loading || sending || replying || composerDisabled) return;
     const focus = document.activeElement;
     nearBottom.current = true;
     // The sent text belongs to the user turn now. Clear the composer before
@@ -36,14 +36,14 @@ export function ConversationWorkspace({ mode, messages, loading = false, sending
   }
   return <div className={`conversation-workspace mode-${mode}`}>
     <div className="conversation-timeline" ref={timeline} role="log" aria-label="对话时间线" aria-live="polite" onScroll={() => { const el = timeline.current; if (el) nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100; }}>
-      {loading ? <p role="status">正在恢复对话…</p> : null}
+      {loading ? <p role="status">{draft.trim() ? "正在恢复对话，草稿已保留，恢复后可发送。" : "正在恢复对话…"}</p> : null}
       {messages.map(message => <motion.article className={`conversation-message workbench-card ${message.role}`} key={message.id} initial={{ opacity: 0, y: reduced ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduced ? 0 : .18 }}><small>{message.role === 'user' ? '你' : 'EduFlow'}</small><div className="conversation-message-content">{message.content}</div></motion.article>)}
       {children}
       {sending ? <p role="status"><Loader2 size={16} className="spin" />正在处理…</p> : null}<div ref={bottom}/>
     </div>
     {error ? <div className="conversation-error" role="alert"><p>{error}</p>{onRetry ? <button className="atlas-secondary" onClick={onRetry} disabled={sending}>重试</button> : null}</div> : null}
     <div className="conversation-composer composer-dock"><textarea ref={input} aria-label="对话消息" value={draft} onChange={event => setDraft(event.target.value)} placeholder={placeholder} onKeyDown={event => onComposerKeyDown(event, replying, () => void send())}/>
-      <div className="conversation-composer-actions">{onAttachment ? <><button className="atlas-secondary" disabled={sending || composerDisabled} onClick={() => file.current?.click()}><Upload size={16}/>上传文件</button><input ref={file} type="file" aria-label="上传工作文件" accept=".txt,.md,.csv" hidden disabled={sending || composerDisabled} onChange={event => { const selected = event.target.files?.[0]; if (selected) onAttachment(selected); event.target.value = ''; }}/></> : null}{composerActions}<ComposerActionButton replying={replying} canSend={!sending && !composerDisabled && Boolean(draft.trim())} onSend={() => void send()} onStop={onStop} idleLabel="发送对话消息" /></div>
+      <div className="conversation-composer-actions">{onAttachment ? <><button className="atlas-secondary" disabled={sending || composerDisabled} onClick={() => file.current?.click()}><Upload size={16}/>上传文件</button><input ref={file} type="file" aria-label="上传工作文件" accept=".txt,.md,.csv" hidden disabled={sending || composerDisabled} onChange={event => { const selected = event.target.files?.[0]; if (selected) onAttachment(selected); event.target.value = ''; }}/></> : null}{composerActions}<ComposerActionButton replying={replying} canSend={!loading && !sending && !composerDisabled && Boolean(draft.trim())} onSend={() => void send()} onStop={onStop} idleLabel="发送对话消息" /></div>
     </div>
   </div>;
 }

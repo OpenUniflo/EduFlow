@@ -37,7 +37,7 @@ import { activePracticePanel,panelForTarget } from "@/features/home/panelForTarg
 import { ActiveAssistantObjectContext, activeObjectKey, type ActiveAssistantObject } from "@/features/assistant/activeObject";
 import type { AssistantObjectTarget } from "@/features/assistant/objectTarget";
 import { useReducedMotion } from "motion/react";
-import { expandPanelFromRect, contractPanelToRect } from "@/shared/ui/panelMorph";
+import { expandPanelFromRect, usePanelContraction } from "@/shared/ui/panelMorph";
 import type { NavigationDecision,NavigationPlan } from "@/shared/learning/navigation";
 import type { AssistantCardActions } from "@/features/assistant/cards/AssistantCardView";
 import { HomeComposer, type ComposerAttachment, type ComposerExtras } from "@/shared/ui/HomeComposer";
@@ -77,7 +77,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const [dismissedObjectKey, setDismissedObjectKey] = useState<string | null>(null);
   const reducedMotion = Boolean(useReducedMotion());
   const practicePanelRef = useRef<HTMLDivElement>(null);
-  const practiceClosing = useRef<symbol | null>(null);
   const panelOpen = rightPanel.kind === "my";
   const routePanelOpen = isCoursePanel(rightPanel);
   const classroom = useClassRoute(session, rightPanel);
@@ -220,7 +219,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   const addressedKey = panelKey(addressedPanel);
   const activeKey = panelKey(rightPanel);
   const lastAddress = useRef({ addressedKey, activeKey });
-  useLayoutEffect(() => { practiceClosing.current = null; }, [activeKey]);
+  const contract = usePanelContraction(activeKey + location.key, reducedMotion);
   useEffect(() => {
     const previous = lastAddress.current;
     lastAddress.current = { addressedKey, activeKey };
@@ -731,14 +730,19 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       requestAnimationFrame(() => panelToggleRef.current?.focus({ preventScroll: true }));
       return;
     }
-    dispatchRightPanel({ type: "close" });
-    window.requestAnimationFrame(() => {
-      const trigger = panelTriggerRef.current;
-      const card = messageOrigin.current && document.querySelector<HTMLElement>(`.ef-home-timeline [data-message-id="${CSS.escape(messageOrigin.current)}"]`);
-      const focus = trigger?.isConnected ? trigger : card ? card.querySelector<HTMLElement>("button, a") : panelToggleRef.current;
-      focus?.focus();
-      messageOrigin.current = null;
-    });
+    const finish = () => {
+      dispatchRightPanel({ type: "close" });
+      window.requestAnimationFrame(() => {
+        const trigger = panelTriggerRef.current;
+        const card = messageOrigin.current && document.querySelector<HTMLElement>(`.ef-home-timeline [data-message-id="${CSS.escape(messageOrigin.current)}"]`);
+        const focus = trigger?.isConnected ? trigger : card ? card.querySelector<HTMLElement>("button, a") : panelToggleRef.current;
+        focus?.focus({ preventScroll: true });
+        messageOrigin.current = null;
+      });
+    };
+    if (isCoursePanel(rightPanel)) return finish();
+    contract(objectPanelRef.current, panelTriggerRef.current?.isConnected ?
+      panelTriggerRef.current.getBoundingClientRect() : panelOrigin, finish);
   }
 
   function setPanel(open: boolean) {
@@ -775,13 +779,8 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
       dispatchRightPanel({ type: "close" });
     };
-    if (practiceClosing.current) return;
-    const closing = Symbol();
-    practiceClosing.current = closing;
     const origin = panelTriggerRef.current?.isConnected ? panelTriggerRef.current.getBoundingClientRect() : panelOrigin;
-    void contractPanelToRect(practicePanelRef.current, origin, reducedMotion).then(() => {
-      if (practiceClosing.current !== closing) return;
-      practiceClosing.current = null;
+    contract(practicePanelRef.current, origin, () => {
       finish();
       const trigger = panelTriggerRef.current;
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
@@ -798,7 +797,6 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
     setPanelOrigin(origin ?? null);
     setDismissedObjectKey(null);
     panelLayoutGraceUntil.current = performance.now() + 500;
-    practiceClosing.current = null;
     const shown=taskRevision ?? (coursePreviewEnabled && !attemptId && !advice ? applicationServices.courseRepository.getCourse(courseId)?.revision : undefined);
     showWorkspace({ kind: "practice", courseId, assignmentId, title, ...(shown!==undefined?{revision:shown}:{}), ...(resultId ? { resultId } : {}), ...(attemptId ? { attemptId } : advice?{advice}:{}) });
   }
@@ -921,7 +919,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
   />;
 
   useEffect(() => {
-    if (rightPanel.kind !== "practice" || !practiceCache || practiceClosing.current) return;
+    if (rightPanel.kind !== "practice" || !practiceCache) return;
     const origin = panelTriggerRef.current?.isConnected ? panelTriggerRef.current.getBoundingClientRect() : panelOrigin;
     void expandPanelFromRect(practicePanelRef.current, origin, reducedMotion);
   }, [panelOrigin, practiceCache, reducedMotion, rightPanel.kind]);

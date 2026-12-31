@@ -53,7 +53,7 @@ export function MaterialOutline({ material, activeSegmentId, collapsed, onToggle
     const offset = rows.slice(0, activeRow).reduce((sum, row) => sum + row.height, 0);
     const rowHeight = rows[activeRow].height;
     if (offset < list.scrollTop || offset + rowHeight > list.scrollTop + list.clientHeight) {
-      list.scrollTo({ top: Math.max(0, offset - list.clientHeight / 2 + rowHeight / 2), behavior: "smooth" });
+      list.scrollTo({ top: Math.max(0, offset - list.clientHeight / 2 + rowHeight / 2), behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     }
   }, [activeRow, rows]);
 

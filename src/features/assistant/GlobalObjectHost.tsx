@@ -12,7 +12,7 @@ import { courseEntrySourceForPath, courseEntryState } from "@/features/course/pa
 import { useCourseProjection } from "@/features/course/path/useCourseProjection";
 import type { MockSession } from "@/features/auth/types";
 import { shouldHandleShellEscape } from "@/shared/ui/escapeLayer";
-import { expandPanelFromRect } from "@/shared/ui/panelMorph";
+import { expandPanelFromRect, usePanelContraction } from "@/shared/ui/panelMorph";
 import { ActiveAssistantObjectContext, type ActiveAssistantObject } from "./activeObject";
 import { useAssistantRuntime } from "./AssistantRuntimeContext";
 import type { AssistantObjectTarget } from "./objectTarget";
@@ -35,6 +35,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
   const [panel, setPanel] = useState<RightPanel>(EMPTY_PANEL);
   const [origin, setOrigin] = useState<DOMRect | null>(null);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  const contract = usePanelContraction(panelKey(panel) + location.key, reducedMotion);
   const panelPath = useRef<string | null>(null);
   const savedPanel = useRef<{ path: string; panel: RightPanel } | null>(null);
   const objectPanelRef = useRef<HTMLDivElement>(null);
@@ -52,15 +53,26 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
   function closePanel() {
     savedPanel.current = null;
     setPanel(EMPTY_PANEL);
-    window.requestAnimationFrame(() => {
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    });
+  }
+
+  function dismissPanel() {
+    const finish = () => {
+      closePanel();
+      window.requestAnimationFrame(() => {
+        const focus = trigger?.isConnected && !trigger.closest("[inert]") ? trigger
+          : document.querySelector<HTMLElement>(".course-design-assistant-trigger");
+        focus?.focus({ preventScroll: true });
+      });
+    };
+    // The route already contracts itself before invoking this callback.
+    if (panel.kind === "route") return finish();
+    contract(objectPanelRef.current, origin, finish);
   }
 
   useEffect(() => {
     const handler = (event: Event) => {
-      const detail = (event as CustomEvent<AssistantObjectTarget>).detail;
-      if (detail && typeof detail === "object") openObject(detail);
+      const detail = (event as CustomEvent<{target: AssistantObjectTarget; origin?: DOMRect; trigger?: HTMLElement}>).detail;
+      if (detail?.target) openObject(detail.target, detail.origin, detail.trigger);
     };
     window.addEventListener("eduflow:open-object", handler);
     return () => window.removeEventListener("eduflow:open-object", handler);
@@ -87,15 +99,15 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
     if (panel.kind === "none" || panel.kind === "route") return;
     function onKeyDown(event: KeyboardEvent) {
       if (!shouldHandleShellEscape(event)) return;
-      closePanel();
+      dismissPanel();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [panel.kind]);
+  }, [dismissPanel, panel.kind]);
 
   useEffect(() => {
     if (panel.kind === "none" || panel.kind === "route") return;
-    void expandPanelFromRect(objectPanelRef.current, trigger?.isConnected ? trigger.getBoundingClientRect() : origin, reducedMotion);
+    void expandPanelFromRect(objectPanelRef.current, origin ?? trigger?.getBoundingClientRect(), reducedMotion);
   }, [origin, panel.kind, reducedMotion, trigger]);
 
   const panelMaterial = usePanelMaterial(panel, session.userId);
@@ -164,7 +176,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
       panel={panel}
       session={session}
       messages={assistant.messages}
-      onClose={closePanel}
+      onClose={dismissPanel}
       onOpenCourse={(courseId) => { closePanel(); navigateToCourse(courseId); }}
       onSelectNode={(nodeId) => setPanel({ kind: "knowledge", nodeId })}
       route={panel.kind === "route" && route.projection && route.runtime ? {
@@ -173,7 +185,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
         projection: route.projection,
         decision: route.decision,
         originRect: origin,
-        originElement: trigger,
+        originElement: trigger?.closest("[inert]") ? null : trigger,
         onStart: (action) => openRouteStep(action, panel.courseId)
       } : null}
       practice={panel.kind === "practice" ? {
@@ -182,7 +194,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
           ? {...current,advice}:current),
         assistantSessionId: assistant.activeSessionId ?? undefined,
         onOpenNextStep: openPracticeNext,
-        onClose: closePanel,
+        onClose: dismissPanel,
         surface: { className: "ef-global-object-panel ef-global-practice", ref: objectPanelRef, dataFloatingPanel: true }
       } : null}
       surfaces={{

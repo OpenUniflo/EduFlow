@@ -63,7 +63,7 @@ function WriteResultRow({ data, actions }: { data: { toolName: string; ok: boole
   return <div className={`ef-assistant-write-result${data.ok ? " is-ok" : " is-failed"}`} data-write-result={data.toolName} role="status">
     <span className="ef-assistant-write-result-icon" aria-hidden="true">{data.ok ? <Check size={13} /> : <AlertTriangle size={13} />}</span>
     <span><strong>{data.title}</strong>{data.detail ? <small>{data.detail}</small> : null}</span>
-    {data.card && (!coursePreviewEnabled || data.card.revision) ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => actions.openObject({ kind: "practice", courseId: data.card!.courseId, assignmentId: data.card!.assignmentId, revision:data.card!.revision })}>查看任务</button> : null}
+    {data.card && (!coursePreviewEnabled || data.card.revision) ? <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={event => actions.openObject({ kind: "practice", courseId: data.card!.courseId, assignmentId: data.card!.assignmentId, revision:data.card!.revision }, event.currentTarget.getBoundingClientRect(), event.currentTarget)}>查看任务</button> : null}
   </div>;
 }
 
@@ -74,6 +74,19 @@ export function lastReplyIssue(last: AssistantUIMessage | undefined, sending: bo
   if (last.role !== "assistant") return null;
   if (last.parts?.some((part) => part.type === "data-failed")) return { inline: true, banner: "" };
   return last.parts?.some(hasReplyContent) ? null : { inline: false, banner: ASSISTANT_REPLY_FAILURE };
+}
+
+/** Both surfaces render a persisted failure at its turn. Keep unrelated
+ * account, workflow and loading errors visible outside the timeline. */
+export function replyNotice(messages: AssistantUIMessage[], sending: boolean, error?: string) {
+  const last = messages[messages.length - 1];
+  const question = last?.role === "user" ? last : messages[messages.length - 2];
+  const retryable = question?.role === "user" && !question.metadata?.stopped
+    && (!question.metadata?.messageKind || question.metadata.messageKind === "utterance");
+  const issue = lastReplyIssue(last, sending);
+  const banner = issue?.inline && error === ASSISTANT_REPLY_FAILURE ? "" :
+    error || (retryable ? issue?.banner : "") || "";
+  return { banner, inline: issue?.inline, retryable: retryable && !!issue };
 }
 
 export function AssistantTimeline({ messages, session, actions, sending, showDaySeparators = false, onSuggestion, onRetry }: {
