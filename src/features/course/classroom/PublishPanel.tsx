@@ -26,9 +26,10 @@ export function CaseInput({input,schema,example}:{example?:unknown;input:Practic
   })}</dl>;
 }
 export function TaskBrief({
-  task, showDescription = true,
+  task, showDescription = true, showSubmission = true,
 }: {
   showDescription?: boolean;
+  showSubmission?: boolean;
   task: Pick<
     PracticeTask,
     | "mode" | "description"
@@ -51,7 +52,7 @@ export function TaskBrief({
       {brief.expectedOutput&&<><h3>预期输出</h3><p>{brief.expectedOutput}</p></>}
       <h3>验收标准</h3>
       {brief.criteria.length?<ul>{brief.criteria.map((v,i)=><li key={i}>{v}</li>)}</ul>:<p>由评估者依据任务要求评价</p>}
-      {task.mode==="instruction" ? <p>学生提交文字或链接，教师批阅。</p> : <>
+      {task.mode==="instruction" ? showSubmission && <p>学生提交文字或链接，教师批阅。</p> : <>
       <h3>提交内容</h3>
       <p>{classroomSubmissionLabel(task)}</p>
       {!!task.cases.length && <h3>测试案例 · {task.cases.length} 个</h3>}

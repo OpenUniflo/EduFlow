@@ -1,6 +1,7 @@
 import {IndependentPractice} from "./IndependentPractice";
 import type {PracticeMove} from "../authoring/practiceLinks";
 import { restoreDraft } from "../authoring/restoreDraft";
+import {courseInputScope,discardCourseEditorInputs,restoreCourseEditorInputs,retainCourseEditorInputs} from "../authoring/courseEditorInputs";
 import {editionRelations} from "../authoring/editionDraft";
 import {coursePreviewEnabled} from "@/shared/atlasVisibility";
 import {editCourseMicro} from "../authoring/microEdits";
@@ -67,6 +68,7 @@ function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
       base: CourseRuntimeData;
       state: CourseAuthoringDraftState;
       revision: number;
+      inputScope: ReturnType<typeof courseInputScope>;
     }>(),
     [error, fail] = useState("");
   useEffect(() => {
@@ -87,7 +89,10 @@ function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
           ...d.draft.previewRuntime,...x.draftBase,editionMap:x.draftBase.editionMap,
         } : undefined);
         if(!runtime || runtime.course.id!==courseId)throw Error("没有找到课程。");
-        if(live)load(restoreDraft(runtime,d,coursePreviewEnabled));
+        if(live){
+          const restored=restoreDraft(runtime,d,coursePreviewEnabled);
+          load({...restored,inputScope:courseInputScope(owner,restored.base,restored.revision,d.authority)});
+        }
       })
       .catch((e) => {
         if (live) fail(e.message);
@@ -107,11 +112,12 @@ function OpenCourse({owner,courseId}:{owner:string;courseId:string}){
   );
 }
 function Editor({
-  owner,base,repo,
+  owner,base,repo,inputScope,
   state: initial,
   revision: initialRevision,
 }: {
   owner:string; base: CourseRuntimeData; repo:typeof applicationServices.courseAuthoringDraftRepository;
+  inputScope: ReturnType<typeof courseInputScope>;
   state: CourseAuthoringDraftState;
   revision: number;
 }) {
@@ -124,10 +130,7 @@ function Editor({
   const [resume]=useState(()=>({...memory}))
   const [studentView, setStudentView]=useState<ReturnType<typeof storedView>>(()=>({...memory}))
   const saved=useRef({query:"",panel:"",node:"",task:""})
-  const [info,changeInfo]=useState<{title:string;targetOutcome:string}>()
-  const [buffers,buffer]=useState<Record<string,string>>({})
   const [pendingMicro,setPendingMicro]=useState<CourseAuthoringDraftState["microPaths"]>();
-  const unsaved=!!pendingMicro||!!info||Object.keys(buffers).length>0
   const [leave,leaving]=useState(false)
   const [scopeChoice,chooseScope]=useState<string[]>();
   const [chooseKind,askKind]=useState(false)
@@ -222,6 +225,13 @@ function Editor({
     [runtime, knowledge, draft,base.course.id,base.editionMap],
   );
   const studentMap=useMemo(()=>chapterScope(liveMap,draft.openChapterIds).map,[liveMap,draft.openChapterIds]);
+  const [recovered]=useState(()=>restoreCourseEditorInputs(inputScope,initialRevision,runtime.course,liveMap));
+  const [info,changeInfo]=useState(recovered.info);
+  const [buffers,buffer]=useState(recovered.buffers);
+  const unsaved=!!pendingMicro||!!info||Object.keys(buffers).length>0;
+  useLayoutEffect(()=>{
+    retainCourseEditorInputs(inputScope,revision,runtime.course,{info,buffers});
+  },[inputScope,revision,runtime.course,info,buffers]);
   const map:ClassCourseMap=catalog?base.editionMap! : past ? issued?.map??{title:base.course.title,chapters:[]} : preview ? studentMap : liveMap;
   const nodes = map.chapters.flatMap((c) => c.nodes),
     selected = nodes.find((n) => n.id === node);
@@ -295,7 +305,7 @@ function Editor({
     window.addEventListener("beforeunload",protect);window.addEventListener("pagehide",record)
     return()=>{window.removeEventListener("beforeunload",protect);window.removeEventListener("pagehide",record)}
   },[memory,viewKey,unsaved,busy,preview])
-  function exit(){rememberView(viewKey,memory);navigate(backTo)}
+  function exit(){discardCourseEditorInputs(inputScope);rememberView(viewKey,memory);navigate(backTo)}
   const writing=useRef(false);
   async function commit(next: CourseAuthoringDraftState, undoing = false, move?:PracticeMove) {
     if (busy || writing.current || preview) return;
@@ -549,8 +559,8 @@ function Editor({
   </div>;
   let detail;
   if (panel === "info") detail=<form onSubmit={async e=>{e.preventDefault(); if(await commit({...draft,courseInfo:infoValue})){changeInfo(undefined);setParams(panelParams(params));open("")}}}>
-    <h2>课程信息</h2><label>课程名称<input required maxLength={180} value={infoValue.title} onChange={e=>changeInfo({...infoValue,title:e.target.value})}/></label>
-    <label>课程目标<textarea required value={infoValue.targetOutcome} onChange={e=>changeInfo({...infoValue,targetOutcome:e.target.value})}/></label><button className="cw-primary" disabled={busy||!infoValue.title.trim()||!infoValue.targetOutcome.trim()}>保存</button></form>;
+    <h2>课程信息</h2><label>课程名称<input required readOnly={busy} maxLength={180} value={infoValue.title} onChange={e=>changeInfo({...infoValue,title:e.target.value})}/></label>
+    <label>课程目标<textarea required readOnly={busy} value={infoValue.targetOutcome} onChange={e=>changeInfo({...infoValue,targetOutcome:e.target.value})}/></label><button className="cw-primary" disabled={busy||!infoValue.title.trim()||!infoValue.targetOutcome.trim()}>保存</button></form>;
   if(panel==="recover" && !preview) {
     const candidate=recovery.data;
     detail=<><h2>找回学习点</h2>
@@ -717,7 +727,7 @@ function Editor({
         {(reference || legacy) && <button disabled={busy || unsaved} onClick={checkSource}>
           {legacy?"核对旧版来源":"检查原点更新"}</button>}
         {legacy ? <p>此位置尚未固定来源。请先核对原文，再追加内容或创建副本。</p> :
-        <details key={selected.id+"-content"} open={buffers[node]!==undefined||undefined}><summary>{reference?"编辑本课补充":"编辑学习内容"}</summary><label>{reference?"本课补充":"学习内容"}<textarea value={notes} onChange={e=>{const value=e.target.value;if(value===savedNotes)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
+        <details key={selected.id+"-content"} open={buffers[node]!==undefined||undefined}><summary>{reference?"编辑本课补充":"编辑学习内容"}</summary><label>{reference?"本课补充":"学习内容"}<textarea readOnly={busy} value={notes} onChange={e=>{const value=e.target.value;if(value===savedNotes)dropBuffer(node);else buffer(prev=>({...prev,[node]:value}))}} rows={4}/></label>
         <button disabled={busy || notes===savedNotes} onClick={e=>{const form=e.currentTarget.closest("details");void commit(editPointBodies(draft,{[node]:notes})).then(ok=>{if(ok){dropBuffer(node);form?.removeAttribute("open")}})}}>保存学习内容</button></details>}
         {owned.data?.learningPoints && !preview && draft.addedKnowledgeCandidates.some(c=>c.id===node) && (
           <><label><input type="checkbox" checked={draft.requiredReadings?.includes(node)??false}
@@ -875,7 +885,8 @@ function Editor({
       {error && <p role="alert">{error}</p>}
       <ClassCourseCanvas courseId={base.course.id} memory={memory} back={()=>unsaved?leaving(true):!busy&&exit()} cancelConnection={connecting?()=>connect(""):undefined}
         backLabel={backTo==="/teaching"?"课程列表":"课程创建"} backTo={backTo}
-        map={map} designStatus={busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":publicationLabel(platformPublished,classEdition,revision)}
+        map={map} designStatus={busy?"正在保存…":unsaved?"本页暂存 · 有未保存修改":
+          recovered.conflict && revision===initialRevision?"版本已更新，未套用暂存修改":publicationLabel(platformPublished,classEdition,revision)}
         initialTaskLayer={params.get("view")!=="route" && (panel==="task" || panel==="tasks")}
         edit={
           {

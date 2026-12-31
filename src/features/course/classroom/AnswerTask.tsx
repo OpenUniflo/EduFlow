@@ -1,3 +1,4 @@
+import { AnswerFields } from "./AnswerFields";
 import {PracticeBlock} from "../practice/PracticeGapLinks";
 import {deliveryActions,withdrawDelivery,startDelivery,submitDelivery} from "./practiceCommands";
 import {usePracticeInputs} from "./usePracticeInputs";
@@ -135,10 +136,7 @@ export function AnswerTask({d,owner,close,recheck}:{d:PracticeDelivery;owner:str
         })}>开始作答</button>
       : <form className="cw-card" onSubmit={event=>{event.preventDefault();void act(submit);}}>
         <h2>我的回答</h2>
-        <label>文字说明<textarea data-local-answer rows={7} disabled={busy} maxLength={12000} value={draft.note}
-          onChange={e=>edit({note:e.target.value,link:draft.link})}/></label>
-        <label>作品链接（可选）<input data-local-answer type="url" placeholder="https://" disabled={busy} value={draft.link}
-          onChange={e=>edit({note:draft.note,link:e.target.value})}/></label>
+        <AnswerFields draft={draft} busy={busy} edit={edit}/>
         {coursePreviewEnabled && <div className="ef-practice-work">
           <h3>关联作品（可选）</h3>
           {draft.linkedWork?<div className="ef-practice-linked-work">

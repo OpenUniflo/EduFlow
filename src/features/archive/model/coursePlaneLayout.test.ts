@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { PLANE_CARD_GAP, PLANE_CARD_HEIGHT, PLANE_CARD_WIDTH, PLANE_CHAPTER_GAP, buildPlaneChapterLayout, type PlaneChapterLayout } from "@/features/course/graph/elkCourseLayout";
+import { cachedLayout, PLANE_CARD_GAP, PLANE_CARD_HEIGHT, PLANE_CARD_WIDTH, PLANE_CHAPTER_GAP, buildPlaneChapterLayout, type PlaneChapterLayout } from "@/features/course/graph/elkCourseLayout";
 import { buildDraftPlane, composeCoursePlane } from "./coursePlaneLayout";
+
+it("shares successful layouts and retries a failed dispatch without dropping a newer request", async () => {
+  const cache = new Map<string, Promise<number>>();
+  const key = "course:edition";
+  const failed = cachedLayout(cache, key, () => Promise.reject(new Error("dispatch")));
+  expect(cachedLayout(cache, key, async () => 1)).toBe(failed);
+  await expect(failed).rejects.toThrow("dispatch");
+  const retried = cachedLayout(cache, key, async () => 2);
+  await expect(retried).resolves.toBe(2);
+  expect(cachedLayout(cache, key, async () => 3)).toBe(retried);
+  cache.clear();
+  const stale = cachedLayout(cache, key, () => Promise.reject(new Error("stale")));
+  cache.clear();
+  const latest = cachedLayout(cache, key, async () => 4);
+  await expect(stale).rejects.toThrow("stale");
+  expect(cache.get(key)).toBe(latest);
+});
 
 function local(chapterId: string, rows: number, columns = 1): PlaneChapterLayout {
   const nodes: PlaneChapterLayout["nodes"] = [];

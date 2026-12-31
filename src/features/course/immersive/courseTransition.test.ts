@@ -32,8 +32,8 @@ describe("course scene transition geometry", () => {
 
   it("restores the exact Archive course-plane camera after the course", () => {
     expect(readArchiveCourseView("course-a")).toBeNull();
-    rememberArchiveCourseView("course-a", { position: [12, 34, 560], target: [1, 2, 0] });
-    expect(readArchiveCourseView("course-a")).toEqual({ position: [12, 34, 560], target: [1, 2, 0] });
+    rememberArchiveCourseView("course-a", { referenceDistance: 680, position: [12, 34, 560], target: [1, 2, 0] });
+    expect(readArchiveCourseView("course-a")).toEqual({ referenceDistance: 680, position: [12, 34, 560], target: [1, 2, 0] });
     clearArchiveCourseView("course-a");
     expect(readArchiveCourseView("course-a")).toBeNull();
   });

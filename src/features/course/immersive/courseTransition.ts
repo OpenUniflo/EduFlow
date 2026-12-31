@@ -97,6 +97,7 @@ export function clearCourseEnterSnapshot(courseId: string) {
 
 /** Camera of the Archive course plane, restored when leaving the course. */
 export type ArchiveCourseView = {
+  referenceDistance: number;
   position: [number, number, number];
   target: [number, number, number];
 };

@@ -2091,7 +2091,7 @@ export function TiltedCourseStage({
         card.element.dataset.selected = node.selected ? "true" : "false";
         const nodeStatus = node.statusLine ?? node.meta ?? "";
         card.element.title = node.title;
-        card.element.setAttribute("aria-label", [node.title, nodeStatus].filter(Boolean).join(" · "));
+        card.element.setAttribute("aria-label", node.ariaLabel ?? [node.title, nodeStatus].filter(Boolean).join(" · "));
         card.element.className = cardClass(node);
         // Re-apply the continuous state classes after the class list refresh.
         card.element.classList.toggle("is-pill", card.angle.pill > 0.02);

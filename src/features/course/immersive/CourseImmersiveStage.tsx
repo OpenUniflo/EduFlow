@@ -22,6 +22,8 @@ export type StageNode = {
   id: string;
   kind: "knowledge" | "assignment" | "chapter" | "chapter-empty" | "capability" | "route" | "route-chapter";
   title: string;
+  /** The same card can occur in several lessons with distinct navigation targets. */
+  ariaLabel?: string;
   x: number;
   y: number;
   z: number;

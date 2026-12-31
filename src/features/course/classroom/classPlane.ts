@@ -1,5 +1,6 @@
 import {
   buildPlaneChapterLayout,
+  cachedLayout,
   PLANE_CARD_HEIGHT,
   PLANE_CARD_GAP,
   PLANE_CHAPTER_HEADER,
@@ -95,14 +96,5 @@ export function routeClassEdges({points,frames}:{
 const planes = new Map<string, ReturnType<typeof layout>>();
 export function classPlane(courseId: string, structure: string) {
   const key = courseId + ":" + structure;
-  let pending = planes.get(key);
-  if (!pending) {
-    pending = layout(JSON.parse(structure) as Structure);
-    if (planes.size >= 24) planes.delete(planes.keys().next().value!);
-    planes.set(key, pending);
-    pending.catch(() => {
-      if (planes.get(key) === pending) planes.delete(key);
-    });
-  }
-  return pending;
+  return cachedLayout(planes, key, () => layout(JSON.parse(structure) as Structure), 24);
 }

@@ -235,17 +235,29 @@ export async function buildPlaneChapterLayout(input: {
   };
 }
 
+/** Share in-flight layout work, but never replay a failed attempt on retry. */
+export function cachedLayout<T>(cache: Map<string, Promise<T>>, key: string, compute: () => Promise<T>, limit = Infinity) {
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const pending = compute();
+  if (cache.size >= limit) cache.delete(cache.keys().next().value!);
+  cache.set(key, pending);
+  pending.catch(() => {
+    // An invalidation or eviction may already have installed a newer request.
+    if (cache.get(key) === pending) cache.delete(key);
+  });
+  return pending;
+}
+
 const planeBasisPromises = new Map<string, Promise<PlaneChapterLayout[]>>();
 
 export function getCoursePlaneBasis(graphData: CourseGraphData) {
   const key = `${getCourseLayoutCacheKey(graphData.courseId, graphData.revision)}:plane`;
-  const current = planeBasisPromises.get(key) ?? Promise.all(graphData.chapters.map((chapter) => buildPlaneChapterLayout({
+  return cachedLayout(planeBasisPromises, key, () => Promise.all(graphData.chapters.map((chapter) => buildPlaneChapterLayout({
     chapterId: chapter.id,
     nodes: graphData.knowledgeNodes.filter((node) => node.chapterId === chapter.id),
     edges: graphData.knowledgeEdges
-  })));
-  planeBasisPromises.set(key, current);
-  return current;
+  }))));
 }
 
 const elk = new ELK();
@@ -390,9 +402,7 @@ async function buildCourseLayoutBasis(graphData: CourseGraphData): Promise<Cours
 
 export function getCourseLayoutBasis(graphData: CourseGraphData) {
   const key = getCourseLayoutCacheKey(graphData.courseId, graphData.revision);
-  const current = basisPromises.get(key) ?? buildCourseLayoutBasis(graphData);
-  basisPromises.set(key, current);
-  return current;
+  return cachedLayout(basisPromises, key, () => buildCourseLayoutBasis(graphData));
 }
 
 export function clearCourseLayoutCache(courseId?: string) {

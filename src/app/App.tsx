@@ -25,6 +25,7 @@ import { MicroLearningExperience } from "@/features/learning/micro/MicroLearning
 import { retireLegacyWorkflowStorage } from "@/features/workflow/editor/v2/retireLegacyStorage";
 import type { WorkflowEditorFocus } from "@/features/workflow/domain/v2/types";
 import { supabaseClient } from "@/shared/api/supabaseClient";
+import { clearCourseEditorInputs } from "@/features/course/authoring/courseEditorInputs";
 import { bindSessionView, sessionForView, sessionViewOwner } from "@/shared/api/sessionView";
 import type { User } from "@supabase/supabase-js";
 import { resolveLegacyRoute } from "@/app/legacyRoutes";
@@ -156,7 +157,20 @@ function accountSession(user: User, profile: Awaited<ReturnType<typeof hydrateAp
   return { userId: user.id, name, email: user.email ?? "", role: profile.role, capabilities: profile.capabilities, createdAt: user.created_at, emailVerified: Boolean(user.email_confirmed_at) };
 }
 
+const PracticePreview = lazy(() => import("@/features/course/classroom/PracticePreview"));
+
 export default function App() {
+  const sample = useMatch("/preview/practice");
+  // The sandbox never mounts the signed-in app or hydrates a live course.
+  if (coursePreviewEnabled && !browserFirstRelease && sample && applicationServices.preview) {
+    return <Suspense fallback={<main className="ef-connection" role="status">正在打开实践预览…</main>}>
+      <PracticePreview task={applicationServices.preview.practiceTask} />
+    </Suspense>;
+  }
+  return <Application />;
+}
+
+function Application() {
   const navigate = useNavigate();
   const location = useLocation();
   const routeWorkflowId = useMatch("/works/:id")?.params.id;
@@ -180,6 +194,7 @@ export default function App() {
   });
   const [globalResources, setGlobalResources] = useState<GlobalResources | null>(null);
   function resetAccount() {
+    clearCourseEditorInputs();
     bindSessionView(null);
     clearBrowserToolCredentials();
     resetAuthenticatedApplicationServices();
@@ -219,6 +234,7 @@ export default function App() {
           return;
         }
         bindSessionView(authSession?.user.id ?? null);
+        clearCourseEditorInputs(authSession?.user.id);
         // API requests carry the current Supabase session. Load the catalog
         // once under that identity so private paths never enter a guest cache.
         if (!authSession) {

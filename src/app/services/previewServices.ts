@@ -1,3 +1,5 @@
+import { samplePracticeTask } from "@/demo/preview/course/samplePracticeTask";
+import type { PracticeTask } from "@/features/course/classroom/model";
 import type { PeopleRepository } from "@/features/profile/people/PeopleRepository";
 import type { CourseSocialRepository } from "@/features/course/immersive/courseSocial";
 import { PreviewPeopleRepository } from "@/demo/preview/people/PreviewPeopleRepository";
@@ -19,6 +21,7 @@ import { sampleAdminUsers } from "@/demo/preview/admin/sampleAdminUsers";
 export type ApplicationPreviewServices = {
   peopleRepository: PeopleRepository;
   courseSocialRepository: CourseSocialRepository;
+  practiceTask: PracticeTask;
   /** Synthetic, read-only version history for the Works card menu preview. */
   workflowVersions: readonly WorkflowVersionPreview[];
   /** Synthetic N12 assistant proposal; the editor renders it read-only. */
@@ -37,6 +40,7 @@ export function createPreviewApplicationServices(): ApplicationPreviewServices {
   return {
     peopleRepository: people,
     courseSocialRepository: courseSocial,
+    practiceTask: samplePracticeTask,
     workflowVersions: sampleWorkflowVersions,
     assistantProposal: sampleWorkflowAssistantProposal,
     settings: sampleSettingsPreview,

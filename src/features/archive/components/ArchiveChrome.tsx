@@ -28,7 +28,7 @@ const COURSE_STATE_LABEL: Record<ArchiveCourse["state"], string> = {
 
 export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
   courses: readonly ArchiveCourse[];
-  onFocusCourse(courseId: string): void;
+  onFocusCourse(courseId: string, event: React.MouseEvent<HTMLButtonElement>): void;
   onOpenCourse(courseId: string, origin?: DOMRect): void;
 }) {
   return <>
@@ -43,7 +43,7 @@ export function ArchiveCourseRows({ courses, onFocusCourse, onOpenCourse }: {
         return (
         <Fragment key={course.id}>
         <div className="ef-archive-course-mini-row">
-          <button type="button" className="ef-archive-course-mini-main" onClick={() => onFocusCourse(course.id)}
+          <button type="button" className="ef-archive-course-mini-main" onClick={event => onFocusCourse(course.id, event)}
             aria-label={focusLabel} title={focusLabel}>
             <b>{course.title}</b>
             <small>{source}</small>
@@ -68,7 +68,7 @@ export function ArchiveCourseMini({ model, anchor, onClose, onFocusCourse, onOpe
   model: ArchiveModel;
   anchor: PopoverAnchor;
   onClose(): void;
-  onFocusCourse(courseId: string): void;
+  onFocusCourse(courseId: string, event: React.MouseEvent<HTMLButtonElement>): void;
   onOpenCourse(courseId: string): void;
 }) {
   const panelRef = useRef<HTMLElement>(null);

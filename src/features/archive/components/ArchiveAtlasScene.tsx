@@ -27,9 +27,24 @@ import { selectionXraySegments } from "@/shared/scene/xray";
 import { courseColorVar, courseToneForStatus } from "@/shared/scene/coursePalette";
 import type { PlaneChapter } from "../model/coursePlaneLayout";
 import { coursePlaneScale, coursePlaneTarget } from "../model/courseFit";
-import { atlasLevelCameraDistance, type AtlasMapLevel } from "../model/atlasLevelZoom";
+import { atlasLevelCameraDistance, atlasLevelLimits, type AtlasMapLevel } from "../model/atlasLevelZoom";
 import type { PlaneDependencyRoute } from "../model/coursePlaneDependencies";
 import type { CourseEnterSnapshot, ArchiveCourseView } from "@/features/course/immersive/courseTransition";
+
+function centroidOf(indices: readonly number[], currentPositions: Float32Array, alpha: Float32Array) {
+  if (!indices.length) return { x: 0, y: 0, z: 0, spread: 0, alpha: 0 };
+  let x = 0, y = 0, z = 0, alphaSum = 0;
+  indices.forEach((index) => {
+    x += currentPositions[index * 3]; y += currentPositions[index * 3 + 1]; z += currentPositions[index * 3 + 2];
+    alphaSum += alpha[index];
+  });
+  x /= indices.length; y /= indices.length; z /= indices.length;
+  let spread = 0;
+  indices.forEach((index) => {
+    spread += (currentPositions[index * 3] - x) ** 2 + (currentPositions[index * 3 + 1] - y) ** 2 + (currentPositions[index * 3 + 2] - z) ** 2;
+  });
+  return { x, y, z, spread: Math.sqrt(spread / indices.length), alpha: alphaSum / indices.length };
+}
 
 export type ScenePerson = { id: string; name: string; accent: string; nodeIds: ReadonlySet<string> };
 export type SceneMode = "default" | "person" | "course" | "draft";
@@ -254,6 +269,9 @@ export default function ArchiveAtlasScene({
   onResize,
   ref
 }: ArchiveAtlasSceneProps) {
+  const worldRadius = useMemo(() => Math.max(120, ...Object.values(basePositions).map(
+    (position) => Math.hypot(position.x, position.y, position.z)
+  )), [basePositions]);
   const containerRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const labelLinesRef = useRef<SVGSVGElement>(null);
@@ -602,7 +620,7 @@ export default function ArchiveAtlasScene({
     }));
     const height = engine.renderer.domElement.clientHeight || 1;
     const coursePlane = propsRef.current.mode === "course" || propsRef.current.mode === "draft";
-    const limits = sceneCameraLimits(coursePlane
+    const bounds = sceneCameraLimits(coursePlane
       ? {
           contentRadius: contentRadius(allPoints),
           viewportHeight: height,
@@ -617,6 +635,7 @@ export default function ArchiveAtlasScene({
           adjacentSpacing: medianNearestNeighbourDistance(points),
           nearSpacingPx: 230
         });
+    const limits = coursePlane ? bounds : atlasLevelLimits(bounds, worldRadius);
     const limitsRef = engine as unknown as { minDistance?: number; maxDistance?: number; fitDistance?: number };
     limitsRef.minDistance = limits.minDistance;
     limitsRef.maxDistance = limits.maxDistance;
@@ -797,6 +816,7 @@ export default function ArchiveAtlasScene({
       const engine = engineRef.current;
       if (!engine) return null;
       return {
+        referenceDistance: referenceDistanceRef.current,
         position: engine.camera.position.toArray() as [number, number, number],
         target: engine.controls.target.toArray() as [number, number, number]
       };
@@ -804,6 +824,7 @@ export default function ArchiveAtlasScene({
     applyCourseView(view, animated = true) {
       const engine = engineRef.current;
       if (!engine) return;
+      referenceDistanceRef.current = view.referenceDistance;
       animateCamera(
         new THREE.Vector3(...view.position),
         new THREE.Vector3(...view.target),
@@ -825,14 +846,51 @@ export default function ArchiveAtlasScene({
       if (!engine) return;
       planeLabelsApiRef.current?.freeze();
       planeLabelsApiRef.current?.thaw(420);
-      const worldRadius = Math.max(120, ...Object.values(basePositions).map((position) => Math.hypot(position.x, position.y, position.z)));
       const direction = engine.camera.position.clone().sub(engine.controls.target);
       const distance = atlasLevelCameraDistance(level, worldRadius, {
         min: engine.controls.minDistance,
         max: engine.controls.maxDistance
       });
       const target = engine.controls.target.clone();
-      animateCamera(target.clone().add(direction.setLength(distance)), target, 420);
+      direction.setLength(distance);
+      // A sparse map's centre may be empty. Keep the user's current aim if
+      // a label fits, otherwise pan to the closest real subject in this layer.
+      const props = propsRef.current;
+      const aim = engine.controls.target;
+      const probe = engine.camera.clone();
+      probe.position.copy(target).add(direction);
+      probe.updateMatrixWorld();
+      let closest = Infinity;
+      const projected = new THREE.Vector3();
+      function consider(point: { x: number; y: number; z: number }) {
+        projected.set(point.x, point.y, point.z).project(probe);
+        const score = Math.max(Math.abs(projected.x), Math.abs(projected.y)) + (Math.abs(projected.z) > 1 ? 2 : 0);
+        if (score < closest) {
+          closest = score;
+          if (score < 0.72) target.copy(aim);
+          else target.set(point.x, point.y, point.z);
+        }
+      }
+      if (level === 0) {
+        const centre = centroidOf([...engine.nodeIndex.values()], engine.target, engine.alpha);
+        target.set(centre.x, centre.y, centre.z);
+      } else if (level === 1) {
+        // Isolated nodes have no topic. The domain labels remain visible
+        // at this distance and provide orientation without inventing groups.
+        const topics = engine.communityGroups.filter(group => group.indices.length > 1);
+        for (const group of topics.length ? topics : engine.domainGroups) {
+          consider(centroidOf(group.indices, engine.target, engine.alpha));
+          if (closest < 0.72) break;
+        }
+      } else {
+        const core = props.mode === "person" && props.people.length ? new Set(personPlanRef.current.coreNodeIds) : null;
+        for (const [id, index] of engine.nodeIndex) {
+          if (core?.size && !core.has(id) && !bridgeNodeIndicesRef.current.has(index) && props.selectedId !== id) continue;
+          if (engine.alpha[index] >= 0.3) consider(getPosition(index));
+          if (closest < 0.72) break;
+        }
+      }
+      animateCamera(target.clone().add(direction), target, 420);
     },
     fitAll(options = {}) {
       fitBoundsOf(Array.from({ length: propsRef.current.nodes.length }, (_, index) => index), { padding: options.padding ?? 1.08, inset: options.insets, useTarget: true });
@@ -1707,7 +1765,6 @@ export default function ArchiveAtlasScene({
       }
 
       const distanceToTarget = camera.position.distanceTo(controls.target);
-      const worldRadius = Math.max(120, ...Object.values(basePositions).map((position) => Math.hypot(position.x, position.y, position.z)));
       const far = smoothStep(worldRadius * 1.55, worldRadius * 2.35, distanceToTarget);
       const near = 1 - smoothStep(worldRadius * 0.72, worldRadius * 1.2, distanceToTarget);
       const mid = Math.max(0, Math.min(1, 1 - far - near));
@@ -2092,21 +2149,6 @@ export default function ArchiveAtlasScene({
       cssRenderer.render(cssScene, camera);
     };
     frameHandle = requestAnimationFrame(frame);
-
-    function centroidOf(indices: readonly number[], currentPositions: Float32Array, alpha: Float32Array) {
-      if (!indices.length) return { x: 0, y: 0, z: 0, spread: 0, alpha: 0 };
-      let x = 0, y = 0, z = 0, alphaSum = 0;
-      indices.forEach((index) => {
-        x += currentPositions[index * 3]; y += currentPositions[index * 3 + 1]; z += currentPositions[index * 3 + 2];
-        alphaSum += alpha[index];
-      });
-      x /= indices.length; y /= indices.length; z /= indices.length;
-      let spread = 0;
-      indices.forEach((index) => {
-        spread += (currentPositions[index * 3] - x) ** 2 + (currentPositions[index * 3 + 1] - y) ** 2 + (currentPositions[index * 3 + 2] - z) ** 2;
-      });
-      return { x, y, z, spread: Math.sqrt(spread / indices.length), alpha: alphaSum / indices.length };
-    }
 
     function updateLineGeometry(geometry: LineSegmentsGeometry, values: number[]) {
       if (values.length < 6) return;

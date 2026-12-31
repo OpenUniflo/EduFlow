@@ -5,6 +5,7 @@ import {platformNextPractice} from "@/features/course/path/platformNextPractice"
 import {useCourseInspections} from "@/features/course/path/useCourseInspections";
 import {courseMicroAsset} from "@/features/course/requiredMicro";
 import { showSocialPreview } from "@/shared/browser/socialPreview";
+import { isRepeatPress } from "@/shared/ui/useActivationGuard";
 import { Button } from "@/shared/ui/Button";
 import { useClassData } from "@/features/course/classroom/client";
 import { classroomCourseRuntime, classroomCourseState } from "@/features/course/classroom/courseCatalog";
@@ -365,6 +366,9 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+  // Closing search exposes the canvas under the pressed row. Suppress only
+  // the follow-up at that spot, before the canvas starts a second gesture.
+  const searchPress = useRef<{ x: number; y: number; at: number } | null>(null);
   const mapRoot = useRef<HTMLElement>(null);
   const leftInset = !compactMap && personPanelOpen ? (searchOpen ? 386 : personPanelCollapsed || assistantOpen ? 156 : 360) : 0;
 
@@ -867,7 +871,14 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
   const canRenderMap = hasWebGL2();
 
   return (
-    <main ref={mapRoot} className="ef-archive" data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
+    <main ref={mapRoot} onPointerDownCapture={event => {
+      if (!searchPress.current) return;
+      if (event.button === 0 && event.target instanceof HTMLCanvasElement && isRepeatPress(searchPress.current, event)) {
+        event.stopPropagation();
+        return;
+      }
+      searchPress.current = null;
+    }} className="ef-archive" data-boundary={error ? "error" : !session ? "guest" : hasHistory ? "ready" : "empty"} data-focus={focusedCourse ? "course" : assistantDraft ? "draft" : selectedPeopleIds.length ? "person" : "default"} data-layout-ms={personLayout ? "ready" : undefined}>
       {canRenderMap ? <Suspense fallback={<div className="ef-atlas-loading">正在生成地图…</div>}>
         <ArchiveAtlasScene
           ref={sceneRef}
@@ -971,7 +982,10 @@ export function ArchivePage({ session, onRetry }: { session: MockSession | null;
           }}
           onClose={closeSearch}
           onSelectNode={(id) => { selectNode(id); focusNodeCamera(id); }}
-          onFocusCourse={focusCourse}
+          onFocusCourse={(id, event) => {
+            searchPress.current = event.detail ? {x: event.clientX, y: event.clientY, at: event.timeStamp} : null;
+            focusCourse(id);
+          }}
           onOpenCourse={openCourse}
           onSelectPerson={(person) => { closeSearch(); handlePersonSelect(person); }}
           onAskAssistant={(goal) => { closeSearch(); handleAssistantOpenChange(true); setSeedGoal({ key: `${Date.now()}`, goal }); }}

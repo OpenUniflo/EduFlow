@@ -11,6 +11,16 @@ const LEVEL_RADIUS_FACTOR: Record<AtlasMapLevel, number> = {
   2: 0.72
 };
 
+/** Sparse maps can reach the spacing limit before the Knowledge layer appears. */
+export function atlasLevelLimits<T extends { minDistance: number; maxDistance: number }>(limits: T, worldRadius: number) {
+  const radius = Math.max(1, worldRadius);
+  return {
+    ...limits,
+    minDistance: Math.min(limits.minDistance, radius * LEVEL_RADIUS_FACTOR[2]),
+    maxDistance: Math.max(limits.maxDistance, radius * LEVEL_RADIUS_FACTOR[0])
+  };
+}
+
 export function atlasLevelCameraDistance(level: AtlasMapLevel, worldRadius: number, limits: { min: number; max: number }) {
   const radius = Math.max(1, worldRadius);
   const distance = radius * LEVEL_RADIUS_FACTOR[level];

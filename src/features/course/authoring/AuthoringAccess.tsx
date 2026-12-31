@@ -1,4 +1,5 @@
 import {ModalDialog} from "@/shared/ui/ModalDialog";
+import {Button} from "@/shared/ui/Button";
 import {createContext,useContext,useLayoutEffect,useState,type ReactNode} from "react";
 import {apiRequest,ApiRequestError} from "@/shared/api/apiClient";
 import {observeClasswork} from "../classroom/client";
@@ -170,7 +171,7 @@ function ScopedEditor({actor,courseId,children,preview}:{
   const [scope]=useState(()=>createScope(actor,courseId,display));
   const lost=closed(state);
   useLayoutEffect(()=>lost?undefined:scope.watch(),[scope,lost]);
-  if(lost)return <AuthoringClosed roleLost={state==="role"}/>;
+  if(lost)return <AuthoringClosed roleLost={state==="role"} recheck/>;
   const blocked=state==="offline" || (state==="archived" && !preview);
   return <context.Provider value={scope}>
     {state==="changed" && <p className="cw-author-warning" role="alert">课程或草稿已在其他窗口更新。本页保留了你的修改，请核对后重新打开。</p>}
@@ -179,10 +180,15 @@ function ScopedEditor({actor,courseId,children,preview}:{
   </context.Provider>;
 }
 
-export function AuthoringClosed({roleLost}:{roleLost:boolean}){
-  return <main className="cw-page">
-    <p role="alert">{roleLost?"你已没有课程管理权限，请返回首页。":"当前已无权编辑此课程，请返回教学管理。"}</p>
-    <a href={roleLost?"/":"/teaching"}>{roleLost?"返回首页":"返回教学管理"}</a>
+export function AuthoringClosed({roleLost,recheck=false}:{roleLost:boolean;recheck?:boolean}){
+  return <main className="cw-page cw-course-loading">
+    <section>
+      <p role="alert">{roleLost?"你已没有课程管理权限，请返回首页。":"当前已无权编辑此课程，请返回教学管理。"}</p>
+      <div className="cw-row">
+        <a className="cw-back" href={roleLost?"/":"/teaching"}>{roleLost?"返回首页":"返回教学管理"}</a>
+        {recheck && <Button variant="primary" onClick={()=>window.location.reload()}>重新核对权限</Button>}
+      </div>
+    </section>
   </main>;
 }
 

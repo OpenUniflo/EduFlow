@@ -1180,22 +1180,25 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
   const eligibilityReason=placement && !pointTitle && runtime.course.lifecycle==="published"
     ? "任务关联的学习点不可用，请联系教师修复。"
     : eligibility?.reason;
+  // A blocked legacy link can still show the brief and previous attempts.
+  // Optionality, ownership and lack of a class are not submission permissions.
+  const prerequisitesOnly = !actionRunId && !result && !requestedAttemptId && blocked;
   const requirements = <div className="ef-practice-requirements">
-    <ObjectShellSection icon={<FileText size={15} />} title="要求" description={placement ? "仅实践 · 不考核知识掌握" : `${coverages.length} 个关联学习点`} actions={<Pill tone={checklistCounts.attached === checklistCounts.total ? "ok" : "quiet"}>{checklistCounts.attached} / {checklistCounts.total} 已提供</Pill>}>
+    <ObjectShellSection icon={<FileText size={15} />} title="要求" description={placement ? "仅实践 · 不考核知识掌握" : `${coverages.length} 个关联学习点`} actions={!prerequisitesOnly && <Pill tone={checklistCounts.attached === checklistCounts.total ? "ok" : "quiet"}>{checklistCounts.attached} / {checklistCounts.total} 已提供</Pill>}>
       <p className="ef-practice-goal">{brief.description}</p>
-      <div className="ef-practice-deliverables" aria-label="交付物检查清单">
+      {!prerequisitesOnly && <div className="ef-practice-deliverables" aria-label="交付物检查清单">
         {checklist.map((item) => <div key={item.id} className={`ef-practice-deliverable ${item.done ? "is-done" : ""} ${item.required ? "" : "is-optional"}`}>
           <span className="ef-practice-deliverable-check" aria-hidden="true">{item.done ? <Check size={12} /> : null}</span>
           <span className="ef-practice-deliverable-copy"><b>{item.label}</b><small>{item.detail}</small></span>
           <span className="ef-practice-deliverable-state">{item.done ? "已提供" : item.required ? compatibility === "workflow" ? "必需" : "至少一项" : "可选"}</span>
         </div>)}
-      </div>
+      </div>}
       {brief.requirements.length ? <details className="ef-practice-req-more"><summary>任务要求 · {brief.requirements.length} 条</summary><ul>{brief.requirements.map((item) => <li key={item}>{item}</li>)}</ul></details> : null}
       <div className="ef-practice-score-line"><span>验收标准 {displayAcceptanceCriteria.length || 1} 项</span>{learnerExpectedOutput ? <><span aria-hidden="true">·</span><span>预期输出 {learnerExpectedOutput}</span></> : null}</div>
     </ObjectShellSection>
     <details className="ef-practice-details" open={detailsOpen} onToggle={(event) => setDetailsOpen((event.currentTarget as HTMLDetailsElement).open)}>
       <summary><ChevronDown size={14} aria-hidden="true" />详情</summary>
-      <p>{browserAI ? "这次提交由老师审查。" : aiAvailable ? "可交给老师验收，也可交给 AI 评估者逐条核对；两种结果的效力相同。" : "本次实践任务由老师验收；当前提交类型或验收标准不支持 AI 评估者。"}</p>
+      {!prerequisitesOnly && <p>{browserAI ? "这次提交由老师审查。" : aiAvailable ? "可交给老师验收，也可交给 AI 评估者逐条核对；两种结果的效力相同。" : "本次实践任务由老师验收；当前提交类型或验收标准不支持 AI 评估者。"}</p>}
       {chapter ? <p>课程章节：{chapter.title}</p> : null}
       <dl className="ef-practice-facts">
         {learnerExpectedOutput ? <div><dt>预期输出</dt><dd>{learnerExpectedOutput}</dd></div> : null}
@@ -1400,7 +1403,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
   </ObjectShellSection> : null;
 
   const requirementsBlock = <details className="ef-practice-requirements-details" open>
-    <summary>要求与交付 <span>先看清要交什么，再开始写</span></summary>
+    <summary>{prerequisitesOnly ? "任务要求" : <>要求与交付 <span>先看清要交什么，再开始写</span></>}</summary>
     {requirements}
   </details>;
   const total=historySummary.totalSubmissions+earlierCounts.total;
@@ -1425,6 +1428,8 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     <p className="ef-practice-note">撤回后这次提交会保留在记录里，但不再计入完成、评价或掌握度。</p>
   </ObjectShellSection> : null;
 
+  const showDraft = !prerequisitesOnly || draft !== emptyDraft || earlier.length > 0 ||
+    revisionBase || conflict || error || storageError;
   const draftBody = <div className="ef-practice-draft">
     {eligibilityNotice}
     {historySection}
@@ -1432,7 +1437,7 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     {repeatNotice && <p role="status" className="ef-practice-note">{repeatNotice}</p>}
     {revisionView}
     {size === "panel" ? requirementsBlock : null}
-    {blocked ? <fieldset disabled className="ef-practice-draft-fieldset">{draftSection}</fieldset> : draftSection}
+    {showDraft && (blocked ? <fieldset disabled className="ef-practice-draft-fieldset">{draftSection}</fieldset> : draftSection)}
   </div>;
 
   const disabledBody = <div className="ef-practice-disabled" role="status">
@@ -1608,7 +1613,11 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
     <p role="alert">找不到这份提交或已无查看权限。</p>:<PracticeSkeleton/>;
   else switch (viewState) {
     case "disabled": body = disabledBody; break;
-    case "workflow": body = resultLoaded ? workflowBody : <PracticeSkeleton />; break;
+    case "workflow":
+      body = !resultLoaded ? <PracticeSkeleton /> : prerequisitesOnly
+        ? <>{eligibilityNotice}{historySection}{size === "panel" && requirementsBlock}</>
+        : workflowBody;
+      break;
     case "result": body = resultLoaded ? resultBody : <PracticeSkeleton />; break;
     case "confirm": body = draftBody; break;
     default: body = !resultLoaded || loadedDraftKey !== draftKey || awaitingRepeat ? <PracticeSkeleton /> : draftBody;
@@ -1626,6 +1635,9 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
       <Button variant="primary" size="32" onClick={()=>navigate(practiceDestination({kind:"platform",courseId,assignmentId})+
         (actionRunId?"?actionRunId="+encodeURIComponent(actionRunId):""))}>返回任务</Button></div></div>;
     if (viewState === "disabled") return <div className="ef-practice-footer"><span>只读 · 不会保存</span><div><Button variant="secondary" onClick={onReturn ?? (() => navigate(`/courses/${encodeURIComponent(courseId)}`))}>返回课程</Button></div></div>;
+    if (prerequisitesOnly) return <div className="ef-practice-footer"><span>暂不可开始</span>
+      <div>{panelExpand}<Button variant="primary" size="32" onClick={returnToLearning}><ArrowLeft size={14} />{returnLabel || "返回课程"}</Button></div>
+    </div>;
     if (viewState === "workflow") return <div className="ef-practice-footer"><span>老师验收</span><div><Button variant="secondary" onClick={returnToLearning}>返回课程</Button><Button variant="primary" disabled={!ready || !resultLoaded || Boolean(resultError) || !eligibility?.canStart || submitting} onClick={event => void previewSubmission(event.currentTarget)}>提交冻结版本</Button></div></div>;
     if (viewState === "result") {
       const actions = practiceResultActions(resultView?.tone ?? "pending");
@@ -1661,13 +1673,13 @@ function PracticeEditor({ runtime, session, courseId, assignmentId, revision: re
   const completion=!actionRunId && !runtime.course.classScoped && runtime.course.courseType!=="personal"
     ? practiceState?.unverifiedStart ? "旧任务是否开始待核对，请重新开始这项实践。" : unverified ? "完成依据待核对，请联系教师确认" : assignmentStatus==="completed" ? "历史完成记录" : completionLabel(rule)
     : undefined;
-  const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""} · 约 {assignment.estimatedMinutes ?? 25} 分钟{completion && ` · ${completion}`}</span>;
+  const context = <span>{courseTitle}{chapter ? ` · ${chapter.title}` : ""} · 约 {assignment.estimatedMinutes ?? 25} 分钟{!prerequisitesOnly && completion && ` · ${completion}`}</span>;
 
   if (size === "immersive") {
     const centerStage = viewState === "workflow" || viewState === "disabled" || (blocked && viewState === "draft");
     return <main className="ef-practice-page">
       <EduFlowAssistant contextLabel={assignment.title} context={assistantContext}/>
-      <ObjectShell size="immersive" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} overlay={overlay} stage={<div className={centerStage ? "ef-practice-stage-group is-centered" : "ef-practice-stage-group"}>{body}{resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}</div>} inspector={<>{requirements}{result ? <div className="ef-practice-evaluator-readonly"><span>评估者</span><strong>{evaluatorLabel}</strong></div> : evaluatorSection("inspector")}</>} inspectorTitle="任务与评估" footer={footer} />
+      <ObjectShell size="immersive" className="ef-practice-shell" title={assignment.title} kicker={kicker} context={context} icon={<Wrench size={17} />} badge={<Pill tone={identityStatus.tone} dot>{identityStatus.label}</Pill>} tools={tools} overlay={overlay} stage={<div className={centerStage ? "ef-practice-stage-group is-centered" : "ef-practice-stage-group"}>{body}{resultError ? <p className="ef-practice-error" role="alert">{resultError}</p> : null}</div>} inspector={<>{requirements}{result ? <div className="ef-practice-evaluator-readonly"><span>评估者</span><strong>{evaluatorLabel}</strong></div> : !prerequisitesOnly && evaluatorSection("inspector")}</>} inspectorTitle={prerequisitesOnly ? "任务说明" : "任务与评估"} footer={footer} />
       {createOpen && <CreateAnswerWork close={()=>setCreateOpen(false)} choose={pickWork} fail={setError}/>}
     </main>;
   }

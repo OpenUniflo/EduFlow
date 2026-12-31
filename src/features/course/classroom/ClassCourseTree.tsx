@@ -1,4 +1,5 @@
 import { hasWebGL2 } from "@/shared/browser/webgl";
+import { chapterNumberLabel } from "@/shared/learning/chapterNumbering";
 import { pointLabel, practiceLabel } from "./labels";
 import type { StudentPractice } from "./studentPractice";
 import { cameraForViewport, type EditorView } from "./editorView";
@@ -115,6 +116,7 @@ function TreeScene({
     () => practicePlan ? [] : coursePlacements(map)
       .filter(place=>pointsOnly || place.viewId===place.node.id).map(place=>({
         ...place.node,id:place.viewId,nodeId:place.node.id,chapterId:place.chapterId,
+        chapterNumber: place.chapterNumber,
         location:[place.chapterTitle,place.lessonTitle].filter(Boolean).join(" · "),
       })),
     [map, practicePlan,pointsOnly],
@@ -307,12 +309,20 @@ function TreeScene({
     const tasks = dual ? n.tasks.filter(t => !taskStates || taskStates.has(t.id) || outputCounts?.get(t.id)) : n.tasks;
     const stateLabel=labels.get(n.nodeId)??pointLabel;
     const learningLabel = dual && !optional?.has(n.nodeId) ? "必修 · " + stateLabel : stateLabel;
+    const outputTitle = tasks.length > 1
+      ? `${practiceLabel}组 · ${tasks.length} 项`
+      : (tasks[0]?.title ?? `暂无对应${practiceLabel}`);
     const versions = tasks.map(t => outputCounts?.get(t.id));
     const total = versions.every(v => v !== undefined) ? versions.reduce((a, b) => a + b, 0) : undefined;
     const outputLabel = !tasks.length ? n.title : total === undefined
       ? (tasks.length === 1 && taskStates?.get(tasks[0].id)) || practiceLabel
       : total === 0 ? "暂无已保存版本" : "已保存 " + total + " 个版本";
     const related = adjacent.has(n.id) || (!outputs && adjacent.has(n.nodeId));
+    // Use the same placement ordinal as the route, including repeated points
+    // in a single lesson. Never expose projection keys as accessible names.
+    const cardLabel = (title: string, status: string) => dual
+      ? [title, status, chapterNumberLabel(n.chapterNumber), n.location, `第 ${index + 1} 处`].filter(Boolean).join(" · ")
+      : undefined;
     const base = {
       x: p.x,
       y: p.y,
@@ -331,6 +341,7 @@ function TreeScene({
         id: n.id,
         kind: "knowledge",
         title: n.title,
+        ariaLabel: cardLabel(n.title, learningLabel),
         index: index + 1,
         step: route && !outputs ? index + 1 : undefined,
         current: n.nodeId === current?.id,
@@ -347,10 +358,8 @@ function TreeScene({
         id: prefix + n.id,
         kind: "assignment" as const,
         chapterId: n.id,
-        title:
-          tasks.length > 1
-            ? `${practiceLabel}组 · ` + tasks.length + " 项"
-            : (tasks[0]?.title ?? `暂无对应${practiceLabel}`),
+        title: outputTitle,
+        ariaLabel: cardLabel(outputTitle, outputLabel),
         empty: !tasks.length,
         count: dual ? undefined : tasks.length,
         code: String(index + 1).padStart(2, "0"),
@@ -510,6 +519,8 @@ function TreeScene({
               if (dual && reflection) return (
                 <button key={n.id} type="button" data-anchor={n.id}
                   className="st-layer-pair" aria-pressed={active === n.id} disabled={outputs && reflection.empty}
+                  aria-label={(outputs ? reflection : n).ariaLabel}
+                  tabIndex={outputs && reflection.empty ? -1 : undefined}
                   data-dim={n.dim} style={{ left: p.x, top: p.y }}
                   onClick={() => choose(n.id, practice)}>
                   {[n, reflection].map(card => (
