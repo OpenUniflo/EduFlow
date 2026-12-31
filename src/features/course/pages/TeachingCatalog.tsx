@@ -3,6 +3,7 @@ import { pointLabel } from "../classroom/labels";
 import { useEffect,useLayoutEffect,useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TeachingShelf, type CatalogCourse } from "./TeachingShelf";
 import { Link, useNavigate } from "react-router-dom";
+import { Button } from "@/shared/ui/Button";
 
 import { apiRequest,ApiRequestError } from "@/shared/api/apiClient";
 import type {useClassData} from "../classroom/client";
@@ -112,6 +113,7 @@ export function TeachingCatalog({
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
@@ -191,17 +193,12 @@ export function TeachingCatalog({
             </p>
             {error && <p role="alert">{error}</p>}
             <footer>
-              <button
-                type="button"
-                className="ef-ui-btn ef-ui-btn--secondary"
-                disabled={busy}
-                onClick={() => confirmDialog.current?.close()}
-              >
+              <Button disabled={busy} onClick={() => confirmDialog.current?.close()}>
                 取消
-              </button>
-              <button disabled={busy || !current} className="ef-ui-btn ef-ui-btn--primary">
+              </Button>
+              <Button type="submit" variant="primary" loading={busy} disabled={!current}>
                 {busy ? "处理中…" : action}
-              </button>
+              </Button>
             </footer>
           </form>
         </dialog>
@@ -225,18 +222,13 @@ export function TeachingCatalog({
             </label>
             {error && <p role="alert">{error}</p>}
             <footer>
-              <Link to="/teaching/create">辅助建课</Link>
-              <button
-                type="button"
-                className="ef-ui-btn ef-ui-btn--secondary"
-                disabled={busy}
-                onClick={() => dialog.current?.close()}
-              >
+              {!busy && <Link to="/teaching/create">辅助建课</Link>}
+              <Button disabled={busy} onClick={() => dialog.current?.close()}>
                 取消
-              </button>
-              <button disabled={busy} className="ef-ui-btn ef-ui-btn--primary">
+              </Button>
+              <Button type="submit" variant="primary" loading={busy}>
                 {busy ? "正在创建…" : "创建课程"}
-              </button>
+              </Button>
             </footer>
           </form>
         </dialog>
@@ -251,9 +243,9 @@ export function TeachingCatalog({
         contextLabel="我的课程"
       >
         <div className="course-design-assistant-actions">
-          <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={create}>创建课程</button>
-          <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => setFilter("草稿")}>查看草稿</button>
-          <button type="button" className="ef-ui-btn ef-ui-btn--secondary ef-ui-btn--32" onClick={() => setFilter("已发布")}>查看已发布</button>
+          <Button size="32" onClick={create}>创建课程</Button>
+          <Button size="32" onClick={() => setFilter("草稿")}>查看草稿</Button>
+          <Button size="32" onClick={() => setFilter("已发布")}>查看已发布</Button>
         </div>
       </EduFlowAssistant>
     </main>

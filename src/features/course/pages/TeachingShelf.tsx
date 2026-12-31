@@ -61,6 +61,14 @@ function views(c: CatalogCourse) {
 function preview(c: CatalogCourse) {
   return c.class_scoped ? href(c, "?student=1") : "/courses/" + c.id;
 }
+function focusMenuTrigger(courseId: string) {
+  document.getElementById("actions-" + courseId)?.focus({ preventScroll: true });
+}
+function confirmFromMenu(course: CatalogCourse, ask: (course: CatalogCourse) => void) {
+  // showModal remembers the focused element. The menu item will unmount.
+  focusMenuTrigger(course.id);
+  ask(course);
+}
 export function TeachingShelf({
   owner,
   filter,
@@ -99,7 +107,7 @@ export function TeachingShelf({
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         show("");
-        document.getElementById("actions-" + menu)?.focus();
+        focusMenuTrigger(menu);
       }
     };
     window.addEventListener("pointerdown", close);
@@ -255,12 +263,12 @@ export function TeachingShelf({
                           {!archived && (
                             <Link to={href(c, "?info=1")}>课程信息</Link>
                           )}
-                          <button disabled={busy} onClick={() => copy(c)}>
+                          <button disabled={busy} onClick={() => confirmFromMenu(c, copy)}>
                             复制为草稿
                           </button>
                         </>
                       )}
-                      <button disabled={busy} onClick={() => archive(c)}>
+                      <button disabled={busy} onClick={() => confirmFromMenu(c, archive)}>
                         {archived ? "恢复课程" : "归档"}
                       </button>
                     </div>
