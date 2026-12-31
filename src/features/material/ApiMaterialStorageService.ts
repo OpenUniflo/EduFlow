@@ -1,5 +1,5 @@
 import { supabaseClient, supabaseUrl } from "@/shared/api/supabaseClient";
-import { apiRequest } from "@/shared/api/apiClient";
+import { ApiRequestError, apiRequest } from "@/shared/api/apiClient";
 
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { browserFirstRelease } from "@/shared/browser/release";
@@ -29,7 +29,7 @@ async function requestMaterial<T extends Access>(courseId: string, materialId: s
   const result = await apiRequest<T>(`/api/materials?${query}`, { signal, cache: "no-store" });
   if (visit && (result.scope?.edition !== visit.edition || result.scope?.actor !== visit.actor ||
     result.scope?.materialId !== materialId || ((await supabaseClient.auth.getSession()).data.session?.user.id ?? null) !== visit.actor))
-    throw new Error("当前账号或课件版本已变更，请重新打开。");
+    throw new ApiRequestError("material_scope_changed", "当前账号或课件版本已变更，请重新打开。", 409);
   return result;
 }
 

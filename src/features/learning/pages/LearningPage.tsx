@@ -388,7 +388,7 @@ export function LearningPage({ session, onLogout: _onLogout }: { session: MockSe
       return { kind: "class-route", classEntryId: rightPanel.deliveryId, title: classroom.data.title + " · " + classroom.data.subtitle };
     }
     if (rightPanel.kind === "material") {
-      return panelMaterial ? { ...rightPanel, title: panelMaterial.material.title } : null;
+      return panelMaterial?.material ? { ...rightPanel, title: panelMaterial.material.title } : null;
     }
     if (rightPanel.kind === "records") return { kind: "records", title: "学习记录" };
     if (rightPanel.kind === "brief") {

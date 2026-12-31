@@ -56,7 +56,7 @@ export type ObjectPanelPractice = {
 };
 
 export type ObjectPanelSwitchProps = {
-  panelMaterial?: import("./usePanelMaterial").PanelMaterial | null;
+  panelMaterial?: import("./usePanelMaterial").PanelMaterialResult;
   panel: RightPanel;
   session: MockSession;
   messages: readonly AssistantMessage[];

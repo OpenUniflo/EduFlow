@@ -395,7 +395,7 @@ export function RatingStudio({
             onChange={(input) => edit({ ...editing, input })}
           />
           <SchemaForm
-            schema={s.outputSchema ?? { type: "object" }}
+            schema={{ ...(s.outputSchema ?? { type: "object" }), required: [] }}
             prefix="expected"
             label="预期输出"
             value={editing.expected ?? {}}

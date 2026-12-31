@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ApiRequestError } from "@/shared/api/apiClient";
 import { applicationServices } from "@/app/services/applicationServices";
 import { coursePreviewEnabled } from "@/shared/atlasVisibility";
 import { matchesPublishedEdition } from "@/features/course/runtime/courseRuntime";
@@ -28,9 +29,12 @@ export async function readPanelMaterial(ref: Reference, actor: string, signal: A
   return { material, segment, visit };
 }
 
+export type PanelMaterialResult = PanelMaterial | { material?: never; problem: string; retry?: () => void };
+
 export function usePanelMaterial(panel: RightPanel, actor: string) {
+  const [attempt, setAttempt] = useState(0);
   const selected = panel.kind === "material" ? panel : null;
-  const [state, setState] = useState<{ ref: Reference; actor: string; value: PanelMaterial | null }>();
+  const [state, setState] = useState<{ ref: Reference; actor: string; value: PanelMaterialResult }>();
   useEffect(() => {
     if (!selected) { setState(undefined); return; }
     let pending: AbortController | undefined;
@@ -38,13 +42,26 @@ export function usePanelMaterial(panel: RightPanel, actor: string) {
       if (!selected) return;
       pending?.abort();
       const { signal } = pending = new AbortController();
-      void readPanelMaterial(selected, actor, signal).catch(() => null).then(value => {
+      setState(undefined);
+      const commit = (value: PanelMaterialResult) => {
         if (!signal.aborted) setState({ ref: selected, actor, value });
+      };
+      void readPanelMaterial(selected, actor, signal).then(value => {
+        commit(value ?? { problem: "这份资料或所选版本已不可用，请从课程重新打开。" });
+      }, error => {
+        const status = error instanceof ApiRequestError ? error.status : undefined;
+        if (status === 401 || status === 403 || status === 404) {
+          commit({ problem: "当前账号无法访问这份资料，或资料已下架。" });
+        } else if (status === 409) {
+          commit({ problem: "账号或资料版本已变更，请从课程重新打开。" });
+        } else {
+          commit({ problem: "资料读取失败，请重试。", retry: () => setAttempt(n => n + 1) });
+        }
       });
     }
     refresh();
     const unsubscribe = coursePreviewEnabled ? observeClasswork(refresh) : undefined;
     return () => { pending?.abort(); unsubscribe?.(); };
-  }, [selected, actor]);
+  }, [selected, actor, attempt]);
   return state?.actor === actor && state.ref === selected ? state.value : undefined;
 }

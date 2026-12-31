@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { Material } from "@/features/course/types";
+import type { Material, MaterialSegmentContent } from "@/features/course/types";
 import type { MaterialNavigationRequest } from "./materialReaderState";
 import { observeMaterialPages } from "./observeMaterialPages";
 import { sortMaterialSegments } from "../materialOrdering";
@@ -33,14 +33,21 @@ export function DocumentMaterialViewer({ material, activeSegmentId, zoom, naviga
           <div className="atlas-slide-number">{String(segment.page ?? segment.order).padStart(2, "0")}</div>
           {content ? <>
             <span className="atlas-kicker">{segment.section ?? material.title}</span><h2>{segment.title}</h2>
-            {content.lead ? <p className="atlas-slide-lead">{content.lead}</p> : null}
-            {content.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-            {content.bullets?.length ? <ul>{content.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul> : null}
-            {content.code ? <pre><code>{content.code}</code></pre> : null}
-            {content.table ? <div className="atlas-table-wrap"><table><thead><tr>{content.table.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{content.table.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, index) => <td key={`${rowIndex}-${index}`}>{cell}</td>)}</tr>)}</tbody></table></div> : null}
+            <DocumentSegmentContent content={content} />
           </> : <div className="atlas-slide-placeholder" aria-hidden="true" />}
         </article>;
       })}
     </div>
   </section>;
+}
+
+/** Only the frozen text and table data cross the class release boundary. */
+export function DocumentSegmentContent({ content }: { content: MaterialSegmentContent }) {
+  return <>
+    {content.lead ? <p className="atlas-slide-lead">{content.lead}</p> : null}
+    {content.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+    {content.bullets?.length ? <ul>{content.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul> : null}
+    {content.code ? <pre><code>{content.code}</code></pre> : null}
+    {content.table ? <div className="atlas-table-wrap"><table><thead><tr>{content.table.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{content.table.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, index) => <td key={`${rowIndex}-${index}`}>{cell}</td>)}</tr>)}</tbody></table></div> : null}
+  </>;
 }

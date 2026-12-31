@@ -112,7 +112,7 @@ export function GlobalObjectHost({ session, children }: { session: MockSession; 
     if (panel.kind === "knowledge") return { kind: "knowledge", nodeId: panel.nodeId, title: applicationServices.knowledgeRepository.getNode(panel.nodeId, { visibleScopes: ["global", "tenant", "user"], userId: session.userId })?.title ?? "学习点" };
     if (panel.kind === "practice") return activePracticePanel(panel,new URLSearchParams(location.search).get("actionRunId") || undefined);
     if (panel.kind === "route") return { kind: "route", courseId: panel.courseId, title: route.runtime?.course.title ?? "课程路线" };
-    if (panel.kind === "material") return panelMaterial ? { ...panel, title: panelMaterial.material.title } : null;
+    if (panel.kind === "material") return panelMaterial?.material ? { ...panel, title: panelMaterial.material.title } : null;
     if (panel.kind === "records") return { kind: "records", title: "学习记录" };
     if (panel.kind === "brief") {
       const message = assistant.messages.find((item) => item.id === panel.messageId);

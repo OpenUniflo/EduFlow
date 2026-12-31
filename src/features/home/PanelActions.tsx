@@ -1,4 +1,5 @@
-import { Maximize2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { Maximize2, X } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { courseEntryState, type CourseEntrySource } from "@/features/course/pages/courseEntry";
 
@@ -28,5 +29,21 @@ export function PanelActions({ expand, variant = "primary", label = "放大" }: 
     {expand.kind === "page"
       ? <Link className={className} to={expand.href} state={entry ? { ...courseEntryState(entry.source, returnTo), returnTo } : { returnTo }}>{content}</Link>
       : <button type="button" className={className} onClick={expand.onOpen}>{content}</button>}
+  </div>;
+}
+
+export function PanelHeading({ icon, label, title, closeLabel, onClose }: {
+  icon: ReactNode; label: string; title: string; closeLabel: string; onClose(): void;
+}) {
+  return <header className="ef-object-panel-head">
+    <span className="ef-object-panel-icon" aria-hidden="true">{icon}</span>
+    <div><span>{label}</span><h2>{title}</h2></div>
+    <button type="button" className="ef-home-icon" onClick={onClose} aria-label={closeLabel}><X size={15} /></button>
+  </header>;
+}
+
+export function PanelNotice({ message, retry }: { message: string; retry?: () => void }) {
+  return <div className="ef-object-error" role="alert">
+    <span>{message}</span>{retry && <button type="button" onClick={retry}>重试</button>}
   </div>;
 }

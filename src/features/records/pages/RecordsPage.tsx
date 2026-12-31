@@ -35,6 +35,7 @@ import {
 import { fetchAllRecords, fetchRecords, fetchRecordWindow } from "../recordsApi";
 import {
   RECORD_TYPE_LABELS,
+  recordTargets,
   buildRecordsCsv,
   downloadCsvFile,
   formatRecordDateRange,
@@ -433,9 +434,7 @@ function EventRow({ event, timeZone, expanded, onToggle }: {
   });
   const meta = recordMetaParts(event);
   const isEvaluation = event.type === "evaluation";
-  const primary = event.links[0];
-  const positions=event.links.filter(link=>link.coursePosition);
-  const choose=primary?.coursePosition && positions.length>1;
+  const {primary,choose,positions}=recordTargets(event);
   const expandId = `ef-rec-expand-${event.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   return <div className="ef-rec-event-block" data-event-id={event.id}>
     <div className={`ef-rec-event ef-rec-event--${event.type}`}>

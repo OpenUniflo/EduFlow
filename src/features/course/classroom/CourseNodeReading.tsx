@@ -1,3 +1,4 @@
+import { DocumentSegmentContent } from "@/features/material/reader/DocumentMaterialViewer";
 import { practiceLabel, pointLabel } from "./labels";
 import { Fragment, type ReactNode } from "react";
 import { BookOpen, ChevronRight, FileText, Workflow, CheckCircle2, CirclePlay } from "lucide-react";
@@ -95,7 +96,11 @@ export function CourseNodeReading({
                 <summary>
                   <FileText size={15} /> {m.title} · v{m.version ?? 1}
                 </summary>
-                <p>{m.content}</p>
+                {!openMaterial && m.segments?.length ? m.segments.map(segment =>
+                  <article key={segment.id} className="cr-material" data-segment-id={segment.id}>
+                    <h4>{segment.page && `第 ${segment.page} 页 · `}{segment.title}</h4>
+                    {segment.content && <DocumentSegmentContent content={segment.content} />}
+                  </article>) : <p>{m.content}</p>}
                 {openMaterial && <button type="button" onClick={()=>openMaterial(m.id)}>打开材料</button>}
               </details>
             ))}

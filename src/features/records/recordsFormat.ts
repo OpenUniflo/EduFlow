@@ -171,3 +171,9 @@ export function downloadCsvFile(fileName: string, content: string): void {
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export function recordTargets(event:RecordEvent) {
+  const primary=event.links[0];
+  const positions=event.links.filter(link=>link.coursePosition);
+  return {primary,positions,choose:!!primary?.coursePosition && positions.length>1};
+}
