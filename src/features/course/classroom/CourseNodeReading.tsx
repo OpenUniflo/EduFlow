@@ -194,7 +194,7 @@ export function CourseTaskStop({
           </button>
         ))}
       </section>
-      {!outputs && previousTasks}
+      {previousTasks}
       {active && (
         <button className="cw-primary cr-start" onClick={openTask}>
           {preview ? "预览学生任务" : `进入${practiceLabel}`}
