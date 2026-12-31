@@ -2,7 +2,7 @@ import { RunThreshold } from "./RunThreshold";
 import {TeachingSource} from "./TeachingSources";
 import {caseSchema,isValueSlot,isSlot,isLocalFileUsed,refs} from "@/features/workflow/domain/v2/files";
 import {FieldEditor} from "./FieldEditor";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, Copy, Pencil, Trash2, BookOpen, ChevronDown, X } from "lucide-react";
 import { workflowApiV2 as api } from "@/features/workflow/application/v2/useWorkflowV2Controller";
 import { SchemaForm } from "@/features/workflow/editor/v2/SchemaForm";
@@ -24,7 +24,9 @@ export function Modal({
   footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Close while the dialog is still attached so the browser can restore
+  // focus to the button that opened it.
+  useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
     return () => el.close();
@@ -98,6 +100,8 @@ export function RatingStudio({
   const rule = (d: Partial<typeof r>) => patch({ guidance: { ...r, ...d } });
   const [templates, options] = useState<WorkflowTemplateSummary[]>([]);
   const [editing, edit] = useState<PracticeCase>();
+  const [inputIssue, setInputIssue] = useState("");
+  const [expectedIssue, setExpectedIssue] = useState("");
   const [problem, fail] = useState("");
   const [active, mark] = useState(0);
   const [issue, error] = useState("");
@@ -180,11 +184,15 @@ export function RatingStudio({
     patch({ inputSchema: undefined, outputSchema: undefined, resultFields:s.submissionMode==="results"?[]:undefined });
   };
   const start = (c: PracticeCase) => {
+    setInputIssue("");
+    setExpectedIssue("");
     edit(c);
     error("");
   };
   const saveCase = () => {
-    if (!editing) return;
+    // An invalid raw edit stays inside SchemaForm. Its last parsed value
+    // must not silently replace the text still shown to the teacher.
+    if (!editing || inputIssue || expectedIssue) return;
     const c = { ...editing, name: editing.name.trim() };
     if (!c.name || s.cases.some((x) => x.name === c.name && x.id !== c.id))
       return error("请填写不重复的案例名称。");
@@ -373,7 +381,7 @@ export function RatingStudio({
           title={s.cases.some((x) => x.id === editing.id) ? "编辑案例" : "添加案例"}
           close={() => edit(undefined)}
           footer={
-            <button className="rf-primary" onClick={saveCase}>
+            <button className="rf-primary" disabled={!!inputIssue || !!expectedIssue} onClick={saveCase}>
               保存案例
             </button>
           }
@@ -391,6 +399,7 @@ export function RatingStudio({
             showValidation={!!issue}
             prefix="example"
             label="测试输入"
+            onInvalid={setInputIssue}
             value={editing.input}
             onChange={(input) => edit({ ...editing, input })}
           />
@@ -398,6 +407,7 @@ export function RatingStudio({
             schema={{ ...(s.outputSchema ?? { type: "object" }), required: [] }}
             prefix="expected"
             label="预期输出"
+            onInvalid={setExpectedIssue}
             value={editing.expected ?? {}}
             showValidation={false}
             onChange={(expected) => edit({ ...editing, expected })}
