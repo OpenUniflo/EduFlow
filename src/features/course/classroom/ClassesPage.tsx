@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, Plus, Users, X } from "lucide-react";
+import { readFailureMessage } from "@/shared/api/apiClient";
 import { classRequest, useClassData } from "./client";
 import { ClassReissuePanel } from "./PublishPanel";
 import type { PracticeClass, PracticeStudent, PracticeGroup } from "./model";
@@ -48,7 +49,7 @@ function ClassForm({ initial, close, saved }: {
       }
       setResolved({ matches: [...accounts.values()], missing: keys.filter((_, i) => !matched.has(i + 1)) });
     } catch (e) {
-      setError((e as Error).message);
+      setError(readFailureMessage(e));
     } finally {
       setBusy(false);
     }

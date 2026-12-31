@@ -18,9 +18,14 @@ export class ApiResponseError extends Error {
   }
 }
 
-export function isTransportFailure(error: unknown) {
+function isTransportFailure(error: unknown) {
   return error instanceof TypeError ||
     error instanceof DOMException && ["NetworkError", "TimeoutError"].includes(error.name);
+}
+
+export function readFailureMessage(error: unknown) {
+  if (isTransportFailure(error)) return "暂时无法读取数据，请检查网络后重试。";
+  return error instanceof Error ? error.message : "读取失败，请重试。";
 }
 
 export function rethrowCommandFailure(error: unknown): never {
