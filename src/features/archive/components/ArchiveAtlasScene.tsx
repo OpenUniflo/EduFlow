@@ -1,3 +1,4 @@
+import { atlasGlow } from "@/shared/scene/atlasGlow";
 import { useLayoutEffect, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -159,22 +160,6 @@ function smoothStep(edge0: number, edge1: number, value: number) {
 }
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-
-function glowTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 128;
-  const context = canvas.getContext("2d")!;
-  const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gradient.addColorStop(0, "rgba(255,255,255,0.95)");
-  gradient.addColorStop(0.38, "rgba(255,255,255,0.42)");
-  gradient.addColorStop(1, "rgba(255,255,255,0)");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, 128, 128);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
 
 function regionTexture() {
   const canvas = document.createElement("canvas");
@@ -1147,7 +1132,7 @@ export default function ArchiveAtlasScene({
     // neighbour edges, which occupy the same incident slots.
     dependencyHotLines.renderOrder = 7;
 
-    const glow = glowTexture();
+    const glow = atlasGlow();
     const domainSprites = domainGroups.map((group) => {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(resolveColor(group.color)), transparent: true, depthWrite: false, depthTest: false, opacity: 0 }));
       sprite.renderOrder = 0;
@@ -1155,7 +1140,7 @@ export default function ArchiveAtlasScene({
       return sprite;
     });
     const topicSprites = communityGroups.map((group) => {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(resolveColor(group.color)), transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(resolveColor(group.color)), transparent: true, depthWrite: false, depthTest: false, opacity: 0 }));
       sprite.renderOrder = 1;
       scene.add(sprite);
       return sprite;
@@ -1823,6 +1808,9 @@ export default function ArchiveAtlasScene({
 
       const personFocusActive = currentMode === "person" && propsRef.current.people.length > 0;
       const pointUnit = pointMaterial.uniforms.uSize.value * cssScale;
+      // Sparse overviews still need readable points. Keep dense maps and the
+      // course plane compact. Labels use exactly the diameter sent to WebGL.
+      const minDiameter = courseMode ? 2 : Math.max(2, Math.min(7, 90 / Math.sqrt(Math.max(1, count))));
       for (let index = 0; index < count; index += 1) {
         const cardVisible = visibleCardIndices.has(index);
         pointPosition.array[index * 3] = engine.current[index * 3];
@@ -1833,11 +1821,12 @@ export default function ArchiveAtlasScene({
         const hollow = personFocusActive && bridgeNodeIndicesRef.current.has(index);
         pointAlpha.array[index] = hollow ? 0 : cardVisible ? Math.min(0.24, engine.alpha[index]) : engine.alpha[index];
         const baseSize = cardVisible ? 5 : (courseMode ? 9.4 : 11.5) * engine.size[index];
-        pointSize.array[index] = baseSize;
         const depth = Math.max(1, -pointDepth
           .set(engine.current[index * 3], engine.current[index * 3 + 1], engine.current[index * 3 + 2])
           .applyMatrix4(camera.matrixWorldInverse).z);
-        pointScreenCss[index] = Math.max(2, Math.min(64, baseSize * pointUnit / depth));
+        const size = pointUnit > 0 ? Math.max(baseSize, minDiameter * depth / pointUnit) : baseSize;
+        pointSize.array[index] = size;
+        pointScreenCss[index] = Math.max(2, Math.min(64, size * pointUnit / depth));
       }
       // Labels depend on the current projected diameter, so they are chosen
       // after the point-size pass, never from the previous frame's sizes.
@@ -2107,7 +2096,7 @@ export default function ArchiveAtlasScene({
         const centroid = domainCentroids[index];
         sprite.position.set(centroid.x, centroid.y, centroid.z);
         sprite.scale.setScalar(Math.min(900, Math.max(120, centroid.spread * 3.8)));
-        const opacity = courseMode ? 0 : (0.54 * far + 0.12 * mid) * (currentMode === "person" ? 0.7 : 1) * selectionGlow;
+        const opacity = courseMode ? 0 : (0.23 * far + 0.08 * mid) * (currentMode === "person" ? 0.7 : 1) * selectionGlow;
         sprite.material.opacity = opacity;
         sprite.visible = opacity > 0.01;
       });
@@ -2117,7 +2106,7 @@ export default function ArchiveAtlasScene({
         const centroid = communityCentroids[index];
         sprite.position.set(centroid.x, centroid.y, centroid.z);
         sprite.scale.setScalar(Math.min(420, Math.max(70, centroid.spread * 2.8)));
-        const opacity = courseMode ? 0 : 0.22 * mid * topicGlowFade * (currentMode === "person" ? 0.55 : 1) * selectionGlow;
+        const opacity = courseMode || engine.communityGroups[index].indices.length < 2 ? 0 : 0.14 * mid * topicGlowFade * (currentMode === "person" ? 0.55 : 1) * selectionGlow;
         sprite.material.opacity = opacity;
         sprite.visible = opacity > 0.01;
       });

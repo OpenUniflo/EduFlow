@@ -1,9 +1,9 @@
+import { atlasGlow } from "@/shared/scene/atlasGlow";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useId, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from 'motion/react';
 import ForceGraph3D, { type ForceGraphMethods, type LinkObject, type NodeObject } from "react-force-graph-3d";
 import {
   AdditiveBlending,
-  CanvasTexture,
   Color,
   DoubleSide,
   Group,
@@ -14,8 +14,7 @@ import {
   SphereGeometry,
   Sprite,
   SpriteMaterial,
-  type Material,
-  type Texture
+  type Material
 } from "three";
 import { actionBranchColors, actionBranchPath, type ActionBranch } from "./actionBranches";
 import { createProjectLaser } from "./projectLaser";
@@ -109,22 +108,6 @@ function sameLabels(left: LabelState[], right: LabelState[]) {
   });
 }
 
-function makeGlowTexture(color: string) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const context = canvas.getContext("2d");
-  if (context) {
-    const gradient = context.createRadialGradient(32, 32, 2, 32, 32, 30);
-    gradient.addColorStop(0, alphaColor(color, 0.62));
-    gradient.addColorStop(0.28, alphaColor(color, 0.34));
-    gradient.addColorStop(1, alphaColor(color, 0));
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, 64, 64);
-  }
-  return new CanvasTexture(canvas);
-}
-
 function baseRadius(node: AtlasSceneNode, variant: "global" | "personal" | "project") {
   const importanceRadius = 3.4 + Math.max(0, Math.min(1, node.visualImportance)) * 3.6;
   if (variant !== "project" && node.status === "explore") return Math.max(3.2, importanceRadius * 0.76);
@@ -177,7 +160,7 @@ export const KnowledgeAtlasScene = forwardRef<KnowledgeAtlasSceneHandle, Knowled
   const resources = useMemo(() => {
     const spheres = new Map<string, SphereGeometry>();
     const rings = new Map<string, RingGeometry>();
-    const textures = new Map<string, Texture>();
+    const glow = atlasGlow();
     return {
       sphere(radius: number) {
         const key = radius.toFixed(1);
@@ -197,21 +180,13 @@ export const KnowledgeAtlasScene = forwardRef<KnowledgeAtlasSceneHandle, Knowled
         }
         return geometry;
       },
-      glow(color: string) {
-        let texture = textures.get(color);
-        if (!texture) {
-          texture = makeGlowTexture(color);
-          textures.set(color, texture);
-        }
-        return texture;
-      },
+      glow,
       dispose() {
         spheres.forEach((geometry) => geometry.dispose());
         rings.forEach((geometry) => geometry.dispose());
-        textures.forEach((texture) => texture.dispose());
+        glow.dispose();
         spheres.clear();
         rings.clear();
-        textures.clear();
       }
     };
   }, []);
@@ -281,11 +256,9 @@ export const KnowledgeAtlasScene = forwardRef<KnowledgeAtlasSceneHandle, Knowled
     visual.sphere.material.emissiveIntensity = selected ? 0.72 : neighbor || hovered ? 0.38 : unrelated ? 0.04 : 0.18;
     const glowMaterial = visual.glow.material as SpriteMaterial;
     glowMaterial.color.set(node.color);
-    glowMaterial.map = resources.glow(node.color);
-    glowMaterial.needsUpdate = true;
     glowMaterial.opacity = selected ? 0.46 : hovered ? 0.3 : neighbor ? 0.14 : unrelated ? 0.008 : node.status === "explore" ? 0.04 : 0.1;
     if (visual.ring) visual.ring.material.opacity = unrelated ? 0.06 : selected ? 1 : neighbor ? 0.9 : 0.82;
-  }, [resources]);
+  }, []);
 
   const assignGraphRef = useCallback((instance: ForceGraphMethods<AtlasSceneNode, AtlasSceneEdge> | null | undefined) => {
     graphRef.current = instance ?? undefined;
@@ -544,7 +517,7 @@ export const KnowledgeAtlasScene = forwardRef<KnowledgeAtlasSceneHandle, Knowled
     hitTarget.renderOrder = -1;
     group.add(hitTarget);
     const glowMaterial = new SpriteMaterial({
-      map: resources.glow(item.color),
+      map: resources.glow,
       color: item.color,
       transparent: true,
       opacity: item.status === "explore" ? 0.04 : 0.1,
