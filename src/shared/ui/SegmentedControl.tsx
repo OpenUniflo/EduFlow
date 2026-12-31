@@ -32,6 +32,17 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
           role="radio"
           aria-checked={value === option.value}
           className="ef-ui-seg-option"
+          tabIndex={value === option.value || (!options.some(item => item.value === value) && options[0] === option) ? 0 : -1}
+          onKeyDown={event => {
+            const step = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 :
+              ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 0;
+            if (!step && event.key !== "Home" && event.key !== "End") return;
+            event.preventDefault();
+            const index = step ? (options.indexOf(option) + step + options.length) % options.length :
+              event.key === "Home" ? 0 : options.length - 1;
+            event.currentTarget.parentElement?.querySelectorAll("button")[index]?.focus();
+            onChange(options[index].value);
+          }}
           onClick={() => onChange(option.value)}
         >
           <span className="ef-ui-seg-label">{option.label}</span>

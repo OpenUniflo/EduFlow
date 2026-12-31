@@ -1,5 +1,6 @@
 import {expect,it} from "vitest";
-import {connectionEdges,outputConnections,platformConnections} from "./outputConnections";
+import {connectionEdges,outputConnections,outputProjection,platformConnections,platformUses} from "./outputConnections";
+import {coursePlacements} from "../classroom/coursePlacements";
 import {classStructure,routeClassEdges} from "../classroom/classPlane";
 
 const map={title:"Sample",chapters:[{id:"chapter",title:"Stage",nodes:["a","b"].map(id=>({
@@ -32,4 +33,51 @@ it("keeps actual same-point uses in details and deduplicates cross-point links",
   const links=platformConnections(points,[...uses,...uses,{...uses[0],target_task:"b"}]);
   expect(links).toHaveLength(3);
   expect(connectionEdges(links)).toEqual([expect.objectContaining({source:"p",target:"q"})]);
+});
+
+const version=(taskId:string,number:number,outputId="result")=>({
+  id:JSON.stringify([taskId,number,outputId]),taskId,outputId,version:number,createdAt:"2026-01-01",
+});
+const source=version("a",3),target=version("b",1);
+const reference={sourceId:source.id,targetId:target.id,input:"left",basis:"local_run" as const};
+
+it("tracks each consumed field and version apart from saved work, task pairs and rendered lines",()=>{
+  const newer=version("a",4),other=version("b",2),own=version("b",1,"@input/note");
+  const third={id:"c",title:"C"};
+  const points={...map,chapters:map.chapters.map(ch=>({...ch,nodes:ch.nodes.map(node=>
+    node.id==="a"?{...node,tasks:[...node.tasks,third]}:node)}))};
+  const outputs={versions:[newer,source,target,other,own],uses:[
+    reference,{...reference,input:"right"},{...reference,targetId:other.id},
+    {...reference,input:"note",sourceId:own.id},reference,
+  ]};
+  const view=outputProjection(points,outputs);
+  expect(view.tasks.get("c")?.versions).toEqual([]);
+  expect(view.tasks.get("a")?.versions).toEqual([newer,source]);
+  expect(view.tasks.get("b")?.versions).toEqual([target,other]);
+  expect(view.versions).toHaveLength(4);
+  expect(view.details.map(d=>[d.source.id,d.input,d.target.id])).toEqual([
+    [source.id,"left",target.id],[source.id,"right",target.id],[source.id,"left",other.id],[own.id,"note",target.id],
+  ]);
+  expect(platformUses(outputs)).toEqual([
+    {source_task:"a",target_task:"b",basis:"local_run"},{source_task:"b",target_task:"b",basis:"local_run"},
+  ]);
+  expect(view.unresolved).toEqual([]);
+  expect(connectionEdges(view.links)).toEqual([expect.objectContaining({source:"a",target:"b"})]);
+});
+
+it("preserves ambiguous and unplaced uses without routing a line to the first appearance",()=>{
+  const [a,b]=map.chapters[0].nodes;
+  const repeated={...map,chapters:[...map.chapters,{id:"second",title:"Second",nodes:[a]}]};
+  const outputs={versions:[source,target],uses:[reference]};
+  const view=outputProjection(repeated,outputs);
+  expect(view.tasks.size).toBe(2);
+  expect(view.tasks.get("a")?.versions).toEqual([source]);
+  expect(view.unresolved).toEqual([expect.objectContaining({source,target,
+    sourceViews:coursePlacements(repeated).filter(p=>p.node.id==="a").map(p=>p.viewId),targetViews:["b"]})]);
+  expect(view.links).toEqual([]);
+  const missing=outputProjection({...map,chapters:[{...map.chapters[0],nodes:[b]}]},outputs);
+  expect(missing.unresolved).toEqual([expect.objectContaining({source,target,sourceViews:[],targetViews:["b"]})]);
+  const multiple=outputProjection({...map,chapters:[{...map.chapters[0],nodes:[a,{...b,tasks:[...b.tasks,...a.tasks]}]}]},outputs);
+  expect(multiple.unresolved).toEqual([expect.objectContaining({sourceViews:["a","b"]})]);
+  expect(multiple.links).toEqual([]);
 });

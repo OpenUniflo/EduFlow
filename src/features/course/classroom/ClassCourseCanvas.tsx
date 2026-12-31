@@ -51,6 +51,7 @@ export type MapEdit = {
 };
 export function ClassCourseCanvas({
   connections,
+  outputCounts,
   map,
   courseId,
   designStatus,
@@ -80,7 +81,9 @@ export function ClassCourseCanvas({
   optional = emptyIds,
   taskStates,
 }: {
-  connections?:import("../learningPoints/outputConnections").OutputConnection[];
+  connections?:readonly import("../learningPoints/outputConnections").OutputConnection[];
+  /** Present for authorized dual-layer courses. Missing entries are unknown. */
+  outputCounts?: ReadonlyMap<string, number>;
   map: ClassCourseMap;
   courseId: string;
   designStatus?: string;
@@ -343,6 +346,7 @@ export function ClassCourseCanvas({
             >
               <ClassCourseTree
                 connections={connections}
+                outputCounts={outputCounts}
                 courseId={courseId}
                 practicePlan={practicePlan}
                 optional={optional}
@@ -351,7 +355,7 @@ export function ClassCourseCanvas({
                 taskStates={taskStates}
                 learned={learned}
                 anchor={anchor}
-                practice={practice}
+                practice={practice || connections !== undefined}
                 memory={memory}
                 detailOpen={opened && !collapsed}
                 swap={swap}
@@ -389,7 +393,7 @@ export function ClassCourseCanvas({
           <aside aria-label="课程详情" className="cw-map-panel cw-card">
             <header>
               <span>
-                {selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
+                {connections !== undefined ? "成果关系" : selectedTask ? practiceLabel : selected ? studentView ? "学习点" : pointLabel : "课程工具"}
               </span>
               <button onClick={() => fold(true)} aria-label="收起详情">
                 <ChevronDown size={17} />

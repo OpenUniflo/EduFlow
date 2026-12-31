@@ -2108,12 +2108,19 @@ async function run() {
     const selection={answer:originalVersion.id};
     const revision=query(`select revision from public.courses where id='${platform}'`).trim();
     const connections=(account,version=revision)=>call(account,"platform-connections",{revision:version},undefined,200,platform);
-    assert.deepEqual((await connections(student)).uses,[]);
+    const standalone=await connections(student);
+    assert.deepEqual(standalone.uses,[]);
+    assert.deepEqual(standalone.outputs.uses,[]);
+    assert.deepEqual(standalone.outputs.versions,[{id:originalVersion.id,taskId:sourceTask,
+      outputId:output.id,version:1,createdAt:standalone.outputs.versions[0].createdAt}]);
+    assert.ok(Number.isFinite(Date.parse(standalone.outputs.versions[0].createdAt)));
     const combined=await call(student,"save-output",toQuery,{...keep,releaseId:to.releaseId,requestId:crypto.randomUUID(),
       body:{...keep.body,value:"Combined Sample output"},sources:selection});
-    assert.deepEqual((await connections(student)).uses,[{source_task:sourceTask,target_task:targetTask,basis:"text"}]);
-    assert.deepEqual((await connections(student,"other-revision")).uses,[]);
-    assert.deepEqual((await connections(stranger)).uses,[]);
+    const connected=await connections(student);
+    assert.deepEqual(connected.uses,[{source_task:sourceTask,target_task:targetTask,basis:"text"}]);
+    assert.deepEqual(connected.outputs.uses,[{sourceId:originalVersion.id,targetId:combined.id,input:"answer",basis:"text"}]);
+    assert.deepEqual(await connections(student,"other-revision"),{uses:[]});
+    assert.deepEqual(await connections(stranger),{uses:[],outputs:{versions:[],uses:[]}});
     const withInput={...submissionWithInput,practiceInputs:selection};
     const linkedAttempt=await call(student,"learning",null,withInput);
     assert.equal((await call(student,"learning",null,withInput)).attemptId,linkedAttempt.attemptId);
@@ -2235,7 +2242,13 @@ async function run() {
         const ids=(await trace(leaf)).map(edge=>edge.id);
         assert.deepEqual([...new Set(ids)].sort(),[originalVersion.id,combined.id,extra.id,runs[0].snapshot,leaf.snapshot].sort());
       }
-      assert.equal((await connections(student)).uses.length,5);
+      const graph=await connections(student);
+      assert.equal(graph.uses.length,5);
+      assert.deepEqual(graph.outputs.uses.filter(row=>row.targetId===runs[0].snapshot),[
+        {sourceId:combined.id,targetId:runs[0].snapshot,input:"left",basis:"local_run"},
+        {sourceId:extra.id,targetId:runs[0].snapshot,input:"right",basis:"local_run"},
+      ]);
+      assert.doesNotMatch(JSON.stringify(graph),/Sample output|Second input|unsaved-field|unsaved-case|@input\/joined/);
       const untouched=await trace(runs[2]);
       const revoke=r=>call(student,"revoke-output",r.current,{releaseId:r.current.releaseId,snapshot:r.snapshot});
       await revoke(runs[1]);

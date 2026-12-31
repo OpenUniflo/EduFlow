@@ -479,6 +479,7 @@ begin
     first_version uuid;
     second_version uuid;
     combined uuid;
+    summary jsonb;
     payload jsonb := '{"type":"text","value":"Sample result"}';
     contract jsonb := '[
       {"id":"practice","title":"Source","completionCriterion":"submitted","outputContract":{"outputs":[{"id":"answer","name":"Answer","type":"text","field":"answer"},{"id":"second","name":"Second","type":"text","field":"second"}]}},
@@ -486,6 +487,9 @@ begin
     ]';
   begin
     if has_function_privilege('authenticated','public.practice_outputs_for(uuid,uuid,uuid,uuid)','execute')
+       or has_function_privilege('authenticated','public.course_output_summary(uuid,text,text,uuid,uuid[])','execute')
+       or has_function_privilege('anon','public.course_output_summary(uuid,text,text,uuid,uuid[])','execute')
+       or not has_function_privilege('service_role','public.course_output_summary(uuid,text,text,uuid,uuid[])','execute')
        or has_table_privilege('service_role','private.practice_output_bodies','select')
        or has_table_privilege('anon','private.practice_outputs','select') then
       raise exception 'Output access bypass';
@@ -523,6 +527,24 @@ begin
     perform public.start_class_delivery(student,target.id,target.release_id);
     combined:=public.save_linked_practice_output(student,target.id,target.release_id,'answer',gen_random_uuid(),
       jsonb_set(payload,'{value}','"Combined Sample result"'),jsonb_build_object('answer',first_version));
+    summary:=public.course_output_summary(student,course,'1',access_id,array[origin.id,target.id,other.id]);
+    if jsonb_array_length(summary->'versions') is distinct from 4
+      or not (summary->'versions' @> jsonb_build_array(
+        jsonb_build_object('id',first_version,'version',1,'deliveryId',origin.id,'outputId','answer'),
+        jsonb_build_object('id',second_version,'version',2,'deliveryId',origin.id,'outputId','answer'),
+        jsonb_build_object('id',combined,'taskId','target','deliveryId',target.id)))
+      or summary->'uses' is distinct from jsonb_build_array(
+        jsonb_build_object('sourceId',first_version,'targetId',combined,'input','answer','basis','text'))
+      or summary::text ~ 'Sample result|Updated|"body"|"digest"|"request_id"'
+      or public.course_output_summary(teacher,course,'1',access_id,array[origin.id]) is not null
+      or public.course_output_summary(student,course,'2',access_id,array[origin.id]) is not null
+      or public.course_output_summary(student,course,'1',
+        (select a.id from public.class_course_access a where a.class_id=second_room and a.student_id=student
+          and a.course_id=course and a.revision=1),array[origin.id,target.id])
+        is distinct from '{"versions":[],"uses":[]}'::jsonb
+      or public.course_output_summary(student,course,'1',access_id,array[target.id])->'uses' is distinct from '[]'::jsonb then
+      raise exception 'Output summary lost a version, exposed private content or crossed an issue';
+    end if;
     if not exists(select from public.class_output_connections(student,access_id)
         where source_delivery=origin.id and target_delivery=target.id and basis='text')
       or exists(select from public.class_output_connections(teacher,access_id))
@@ -544,6 +566,11 @@ begin
     submission_key:=public.submit_with_practice_outputs(student,target.id,target.release_id,request,
       jsonb_set(answer,'{response,text}','"Combined Sample result"'),jsonb_build_object('answer',first_version));
     perform public.revoke_practice_output(student,origin.id,origin.release_id,first_version);
+    summary:=public.course_output_summary(student,course,'1',access_id,array[origin.id,target.id]);
+    if summary->'uses' is distinct from '[]'::jsonb or jsonb_array_length(summary->'versions') is distinct from 3
+      or summary->'versions' @> jsonb_build_array(jsonb_build_object('id',first_version)) then
+      raise exception 'Revoked output remained visible in the course summary';
+    end if;
     if exists(select from public.class_output_connections(student,access_id))
        or not exists(select from public.submitted_practice_outputs(teacher,submission_key) where body=payload)
        or exists(select from public.submitted_practice_outputs(outsider,submission_key))
@@ -556,7 +583,8 @@ begin
       raise exception 'Revocation changed another snapshot';
     end if;
     delete from public.teaching_class_members where class_id=room and student_id=student;
-    if exists(select from public.practice_outputs_for(student,target.id,target.release_id,second_version)) then
+    if exists(select from public.practice_outputs_for(student,target.id,target.release_id,second_version))
+      or public.course_output_summary(student,course,'1',access_id,array[origin.id,target.id]) is not null then
       raise exception 'Revoked membership still reads outputs';
     end if;
     raise exception using errcode='PT299';

@@ -10,8 +10,8 @@ import {initialScenario,simulateActivity,simulateReceipt} from "./simulationTime
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
 import {CourseNodeReading} from "./CourseNodeReading";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
-import {courseLocation,PlacementChoice,selectPlacement} from "./courseSurface";
-import {panelParams,type EditorView} from "./editorView";
+import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView} from "./courseSurface";
+import {courseViewState,panelParams,type EditorView} from "./editorView";
 import {SimulationInputFields} from "./SimulationInputFields";
 import type {PreviewTask} from "./simulationIssues";
 import {SimulationOriginals} from "./SimulationOriginals";
@@ -34,6 +34,8 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
   });
   const activity=simulationActivities(snapshot,paths,source?.micro);
   const {progress,map,practice,taskStates,eligibility,canReview}=simulateCourse(snapshot,tasks,id,version,activity,facts,source);
+  const relations=relationView(map);
+  const showOutputs=courseViewState(params,"tree")==="tree" && params.get("connections")==="output";
   const query=new URLSearchParams(params);
   if(query.has("task") && !query.has("point") && !query.has("node"))query.set("station",query.get("task")!);
   for(const name of ["node","point"]){
@@ -80,11 +82,13 @@ export function TeacherCoursePreview({snapshot,runtime,paths,issued,plan,version
   return <main className="cw-page cw-course cw-class-course">
     {params.has("task") && !task && <p role="alert">这版课程中找不到可预览的任务，请检查任务位置和发放范围。</p>}
     <ClassCourseCanvas courseId={id} memory={memory} studentView back={back} backLabel="编辑" backTo="/teaching"
+      connections={showOutputs?relations.links:undefined} outputCounts={relations.counts}
       map={map} waits={progress.waits??{}} learned={new Set(progress.learned)} learning={new Set(progress.learning)}
       optional={new Set(progress.optional)} taskStates={taskStates} selected={key} placement={selection.selected} inspect={inspect} close={()=>inspect()}
       receiptCounts={practice.total?{submitted:practice.submitted,accepted:practice.accepted,total:practice.total}:undefined}
-      tools={<><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}{tools}<button onClick={()=>set(initialScenario())}>重置模拟</button></>}
+      tools={<><RelationSwitch simulation relations={relations}/><strong>学生视角 · 只读模拟</strong>{plan && <span>{plan.source==="catalog"?"平台当前发布版":"已保存草稿 v"+plan.revision}</span>}{tools}<button onClick={()=>set(initialScenario())}>重置模拟</button></>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates}
+        outputs={showOutputs?{relations,issue:"只读模拟 · 不读取学生私人版本",inspect:(id,place)=>inspect(id,undefined,undefined,place)}:undefined}
         openNode={inspect} openTask={id=>inspect(key,id)} progress={[classPointLabel(progress,key),
           pointTimeLabel(progress.times?.[key],step=>"模拟第 "+step+" 步")].filter(Boolean).join(" · ")}
         notices={<>

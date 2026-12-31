@@ -1,5 +1,6 @@
 import {useLocation,useSearchParams} from "react-router-dom";
-import type {OutputConnection} from "../learningPoints/outputConnections";
+import {SegmentedControl} from "@/shared/ui/SegmentedControl";
+import {outputProjection,type OutputSummary,type OutputVersion} from "../learningPoints/outputConnections";
 import type {ClassCourseMap} from "./courseMap";
 import {courseViewState} from "./editorView";
 
@@ -63,23 +64,72 @@ export function selectPlacement(params:URLSearchParams,map:ClassCourseMap,id?:st
   setLocation(params,id,current.length===1?current[0]:same.length?{chapterId:same[0].chapterId}:undefined);
 }
 
-export function OutputViewButton({links,loading,error}:{links?:readonly OutputConnection[];loading?:boolean;error?:string}){
+type Relations = ReturnType<typeof outputProjection>;
+
+export function relationView(map:ClassCourseMap, summary?:OutputSummary){
+  const projection=outputProjection(map,summary);
+  const counts=new Map<string,number>();
+  if(summary)for(const [id,task] of projection.tasks)counts.set(id,task.versions.length);
+  return {...projection,counts};
+}
+
+export function RelationSwitch({relations,issue,retry,simulation}:{
+  relations:Relations;issue?:string;retry?:()=>void;simulation?:boolean;
+}){
   const [params,set]=useSearchParams();
   const location=useLocation();
   if(courseViewState(params,"tree")!=="tree")return null;
   const open=params.get("connections")==="output";
-  return <><button type="button" aria-pressed={open} onClick={()=>{
-    const next=new URLSearchParams(params);
-    if(open)next.delete("connections");else next.set("connections","output");
-    set(next,{replace:true,state:location.state});
-  }}>{open?"返回学习关系":"查看成果关系"}</button>
-    {open && <small role="status">{error || (loading?"正在读取引用…":links?.length?links.length+" 项成果引用":"暂无已保存的成果引用")}</small>}
-  </>;
+  const count=relations.details.length;
+  const ambiguous=relations.unresolved.length;
+  const status=simulation?"只读模拟 · 不读取学生成果":issue ||
+    (count ? count+" 项引用"+(ambiguous?" · "+ambiguous+" 项待定位":"") : "暂无已保存的成果引用");
+  return <div className="cw-relation-switch">
+    <SegmentedControl label="课程关系" value={open?"output":"learning"}
+      options={[{value:"learning",label:"学习关系"},{value:"output",label:"成果关系"}]}
+      onChange={value=>{
+        if(open===(value==="output"))return;
+        const next=new URLSearchParams(params);
+        if(open)next.delete("connections");else next.set("connections","output");
+        set(next,{state:location.state,preventScrollReset:true});
+      }}/>
+    {open && <small role="status">{status}{retry && <button type="button" onClick={retry}>重试</button>}</small>}
+  </div>;
 }
 
-export function PointConnections({map,id,links}:{map:ClassCourseMap;id:string;links?:readonly OutputConnection[]}){
-  const names=new Map(map.chapters.flatMap(ch=>ch.nodes.flatMap(n=>n.tasks.map(t=>[t.id,t.title] as const))));
-  return <>{links?.filter(link=>link.source===id || link.target===id).map(link=>
-    <p key={JSON.stringify(link)}>{names.get(link.sourceTask)} → {names.get(link.targetTask)} · {
-      link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</p>)}</>;
+function versionLabel(version:OutputVersion) {
+  return (version.outputId.startsWith("@input/")?"自行提供":version.outputId)+" · v"+version.version;
+}
+
+/** Resolve the other endpoint through the same authorized course locations as the tree. */
+export function TaskOutputs({id,relations,map,inspect,issue}:{
+  id:string;relations:Relations;map:ClassCourseMap;issue?:string;
+  inspect:(id:string,place?:ChapterLocation)=>void;
+}){
+  if(issue)return null;
+  const versions=relations.tasks.get(id)?.versions;
+  if(!versions?.length)return <small>尚无已保留的成果</small>;
+  const places=coursePlacements(map);
+  return <div className="cr-outputs">{versions.map(version=>{
+    const refs=relations.details.filter(link=>link.source.id===version.id || link.target.id===version.id);
+    return <details key={version.id}>
+      <summary>{versionLabel(version)} · {refs.length?refs.length+" 项引用":"暂无引用"}</summary>
+      <small>{version.roundNumber!=null && "第 "+version.roundNumber+" 轮 · "}
+        {new Date(version.createdAt).toLocaleString()}</small>
+      {refs.map(link=>{
+        const incoming=link.target.id===version.id;
+        const other=incoming?link.source:link.target;
+        const views=incoming?link.sourceViews:link.targetViews;
+        const targets=places.filter(place=>views.includes(place.viewId));
+        return <div key={JSON.stringify([link.target.id,link.input,link.source.id])}>
+          <p>{incoming?"来源":"用于"} · {relations.tasks.get(other.taskId)?.title} · {versionLabel(other)}</p>
+          <small>{link.input} · {link.basis==="text"?"文字引用":link.basis==="local_run"?"本机运行记录":"工作流副本"}</small>
+          {targets.length!==1 && <p>{targets.length?"请选择学习位置":"暂时无法定位"}</p>}
+          {targets.map(place=><button type="button" className="cr-link" key={place.viewId}
+            onClick={()=>inspect(place.node.id,place)}>
+            {[place.chapterTitle,place.lessonTitle,place.node.title].filter(Boolean).join(" · ")}</button>)}
+        </div>;
+      })}
+    </details>;
+  })}</div>;
 }

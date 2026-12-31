@@ -615,6 +615,7 @@ export function TiltedCourseStage({
     const routeCometCtx = routeCometCanvas.getContext("2d")!;
     const routeTextRects: Array<{ x: number; y: number; width: number; height: number }> = [];
 
+    const initialMix = propsRef.current.layer === "practice" ? 1 : 0;
     const engine = {
       renderer, cssRenderer, scene, cssScene, camera, controls, points, rings,
       pointPositions, pointAlpha, pointSize, pointColor,
@@ -639,8 +640,8 @@ export function TiltedCourseStage({
       currentNodes: [] as StageNode[], currentChapters: [] as StageChapter[], currentEdges: [] as StageEdge[], currentBeams: [] as StageBeam[], testComet: null,
       capabilityLines: [] as CapabilityLineRuntime[], routeHost, routeTrackCanvas, routeCometCanvas, routeBands: [] as RouteBandRuntime[],
       minDistance: SCENE_CAMERA.minDistance, maxDistance: SCENE_CAMERA.maxDistance,
-      layer: "skill" as "skill" | "practice",
-      layerMix: 0, layerTarget: 0, layerSwapFrom: 0, layerSwapStarted: 0,
+      layer: propsRef.current.layer,
+      layerMix: initialMix, layerTarget: initialMix, layerSwapFrom: initialMix, layerSwapStarted: 0,
       occluders: [] as Array<{ x: number; y: number; width: number; height: number }>,
       capabilityReveal: false, lastSizeStage: "full" as "full" | "pill" | "dot",
       frameCount: 0, fpsStarted: performance.now(),
@@ -1841,7 +1842,7 @@ export function TiltedCourseStage({
         // through the ghost title; make that sheet opaque and fade only its
         // content, so the band is truly occluded by the card stack.
         if (ghost && propsRef.current.editingPlane && angle<18) opacity*=smooth(4,18,angle);
-        const occludeBeam = !propsRef.current.editingPlane && ghost && engine.layer === "practice" && angle < 35 && state.dot < 0.5;
+        const occludeBeam = engine.currentBeams.length > 0 && !propsRef.current.editingPlane && ghost && engine.layer === "practice" && angle < 35 && state.dot < 0.5;
         element.classList.toggle("is-beam-occluder", occludeBeam);
         if (occludeBeam) {
           element.style.setProperty("--ghost-content-op", Math.max(0, Math.min(1, opacity)).toFixed(3));
@@ -2147,15 +2148,32 @@ export function TiltedCourseStage({
           else child.material.dispose();
         }
       });
-      const add = (points: TiltedPoint[], color: string, opacity: number, dashed: boolean, kind: StageEdge["kind"], weights: number[] = []) => {
+      const add = (points: TiltedPoint[], color: string, opacity: number, dashed: boolean, kind: StageEdge["kind"], weights: number[] = [], directed = false) => {
         if (points.length < 2) return;
         const positions = points.map((point) => new THREE.Vector3(point.x, -point.y, point.z));
+        if (directed) {
+          const tip = positions[positions.length - 1];
+          const direction = tip.clone().sub(positions[positions.length - 2]).normalize();
+          const base = tip.clone().addScaledVector(direction, -9);
+          const side = new THREE.Vector3(-direction.y, direction.x, 0).multiplyScalar(4);
+          positions.push(base.clone().add(side), tip, base.sub(side), tip);
+        }
         const geometry = new THREE.BufferGeometry().setFromPoints(positions);
         const material = dashed
           ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, depthWrite: false, dashSize: 5, gapSize: 6 })
           : new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
         const line = new THREE.Line(geometry, material);
-        if (dashed) line.computeLineDistances();
+        if (dashed) {
+          line.computeLineDistances();
+          if (directed) {
+            // Keep the arrow solid, even if the dash cycle ends in a gap.
+            const distances = geometry.getAttribute("lineDistance");
+            const start = points.length - 1;
+            const nextDash = Math.ceil(distances.getX(start) / 11) * 11;
+            for (let i = start; i < distances.count; i++) distances.setX(i, nextDash);
+          }
+        }
+        line.userData.directed = directed;
         line.userData.kind = kind;
         line.userData.baseOpacity = opacity;
         line.userData.source = points[0];
@@ -2170,7 +2188,10 @@ export function TiltedCourseStage({
       const hasSelection = Boolean(propsRef.current.selectedId);
       disposeCapabilityLines();
       for (const edge of engine.currentEdges) {
-        if (edge.kind === "capability") {
+        if (edge.directed) {
+          add(edge.points, edge.kind === "practice" ? colors.practice : colors.brandInk,
+            edge.highlighted ? 1 : hasSelection ? 0.14 : 0.72, !!edge.dashed, edge.kind, [], true);
+        } else if (edge.kind === "capability") {
           addCapabilityLine(edge);
         } else if (edge.kind === "practice") {
           add(edge.points, colors.practice, edge.highlighted ? 0.8 : 0.25, true, edge.kind);
@@ -2248,6 +2269,13 @@ export function TiltedCourseStage({
         const points = child.userData.points as TiltedPoint[] | undefined;
         if (!points) continue;
         const kind = child.userData.kind as StageEdge["kind"];
+        if (child.userData.directed) {
+          // The plane router already avoided every card. Translate its entire
+          // path with the active face so intermediate bends remain intact.
+          const offset = kind === "practice" ? offsets.practice : offsets.knowledge;
+          child.position.set(offset.x, -offset.y, offset.z);
+          continue;
+        }
         const attribute = child.geometry.getAttribute("position") as THREE.BufferAttribute;
         const source = nodeById(child.userData.sourceId as string);
         const target = nodeById(child.userData.targetId as string);
@@ -2708,6 +2736,11 @@ export function TiltedCourseStage({
         const base = typeof child.userData.baseOpacity === "number" ? child.userData.baseOpacity : 0.2;
         const highlighted = Boolean(child.userData.highlighted);
         const hasSelection = Boolean(selected);
+        if (child.userData.directed) {
+          const hovered = hover && (hover === child.userData.sourceId || hover === child.userData.targetId);
+          material.opacity = !hasSelection && hovered ? 1 : base;
+          return;
+        }
         if (kind === "capability") {
           // Support lines are a visible 40% gray web at rest. A selection keeps
           // only the one-hop edges to the selected node lit, as solid lines.

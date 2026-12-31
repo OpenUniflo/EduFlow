@@ -1,7 +1,24 @@
 import { practiceLabel, pointLabel } from "./labels";
-import type { ReactNode } from "react";
-import { BookOpen, ChevronRight, FileText, Workflow } from "lucide-react";
+import { Fragment, type ReactNode } from "react";
+import { BookOpen, ChevronRight, FileText, Workflow, CheckCircle2, CirclePlay } from "lucide-react";
+import { TaskOutputs } from "./courseSurface";
+import type {ComponentProps} from "react";
+import "./courseReading.css";
 import { linkedPractices,type ClassCourseMap,type CourseMapNode } from "./courseMap";
+
+export function CourseExercise({title,added,required,done,started,reason,onOpen}:{
+  title:string;added:boolean;required:boolean;done:boolean;started:boolean;reason?:string;onOpen():void;
+}) {
+  const Icon=done?CheckCircle2:CirclePlay;
+  return <div className="cr-exercise">
+    <button type="button" className="cr-link" disabled={!!reason} onClick={onOpen}>
+      <Icon size={16}/><span>{title}
+        <small>{added?"本课追加 · ":""}{required?"必修":"选学"} · {done?"已完成 · 复习":started?"继续学习":"开始学习"}</small>
+      </span><ChevronRight size={14}/>
+    </button>
+    {reason && <small>{reason}</small>}
+  </div>;
+}
 
 type DetailProps = {
   chapterId?:string;
@@ -22,6 +39,7 @@ export function CourseNodeReading({
   openNode,
   previousTasks,
   tasksOnly,
+  outputs,
   progress,
   notices,
   activities,
@@ -31,6 +49,7 @@ export function CourseNodeReading({
   openTask(id: string): void;
   openNode(id: string): void;
   tasksOnly?: boolean;
+  outputs?:Omit<ComponentProps<typeof TaskOutputs>,"id"|"map">;
   progress?: string;
   notices?:ReactNode;
   activities?:ReactNode;
@@ -45,6 +64,7 @@ export function CourseNodeReading({
       ?.filter((edge) => edge.target === node.id)
       .map((edge) => edge.source),
   );
+  const tasks=outputs ? node.tasks.filter(t=>!taskStates || taskStates.has(t.id) || outputs.relations.tasks.get(t.id)?.versions.length) : node.tasks;
   const linked=linkedPractices(map,node).filter(task=>!taskStates || taskStates.has(task.id));
   const related = map.chapters
     .flatMap((c) => c.nodes)
@@ -56,9 +76,9 @@ export function CourseNodeReading({
         {map.chapters[chapter]?.title}{lessonTitle && " · "+lessonTitle}
       </div>
       <h2>{node.title}</h2>
-      {progress && <small>{progress}</small>}
-      {notices}
-      {!tasksOnly && (
+      {outputs ? <small>{outputs.issue ?? (tasks.length?"选择实践查看作品、提交和评价":"本学习点暂无已发放的实践任务")}</small> :
+        <>{progress && <small>{progress}</small>}{notices}</>}
+      {!tasksOnly && !outputs && (
         <>
           {node.content?.trim() && <section>
             <h3>学习内容</h3>
@@ -82,11 +102,11 @@ export function CourseNodeReading({
           </section>}
         </>
       )}
-      {node.tasks.length > 0 && <section>
-        <h3>{practiceLabel} · {node.tasks.length}</h3>
-        {node.tasks.map((t) => (
+      {tasks.length > 0 && <section>
+        <h3>{outputs?"任务与成果":practiceLabel} · {tasks.length}</h3>
+        {tasks.map((t) => (
+          <Fragment key={t.id}>
           <button
-            key={t.id}
             className="cr-link"
             disabled={!!taskStates && !taskStates.has(t.id)}
             onClick={() => openTask(t.id)}
@@ -99,16 +119,18 @@ export function CourseNodeReading({
             </span>
             <ChevronRight size={14} />
           </button>
+          {outputs && <TaskOutputs id={t.id} map={map} {...outputs}/>}
+          </Fragment>
         ))}
       </section>}
-      {linked.length>0 && <section>
+      {!outputs && linked.length>0 && <section>
         <h3>相关实践</h3>
         {linked.map(task=><button className="cr-link" key={task.id} onClick={()=>openTask(task.id)}>
           <Workflow size={16}/><span>{task.title} · 位于「{task.point}」</span><ChevronRight size={14}/>
         </button>)}
       </section>}
-      {previousTasks}
-      {!tasksOnly && related.length > 0 && (
+      {!outputs && previousTasks}
+      {!tasksOnly && !outputs && related.length > 0 && (
         <section>
           <h3>前置{pointLabel}</h3>
           {related.map((n) => (
@@ -117,7 +139,12 @@ export function CourseNodeReading({
               key={n.id}
               onClick={() => openNode(n.id)}
             >
-              {n.title} · {map.relations?.some(edge=>edge.target===node.id && edge.source===n.id && edge.strength!=="soft")?"必修":"建议"}
+              <span>{n.title}<small>{map.relations?.filter(edge=>edge.target===node.id && edge.source===n.id).map(edge=>{
+                const condition=edge.condition;
+                if(edge.strength==="soft")return "建议先学";
+                if(condition?.kind==="accepted")return "需通过实践 · "+(n.tasks.find(t=>t.id===condition.taskId)?.title??"指定任务");
+                return condition?.kind==="mastered"?"需掌握":"需完成学习";
+              }).join(" · ")}</small></span>
               <ChevronRight size={14} />
             </button>
           ))}
@@ -167,7 +194,7 @@ export function CourseTaskStop({
           </button>
         ))}
       </section>
-      {previousTasks}
+      {!outputs && previousTasks}
       {active && (
         <button className="cw-primary cr-start" onClick={openTask}>
           {preview ? "预览学生任务" : `进入${practiceLabel}`}

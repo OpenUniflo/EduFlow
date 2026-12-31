@@ -79,6 +79,9 @@ export type StageEdge = {
   points: StagePoint[];
   kind?: "plain" | "knowledge" | "chapter" | "capability" | "practice" | "route-hop";
   highlighted?: boolean;
+  /** Preserve the supplied orthogonal card ports and draw an arrow at the end. */
+  directed?: boolean;
+  dashed?: boolean;
   /** Per-point weight of the animated knowledge reflection offset (0..1). */
   pointWeights?: number[];
 };

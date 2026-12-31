@@ -20,7 +20,7 @@ import { assistantReferences } from "../_lib/assistantReferences.js";
 import { directoryContext } from "../_lib/directoryContext.js";
 import { classSelection, readAssistantClasswork } from "../_lib/assistantClassroom.js";
 import { type DB, data, missing, browserReviewPolicy, issuedTaskComplete, latestReceipts, releaseFor, issuedTasks, authorizedDelivery, canStartIssuedPoints, deliveryFor, studentCatalog } from "../_lib/classStudent.js";
-import { outputConnections,type OutputUse } from "../../src/features/course/learningPoints/outputConnections.js";
+import { outputDeliveries,outputProjection,platformUses,type OutputSummary } from "../../src/features/course/learningPoints/outputConnections.js";
 import { matchesSource,selfPort } from "../../src/features/course/learningPoints/outputContract.js";
 import { readOutputSnapshot,selfInputSnapshot } from "../../src/features/course/learningPoints/outputSnapshot.js";
 import { readClassMapPage } from "../_lib/classMapPoints.js";
@@ -90,6 +90,16 @@ function selectedRun(runs: PracticeRun[], workflowId: string) {
     return Date.parse(right.finishedAt) - Date.parse(left.finishedAt);
   });
   return matching[0];
+}
+async function readOutputSummary(db:DB,actor:string,course:string,revision:string,
+  issued?:{access:string;deliveries:string[]}) {
+  // The server selects the permitted deliveries. SQL rechecks ownership,
+  // course edition and both ends of each use in one statement.
+  const summary=data(await db.rpc("course_output_summary",{
+    p_actor:actor,p_course:course,p_revision:revision,
+    p_access:issued?.access??null,p_deliveries:issued?.deliveries??null,
+  })) as OutputSummary|null;
+  return summary??undefined;
 }
 async function ownedClasses(db: DB, actor: string): Promise<PracticeClass[]> {
   return data(await db.rpc("classwork_teacher_classes", { p_actor: actor }));
@@ -538,9 +548,8 @@ export default handleApi(async (req, res) => {
     const course=parse(text,req.query.course);
     const revision=parse(text,req.query.revision);
     await requirePublishedCourse(client,course);
-    const uses=await allRows(db.rpc("platform_output_connections",{p_actor:actor,p_course:course,p_revision:revision})
-      .order("source_task").order("target_task").order("basis"),"Read platform output connections");
-    json(res,200,{uses});
+    const outputs=await readOutputSummary(db,actor,course,revision);
+    json(res,200,{uses:platformUses(outputs),outputs});
     return;
   }
   if(op==="platform-context"){
@@ -591,14 +600,18 @@ export default handleApi(async (req, res) => {
       readClassKnowledgeStatuses(db, actor, nodeIds),
     ]);
     const grant=grants.find(g=>g.classId===r.class_id && g.courseId===r.course_id && g.revision===r.draft_revision);
+    if(id.startsWith("access-") && grant?.id!==id)throw missing();
     const acquired=acquiredClassKnowledge(statuses);
     const receipts=grant ? await latestReceipts(db,issued.map(row=>row.id)) : undefined;
     const progress=grant ? classPointProgress(actor,grant,snapshot,issued.map(row=>({...row,latest:receipts?.get(row.id)})),
       grantedRevision,new Set(acquired),masteredClassKnowledge(statuses),activePointScope(graph)) : {learned:acquired};
-    const uses=grant ? await allRows(db.rpc("class_output_connections",{p_actor:actor,p_access:grant.id.slice(7)})
-      .order("source_delivery").order("target_delivery").order("basis"),"Read course output connections") as OutputUse[] : [];
+    const outputs=grant ? await readOutputSummary(db,actor,r.course_id,String(r.draft_revision),{
+      access:grant.id.slice(7),
+      deliveries:outputDeliveries(issued,r.draft_revision,grantedRevision).map(row=>row.id),
+    }) : undefined;
+    if(grant && !outputs)throw missing();
     json(res, 200, {map, revision: r.draft_revision, ...progress, statuses, graph,
-      ...(grant ? {connections:outputConnections(map,r.draft_revision,issued,uses)} : {})});
+      ...(outputs ? {outputs,connections:outputProjection(map,outputs).links} : {})});
     return;
   }
   if (op === "owned-courses") {

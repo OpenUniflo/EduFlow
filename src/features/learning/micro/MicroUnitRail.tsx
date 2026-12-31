@@ -3,9 +3,10 @@ import type { MicroLearningPath, MicroLearningRepository, MicroUnitProgress } fr
 import "./microImmersive.css";
 
 /** Read-only unit rail. It mirrors persisted progress; it never writes completion. */
-export function MicroUnitRail({ path, currentUnitId, repository, actionUnits }: {
+export function MicroUnitRail({ path, currentUnitId, repository, actionUnits, saveNote }: {
   path: MicroLearningPath;
   currentUnitId?: string;
+  saveNote?: string;
   actionUnits?: ReadonlyMap<string, MicroUnitProgress["status"]>;
   repository: Pick<MicroLearningRepository, "getUnitProgress">;
 }) {
@@ -31,7 +32,7 @@ export function MicroUnitRail({ path, currentUnitId, repository, actionUnits }: 
           );
         })}
       </ol>
-      <p className="ef-micro-rail-note">进度已保存；关闭工作区后仍可继续。</p>
+      {saveNote && <p className="ef-micro-rail-note" role="status">{saveNote}</p>}
     </nav>
   );
 }

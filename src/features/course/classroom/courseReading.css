@@ -1,0 +1,25 @@
+.cw-course .course-reading .cr-link span,
+.cw-course .course-reading .cr-outputs {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cw-course .course-reading .cr-link small {
+  display: block;
+  color: var(--muted);
+  font-weight: var(--fw-400);
+}
+.cw-course .course-reading .cr-outputs {
+  font-size: var(--fs-13);
+  padding-inline: 10px;
+}
+.cw-course .course-reading .cr-outputs summary {
+  color: var(--brand-ink);
+  cursor: pointer;
+  padding-block: 6px;
+}
+.cw-course .course-reading .cr-outputs details > div {
+  padding: 10px 0;
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+}

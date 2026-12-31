@@ -1,7 +1,7 @@
 import {PracticeRouteNext} from "../PracticeNextLinks";
 import {classNextLinks,sameClassTarget,matchesRecommendation} from "./classNextPractice";
 import type {ChapterLocation} from "@/shared/learning/courseLocations";
-import {courseLocation,PlacementChoice,selectPlacement,PointConnections,OutputViewButton} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView} from "./courseSurface";
 import {applicationServices} from "@/app/services/applicationServices";
 import { createMicroLearningNavigation } from "@/features/learning/micro/microLearning";
 import { classPointLabel, pointTimeLabel, type ClassPointSummary, type CourseAccess } from "./courseRelease";
@@ -27,7 +27,7 @@ import { courseViewState, type EditorView } from "./editorView";
 import { studentPractice } from "./studentPractice";
 import { resolveCourseEntry } from "../pages/courseEntry";
 
-import { CourseNodeReading } from "./CourseNodeReading";
+import { CourseExercise, CourseNodeReading } from "./CourseNodeReading";
 import { ReadingConfirmation } from "./ReadingConfirmation";
 import { useClassData } from "./client";
 import { studentCourseVersions } from "./courseCatalog";
@@ -103,7 +103,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const activeId = params.get("task");
   const view = courseViewState(params, "tree");
   const mapQuery = useClassData<Partial<ClassPointSummary> & {
-    connections?:import("../learningPoints/outputConnections").OutputConnection[];
+    outputs?:import("../learningPoints/outputConnections").OutputSummary;
     map: ClassCourseMap;
     revision: number;
   }>("course-map", { id: deliveryId }, 0, true, owner);
@@ -188,6 +188,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
           返回{entry.label}
         </button>
         <p role={error ? "alert" : "status"}>{error || "正在读取课程…"}</p>
+        {(mine.error || mapQuery.error) && <button onClick={()=>{if(mine.error)mine.reload();if(mapQuery.error)mapQuery.reload();}}>重试</button>}
       </main>
     );
   }
@@ -197,6 +198,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
   const grant = grants.find(row => row.classId === here.classId && row.courseId === here.courseId && row.revision === here.revision);
   const showPoints = !!grant;
   const taskStates=showPoints ? new Map([...practice.byId].map(([id,step]) => [id, step.stateLabel ?? "待完成"])) : undefined;
+  const summary=mapQuery.checking?undefined:data.outputs;
+  const relations=relationView(data.map,summary);
+  const issue=mapQuery.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined;
   const outputView=showPoints && params.get("connections")==="output" && view==="tree";
   const selection=courseLocation(data.map,params);
   const point=showPoints?selection.point:undefined;
@@ -277,7 +281,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             receiptCounts={showPoints && practice.total ? {
               submitted:practice.submitted,accepted:practice.accepted,total:practice.total,
             } : undefined}
-            connections={outputView ? data.connections ?? [] : undefined}
+            connections={outputView ? relations.links : undefined} outputCounts={showPoints?relations.counts:undefined}
             learning={showPoints ? new Set(data.learning) : undefined}
             optional={showPoints ? new Set(data.optional) : undefined}
             learned={showPoints ? new Set(data.learned) : undefined}
@@ -287,9 +291,9 @@ export function StudentCourse({ session }: { session: MockSession }) {
               destination={link=>({to:link.path+"&view=route",state:location.state})}/>}
             taskStates={taskStates}
             nodeDetail={showPoints && (selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={data.map} node={point} openNode={inspectPoint}
+              outputs={outputView?{relations,issue,inspect:inspectPoint}:undefined}
               taskStates={taskStates} openTask={openTask} progress={[classPointLabel(data,point.id),pointTimeLabel(data.times?.[point.id])].filter(Boolean).join(" · ")}
               notices={<>
-              {outputView && <PointConnections map={data.map} id={point.id} links={data.connections}/>}
               {prerequisiteBlocked && <p>{grant?.externalBlocks?.includes(point.id)
                 ? "请先在地图中完成本课程以外的必修前置学习。"
                 : "请先完成课程中要求的前置学习点。"}</p>}
@@ -298,14 +302,13 @@ export function StudentCourse({ session }: { session: MockSession }) {
               {data.optional?.includes(point.id) && <p>选学，不计入课程完成进度。</p>}
               </>}
               activities={grant?.micro?.filter(path=>path.pointId===point.id).map(path=>{
-                const action=path.completedAt!==undefined ? "已完成" : path.started ? "继续学习" : "开始学习";
-                return <div key={path.id}>
-                  <button disabled={prerequisiteBlocked || !path.available} onClick={()=>{
+                return <CourseExercise key={path.id} title={path.title ?? "小练习"} added={!!path.sourceCourseId}
+                  required={path.required} done={path.completedAt!==undefined} started={!!path.started}
+                  reason={!path.available?"课程固定的小练习版本暂不可用，请联系教师核对。":
+                    prerequisiteBlocked?"请先完成前置要求。":undefined} onOpen={()=>{
                     const entry=createMicroLearningNavigation(point.id,{pathId:path.id,courseId:grant.courseId,classAccessId:grant.id,revision:path.revision,returnTo:location.pathname+location.search+location.hash});
                     navigate(entry.to,{state:{...entry.state,returnState:location.state?.courseEntry ? {courseEntry:location.state.courseEntry} : undefined,reviewPathId:path.completedAt!==undefined ? path.id : undefined}});
-                  }}>{path.sourceCourseId && "本课追加 · "}{path.title} · {path.required?"必修":"选学"} · {action}</button>
-                  {!path.available && <p>课程固定的小练习版本暂不可用，请联系教师核对。</p>}
-                </div>;
+                  }}/>;
               })}
               readingConfirmation={grant ? <ReadingConfirmation key={JSON.stringify([grant.id,point.id])}
                 accessId={grant.id} pointId={point.id} minimum={point.minimumReadingSeconds??0}
@@ -320,7 +323,7 @@ export function StudentCourse({ session }: { session: MockSession }) {
             back={() => navigate(entry.returnTo)}
             tools={
               <div className="cw-header-actions cw-class-actions">
-                {showPoints && <OutputViewButton links={data.connections}/>}
+                {showPoints && <RelationSwitch relations={relations} issue={issue} retry={!summary && !mapQuery.checking?mapQuery.reload:undefined}/>}
                 <label className="cw-class-version">
                   课程版本{" "}
                   <select

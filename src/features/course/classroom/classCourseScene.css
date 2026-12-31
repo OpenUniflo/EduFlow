@@ -169,6 +169,68 @@
 .st-pair.practice b {
   border-color: var(--acquired);
 }
+.st-layer-pair {
+  position: absolute;
+  width: 184px;
+  height: 64px;
+  transform: translate(-50%, -50%);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.st-layer-pair[data-dim=true] { opacity: .48; }
+.st-layer-card {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
+  padding: var(--sp-8) var(--sp-12);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-12);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--sh-1);
+  font-size: var(--fs-13);
+}
+.st-layer-card svg { color: var(--course-target); }
+.st-layer-card[data-kind=assignment] { border-left: 3px solid var(--practice); }
+.st-layer-card[data-kind=assignment] svg { color: var(--practice); }
+.st-layer-card[data-empty=true] { border: 1px dashed var(--line-strong); color: var(--muted); }
+.st-layer-card small { grid-column: 2; color: var(--muted); font-size: var(--fs-12); }
+.st-layer-card :is(strong,small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-layer-card[aria-hidden=true] {
+  transform: translate(var(--layer-x), var(--layer-y));
+  border-style: dashed;
+  opacity: .52;
+  z-index: 0;
+}
+.st-layer-pair:is(:hover, :focus-visible, [aria-pressed=true]) .st-layer-card[aria-hidden=false] {
+  outline: 2px solid var(--brand);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .st-layer-card {
+    transition: transform var(--layer-ms) var(--ease-inout), opacity var(--layer-ms) var(--ease-inout),
+      z-index var(--layer-ms) var(--ease-inout);
+  }
+}
+.st-tree[data-relations] .ef-imm-tilt-card { transition-property: border-color, box-shadow; }
+.st-tree[data-relations] .ef-imm-tilt-card:focus-visible { outline: 2px solid var(--brand); }
+.st-edge-key, .st-edge-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+.st-edge-key span::before { content: ""; width: var(--sp-16); border-top: 2px solid var(--brand-ink); }
+.st-edge-key span + span::before { border-top-style: dashed; }
+.st-tree[data-relations=output] .st-edge-key span::before { border-color: var(--practice); }
 .st-zoom button:disabled {
   opacity: 0.45;
   cursor: default;

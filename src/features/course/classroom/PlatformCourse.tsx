@@ -15,18 +15,18 @@ import { readingFailure } from "@/features/material/pages/readingPersistence";
 import {buildMaterialDeepLink, resolveKnowledgeMaterialEntry} from "@/features/material/materialNavigation";
 import {waitLabel} from "@/shared/learning/courseFrontier";
 import {editionGraph,type CourseRuntimeData} from "../runtime/courseRuntime";
-import {platformConnections,type PlatformUse} from "../learningPoints/outputConnections";
+import type {OutputSummary} from "../learningPoints/outputConnections";
 import {resolveCourseEntry} from "../pages/courseEntry";
 import {projectCourseProgress} from "../path/courseLearnerProjection";
 import {courseMicroAsset,selectAsset} from "../requiredMicro";
 import {ReadingConfirmation} from "./ReadingConfirmation";
 import {ClassCourseCanvas} from "./ClassCourseCanvas";
-import {CourseNodeReading} from "./CourseNodeReading";
+import {CourseExercise,CourseNodeReading} from "./CourseNodeReading";
 import {useClassData} from "./client";
 import {courseMap,teachingOrder} from "./courseMap";
 import {locationParams,type ChapterLocation} from "@/shared/learning/courseLocations";
 import {practiceDestination} from "@/shared/learning/practiceLink";
-import {courseLocation,PlacementChoice,selectPlacement,OutputViewButton,PointConnections} from "./courseSurface";
+import {courseLocation,PlacementChoice,selectPlacement,RelationSwitch,relationView} from "./courseSurface";
 import {courseViewState,type EditorView} from "./editorView";
 import "./classroom.css";
 import "./classCourseExperience.css";
@@ -68,10 +68,12 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
   },[owner,runtime,courseState,micro,knowledge,generation,courseId]);
   const tree=courseViewState(params,"tree")==="tree";
   const showOutputs=tree && !!owner && params.get("connections")==="output";
-  const output=useClassData<{uses:PlatformUse[]}>("platform-connections",{course:courseId,
+  const output=useClassData<{outputs?:OutputSummary}>("platform-connections",{course:courseId,
     revision:runtime.revision??""},0,showOutputs,owner);
-  const links=useMemo(()=>platformConnections(map.chapters.flatMap(c=>c.nodes.map(n=>({
-    id:n.id,assignmentIds:n.tasks.map(t=>t.id)}))),output.data?.uses??[]),[map,output.data]);
+  const summary=output.checking?undefined:output.data?.outputs;
+  const relations=useMemo(()=>relationView(map,summary),[map,summary]);
+  const issue=output.status===403 || output.status===404?"无权读取或版本已变更":output.error ||
+    (!output.data || output.checking?"正在读取成果…":!summary?"无权读取或版本已变更":undefined);
   const selection=courseLocation(map,params,params.has("closed")?undefined:chapterId);
   const point=selection.point;
   const state=point && progress.pointStates.get(point.id);
@@ -149,13 +151,14 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
       waits={Object.fromEntries(progress.frontier.waiting.map(w=>[w.id,w.reason]))}
       receiptCounts={owner && progress.assignments.length?{total:progress.assignments.length,
         submitted:receiptCount("submitted"),accepted:receiptCount("accepted")}:undefined}
-      connections={showOutputs?links:undefined}
+      connections={showOutputs?relations.links:undefined} outputCounts={owner?relations.counts:undefined}
       nextPractice={next?<PracticeRouteNext next={next}
         destination={link=>({to:link.path,state:{returnTo:link.returnTo+"&view=route",courseEntry:entry}})}/>:
         inspectNext && !suggestions?<small role="status">正在核对学习建议…</small>:
         current?.nextAction.resourceKind==="assignment"?<small>暂时无法核对任务位置，请从课程中手动选择。</small>:undefined}
-      tools={owner && <OutputViewButton links={links} loading={!output.data} error={output.error}/>}
+      tools={owner && <RelationSwitch relations={relations} issue={issue} retry={output.error?output.reload:undefined}/>}
       nodeDetail={(selection.choices.length>0 || selection.missing) ? <PlacementChoice selection={selection}/> : point && <CourseNodeReading chapterId={selection.chapterId} lessonTitle={selection.selected?.lessonTitle} map={map} node={point} taskStates={taskStates}
+        outputs={showOutputs?{relations,issue,inspect}:undefined}
         openNode={inspect} openTask={openTask} openMaterial={openMaterial} progress={[state?.label,pointTimeLabel(state?.times)].filter(Boolean).join(" · ")}
         readingConfirmation={owner ? <ReadingConfirmation key={JSON.stringify([owner,courseId,runtime.revision,point.id])}
             courseId={courseId} revision={runtime.revision} pointId={point.id} minimum={point.minimumReadingSeconds??0}
@@ -163,7 +166,6 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
             done={courseState?.readingResults?.revision===runtime.revision && Object.prototype.hasOwnProperty.call(courseState.readingResults.points,point.id)}/>:
             <button onClick={login}>登录后确认阅读</button>}
         notices={<>
-          {showOutputs && <PointConnections map={map} id={point.id} links={links}/>}
           {failure?.id===point.id && <p role="alert">{failure.message}</p>}
           {changed?<p role="alert">课程版本已变化，请重新打开课程。</p>
             : scope?.issue==="unknown"?<p>原版小练习要求不完整，请联系教师核对。</p>
@@ -174,12 +176,16 @@ export default function PlatformCourse({runtime,session}:{runtime:CourseRuntimeD
           {state?.wait && <p>{waitLabel[state.wait]}</p>}
         </>} activities={visible.map(path=>{
           const done=scope?.done(path.id);
-          return <div key={path.id}><button type="button" disabled={changed || state?.wait==="prerequisite" || (!done && !!active && active.id!==path.id)}
-            onClick={()=>{
+          const issuedPath=issued?.paths.find(p=>p.id===path.id && p.revision===path.revision);
+          return <CourseExercise key={path.id} title={path.title} added={!!path.courseId} required={path.required}
+            done={!!done} started={issuedPath?.started??(micro.getPathProgress(path.id)?.status==="in_progress")}
+            reason={changed?"请重新打开当前版本。":state?.wait==="prerequisite"?"请先完成前置要求。":
+              !done && active && active.id!==path.id?"请先完成「"+active.title+"」。":undefined}
+            onOpen={()=>{
               if(login())return;
               const target=createMicroLearningNavigation(point.id,{courseId,pathId:path.id,revision:path.revision,returnTo});
               navigate(target.to,{state:{...target.state,returnState:{courseEntry:entry},reviewPathId:done?path.id:undefined}});
-            }}>{path.courseId && "本课追加 · "}{path.title} · {path.required?"必修":"选学"} · {done?"已完成":"开始学习"}</button></div>;
+            }}/>;
         })}/>}/>
     {session && <EduFlowAssistant className="ef-imm-assistant" context={{...coursePresentationContext({
       courseId,presentation:tree?"graph":"path",design:false,graph:focus,path:focus,capability:{}}),
